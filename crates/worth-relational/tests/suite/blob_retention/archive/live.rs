@@ -190,7 +190,34 @@ fn acknowledged_range_loss_stops_export() {
 #[test]
 fn checkpoints_progress_under_four_writers() {
     let home = open(&RamDisk::new(), schema(), &clock());
-    let mut dst = archive(&RamDisk::new());
+    exercise_turnover(home, archive(&RamDisk::new()), 400);
+}
+
+#[test]
+fn directory_turnover_under_four_writers() {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .canonicalize()
+        .unwrap()
+        .join(format!("turnover-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let (home, _) = Home::open(
+        worth_store::FsMedia::open(root.join("home")).unwrap(),
+        schema(),
+        config(&clock()),
+    )
+    .unwrap();
+    // Exercise real namespace flushes in every build. The release run uses
+    // the same 1,600-write pressure workload as the in-memory run.
+    let rounds = if cfg!(debug_assertions) { 16 } else { 400 };
+    exercise_turnover(
+        home,
+        BackupArchive::create(root.join("vault")).unwrap(),
+        rounds,
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+fn exercise_turnover(home: Home, mut dst: BackupArchive, rounds: u64) {
     active(&home, &mut dst, 128 << 10);
     let refused = std::sync::atomic::AtomicUsize::new(0);
     let checkpoints = std::thread::scope(|scope| {
@@ -198,7 +225,7 @@ fn checkpoints_progress_under_four_writers() {
         for n in 1..=4 {
             let (home, refused) = (&home, &refused);
             writers.push(scope.spawn(move || {
-                for i in 0..400 {
+                for i in 0..rounds {
                     let mut tx = home.begin(MAIN, None).unwrap();
                     tx.put_record(principal(n), vec![Value::UInt(i)]).unwrap();
                     match home.commit(tx) {
@@ -221,15 +248,13 @@ fn checkpoints_progress_under_four_writers() {
         checkpoints
     });
     let tip = home.archive_checkpoint(&mut dst).unwrap();
-    let failed = refused.into_inner();
-    assert_eq!(tip, 1 + 1600 - u64::try_from(failed).unwrap());
-    use std::io::Write;
-    writeln!(
-        std::io::stderr(),
-        "checkpoints={checkpoints} refused={failed}/1600"
-    )
-    .unwrap();
-    assert!(tip > 512);
+    let failed = u64::try_from(refused.into_inner()).unwrap();
+    let attempts = 4 * rounds;
+    assert_eq!(tip, 1 + attempts - failed);
+    assert!(
+        tip > attempts.min(512),
+        "checkpoints={checkpoints} refused={failed}/{attempts}"
+    );
     home.reclaim_with_archive(ReclaimLimits::UNBOUNDED, Some(&mut dst))
         .unwrap();
 }

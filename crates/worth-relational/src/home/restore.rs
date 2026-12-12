@@ -31,13 +31,7 @@ fn isolation(
         .fixed(&backup::recovery_lineage(parent, deployment))
         .fixed(&release)
         .fixed(&config.home.to_bytes())
-        .fixed(&point.home().to_bytes())
-        .fixed(&point.base().to_bytes())
-        .fixed(&[u8::from(point.archive_id().is_some())])
-        .fixed(&point.archive_id().unwrap_or_default())
-        .u64(point.lsn())
-        .u64(u64::from(point.epoch().unwrap_or_default()))
-        .fixed(&point.prefix_digest())
+        .framed(&point.to_bytes())
         .finish())
 }
 

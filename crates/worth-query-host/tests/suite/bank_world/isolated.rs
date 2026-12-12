@@ -375,7 +375,11 @@ fn speculative_archive_point_is_inspectable_but_never_advanced_by_restore() {
         assert_eq!(child.point(), end);
         child.close().unwrap();
         assert!(builder().open_isolated(point).is_err());
-        let child = builder().open_isolated(end).unwrap();
+        let bytes = end.to_bytes();
+        let retained = worth_query_host::RecoveryPoint::from_bytes(&bytes).unwrap();
+        assert_eq!(retained, end);
+        assert!(worth_query_host::RecoveryPoint::from_bytes(&bytes[1..]).is_err());
+        let child = builder().open_isolated(retained).unwrap();
         child.close().unwrap();
     });
 }

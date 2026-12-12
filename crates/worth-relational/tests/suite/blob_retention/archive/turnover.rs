@@ -53,10 +53,11 @@ fn full_destination_keeps_hold_across_checkpoint_reclaim_and_close() {
 }
 
 #[test]
-fn rotation_survives_two_crashes_at_each_publication() {
+fn rotation_survives_two_crashes_at_each_media_step() {
     for source in [false, true] {
         for edge in [FaultEffect::CrashBefore, FaultEffect::CrashAfter] {
-            for nth in 1..=12 {
+            for nth in 1.. {
+                assert!(nth < 4096, "rotation failed to terminate");
                 let disk = RamDisk::new();
                 let sink = RamDisk::new();
                 let home = open(&disk, schema(), &clock());
@@ -72,21 +73,27 @@ fn rotation_survives_two_crashes_at_each_publication() {
                     .unwrap();
                 write(&home);
                 drop((home, dst));
-                let faults = FaultPlan::crash_at(MediaOp::AtomicReplace, nth, edge);
+                let faults = FaultPlan::crash_at_step(nth, edge);
                 let media = |disk, here| {
                     RamMedia::with_faults(disk, if here { faults } else { FaultPlan::none() })
                 };
                 let mut dst = BackupArchive::on_media(
                     Arc::new(media(&sink, !source)),
                     DirectoryMode::ExistingOnly,
-                )
-                .unwrap();
+                );
                 let mut req = plan(1 << 20).request;
                 req.attempt = [47; 32];
-                let result = Home::open(media(&disk, source), schema(), config(&clock()))
-                    .and_then(|(home, _)| home.rotate_archive(&mut dst, req, [3; 32]));
+                let result = dst
+                    .as_mut()
+                    .map_err(|e| Error::Store(e.clone()))
+                    .and_then(|dst| {
+                        let (home, _) =
+                            Home::open(media(&disk, source), schema(), config(&clock()))?;
+                        home.rotate_archive(dst, req, [3; 32])
+                    });
                 drop(dst);
-                if result.is_ok() {
+                if disk.crashes() + sink.crashes() == 0 {
+                    result.unwrap();
                     assert!(nth >= 3);
                     break;
                 }
@@ -95,8 +102,18 @@ fn rotation_survives_two_crashes_at_each_publication() {
                     1,
                     "{source} {nth} {result:?}"
                 );
-                disk.crash();
-                sink.crash();
+                if source {
+                    sink.crash();
+                } else {
+                    disk.crash();
+                }
+                // Crash again as recovery publishes its new incarnation.
+                let second = RamMedia::with_faults(
+                    &disk,
+                    FaultPlan::crash_at(MediaOp::AtomicReplace, 1, edge),
+                );
+                assert!(Home::open(second, schema(), config(&clock())).is_err());
+                assert_eq!(disk.crashes(), 2);
                 let mut vault = BackupArchive::on_media(
                     Arc::new(RamMedia::new(&sink)),
                     DirectoryMode::ExistingOnly,
@@ -119,6 +136,12 @@ fn rotation_survives_two_crashes_at_each_publication() {
                     .acknowledged
                     .unwrap();
                 vault.verify_chain(current, req.limits).unwrap();
+                let status = home.store().archive_status().unwrap().unwrap();
+                assert_eq!(
+                    status.state,
+                    ArchiveState::Active,
+                    "source={source} edge={edge:?} step={nth} result={result:?}"
+                );
                 let end = home.archive_checkpoint(&mut vault).unwrap();
                 let tip = home
                     .store()
@@ -181,6 +204,8 @@ fn killed_directory_writer_reopens_the_rotated_chain_and_read_only_copy() {
         return;
     }
     let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .canonicalize()
+        .unwrap()
         .join(format!("rotated-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let mut child = Command::new(std::env::current_exe().unwrap())

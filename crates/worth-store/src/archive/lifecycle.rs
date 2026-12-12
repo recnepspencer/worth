@@ -148,7 +148,12 @@ impl Store {
                 Ok(())
             }
             Err(cause) => {
-                if matches!(cause, Error::TooLarge { .. }) {
+                // A failed read or an insufficient budget establishes no
+                // new fact about the integrity of the held prefix.
+                if matches!(
+                    cause,
+                    Error::TooLarge { .. } | Error::Crashed | Error::Media { .. }
+                ) {
                     return Err(cause);
                 }
                 a.state = ArchiveState::CoverageLost;

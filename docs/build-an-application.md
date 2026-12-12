@@ -2086,8 +2086,9 @@ Later provider history remains unknown. Never resend work based on a drill.
 gesture or memory-only branch. Inspect it offline or explicitly choose
 another point.
 
-Keep the selected point in independent custody. Reopening requires that
-exact point. The child exposes it through `child.point()`.
+Keep `report.point().to_bytes()` in independent custody. Decode it with
+`RecoveryPoint::from_bytes` when reopening the child in another process.
+Reopening checks the exact point, which the child exposes through `child.point()`.
 
 ```rust
 let child = Home::<Bank>::directory(&child_path, DirectoryMode::ExistingOnly, child_config)

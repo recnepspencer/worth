@@ -86,7 +86,7 @@ fn audit_retry_and_rollover() {
         .expect("read status")
         .expect("active enrollment")
         .retired_through
-        - base.cut.through;
+        .saturating_sub(base.cut.through);
     observe("rollover", retired, pending, -1);
     let coverage = dst.coverage(tip, limits).expect("coverage");
     let retry = coverage

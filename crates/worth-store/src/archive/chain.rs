@@ -1,7 +1,7 @@
 use super::format::{check, size};
 use super::range::namespace;
 use super::{hex, BackupArchive, BackupReceipt, Digest, RecoveryLimits, VerifiedCheckpoint};
-use crate::little_endian::LeReader;
+use crate::little_endian::{LeReader, LeWriter};
 use crate::{
     ArchiveId, BackupId, BlobCharges, Error, RamDisk, RamMedia, RangeReceipt, RecoveredRecord,
     Store, StoreConfig,
@@ -20,13 +20,52 @@ pub struct RecoveryPoint {
 }
 
 impl RecoveryPoint {
+    /// Independent custody input for reopening a child. Decoding by itself
+    /// does not establish coverage or substitute for chain verification.
+    pub fn to_bytes(self) -> Vec<u8> {
+        let mut out = LeWriter::default();
+        out.bytes(&self.home.to_bytes())
+            .bytes(&self.lineage)
+            .bytes(&self.base.to_bytes())
+            .u8(u8::from(self.archive.is_some()));
+        if let Some(id) = self.archive {
+            out.bytes(&id);
+        }
+        out.u64(self.inclusive)
+            .u32(self.epoch.unwrap_or_default())
+            .bytes(&self.digest);
+        out.finish()
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        let mut input = LeReader::new("recovery point", bytes);
+        let point = Self {
+            home: HomeId::from_bytes(input.array()?),
+            lineage: input.array()?,
+            base: BackupId::from_bytes(input.array()?),
+            archive: match input.u8()? {
+                0 => None,
+                1 => Some(input.array()?),
+                _ => return Err(super::bad("recovery point archive tag")),
+            },
+            inclusive: input.u64()?,
+            epoch: match input.u32()? {
+                0 => None,
+                epoch => Some(epoch),
+            },
+            digest: input.array()?,
+        };
+        input.end()?;
+        Ok(point)
+    }
+
     pub fn home(self) -> HomeId {
         self.home
     }
     pub fn base(self) -> BackupId {
         self.base
     }
-    /// Standalone verified bases have no archive enrollment.
+    /// Standalone bases and audit packages carry no archive identity.
     pub fn archive_id(self) -> Option<ArchiveId> {
         self.archive
     }
