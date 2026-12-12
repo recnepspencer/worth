@@ -1,7 +1,9 @@
 mod adversarial;
 mod bank_recovery;
 mod continuity;
+mod damaged_source_frame;
 mod outcome;
+mod read_placement;
 use super::bank::*;
 use bank_program::{Bank, Operations};
 use std::time::Duration;

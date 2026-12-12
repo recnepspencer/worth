@@ -203,3 +203,104 @@ fn a_different_retransmission_cannot_certify_a_prepared_successor() {
     assert_eq!(reopened.point(), Some(certified));
     assert_eq!(reopened.reseed(), Some(ReseedReason::Diverged));
 }
+
+#[test]
+fn a_successor_of_another_history_at_the_same_position_quarantines_the_follower() {
+    let [source, other] = [1, 2].map(|_| open_ram(&RamDisk::new(), config(1)).0);
+    append(&source, 1);
+    append(&other, 1);
+    let disk = RamDisk::new();
+    let mut replica = open(&disk);
+    let base = export(&source);
+    let cut = base.point();
+    replica
+        .install(&base.into_bytes(), [7; 32], |_| Ok::<_, Error>(()))
+        .unwrap();
+    append(&source, 1);
+    let own = next(&source, cut).unwrap().into_bytes();
+    receive(&mut replica, &own).unwrap();
+    let tip = replica.point().unwrap();
+    let _ = other
+        .commit(b"other history", Durability::StrictFullSync, ())
+        .unwrap();
+    let fork = next(&other, cut).unwrap().point();
+    append(&other, 1);
+    assert_eq!((fork.lsn(), fork.epoch()), (tip.lsn(), tip.epoch()));
+    let graft = next(&other, fork).unwrap().into_bytes();
+    assert!(matches!(
+        receive(&mut replica, &graft),
+        Err(Error::ArchiveDiverged)
+    ));
+    drop(replica);
+    let reopened = open(&disk);
+    assert_eq!(reopened.point(), Some(tip));
+    assert_eq!(reopened.reseed(), Some(ReseedReason::Diverged));
+}
+
+#[test]
+fn a_reopened_follower_replays_only_certified_records() {
+    use worth_store::{FaultEffect, FaultPlan, MediaOp};
+    let disk = RamDisk::new();
+    let (source, _) = open_ram(&RamDisk::new(), config(1));
+    append(&source, 1);
+    let mut replica = open(&disk);
+    replica
+        .install(&export(&source).into_bytes(), [1; 32], |_| {
+            Ok::<_, Error>(())
+        })
+        .unwrap();
+    append(&source, 1);
+    let first = next(&source, replica.point().unwrap()).unwrap();
+    receive(&mut replica, &first.into_bytes()).unwrap();
+    let certified = replica.point().unwrap();
+    drop(replica);
+    // The next frame reaches the disk whole, but its certificate does not.
+    append(&source, 1);
+    let transfer = next(&source, certified).unwrap();
+    let prepared = transfer.point();
+    let media = RamMedia::with_faults(
+        &disk,
+        FaultPlan::crash_at(MediaOp::AtomicReplace, 2, FaultEffect::CrashBefore),
+    );
+    let (mut replica, _) =
+        ReplicaStore::open(StoreSource::Shared(Arc::new(media)), config(1), binding()).unwrap();
+    assert!(receive(&mut replica, &transfer.into_bytes()).is_err());
+    drop(replica);
+    let (replica, records) = ReplicaStore::open(
+        StoreSource::Shared(Arc::new(RamMedia::new(&disk))),
+        config(1),
+        binding(),
+    )
+    .unwrap();
+    assert_eq!(replica.received(), Some(prepared));
+    assert_eq!(replica.point(), Some(certified));
+    let replayed: Vec<_> = records.iter().map(|r| r.lsn().get()).collect();
+    assert_eq!(replayed, [certified.lsn()]);
+}
+
+#[test]
+fn a_checkpoint_during_the_base_export_leaves_the_base_usable() {
+    let (store, _) = open_ram(&RamDisk::new(), config(1));
+    append(&store, 1);
+    let base = store
+        .replica_base(request(), |dst, request| {
+            let mut parts = dst.begin(request)?;
+            let page = parts.page(b"root", &[])?;
+            let cut = BackupCut {
+                through: store.last_lsn().get(),
+                epoch: store.epoch().get(),
+                ..cut()
+            };
+            // The source keeps working while the cut is copied out.
+            append(&store, 1);
+            store.checkpoint(&[], store.last_lsn())?;
+            parts.finish(cut, page)
+        })
+        .unwrap();
+    assert_eq!(base.point().lsn(), 1);
+    let mut replica = open(&RamDisk::new());
+    replica
+        .install(&base.into_bytes(), [7; 32], |_| Ok::<_, Error>(()))
+        .unwrap();
+    assert_eq!(replica.point().unwrap().lsn(), 1);
+}
