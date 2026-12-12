@@ -66,9 +66,131 @@ fn restore_through_reads_a_transient_blob_after_its_last_history_branch_is_delet
         let part = std::fs::read_dir(path)
             .unwrap()
             .map(|file| file.unwrap().path())
-            .find(|p| std::fs::read(p).is_ok_and(|body| body == original))
+            .find(|p| {
+                std::fs::read(p)
+                    .is_ok_and(|body| body.windows(original.len()).any(|w| w == original))
+            })
             .unwrap();
-        std::fs::remove_file(part).unwrap();
+        let mut body = std::fs::read(&part).unwrap();
+        let at = body
+            .windows(original.len())
+            .position(|w| w == original)
+            .unwrap();
+        body[at] ^= 1; // Damage only the transient attachment.
+        std::fs::write(part, body).unwrap();
         assert!(archive.coverage(tip, limits).is_err());
+    });
+}
+
+#[test]
+fn recovery_peak_stays_within_one_batch_when_an_attachment_doubles() {
+    let [one, two] = [64u8, 128].map(|chunks| {
+        let mut peak = 0;
+        in_directory("archive-batches", |path| {
+            let mut dst = BackupArchive::create(path).unwrap();
+            let source = home();
+            let teller = member(&source, "teller", TELLER);
+            let account = open_account(&teller, NORTH, open_hub(&teller), "ada").account;
+            let mut content = Vec::new();
+            for i in 0..chunks {
+                content.extend(vec![i; 65536]);
+            }
+            attach(&teller, account, &content);
+            let p = plan();
+            let storage = source.storage();
+            let base = storage.start_archive(&mut dst, p).unwrap();
+            storage.activate_archive(&base).unwrap();
+            add(&teller, account, 1);
+            let tip = storage
+                .archive_step(&mut dst, 4)
+                .unwrap()
+                .acknowledged
+                .unwrap();
+            drop((teller, source));
+            let release = Home::<Bank>::builder(
+                RamMedia::new(&RamDisk::new()),
+                HomeConfig::new(HOME, clock(), CursorKey::new([7; 32])),
+            )
+            .installed_release(p.request.deployment)
+            .unwrap();
+            peak = allocation_counter::measure(|| {
+                let covered = dst.coverage(tip, p.request.limits).unwrap();
+                let selected = covered
+                    .select(covered.at_lsn(tip.through()).unwrap())
+                    .unwrap();
+                assert_eq!(
+                    selected.inspect(&release, p.request.limits).unwrap().blobs,
+                    1
+                );
+                let (child, report) = Home::<Bank>::directory(
+                    path.with_extension("child"),
+                    DirectoryMode::CreateOnly,
+                    config(),
+                )
+                .recovery_source(HOME, p.request.deployment)
+                .restore_through(selected)
+                .unwrap();
+                assert_eq!(report.prefix.blobs, 1);
+                child.close().unwrap();
+            })
+            .bytes_max;
+        });
+        peak
+    });
+    assert!(
+        one > 0 && two <= one + one / 10,
+        "peak bytes {one} -> {two}"
+    );
+}
+
+#[test]
+fn replay_spills_inside_a_range_and_restores_the_selected_commit() {
+    in_directory("archive-long-range", |path| {
+        let mut archive = BackupArchive::create(path).unwrap();
+        let mut plan = plan();
+        plan.max_frames_per_range = 96;
+        let source = home();
+        let teller = member(&source, "teller", TELLER);
+        let account = open_account(&teller, NORTH, open_hub(&teller), "ada").account;
+        let storage = source.storage();
+        let base = storage.start_archive(&mut archive, plan).unwrap();
+        storage.activate_archive(&base).unwrap();
+        attach(&teller, account, b"first");
+        for _ in 0..64 {
+            add(&teller, account, 1);
+        }
+        let lsn = attach(&teller, account, b"at selection");
+        let head = teller.pin().unwrap().commit();
+        attach(&teller, account, b"later");
+        let tip = storage
+            .archive_step(&mut archive, 96)
+            .unwrap()
+            .acknowledged
+            .unwrap();
+        assert!(lsn < tip.through());
+        drop((teller, source));
+        let limits = plan.request.limits;
+        let covered = archive.coverage(tip, limits).unwrap();
+        let builder = Home::<Bank>::builder(RamMedia::new(&RamDisk::new()), config());
+        let release = Home::<Bank>::builder(
+            RamMedia::new(&RamDisk::new()),
+            HomeConfig::new(HOME, clock(), CursorKey::new([7; 32])),
+        )
+        .installed_release(plan.request.deployment)
+        .unwrap();
+        let selected = covered.select(covered.at_lsn(lsn).unwrap()).unwrap();
+        let report = selected.inspect(&release, limits).unwrap();
+        assert_eq!(report.main_head, head);
+        assert_eq!(report.applied, lsn - base.cut.through);
+        let (child, restored) = builder
+            .recovery_source(HOME, plan.request.deployment)
+            .restore_through(selected)
+            .unwrap();
+        assert_eq!(restored.prefix, report);
+        child.close().unwrap();
+        let end = covered
+            .select(covered.at_lsn(tip.through()).unwrap())
+            .unwrap();
+        assert_ne!(end.inspect(&release, limits).unwrap().main_head, head);
     });
 }

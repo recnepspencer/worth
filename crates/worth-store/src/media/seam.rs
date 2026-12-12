@@ -44,6 +44,8 @@ pub enum AchievedDurability {
     PowerLoss,
 }
 
+pub(crate) type RangeReader<'a> = Box<dyn FnMut(u64, usize) -> Result<Vec<u8>, Error> + 'a>;
+
 /// A device that stores named byte artifacts under one root.
 ///
 /// Names are relative paths of lowercase segments (`wal/0000000000000001.wal`);
@@ -61,6 +63,15 @@ pub trait Media: Send + Sync {
 
     /// `len` bytes at `offset`; refuses a range past the end.
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error>;
+
+    /// Read multiple extents of one immutable artifact. The caller holds
+    /// its lifetime against replacement. Wrappers retain their regular
+    /// read checks and fault injection unless they specialize this method.
+    fn range_reader<'a>(&'a self, name: &'a str) -> Result<RangeReader<'a>, Error> {
+        Ok(Box::new(move |offset, len| {
+            self.read_range(name, offset, len)
+        }))
+    }
 
     /// Writes `bytes` at `offset`, creating the artifact and zero-filling any gap.
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error>;

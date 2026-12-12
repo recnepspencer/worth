@@ -123,7 +123,6 @@ use worth_value::Timestamp;
 pub struct Coverage<'a> {
     archive: &'a BackupArchive,
     chain: VerifiedChain,
-    marks: Vec<i64>,
     limits: RecoveryLimits,
 }
 
@@ -150,11 +149,13 @@ impl BackupArchive {
         limits: RecoveryLimits,
     ) -> Result<Coverage<'_>, Error> {
         let chain = self.0.verify_chain(tip, limits)?;
-        let marks = worth_relational::authority_marks(&chain)?;
+        // Admit every logged delta now, including those beyond a later selection.
+        for mark in worth_relational::authority_marks(&chain) {
+            mark?;
+        }
         Ok(Coverage {
             archive: self,
             chain,
-            marks,
             limits,
         })
     }
@@ -194,29 +195,37 @@ impl Coverage<'_> {
     }
     pub fn at_high_water(&self, time: Timestamp) -> Result<TimeSelection, Error> {
         let time = time.unix_micros();
-        if self.marks.last().is_none_or(|last| time > *last) {
+        let base = self.chain.base().receipt().cut.through;
+        let mut value = None;
+        let mut first_lsn = base;
+        let mut last_lsn = base;
+        let mut next = None;
+        for (index, mark) in worth_relational::authority_marks(&self.chain).enumerate() {
+            let mark = mark?;
+            if mark > time {
+                next = Some(Timestamp::from_unix_micros(mark));
+                break;
+            }
+            last_lsn = base + worth_id::usize_to_u64(index);
+            if value != Some(mark) {
+                first_lsn = last_lsn;
+            }
+            value = Some(mark);
+        }
+        let high = value.ok_or(Error::OutsideCoverage)?;
+        if next.is_none() && high < time {
             return Err(Error::OutsideCoverage);
         }
-        let end = self.marks.partition_point(|value| *value <= time);
-        let index = end.checked_sub(1).ok_or(Error::OutsideCoverage)?;
-        let value = *self.marks.get(index).ok_or(Error::OutsideCoverage)?;
-        let first = self.marks.partition_point(|v| *v < value);
-        let base = self.chain.base().receipt().cut.through;
-        let last_lsn = base + worth_id::usize_to_u64(index);
         Ok(TimeSelection {
             point: self.at_lsn(last_lsn)?,
-            first_lsn: base + worth_id::usize_to_u64(first),
+            first_lsn,
             last_lsn,
-            high_water: Timestamp::from_unix_micros(value),
-            next: self
-                .marks
-                .get(end)
-                .copied()
-                .map(Timestamp::from_unix_micros),
+            high_water: Timestamp::from_unix_micros(high),
+            next,
         })
     }
     pub fn select(&self, point: RecoveryPoint) -> Result<VerifiedPrefix<'_>, Error> {
-        self.chain.selected(point)?;
+        drop(self.chain.selected(point)?);
         Ok(VerifiedPrefix {
             chain: &self.chain,
             point,

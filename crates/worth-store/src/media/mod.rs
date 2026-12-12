@@ -1,4 +1,4 @@
-//! The `Media` seam and its two implementations.
+//! The `Media` seam and its implementations.
 //!
 //! Every byte the store keeps goes through [`Media`]: [`FsMedia`] confines it
 //! to one directory of a real file system, [`RamMedia`] keeps it on a
@@ -14,7 +14,9 @@ mod fused;
 mod os_synchronization;
 mod ram_disk;
 mod ram_media;
+mod scratch;
 mod seam;
+pub(crate) use scratch::ScratchMedia;
 
 pub use counters::{MediaCounterObserver, MediaCounterSnapshot};
 pub use faults::{FaultEffect, FaultPlan};
@@ -24,7 +26,7 @@ pub use ram_media::RamMedia;
 pub use seam::{AchievedDurability, Media, SyncStrength, WriterLease};
 
 pub(crate) use fused::{FusedMedia, Health};
-pub(crate) use seam::{read_all, sync_full};
+pub(crate) use seam::{read_all, sync_full, RangeReader};
 
 /// Which directory opens the caller authorizes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

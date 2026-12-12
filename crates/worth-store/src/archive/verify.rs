@@ -4,33 +4,48 @@ use super::{
 };
 use crate::blob::{content_id, hex, sha256, CHUNK_BYTES};
 use crate::little_endian::LeReader;
-use crate::{BackupId, BlobId, Error, PageRef, PagedNodeStore, MAX_PAGE_BYTES};
+use crate::media::ScratchMedia;
+use crate::{BackupId, BlobId, Error, Media, PageRef, PagedNodeStore, MAX_PAGE_BYTES};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::usize_to_u64;
 
+struct Chunk {
+    digest: Digest,
+    offset: u64,
+    len: u64,
+    used: bool,
+}
+
 struct Page {
-    body: Vec<u8>,
+    offset: u64,
+    length: usize,
     links: Vec<Digest>,
 }
 
 impl Page {
-    fn decode(bytes: &[u8]) -> Result<Self, Error> {
+    fn decode(bytes: &[u8], media: &ScratchMedia) -> Result<Self, Error> {
         let mut input = LeReader::new("page", bytes);
         let length = input.u64()?;
         check(length, usize_to_u64(MAX_PAGE_BYTES))?;
-        let body = input.take(size(length)?)?.to_vec();
+        let length = size(length)?;
+        input.take(length)?;
         let count = input.count(32)?;
         let links = (0..count)
             .map(|_| input.array())
             .collect::<Result<_, _>>()?;
         input.end()?;
-        Ok(Self { body, links })
+        Ok(Self {
+            offset: media.append("pages", bytes)?,
+            length,
+            links,
+        })
     }
 }
 
 pub struct VerifiedCheckpoint {
     receipt: BackupReceipt,
     pages: BTreeMap<Digest, Page>,
+    bodies: ScratchMedia,
     order: Vec<Digest>,
     depth: u64,
     blobs: BTreeMap<BlobId, u64>,
@@ -48,6 +63,22 @@ impl VerifiedCheckpoint {
         self.pages.len()
     }
 
+    /// Rebuild cold pages without opening a destination or keeping a RAM
+    /// disk alive through the returned page handles.
+    pub fn inspection_pages(
+        &self,
+        limits: RecoveryLimits,
+    ) -> Result<(PagedNodeStore, PageRef), Error> {
+        let (scratch, _) = crate::Store::open(
+            crate::media::ScratchMedia::default(),
+            crate::StoreConfig::new(self.receipt.cut.home).with_envelope(
+                crate::StorageBudgetEnvelope::new(2 << 20, 512 << 10, 1 << 20, 4 << 20)?,
+            ),
+        )?;
+        let top = self.rehydrate(scratch.pages(), limits)?;
+        Ok((scratch.pages().clone(), top))
+    }
+
     pub fn rehydrate(&self, to: &PagedNodeStore, limits: RecoveryLimits) -> Result<PageRef, Error> {
         check(self.receipt.parts, limits.max_parts)?;
         check(self.receipt.bytes, limits.max_bytes)?;
@@ -62,7 +93,17 @@ impl VerifiedCheckpoint {
                 .iter()
                 .map(|child| refs.get(child).copied().ok_or(bad("unresolved link")))
                 .collect::<Result<Vec<_>, _>>()?;
-            let handle = to.write(&page.body, &links)?;
+            let encoded = self.bodies.read_range(
+                "pages",
+                page.offset,
+                12 + page.length + 32 * links.len(),
+            )?;
+            if part_digest(PAGE, &encoded) != *digest {
+                return Err(bad("page digest"));
+            }
+            let mut input = LeReader::new("page", &encoded);
+            input.u64()?;
+            let handle = to.write(input.take(page.length)?, &links)?;
             refs.insert(*digest, handle);
             last = Some(handle);
         }
@@ -109,12 +150,10 @@ impl VerifiedCheckpoint {
 
     fn blob(
         &mut self,
-        namespace: &str,
+        read: &mut Option<crate::media::RangeReader<'_>>,
         scratch: Option<&crate::BlobStore>,
         bytes: &[u8],
-        archive: &BackupArchive,
-        chunks: &BTreeMap<Digest, u64>,
-        used: &mut BTreeSet<Digest>,
+        chunks: &mut [Chunk],
         limits: RecoveryLimits,
     ) -> Result<(), Error> {
         let mut input = LeReader::new("blob", bytes);
@@ -130,17 +169,22 @@ impl VerifiedCheckpoint {
         let actual = content_id((0..left.div_ceil(width)).map(|_| {
             let digest = input.array()?;
             let len = left.min(width);
-            if chunks.get(&digest) != Some(&len) {
+            let chunk = chunks
+                .binary_search_by_key(&digest, |c| c.digest)
+                .ok()
+                .and_then(|i| chunks.get_mut(i))
+                .ok_or(bad("missing chunk"))?;
+            if chunk.len != len {
                 return Err(bad("chunk length"));
             }
-            let body = archive.read(&name(namespace, CHUNK, digest), size(len)?)?;
+            let body = read.as_mut().ok_or(bad("missing chunk"))?(chunk.offset, size(len)?)?;
             if sha256(&body) != digest {
                 return Err(bad("chunk digest"));
             }
             if let Some(writer) = &mut writer {
                 writer.push(&body)?;
             }
-            used.insert(digest);
+            chunk.used = true;
             left -= len;
             Ok(body)
         }))?;
@@ -211,6 +255,7 @@ impl BackupArchive {
         let mut result = VerifiedCheckpoint {
             receipt,
             pages: BTreeMap::new(),
+            bodies: ScratchMedia::default(),
             order: Vec::new(),
             depth: 0,
             blobs: BTreeMap::new(),
@@ -220,7 +265,8 @@ impl BackupArchive {
         let mut previous = None;
         let mut total = 0u64;
         let mut descriptors = Vec::new();
-        let mut chunks = BTreeMap::new();
+        let mut chunks = Vec::new();
+        let mut chunk_bytes = 0;
         for _ in 0..receipt.parts {
             let kind = input.u8()?;
             let digest = input.array()?;
@@ -234,18 +280,26 @@ impl BackupArchive {
             total = total.checked_add(len).ok_or(Error::Exhausted)?;
             check(total, receipt.bytes)?;
             if kind == CHUNK {
-                chunks.insert(digest, len);
+                chunks.push(Chunk {
+                    digest,
+                    offset: chunk_bytes,
+                    len,
+                    used: false,
+                });
+                chunk_bytes += len;
                 continue;
-            }
-            let part = self.read(&name(&namespace, kind, digest), size(len)?)?;
-            if part_digest(kind, &part) != digest {
-                return Err(bad("part digest"));
             }
             match kind {
                 PAGE if top.is_some() => {
-                    result.pages.insert(digest, Page::decode(&part)?);
+                    let part = self.read(&name(&namespace, kind, digest), size(len)?)?;
+                    if part_digest(kind, &part) != digest {
+                        return Err(bad("part digest"));
+                    }
+                    result
+                        .pages
+                        .insert(digest, Page::decode(&part, &result.bodies)?);
                 }
-                BLOB => descriptors.push(part),
+                BLOB => descriptors.push((digest, len)),
                 _ => return Err(bad("unknown object kind")),
             }
         }
@@ -255,19 +309,22 @@ impl BackupArchive {
         if let Some(top) = top {
             result.postorder(top, limits.max_depth)?;
         }
-        let mut used = BTreeSet::new();
-        for descriptor in descriptors {
-            result.blob(
-                &namespace,
-                scratch,
-                &descriptor,
-                self,
-                &chunks,
-                &mut used,
-                limits,
-            )?;
+        let file = super::chunks::path(&namespace);
+        if !chunks.is_empty() && self.media.stat(&file)? != Some(chunk_bytes) {
+            return Err(bad("missing or wrong-sized archive object"));
         }
-        if used.len() != chunks.len() {
+        drop(inventory);
+        let mut read = (!chunks.is_empty())
+            .then(|| self.media.range_reader(&file))
+            .transpose()?;
+        for (digest, len) in descriptors {
+            let descriptor = self.read(&name(&namespace, BLOB, digest), size(len)?)?;
+            if part_digest(BLOB, &descriptor) != digest {
+                return Err(bad("part digest"));
+            }
+            result.blob(&mut read, scratch, &descriptor, &mut chunks, limits)?;
+        }
+        if chunks.iter().any(|chunk| !chunk.used) {
             return Err(bad("unreferenced chunk"));
         }
         Ok(result)

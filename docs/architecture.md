@@ -736,8 +736,10 @@ blob set before releasing the checkpoint guard. Both locks are free during
 archive I/O. Another checkpoint may retire that generation; close waits for
 the admitted hold. No subsequent WAL suffix belongs to this archive.
 
-Store owns a separate, exclusively locked flat directory. Names come from
-the attempt and object identity, never from archive paths. `WRTBASE1` uses
+Store owns a separate, exclusively locked flat directory. Its marker is
+`WRTBASE2` for the packed layout. Opening a directory with a different
+marker fails before reading or appending ranges. Names come from the
+attempt and object identity, never from archive paths. `WRTBASE1` uses
 little-endian integers. Its 272-byte completion descriptor contains the
 eight-byte magic, version 1 and zero flags (u16 each), Home (16 bytes),
 lineage, release and ordered declaration digests (32 each), generation and
@@ -750,13 +752,16 @@ digest: 32 bytes, length: u64)` entries. Page parts (1) contain a u64-framed
 original body including its security header, a u32 link count and ordered
 child digests instead of Store slots. Blob descriptors (2) contain BlobId,
 u64 length, u64 chunk count and ordered native chunk IDs. Chunk bodies (3)
-are stored once, including any partial final chunk. Verification checks the
+are stored once, including any partial final chunk. Each base or range
+packs them into a single file in inventory order. Authenticated lengths
+determine offsets. Export reads each distinct chunk through a pinned
+source and batches the writes. Verification checks the
 complete page closure, exact chunk lengths and recomputed content IDs. The
 empty blob has no chunks. Store syncs parts, inventory and names, rereads
 the closure, then atomically replaces the descriptor and syncs the namespace.
 
 Offline inspection checks the expected deployment and declarations before
-decoding program data in a private RAM store. It walks cold trees, recomputes
+decoding program data in a private scratch store. It walks cold trees, recomputes
 leaf measures and checks every parent edge, including GroupSum totals and
 child lengths. Graph history remains structurally checkable even when its
 unretained blobs have been collected. Branches, redo tips, tags and attached
@@ -801,7 +806,15 @@ directory before comparing and advancing the manifest. An uncertain flush
 keeps the hold. A missing or damaged interval breaks offline verification.
 A trusted range receipt bounds the entire check. Selection binds a base
 marker or exact epoch and digest to the inclusive LSN. Inspection applies
-the admitted prefix in private RAM via the same replay loop used at open.
+the admitted prefix via the same replay loop used at open. Store stages
+verified pages, blobs, original frames, point offsets and range inventories
+in private temporary files. Readers check one frame at a time and replay
+checks dependencies as each selected range ends. Every 32 records or
+4 MiB of logged payload, replay can flush trees to scratch pages and
+reopen them on cold roots without publishing a checkpoint. The record
+that crosses the byte threshold is applied whole. Time lookup scans the
+recorded clocks. Memory includes the current frame, blob batches, admitted
+object and page indexes, and the reconstructed database state.
 Both checkpoint and prefix inspection validate the grant partitions,
 including shadowed entries, and check held preview markers against their
 ledger records. Only ledger records contribute to effect counts.
@@ -811,7 +824,7 @@ runs an action or creates a serving environment.
 ### Isolated recovery
 
 Offline verification authenticates an archive against the operator's
-saved identity. Inspection reconstructs facts in private RAM and leaves
+saved identity. Inspection reconstructs facts in private scratch storage and leaves
 the destination untouched. To publish a child, `HomeBuilder::restore_isolated`
 selects the checkpoint with an empty suffix. It delegates to
 `restore_through`, which accepts only a verified prefix. The operator

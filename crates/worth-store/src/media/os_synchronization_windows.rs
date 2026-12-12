@@ -8,8 +8,8 @@ use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
 
 use crate::{AchievedDurability, SyncStrength};
 
-// Reads and uncached writes each own a fresh handle. Cached append handles
-// are held under their per-file mutex throughout the seek and write.
+// The caller owns an exclusive handle or holds its lock across both
+// the seek and the read or write. Cached append handles also serve reads.
 pub(super) fn read_exact_at(mut file: &File, bytes: &mut [u8], offset: u64) -> io::Result<()> {
     file.seek(SeekFrom::Start(offset))?;
     file.read_exact(bytes)

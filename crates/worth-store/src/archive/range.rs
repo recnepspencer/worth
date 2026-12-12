@@ -68,12 +68,10 @@ impl Interval {
         out.finish()
     }
 
-    pub(super) fn hash(&self, base: BackupReceipt, prev: RangeReceipt, frames: &[u8]) -> Digest {
+    pub(super) fn hasher(&self, base: BackupReceipt, prev: RangeReceipt) -> Derivation {
         Derivation::new(Domain::RecoveryRange)
             .fixed(&prev.range)
             .fixed(&self.encode(base, prev))
-            .fixed(frames)
-            .finish()
     }
 
     pub(super) fn receipt(&self, prev: RangeReceipt) -> RangeReceipt {
@@ -282,6 +280,7 @@ impl BackupArchive {
             bytes: 0,
             logical: 0,
             pins: Vec::new(),
+            chunks: Default::default(),
             range_retry: Some(retry),
         };
         for (id, len) in blobs {
@@ -291,6 +290,7 @@ impl BackupArchive {
             }
             parts.blob(reader)?;
         }
+        parts.copy_chunks()?;
         let inventory = encode_inventory(&parts.parts);
         range.parts = usize_to_u64(parts.parts.len());
         range.inventory = inventory_digest(range.parts, &inventory);
@@ -298,7 +298,7 @@ impl BackupArchive {
             .bytes
             .checked_add(range.frame_bytes)
             .ok_or(Error::Exhausted)?;
-        range.digest = range.hash(base, prev, &frame_bytes);
+        range.digest = range.hasher(base, prev).fixed(&frame_bytes).finish();
         if existing.is_some_and(|old| {
             old.encode(base, prev) != range.encode(base, prev) || old.digest != range.digest
         }) {
