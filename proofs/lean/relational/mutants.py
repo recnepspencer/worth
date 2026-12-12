@@ -3,9 +3,9 @@
 
 Usage: python3 proofs/lean/relational/mutants.py
 
-Each mutant copies this project to a temporary directory, changes one
-modelled rule there, and requires `lake build` to fail: a theorem or a
-conformance vector must notice. The checkout is never edited.
+Each mutant changes one rule in a temporary copy of the project. A proof
+or conformance vector must fail in Lean. Restore the rule before applying
+the next change. The checkout is never edited.
 """
 
 from __future__ import annotations
@@ -21,6 +21,17 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("group: skip old-key removal", "GroupSum.lean",
+     "xs.filter (survives old) ++ fresh", "xs ++ fresh"),
+    ("group: ignore value-only edits", "GroupSum.lean",
+     "if old = fresh then xs", "if old.map Prod.fst = fresh.map Prod.fst then xs"),
+    ("group: saturate the sum at i64", "GroupTree.lean",
+     "let result := (n + m, x + y)",
+     "let result := (n + m, max (-2^63 : Int) (min (2^63 - 1) (x + y)))"),
+    ("group: accept a foreign slot binding", "GroupSum.lean",
+     "if stored = expected then", "if True then"),
+    ("group: skip head membership on an old pin", "GroupPin.lean",
+     "owners a && stamp old == stamp now", "owners a"),
     ("fence: summary drops the newest stamp", "CommitExactness.lean",
      "((slice s lo hi).length, newest (slice s lo hi))", "((slice s lo hi).length, 0)"),
     ("fence: a put reuses the current stamp", "CommitExactness.lean",
@@ -130,20 +141,22 @@ MUTANTS: list[tuple[str, str, str, str]] = [
 
 
 def build(project: pathlib.Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([str(LAKE), "build"], cwd=project, capture_output=True, text=True)
+    return subprocess.run([str(LAKE), "build"], cwd=project, capture_output=True, encoding="utf-8")
 
 
-def kill(label: str, name: str, production: str, mutant: str) -> bool:
-    source = (HERE / name).read_text()
+def kill(project: pathlib.Path, label: str, name: str, production: str, mutant: str) -> bool:
+    source = (HERE / name).read_text(encoding="utf-8")
     if source.count(production) != 1:
         print(f"| {label} | stale: production text occurs {source.count(production)} times |")
         return False
-    with tempfile.TemporaryDirectory() as scratch:
-        project = pathlib.Path(scratch) / "relational"
-        shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake", "mutants.py"))
-        (project / name).write_text(source.replace(production, mutant))
+    target = project / name
+    target.write_text(source.replace(production, mutant), encoding="utf-8")
+    try:
         result = build(project)
-    errors = (result.stdout + result.stderr).count("error:")
+    finally:
+        shutil.copyfile(HERE / name, target)
+    errors = sum("error:" in line and ".lean:" in line
+                 for line in (result.stdout + result.stderr).splitlines())
     killed = result.returncode != 0 and errors > 0
     print(f"| {label} | {'killed' if killed else 'SURVIVED'} | {errors} |")
     return killed
@@ -154,7 +167,11 @@ def main() -> int:
         print("the unmutated project does not build", file=sys.stderr)
         return 1
     print("| Mutant | Result | Lean errors |\n|---|---|---|")
-    survivors = [m[0] for m in MUTANTS if not kill(*m)]
+    # Restore the source after each kill so Lake can reuse unaffected modules.
+    with tempfile.TemporaryDirectory() as scratch:
+        project = pathlib.Path(scratch) / "relational"
+        shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake", "mutants.py"))
+        survivors = [m[0] for m in MUTANTS if not kill(project, *m)]
     for label in survivors:
         print(f"survived: {label}", file=sys.stderr)
     return 1 if survivors else 0

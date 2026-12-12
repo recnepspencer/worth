@@ -4,6 +4,8 @@
 //! produces a recorded vector; these tests parse the same vector out of the
 //! Lean source and require the production home to produce it too.
 
+mod groups;
+
 use std::collections::BTreeMap;
 
 use worth_authz::Ability;
@@ -28,7 +30,10 @@ pub(super) fn live_vector(name: &str) -> Vec<u64> {
 }
 
 /// The numbers of the array the Lean file defines as `name`.
-fn lean_vector(lean: &str, name: &str) -> Vec<u64> {
+fn lean_vector<N: std::str::FromStr>(lean: &str, name: &str) -> Vec<N>
+where
+    N::Err: std::fmt::Debug,
+{
     let start = lean
         .find(&format!("def {name} "))
         .expect("the Lean file defines the vector");
@@ -86,7 +91,7 @@ fn fence(cluster: u64, kind: u64, key: u64) -> bool {
 
 #[test]
 fn the_writer_fence_matches_the_lean_commit_exactness_vector() {
-    let vector = lean_vector(FENCE, "fenceVector");
+    let vector = lean_vector::<u64>(FENCE, "fenceVector");
     assert_eq!(vector.len() % 4, 0);
     for row in vector.chunks(4) {
         assert_eq!(fence(row[0], row[1], row[2]), row[3] == 1, "row {row:?}");
@@ -197,7 +202,7 @@ fn naming_lineage_matches_the_lean_persistent_naming_vector() {
         observed.extend([index(name), from.len() as u64]);
         observed.extend(from);
     }
-    assert_eq!(observed, lean_vector(NAMING, "lineageVector"));
+    assert_eq!(observed, lean_vector::<u64>(NAMING, "lineageVector"));
     let (shuffled, _) = minted(&home, permuted, &[4, 0, 1, 2, 5, 3]);
     assert_eq!(shuffled, names);
 }
@@ -225,7 +230,7 @@ fn shown(view: &ReadView, entity: EntityId, aspect: SchemaAspectId) -> u64 {
 
 #[test]
 fn bundled_aspects_read_diff_and_stamp_as_the_lean_entity_bundle_vector() {
-    let vector = lean_vector(BUNDLE, "bundleVector");
+    let vector = lean_vector::<u64>(BUNDLE, "bundleVector");
     assert_eq!(vector.len() % 8, 0);
     let home = home();
     let reader = principal(71);
