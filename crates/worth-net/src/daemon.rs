@@ -163,7 +163,9 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
     fn timeout(&self) -> Result<Option<Duration>, Error> {
         let now = self.server.now()?;
         let peers = self.server.core.next_timeout(now, |c| c.deadline());
-        if self.draining {
+        // A running worker has no timer. Its completion wakes the poller.
+        // Passing the sentinel as a duration overflows Darwin's poll timeout.
+        if self.draining || self.next == i64::MAX {
             return Ok(peers);
         }
         let at = self.next;

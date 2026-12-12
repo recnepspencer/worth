@@ -1,0 +1,22 @@
+# Test application with its own declarations. It is outside the platform DAG.
+[workspace]
+
+[package]
+name = "heartbeat-journey"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[test]]
+name = "suite"
+path = "suite.rs"
+
+[dev-dependencies]
+worth-net = { path = "../../.." }
+worth-query-host = { path = "../../../../worth-query-host" }
+worth-query-decl = { path = "../../../../worth-query-decl" }
+mio = { version = "1", features = ["os-poll", "net"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "prefer-post-quantum"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+allocation-counter = "0.8"
+memory-stats = "1.2"
