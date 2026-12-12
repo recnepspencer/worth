@@ -239,9 +239,13 @@ impl FieldReader<'_> {
         entity: EntityId,
         aspects: &[worth_id::SchemaAspectId],
     ) -> Result<Option<Vec<bool>>, Error> {
+        // A live placement absent on the committed basis is our own birth.
+        if !self.exists(entity)? {
+            return Ok(None);
+        }
         self.rows.note_disclosure();
         let Some(at) = self.rows.get_committed(&directory_key(entity))? else {
-            return Ok(None);
+            return Ok(Some(vec![true; aspects.len()]));
         };
         let row = RowRef::new(entity, DirectoryRow::decode(&at)?.scope);
         let (schema, audience) = (self.schema, self.audience);

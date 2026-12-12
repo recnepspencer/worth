@@ -20,11 +20,11 @@ pub(crate) enum IndexProbe {
 /// A physical predicate over one installed index aspect.
 #[derive(Clone, Debug, PartialEq)]
 pub enum IndexQuery {
-    Exact(worth_value::Value),
-    All(Vec<worth_value::Value>),
-    Any(Vec<worth_value::Value>),
-    Range(worth_value::Value, worth_value::Value),
-    Stab(worth_value::Value),
+    Exact(Value),
+    All(Vec<Value>),
+    Any(Vec<Value>),
+    Range(Value, Value),
+    Stab(Value),
     Spatial(Aabb),
 }
 
@@ -49,5 +49,125 @@ impl IndexQuery {
         found.sort_unstable();
         found.dedup();
         Ok(found)
+    }
+}
+
+use super::{IndexSet, IndexedChange, KeyProbe};
+use crate::schema::{IndexDecl, Schema};
+use std::collections::BTreeSet;
+use worth_value::Value;
+
+/// The keys a stage removed or installed. These are computed once at
+/// acceptance, never by rerunning an extractor for each later reader.
+pub(crate) enum IndexImpact {
+    Keys(SchemaAspectId, BTreeSet<Vec<u8>>),
+    Interval(SchemaAspectId, Vec<u8>, Vec<u8>),
+    Spatial(SchemaAspectId, Aabb),
+}
+
+impl IndexSet {
+    pub(crate) fn impacts(
+        &self,
+        schema: &Schema,
+        changes: &[IndexedChange<'_>],
+    ) -> Result<Vec<IndexImpact>, crate::Error> {
+        let mut impacts = Vec::new();
+        for change in changes {
+            let aspect = change.key.aspect();
+            for decl in schema
+                .indexes()
+                .iter()
+                .filter(|decl| decl.aspect() == aspect)
+            {
+                for fields in [change.before, change.after].into_iter().flatten() {
+                    match *decl {
+                        IndexDecl::Multikey { .. } => {
+                            let keys = Self::row_keys(schema, decl, fields, &self.pages)?;
+                            impacts.push(IndexImpact::Keys(aspect, super::keys_of(&keys)));
+                        }
+                        IndexDecl::Interval { low, high, .. } => {
+                            if let Some((a, b)) = super::interval_of(fields, low, high) {
+                                impacts.push(IndexImpact::Interval(aspect, a, b));
+                            }
+                        }
+                        IndexDecl::Spatial { .. } => {
+                            impacts.push(IndexImpact::Spatial(aspect, super::aabb_of(fields)?))
+                        }
+                        IndexDecl::Ordered { .. }
+                        | IndexDecl::Text { .. }
+                        | IndexDecl::Arena { .. }
+                        | IndexDecl::GroupSum { .. } => {}
+                    }
+                }
+            }
+        }
+        Ok(impacts)
+    }
+}
+
+impl IndexProbe {
+    pub(crate) fn intersects(&self, impact: &IndexImpact) -> bool {
+        let Self::Selection { aspect, query, .. } = self else {
+            return true;
+        };
+        match impact {
+            IndexImpact::Keys(id, keys) if id == aspect => {
+                let probe = match query {
+                    IndexQuery::Exact(k) => KeyProbe::Exact(k),
+                    IndexQuery::Any(k) => KeyProbe::Any(k),
+                    IndexQuery::All(k) => KeyProbe::All(k),
+                    IndexQuery::Range(lo, hi) => KeyProbe::Range(lo, hi),
+                    IndexQuery::Stab(_) | IndexQuery::Spatial(_) => return false,
+                };
+                Wanted::of(probe).matches(keys)
+            }
+            IndexImpact::Interval(id, lo, hi) => {
+                id == aspect
+                    && matches!(query,IndexQuery::Stab(p) if Value::ordered_key(p).is_some_and(|v|lo<=&v && &v<=hi))
+            }
+            IndexImpact::Spatial(id, area) => {
+                id == aspect && matches!(query,IndexQuery::Spatial(p) if p.intersects(area))
+            }
+            IndexImpact::Keys(..) => false,
+        }
+    }
+}
+/// A multikey probe in key bytes.
+pub(crate) enum Wanted {
+    All(Vec<Vec<u8>>),
+    Any(Vec<Vec<u8>>),
+    Range(Vec<u8>, Vec<u8>),
+    Nothing,
+}
+
+impl Wanted {
+    pub(crate) fn of(probe: KeyProbe<'_>) -> Self {
+        let bytes = |keys: &[Value]| {
+            keys.iter()
+                .map(Value::ordered_key)
+                .collect::<Option<Vec<_>>>()
+        };
+        match probe {
+            KeyProbe::Exact(key) => {
+                Value::ordered_key(key).map_or(Self::Nothing, |key| Self::All(vec![key]))
+            }
+            KeyProbe::All(keys) if !keys.is_empty() => bytes(keys).map_or(Self::Nothing, Self::All),
+            KeyProbe::All(_) => Self::Nothing,
+            KeyProbe::Any(keys) => Self::Any(keys.iter().filter_map(Value::ordered_key).collect()),
+            KeyProbe::Range(low, high) => match (Value::ordered_key(low), Value::ordered_key(high))
+            {
+                (Some(low), Some(high)) if low <= high => Self::Range(low, high),
+                _ => Self::Nothing,
+            },
+        }
+    }
+
+    pub(crate) fn matches(&self, keys: &BTreeSet<Vec<u8>>) -> bool {
+        match self {
+            Self::All(wanted) => wanted.iter().all(|key| keys.contains(key)),
+            Self::Any(wanted) => wanted.iter().any(|key| keys.contains(key)),
+            Self::Range(low, high) => keys.range(low.clone()..=high.clone()).next().is_some(),
+            Self::Nothing => false,
+        }
     }
 }

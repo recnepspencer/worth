@@ -26,12 +26,11 @@ impl<P, A> EditView<'_, P, A> {
         let ids = self.fields.tx.probe(aspect, predicate.query.clone())?;
         let mut hits = Vec::new();
         for id in ids {
-            if !self.fields.created.contains(&id)
-                && !self
-                    .fields
-                    .tx
-                    .disclosed_aspects(id, &[aspect])?
-                    .is_some_and(|a| a == [true])
+            if !self
+                .fields
+                .tx
+                .disclosed_aspects(id, &[aspect])?
+                .is_some_and(|a| a == [true])
             {
                 continue;
             }
@@ -58,6 +57,30 @@ impl<P, A> EditView<'_, P, A> {
         self.adjacent::<R, _>(from.id(), WalkDirection::Out, limit)
     }
 
+    /// Outgoing neighbors and their fields as they stood when the attempt opened.
+    pub fn neighbors_before<R: WorthRelation>(
+        &mut self,
+        from: EntityRef<R::From>,
+        limit: usize,
+    ) -> Result<Walk<R::To>, Error>
+    where
+        P: Declares<R>,
+    {
+        self.before()?.neighbors::<R>(from, limit)
+    }
+
+    /// Incoming neighbors and their fields on the opening basis.
+    pub fn neighbors_in_before<R: WorthRelation>(
+        &mut self,
+        to: EntityRef<R::To>,
+        limit: usize,
+    ) -> Result<Walk<R::From>, Error>
+    where
+        P: Declares<R>,
+    {
+        self.before()?.neighbors_in::<R>(to, limit)
+    }
+
     /// Incoming neighbors under the same bound and opening authority.
     pub fn neighbors_in<R: WorthRelation>(
         &mut self,
@@ -77,10 +100,7 @@ impl<P, A> EditView<'_, P, A> {
         limit: usize,
     ) -> Result<Walk<E>, Error> {
         let kind = self.fields.core.lowered.relation(R::RELATION.name())?;
-        let walked =
-            self.fields
-                .tx
-                .adjacent((kind, direction), from, limit, self.fields.created)?;
+        let walked = self.fields.tx.adjacent((kind, direction), from, limit)?;
         let rows = walked
             .steps()
             .iter()

@@ -11,7 +11,7 @@ use worth_value::Value;
 
 use super::query::{disclosed, entity_ids};
 use super::{DisclosedFields, ReadView};
-use crate::indexes::{IndexSet, KeyProbe};
+use crate::indexes::{IndexSet, KeyProbe, Wanted};
 use crate::schema::IndexDecl;
 use crate::Error;
 
@@ -149,45 +149,5 @@ impl ReadView {
             let keys: BTreeSet<Vec<u8>> = keys.iter().filter_map(Value::ordered_key).collect();
             Ok(wanted.matches(&keys).then_some(()))
         })
-    }
-}
-
-/// A multikey probe in key bytes.
-enum Wanted {
-    All(Vec<Vec<u8>>),
-    Any(Vec<Vec<u8>>),
-    Range(Vec<u8>, Vec<u8>),
-    Nothing,
-}
-
-impl Wanted {
-    fn of(probe: KeyProbe<'_>) -> Self {
-        let bytes = |keys: &[Value]| {
-            keys.iter()
-                .map(Value::ordered_key)
-                .collect::<Option<Vec<_>>>()
-        };
-        match probe {
-            KeyProbe::Exact(key) => {
-                Value::ordered_key(key).map_or(Self::Nothing, |key| Self::All(vec![key]))
-            }
-            KeyProbe::All(keys) if !keys.is_empty() => bytes(keys).map_or(Self::Nothing, Self::All),
-            KeyProbe::All(_) => Self::Nothing,
-            KeyProbe::Any(keys) => Self::Any(keys.iter().filter_map(Value::ordered_key).collect()),
-            KeyProbe::Range(low, high) => match (Value::ordered_key(low), Value::ordered_key(high))
-            {
-                (Some(low), Some(high)) if low <= high => Self::Range(low, high),
-                _ => Self::Nothing,
-            },
-        }
-    }
-
-    fn matches(&self, keys: &BTreeSet<Vec<u8>>) -> bool {
-        match self {
-            Self::All(wanted) => wanted.iter().all(|key| keys.contains(key)),
-            Self::Any(wanted) => wanted.iter().any(|key| keys.contains(key)),
-            Self::Range(low, high) => keys.range(low.clone()..=high.clone()).next().is_some(),
-            Self::Nothing => false,
-        }
     }
 }

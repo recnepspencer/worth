@@ -89,7 +89,7 @@ pub struct Tx {
     pub(super) blobs: super::blobs::Attachments,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
-    created: u64,
+    pub(super) created: u64,
 }
 
 impl Tx {

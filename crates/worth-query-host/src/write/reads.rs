@@ -7,8 +7,6 @@
 //! as its formula evaluates over the cells it names as the attempt leaves
 //! them, each read as the writer may read it.
 
-use std::collections::BTreeSet;
-
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
@@ -84,7 +82,6 @@ impl<P, A> Draft<'_, P, A> {
         Ok(Fields {
             tx: self.tx.field_reader()?,
             core: self.core,
-            created: &self.log.created,
         })
     }
 
@@ -134,7 +131,6 @@ impl<P, A> Draft<'_, P, A> {
 pub(super) struct Fields<'a> {
     pub(super) tx: FieldReader<'a>,
     pub(super) core: &'a Core,
-    pub(super) created: &'a BTreeSet<EntityId>,
 }
 
 impl Fields<'_> {
@@ -180,19 +176,12 @@ impl Fields<'_> {
         (table, id): (TableId, EntityId),
         fields: &[usize],
     ) -> Result<Option<Vec<DisclosedOptional<Value>>>, Error> {
-        if !self.tx.exists(id)? {
-            return Ok(None);
-        }
         let layout = self.core.lowered.layout(table)?;
         let aspects = fields
             .iter()
             .map(|field| layout.aspect_of(*field))
             .collect::<Result<Vec<_>, _>>()?;
-        let allowed = if self.created.contains(&id) {
-            vec![true; fields.len()]
-        } else if let Some(mask) = self.tx.disclosed_aspects(id, &aspects)? {
-            mask
-        } else {
+        let Some(allowed) = self.tx.disclosed_aspects(id, &aspects)? else {
             return Ok(None);
         };
         let mut slots = Vec::with_capacity(fields.len());

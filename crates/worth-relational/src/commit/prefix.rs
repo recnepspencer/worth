@@ -1,7 +1,7 @@
 //! Feed only changed sources to the prefix's persistent index roots.
 //! Synthetic keys use the very same fixed-input producer as graph settlement.
 use super::FieldReader;
-use crate::indexes::{IndexProbe, IndexQuery, IndexSet, IndexedChange};
+use crate::indexes::{IndexImpact, IndexProbe, IndexQuery, IndexSet, IndexedChange};
 use crate::rows::{cell, Cell, Draft, RowKey};
 use crate::schema::{DerivedOutput, IndexDecl, Schema};
 use crate::Error;
@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 
 pub(super) struct PrefixReader<'a> {
+    pub(super) basis: &'a mut Draft,
     pub(super) base: &'a IndexSet,
     pub(super) current: &'a IndexSet,
     pub(super) probes: &'a mut Vec<IndexProbe>,
@@ -46,7 +47,7 @@ impl IndexSet {
         schema: &Schema,
         rows: &mut Draft,
         originals: &Originals,
-    ) -> Result<(), Error> {
+    ) -> Result<Vec<IndexImpact>, Error> {
         let mut affected = BTreeSet::new();
         for decl in schema.indexes() {
             if !matches!(
@@ -115,6 +116,7 @@ impl IndexSet {
             })
             .collect();
         changes.sort_by_key(|change| change.after.is_some());
-        self.apply(schema, &changes)
+        self.apply(schema, &changes)?;
+        self.impacts(schema, &changes)
     }
 }
