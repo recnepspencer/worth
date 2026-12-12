@@ -3,7 +3,7 @@
 //! of the small boxes beside it.
 
 use worth_id::EntityId;
-use worth_ptree::{Aabb, BoxSummary, GridKey, SpatialIndex};
+use worth_ptree::{Aabb, BoxSummary, GridKey, SpatialEdit, SpatialIndex};
 use worth_value::Value;
 
 use crate::pages::{PagedTreeStore, Pages};
@@ -13,6 +13,9 @@ pub(super) type GridStore = PagedTreeStore<GridKey<EntityId>, Aabb, BoxSummary>;
 
 /// The box an aspect's first six `Int` fields describe.
 pub(crate) fn aabb_of(fields: &[Value]) -> Result<Aabb, Error> {
+    let Some(fields) = fields.first_chunk::<6>() else {
+        return Err(Error::Schema("a spatial aspect needs six box corners"));
+    };
     let mut corners = [0i64; 6];
     for (corner, field) in corners.iter_mut().zip(fields) {
         let Value::Int(v) = field else {
@@ -36,18 +39,25 @@ impl GridIndex {
         Self(SpatialIndex::new(PagedTreeStore::over(pages)))
     }
 
-    pub(super) fn update(
+    pub(super) fn update<'a>(
         &mut self,
-        entity: EntityId,
-        before: Option<&[Value]>,
-        after: Option<&[Value]>,
+        changes: impl IntoIterator<Item = (EntityId, Option<&'a [Value]>, Option<&'a [Value]>)>,
     ) -> Result<(), Error> {
-        if let Some(fields) = before {
-            self.0 = self.0.remove(entity, &aabb_of(fields)?)?;
+        let mut edits = Vec::new();
+        for (entity, before, after) in changes {
+            let before = before.map(aabb_of).transpose()?;
+            let after = after.map(aabb_of).transpose()?;
+            if before == after {
+                continue;
+            }
+            if let Some(old) = before {
+                edits.push(SpatialEdit::Remove(entity, old));
+            }
+            if let Some(new) = after {
+                edits.push(SpatialEdit::Put(entity, new));
+            }
         }
-        if let Some(fields) = after {
-            self.0 = self.0.insert(entity, aabb_of(fields)?)?;
-        }
+        self.0 = self.0.edit_batch(edits)?;
         Ok(())
     }
 

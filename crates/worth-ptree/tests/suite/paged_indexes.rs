@@ -142,3 +142,61 @@ fn reopened_postings_count_and_list_each_terms_documents_after_edits() {
     }
     assert_shape(postings.tree());
 }
+
+#[test]
+fn batched_moves_keep_the_last_bounds_and_exact_summaries_after_reopen() {
+    use worth_ptree::{BoxSummary, Edit, IntervalEdit, IntervalSummary, SpatialEdit};
+
+    let intervals = IntervalIndex::new(PageStore::default())
+        .edit_batch([
+            IntervalEdit::Put(1u32, Interval::new(0i64, 100).unwrap()),
+            IntervalEdit::Remove(1, 0),
+            IntervalEdit::Put(1, Interval::new(5, 6).unwrap()),
+            IntervalEdit::Remove(1, 5),
+            IntervalEdit::Put(1, Interval::new(5, 20).unwrap()),
+            IntervalEdit::Put(2, Interval::new(-1, 50).unwrap()),
+            IntervalEdit::Remove(2, -1),
+        ])
+        .unwrap();
+    let intervals = IntervalIndex::from_tree(reopened(intervals.tree()));
+    assert_eq!(
+        intervals.tree().summary(),
+        IntervalSummary::new(1, Some(5), Some(20))
+    );
+    let mut hits = Vec::new();
+    intervals.stab(&20, |id, _, _| hits.push(*id)).unwrap();
+    assert_eq!(hits, [1]);
+
+    let far = aabb([4096; 3], [8192; 3]);
+    let first = aabb([0; 3], [5; 3]);
+    let last = aabb([8; 3], [15; 3]);
+    let boxes = SpatialIndex::new(PageStore::default())
+        .edit_batch([
+            SpatialEdit::Put(1u32, far),
+            SpatialEdit::Remove(1, far),
+            SpatialEdit::Put(1, first),
+            SpatialEdit::Remove(1, first),
+            SpatialEdit::Put(1, last),
+            SpatialEdit::Put(2, far),
+            SpatialEdit::Remove(2, far),
+        ])
+        .unwrap();
+    let boxes = SpatialIndex::from_tree(reopened(boxes.tree()));
+    assert_eq!(boxes.tree().summary(), BoxSummary::new(1, Some(last)));
+    hits.clear();
+    boxes.query(&last, |id, _| hits.push(*id)).unwrap();
+    assert_eq!(hits, [1]);
+
+    let postings = Postings::new(PageStore::default())
+        .edit_batch([
+            Edit::Put((3u64, 9), ()),
+            Edit::Put((3, 12), ()),
+            Edit::Remove((3, 9)),
+            Edit::Remove((3, 12)),
+            Edit::Put((3, 9), ()),
+        ])
+        .unwrap();
+    let postings = Postings::from_tree(reopened(postings.tree()));
+    assert_eq!(postings.documents(&3).unwrap(), [9]);
+    assert_eq!(postings.document_frequency(&3).unwrap(), 1);
+}

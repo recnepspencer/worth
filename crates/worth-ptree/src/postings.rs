@@ -49,7 +49,7 @@ where
         let edits = terms
             .into_iter()
             .map(|term| Edit::Put((term, document), ()));
-        self.tree.edit_batch(edits).map(Self::from_tree)
+        self.edit_batch(edits)
     }
 
     /// The postings without `document` holding each term, in one batch.
@@ -59,6 +59,15 @@ where
         terms: impl IntoIterator<Item = T>,
     ) -> Result<Self, N::Error> {
         let edits = terms.into_iter().map(|term| Edit::Remove((term, document)));
+        self.edit_batch(edits)
+    }
+
+    /// Apply additions and removals across documents in one descent.
+    /// The last edit for each (term, document) pair wins.
+    pub fn edit_batch(
+        &self,
+        edits: impl IntoIterator<Item = Edit<(T, u64), ()>>,
+    ) -> Result<Self, N::Error> {
         self.tree.edit_batch(edits).map(Self::from_tree)
     }
 

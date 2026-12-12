@@ -192,3 +192,74 @@ fn a_store_failure_refuses_the_call_and_leaves_the_corpus_unchanged() {
         "the refused edits left no trace"
     );
 }
+
+#[test]
+fn a_batch_on_cold_roots_preserves_scope_counts_and_rankings_even_after_a_failed_attempt() {
+    use worth_authz::{CorpusEdit, RowRef};
+    use worth_id::ScopeKey;
+    use worth_ptree::{Count, NodeBody, NodeStore};
+
+    let store = PageStore::default();
+    let mut batch = paged_corpus(&store).flush().expect("initial flush");
+    let mut sequential = heap_corpus();
+    let mut seed = Seed(0xb47c);
+    let mut edits = Vec::new();
+    let mut final_scopes = std::collections::BTreeMap::new();
+    for slot in (0..400).filter(|s| s % 37 != 0) {
+        let original = row(1 + slot % 4, slot);
+        final_scopes.insert(original.entity(), original.scope());
+    }
+    for _ in 0..300 {
+        let slot = seed.below(450);
+        let entity = row(1 + slot % 4, slot).entity();
+        if seed.below(4) == 0 {
+            edits.push(CorpusEdit::Remove(entity));
+            final_scopes.remove(&entity);
+            sequential.remove(entity).expect("remove");
+        } else {
+            let scope = ScopeKey::new(1 + seed.below(4));
+            let tokens =
+                (0..seed.below(10)).map(|_| WORDS[seed.below(WORDS.len() as u64) as usize]);
+            let doc = TextDocument::new(RowRef::new(entity, scope), tokens);
+            edits.push(CorpusEdit::Upsert(doc.clone()));
+            final_scopes.insert(entity, scope);
+            sequential.upsert(doc).expect("upsert");
+        }
+    }
+    // Refuse the last load, after other trees have already been edited.
+    let before = store.counts().loads;
+    batch
+        .clone()
+        .edit_batch(edits.clone())
+        .expect("measure loads");
+    store.fail_loads_after(store.counts().loads - before - 1);
+    assert_eq!(batch.edit_batch(edits.clone()), Err(Fault::Injected));
+    store.heal();
+    assert!(batch.roots().is_some(), "no edited root was installed");
+    batch.edit_batch(edits).expect("apply batch");
+    let roots = batch
+        .flush()
+        .expect("flush batch")
+        .roots()
+        .expect("cold roots");
+    let counts = <PageStore as NodeStore<ScopeKey, u64, Count>>::load(
+        &store,
+        roots.scopes().expect("populated scopes"),
+    )
+    .expect("load scopes");
+    let NodeBody::Leaf(scopes) = counts.body() else {
+        panic!("four scopes fit in one leaf")
+    };
+    let mut expected = std::collections::BTreeMap::new();
+    for &scope in final_scopes.values() {
+        *expected.entry(scope).or_insert(0u64) += 1;
+    }
+    assert_eq!(scopes, expected.into_iter().collect::<Vec<_>>());
+    let reopened =
+        ScopedCorpus::from_cold_roots(FieldPolicy::Open, store, roots).expect("reopen batch");
+    assert_eq!(reopened.len(), final_scopes.len());
+    assert_eq!(
+        rankings(|q, d, l| reopened.rank(q, d, l)),
+        rankings(|q, d, l| sequential.rank(q, d, l))
+    );
+}

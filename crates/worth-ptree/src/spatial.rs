@@ -2,6 +2,7 @@
 //! grid level and the Morton code of its cell there, so a giant face sits on
 //! its own level and never widens the bounds of the small boxes beside it.
 
+use crate::edit::Edit;
 use crate::error::Error;
 use crate::store::{HeapNodeStore, NodeStore};
 use crate::summary::Summary;
@@ -172,6 +173,13 @@ impl<Id> Summary<GridKey<Id>, Aabb> for BoxSummary {
     }
 }
 
+/// A validated spatial replacement or a removal identified by its old box.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SpatialEdit<Id> {
+    Put(Id, Aabb),
+    Remove(Id, Aabb),
+}
+
 /// Boxes by identity, found by overlap.
 #[derive(Clone, Debug)]
 pub struct SpatialIndex<Id, N = HeapNodeStore>
@@ -221,13 +229,24 @@ where
     /// The index with `id` placed at `aabb`. A box is removed by the same
     /// identity and box.
     pub fn insert(&self, id: Id, aabb: Aabb) -> Result<Self, N::Error> {
-        self.tree
-            .insert(Self::key(id, &aabb), aabb)
-            .map(Self::from_tree)
+        self.edit_batch([SpatialEdit::Put(id, aabb)])
     }
 
     pub fn remove(&self, id: Id, aabb: &Aabb) -> Result<Self, N::Error> {
-        self.tree.remove(&Self::key(id, aabb)).map(Self::from_tree)
+        self.edit_batch([SpatialEdit::Remove(id, *aabb)])
+    }
+
+    /// Apply in order. Remove the old box before placing a moved box so
+    /// the new bounds win even when both boxes occupy the same grid key.
+    pub fn edit_batch(
+        &self,
+        edits: impl IntoIterator<Item = SpatialEdit<Id>>,
+    ) -> Result<Self, N::Error> {
+        let edits = edits.into_iter().map(|edit| match edit {
+            SpatialEdit::Put(id, aabb) => Edit::Put(Self::key(id, &aabb), aabb),
+            SpatialEdit::Remove(id, aabb) => Edit::Remove(Self::key(id, &aabb)),
+        });
+        self.tree.edit_batch(edits).map(Self::from_tree)
     }
 
     /// The index with its unpersisted nodes persisted; see [`PTree::flush`].

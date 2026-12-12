@@ -7,7 +7,7 @@ mod ln;
 mod score;
 mod store;
 
-pub use corpus::ScopedCorpus;
+pub use corpus::{CorpusEdit, ScopedCorpus};
 pub use document::{CorpusEntry, CorpusStats, TextDocument};
 pub use score::RankedRow;
 pub use store::{CorpusRoots, CorpusStore, DocumentKey, PostingKey};

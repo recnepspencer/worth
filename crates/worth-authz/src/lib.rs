@@ -82,8 +82,8 @@ pub use governance::{
     QuorumProgress, RebacMergeGate, RuleId, WriteAdmission, WriteRequest,
 };
 pub use ranking::{
-    CorpusEntry, CorpusRoots, CorpusStats, CorpusStore, DocumentKey, PostingKey, RankedRow,
-    ScopedCorpus, TextDocument,
+    CorpusEdit, CorpusEntry, CorpusRoots, CorpusStats, CorpusStore, DocumentKey, PostingKey,
+    RankedRow, ScopedCorpus, TextDocument,
 };
 pub use reauth::{
     AuthChallenge, AuthChallengePolicy, AuthenticatedEvent, FreshAuthAdmission, FreshAuthDecision,

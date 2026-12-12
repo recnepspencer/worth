@@ -48,12 +48,12 @@ mod tree;
 
 pub use edit::Edit;
 pub use error::Error;
-pub use interval::{Interval, IntervalIndex, IntervalSummary};
+pub use interval::{Interval, IntervalEdit, IntervalIndex, IntervalSummary};
 pub use iter::Iter;
 pub use node::{Child, Link, Node, NodeBody};
 pub use postings::Postings;
 pub use query::RangeCursor;
-pub use spatial::{Aabb, BoxSummary, GridKey, SpatialIndex};
+pub use spatial::{Aabb, BoxSummary, GridKey, SpatialEdit, SpatialIndex};
 pub use store::{HeapNodeStore, HeapPage, NodeStore};
 pub use summary::{Count, CountAndMaxStamp, Stamped, Summary};
 pub use tree::{Eviction, PTree, ValueRef};
