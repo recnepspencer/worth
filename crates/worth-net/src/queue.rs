@@ -62,6 +62,13 @@ impl Queue {
         })?);
         Ok(())
     }
+    pub fn reply(&mut self, bytes: Vec<u8>) -> Result<(), Error> {
+        if self.control.is_some() {
+            return Err(Error::Busy);
+        }
+        self.control = Some(bytes);
+        Ok(())
+    }
     pub fn terminal(&mut self, frame: WorthFrame) -> Result<(), Error> {
         *self = Self {
             control: Some(wire::encode(&frame)?),

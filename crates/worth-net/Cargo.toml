@@ -18,11 +18,11 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 aws-lc-rs = "1"
 
 [dev-dependencies]
+worth-query-decl.workspace = true
 bank-program = { path = "../../packages/bank-program" }
 allocation-counter = "0.8"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 
-[target.'cfg(windows)'.dev-dependencies]
 memory-stats = "1.2"
 
 [lints]

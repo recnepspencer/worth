@@ -6,20 +6,16 @@ use super::{
 use std::num::NonZeroUsize;
 use worth_signal::{Delivery, DeliveryWindow, DirtySignal, Wakes};
 
+impl Listener {
+    pub(super) fn changes(capacity: NonZeroUsize) -> Self {
+        let mut window = DeliveryWindow::new(capacity);
+        let subscriber = window.subscribe();
+        Self::Changes(Box::new((window, subscriber)))
+    }
+}
+
 impl Interest {
-    pub(super) fn new(
-        capacity: NonZeroUsize,
-        range: Option<FieldRange>,
-        signal: Option<DirtySignal>,
-    ) -> Self {
-        let listener = match signal {
-            Some(signal) => Listener::Invalidations(signal),
-            None => {
-                let mut window = DeliveryWindow::new(capacity);
-                let subscriber = window.subscribe();
-                Listener::Changes(Box::new((window, subscriber)))
-            }
-        };
+    pub(super) fn new(range: Option<FieldRange>, listener: Listener) -> Self {
         Self {
             range,
             footprint: None,
@@ -35,6 +31,7 @@ impl Interest {
     // reach it even if a data publish has already consumed the dirty edge.
     pub(super) fn wake(&self) -> Option<Wakes> {
         match &self.listener {
+            Listener::Entry => None,
             Listener::Changes(stream) => stream.0.wake(stream.1).ok().filter(|w| !w.is_empty()),
             Listener::Invalidations(signal) => Some(signal.wake()),
         }
@@ -150,7 +147,10 @@ impl Subscription {
                 None,
                 Some(Posting::of(range, watch.posture)),
             );
-        let mut delivery = Interest::new(self.home.shared.config.live_capacity, range, None);
+        let mut delivery = Interest::new(
+            range,
+            Listener::changes(self.home.shared.config.live_capacity),
+        );
         delivery.footprint = Some(Box::default());
         watch.shared.insert(interest, Box::new(delivery));
         live.next = next;
@@ -169,6 +169,7 @@ impl Subscription {
         let displaced = self.with(|watch| {
             let interest = watch.interest(self.interest)?;
             match &mut interest.listener {
+                Listener::Entry => Err(Error::Poisoned),
                 Listener::Changes(stream) => {
                     let (window, subscriber) = stream.as_mut();
                     let held = window.wake(*subscriber)?;
@@ -199,7 +200,7 @@ impl Subscription {
         } = &mut *live;
         let watch = watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
         let routes = ranges.get_mut(&self.branch).ok_or(Error::Poisoned)?;
-        let state = self.home.observe_watch(self.branch, self.reader);
+        let state = self.home.observe_watch(self.branch, self.reader, false);
         let posture = authority.update(self.id, watch, state.ok());
         watch.repost(self.id, routes, posture);
         let adopted = watch.posture;
@@ -229,6 +230,7 @@ impl Drop for Subscription {
             watches.remove(&self.id);
         }
         if let Some(query) = &retired
+            && !matches!(query.listener, Listener::Entry)
             && let Some(routes) = live.ranges.get_mut(&self.branch)
         {
             routes.replace(

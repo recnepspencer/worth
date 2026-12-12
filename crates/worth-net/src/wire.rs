@@ -1,6 +1,8 @@
 //! A two-byte big-endian length includes the WorthBin version and tag.
 //! The prefix and payload fit in one TLS application record.
+pub(crate) mod report;
 use crate::{Error, ProjectionValue};
+use report::Packet;
 use std::io::{self, Write};
 use worth_http::RecordLayer;
 pub type WorthFrame = worth_http::BinaryFrame<ProjectionValue>;
@@ -16,25 +18,28 @@ pub(crate) fn encode(frame: &WorthFrame) -> Result<Vec<u8>, Error> {
 #[derive(Default)]
 pub(crate) struct Decoder(Vec<u8>);
 impl Decoder {
-    pub fn feed(&mut self, input: &[u8]) -> Result<Vec<WorthFrame>, Error> {
+    pub fn feed(&mut self, input: &[u8]) -> Result<Vec<Packet>, Error> {
         let mut frames = Vec::new();
         let mut rest = input;
         while !rest.is_empty() {
-            let size = match self.0.as_slice() {
-                [a, b, ..] => {
-                    let len = usize::from(u16::from_be_bytes([*a, *b]));
-                    if !(2..=MAX_FRAME_BYTES - 2).contains(&len) {
-                        return Err(Error::Invalid);
-                    }
-                    len + 2
-                }
-                _ => 2,
+            if self.0.len() < 2 {
+                let (prefix, tail) = rest.split_at(rest.len().min(2 - self.0.len()));
+                self.0.extend_from_slice(prefix);
+                rest = tail;
+            }
+            let Some((prefix, _)) = self.0.split_first_chunk::<2>() else {
+                break;
             };
+            let len = usize::from(u16::from_be_bytes(*prefix));
+            if !(2..=MAX_FRAME_BYTES - 2).contains(&len) {
+                return Err(Error::Invalid);
+            }
+            let size = len + 2;
             let (part, tail) = rest.split_at(rest.len().min(size - self.0.len()));
             self.0.extend_from_slice(part);
             rest = tail;
-            if size > 2 && self.0.len() == size {
-                frames.push(WorthBin::decode(self.0.get(2..).ok_or(Error::Invalid)?)?);
+            if self.0.len() == size {
+                frames.push(Packet::decode(self.0.get(2..).ok_or(Error::Invalid)?)?);
                 self.0.clear();
             }
         }

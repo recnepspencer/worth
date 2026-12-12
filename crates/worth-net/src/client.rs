@@ -1,12 +1,14 @@
 use crate::{
     lease::{self, Lease},
     tls::ALPN,
-    wire, Error, Identity, ProjectionStream, ProjectionValue, WorthFrame, LIVE, MAX_FRAME_BYTES,
+    wire,
+    wire::report::{self, Packet},
+    Error, Identity, ProjectionStream, ProjectionValue, WorthFrame, LIVE, MAX_FRAME_BYTES,
 };
 use rustls::{client::UnbufferedClientConnection, pki_types::ServerName};
 use std::{collections::VecDeque, io::Write, marker::PhantomData};
 use worth_http::{Declares, RecordLayer, WorthQuery};
-use worth_query_host::Timestamp;
+use worth_query_host::{ReportStatus, Timestamp, WorthObservedChannel};
 
 /// Single-step client. Drive again on a writable edge while wants_write
 /// is set, and at lease_deadline even if the transport has gone silent.
@@ -18,6 +20,9 @@ pub struct WorthNetClient<P> {
     verifier: Vec<u8>,
     audience: Option<[u8; 32]>,
     lease: Option<Lease>,
+    channel: Option<&'static str>,
+    pending_report: Option<u64>,
+    receipt: Option<(u64, ReportStatus)>,
     closed: bool,
     program: PhantomData<fn() -> P>,
 }
@@ -36,6 +41,9 @@ impl<P> WorthNetClient<P> {
             verifier,
             audience: None,
             lease: None,
+            channel: None,
+            pending_report: None,
+            receipt: None,
             closed: false,
             decoder: wire::Decoder::default(),
             outgoing: VecDeque::new(),
@@ -72,12 +80,56 @@ impl<P> WorthNetClient<P> {
         if self.closed {
             return Err(Error::Draining);
         }
+        if self.channel.is_some() && !matches!(frame, WorthFrame::Unsubscribe) {
+            return Err(Error::Invalid);
+        }
         if self.outgoing.len() >= 8 {
             return Err(Error::Busy);
         }
         self.outgoing.push_back(wire::encode(&frame)?);
         Ok(())
     }
+    /// Open one authenticated report stream. Drive step until UpToDate
+    /// verifies the signed lease. Reconnect before its absolute deadline.
+    pub fn enroll<C: WorthObservedChannel>(&mut self) -> Result<(), Error>
+    where
+        P: Declares<C>,
+    {
+        if self.closed || self.audience.is_some() || !self.outgoing.is_empty() {
+            return Err(Error::Busy);
+        }
+        self.outgoing.push_back(report::enroll(C::NAME)?);
+        self.channel = Some(C::NAME);
+        self.audience = Some(report::audience(&self.cert, C::NAME));
+        Ok(())
+    }
+
+    /// Queue a heartbeat. Consume its receipt before sending the next one.
+    pub fn report<C: WorthObservedChannel>(&mut self, sequence: u64, value: &C) -> Result<(), Error>
+    where
+        P: Declares<C>,
+    {
+        if sequence == 0 || self.channel != Some(C::NAME) {
+            return Err(Error::Invalid);
+        }
+        if self.lease.is_none()
+            || self.pending_report.is_some()
+            || self.receipt.is_some()
+            || !self.outgoing.is_empty()
+        {
+            return Err(Error::Busy);
+        }
+        let bytes = value.encode_report().map_err(|_| Error::Invalid)?;
+        self.outgoing
+            .push_back(report::report(C::NAME, sequence, &bytes)?);
+        self.pending_report = Some(sequence);
+        Ok(())
+    }
+
+    pub fn take_report_status(&mut self) -> Option<(u64, ReportStatus)> {
+        self.receipt.take()
+    }
+
     pub fn subscribe<Q: WorthQuery>(
         &mut self,
         stream: ProjectionStream<Q>,
@@ -118,10 +170,18 @@ impl<P> WorthNetClient<P> {
     }
     fn withdraw(&mut self) {
         self.lease = None;
+        self.pending_report = None;
+        self.receipt = None;
         self.closed = true;
         self.outgoing.clear();
     }
     fn observe(&mut self, frame: &WorthFrame, now: i64) -> Result<(), Error> {
+        if self.channel.is_some()
+            && !matches!(frame, WorthFrame::Withdraw | WorthFrame::Revoked)
+            && !(self.lease.is_none() && matches!(frame, WorthFrame::UpToDate { .. }))
+        {
+            return Err(Error::Invalid);
+        }
         match frame {
             WorthFrame::Delta { cursor, .. }
             | WorthFrame::Reset { cursor, .. }
@@ -192,8 +252,19 @@ impl<P> WorthNetClient<P> {
                 if self.closed {
                     return Err(Error::Invalid);
                 }
-                self.observe(&frame, now)?;
-                frames.push(frame);
+                match frame {
+                    Packet::Frame(frame) => {
+                        self.observe(&frame, now)?;
+                        frames.push(frame);
+                    }
+                    Packet::Receipt(seq, status) if self.pending_report == Some(seq) => {
+                        self.pending_report = None;
+                        self.receipt = Some((seq, status));
+                    }
+                    Packet::Receipt(..) | Packet::Enroll(_) | Packet::Report(..) => {
+                        return Err(Error::Invalid)
+                    }
+                }
             }
             if tail.is_empty() {
                 break;

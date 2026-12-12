@@ -131,11 +131,19 @@ impl Home {
         let mut recheck = |id, watch: &mut Watch| {
             live.posture_checks = live.posture_checks.saturating_add(1);
             let audience = at.map(|at| watch.reader.on(watch.branch, at));
+            if watch.entry_only() {
+                if change.authority {
+                    live.authority
+                        .recheck_entry(id, watch, after, &self.shared.schema, audience);
+                }
+                return;
+            }
             let posture = |root: &DbRoot| {
                 let head = root.head(watch.branch).ok()?;
                 posture_of(root, policy, audience?, &head).ok()
             };
-            let state = audience.and_then(|a| super::authority::observe(after, policy, a).ok());
+            let state = audience
+                .and_then(|a| super::authority::observe(after, &self.shared.schema, a, false).ok());
             let unseen = !change.authority
                 && touched.branch == Some(watch.branch)
                 && posture(before) == Some(watch.posture)
