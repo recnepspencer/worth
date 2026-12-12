@@ -236,3 +236,76 @@ fn totals_inside_the_cluster_they_sum_settle_in_one_pass_and_hydrate_cold() {
     assert_eq!(edited.derived().evaluated, 2, "{:?}", edited.derived());
     assert_eq!(shown(&home, total, GRAND), 1475);
 }
+
+/// A later edit that moves only a total does not stand between a merge
+/// and its undo: undo compares the fields the merge wrote, and the total
+/// is recomputed from what the revert leaves.
+#[test]
+fn a_total_moved_after_the_merge_does_not_block_its_undo() {
+    use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, Rights};
+    use worth_relational::{
+        no_note, DurabilityPolicy, ForkPlan, ForkProtection, MergeOptions, Reader, Resolutions,
+    };
+
+    let home = open(&RamDisk::new(), sheet(), &clock());
+    let actor = super::fixture::principal(3);
+    super::fixture::admit(
+        &home,
+        actor,
+        SCOPE,
+        &[Ability::Read, Ability::Write, Ability::Merge],
+    );
+    let ((total, merged_cell, later_cell), _) = home
+        .act(MAIN, |tx| {
+            tx.grant(&Grant::allow(
+                super::fixture::principal(7),
+                actor,
+                Rights::of(&[Ability::Read, Ability::Fork, Ability::Merge]),
+                GrantTarget::Branch(MAIN),
+            ))?;
+            let merged_cell = CELLS.create(tx, SHEET, SCOPE)?;
+            let later_cell = CELLS.create(tx, SHEET, SCOPE)?;
+            tx.put(merged_cell, VALUE, int(1))?;
+            tx.put(later_cell, VALUE, int(2))?;
+            Ok((TOTALLED.create(tx, SHEET, SCOPE)?, merged_cell, later_cell))
+        })
+        .unwrap();
+    let durable = DurabilityPolicy::PowerLossDurable;
+    let source = home.fork(MAIN, durable, no_note).unwrap();
+    home.act(source, |tx| tx.put(merged_cell, VALUE, int(10)))
+        .unwrap();
+    home.act(MAIN, |tx| tx.put(later_cell, LABEL, int(1)))
+        .unwrap();
+    let options = MergeOptions::default();
+    let receipt = home.merge_branch(MAIN, source, &options, None).unwrap();
+    let merged = receipt.commit().unwrap();
+    assert_eq!(shown(&home, total, SUM), 12);
+    home.act(MAIN, |tx| tx.put(later_cell, VALUE, int(20)))
+        .unwrap();
+    assert_eq!(shown(&home, total, SUM), 30);
+
+    let reader = Reader::new(actor);
+    let fork = ForkPlan {
+        by: Some(actor),
+        protection: ForkProtection::UndoMerge(BranchProtection::open(), reader, merged),
+        ..durable.into()
+    };
+    let proposal = home.fork(MAIN, fork, no_note).unwrap();
+    home.prepare_revert(proposal, MAIN, merged, reader, |_| {
+        Ok::<_, worth_relational::Error>(())
+    })
+    .unwrap();
+    let review = home
+        .preview_merge(MAIN, proposal, &Resolutions::new())
+        .unwrap();
+    home.undo_merge(
+        (MAIN, proposal),
+        merged,
+        reader,
+        &Resolutions::new(),
+        review.digest,
+    )
+    .unwrap();
+    assert_eq!(shown(&home, total, SUM), 21);
+    assert_eq!(shown(&home, total, GRAND), 21);
+}

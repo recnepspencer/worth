@@ -191,7 +191,7 @@ fn an_edit_against_a_delete_resolves_toward_either_side() {
 #[test]
 fn undo_merge_refuses_a_newer_equal_label_without_losing_a_sibling_edit_or_taking_the_name() {
     for sibling in [true, false] {
-        let (_home, teller, north) = opened();
+        let (home, teller, north) = opened();
         let (fork, _) = diverge(
             &teller,
             |w| {
@@ -211,7 +211,12 @@ fn undo_merge_refuses_a_newer_equal_label_without_losing_a_sibling_edit_or_takin
             .unwrap();
         relabel(&teller, north, "12");
         relabel(&teller, north, "11");
+        // The merge law sees the newer write before any fork, so the
+        // refusal touches nothing on disk.
+        let before = home.media_counters();
         assert!(b.prepare_undo_merge(merged, "rollback").is_err());
+        let written = home.media_counters().since(&before);
+        assert_eq!((written.writes, written.syncs()), (0, 0), "{written:?}");
         assert!(b.lookup("rollback").is_err());
         b.create("rollback").unwrap();
     }
