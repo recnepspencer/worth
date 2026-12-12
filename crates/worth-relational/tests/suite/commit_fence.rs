@@ -3,7 +3,7 @@
 
 use worth_authz::{Ability, GrantTarget};
 use worth_id::SchemaAspectId;
-use worth_relational::{no_note, CommitOutcome, ConflictReason, DurabilityPolicy, Error, MAIN};
+use worth_relational::{CommitOutcome, ConflictReason, DurabilityPolicy, Error, ForkNote, MAIN};
 use worth_value::Value;
 
 use super::fixture::{
@@ -82,7 +82,7 @@ fn commits_on_different_branches_never_conflict() {
     let home = home();
     let node = labelled(&home, "shared", 1);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let mut on_main = home.begin(MAIN, None).unwrap();
     let mut on_fork = home.begin(fork, None).unwrap();

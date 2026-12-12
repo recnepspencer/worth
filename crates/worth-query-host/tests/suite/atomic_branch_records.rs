@@ -116,3 +116,42 @@ fn a_branch_forbidding_branching_from_it_still_keeps_its_undo_history() {
     );
     editor.history().redo().unwrap();
 }
+
+#[test]
+fn undo_keeps_its_unknown_outcome_and_the_line_that_protects_the_future() {
+    for op in [MediaOp::Sync, MediaOp::AtomicReplace] {
+        let disk = RamDisk::new();
+        let (editor, head) = {
+            let home = open_on(RamMedia::new(&disk), config());
+            let editor = principal(&home, "editor", OWNER);
+            let session = home.session(editor).unwrap();
+            session
+                .act::<Edit, _>(Run::Fresh, editor, None, |w| w.insert(part("bolt", 1, 1)))
+                .and_then(Acted::executed)
+                .unwrap();
+            (editor, session.pin().unwrap().commit())
+        };
+        let opening = open_on(RamMedia::new(&disk), config()).media_counters();
+        let before = if op == MediaOp::Sync {
+            opening.file_syncs()
+        } else {
+            opening.atomic_replaces
+        };
+        // The first record keeps the future. Interrupt the head movement itself.
+        let plan = FaultPlan::crash_at(op, before + 2, FaultEffect::CrashBefore);
+        {
+            let home = open_on(RamMedia::with_faults(&disk, plan), config());
+            let error = home.session(editor).unwrap().history().undo().unwrap_err();
+            assert!(
+                matches!(&error, worth_query_host::Error::Relational(e)
+                if matches!(**e, worth_relational::Error::OutcomeUnknown(_))),
+                "{op:?}: {error:?}"
+            );
+        }
+        assert_eq!(disk.crashes(), 1);
+        let home = open_on(RamMedia::new(&disk), config());
+        let session = home.session(editor).unwrap();
+        assert_eq!(session.history().lines().unwrap().len(), 1);
+        assert_eq!(session.pin().unwrap().commit() == head, op == MediaOp::Sync);
+    }
+}

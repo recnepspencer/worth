@@ -50,7 +50,8 @@ impl Core {
         (kind, actor): (crate::diagnostics::TransactionKind, EntityId),
         branch: BranchId,
         receipt: &worth_relational::Receipt,
-    ) -> Result<(), Error> {
+    ) {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
         let event = crate::diagnostics::TransactionEvent {
             kind,
             branch,
@@ -58,10 +59,15 @@ impl Core {
             actor: Some(actor),
             lsn: receipt.lsn(),
         };
-        self.transactions.lock()?.publish(event);
+        // Neither a poisoned diagnostics lock nor a subscriber unwind
+        // can revoke a receipt. Give each feed its own delivery attempt.
+        drop(catch_unwind(AssertUnwindSafe(|| {
+            if let Ok(mut log) = self.transactions.lock() {
+                log.publish(event);
+            }
+        })));
         if receipt.changed() {
-            self.due.notify();
+            drop(catch_unwind(AssertUnwindSafe(|| self.due.notify())));
         }
-        Ok(())
     }
 }

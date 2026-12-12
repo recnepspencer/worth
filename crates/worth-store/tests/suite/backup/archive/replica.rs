@@ -109,7 +109,9 @@ fn replica_cursor_does_not_prevent_checkpoint_retirement() {
         Err(Error::OutsideCoverage)
     ));
     append(&store, 2);
-    assert!(store.archive_status().unwrap().is_none());
+    assert!(Store::archive_status(store.archive_control())
+        .unwrap()
+        .is_none());
 }
 
 #[test]

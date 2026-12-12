@@ -131,6 +131,11 @@ impl Crash {
 
 /// Whether `error` is the media crashing (or the home it poisoned).
 fn is_crash(error: &Error) -> bool {
+    // Result-only calls wrap a crash after assignment. Uncertainty alone
+    // is not evidence that the injected media fault fired.
+    if let Error::OutcomeUnknown(cause) = error {
+        return is_crash(cause);
+    }
     matches!(error, Error::Store(StoreError::Crashed) | Error::Poisoned)
 }
 

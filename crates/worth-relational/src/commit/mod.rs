@@ -53,7 +53,7 @@ pub(crate) use record::{sharing_fields, sharing_of, Advance, DeclarationBinding,
 pub(crate) use relation::moves_relation;
 pub(crate) use root::DbRoot;
 pub use root::MAIN;
-pub(crate) use seal::{seal, Advancing};
+pub(crate) use seal::{seal, Advancing, Prepared};
 pub(crate) use settle::settle_unsealed;
 pub(crate) use splice::{resplice, splice, Staged, Step};
 pub(crate) use stage::{lanes_of, stage};
@@ -61,4 +61,4 @@ pub(crate) use stages::check_preview_changes;
 pub use stages::CommitStage;
 pub use tx::Tx;
 pub use tx_delegated::DelegatedChange;
-pub(crate) use tx_home::record_key;
+pub(crate) use tx_home::{record_id, record_key};

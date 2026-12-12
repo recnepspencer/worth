@@ -1,6 +1,6 @@
 //! One checkpoint, a deleted branch retained by a tag, a durable suffix,
 //! and an unfinished upload sharing its only chunk with a committed object.
-use worth_relational::{no_note, DurabilityPolicy, Error, Home, MAIN};
+use worth_relational::{DurabilityPolicy, ForkNote, Home, MAIN};
 use worth_store::{
     FaultEffect::{CrashAfter, CrashBefore},
     FaultPlan, Media, MediaOp, RamDisk, RamMedia, ReclaimLimits, SyncStrength,
@@ -16,15 +16,15 @@ fn interrupted_repairs_and_collection_respect_each_retained_root() {
     let clock = clock();
     let home = open(&disk, schema(), &clock);
     let branch = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let shared = vec![71; 65536];
-    let blobs = home.store().blobs();
+    let blobs = home.blobs();
     let tagged = blobs.put(&shared).unwrap();
     let (_, head) = insert_blob(&home, branch, tagged);
     let tag = principal(14);
     home.tag_frontier_expected(tag, None, head).unwrap();
-    home.delete_branch::<Error>(branch, None, |_| Ok(()))
+    home.delete_branch(branch, None, worth_relational::DeleteNote::None)
         .unwrap();
     let mut staged = blobs.writer().unwrap();
     staged.push(&shared).unwrap();
@@ -69,7 +69,7 @@ fn interrupted_repairs_and_collection_respect_each_retained_root() {
             home.home_records().unwrap().get(key).unwrap(),
             Some(vec![reference(suffix)])
         );
-        let blobs = home.store().blobs();
+        let blobs = home.blobs();
         assert!(blobs.staged_leases().is_empty());
         assert!(matches!(
             blobs.resume(lease),
@@ -91,16 +91,16 @@ fn interrupted_repairs_and_collection_respect_each_retained_root() {
     home.act(MAIN, |tx| tx.delete_record(key)).unwrap();
     assert_eq!(sweep(&home), 0);
     assert_eq!(pin.get(key).unwrap(), Some(vec![reference(suffix)]));
-    assert_eq!(home.store().blobs().read_all(suffix).unwrap(), b"s");
+    assert_eq!(home.blobs().read_all(suffix).unwrap(), b"s");
     drop(pin);
     assert_eq!(sweep(&home), 1);
-    assert!(!home.store().blobs().contains(suffix).unwrap());
-    assert_eq!(home.store().blobs().read_all(tagged).unwrap(), shared);
+    assert!(!home.blobs().contains(suffix).unwrap());
+    assert_eq!(home.blobs().read_all(tagged).unwrap(), shared);
     home.tag_frontier_expected(tag, Some(head), home.branch(MAIN).unwrap().head())
         .unwrap();
     assert_eq!(sweep(&home), 1);
     drop(home);
     disk.crash();
     let (home, _) = reopen(FaultPlan::none());
-    assert!(home.store().blobs().blob_ids().is_empty());
+    assert!(home.blobs().blob_ids().is_empty());
 }

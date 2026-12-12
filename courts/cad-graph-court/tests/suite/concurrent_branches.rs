@@ -13,7 +13,7 @@ use std::{fs, thread};
 
 use cad_graph_court::{clock, config, reader, SCOPE};
 use worth_id::{BranchId, EntityId};
-use worth_relational::{no_note, CommitOutcome, DurabilityPolicy, Home, MAIN};
+use worth_relational::{CommitOutcome, DurabilityPolicy, ForkNote, Home, MAIN};
 use worth_store::FsMedia;
 use worth_value::{Clock, SystemClock};
 
@@ -56,7 +56,7 @@ fn home(threads: usize) -> (Home, Vec<(BranchId, EntityId)>) {
     let lanes = cells
         .into_iter()
         .map(|cell| {
-            let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note);
+            let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None);
             (fork.unwrap(), cell)
         })
         .collect();
@@ -66,7 +66,7 @@ fn home(threads: usize) -> (Home, Vec<(BranchId, EntityId)>) {
 fn run(threads: usize) -> Run {
     let (home, lanes) = home(threads);
     let monotonic = SystemClock::new();
-    let before = home.store().media_counters();
+    let before = home.media_counters();
     let barrier = Barrier::new(threads);
     let latencies = Mutex::new(Vec::with_capacity(threads * COMMITS));
     let started = monotonic.monotonic();
@@ -99,7 +99,7 @@ fn run(threads: usize) -> Run {
         workers.into_iter().map(|w| w.join().unwrap()).sum()
     });
     let elapsed = monotonic.monotonic().saturating_duration_since(started);
-    let syncs = home.store().media_counters().since(&before).full_syncs;
+    let syncs = home.media_counters().since(&before).full_syncs;
     for &(branch, cell) in &lanes {
         let mut tx = home.begin(branch, None).unwrap();
         assert_eq!(tx.get(cell, VALUE).unwrap(), Some(int(COMMITS as i64)));

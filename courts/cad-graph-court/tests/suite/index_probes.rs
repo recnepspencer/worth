@@ -252,7 +252,7 @@ fn an_interval_index_answers_stabbing_points_across_a_cold_reopen() {
 }
 
 fn blob(home: &Home, bytes: &[u8]) -> Value {
-    let id = home.store().blobs().put(bytes).unwrap();
+    let id = home.blobs().put(bytes).unwrap();
     Value::blob(BlobRef::new(
         Sha256::digest(bytes).into(),
         id.to_bytes(),

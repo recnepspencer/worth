@@ -7,7 +7,7 @@ use worth_authz::{Grant, GrantTarget, Rights};
 use worth_id::SchemaAspectId;
 use worth_relational::InvariantDecl;
 use worth_relational::{
-    no_note, CommitOutcome, DurabilityPolicy, IndexDecl, MergeOptions, Resolutions,
+    CommitOutcome, DurabilityPolicy, ForkNote, IndexDecl, MergeOptions, Resolutions,
 };
 
 fn rule() -> InvariantDecl {
@@ -163,7 +163,7 @@ fn stage_boundary_rejects_the_first_overdraft_but_allows_repair_inside_it() {
 fn replay_adoption_and_reverting_spent_credit_check_the_target() {
     let (home, owner, [credit, left, right]) = seeded(&RamDisk::new());
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let debit = home
         .act(fork, |tx| price(tx, right, -60))
@@ -193,7 +193,7 @@ fn replay_adoption_and_reverting_spent_credit_check_the_target() {
 fn reapplying_an_undone_merge_rechecks_the_depleted_parent() {
     let (home, owner, [_, left, right]) = seeded(&RamDisk::new());
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(fork, |tx| price(tx, right, -60)).unwrap();
     home.act(MAIN, |tx| price(tx, left, -40)).unwrap();
@@ -270,7 +270,7 @@ fn fast_forward_requires_coverage_of_the_selected_source() {
     })
     .unwrap();
     let fork = old
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let hold = old.act(fork, |tx| insert(tx, owner, 7, -5)).unwrap().0;
     drop(old);
@@ -327,7 +327,7 @@ fn causal_impact_names_the_rule_on_its_sources_only() {
 fn equal_total_does_not_preserve_a_reviewed_source_head() {
     let (home, owner, [credit, left, right]) = seeded(&RamDisk::new());
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(fork, |tx| price(tx, right, -40)).unwrap();
     home.act(MAIN, |tx| price(tx, left, -60)).unwrap();

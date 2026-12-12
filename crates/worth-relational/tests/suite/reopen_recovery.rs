@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use worth_authz::FieldPolicy;
 use worth_id::SchemaAspectId;
-use worth_relational::{no_note, AspectDecl, DurabilityPolicy, Error, Schema, MAIN};
+use worth_relational::{AspectDecl, DurabilityPolicy, Error, ForkNote, Schema, MAIN};
 use worth_store::RamDisk;
 use worth_value::{DecodeBudget, Value};
 
@@ -105,7 +105,7 @@ fn replay_lands_an_adoption_after_checkpoint_and_keeps_ordinary_speculative_fork
     let (disk, clock) = (RamDisk::new(), clock());
     let home = open(&disk, schema(), &clock);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
     let abandoned = home.begin_gesture(fork).unwrap();
     let adopted = home.begin_gesture(MAIN).unwrap();
@@ -132,7 +132,7 @@ fn every_open_runs_as_a_newer_incarnation_and_epoch() {
         worth_relational::Home::open(worth_store::RamMedia::new(&disk), schema(), config.clone())
             .unwrap();
     first
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     drop(first);
     let (_, two) =
@@ -187,7 +187,7 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     use super::effect_ledger::intent;
     use super::fixture::{admit, config, principal};
     use worth_authz::{Ability, GrantTarget};
-    use worth_relational::{no_record, EffectState, KeyedOutcome, KeyedRun};
+    use worth_relational::{EffectState, KeyedOutcome, KeyedRun};
 
     let (disk, clock) = (RamDisk::new(), clock());
     let home = open(&disk, schema(), &clock);
@@ -222,7 +222,7 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     // frame, has to clear it.
     home.act(MAIN, |tx| tx.put_record(principal(5), vec![Value::Int(5)]))
         .unwrap();
-    let end = home.store().last_lsn().get();
+    let end = home.last_lsn().get();
     drop(home);
     disk.crash();
     let home = interrupt_incarnations(&disk, config(&clock), (end - cut) as usize);
@@ -247,7 +247,7 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     let next = home.begin_gesture(MAIN).unwrap();
     home.act(next, |tx| Ok(label(tx, "next", 4))).unwrap();
     home.adopt_gesture(next, None, None).unwrap();
-    home.close(no_record).unwrap();
+    home.close().unwrap();
 }
 
 fn interrupt_incarnations(

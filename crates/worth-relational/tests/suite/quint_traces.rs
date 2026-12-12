@@ -13,8 +13,8 @@ mod incarnation_wire;
 
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    no_note, CommitOutcome, ConflictReason, Dispatch, DriverOutcome, DurabilityPolicy,
-    EffectDriver, EffectIntent, EffectPayload, EffectState, Error, Home, MergeOptions, Probe,
+    CommitOutcome, ConflictReason, Dispatch, DriverOutcome, DurabilityPolicy, EffectDriver,
+    EffectIntent, EffectPayload, EffectState, Error, ForkNote, Home, MergeOptions, Probe,
     ReconcileOutcome, Tx, MAIN,
 };
 use worth_value::{InlineBytes, Value};
@@ -155,7 +155,7 @@ impl Git {
             "fork" => {
                 self.fork = Some(
                     self.home
-                        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+                        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
                         .unwrap(),
                 );
                 "ok"
@@ -357,7 +357,7 @@ fn gesture_recovery_preserves_the_durable_heads_across_repeated_crashes() {
     };
     observe(&home, "open", None);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     observe(&home, "fork", Some(fork));
     for flush in ["commit", "checkpoint"] {

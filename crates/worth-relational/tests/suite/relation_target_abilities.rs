@@ -9,7 +9,7 @@ use worth_authz::{
 };
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_relational::{
-    no_note, AspectDecl, DurabilityPolicy, Error, Home, MergeOptions, NameSpec, NamingBatch,
+    AspectDecl, DurabilityPolicy, Error, ForkNote, Home, MergeOptions, NameSpec, NamingBatch,
     NamingScheme, OfRelation, RelationDecl, RelationEdge, ReplayAs, Schema, MAIN,
 };
 use worth_store::RamDisk;
@@ -57,7 +57,7 @@ fn merger(home: &Home, scope: ScopeKey) {
 }
 
 fn fork(home: &Home) -> BranchId {
-    home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+    home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap()
 }
 

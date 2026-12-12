@@ -176,7 +176,7 @@ impl Home {
     /// Watch creation, polling and delivery all read the published root
     /// under the live lock. Install an authority-changing root and its
     /// decisions in that same critical section. No callback runs here.
-    pub(super) fn install(&self, next: Publication, wakes: &mut PostureWakes) -> Result<(), Error> {
+    pub(super) fn install(&self, next: Publication, wakes: &mut Vec<Wakes>) -> Result<(), Error> {
         let mut live = if next.transitions.is_empty() {
             None
         } else {
@@ -186,9 +186,9 @@ impl Home {
             for transition in &next.transitions {
                 if transition.change.is_some() && transition.staged.forked_branch().is_none() {
                     let touched = Touched::of(&self.shared.schema, &transition.staged);
-                    self.live_postures_moved(live, transition, &touched, &mut wakes.0);
+                    self.live_postures_moved(live, transition, &touched, wakes);
                 }
-                self.notify_live(live, transition, &mut wakes.0);
+                self.notify_live(live, transition, wakes);
             }
         }
         {
@@ -204,7 +204,7 @@ impl Home {
             if state.watching != 0 {
                 for transition in next.transitions {
                     if let Some(change) = transition.change {
-                        wakes.0.push(state.window.publish(change));
+                        wakes.push(state.window.publish(change));
                     }
                 }
             }
@@ -213,20 +213,15 @@ impl Home {
     }
 }
 
-#[derive(Default)]
-pub(super) struct PostureWakes(pub(super) Vec<Wakes>);
-
-impl PostureWakes {
-    pub(super) fn notify(self) {
-        // Each delivery already consumed its one-shot arm. Visit every
-        // live callback and window before propagating the first panic.
-        let mut result = Ok(());
-        for wakes in self.0 {
-            result = result.and(catch_unwind(AssertUnwindSafe(|| wakes.notify())));
-        }
-        if let Err(failure) = result {
-            resume_unwind(failure);
-        }
+pub(super) fn notify_all(deliveries: Vec<Wakes>) {
+    // Each delivery already consumed its one-shot arm. Visit every
+    // live callback and window before propagating the first panic.
+    let mut result = Ok(());
+    for wakes in deliveries {
+        result = result.and(catch_unwind(AssertUnwindSafe(|| wakes.notify())));
+    }
+    if let Err(failure) = result {
+        resume_unwind(failure);
     }
 }
 

@@ -300,7 +300,7 @@ fn a_claim_left_in_flight_by_a_killed_process_is_reconciled_not_resent() {
     assert!(provider.sent.lock().unwrap().is_empty());
     assert_eq!(
         *provider.reconciled.lock().unwrap(),
-        [intent().key(home.store().home())]
+        [intent().key(home.home_id())]
     );
     assert_eq!(home.effect(effect).unwrap().state(), EffectState::Completed);
 }

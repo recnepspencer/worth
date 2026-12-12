@@ -4,7 +4,7 @@
 use worth_authz::Ability;
 use worth_id::{BranchId, CommitId, EntityId, ScopeKey};
 use worth_relational::{
-    no_note, ConflictKind, DurabilityPolicy, EntityName, Error, Home, LineageOp, MergeOptions,
+    ConflictKind, DurabilityPolicy, EntityName, Error, ForkNote, Home, LineageOp, MergeOptions,
     MergePosture, NameInput, NameSelection, NameSpec, NamingBatch, Resolutions, ResolvedName, MAIN,
 };
 
@@ -22,7 +22,7 @@ fn named(home: &Home, occurrence: &[u8]) -> (EntityId, EntityName) {
 fn ahead(home: &Home) -> BranchId {
     admit(home, principal(1), SCOPE, &[Ability::Read]);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     on(home, fork, "unrelated");
     assert!(next_clock(home, fork) > next_clock(home, MAIN));

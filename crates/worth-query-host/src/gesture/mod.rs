@@ -101,7 +101,7 @@ impl<P> WorkspaceGesture<P> {
             )
             .map_err(|refused| refusal.take().unwrap_or(refused.into()))?;
         self.open = false;
-        core.announce(actor, self.parent, &receipt)?;
+        core.announce(actor, self.parent, &receipt);
         Ok(receipt)
     }
 

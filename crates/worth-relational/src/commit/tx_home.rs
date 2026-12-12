@@ -4,7 +4,7 @@
 
 use worth_authz::{Grant, GrantTarget};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
-use worth_value::Value;
+use worth_value::{InlineBytes, Value};
 
 use super::tx::Tx;
 use crate::constraints::{
@@ -16,6 +16,25 @@ use crate::rows::{
 };
 use crate::time::{schedule_key, Definition, ScheduleSpec};
 use crate::Error;
+
+pub(crate) fn record_id(space: &str, key: &[u8]) -> EntityId {
+    use worth_id::{derive, Domain, SystemTable};
+    let [a, b, c, d, e, f, g, h, i, j, k, l, ..] = derive(Domain::Record, &[space.as_bytes(), key]);
+    EntityId::new(
+        SystemTable::HostRecords.table(),
+        u64::from_le_bytes([a, b, c, d, e, f, g, h]) >> 1,
+        u32::from_le_bytes([i, j, k, l]),
+    )
+}
+
+// A digest alone cannot tell a program key from a branch registry key.
+// Raw IDs may write application rows only.
+fn require_application_record(record: EntityId) -> Result<(), Error> {
+    if record.table() == worth_id::SystemTable::HostRecords.table() {
+        return Err(Error::Schema("reserved host record"));
+    }
+    Ok(())
+}
 
 pub(crate) fn record_key(record: EntityId) -> RowKey {
     RowKey::system(SystemCluster::Records, record, PRESENCE)
@@ -82,6 +101,33 @@ impl Tx {
 
     /// Writes a home-global record every branch may reference.
     pub fn put_record(&mut self, record: EntityId, fields: Vec<Value>) -> Result<(), Error> {
+        require_application_record(record)?;
+        self.put_record_fields(record, fields)
+    }
+
+    /// Write or remove a program's keyed record. Derive the address here
+    /// so a caller cannot substitute a registry ID for a program key.
+    pub fn write_program_record(
+        &mut self,
+        space: &str,
+        key: &[u8],
+        fields: Option<Vec<Value>>,
+    ) -> Result<(), Error> {
+        if !space.starts_with("worth.record.") {
+            return Err(Error::Schema("reserved host record"));
+        }
+        let id = record_id(space, key);
+        match fields {
+            Some(mut fields) => {
+                fields.insert(0, Value::Bytes(InlineBytes::try_new(key.to_vec())?));
+                self.put_record_fields(id, fields)
+            }
+            None if self.record(id)?.is_some() => self.remove_record(id),
+            None => Ok(()),
+        }
+    }
+
+    fn put_record_fields(&mut self, record: EntityId, fields: Vec<Value>) -> Result<(), Error> {
         if self.actor.or(self.observer).is_some()
             && fields.iter().any(|v| matches!(v, Value::Blob(_)))
         {
@@ -99,6 +145,11 @@ impl Tx {
 
     /// Deletes a global record; refused while any branch head references it.
     pub fn delete_record(&mut self, record: EntityId) -> Result<(), Error> {
+        require_application_record(record)?;
+        self.remove_record(record)
+    }
+
+    fn remove_record(&mut self, record: EntityId) -> Result<(), Error> {
         let markers = reference_marker(record, BranchId::new(0)).with_item(NO_ITEM)
             ..=reference_marker(record, BranchId::new(u64::MAX));
         self.home.scan(&markers, |_, _| {})?;

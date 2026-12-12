@@ -7,7 +7,7 @@ use dst_court::Trace;
 use worth_authz::BranchProtection;
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    no_note, ConflictKind, DurabilityPolicy, Error, MergeOptions, Resolutions, Sharing,
+    ConflictKind, DurabilityPolicy, Error, ForkNote, MergeOptions, Resolutions, Sharing,
 };
 use worth_value::Value;
 
@@ -51,7 +51,7 @@ fn hidden(sim: &Sim, branch: BranchId, entity: EntityId, absent: EntityId) {
 fn private_fork(sim: &mut Sim) -> BranchId {
     let fork = sim
         .home()
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .expect("private fork");
     sim.model.branches.insert(
         fork,

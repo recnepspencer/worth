@@ -9,8 +9,8 @@ use cad_graph_court::{READER, SCOPE, TAG};
 use worth_authz::{Ability, Grant, GrantEffect, GrantTarget, Rights};
 use worth_id::{BranchId, CommitId, EntityId, TableId};
 use worth_relational::{
-    no_note, AuthorityPosture, DurabilityPolicy, Error, ForkGrantCeiling, ForkPlan, ForkProtection,
-    ReadView, MAIN,
+    AuthorityPosture, DurabilityPolicy, Error, ForkGrantCeiling, ForkNote, ForkPlan,
+    ForkProtection, ReadView, MAIN,
 };
 use worth_value::{Timestamp, Value};
 
@@ -156,7 +156,7 @@ fn a_fork_clamped_to_nothing_moves_the_posture_but_never_the_rows() {
         protection: ForkProtection::Inherit,
         by: None,
     };
-    let clamped = court.home.fork(MAIN, plan, no_note).unwrap();
+    let clamped = court.home.fork(MAIN, plan, ForkNote::None).unwrap();
     let on_main = seen(&court, (MAIN, LIMITED, None), face);
     let on_fork = seen(&court, (clamped, LIMITED, None), face);
     assert_eq!(on_main.0, vec![Value::Bool(true)]);

@@ -17,11 +17,13 @@ use worth_query_decl::WorthAction;
 use worth_relational::{ActionPlan, CommitOutcome, ConflictReason, Reader, Receipt};
 
 use super::action::{action_intent, ActionRun};
-use super::{keyed, Acted, Committed, Draft, Run};
+use super::{keyed, Acted, Draft, Run};
 use crate::diagnostics::TransactionKind;
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
+use worth_id::{CommitId, Stamp};
+use worth_relational::DerivedReport;
 
 /// How many times a fresh run writes before it gives up on a contended
 /// head.
@@ -69,12 +71,12 @@ fn fresh<P, A, R, E: From<Error>>(
         let fenced = tx.head_fenced();
         match core.rel.commit(tx) {
             CommitOutcome::Committed(receipt) => {
-                let committed = landed(core, (branch, actor), receipt, attempts)?;
+                let committed = landed(core, (branch, actor), receipt, attempts);
                 return Ok(Acted::Executed(answer, committed));
             }
             CommitOutcome::ProvenNoEffect(error) if !fenced && lost_race(&error) => {}
             CommitOutcome::ProvenNoEffect(error) => return Err(Error::from(error).into()),
-            CommitOutcome::Indeterminate(error) => return Ok(Acted::Indeterminate(error.into())),
+            CommitOutcome::Indeterminate(error) => return Ok(Acted::indeterminate(error)),
         }
     }
     Err(Error::Contended { attempts: ATTEMPTS }.into())
@@ -86,18 +88,66 @@ pub(super) fn landed(
     (branch, actor): (BranchId, Reader),
     receipt: Receipt,
     attempts: u8,
-) -> Result<Committed, Error> {
+) -> Committed {
     core.announce(
         (TransactionKind::Action, actor.principal()),
         branch,
         &receipt,
-    )?;
-    Ok(Committed::new(
+    );
+    Committed {
         receipt,
-        core.rel.store().epoch(),
         branch,
         attempts,
-    ))
+    }
+}
+
+/// What a landed write made.
+#[derive(Clone, Debug)]
+pub struct Committed {
+    receipt: Receipt,
+    branch: BranchId,
+    attempts: u8,
+}
+
+impl Committed {
+    /// The commit; `None` when the write changed only home rows.
+    pub fn commit(&self) -> Option<CommitId> {
+        self.receipt.commit()
+    }
+
+    pub fn branch(&self) -> BranchId {
+        self.branch
+    }
+
+    /// The original WAL stamp, identical to a keyed replay's. A fresh
+    /// action that published nothing has [`Stamp::ZERO`].
+    pub fn stamp(&self) -> Stamp {
+        self.receipt.stamp()
+    }
+
+    /// The WAL position the commit was logged at.
+    pub fn lsn(&self) -> u64 {
+        self.receipt.lsn()
+    }
+
+    /// How many times the write ran: one when it landed on the head it
+    /// began on or was rebased onto a moved head whose changes left every
+    /// row it read alone; more when a commit moved a row it read first.
+    pub fn attempts(&self) -> u8 {
+        self.attempts
+    }
+
+    /// What settling the commit's derived values did: how many outputs
+    /// (required producers, derived and formula fields) it evaluated, and
+    /// how many came out unchanged and stopped there.
+    pub fn derived(&self) -> DerivedReport {
+        self.receipt.derived()
+    }
+
+    /// The ledger ids of the effects the commit sent.
+    pub fn effects(&self) -> &[u64] {
+        self.receipt.effects()
+    }
 }
 
 /// Whether a refused commit lost the branch to another commit, so the

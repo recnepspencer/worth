@@ -92,7 +92,7 @@ impl Home {
         let mut decide = |root: &DbRoot| delta(root).map(|delta| Some((delta, None)));
         let outcome = match branches.is_empty() {
             true => self.publish_home(pass, lanes, |root| decide(root))?,
-            false => self.publish(pass, lanes, &Default::default(), None, decide),
+            false => self.publish(pass, lanes, decide),
         };
         outcome.into_result()
     }
@@ -116,14 +116,12 @@ impl Home {
     /// Opens a memory-only gesture branch over `branch`; one at a time.
     pub fn begin_gesture(&self, branch: BranchId) -> Result<BranchId, Error> {
         let pass = admit::<BeginGestureOp>(&self.shared.admission)?;
-        let mut gesture = None;
-        self.moved(&pass, &[branch], |root| {
+        self.publish_change(&pass, self.lanes(&[branch])?, |root| {
             if let Some(open) = root.reference(branch)?.gesture {
                 return Err(Error::GestureActive(open));
             }
             let id = BranchId::new(root.next_branch);
-            gesture = Some(id);
-            Ok(RootDelta::Fork {
+            let fork = RootDelta::Fork {
                 branch: id,
                 from: branch,
                 durability: DurabilityPolicy::MemoryOnly,
@@ -131,9 +129,9 @@ impl Home {
                 live: false,
                 ceiling: ForkGrantCeiling::inherit_all().masks(),
                 home: fork_plane(&root.home_rows, branch, id)?,
-            })
-        })?;
-        gesture.ok_or(Error::Poisoned)
+            };
+            Ok((fork, id))
+        })
     }
 
     /// Discards a gesture branch; a closing home still admits it until
@@ -146,7 +144,7 @@ impl Home {
             .gesture_of
             .ok_or(Error::NotAGesture(gesture))?;
         let lanes = self.lanes(&[gesture, parent])?;
-        self.publish(&pass, lanes, &Default::default(), None, |root| {
+        self.publish(&pass, lanes, |root| {
             root.reference(gesture)?
                 .gesture_of
                 .ok_or(Error::NotAGesture(gesture))?;
@@ -288,7 +286,7 @@ impl Home {
             return CommitOutcome::ProvenNoEffect(refused);
         }
         tx.kind = kind;
-        self.commit_checked(pass, tx, |_| Ok(()))
+        self.commit_checked(pass, tx, super::session::FenceCheck::Ordinary)
     }
 
     /// Writes a tier-two memo row. It reads nothing, so it never conflicts

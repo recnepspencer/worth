@@ -11,7 +11,7 @@ use std::sync::Arc;
 use worth_authz::FieldPolicy;
 use worth_id::BranchId;
 use worth_relational::{
-    no_note, AspectDecl, DurabilityPolicy, Error, Home, InvariantDecl, InvariantRefusal,
+    AspectDecl, DurabilityPolicy, Error, ForkNote, Home, InvariantDecl, InvariantRefusal,
     InvariantScope, MergeOptions, RolloutPosture, Schema, ScopedRow, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
@@ -70,7 +70,7 @@ impl Fleet {
             .iter()
             .map(|ranks| {
                 let branch = home
-                    .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+                    .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
                     .unwrap();
                 for rank in *ranks {
                     home.act(branch, |tx| Ok(label(tx, &format!("r{rank}"), *rank)))
@@ -79,7 +79,7 @@ impl Fleet {
                 branch
             })
             .collect();
-        home.close(worth_relational::no_record).unwrap();
+        home.close().unwrap();
         Self {
             disk,
             clock,
@@ -247,7 +247,7 @@ fn fast_forwarding_from_a_reconciled_branch_keeps_the_target_reconciled() {
     let (fast, options) = (fleet.branches[0], MergeOptions::default());
     let target = home.schema().invariant_digest();
     let staging = home
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
     // MAIN moves to a commit stamped before the rule: its branch carries
     // the rule's stamp, the commit it points at does not.
@@ -341,7 +341,7 @@ fn a_reconciled_stamp_survives_a_crash_and_a_checkpointed_reopen() {
     drop(home);
     let replayed = fleet.open(RolloutPosture::Ratchet, None);
     assert_eq!(pending(&replayed), vec![left], "replayed from the log");
-    replayed.close(worth_relational::no_record).unwrap();
+    replayed.close().unwrap();
     drop(replayed);
     let (checkpointed, report) = Home::open(
         RamMedia::new(&fleet.disk),

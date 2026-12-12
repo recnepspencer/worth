@@ -9,8 +9,7 @@ use std::sync::Arc;
 use worth_authz::{Ability, DisclosedOptional, FieldPolicy};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{
-    no_note, no_record, AspectDecl, DurabilityPolicy, EffectIntent, EffectPayload, Error, Home,
-    Schema, MAIN,
+    AspectDecl, DurabilityPolicy, EffectIntent, EffectPayload, Error, ForkNote, Home, Schema, MAIN,
 };
 use worth_store::{BlobId, RamDisk, ReclaimLimits};
 use worth_value::{BlobRef, Value};
@@ -38,7 +37,7 @@ fn reference(id: BlobId) -> Value {
 }
 
 fn insert_blob(home: &Home, branch: BranchId, id: BlobId) -> (EntityId, CommitId) {
-    let len = home.store().blobs().reader(id).unwrap().len();
+    let len = home.blobs().reader(id).unwrap().len();
     let blob = BlobRef::new(id.to_bytes(), id.to_bytes(), len);
     let (node, receipt) = home
         .act(branch, |tx| {
@@ -62,14 +61,14 @@ fn a_transaction_view_outlives_its_transaction_and_the_last_branch() {
     let who = principal(1);
     admit(&home, who, SCOPE, &[Ability::Read]);
     let branch = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
-    let blobs = home.store().blobs();
+    let blobs = home.blobs();
     let id = blobs.put(b"a").unwrap();
     let (node, _) = insert_blob(&home, branch, id);
     let tx = home.begin(branch, Some(who)).unwrap();
     let view = tx.view().unwrap();
-    home.delete_branch::<Error>(branch, None, |_| Ok(()))
+    home.delete_branch(branch, None, worth_relational::DeleteNote::None)
         .unwrap();
     drop(tx);
     let kept = view.clone();
@@ -90,7 +89,7 @@ fn a_transaction_view_outlives_its_transaction_and_the_last_branch() {
 fn a_pinned_record_keeps_its_bytes_after_the_current_record_is_deleted() {
     let home = open(&RamDisk::new(), schema(), &clock());
     let key = principal(2);
-    let blobs = home.store().blobs();
+    let blobs = home.blobs();
     let id = blobs.put(b"r").unwrap();
     home.act(MAIN, |tx| tx.put_record(key, vec![reference(id)]))
         .unwrap();
@@ -114,9 +113,9 @@ fn a_refused_finish_during_close_preserves_the_acknowledged_prefix_on_reopen() {
     upload.push(&vec![7; 65536]).unwrap();
     upload.flush().unwrap();
     let ticket = upload.lease();
-    assert!(home.close(no_record).is_err());
+    assert!(home.close().is_err());
     assert!(matches!(upload.commit(), Err(Error::HomeClosed)));
-    home.close(no_record).unwrap();
+    home.close().unwrap();
     drop(home);
     disk.crash();
     let home = open(&disk, schema(), &clock());
@@ -125,7 +124,7 @@ fn a_refused_finish_during_close_preserves_the_acknowledged_prefix_on_reopen() {
     assert_eq!(resumed.durable_len(), 65536);
     resumed.push(b"!").unwrap();
     assert_eq!(resumed.commit().unwrap(), ticket);
-    let blobs = home.store().blobs();
+    let blobs = home.blobs();
     assert_eq!(
         blobs.read_all(blobs.blob_ids()[0]).unwrap(),
         [vec![7; 65536], vec![b'!']].concat()
@@ -137,7 +136,7 @@ fn a_write_after_the_checkpoint_cut_preserves_new_references_without_stalling_co
     let disk = RamDisk::new();
     let gate = Arc::new(Gate::default());
     let home = gated_home(&disk, &gate);
-    let blobs = home.store().blobs();
+    let blobs = home.blobs();
     let garbage = blobs.put(b"x").unwrap();
     let retained = blobs.put(b"y").unwrap();
     let transient = blobs.put(b"z").unwrap();
@@ -202,7 +201,7 @@ fn power_loss_during_the_upload_handoff_recovers_the_flushed_prefix() {
     let resumed = home.resume_upload(who, ticket).unwrap();
     assert_eq!(resumed.durable_len(), 65536);
     assert_eq!(resumed.commit().unwrap(), ticket);
-    let blobs = home.store().blobs();
+    let blobs = home.blobs();
     assert_eq!(blobs.read_all(blobs.blob_ids()[0]).unwrap(), vec![9; 65536]);
 }
 
@@ -250,7 +249,7 @@ fn a_refused_field_write_leaves_the_same_ticket_available_in_the_draft() {
 }
 
 fn contents(home: &Home) -> BTreeMap<BlobId, Vec<u8>> {
-    let blobs = home.store().blobs();
+    let blobs = home.blobs();
     blobs
         .blob_ids()
         .into_iter()
@@ -295,9 +294,9 @@ fn tagged_history(concurrent: bool) -> BTreeMap<BlobId, Vec<u8>> {
     let home = gated_home(&disk, &gate);
     let genesis = home.branch(MAIN).unwrap().head();
     let branch = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
-    let blobs = home.store().blobs();
+    let blobs = home.blobs();
     let first = blobs.put(b"a").unwrap();
     let next = blobs.put(b"b").unwrap();
     let garbage = blobs.put(b"x").unwrap();
@@ -305,7 +304,7 @@ fn tagged_history(concurrent: bool) -> BTreeMap<BlobId, Vec<u8>> {
     home.act(branch, |tx| tx.put(node, LABEL, vec![reference(next)]))
         .unwrap();
     let target = home.branch(branch).unwrap().head();
-    home.delete_branch::<Error>(branch, None, |_| Ok(()))
+    home.delete_branch(branch, None, worth_relational::DeleteNote::None)
         .unwrap();
 
     let tag = principal(7);
@@ -352,15 +351,15 @@ fn checkpoint_inventory_excludes_reader_only_history_and_writes_after_the_cut() 
     let home = gated_home(&disk, &gate);
     let genesis = home.branch(MAIN).unwrap().head();
     let branch = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
-    let blobs = home.store().blobs();
+    let blobs = home.blobs();
     let old = blobs.put(b"o").unwrap();
     let record = blobs.put(b"r").unwrap();
     let late = blobs.put(b"l").unwrap();
     insert_blob(&home, branch, old);
     let reader = home.begin(branch, None).unwrap();
-    home.delete_branch::<Error>(branch, None, |_| Ok(()))
+    home.delete_branch(branch, None, worth_relational::DeleteNote::None)
         .unwrap();
     let key = principal(9);
     let (_, cut) = home
@@ -372,7 +371,7 @@ fn checkpoint_inventory_excludes_reader_only_history_and_writes_after_the_cut() 
         spawn(move || {
             home.with_checkpoint_inventory(|lsn, pin, ids, commits| {
                 pin.read(pin.root())?;
-                let bytes = home.store().blobs().read_all(record)?;
+                let bytes = home.blobs().read_all(record)?;
                 Ok((lsn, ids.clone(), commits.clone(), bytes))
             })
         })

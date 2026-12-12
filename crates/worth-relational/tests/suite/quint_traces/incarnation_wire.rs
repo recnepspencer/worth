@@ -20,7 +20,7 @@ fn recovery_refuses_previous_incarnation_layouts_by_fingerprint() {
     let schema = Schema::builder().build().unwrap();
     let source = RamDisk::new();
     let (home, _) = Home::open(RamMedia::new(&source), schema.clone(), config(&clock)).unwrap();
-    let id = home.store().home();
+    let id = home.home_id();
     drop(home);
     let (_, recovered) = Store::open(RamMedia::new(&source), StoreConfig::new(id)).unwrap();
     let [record] = recovered.records() else {

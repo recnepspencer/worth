@@ -53,7 +53,7 @@ fn hex(bytes: &[u8]) -> String {
 
 /// Stores `bytes` (one chunk) and answers the reference a row holds.
 fn stored(home: &Home, bytes: &[u8]) -> BlobRef {
-    let id = home.store().blobs().put(bytes).unwrap();
+    let id = home.blobs().put(bytes).unwrap();
     let content: [u8; 32] = Sha256::digest(bytes).into();
     BlobRef::new(content, id.to_bytes(), u64::try_from(bytes.len()).unwrap())
 }

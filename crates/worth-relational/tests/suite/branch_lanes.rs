@@ -7,14 +7,14 @@
 use std::sync::Arc;
 
 use worth_id::{BranchId, EntityId};
-use worth_relational::{no_note, DurabilityPolicy, Error, Home, MergeOptions, MAIN};
+use worth_relational::{DurabilityPolicy, Error, ForkNote, Home, MergeOptions, MAIN};
 use worth_store::{RamDisk, RamMedia};
 
 use super::fixture::{clock, config, on, open, schema};
 use super::gates::{spawn, Gate, Gated, GatedMedia};
 
 fn fork(home: &Home, durability: DurabilityPolicy) -> BranchId {
-    home.fork(MAIN, durability, no_note).unwrap()
+    home.fork(MAIN, durability, ForkNote::None).unwrap()
 }
 
 /// Labels `count` new nodes `{tag}-{n}` on `branch`, one commit each.
@@ -228,7 +228,7 @@ fn deleting_a_branch_releases_its_lane() {
     let branch = fork(&home, DurabilityPolicy::MemoryOnly);
     on(&home, branch, "kept");
     let lanes = home.branch_lanes();
-    home.delete_branch(branch, None, |_| Ok::<_, Error>(()))
+    home.delete_branch(branch, None, worth_relational::DeleteNote::None)
         .unwrap();
     assert_eq!(home.branch_lanes(), lanes - 1);
     assert!(matches!(

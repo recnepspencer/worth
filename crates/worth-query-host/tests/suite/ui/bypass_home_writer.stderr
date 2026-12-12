@@ -1,0 +1,35 @@
+error[E0624]: method `store` is private
+ --> tests/suite/ui/bypass_home_writer.rs:5:18
+  |
+5 |     let _ = home.store().commit(b"outside the writer", Durability::StrictFullSync, ());
+  |                  ^^^^^ private method
+  |
+ ::: $WORKSPACE/crates/worth-relational/src/home/mod.rs
+  |
+  |     fn store(&self) -> &Store {
+  |     ------------------------- private method defined here
+
+error[E0599]: no method named `commit` found for struct `ArchiveControl<'a>` in the current scope
+ --> tests/suite/ui/bypass_home_writer.rs:6:36
+  |
+6 |     let _ = home.archive_control().commit(b"outside the writer", Durability::StrictFullSync, ());
+  |             ----                   ^^^^^^ method not found in `ArchiveControl<'_>`
+  |             |
+  |             method `commit` is available on `&worth_relational::Home`
+
+error[E0616]: field `store` of struct `ArchiveControl` is private
+ --> tests/suite/ui/bypass_home_writer.rs:7:36
+  |
+7 |     let _ = home.archive_control().store;
+  |                                    ^^^^^ private field
+
+error[E0308]: mismatched types
+ --> tests/suite/ui/bypass_home_writer.rs:8:34
+  |
+8 |     let _: &worth_store::Store = &home.archive_control();
+  |            -------------------   ^^^^^^^^^^^^^^^^^^^^^^^ expected `&Store`, found `&ArchiveControl<'_>`
+  |            |
+  |            expected due to this
+  |
+  = note: expected reference `&worth_store::Store`
+             found reference `&ArchiveControl<'_>`

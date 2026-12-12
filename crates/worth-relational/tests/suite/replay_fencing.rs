@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{no_note, ConflictReason, DurabilityPolicy, Error, Home, MAIN};
+use worth_relational::{ConflictReason, DurabilityPolicy, Error, ForkNote, Home, MAIN};
 use worth_value::Value;
 
 use super::fixture::{label, racing_home, text, LABEL, NOTE};
@@ -63,7 +63,7 @@ fn refused(outcome: &Result<worth_relational::Receipt, Error>) -> bool {
 fn a_commit_racing_a_cherry_pick_on_a_row_it_left_alone_refuses_it() {
     let (home, left, relabelled, armed) = racing_note();
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let picked = both(&home, fork, left, relabelled);
     note(&home, MAIN, left, "1");

@@ -4,7 +4,7 @@
 //! leaves, so no claim is left behind there.
 
 use worth_id::{BranchId, EntityId, ScopeKey};
-use worth_relational::{no_note, DurabilityPolicy, Error, Home, MergeOptions, MAIN};
+use worth_relational::{DurabilityPolicy, Error, ForkNote, Home, MergeOptions, MAIN};
 use worth_value::GraphBreach;
 use worth_value::Value;
 
@@ -33,7 +33,7 @@ fn create(
 /// `[name, 1]`.
 fn moved_on_fork(home: &Home, node: EntityId, name: &str) -> BranchId {
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(fork, |tx| {
         tx.delete(node)?;

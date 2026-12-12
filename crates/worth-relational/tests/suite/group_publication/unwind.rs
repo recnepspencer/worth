@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::suite::fixture::NODE;
-use worth_relational::no_record;
 use worth_store::{SharedCachePool, StorageBudgetEnvelope};
 
 #[test]
@@ -48,7 +47,7 @@ fn strict_commit_during_unrelated_unwind_leads_a_group_and_answers_its_follower(
         assert_eq!(receipt.lsn(), start + 1 + i as u64);
     }
     home.act(MAIN, |tx| Ok(label(tx, "after", 3))).unwrap();
-    home.close(no_record).unwrap();
+    home.close().unwrap();
 }
 
 fn interrupted_leader(home: &Home, tx: Tx) -> Running<bool> {
@@ -152,7 +151,7 @@ fn close_refuses_after_wal_panic_with_or_without_a_tail_reservation() {
         let owner = home.clone();
         let failed = spawn(move || catch_unwind(AssertUnwindSafe(|| owner.commit(tx))).is_err());
         assert!(failed.finish("append panic"));
-        let close = spawn(move || home.close(no_record));
+        let close = spawn(move || home.close());
         assert!(matches!(
             close.finish("poisoned close"),
             Err(Error::Poisoned)
@@ -179,7 +178,7 @@ fn a_panicking_window_cannot_strand_a_later_commits_subscriber() {
     })
     .unwrap();
     let lead = pause(&home, &gate);
-    let before = home.store().media_counters();
+    let before = home.media_counters();
     let mut first = home.begin(MAIN, None).unwrap();
     label(&mut first, "a", 1);
     let next = interrupted_leader(&home, first);
@@ -190,7 +189,7 @@ fn a_panicking_window_cannot_strand_a_later_commits_subscriber() {
     assert!(lead.finish("leader").is_committed());
     assert!(next.finish("panicking callback"));
     let receipt = follower.finish("follower").into_result().unwrap();
-    assert_eq!(home.store().media_counters().since(&before).full_syncs, 1);
+    assert_eq!(home.media_counters().since(&before).full_syncs, 1);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     let (changes, missed) = told(&b);
     assert_eq!(

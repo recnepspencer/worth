@@ -1,0 +1,41 @@
+error[E0616]: field `stamp` of struct `Receipt` is private
+ --> tests/suite/ui/forge_publication.rs:5:13
+  |
+5 |     receipt.stamp = action.stamp();
+  |             ^^^^^ private field
+
+error[E0616]: field `receipt` of struct `worth_query_host::Committed` is private
+ --> tests/suite/ui/forge_publication.rs:6:12
+  |
+6 |     action.receipt = receipt.clone();
+  |            ^^^^^^^ private field
+
+error[E0616]: field `pin` of struct `Dispatch` is private
+ --> tests/suite/ui/forge_publication.rs:7:10
+  |
+7 |     send.pin = probe.pin();
+  |          ^^^ private field
+
+error[E0616]: field `pin` of struct `Probe` is private
+ --> tests/suite/ui/forge_publication.rs:8:11
+  |
+8 |     probe.pin = &send.pin();
+  |           ^^^ private field
+
+error[E0599]: no associated function or constant named `unchanged` found for struct `Receipt` in the current scope
+ --> tests/suite/ui/forge_publication.rs:9:22
+  |
+9 |     let _ = Receipt::unchanged();
+  |                      ^^^^^^^^^ associated function or constant not found in `Receipt`
+  |
+help: there is a method `changed` with a similar name
+  |
+9 -     let _ = Receipt::unchanged();
+9 +     let _ = Receipt::changed();
+  |
+
+error[E0599]: no associated function or constant named `new` found for struct `worth_query_host::Committed` in the current scope
+  --> tests/suite/ui/forge_publication.rs:10:24
+   |
+10 |     let _ = Committed::new(receipt, home.epoch(), action.branch(), 1);
+   |                        ^^^ associated function or constant not found in `worth_query_host::Committed`

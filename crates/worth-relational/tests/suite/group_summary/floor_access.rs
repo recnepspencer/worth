@@ -8,7 +8,7 @@ use super::{
 };
 use worth_authz::{Grant, GrantTarget, Rights};
 use worth_relational::{
-    no_note, CommitOutcome, DurabilityPolicy, EntityName, InvariantDecl, NameSelection, NameSpec,
+    CommitOutcome, DurabilityPolicy, EntityName, ForkNote, InvariantDecl, NameSelection, NameSpec,
     NamingScheme, ReplayAs, ResolvedName,
 };
 
@@ -108,7 +108,7 @@ fn replay_of_a_birth_reads_the_child_only_where_it_exists() {
     let (home, owner, _) = seeded(&RamDisk::new());
     let actor = entity_reader(&home, owner, &[Ability::Write], &[Ability::Read]);
     let source = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let birth = home
         .act(source, |tx| insert(tx, owner, 7, 50))
@@ -178,7 +178,7 @@ fn named_restoration_picks_without_reading_a_retired_parent_holder() {
     let actor = entity_reader(&home, owner, &[Ability::Write], &[Ability::Read]);
     home.act(MAIN, |tx| tx.delete(hold)).unwrap();
     let source = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let restore = home
         .act(source, |tx| {

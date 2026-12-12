@@ -27,7 +27,7 @@ fn a_group_deny_dominates_and_removing_the_last_post_cut_allow_closes_the_branch
                 ceiling: ForkGrantCeiling::nothing(),
                 ..plan
             },
-            no_note,
+            ForkNote::None,
         )
         .unwrap();
     let allowed = |branch| {
@@ -45,7 +45,7 @@ fn a_group_deny_dominates_and_removing_the_last_post_cut_allow_closes_the_branch
     home.act(MAIN, |tx| tx.revoke(target(narrowed), principal(13)))
         .unwrap();
     assert!(allowed(narrowed));
-    let child = home.fork(narrowed, plan, no_note).unwrap();
+    let child = home.fork(narrowed, plan, ForkNote::None).unwrap();
     home.act(MAIN, |tx| tx.revoke(target(narrowed), principal(11)))
         .unwrap();
     assert!(!allowed(narrowed));
@@ -97,17 +97,17 @@ fn admission_follows_the_local_delegation_parent_including_after_replacement() {
         by: Some(actor),
         ..ForkPlan::from(DurabilityPolicy::PowerLossDurable)
     };
-    let child = home.fork(MAIN, plan, no_note).unwrap();
+    let child = home.fork(MAIN, plan, ForkNote::None).unwrap();
     home.act(MAIN, |tx| {
         tx.revoke(GrantTarget::Branch(child), principal(3))
     })
     .unwrap();
     assert!(matches!(
-        home.fork(child, plan, no_note),
+        home.fork(child, plan, ForkNote::None),
         Err(Error::Authz(_))
     ));
     home.act(MAIN, |tx| tx.grant(&parent(child))).unwrap();
-    home.fork(child, plan, no_note).unwrap();
+    home.fork(child, plan, ForkNote::None).unwrap();
 }
 
 #[test]
@@ -192,7 +192,7 @@ fn changing_a_delegated_allow_replaces_its_expiry_in_the_inherited_index() {
     })
     .unwrap();
     let child = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let allows = |branch| {
         home.view(branch, actor, None)

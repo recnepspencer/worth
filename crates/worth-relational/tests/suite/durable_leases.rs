@@ -147,7 +147,7 @@ fn a_clock_jump_skips_an_expired_prefix_and_a_cold_wake_stays_cached() {
     assert_eq!(wake(), Some(0));
     home.checkpoint().unwrap();
     let before = home.tree_loads().unwrap();
-    let media = home.store().media_counters();
+    let media = home.media_counters();
     time.advance(Duration::from_micros(255)).unwrap();
     assert_eq!(wake(), Some(255));
     let cold = home.tree_loads().unwrap();
@@ -160,7 +160,7 @@ fn a_clock_jump_skips_an_expired_prefix_and_a_cold_wake_stays_cached() {
     assert_eq!(home.tree_loads().unwrap(), cold);
     time.advance(Duration::from_micros(2)).unwrap();
     assert_eq!(wake(), None);
-    assert_eq!(home.store().media_counters().since(&media).writes, 0);
+    assert_eq!(home.media_counters().since(&media).writes, 0);
 }
 
 #[test]
@@ -222,7 +222,7 @@ fn a_takeover_prepared_on_a_faster_home_cannot_commit_on_another_instance() {
     };
     let (a, fast, first) = instance();
     let (b, _slow, live) = instance();
-    assert_eq!(a.store().home(), b.store().home());
+    assert_eq!(a.home_id(), b.home_id());
     assert_eq!(first, live);
     fast.advance(ttl).unwrap();
     let mut tx = a.begin(MAIN, Some(actor)).unwrap();

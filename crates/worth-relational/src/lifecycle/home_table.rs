@@ -38,7 +38,7 @@ pub enum HomeOperation {
     TagFrontier,
     /// `Home::memo_put`.
     MemoPut,
-    /// `Home::edit_records`.
+    /// `Home::change_records`.
     WriteRecords,
     /// `Home::record_approval`.
     RecordApproval,

@@ -59,6 +59,21 @@ Recovery may find complete unacknowledged frames, including after a lost
 manifest reply. A group shares the cost of durability, while each action
 remains an independent recovery unit.
 
+The cut owns each answer until publication. A writer-dependent refusal
+or unchanged answer waits for its predecessor. If that predecessor cannot
+be confirmed, the caller gets `DecisionUnavailable` without the private
+reason. A read based only on an already published snapshot keeps its
+answer. A rejected reservation takes no LSN. An uncertain append or
+flush is indeterminate, expressed as `OutcomeUnknown` by Result-only
+operations. A changed receipt carries its own epoch and LSN. An unchanged
+receipt has the zero stamp.
+
+The Home keeps the Store writer private. Closed fork, deletion and record
+operations update branch labels, history, bookmarks and job checkpoints
+under the writer. Readers use a published snapshot. Independent memory-only
+branch updates can appear while a strict sync is pending. Only confirmed
+coverage releases strict records and provider reservations.
+
 One device handle holds the filesystem or RAM writer lock. Each open also
 requires that handle's exclusive `WriterLease`, returned by `Media::lock`
 and forwarded by wrappers. The fused media owns it through admission and
