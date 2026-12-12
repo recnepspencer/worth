@@ -78,12 +78,7 @@ impl Home {
         let mut accepted = Resolutions::new();
         let mut selected = Vec::new();
         let mut review = self.reviewed(preview, &root, pair, &accepted, Some(reader))?;
-        let [into, from] = bound;
-        if choices
-            .plan(root.home, into, from, &review.plan.1)?
-            .digest()
-            != expected
-        {
+        if root.plan_digest(pair, &review.plan.1, choices)? != expected {
             return Err(Error::MergePlanChanged);
         }
         // A parent choice can expose a second conflict on a holder or
@@ -191,7 +186,7 @@ impl Home {
 
 /// Every endpoint where it stands, including both ends of an edge. A
 /// delete has no row on one side. Whole-row choices need the whole shape.
-fn visible(views: [&ReadView; 2], key: &RowKey) -> Result<bool, Error> {
+pub(super) fn visible(views: [&ReadView; 2], key: &RowKey) -> Result<bool, Error> {
     if crate::naming::is_lineage_row(key) {
         return super::blind::lineage_visible(key, views, true);
     }

@@ -22,7 +22,7 @@ use crate::git::{
     SharedCounters,
 };
 use crate::lifecycle::{admit, MergeBranchOp, Transition};
-use crate::rows::{ClusterSpec, Draft, RowKey, RowMergeMode, RowSpace, RESERVED_CLUSTERS};
+use crate::rows::{Draft, RowKey, RowSpace};
 use crate::schema::{GateLanding, RefMove};
 use crate::view::Reader;
 use crate::Error;
@@ -97,8 +97,7 @@ impl Home {
         for key in keys {
             // Claims and holder indexes are rebuilt from the merged rows;
             // derived outputs are recomputed by the seal.
-            let output = key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect());
-            if ClusterSpec::of(key)?.merge == RowMergeMode::Raw && !output {
+            if crate::git::authored(&derived, key)? {
                 merged.insert(*key);
                 // A replay supplies only source keys. A target placement
                 // edit can conflict with a replayed field on its own.
@@ -193,22 +192,9 @@ impl Home {
         Ok((tx, conflicts))
     }
 
-    /// Merges `source` into `target`: up to date, a fast-forward, or a
-    /// merge commit. Refused with the conflict count when any remain, when
-    /// the plan differs from the previewed one, and when `target` moved
-    /// after the plan. Reviewed plans and measured rules also fence the
-    /// source head. The merge gate reads its facts as the fast-forward
-    /// is decided or through the merge commit's tracked drafts, so a
-    /// revocation racing the merge refuses it. `note`, when given, is
-    /// written into the merge commit (not run for a fast-forward or an
-    /// up-to-date merge, which make none).
-    ///
-    /// Both branches' lanes are held while the merge publishes, taken in
-    /// ascending order, so merges in opposite directions never wait on
-    /// each other in a cycle. A source that has not reconciled the program's rule set is
-    /// fenced: every rule is checked over what the target would hold, the
-    /// merge refused at the first broken one; a merge that passes stamps
-    /// the target reconciled.
+    /// Merge both histories under the target's gate, requiring the reviewed
+    /// digest when supplied. A note runs only on a merge commit. Rollback
+    /// proposals require the original merge and reviewed plan via `undo_merge`.
     pub fn merge_branch(
         &self,
         target: BranchId,
@@ -216,8 +202,26 @@ impl Home {
         options: &MergeOptions,
         note: Option<super::CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
+        self.land_merge(target, source, options, None, note)
+    }
+
+    /// Both branch lanes are held in ascending order through publication.
+    /// Fast-forwards check current facts under the writer. Merge commits
+    /// fence tracked facts and reconcile the target before publication.
+    pub(super) fn land_merge(
+        &self,
+        target: BranchId,
+        source: BranchId,
+        options: &MergeOptions,
+        rollback: Option<(CommitId, Reader)>,
+        note: Option<super::CommitNote<'_>>,
+    ) -> Result<Receipt, Error> {
         let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;
+        let pair = (target, source);
+        if let Some(receipt) = self.check_landing(&root, pair, rollback, options)? {
+            return Ok(receipt);
+        }
         let rules = self.shared.schema.invariant_digest();
         let carried = root.reference(source)?.reconciled;
         let fence_source = options.expected.is_some() || self.shared.schema.has_floors();
@@ -236,15 +240,7 @@ impl Home {
                 (source_rows, keys),
                 (options, None),
             )?;
-            return Ok(Receipt {
-                commit: Some(into),
-                branch: Some(target),
-                lsn: 0,
-                effects: Vec::new(),
-                derived: crate::DerivedReport::default(),
-                stages: Vec::new(),
-                affected: 0,
-            });
+            return Ok(Receipt::at_head(target, into));
         }
         let landing = GateLanding {
             target,
@@ -253,9 +249,7 @@ impl Home {
             source_head: Some(from),
             bases: bases.clone(),
         };
-        if advance == MergeAdvance::FastForward
-            && !self.lands_by_commit(&root, target, &inputs, keys)?
-        {
+        if advance == MergeAdvance::FastForward && !self.lands_by_commit(&root, target, keys)? {
             // Reconcile the selected commit's own rows and root together.
             let drafts = (
                 &mut Draft::new(source_rows.clone()),
@@ -280,13 +274,14 @@ impl Home {
                 .publish(&pass, lanes, &Default::default(), None, |now| {
                     // Recheck whether the latest policy needs a commit for approvals.
                     if now.reference(target)?.head != into
-                        || self.lands_by_commit(now, target, &inputs, keys)?
+                        || self.lands_by_commit(now, target, keys)?
                     {
                         return Err(Error::HeadMoved { branch: target });
                     }
                     if fence_source && now.reference(source)?.head != from {
                         return Err(Error::MergePlanChanged);
                     }
+                    self.fence_rollback(now, pair, rollback)?;
                     let judged = (options, Some(&landing));
                     self.admit_on_head(now, (target, source), (source_rows, keys), judged)?;
                     Ok(Some((
@@ -294,6 +289,7 @@ impl Home {
                             branch: target,
                             movement: Move::FastForward {
                                 source,
+                                digest: rollback.map(|_| digest.to_bytes()),
                                 to: from,
                                 reconciled,
                             },
@@ -375,12 +371,19 @@ impl Home {
             note(&mut tx)?;
         }
         tx.reconcile(carried)?;
-        self.commit_with(&pass, tx, Some(source), move |now| {
-            if fence_source && now.reference(source)?.head != from {
-                return Err(Error::MergePlanChanged);
-            }
-            Ok(())
-        })
+        let home = self.clone();
+        self.commit_with(
+            &pass,
+            tx,
+            Some((source, rollback.map(|_| digest.to_bytes()))),
+            move |now| {
+                home.fence_rollback(now, pair, rollback)?;
+                if fence_source && now.reference(source)?.head != from {
+                    return Err(Error::MergePlanChanged);
+                }
+                Ok(())
+            },
+        )
         .into_result()
     }
 }

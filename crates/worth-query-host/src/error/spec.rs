@@ -42,6 +42,7 @@ impl Error {
             Self::NotFound(_) => ErrorSpec::new("HOST_NOT_FOUND", NotFound, FINAL, SAFE, 404, "Name an entity that exists and is visible on the branch."),
             Self::Cursor(_) => ErrorSpec::new("HOST_CURSOR", Validation, FINAL, SAFE, 400, "Restart the query from its first page."),
             Self::Invariant { .. } => ErrorSpec::new("HOST_INVARIANT", Validation, FINAL, ORACLE, 409, "Change the write so the declared invariant holds."),
+            Self::ReviewChanged => worth_relational::Error::MergePlanChanged.spec(),
             Self::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.spec(),
             Self::LeaseChanged => worth_relational::Error::LeaseChanged.spec(),
             Self::ForeignView => worth_relational::Error::ForeignView.spec(),

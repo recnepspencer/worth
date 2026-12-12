@@ -78,6 +78,9 @@ impl Execution {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BranchRef {
     pub(crate) id: BranchId,
+    /// Incomplete until the one revert advances this reference. Its head
+    /// then permanently names that proposal, even after consumption.
+    pub(crate) rollback: Option<super::Rollback>,
     pub(crate) execution: Execution,
     pub(crate) incarnation: HomeIncarnation,
     pub(crate) movement_generation: u64,

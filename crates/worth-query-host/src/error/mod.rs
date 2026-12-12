@@ -77,6 +77,8 @@ pub enum Error {
         rule: &'static str,
         message: Box<str>,
     },
+    /// The reviewed merge no longer matches its rollback binding.
+    ReviewChanged,
     /// The branch no longer matches the supplied head token.
     HeadMoved {
         branch: BranchId,
@@ -203,6 +205,7 @@ impl fmt::Display for Error {
             Self::NotFound(entity) => write!(f, "{entity} does not exist on this branch or is not visible to this principal"),
             Self::Cursor(refusal) => write!(f, "pagination cursor refused ({refusal:?}); restart the query from its first page"),
             Self::Invariant { rule, message } => write!(f, "invariant `{rule}` refused the write: {message}"),
+            Self::ReviewChanged => worth_relational::Error::MergePlanChanged.fmt(f),
             Self::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.fmt(f),
             Self::LeaseChanged => worth_relational::Error::LeaseChanged.fmt(f),
             Self::ForeignView => worth_relational::Error::ForeignView.fmt(f),
@@ -259,6 +262,7 @@ impl Error {
             | Self::NotFound(_)
             | Self::Cursor(_)
             | Self::Invariant { .. }
+            | Self::ReviewChanged
             | Self::HeadMoved { .. }
             | Self::LeaseChanged
             | Self::ForeignView
@@ -327,6 +331,7 @@ impl Error {
             | Self::NotFound(_)
             | Self::Cursor(_)
             | Self::Invariant { .. }
+            | Self::ReviewChanged
             | Self::HeadMoved { .. }
             | Self::LeaseChanged
             | Self::ForeignView

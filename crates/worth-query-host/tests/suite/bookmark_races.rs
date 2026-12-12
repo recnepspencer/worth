@@ -20,10 +20,15 @@ type Race = Box<dyn FnOnce() + Send>;
 /// thread at the arming thread's `nth` wall reading.
 pub(super) struct RaceClock {
     time: ManualClock,
+    reads: std::sync::atomic::AtomicUsize,
     armed: Mutex<Option<(ThreadId, usize, Race)>>,
 }
 
 impl RaceClock {
+    pub(super) fn reads(&self) -> usize {
+        self.reads.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub(super) fn arm(&self, nth: usize, race: impl FnOnce() + Send + 'static) {
         let armed = (thread::current().id(), nth, Box::new(race) as Race);
         *self.armed.lock().unwrap_or_else(PoisonError::into_inner) = Some(armed);
@@ -44,6 +49,8 @@ impl Clock for RaceClock {
     }
 
     fn wall(&self) -> Result<Timestamp, worth_value::Error> {
+        self.reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let due = {
             let mut armed = self.armed.lock().unwrap_or_else(PoisonError::into_inner);
             match armed.as_mut() {
@@ -76,6 +83,7 @@ pub(super) fn race_clock() -> Arc<RaceClock> {
     Arc::new(RaceClock {
         time: ManualClock::new(Timestamp::from_unix_micros(1_000_000)),
         armed: Mutex::new(None),
+        reads: Default::default(),
     })
 }
 

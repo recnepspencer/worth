@@ -8,6 +8,8 @@
 //! triggers it. A session tries to land a merge and is told why it is not
 //! ready yet.
 
+mod undo_merge;
+
 use std::collections::BTreeSet;
 use std::num::NonZeroU8;
 

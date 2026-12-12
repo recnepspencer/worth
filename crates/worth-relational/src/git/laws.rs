@@ -128,6 +128,17 @@ pub(super) fn law_of(schema: &Schema, key: &RowKey) -> Option<AspectMerge> {
         .map(|decl| decl.merge())
 }
 
+/// A replay may only undo a write the target has kept. In particular,
+/// a later last-writer-wins stamp is a new write even at equal value.
+pub(crate) fn unchanged(
+    schema: &Schema,
+    key: &RowKey,
+    base: &Option<Atom>,
+    current: &Option<Atom>,
+) -> bool {
+    kept(law_of(schema, key), base, current, false)
+}
+
 /// Whether the target and source agree on a key, so the merge keeps the
 /// target's. Equal totals can reflect two independent increments or one
 /// picked increment. Only the counter law can tell which, so equal

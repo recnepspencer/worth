@@ -29,6 +29,8 @@ pub enum ForkProtection {
     Set(BranchProtection),
     /// Durable environment bound to the reader captured at admission.
     Environment(BranchProtection, crate::Reader),
+    /// An inert one-commit proposal reverting the named mainline merge.
+    UndoMerge(BranchProtection, crate::Reader, CommitId),
     /// A line of the source's own history: every branch grant and the
     /// source's protection, its governing policy included, except
     /// `forbid_delete` (retention and bookmark removal must be able to
@@ -91,7 +93,10 @@ impl Home {
                 let pass = admit::<ForkHistoryLineOp>(&self.shared.admission)?;
                 self.fork_with(&pass, from, plan, note)
             }
-            ForkProtection::Inherit | ForkProtection::Set(_) | ForkProtection::Environment(..) => {
+            ForkProtection::Inherit
+            | ForkProtection::Set(_)
+            | ForkProtection::Environment(..)
+            | ForkProtection::UndoMerge(..) => {
                 let pass = admit::<ForkOp>(&self.shared.admission)?;
                 self.fork_with(&pass, from, plan, note)
             }
@@ -105,10 +110,30 @@ impl Home {
         plan: ForkPlan,
         note: impl FnOnce(&mut RecordEdit<'_>, BranchId, CommitId) -> Result<(), E>,
     ) -> Result<BranchId, E> {
+        let rollback = match plan.protection {
+            ForkProtection::UndoMerge(_, reader, merged) => {
+                Some(self.rollback_for(from, reader, merged)?)
+            }
+            ForkProtection::Inherit
+            | ForkProtection::Set(_)
+            | ForkProtection::Environment(..)
+            | ForkProtection::HistoryLine => None,
+        };
         let mut forked = None;
         self.moved_with(pass, &[from], |root| {
             pass.clear(from, root.protection(from)?)?;
-            if let ForkProtection::Environment(_, reader) = plan.protection {
+            if let ForkProtection::Environment(_, reader)
+            | ForkProtection::UndoMerge(_, reader, _) = plan.protection
+            {
+                if let Some(binding) = rollback {
+                    binding.check_base(root.reference(from)?)?;
+                    self.require_history(root, from, reader)?;
+                    super::replay::custody_admits(
+                        root,
+                        root.graph.get(binding.merged)?.as_ref(),
+                        true,
+                    )?;
+                }
                 if plan.by != Some(reader.principal())
                     || plan.durability != DurabilityPolicy::PowerLossDurable
                 {
@@ -124,18 +149,29 @@ impl Home {
                 self.require_right(root, (from, plan.by), Ability::Fork)?;
             }
             let branch = BranchId::new(root.next_branch);
+            if let ForkProtection::UndoMerge(protection, ..) = plan.protection {
+                // An interrupted fork must be discardable under its own policy.
+                for operation in [
+                    BranchOperation::Delete,
+                    BranchOperation::DirectWrite,
+                    BranchOperation::MergeAsSource,
+                ] {
+                    protection.require(operation, branch).map_err(Error::from)?;
+                }
+            }
             let ceiling = match plan.protection {
                 ForkProtection::HistoryLine => ForkGrantCeiling::inherit_all(),
                 ForkProtection::Inherit
                 | ForkProtection::Set(_)
-                | ForkProtection::Environment(..) => plan.ceiling,
+                | ForkProtection::Environment(..)
+                | ForkProtection::UndoMerge(..) => plan.ceiling,
             };
             let mut home = fork_plane(&root.home_rows, from, branch)?;
             let protection = match plan.protection {
                 ForkProtection::Inherit => None,
-                ForkProtection::Set(protection) | ForkProtection::Environment(protection, _) => {
-                    Some(protection)
-                }
+                ForkProtection::Set(protection)
+                | ForkProtection::Environment(protection, _)
+                | ForkProtection::UndoMerge(protection, _, _) => Some(protection),
                 ForkProtection::HistoryLine => Some(
                     root.protection(from)?
                         .without(ProtectionRule::Forbid(BranchOperation::Delete)),
@@ -161,6 +197,7 @@ impl Home {
                 from,
                 durability: plan.durability,
                 gesture_of: None,
+                rollback,
                 live: false,
                 ceiling: ceiling.masks(),
                 home: records.settled(home)?,
@@ -180,13 +217,34 @@ impl Home {
         by: Option<EntityId>,
         note: impl FnOnce(&mut RecordEdit<'_>) -> Result<(), E>,
     ) -> Result<Receipt, E> {
+        self.delete_with(branch, by, None, note)
+    }
+
+    /// On preparation failure the fork owner can release only this exact
+    /// incomplete reference. A completed or replaced proposal never qualifies.
+    pub(super) fn delete_with<E: From<Error>>(
+        &self,
+        branch: BranchId,
+        by: Option<EntityId>,
+        cancelling: Option<crate::git::Rollback>,
+        note: impl FnOnce(&mut RecordEdit<'_>) -> Result<(), E>,
+    ) -> Result<Receipt, E> {
         let pass = admit::<DeleteBranchOp>(&self.shared.admission)?;
         let mut branches = vec![branch];
         branches.extend(self.root()?.reference(branch)?.gesture_of);
         self.moved_with(&pass, &branches, |root| {
             deletable(root, branch)?;
             pass.clear(branch, root.protection(branch)?)?;
-            self.require_right(root, (branch, by), Ability::Delete)?;
+            if let Some(undo) = cancelling {
+                if undo.state != crate::git::RollbackState::Incomplete
+                    || by != Some(undo.author)
+                    || root.reference(branch)?.rollback != Some(undo)
+                {
+                    return Err(Error::MergePlanChanged.into());
+                }
+            } else {
+                self.require_right(root, (branch, by), Ability::Delete)?;
+            }
             let mut records = RecordEdit::over(&root.home_rows);
             note(&mut records)?;
             records.check_lifecycle(branch, false, by.is_none())?;

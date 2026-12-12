@@ -116,6 +116,7 @@ mod suite {
     mod typed_batches;
     mod typed_splits;
     mod undeclared_rows;
+    mod undo_merge;
     mod whole_reads;
     mod wide_rows;
     mod write_preconditions;

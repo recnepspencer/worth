@@ -77,6 +77,33 @@ pub(crate) struct Staged {
 }
 
 impl Staged {
+    /// Stage the proposal receipt alongside the target movement. Both lanes
+    /// are held, and recovery repeats this step from the same WAL delta.
+    pub(super) fn consume_rollback(
+        &mut self,
+        base: &DbRoot,
+        target: &crate::git::BranchRef,
+        source: worth_id::BranchId,
+        landed: worth_id::CommitId,
+        digest: Option<[u8; 32]>,
+    ) -> Result<(), Error> {
+        let mut proposal = *base.reference(source)?;
+        self.footprint.push(source);
+        if proposal.rollback.is_some() != digest.is_some() {
+            return Err(Error::MergePlanChanged);
+        }
+        if let (Some(mut undo), Some(digest)) = (proposal.rollback, digest) {
+            undo.ready(target, &proposal)?;
+            undo.state = crate::git::RollbackState::Consumed(
+                landed,
+                worth_merge::MergePlanDigest::from_bytes(digest),
+            );
+            proposal.rollback = Some(undo);
+            self.steps.push(Step::Ref(source, Some(proposal)));
+        }
+        Ok(())
+    }
+
     /// Whether the delta changes home rows or the home's incarnation: such
     /// deltas are shown in log order.
     pub(crate) fn touches_home(&self) -> bool {

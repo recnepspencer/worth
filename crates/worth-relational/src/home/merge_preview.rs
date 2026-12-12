@@ -104,7 +104,7 @@ impl Home {
         // target's policy needs one to record the merge's approvals on, or
         // a manual field needs one to decide it — as far as the reader sees.
         let fast_forward = advance == MergeAdvance::FastForward
-            && !self.lands_by_commit(root, target, &inputs, &visible)?;
+            && !self.lands_by_commit(root, target, &visible)?;
         let schema = &self.shared.schema;
         let covered = root
             .reference(source)?
@@ -248,7 +248,7 @@ impl Home {
     ) -> Result<Planned, Error> {
         let (into, from) = (root.reference(target)?.head, root.reference(source)?.head);
         let (advance, bases) = root.graph.advance(into, from)?;
-        let digest = resolutions.plan(root.home, into, from, &bases)?.digest();
+        let digest = root.plan_digest((target, source), &bases, resolutions)?;
         Ok((into, from, (advance, bases), digest))
     }
 

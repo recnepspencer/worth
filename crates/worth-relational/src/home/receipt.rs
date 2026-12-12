@@ -91,6 +91,14 @@ impl CommitOutcome {
 }
 
 impl Receipt {
+    pub(super) fn at_head(branch: BranchId, commit: CommitId) -> Self {
+        Self {
+            branch: Some(branch),
+            commit: Some(commit),
+            ..Self::unchanged()
+        }
+    }
+
     /// The receipt of a delta that published nothing.
     pub(crate) fn unchanged() -> Self {
         Self {

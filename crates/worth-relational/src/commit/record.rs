@@ -4,11 +4,13 @@
 //! reopened home is the home that was written, and its clock never reads
 //! earlier than any record it replays.
 
-use worth_id::{u32_to_usize, BranchId, CommitId};
-use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
+mod effects;
+use effects::{get_effects, put_effects};
+use worth_id::{BranchId, CommitId};
+use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
 
 use crate::constraints::Genesis;
-use crate::effects::{EffectIntent, EffectPayload};
+use crate::effects::EffectIntent;
 use crate::git::{kind_of, kind_tag, Attribution, CommitKind, DurabilityPolicy, Sharing};
 use crate::rows::{BranchSharingRow, LoggedWrite};
 use crate::schema::InvariantSetDigest;
@@ -50,6 +52,7 @@ pub(crate) enum Move {
     /// To `to`, keeping the rule set `reconciled` the merge checked.
     FastForward {
         source: BranchId,
+        digest: Option<[u8; 32]>,
         to: CommitId,
         reconciled: InvariantSetDigest,
     },
@@ -58,12 +61,16 @@ pub(crate) enum Move {
 
 /// Program identity and positional layout, in that order on both durable paths.
 pub(crate) type DeclarationBinding = ([u8; 32], [u8; 32]);
+/// Only a rollback carries a plan digest in the log. Ordinary records
+/// retain the exact bytes covered by signed audit evidence.
+pub(crate) type MergeOrigin = (BranchId, Option<[u8; 32]>);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum RootDelta {
-    /// A merge's source branch selects the private review range to retire.
+    /// The source branch selects the private reviews to retire. The digest
+    /// identifies the exact plan when consuming a rollback binding.
     /// Only the commit record contributes to the public commit id.
-    Commit(CommitRecord, Option<BranchId>),
+    Commit(CommitRecord, Option<MergeOrigin>),
     Move {
         branch: BranchId,
         movement: Move,
@@ -75,6 +82,7 @@ pub(crate) enum RootDelta {
         from: BranchId,
         durability: DurabilityPolicy,
         gesture_of: Option<BranchId>,
+        rollback: Option<crate::git::Rollback>,
         live: bool,
         ceiling: (u64, u64),
         home: Vec<LoggedWrite>,
@@ -141,52 +149,6 @@ pub(crate) fn sharing_of(tag: u8, bits: u64) -> Result<Sharing, Error> {
     })
 }
 
-fn put_effects(out: &mut ColumnWriter, effects: &[EffectIntent]) -> Result<(), Error> {
-    let count = u32::try_from(effects.len()).map_err(|_| bad("effect count"))?;
-    out.write(&count)?;
-    for effect in effects {
-        out.write(&effect.destination)?;
-        out.write(&effect.operation)?;
-        out.write(&match &effect.payload {
-            EffectPayload::Inline(bytes) => Value::Bytes(bytes.clone()),
-            EffectPayload::Blob(blob) => Value::blob(*blob),
-        })?;
-    }
-    Ok(())
-}
-
-fn get_effects(input: &mut ColumnReader<'_>) -> Result<Vec<EffectIntent>, Error> {
-    let count: u32 = input.read()?;
-    let mut effects = Vec::with_capacity(u32_to_usize(count).min(64));
-    for _ in 0..count {
-        let destination = input.read()?;
-        let operation = input.read()?;
-        let payload = match input.read::<Value>()? {
-            Value::Bytes(bytes) => EffectPayload::Inline(bytes),
-            Value::Blob(blob) => EffectPayload::Blob(*blob),
-            Value::Bool(_)
-            | Value::Int(_)
-            | Value::UInt(_)
-            | Value::Float(_)
-            | Value::Decimal(_)
-            | Value::BigInt(_)
-            | Value::Text(_)
-            | Value::Date(_)
-            | Value::Timestamp(_)
-            | Value::Entity(_)
-            | Value::Name(_)
-            | Value::Secret(_)
-            | Value::Stamp(_) => return Err(bad("effect payload")),
-        };
-        effects.push(EffectIntent {
-            destination,
-            operation,
-            payload,
-        });
-    }
-    Ok(effects)
-}
-
 impl CommitRecord {
     pub(crate) fn merge_source(&self) -> Option<CommitId> {
         self.source.filter(|_| self.advance == Advance::Merge)
@@ -245,9 +207,16 @@ impl WorthBinaryValue for RootDelta {
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         match self {
             Self::Commit(commit, source) => {
-                out.write_tag_u8(0);
-                out.write(commit)?;
-                out.write(&source.map(BranchId::get))
+                if let Some((branch, Some(plan))) = source {
+                    out.write_tag_u8(7);
+                    out.write(commit)?;
+                    put_branch(out, *branch)?;
+                    out.write(plan)
+                } else {
+                    out.write_tag_u8(0);
+                    out.write(commit)?;
+                    out.write(&source.map(|(id, _)| id.get()))
+                }
             }
             Self::Move {
                 branch,
@@ -268,11 +237,15 @@ impl WorthBinaryValue for RootDelta {
                     }
                     Move::FastForward {
                         source,
+                        digest,
                         to,
                         reconciled,
                     } => {
-                        out.write(&2u8)?;
+                        out.write_tag_u8(if digest.is_some() { 4 } else { 2 });
                         put_branch(out, *source)?;
+                        if let Some(plan) = digest {
+                            out.write(plan)?;
+                        }
                         put_commit(out, *to)?;
                         out.write(&reconciled.to_bytes())?;
                     }
@@ -291,15 +264,19 @@ impl WorthBinaryValue for RootDelta {
                 from,
                 durability,
                 gesture_of,
+                rollback,
                 live,
                 ceiling,
                 home,
             } => {
-                out.write_tag_u8(2);
+                out.write_tag_u8(if rollback.is_some() { 6 } else { 2 });
                 put_branch(out, *branch)?;
                 put_branch(out, *from)?;
                 out.write(&(*durability == DurabilityPolicy::PowerLossDurable))?;
                 out.write(live)?;
+                if let Some(binding) = rollback {
+                    out.write(binding)?;
+                }
                 out.write(ceiling)?;
                 out.write(&gesture_of.map(|parent| parent.get()))?;
                 out.write(home)
@@ -332,7 +309,13 @@ impl WorthBinaryValue for RootDelta {
         Ok(match input.read_tag_u8()? {
             0 => Self::Commit(
                 input.read()?,
-                input.read::<Option<u64>>()?.map(BranchId::new),
+                input
+                    .read::<Option<u64>>()?
+                    .map(|id| (BranchId::new(id), None)),
+            ),
+            7 => Self::Commit(
+                input.read()?,
+                Some((get_branch(input)?, Some(input.read()?))),
             ),
             1 => {
                 let branch = get_branch(input)?;
@@ -343,8 +326,9 @@ impl WorthBinaryValue for RootDelta {
                     1 => Move::Redo {
                         to: get_commit(input)?,
                     },
-                    2 => Move::FastForward {
+                    tag @ (2 | 4) => Move::FastForward {
                         source: get_branch(input)?,
+                        digest: (tag == 4).then(|| input.read()).transpose()?,
                         to: get_commit(input)?,
                         reconciled: InvariantSetDigest::from_bytes(input.read()?),
                     },
@@ -358,7 +342,7 @@ impl WorthBinaryValue for RootDelta {
                     effects: get_effects(input)?,
                 }
             }
-            2 => Self::Fork {
+            tag @ (2 | 6) => Self::Fork {
                 branch: get_branch(input)?,
                 from: get_branch(input)?,
                 durability: if input.read()? {
@@ -367,6 +351,7 @@ impl WorthBinaryValue for RootDelta {
                     DurabilityPolicy::MemoryOnly
                 },
                 live: input.read()?,
+                rollback: (tag == 6).then(|| input.read()).transpose()?,
                 ceiling: input.read()?,
                 gesture_of: input.read::<Option<u64>>()?.map(BranchId::new),
                 home: input.read()?,

@@ -184,6 +184,50 @@ fn an_approval_rule_on_a_counter_holds_only_merges_changing_that_counter() {
 }
 
 #[test]
+fn a_target_with_an_approval_rule_merges_by_commit_whatever_changed_and_every_preview_says_so() {
+    let (home, _) = home();
+    let alice = member(&home, "alice", KEEPER, KEEPER);
+    let bob = member(&home, "bob", READER, &[Ability::Approve, Ability::Read]);
+    let (shown, hidden) = (bin(&alice, "shown"), bin(&alice, "hidden"));
+    let limited = member(&home, "limited", &[], KEEPER);
+    grant(
+        &home,
+        ("limited@shown", limited.principal()),
+        READER,
+        GrantTarget::Entity(shown.id()),
+    );
+    for (line, counts) in [("rename", false), ("count", true)] {
+        // The straight line changes a row everyone here reads. Only the
+        // hidden row's counter can trigger the rule.
+        let source = feature(&alice, line, |alice| {
+            rename(alice, shown, line);
+            if counts {
+                restock(alice, |w| w.add(hidden, Bin::STOCK, 3));
+            }
+        });
+        let preview = |by: &Session<Depot>| {
+            let branches = by.branches();
+            branches.preview_merge(source, &Resolutions::new()).unwrap()
+        };
+        assert!(limited.pin().unwrap().view(hidden).is_err());
+        assert!(!preview(&limited).fast_forward());
+        let review = preview(&alice);
+        assert!(!review.fast_forward());
+        if counts {
+            let digest = review.digest();
+            bob.branches().approve(MAIN, source, digest).unwrap();
+        }
+        let outcome = alice.branches().try_land(&landing(source));
+        assert!(
+            matches!(outcome, Ok(LandingOutcome::Landed { .. })),
+            "{outcome:?}"
+        );
+        let log = alice.commit_log(None, 1).unwrap();
+        assert_eq!(log.records()[0].parents().len(), 2);
+    }
+}
+
+#[test]
 fn a_merge_right_lapsed_since_the_review_lands_nothing() {
     let (home, _) = home();
     let alice = member(&home, "alice", KEEPER, KEEPER);

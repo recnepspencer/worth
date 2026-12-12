@@ -71,7 +71,7 @@ pub(crate) struct Advancing {
 
 pub(crate) fn seal(
     mut tx: Tx,
-    merge_from: Option<BranchId>,
+    merge_from: Option<crate::commit::MergeOrigin>,
     policy: ExecutionRequestPolicy,
     blobs: &BlobStore,
 ) -> Result<Prepared, Error> {

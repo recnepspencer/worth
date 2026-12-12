@@ -104,7 +104,7 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         mut tx: Tx,
-        merge_from: Option<BranchId>,
+        merge_from: Option<crate::commit::MergeOrigin>,
         check: impl Fn(&DbRoot) -> Result<(), Error> + Send + 'static,
     ) -> CommitOutcome {
         if let Err(closed) = pass.recheck(&self.shared.admission) {
@@ -144,7 +144,7 @@ impl Home {
                 let tx_branch = prepared.branch;
                 let mut branches = vec![tx_branch];
                 branches.extend(prepared.adopts.map(|(gesture, _)| gesture));
-                branches.extend(merge_from);
+                branches.extend(merge_from.map(|(source, _)| source));
                 let (derived, affected) = (prepared.derived, prepared.affected);
                 let mut stages = prepared.stages.clone();
                 let strict = prepared.seen.durability == DurabilityPolicy::PowerLossDurable;

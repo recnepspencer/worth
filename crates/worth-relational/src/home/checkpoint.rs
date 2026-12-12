@@ -57,7 +57,7 @@ fn corrupt(what: &'static str) -> ValueError {
 }
 
 impl WorthBinaryValue for Manifest {
-    // v11 orders expiring branch votes by deadline in each grant overlay.
+    // Execution tag 2 extends v11 without changing any existing reference bytes.
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 11)
         .field("grants", Vec::<GrantWire>::FINGERPRINT)
         .field("declarations", DeclarationBinding::FINGERPRINT)
@@ -185,13 +185,11 @@ fn open_manifest(
     let mut incoming = Incoming::new(pages, links);
     let mut home_rows = RowSpace::from_tree(take_tree(manifest.home_rows.take(), &mut incoming)?);
     home_rows.take_grants(std::mem::take(&mut manifest.grants), &mut incoming)?;
-    if manifest
-        .branches
-        .first()
-        .is_none_or(|b| b.id != crate::MAIN || b.is_live() != isolation.is_none())
-        || home_rows
-            .grant_branches()
-            .ne(manifest.branches.iter().map(BranchRef::id))
+    if manifest.branches.first().is_none_or(|b| {
+        b.id != crate::MAIN || b.rollback.is_some() || b.is_live() != isolation.is_none()
+    }) || home_rows
+        .grant_branches()
+        .ne(manifest.branches.iter().map(BranchRef::id))
         || manifest
             .branches
             .last()

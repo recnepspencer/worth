@@ -269,3 +269,88 @@ fn cherry_picking_a_commit_whose_effect_was_sent_is_admitted() {
         .unwrap();
     home.cherry_pick(fork, commit, None, None).unwrap();
 }
+
+#[test]
+fn undo_merge_rechecks_custody_when_an_effect_escapes_during_review() {
+    use super::fixture::{admit, on, principal, SCOPE};
+    use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, Rights};
+    use worth_relational::{
+        no_note, DurabilityPolicy, ForkPlan, ForkProtection, MergeOptions, Reader, Resolutions,
+    };
+    use worth_value::Value;
+
+    let home = home();
+    let actor = principal(3);
+    admit(
+        &home,
+        actor,
+        SCOPE,
+        &[Ability::Read, Ability::Write, Ability::Merge],
+    );
+    home.act(MAIN, |tx| {
+        tx.grant(&Grant::allow(
+            principal(7),
+            actor,
+            Rights::of(&[Ability::Read, Ability::Fork, Ability::Merge]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })
+    .unwrap();
+    let service = labelled(&home, "payments", 10);
+    let durable = DurabilityPolicy::PowerLossDurable;
+    let source = home.fork(MAIN, durable, no_note).unwrap();
+    home.act(source, |tx| {
+        tx.put(
+            service,
+            LABEL,
+            vec![Value::text("payments"), Value::Int(11)],
+        )
+    })
+    .unwrap();
+    on(&home, MAIN, "other");
+    let receipt = home
+        .merge_branch(
+            MAIN,
+            source,
+            &MergeOptions::default(),
+            Some(&mut |tx| {
+                tx.enqueue_effect(intent(42));
+                Ok(())
+            }),
+        )
+        .unwrap();
+    let merged = receipt.commit().unwrap();
+    let effect = receipt.effects()[0];
+    let reader = Reader::new(actor);
+    let fork = ForkPlan {
+        by: Some(actor),
+        protection: ForkProtection::UndoMerge(BranchProtection::open(), reader, merged),
+        ..durable.into()
+    };
+    let proposal = home.fork(MAIN, fork, no_note).unwrap();
+    home.prepare_revert(proposal, MAIN, merged, reader, |_| Ok::<_, Error>(()))
+        .unwrap();
+    let review = home
+        .preview_merge(MAIN, proposal, &Resolutions::new())
+        .unwrap();
+    home.drive_effects(&provider(DriverOutcome::Accepted), 10)
+        .unwrap();
+    for refused in [
+        home.undo_merge(
+            (MAIN, proposal),
+            merged,
+            reader,
+            &Resolutions::new(),
+            review.digest,
+        )
+        .unwrap_err(),
+        home.fork(MAIN, fork, no_note).unwrap_err(),
+    ] {
+        assert!(
+            matches!(refused, Error::ExternalEffectCannotRewind { commit, effect: id } if commit == merged && id == effect),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(home.branch(MAIN).unwrap().head(), merged);
+    assert_eq!(home.effect(effect).unwrap().state(), EffectState::Accepted);
+}

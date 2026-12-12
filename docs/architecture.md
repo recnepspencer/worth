@@ -988,9 +988,14 @@ proofs are either inline or checked by executable vectors and traces.
   A conflict or an override of the automatic value identifies a manual
   resolution. A redundant choice equal to the automatic result is
   indistinguishable from it. Commit pages stay at v4 with no extra bytes.
-- A merge fast-forwards exactly when the target is an ancestor of the
+- A merge can fast-forward exactly when the target is an ancestor of the
   source through either parent, by worth-merge's proved `merge_advance`
-  over the verified merge bases, in previews and merges alike.
+  over the verified merge bases. `lands_by_commit` then requires a merge
+  commit when the target forbids direct writes, requires a distinct approver
+  or has a policy with an approval rule, or when the source changed a manual
+  field. The target settings apply whatever changed, so a preview cannot
+  disagree with the landing over a hidden row. A gate-only policy still
+  fast-forwards.
 - Conditional actions use the home, branch, commit and movement generation
   from `expected_head`. The commit fence compares the token with the
   transaction branch under the writer lock. A mismatch publishes nothing.
@@ -1015,6 +1020,21 @@ proofs are either inline or checked by executable vectors and traces.
 - `merge_branch` lands by compare-and-swap on that digest. It also checks
   `BranchProtection`: `forbid_merge_into`, and `require_distinct_approver`
   backed by a `MergeApproval` the approver's own session mints.
+- `prepare_undo_merge` checks target history access, fork permission, row
+  disclosure and effect custody. It compares the recorded merge with its
+  first parent, refusing overlapping later edits by the field's own merge
+  law. The ordinary revert applies those changes in reverse on a durable
+  inert fork of the current head. It must restore every field the merge
+  changed, or it is refused and the fork and its name are deleted together.
+  Its staging reads only the proposal's captured base. Its normal seal rebuilds derived outputs. Home authority and the
+  effect ledger stay current.
+- The branch descriptor binds the merge, first parent, target branch, head
+  and movement generation, preparer and purpose. An incomplete fork cannot
+  land. Its sole revert fixes the proposal head. The canonical plan adds
+  this binding and the proposal ID to the reviewed choices. Only
+  `undo_merge` can land it. The same root delta consumes the proposal and
+  records the landing commit and digest for both fast-forwards and merge
+  commits. WAL replay and checkpoint recovery preserve that decision.
 - A reparent shows up in a merge as one owner edge removed and one added.
 
 **Disclosure of a floor decision.** Integrity uses all members. Before

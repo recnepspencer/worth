@@ -11,20 +11,17 @@ use std::sync::Arc;
 
 use worth_authz::{Audience, BranchAuthorization};
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_merge::{check_effect_rewind, CustodyVerdict};
 
 use super::merge_gate::{touched_rows, Changes};
 use super::merge_inputs::merge_inputs;
 use super::receipt::Receipt;
 use super::Home;
-use crate::commit::{Advance, Advancing, DbRoot, Tx};
-use crate::effects::effect_key;
+use crate::commit::{Advance, Advancing, Tx};
 use crate::git::{CommitKind, CommitNode, Resolutions, SharedCounters};
 use crate::lifecycle::{
     admit, AdoptGestureOp, CherryPickOp, CommitOp, GatePass, ReapplyMergeOp, RevertCommitOp,
 };
 use crate::rows::directory_key;
-use crate::EffectRecord;
 use crate::Error;
 
 /// Writes an operation adds to the commit it makes, in the same delta: run
@@ -46,33 +43,15 @@ pub struct ReplayAs {
     pub source: BranchId,
 }
 
-/// Refuses replaying `node` when the custody gate refuses one of its
-/// effects: a revert never takes back an effect that may have been sent;
-/// replaying a commit forward is always admitted.
-fn custody_admits(root: &DbRoot, node: &CommitNode, reverting: bool) -> Result<(), Error> {
-    for effect in &node.effects {
-        let Some(row) = root.home_rows.get(&effect_key(*effect))? else {
-            continue;
-        };
-        let record = EffectRecord::decode(row.cell())?;
-        match check_effect_rewind(reverting, record.state.was_sent()) {
-            CustodyVerdict::Admitted => {}
-            CustodyVerdict::ExternalEffectCannotRewind => {
-                return Err(Error::ExternalEffectCannotRewind {
-                    commit: node.id,
-                    effect: record.id,
-                })
-            }
-        }
-    }
-    Ok(())
-}
+mod custody;
+pub(super) use custody::custody_admits;
 
 /// Which replay a commit undergoes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Replayed {
     Pick,
     Revert,
+    UndoMerge(crate::Reader),
     Reapply,
 }
 
@@ -90,7 +69,7 @@ impl Replayed {
         };
         match self {
             Self::Pick => user(CommitKind::CherryPick),
-            Self::Revert => user(CommitKind::Revert),
+            Self::Revert | Self::UndoMerge(_) => user(CommitKind::Revert),
             Self::Reapply => {
                 let source = *node
                     .parents
@@ -130,10 +109,30 @@ impl Home {
                 let policy = tx.schema.policy().clone();
                 let reader = Audience::new(by.actor, by.source, self.now()?);
                 tx.with_facts(|facts| pass.clear_source_read(facts, &policy, reader))??;
+                if root.reference(by.source)?.rollback.is_some() {
+                    return Err(Error::MergePlanChanged);
+                }
                 root.branch_commit(by.source, commit)?
             }
         };
-        let reverting = replayed == Replayed::Revert;
+        let rollback = match replayed {
+            Replayed::UndoMerge(reader) => {
+                let undo = tx.reference.rollback.ok_or(Error::MergePlanChanged)?;
+                if by.is_none_or(|by| by.source != undo.target)
+                    || undo.merged != commit
+                    || undo.state != crate::git::RollbackState::Incomplete
+                    || reader.principal() != undo.author
+                    || reader.purpose() != undo.purpose
+                {
+                    return Err(Error::MergePlanChanged);
+                }
+                undo.check_base(root.reference(undo.target)?)?;
+                Some((undo, reader))
+            }
+            _ if tx.reference.rollback.is_some() => return Err(Error::MergePlanChanged),
+            Replayed::Pick | Replayed::Revert | Replayed::Reapply => None,
+        };
+        let reverting = matches!(replayed, Replayed::Revert | Replayed::UndoMerge(_));
         custody_admits(&root, &node, reverting)?;
         let (advancing, kind) = replayed.advancing(&node)?;
         let parent = *node
@@ -142,7 +141,7 @@ impl Home {
             .ok_or(Error::Schema("the root commit changes nothing"))?;
         let parent = root.commit(parent)?;
         let (before, after) = (&parent.snapshot.rows, &node.snapshot.rows);
-        let mut keys = node.writes.load()?.iter().map(|write| write.key).collect();
+        let mut keys = node.authored_keys(&tx.schema)?;
         let shared = SharedCounters::replay(
             &root.graph,
             tx.reference.head,
@@ -170,7 +169,7 @@ impl Home {
             }
         }
         let rows = match replayed {
-            Replayed::Revert => (std::slice::from_ref(after), before),
+            Replayed::Revert | Replayed::UndoMerge(_) => (std::slice::from_ref(after), before),
             Replayed::Pick | Replayed::Reapply => (std::slice::from_ref(before), after),
         };
         // The replay's own clock (a re-applied merge's Lamport clock
@@ -185,9 +184,17 @@ impl Home {
             super::merge_inputs::Planning::Compute,
         )?;
         if !conflicts.is_empty() {
+            if let Some((undo, reader)) = rollback {
+                keys.extend(tx.rows.written());
+                keys.extend(conflicts.iter().map(|conflict| conflict.key));
+                self.admit_rollback_conflicts(&mut tx, undo, reader, &keys)?;
+            }
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),
             });
+        }
+        if rollback.is_some() {
+            Self::require_whole_revert(&mut tx, &keys, [before, after])?;
         }
         // Whoever authored the replayed commit stands behind this one too.
         tx.governed.replayed_from = Some(node.id);
@@ -197,12 +204,17 @@ impl Home {
         // Custody again on the root the commit lands on: an effect claimed
         // since the replay began is sent, and its commit no longer rewinds.
         let protected = tx.schema.has_floors();
+        let home = self.clone();
         self.commit_checked(pass, tx, move |now| {
             if let Some(by) = by
                 && protected
                 && root.reference(by.source)?.head != now.reference(by.source)?.head
             {
                 return Err(Error::HeadMoved { branch: by.source });
+            }
+            if let Some((undo, reader)) = rollback {
+                undo.check_base(now.reference(undo.target)?)?;
+                home.require_history(now, undo.target, reader)?;
             }
             custody_admits(now, &node, reverting)
         })
@@ -241,6 +253,32 @@ impl Home {
     ) -> Result<Receipt, Error> {
         let pass = admit::<RevertCommitOp>(&self.shared.admission)?;
         self.replay(&pass, (branch, commit), Replayed::Revert, by, note)
+    }
+
+    /// Complete a registered rollback fork through the ordinary revert.
+    pub(super) fn revert_proposal(
+        &self,
+        proposal: BranchId,
+        target: BranchId,
+        merged: CommitId,
+        reader: crate::Reader,
+    ) -> Result<Receipt, Error> {
+        let pass = admit::<RevertCommitOp>(&self.shared.admission)?;
+        let by = ReplayAs {
+            actor: reader.principal(),
+            source: target,
+        };
+        let receipt = self.replay(
+            &pass,
+            (proposal, merged),
+            Replayed::UndoMerge(reader),
+            Some(by),
+            None,
+        )?;
+        if receipt.commit().is_none() {
+            return Err(Error::MergePlanChanged);
+        }
+        Ok(receipt)
     }
 
     /// Re-applies a merge that was undone or reverted, as a merge of the
