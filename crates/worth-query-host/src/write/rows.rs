@@ -6,10 +6,9 @@ use worth_query_decl::{
     Counter, Declares, EntityRef, FieldRef, FieldType, FormulaField, WorthEntity, WorthOwned,
     WorthPrincipal, WorthRelation, WritableField, Writes, WritesField,
 };
-use worth_relational::cluster_of;
 use worth_value::Value;
 
-use super::Draft;
+use super::{draft::Placement, Draft};
 use crate::home::PrincipalId;
 use crate::schema::{EntityLayout, Written};
 use crate::Error;
@@ -62,8 +61,12 @@ impl<P, A> Draft<'_, P, A> {
         {
             return Err(Error::NotFound(principal));
         }
-        (self.tx).insert(principal, cluster_of(self.scope), self.scope)?;
-        let entity = self.born((layout, principal), row.into_slots()?, None)?;
+        let entity = self.born(
+            layout,
+            row.into_slots()?,
+            None,
+            Placement::Principal(principal),
+        )?;
         Ok(EntityRef::new(entity)?)
     }
 

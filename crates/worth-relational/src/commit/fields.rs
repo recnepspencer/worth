@@ -255,6 +255,11 @@ impl FieldWrites<'_> {
         self.tx.remove(entity, aspect)
     }
 
+    /// Track a prospective reference before placing the row or taking any markers.
+    pub fn require_record(&mut self, record: EntityId) -> Result<(), Error> {
+        self.tx.require_record(record)
+    }
+
     pub fn reference_record(&mut self, from: EntityId, record: EntityId) -> Result<(), Error> {
         self.tx.reference_record(from, record)
     }
@@ -265,11 +270,13 @@ impl FieldWrites<'_> {
 
     pub fn check_blob_field(
         &self,
-        entity: EntityId,
+        entity: Option<EntityId>,
         aspect: SchemaAspectId,
         blob: BlobRef,
     ) -> Result<(), Error> {
-        self.tx.check_blob_field(entity, aspect, blob)
+        // A row yet to be minted cannot hold a pending attachment.
+        self.tx
+            .check_blob_field(entity.ok_or_else(super::unavailable)?, aspect, blob)
     }
 
     pub fn bind_blob(

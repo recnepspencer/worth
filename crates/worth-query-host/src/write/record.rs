@@ -173,18 +173,23 @@ impl<P, A> Draft<'_, P, A> {
     }
 }
 
+pub(super) struct HomeReferences {
+    before: BTreeSet<EntityId>,
+    after: BTreeSet<EntityId>,
+}
+
 impl<P, A> super::EditStage<'_, P, A> {
-    /// Moves the references branch row `entity` holds to home entities
-    /// from those in `before` to those in `after`.
-    pub(super) fn reference_homes(
+    /// Check every new target before taking even the first reference.
+    /// The reads stay in the attempt if the action catches a refusal.
+    pub(super) fn prepare_references(
         &mut self,
-        entity: EntityId,
-        before: &[Value],
-        after: &[Value],
-    ) -> Result<(), Error> {
+        before: &[Option<Value>],
+        after: &[Option<Value>],
+    ) -> Result<HomeReferences, Error> {
         let lowered = &self.core.lowered;
-        let homes = |row: &[Value]| -> BTreeSet<EntityId> {
-            (row.iter())
+        let homes = |row: &[Option<Value>]| -> BTreeSet<EntityId> {
+            row.iter()
+                .flatten()
                 .filter_map(|value| match value {
                     Value::Entity(target) if lowered.is_home_entity(target.table()) => {
                         Some(*target)
@@ -208,6 +213,17 @@ impl<P, A> super::EditStage<'_, P, A> {
                 .collect()
         };
         let (before, after) = (homes(before), homes(after));
+        for target in after.difference(&before) {
+            self.tx.require_record(*target)?;
+        }
+        Ok(HomeReferences { before, after })
+    }
+
+    pub(super) fn reference_homes(
+        &mut self,
+        entity: EntityId,
+        HomeReferences { before, after }: HomeReferences,
+    ) -> Result<(), Error> {
         for target in after.difference(&before) {
             self.tx.reference_record(entity, *target)?;
         }
