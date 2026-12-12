@@ -11,7 +11,7 @@ counterexample the mutants need (a second creation takes 11 steps, a reused epoc
 the blob mutants take at most 6). Except for the solver-only recursive and quorum witnesses, each scenario must be
 reached on the unmutated model by simulation and by Apalache within the same
 bound, so no invariant holds vacuously. The three-voter check explores five
-macro-steps and three terms. Replay cluster.itf.json from worth-store
+macro-steps and four terms. Replay cluster.itf.json from worth-store
 (tests/suite/voter_recovery/conformance.rs) through ClusterTrace and require
 an early publication in the same trace to fail. Also replay the ITF traces
 `directory.itf.json` from worth-query-host (tests/suite/directory_open/trace.rs)
@@ -166,15 +166,15 @@ def rows() -> list[Row]:
         ("witness", "Agreement", "witnessDelayedAppend", "4"),
         ("refute", "VoteBeforePersist", "OneLeaderPerTerm", "2"),
         ("refute", "RepeatedVoter", "OneLeaderPerTerm", "2"),
-        ("refute", "OldCommit", "CommittedPrefixNeverChanges", "3"),
+        ("refute", "OldCommit", "CommittedPrefixNeverChanges", "5"),
         ("refute", "SnapshotVote", "SuccessSurvivesElection", "4"),
-        ("refute", "ScanPublishes", "CommittedPrefixNeverChanges", "2"),
+        ("refute", "ScanPublishes", "CommittedPrefixNeverChanges", "3"),
         ("refute", "NoFence", "NoSecondAcceptance", "5"),
     ]:
         args = [mode, cluster, module, prop, "--verify", bound]
         checker = f"Apalache {bound} steps"
         if mode == "check":
-            args.extend(["--samples", SAMPLES, "--steps", STEPS, "--invariants-after"])
+            args.extend(["--samples", SAMPLES, "--steps", STEPS])
             checker = f"{simulated}; {checker}"
         elif mode == "witness":
             args.extend(["--samples", "0"])

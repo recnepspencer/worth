@@ -1,6 +1,12 @@
 {
   "imports": ["StoreBudgetEnvelope", "SealedWalReceipt", "ReclamationSafety", "AuditSequence", "ClusterQuorum"],
   "theorems": [
+    {"name":"ClusterQuorum.skipped_term_reachable","type":"ClusterQuorum.Reachable (ClusterQuorum.extend ClusterQuorum.nextVotes .third 2)"},
+    {"name":"ClusterQuorum.publication_reachable","type":"ClusterQuorum.Reachable ClusterQuorum.published"},
+    {"name":"ClusterQuorum.shorter_same_term_loses","type":"ClusterQuorum.published.head ∈ ClusterQuorum.published.commits ∧ (ClusterQuorum.tip ClusterQuorum.published.head).1 = (ClusterQuorum.tip (ClusterQuorum.published.atV .third)).1 ∧ ¬ (ClusterQuorum.published.head <+: ClusterQuorum.published.atV .third) ∧ ClusterQuorum.voteDecision ClusterQuorum.published .b 2 .third = false"},
+    {"name":"ClusterQuorum.older_quorum_is_insufficient","type":"(∀ v, v ≠ ClusterQuorum.V.b → (ClusterQuorum.inherited.log v).entries = ClusterQuorum.first) ∧ ClusterQuorum.Eligible ClusterQuorum.inherited .a .b ∧ ¬ (ClusterQuorum.first <+: (ClusterQuorum.inherited.log .b).entries)"},
+    {"name":"ClusterQuorum.stale_vote_loses_commit","type":"ClusterQuorum.first ∈ (ClusterQuorum.compact ClusterQuorum.landed .a).commits ∧ ¬ (ClusterQuorum.first <+: ((ClusterQuorum.compact ClusterQuorum.landed .a).log .third).entries)"},
+    {"name":"ClusterQuorum.landed_reachable","type":"ClusterQuorum.Reachable ClusterQuorum.landed"},
     {"name":"ClusterQuorum.donor_reachable","type":"ClusterQuorum.Reachable (ClusterQuorum.install (ClusterQuorum.compact ClusterQuorum.landed .a) .third .a)"},
     {"name":"ClusterQuorum.decisions_conform","type":"ClusterQuorum.decisions.map Bool.toNat = ClusterQuorum.decisionVector"},
     {"name":"ClusterQuorum.snapshot_reachable","type":"ClusterQuorum.Reachable (ClusterQuorum.compact ClusterQuorum.landed .a)"},

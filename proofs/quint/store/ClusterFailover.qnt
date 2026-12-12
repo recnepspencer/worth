@@ -15,7 +15,7 @@
 // authenticated identities, full sync, nonrollback and collision-free hashes.
 // Outside model: byte corruption, partial trims, staged object transfer,
 // read pins, transport, simultaneous active workers and host claim admission.
-// Three terms, three voters, one contested first slot, five macro-steps.
+// Four terms, three voters, one contested first slot, five macro-steps.
 // Break initial symmetry (A campaigns with B). A win may immediately
 // append its barrier. Registration may immediately queue a send.
 module ClusterFailover {
@@ -41,7 +41,7 @@ module ClusterFailover {
     val proposal = if (write) { ...h, first: if (h.first == 0) t else h.first, tip: t } else h
     val floor = if (bug == "stale-snapshot-vote" and b.log.snap == b.log.tip) 0 else b.log.tip
     all {
-      s.term != 0 or (i == 1 and j == 2), t <= 3, t > a.term, t >= b.term, t >= s.term,
+      s.term != 0 or (i == 1 and j == 2), t <= 4, t > a.term, t >= b.term, t >= s.term,
       i != j or bug == "counting-repeated-voter",
       t > b.term or b.vote == i or b.vote == 0,
       a.log.tip >= floor,
@@ -62,8 +62,7 @@ module ClusterFailover {
       s' = { ...s, nodes: s.nodes.put(j, { ...b, term: s.term,
         vote: if (b.term == s.term) b.vote else 0, log: { ...h, snap: b.log.snap } }),
         replaced: s.replaced or (b.log.first > 0 and b.log.first != h.first),
-        broken: s.broken or (publish and (not(current) or
-          (s.committed != 0 and s.committed != h.first))),
+        broken: s.broken or (publish and s.committed != 0 and s.committed != h.first),
         barrier: if (publish) s.term else s.barrier, committed: if (publish) h.first else s.committed,
         success: if (publish and reply) h.first else s.success,
         lost: s.lost or (publish and not(reply)) }
@@ -82,7 +81,7 @@ module ClusterFailover {
       s' = { ...s, nodes: s.nodes.put(i, { ...a, log: { ...a.log, snap: a.log.tip } }) } }
   }
   action restart = all { s.leader > 0, s' = { ...s, leader: 0,
-    broken: s.broken or (bug == "publish-scan-last-lsn" and headLog.first != s.committed) } }
+    committed: if (bug == "publish-scan-last-lsn" and headLog.first != 0) headLog.first else s.committed } }
   action register = all { s.leader > 0, s' = { ...s, fence: s.term } }
   action send = all { s.leader > 0, s.barrier == s.term, s.committed > 0,
     headLog.first == s.committed, headLog.tip == s.term,

@@ -27,6 +27,23 @@ fn vote_replay_conflict_and_snapshot_decisions_match_lean() {
     b.acknowledge_archive(point).unwrap();
     let admitted = b.install(B, image);
     let stale = b.vote(C, c.campaign().unwrap()).unwrap();
+    // Another election starts with C one position behind in the same term.
+    let (mut leader, mut voter, mut shorter) = (node(A), node(B), node(C));
+    let token = elect(&mut leader, &mut voter);
+    leader.barrier(&token, 1, b"barrier", &[]).unwrap();
+    agree(&mut leader, &mut voter, &token);
+    shorter
+        .append(A, &leader.replicate(&token, 0).unwrap())
+        .unwrap();
+    leader.publish(&token, 2, b"published", &[]).unwrap();
+    agree(&mut leader, &mut voter, &token);
+    let short = shorter.campaign().unwrap();
+    assert_eq!(short.last().term, voter.status().unwrap().last_durable.term);
+    assert_eq!(
+        short.last().lsn + 1,
+        voter.status().unwrap().last_durable.lsn
+    );
+    let behind = voter.vote(C, short).unwrap();
     let actual = [
         first.granted(),
         retry.granted(),
@@ -37,6 +54,7 @@ fn vote_replay_conflict_and_snapshot_decisions_match_lean() {
         held.is_ok(),
         admitted.is_ok(),
         stale.granted(),
+        behind.granted(),
     ]
     .map(u8::from);
     let lean = include_str!("../../../../../proofs/lean/store/ClusterQuorum.lean");
