@@ -154,11 +154,22 @@ fn role_and_identity_are_checked_before_repair_with_no_implicit_upgrade() {
     original[..8].copy_from_slice(b"WRSTMAN2");
     original.remove(80);
     replace(&disk, original);
-    drop(Store::open(RamMedia::new(&disk), settings()).unwrap());
     let old = disk.contents("manifest").unwrap();
-    assert_eq!(&old[..8], b"WRSTMAN2");
+    assert!(matches!(
+        Store::open(RamMedia::new(&disk), settings()),
+        Err(Error::Corrupt {
+            reason: "unsupported manifest format",
+            ..
+        })
+    ));
     assert!(ClusterStore::provision(RamMedia::new(&disk), settings(), member(A)).is_err());
-    assert!(ClusterStore::open(RamMedia::new(&disk), settings(), member(A)).is_err());
+    assert!(matches!(
+        ClusterStore::open(RamMedia::new(&disk), settings(), member(A)),
+        Err(Error::Corrupt {
+            reason: "unsupported manifest format",
+            ..
+        })
+    ));
     assert_eq!(disk.contents("manifest").unwrap(), old);
     let disk = RamDisk::new();
     drop(create(&disk, B));

@@ -66,17 +66,19 @@ until the last store, page or blob handle drops. Keeping a raw media
 `Arc` allows later reuse without admitting two simultaneous writers.
 
 Store records a separate little-endian `u64` durable end immediately after
-the recovery cut in the CRC32C-protected manifest. New `WRSTMAN3` media
-tags the role after the root list. Existing `WRSTMAN2` homes stay standalone
-and keep their encoding. Earlier manifests lack the durable end and are
-refused. A fresh standalone home starts at zero and a seeded home starts
-at its seed LSN. The recovery cut names the last open's accepted prefix.
+the recovery cut in the CRC32C-protected manifest. The `WRSTMAN3` format
+requires a role tag after the root list. Store refuses earlier manifests,
+including `WRSTMAN2`, before any repair or write. A fresh standalone home
+starts at zero and a seeded home starts at its seed LSN. The standalone
+recovery cut names the last open's accepted prefix.
 
 The Store voter kernel has a separate open on the same media abstraction.
 Provisioning requires empty media and a common genesis with three sorted
 member keys. A manifest binds one member, its term and vote, the committed
 prefix, the installed image, any pending trim and the archive hold. Boot
-preserves a complete private suffix for voting and starts as a follower.
+starts the voter as a follower. Recovery syncs and records the complete
+private suffix in the durable end before any replay can acknowledge it.
+The committed point still advances only through the consensus protocol.
 Cluster WAL kind 2 binds configuration and term into the audit chain.
 Only a durable match from a second member for a current-term proposal
 advances the leader's commit. Each new term begins with an incarnation

@@ -148,6 +148,9 @@ pub(super) fn recover(
     tip.ends = std::mem::take(&mut scan.ends);
     sync_full(media, &tip.active.name())?;
     media.sync_namespace(WAL_DIR)?;
+    // A later idempotent replay can acknowledge this entire synced prefix
+    // without another manifest write. Keep the commit point independent.
+    m.durable_through = m.durable_through.max(scan.last_lsn);
     if d.pending_trim.is_some() {
         m.voter
             .as_deref_mut()

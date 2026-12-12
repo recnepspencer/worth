@@ -7,11 +7,10 @@
 //! checkpoint still needs.
 
 mod voter;
-pub(crate) use voter::VoterState;
-pub use voter::{ClusterConfig, ClusterGenesis, ClusterId, LogCoord, MemberKey, StoreRole};
-const PRECUT: &[u8; 8] = b"WRSTMAN2";
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
+pub(crate) use voter::VoterState;
+pub use voter::{ClusterConfig, ClusterGenesis, ClusterId, LogCoord, MemberKey, StoreRole};
 
 use worth_id::{HomeId, Stamp};
 
@@ -25,7 +24,6 @@ const MAGIC: &[u8; 8] = b"WRSTMAN3";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Manifest {
-    pub(crate) precut: bool,
     pub(crate) voter: Option<Box<VoterState>>,
     pub(crate) home: HomeId,
     /// The recovery epoch reserved by the last open; commits carry it.
@@ -49,7 +47,6 @@ impl Manifest {
     pub(crate) fn fresh(home: HomeId) -> Self {
         Self {
             home,
-            precut: false,
             voter: None,
             epoch: 0,
             recovery_cut: 0,
@@ -93,7 +90,7 @@ impl Manifest {
     fn encode_through(&self, through: u64) -> Result<Vec<u8>, Error> {
         let mut writer = LeWriter::with_capacity(85 + 16 * self.roots.len());
         writer
-            .bytes(if self.precut { PRECUT } else { MAGIC })
+            .bytes(MAGIC)
             .bytes(&self.home.to_bytes())
             .u32(self.epoch)
             .u64(self.recovery_cut)
@@ -106,15 +103,13 @@ impl Manifest {
         for root in &self.roots {
             writer.bytes(&root.to_bytes());
         }
-        if !self.precut {
-            match self.voter.as_deref() {
-                None => {
-                    writer.u8(0);
-                }
-                Some(voter) => {
-                    writer.u8(1);
-                    voter.write(&mut writer);
-                }
+        match self.voter.as_deref() {
+            None => {
+                writer.u8(0);
+            }
+            Some(voter) => {
+                writer.u8(1);
+                voter.write(&mut writer);
             }
         }
         if let Some(value) = self.replica {
@@ -127,11 +122,7 @@ impl Manifest {
 
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let mut reader = LeReader::checked(MANIFEST_NAME, bytes)?;
-        let precut = reader.rest().starts_with(PRECUT);
-        reader.expect(
-            if precut { PRECUT } else { MAGIC },
-            "unsupported manifest format",
-        )?;
+        reader.expect(MAGIC, "unsupported manifest format")?;
         let home = HomeId::from_bytes(reader.array()?);
         let epoch = reader.u32()?;
         let recovery_cut = reader.u64()?;
@@ -145,7 +136,7 @@ impl Manifest {
         for _ in 0..count {
             roots.push(PageRef::from_bytes(reader.array()?));
         }
-        let voter = match if precut { 0 } else { reader.u8()? } {
+        let voter = match reader.u8()? {
             0 => None,
             1 => {
                 let state = VoterState::read(&mut reader, home)?;
@@ -193,7 +184,6 @@ impl Manifest {
         };
         reader.end()?;
         Ok(Self {
-            precut,
             voter,
             home,
             epoch,

@@ -173,3 +173,36 @@ fn checked_epoch_limit_and_membership_refuse_before_publication() {
     assert!(matches!(a.campaign(), Err(Error::Exhausted)));
     assert_eq!(disk.contents("manifest"), prior);
 }
+
+#[test]
+fn replay_after_wal_sync_protects_the_acknowledged_tail_across_restarts() {
+    use worth_store::{FaultEffect, FaultPlan, Media, MediaOp};
+    let disk = RamDisk::new();
+    let (mut a, mut b) = (node(A), create(&disk, B));
+    let token = elect(&mut a, &mut b);
+    let point = a.barrier(&token, 1, b"must survive", &[]).unwrap();
+    let packet = a.replicate(&token, 0).unwrap();
+    drop(b);
+    // The first replacement reserves the boot lease. Crash just before
+    // the second, after syncing the WAL but before publishing its end.
+    let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, FaultEffect::CrashBefore);
+    let mut b =
+        ClusterStore::open(RamMedia::with_faults(&disk, plan), settings(), member(B)).unwrap();
+    assert!(matches!(b.append(A, &packet), Err(Error::Crashed)));
+    drop(b);
+    let mut b = reopen(&disk, B);
+    assert_eq!(b.status().unwrap().last_durable, point);
+    let ack = b.append(A, &packet).unwrap();
+    assert_eq!(a.commit(&token, B, ack).unwrap().point(), point);
+    assert_eq!(b.status().unwrap().committed.lsn, 0);
+    drop(b);
+    let before = disk.contents("manifest").unwrap();
+    RamMedia::new(&disk)
+        .truncate("wal/0000000000000001.wal", 40)
+        .unwrap();
+    assert!(matches!(
+        ClusterStore::open(RamMedia::new(&disk), settings(), member(B)),
+        Err(Error::Corrupt { .. })
+    ));
+    assert_eq!(disk.contents("manifest").unwrap(), before);
+}
