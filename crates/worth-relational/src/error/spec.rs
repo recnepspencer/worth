@@ -93,6 +93,7 @@ impl Error {
             Self::HoldersRemain(_) => ErrorSpec::new("REL_HOLDERS_REMAIN", Conflict, RETRY, SAFE, 409, "Drop the live holders, then close again."),
             Self::Poisoned => ErrorSpec::new("REL_POISONED", Internal, FINAL, SAFE, 503, "Reopen the home."),
             Self::BranchNeedsReconciliation { .. } => ErrorSpec::new("REL_BRANCH_NEEDS_RECONCILIATION", Stale, FINAL, SAFE, 409, "Reconcile the branch to the program's row rules, then write again."),
+            Self::UploadFinished => ErrorSpec::new("REL_UPLOAD_FINISHED", Unavailable, RETRY, SAFE, 503, "Check the destination field before retrying a completed upload."),
             Self::CorruptBlob { .. } => ErrorSpec::new("REL_CORRUPT_BLOB", Internal, FINAL, SAFE, 500, "Restore the blob from its source; its stored bytes no longer match their hash."),
             Self::ExternalEffectCannotRewind { .. } => ErrorSpec::new("REL_EFFECT_CANNOT_REWIND", Conflict, FINAL, SAFE, 409, "Answer the sent effect with a forward compensating action instead."),
             Self::BreakGlass(_) => ErrorSpec::new("REL_BREAK_GLASS", Validation, FINAL, SAFE, 422, "Give a reason and a positive time of at most a day, through the elevation operation."),

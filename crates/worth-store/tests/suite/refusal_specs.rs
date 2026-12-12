@@ -56,6 +56,7 @@ every_variant! {
     Error::BlobMissing { .. } => Error::BlobMissing { blob: "b".into() },
     Error::ChunkCorrupt { .. } => Error::ChunkCorrupt { chunk: "c".into() },
     Error::LeaseMissing { .. } => Error::LeaseMissing { lease: 3 },
+    Error::LeaseBusy => Error::LeaseBusy,
     Error::SeekBeforeStart => Error::SeekBeforeStart,
     Error::PinRefused { .. } => Error::PinRefused { reason: "unpinned" },
     Error::Poisoned => Error::Poisoned,
@@ -112,7 +113,8 @@ fn only_transient_storage_refusals_are_retryable() {
         [
             "STORE_WRITER_LOCKED",
             "STORE_BUDGET_EXCEEDED",
-            "STORE_CACHE_SATURATED"
+            "STORE_CACHE_SATURATED",
+            "STORE_LEASE_BUSY"
         ]
     );
 }

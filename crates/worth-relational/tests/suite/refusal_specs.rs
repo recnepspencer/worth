@@ -102,6 +102,7 @@ every_variant! {
     Error::HomeClosed => Error::HomeClosed,
     Error::HoldersRemain(_) => Error::HoldersRemain(HolderCensus { sessions: 1, ..HolderCensus::default() }),
     Error::BranchNeedsReconciliation { .. } => Error::BranchNeedsReconciliation { branch: BranchId::new(2) },
+    Error::UploadFinished => Error::UploadFinished,
     Error::CorruptBlob { .. } => Error::CorruptBlob { chunk: "00ff".into() },
     Error::BreakGlass(_) => Error::BreakGlass("an elevation must give a reason"),
     Error::EffectDispatchHeld { .. } => Error::EffectDispatchHeld { effect: 1 },

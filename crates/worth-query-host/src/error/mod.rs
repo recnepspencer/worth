@@ -302,6 +302,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::HomeClosed
             | Rel::HoldersRemain(_)
             | Rel::BranchNeedsReconciliation { .. }
+            | Rel::UploadFinished
             | Rel::CorruptBlob { .. }
             | Rel::ExternalEffectCannotRewind { .. }
             | Rel::EffectDispatchHeld { .. }

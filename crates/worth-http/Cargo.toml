@@ -13,6 +13,8 @@ test = false
 [dependencies]
 worth-query-decl.workspace = true
 worth-query-host.workspace = true
+zeroize.workspace = true
+aws-lc-rs = { version = "1", default-features = false }
 base64 = "0.22"
 bytes = { version = "1", features = ["serde"] }
 http = "1"
@@ -26,6 +28,7 @@ sha1 = "0.10"
 slab = "0.4"
 
 [dev-dependencies]
+worth-store.workspace = true
 trybuild.workspace = true
 allocation-counter = "0.8"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }

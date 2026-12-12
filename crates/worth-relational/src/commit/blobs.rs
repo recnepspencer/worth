@@ -1,6 +1,7 @@
 //! A staging ticket is a lookup key, never authority. The home row holds
 //! the principal and, once finished, the only reference an upload may
-//! introduce. Its tracked deletion is part of the attaching commit.
+//! introduce. The attaching commit spends the ticket and leaves an
+//! owner-only receipt under the original expiry key.
 
 use worth_id::{EntityId, HomeId, SchemaAspectId, TableId};
 use worth_store::{BlobId, BlobPin, BlobStore, LeaseId};
@@ -47,15 +48,15 @@ impl StagedBlobId {
         owner: EntityId,
         now: Timestamp,
         fields: Option<&[Value]>,
-    ) -> Result<Option<BlobRef>, Error> {
+    ) -> Result<CustodyRow, Error> {
         if self.home != home || now >= self.expires {
             return Err(unavailable());
         }
         let row = CustodyRow::decode(fields.ok_or_else(unavailable)?)?;
-        if row.owner != owner {
+        if row.owner() != owner {
             return Err(unavailable());
         }
-        Ok(row.blob)
+        Ok(row)
     }
 }
 
@@ -110,16 +111,18 @@ impl Tx {
         self.put_cell(entity, aspect, fields)
     }
 
-    fn staged(&mut self, id: StagedBlobId) -> Result<BlobRef, Error> {
+    fn staged(&mut self, id: StagedBlobId) -> Result<(EntityId, BlobRef), Error> {
         let actor = self.actor.or(self.observer).ok_or_else(unavailable)?;
         let fields = self.home.get(&id.key())?;
-        id.held(
+        match id.held(
             self.base.home,
             actor.principal(),
             actor.at(),
             fields.as_deref(),
-        )?
-        .ok_or_else(unavailable)
+        )? {
+            CustodyRow::Finished(owner, blob) => Ok((owner, blob)),
+            CustodyRow::Uploading(_) | CustodyRow::Attached(_) => Err(unavailable()),
+        }
     }
 
     /// Resolve the field value for typed validation and dependent indexes.
@@ -139,7 +142,7 @@ impl Tx {
         {
             return Err(unavailable());
         }
-        self.staged(id)
+        self.staged(id).map(|(_, blob)| blob)
     }
 
     /// Register the attachment only after the target write succeeds.
@@ -179,12 +182,13 @@ impl Tx {
     /// spend its ticket in the same tracked delta as the row.
     pub(super) fn consume_blobs(&mut self) -> Result<(), Error> {
         for ((entity, aspect), id, blob) in std::mem::take(&mut self.blobs.pending) {
-            if self.staged(id)? != blob
-                || self.get(entity, aspect)?.as_deref() != Some(&[Value::blob(blob)])
+            let (owner, staged) = self.staged(id)?;
+            if staged != blob || self.get(entity, aspect)?.as_deref() != Some(&[Value::blob(blob)])
             {
                 return Err(unavailable());
             }
-            self.home.delete(id.key())?;
+            self.home
+                .put(id.key(), CustodyRow::Attached(owner).cell())?;
         }
         Ok(())
     }

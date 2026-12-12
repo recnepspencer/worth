@@ -56,26 +56,38 @@ impl ReferenceMarkerRow {
     }
 }
 
-/// Custody before and after finishing an upload.
-pub(crate) struct CustodyRow {
-    pub(crate) owner: EntityId,
-    pub(crate) blob: Option<BlobRef>,
+/// An attached ticket keeps its owner until expiry, without retaining
+/// the file or authorizing another attachment.
+pub(crate) enum CustodyRow {
+    Uploading(EntityId),
+    Finished(EntityId, BlobRef),
+    Attached(EntityId),
 }
 
 impl CustodyRow {
+    pub(crate) fn owner(&self) -> EntityId {
+        match *self {
+            Self::Uploading(owner) | Self::Finished(owner, _) | Self::Attached(owner) => owner,
+        }
+    }
+
     pub(crate) fn cell(self) -> Cell {
-        let mut fields = vec![Value::Entity(self.owner)];
-        fields.extend(self.blob.map(Value::blob));
+        let mut fields = vec![Value::Entity(self.owner())];
+        match self {
+            Self::Uploading(_) => {}
+            Self::Finished(_, blob) => fields.push(Value::blob(blob)),
+            Self::Attached(_) => fields.push(Value::Bool(true)),
+        }
         cell(fields)
     }
 
     pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
-        let (owner, blob) = match fields {
-            [Value::Entity(owner)] => (*owner, None),
-            [Value::Entity(owner), Value::Blob(blob)] => (*owner, Some(**blob)),
-            _ => return Err(Error::Corrupt("blob custody row")),
-        };
-        Ok(Self { owner, blob })
+        match fields {
+            [Value::Entity(owner)] => Ok(Self::Uploading(*owner)),
+            [Value::Entity(owner), Value::Blob(blob)] => Ok(Self::Finished(*owner, **blob)),
+            [Value::Entity(owner), Value::Bool(true)] => Ok(Self::Attached(*owner)),
+            _ => Err(Error::Corrupt("blob custody row")),
+        }
     }
 }
 

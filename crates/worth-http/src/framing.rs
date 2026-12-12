@@ -15,7 +15,7 @@ pub(crate) struct Head {
 
 pub(crate) enum Body {
     Fixed(usize),
-    Chunked(Chunk),
+    Chunked(Chunk, usize),
 }
 
 pub(crate) enum Chunk {
@@ -96,7 +96,7 @@ fn parse(bytes: &[u8], limits: HttpLimits) -> Result<Head, Error> {
     ) {
         (Some(_), Some(_)) => return Err(Error::Invalid),
         (None, Some(te)) if te.eq_ignore_ascii_case("chunked") && post => {
-            Body::Chunked(Chunk::Size(Vec::new()))
+            Body::Chunked(Chunk::Size(Vec::new()), 0)
         }
         (None, Some(_)) => return Err(Error::Invalid),
         (Some(len), None) => {
@@ -104,9 +104,6 @@ fn parse(bytes: &[u8], limits: HttpLimits) -> Result<Head, Error> {
                 return Err(Error::Invalid);
             }
             let len = len.parse().map_err(|_| Error::Invalid)?;
-            if len > limits.max_body_bytes {
-                return Err(Error::TooLarge);
-            }
             if !post && len != 0 {
                 return Err(Error::Invalid);
             }
@@ -141,33 +138,52 @@ pub(crate) fn token(headers: &HeaderMap, name: &str, wanted: &str) -> bool {
 }
 
 impl Body {
+    pub fn check_limit(&self, max: usize) -> Result<(), Error> {
+        if matches!(self, Self::Fixed(n) if *n > max) {
+            return Err(Error::TooLarge);
+        }
+        Ok(())
+    }
+
     pub fn consume(
         &mut self,
         input: &mut &[u8],
-        out: &mut Vec<u8>,
         max: usize,
+        mut push: impl FnMut(&[u8]) -> Result<(), Error>,
     ) -> Result<bool, Error> {
         match self {
-            Self::Fixed(left) => Ok(take(left, input, out)),
-            Self::Chunked(chunk) => chunk.consume(input, out, max),
+            Self::Fixed(left) => take(left, input, &mut push),
+            Self::Chunked(chunk, total) => chunk.consume(input, total, max, &mut push),
         }
     }
 }
 
-fn take(left: &mut usize, input: &mut &[u8], out: &mut Vec<u8>) -> bool {
+fn take(
+    left: &mut usize,
+    input: &mut &[u8],
+    push: &mut impl FnMut(&[u8]) -> Result<(), Error>,
+) -> Result<bool, Error> {
     let (prefix, rest) = input.split_at((*left).min(input.len()));
-    out.extend_from_slice(prefix);
     *input = rest;
     *left -= prefix.len();
-    *left == 0
+    if !prefix.is_empty() {
+        push(prefix)?;
+    }
+    Ok(*left == 0)
 }
 
 impl Chunk {
-    fn consume(&mut self, input: &mut &[u8], out: &mut Vec<u8>, max: usize) -> Result<bool, Error> {
+    fn consume(
+        &mut self,
+        input: &mut &[u8],
+        total: &mut usize,
+        max: usize,
+        push: &mut impl FnMut(&[u8]) -> Result<(), Error>,
+    ) -> Result<bool, Error> {
         while let Some((&b, rest)) = input.split_first() {
             match self {
                 Self::Data(left) => {
-                    if take(left, input, out) {
+                    if take(left, input, push)? {
                         *self = Self::End(0);
                     }
                     continue;
@@ -187,9 +203,10 @@ impl Chunk {
                             16,
                         )
                         .map_err(|_| Error::Invalid)?;
-                        if size > max.saturating_sub(out.len()) {
+                        if size > max.saturating_sub(*total) {
                             return Err(Error::TooLarge);
                         }
+                        *total += size;
                         *self = if size == 0 {
                             Self::Last(0)
                         } else {

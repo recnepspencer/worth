@@ -5,12 +5,58 @@ mod network;
 use crate::{connection::ParkedConn, Error, TlsConfig, WorthHttpServer};
 use mio::{Poll, Token, Waker};
 use slab::Slab;
-use std::{io::Write, sync::Arc, time::Duration};
+use std::{
+    io::{self, Write},
+    sync::Arc,
+    time::Duration,
+};
 use worth_query_decl::WorthProgram;
 
 const WAKE: Token = Token(usize::MAX);
 const LISTENER: Token = Token(usize::MAX - 1);
 const SCRATCH: usize = 16384;
+const QUANTUM: usize = 128 * 1024;
+
+// One budget spans every read, plaintext write and TLS record on a
+// ready socket until the next poll. Keep it off the parked connection.
+struct Turn<'a, W> {
+    output: &'a mut W,
+    read_left: usize,
+    write_left: usize,
+    verified_chunk: bool,
+}
+
+impl<'a, W> Turn<'a, W> {
+    fn new(output: &'a mut W) -> Self {
+        Self {
+            output,
+            read_left: QUANTUM,
+            write_left: QUANTUM,
+            verified_chunk: false,
+        }
+    }
+
+    fn exhausted(&self) -> bool {
+        self.read_left == 0 || self.write_left == 0 || self.verified_chunk
+    }
+}
+
+impl<W: Write> Write for Turn<'_, W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.write_left == 0 {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let n = self
+            .output
+            .write(bytes.split_at(self.write_left.min(bytes.len())).0)?;
+        self.write_left -= n;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.output.flush()
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ConnectionId {
@@ -27,6 +73,8 @@ pub struct Progress {
     pub queued_bytes: usize,
     pub queued_frames: usize,
     pub wants_write: bool,
+    /// The connection yielded with work left. Step again without waiting for I/O.
+    pub needs_step: bool,
     pub closed: bool,
 }
 
@@ -128,12 +176,23 @@ impl<P: WorthProgram> Reactor<'_, P> {
     }
 
     /// Advance one connection. Pass an empty slice for a timer, writable
-    /// event or dirty wake. WouldBlock preserves only pending output.
+    /// event or dirty wake. A turn accepts and writes at most 128 KiB
+    /// each and verifies at most one resumed chunk. Resubmit unconsumed
+    /// input and drive pending writes again.
     pub fn step(
         &mut self,
         id: ConnectionId,
         input: &[u8],
         output: &mut impl Write,
+    ) -> Result<Progress, Error> {
+        self.advance(id, input, &mut Turn::new(output))
+    }
+
+    fn advance(
+        &mut self,
+        id: ConnectionId,
+        input: &[u8],
+        turn: &mut Turn<'_, impl Write>,
     ) -> Result<Progress, Error> {
         let now = self.now()?;
         let entry = self
@@ -141,15 +200,21 @@ impl<P: WorthProgram> Reactor<'_, P> {
             .get_mut(id.index)
             .filter(|entry| entry.generation == id.generation)
             .ok_or(Error::Missing)?;
-        let result = drive(
+        let mut result = drive(
             &mut entry.conn,
             self.server,
             &self.waker,
             now,
-            input,
-            output,
+            input.split_at(turn.read_left.min(input.len())).0,
+            turn,
             self.scratch.as_mut(),
         );
+        if let Ok(progress) = &mut result {
+            turn.read_left -= progress.consumed;
+            progress.needs_step |= !progress.closed
+                && turn.exhausted()
+                && (progress.wants_write || progress.consumed < input.len());
+        }
         if result.as_ref().ok().is_none_or(|p| p.closed) {
             self.disconnect(id);
         }
@@ -163,18 +228,24 @@ fn drive<P: WorthProgram>(
     waker: &Arc<Waker>,
     now: i64,
     input: &[u8],
-    output: &mut impl Write,
+    turn: &mut Turn<'_, impl Write>,
     scratch: &mut [u8],
 ) -> Result<Progress, Error> {
     conn.prepare(now, server);
     let mut consumed = 0;
+    // Drain the previous TLS record's work before decrypting another.
+    // The caller retains the ciphertext until we report it consumed.
+    let drain_tls = conn.tls.is_some() && (conn.verifying() || !conn.deferred.is_empty());
     if !conn.finished() {
         let mut deferred = std::mem::take(&mut conn.deferred);
         let mut plain = if let Some(tls) = conn.tls.as_mut() {
-            if !input.is_empty() {
+            if !drain_tls && !input.is_empty() {
                 consumed = input.len().min(SCRATCH);
-                deferred
-                    .extend(tls.receive(input.get(..consumed).ok_or(Error::Transport)?, scratch)?);
+                tls.receive(
+                    input.get(..consumed).ok_or(Error::Transport)?,
+                    scratch,
+                    &mut deferred,
+                )?;
             }
             deferred.as_slice()
         } else {
@@ -182,9 +253,11 @@ fn drive<P: WorthProgram>(
         };
         let original = plain.len();
         loop {
-            conn.consume(server, &mut plain, now, waker);
-            conn.flush(output, scratch, now, server)?;
-            if plain.is_empty() || conn.wants_write() || conn.finished() {
+            conn.consume(server, &mut plain, now, waker, &mut turn.verified_chunk);
+            conn.flush(turn, scratch, now, server)?;
+            // The last verified chunk may have already published the file
+            // and drained its reply. Stop before the next pipelined finish.
+            if plain.is_empty() || conn.wants_write() || turn.verified_chunk || conn.finished() {
                 break;
             }
         }
@@ -192,7 +265,7 @@ fn drive<P: WorthProgram>(
             if plain.len() > SCRATCH * 2 {
                 return Err(Error::TooLarge);
             }
-            conn.deferred = plain.to_vec();
+            conn.deferred.extend_from_slice(plain);
         } else {
             consumed = original - plain.len();
         }
@@ -203,6 +276,10 @@ fn drive<P: WorthProgram>(
         queued_frames,
         queued_bytes,
         wants_write: conn.wants_write(),
+        needs_step: !conn.finished()
+            && (conn.verifying()
+                || (turn.verified_chunk && !conn.deferred.is_empty())
+                || (drain_tls && !input.is_empty() && !conn.wants_write())),
         closed: conn.finished(),
     })
 }

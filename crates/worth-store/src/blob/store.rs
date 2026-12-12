@@ -115,6 +115,17 @@ pub(crate) struct BlobsState {
 }
 
 impl BlobsState {
+    fn detached(&mut self, lease: LeaseId) -> Result<&mut OpenLease, Error> {
+        let open = self
+            .leases
+            .get_mut(&lease)
+            .ok_or(Error::LeaseMissing { lease: lease.get() })?;
+        if open.attached {
+            return Err(Error::LeaseBusy);
+        }
+        Ok(open)
+    }
+
     pub(super) fn issue_lease(&mut self, epoch: u32) -> Result<LeaseId, Error> {
         if self.next_lease == u64::from(u32::MAX) {
             return Err(Error::TooLarge {
@@ -169,28 +180,28 @@ impl BlobStore {
             .leases
             .insert(lease, OpenLease::new(record, true, LeaseLog::NeedsRewrite));
         let attachment = Attachment::new(&self.inner, lease);
-        Ok(BlobWriter::start(self.clone(), attachment))
+        Ok(BlobWriter::start(self.clone(), attachment, 0))
     }
 
-    /// Resumes an upload from its last durably flushed chunk.
+    /// Durable bytes available for resume, without attaching a writer.
+    /// Refuses while another writer can still advance the log.
+    pub fn upload_offset(&self, lease: LeaseId) -> Result<u64, Error> {
+        Ok(self.inner.state()?.detached(lease)?.record.len())
+    }
+
+    /// Resumes at the durable tail. Commit verifies the previous writer's
+    /// chunks before publishing the object, even after a cold restart.
     pub fn resume(&self, lease: LeaseId) -> Result<BlobWriter, Error> {
         let count = {
             let mut state = self.inner.state()?;
-            let open = state
-                .leases
-                .get_mut(&lease)
-                .ok_or(Error::LeaseMissing { lease: lease.get() })?;
-            if open.attached {
-                return Err(Error::LeaseMissing { lease: lease.get() });
-            }
+            let open = state.detached(lease)?;
             open.attached = true;
             let count = open.record.chunks.len();
             state.writers += 1;
             count
         };
-        // A failed read below drops it: the lease stays resumable.
         let attachment = Attachment::new(&self.inner, lease);
-        BlobWriter::resume(self.clone(), attachment, count)
+        Ok(BlobWriter::start(self.clone(), attachment, count))
     }
 
     /// Active holders, including writers finishing a sync after their lease

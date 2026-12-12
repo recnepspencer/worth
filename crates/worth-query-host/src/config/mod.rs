@@ -202,6 +202,7 @@ impl HomeConfig {
 
     /// The step-up policy secret reveals and protected actions demand; it
     /// should trust exactly the home's [`FreshAuthIssuer`](crate::FreshAuthIssuer).
+    /// Reveals require [`AuthChallengePolicy::single_use`].
     #[must_use]
     pub fn fresh_auth(mut self, policy: AuthChallengePolicy) -> Self {
         self.fresh_auth = Some(policy);

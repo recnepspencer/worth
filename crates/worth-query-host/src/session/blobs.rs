@@ -26,6 +26,14 @@ impl<'s, P> SessionBlobs<'s, P> {
         Ok(core.rel.begin_upload(self.session.principal())?)
     }
 
+    /// Durable bytes available for resume. An attached writer must detach
+    /// before this offset can be used to start another request.
+    pub fn upload_offset(&self, id: StagedBlobId) -> Result<u64, Error> {
+        let core = &self.session.core;
+        core.admit(FrontDoorOp::Blobs)?;
+        Ok(core.rel.upload_offset(self.session.principal(), id)?)
+    }
+
     /// Continues from the durable prefix after a drop or restart.
     pub fn resume(&self, id: StagedBlobId) -> Result<BlobUpload, Error> {
         let core = &self.session.core;

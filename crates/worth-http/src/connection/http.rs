@@ -1,6 +1,7 @@
 use super::{Mode, ParkedConn};
 use crate::{
     framing::{self, get, token, Head},
+    router::media::{Payload, Route},
     router::Action,
     server::{Caller, Permit},
     socket, wire, Error, WorthHttpServer,
@@ -11,20 +12,76 @@ use mio::Waker;
 use serde_json::Value;
 use std::sync::Arc;
 use worth_query_decl::WorthProgram;
+use worth_query_host::Session;
+
+enum Input {
+    Json(Vec<u8>),
+    Field(Payload),
+}
 
 pub(super) struct Request {
     head: Head,
     caller: Caller,
     _permit: Permit,
-    body: Vec<u8>,
+    body: Input,
+    limit: usize,
+    verifying: bool,
+}
+
+impl<P> Route<P> {
+    fn begin(
+        &self,
+        session: Session<P>,
+        head: &Head,
+        limits: crate::HttpLimits,
+    ) -> Result<Payload, Error> {
+        if head.headers.contains_key("upgrade")
+            || token(&head.headers, "connection", "upgrade")
+            || head.headers.contains_key("idempotency-key")
+        {
+            return Err(Error::Invalid);
+        }
+        let (_, params) = params(&head.path)?;
+        let (Self::Blob(begin) | Self::Secret(begin)) = self;
+        begin(session, head, &params, limits)
+    }
+}
+
+impl Request {
+    pub(super) fn uploading(&self) -> bool {
+        matches!(self.body, Input::Field(Payload::Upload(_)))
+    }
+
+    fn consume(&mut self, input: &mut &[u8]) -> Result<bool, Error> {
+        let limit = match &self.body {
+            Input::Field(Payload::Upload(upload)) => upload.remaining,
+            Input::Field(Payload::Ready(_) | Payload::Secret(..)) | Input::Json(_) => self.limit,
+        };
+        self.head
+            .body
+            .consume(input, limit, |bytes| match &mut self.body {
+                Input::Field(payload) => payload.push(bytes),
+                Input::Json(json) => {
+                    json.extend_from_slice(bytes);
+                    Ok(())
+                }
+            })
+    }
 }
 
 impl ParkedConn {
-    pub(super) fn http<P: WorthProgram>(
+    pub(crate) fn verifying(&self) -> bool {
+        self.request.as_ref().is_some_and(|r| r.verifying)
+    }
+
+    /// Streaming mounts need their authenticated session at the head.
+    /// JSON requests can wait until the whole bounded body has arrived.
+    pub(super) fn dispatch<P: WorthProgram>(
         &mut self,
         server: &WorthHttpServer<P>,
         input: &mut &[u8],
         waker: &Arc<Waker>,
+        verified_chunk: &mut bool,
     ) -> Result<(), Error> {
         if let Some(req) = &self.request {
             server.check_standing(&req.caller)?;
@@ -32,49 +89,90 @@ impl ParkedConn {
             let Some(head) = framing::head(&mut self.header, input, server.limits)? else {
                 return Ok(());
             };
+            let path = head
+                .path
+                .split_once('?')
+                .map_or(head.path.as_str(), |(p, _)| p);
+            let route = server.router.fields.get(path);
+            let limit = if matches!(route, Some(Route::Blob(_))) {
+                server.limits.max_upload_bytes
+            } else {
+                server.limits.max_body_bytes
+            };
+            head.body.check_limit(limit)?;
             let permit = server.admit(false)?;
             let caller = server.authorize(&head.headers)?;
+            let body = match route {
+                Some(route) => Input::Field(route.begin(
+                    server.open_session(&caller)?,
+                    &head,
+                    server.limits,
+                )?),
+                None => Input::Json(Vec::new()),
+            };
             self.request = Some(Box::new(Request {
                 head,
                 caller,
                 _permit: permit,
-                body: Vec::new(),
+                body,
+                limit,
+                verifying: false,
             }));
         }
-        let req = self.request.as_mut().ok_or(Error::Invalid)?;
-        if !req
-            .head
-            .body
-            .consume(input, &mut req.body, server.limits.max_body_bytes)?
-        {
+        let request = self.request.as_mut().ok_or(Error::Invalid)?;
+        if !request.verifying && !request.consume(input)? {
             return Ok(());
         }
-        let req = *self.request.take().ok_or(Error::Invalid)?;
-        self.dispatch(server, req, waker)
-    }
-
-    fn dispatch<P: WorthProgram>(
-        &mut self,
-        server: &WorthHttpServer<P>,
-        req: Request,
-        waker: &Arc<Waker>,
-    ) -> Result<(), Error> {
+        if let Input::Field(Payload::Upload(upload)) = &mut request.body
+            && !upload.ready(verified_chunk)?
+        {
+            request.verifying = true;
+            self.read_deadline = None;
+            return Ok(());
+        }
         let Request {
             head,
             caller,
             _permit,
             body,
-        } = req;
-        let headers = &head.headers;
-        if headers.contains_key("upgrade") || token(headers, "connection", "upgrade") {
-            if head.post || head.close || head.path != "/ws" {
-                return Err(Error::Invalid);
+            ..
+        } = *self.request.take().ok_or(Error::Invalid)?;
+        let close = head.close || server.draining();
+        match body {
+            Input::Field(payload) => {
+                server.check_standing(&caller)?;
+                self.out.transfer(payload.finish()?, close, caller, _permit);
             }
-            self.out.preamble(socket::upgrade(headers)?);
-            self.mode = Mode::Socket(caller);
-            return Ok(());
+            Input::Json(bytes) => {
+                if head.headers.contains_key("upgrade")
+                    || token(&head.headers, "connection", "upgrade")
+                {
+                    if head.post || head.close || head.path != "/ws" {
+                        return Err(Error::Invalid);
+                    }
+                    self.out.preamble(socket::upgrade(&head.headers)?);
+                    self.mode = Mode::Socket(caller);
+                    return Ok(());
+                }
+                let session = server.open_session(&caller)?;
+                return self.json(server, session, head, bytes, waker);
+            }
         }
-        let session = server.open_session(&caller)?;
+        if close {
+            self.mode = Mode::Closing(None);
+        }
+        Ok(())
+    }
+
+    fn json<P: WorthProgram>(
+        &mut self,
+        server: &WorthHttpServer<P>,
+        session: Session<P>,
+        head: Head,
+        body: Vec<u8>,
+        waker: &Arc<Waker>,
+    ) -> Result<(), Error> {
+        let headers = &head.headers;
         let expected = get(headers, "if-match")?;
         let key = get(headers, "idempotency-key")?;
         let (answer, tag) = if head.post {
