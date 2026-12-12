@@ -152,22 +152,26 @@ pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
         Err(Error::MergeConflicts { conflicts })
             if !up_to_date && !fast_forward && !merged.conflicts.is_empty() =>
         {
-            // An entity whose existence the bases disagree on conflicts on
-            // its DIR row and again on its system directory row; a class
-            // child's one OWNER row stands for its edge's out and in rows.
+            // A disagreement on existence between both the heads and the
+            // bases conflicts on presence and directory. When both heads
+            // hold the entity, a placement dispute is one directory conflict
+            // even if a base predates the entity. OWNER models both edge rows.
             sim.tally.note("merge conflict refusal");
             let doubled = merged
                 .conflicts
                 .iter()
                 .filter(|(entity, aspect)| {
                     *aspect == OWNER
-                        || (*aspect == DIR && {
-                            let mut present = bases.iter().map(|base| {
-                                sim.model.commits[base].rows.contains_key(&(*entity, DIR))
-                            });
-                            let first = present.next();
-                            present.any(|exists| Some(exists) != first)
-                        })
+                        || (*aspect == DIR
+                            && sim.model.rows(target).contains_key(&(*entity, DIR))
+                                != sim.model.rows(source).contains_key(&(*entity, DIR))
+                            && {
+                                let mut present = bases.iter().map(|base| {
+                                    sim.model.commits[base].rows.contains_key(&(*entity, DIR))
+                                });
+                                let first = present.next();
+                                present.any(|exists| Some(exists) != first)
+                            })
                 })
                 .count();
             if merged.orphans == 0 {

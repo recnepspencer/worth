@@ -35,9 +35,9 @@ pub(super) type Decision = (Resolution, FieldOutcome);
 
 /// `merge`'s decision for a key both sides changed differently, both of
 /// them still holding it, with the kernel's own outcome.
-pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>) -> Decision {
+pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>, overlap: i128) -> Decision {
     let mut named = Named::new();
-    let field = match field_sides(merge, sides, &mut named) {
+    let field = match field_sides(merge, sides, &mut named, overlap) {
         Ok(field) => field,
         Err(kind) => return (Err(kind), FieldOutcome::BothModified),
     };
@@ -45,10 +45,24 @@ pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>) -> Decision {
     let resolution = match &outcome {
         FieldOutcome::Target => Ok(None),
         FieldOutcome::Source => Ok(Some(sides.2.as_ref().map(|atom| atom.cell().clone()))),
-        FieldOutcome::Count(merged) => (merged.to_i128())
-            .and_then(|value| i64::try_from(value).ok())
-            .ok_or(ConflictKind::CounterOutOfRange)
-            .map(|merged| Some(Some(cell(vec![Value::Int(merged)])))),
+        FieldOutcome::Count(merged) => {
+            let value = merged.to_i128().and_then(|value| i64::try_from(value).ok());
+            let Some(value) = value else {
+                return (Err(ConflictKind::CounterOutOfRange), outcome);
+            };
+            // When a shared increment leaves one side unchanged, compare
+            // the same outcome as a base that kept that side directly.
+            if count(sides.1.as_ref().map(Atom::cell)) == Some(value) {
+                return (Ok(None), FieldOutcome::Target);
+            }
+            if count(sides.2.as_ref().map(Atom::cell)) == Some(value) {
+                return (
+                    Ok(Some(sides.2.as_ref().map(|atom| atom.cell().clone()))),
+                    FieldOutcome::Source,
+                );
+            }
+            Ok(Some(Some(cell(vec![Value::Int(value)]))))
+        }
         FieldOutcome::Entries(merged) => {
             // A merged set equal to one side is that side, the outcome a
             // base on which that side is unchanged decides: so the bases of
@@ -77,6 +91,7 @@ fn field_sides(
     merge: AspectMerge,
     sides: Sides<'_>,
     named: &mut Named,
+    overlap: i128,
 ) -> Result<FieldSides, ConflictKind> {
     Ok(match merge {
         AspectMerge::ThreeWay => {
@@ -88,7 +103,7 @@ fn field_sides(
                 ..FieldSides::default()
             }
         }
-        AspectMerge::Counter { minimum, maximum } => counted(sides, minimum, maximum)?,
+        AspectMerge::Counter { minimum, maximum } => counted(sides, minimum, maximum, overlap)?,
         AspectMerge::LastWriterWins => FieldSides {
             writes: versions(sides, write)?,
             ..FieldSides::default()
@@ -114,9 +129,9 @@ pub(super) fn law_of(schema: &Schema, key: &RowKey) -> Option<AspectMerge> {
 }
 
 /// Whether the target and source agree on a key, so the merge keeps the
-/// target's. A law decides before equality does: two counters holding one
-/// value moved by equal deltas, which add (two withdrawals of 20 from 100
-/// leave 60, not 80), so equal counts agree only where no base holds a
+/// target's. Equal totals can reflect two independent increments or one
+/// picked increment. Only the counter law can tell which, so equal
+/// counts agree outright only where no base holds a
 /// count to move from; bases that differ on it each decide, a base
 /// lacking it taking equal counts as two equal creations.
 pub(super) fn agree(
@@ -186,29 +201,44 @@ fn bytes(cell: &[Value]) -> Option<Vec<u8>> {
         .map(|bytes| bytes.into_vec())
 }
 
-fn count(cell: Option<&Cell>) -> Option<i64> {
+pub(super) fn count(cell: Option<&Cell>) -> Option<i64> {
     match cell.map(|cell| &**cell) {
         Some([Value::Int(count)]) => Some(*count),
         _ => None,
     }
 }
 
-/// Both sides' deltas since the base, one event each.
-fn counted(sides: Sides<'_>, minimum: i64, maximum: i64) -> Result<FieldSides, ConflictKind> {
+/// The shared origins form one event on both sides. Each side's residual
+/// is an independent event, including any edits that offset a pick.
+fn counted(
+    sides: Sides<'_>,
+    minimum: i64,
+    maximum: i64,
+    overlap: i128,
+) -> Result<FieldSides, ConflictKind> {
     let read = |side: &Option<Atom>| count(side.as_ref().map(Atom::cell));
     let (Some(base), Some(target), Some(source)) = (read(sides.0), read(sides.1), read(sides.2))
     else {
         return Err(ConflictKind::ModifyDelete);
     };
-    // Both deltas are exact in i128: two i64 values never differ by more.
-    let event = |event, side: i64| CounterEvent {
-        event,
-        weight: SignedDelta::from_i128(i128::from(side) - i128::from(base)),
+    let events = |event, side: i64| {
+        let mut events = Vec::with_capacity(1 + usize::from(overlap != 0));
+        if overlap != 0 {
+            events.push(CounterEvent {
+                event: 0,
+                weight: SignedDelta::from_i128(overlap),
+            });
+        }
+        events.push(CounterEvent {
+            event,
+            weight: SignedDelta::from_i128(i128::from(side) - i128::from(base) - overlap),
+        });
+        events
     };
     Ok(FieldSides {
         base_count: SignedDelta::from_i64(base),
-        target_events: vec![event(1, target)],
-        source_events: vec![event(2, source)],
+        target_events: events(1, target),
+        source_events: events(2, source),
         minimum: SignedDelta::from_i64(minimum),
         maximum: SignedDelta::from_i64(maximum),
         ..FieldSides::default()

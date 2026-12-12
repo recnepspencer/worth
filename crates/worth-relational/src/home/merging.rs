@@ -9,15 +9,17 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::{MergeAdvance, MergePlanDigest};
 
 use super::deleted::Deletions;
+use super::merge_inputs::{merge_inputs, MergeInputs};
 use super::merge_policy::{authors_of, resolving, MergeEvidence};
 use super::receipt::Receipt;
 use super::Home;
-use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
+use crate::commit::{Advance, Advancing, Move, RootDelta, Tx};
 use crate::constraints::{reclaim_merged, reconcile_by_law};
 use crate::git::{
     merge_rows, reconcile_holders, CommitKind, MergeConflict, MergeSides, Resolutions,
+    SharedCounters,
 };
-use crate::lifecycle::{admit, CommitOp, GatePass, MergeBranchOp, Transition};
+use crate::lifecycle::{admit, MergeBranchOp, Transition};
 use crate::rows::{ClusterSpec, Draft, RowKey, RowMergeMode, RowSpace, RESERVED_CLUSTERS};
 use crate::schema::{GateLanding, RefMove};
 use crate::view::Reader;
@@ -45,91 +47,41 @@ pub struct MergePreview {
     pub up_to_date: bool,
 }
 
-/// What a merge of `from` into `into` reads: the rows of every base, the
-/// source's rows, the keys the source wrote since any base, and the keys
-/// either side wrote.
-pub(super) struct MergeInputs {
-    pub(super) bases: Vec<RowSpace>,
-    pub(super) source: RowSpace,
-    pub(super) source_keys: BTreeSet<RowKey>,
-    pub(super) keys: BTreeSet<RowKey>,
-}
-
-pub(super) fn merge_inputs(
-    root: &DbRoot,
-    (into, from): (CommitId, CommitId),
-    bases: &[CommitId],
-) -> Result<MergeInputs, Error> {
-    if bases.is_empty() {
-        return Err(Error::Corrupt("unrelated histories"));
-    }
-    let (mut source_keys, mut target_keys) = (BTreeSet::new(), BTreeSet::new());
-    let mut rows = Vec::with_capacity(bases.len());
-    for base in bases {
-        source_keys.extend(written(root, from, *base)?);
-        target_keys.extend(written(root, into, *base)?);
-        rows.push(root.commit(*base)?.snapshot.rows.clone());
-    }
-    let keys = source_keys.union(&target_keys).copied().collect();
-    Ok(MergeInputs {
-        bases: rows,
-        source: root.commit(from)?.snapshot.rows.clone(),
-        source_keys,
-        keys,
-    })
-}
-
-/// Every key whose row differs from `below` to `head`: what `head`'s side
-/// wrote since `below`, by diffing the two commits' row trees.
-pub(super) fn written(
-    root: &DbRoot,
-    head: CommitId,
-    below: CommitId,
-) -> Result<BTreeSet<RowKey>, Error> {
-    let (head, below) = (root.commit(head)?, root.commit(below)?);
-    Ok(
-        (below.snapshot.rows.diff(&head.snapshot.rows)?.0.into_iter())
-            .map(|row| row.key)
-            .collect(),
-    )
-}
-
 impl Home {
-    /// A transaction on `target` holding the three-way merge of `keys`
-    /// against every base in `rows.0`, or the conflicts that block it.
-    /// Every key it inspects is a read the fence re-checks, so a replay
-    /// rebased onto a moved head never rests on a stale decision. Derived
-    /// outputs and unique claims are not merged: the seal recomputes the
-    /// outputs, and each merged entity moves its own claims here,
-    /// from its placement on the head to its merged placement.
-    pub(super) fn three_way<Op: CommitOp>(
+    /// Preview, merge and gesture adoption reconcile the same histories.
+    pub(super) fn merge_on(
         &self,
-        pass: &GatePass<Op>,
-        (target, from): (BranchId, CommitId),
-        rows: (&[RowSpace], &RowSpace),
-        keys: &BTreeSet<RowKey>,
+        tx: Tx,
+        inputs: &MergeInputs,
         decided: (&Resolutions, &BTreeSet<RowKey>),
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
-        let mut tx = self.begin_tx(pass, target, None)?;
-        tx.advancing = merge_advancing(from);
-        self.three_way_on(tx, rows, keys, decided, true)
+        let shared = SharedCounters::between(
+            &tx.base.graph,
+            inputs.heads,
+            &inputs.base_ids,
+            &tx.schema,
+            &inputs.keys,
+            tx.advancing.merge_source.is_some(),
+        )?;
+        let rows = (&inputs.bases[..], &inputs.source);
+        self.three_way_on(tx, rows, &inputs.keys, decided, shared)
     }
 
-    /// [`Home::three_way`] onto the already begun `tx`: a session of the
-    /// target branch, an actor's when one is bound. Manual fields merge as
-    /// `tx`'s transition decides: a branch merge escalates them, judging a
-    /// field's condition only outside `blind` (rows the merging actor may
-    /// not read); a replay or an adoption never does. `target_descends`
-    /// says the target descends from every base (a merge or an adoption,
-    /// not a replay).
+    /// Track each inspected key for the commit fence. Only a replay has
+    /// no shared ancestry with its supplied base. Derived outputs and
+    /// unique claims are rebuilt from the merged rows.
     pub(super) fn three_way_on(
         &self,
         mut tx: Tx,
         rows: (&[RowSpace], &RowSpace),
         keys: &BTreeSet<RowKey>,
         (resolutions, blind): (&Resolutions, &BTreeSet<RowKey>),
-        target_descends: bool,
+        mut shared: SharedCounters,
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
+        let target_descends = !matches!(
+            tx.transition(),
+            Transition::CherryPick | Transition::Revert | Transition::ReapplyMerge
+        );
         let manual = tx.transition().manual_merge(blind);
         let schema = &self.shared.schema;
         let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output).collect();
@@ -160,10 +112,13 @@ impl Home {
             target_descends,
             single_parent: tx.advancing.merge_source.is_none(),
         };
-        let mut outcome = merge_rows(schema, &sides, &keys, resolutions)?;
+        let mut outcome = merge_rows(schema, &sides, &keys, resolutions, &mut shared)?;
+        for key in outcome.relocated_reads {
+            tx.rows.note_read(&key)?;
+        }
         tx.governed.resolved = outcome.resolved;
-        // Merges (including reapplications) and adoptions restamp the
-        // writes left by FieldMerge.keepTarget. Picks and reverts do not.
+        // Picks and reverts also take a fresh stamp when the set of
+        // counter events changes without changing the total.
         let restamp = target_descends || !sides.single_parent;
         let clock = tx.commit_clock()?;
         for (key, after) in &mut outcome.writes {
@@ -175,7 +130,9 @@ impl Home {
                 crate::naming::Record::replay_retirement(cell, prior.as_ref(), clock)?;
             }
             match after {
-                Some(fields) if restamp => tx.rows.restamp(*key, fields.clone())?,
+                Some(fields) if restamp || shared.touches(key) => {
+                    tx.rows.restamp(*key, fields.clone())?
+                }
                 Some(fields) => tx.rows.put(*key, fields.clone())?,
                 None => tx.rows.delete(*key)?,
             }
@@ -197,9 +154,10 @@ impl Home {
             resolutions,
             clock,
         };
-        let (settled, dead) = deletions.settle(&mut tx.rows, &keys, &conflicted)?;
-        conflicts.extend(dead);
-        writes.extend(settled);
+        let settled = deletions.settle(&mut tx.rows, &keys, &conflicted)?;
+        conflicts.extend(settled.conflicts);
+        writes.extend(settled.writes);
+        tx.governed.counters = Some(Box::new(shared.into_transfer(&settled.restored)));
         // Claims are decided for a complete merge only; until every conflict
         // is resolved there is none to commit, only conflicts to report.
         if conflicts.is_empty() {
@@ -322,13 +280,9 @@ impl Home {
             }
             None => BTreeSet::new(),
         };
-        let (mut tx, conflicts) = self.three_way(
-            &pass,
-            (target, from),
-            (&inputs.bases, source_rows),
-            &inputs.keys,
-            (&options.resolutions, &blind),
-        )?;
+        let mut tx = self.begin_tx(&pass, target, None)?;
+        tx.advancing = merge_advancing(from);
+        let (mut tx, conflicts) = self.merge_on(tx, &inputs, (&options.resolutions, &blind))?;
         if tx.reference.head != into {
             return Err(Error::HeadMoved { branch: target });
         }

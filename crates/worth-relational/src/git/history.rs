@@ -12,7 +12,7 @@ use worth_merge::{
 };
 use worth_ptree::{Count, Edit, PTree};
 
-use super::CommitMeta;
+use super::Attribution;
 use crate::derived::DerivedState;
 use crate::indexes::IndexSet;
 use crate::pages::{PagedTreeStore, Pages, Spilled};
@@ -21,7 +21,7 @@ use crate::schema::InvariantSetDigest;
 use crate::Error;
 
 /// The most commits one ancestry walk may visit.
-const WALK_BUDGET: usize = 1 << 22;
+pub(super) const WALK_BUDGET: usize = 1 << 22;
 
 /// A branch head's full state: its rows, the indexes fed by them and, while
 /// the commit stays resident, the derived graph settled at it, so an undo
@@ -102,7 +102,7 @@ pub(crate) struct CommitNode {
     /// two commits with one epoch hold the same such rows.
     pub(crate) relation_epoch: CommitId,
     /// The front door's account of the commit, when it gave one.
-    pub(crate) meta: Option<CommitMeta>,
+    pub(crate) meta: Attribution,
 }
 
 /// A commit's identity: its parents and the digest of everything it
@@ -191,7 +191,7 @@ impl CommitGraph {
         Ok(node)
     }
 
-    fn ordinal(&self, id: CommitId) -> Result<u64, Error> {
+    pub(super) fn ordinal(&self, id: CommitId) -> Result<u64, Error> {
         self.by_id
             .get(&id)?
             .map(|ordinal| *ordinal)

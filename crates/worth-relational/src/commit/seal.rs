@@ -130,7 +130,7 @@ pub(crate) fn seal(
     } else {
         None
     };
-    let delta = if commits {
+    let delta = if let Some(candidate) = &snapshot {
         Some(RootDelta::Commit(
             CommitRecord {
                 branch: tx.branch,
@@ -138,11 +138,11 @@ pub(crate) fn seal(
                 advance: tx.advancing.advance,
                 merge_source: tx.advancing.merge_source,
                 undo_group: tx.undo_group,
+                meta: tx.account(&candidate.rows, &writes)?,
                 writes,
                 home,
                 effects,
                 reconciled,
-                meta: tx.account(),
             },
             merge_from,
         ))

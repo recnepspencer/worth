@@ -12,7 +12,7 @@ use worth_merge::MergePlanDigest;
 use worth_value::Timestamp;
 
 use super::merge_gate::touched_rows;
-use super::merging::merge_inputs;
+use super::merge_inputs::merge_inputs;
 use super::receipt::Receipt;
 use super::Home;
 use crate::commit::RootDelta;

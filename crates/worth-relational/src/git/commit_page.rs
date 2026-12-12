@@ -10,7 +10,7 @@ use worth_value::{
 };
 
 use super::history::{kind_of, kind_tag, CommitNode, Snapshot};
-use super::CommitMeta;
+use super::Attribution;
 use crate::indexes::{IndexSet, SlotWire};
 use crate::pages::{put_tree, take_tree, Incoming, Outgoing, PageCodec, Spilled, TreeWire};
 use crate::rows::RowSpace;
@@ -28,20 +28,20 @@ pub(crate) struct CommitWire {
     reconciled: [u8; 32],
     relation_epoch: [u8; 32],
     effects: Vec<u64>,
-    meta: Option<CommitMeta>,
+    meta: Attribution,
     writes: u8,
     rows: RowsWire,
     indexes: Vec<SlotWire>,
 }
 
 impl WorthBinaryValue for CommitWire {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_page", 4)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_page", 5)
         .field("id", <[u8; 32]>::FINGERPRINT)
         .field("parents", Vec::<[u8; 32]>::FINGERPRINT)
         .field("reconciled", <[u8; 32]>::FINGERPRINT)
         .field("relation_epoch", <[u8; 32]>::FINGERPRINT)
         .field("effects", Vec::<u64>::FINGERPRINT)
-        .field("meta", Option::<CommitMeta>::FINGERPRINT)
+        .field("meta", Attribution::FINGERPRINT)
         .field("rows", RowsWire::FINGERPRINT)
         .field("indexes", Vec::<SlotWire>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 32 + 40 + 4 + 1 + 32 + 32 + 4 + 1 + 1 + 1 + 4;

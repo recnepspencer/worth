@@ -33,9 +33,13 @@ pub(super) struct Deletions<'a> {
     pub(super) clock: u64,
 }
 
-/// The rows settling wrote (`None` where it removed one), and the
-/// conflicts it found.
-pub(super) type Settled = (Vec<(RowKey, Option<Cell>)>, Vec<MergeConflict>);
+/// A restored entity takes every authored row from its keeper, even
+/// when an earlier field decision selected the other side.
+pub(super) struct Settled {
+    pub(super) writes: Vec<(RowKey, Option<Cell>)>,
+    pub(super) conflicts: Vec<MergeConflict>,
+    pub(super) restored: BTreeMap<EntityId, Side>,
+}
 
 /// The conflicts found so far, and every row already a conflict.
 struct Found {
@@ -70,7 +74,8 @@ impl Deletions<'_> {
                 }
             }
         }
-        let (mut removed, mut edges) = (Vec::new(), BTreeSet::new());
+        let (mut writes, mut edges) = (Vec::new(), BTreeSet::new());
+        let mut restored = BTreeMap::new();
         let mut found = Found {
             conflicts: Vec::new(),
             reported: conflicted.clone(),
@@ -79,8 +84,9 @@ impl Deletions<'_> {
             if locate(rows, entity)?.is_some() {
                 continue;
             }
-            if let Some(keeper) = self.kept_by(entity, keys)? {
-                removed.extend(restore(rows, (keeper, self.derived), entity)?);
+            if let Some((side, keeper)) = self.kept_by(entity, keys)? {
+                writes.extend(restore(rows, (keeper, self.derived), entity)?);
+                restored.insert(entity, side);
                 continue;
             }
             for side in self
@@ -112,9 +118,9 @@ impl Deletions<'_> {
                         // action's delete of the endpoint takes it.
                         let followed = edge.row(rows)?;
                         edge.delete(rows)?;
-                        removed.push((key, None));
+                        writes.push((key, None));
                         if let Some(row) = followed {
-                            removed.extend(self.drop_row(rows, row, &mut found)?);
+                            writes.extend(self.drop_row(rows, row, &mut found)?);
                         }
                     }
                     // Its name is settled whether or not the edge is, so
@@ -126,7 +132,7 @@ impl Deletions<'_> {
                     || self.removable(&key, &mut found)?
                 {
                     rows.delete(key)?;
-                    removed.push((key, None));
+                    writes.push((key, None));
                 }
             }
             self.holder(rows, NameHolder::Entity(entity), &mut found)?;
@@ -157,7 +163,11 @@ impl Deletions<'_> {
                 self.holder(rows, holder, &mut found)?;
             }
         }
-        Ok((removed, found.conflicts))
+        Ok(Settled {
+            writes,
+            conflicts: found.conflicts,
+            restored,
+        })
     }
 
     /// The side the caller kept `entity` on: one still placing it, chosen
@@ -167,18 +177,20 @@ impl Deletions<'_> {
         &self,
         entity: EntityId,
         keys: &BTreeSet<RowKey>,
-    ) -> Result<Option<&RowSpace>, Error> {
+    ) -> Result<Option<(Side, &RowSpace)>, Error> {
         let rows = keys
             .iter()
             .filter(|key| key.bundled() && key.entity() == entity);
         for key in rows {
-            let side = match self.resolutions.choice(key) {
-                Some(Side::Target) => self.sides.target,
-                Some(Side::Source) => self.sides.source,
-                None => continue,
+            let Some(side) = self.resolutions.choice(key) else {
+                continue;
             };
-            if side.get(&directory_key(entity))?.is_some() && side.get(key)?.is_some() {
-                return Ok(Some(side));
+            let keeper = match side {
+                Side::Target => self.sides.target,
+                Side::Source => self.sides.source,
+            };
+            if keeper.get(&directory_key(entity))?.is_some() && keeper.get(key)?.is_some() {
+                return Ok(Some((side, keeper)));
             }
         }
         Ok(None)

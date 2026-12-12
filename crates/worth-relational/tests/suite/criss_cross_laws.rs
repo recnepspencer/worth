@@ -86,3 +86,20 @@ fn an_additive_set_one_side_kept_merges_to_the_other_across_a_criss_cross() {
         assert_eq!(held(&home, MAIN, node, TAGS), Some(ints(&[1, 2])));
     }
 }
+
+#[test]
+fn a_picked_increment_agrees_with_the_base_predating_the_counter() {
+    let home = home();
+    let (right, node) = criss_cross(&home, COUNT, &[5]);
+    put(&home, right, node, COUNT, ints(&[8]));
+    let change = home.branch(right).unwrap().head();
+    home.cherry_pick(MAIN, change, None, None).unwrap();
+    // The two 8s are equal creations against R1 and one +3 against L1.
+    let preview = home
+        .preview_merge(MAIN, right, &Resolutions::new())
+        .unwrap();
+    assert!(preview.conflicts.is_empty(), "{preview:?}");
+    home.merge_branch(MAIN, right, &MergeOptions::default(), None)
+        .unwrap();
+    assert_eq!(held(&home, MAIN, node, COUNT), Some(ints(&[8])));
+}
