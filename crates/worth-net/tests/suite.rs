@@ -4,6 +4,7 @@ mod suite {
     mod daemon;
     mod delivery;
     mod formal_vectors;
+    mod memory;
     mod records;
     mod transport;
     mod work;

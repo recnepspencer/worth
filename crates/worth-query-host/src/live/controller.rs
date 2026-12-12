@@ -3,7 +3,7 @@
 use super::{Live, LiveCursor, Pace};
 use crate::home::Core;
 use crate::session::Watches;
-use crate::{Error, Session};
+use crate::{DisclosedEntity, Error, Session};
 use std::sync::{Arc, Mutex, Weak};
 use worth_id::BranchId;
 use worth_query_decl::{Declares, WorthQuery};
@@ -73,9 +73,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// every attached page. A commit can require a fresh evaluation of any of
 /// them, but equivalent disclosures are still suppressed by evaluate_page.
 pub struct ImmediatePages<P> {
-    cursor: Mutex<LiveCursor>,
+    audience: (Arc<Core>, BranchId, Reader),
+    subscription: Arc<Subscription>,
     revision: Arc<AtomicU64>,
-    recent: Mutex<Weak<Held>>,
     program: std::marker::PhantomData<fn() -> P>,
 }
 impl<P> LiveStreamController<P> {
@@ -85,61 +85,78 @@ impl<P> LiveStreamController<P> {
         &self,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<ImmediatePages<P>, Error> {
-        let cursor = self.cursor()?;
+        self.core.admit(crate::lifecycle::FrontDoorOp::Live)?;
+        self.core.open_view(self.branch, self.reader, None)?;
         let revision = Arc::new(AtomicU64::new(1));
         let mark = revision.clone();
-        cursor.on_dirty(move || {
-            mark.fetch_add(1, Ordering::Release);
-            wake();
-        })?;
+        let subscription =
+            self.core
+                .rel
+                .subscribe_invalidations(self.branch, self.reader, move || {
+                    mark.fetch_add(1, Ordering::Release);
+                    wake();
+                })?;
         Ok(ImmediatePages {
-            recent: Mutex::default(),
-            cursor: Mutex::new(cursor),
+            audience: (self.core.clone(), self.branch, self.reader),
+            subscription: Arc::new(subscription),
             revision,
             program: std::marker::PhantomData,
         })
     }
 }
+type Prior<'a, E> = Option<&'a [Arc<DisclosedEntity<E>>]>;
+type Evaluated<E> = (PageFrame<E>, Vec<DisclosedEntity<E>>);
+
 impl<P: 'static> ImmediatePages<P> {
     pub fn delivery(&self) -> Result<LiveDelivery, Error> {
-        self.cursor.lock()?.delivery()
+        Ok(LiveDelivery(Arc::downgrade(&self.subscription)))
     }
     pub fn next_posture_boundary(&self) -> Result<Option<worth_value::Timestamp>, Error> {
-        self.cursor.lock()?.next_posture_boundary()
+        let (core, branch, reader) = &self.audience;
+        core.open_view(*branch, *reader, None)?;
+        Ok(self.subscription.next_posture_boundary()?)
     }
 
-    /// Evaluate at most once per wake, except when the posture moved during
-    /// evaluation. Pending keeps the previously delivered page intact.
+    /// Evaluate against the consumer's last disclosed rows. Pass None on
+    /// first use. A Reset or Delta supplies the replacement baseline from
+    /// the same evaluation. Quiet and Pending leave it untouched. Prior rows
+    /// are only compared, never used to admit or populate a result.
     pub fn page<Q: WorthQuery>(
         self: &Arc<Self>,
         query: Q,
-    ) -> Result<impl FnMut() -> Result<PageFrame<Q::From>, Error> + Send + 'static, Error>
+    ) -> Result<
+        impl FnMut(Prior<'_, Q::From>) -> Result<Evaluated<Q::From>, Error> + Send + 'static,
+        Error,
+    >
     where
         P: Declares<Q>,
     {
-        let params = query.into_params()?;
+        let params = query.into_params()?.into_boxed_slice();
         let pages = self.clone();
         let mut seen = 0;
-        let mut last: Option<Arc<Held>> = None;
-        Ok(move || pages.evaluate::<Q>(&params, &mut seen, &mut last))
+        Ok(move |prior: Prior<'_, Q::From>| pages.evaluate::<Q>(&params, &mut seen, prior))
     }
 
     fn evaluate<Q: WorthQuery>(
         &self,
         params: &[worth_query_decl::QueryParam],
         seen: &mut u64,
-        last: &mut Option<Arc<Held>>,
-    ) -> Result<PageFrame<Q::From>, Error> {
+        prior: Prior<'_, Q::From>,
+    ) -> Result<Evaluated<Q::From>, Error> {
         let revision = self.revision.load(Ordering::Acquire);
-        if revision == *seen {
-            return Ok(Frame::Quiet);
+        if revision == *seen && prior.is_some() {
+            return Ok((Frame::Quiet, Vec::new()));
         }
-        let audience = {
-            let mut cursor = self.cursor.lock()?;
-            cursor.poll()?;
-            (cursor.core().clone(), cursor.branch(), cursor.reader())
-        };
-        let mut held = last.as_deref().cloned();
+        let audience = &self.audience;
+        audience.0.open_view(audience.1, audience.2, None)?;
+        self.subscription.poll()?;
+        let mut held = prior.map(|rows| Held::Page {
+            rows: rows
+                .iter()
+                .map(|row| (row.entity(), row.slots().clone()))
+                .collect(),
+            folded: None,
+        });
         let mut retry = false;
         let mut state = State {
             params,
@@ -147,26 +164,26 @@ impl<P: 'static> ImmediatePages<P> {
             admitted: &mut Admitted::new(true, None),
             retry: &mut retry,
         };
-        let frame = evaluate_page::<P, Q>(&audience, &mut state, false)?;
+        let frame = evaluate_page::<P, Q>(audience, &mut state, false)?;
         if retry {
-            return Ok(Frame::Pending {
-                until: worth_relational::tick_of(audience.0.now()?),
-            });
-        }
-        if frame.is_some()
-            && let Some(page) = held
-        {
-            // Distinct parameter sets often disclose the same page. Only
-            // identical rows of this same audience may share that storage.
-            let mut recent = self.recent.lock()?;
-            let shared = recent
-                .upgrade()
-                .filter(|prior| **prior == page)
-                .unwrap_or_else(|| Arc::new(page));
-            *recent = Arc::downgrade(&shared);
-            *last = Some(shared);
+            return Ok((
+                Frame::Pending {
+                    until: worth_relational::tick_of(audience.0.now()?),
+                },
+                Vec::new(),
+            ));
         }
         *seen = revision;
-        Ok(frame.unwrap_or(Frame::Quiet))
+        let Some(frame) = frame else {
+            return Ok((Frame::Quiet, Vec::new()));
+        };
+        let Some(Held::Page { rows, .. }) = held else {
+            return Err(Error::LiveClosed);
+        };
+        let rows = rows
+            .into_iter()
+            .map(|(id, slots)| DisclosedEntity::new(id, slots))
+            .collect();
+        Ok((frame, rows))
     }
 }

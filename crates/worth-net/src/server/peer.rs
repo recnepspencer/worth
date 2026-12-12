@@ -59,6 +59,7 @@ impl Peer {
     }
     fn finish(&mut self, frame: WorthFrame, now: i64) -> Result<(), Error> {
         self.stream = None;
+        self.renew = false;
         self.queue.get_or_insert_default().terminal(frame)?;
         // Rustls has already spent the record number once encryption starts.
         // Never release stale ciphertext or skip a record on a surviving TLS stream.
@@ -115,10 +116,7 @@ impl Peer {
             WorthFrame::KeepAlive => {
                 let sub = self.stream.as_ref().ok_or(Error::Invalid)?;
                 self.until = expiry(now, &sub.slot);
-                if !self.renew {
-                    self.queue.get_or_insert_default().ack(sub.sequence)?;
-                    self.renew = true;
-                }
+                self.renew = true;
                 return Ok(());
             }
             WorthFrame::Unsubscribe => return self.finish(WorthFrame::Withdraw, now),
@@ -172,13 +170,15 @@ impl Peer {
         let Some(sub) = self.stream.as_mut() else {
             return Ok(());
         };
-        let latest = sub.slot.evaluate(now)?;
+        let stalled = self.queue.as_ref().is_some_and(|q| q.stalled());
+        // The queued cursor may expire before a renewed lease. Replace
+        // the entire unsent live frame with one freshly signed snapshot.
+        let latest = sub.slot.evaluate(now, self.renew && stalled)?;
         if sub.slot.pending.is_some() {
             return Ok(());
         }
         let renew = std::mem::take(&mut self.renew);
-        let stalled = self.queue.as_ref().is_some_and(|q| q.stalled());
-        if latest.is_none() && (!renew || stalled) {
+        if latest.is_none() && !renew {
             return Ok(());
         }
         let page = sub.slot.hash.ok_or(Error::Invalid)?;
@@ -190,6 +190,9 @@ impl Peer {
         }
         .issue(&service.signer, &sub.slot.audience)?;
         let queue = self.queue.get_or_insert_default();
+        if renew {
+            queue.ack(sub.sequence)?;
+        }
         let current = sub.resume.take() == Some(page);
         if let Some(latest) = latest
             && !current
@@ -283,7 +286,11 @@ impl Peer {
             if !self.closing && self.stream.is_some() && !self.authorized(service, now) {
                 self.deny(service, now)?;
             }
-            if let Some(bytes) = self.queue.as_mut().and_then(|q| q.take()) {
+            // A pending evaluation still owes the renewal. Keep its
+            // credit for the fresh cursor, even if the old frame is ready.
+            if !self.renew
+                && let Some(bytes) = self.queue.as_mut().and_then(|q| q.take())
+            {
                 self.tls.encrypt(&bytes)?;
                 self.started = !self.tls.flush(out)?;
             }
@@ -297,8 +304,8 @@ impl Peer {
             queued_frames += 1;
             queued_bytes += self.tls.pending().len();
         }
-        let wants_write =
-            !self.tls.pending().is_empty() || self.queue.as_ref().is_some_and(|q| q.ready());
+        let wants_write = !self.tls.pending().is_empty()
+            || (!self.renew && self.queue.as_ref().is_some_and(|q| q.ready()));
         let closed = (self.closing || service.draining) && !wants_write;
         Ok(Progress {
             needs_step: !closed && consumed < input.len(),

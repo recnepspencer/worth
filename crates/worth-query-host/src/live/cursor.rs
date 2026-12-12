@@ -54,7 +54,7 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// A non-owning check on a live query's original delivery authority.
 /// It expires when that subscription closes or the query follows a switch.
-pub struct LiveDelivery(Weak<Subscription>);
+pub struct LiveDelivery(pub(super) Weak<Subscription>);
 
 impl LiveDelivery {
     /// Whether a group assignment was withdrawn since this delivery opened.

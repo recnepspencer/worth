@@ -8,26 +8,39 @@ use std::{num::NonZeroUsize, sync::Arc};
 use worth_signal::{Delivery, DeliveryWindow};
 
 impl Interest {
-    pub(super) fn new(capacity: NonZeroUsize, range: Option<FieldRange>) -> Self {
-        let mut window = DeliveryWindow::new(capacity);
-        let subscriber = window.subscribe();
+    pub(super) fn new(
+        capacity: NonZeroUsize,
+        range: Option<FieldRange>,
+        dirty: Option<Wake>,
+    ) -> Self {
+        let window = dirty.is_none().then(|| {
+            let mut window = DeliveryWindow::new(capacity);
+            let subscriber = window.subscribe();
+            Box::new((window, subscriber))
+        });
         Self {
             range,
             footprint: None,
             window,
-            subscriber,
             lagged: 0,
             readopted: None,
             interrupted: false,
             withdrawn: false,
-            dirty: None,
+            dirty,
         }
     }
 
     fn drain(&mut self) -> Result<Polled, Error> {
         let mut lagged = std::mem::take(&mut self.lagged);
         let readopted = self.readopted.take();
-        match self.window.poll(self.subscriber)? {
+        let Some((window, subscriber)) = self.window.as_deref_mut() else {
+            return Ok(Polled {
+                lagged,
+                readopted,
+                ..Polled::default()
+            });
+        };
+        match window.poll(*subscriber)? {
             Delivery::Items(changes) if lagged == 0 => {
                 return Ok(Polled {
                     changes,
@@ -39,7 +52,7 @@ impl Interest {
             Delivery::Lagged { missed } => {
                 // Resync reads the current head. Discard the retained tail
                 // and rearm the next wake while publication is still locked.
-                drop(self.window.poll(self.subscriber)?);
+                drop(window.poll(*subscriber)?);
                 lagged += missed;
             }
         }
@@ -52,7 +65,10 @@ impl Interest {
 
 impl Watch {
     pub(super) fn interest(&mut self, id: u64) -> Result<&mut Interest, Error> {
-        self.interests.get_mut(&id).ok_or(Error::Poisoned)
+        self.interests
+            .get_mut(&id)
+            .map(Box::as_mut)
+            .ok_or(Error::Poisoned)
     }
 }
 
@@ -93,9 +109,9 @@ impl Subscription {
                 None,
                 Some(Posting::of(range, watch.posture)),
             );
-        let mut delivery = Interest::new(self.home.shared.config.live_capacity, range);
+        let mut delivery = Interest::new(self.home.shared.config.live_capacity, range, None);
         delivery.footprint = Some(WatchFootprint::new());
-        watch.interests.insert(interest, delivery);
+        watch.interests.insert(interest, Box::new(delivery));
         live.next = next;
         Ok(Self {
             home: self.home.clone(),
@@ -111,10 +127,10 @@ impl Subscription {
         let callback: Wake = Arc::new(callback);
         self.with(|watch| {
             let interest = watch.interest(self.interest)?;
-            let wake = callback.clone();
-            interest
-                .window
-                .on_dirty(interest.subscriber, move || wake())?;
+            if let Some((window, subscriber)) = interest.window.as_deref_mut() {
+                let wake = callback.clone();
+                window.on_dirty(*subscriber, move || wake())?;
+            }
             interest.dirty = Some(callback);
             Ok(())
         })

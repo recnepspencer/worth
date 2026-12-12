@@ -326,3 +326,45 @@ fn hidden_relation_moves_during_evaluation_preserve_every_delivery_byte() -> Tes
     );
     Ok(())
 }
+
+#[test]
+fn renewal_replaces_the_credit_stalled_delta_and_survives_old_expiry() -> Test {
+    let w = World::new()?;
+    let (server, client) = (Keys::new()?, Keys::new()?);
+    let mut s = w.server(&server, &client, b"reader")?;
+    let (id, mut c, _) = open(&mut s, &server, &client, None)?;
+    let old = c.lease_deadline().ok_or("missing lease")?;
+    w.balance(73)?;
+    let blocked = s.step(id, &[], None)?;
+    assert_eq!(blocked.queued_frames, 1);
+    assert!(!blocked.wants_write);
+    w.clock.advance(Duration::from_secs(10))?;
+    c.renew()?;
+    let mut request = Vec::new();
+    c.step(&[], &mut request, w.home.clock()?)?;
+    let mut reply = Vec::new();
+    assert!(s.step(id, &request, Some(&mut reply))?.wants_write);
+    assert!(!s.step(id, &[], Some(&mut reply))?.wants_write);
+    let frames = c.step(&reply, &mut Vec::new(), w.home.clock()?)?;
+    assert!(c.lease_deadline().is_some_and(|new| new > old));
+    let [WorthFrame::Reset {
+        page: ProjectionValue::Page(rows),
+        ..
+    }, WorthFrame::Ack { .. }] = frames.as_slice()
+    else {
+        return Err("expected renewed reset and ack".into());
+    };
+    assert!(matches!(rows.as_slice(), [row] if row.fields.contains(&(2, Scalar::Int(73)))));
+    w.clock.advance(Duration::from_secs(21))?;
+    w.balance(74)?;
+    c.credit(LIVE, 1)?;
+    request.clear();
+    assert!(c.step(&[], &mut request, w.home.clock()?)?.is_empty());
+    reply.clear();
+    s.step(id, &request, Some(&mut reply))?;
+    assert!(matches!(
+        c.step(&reply, &mut Vec::new(), w.home.clock()?)?.as_slice(),
+        [WorthFrame::Delta { .. }]
+    ));
+    Ok(())
+}

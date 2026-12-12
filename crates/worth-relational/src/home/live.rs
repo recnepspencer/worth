@@ -51,8 +51,8 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 struct Interest {
     range: Option<FieldRange>,
     footprint: Option<WatchFootprint>,
-    window: DeliveryWindow<LiveChange>,
-    subscriber: SubscriberId,
+    // Rebuilding consumers need only the dirty edge and interruption fence.
+    window: Option<Box<(DeliveryWindow<LiveChange>, SubscriberId)>>,
     lagged: u64,
     readopted: Option<AuthorityPosture>,
     /// A real authority change permanently invalidates queued output from
@@ -67,7 +67,7 @@ struct Watch {
     /// Who observes, for the purpose it reads for.
     reader: Reader,
     /// Each query routes independently. Only its audience and posture are shared.
-    interests: BTreeMap<u64, Interest>,
+    interests: BTreeMap<u64, Box<Interest>>,
     /// The audience's posture on the branch as last decided: a move of it
     /// leaves the subscription lagged, so nothing decided under the old
     /// authority is delivered under the new.
@@ -105,7 +105,18 @@ impl Home {
         branch: BranchId,
         reader: impl Into<Reader>,
     ) -> Result<Subscription, Error> {
-        self.watch(branch, reader.into(), None)
+        self.watch(branch, reader.into(), None, None)
+    }
+
+    /// Invalidate a page rebuilt from the head on every wake. Each visible
+    /// commit counts as missed in poll, without retaining its change list.
+    pub fn subscribe_invalidations(
+        &self,
+        branch: BranchId,
+        reader: Reader,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Subscription, Error> {
+        self.watch(branch, reader, None, Some(Arc::new(wake)))
     }
 
     /// Only changes to rows whose `Int` `field` of `aspect` is, before or
@@ -123,6 +134,7 @@ impl Home {
             branch,
             reader.into(),
             Some((RangeKey::Aspect(aspect, field), range)),
+            None,
         )
     }
 
@@ -131,6 +143,7 @@ impl Home {
         branch: BranchId,
         reader: Reader,
         range: Option<(RangeKey, (i64, i64))>,
+        wake: Option<Wake>,
     ) -> Result<Subscription, Error> {
         // Checked under the lock the close's census reads, so a watch is
         // either counted or refused.
@@ -144,7 +157,7 @@ impl Home {
             }),
             None => None,
         };
-        let first = Interest::new(self.shared.config.live_capacity, range);
+        let first = Interest::new(self.shared.config.live_capacity, range, wake);
         let id = live.next;
         live.next = id.checked_add(1).ok_or(Error::Poisoned)?;
         live.ranges.entry(branch).or_default().replace(
@@ -160,7 +173,7 @@ impl Home {
             Watch {
                 branch,
                 reader,
-                interests: BTreeMap::from([(id, first)]),
+                interests: BTreeMap::from([(id, Box::new(first))]),
                 posture,
             },
         );
@@ -213,7 +226,15 @@ impl Home {
                     self.disclosed_change(audience, interest.range, (before, after), relevant)
                 });
                 match observed {
-                    Ok(Some(change)) => wakes.push(interest.window.publish(change)),
+                    Ok(Some(change)) => match interest.window.as_deref_mut() {
+                        Some((window, _)) => wakes.push(window.publish(change)),
+                        None => {
+                            if interest.lagged == 0 {
+                                lagged.extend(interest.dirty.clone());
+                            }
+                            interest.lagged += 1;
+                        }
+                    },
                     Ok(None) => {}
                     Err(_) => {
                         interest.lagged += 1;
