@@ -72,9 +72,12 @@ worth_program! {
 }
 
 fn open(disk: &RamDisk) -> Home<Records> {
-    let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
-        .workers(ExecutionRequestPolicy::Automatic(2.try_into().unwrap()));
-    Home::open(RamMedia::new(disk), config).unwrap().0
+    Home::open(RamMedia::new(disk), config()).unwrap().0
+}
+
+fn config() -> HomeConfig {
+    HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
+        .workers(ExecutionRequestPolicy::Automatic(2.try_into().unwrap()))
 }
 
 #[test]

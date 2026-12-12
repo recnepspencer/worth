@@ -735,7 +735,7 @@ let mut affected = Vec::new();
 draft.edit_ordered(
     &[old_area, new_area],
     |view, area| {
-        let query = IndexProbe::overlapping(area.clone())?;
+        let query = IndexProbe::overlapping(*area)?;
         view.probe_owned::<ByArea>(book, &query)
     },
     |_, hits| {

@@ -38,7 +38,7 @@ impl IndexQuery {
             Self::Any(set) => keys(KeyProbe::Any(set)),
             Self::Range(lo, hi) => keys(KeyProbe::Range(lo, hi)),
             Self::Stab(point) => indexes.stab(schema, aspect, point),
-            Self::Spatial(area) => indexes.spatial(schema, aspect, area),
+            Self::Spatial(area) | Self::Overlap(area, _) => indexes.spatial(schema, aspect, area),
         }?
         .ok_or(crate::Error::Schema("probe requires its installed index"))?;
         found.sort_unstable();
@@ -58,6 +58,7 @@ pub(crate) enum IndexImpact {
     Keys(SchemaAspectId, BTreeSet<Vec<u8>>),
     Interval(SchemaAspectId, Vec<u8>, Vec<u8>),
     Spatial(SchemaAspectId, Aabb),
+    Bounds(SchemaAspectId, ([f64; 3], [f64; 3])),
 }
 
 impl IndexSet {
@@ -121,7 +122,9 @@ impl IndexProbe {
                     IndexQuery::Any(k) => KeyProbe::Any(k),
                     IndexQuery::All(k) => KeyProbe::All(k),
                     IndexQuery::Range(lo, hi) => KeyProbe::Range(lo, hi),
-                    IndexQuery::Stab(_) | IndexQuery::Spatial(_) => return false,
+                    IndexQuery::Stab(_) | IndexQuery::Spatial(_) | IndexQuery::Overlap(..) => {
+                        return false
+                    }
                 };
                 Wanted::of(probe).matches(keys)
             }
@@ -132,10 +135,20 @@ impl IndexProbe {
             IndexImpact::Spatial(id, area) => {
                 id == aspect && matches!(query,IndexQuery::Spatial(p) if p.intersects(area))
             }
+            IndexImpact::Bounds(id, area) => {
+                id == aspect && matches!(query,IndexQuery::Overlap(_,p) if meets(p,area))
+            }
             IndexImpact::Keys(..) => false,
         }
     }
 }
+pub(crate) fn meets(a: &([f64; 3], [f64; 3]), b: &([f64; 3], [f64; 3])) -> bool {
+    a.0.iter()
+        .zip(b.1)
+        .chain(b.0.iter().zip(a.1))
+        .all(|(lo, hi)| *lo <= hi)
+}
+
 /// A multikey probe in key bytes.
 pub(crate) enum Wanted {
     All(Vec<Vec<u8>>),

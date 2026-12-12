@@ -28,6 +28,15 @@ impl FieldReader<'_> {
             .prefix
             .as_mut()
             .ok_or(Error::Schema("probe outside ordered evaluation"))?;
+        let decl = self.schema.aspect(aspect)?;
+        let derived = |id| self.schema.derived().iter().any(|d| d.output() == id);
+        if (decl.index_sources.is_empty() && derived(aspect))
+            || decl.index_sources.iter().copied().any(derived)
+        {
+            return Err(Error::Schema(
+                "ordered probes require authored index sources",
+            ));
+        }
         let seen = query.answer(self.schema, prefix.base, aspect, owner)?;
         prefix.probes.push(IndexProbe::Selection {
             owner,
@@ -35,8 +44,40 @@ impl FieldReader<'_> {
             query: query.clone(),
             seen,
         });
-        query.answer(self.schema, prefix.current, aspect, owner)
+        let found = query.answer(self.schema, prefix.current, aspect, owner)?;
+        let IndexQuery::Overlap(_, area) = query else {
+            return Ok(found);
+        };
+        let [source] = decl.index_sources.as_ref() else {
+            return Err(Error::Schema("overlap requires a box source"));
+        };
+        // A grid false positive is not a row read by the evaluator. Fence
+        // its source at publication but invalidate within the wave only
+        // against the exact old and new bounds below.
+        let mut hits = Vec::new();
+        for id in found {
+            let cell = prefix.basis.aspect_cell(id, *source)?;
+            let bounds = box_of(decl, cell.as_deref())?
+                .ok_or(Error::Corrupt("spatial index row lacks a box"))?;
+            if crate::indexes::meets(&area, &bounds) {
+                hits.push(id);
+            }
+        }
+        Ok(hits)
     }
+}
+
+fn box_of(
+    decl: &crate::schema::AspectDecl,
+    cell: Option<&[worth_value::Value]>,
+) -> Result<Option<([f64; 3], [f64; 3])>, Error> {
+    let (Some(decode), Some(axes), Some([value])) = (decl.spatial_bounds, decl.spatial_axes, cell)
+    else {
+        return Ok(None);
+    };
+    decode(value, axes)
+        .map(Some)
+        .ok_or(Error::Schema("invalid spatial index source"))
 }
 
 type Originals = BTreeMap<RowKey, Option<Cell>>;
@@ -74,6 +115,7 @@ impl IndexSet {
                 }
             }
         }
+        let mut exact = Vec::new();
         let mut edits = Vec::new();
         for key in affected {
             let inputs = &schema.aspect(key.aspect())?.index_sources;
@@ -115,6 +157,21 @@ impl IndexSet {
                 owners = [originals.get(&k).unwrap_or(&current), &current]
                     .map(|c| c.as_deref().and_then(crate::rows::named));
             }
+            let decl = schema.aspect(key.aspect())?;
+            if decl.spatial_bounds.is_some()
+                && let [source] = inputs.as_ref()
+            {
+                let k = RowKey::new(key.scope(), key.cluster(), key.entity(), *source);
+                let now = rows.get(&k)?;
+                let prior = originals.get(&k).unwrap_or(&now);
+                if prior != &now || owners[0] != owners[1] {
+                    for (owner, image) in owners.into_iter().zip([prior, &now]) {
+                        if let Some(area) = box_of(decl, image.as_deref())? {
+                            exact.push((owner, IndexImpact::Bounds(key.aspect(), area)));
+                        }
+                    }
+                }
+            }
             if before != after || owners[0] != owners[1] {
                 edits.push((key, before, after, owners));
             }
@@ -131,6 +188,7 @@ impl IndexSet {
             .collect();
         changes.sort_by_key(|change| change.after.is_some());
         self.apply(schema, &changes)?;
-        self.impacts(schema, &changes)
+        exact.extend(self.impacts(schema, &changes)?);
+        Ok(exact)
     }
 }

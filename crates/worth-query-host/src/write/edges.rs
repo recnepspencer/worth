@@ -77,7 +77,6 @@ impl<P, A> EditStage<'_, P, A> {
         Ok(self.tx.relate(relation, from.id(), to.id())?)
     }
 
-    /// Removes the `R` edge `from` → `to`.
     /// Removes the `R` edge `from` → `to`. Refused for an identifiable
     /// relation, whose edges leave with their rows
     /// ([`super::Draft::unrelate_identified`]).

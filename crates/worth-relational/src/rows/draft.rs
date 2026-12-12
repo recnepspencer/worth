@@ -166,6 +166,24 @@ impl Draft {
         self.candidate.scan(range, each)
     }
 
+    /// Record the entire range before scanning. The callback can use
+    /// the same draft to decide visibility, including on the last item.
+    pub(crate) fn scan_while(
+        &mut self,
+        range: &RangeInclusive<RowKey>,
+        committed: bool,
+        mut each: impl FnMut(&RowKey, &Cell) -> Result<bool, Error>,
+    ) -> Result<(), Error> {
+        self.note_range(range)?;
+        if committed {
+            self.candidate
+                .base()
+                .scan_while(range, |key, row| each(key, row.cell()))
+        } else {
+            self.candidate.scan_while(range, each)
+        }
+    }
+
     /// A short, unedited adjacency on one resident leaf can supply both
     /// the fence summary and its rows in one descent. Cold or split ranges
     /// keep the ordinary fallible summary-before-scan path.

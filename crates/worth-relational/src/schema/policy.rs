@@ -65,6 +65,7 @@ pub enum IndexQuery {
     Range(worth_value::Value, worth_value::Value),
     Stab(worth_value::Value),
     Spatial(worth_ptree::Aabb),
+    Overlap(worth_ptree::Aabb, ([f64; 3], [f64; 3])),
 }
 
 /// Reads beyond the changed rows. Other scopes cannot leave their boundary.

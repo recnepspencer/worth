@@ -15,6 +15,8 @@ use super::fixture::{
     SCOPE,
 };
 
+mod ordered;
+
 const ELSEWHERE: ScopeKey = ScopeKey::new(2);
 
 #[test]

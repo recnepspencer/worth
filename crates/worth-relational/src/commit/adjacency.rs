@@ -1,44 +1,10 @@
 //! One-hop reads share the walker's ordering, direction and disclosure rules.
-use std::ops::RangeInclusive;
-use worth_id::EntityId;
-
 use super::FieldReader;
-use crate::rows::{named, RowKey};
+use crate::rows::{in_range, named, out_range};
 use crate::schema::WalkDirection;
-use crate::walks::{adjacent, Adjacency, Walked};
+use crate::walks::{WalkLimit, Walked};
 use crate::Error;
-
-impl Adjacency for FieldReader<'_> {
-    type Fault = Error;
-
-    fn admits(&mut self, entity: EntityId) -> Result<bool, Error> {
-        Ok(self.disclosed_aspects(entity, &[])?.is_some())
-    }
-
-    fn scan(
-        &mut self,
-        range: &RangeInclusive<RowKey>,
-        each: &mut dyn FnMut(EntityId),
-    ) -> Result<(), Error> {
-        // Keep the entire directed range in the read set even at a zero limit.
-        let mut identified = Vec::new();
-        let visit = |key: &RowKey, half: &crate::rows::Cell| match named(half) {
-            None => each(key.item()),
-            Some(row) => identified.push((row, key.item())),
-        };
-        if self.committed {
-            self.rows.scan_committed(range, visit)?;
-        } else {
-            self.rows.scan(range, visit)?;
-        }
-        for (row, endpoint) in identified {
-            if self.admits(row)? {
-                each(endpoint);
-            }
-        }
-        Ok(())
-    }
-}
+use worth_id::EntityId;
 
 impl FieldReader<'_> {
     /// Reborrow the same tracked draft on its immutable opening rows.
@@ -66,6 +32,34 @@ impl FieldReader<'_> {
         rows: usize,
     ) -> Result<Walked, Error> {
         self.schema.relation(relation.0)?;
-        adjacent(self, relation, from, rows)
+        let range = match relation.1 {
+            WalkDirection::Out => out_range(from, relation.0),
+            WalkDirection::In => in_range(from, relation.0),
+            WalkDirection::Both => {
+                return Err(Error::Schema("choose one ordered adjacency direction"))
+            }
+        };
+        let mut walked = Walked::default();
+        if self.disclosed_aspects(from, &[])?.is_none() {
+            return Ok(walked);
+        }
+        let limit = WalkLimit::new(1, rows);
+        // The directed range is keyed by endpoint. Read at most one
+        // additional visible edge to decide truncation, even at zero.
+        let mut scan = self.rows.fork();
+        let result = scan.scan_while(&range, self.committed, |key, half| {
+            if let Some(row) = named(half)
+                && self.disclosed_aspects(row, &[])?.is_none()
+            {
+                return Ok(true);
+            }
+            if self.disclosed_aspects(key.item(), &[])?.is_none() {
+                return Ok(true);
+            }
+            Ok(walked.take((1, key.item()), limit))
+        });
+        self.rows.adopt(scan.into_reads());
+        result?;
+        Ok(walked)
     }
 }

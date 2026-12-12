@@ -222,3 +222,91 @@ fn a_matching_key_in_another_book_neither_appears_nor_invalidates() {
         .unwrap();
     assert_eq!(calls.into_inner().unwrap(), 1);
 }
+
+#[test]
+fn a_move_within_one_grid_cell_invalidates_only_exact_overlap() {
+    let home = open(&RamDisk::new());
+    let who = principal(&home, "writer", EDITOR);
+    let calls = Mutex::new([0; 4]);
+    let region = |x| SpatialBox::new([x, 0.1], [x + 0.1, 0.2]).unwrap();
+    home.session(who)
+        .unwrap()
+        .act::<Change, _>(Run::Fresh, who, None, |d| {
+            let book = d.insert(Book { label: 1 })?;
+            let mut record = entry(1);
+            record.area = region(0.1);
+            let id = d.insert_owned(book, record)?;
+            d.edit_ordered(
+                &[0_usize, 1, 2, 3],
+                |v, &item| {
+                    calls.lock().unwrap()[item] += 1;
+                    let x = [0.0, 0.1, 0.4, 0.8][item];
+                    let n = v
+                        .probe_owned::<ByArea>(book, &IndexProbe::overlapping(region(x))?)?
+                        .len();
+                    Ok::<_, Error>((item, n))
+                },
+                |s, (item, n)| {
+                    match item {
+                        0 => s.set(id, Entry::AREA, region(0.4))?,
+                        2 => assert_eq!(n, 1),
+                        _ => assert_eq!(n, 0),
+                    }
+                    Ok(())
+                },
+            )
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(calls.into_inner().unwrap(), [1, 2, 2, 1]);
+}
+
+#[test]
+fn removing_the_omitted_edge_changes_truncation_but_not_the_reverse_range() {
+    let home = open(&RamDisk::new());
+    let who = principal(&home, "writer", EDITOR);
+    let editor = home.session(who).unwrap();
+    let ((root, first, second), _) = editor
+        .act::<Change, _>(Run::Fresh, who, None, |d| {
+            let book = d.insert(Book { label: 1 })?;
+            let root = d.insert_owned(book, entry(0))?;
+            let a = d.insert_owned(book, entry(1))?;
+            let b = d.insert_owned(book, entry(2))?;
+            d.relate::<Link>(root, a)?;
+            d.relate::<Link>(root, b)?;
+            let (first, second) = if a.id() < b.id() { (a, b) } else { (b, a) };
+            Ok((root, first, second))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let calls = Mutex::new([0; 3]);
+    editor
+        .act::<Change, _>(Run::Fresh, who, None, |d| {
+            d.edit_ordered(
+                &[0_usize, 1, 2],
+                |v, &item| {
+                    calls.lock().unwrap()[item] += 1;
+                    let omitted = match item {
+                        1 => {
+                            let walk = v.neighbors::<Link>(root, 1)?;
+                            assert_eq!(walk.steps()[0].1.id()?, first);
+                            walk.truncated()
+                        }
+                        2 => v.neighbors_in::<Link>(root, 0)?.truncated(),
+                        _ => false,
+                    };
+                    Ok::<_, Error>((item, omitted))
+                },
+                |s, (item, omitted)| {
+                    if item == 0 {
+                        s.unrelate::<Link>(root, second)?;
+                    }
+                    assert!(!omitted);
+                    Ok(())
+                },
+            )
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(calls.into_inner().unwrap(), [1, 2, 1]);
+}

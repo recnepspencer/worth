@@ -44,17 +44,20 @@ fn changing_a_box_only_rechecks_its_old_and_new_neighbors() {
                     if cold {
                         home.checkpoint().unwrap();
                         drop(home);
-                        home = open(&disk);
+                        let (reopened, report) =
+                            Home::open(RamMedia::new(&disk), config()).unwrap();
+                        assert!(report.from_checkpoint);
+                        home = reopened;
                     }
                     let next = match edit {
                         Edit::Insert => Some(area(4 * at)),
                         Edit::Move => Some(area(4 * (at + 1))),
-                        _ => None,
+                        Edit::Suppress | Edit::Delete => None,
                     };
                     let expected = match edit {
                         Edit::Insert => vec![old],
                         Edit::Move => vec![old, new],
-                        _ => vec![new],
+                        Edit::Suppress | Edit::Delete => vec![new],
                     };
                     let current = subject;
                     let calls = Mutex::new([0; 4]);
@@ -71,7 +74,7 @@ fn changing_a_box_only_rechecks_its_old_and_new_neighbors() {
                                         None => None,
                                     };
                                     let mut affected = Vec::new();
-                                    for region in before.into_iter().chain(next.clone()) {
+                                    for region in before.into_iter().chain(next) {
                                         for hit in v.probe_owned::<ByArea>(
                                             book,
                                             &IndexProbe::overlapping(region)?,
@@ -118,13 +121,13 @@ fn changing_a_box_only_rechecks_its_old_and_new_neighbors() {
                                         match edit {
                                             Edit::Insert => {
                                                 let mut record = entry(i64::from(4 * at + 1));
-                                                record.area = next.clone().unwrap();
+                                                record.area = next.unwrap();
                                                 subject = Some(stage.insert_owned(book, record)?);
                                             }
                                             Edit::Move => stage.set(
                                                 current.unwrap(),
                                                 Entry::AREA,
-                                                next.clone().unwrap(),
+                                                next.unwrap(),
                                             )?,
                                             Edit::Suppress => {
                                                 stage.set(current.unwrap(), Entry::ACTIVE, false)?
@@ -143,7 +146,10 @@ fn changing_a_box_only_rechecks_its_old_and_new_neighbors() {
                                             Edit::Suppress if id == new => {
                                                 vec![(subject.unwrap(), false)]
                                             }
-                                            _ => vec![],
+                                            Edit::Insert
+                                            | Edit::Move
+                                            | Edit::Suppress
+                                            | Edit::Delete => vec![],
                                         };
                                         assert_eq!(nearby, want);
                                     }
@@ -161,7 +167,11 @@ fn changing_a_box_only_rechecks_its_old_and_new_neighbors() {
                         assert_eq!(*cost, if matches!(edit, Edit::Suppress) { 6 } else { 5 });
                     }
                     units += work[1..].iter().sum::<u64>();
-                    eprintln!("cold={cold} n={n} position={position} edit={edit:?} units={units}");
+                    assert_eq!(
+                        units,
+                        [9, 17, 11, 10][op],
+                        "cold={cold} n={n} position={position} edit={edit:?}"
+                    );
                     let reference = &mut baseline[position * 4 + op];
                     if n == 50 {
                         *reference = units;

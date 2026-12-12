@@ -54,7 +54,7 @@ impl Predicate {
                 exact = Some((field, axes, area));
                 (
                     aspect,
-                    IndexQuery::Spatial(grid(area).ok_or_else(unsupported)?),
+                    IndexQuery::Overlap(grid(area).ok_or_else(unsupported)?, area),
                 )
             }
             _ => return Err(unsupported()),

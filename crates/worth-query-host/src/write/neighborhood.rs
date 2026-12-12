@@ -132,7 +132,12 @@ impl<P, A> EditView<'_, P, A> {
         limit: usize,
     ) -> Result<Walk<E>, Error> {
         let kind = self.fields.core.lowered.relation(R::RELATION.name())?;
+        self.work().charge(1, worth_exec::ChargedBytes::ZERO)?;
         let walked = self.fields.tx.adjacent((kind, direction), from, limit)?;
+        self.work().charge(
+            worth_id::usize_to_u64(walked.steps().len()),
+            worth_exec::ChargedBytes::ZERO,
+        )?;
         let rows = walked
             .steps()
             .iter()

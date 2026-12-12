@@ -49,8 +49,9 @@ impl Projection {
     pub(super) fn install_index(self, builder: SchemaBuilder, aspect: AspectDecl) -> SchemaBuilder {
         let output = aspect.id();
         let inputs: Box<[_]> = self.fields().iter().map(|slot| slot.aspect).collect();
+        let decode: fn(&Value, u8) -> Option<([f64; 3], [f64; 3])> = super::bounds;
         let spatial_axes = match &self {
-            Self::Corners { axes, .. } => Some(*axes),
+            Self::Corners { axes, .. } => Some((*axes, decode)),
             Self::Key { .. } | Self::Joined(_) | Self::Interval(_) => None,
         };
         // The same fixed-input producer feeds the draft index and the sealed graph.
@@ -102,7 +103,10 @@ impl Projection {
                 parent: Some(owner),
                 ..
             } => Some(reads.get(row, *owner)?),
-            _ => None,
+            Self::Key { parent: None, .. }
+            | Self::Joined(_)
+            | Self::Interval(_)
+            | Self::Corners { .. } => None,
         };
         self.project_values(parts, parent.as_ref().map(|cell| cell.as_deref()))
     }

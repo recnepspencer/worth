@@ -11,6 +11,7 @@ mod multikey;
 mod ordered;
 mod partitions;
 mod probe;
+pub(crate) use probe::meets;
 mod probes;
 mod spatial;
 mod text;

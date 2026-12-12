@@ -29,7 +29,9 @@ pub(crate) fn probe<E>(
         IndexQuery::Any(k) => view.probe_fields(aspect, KeyProbe::Any(k), &fields)?,
         IndexQuery::Range(a, b) => view.probe_fields(aspect, KeyProbe::Range(a, b), &fields)?,
         IndexQuery::Stab(p) => view.stab_fields(aspect, p, &fields)?,
-        IndexQuery::Spatial(area) => view.spatial_fields(aspect, area, &fields)?,
+        IndexQuery::Spatial(area) | IndexQuery::Overlap(area, _) => {
+            view.spatial_fields(aspect, area, &fields)?
+        }
     };
     Ok(entities(layout, rows)?
         .into_iter()

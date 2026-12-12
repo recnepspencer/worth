@@ -95,7 +95,10 @@ impl IndexSet {
             return Ok(Vec::new());
         };
         match (&*slot, probe) {
-            (IndexSlot::Spatial(index), IndexQuery::Spatial(query)) => index.query(query),
+            (
+                IndexSlot::Spatial(index),
+                IndexQuery::Spatial(query) | IndexQuery::Overlap(query, _),
+            ) => index.query(query),
             (IndexSlot::Interval(index), IndexQuery::Stab(point)) => index.stab(point),
             (IndexSlot::Multikey(index), IndexQuery::All(keys)) => index.all(keys),
             (IndexSlot::Multikey(index), IndexQuery::Any(keys)) => index.any(keys),
