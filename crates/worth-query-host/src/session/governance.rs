@@ -2,7 +2,7 @@
 //! principal changes on its own authority, next to the home owner's
 //! [`Governance`](crate::Governance), which stays the root of every grant.
 //! Each change is one home transaction bound to the session's principal on
-//! [`MAIN`], wherever the session stands: the home rows it changes reach
+//! [`MAIN`], where the session must stand: the home rows it changes reach
 //! every branch, so a row's protection is judged on `MAIN`'s head, never on
 //! a fork whose edges or placements the actor may have made itself. The
 //! spine judges it against the authority as it stood when the transaction
@@ -32,6 +32,7 @@ impl<'s, P> DelegatedGovernance<'s, P> {
     /// Makes `change` as the session's principal on [`MAIN`].
     fn change(&self, change: DelegatedChange) -> Result<(), Error> {
         let session = self.session;
+        session.core.require_live(session.branch()?)?;
         let op = FrontDoorOp::DelegatedGovernance;
         let mut tx = (session.core).open_tx(MAIN, session.reader(), op)?;
         tx.govern(change)?;

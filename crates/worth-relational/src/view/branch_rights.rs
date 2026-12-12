@@ -196,7 +196,13 @@ fn on_branch<T>(
     let home = RowCursor::new(&root.home_rows);
     let rows = RowCursor::new(&at.snapshot.rows);
     let head = Facts::new(&home, &rows);
-    decide_on_head(root, schema, audience, &head, decide)
+    // Use the indexed membership walk at admission. A cold writer must
+    // never build a closure over every unrelated principal to fork.
+    let result = Authorizer::new(&head, schema.policy())
+        .access(audience)
+        .map(|access| decide(&access));
+    head.settle()?;
+    Ok(result?)
 }
 
 fn decide_on_head<T>(

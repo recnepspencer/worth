@@ -3,8 +3,8 @@
 //! sealed or published, so a preview writes nothing — no WAL record, no
 //! LSN, no branch — and needs no leave to fork the target. Its merged rows
 //! are checked against the graph laws and row rules exactly as the merge
-//! commit would be, so the preview reports as a conflict each refusal the
-//! merge itself would meet, and a clean preview is a merge the laws admit.
+//! commit would be. A disclosed review cannot promise publication:
+//! hidden changes are judged only by the trusted preview and the writer.
 //! The target, source and proposed target disclose their own values
 //! to the reviewing principal.
 //!
@@ -25,7 +25,7 @@ use super::merging::{merge_advancing, MergePreview};
 use super::Home;
 use crate::commit::{follow_identified_edges, settle_unsealed, DbRoot, Tx};
 use crate::constraints::{FloorCheck, Observes};
-use crate::git::{ConflictKind, MergeConflict, Resolutions, Side};
+use crate::git::{ConflictKind, MergeConflict, Resolutions};
 use crate::lifecycle::Transition;
 use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
 use crate::rows::{directory_key, Draft, RowKey, OUTPUTS};
@@ -182,6 +182,26 @@ impl Home {
                 (conflicts, shown, merged.map(|tx| (RefMove::Merge, tx.rows)))
             }
         };
+        // Disclosed landings judge protected changes inside landing_onto,
+        // while both sides' disclosure decisions are available.
+        if reader.is_none()
+            && conflicts.is_empty()
+            && !up_to_date
+            && let Some((_, candidate)) = &draft
+        {
+            let production = root.reference(source)?.is_live().then_some(source_rows);
+            if fast_forward {
+                if production.is_none() {
+                    crate::commit::check_preview_changes(
+                        target,
+                        &crate::commit::diff_rows(head, source_rows)?,
+                        None,
+                    )?;
+                }
+            } else {
+                crate::commit::check_preview_changes(target, &candidate.changes()?, production)?;
+            }
+        }
         for conflict in &mut conflicts {
             conflict.identify([head, source_rows])?;
         }
@@ -230,40 +250,6 @@ impl Home {
         let (advance, bases) = root.graph.advance(into, from)?;
         let digest = resolutions.plan(root.home, into, from, &bases)?.digest();
         Ok((into, from, (advance, bases), digest))
-    }
-
-    /// The conflicts of `conflicts` the principal may see (on an entity it
-    /// may read on the target or the source), and what the merge would land
-    /// when every other one is kept on the target and none it sees is left.
-    fn unseen_kept(
-        &self,
-        merge: &Merge<'_>,
-        resolutions: &Resolutions,
-        conflicts: Vec<MergeConflict>,
-        (into, from): &(ReadView, ReadView),
-    ) -> Result<(Vec<MergeConflict>, Option<Tx>), Error> {
-        let (mut seen, mut unseen) = (Vec::new(), Resolutions::new());
-        for conflict in conflicts {
-            let visible = if crate::naming::is_lineage_row(&conflict.key) {
-                super::blind::lineage_visible(&conflict.key, [into, from], true)?
-            } else {
-                into.exists(conflict.entity())? || from.exists(conflict.entity())?
-            };
-            match visible {
-                true => seen.push(conflict),
-                false => {
-                    unseen.choose(&conflict, Side::Target);
-                }
-            }
-        }
-        if !seen.is_empty() || unseen == Resolutions::new() {
-            return Ok((seen, None));
-        }
-        let assumed = resolutions.clone().merged_with(&unseen);
-        Ok((
-            seen,
-            self.merged_on(merge, &assumed, Planning::Compute)?.ok(),
-        ))
     }
 
     /// [`Home::merged`] on a transaction begun on `merge`'s root.

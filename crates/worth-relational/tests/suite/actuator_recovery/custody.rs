@@ -89,7 +89,7 @@ fn a_second_worker_cannot_release_an_identical_operation_during_dispatch() {
 }
 
 #[test]
-fn deletion_preserves_questions_dead_letters_and_authenticated_completion() {
+fn preview_deletion_preserves_live_questions_dead_letters_and_authenticated_completion() {
     for answer in [Sent::Accepted, Sent::Uncertain] {
         let (disk, clock) = (RamDisk::new(), clock());
         let sec = Duration::from_secs(1);
@@ -101,18 +101,23 @@ fn deletion_preserves_questions_dead_letters_and_authenticated_completion() {
         )
         .unwrap()
         .0;
+        let owner = enqueue(&home, 1);
         let branch = home
             .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
             .unwrap();
-        home.act(branch, |tx| {
-            label(tx, "origin", 1);
-            tx.enqueue_effect(intent(1));
-            Ok(())
-        })
-        .unwrap();
+        let held = home
+            .act(branch, |tx| {
+                tx.enqueue_effect(intent(1));
+                Ok(())
+            })
+            .unwrap()
+            .1
+            .effects()[0];
         let pin = dispatch(&home, answer);
+        assert_eq!(pin.effect(), owner);
         home.delete_branch(branch, None, |_| Ok::<_, Error>(()))
             .unwrap();
+        assert_eq!(home.effect(held).unwrap().state(), State::Cancelled);
         let held = Adapter(no_send, |_: &Probe<'_>| Answer::StillUncertain);
         advance(&clock, &home);
         assert_eq!(home.drive_effects(&held, 1).unwrap().reconciled, 1);

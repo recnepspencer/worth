@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, Weak};
 use worth_authz::{Audience, FactReader, PrincipalStatus, RebacPolicy};
 use worth_value::Timestamp;
 
-use super::{next_boundary, posture_of, AuthorityPosture, ReadView, ViewFacts};
+use super::{posture_lanes, upcoming, AuthorityPosture, ReadView, ViewFacts};
 use crate::commit::DbRoot;
 use crate::constraints::Resolved;
 use crate::git::CommitNode;
@@ -61,11 +61,16 @@ impl AccessCache {
         {
             return Ok(posture);
         }
-        let posture = posture_of(root, policy, audience, head)?;
+        let (posture, reached) = posture_lanes(root, policy, audience, head)?;
+        let until = upcoming(root.authority.of(&root.home_rows)?, &reached, audience.at());
         if let Ok(mut slot) = self.slot.lock()
             && let Some(seed) = slot.as_mut()
             && seed.covers(root, audience)
         {
+            // A seed can predate the first digest request. Never serve
+            // that digest to a pin from an earlier grant window.
+            seed.audience = audience;
+            seed.until = until;
             seed.posture = Some(posture);
         }
         Ok(posture)
@@ -100,14 +105,6 @@ impl ReadView {
         let Ok(lanes) = root.authority.of(&root.home_rows) else {
             return Ok(facts);
         };
-        let until = if lanes.has_windows() {
-            let Ok(boundary) = next_boundary(root, self.audience) else {
-                return Ok(facts);
-            };
-            boundary
-        } else {
-            None
-        };
         let principal = self.audience.principal();
         let status = facts.principal_status(principal);
         facts.settle()?;
@@ -134,7 +131,9 @@ impl ReadView {
             *slot = Some(Seed {
                 root: Arc::downgrade(root),
                 audience: self.audience,
-                until,
+                // Resolved holds only root-dependent facts. Every grant
+                // decision still uses the requesting audience's instant.
+                until: None,
                 facts: resolved.clone(),
                 posture: None,
             });

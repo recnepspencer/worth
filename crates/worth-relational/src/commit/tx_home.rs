@@ -31,6 +31,12 @@ fn reference_marker(record: EntityId, branch: BranchId) -> RowKey {
     ))
 }
 
+/// Only the lifecycle marker owned by this branch can accompany a
+/// reference. It fences deletion without changing the referenced record.
+pub(super) fn local_write(key: RowKey, branch: BranchId) -> bool {
+    key.cluster() == SystemCluster::KeyedRuns.id() || key == reference_marker(key.entity(), branch)
+}
+
 impl Tx {
     /// Registers `principal`, active or suspended.
     pub fn set_principal(&mut self, principal: EntityId, active: bool) -> Result<(), Error> {
@@ -58,6 +64,9 @@ impl Tx {
     /// deny of its own: it has exactly its owner's rights.
     pub fn grant(&mut self, grant: &Grant) -> Result<(), Error> {
         check_grant_target(&self.schema, grant.target())?;
+        if let GrantTarget::Branch(branch) = grant.target() {
+            self.base.reference(branch)?;
+        }
         self.home
             .put(grant_key(grant.target(), grant.id()), grant_cell(grant))
     }
@@ -65,6 +74,9 @@ impl Tx {
     /// Revokes grant `grant` on `target`; every grant delegated from it
     /// grants nothing from then on.
     pub fn revoke(&mut self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
+        if let GrantTarget::Branch(branch) = target {
+            self.base.reference(branch)?;
+        }
         self.home.delete(grant_key(target, grant))
     }
 

@@ -42,6 +42,7 @@ mod checkpoint;
 mod config;
 mod crc32c;
 mod durability;
+mod enrollment;
 mod error;
 mod kernel;
 mod little_endian;
@@ -53,8 +54,8 @@ mod store;
 mod wal;
 
 pub use archive::{
-    BackupArchive, BackupCut, BackupParts, BackupReceipt, BackupRequest, RecoveryLimits,
-    VerifiedCheckpoint,
+    ArchivePlan, BackupArchive, BackupCut, BackupParts, BackupReceipt, BackupRequest,
+    RecoveryLimits, RecoveryPoint, VerifiedChain, VerifiedCheckpoint,
 };
 pub use backup_id::BackupId;
 pub use blob::{
@@ -64,10 +65,11 @@ pub use blob::{
 pub use cache::{
     CacheStats, SharedCachePool, StorageBudgetEnvelope, StorageRequest, StorageUsage, CACHE_SHARDS,
 };
-pub use checkpoint::CheckpointReceipt;
+pub use checkpoint::{ArchiveStart, CheckpointReceipt};
 pub use config::StoreConfig;
 pub use crc32c::crc32c;
 pub use durability::{Commit, Durability, DurablyCommitted, Lsn, PendingCommit};
+pub use enrollment::{ArchiveEnd, ArchiveId, ArchiveState, ArchiveStatus, RangeReceipt};
 pub use error::{BudgetResource, Error, MediaOp};
 pub use media::{
     AchievedDurability, DirectoryMode, FaultEffect, FaultPlan, FsMedia, Media,
@@ -75,5 +77,7 @@ pub use media::{
 };
 pub use pages::{PageRef, PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES};
 pub use recovery::{RecoveredRecord, Recovery, RecoveryReader, RecoveryReport};
-pub use store::{Store, StoreSource};
+pub use store::{DurableRange, Store, StoreSource};
 pub use wal::WalGroupCommitPolicy;
+pub type BlobCharges = std::collections::BTreeMap<BlobId, u64>;
+pub(crate) type PinnedBlobs = std::collections::BTreeMap<BlobId, (u64, BlobPin)>;

@@ -122,10 +122,11 @@ impl Probe<'_> {
 // gesture itself has no provider authority. Deleted origins retain only
 // status questions for issued attempts. Branch ids never recycle.
 fn eligible(root: &DbRoot, row: &EffectRecord, probe: bool) -> bool {
-    row.dispatchable
+    row.is_dispatchable()
         && match root.branches.get(&row.origin) {
             Some(branch) => {
-                branch.gesture_of.is_none()
+                branch.is_live()
+                    && branch.gesture_of.is_none()
                     && branch.durability() == crate::DurabilityPolicy::PowerLossDurable
             }
             None => probe && row.generation() > 0,

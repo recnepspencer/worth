@@ -1,4 +1,9 @@
+mod chain;
 mod format;
+mod lifecycle;
+mod range;
+pub use chain::{RecoveryPoint, VerifiedChain};
+pub use lifecycle::ArchivePlan;
 mod verify;
 
 use crate::blob::{hex, sha256, CHUNK_BYTES};
@@ -36,8 +41,8 @@ fn part_digest(kind: u8, bytes: &[u8]) -> Digest {
     }
 }
 
-fn name(attempt: Digest, kind: u8, digest: Digest) -> String {
-    format!("{}-{kind}-{}", hex(&attempt), hex(&digest))
+fn name(namespace: &str, kind: u8, digest: Digest) -> String {
+    format!("{namespace}-{kind}-{}", hex(&digest))
 }
 
 pub struct BackupArchive {
@@ -113,6 +118,7 @@ impl BackupArchive {
             bytes: 0,
             logical: 0,
             pins: Vec::new(),
+            range_retry: None,
         })
     }
 
@@ -153,11 +159,17 @@ impl BackupArchive {
 
     fn install(&self, receipt: BackupReceipt, bytes: &[u8]) -> Result<BackupReceipt, Error> {
         let id = receipt.id;
-        self.media
-            .atomic_replace(&format!("{}-base", hex(&id.attempt)), bytes)
-            .and_then(|()| self.media.sync_namespace(""))
+        self.publish_descriptor(&format!("{}-base", hex(&id.attempt)), bytes)
             .map_err(|_| Error::BackupIndeterminate { id })?;
-        Ok(receipt)
+        Ok(BackupReceipt {
+            issued: Some((id, receipt.cut)),
+            ..receipt
+        })
+    }
+
+    fn publish_descriptor(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        self.media.atomic_replace(name, bytes)?;
+        self.media.sync_namespace("")
     }
 }
 
@@ -168,6 +180,7 @@ pub struct BackupParts<'a> {
     bytes: u64,
     logical: u64,
     pins: Vec<BlobPin>,
+    range_retry: Option<bool>,
 }
 
 impl BackupParts<'_> {
@@ -181,8 +194,13 @@ impl BackupParts<'_> {
                 usize_to_u64(self.parts.len()) + 1,
                 self.request.limits.max_parts,
             )?;
-            self.archive
-                .write(&name(self.request.attempt, kind, digest), bytes)?;
+            let ns = hex(&self.request.attempt);
+            if let Some(retry) = self.range_retry {
+                self.archive
+                    .range_part(&name(&format!("r-{ns}"), kind, digest), bytes, retry)?;
+            } else {
+                self.archive.write(&name(&ns, kind, digest), bytes)?;
+            }
             self.parts.insert((kind, digest), len);
         }
         Ok(digest)

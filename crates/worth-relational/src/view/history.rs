@@ -88,21 +88,33 @@ impl ReadView {
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Result<bool, Error> {
-        let Some(at) = commit.snapshot.rows.placement(entity)? else {
+        self.disclose_commit(commit, |d| {
+            self.observes_aspect((&commit.snapshot.rows, d), entity, aspect, false)
+        })
+    }
+
+    /// Could this audience observe the aspect at this snapshot's placement?
+    /// An absent or hidden entity provides no evidence of a visible clear.
+    /// Never infer a placement from a row disclosed on another side.
+    pub(super) fn observes_aspect(
+        &self,
+        (rows, disclosure): (&RowSpace, &Disclosure<'_>),
+        entity: EntityId,
+        aspect: SchemaAspectId,
+        secrets_only: bool,
+    ) -> Result<bool, Error> {
+        let Some(at) = rows.placement(entity)? else {
             return Ok(false);
         };
         let shape = self.shape(aspect)?;
-        self.disclose_commit(commit, |d| {
-            let row = d.row(RowRef::new(entity, at.scope), &shape)?;
-            Ok(row.is_visible()
-                && (shape.is_empty()
-                    || (0..shape.len()).any(|i| {
-                        matches!(
-                            row.field_access(i),
-                            FieldAccess::Observed | FieldAccess::Revealable
-                        )
-                    })))
-        })
+        let row = disclosure.row(RowRef::new(entity, at.scope), &shape)?;
+        Ok(row.is_visible()
+            && ((!secrets_only && shape.is_empty())
+                || (0..shape.len()).any(|i| match row.field_access(i) {
+                    FieldAccess::Revealable => true,
+                    FieldAccess::Observed => !secrets_only,
+                    FieldAccess::Withheld | FieldAccess::Sealed => false,
+                })))
     }
 
     /// The aspect rows whose disclosed projection differs from the view

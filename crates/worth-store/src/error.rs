@@ -66,6 +66,14 @@ pub enum Error {
     },
     /// A create-only open found an occupied directory.
     DirectoryOccupied,
+    ArchiveBehind,
+    ArchivePressure,
+    ArchiveDiverged,
+    ArchiveState,
+    ArchiveLimit {
+        required: u64,
+    },
+    OutsideCoverage,
     BackupIndeterminate {
         id: crate::BackupId,
     },
@@ -193,6 +201,12 @@ impl fmt::Display for Error {
                 f,
                 "the media holds home {found} but home {expected} was requested; open the media that belongs to this home"
             ),
+            Self::ArchiveBehind => f.write_str("archive must catch up before checkpoint or drain"),
+            Self::ArchivePressure => f.write_str("archive hold capacity reached before append"),
+            Self::ArchiveDiverged => f.write_str("archive successor differs from retained history"),
+            Self::ArchiveState => f.write_str("archive enrollment or state mismatch"),
+            Self::ArchiveLimit { required } => write!(f, "archive retry needs {required} frames"),
+            Self::OutsideCoverage => f.write_str("point outside verified coverage"),
             Self::BackupIndeterminate { .. } => f.write_str("backup completion durability unknown"),
             Self::DirectoryOccupied => f.write_str(
                 "the directory is occupied; create a home in an empty directory",
@@ -279,6 +293,12 @@ impl Error {
             Self::Corrupt { .. } => ErrorSpec::new("STORE_CORRUPT", Internal, FINAL, true, 500, "Restore the artifact from a replica or run scrub."),
             Self::ForeignHome { .. } => ErrorSpec::new("STORE_FOREIGN_HOME", Validation, FINAL, true, 409, "Open the media that belongs to this home."),
             Self::DirectoryOccupied => ErrorSpec::new("STORE_DIRECTORY_OCCUPIED", Conflict, FINAL, true, 409, "Create a home in an empty directory."),
+            Self::ArchiveBehind => ErrorSpec::new("STORE_ARCHIVE_BEHIND", Conflict, FINAL, true, 409, "Archive through the checkpoint first."),
+            Self::ArchivePressure => ErrorSpec::new("STORE_ARCHIVE_PRESSURE", Unavailable, FINAL, true, 503, "Drain and checkpoint before retrying."),
+            Self::ArchiveDiverged => ErrorSpec::new("STORE_ARCHIVE_DIVERGED", Conflict, FINAL, true, 409, "Check archive custody and contents."),
+            Self::ArchiveState => ErrorSpec::new("STORE_ARCHIVE_STATE", Conflict, FINAL, true, 409, "Check archive enrollment."),
+            Self::ArchiveLimit { .. } => ErrorSpec::new("STORE_ARCHIVE_LIMIT", Conflict, FINAL, true, 409, "Retry with the required frame count."),
+            Self::OutsideCoverage => ErrorSpec::new("STORE_OUTSIDE_COVERAGE", Conflict, FINAL, true, 409, "Choose a verified point."),
             Self::BackupIndeterminate { .. } => ErrorSpec::new("STORE_BACKUP_INDETERMINATE", Conflict, FINAL, true, 409, "Confirm completion with the original backup ID."),
             Self::SeedOverHistory => ErrorSpec::new("STORE_SEED_OVER_HISTORY", Validation, FINAL, true, 409, "Seed a store only onto empty media."),
             Self::InvalidConfig { .. } => ErrorSpec::new("STORE_INVALID_CONFIG", Validation, FINAL, true, 422, "Correct the configuration value the message names."),
@@ -317,6 +337,12 @@ impl From<Error> for io::Error {
             Error::DirectoryOccupied => io::ErrorKind::AlreadyExists,
             Error::SeekBeforeStart => io::ErrorKind::InvalidInput,
             Error::InvalidName { .. }
+            | Error::ArchiveBehind
+            | Error::ArchivePressure
+            | Error::ArchiveDiverged
+            | Error::ArchiveState
+            | Error::ArchiveLimit { .. }
+            | Error::OutsideCoverage
             | Error::BackupIndeterminate { .. }
             | Error::WriterLocked
             | Error::Crashed

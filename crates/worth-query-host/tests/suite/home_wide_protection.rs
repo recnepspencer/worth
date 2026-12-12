@@ -20,19 +20,19 @@ fn a_manager_edge_on_a_fork_protects_no_home_row() {
     let reorg = chart.fork("reorg");
     chart.manages(reorg, true);
     let hr = chart.hr.principal();
-    for ada in [
-        chart.on(chart.ada.id(), reorg),
-        chart.on(chart.ada.id(), MAIN),
-    ] {
+    {
+        let ada = chart.on(chart.ada.id(), MAIN);
         let governance = ada.governance();
         refused_on(governance.revoke(expense, read.id()), &ada, expense);
         refused_on(governance.add_member(hr, chart.expense.id()), &ada, expense);
     }
     let governance = chart.home.governance();
     assert!(governance.list_grants(expense).unwrap().contains(&read));
-    // The same edge on main protects the expense, wherever Ada stands.
+    // Production authority can only be exercised from production.
     chart.manages(MAIN, true);
     let ada = chart.on(chart.ada.id(), reorg);
+    assert!(ada.governance().add_member(hr, chart.expense.id()).is_err());
+    ada.branches().switch(MAIN).unwrap();
     ada.governance().add_member(hr, chart.expense.id()).unwrap();
     ada.governance().revoke(expense, read.id()).unwrap();
     assert!(!governance.list_grants(expense).unwrap().contains(&read));

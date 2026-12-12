@@ -1,0 +1,12 @@
+{
+  "vars": ["s"],
+  "states": [
+    {},
+    { "op": "step", "ack": 1, "applied": 0 },
+    { "op": "crash", "ack": 1, "applied": 0 },
+    { "op": "crash", "ack": 1, "applied": 0 },
+    { "op": "inspect", "ack": 1, "applied": 1 },
+    { "op": "step", "ack": 2, "applied": 1 },
+    { "op": "inspect", "ack": 2, "applied": 2 }
+  ]
+}

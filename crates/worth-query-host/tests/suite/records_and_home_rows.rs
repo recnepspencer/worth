@@ -85,14 +85,28 @@ fn a_keyed_home_record_is_shared_by_every_branch_and_never_rewinds() {
         .unwrap();
     let side = editor.branches().create("side").unwrap();
     editor.branches().switch(side).unwrap();
-    editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
-            w.put_record(unit(1001))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-    editor.branches().switch(worth_query_host::MAIN).unwrap();
+    assert!(editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w
+            .put_record(unit(1001)))
+        .is_err());
+    let live = home.session(editor.principal()).unwrap();
+    live.act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        w.put_record(unit(1001))
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     let key = [Value::text("mm")];
+    assert_eq!(
+        editor
+            .record::<Unit>(&key)
+            .unwrap()
+            .unwrap()
+            .decode()
+            .unwrap()
+            .per_metre,
+        1001
+    );
+    editor.branches().switch(worth_query_host::MAIN).unwrap();
     let read = editor.record::<Unit>(&key).unwrap().unwrap();
     assert_eq!(
         read.decode().unwrap().per_metre,

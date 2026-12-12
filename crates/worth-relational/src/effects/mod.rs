@@ -7,6 +7,8 @@ pub(crate) mod record;
 mod retry;
 mod transition;
 
+use crate::rows::{held, LoggedWrite, RowKey, RowSpace};
+use crate::Error;
 pub(crate) use inbound::{check_pin, report};
 pub use inbound::{EffectPin, Inbound, ReconcileOutcome};
 pub(crate) use record::effect_key;
@@ -17,11 +19,31 @@ pub use transition::DriverOutcome;
 pub(crate) use transition::{cancel, inherit, reinstate};
 use worth_id::{BranchId, HomeIncarnation};
 
-use crate::rows::{RowKey, Scope, SystemCluster};
+/// Retire only unsent evidence owned by the discarded reference. The
+/// ledger row and its payload stay under normal custody.
+pub(crate) fn dispose(
+    home: &RowSpace,
+    branch: BranchId,
+    writes: &mut Vec<LoggedWrite>,
+) -> Result<(), Error> {
+    home.scan_while(&held(branch).items_range(), |marker, _| {
+        let key = effect_key(marker.item().slot());
+        let row = home
+            .get(&key)?
+            .ok_or(Error::Corrupt("missing held effect"))?;
+        let record = record::EffectRecord::decode(row.cell())?;
+        if record.origin != branch || record.state != EffectState::Pending || record.dispatchable {
+            return Err(Error::Corrupt("held effect owner"));
+        }
+        writes.push(LoggedWrite::authored(key, Some(cancel(record)?.cell())));
+        Ok(true)
+    })?;
+    writes.sort_by_key(|w| w.key);
+    Ok(())
+}
 
-/// Every ledger row.
 pub(crate) fn ledger_range() -> std::ops::RangeInclusive<RowKey> {
-    RowKey::cluster_range(Scope::Home, SystemCluster::Effects.id())
+    effect_key(0)..=effect_key(u64::MAX)
 }
 
 /// Enqueue input from commit splice, before the Home row batch binds

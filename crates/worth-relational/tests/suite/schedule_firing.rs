@@ -17,7 +17,7 @@ use super::fixture::{clock, label, open, schema};
 const SECOND: u64 = 1_000_000;
 const TICKER: u64 = 7;
 
-fn spec() -> ScheduleSpec {
+pub(super) fn spec() -> ScheduleSpec {
     every_second(1, TICKER)
 }
 

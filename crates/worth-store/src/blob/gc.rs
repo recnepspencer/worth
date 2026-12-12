@@ -122,6 +122,7 @@ impl BlobStore {
         let live_keys: BTreeSet<u64> = live
             .iter()
             .chain(state.pins.keys())
+            .chain(state.archive_pins.keys())
             .map(|blob| span_key(&blob.to_bytes()))
             .collect();
 

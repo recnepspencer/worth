@@ -120,6 +120,11 @@ domains! {
     RecoveryInventory => "worth.recovery.inventory.v1",
     RecoveryBase => "worth.recovery.base.v1",
     RecoveryLineage => "worth.recovery.lineage.v1",
+    RecoveryRange => "worth.recovery.range.v1",
+    AuditStart => "worth.audit.start.v1",
+    AuditRecord => "worth.audit.record.v1",
+    AuditLink => "worth.audit.link.v1",
+    AuditAnchor => "worth.audit.anchor.v1",
 }
 
 /// A running domain-separated SHA-256 over one domain's input grammar.

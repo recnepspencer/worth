@@ -259,12 +259,11 @@ fn derived_holds(
     {
         return Ok(());
     }
-    let holds = match now
-        .derived
-        .kept_at(schema, record.branch, current.head, rows)?
-    {
+    let holds = match now.derived.get(&record.branch).map_or(Ok(None), |slot| {
+        slot.kept_at(schema, record.branch, current.head, rows)
+    })? {
         Some(state) => {
-            let clock = now.next_clock(current, record.merge_source)?;
+            let clock = now.next_clock(current, record.merge_source())?;
             rebase_holds(state, schema, rows, (&changes, clock), settled)?
         }
         None => false,

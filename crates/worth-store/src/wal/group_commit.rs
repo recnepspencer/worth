@@ -16,7 +16,7 @@ use worth_id::{usize_to_u64, HomeId};
 use crate::media::{sync_full, Health};
 use crate::wal::frame::{encode_frame, RecordPayload, SEGMENT_HEADER_BYTES};
 use crate::wal::policy::WalGroupCommitPolicy;
-use crate::wal::segments::{create_segment, retirable, Segment};
+use crate::wal::segments::{create_segment, Segment};
 use crate::wal::tail::{TailBatch, UnflushedWalTail};
 use crate::{
     AchievedDurability, Error, Media, StorageBudgetEnvelope, StorageRequest, StorageUsage,
@@ -33,6 +33,7 @@ pub(crate) enum Need {
 
 /// Where the open segment stands.
 pub(crate) struct WalTip {
+    pub(crate) ends: std::collections::VecDeque<u64>,
     /// The retained segments before the active one, ascending.
     pub(crate) sealed: Vec<Segment>,
     /// The segment frames are appended to.
@@ -42,6 +43,9 @@ pub(crate) struct WalTip {
 }
 
 struct WalState {
+    ends: std::collections::VecDeque<u64>,
+    loans: std::collections::BTreeMap<u64, usize>,
+    hold: Option<hold::Hold>,
     next_lsn: u64,
     tail: UnflushedWalTail,
     written: u64,
@@ -91,6 +95,9 @@ pub(crate) struct WalLog {
     health: Health,
 }
 
+mod cursor;
+mod hold;
+pub(crate) use cursor::WalLoan;
 mod leadership;
 use leadership::Leadership;
 
@@ -110,7 +117,12 @@ impl WalLog {
         settings: WalSettings,
         tip: WalTip,
     ) -> Self {
+        let mut ends = tip.ends;
+        ends.reserve(256usize.saturating_sub(ends.len()));
         let state = WalState {
+            ends,
+            hold: None,
+            loans: Default::default(),
             next_lsn: tip.last_lsn + 1,
             tail: UnflushedWalTail::default(),
             written: tip.last_lsn,
@@ -147,6 +159,8 @@ impl WalLog {
         &self,
         records: &[RecordPayload<'_>],
         need: Option<Need>,
+        blobs: Vec<crate::PinnedBlobs>,
+        maintenance: bool,
     ) -> Result<u64, Error> {
         let (lsn, spill) = {
             let mut state = self.lock();
@@ -164,6 +178,9 @@ impl WalLog {
                 ..StorageUsage::default()
             };
             let spill = !self.envelope.admits(&usage, StorageRequest::WalTail(bytes));
+            if let Some(hold) = &mut state.hold {
+                hold.reserve(first, records, self.segment_bytes, blobs, maintenance)?;
+            }
             for (lsn, &payload) in (first..next).zip(records) {
                 state
                     .tail
@@ -241,6 +258,7 @@ impl WalLog {
             Some(AchievedDurability::Ordered) => state.ordered = state.written,
             None => {}
         }
+        state.index_batch(batch, &round.new_segments);
         for segment in round.new_segments {
             state.roll_to(segment);
         }
@@ -348,6 +366,9 @@ impl WalLog {
                 self.health.fuse(&error);
                 return Err(error);
             }
+            if let Some(hold) = &mut state.hold {
+                hold.roll(next.index);
+            }
             state.roll_to(next);
             state.active_len = header_len;
         }
@@ -360,23 +381,5 @@ impl WalLog {
 
     pub(crate) fn synced_through(&self) -> u64 {
         self.lock().durable
-    }
-
-    /// The segments a checkpoint through `cutoff` retires, and the index of
-    /// the first segment it keeps.
-    pub(crate) fn retirement(&self, cutoff: u64) -> (Vec<Segment>, u64) {
-        let state = self.lock();
-        let count = retirable(&state.sealed, state.active, cutoff);
-        let retired = state.sealed.iter().take(count).copied().collect();
-        // The verified count never includes the active segment, which is
-        // the first kept once every sealed segment retires.
-        let first_kept = state.sealed.get(count).unwrap_or(&state.active).index;
-        (retired, first_kept)
-    }
-
-    /// Forgets segments a published checkpoint retired.
-    pub(crate) fn forget(&self, retired: &[Segment]) {
-        let mut state = self.lock();
-        state.sealed.retain(|segment| !retired.contains(segment));
     }
 }

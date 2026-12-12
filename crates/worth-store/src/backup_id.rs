@@ -3,7 +3,7 @@ use worth_id::{Derivation, Domain};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BackupId {
     pub(crate) attempt: [u8; 32],
-    digest: [u8; 32],
+    pub(crate) digest: [u8; 32],
 }
 
 impl BackupId {

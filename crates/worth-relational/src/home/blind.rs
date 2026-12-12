@@ -11,9 +11,12 @@ use std::sync::Arc;
 use worth_authz::{DisclosedOptional, RowRef, RowShape};
 use worth_id::{BranchId, EntityId};
 
+use super::merge_inputs::Planning;
+use super::merge_preview::Merge;
 use super::Home;
-use crate::commit::DbRoot;
+use crate::commit::{DbRoot, Tx};
 use crate::constraints::{Observation, Observes};
+use crate::git::{MergeConflict, Resolutions, Side};
 use crate::naming::{is_lineage_row, LineageSource, Record};
 use crate::rows::{
     directory_key, ClusterSpec, DirectoryRow, RowKey, RowMergeMode, RowSpace, Scope,
@@ -23,6 +26,40 @@ use crate::view::{ReadView, Reader};
 use crate::Error;
 
 impl Home {
+    /// The conflicts of `conflicts` the principal may see (on an entity it
+    /// may read on the target or the source), and what the merge would land
+    /// when every other one is kept on the target and none it sees is left.
+    pub(super) fn unseen_kept(
+        &self,
+        merge: &Merge<'_>,
+        resolutions: &Resolutions,
+        conflicts: Vec<MergeConflict>,
+        (into, from): &(ReadView, ReadView),
+    ) -> Result<(Vec<MergeConflict>, Option<Tx>), Error> {
+        let (mut seen, mut unseen) = (Vec::new(), Resolutions::new());
+        for conflict in conflicts {
+            let visible = if is_lineage_row(&conflict.key) {
+                lineage_visible(&conflict.key, [into, from], true)?
+            } else {
+                into.exists(conflict.entity())? || from.exists(conflict.entity())?
+            };
+            match visible {
+                true => seen.push(conflict),
+                false => {
+                    unseen.choose(&conflict, Side::Target);
+                }
+            }
+        }
+        if !seen.is_empty() || unseen == Resolutions::new() {
+            return Ok((seen, None));
+        }
+        let assumed = resolutions.clone().merged_with(&unseen);
+        Ok((
+            seen,
+            self.merged_on(merge, &assumed, Planning::Compute)?.ok(),
+        ))
+    }
+
     /// The audience's views of `target` and `source` on `root`.
     pub(super) fn views_of(
         &self,

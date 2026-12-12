@@ -82,6 +82,7 @@ pub(super) fn drive(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
         );
         let mut after = sim.model.clone();
         if let Some((id, sending)) = call {
+            assert_eq!(after.origins[&id], MAIN, "only MAIN may contact a provider");
             let before = after.effects[&id];
             let next = if sending {
                 assert_eq!(before, Effect::Pending);
@@ -118,6 +119,17 @@ pub(super) fn drive(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
             usize::from(send == DriverOutcome::Uncertain) * report.dispatched
         );
         sim.model = after;
+        // A preview never sends. Exercise the undo barrier while the
+        // just-sent work is still in MAIN's current undo group.
+        if let Some((id, true)) = call
+            && sim.model.undo_span(MAIN).is_some_and(|(span, _)| {
+                sim.model
+                    .owned_effects(MAIN, &span)
+                    .any(|effect| effect == id)
+            })
+        {
+            super::history::undo(sim, MAIN, step, trace)?;
+        }
         if call.is_none() {
             break;
         }

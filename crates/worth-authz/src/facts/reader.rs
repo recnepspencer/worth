@@ -55,6 +55,33 @@ pub trait FactReader {
 
     /// Every grant whose target is exactly `target`, expired ones included.
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>);
+    /// May restrict enumeration to the resolved subjects. Access always
+    /// verifies membership again before tallying a grant.
+    fn grants_for(
+        &self,
+        target: GrantTarget,
+        _subjects: &BTreeSet<EntityId>,
+        grants: &mut Vec<Grant>,
+    ) {
+        self.grants_on(target, grants);
+    }
+
+    /// Indexed existence of one branch vote for these subjects. An
+    /// unconditional grant needs no evaluation. Conditional candidates
+    /// expiring after the audience instant (or without expiry) must
+    /// pass the caller's window, purpose and delegation checks.
+    /// Return None when the read must track the entire grant range.
+    fn branch_vote(
+        &self,
+        _branch: worth_id::BranchId,
+        _subjects: &BTreeSet<EntityId>,
+        _ability: super::Ability,
+        _effect: super::GrantEffect,
+        _at: Timestamp,
+        _accept: &mut dyn FnMut(&Grant) -> bool,
+    ) -> Option<bool> {
+        None
+    }
 
     /// The grant row `id` on `target`, so a delegated grant's parent chain
     /// can be followed: a parent stands on its child's own target, so the

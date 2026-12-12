@@ -27,7 +27,9 @@ use worth_relational::{
 use worth_store::{Media, MediaCounterSnapshot, StoreSource};
 use worth_value::Timestamp;
 
-pub use backup::{BackupArchive, InstalledRelease, VerifiedBase};
+pub use backup::{
+    BackupArchive, Coverage, InstalledRelease, TimeSelection, VerifiedBase, VerifiedPrefix,
+};
 pub(crate) use branch_records::{line_key, BranchName};
 pub use branch_records::{Bookmark, HistoryLine};
 pub use fenced::DisclosureFingerprint;
@@ -103,6 +105,14 @@ impl Core {
     pub(crate) fn open_home_tx(&self, op: FrontDoorOp) -> Result<worth_relational::Tx, Error> {
         self.admit(op)?;
         Ok(self.rel.begin(MAIN, None)?)
+    }
+
+    /// Refuse shared writes and calls into external custody before they start.
+    pub(crate) fn require_live(&self, branch: BranchId) -> Result<(), Error> {
+        if !self.rel.branch(branch)?.is_live() {
+            return Err(worth_relational::Error::EffectPosture { branch }.into());
+        }
+        Ok(())
     }
 
     /// Whether `branch` is speculative: memory-only, or a gesture not yet
@@ -270,7 +280,9 @@ impl Core {
         let (rel, report) = worth_relational::Home::open_from(
             source,
             lowered.schema.clone(),
-            config.relational(),
+            config
+                .relational()
+                .archive_program(program.name(), program.version()),
             owner,
         )?;
         Ok((

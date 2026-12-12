@@ -7,11 +7,20 @@ use std::sync::Arc;
 use crate::{BlobId, BlobStore, Error, PageRef, PagedNodeStore, RootPin};
 
 pub struct RecoveryReader {
+    pub(crate) archive_after: Option<u64>,
+    pub(crate) archive_release: Option<([u8; 32], [u8; 32])>,
     pub(crate) pages: PagedNodeStore,
     pub(crate) blobs: BlobStore,
 }
 
 impl RecoveryReader {
+    /// Deployment and release bound to a live enrollment.
+    pub fn archive_release(&self) -> Option<([u8; 32], [u8; 32])> {
+        self.archive_release
+    }
+    pub fn archive_after(&self) -> Option<u64> {
+        self.archive_after
+    }
     pub fn cache_bytes(&self) -> u64 {
         self.pages.cache_pool().envelope().cache_bytes()
     }

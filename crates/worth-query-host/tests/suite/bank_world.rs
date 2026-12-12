@@ -5,6 +5,7 @@
 //! sub-accounts disclosed exactly with their account, and live dashboards
 //! and regional boards that move with exactly what a clerk may read.
 
+mod archive;
 mod program;
 
 mod consumer_masks;

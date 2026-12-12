@@ -319,8 +319,10 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   `Commit` on the branch before the host checks the key.
 - **Effects on speculative branches.** An action declared with
   `effect = external` is refused on a speculative branch (a memory-only fork
-  or an unadopted gesture). Environment forks start with an inert effect
-  posture.
+  or an unadopted gesture). Every non-genesis branch is permanently inert.
+  Durable previews may record held intents. Their origin prevents dispatch,
+  even after a merge or a change of Home posture. Deleting the preview
+  cancels its pending work and retains its ledger history.
 - **Required abilities.** An action declared `requires = <Ability>` runs
   only for a holder of it on its subject row. Admission decides it before
   a keyed run replays its receipt, and the commit decides it again
@@ -401,8 +403,7 @@ revocation by a holder of `Protect` on the target or by the grant's
 delegator; membership of a group whose row it holds `Protect` on, never a
 principal (registered, or any row of the principal table the spine's
 schema names), whose every grant a member would hold. The home rows
-these change reach every branch, so each change runs on `MAIN` wherever the
-session stands, and a row's `Protect` is decided on `MAIN`'s head for a
+these change reach every branch, so each change requires a session on `MAIN`, and a row's `Protect` is decided on `MAIN`'s head for a
 principal entering it by right: an edge or placement a fork holds protects
 no home row. Each change is judged on tracked facts when it begins and
 again as it seals, writes no branch (so needs no commit right there), and
@@ -522,9 +523,15 @@ Inspection never publishes a revision or wakes subscribers.
   footprint versions used by the resident memo decide reuse. Losing the
   base commit or exceeding the diff limit costs a recomputation. Ordinary
   `PinnedSnapshot::produce` remains a read with a resident cache.
-- Only the home owner can drive providers or fork the environment. The
+- `Home::fork_environment` names a durable preview of the captured session
+  branch. Its branch reference shares a commit and two grant roots, the
+  original basis and a flat overlay of edits and tombstones. Each right
+  remembers the newest fork that excluded it. A later fork can narrow
+  inherited rights without walking grants or past branches. Lookups still
+  evaluate current principal standing, memberships, windows and row policy.
+- Only the home owner can drive providers or seed a separate Home. The
   spine claims before dispatch and reconciles uncertain or orphaned claims
-  by key. An environment fork shares the lowered program and binds schedule
+  by key. A separate Home fork shares the lowered program and binds schedule
   handlers to its own core. Its distinct home id separates provider keys.
   Only newly enqueued effects can dispatch after opt-in.
 
@@ -718,6 +725,50 @@ unretained blobs have been collected. Branches, redo tips, tags and attached
 records retain content; upload tickets alone do not. Custody rows are
 historical evidence, not resumable uploads. Inspection neither opens a
 session nor runs application callbacks, effects or secret reveals.
+
+### Continuous archive and offline prefixes
+
+The single Store manifest owns one enrollment. The writer captures the
+root and seals the previous WAL segment. A provisional hold charges later
+appends while the checkpoint flushes. Its publication includes the cut,
+generation, archive and attempt identities, lineage, release, limits and
+`Starting` in one replacement. An external save followed by activation
+binds the completed base ID. Until then checkpoint turnover is fenced.
+After activation it cannot pass the acknowledged LSN. GC checks that fence
+before upload expiry. Close can retry after the operator drains the tail.
+
+The WAL lock protects projected segment lengths, encoded frame and header
+charges, and the last unacknowledged use of each distinct blob. Ordinary
+appends leave 4 KiB for maintenance. Incarnation records and closing branch
+discards still count toward held bytes and can exceed the cap so the owner
+can reopen and drain. Once the archive covers the tip, the normal checkpoint
+bound on consecutive incarnations applies again. Checkpoint retirement
+releases whole segments. A cursor borrows immutable frame offsets from the durable prefix,
+including an active segment. A borrowed generation stops prefix retirement
+until drop. Recovery rebuilds offsets from admitted spans and charges
+from every uncovered delta. A tag can bring older history back into scope.
+Replacement and deletion within one range never erase earlier dependencies.
+
+Each `WRTRNGE1` successor is located by archive ID, base ID and predecessor
+LSN and digest. Its little-endian header commits the Home, lineage, release,
+base, both prefix endpoints, frame count, inventory digest, total length,
+part count and framed WAL length. The range digest chains the previous range
+commitment, header and each u64-framed original WAL frame. The rolling audit
+digest separately links the original stamped payload in WAL order, independent
+of transport boundaries. These digests carry no signature.
+
+A visible successor fixes the retry end. The exporter checks the retained
+WAL and all parts again, replaces the identical descriptor and syncs its
+directory before comparing and advancing the manifest. An uncertain flush
+keeps the hold. A missing or damaged interval breaks offline verification.
+A trusted range receipt bounds the entire check. Selection binds a base
+marker or exact epoch and digest to the inclusive LSN. Inspection applies
+the admitted prefix in private RAM via the same replay loop used at open.
+Both checkpoint and prefix inspection validate the grant partitions,
+including shadowed entries, and check held preview markers against their
+ledger records. Only ledger records contribute to effect counts.
+It can run deterministic index extraction. It never dispatches an effect,
+runs an action or creates a serving environment.
 
 ## 4. Four-layer verification
 

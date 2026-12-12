@@ -1,8 +1,5 @@
-//! A schedule fires as the principal that defined it on its own branch:
-//! two principals defining one schedule name on two branches each fire as
-//! themselves, whatever becomes of the other branch; and a definer who may
-//! no longer see the row its handler updates has that occurrence refused
-//! terminally while the branch's other schedules keep firing.
+//! A preview cannot schedule or run work. A refused firing on production
+//! spends its occurrence without blocking another definer.
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -47,7 +44,7 @@ fn allow(home: &Home<Ops>, who: EntityId, label: &str, abilities: &[Ability], ta
 }
 
 #[test]
-fn one_schedule_name_on_two_branches_fires_as_each_branch_definer() {
+fn a_preview_cannot_replace_or_fire_a_production_schedule() {
     let clock = clock();
     let (home, _) = builder(&clock).open().unwrap();
     // Bob may read `MAIN` to fork it, and write on and delete only his
@@ -75,13 +72,23 @@ fn one_schedule_name_on_two_branches_fires_as_each_branch_definer() {
     let on_main = home.session(alice).unwrap();
 
     define_daily(&on_main);
-    define_daily(&on_feature);
+    let subject = ticket(&on_feature);
+    assert!(on_feature
+        .act::<File, _>(Run::Fresh, subject.id(), None, |w| w
+            .schedule::<File>(b"daily", every_second()))
+        .is_err());
     for branch in [MAIN, feature] {
         assert!(home.tick_schedules(branch).unwrap().is_empty());
     }
     clock.advance(Duration::from_secs(1)).unwrap();
     for (branch, session) in [(MAIN, &on_main), (feature, &on_feature)] {
         let fired = home.tick_schedules(branch).unwrap();
+        if branch == feature {
+            assert!(fired.is_empty());
+            assert_eq!(home.next_wake(branch).unwrap(), None);
+            assert_eq!(tickets(session), 1);
+            continue;
+        }
         assert_eq!(fired.len(), 1, "{branch:?}");
         assert!(fired[0].refused.is_none(), "{branch:?}: {fired:?}");
         assert_eq!(tickets(session), 2, "the subject and one firing");

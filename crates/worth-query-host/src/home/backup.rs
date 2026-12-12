@@ -2,7 +2,7 @@ use super::{HomeConfig, Lowered, ProducerRegistry};
 use crate::Error;
 use std::marker::PhantomData;
 use std::path::Path;
-use worth_id::{Derivation, Domain, HomeId};
+use worth_id::HomeId;
 use worth_query_decl::{BranchAuthorization, ProgramDecl, WorthProgram};
 use worth_relational::{CheckpointReport, Schema};
 use worth_store::{BackupId, BackupReceipt, RecoveryLimits};
@@ -24,12 +24,7 @@ pub(super) fn lower(
 }
 
 pub(super) fn release(program: &ProgramDecl, deployment: [u8; 32]) -> [u8; 32] {
-    Derivation::new(Domain::RecoveryBase)
-        .framed(b"release")
-        .fixed(&deployment)
-        .framed(program.name().as_bytes())
-        .fixed(&program.version().to_le_bytes())
-        .finish()
+    worth_relational::recovery_release(program.name(), program.version(), deployment)
 }
 
 pub struct InstalledRelease<P> {
@@ -99,6 +94,99 @@ impl VerifiedBase {
             release.home,
             release.deployment,
             release.release,
+            &release.schema,
+            limits,
+        )?)
+    }
+}
+
+use worth_store::{RangeReceipt, RecoveryPoint, VerifiedChain};
+use worth_value::Timestamp;
+
+pub struct Coverage<'a> {
+    _archive: &'a BackupArchive,
+    chain: VerifiedChain,
+    marks: Vec<i64>,
+}
+
+pub struct VerifiedPrefix<'a> {
+    chain: &'a VerifiedChain,
+    point: RecoveryPoint,
+}
+
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TimeSelection {
+    pub point: RecoveryPoint,
+    pub high_water: Timestamp,
+    pub first_lsn: u64,
+    pub last_lsn: u64,
+    pub next: Option<Timestamp>,
+}
+
+impl BackupArchive {
+    pub fn coverage(
+        &self,
+        tip: RangeReceipt,
+        limits: RecoveryLimits,
+    ) -> Result<Coverage<'_>, Error> {
+        let chain = self.0.verify_chain(tip, limits)?;
+        let marks = worth_relational::authority_marks(&chain)?;
+        Ok(Coverage {
+            _archive: self,
+            chain,
+            marks,
+        })
+    }
+}
+
+impl Coverage<'_> {
+    pub fn at_lsn(&self, inclusive: u64) -> Result<RecoveryPoint, Error> {
+        Ok(self.chain.point(inclusive)?)
+    }
+    pub fn at_high_water(&self, time: Timestamp) -> Result<TimeSelection, Error> {
+        let time = time.unix_micros();
+        if self.marks.last().is_none_or(|last| time > *last) {
+            return Err(Error::OutsideCoverage);
+        }
+        let end = self.marks.partition_point(|value| *value <= time);
+        let index = end.checked_sub(1).ok_or(Error::OutsideCoverage)?;
+        let value = *self.marks.get(index).ok_or(Error::OutsideCoverage)?;
+        let first = self.marks.partition_point(|v| *v < value);
+        let base = self.chain.base().receipt().cut.through;
+        let last_lsn = base + worth_id::usize_to_u64(index);
+        Ok(TimeSelection {
+            point: self.at_lsn(last_lsn)?,
+            first_lsn: base + worth_id::usize_to_u64(first),
+            last_lsn,
+            high_water: Timestamp::from_unix_micros(value),
+            next: self
+                .marks
+                .get(end)
+                .copied()
+                .map(Timestamp::from_unix_micros),
+        })
+    }
+    pub fn select(&self, point: RecoveryPoint) -> Result<VerifiedPrefix<'_>, Error> {
+        self.chain.selected(point)?;
+        Ok(VerifiedPrefix {
+            chain: &self.chain,
+            point,
+        })
+    }
+}
+
+impl VerifiedPrefix<'_> {
+    pub fn inspect<P>(
+        &self,
+        release: &InstalledRelease<P>,
+        limits: RecoveryLimits,
+    ) -> Result<worth_relational::PrefixReport, Error> {
+        Ok(worth_relational::inspect_prefix(
+            self.chain,
+            self.point,
+            release.home,
+            (release.deployment, release.release),
             &release.schema,
             limits,
         )?)

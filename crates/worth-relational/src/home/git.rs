@@ -48,6 +48,7 @@ pub(super) fn undo_span(
 /// The ledger rows that cancel every effect of `commits`; refuses if one
 /// may already have been sent.
 fn cancel_effects(
+    branch: BranchId,
     root: &DbRoot,
     commits: &[std::sync::Arc<CommitNode>],
 ) -> Result<Vec<LoggedWrite>, Error> {
@@ -60,8 +61,14 @@ fn cancel_effects(
         let Some(row) = root.home_rows.get(&effect_key(*effect))? else {
             continue;
         };
-        let cancelled = cancel(EffectRecord::decode(row.cell())?)?;
-        super::operation::release(root, &cancelled, &withdrawing, &mut writes)?;
+        let record = EffectRecord::decode(row.cell())?;
+        if record.origin != branch {
+            continue;
+        }
+        let cancelled = cancel(record)?;
+        if cancelled.is_dispatchable() {
+            super::operation::release(root, &cancelled, &withdrawing, &mut writes)?;
+        }
         writes.push(LoggedWrite::authored(
             effect_key(*effect),
             Some(cancelled.cell()),
@@ -121,7 +128,9 @@ impl Home {
                 from: branch,
                 durability: DurabilityPolicy::MemoryOnly,
                 gesture_of: Some(branch),
-                home: fork_plane(&root.home_rows, branch, id, ForkGrantCeiling::inherit_all())?,
+                live: false,
+                ceiling: ForkGrantCeiling::inherit_all().masks(),
+                home: fork_plane(&root.home_rows, branch, id)?,
             })
         })?;
         gesture.ok_or(Error::Poisoned)
@@ -200,7 +209,7 @@ impl Home {
                 super::rewind::Direction::Undo,
                 (&undone, to),
             )?;
-            let home = cancel_effects(root, &undone)?;
+            let home = cancel_effects(branch, root, &undone)?;
             Ok(RootDelta::Move {
                 branch,
                 movement: Move::Undo { to },
@@ -247,7 +256,7 @@ impl Home {
             for effect in redone.iter().flat_map(|commit| commit.effects.iter()) {
                 if let Some(row) = root.home_rows.get(&effect_key(*effect))? {
                     let record = EffectRecord::decode(row.cell())?;
-                    if record.state == EffectState::Cancelled {
+                    if record.origin == branch && record.state == EffectState::Cancelled {
                         home.push(LoggedWrite::authored(
                             effect_key(*effect),
                             Some(reinstate(record)?.cell()),

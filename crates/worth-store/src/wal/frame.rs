@@ -203,6 +203,38 @@ pub(crate) struct SegmentFrames<'a> {
     pub(crate) scan_steps: usize,
 }
 
+/// No tail repair is legal on a promised range.
+pub(crate) fn strict_frame(
+    bytes: &[u8],
+    lsn: u64,
+    min_epoch: u32,
+    max_epoch: u32,
+) -> Result<DecodedFrame<'_>, Error> {
+    let spans = frame_spans(bytes, 0);
+    if spans.ends.as_slice() != [bytes.len()] {
+        return Err(Error::ArchiveDiverged);
+    }
+    let (header, payload) = FrameHeader::parse(bytes)?;
+    if !header.valid(payload, lsn, min_epoch, max_epoch) {
+        return Err(Error::ArchiveDiverged);
+    }
+    Ok(DecodedFrame {
+        lsn,
+        epoch: header.epoch,
+        payload,
+    })
+}
+
+impl FrameHeader {
+    fn valid(&self, payload: &[u8], lsn: u64, min_epoch: u32, max_epoch: u32) -> bool {
+        self.checksum_matches(payload)
+            && self.kind == KIND_RECORD
+            && self.reserved == [0; 3]
+            && self.lsn == lsn
+            && (min_epoch..=max_epoch).contains(&self.epoch)
+    }
+}
+
 /// The frames of a segment whose LSNs continue from `next_lsn` and whose
 /// epochs never decrease from `min_epoch` nor pass `max_epoch`. Decoding
 /// stops at the first frame that fails any check: a torn or corrupt tail.
@@ -224,11 +256,7 @@ pub(crate) fn decode_frames(
         else {
             break;
         };
-        let well_formed = header.checksum_matches(payload_bytes)
-            && header.kind == KIND_RECORD
-            && header.reserved == [0, 0, 0]
-            && header.lsn == lsn
-            && (epoch_floor..=max_epoch).contains(&header.epoch);
+        let well_formed = header.valid(payload_bytes, lsn, epoch_floor, max_epoch);
         if !well_formed {
             break;
         }
@@ -237,7 +265,7 @@ pub(crate) fn decode_frames(
             epoch: header.epoch,
             payload: payload_bytes,
         });
-        (start, lsn, epoch_floor) = (end, lsn + 1, header.epoch);
+        (start, lsn, epoch_floor) = (end, lsn.saturating_add(1), header.epoch);
     }
     SegmentFrames {
         frames,

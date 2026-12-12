@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
-use worth_authz::{Ability, DisclosedRow, Disclosure, RowRef};
+use worth_authz::{Ability, DisclosedField, DisclosedRow, Disclosure, RowRef};
 use worth_id::{EntityId, SchemaAspectId};
 
 use super::history::changed_aspects;
@@ -52,6 +52,43 @@ pub struct Landing {
     pub edges: Vec<LandedEdge>,
 }
 
+impl LandedRow {
+    /// Only comparable fields prove a mutation. In particular, gaining
+    /// or losing Reveal through a merged edge changes the projection.
+    fn differs_from(
+        &self,
+        view: &ReadView,
+        (prior, rows, before): (Option<&DisclosedRow>, &RowSpace, &Disclosure<'_>),
+        after: (&RowSpace, &Disclosure<'_>),
+        secrets_only: bool,
+    ) -> Result<bool, Error> {
+        use DisclosedField::{Revealable, Value};
+        let (shown, missing) = match (prior, self.after.as_ref()) {
+            (Some(a), Some(b)) => {
+                // An optional slot can be visibly empty (a clear).
+                // Compare by position, including an unmatched last field.
+                let width = a.fields().len().max(b.fields().len());
+                return Ok((0..width).any(|i| match (a.field(i), b.field(i)) {
+                    (Some(Revealable(x)), Some(Revealable(y))) => x != y,
+                    (Some(Revealable(_)), None) | (None, Some(Revealable(_))) => true,
+                    (Some(Value(x)), Some(Value(y))) => !secrets_only && x != y,
+                    (Some(Value(_)), None) | (None, Some(Value(_))) => !secrets_only,
+                    _ => false,
+                }));
+            }
+            (None, Some(row)) => (row, (rows, before)),
+            (Some(row), None) => (row, after),
+            (None, None) => return Ok(false),
+        };
+        // Missing only proves insertion or removal if the other side
+        // would have disclosed the field at its own placement.
+        if secrets_only && !shown.fields().iter().any(|f| matches!(f, Revealable(_))) {
+            return Ok(false);
+        }
+        view.observes_aspect(missing, self.entity, self.aspect, secrets_only)
+    }
+}
+
 impl ReadView {
     /// Disclose the logical difference to the proposed target, then
     /// look up each changed field through the source branch's own view.
@@ -61,6 +98,7 @@ impl ReadView {
         source: &ReadView,
         keys: BTreeSet<RowKey>,
     ) -> Result<Landing, Error> {
+        let production = source.root.reference(source.branch)?.is_live();
         let sides = (self.rows(), merged);
         let aspects = changed_aspects(sides, keys.iter().copied(), |key| {
             !self
@@ -76,13 +114,27 @@ impl ReadView {
                 source.disclose(|from| {
                     self.visit_diffs((before, after), sides, aspects, &mut |diff| {
                         let (entity, aspect) = (diff.entity, diff.aspect);
-                        landing.rows.push(LandedRow {
+                        let row = LandedRow {
                             entity,
                             aspect,
                             before: diff.before,
                             source: source.observed_aspect(source.rows(), from, entity, aspect)?,
                             after: diff.after,
-                        });
+                        };
+                        // MAIN may supply a protected value unchanged. A
+                        // disclosed refusal also needs visible evidence
+                        // that the proposed row differs from that source.
+                        let target = (row.before.as_ref(), self.rows(), before);
+                        let origin = (row.source.as_ref(), source.rows(), from);
+                        let proposed = (merged, after);
+                        if row.differs_from(self, target, proposed, true)?
+                            && (!production || row.differs_from(source, origin, proposed, false)?)
+                        {
+                            return Err(Error::EffectPosture {
+                                branch: self.branch,
+                            });
+                        }
+                        landing.rows.push(row);
                         Ok(ControlFlow::Continue(()))
                     })
                     .map(drop)

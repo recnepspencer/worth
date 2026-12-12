@@ -8,10 +8,12 @@
 //! reaches. Opening reads the manifest page and nothing else; commits the
 //! checkpoint covers are never replayed.
 
+mod reference;
+use reference::{get_reference, put_reference};
 use std::collections::BTreeMap;
 use std::sync::{Arc, MutexGuard};
 
-use worth_id::{usize_to_u64, BranchId, CommitId, HomeId, HomeIncarnation, Stamp};
+use worth_id::{usize_to_u64, HomeId, HomeIncarnation, Stamp};
 use worth_store::{PageRef, RootPin, Store};
 use worth_value::{
     decode_admitted, encode_column, ColumnReader, ColumnWriter, DecodeBudget, Error as ValueError,
@@ -21,18 +23,15 @@ use worth_value::{
 use super::backup::PublishedCut;
 use super::declarations::Declarations;
 use super::{Home, Writer};
-use crate::commit::{
-    resplice, sharing_fields, sharing_of, DbRoot, DeclarationBinding, LogPosition, Staged,
-};
+use crate::commit::{resplice, DbRoot, DeclarationBinding, LogPosition, Staged};
 use crate::constraints::{AuthorityLanes, MembershipClosure};
 use crate::derived::{put_heads, repointed, take_heads, DerivedHeads, HeadWire};
-use crate::git::{BranchRef, CommitGraph, DurabilityPolicy};
+use crate::git::{BranchRef, CommitGraph};
 use crate::lifecycle::{admit, CheckpointOp};
 use crate::pages::{
     put_tree, read_body, take_tree, transplant, write_body, Incoming, Outgoing, Pages, TreeWire,
 };
-use crate::rows::RowSpace;
-use crate::schema::InvariantSetDigest;
+use crate::rows::{GrantWire, RowSpace};
 use crate::Error;
 
 /// What a checkpoint's manifest page holds; the tree roots' pages are its
@@ -45,6 +44,7 @@ struct Manifest {
     authority_clock: i64,
     next_branch: u64,
     branches: Vec<BranchRef>,
+    grants: Vec<GrantWire>,
     home_rows: TreeWire<(u64, Option<Stamp>)>,
     commit_ids: TreeWire<u64>,
     commits: TreeWire<u64>,
@@ -52,64 +52,14 @@ struct Manifest {
     derived: Vec<HeadWire>,
 }
 
-fn put_reference(out: &mut ColumnWriter, reference: &BranchRef) -> Result<(), ValueError> {
-    let (sharing, bits) = sharing_fields(reference.sharing);
-    out.write(&reference.id.get())?;
-    out.write(&reference.incarnation.get())?;
-    out.write(&reference.movement_generation)?;
-    out.write(&reference.head.to_bytes())?;
-    out.write(&(sharing, bits))?;
-    out.write(&(reference.durability == DurabilityPolicy::PowerLossDurable))?;
-    out.write(&reference.redo_tip.map(|tip| tip.to_bytes()))?;
-    out.write(&(reference.undo_group, (reference.clock, reference.rewinds)))?;
-    out.write(&(
-        reference.gesture.map(BranchId::get),
-        reference.gesture_of.map(BranchId::get),
-    ))?;
-    out.write(&reference.reconciled.to_bytes())
-}
-
-fn get_reference(
-    input: &mut ColumnReader<'_>,
-    incarnation: HomeIncarnation,
-) -> Result<BranchRef, Error> {
-    let id = BranchId::new(input.read()?);
-    let _written_under: u64 = input.read()?;
-    let movement_generation = input.read()?;
-    let head = CommitId::from_bytes(input.read()?);
-    let (sharing, bits): (u8, u64) = input.read()?;
-    let durable: bool = input.read()?;
-    let redo_tip: Option<[u8; 32]> = input.read()?;
-    let (undo_group, (clock, rewinds)): (u64, (u64, u64)) = input.read()?;
-    let (gesture, gesture_of): (Option<u64>, Option<u64>) = input.read()?;
-    let reconciled = InvariantSetDigest::from_bytes(input.read()?);
-    Ok(BranchRef {
-        id,
-        incarnation,
-        movement_generation,
-        head,
-        sharing: sharing_of(sharing, bits)?,
-        durability: if durable {
-            DurabilityPolicy::PowerLossDurable
-        } else {
-            DurabilityPolicy::MemoryOnly
-        },
-        redo_tip: redo_tip.map(CommitId::from_bytes),
-        undo_group,
-        clock,
-        rewinds,
-        gesture: gesture.map(BranchId::new),
-        gesture_of: gesture_of.map(BranchId::new),
-        reconciled,
-    })
-}
-
 fn corrupt(what: &'static str) -> ValueError {
     ValueError::OutOfRange { what }
 }
 
 impl WorthBinaryValue for Manifest {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 8)
+    // v11 orders expiring branch votes by deadline in each grant overlay.
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 11)
+        .field("grants", Vec::<GrantWire>::FINGERPRINT)
         .field("declarations", DeclarationBinding::FINGERPRINT)
         .field("incarnation", u64::FINGERPRINT)
         .field("authority_clock", i64::FINGERPRINT)
@@ -129,6 +79,7 @@ impl WorthBinaryValue for Manifest {
             put_reference(out, reference)?;
         }
         out.write(&self.home_rows)?;
+        out.write(&self.grants)?;
         out.write(&self.commit_ids)?;
         out.write(&self.commits)?;
         out.write(&self.derived)
@@ -152,6 +103,7 @@ impl WorthBinaryValue for Manifest {
             next_branch,
             branches,
             home_rows: input.read()?,
+            grants: input.read()?,
             commit_ids: input.read()?,
             commits: input.read()?,
             derived: input.read()?,
@@ -178,9 +130,10 @@ fn flush(
             next_branch: root.next_branch,
             branches: root.branches.values().copied().collect(),
             home_rows: put_tree(root.home_rows.tree(), &mut out)?,
+            grants: root.home_rows.put_grants(&mut out)?,
             commit_ids: put_tree(&root.graph.by_id, &mut out)?,
             commits: put_tree(&root.graph.by_ordinal, &mut out)?,
-            derived: put_heads(&root.derived, &mut out)?,
+            derived: put_heads(&root.derived.checkpoint_heads(), &mut out)?,
         };
         Ok((encode_column(&manifest)?.into_vec(), out.into_links()))
     })
@@ -208,7 +161,19 @@ fn open_manifest(pages: &Pages, top: PageRef, declarations: Declarations) -> Res
         return Err(Error::Corrupt("branch order"));
     }
     let mut incoming = Incoming::new(pages, links);
-    let home_rows = RowSpace::from_tree(take_tree(manifest.home_rows.take(), &mut incoming)?);
+    let mut home_rows = RowSpace::from_tree(take_tree(manifest.home_rows.take(), &mut incoming)?);
+    home_rows.take_grants(std::mem::take(&mut manifest.grants), &mut incoming)?;
+    if manifest.branches.first().is_none_or(|b| !b.is_live())
+        || home_rows
+            .grant_branches()
+            .ne(manifest.branches.iter().map(BranchRef::id))
+        || manifest
+            .branches
+            .last()
+            .is_some_and(|b| b.id().get() >= manifest.next_branch)
+    {
+        return Err(Error::Corrupt("branch catalog"));
+    }
     let graph = CommitGraph {
         by_id: take_tree(manifest.commit_ids.take(), &mut incoming)?,
         by_ordinal: take_tree(manifest.commits.take(), &mut incoming)?,
@@ -251,7 +216,7 @@ pub(super) fn load(
         graph: opened.graph,
         incarnation: HomeIncarnation::new(opened.manifest.incarnation),
         next_branch: opened.manifest.next_branch,
-        derived: opened.derived,
+        derived: opened.derived.into(),
         pages: pages.clone(),
         _pin: Some(opened.pin),
     };
@@ -294,13 +259,8 @@ impl Home {
     /// Persists the current root and publishes it as the store's checkpoint,
     /// retiring the WAL it covers; answers the LSN it covers.
     ///
-    /// The home lane is held only to take the root and its LSN, and again
-    /// to install the result: flushing, writing pages and the manifest,
-    /// and the store's checkpoint all run while every branch keeps
-    /// committing. What was committed meanwhile is spliced onto the cold
-    /// root again, staged as it was, so the root that replaces the current
-    /// one holds store handles for all the checkpoint covers, and from then
-    /// on the store's frame cache alone decides what stays resident.
+    /// Capture under the writer, flush off-lane, then resplice the suffix
+    /// onto the cold root so the store cache owns checkpoint residency.
     pub fn checkpoint(&self) -> Result<u64, Error> {
         admit::<CheckpointOp>(&self.shared.admission)?;
         self.checkpoint_unlocked()
@@ -309,15 +269,12 @@ impl Home {
     /// [`Home::checkpoint`] past the admission fence, for a close.
     pub(super) fn checkpoint_unlocked(&self) -> Result<u64, Error> {
         let _one = self.checkpoint_guard()?;
-        self.checkpoint_locked(self.writer()?, |_| Ok(()), |cut, (), _, _| Ok(cut.lsn))
-    }
-
-    /// Keep checkpoint pages and blobs stable while other writers continue.
-    pub(super) fn checkpoint_guard(&self) -> Result<MutexGuard<'_, ()>, Error> {
-        self.shared
-            .checkpointing
-            .lock()
-            .map_err(|_| Error::Poisoned)
+        self.checkpoint_locked(
+            self.writer()?,
+            None,
+            |_| Ok(()),
+            |cut, (), _, _| Ok(cut.lsn),
+        )
     }
 
     /// Capture the suffix throughout both the flush and the off-lane trace.
@@ -325,15 +282,21 @@ impl Home {
     pub(super) fn checkpoint_locked<T, R>(
         &self,
         mut writer: MutexGuard<'_, Writer>,
+        mut start: Option<worth_store::ArchiveStart<'_>>,
         trace: impl FnOnce(&DbRoot) -> Result<T, Error>,
         finish: impl FnOnce(PublishedCut, T, &DbRoot, &[(Arc<Staged>, LogPosition)]) -> Result<R, Error>,
     ) -> Result<R, Error> {
+        self.store().check_checkpoint(self.store().last_lsn())?;
         writer.since_checkpoint = Some(Vec::new());
         let base = Arc::clone(&writer.root);
         let lsn = self.shared.store.last_lsn();
         drop(writer);
-        let cold = self.cold_root(&base, lsn).map(|root| (root, trace(&base)));
+        let cold = self
+            .cold_root(&base, lsn, start.as_mut())
+            .map(|root| (root, trace(&base)));
         let mut writer = self.writer()?;
+        // Roll back a failed reservation only between writer cuts.
+        drop(start);
         let logged = writer.since_checkpoint.take().unwrap_or_default();
         let ((mut cold, cut), traced) = cold?;
         for (staged, at) in &logged {
@@ -354,16 +317,20 @@ impl Home {
         &self,
         base: &DbRoot,
         lsn: worth_store::Lsn,
+        start: Option<&mut worth_store::ArchiveStart<'_>>,
     ) -> Result<(DbRoot, PublishedCut), Error> {
         let store = &self.shared.store;
         // The clock read now: no later reading is ever earlier, so the
         // mark recorded never runs ahead of what readers were shown.
         let (body, links) = flush(base, self.now()?.unix_micros(), self.shared.declarations)?;
         let top = write_body(store.pages(), &body, &links)?;
-        let receipt = store.checkpoint(&[top], lsn)?;
+        let receipt = match start {
+            Some(reserved) => reserved.publish_held(&[top])?,
+            None => store.checkpoint(&[top], lsn)?,
+        };
         let opened = open_manifest(&base.pages, top, self.shared.declarations)?;
         let rows_of = |head| Ok(opened.graph.get(head)?.snapshot.rows.clone());
-        let derived = repointed(&base.derived, rows_of, &opened.derived)?;
+        let derived = repointed(&base.derived.checkpoint_heads(), rows_of, &opened.derived)?.into();
         let cold = DbRoot {
             home_rows: opened.home_rows,
             graph: opened.graph,

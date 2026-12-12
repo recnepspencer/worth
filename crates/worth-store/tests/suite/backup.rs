@@ -1,3 +1,4 @@
+mod archive;
 use crate::{config, home, open_ram};
 use std::sync::Arc;
 use worth_id::CommitId;
@@ -189,9 +190,14 @@ fn external_identity_binds_generation_links_and_last_byte() {
     media.write_at(root, 48, &links[..32]).unwrap();
     assert!(archive.verify(receipt.id, limits).is_err());
     media.write_at(root, 16, &links).unwrap();
+    let readback = archive.verify(receipt.id, limits).unwrap().receipt();
     assert_eq!(
-        archive.verify(receipt.id, limits).unwrap().receipt(),
-        receipt
+        (readback.id, readback.cut, readback.parts, readback.bytes),
+        (receipt.id, receipt.cut, receipt.parts, receipt.bytes)
+    );
+    assert_ne!(
+        readback, receipt,
+        "verification cannot authorize activation"
     );
     media.truncate(root, 79).unwrap();
     assert!(archive.verify(receipt.id, limits).is_err());

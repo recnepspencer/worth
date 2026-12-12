@@ -12,7 +12,7 @@ use worth_value::Value;
 
 use super::backup::{durable_main, PublishedCut};
 use super::Home;
-use crate::commit::{DbRoot, Staged, Step};
+use crate::commit::{DbRoot, LoggedDelta, RootDelta, Staged, Step};
 use crate::effects::EffectPayload;
 use crate::lifecycle::{admit, CheckpointOp, PinSnapshotOp, Role};
 use crate::rows::{CustodyRow, RowKey, Scope, SystemCluster, TagRow};
@@ -75,19 +75,76 @@ impl Reachability {
                 writes, effects, ..
             } = step
             {
-                for write in writes {
-                    if let Some(fields) = &write.after {
-                        self.home_row(&write.key, fields)?;
-                    }
-                }
-                for effect in effects {
-                    if let EffectPayload::Blob(blob) = effect.payload {
-                        self.live.insert(BlobId::from_bytes(blob.chunk_root()));
-                    }
-                }
+                self.home_writes(writes, effects)?;
             }
         }
         Ok(())
+    }
+
+    fn branch_writes(&mut self, writes: &[crate::rows::LoggedWrite]) -> Result<(), Error> {
+        for write in writes {
+            if let Some(fields) = &write.after {
+                self.mark(fields)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn home_writes(
+        &mut self,
+        writes: &[crate::rows::LoggedWrite],
+        effects: &[crate::effects::EffectIntent],
+    ) -> Result<(), Error> {
+        for write in writes {
+            if let Some(fields) = &write.after {
+                self.home_row(&write.key, fields)?;
+            }
+        }
+        for effect in effects {
+            if let EffectPayload::Blob(blob) = effect.payload {
+                self.mark(&[Value::blob(blob)])?;
+            }
+        }
+
+        Ok(())
+    }
+
+    // WAL selection, publication charging and restart reconstruction all
+    // visit the original writes, including objects absent from the final head.
+    pub(super) fn suffix(
+        root: &DbRoot,
+        delta: &RootDelta,
+    ) -> Result<worth_store::BlobCharges, Error> {
+        let mut reach = Self {
+            retained: Some(BTreeMap::new()),
+            ..Self::default()
+        };
+        match delta {
+            RootDelta::Commit(commit, _) => {
+                reach.branch_writes(&commit.writes)?;
+                reach.home_writes(&commit.home, &commit.effects)?;
+            }
+            RootDelta::Move { home, effects, .. }
+            | RootDelta::Home {
+                writes: home,
+                effects,
+            } => reach.home_writes(home, effects)?,
+            RootDelta::Fork { home, .. } | RootDelta::Delete { home, .. } => {
+                reach.home_writes(home, &[])?
+            }
+            RootDelta::Incarnation { .. } => {}
+        }
+        reach.walk(root)?;
+        Ok(reach.retained.unwrap_or_default())
+    }
+
+    pub(super) fn logged(bytes: &[u8]) -> Result<LoggedDelta, Error> {
+        let logged: LoggedDelta =
+            worth_value::decode_admitted(bytes, worth_value::DecodeBudget::STORED)?;
+        if worth_value::encode_column(&logged)?.into_vec() != bytes {
+            return Err(Error::Corrupt("noncanonical WAL delta"));
+        }
+        Ok(logged)
     }
 
     fn walk(&mut self, root: &DbRoot) -> Result<(), Error> {
@@ -97,11 +154,7 @@ impl Reachability {
             }
             let node = root.commit(id)?;
             self.tips.extend(&node.parents);
-            for write in node.writes.load()?.iter() {
-                if let Some(fields) = &write.after {
-                    self.mark(fields)?;
-                }
-            }
+            self.branch_writes(node.writes.load()?.as_slice())?;
         }
         Ok(())
     }
@@ -150,7 +203,7 @@ impl Home {
         &self,
         read: impl FnOnce(u64, &RootPin, &BTreeSet<BlobId>, &BTreeSet<CommitId>) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        self.pinned_inventory(false, |cut, reach, _, _| {
+        self.pinned_inventory(false, None, |cut, reach, _, _| {
             read(cut.lsn, &cut.pin, &reach.live, &reach.seen)
         })
     }
@@ -158,6 +211,7 @@ impl Home {
     pub(super) fn pinned_inventory<R>(
         &self,
         backup: bool,
+        archive: Option<(worth_store::ArchivePlan, [u8; 32], [u8; 32])>,
         read: impl FnOnce(
             PublishedCut,
             Reachability,
@@ -174,6 +228,11 @@ impl Home {
         let incarnation = writer.root.incarnation.get();
         let (cut, reach) = self.checkpoint_locked(
             writer,
+            archive
+                .map(|(plan, lineage, release)| {
+                    self.store().prepare_archive(plan, lineage, release)
+                })
+                .transpose()?,
             if backup {
                 Reachability::backup
             } else {
@@ -202,6 +261,7 @@ impl Home {
     /// collected because a later WAL entry removed its last branch.
     pub fn reclaim_blobs(&self, limits: ReclaimLimits) -> Result<ReclaimReport, Error> {
         let pass = admit::<CheckpointOp>(&self.shared.admission)?;
+        self.store().check_checkpoint(self.store().last_lsn())?;
         let more = self.expire_uploads()?;
         let _one = self.checkpoint_guard()?;
         pass.recheck(&self.shared.admission)?;
@@ -211,6 +271,7 @@ impl Home {
         let pending: Vec<_> = writer.shown.pending().cloned().collect();
         self.checkpoint_locked(
             writer,
+            None,
             |cut| {
                 let mut reach = Reachability::trace(&root)?;
                 reach
