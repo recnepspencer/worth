@@ -10,5 +10,7 @@ mod shapes;
 
 #[test]
 fn a_graph_read_typed_with_the_wrong_endpoint_does_not_compile() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/graph_read_wrong_endpoint.rs");
+    let cases = trybuild::TestCases::new();
+    cases.compile_fail("tests/suite/ui/graph_read_wrong_endpoint.rs");
+    cases.compile_fail("tests/suite/ui/component_undeclared_alias.rs");
 }

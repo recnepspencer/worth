@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, EntityId};
 
-pub use graph::{NeighborBatch, Walk};
+pub use graph::{NeighborBatch, Walk, WalkRelation};
 pub use memo::{Confined, Reading};
 
 use worth_authz::PurposeId;
