@@ -1,0 +1,35 @@
+-- Composed 8-byte little-endian u64 codec over caller-owned slices,
+-- built directly from the verified 4-byte wire codec without alignment assumptions.
+
+function joinWords(lo: UInt32, hi: UInt32) returns UInt64
+  ensures (result & 0xFFFFFFFF) == (lo as UInt64)
+  ensures (result >> 32) == (hi as UInt64)
+  return (lo as UInt64) | ((hi as UInt64) << 32)
+end
+
+function readWord(bytes: Slice<UInt8>, at: Int) returns UInt32
+  requires at >= 0 and at <= sliceLength(bytes) - 4
+  return u32FromLe(sliceGet(bytes, at), sliceGet(bytes, at + 1), sliceGet(bytes, at + 2), sliceGet(bytes, at + 3))
+end
+
+function writeWord(edit bytes: Slice<UInt8>, at: Int, value: UInt32) returns Unit
+  requires at >= 0 and at <= sliceLength(bytes) - 4
+  ensures readWord(bytes, at) == value
+  let word = u32ToLe(value)
+  sliceSet(edit bytes, at, word.b0)
+  sliceSet(edit bytes, at + 1, word.b1)
+  sliceSet(edit bytes, at + 2, word.b2)
+  sliceSet(edit bytes, at + 3, word.b3)
+end
+
+function u64FromLe(bytes: Slice<UInt8>) returns UInt64
+  requires sliceLength(bytes) == 8
+  return joinWords(readWord(bytes, 0), readWord(bytes, 4))
+end
+
+function u64ToLe(edit bytes: Slice<UInt8>, value: UInt64) returns Unit
+  requires sliceLength(bytes) == 8
+  ensures u64FromLe(bytes) == value
+  writeWord(edit bytes, 0, (value & 0xFFFFFFFF) as UInt32)
+  writeWord(edit bytes, 4, (value >> 32) as UInt32)
+end

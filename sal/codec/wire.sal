@@ -1,0 +1,42 @@
+-- Worth value wire codec: 4-byte little-endian u32 packing/unpacking
+-- and canonical boolean wire tags (0 / 1).
+
+record FourBytes
+  b0: UInt8
+  b1: UInt8
+  b2: UInt8
+  b3: UInt8
+end
+
+function u32FromLe(b0: UInt8, b1: UInt8, b2: UInt8, b3: UInt8) returns UInt32
+  ensures result == ((b0 as UInt32) | ((b1 as UInt32) << 8) | ((b2 as UInt32) << 16) | ((b3 as UInt32) << 24))
+  ensures (result & 255) == (b0 as UInt32)
+  ensures ((result >> 8) & 255) == (b1 as UInt32)
+  ensures ((result >> 16) & 255) == (b2 as UInt32)
+  ensures (result >> 24) == (b3 as UInt32)
+  return (b0 as UInt32) | ((b1 as UInt32) << 8) | ((b2 as UInt32) << 16) | ((b3 as UInt32) << 24)
+end
+
+function u32ToLe(value: UInt32) returns FourBytes
+  ensures u32FromLe(result.b0, result.b1, result.b2, result.b3) == value
+  return FourBytes(b0: (value & 255) as UInt8, b1: ((value >> 8) & 255) as UInt8,
+                   b2: ((value >> 16) & 255) as UInt8, b3: (value >> 24) as UInt8)
+end
+
+function boolToByte(value: Bool) returns UInt8
+  ensures (value and result == 1) or (not value and result == 0)
+  if value
+    return 1
+  end
+  return 0
+end
+
+function boolFromByte(byte: UInt8) returns Option<Bool>
+  ensures isSome(result) == (byte <= 1)
+  ensures (result == Some(true)) == (byte == 1)
+  ensures (result == Some(false)) == (byte == 0)
+  if byte <= 1
+    return Some(byte == 1)
+  end
+  return None
+end
