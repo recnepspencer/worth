@@ -21,12 +21,16 @@ impl BackupReceipt {
         AuditStream::new(self.cut.home, self.cut.lineage, self.cut.release)
     }
 
+    pub(super) fn base_prefix(self) -> Digest {
+        self.stream().start(self.id.digest, self.cut.through)
+    }
+
     pub(super) fn initial(self, archive: ArchiveId) -> RangeReceipt {
         RangeReceipt {
             archive,
             base: self.id,
             through: self.cut.through,
-            prefix: self.stream().start(self.id.digest, self.cut.through),
+            prefix: self.base_prefix(),
             range: self.id.digest,
             key: [0; 32],
         }

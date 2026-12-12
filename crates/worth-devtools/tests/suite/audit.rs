@@ -36,9 +36,19 @@ fn pins() -> TrustedAuditPolicy {
 
 #[test]
 fn audit_bank_report() {
+    // Keep the original signed archive and its Lean and tamper vectors frozen.
+    check_bank(BANK, pins(), bank_expected(), PICK);
+}
+
+fn check_bank(
+    mut package: &[u8],
+    trust: TrustedAuditPolicy,
+    interval: ExpectedInterval,
+    pick: [u8; 32],
+) {
     use AuditEvent::{Adopt, Commit, FastForward, Fork, Home, Incarnation, Merge};
-    let verified = AuditVerifier::new(pins(), RecoveryLimits::default())
-        .verify(&mut &BANK[..], bank_expected())
+    let verified = AuditVerifier::new(trust, RecoveryLimits::default())
+        .verify(&mut package, interval)
         .expect("verified");
     let summary = verified.summary();
     assert_eq!(
@@ -86,7 +96,7 @@ fn audit_bank_report() {
                 assert_eq!(m.summary, if lsn == 30 { "transfer" } else { "" });
                 assert_eq!(
                     m.replayed_from,
-                    (lsn == 27).then(|| CommitId::from_bytes(PICK))
+                    (lsn == 27).then(|| CommitId::from_bytes(pick))
                 );
                 assert!(m.bypassed.is_empty());
                 assert_eq!(

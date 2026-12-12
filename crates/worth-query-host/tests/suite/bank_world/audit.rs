@@ -143,7 +143,7 @@ fn audit_bank_window_preserves_every_durable_move() {
         let tip = drain(&reopened, &mut dst);
         let coverage = dst.coverage(tip, limits).unwrap();
         let signer = AuditSigner {
-            key_id: [9; 32],
+            key_id: [10; 32],
             policy_epoch: 1,
         };
         let start = coverage
@@ -153,7 +153,7 @@ fn audit_bank_window_preserves_every_durable_move() {
             .anchor_request(Some(&start), tip.through(), signer, None)
             .unwrap();
         let mut package = Vec::new();
-        let expected = include_bytes!("audit.bin");
+        let expected = include_bytes!("audit-collateral.bin");
         let anchors = [start, end]
             .into_iter()
             .zip([342, 772])

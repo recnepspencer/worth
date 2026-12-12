@@ -2,12 +2,14 @@
 //! census and close fence are the spine's own, and the handles every other
 //! subsystem reaches the spine through.
 
-mod backup;
+pub(crate) mod backup;
 mod branch_records;
 mod due;
 pub use due::DueWork;
 mod fenced;
 mod governance;
+mod isolated;
+pub use isolated::{IsolatedHome, RestoreReport};
 mod observed;
 mod records;
 mod standing;
@@ -292,7 +294,7 @@ impl Core {
         ))
     }
 
-    fn attach(
+    pub(crate) fn attach(
         rel: worth_relational::Home,
         program: ProgramDecl,
         lowered: Arc<Lowered>,
@@ -315,7 +317,8 @@ impl Core {
         };
         // The main branch is born with the protection the program's rules
         // declare for "main"; an administrator's later change stands.
-        if core.rel.branch(MAIN)?.sharing() == Sharing::Private {
+        let main = core.rel.branch(MAIN)?;
+        if main.is_live() && main.sharing() == Sharing::Private {
             core.protect_as(MAIN, "main")?;
         }
         Ok(Arc::new(core))

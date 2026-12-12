@@ -326,8 +326,13 @@ fn a_store_seeded_above_a_floor_never_reissues_a_stamp_at_or_below_it() {
     use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
     let floor = Stamp::new(RecoveryEpoch::new(4), CommitSeq::new(70_000));
     let disk = RamDisk::new();
-    let seeded =
-        |disk: &RamDisk| Store::open_above(Arc::new(RamMedia::new(disk)), config(1), floor);
+    let seeded = |disk: &RamDisk| {
+        Store::open_above(
+            worth_store::StoreSource::Shared(Arc::new(RamMedia::new(disk))),
+            config(1),
+            floor,
+        )
+    };
     let (store, recovery) = seeded(&disk).unwrap();
     assert!(recovery.records().is_empty());
     assert_eq!(store.last_lsn().get(), 70_000);

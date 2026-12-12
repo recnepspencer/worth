@@ -147,18 +147,12 @@ pub(crate) struct PendingRecovery {
 struct AdmittedRepair(PendingRecovery);
 
 impl PendingRecovery {
-    pub(crate) fn archive_release(&self) -> Option<([u8; 32], [u8; 32])> {
-        self.previous
-            .archive
-            .filter(|a| a.live())
-            .map(|a| (a.deployment, a.release))
-    }
-
-    pub(crate) fn archive_after(&self) -> Option<u64> {
-        self.previous
-            .archive
-            .filter(|a| a.live())
-            .map(|a| a.ack.map_or(a.cut, crate::RangeReceipt::through))
+    pub(crate) fn reader(
+        &self,
+        pages: &crate::PagedNodeStore,
+        blobs: &crate::BlobStore,
+    ) -> RecoveryReader {
+        RecoveryReader::new(&self.previous, pages, blobs)
     }
     pub(crate) fn admit<T, E: From<Error>>(
         self,

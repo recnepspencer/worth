@@ -6,6 +6,7 @@ proofs/quint/store/*.itf.json text eol=lf
 proofs/quint/store/WitnessedAudit.qnt text eol=lf
 proofs/lean/store/AuditSequence.lean text eol=lf
 crates/worth-query-host/tests/suite/bank_world/audit.bin binary
+crates/worth-query-host/tests/suite/bank_world/audit-collateral.bin binary
 crates/worth-devtools/tests/suite/audit/vectors.rs text eol=lf
 proofs/quint/store/ContinuousArchive.qnt text eol=lf
 proofs/quint/host/*.itf.json text eol=lf

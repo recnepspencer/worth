@@ -46,10 +46,9 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
     };
     source.crash();
     let id = BackupId::from_bytes(receipt.id.to_bytes());
-    let verified = BackupArchive::open(&dir)
-        .unwrap()
-        .verify(id, limits)
-        .unwrap();
+    let archive = BackupArchive::open(&dir).unwrap();
+    let verified = archive.verify(id, limits).unwrap();
+    #[cfg(not(windows))]
     std::fs::remove_dir_all(dir).unwrap();
     assert!(verified.inspect(&wrong, limits).is_err());
     let report = verified.inspect(&release, limits).unwrap();
@@ -79,13 +78,20 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
             )
             .is_err());
     }
+    // Windows keeps the archive lease open for the verified base's lifetime.
+    #[cfg(windows)]
+    {
+        drop(archive);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 #[test]
 fn compile_fences_keep_storage_and_verification_operator_only() {
-    let tests = trybuild::TestCases::new();
-    tests.pass("tests/suite/ui/audit_owner.rs");
-    tests.compile_fail("tests/suite/ui/backup_*.rs");
+    let cases = trybuild::TestCases::new();
+    cases.compile_fail("tests/suite/ui/backup_*.rs");
+    cases.pass("tests/suite/ui/audit_owner.rs");
+    cases.pass("tests/suite/ui/isolated_reads.rs");
 }
 
 #[test]
@@ -180,12 +186,17 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
         assert!(during.home_grants > before.home_grants);
         assert_eq!(after.home_grants, before.home_grants);
     }
-    let verified = BackupArchive::open(&dir)
-        .unwrap()
-        .verify(receipt.id, limits)
-        .unwrap();
+    let archive = BackupArchive::open(&dir).unwrap();
+    let verified = archive.verify(receipt.id, limits).unwrap();
+    #[cfg(not(windows))]
     std::fs::remove_dir_all(dir).unwrap();
     assert_eq!(verified.inspect(&release, limits).unwrap().branches, 2);
+    // Windows keeps the archive lease open for the verified base's lifetime.
+    #[cfg(windows)]
+    {
+        drop(archive);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     let held = home.effects().effect(id).unwrap();
     assert_eq!(held.origin(), branch);
     assert!(!held.is_dispatchable());

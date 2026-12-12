@@ -7,6 +7,7 @@
 
 mod archive;
 mod audit;
+mod isolated;
 mod program;
 
 mod consumer_masks;

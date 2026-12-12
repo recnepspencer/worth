@@ -336,7 +336,11 @@ fn a_seed_with_no_successor_refuses_before_any_publication() {
     for (epoch, seq) in [(0, u64::MAX), (u32::MAX, 1)] {
         let disk = RamDisk::new();
         let floor = Stamp::new(RecoveryEpoch::new(epoch), CommitSeq::new(seq));
-        let result = Store::open_above(Arc::new(RamMedia::new(&disk)), config(1), floor);
+        let result = Store::open_above(
+            worth_store::StoreSource::Shared(Arc::new(RamMedia::new(&disk))),
+            config(1),
+            floor,
+        );
         assert!(matches!(result, Err(Error::Exhausted)));
         assert!(image(&disk, "").is_empty());
     }

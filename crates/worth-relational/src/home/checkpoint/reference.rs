@@ -32,7 +32,13 @@ pub(super) fn get_reference(
     incarnation: HomeIncarnation,
 ) -> Result<BranchRef, Error> {
     let id = BranchId::new(input.read()?);
-    let execution = Execution::checked(id, input.read()?)?;
+    // MAIN may be inert only in an isolated manifest, checked by open_manifest.
+    let live: bool = input.read()?;
+    let execution = if id == crate::MAIN && !live {
+        Execution::Inert
+    } else {
+        Execution::checked(id, live)?
+    };
     let _written_under: u64 = input.read()?;
     let movement_generation = input.read()?;
     let head = CommitId::from_bytes(input.read()?);

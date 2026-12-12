@@ -175,3 +175,44 @@ pub(super) const MOVE_UNDO_MERGE_SIG: [u8; 64] = [
     175, 50, 167, 61, 229, 128, 61, 68, 156, 85, 222, 12, 90, 175, 11, 43, 7, 19, 162, 218, 160,
     82, 14,
 ];
+
+// Bank after the optional collateral field was introduced.
+pub(super) const COLLATERAL_KEY: [u8; 32] = [
+    219, 80, 242, 1, 16, 151, 160, 125, 233, 22, 202, 231, 10, 199, 83, 30, 184, 91, 243, 26, 141,
+    220, 136, 79, 39, 246, 126, 67, 254, 96, 37, 129,
+];
+pub(super) const COLLATERAL_START: [u8; 32] = [
+    41, 32, 43, 189, 120, 134, 65, 64, 83, 168, 177, 198, 173, 154, 119, 120, 136, 232, 140, 137,
+    25, 75, 166, 123, 245, 104, 113, 210, 43, 31, 0, 88,
+];
+pub(super) const COLLATERAL_END: [u8; 32] = [
+    19, 222, 84, 163, 71, 46, 226, 189, 110, 217, 50, 217, 66, 23, 49, 40, 94, 222, 58, 176, 166,
+    249, 247, 134, 83, 38, 12, 37, 162, 110, 136, 96,
+];
+pub(super) const COLLATERAL_PICK: [u8; 32] = [
+    186, 118, 108, 234, 18, 249, 254, 83, 107, 95, 227, 255, 55, 198, 232, 4, 25, 153, 66, 140, 19,
+    57, 90, 201, 183, 144, 28, 194, 122, 43, 169, 245,
+];
+
+#[test]
+fn audit_bank_report_with_collateral() {
+    use super::{bank_expected, check_bank, AuditSigner, ExpectedInterval, TrustedAuditPolicy};
+    let package =
+        include_bytes!("../../../../worth-query-host/tests/suite/bank_world/audit-collateral.bin");
+    let mut trust = TrustedAuditPolicy::default();
+    trust
+        .pin(
+            AuditSigner {
+                key_id: [10; 32],
+                policy_epoch: 1,
+            },
+            COLLATERAL_KEY,
+        )
+        .expect("pin");
+    let interval = ExpectedInterval {
+        enrollment: COLLATERAL_START,
+        terminal: COLLATERAL_END,
+        ..bank_expected()
+    };
+    check_bank(package, trust, interval, COLLATERAL_PICK);
+}

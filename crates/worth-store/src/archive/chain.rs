@@ -3,8 +3,8 @@ use super::range::namespace;
 use super::{hex, BackupArchive, BackupReceipt, Digest, RecoveryLimits, VerifiedCheckpoint};
 use crate::little_endian::LeReader;
 use crate::{
-    BackupId, BlobCharges, Error, RamDisk, RamMedia, RangeReceipt, RecoveredRecord, Store,
-    StoreConfig,
+    ArchiveId, BackupId, BlobCharges, Error, RamDisk, RamMedia, RangeReceipt, RecoveredRecord,
+    Store, StoreConfig,
 };
 use worth_id::{usize_to_u64, HomeId};
 
@@ -13,13 +13,23 @@ pub struct RecoveryPoint {
     home: HomeId,
     lineage: Digest,
     base: BackupId,
-    archive: Digest,
+    archive: Option<ArchiveId>,
     inclusive: u64,
     epoch: Option<u32>,
     digest: Digest,
 }
 
 impl RecoveryPoint {
+    pub fn home(self) -> HomeId {
+        self.home
+    }
+    pub fn base(self) -> BackupId {
+        self.base
+    }
+    /// Standalone verified bases have no archive enrollment.
+    pub fn archive_id(self) -> Option<ArchiveId> {
+        self.archive
+    }
     pub fn lsn(self) -> u64 {
         self.inclusive
     }
@@ -120,6 +130,54 @@ impl VerifiedChain {
 }
 
 impl BackupArchive {
+    /// The same verified bytes and blob store as a continuous prefix,
+    /// with no range or archive enrollment required.
+    pub fn verify_base(
+        &self,
+        id: BackupId,
+        limits: RecoveryLimits,
+    ) -> Result<VerifiedChain, Error> {
+        self.start_chain(id, None, limits)
+    }
+
+    fn start_chain(
+        &self,
+        id: BackupId,
+        archive: Option<ArchiveId>,
+        limits: RecoveryLimits,
+    ) -> Result<VerifiedChain, Error> {
+        let bytes = self.descriptor(id.attempt)?;
+        let home = super::Header::decode(&bytes)?.cut.home;
+        let (scratch, _) = Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home))?;
+        let base = self.check_base(id, &bytes, limits, Some(scratch.blobs()))?;
+        let receipt = base.receipt();
+        let point = RecoveryPoint {
+            home,
+            lineage: receipt.cut.lineage,
+            archive,
+            base: id,
+            inclusive: receipt.cut.through,
+            epoch: None,
+            digest: receipt.base_prefix(),
+        };
+        let used = RecoveryLimits {
+            max_parts: receipt.parts,
+            max_bytes: receipt.bytes,
+            max_logical_bytes: base.logical,
+            ..limits
+        };
+        Ok(VerifiedChain {
+            base,
+            scratch,
+            records: Vec::new(),
+            points: vec![point],
+            ranges: Vec::new(),
+            used,
+            limits,
+            intervals: Vec::new(),
+        })
+    }
+
     pub fn verify_chain(
         &self,
         tip: RangeReceipt,
@@ -134,37 +192,9 @@ impl BackupArchive {
         limits: RecoveryLimits,
         after: &mut Option<u64>,
     ) -> Result<VerifiedChain, Error> {
-        let bytes = self.descriptor(tip.base.attempt)?;
-        let home = super::Header::decode(&bytes)?.cut.home;
-        let (scratch, _) = Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home))?;
-        let base = self.check_base(tip.base, &bytes, limits, Some(scratch.blobs()))?;
-        let receipt = base.receipt();
+        let mut chain = self.start_chain(tip.base, Some(tip.archive), limits)?;
+        let receipt = chain.base.receipt();
         let mut prev = receipt.initial(tip.archive);
-        let point = RecoveryPoint {
-            home,
-            lineage: receipt.cut.lineage,
-            archive: tip.archive,
-            base: tip.base,
-            inclusive: prev.through,
-            epoch: None,
-            digest: prev.prefix,
-        };
-        let used = RecoveryLimits {
-            max_parts: receipt.parts,
-            max_bytes: receipt.bytes,
-            max_logical_bytes: base.logical,
-            ..limits
-        };
-        let mut chain = VerifiedChain {
-            base,
-            scratch,
-            records: Vec::new(),
-            points: vec![point],
-            ranges: Vec::new(),
-            used,
-            limits,
-            intervals: Vec::new(),
-        };
         while prev.through < tip.through {
             *after = Some(prev.through);
             let interval = self

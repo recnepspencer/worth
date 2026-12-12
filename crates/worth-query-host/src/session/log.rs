@@ -36,7 +36,7 @@ pub struct CommitRecord {
 }
 
 impl CommitRecord {
-    fn of(account: DisclosedCommit) -> Self {
+    pub(crate) fn of(account: DisclosedCommit) -> Self {
         Self {
             commit: account.commit,
             kind: account.kind.into(),

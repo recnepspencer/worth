@@ -757,6 +757,37 @@ ledger records. Only ledger records contribute to effect counts.
 It can run deterministic index extraction. It never dispatches an effect,
 runs an action or creates a serving environment.
 
+### Isolated recovery
+
+Offline verification authenticates an archive against the operator's
+saved identity. Inspection reconstructs facts in private RAM and leaves
+the destination untouched. To publish a child, `HomeBuilder::restore_isolated`
+selects the checkpoint with an empty suffix. It delegates to
+`restore_through`, which accepts only a verified prefix. The operator
+supplies the expected source Home and deployment separately from the
+distinct destination Home. The spine checks lineage, release and ordered
+declarations before any index extraction.
+
+Open, inspection and restore share `replay_prefix`. Each selected Store
+record enters `apply` once at its original LSN and stamp. This preserves
+effect numbering, authority, grants, keyed receipts and their watermark,
+undo and redo history, and settled derived rows. Restore runs no actions,
+new producer work, observers, drivers or schedule pumps. A speculative
+point remains inspectable offline. Activation refuses that exact point.
+
+The child copies the retained blob closure and clears upload custody.
+Store reserves a log floor above the source stamps and publishes the
+checkpoint atomically with its inert MAIN, inert effect posture and
+binding to the parent lineage, release and child identity. An interrupted
+seed with only a reserved floor cannot open as a Home. A lost reply
+after publication can leave a complete isolated checkpoint.
+
+Only `open_isolated` accepts that binding on a cold start. The child has
+no writable session, driver or secret plane. Inherited claims remain
+historical evidence and do not block close. Reads use the ordinary
+governed snapshot machinery, including current authority checks on
+historical attachments. No process turns the child into a serving Home.
+
 ## 4. Four-layer verification
 
 | Layer | Mechanism | Scope on `master` |

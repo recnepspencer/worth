@@ -7,7 +7,7 @@ use worth_query_decl::{BranchAuthorization, ProgramDecl, WorthProgram};
 use worth_relational::{CheckpointReport, Schema};
 use worth_store::{BackupId, BackupReceipt, RecoveryLimits};
 
-pub(super) fn lower(
+pub(crate) fn lower(
     program: &ProgramDecl,
     authorization: &BranchAuthorization,
     config: &HomeConfig,
@@ -23,7 +23,7 @@ pub(super) fn lower(
     )
 }
 
-pub(super) fn release(program: &ProgramDecl, deployment: [u8; 32]) -> [u8; 32] {
+pub(crate) fn release(program: &ProgramDecl, deployment: [u8; 32]) -> [u8; 32] {
     worth_relational::recovery_release(program.name(), program.version(), deployment)
 }
 
@@ -76,21 +76,38 @@ impl BackupArchive {
         &self,
         expected: BackupId,
         limits: RecoveryLimits,
-    ) -> Result<VerifiedBase, Error> {
-        Ok(VerifiedBase(self.0.verify(expected, limits)?))
+    ) -> Result<VerifiedBase<'_>, Error> {
+        Ok(VerifiedBase {
+            _archive: self,
+            chain: self.0.verify_base(expected, limits)?,
+            limits,
+        })
     }
 }
 
-pub struct VerifiedBase(worth_store::VerifiedCheckpoint);
+pub struct VerifiedBase<'a> {
+    _archive: &'a BackupArchive,
+    chain: VerifiedChain,
+    limits: RecoveryLimits,
+}
 
-impl VerifiedBase {
+impl VerifiedBase<'_> {
+    pub(crate) fn prefix(&self) -> Result<VerifiedPrefix<'_>, Error> {
+        let point = self.chain.point(self.chain.base().receipt().cut.through)?;
+        Ok(VerifiedPrefix {
+            chain: &self.chain,
+            point,
+            limits: self.limits,
+        })
+    }
+
     pub fn inspect<P>(
         &self,
         release: &InstalledRelease<P>,
         limits: RecoveryLimits,
     ) -> Result<CheckpointReport, Error> {
         Ok(worth_relational::inspect_checkpoint(
-            &self.0,
+            self.chain.base(),
             release.home,
             release.deployment,
             release.release,
@@ -111,8 +128,9 @@ pub struct Coverage<'a> {
 }
 
 pub struct VerifiedPrefix<'a> {
-    chain: &'a VerifiedChain,
-    point: RecoveryPoint,
+    pub(crate) chain: &'a VerifiedChain,
+    pub(crate) point: RecoveryPoint,
+    pub(crate) limits: RecoveryLimits,
 }
 
 // v2-guard: plain-data
@@ -202,6 +220,7 @@ impl Coverage<'_> {
         Ok(VerifiedPrefix {
             chain: &self.chain,
             point,
+            limits: self.limits,
         })
     }
 }
@@ -237,6 +256,7 @@ pub fn inspect_audit<P>(
     VerifiedPrefix {
         chain,
         point: chain.point(end)?,
+        limits,
     }
     .inspect(release, limits)
 }

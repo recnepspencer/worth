@@ -1,22 +1,11 @@
-error[E0423]: cannot initialize a tuple struct which contains private fields
- --> tests/suite/ui/backup_verified.rs:4:13
+error[E0451]: fields `_archive`, `chain` and `limits` of struct `VerifiedBase` are private
+ --> tests/suite/ui/backup_verified.rs:3:30
   |
-4 |     let _ = VerifiedBase(todo!());
-  |             ^^^^^^^^^^^^
-  |
-  = note: a struct named `VerifiedBase` exists in another namespace
-note: constructor is not visible here due to private fields
- --> src/home/backup.rs
-  |
-  | pub struct VerifiedBase(worth_store::VerifiedCheckpoint);
-  |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ private field
+3 |     let _ = VerifiedBase { ..base };
+  |                              ^^^^ fields `_archive`, `chain` and `limits` are private
 
-warning: unreachable call
- --> tests/suite/ui/backup_verified.rs:4:13
+error[E0451]: fields `chain`, `point` and `limits` of struct `VerifiedPrefix` are private
+ --> tests/suite/ui/backup_verified.rs:4:32
   |
-4 |     let _ = VerifiedBase(todo!());
-  |             ^^^^^^^^^^^^ ------- any code following this expression is unreachable
-  |             |
-  |             unreachable call
-  |
-  = note: `#[warn(unreachable_code)]` (part of `#[warn(unused)]`) on by default
+4 |     let _ = VerifiedPrefix { ..prefix };
+  |                                ^^^^^^ fields `chain`, `point` and `limits` are private

@@ -41,6 +41,11 @@ impl Home {
     ) -> Result<WriterGuard<'_>, Error> {
         let writer = self.writer()?;
         pass.recheck(&self.shared.admission)?;
+        if !writer.root.reference(crate::MAIN)?.is_live() {
+            return Err(Error::EffectPosture {
+                branch: crate::MAIN,
+            });
+        }
         Ok(WriterGuard { writer })
     }
 
@@ -79,7 +84,12 @@ impl Home {
             .filter(|reference| reference.gesture_of.is_some())
             .count();
         let subscriptions = self.shared.live.lock().map_err(|_| Error::Poisoned)?.len();
-        let in_flight = root.home_rows.current_flights(root.incarnation.get())?;
+        // An archived claim is evidence, never a holder of this process.
+        let in_flight = if root.reference(crate::MAIN)?.is_live() {
+            root.home_rows.current_flights(root.incarnation.get())?
+        } else {
+            0
+        };
         Ok(HolderCensus {
             sessions: admission.holders(Role::Session),
             pinned_snapshots: admission.holders(Role::PinnedSnapshot),
@@ -114,7 +124,9 @@ impl Home {
         if self.drained(true)? {
             return Ok(());
         }
-        self.checkpoint_unlocked()?;
+        if self.branch(crate::MAIN)?.is_live() {
+            self.checkpoint_unlocked()?;
+        }
         self.shared.admission.advance(HomeLifecycle::Closed);
         Ok(())
     }

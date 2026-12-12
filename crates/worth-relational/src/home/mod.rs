@@ -48,6 +48,7 @@ mod receipt;
 mod reconcile;
 mod record_edit;
 mod replay;
+mod restore;
 mod rewind;
 mod schedules;
 mod session;
