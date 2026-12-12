@@ -5,6 +5,7 @@
 //! `WORTH_BLESS_TRACES=1` to rewrite them after an intended change.
 
 mod declaration_binding;
+mod group_draft;
 mod groups;
 mod incarnation_wire;
 

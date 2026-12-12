@@ -59,7 +59,11 @@ impl DerivedReads<'_, '_> {
     pub(super) fn admit_fields(&self, aspect: SchemaAspectId) -> Result<(), Unproduced> {
         // A measured output may read its source fields, but no producer
         // can address the internal projection as an input.
-        let input = self.schema.aspect(aspect).ok().filter(|a| !a.measured);
+        let input = self
+            .schema
+            .aspect(aspect)
+            .ok()
+            .filter(|a| a.group_slot.is_none());
         let (Some(read), Ok(output)) = (input, self.schema.aspect(self.output)) else {
             return Err(Unproduced::refused(
                 "a derived output read an undeclared aspect",

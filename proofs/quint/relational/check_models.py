@@ -102,13 +102,19 @@ Row = tuple[str, str, str, list[str], str, str]
 # Keep the protocol prerequisites and their production traces together.
 GROUP_SUM = HERE / "GroupSum.qnt"
 GROUP_PIN = HERE / "GroupPin.qnt"
-GROUP_MODELS = (GROUP_SUM, GROUP_PIN)
+GROUP_DRAFT = HERE / "GroupDraft.qnt"
+GROUP_MODELS = (GROUP_SUM, GROUP_PIN, GROUP_DRAFT)
+BOUNDS = {BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7"}
 TRACES.extend([
+    (GROUP_DRAFT, "GroupDraftTrace", CONFORMANCE / "group_draft.itf.json"),
     (GROUP_SUM, "GroupSumTrace", CONFORMANCE / "group_sum.itf.json"),
     (GROUP_PIN, "GroupPinTrace", CONFORMANCE / "group_pin.itf.json"),
 ])
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
+    (GROUP_DRAFT, "DraftReads",
+     ("IgnoreEmpty", "CompareCandidate", "DropDeparture", "SkipHome"),
+     ("TwoReads", "Negative", "Losing", "Rebase", "Progress")),
     (GROUP_SUM, "GroupPublication",
      ("LeavesDeparture", "KeepsPrice", "KeepsEqualPair", "EarlyRoot", "WalLeaks", "TrustsField",
       "TrustsEdge", "UsesParent", "DropsTail", "TornRoot"),
@@ -138,17 +144,24 @@ def rows(groups_only: bool = False) -> list[Row]:
     for spec, module, holds in RUNS:
         if groups_only and spec not in GROUP_MODELS:
             continue
-        bound = "10" if spec in (BINDING, GROUP_SUM) else BOUND
+        bound = BOUNDS.get(spec, BOUND)
         if holds:
             args = ["check", str(spec), module, "Safe", "--samples", SAMPLES, "--steps", STEPS, "--verify", bound]
             table.append(("check", module, "Safe", args, "holds", f"{both}; Apalache {bound} steps"))
         else:
             args = ["refute", str(spec), module, "Safe", "--verify", bound]
             table.append(("refute", module, "Safe", args, "refuted", f"Apalache {bound} steps"))
+    # Check both failure directions independently. A safety counterexample
+    # alone cannot establish rejection of a lawful disjoint rebase.
+    for mutant, prop in (("CompareCandidate", "PublishedReadsHold"),
+                         ("CompareCandidate", "Progress"),
+                         ("SkipHome", "NoEffectsFromRefusedAttempt")):
+        args = ["refute", str(GROUP_DRAFT), mutant, prop, "--verify", "7"]
+        table.append(("refute", mutant, prop, args, "refuted", "Apalache 7 steps"))
     for spec, module, scenario in WITNESSES:
         if groups_only and spec not in GROUP_MODELS:
             continue
-        bound = "10" if spec in (BINDING, GROUP_SUM) else BOUND
+        bound = BOUNDS.get(spec, BOUND)
         # Rare ordered histories need deterministic reachability, independent of seed.
         simulate = spec not in GROUP_MODELS or scenario in COMMON_GROUP_WITNESSES
         args = ["witness", str(spec), module, scenario, "--samples", SAMPLES if simulate else "0",
@@ -167,10 +180,13 @@ def rows(groups_only: bool = False) -> list[Row]:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--jobs", type=int, default=run_batch.default_jobs())
-    parser.add_argument("--groups-only", action="store_true", help="only the group publication and pin protocols")
+    parser.add_argument("--groups-only", action="store_true", help="only the group protocols")
+    parser.add_argument("--draft-only", action="store_true", help="only the draft group protocol")
     options = parser.parse_args(argv[1:])
     jobs = options.jobs
     table = rows(options.groups_only)
+    if options.draft_only:
+        table = [row for row in table if row[3][1] == str(GROUP_DRAFT)]
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]

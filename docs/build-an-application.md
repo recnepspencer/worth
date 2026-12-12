@@ -1234,6 +1234,61 @@ a fast-forward or an arbitrary historical selection can yield
 `SnapshotStale`. Acquire a new head pin if the current balance is acceptable.
 Never substitute today's balance for an unavailable historical one.
 
+### Guard a withdrawal with the staged balance
+
+Use the same index in an ordinary action. Declare `Teller` with
+`writes(Allocation)` for the insert. An action can read the total without
+that declaration. Supply the original request digest covering the account,
+pocket and amount with the key.
+
+```rust
+use worth_query_host::{Acted, Error, Run, RunKey};
+
+#[derive(Debug)]
+enum Withdrawal {
+    InsufficientFunds,
+    Platform(Error),
+}
+
+impl From<Error> for Withdrawal {
+    fn from(error: Error) -> Self { Self::Platform(error) }
+}
+
+fn withdraw(
+    teller: &Session<Bank>, account: EntityRef<Account>,
+    key: RunKey, request: [u8; 32],
+) -> Result<Acted<i128>, Withdrawal> {
+    teller.try_act::<Teller, _, Withdrawal>(
+        Run::Keyed { key, request }, account.id(), None, |w| {
+            if w.group_total::<ByPocket>(account, 7)?.sum() < 60 {
+                return Err(Withdrawal::InsufficientFunds);
+            }
+            w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
+            Ok(w.group_total::<ByPocket>(account, 7)?.sum())
+        },
+    )
+}
+```
+
+With 100 cents available the first successful call returns
+`Acted::Executed(40, committed)`. The second read includes the hold. A
+propagated domain refusal rolls back every write in this attempt. The
+guard protects this decision only. An action that omits it can overdraw.
+
+Keep external calls out of the closure. A fresh action can retry proven
+no-effect races up to eight attempts before `Contended`. Keyed actions use
+the keyed runner. After `Indeterminate`, recover and repeat the **same key
+and request** within its retention window. `InFlight` means the request is
+still running. `Conflict` signals different inputs. An expired key can give
+`IdempotencyUnknown`. A replay returns the receipt only. Read a new pin for
+today's balance, which may have changed since the withdrawal.
+
+A draft total visits pending keys and projects affected members. Reading
+after each insert can revisit every earlier insert. A declared query still
+reads the starting head. Group reads are unavailable inside speculative
+ordered field evaluations. A read with no publication gives no guarantee
+for a later transaction.
+
 ## 7. Keep it live with `Session::live`
 
 ```rust

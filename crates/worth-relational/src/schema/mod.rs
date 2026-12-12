@@ -26,6 +26,7 @@ pub(crate) use aspect::PartitionRule;
 pub use aspect::{AspectDecl, AspectMerge};
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
 pub(crate) use disclosure::{ActionSubject, CoDisclosure};
+pub(crate) use group::contribution;
 pub use index::{ExtractInput, Extractor, IndexDecl};
 pub use invariant::{
     ChangedRow, FollowHop, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,

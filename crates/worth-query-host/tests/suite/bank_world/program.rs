@@ -204,6 +204,10 @@ pub struct Accounts;
 )]
 pub struct Teller {}
 
+#[derive(WorthAction)]
+#[worth(action = "bank.reserve", writes(Allocation), effect = external)]
+pub struct Reserve {}
+
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
     count: std::num::NonZeroU8::MIN,
     ability: Ability::Merge,
@@ -248,7 +252,7 @@ worth_program! {
     indexes: [ByCreditLimit, CreditAlias, ByPocket, ByMemo],
     queries: [Dashboard, Accounts],
     rules: [CreditFloor],
-    actions: [Teller, Relabel, Draw, Reprice],
+    actions: [Teller, Relabel, Draw, Reprice, Reserve],
     producers: [Headroom, HeadroomAnyField],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

@@ -11,6 +11,7 @@ mod feed;
 mod fence;
 mod fields;
 mod governed;
+mod group;
 mod identified;
 mod observations;
 mod pins;

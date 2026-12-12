@@ -9,3 +9,4 @@ proofs/quint/conformance/semantic_git.itf.json text eol=lf
 proofs/quint/conformance/workspace_undo.itf.json text eol=lf
 proofs/quint/conformance/group_sum.itf.json text eol=lf
 proofs/quint/conformance/group_pin.itf.json text eol=lf
+proofs/quint/conformance/group_draft.itf.json text eol=lf

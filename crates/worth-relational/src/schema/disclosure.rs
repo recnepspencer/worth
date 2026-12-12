@@ -250,7 +250,7 @@ impl AspectDecl {
         disclosure: &Disclosure<'_>,
         row: RowRef,
     ) -> Result<bool, Error> {
-        if self.measured {
+        if self.group_slot.is_some() {
             return Ok(false);
         }
         let seen = disclosure.row(row, &self.shape())?;
@@ -295,7 +295,7 @@ impl Schema {
             // The measured projection is private index state. Its authored
             // inputs still pass the same disclosure check as every other field.
             if aspect.table() == row.entity().table()
-                && !aspect.measured
+                && aspect.group_slot.is_none()
                 && !aspect.observed_by(disclosure, row)?
             {
                 return Ok(None);

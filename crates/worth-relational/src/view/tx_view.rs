@@ -35,6 +35,23 @@ impl Tx {
         Ok(view)
     }
 
+    /// Fence even caught denials and a grant expiring between seal and publication.
+    pub(crate) fn group_audience(&mut self) -> Result<Audience, Error> {
+        self.rows.note_disclosure();
+        let actor = self
+            .actor
+            .ok_or(Error::Schema("group reads require an actor"))?;
+        self.observations.valid_until = next_boundary(&self.base, actor)?;
+        if !self.allows_on_branch(Ability::Enter)? {
+            return Err(Error::Authz(worth_authz::Error::MissingRight {
+                principal: actor.principal(),
+                ability: Ability::Enter,
+                target: GrantTarget::Branch(self.branch),
+            }));
+        }
+        Ok(actor)
+    }
+
     /// Whether `entity` exists on the head this transaction began on and
     /// its audience may see it there, as [`ReadView::exists`] answers it.
     /// Its placement and every authorization fact deciding it are read
@@ -211,7 +228,7 @@ impl FieldReader<'_> {
 
     /// Whether the audience sees each of `rows` at the head, every fact
     /// deciding it read through the tracked drafts.
-    fn decide_rows(&mut self, rows: &[RowRef]) -> Result<Vec<bool>, Error> {
+    pub(crate) fn decide_rows(&mut self, rows: &[RowRef]) -> Result<Vec<bool>, Error> {
         let audience = self.audience;
         let policy = self.schema.policy().clone();
         let decided = crate::commit::committed_facts(self.home, self.rows, |facts| {
