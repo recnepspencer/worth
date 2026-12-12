@@ -13,6 +13,7 @@ use worth_query_host::{
 };
 
 mod forks;
+mod pinned_reads;
 mod replacements;
 
 const CHUNK: usize = 64 * 1024;
@@ -54,16 +55,15 @@ fn attach(
     })
 }
 
-fn read_all(session: &Session<Cad>, vault: EntityRef<Vault>) -> Vec<u8> {
+fn bytes(mut reader: worth_query_host::BlobReader) -> Vec<u8> {
     let mut read = Vec::new();
-    session
-        .blobs()
-        .open(vault, Vault::DRAWING)
-        .unwrap()
-        .unwrap()
-        .read_to_end(&mut read)
-        .unwrap();
+    reader.read_to_end(&mut read).unwrap();
     read
+}
+
+fn read_all(session: &Session<Cad>, vault: EntityRef<Vault>) -> Vec<u8> {
+    let blobs = session.blobs();
+    bytes(blobs.open(vault, Vault::DRAWING).unwrap().unwrap())
 }
 
 fn sweep(home: &Home<Cad>) -> worth_query_host::ReclaimReport {
@@ -272,8 +272,7 @@ fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop(
     let vault = vault_with(&owner, upload(&owner, &original));
     let fork = owner.branches().create("copy").unwrap();
     attach(&owner, vault, upload(&owner, b"new"), Run::Fresh)
-        .unwrap()
-        .executed()
+        .and_then(Acted::executed)
         .unwrap();
     assert_eq!(sweep(&home).objects_removed, 0);
     drop((owner, home));
@@ -286,26 +285,28 @@ fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop(
     owner.branches().switch(fork).unwrap();
     owner.branches().delete("work").unwrap();
     assert_eq!(sweep(&home).objects_removed, 0);
+    assert!(matches!(
+        snapshot.open_blob(vault, Vault::DRAWING),
+        Err(Error::SnapshotStale { commit }) if commit == snapshot.commit()
+    ));
     drop(snapshot);
     assert_eq!(sweep(&home).objects_removed, 1);
     let mut reader = owner.blobs().open(vault, Vault::DRAWING).unwrap().unwrap();
-    let second = owner.blobs().open(vault, Vault::DRAWING).unwrap().unwrap();
+    let selected = owner.pin().unwrap();
     let mut prefix = [0; 32];
     reader.read_exact(&mut prefix).unwrap();
     attach(&owner, vault, upload(&owner, b"discard"), Run::Fresh)
-        .unwrap()
-        .executed()
+        .and_then(Acted::executed)
         .unwrap();
+    let second = selected.open_blob(vault, Vault::DRAWING).unwrap().unwrap();
+    drop(selected);
     owner.branches().switch(MAIN).unwrap();
     owner.branches().delete("copy").unwrap();
     let report = sweep(&home);
     assert_eq!((report.objects_removed, report.chunks_removed), (1, 1));
-    let mut rest = Vec::new();
-    reader.read_to_end(&mut rest).unwrap();
-    assert_eq!(rest, original[32..]);
-    drop(reader);
+    assert_eq!(bytes(reader), original[32..]);
     assert_eq!(sweep(&home).objects_removed, 0);
-    drop(second);
+    assert_eq!(bytes(second), original);
     let report = sweep(&home);
     assert_eq!((report.objects_removed, report.chunks_removed), (1, 2));
 }
@@ -315,8 +316,7 @@ fn overwritten_content_and_the_redo_future_remain_reachable_across_sweeps() {
     let (home, owner) = editor_home();
     let vault = vault_with(&owner, upload(&owner, b"old"));
     attach(&owner, vault, upload(&owner, b"new"), Run::Fresh)
-        .unwrap()
-        .executed()
+        .and_then(Acted::executed)
         .unwrap();
     assert_eq!(sweep(&home).objects_removed, 0);
     owner.history().undo().unwrap();

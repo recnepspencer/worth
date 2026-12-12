@@ -203,7 +203,7 @@ Undo cannot restore the deleted records.
 |---|---|---|
 | Writes | `worth-query-host/src/home/mod.rs::Core::open_tx` | `worth-relational` `Tx`, the commit fence and seal. |
 | Ordered field edits | `worth-query-host/src/write/ordered.rs::Draft::edit_ordered` | `Tx::edit_fields` gives `Work::speculate_ordered_waves` immutable draft prefixes. Only accepted field reads join the attempt. Serial `FieldWrites` reports the changed cells and rolls back with the host field log on failure. |
-| Uploads and reads | `worth-query-host/src/session/blobs.rs::SessionBlobs` | Relational `BlobUpload` and a store reader opened through a disclosed field. |
+| Uploads and reads | `worth-query-host/src/session/blobs.rs` | `SessionBlobs` stages relational `BlobUpload`s and opens the current head through `PinnedSnapshot::open_blob`, which selects the disclosed field and acquires the store reader. |
 | Attachments | `worth-query-host/src/write/rows.rs::Draft::attach_blob` | `Tx::bind_blob`, normal typed writes, then the commit seal and fence. |
 | Blob GC | `worth-query-host/src/home/storage.rs::HomeStorage::reclaim_within_budget` | Relational `Home::reclaim_blobs` supplies the roots to the store. |
 | Reads | `worth-query-host/src/session/mod.rs::Session::pin` | `ReadView` through `Core::open_view`. |
