@@ -63,6 +63,7 @@ pub(crate) fn report(
     outcome: ReconcileOutcome,
 ) -> Result<Inbound<EffectRecord>, Error> {
     use EffectState as S;
+    record.require_dispatchable()?;
     let standing = match record.state {
         S::Pending => Standing::Pending,
         S::InFlight { .. } | S::Accepted => Standing::Sent,

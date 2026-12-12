@@ -21,6 +21,12 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("fork: duplicate overlay", "Environment.lean",
+     "[s.head, s.basis, s.overlay]\n\ndef fork", "[s.head, s.basis, s.overlay, s.overlay]\n\ndef fork"),
+    ("fork: forget prior exclusion", "Environment.lean",
+     "if keep then cut else now", "if keep then 0 else now"),
+    ("fork: ignore new exclusion", "Environment.lean",
+     "if keep then cut else now", "if keep then cut else cut"),
     ("floor: destination only", "GroupFloor.lean",
      "old.filter (matchesRow o b) ≠ [] ∨ fresh.filter", "fresh.filter"),
     ("floor: add parent totals", "GroupFloor.lean",

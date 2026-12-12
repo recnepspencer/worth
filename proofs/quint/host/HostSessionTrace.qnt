@@ -40,6 +40,7 @@ module HostSessionTrace {
     else if (o.op == "close") Model::closeWatch(w)
     else if (o.op == "run") Model::keyed(w, o.who, o.a, o.b, o.c)
     else if (o.op == "retire") Model::retire(w, o.a)
+    else if (o.op == "held") Model::heldIntent(w)
     else if (o.op == "claim") Model::claim(w, o.a)
     else if (o.op == "settle") Model::settle(w, o.a, o.b)
     else if (o.op == "reconcile") Model::reconcile(w, o.a, o.b)

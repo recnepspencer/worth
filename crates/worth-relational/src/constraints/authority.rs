@@ -258,6 +258,25 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
         row.get(index).cloned()
     }
 
+    fn grants_for(
+        &self,
+        target: GrantTarget,
+        subjects: &BTreeSet<EntityId>,
+        grants: &mut Vec<Grant>,
+    ) {
+        if let GrantTarget::Branch(branch) = target
+            && let Some(home) = self.home.indexed()
+        {
+            self.noted(home.branch_grants(branch, Some(subjects), |_, row| {
+                if let Some(grant) = self.noted(decode_grant(target, row.cell()).map(Some)) {
+                    grants.push(grant);
+                }
+            }));
+        } else {
+            self.grants_on(target, grants);
+        }
+    }
+
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>) {
         let mut undecodable = Ok(());
         self.noted(

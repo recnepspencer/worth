@@ -273,7 +273,9 @@ impl<'a> Access<'a> {
     /// through the caller's reusable `grants` buffer.
     pub(super) fn target_tally(&self, target: GrantTarget, grants: &mut Vec<Grant>) -> Tally {
         grants.clear();
-        self.authorizer.facts().grants_on(target, grants);
+        self.authorizer
+            .facts()
+            .grants_for(target, &self.subjects, grants);
         let at = self.audience.at();
         let purpose = self.audience.purpose();
         grants

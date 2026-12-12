@@ -50,3 +50,23 @@ pub(crate) fn apply(
     splice(&mut next, &mut staged, at)?;
     Ok(next)
 }
+
+/// The branch rows whose fields differ between two heads, found by
+/// diffing their row trees: a row restamped with its fields unchanged is
+/// no change.
+pub(super) fn diff_rows(before: &RowSpace, after: &RowSpace) -> Result<Vec<RowChange>, Error> {
+    Ok(before
+        .diff(after)?
+        .0
+        .into_iter()
+        .filter(|row| {
+            row.before.as_ref().map(|row| row.cell()) != row.after.as_ref().map(|row| row.cell())
+        })
+        .map(|row| RowChange {
+            key: row.key,
+            after: row.after.map(|row| row.cell().clone()),
+            before: row.before,
+            phase: crate::rows::AUTHORED,
+        })
+        .collect())
+}

@@ -204,6 +204,15 @@ impl AuthorityLanes {
                 }
             })?;
         }
+        for branch in home.grant_branches() {
+            home.branch_grants(branch, None, |id, row| {
+                let key =
+                    super::grant_rows::grant_key(worth_authz::GrantTarget::Branch(branch), id);
+                if failed.is_none() {
+                    failed = lanes.place(key, Some((row.cell(), row.stamp()))).err();
+                }
+            })?;
+        }
         if let Some(error) = failed {
             return Err(error);
         }

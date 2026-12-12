@@ -118,7 +118,7 @@ impl Home {
         let pass = admit::<ResumeProbeOp>(&self.shared.admission)?;
         self.publish_home(&pass, LaneSet::none(), |root| {
             let mut row = record(root, id)?;
-            if !row.dispatchable
+            if !row.is_dispatchable()
                 || row.claims != expected_generation
                 || row.progress.disposition != crate::EffectDisposition::ProbeExhausted
                 || row.state != EffectState::Uncertain
@@ -181,6 +181,7 @@ impl Home {
     pub fn effect_pin(&self, id: u64, key: &crate::IdempotencyKey) -> Result<EffectPin, Error> {
         let root = self.root()?;
         let row = record(&root, id)?;
+        row.require_dispatchable()?;
         let pin = EffectPin::new(root.home, &row);
         if pin.key != *key {
             return Err(Error::EffectPinMismatch { effect: id });

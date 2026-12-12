@@ -30,7 +30,6 @@ fn policy() -> BranchPolicyDecl {
 /// holding no domain ability on it.
 fn merger(home: &Home) {
     grant(home, ALICE, MERGER, GrantTarget::Branch(MAIN));
-    grant(home, ALICE, &[Ability::Enter], GrantTarget::Branch(FEATURE));
     grant(home, ALICE, ROWS, GrantTarget::Scope(SCOPE));
 }
 

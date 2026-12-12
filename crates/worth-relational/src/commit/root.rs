@@ -74,6 +74,7 @@ impl DbRoot {
         })?;
         let main = BranchRef {
             id: MAIN,
+            execution: crate::git::Execution::Live,
             incarnation: HomeIncarnation::new(0),
             movement_generation: 0,
             head: root,
@@ -89,7 +90,7 @@ impl DbRoot {
         };
         Ok(Self {
             home,
-            home_rows: RowSpace::new(pages),
+            home_rows: RowSpace::home(pages, MAIN),
             membership: MembershipClosure::default(),
             authority: AuthorityLanes::default(),
             branches: BTreeMap::from([(MAIN, main)]),

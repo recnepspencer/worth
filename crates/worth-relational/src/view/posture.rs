@@ -112,7 +112,12 @@ fn authority(
         .fixed(&root.home.to_bytes())
         .fixed(&principal.to_le_bytes());
     if named {
-        hash = hash.fixed(&branch.get().to_le_bytes());
+        let (source, captured) = root.home_rows.grant_origin(branch)?;
+        hash = hash
+            .fixed(&branch.get().to_le_bytes())
+            .fixed(&source.get().to_le_bytes())
+            .fixed(&captured.epoch().get().to_le_bytes())
+            .fixed(&captured.seq().get().to_le_bytes());
     }
     hash = hash.fixed(&protection.to_le_bytes());
     hash = match audience.purpose() {

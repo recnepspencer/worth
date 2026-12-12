@@ -61,13 +61,21 @@ fn write(
 }
 
 /// The clerk's observations of a relabel on a fork, merged into main,
-/// which also writes `hidden` (never a clear).
+/// with an inherited PIN or a newly written number.
 fn observed(hidden: Hidden) -> Observed {
     let home = home();
     let teller = member(&home, "teller", TELLER);
     let clerk = member(&home, "clerk", CLERK);
     let north: EntityRef<Account> =
         open_account(&teller, NORTH, open_hub(&teller), "north").account;
+    act::<Teller, _>(&teller, |w| {
+        w.set(north, Account::LABEL, text("before"))?;
+        if matches!(hidden, Hidden::Pin) {
+            write(w, north, hidden)?;
+        }
+        Ok(())
+    })
+    .unwrap();
     let mut stream = clerk.changes().unwrap();
     stream.poll().unwrap();
     let from = clerk.pin().unwrap().commit();
@@ -75,7 +83,11 @@ fn observed(hidden: Hidden) -> Observed {
     teller.branches().switch(fork).unwrap();
     act::<Teller, _>(&teller, |w| {
         w.set(north, Account::LABEL, text("renamed"))?;
-        write(w, north, hidden)
+        if matches!(hidden, Hidden::Pin) {
+            Ok(())
+        } else {
+            write(w, north, hidden)
+        }
     })
     .unwrap();
     teller.branches().switch(MAIN).unwrap();
@@ -117,8 +129,18 @@ fn a_clerk_cannot_tell_a_first_written_number_from_none() {
 }
 
 #[test]
-fn a_clerk_cannot_tell_a_first_sealed_pin_from_none() {
+fn a_clerk_cannot_observe_an_inherited_pin() {
     assert_eq!(observed(Hidden::Pin), observed(Hidden::Nothing));
+}
+
+#[test]
+fn a_preview_cannot_seal_a_pin() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
+    let branch = home.fork_environment(&teller, "preview").unwrap();
+    teller.branches().switch(branch).unwrap();
+    assert!(act::<Teller, _>(&teller, |w| write(w, north, Hidden::Pin)).is_err());
 }
 
 /// A change stream and the count of its wakes.

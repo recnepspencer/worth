@@ -205,10 +205,9 @@ impl WatchIndex {
                     }
                 }
                 Step::Graph(_) | Step::Derived(..) => {}
-                Step::Ref(_, None)
-                | Step::DropPlane(_)
-                | Step::NextBranch(_)
-                | Step::Incarnation(_) => return None,
+                Step::Ref(_, None) | Step::DropPlane(_) | Step::Fork(..) | Step::Incarnation(_) => {
+                    return None
+                }
             }
         }
         // Forks copy grant IDs. A changed row always affects its own lane,

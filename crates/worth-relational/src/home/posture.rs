@@ -224,6 +224,10 @@ impl PostureWakes {
 /// Whether `staged` writes an authorization home row, drops a branch's
 /// plane, or changes a branch's sharing.
 fn moves_authority(staged: &Staged, before: &DbRoot) -> bool {
+    // A new plane cannot change the authority of an existing reader.
+    if staged.steps.iter().any(|s| matches!(s, Step::Fork(..))) {
+        return false;
+    }
     let decides =
         |key| ClusterSpec::of(key).is_ok_and(|spec| spec.disclosure == DisclosureInput::Decides);
     staged.steps.iter().any(|step| match step {
@@ -236,7 +240,7 @@ fn moves_authority(staged: &Staged, before: &DbRoot) -> bool {
         Step::Ref(_, None)
         | Step::Graph(_)
         | Step::Derived(..)
-        | Step::NextBranch(_)
+        | Step::Fork(..)
         | Step::Incarnation(_) => false,
     })
 }

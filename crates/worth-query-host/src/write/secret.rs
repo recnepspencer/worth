@@ -74,6 +74,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<E>,
         A: WritesField<E, I>,
     {
+        self.core.require_live(self.tx.branch())?;
         let binding = secret_binding(self.core, id, field.index(), kms)?;
         let envelope = seal_secret(keys, binding, &SecretInput::new(value)?)?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
@@ -95,6 +96,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<E>,
         A: WritesField<E, I>,
     {
+        self.core.require_live(self.tx.branch())?;
         let binding = secret_binding(self.core, id, field.index(), kms)?;
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;

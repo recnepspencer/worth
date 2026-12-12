@@ -58,7 +58,7 @@ pub(crate) enum Step {
     Graph(Node),
     Ref(BranchId, Option<BranchRef>),
     Derived(BranchId, Option<BranchDerived>),
-    NextBranch(u64),
+    Fork(BranchId, BranchId, (u64, u64)),
     Incarnation(HomeIncarnation),
 }
 
@@ -84,8 +84,8 @@ impl Staged {
             Step::Home {
                 writes, effects, ..
             } => !writes.is_empty() || !effects.is_empty(),
-            Step::DropPlane(_) | Step::Incarnation(_) => true,
-            Step::Graph(_) | Step::Ref(..) | Step::Derived(..) | Step::NextBranch(_) => false,
+            Step::DropPlane(_) | Step::Incarnation(_) | Step::Fork(..) => true,
+            Step::Graph(_) | Step::Ref(..) | Step::Derived(..) => false,
         })
     }
 
@@ -93,7 +93,7 @@ impl Staged {
     /// id: a delta decided before it may have read a stale branch set.
     pub(crate) fn moves_branch_set(&self) -> bool {
         self.steps.iter().any(|step| match step {
-            Step::Ref(_, None) | Step::NextBranch(_) => true,
+            Step::Ref(_, None) | Step::Fork(..) => true,
             Step::Home { .. }
             | Step::DropPlane(_)
             | Step::Graph(_)
@@ -107,6 +107,11 @@ impl Staged {
     /// removes one, or writes a home grant, so the fleet's reconciliation
     /// may have changed.
     pub(crate) fn moves_reconciliation(&self, before: &DbRoot) -> bool {
+        // A new branch inherits its source's reconciliation stamp. It
+        // cannot change whether every branch is reconciled.
+        if self.steps.iter().any(|s| matches!(s, Step::Fork(..))) {
+            return false;
+        }
         self.steps.iter().any(|step| match step {
             Step::Ref(branch, after) => {
                 before.branches.get(branch).map(|found| found.reconciled)
@@ -119,7 +124,7 @@ impl Staged {
             Step::DropPlane(_)
             | Step::Graph(_)
             | Step::Derived(..)
-            | Step::NextBranch(_)
+            | Step::Fork(..)
             | Step::Incarnation(_) => false,
         })
     }
@@ -136,7 +141,7 @@ fn effect_ids(staged: &Staged, at: LogPosition) -> Vec<u64> {
             | Step::Graph(_)
             | Step::Ref(..)
             | Step::Derived(..)
-            | Step::NextBranch(_)
+            | Step::Fork(..)
             | Step::Incarnation(_) => 0,
         })
         .sum::<usize>();
@@ -179,7 +184,8 @@ pub(crate) fn resplice(
                 origin,
             } => ids = apply_home(root, writes, effects, *origin, at)?,
             Step::DropPlane(branch) => {
-                let plane = drop_plane(&root.home_rows, *branch)?;
+                let mut plane = drop_plane(&root.home_rows, *branch)?;
+                crate::effects::dispose(&root.home_rows, *branch, &mut plane)?;
                 apply_home(root, &plane, &[], (*branch, 0), at)?;
             }
             Step::Graph(Node::Built(node)) => {
@@ -193,9 +199,16 @@ pub(crate) fn resplice(
             }
             Step::Ref(branch, None) => {
                 root.branches.remove(branch);
+                root.home_rows.drop_grants(*branch);
+                root.authority = Default::default();
             }
             Step::Derived(branch, entry) => root.derived.put(*branch, entry.clone()),
-            Step::NextBranch(next) => root.next_branch = root.next_branch.max(*next),
+            Step::Fork(from, branch, ceiling) => {
+                root.next_branch = root.next_branch.max(branch.get() + 1);
+                root.home_rows
+                    .fork_grants(*from, *branch, *ceiling, at.stamp)?;
+                root.authority = Default::default();
+            }
             Step::Incarnation(incarnation) => root.incarnation = *incarnation,
         }
     }
@@ -252,7 +265,8 @@ fn apply_home(
                 false => EffectState::Pending,
             },
             claims: 0,
-            dispatchable: intent.destination != AUDIT_DESTINATION,
+            dispatchable: root.reference(origin.0)?.is_live()
+                && intent.destination != AUDIT_DESTINATION,
         };
         changes.push(RowChange {
             key: effect_key(*id),

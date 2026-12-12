@@ -183,7 +183,7 @@ fn branch_grants_select_one_branch_and_status_selects_every_watch_of_the_reader(
         }
     };
     let before = home.live_posture_checks().unwrap();
-    home.act(fork, |tx| tx.grant(&grant)).unwrap();
+    home.act(MAIN, |tx| tx.grant(&grant)).unwrap();
     assert_eq!(home.live_posture_checks().unwrap() - before, 2);
     check([0, 0, 1, 1, 0]);
     home.act(MAIN, |tx| tx.set_principal(reader, true)).unwrap();
@@ -241,7 +241,7 @@ fn revoking_a_fork_copy_only_rechecks_its_branch_until_the_last_holder_leaves() 
             *prior = now;
         }
     };
-    home.act(fork, |tx| tx.revoke(GrantTarget::Branch(fork), parent.id()))
+    home.act(MAIN, |tx| tx.revoke(GrantTarget::Branch(fork), parent.id()))
         .unwrap();
     compare(1);
     // The fork still references the parent even without a local copy.

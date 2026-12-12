@@ -121,10 +121,14 @@ fn a_fast_forward_onto_a_head_a_gate_refuses_does_not_move_the_ref() {
         &[Ability::Read, Ability::Write],
         GrantTarget::Scope(SCOPE),
     );
-    // Granted before the fork exists, so `MAIN` does not move after it.
     let next = BranchId::new(1);
-    grant(&home, ALICE, &[Ability::Enter], GrantTarget::Branch(next));
     let feature = fork(&home);
+    grant(
+        &home,
+        ALICE,
+        &[Ability::Enter],
+        GrantTarget::Branch(feature),
+    );
     assert_eq!(feature, next);
     home.act(feature, |tx| item(tx, "bad", 1)).unwrap();
     govern(&home, MAIN);

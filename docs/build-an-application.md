@@ -420,7 +420,7 @@ check the current holder, generation, term and release flag and compare
 
 **Self-service governance.** `session.governance()` changes grants and
 memberships on the session principal's own authority, each change one
-home transaction on `MAIN`, wherever the session stands, judged as it
+home transaction requiring a session on `MAIN`, judged as it
 begins and again as it commits. Grants and memberships reach every branch,
 so a row's `Protect` counts only as `MAIN`'s head holds it, for a
 principal that may enter `MAIN`; a fork's own edges or placements never
@@ -1798,8 +1798,17 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   call `home.environment_fork(media, config)?` with fresh media, a
   different Home id and the same program transition policy. A media
   fork starts inert. Enabling it can release only its own new effects.
+- **Same-Home previews.** `home.fork_environment(&session, "rollout")?`
+  captures the current head and returns a new branch ID. Switch with
+  `session.branches().switch(id)?` and inspect `session.branches().effect_posture()?`.
+  After a lost reply, check `session.branches().lookup("rollout")?` before
+  retrying. Every non-genesis branch is permanently inert. A durable preview
+  may enqueue held effects, but cannot dispatch, reveal secrets, change
+  schedules or write shared application records or governance. Use domain
+  actions and synthetic inputs to rehearse a change. Shared Home data
+  remains visible under the current disclosure policy.
 - **Schedules.** `draft.schedule::<A>(name, Temporal::..)` defines a
-  schedule on the branch. `HomeBuilder::on_schedule::<A>(..)` registers what
+  schedule on `MAIN`. Other branches never fire schedules. `HomeBuilder::on_schedule::<A>(..)` registers what
   it does. `home.tick_schedules(branch)` fires everything due by the home's
   clock, each firing as its own commit made as the defining principal, and
   `home.next_wake(branch)` says when to tick next. Nothing in the core

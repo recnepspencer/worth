@@ -93,6 +93,13 @@ pub(crate) fn seal(
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     let (settled, checked) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
     let (writes, home) = checked.into_writes();
+    if !tx.reference.is_live()
+        && home
+            .iter()
+            .any(|w| !super::tx_home::local_write(w.key, tx.branch))
+    {
+        return Err(Error::EffectPosture { branch: tx.branch });
+    }
     tx.retain_references(blobs, &writes, &home)?;
     let (state, report, settled, materialized) = match settled {
         Some(result) => (
@@ -104,7 +111,10 @@ pub(crate) fn seal(
         None => (None, DerivedReport::default(), BTreeSet::new(), None),
     };
     let effects = std::mem::take(&mut tx.effects);
-    let commits = !writes.is_empty()
+    // A preview intent must keep its branch even when there are no
+    // domain writes. A Home-only delta has no branch provenance.
+    let commits = (!tx.reference.is_live() && !effects.is_empty())
+        || !writes.is_empty()
         || tx.reconciles
         || tx.audits
         || !tx.governed.approvers.is_empty()

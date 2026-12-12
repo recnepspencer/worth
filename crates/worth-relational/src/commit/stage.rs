@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use worth_id::{BranchId, CommitId, HomeIncarnation, SchemaAspectId};
 
-use super::apply::changes_of;
+use super::apply::{changes_of, diff_rows};
 use super::feed::feed_indexes;
 use super::record::{Advance, CommitRecord, Move, RootDelta};
 use super::root::{DbRoot, MAIN};
@@ -82,6 +82,9 @@ pub(crate) fn stage(
             });
             staged.steps.push(Step::Ref(*branch, Some(moved)));
             staged.changes = before.move_changes(&after.snapshot.rows)?;
+            if matches!(movement, Move::FastForward { .. }) {
+                super::stages::check_preview_changes(*branch, &staged.changes)?;
+            }
             if moved.head != reference.head {
                 let mut scratch = base.derived.only(*branch);
                 match after.snapshot.derived.as_ref() {
@@ -113,8 +116,13 @@ pub(crate) fn stage(
             from,
             durability,
             gesture_of,
+            live,
+            ceiling,
             home,
         } => {
+            if branch.get() != base.next_branch || *live || branch.get() == u64::MAX {
+                return Err(Error::Corrupt("invalid fork identity or class"));
+            }
             let source = *base.reference(*from)?;
             staged.steps.push(Step::Home {
                 writes: home.clone(),
@@ -125,6 +133,7 @@ pub(crate) fn stage(
                 *branch,
                 Some(BranchRef {
                     id: *branch,
+                    execution: crate::git::Execution::checked(*branch, *live)?,
                     incarnation: base.incarnation,
                     movement_generation: 0,
                     head: source.head,
@@ -148,7 +157,7 @@ pub(crate) fn stage(
                 staged.steps.push(Step::Ref(*parent, Some(opened)));
                 staged.footprint.push(*parent);
             }
-            staged.steps.push(Step::NextBranch(branch.get() + 1));
+            staged.steps.push(Step::Fork(*from, *branch, *ceiling));
             if let Some(entry) = base.derived.entry(*from) {
                 staged
                     .steps
@@ -239,12 +248,25 @@ fn stage_commit(
     staged: &mut Staged,
 ) -> Result<(), Error> {
     let reference = *base.reference(commit.branch)?;
+    if !reference.is_live()
+        && commit
+            .home
+            .iter()
+            .any(|w| !super::tx_home::local_write(w.key, commit.branch))
+    {
+        return Err(Error::EffectPosture {
+            branch: commit.branch,
+        });
+    }
     let clock = base.next_clock(&reference, commit.merge_source)?;
     let head = base.graph.get(reference.head)?;
     let mut parents = vec![reference.head];
     parents.extend(commit.merge_source);
     let id = commit_id(&parents, clock, encode_column(commit)?.as_bytes());
     let changes = changes_of(&head.snapshot.rows, &commit.writes)?;
+    if !reference.is_live() || source.is_some() {
+        super::stages::check_preview_changes(commit.branch, &changes)?;
+    }
     let mut snapshot = match sealed {
         Some(snapshot) => snapshot,
         None => {

@@ -73,8 +73,8 @@ pub(crate) enum RootDelta {
         from: BranchId,
         durability: DurabilityPolicy,
         gesture_of: Option<BranchId>,
-        /// The fork's security plane: its source's branch grants, clamped,
-        /// and its protection.
+        live: bool,
+        ceiling: (u64, u64),
         home: Vec<LoggedWrite>,
     },
     Delete {
@@ -227,33 +227,8 @@ impl WorthBinaryValue for CommitRecord {
     }
 }
 
-/// One root delta with its authority clock reading in Unix micros.
-pub(crate) struct LoggedDelta {
-    pub(crate) clock: i64,
-    pub(crate) delta: RootDelta,
-}
-
-impl WorthBinaryValue for LoggedDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.logged_delta", 1)
-        .field("clock", i64::FINGERPRINT)
-        .field("delta", RootDelta::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = 8 + RootDelta::MIN_WIRE_BYTES;
-
-    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
-        out.write(&self.clock)?;
-        out.write(&self.delta)
-    }
-
-    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        Ok(Self {
-            clock: input.read()?,
-            delta: input.read()?,
-        })
-    }
-}
-
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 12)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 13)
         .field("bootstrap", Option::<Genesis>::FINGERPRINT)
         .field("declarations", DeclarationBinding::FINGERPRINT)
         .field("commit", CommitRecord::FINGERPRINT);
@@ -308,12 +283,16 @@ impl WorthBinaryValue for RootDelta {
                 from,
                 durability,
                 gesture_of,
+                live,
+                ceiling,
                 home,
             } => {
                 out.write_tag_u8(2);
                 put_branch(out, *branch)?;
                 put_branch(out, *from)?;
                 out.write(&(*durability == DurabilityPolicy::PowerLossDurable))?;
+                out.write(live)?;
+                out.write(ceiling)?;
                 out.write(&gesture_of.map(|parent| parent.get()))?;
                 out.write(home)
             }
@@ -333,6 +312,7 @@ impl WorthBinaryValue for RootDelta {
                 bootstrap,
             } => {
                 out.write_tag_u8(5);
+                out.write(&true)?;
                 out.write(number)?;
                 out.write(declarations)?;
                 out.write(bootstrap)
@@ -378,6 +358,8 @@ impl WorthBinaryValue for RootDelta {
                 } else {
                     DurabilityPolicy::MemoryOnly
                 },
+                live: input.read()?,
+                ceiling: input.read()?,
                 gesture_of: input.read::<Option<u64>>()?.map(BranchId::new),
                 home: input.read()?,
             },
@@ -390,7 +372,11 @@ impl WorthBinaryValue for RootDelta {
                 effects: get_effects(input)?,
             },
             5 => Self::Incarnation {
-                number: input.read()?,
+                number: if input.read::<bool>()? {
+                    input.read()?
+                } else {
+                    return Err(bad("genesis class"));
+                },
                 declarations: input.read()?,
                 bootstrap: input.read()?,
             },

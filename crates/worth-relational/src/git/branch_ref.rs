@@ -58,10 +58,27 @@ impl ExpectedHeadToken {
     }
 }
 
+/// Fixed at creation. Only genesis is live.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Execution {
+    Live,
+    Inert,
+}
+
+impl Execution {
+    pub(crate) fn checked(id: BranchId, live: bool) -> Result<Self, crate::Error> {
+        if live != (id.get() == 0) {
+            return Err(crate::Error::Corrupt("branch execution class"));
+        }
+        Ok(if live { Self::Live } else { Self::Inert })
+    }
+}
+
 /// One branch's reference.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BranchRef {
     pub(crate) id: BranchId,
+    pub(crate) execution: Execution,
     pub(crate) incarnation: HomeIncarnation,
     pub(crate) movement_generation: u64,
     pub(crate) head: CommitId,
@@ -84,6 +101,11 @@ pub struct BranchRef {
 }
 
 impl BranchRef {
+    /// Only the production reference can execute external work.
+    pub fn is_live(&self) -> bool {
+        self.execution == Execution::Live
+    }
+
     pub fn id(&self) -> BranchId {
         self.id
     }

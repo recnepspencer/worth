@@ -198,6 +198,19 @@ impl Script {
                 self.watch.take().unwrap().close();
                 ("ok", 0, 0)
             }
+            "held" => {
+                let branch = self.home.fork_environment(editor, "rollout").unwrap();
+                editor.branches().switch(branch).unwrap();
+                let sent = editor
+                    .act::<Notify, _>(Run::Fresh, self.rows[0].id(), None, |w| {
+                        w.send_effect(intent(900))
+                    })
+                    .and_then(Acted::executed)
+                    .unwrap();
+                self.effects.extend(sent.1.effects());
+                editor.branches().switch(MAIN).unwrap();
+                ("ok", 0, 0)
+            }
             "run" => self.run(op.who, (a, b, c)),
             "retire" => {
                 let older = Duration::from_micros(u64::try_from(a * TICK_MICROS).unwrap());
@@ -335,10 +348,17 @@ impl Script {
     fn define(&mut self, who: i64, slot: i64) -> Answer {
         let subject = self.rows[0].id();
         let session = self.session(who);
-        match slot {
+        let result = match slot {
             1 => schedule::<Notify>(session, subject, b"page"),
             _ => schedule::<File>(session, subject, b"daily"),
+        };
+        if slot == 2 {
+            assert!(
+                matches!(result,Err(Error::Relational(e)) if matches!(*e,worth_relational::Error::EffectPosture { .. }))
+            );
+            return ("denied", 0, 0);
         }
+        result.unwrap();
         ("ok", 0, 0)
     }
 
@@ -363,7 +383,11 @@ impl Script {
     }
 }
 
-fn schedule<A: WorthAction>(session: &Session<Ops>, subject: EntityId, name: &[u8])
+fn schedule<A: WorthAction>(
+    session: &Session<Ops>,
+    subject: EntityId,
+    name: &[u8],
+) -> Result<(), Error>
 where
     Ops: worth_query_decl::Declares<A>,
 {
@@ -372,7 +396,7 @@ where
             w.schedule::<A>(name, every_second())
         })
         .and_then(Acted::executed)
-        .unwrap();
+        .map(drop)
 }
 
 #[test]

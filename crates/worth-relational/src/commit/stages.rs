@@ -35,6 +35,24 @@ pub enum CommitStage {
 /// effects are declared once it is adopted. Only an auditing operation
 /// may record to the audit destination.
 pub(super) fn check_effect_posture(tx: &Tx) -> Result<(), Error> {
+    if !tx.reference.is_live() {
+        // The keyed owner hashes the branch into the receipt key. Review
+        // and lifecycle writes go through their own movement doors.
+        use crate::rows::SystemCluster;
+        if tx
+            .home
+            .written()
+            .iter()
+            .any(|k| !super::tx_home::local_write(*k, tx.branch))
+            || tx
+                .rows
+                .written()
+                .iter()
+                .any(|k| k.cluster() == SystemCluster::Schedules.id())
+        {
+            return Err(Error::EffectPosture { branch: tx.branch });
+        }
+    }
     if tx.effects.is_empty() {
         return Ok(());
     }
@@ -83,4 +101,31 @@ pub(super) fn discover_affected_scopes(tx: &mut Tx) -> Result<BTreeSet<ScopeKey>
         }
     }
     Ok(scopes.difference(&opened).copied().collect())
+}
+
+/// A preview cannot author or transfer timers or sealed credentials.
+/// Compare only the secret positions so edits to ordinary fields still work.
+pub(super) fn check_preview_changes(
+    branch: worth_id::BranchId,
+    changes: &[crate::rows::RowChange],
+) -> Result<(), Error> {
+    use worth_value::Value;
+    for change in changes {
+        let before = change
+            .before
+            .as_ref()
+            .map_or(&[][..], |a| a.cell().as_ref());
+        let after = change.after.as_deref().unwrap_or_default();
+        let secret = |(_, v): &(usize, &Value)| matches!(v, Value::Secret(_));
+        if change.key.cluster() == crate::rows::SystemCluster::Schedules.id()
+            || !before
+                .iter()
+                .enumerate()
+                .filter(secret)
+                .eq(after.iter().enumerate().filter(secret))
+        {
+            return Err(Error::EffectPosture { branch });
+        }
+    }
+    Ok(())
 }

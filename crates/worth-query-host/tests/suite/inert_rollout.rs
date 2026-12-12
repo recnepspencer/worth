@@ -1,0 +1,166 @@
+//! Same-home previews bind one source and never acquire live authority.
+mod scale;
+use super::branch_lifecycle_rights::insert;
+use super::effects_and_schedules::{intent, ops, ticket, Notify};
+use super::fixture::{clock, config, open_on, principal, OWNER};
+use worth_query_host::{
+    Ability, Acted, EffectPosture, EffectState, Grant, GrantTarget, RamDisk, RamMedia, Rights, Run,
+    MAIN,
+};
+
+#[test]
+fn name_head_and_class_survive_replay_and_cold_checkpoint() {
+    let disk = RamDisk::new();
+    let reopen = || open_on(RamMedia::new(&disk), config());
+    let home = reopen();
+    let owner = principal(&home, "owner", OWNER);
+    let session = home.session(owner).unwrap();
+    let other = super::fixture::ram_home();
+    assert!(other.fork_environment(&session, "wrong").is_err());
+    let before = session.expected_head().unwrap().head();
+    let branch = home.fork_environment(&session, "preview").unwrap();
+    assert!(home.fork_environment(&session, "preview").is_err());
+    insert(&session, "production").unwrap();
+    session.branches().switch(branch).unwrap();
+    assert_eq!(session.expected_head().unwrap().head(), before);
+    insert(&session, "preview").unwrap();
+    let head = session.expected_head().unwrap().head();
+    let nested = home.fork_environment(&session, "nested").unwrap();
+    assert_eq!(nested.get(), branch.get() + 1);
+    assert!(session
+        .governance()
+        .revoke(
+            GrantTarget::Branch(MAIN),
+            home.governance().grant_id(b"owner@main")
+        )
+        .is_err());
+    drop(session);
+    drop(home);
+    for _ in 0..2 {
+        let home = reopen();
+        let session = home.session(owner).unwrap();
+        let branches = session.branches();
+        assert_eq!(branches.effect_posture().unwrap(), EffectPosture::Live);
+        assert_eq!(branches.lookup("nested").unwrap(), nested);
+        branches.switch(nested).unwrap();
+        assert_eq!(session.expected_head().unwrap().head(), head);
+        assert_eq!(branches.effect_posture().unwrap(), EffectPosture::Inert);
+        home.checkpoint().unwrap();
+    }
+}
+
+#[test]
+fn effect_only_preview_and_parent_claim_have_disjoint_custody() {
+    let clock = clock();
+    let (home, session, actor) = ops(&clock);
+    let row = ticket(&session);
+    let target = GrantTarget::Branch(MAIN);
+    let governance = home.governance();
+    governance
+        .grant(&Grant::allow(
+            governance.grant_id(b"delete"),
+            actor,
+            Rights::of(&[Ability::Delete]),
+            target,
+        ))
+        .unwrap();
+    let send = || {
+        session
+            .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(9)))
+            .and_then(Acted::executed)
+            .unwrap()
+            .1
+            .effects()[0]
+    };
+    let ledger = home.effects();
+    let parent = send();
+    let claim = ledger.claim_effect(parent).unwrap();
+    let before = ledger.effect(parent).unwrap();
+    let branch = home.fork_environment(&session, "preview").unwrap();
+    session.branches().switch(branch).unwrap();
+    let preview = send();
+    assert_eq!(ledger.effect(preview).unwrap().origin(), branch);
+    ledger.set_effect_posture(EffectPosture::Live).unwrap();
+    assert!(!ledger.effect(preview).unwrap().is_dispatchable());
+    assert!(ledger.due_effects(8).unwrap().is_empty());
+    assert!(ledger.claim_effect(preview).is_err());
+    assert!(ledger
+        .reconcile_effect(preview, worth_query_host::ReconcileOutcome::Confirmed)
+        .is_err());
+    session.branches().switch(MAIN).unwrap();
+    session.branches().delete("preview").unwrap();
+    assert_eq!(
+        ledger.effect(preview).unwrap().state(),
+        EffectState::Cancelled
+    );
+    assert_eq!(ledger.effect(parent).unwrap(), before);
+    ledger.complete_effect(claim).unwrap();
+}
+
+#[test]
+fn fresh_process_recovers_a_named_inert_head() {
+    use super::fixture::directory::{read, reopen};
+    use worth_query_host::FsMedia;
+    reopen(
+        "suite::inert_rollout::fresh_process_recovers_a_named_inert_head",
+        |path| {
+            std::fs::create_dir(path).unwrap();
+            let home = open_on(FsMedia::open(path).unwrap(), config());
+            let session = home.session(principal(&home, "owner", OWNER)).unwrap();
+            insert(&session, "retained").unwrap();
+            home.fork_environment(&session, "preview").unwrap();
+            session.expected_head().unwrap().head().to_bytes().to_vec()
+        },
+        |path, input| {
+            let home = open_on(FsMedia::open(path).unwrap(), config());
+            let session = home
+                .session(home.governance().find_principal(b"owner").unwrap().0)
+                .unwrap();
+            let branches = session.branches();
+            branches
+                .switch(branches.lookup("preview").unwrap())
+                .unwrap();
+            assert_eq!(branches.effect_posture().unwrap(), EffectPosture::Inert);
+            assert_eq!(
+                session.expected_head().unwrap().head().to_bytes(),
+                read(input)
+            );
+        },
+    );
+}
+
+#[test]
+fn purpose_standing_and_expiry_are_decided_at_each_fork() {
+    use worth_query_host::{PurposeId, Timestamp};
+    let time = clock();
+    let home = open_on(
+        RamMedia::new(&RamDisk::new()),
+        super::fixture::config_at(time.clone()),
+    );
+    let actor = super::fixture::entrant(&home, "planner");
+    let purpose = PurposeId::new(12);
+    let g = home.governance();
+    g.grant(
+        &Grant::allow(
+            g.grant_id(b"preview"),
+            actor,
+            Rights::of(&[Ability::Fork]),
+            GrantTarget::Branch(MAIN),
+        )
+        .for_purpose(purpose)
+        .expiring_at(Timestamp::from_unix_micros(2_000_000)),
+    )
+    .unwrap();
+    let session = home.session(actor).unwrap();
+    assert!(home.fork_environment(&session, "rollout").is_err());
+    let bound = session.with_purpose(Some(purpose));
+    let branch = home.fork_environment(&bound, "rollout").unwrap();
+    assert_eq!(branch.get(), 1);
+    bound.branches().switch(branch).unwrap();
+    g.deactivate_principal(actor).unwrap();
+    assert!(home.fork_environment(&bound, "nested").is_err());
+    g.register_principal(b"planner").unwrap();
+    home.fork_environment(&bound, "nested").unwrap();
+    time.advance(std::time::Duration::from_secs(1)).unwrap();
+    assert!(home.fork_environment(&bound, "expired").is_err());
+}

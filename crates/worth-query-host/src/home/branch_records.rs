@@ -18,7 +18,7 @@ pub(crate) struct BranchName {
 
 impl HostRecord for BranchName {
     const SPACE: &'static str = "worth.host.branch-name";
-    const INDEXED: bool = true;
+    const INDEXED: bool = false;
 
     fn key(&self) -> Vec<u8> {
         self.name.as_bytes().to_vec()
@@ -37,6 +37,42 @@ impl HostRecord for BranchName {
             }),
             _ => Err(corrupt("branch name record")),
         }
+    }
+}
+
+/// The reverse index is one entry per branch. No fork rewrites a directory.
+pub(super) struct BranchLabel(pub(super) BranchName);
+
+impl HostRecord for BranchLabel {
+    const SPACE: &'static str = "worth.host.branch-label";
+    const INDEXED: bool = false;
+    fn key(&self) -> Vec<u8> {
+        line_key(self.0.branch)
+    }
+    fn fields(&self) -> Vec<Value> {
+        vec![Value::Text(self.0.name.clone().into())]
+    }
+    fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
+        let [Value::Text(name)] = fields else {
+            return Err(corrupt("branch label"));
+        };
+        let branch = BranchId::new(u64::from_le_bytes(
+            key.try_into().map_err(|_| corrupt("branch label"))?,
+        ));
+        Ok(Self(BranchName {
+            name: name.to_string(),
+            branch,
+        }))
+    }
+}
+impl BranchName {
+    pub(crate) fn install(self, records: &mut RecordTxn<'_, '_>) -> Result<(), Error> {
+        records.put(&self)?;
+        records.put(&BranchLabel(self))
+    }
+    pub(crate) fn forget(&self, records: &mut RecordTxn<'_, '_>) -> Result<(), Error> {
+        records.remove::<Self>(self.name.as_bytes())?;
+        records.remove::<BranchLabel>(&line_key(self.branch))
     }
 }
 
@@ -165,13 +201,8 @@ impl HostRecord for Bookmark {
 /// boundary stays) and the bookmark it pins, freeing that name too.
 pub(super) fn forget_discarded(edit: &mut RecordEdit<'_>, branch: BranchId) -> Result<(), Error> {
     let mut records = RecordTxn::new(edit);
-    for key in records.keys::<BranchName>()? {
-        if records
-            .get::<BranchName>(key.as_bytes())?
-            .is_some_and(|named| named.branch == branch)
-        {
-            records.remove::<BranchName>(key.as_bytes())?;
-        }
+    if let Some(label) = records.get::<BranchLabel>(&line_key(branch))? {
+        label.0.forget(&mut records)?;
     }
     records.remove::<HistoryLine>(&line_key(branch))?;
     for key in records.keys::<Bookmark>()? {

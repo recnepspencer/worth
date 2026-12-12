@@ -27,6 +27,8 @@ pub enum ForkProtection {
     /// `protection`, whatever its source's; refused when the source forbids
     /// branching.
     Set(BranchProtection),
+    /// Durable environment bound to the reader captured at admission.
+    Environment(BranchProtection, crate::Reader),
     /// A line of the source's own history: every branch grant and the
     /// source's protection, its governing policy included, except
     /// `forbid_delete` (retention and bookmark removal must be able to
@@ -88,7 +90,7 @@ impl Home {
                 let pass = admit::<ForkHistoryLineOp>(&self.shared.admission)?;
                 self.fork_with(&pass, from, plan, note)
             }
-            ForkProtection::Inherit | ForkProtection::Set(_) => {
+            ForkProtection::Inherit | ForkProtection::Set(_) | ForkProtection::Environment(..) => {
                 let pass = admit::<ForkOp>(&self.shared.admission)?;
                 self.fork_with(&pass, from, plan, note)
             }
@@ -105,16 +107,34 @@ impl Home {
         let mut forked = None;
         self.moved_with(pass, &[from], |root| {
             pass.clear(from, root.protection(from)?)?;
-            self.require_right(root, (from, plan.by), Ability::Fork)?;
+            if let ForkProtection::Environment(_, reader) = plan.protection {
+                if plan.by != Some(reader.principal())
+                    || plan.durability != DurabilityPolicy::PowerLossDurable
+                {
+                    return Err(Error::Schema("environment fork binding").into());
+                }
+                require_branch_right(
+                    root,
+                    &self.shared.schema,
+                    Some(reader.on(from, self.now()?)),
+                    Ability::Fork,
+                )?;
+            } else {
+                self.require_right(root, (from, plan.by), Ability::Fork)?;
+            }
             let branch = BranchId::new(root.next_branch);
             let ceiling = match plan.protection {
                 ForkProtection::HistoryLine => ForkGrantCeiling::inherit_all(),
-                ForkProtection::Inherit | ForkProtection::Set(_) => plan.ceiling,
+                ForkProtection::Inherit
+                | ForkProtection::Set(_)
+                | ForkProtection::Environment(..) => plan.ceiling,
             };
-            let mut home = fork_plane(&root.home_rows, from, branch, ceiling)?;
+            let mut home = fork_plane(&root.home_rows, from, branch)?;
             let protection = match plan.protection {
                 ForkProtection::Inherit => None,
-                ForkProtection::Set(protection) => Some(protection),
+                ForkProtection::Set(protection) | ForkProtection::Environment(protection, _) => {
+                    Some(protection)
+                }
                 ForkProtection::HistoryLine => Some(
                     root.protection(from)?
                         .without(ProtectionRule::Forbid(BranchOperation::Delete)),
@@ -133,6 +153,8 @@ impl Home {
                 from,
                 durability: plan.durability,
                 gesture_of: None,
+                live: false,
+                ceiling: ceiling.masks(),
                 home: records.settled(home)?,
             })
         })?;

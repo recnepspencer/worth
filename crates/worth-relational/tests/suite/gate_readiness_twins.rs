@@ -61,12 +61,6 @@ fn readiness(shown: &str, brought: Brought) -> (Vec<(GateId, GateReadiness)>, bo
     ));
     let merger = [Ability::Enter, Ability::Commit, Ability::Merge];
     grant(&home, ALICE, &merger, GrantTarget::Branch(MAIN));
-    grant(
-        &home,
-        ALICE,
-        &[Ability::Enter],
-        GrantTarget::Branch(FEATURE),
-    );
     let rows = [Ability::Read, Ability::Write];
     grant(&home, ALICE, &rows, GrantTarget::Scope(SCOPE));
     let ((shown, hidden), _) = home

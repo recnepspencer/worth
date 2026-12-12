@@ -3,7 +3,7 @@
 //! exclusive with its `one_of` group. A home entity or a durable keyed
 //! record is written in the action's own commit, so it lands exactly when
 //! the commit does, but it never forks or rewinds: an action on a
-//! speculative branch never writes one, and writing one needs `Write` on
+//! preview branch never writes one, and writing one needs `Write` on
 //! the branch itself. A branch row whose field names a home entity keeps
 //! it alive: deleting a home entity a branch head references refuses.
 
@@ -166,6 +166,7 @@ impl<P, A> Draft<'_, P, A> {
         if self.core.speculative(self.view.branch())? {
             return Err(Error::SpeculativeEffect { action: name });
         }
+        self.core.require_live(self.view.branch())?;
         self.view.require_on_branch(Ability::Write)?;
         self.log.wrote(name);
         self.log.homes += 1;

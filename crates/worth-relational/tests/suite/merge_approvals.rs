@@ -39,12 +39,7 @@ fn world(home: &Home) {
         &[Ability::Read, Ability::Write],
         GrantTarget::Scope(SCOPE),
     );
-    grant(
-        home,
-        ALICE,
-        &[Ability::Enter, Ability::Commit],
-        GrantTarget::Branch(FEATURE),
-    );
+    assert_eq!(fork(home), FEATURE);
     for approver in [BOB, CAROL, DAVE] {
         grant(
             home,
@@ -57,7 +52,6 @@ fn world(home: &Home) {
         let source = GrantTarget::Branch(FEATURE);
         grant(home, approver, &[Ability::Enter], source);
     }
-    assert_eq!(fork(home), FEATURE);
     act_as(home, (FEATURE, ALICE), |tx| item(tx, "good", 1).map(drop)).unwrap();
     govern(home, MAIN);
 }
@@ -223,7 +217,7 @@ fn a_revoked_approver_no_longer_counts() {
 #[test]
 fn a_cherry_pick_never_launders_its_original_author_into_an_approver() {
     let home = governed();
-    let replay = BranchId::new(2);
+    let replay = fork(&home);
     grant(
         &home,
         BOB,
@@ -244,7 +238,6 @@ fn a_cherry_pick_never_launders_its_original_author_into_an_approver() {
             GrantTarget::Branch(replay),
         );
     }
-    assert_eq!(fork(&home), replay);
     let written = home.branch(FEATURE).unwrap().head();
     let by = ReplayAs {
         actor: principal(BOB),

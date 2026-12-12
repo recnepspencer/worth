@@ -19,6 +19,27 @@ use worth_id::{BranchId, HomeIncarnation};
 
 use crate::rows::{RowKey, Scope, SystemCluster};
 
+/// Retire only unsent evidence owned by the discarded reference. The
+/// ledger row and its payload stay under normal custody.
+pub(crate) fn dispose(
+    home: &crate::rows::RowSpace,
+    branch: worth_id::BranchId,
+    writes: &mut Vec<crate::rows::LoggedWrite>,
+) -> Result<(), crate::Error> {
+    home.scan_while(&ledger_range(), |key, row| {
+        let record = EffectRecord::decode(row.cell())?;
+        if record.origin == branch && record.state == EffectState::Pending {
+            writes.push(crate::rows::LoggedWrite::authored(
+                *key,
+                Some(cancel(record)?.cell()),
+            ));
+        }
+        Ok(true)
+    })?;
+    writes.sort_by_key(|w| w.key);
+    Ok(())
+}
+
 /// Every ledger row.
 pub(crate) fn ledger_range() -> std::ops::RangeInclusive<RowKey> {
     RowKey::cluster_range(Scope::Home, SystemCluster::Effects.id())

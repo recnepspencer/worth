@@ -18,6 +18,9 @@ use crate::pages::PagedTreeStore;
 use crate::Error;
 
 pub(crate) trait RowRead {
+    fn indexed(&self) -> Option<&RowSpace> {
+        None
+    }
     fn row(&self, key: &RowKey) -> Result<Option<Cell>, Error>;
     fn rows(
         &self,
@@ -27,6 +30,9 @@ pub(crate) trait RowRead {
 }
 
 impl RowRead for RowSpace {
+    fn indexed(&self) -> Option<&RowSpace> {
+        Some(self)
+    }
     fn row(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
         Ok(self.get(key)?.map(|row| row.cell().clone()))
     }
@@ -94,7 +100,9 @@ impl<'a> RowCursor<'a> {
 
     /// Adjacent output writes tend to sit together on a resident leaf.
     pub(super) fn atom(&mut self, key: &RowKey) -> Result<Option<Atom>, Error> {
-        if key.bundled() && key.item() != super::NO_ITEM {
+        if super::grants::partition(key).is_some()
+            || (key.bundled() && key.item() != super::NO_ITEM)
+        {
             return self.space.get(key);
         }
         let physical = key.physical();
@@ -118,7 +126,8 @@ impl<'a> RowCursor<'a> {
         &mut self,
         range: &RangeInclusive<RowKey>,
     ) -> Option<(RangeStamp, &[(RowKey, RowVersion)])> {
-        if range.start().bundled()
+        if super::grants::partition(range.start()).is_some()
+            || range.start().bundled()
             || range.start().scope() != range.end().scope()
             || range.start().cluster() != range.end().cluster()
             || range.is_empty()
@@ -144,6 +153,9 @@ impl<'a> RowCursor<'a> {
 }
 
 impl RowRead for RowCursor<'_> {
+    fn indexed(&self) -> Option<&RowSpace> {
+        Some(self.space)
+    }
     fn row(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
         self.space.row(key)
     }
@@ -153,7 +165,8 @@ impl RowRead for RowCursor<'_> {
         range: &RangeInclusive<RowKey>,
         each: &mut dyn FnMut(&RowKey, &Cell),
     ) -> Result<(), Error> {
-        if range.start().bundled()
+        if super::grants::partition(range.start()).is_some()
+            || range.start().bundled()
             || range.start().cluster() != range.end().cluster()
             || range.start().scope() != range.end().scope()
         {

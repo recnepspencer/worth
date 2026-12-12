@@ -13,6 +13,7 @@ mod fields;
 mod governed;
 mod group;
 mod identified;
+mod logged;
 mod observations;
 mod pins;
 mod probes;
@@ -41,12 +42,11 @@ pub(crate) use fence::admit_prepared;
 pub use fields::{FieldReader, FieldWrites};
 pub(crate) use governed::{with_bypass, ActionQuorum};
 pub(crate) use identified::follow_identified_edges;
+pub(crate) use logged::LoggedDelta;
 pub use observations::ObservationRevision;
 pub(crate) use observations::Observations;
 pub(crate) use pins::{SnapshotPin, SnapshotPins};
-pub(crate) use record::{
-    sharing_fields, sharing_of, Advance, DeclarationBinding, LoggedDelta, Move, RootDelta,
-};
+pub(crate) use record::{sharing_fields, sharing_of, Advance, DeclarationBinding, Move, RootDelta};
 pub(crate) use root::DbRoot;
 pub use root::MAIN;
 pub(crate) use seal::{seal, Advancing};

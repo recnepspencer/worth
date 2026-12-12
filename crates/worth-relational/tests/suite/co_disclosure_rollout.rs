@@ -189,7 +189,7 @@ fn a_fenced_merge_is_refused_while_a_grant_names_a_cell_and_lands_once_revoked()
             "{refused:?}"
         );
         assert_eq!(head(MAIN), before, "nothing landed");
-        home.act(source, |tx| tx.revoke(GrantTarget::Entity(cell), NAMING))
+        home.act(MAIN, |tx| tx.revoke(GrantTarget::Entity(cell), NAMING))
             .unwrap();
         home.merge_branch(MAIN, source, &options, None).unwrap();
         assert_eq!(head(MAIN) == head(source), !three_way);
@@ -203,6 +203,9 @@ fn a_grant_naming_a_cell_leaves_even_a_branch_of_no_commit_pending_until_revoked
     let written = built(|home| {
         let gone = forked(home, |tx| {
             cell = sheet_and_cell(tx)?;
+            Ok(())
+        });
+        on_main(home, |tx| {
             tx.grant(&Grant::allow(
                 NAMING,
                 READER,

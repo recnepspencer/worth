@@ -201,6 +201,20 @@ impl HomeRecords<'_> {
         decoded(self.row(record_id(R::SPACE, key))?, key)
     }
 
+    pub(crate) fn names(&self) -> Result<Vec<super::BranchName>, Error> {
+        use super::branch_records::{line_key, BranchLabel};
+        let snapshot = self.core.rel.home_records()?;
+        let mut names = Vec::new();
+        for id in snapshot.branches() {
+            let key = line_key(id);
+            let row = snapshot.get(record_id(BranchLabel::SPACE, &key))?;
+            if let Some(label) = decoded::<BranchLabel>(row, &key)? {
+                names.push(label.0);
+            }
+        }
+        Ok(names)
+    }
+
     /// Every record of indexed space `R`, in insertion order, read from
     /// one root: the index and every entry it lists come from the same
     /// commit, so a concurrent edit never tears the listing.
