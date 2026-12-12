@@ -3,7 +3,7 @@
 
 use super::hidden::Hidden;
 use super::program::Docs;
-use super::{run, simulate, Answer, Op, Plan, Tally, Trace, World};
+use super::{ops, run, simulate, Answer, Op, Plan, Tally, Trace, World};
 
 #[test]
 fn merge_after_revert_preserves_twin_observations() {
@@ -59,10 +59,7 @@ fn fork_after(hidden: Hidden) -> (Vec<World>, Plan) {
     let before = twins[1].editor.pin().expect("main").commit();
     edit_hidden(&mut twins, &plan, hidden);
     assert_ne!(twins[1].editor.pin().expect("main").commit(), before);
-    let answers = run(&mut twins, &plan, &Op::Fork);
-    assert!(matches!(answers[0], Answer::Forked { .. }));
-    assert!(answers[0].alike(&answers[1]));
-    plan.absorb(&Op::Fork, &answers, 1_000_000);
+    fork(&mut twins, &mut plan);
     assert_docs(&twins, 1, 1);
     (twins, plan)
 }
@@ -124,16 +121,7 @@ fn inherited_cost_edit_conflicts_with_reverting_the_insert_in_both_twins() {
         ]
     );
     assert_docs(&twins, 1, 1);
-    let write = Op::ForkWrite {
-        folder: 0,
-        size: 123,
-    };
-    let answers = run(&mut twins, &plan, &write);
-    assert!(matches!(
-        answers.as_slice(),
-        [Answer::Doc(_), Answer::Doc(_)]
-    ));
-    plan.absorb(&write, &answers, 1_000_000);
+    write(&mut twins, &mut plan, 123);
     assert_eq!(
         run(&mut twins, &plan, &Op::Merge),
         [Answer::Done, Answer::Done]
@@ -177,4 +165,138 @@ fn reverts_after_sensitive_edits_preserve_twin_observations() {
     for (seed, steps) in [(1_059_587, 80), (625_274, 3)] {
         simulate(seed, steps, &mut Trace::default(), &mut Tally::default());
     }
+}
+
+fn fork(twins: &mut Vec<World>, plan: &mut Plan) {
+    let answers = run(twins, plan, &Op::Fork);
+    assert!(matches!(answers[0], Answer::Forked { .. }));
+    assert!(answers[0].alike(&answers[1]));
+    plan.absorb(&Op::Fork, &answers, 1_000_000);
+}
+
+fn write(twins: &mut Vec<World>, plan: &mut Plan, size: i64) {
+    let op = Op::ForkWrite { folder: 0, size };
+    let answers = run(twins, plan, &op);
+    assert!(matches!(
+        answers.as_slice(),
+        [Answer::Doc(_), Answer::Doc(_)]
+    ));
+    plan.absorb(&op, &answers, 1_000_000);
+}
+
+fn merged_pair() -> (Vec<World>, Plan) {
+    let mut twins = vec![World::create(), World::create()];
+    let mut plan = Plan::default();
+    fork(&mut twins, &mut plan);
+    let main = |world: &World| world.editor.pin().expect("main").commit();
+    let before = main(&twins[0]);
+    edit_hidden(&mut twins, &plan, Hidden::Book { amount: 28 });
+    write(&mut twins, &mut plan, 10);
+    write(&mut twins, &mut plan, 20);
+    assert_eq!(main(&twins[0]), before);
+    assert_ne!(main(&twins[1]), before);
+    assert_docs(&twins, 0, 2);
+    assert_eq!(
+        run(&mut twins, &plan, &Op::Merge),
+        [Answer::Done, Answer::Done]
+    );
+    assert_docs(&twins, 2, 2);
+    fork(&mut twins, &mut plan);
+    (twins, plan)
+}
+
+#[test]
+fn reverting_a_merge_after_a_private_booking_removes_both_inserts() {
+    let (mut twins, plan) = merged_pair();
+    assert_eq!(
+        run(&mut twins, &plan, &Op::Revert),
+        [Answer::Done, Answer::Done]
+    );
+    assert_docs(&twins, 2, 0);
+    assert_eq!(
+        run(&mut twins, &plan, &Op::Merge),
+        [Answer::Done, Answer::Done]
+    );
+    assert_docs(&twins, 0, 0);
+}
+
+#[test]
+fn undoing_a_merge_after_a_private_booking_returns_to_main_before_both_inserts() {
+    let (mut twins, plan) = merged_pair();
+    assert_eq!(
+        run(&mut twins, &plan, &Op::Undo),
+        [Answer::Done, Answer::Done]
+    );
+    assert_docs(&twins, 2, 0);
+    let idle = Answer::Note("up to date".into());
+    assert_eq!(run(&mut twins, &plan, &Op::Merge), [idle.clone(), idle]);
+    assert_docs(&twins, 2, 0);
+}
+
+#[test]
+fn merging_a_reverted_edge_adopts_its_epoch_only_on_fast_forward() {
+    use worth_query_host::{Resolutions, MAIN};
+
+    // Deliberately keep different ancestry here. A fast-forward adopts
+    // the feature's last relation edit. A three-way merge lands no edges.
+    let mut twins = vec![World::create(), World::create()];
+    let mut plan = Plan::default();
+    fork(&mut twins, &mut plan);
+    write(&mut twins, &mut plan, 759);
+    assert_eq!(
+        run(&mut twins, &plan, &Op::Revert),
+        [Answer::Done, Answer::Done]
+    );
+    edit_hidden(&mut twins, &plan, Hidden::Unbook { amount: 16 });
+    assert_docs(&twins, 0, 0);
+    for (twin, world) in twins.iter_mut().enumerate() {
+        let review = world
+            .editor
+            .branches()
+            .preview_merge(plan.feature(twin).expect("forked"), &Resolutions::new())
+            .expect("preview");
+        let fast_forward = twin == 0;
+        assert_eq!(review.fast_forward(), fast_forward);
+        assert_eq!(review.landed_edges(), Some(&[][..]));
+        let posture = |world: &World| {
+            world
+                .alice
+                .pin()
+                .expect("main")
+                .disclosure_fingerprint()
+                .expect("posture")
+        };
+        let before = posture(world);
+        world
+            .surfaces
+            .docs
+            .judge(&world.alice, false)
+            .expect("initial page");
+        world.surfaces.postures.poll().expect("drain");
+        assert_eq!(ops::apply(world, (&plan, twin), &Op::Merge), Answer::Done);
+        assert_eq!(posture(world) != before, fast_forward);
+        let (changes, missed) = world.surfaces.postures.poll().expect("merge watch");
+        assert_eq!(missed, 0);
+        assert_eq!(
+            changes.iter().any(|change| change.branches.contains(&MAIN)),
+            fast_forward
+        );
+        let seen = world
+            .surfaces
+            .docs
+            .judge(&world.alice, fast_forward)
+            .expect("merge page");
+        assert_eq!(seen.rows, 0);
+        assert!(!seen.immediate());
+    }
+}
+
+#[test]
+fn merging_after_private_ledger_writes_preserves_twin_observations() {
+    simulate(
+        15_114_410_282_115_012_853,
+        80,
+        &mut Trace::default(),
+        &mut Tally::default(),
+    );
 }

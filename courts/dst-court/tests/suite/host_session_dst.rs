@@ -95,6 +95,9 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace, tally: &mut Tally) {
 
 /// Runs `op` in both twins; a crash replaces each world with its reopening.
 fn run(twins: &mut Vec<World>, plan: &Plan, op: &Op) -> Vec<Answer> {
+    if matches!(op, Op::Merge) {
+        hidden::align_merge(twins, plan);
+    }
     match *op {
         Op::Crash | Op::Fault { .. } => {
             let (worlds, answers) = (std::mem::take(twins).into_iter())

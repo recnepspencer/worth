@@ -1,6 +1,6 @@
-//! Only the second twin runs Bob's ledger and keyed writes and changes
-//! his grants and memberships. Bob also edits sensitive costs in both
-//! twins. Alice must see neither the edits nor the differing values.
+//! Bob's ledger, keyed and governance draws run in the second twin.
+//! A control booking may be needed at merge. He edits sensitive costs
+//! in both twins. Alice must see neither the edits nor the differing values.
 
 use dst_court::Rng;
 use worth_query_host::{
@@ -26,6 +26,38 @@ pub fn shared_tip(feature: &Session<Vault>, bob: EntityId) -> Result<(CommitId, 
         private += 1;
     }
     Ok((tip, private))
+}
+
+/// A fast-forward adopts the feature's last action and relation epoch.
+/// A merge commit is itself one action, with only the net edge changes.
+/// Keep Bob's writes unilateral until a merge would split those histories.
+pub fn align_merge(twins: &[World], plan: &Plan) {
+    let Some(features) = plan.feature else { return };
+    let [control, edited] = [0, 1].map(|i| {
+        twins[i]
+            .editor
+            .branches()
+            .divergence(features[i])
+            .expect("editor can enter both branches")
+    });
+    assert_eq!(control.behind, edited.behind, "same feature actions");
+    if control.behind == 0 || (control.ahead == 0) == (edited.ahead == 0) {
+        return;
+    }
+    // Only a suffix of Bob's private edits can put main ahead in one
+    // world alone. Never compensate for a difference in shared actions.
+    assert_eq!(control.ahead, 0);
+    let (_, private) = shared_tip(&twins[1].editor, twins[1].ids.bob).expect("main history");
+    assert!(private >= edited.ahead, "unexpected unpaired main action");
+    book(&twins[0].auditor, 0).expect("control booking");
+}
+
+fn book(bob: &Session<Vault>, amount: i64) -> Result<worth_query_decl::EntityRef<Ledger>, Error> {
+    bob.act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| {
+        w.insert(Ledger { amount })
+    })
+    .and_then(Acted::executed)
+    .map(|(line, _)| line)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -78,18 +110,9 @@ impl Hidden {
             governance.grant_id(format!("bob {what} {folder}").as_bytes())
         };
         match self {
-            Self::Book { amount } => bob
-                .act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| {
-                    w.insert(Ledger { amount })
-                })
-                .and_then(Acted::executed)
-                .map(|_| ()),
+            Self::Book { amount } => book(bob, amount).map(|_| ()),
             Self::Unbook { amount } => {
-                let (line, _) = bob
-                    .act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| {
-                        w.insert(Ledger { amount })
-                    })?
-                    .executed()?;
+                let line = book(bob, amount)?;
                 (bob.act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| w.delete(line))
                     .and_then(Acted::executed))
                 .map(|_| ())
