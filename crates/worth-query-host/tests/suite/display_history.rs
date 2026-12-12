@@ -1,16 +1,18 @@
 //! Display readings on a personal branch, including a cold restart with redo pending.
 
 use std::io::Read;
+use std::path::Path;
 use worth_query_decl::{
     encode_column, worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy,
     WorthAction, WorthBinaryValue, WorthNameRole, WorthNamingScheme, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Confined, EntityName, Error, HistoryStep, Home, NameSelection, PinnedSnapshot, RamDisk,
-    RamMedia, Reading, ResolvedName, Run, Session,
+    BranchId, CommitId, Confined, EntityId, EntityName, Error, ExpectedHeadToken, FsMedia,
+    HistoryStep, Home, NameSelection, PinnedSnapshot, RamDisk, RamMedia, Reading, ResolvedName,
+    Run, Session,
 };
 
-use super::fixture::{config, principal, OWNER};
+use super::fixture::{config, directory, principal, OWNER};
 
 #[derive(WorthSchema)]
 #[worth(entity = "sheet.face")]
@@ -140,12 +142,16 @@ fn display(
     computed
 }
 
-#[test]
-fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
-    let disk = RamDisk::new();
-    let home = open(&disk);
-    let (s, faces) = sheet(&home);
-    let who = s.principal();
+fn check_history(s: &Session<Sheet>, expected: ExpectedHeadToken, redo: &[BranchId]) {
+    assert_eq!(s.expected_head().unwrap(), expected);
+    assert_eq!(s.history().redo_choices().unwrap(), redo);
+}
+
+fn display_edit_then_undo(
+    home: &Home<Sheet>,
+    scale: u32,
+) -> (Session<Sheet>, Vec<Selection>, PinnedSnapshot<Sheet>) {
+    let (s, faces) = sheet(home);
     let line = s.branch().unwrap();
     let original = s.pin().unwrap().commit();
     let face = faces[0].0;
@@ -159,9 +165,15 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
     let after_edit = s.expected_head().unwrap();
     let head = after_edit.head();
     assert_ne!(head, original);
-    assert_eq!(display(&home, &edited, &faces, 17, 1), [0, 1, 2, 3, 4, 5]);
-    assert!(display(&home, &edited, &faces, 17, 1).is_empty());
-    assert_eq!(s.expected_head().unwrap(), after_edit);
+    assert_eq!(edited.commit(), head);
+    assert!(s.history().redo_choices().unwrap().is_empty());
+    assert_eq!(
+        display(home, &edited, &faces, 17, scale),
+        [0, 1, 2, 3, 4, 5]
+    );
+    check_history(&s, after_edit, &[]);
+    assert!(display(home, &edited, &faces, 17, scale).is_empty());
+    check_history(&s, after_edit, &[]);
     assert_eq!(
         s.history().undo().unwrap(),
         HistoryStep::At {
@@ -169,11 +181,11 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
             head: original
         }
     );
-    let pending = s.pin().unwrap();
-    let after_undo = s.expected_head().unwrap();
-    assert_eq!(s.history().redo_choices().unwrap(), [line]);
-    assert_eq!(display(&home, &pending, &faces, 10, 2), [0, 1, 2, 3, 4, 5]);
-    // Both doors must use the retained edit even while the session shows the original.
+    assert_eq!(s.pin().unwrap().commit(), original);
+    (s, faces, edited)
+}
+
+fn check_retained_edit(edited: &PinnedSnapshot<Sheet>, face: EntityRef<Face>) {
     let rows = [face.id()];
     let scale = 2_u32.to_le_bytes();
     let reading = Reading::of(&scale).rows(&rows);
@@ -181,10 +193,26 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
         .produce::<Outline>(reading, |r| outline(r, face, 2))
         .unwrap();
     assert_eq!(old, Bounds { right: 34, top: 2 });
+}
+
+#[test]
+fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
+    let disk = RamDisk::new();
+    let home = open(&disk);
+    let (s, faces, edited) = display_edit_then_undo(&home, 1);
+    let who = s.principal();
+    let line = s.branch().unwrap();
+    let head = edited.commit();
+    let pending = s.pin().unwrap();
+    let original = pending.commit();
+    let after_undo = s.expected_head().unwrap();
+    assert_eq!(s.history().redo_choices().unwrap(), [line]);
+    assert_eq!(display(&home, &pending, &faces, 10, 2), [0, 1, 2, 3, 4, 5]);
+    // Both doors must use the retained edit even while the session shows the original.
+    check_retained_edit(&edited, faces[0].0);
     assert_eq!(display(&home, &edited, &faces, 17, 3), [0, 1, 2, 3, 4, 5]);
     assert!(display(&home, &pending, &faces, 10, 2).is_empty());
-    assert_eq!(s.expected_head().unwrap(), after_undo);
-    assert_eq!(s.history().redo_choices().unwrap(), [line]);
+    check_history(&s, after_undo, &[line]);
     drop((edited, pending, s));
     home.close().unwrap();
     drop(home);
@@ -203,8 +231,83 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
     assert_eq!(display(&home, &redone, &faces, 17, 2), [0]);
     assert!(display(&home, &redone, &faces, 17, 2).is_empty());
     assert!(display(&home, &redone, &faces, 17, 3).is_empty());
-    assert_eq!(s.expected_head().unwrap(), after_redo);
+    check_history(&s, after_redo, &[]);
+}
+
+fn first_display_after_undo(path: &Path) -> Vec<u8> {
+    let (home, report) = Home::<Sheet>::open(FsMedia::open(path).unwrap(), config()).unwrap();
+    assert!(report.created);
+    let (s, faces, edited) = display_edit_then_undo(&home, 2);
+    let pending = s.pin().unwrap();
+    let line = edited.branch();
+    let after_undo = s.expected_head().unwrap();
+    assert_eq!(after_undo.head(), pending.commit());
+    assert_eq!(s.history().redo_choices().unwrap(), [line]);
+    // Same scale and rows as the edit. Only the first face changed on undo.
+    assert_eq!(display(&home, &pending, &faces, 10, 2), [0]);
+    check_history(&s, after_undo, &[line]);
+    // Read the retained pin without replacing the persisted reading before close.
+    check_retained_edit(&edited, faces[0].0);
+    check_history(&s, after_undo, &[line]);
+
+    // Pass only the authored identities, never output or memo state.
+    let mut input = pending.commit().to_bytes().to_vec();
+    input.extend(edited.commit().to_bytes());
+    for (face, name) in faces {
+        input.extend(face.id().to_le_bytes());
+        input.extend(name.id().to_bytes());
+    }
+    drop((edited, pending, s));
+    home.close().unwrap();
+    input
+}
+
+fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
+    let original = CommitId::from_bytes(directory::read(input));
+    let head = CommitId::from_bytes(directory::read(input));
+    let (home, report) = Home::<Sheet>::open(FsMedia::open(path).unwrap(), config()).unwrap();
+    assert!(!report.created);
+    let (who, _) = home.governance().find_principal(b"designer").unwrap();
+    let s = home.session(who).unwrap();
+    let line = s.branches().lookup("personal").unwrap();
+    s.branches().switch(line).unwrap();
+    let pin = s.pin().unwrap();
+    assert_eq!((pin.branch(), pin.commit()), (line, original));
+    let faces: Vec<Selection> = (0..6)
+        .map(|_| {
+            let id = EntityId::from_le_bytes(directory::read(input));
+            let name = pin.verify_name(directory::read(input)).unwrap();
+            (EntityRef::new(id).unwrap(), name)
+        })
+        .collect();
+    let pending = s.expected_head().unwrap();
+    assert_eq!(pending.head(), original);
+    assert_eq!(s.history().redo_choices().unwrap(), [line]);
+    assert_eq!(home.memo_stats().unwrap().resident, 0);
+    assert!(display(&home, &pin, &faces, 10, 2).is_empty());
+    check_history(&s, pending, &[line]);
+
+    assert_eq!(s.history().redo().unwrap(), HistoryStep::At { line, head });
+    let redone = s.pin().unwrap();
+    assert_eq!((redone.branch(), redone.commit()), (line, head));
+    let after_redo = s.expected_head().unwrap();
+    assert_eq!(after_redo.head(), head);
     assert!(s.history().redo_choices().unwrap().is_empty());
+    assert_eq!(display(&home, &redone, &faces, 17, 2), [0]);
+    check_history(&s, after_redo, &[]);
+    assert!(display(&home, &redone, &faces, 17, 2).is_empty());
+    check_history(&s, after_redo, &[]);
+    drop((pin, redone, s));
+    home.close().unwrap();
+}
+
+#[test]
+fn first_display_after_undo_is_reused_in_a_fresh_process_before_redo() {
+    directory::reopen(
+        "suite::display_history::first_display_after_undo_is_reused_in_a_fresh_process_before_redo",
+        first_display_after_undo,
+        cold_display_and_redo,
+    );
 }
 
 #[test]
