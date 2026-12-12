@@ -296,3 +296,28 @@ fn exported_ranges_reject_a_valid_crc_below_the_last_epoch() {
         Some(first)
     );
 }
+
+#[test]
+fn selected_frames_are_private_and_impossible_lengths_fail_before_allocation() {
+    let (store, _) = open_ram(&RamDisk::new(), config(1));
+    let sink = RamDisk::new();
+    let mut dst = archive(&sink);
+    let base = start(&store, &mut dst, 1 << 20);
+    store.activate_archive(&base).unwrap();
+    append(&store, 3);
+    let tip = step(&mut dst, &store, 3).unwrap().acknowledged.unwrap();
+    let limits = RecoveryLimits::default();
+    let chain = dst.verify_chain(tip, limits).unwrap();
+    let name = object(&sink, "-frames");
+    RamMedia::new(&sink)
+        .write_at(&name, 1232, &u64::MAX.to_le_bytes())
+        .unwrap();
+    assert!(matches!(
+        dst.verify_chain(tip, limits),
+        Err(Error::ArchiveDiverged)
+    ));
+    let mut records = chain.selected(chain.point(2).unwrap()).unwrap();
+    assert_eq!(records.next().unwrap().unwrap().payload(), vec![0; 1200]);
+    assert_eq!(records.next().unwrap().unwrap().payload(), vec![1; 1200]);
+    assert!(records.next().is_none());
+}

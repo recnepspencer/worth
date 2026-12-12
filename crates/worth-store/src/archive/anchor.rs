@@ -130,16 +130,6 @@ pub struct AuditInterval {
 }
 
 impl VerifiedChain {
-    fn boundary(&self, lsn: u64) -> Result<usize, Error> {
-        if lsn == self.base().receipt().cut.through {
-            return Ok(0);
-        }
-        self.intervals
-            .binary_search_by_key(&lsn, |(_, range)| range.through)
-            .map(|i| i + 1)
-            .map_err(|_| Error::OutsideCoverage)
-    }
-
     pub fn anchor_request(
         &self,
         previous: Option<&AnchorRequest>,
@@ -180,15 +170,15 @@ impl VerifiedChain {
             }
             (0, [0; 32])
         };
-        let ranges = self
-            .intervals
-            .get(self.boundary(start)?..self.boundary(end)?)
-            .ok_or(Error::OutsideCoverage)?;
+        let ranges = self.boundary(start)?..self.boundary(end)?;
+        if ranges.start > ranges.end {
+            return Err(Error::OutsideCoverage);
+        }
         let mut inventory = Derivation::new(Domain::RecoveryInventory)
             .fixed(b"WRTRLIST")
             .u64(usize_to_u64(ranges.len()));
-        for (_, range) in ranges {
-            inventory = inventory.fixed(&range.digest);
+        for index in ranges {
+            inventory = inventory.fixed(&self.interval(index)?.1.digest);
         }
         let mut out = LeWriter::with_capacity(LENGTH);
         out.bytes(MAGIC)

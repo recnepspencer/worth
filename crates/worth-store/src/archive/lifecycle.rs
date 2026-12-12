@@ -138,8 +138,8 @@ impl Store {
             Ok(chain) => {
                 if self.wal.needs_inventory() {
                     let mut covered = chain.base().blobs().clone();
-                    for (_, refs) in chain.ranges() {
-                        covered.extend(refs);
+                    for range in chain.ranges() {
+                        covered.extend(range?.1);
                     }
                     inventory = Some(covered);
                 }

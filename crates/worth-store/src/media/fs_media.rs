@@ -144,6 +144,30 @@ impl FsMedia {
         Ok(())
     }
 
+    fn read_file(
+        &self,
+        file: &File,
+        name: &str,
+        offset: u64,
+        len: usize,
+    ) -> Result<Vec<u8>, Error> {
+        let mut bytes = vec![0; len];
+        read_exact_at(file, &mut bytes, offset).map_err(|e| {
+            if e.kind() == io::ErrorKind::UnexpectedEof {
+                Error::corrupt(name, offset, "read past the end")
+            } else {
+                Error::io(MediaOp::Read, name, &e)
+            }
+        })?;
+        self.counters.read(len);
+        Ok(bytes)
+    }
+
+    fn open_reader(&self, name: &str) -> Result<File, Error> {
+        self.open_file(name, OpenOptions::new().read(true))
+            .map_err(|e| Error::io(MediaOp::Read, name, &e))
+    }
+
     fn check(&self, name: &str) -> Result<(), Error> {
         validate_path(name)?;
         if self.archive {
@@ -173,20 +197,21 @@ impl Media for FsMedia {
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
         self.check(name)?;
-        let fail = |e: &io::Error| Error::io(MediaOp::Read, name, e);
-        let file = self
-            .open_file(name, OpenOptions::new().read(true))
-            .map_err(|e| fail(&e))?;
-        let mut bytes = vec![0; len];
-        read_exact_at(&file, &mut bytes, offset).map_err(|e| {
-            if e.kind() == io::ErrorKind::UnexpectedEof {
-                Error::corrupt(name, offset, "read past the end")
-            } else {
-                fail(&e)
-            }
-        })?;
-        self.counters.read(len);
-        Ok(bytes)
+        // A retained Windows handle denies replacement. Share its seek
+        // lock with appends. Unix reads must still resolve the current name.
+        #[cfg(windows)]
+        if let Some(handle) = self.appends.get(name) {
+            return self.read_file(&Self::guard(&handle).file, name, offset, len);
+        }
+        self.read_file(&self.open_reader(name)?, name, offset, len)
+    }
+
+    fn range_reader<'a>(&'a self, name: &'a str) -> Result<super::seam::RangeReader<'a>, Error> {
+        self.check(name)?;
+        let file = self.open_reader(name)?;
+        Ok(Box::new(move |offset, len| {
+            self.read_file(&file, name, offset, len)
+        }))
     }
 
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {

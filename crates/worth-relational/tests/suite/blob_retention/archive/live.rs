@@ -65,7 +65,7 @@ fn tags_charge_only_uncovered_objects() {
             .unwrap();
         let limits = RecoveryLimits::default();
         let chain = dst.verify_chain(tip, limits).unwrap();
-        assert!(chain.ranges().last().unwrap().1.is_empty());
+        assert!(chain.ranges().last().unwrap().unwrap().1.is_empty());
         let point = chain.point(tip.through()).unwrap();
         assert_eq!(
             inspect_prefix(

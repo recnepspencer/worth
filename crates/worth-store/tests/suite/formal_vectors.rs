@@ -377,6 +377,7 @@ fn audit_links_bind_optional_metadata_and_framed_original_bytes() {
             .selected(chain.point(lsn).unwrap())
             .unwrap()
             .last()
+            .unwrap()
             .unwrap();
         assert_eq!(frame.payload(), bytes(name));
         let suffix = if lsn == 29 {

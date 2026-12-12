@@ -211,6 +211,15 @@ pub(crate) struct DecodedFrame<'a> {
     pub(crate) payload: &'a [u8],
 }
 
+impl DecodedFrame<'_> {
+    pub(crate) fn stamp(&self) -> worth_id::Stamp {
+        worth_id::Stamp::new(
+            worth_id::RecoveryEpoch::new(self.epoch),
+            worth_id::CommitSeq::new(self.lsn),
+        )
+    }
+}
+
 /// The valid prefix of one segment.
 pub(crate) struct SegmentFrames<'a> {
     pub(crate) frames: Vec<DecodedFrame<'a>>,

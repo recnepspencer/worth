@@ -48,13 +48,22 @@ pub struct AuditPublication {
 
 pub fn audit_publications(chain: &VerifiedChain) -> Result<Vec<AuditPublication>, Error> {
     let mut result = Vec::new();
-    for (records, inventory) in chain.ranges() {
-        for record in records {
+    let mut records = chain.records();
+    let mut covered = chain.base().blobs().clone();
+    let mut lsn = chain.base().receipt().cut.through;
+    for range in chain.ranges() {
+        let (through, inventory) = range?;
+        covered.extend(inventory);
+        while lsn < through {
+            let record = records
+                .next()
+                .ok_or(Error::Corrupt("missing audit frame"))??;
+            lsn = record.lsn().get();
             let logged = Reachability::logged(record.payload())?;
             let refs = Reachability::direct(&logged.delta)?
                 .retained
                 .unwrap_or_default();
-            if refs.iter().any(|(id, n)| inventory.get(id) != Some(n)) {
+            if refs.iter().any(|(id, n)| covered.get(id) != Some(n)) {
                 return Err(Error::Corrupt("missing audit blob"));
             }
             let mut publication = AuditPublication {

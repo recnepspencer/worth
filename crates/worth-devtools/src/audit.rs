@@ -264,14 +264,20 @@ impl VerifiedHistory {
     pub fn records(&self) -> &[AuditPublication] {
         &self.publications
     }
-    pub fn original_payload(&self, lsn: u64) -> Option<&[u8]> {
-        let index = lsn.checked_sub(self.summary.base_lsn())?.checked_sub(1)?;
-        Some(
-            self.chain
-                .records()
-                .get(usize::try_from(index).ok()?)?
-                .payload(),
-        )
+    /// Read one admitted payload. Missing positions and failed scratch reads
+    /// are distinct errors, and no borrowed bytes pin the rest of the log.
+    pub fn original_payload(&self, lsn: u64) -> Result<Vec<u8>, Error> {
+        let index = lsn
+            .checked_sub(self.summary.base_lsn())
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or(worth_store::Error::OutsideCoverage)?;
+        let frame = self
+            .chain
+            .records()
+            .nth(index)
+            .ok_or(worth_store::Error::OutsideCoverage)??;
+        Ok(frame.payload().to_vec())
     }
     pub fn replay<P>(&mut self, release: &InstalledRelease<P>) -> Result<(), Error> {
         self.summary.replay = None;

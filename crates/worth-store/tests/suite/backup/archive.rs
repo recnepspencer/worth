@@ -128,7 +128,10 @@ fn visible_successor_requires_its_original_span_after_two_uncertain_flushes() {
             .verify_chain(tip, RecoveryLimits::default())
             .unwrap();
         assert_eq!(chain.records().len(), 11);
-        assert_eq!(chain.records()[6].payload(), vec![6; 1200]);
+        assert_eq!(
+            chain.records().nth(6).unwrap().unwrap().payload(),
+            vec![6; 1200]
+        );
     }
 }
 

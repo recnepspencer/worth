@@ -3,6 +3,7 @@ mod exam;
 pub use anchor::{AnchorRequest, AuditInterval, AuditSigner, SignedAnchor};
 pub use exam::AuditPackage;
 mod chain;
+mod chunks;
 mod format;
 mod lifecycle;
 mod range;
@@ -12,7 +13,7 @@ pub use lifecycle::ArchivePlan;
 pub use retention::PruneReport;
 mod verify;
 
-use crate::blob::{hex, sha256, CHUNK_BYTES};
+use crate::blob::{hex, CHUNK_BYTES};
 use crate::little_endian::LeWriter;
 use crate::media::sync_full;
 use crate::{BackupId, BlobPin, BlobReader, DirectoryMode, Error, FsMedia, Media, WriterLease};
@@ -30,7 +31,8 @@ const PAGE: u8 = 1;
 const BLOB: u8 = 2;
 const CHUNK: u8 = 3;
 const MARKER: &str = "worth-archive";
-const FORMAT: &[u8] = b"WRTBASE1";
+// The directory layout packs chunks. Descriptor and audit encodings are unchanged.
+const FORMAT: &[u8] = b"WRTBASE2";
 
 fn bad(reason: &'static str) -> Error {
     Error::corrupt("archive", 0, reason)
@@ -39,7 +41,6 @@ fn bad(reason: &'static str) -> Error {
 fn part_digest(kind: u8, bytes: &[u8]) -> Digest {
     match kind {
         PAGE => Derivation::new(Domain::RecoveryPage).fixed(bytes).finish(),
-        CHUNK => sha256(bytes),
         _ => Derivation::new(Domain::RecoveryPart)
             .fixed(&[kind])
             .framed(bytes)
@@ -124,6 +125,7 @@ impl BackupArchive {
             bytes: 0,
             logical: 0,
             pins: Vec::new(),
+            chunks: BTreeMap::new(),
             range_retry: None,
         })
     }
@@ -186,20 +188,25 @@ pub struct BackupParts<'a> {
     bytes: u64,
     logical: u64,
     pins: Vec<BlobPin>,
+    chunks: BTreeMap<Digest, usize>,
     range_retry: Option<bool>,
 }
 
 impl BackupParts<'_> {
+    fn reserve(&mut self, len: u64) -> Result<(), Error> {
+        self.bytes = self.bytes.checked_add(len).ok_or(Error::Exhausted)?;
+        check(self.bytes, self.request.limits.max_bytes)?;
+        check(
+            usize_to_u64(self.parts.len()) + 1,
+            self.request.limits.max_parts,
+        )
+    }
+
     fn part(&mut self, kind: u8, bytes: &[u8]) -> Result<Digest, Error> {
         let digest = part_digest(kind, bytes);
         if !self.parts.contains_key(&(kind, digest)) {
             let len = usize_to_u64(bytes.len());
-            self.bytes = self.bytes.checked_add(len).ok_or(Error::Exhausted)?;
-            check(self.bytes, self.request.limits.max_bytes)?;
-            check(
-                usize_to_u64(self.parts.len()) + 1,
-                self.request.limits.max_parts,
-            )?;
+            self.reserve(len)?;
             let ns = hex(&self.request.attempt);
             if let Some(retry) = self.range_retry {
                 self.archive
@@ -227,8 +234,24 @@ impl BackupParts<'_> {
         out.bytes(&reader.content_digest())
             .u64(reader.len())
             .u64(reader.len().div_ceil(width));
-        reader.visit_chunks(|chunk| {
-            out.bytes(&self.part(CHUNK, chunk)?);
+        reader.visit_ids(|&id, len| {
+            if let Some(&known) = self.parts.get(&(CHUNK, id)) {
+                if let Some(pin) = self
+                    .chunks
+                    .get(&id)
+                    .and_then(|source| self.pins.get(*source))
+                {
+                    reader.verify_other_source(pin, &id, len)?;
+                }
+                if known != len {
+                    return Err(bad("chunk length"));
+                }
+            } else {
+                self.reserve(len)?;
+                self.parts.insert((CHUNK, id), len);
+                self.chunks.insert(id, self.pins.len());
+            }
+            out.bytes(&id);
             Ok(())
         })?;
         self.part(BLOB, &out.finish())?;
@@ -237,6 +260,7 @@ impl BackupParts<'_> {
     }
 
     pub fn finish(self, cut: BackupCut, top: Digest) -> Result<BackupReceipt, Error> {
+        self.copy_chunks()?;
         let attempt = self.request.attempt;
         let parts = usize_to_u64(self.parts.len());
         let inventory = encode_inventory(&self.parts);

@@ -167,7 +167,7 @@ fn archive_keeps_replaced_content_through_delete_gc_and_restart() {
         .list("")
         .unwrap()
         .into_iter()
-        .find(|n| n.contains("-3-") && media.stat(n).unwrap().unwrap() > 1)
+        .find(|n| n.ends_with("-chunks") && media.stat(n).unwrap().unwrap() > 1)
         .unwrap();
     media.remove(&chunk).unwrap();
     assert!(dst.verify_chain(tip, limits).is_err());

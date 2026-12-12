@@ -159,15 +159,16 @@ impl Replica {
         let mut refs = Reachability::backup(&base.0)?.retained.unwrap_or_default();
         let replay = replay_prefix(
             base,
-            records,
+            records.iter().map(Ok),
             &self.schema,
             self.declarations,
             true,
             Some(cut),
+            |_, charges| {
+                refs.extend(charges);
+                Ok(())
+            },
         )?;
-        for (_, charges) in replay.charges {
-            refs.extend(charges)
-        }
         let (reader, _) = store.checkpoint();
         for (id, len) in refs {
             let bytes = reader.read_blob(id)?;
@@ -270,18 +271,20 @@ impl Replica {
         prev: &Applied,
         record: &RecoveredRecord,
     ) -> Result<((DbRoot, i64), BlobCharges), Error> {
-        let mut replay = replay_prefix(
+        let mut refs = None;
+        let replay = replay_prefix(
             ((*prev.root).clone(), prev.clock),
-            std::slice::from_ref(record),
+            std::iter::once(Ok(record)),
             &self.schema,
             self.declarations,
             true,
             Some(prev.point.lsn()),
+            |_, charges| {
+                refs = Some(charges);
+                Ok(())
+            },
         )?;
-        let (_, refs) = replay
-            .charges
-            .pop()
-            .ok_or(Error::Corrupt("missing replica dependencies"))?;
+        let refs = refs.ok_or(Error::Corrupt("missing replica dependencies"))?;
         Ok(((replay.root, replay.clock), refs))
     }
     pub fn apply(&self) -> Result<(), Error> {

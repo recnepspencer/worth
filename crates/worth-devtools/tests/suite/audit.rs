@@ -114,6 +114,10 @@ fn check_bank(
         }
     }
     assert!(verified
+        .original_payload(verified.summary().base_lsn())
+        .is_err());
+    assert!(verified.original_payload(u64::MAX).is_err());
+    assert!(verified
         .original_payload(29)
         .expect("elevation")
         .windows(15)

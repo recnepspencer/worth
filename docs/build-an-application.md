@@ -2053,6 +2053,12 @@ child. Configure required producers as for the matching release. Recovery
 reads their recorded outputs and leaves schedule handlers uninstalled.
 Omit `initial_owner` because the child inherits the recorded governance.
 
+Allow space on the system temporary volume for the verified pages, blobs,
+journal and indexes, in addition to the child directory. Verification and
+inspection use private files that close with the last reader or process.
+If temporary storage fills, free space and verify again. The temporary
+files are never a recovery destination.
+
 For a checkpoint, use the verified base while the archive is open.
 
 ```rust
@@ -2151,7 +2157,9 @@ IDs (32 bytes each) and the exclusive base and inclusive last LSN (u64 each).
 Use little-endian integers. Never reconstruct these inputs from the package.
 
 `AuditVerifier::verify` returns a history only after exact EOF and complete
-admission. Read `records()` and `original_payload(lsn)` in custody. Missing
+admission. Read `records()` and `original_payload(lsn)?` in custody. The latter
+reads one owned payload and reports positions outside coverage or a failed
+scratch read. Missing
 accounts remain `Unattributed`. Use `gate_evidence` with the exact landing,
 row key, expected scope, source, bases and your trusted application decoder.
 The landing records the target and source head. Supply merge bases from

@@ -86,27 +86,28 @@ fn rebuild(
         Some((root, clock)) => (root, clock),
         None => (DbRoot::genesis(schema, home, &pages)?, i64::MIN),
     };
-    let covered = if archive_after.is_some() {
-        Reachability::backup(&root)?.retained
-    } else {
-        None
-    };
+    let mut charges = Vec::new();
+    if archive_after.is_some()
+        && let Some(base) = Reachability::backup(&root)?.retained
+    {
+        charges.push((0, base));
+    }
     let Replay {
         root,
         clock,
         consecutive_incarnations,
-        mut charges,
     } = replay_prefix(
         (root, clock),
-        records,
+        records.iter().map(Ok),
         schema,
         declarations,
         from_checkpoint,
         archive_after.map(|_| 0),
+        |lsn, refs| {
+            charges.push((lsn, refs));
+            Ok(())
+        },
     )?;
-    if let Some(base) = covered {
-        charges.insert(0, (0, base));
-    }
     let last = records.last().map_or(0, |record| record.lsn().get());
     let incarnation = root
         .incarnation
@@ -130,23 +131,24 @@ pub(super) struct Replay {
     pub(super) root: DbRoot,
     pub(super) clock: i64,
     consecutive_incarnations: usize,
-    pub(super) charges: Vec<(u64, worth_store::BlobCharges)>,
 }
 
 pub(super) fn replay_prefix(
     (mut root, mut clock): (DbRoot, i64),
-    records: &[RecoveredRecord],
+    records: impl Iterator<Item = Result<impl std::borrow::Borrow<RecoveredRecord>, worth_store::Error>>,
     schema: &Schema,
     declarations: Declarations,
     from_checkpoint: bool,
     archive_after: Option<u64>,
+    mut charge: impl FnMut(u64, worth_store::BlobCharges) -> Result<(), Error>,
 ) -> Result<Replay, Error> {
-    let mut charges = Vec::new();
     // A checkpoint binds its plain suffix. Otherwise the first record
     // must establish the binding before any mutation.
     let mut bound = from_checkpoint;
     let mut consecutive_incarnations = 0;
-    for record in records {
+    for item in records {
+        let item = item?;
+        let record: &RecoveredRecord = std::borrow::Borrow::borrow(&item);
         let logged = Reachability::logged(record.payload())?;
         if let RootDelta::Incarnation {
             declarations: stored,
@@ -173,7 +175,7 @@ pub(super) fn replay_prefix(
         };
         root = apply(&root, schema, &logged.delta, at, None)?;
         if archive_after.is_some_and(|after| at.lsn > after) {
-            charges.push((at.lsn, Reachability::suffix(&root, &logged.delta)?));
+            charge(at.lsn, Reachability::suffix(&root, &logged.delta)?)?;
         }
     }
     // Every home needs MAIN, even when the checkpoint has no WAL suffix.
@@ -183,7 +185,6 @@ pub(super) fn replay_prefix(
         root,
         clock,
         consecutive_incarnations,
-        charges,
     })
 }
 

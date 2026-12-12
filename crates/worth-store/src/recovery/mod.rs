@@ -35,10 +35,7 @@ impl From<crate::wal::DecodedFrame<'_>> for RecoveredRecord {
     fn from(frame: crate::wal::DecodedFrame<'_>) -> Self {
         Self {
             lsn: Lsn::new(frame.lsn),
-            stamp: Stamp::new(
-                RecoveryEpoch::new(frame.epoch),
-                worth_id::CommitSeq::new(frame.lsn),
-            ),
+            stamp: frame.stamp(),
             payload: frame.payload.to_vec(),
         }
     }

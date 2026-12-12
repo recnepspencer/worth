@@ -101,11 +101,12 @@ impl BackupArchive {
         }
         let mut descriptors = vec![format!("{}-base", hex(&old.base.attempt))];
         let mut namespaces = std::collections::BTreeSet::from([hex(&old.base.attempt)]);
-        for (prev, interval) in &chain.intervals {
-            descriptors.push(range::path(range::key(*prev)));
+        for index in 0..chain.ranges().len() {
+            let (prev, interval) = chain.interval(index)?;
+            descriptors.push(range::path(range::key(prev)));
             namespaces.insert(format!(
                 "r-{}",
-                hex(&range::namespace(*prev, interval.through))
+                hex(&range::namespace(prev, interval.through))
             ));
         }
         let parts: Vec<_> = self
@@ -121,9 +122,9 @@ impl BackupArchive {
                     return false;
                 };
                 namespaces.contains(ns)
-                    && (matches!(suffix, "frames" | "inventory")
+                    && (matches!(suffix, "frames" | "inventory" | "chunks")
                         || suffix.split_once('-').is_some_and(|(k, d)| {
-                            matches!(k, "1" | "2" | "3")
+                            matches!(k, "1" | "2")
                                 && d.len() == 64
                                 && d.bytes().all(|b| b.is_ascii_hexdigit())
                         }))

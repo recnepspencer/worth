@@ -13,6 +13,7 @@ test = false
 [dependencies]
 worth-id.workspace = true
 sha2.workspace = true
+tempfile = { version = "3.27", default-features = false }
 cap-std = "4.0.2"
 
 [target.'cfg(unix)'.dependencies]

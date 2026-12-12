@@ -69,14 +69,12 @@ impl Home {
     }
 }
 
-pub fn authority_marks(chain: &VerifiedChain) -> Result<Vec<i64>, Error> {
+pub fn authority_marks(chain: &VerifiedChain) -> impl Iterator<Item = Result<i64, Error>> + '_ {
     let mut high = chain.base().receipt().cut.authority_floor;
-    let mut marks = vec![high];
-    for record in chain.records() {
-        high = high.max(Reachability::logged(record.payload())?.clock);
-        marks.push(high);
-    }
-    Ok(marks)
+    std::iter::once(Ok(high)).chain(chain.records().map(move |record| {
+        high = high.max(Reachability::logged(record?.payload())?.clock);
+        Ok(high)
+    }))
 }
 
 // v2-guard: plain-data
@@ -192,45 +190,14 @@ pub(super) fn reconstruct(
         (limits, Some(chain.blobs().clone())),
     )?;
     let cut = report.cut;
-    let replay = replay_prefix(
-        (base, cut.authority_floor),
-        selected,
-        schema,
-        Declarations::installed(schema)?,
-        true,
-        Some(cut.through),
-    )?;
-    let mut charges = replay.charges.into_iter();
-    let mut covered = chain.base().blobs().clone();
-    for (records, inventory) in chain.ranges() {
-        let mut expected = BlobCharges::new();
-        for record in records.iter().take_while(|r| r.lsn().get() <= point.lsn()) {
-            let (lsn, refs) = charges
-                .next()
-                .ok_or(Error::Corrupt("missing archive frame"))?;
-            if record.lsn().get() != lsn {
-                return Err(Error::Corrupt("archive frame position"));
-            }
-            expected.extend(refs);
-        }
-        expected.retain(|id, len| covered.get(id) != Some(len));
-        covered.extend(inventory);
-        let complete = records.last().is_some_and(|r| r.lsn().get() <= point.lsn());
-        if (complete && expected != *inventory)
-            || expected
-                .iter()
-                .any(|(id, len)| inventory.get(id) != Some(len))
-        {
-            return Err(Error::Corrupt("archive blob closure"));
-        }
-    }
-    let root = replay.root;
+    let applied = usize_to_u64(selected.len());
+    let (root, clock) = replay(chain, point, (base, cut.authority_floor), schema, selected)?;
     let reach = Reachability::backup(&root)?;
     let blobs = reach
         .retained
         .as_ref()
         .ok_or(Error::Corrupt("missing selection inventory"))?;
-    if !selected.is_empty() {
+    if applied != 0 {
         backup::check_structure(&root, schema, &reach, blobs)?;
     }
     for (&id, &length) in blobs {
@@ -240,8 +207,8 @@ pub(super) fn reconstruct(
     }
     let mut result = PrefixReport {
         point,
-        applied: usize_to_u64(selected.len()),
-        authority_floor: replay.clock,
+        applied,
+        authority_floor: clock,
         main_head: root.reference(MAIN)?.head,
         branches: root.branches.keys().count(),
         commits: root.graph.by_id.len(),
@@ -258,4 +225,80 @@ pub(super) fn reconstruct(
     };
     home_facts(&root, &mut result)?;
     Ok((root, result))
+}
+
+// Spill resident trees through the normal checkpoint codec. Scratch owns
+// these pages. No Store manifest or child is published between batches.
+fn replay(
+    chain: &VerifiedChain,
+    point: RecoveryPoint,
+    mut state: (DbRoot, i64),
+    schema: &Schema,
+    mut selected: impl ExactSizeIterator<
+        Item = Result<worth_store::RecoveredRecord, worth_store::Error>,
+    >,
+) -> Result<(DbRoot, i64), Error> {
+    let declarations = Declarations::installed(schema)?;
+    let mut ranges = chain.ranges();
+    let mut covered = chain.base().blobs().clone();
+    let mut expected = BlobCharges::new();
+    let mut current = None;
+    let mut charge = |lsn, refs: BlobCharges| {
+        if current.is_none() {
+            current = Some(
+                ranges
+                    .next()
+                    .ok_or(Error::Corrupt("missing archive range"))??,
+            );
+        }
+        let (through, inventory) = current
+            .as_ref()
+            .ok_or(Error::Corrupt("missing archive range"))?;
+        expected.extend(refs);
+        if lsn == *through || lsn == point.lsn() {
+            // Only the first range needing a blob carries its bytes.
+            expected.retain(|id, len| covered.get(id) != Some(len));
+            if (lsn == *through && expected != *inventory)
+                || expected
+                    .iter()
+                    .any(|(id, len)| inventory.get(id) != Some(len))
+            {
+                return Err(Error::Corrupt("archive blob closure"));
+            }
+            covered.extend(inventory);
+            current = None;
+            expected.clear();
+        }
+        Ok(())
+    };
+    while selected.len() != 0 {
+        let mut remaining = 4usize << 20;
+        let batch = std::iter::from_fn(|| {
+            if remaining == 0 {
+                return None;
+            }
+            let item = selected.next()?;
+            if let Ok(record) = &item {
+                remaining = remaining.saturating_sub(record.payload().len());
+            }
+            Some(item)
+        })
+        .take(32);
+        let replay = replay_prefix(
+            state,
+            batch,
+            schema,
+            declarations,
+            true,
+            Some(chain.base().receipt().cut.through),
+            &mut charge,
+        )?;
+        state = (replay.root, replay.clock);
+        if selected.len() != 0 {
+            let (body, links) = super::checkpoint::flush(&state.0, state.1, declarations, None)?;
+            let top = crate::pages::write_body(state.0.pages.writer()?, &body, &links)?;
+            state.0 = super::checkpoint::reopen(&state.0, top, declarations)?.0;
+        }
+    }
+    Ok(state)
 }
