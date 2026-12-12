@@ -33,7 +33,12 @@ impl Declarations {
             }
             hash = match *index {
                 IndexDecl::Ordered { field, .. } => hash.fixed(&[0]).u64(usize_to_u64(field)),
-                IndexDecl::Spatial { .. } => hash.fixed(&[1]),
+                // A direct grid consumes six Int corners. A projected grid
+                // also depends on how many axes its source box encodes.
+                IndexDecl::Spatial { .. } => match source.spatial_axes {
+                    None => hash.fixed(&[1]),
+                    Some(axes) => hash.fixed(&[6, axes]),
+                },
                 IndexDecl::Text { field, .. } => {
                     let sensitive = text_policy(schema, aspect, field)? == FieldPolicy::Sensitive;
                     hash.fixed(&[2, u8::from(extracted), u8::from(sensitive)])

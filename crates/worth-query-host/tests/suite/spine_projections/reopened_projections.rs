@@ -1,16 +1,27 @@
-//! A projection settled to nothing (a key with an absent part) is kept
-//! across a checkpoint like any settled output: the reopened home settles
-//! the key once its last part is written, and claims it.
+//! Recovery preserves settled projections, including incomplete keys, and
+//! refuses a different interpretation of the same projected aspect.
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, WorthManagedIndex, WorthMultikeyIndex,
 };
-use worth_query_host::{CursorKey, Error, Home, HomeConfig, RamDisk, RamMedia};
+use worth_query_host::{Acted, CursorKey, Error, Home, HomeConfig, Probe, RamDisk, RamMedia, Run};
 
 use super::{
-    clock, edit, found, insert, is_unique_refusal, slate_on, slot, stabbed, Badge, EditSlate,
-    Slate, Slot, Spans, Texts, HOME,
+    clock, edit, found, insert, is_unique_refusal, principal, slate_on, slot, stabbed, Badge,
+    EditSlate, Slate, Slot, Spans, Texts, EDITOR, HOME,
 };
+
+fn config() -> HomeConfig {
+    HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
+}
+
+fn assert_incompatible(refusal: Option<Error>) {
+    assert!(
+        matches!(&refusal, Some(Error::Relational(inner))
+        if matches!(&**inner, worth_relational::Error::Schema("incompatible index or derived declarations"))),
+        "expected changed projection refusal, got {refusal:?}"
+    );
+}
 
 #[test]
 fn a_key_left_incomplete_across_a_checkpoint_is_claimed_once_completed() {
@@ -81,16 +92,11 @@ fn check_projection_sources(checkpoint: bool) {
     drop(home);
     disk.crash();
 
-    let config = || HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
     for refusal in [
         Home::<ChangedSpan>::open(RamMedia::new(&disk), config()).err(),
         Home::<ChangedText>::open(RamMedia::new(&disk), config()).err(),
     ] {
-        assert!(
-            matches!(&refusal, Some(Error::Relational(inner))
-            if matches!(&**inner, worth_relational::Error::Schema("incompatible index or derived declarations"))),
-            "expected changed projection refusal, got {refusal:?}"
-        );
+        assert_incompatible(refusal);
     }
     let (home, report) = Home::<Slate>::open(RamMedia::new(&disk), config()).unwrap();
     assert_eq!(report.from_checkpoint, checkpoint);
@@ -111,4 +117,90 @@ fn wal_only_reopen_binds_ordered_projection_sources() {
 #[test]
 fn checkpoint_with_tail_binds_ordered_projection_sources() {
     check_projection_sources(true);
+}
+
+// Changing only D keeps both the Bytes field aspect and the positional
+// six-corner projection at the same IDs.
+macro_rules! regions {
+    ($module:ident, $axes:literal) => {
+        mod $module {
+            use worth_query_decl::{
+                worth_program, BranchAuthorization, RebacPolicy, SpatialBox, WorthAction,
+                WorthMultikeyIndex, WorthSchema,
+            };
+
+            #[derive(WorthSchema)]
+            #[worth(entity = "map.region")]
+            pub struct Region {
+                pub area: SpatialBox<$axes>,
+            }
+
+            #[derive(WorthMultikeyIndex)]
+            #[worth(index = "map.area", on = Region, spatial(area))]
+            pub struct Area;
+
+            #[derive(WorthAction)]
+            #[worth(action = "map.edit", writes(Region))]
+            pub struct Edit {}
+
+            worth_program! {
+                pub struct Regions;
+                name: "map.core",
+                entities: [Region],
+                indexes: [Area],
+                actions: [Edit],
+                authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+            }
+        }
+    };
+}
+regions!(plane, 2);
+regions!(space, 3);
+
+fn check_spatial_axes(checkpoint: bool) {
+    use worth_query_decl::SpatialBox;
+
+    let disk = RamDisk::new();
+    let open = || Home::<plane::Regions>::open(RamMedia::new(&disk), config()).unwrap();
+    let (home, _) = open();
+    let who = principal(&home, "editor", EDITOR);
+    let editor = home.session(who).unwrap();
+    let (row, _) = editor
+        .act::<plane::Edit, _>(Run::Fresh, who, None, |w| {
+            w.insert(plane::Region {
+                area: SpatialBox::new([0.0; 2], [1.0; 2]).unwrap(),
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    drop(editor);
+    let probe = Probe::overlapping(SpatialBox::new([-1.0; 2], [2.0; 2]).unwrap()).unwrap();
+    let check_hit = |home: &Home<plane::Regions>| {
+        let pin = home.session(who).unwrap().pin().unwrap();
+        let hits = pin.probe::<plane::Area>(&probe).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].entity(), row.id());
+    };
+    check_hit(&home);
+    if checkpoint {
+        home.checkpoint().unwrap();
+    }
+    drop(home);
+    disk.crash();
+
+    assert_incompatible(Home::<space::Regions>::open(RamMedia::new(&disk), config()).err());
+    let (home, report) = open();
+    assert_eq!(report.from_checkpoint, checkpoint);
+    assert_eq!(report.replayed == 0, checkpoint);
+    check_hit(&home);
+}
+
+#[test]
+fn wal_only_reopen_binds_spatial_axes() {
+    check_spatial_axes(false);
+}
+
+#[test]
+fn checkpoint_reopen_binds_spatial_axes() {
+    check_spatial_axes(true);
 }

@@ -49,8 +49,12 @@ impl Projection {
     pub(super) fn install_index(self, builder: SchemaBuilder, aspect: AspectDecl) -> SchemaBuilder {
         let output = aspect.id();
         let inputs = self.fields().iter().map(|slot| slot.aspect).collect();
+        let spatial_axes = match &self {
+            Self::Corners { axes, .. } => Some(*axes),
+            Self::Key { .. } | Self::Joined(_) | Self::Interval(_) => None,
+        };
         builder
-            .aspect(aspect.projected_from(inputs))
+            .aspect(aspect.projected_from(inputs, spatial_axes))
             .derived(self.settled_into(output))
     }
 
