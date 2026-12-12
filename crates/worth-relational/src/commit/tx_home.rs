@@ -8,7 +8,8 @@ use worth_value::Value;
 
 use super::tx::Tx;
 use crate::constraints::{
-    check_unreferenced, grant_cell, grant_key, membership_key, principal_cell, principal_key,
+    check_grant_target, check_unreferenced, grant_cell, grant_key, membership_key, principal_cell,
+    principal_key,
 };
 use crate::rows::{
     cell, Edge, ReferenceMarkerRow, RowKey, SystemCluster, NO_ITEM, PRESENCE, RECORD_REFERENCE,
@@ -56,11 +57,7 @@ impl Tx {
     /// delegability. An entity disclosed with its owner holds no grant or
     /// deny of its own: it has exactly its owner's rights.
     pub fn grant(&mut self, grant: &Grant) -> Result<(), Error> {
-        if let GrantTarget::Entity(entity) = grant.target()
-            && self.schema.classes().child(entity.table()).is_some()
-        {
-            return Err(Error::CoDisclosedGrant { entity });
-        }
+        check_grant_target(&self.schema, grant.target())?;
         self.home
             .put(grant_key(grant.target(), grant.id()), grant_cell(grant))
     }

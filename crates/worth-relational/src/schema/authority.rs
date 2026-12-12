@@ -3,12 +3,22 @@
 //! rule compares only fields every reader may see.
 
 use worth_authz::{FieldPolicy, Hop};
-use worth_id::{SchemaAspectId, TableId};
+use worth_id::{Domain, EntityId, SchemaAspectId, SystemTable, TableId};
 
 use super::{AspectDecl, Catalog, Schema, SchemaBuilder};
 use crate::Error;
 
 impl Schema {
+    /// The principal the key names, in the program's principal table when declared.
+    pub fn principal_named(&self, key: &[u8]) -> EntityId {
+        EntityId::new(self.registration_table(), Domain::Principal.slot(key), 0)
+    }
+
+    pub(crate) fn registration_table(&self) -> TableId {
+        self.principal_table()
+            .unwrap_or(SystemTable::HostPrincipals.table())
+    }
+
     /// The table the program's principals are minted in, when it declares
     /// one: a row of it is a principal's placement, never a group.
     pub(crate) fn principal_table(&self) -> Option<TableId> {

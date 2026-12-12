@@ -7,6 +7,7 @@
 use worth_id::{u32_to_usize, BranchId, CommitId};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
+use crate::constraints::Genesis;
 use crate::effects::{EffectIntent, EffectPayload};
 use crate::git::{kind_of, kind_tag, Attribution, CommitKind, DurabilityPolicy, Sharing};
 use crate::rows::{BranchSharingRow, LoggedWrite};
@@ -88,6 +89,7 @@ pub(crate) enum RootDelta {
     Incarnation {
         number: u64,
         declarations: DeclarationBinding,
+        bootstrap: Option<Genesis>,
     },
 }
 
@@ -225,8 +227,7 @@ impl WorthBinaryValue for CommitRecord {
     }
 }
 
-/// One WAL record: a root delta and the authority clock's reading, in unix
-/// micros, when it was written.
+/// One root delta with its authority clock reading in Unix micros.
 pub(crate) struct LoggedDelta {
     pub(crate) clock: i64,
     pub(crate) delta: RootDelta,
@@ -252,7 +253,8 @@ impl WorthBinaryValue for LoggedDelta {
 }
 
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 11)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 12)
+        .field("bootstrap", Option::<Genesis>::FINGERPRINT)
         .field("declarations", DeclarationBinding::FINGERPRINT)
         .field("commit", CommitRecord::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
@@ -328,10 +330,12 @@ impl WorthBinaryValue for RootDelta {
             Self::Incarnation {
                 number,
                 declarations,
+                bootstrap,
             } => {
                 out.write_tag_u8(5);
                 out.write(number)?;
-                out.write(declarations)
+                out.write(declarations)?;
+                out.write(bootstrap)
             }
         }
     }
@@ -388,6 +392,7 @@ impl WorthBinaryValue for RootDelta {
             5 => Self::Incarnation {
                 number: input.read()?,
                 declarations: input.read()?,
+                bootstrap: input.read()?,
             },
             _ => return Err(bad("root delta")),
         })

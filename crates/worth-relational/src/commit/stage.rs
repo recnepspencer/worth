@@ -172,7 +172,19 @@ pub(crate) fn stage(
             effects: effects.clone(),
             origin: (MAIN, 0),
         }),
-        RootDelta::Incarnation { number, .. } => {
+        RootDelta::Incarnation {
+            number, bootstrap, ..
+        } => {
+            if let Some(owner) = bootstrap {
+                if base.incarnation.get() != 0 || *number != 1 {
+                    return Err(Error::Corrupt("owner enrollment outside genesis"));
+                }
+                staged.steps.push(Step::Home {
+                    writes: owner.writes(schema)?,
+                    effects: Vec::new(),
+                    origin: (MAIN, 0),
+                });
+            }
             // A sync on another branch or a checkpoint may have persisted
             // a gesture. Retire it only after replay: a later WAL record
             // could still adopt it. No branch is published to callers yet.

@@ -14,7 +14,7 @@ use worth_id::EntityId;
 use worth_relational::{DelegatedChange, MAIN};
 
 use super::Session;
-use crate::home::{grant_named, PrincipalId};
+use crate::home::PrincipalId;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
@@ -42,7 +42,7 @@ impl<'s, P> DelegatedGovernance<'s, P> {
     /// The grant id `label` names in this home, as
     /// [`Governance::grant_id`](crate::Governance::grant_id) names it.
     pub fn grant_id(&self, label: &[u8]) -> EntityId {
-        grant_named(label)
+        worth_relational::grant_named(label)
     }
 
     /// Installs `grant`, delegated from a live, delegable allow the

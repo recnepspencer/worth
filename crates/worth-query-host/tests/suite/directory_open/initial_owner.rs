@@ -1,0 +1,215 @@
+//! The winning creator gets exactly its requested rights, even if it exits
+//! without making an application write. Recovery never repairs an owner.
+
+use worth_query_decl::WorthEntity;
+use worth_query_host::{
+    Ability, Acted, EntityId, Error, Grant, GrantTarget, HomeId, RamDisk, RamMedia, RefusalKind,
+    Rights, Run, MAIN,
+};
+
+use super::super::causal_inspection::{Detail, Trace};
+use super::super::fixture::org::{Employee, Org};
+use super::super::fixture::SCOPE;
+use super::{
+    config, image, in_directory, open, CreateOnly, Doc, Docs, Drive, DriveEdit, ExistingOnly, Home,
+    Path, PrincipalStatus, HOME,
+};
+
+pub(super) fn grants() -> [(GrantTarget, Rights); 2] {
+    [
+        (
+            GrantTarget::Scope(SCOPE),
+            Rights::of(&[Ability::Read, Ability::Write]),
+        ),
+        (
+            GrantTarget::Branch(MAIN),
+            Rights::of(&[Ability::Enter, Ability::Commit, Ability::Fork]),
+        ),
+    ]
+}
+
+pub(super) fn check_grants<P>(home: &Home<P>, owner: EntityId) {
+    for (target, rights) in grants() {
+        let installed = home.governance().list_grants(target).unwrap();
+        assert_eq!(installed.len(), 1);
+        assert_eq!(
+            installed[0],
+            Grant::allow(installed[0].id(), owner, rights, target)
+        );
+    }
+}
+
+fn edit(home: &Home<Drive>, owner: EntityId) -> Result<(), Error> {
+    home.session(owner)?
+        .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+            draft.insert(Doc { size: 17 })
+        })
+        .and_then(Acted::executed)
+        .map(drop)
+}
+
+#[test]
+fn creator_exit_before_first_action_preserves_authority() {
+    const CHILD: &str = "WORTH_OWNER_EXIT";
+    if let Some(path) = std::env::var_os(CHILD) {
+        let (_home, report) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+            .initial_owner(b"owner", grants().into_iter().rev())
+            .open()
+            .unwrap();
+        assert!(report.created);
+        std::process::exit(43);
+    }
+    in_directory("owner-exit", |path| {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "suite::directory_open::initial_owner::creator_exit_before_first_action_preserves_authority"])
+            .env(CHILD, path).status().unwrap();
+        assert_eq!(status.code(), Some(43));
+        let (home, report) = open(path, ExistingOnly, HOME).unwrap();
+        assert_eq!((report.replayed, report.incarnation), (1, 2));
+        let (owner, status) = home.governance().find_principal(b"owner").unwrap();
+        assert_eq!(status, PrincipalStatus::Active);
+        check_grants(&home, owner);
+        edit(&home, owner).unwrap();
+        let session = home.session(owner).unwrap();
+        let branch = session.branches().create("work").unwrap();
+        session.branches().switch(branch).unwrap();
+        assert_eq!(session.pin().unwrap().query(Docs).unwrap().rows().len(), 1);
+        session
+            .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+                draft.insert(Doc { size: 23 })
+            })
+            .unwrap()
+            .executed()
+            .unwrap();
+        assert_eq!(session.pin().unwrap().query(Docs).unwrap().rows().len(), 2);
+    });
+}
+
+#[test]
+fn invalid_enrollment_is_refused_before_touching_media() {
+    in_directory("owner-invalid", |path| {
+        let create = || Home::<Drive>::directory(path, CreateOnly, config(HOME));
+        let [row, branch] = grants();
+        for builder in [
+            create().initial_owner(b"", grants()),
+            create().initial_owner(b"a", []),
+            create().initial_owner(b"a", [row, (row.0, branch.1)]),
+            create().initial_owner(b"a", [(row.0, Rights::NONE)]),
+            create()
+                .initial_owner(b"a", [row])
+                .initial_owner(b"b", [branch]),
+            Home::<Drive>::directory(path, ExistingOnly, config(HOME))
+                .initial_owner(b"a", grants()),
+            Home::<Drive>::builder(RamMedia::new(&RamDisk::new()), config(HOME))
+                .initial_owner(b"a", grants()),
+        ] {
+            assert!(matches!(
+                builder.open(),
+                Err(Error::Unsupported {
+                    item: "initial_owner",
+                    ..
+                })
+            ));
+            assert!(!path.exists());
+        }
+        let child = EntityId::new(Detail::ENTITY.table(), 1, 0);
+        let invalid = Home::<Trace>::directory(path, CreateOnly, config(HOME))
+            .initial_owner(b"a", [row, (GrantTarget::Entity(child), row.1)])
+            .open()
+            .err()
+            .unwrap();
+        assert_eq!(invalid.spec().code, "REL_CO_DISCLOSED_GRANT");
+        assert!(!path.exists());
+    });
+}
+
+#[test]
+fn only_explicit_targets_open_and_principals_use_the_declared_table() {
+    in_directory("owner-table", |path| {
+        let [_, branch] = grants();
+        let mut key = *b"ada";
+        let builder =
+            Home::<Org>::directory(path, CreateOnly, config(HOME)).initial_owner(&key, [branch]);
+        key[0] = b'e';
+        let (home, _) = builder.open().unwrap();
+        assert_eq!(
+            home.governance().find_principal(&key).unwrap().1,
+            PrincipalStatus::Unknown
+        );
+        let (ada, standing) = home.governance().find_principal(b"ada").unwrap();
+        assert_eq!(standing, PrincipalStatus::Active);
+        assert_eq!(ada.table(), Employee::ENTITY.table());
+        assert_eq!(home.governance().register_principal(b"ada").unwrap(), ada);
+    });
+    in_directory("owner-limited", |path| {
+        let [_, branch] = grants();
+        let (home, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+            .initial_owner(b"owner", [branch])
+            .open()
+            .unwrap();
+        let owner = home.governance().find_principal(b"owner").unwrap().0;
+        home.session(owner).unwrap();
+        assert_eq!(edit(&home, owner).unwrap_err().kind(), RefusalKind::Authz);
+    });
+}
+
+fn no_repair(path: &Path, suspend: bool) {
+    let (home, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+        .initial_owner(b"owner", grants())
+        .open()
+        .unwrap();
+    let governance = home.governance();
+    let owner = governance.find_principal(b"owner").unwrap().0;
+    edit(&home, owner).unwrap();
+    let scope = GrantTarget::Scope(SCOPE);
+    if suspend {
+        governance.deactivate_principal(owner).unwrap();
+    } else {
+        let id = governance.list_grants(scope).unwrap()[0].id();
+        governance.revoke(scope, id).unwrap();
+    }
+    let verify = |home: &Home<Drive>| {
+        let gov = home.governance();
+        let standing = if suspend {
+            PrincipalStatus::Suspended
+        } else {
+            PrincipalStatus::Active
+        };
+        assert_eq!(gov.find_principal(b"owner").unwrap(), (owner, standing));
+        assert_eq!(gov.list_grants(scope).unwrap().len(), usize::from(suspend));
+        assert_eq!(edit(home, owner).unwrap_err().kind(), RefusalKind::Authz);
+    };
+    let disk = RamDisk::new();
+    let fork = config(HomeId::from_bytes([19; 16]));
+    let (copy, _) = home
+        .environment_fork(RamMedia::new(&disk), fork.clone())
+        .unwrap();
+    verify(&copy);
+    drop(copy);
+    verify(&Home::<Drive>::open(RamMedia::new(&disk), fork).unwrap().0);
+    drop(home);
+    for checkpoint in [false, true] {
+        let before = image(path);
+        let attempt = Home::<Drive>::directory(path, ExistingOnly, config(HOME))
+            .initial_owner(b"owner", grants())
+            .open();
+        assert!(matches!(
+            attempt,
+            Err(Error::Unsupported {
+                item: "initial_owner",
+                ..
+            })
+        ));
+        assert_eq!(image(path), before);
+        let (reopened, report) = open(path, ExistingOnly, HOME).unwrap();
+        assert_eq!(report.from_checkpoint, checkpoint);
+        verify(&reopened);
+        reopened.checkpoint().unwrap();
+    }
+}
+
+#[test]
+fn reopen_and_environment_fork_preserve_revocation_and_suspension() {
+    in_directory("owner-revoke", |path| no_repair(path, false));
+    in_directory("owner-suspend", |path| no_repair(path, true));
+}

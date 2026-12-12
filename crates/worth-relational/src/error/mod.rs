@@ -62,6 +62,8 @@ pub enum Error {
     ReservedCluster(u64),
     /// The schema declares the same identity twice, or refers to nothing.
     Schema(&'static str),
+    /// Invalid creation-only governance configuration.
+    InvalidInitialOwner(&'static str),
     /// A native graph law refused the write.
     Law {
         law: GraphBreach,
@@ -271,6 +273,7 @@ impl fmt::Display for Error {
             Self::WrongTable { expected, found } => write!(f, "expected an entity of table {} but got table {}", expected.get(), found.get()),
             Self::Shape { aspect, expected, found } => write!(f, "aspect {} has {expected} fields but {found} were written", aspect.get()),
             Self::ReservedCluster(c) => write!(f, "cluster {c} is reserved; application clusters lie below {}", crate::rows::RESERVED_CLUSTERS),
+            Self::InvalidInitialOwner(why) => write!(f, "invalid initial owner: {why}"),
             Self::Schema(what) => write!(f, "schema: {what}"),
             Self::Law { law, entity } => write!(f, "the {} law refused the write at {entity}; read the relation's declared laws", law.name()),
             Self::OneOf { entity } => write!(f, "{entity} would hold two aspects of one exclusive group; delete the other first"),

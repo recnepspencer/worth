@@ -16,8 +16,7 @@
 //! rewound; the branch holds only the placement and its edges.
 
 use worth_authz::{BranchProtection, Grant, GrantTarget, PrincipalStatus};
-use worth_id::{BranchId, Domain, EntityId, SystemTable};
-use worth_query_decl::{EntityDecl, ProgramDecl};
+use worth_id::{BranchId, EntityId};
 use worth_relational::{BreakGlassAudit, BreakGlassRequest, Elevation, PostureWatch, Sharing, Tx};
 
 use super::Core;
@@ -52,7 +51,7 @@ impl<'h> Governance<'h> {
     /// The principal named `key` (a login, a service account), registered
     /// active. The same key always names the same principal.
     pub fn register_principal(&self, key: &[u8]) -> Result<PrincipalId, Error> {
-        let principal = principal_named(&self.core.program, key);
+        let principal = self.core.lowered.schema.principal_named(key);
         self.change(|tx| tx.set_principal(principal, true))?;
         Ok(principal)
     }
@@ -63,7 +62,7 @@ impl<'h> Governance<'h> {
     /// principal stays deactivated.
     pub fn find_principal(&self, key: &[u8]) -> Result<(PrincipalId, PrincipalStatus), Error> {
         self.core.admit(FrontDoorOp::Governance)?;
-        let principal = principal_named(&self.core.program, key);
+        let principal = self.core.lowered.schema.principal_named(key);
         Ok((principal, self.core.rel.principal_status(principal)?))
     }
 
@@ -78,7 +77,7 @@ impl<'h> Governance<'h> {
     /// The grant id `label` names in this home; the same label always
     /// names the same grant, so installing it again replaces it.
     pub fn grant_id(&self, label: &[u8]) -> EntityId {
-        grant_named(label)
+        worth_relational::grant_named(label)
     }
 
     /// Deactivates `principal`: from the next decision on it holds no
@@ -150,21 +149,4 @@ impl<'h> Governance<'h> {
     pub fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
         Ok(self.core.rel.protection(branch)?)
     }
-}
-
-/// The principal `key` names in every home of `program`: a row id of its
-/// principal entity when it declares one.
-fn principal_named(program: &ProgramDecl, key: &[u8]) -> PrincipalId {
-    let table =
-        (program.principal()).map_or(SystemTable::HostPrincipals.table(), EntityDecl::table);
-    EntityId::new(table, Domain::Principal.slot(key), 0)
-}
-
-/// The grant id `label` names in every home.
-pub(crate) fn grant_named(label: &[u8]) -> EntityId {
-    EntityId::new(
-        SystemTable::HostGrants.table(),
-        Domain::Grant.slot(label),
-        0,
-    )
 }

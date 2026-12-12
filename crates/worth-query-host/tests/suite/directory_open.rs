@@ -2,6 +2,9 @@
 //! never turn absence or incompatible storage into a new drive.
 
 mod branch_deletion;
+mod enrollment_wire;
+mod initial_owner;
+mod owner_recovery;
 mod trace;
 
 use std::collections::BTreeMap;
@@ -15,7 +18,7 @@ use worth_query_host::{
     OpenReport, PrincipalStatus, Run,
 };
 
-use super::fixture::{clock, principal, Doc, Docs, Drive, DriveEdit, EDITOR, HOME};
+use super::fixture::{clock, Doc, Docs, Drive, DriveEdit, HOME};
 
 fn config(id: HomeId) -> HomeConfig {
     HomeConfig::new(id, clock(), CursorKey::new([7; 32]))
@@ -147,6 +150,7 @@ fn read_enrolled_drive(path: &Path) {
         let (who, status) = home.governance().find_principal(name.as_bytes()).unwrap();
         if status == PrincipalStatus::Active {
             owners += 1;
+            initial_owner::check_grants(&home, who);
             let docs = home
                 .session(who)
                 .unwrap()
@@ -168,13 +172,15 @@ fn read_enrolled_drive(path: &Path) {
 
 fn race_to_enroll(path: &Path) {
     let start = Barrier::new(3);
-    let contender = |name, size| {
-        let builder = Home::<Drive>::directory(path, CreateOnly, config(HOME));
+    let contender = |name: &str, size| {
+        let builder = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+            .initial_owner(name.as_bytes(), initial_owner::grants());
         start.wait();
         match builder.open() {
             Ok((home, report)) => {
                 assert!(report.created);
-                let owner = principal(&home, name, EDITOR);
+                let (owner, standing) = home.governance().find_principal(name.as_bytes()).unwrap();
+                assert_eq!(standing, PrincipalStatus::Active);
                 home.session(owner)
                     .unwrap()
                     .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {

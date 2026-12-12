@@ -236,6 +236,7 @@ impl From<worth_relational::Error> for Error {
         match error {
             Rel::Store(error @ worth_store::Error::LeaseMissing { .. }) => Self::from(error),
             Rel::HeadMoved { branch } => Self::HeadMoved { branch },
+            Rel::InvalidInitialOwner(why) => Self::unsupported("initial_owner", why),
             Rel::ForeignView => Self::ForeignView,
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
             Rel::Producer(reason) => Self::ProducerRefused {

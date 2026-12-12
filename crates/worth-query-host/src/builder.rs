@@ -7,10 +7,11 @@ use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use worth_authz::{GrantTarget, Rights};
 use worth_query_decl::{
     Declares, EntityRef, WorthAction, WorthEntity, WorthProducer, WorthProgram,
 };
-use worth_relational::{Occurrence, OpenReport, Unproduced};
+use worth_relational::{InitialOwner, Occurrence, OpenReport, Unproduced};
 use worth_store::{DirectoryMode, Media, StoreSource};
 
 use crate::config::HomeConfig;
@@ -43,8 +44,7 @@ impl<P: WorthProgram> Home<P> {
 
     /// A directory builder for separate New and Open commands. Nothing
     /// touches the path until [`HomeBuilder::open`] admits the program.
-    /// Enroll the initial owner only after [`DirectoryMode::CreateOnly`]
-    /// succeeds, while the returned home still holds the writer lock.
+    /// [`HomeBuilder::initial_owner`] can enroll a creator atomically.
     /// [`DirectoryMode::ExistingOnly`] never initializes missing or empty media.
     pub fn directory(
         path: impl Into<PathBuf>,
@@ -62,6 +62,7 @@ pub struct HomeBuilder<P> {
     config: HomeConfig,
     producers: ProducerRegistry,
     schedules: ScheduleRegistry,
+    owner: Result<Option<InitialOwner>, Error>,
     program: PhantomData<fn() -> P>,
 }
 
@@ -72,8 +73,32 @@ impl<P: WorthProgram> HomeBuilder<P> {
             config,
             producers: ProducerRegistry::default(),
             schedules: ScheduleRegistry::default(),
+            owner: Ok(None),
             program: PhantomData,
         }
+    }
+
+    /// Enrolls one active principal with exactly these root allows in the
+    /// first durable incarnation. Only [`DirectoryMode::CreateOnly`] accepts
+    /// this option. [`Self::open`] refuses repeated calls, an empty key or
+    /// grant list, duplicate targets or empty rights before touching the path.
+    #[must_use]
+    pub fn initial_owner(
+        mut self,
+        key: &[u8],
+        grants: impl IntoIterator<Item = (GrantTarget, Rights)>,
+    ) -> Self {
+        self.owner = match self.owner {
+            Ok(None) => Ok(Some(InitialOwner {
+                key: key.to_vec(),
+                grants: grants.into_iter().collect(),
+            })),
+            Ok(Some(_)) | Err(_) => Err(Error::unsupported(
+                "initial_owner",
+                "only one initial owner is allowed",
+            )),
+        };
+        self
     }
 
     /// Registers `produce` as required producer `W`, settled over every
@@ -119,6 +144,12 @@ impl<P: WorthProgram> HomeBuilder<P> {
     /// ability or a step-up.
     pub fn open(self) -> Result<(Home<P>, OpenReport), Error> {
         self.schedules.admit()?;
-        Home::open_with(self.source, self.config, &self.producers, self.schedules)
+        Home::open_with(
+            self.source,
+            self.config,
+            &self.producers,
+            self.schedules,
+            self.owner?,
+        )
     }
 }

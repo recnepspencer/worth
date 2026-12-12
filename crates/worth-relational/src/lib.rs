@@ -47,7 +47,7 @@ mod view;
 mod walks;
 
 pub use commit::{CommitStage, DelegatedChange, FieldReader, FieldWrites, StagedBlobId, Tx, MAIN};
-pub use constraints::ForkGrantCeiling;
+pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::DerivedReport;
 pub use effects::{
     DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectPin,

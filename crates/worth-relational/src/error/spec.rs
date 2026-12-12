@@ -48,6 +48,7 @@ impl Error {
             Self::WrongTable { .. } => ErrorSpec::new("REL_WRONG_TABLE", Validation, FINAL, SAFE, 422, "Pass an entity of the table the aspect or relation is declared for."),
             Self::Shape { .. } => ErrorSpec::new("REL_SHAPE", Validation, FINAL, SAFE, 422, "Write exactly the fields the aspect declares."),
             Self::ReservedCluster(_) => ErrorSpec::new("REL_RESERVED_CLUSTER", Validation, FINAL, SAFE, 422, "Use a cluster below the reserved range."),
+            Self::InvalidInitialOwner(_) => ErrorSpec::new("REL_INITIAL_OWNER", Validation, FINAL, SAFE, 422, "Supply one owner with distinct nonempty grants on CreateOnly."),
             Self::Schema(_) => ErrorSpec::new("REL_SCHEMA", Validation, FINAL, SAFE, 422, "Fix the schema declaration the message names."),
             Self::Law { .. } => ErrorSpec::new("REL_LAW", GraphLaw, FINAL, ORACLE, 422, "Change the write so it keeps the relation's declared laws."),
             Self::OneOf { .. } => ErrorSpec::new("REL_ONE_OF", Validation, FINAL, ORACLE, 422, "Remove the other aspect of the exclusive group first."),

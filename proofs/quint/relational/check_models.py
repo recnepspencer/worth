@@ -33,12 +33,19 @@ import run_batch  # noqa: E402  (the shared Quint scheduler, beside run_quint.py
 CONFORMANCE = HERE.parent / "conformance"
 GIT = HERE / "SemanticGitVerify.qnt"
 UNDO = HERE / "WorkspaceUndo.qnt"
+OWNER = HERE / "InitialOwner.qnt"
 BINDING = HERE / "DeclarationBinding.qnt"
 BOUND = "6"
 SAMPLES, STEPS = "5000", "16"
 
 # (model file, module, must hold)
 RUNS: list[tuple[pathlib.Path, str, bool]] = [
+    (OWNER, "Enrolled", True),
+    (OWNER, "HalfEnrollment", False),
+    (OWNER, "ReelectOwner", False),
+    (OWNER, "RepeatBootstrap", False),
+    (OWNER, "RestoreGrant", False),
+    (OWNER, "ReactivateOwner", False),
     (BINDING, "BindsDeclarations", True),
     (BINDING, "SkipWal", False),
     (BINDING, "SkipTop", False),
@@ -64,6 +71,10 @@ RUNS: list[tuple[pathlib.Path, str, bool]] = [
 
 # (model file, module, witness scenario)
 WITNESSES: list[tuple[pathlib.Path, str, str]] = [
+    (OWNER, "Enrolled", "witnessLostReply"),
+    (OWNER, "Enrolled", "witnessReserved"),
+    (OWNER, "Enrolled", "witnessRevoked"),
+    (OWNER, "Enrolled", "witnessSuspended"),
     (BINDING, "BindsDeclarations", "witnessWal"),
     (BINDING, "BindsDeclarations", "witnessProgram"),
     (BINDING, "BindsDeclarations", "witnessSwap"),
@@ -80,6 +91,7 @@ WITNESSES: list[tuple[pathlib.Path, str, str]] = [
 ]
 
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
+    (OWNER, "OwnerTrace", HERE / "initial_owner.itf.json"),
     (BINDING, "DeclarationTrace", HERE / "declaration_binding.itf.json"),
     (GIT, "ScopeMoveTrace", HERE / "scope_move.itf.json"),
     (GIT, "SemanticGitTrace", CONFORMANCE / "semantic_git.itf.json"),
