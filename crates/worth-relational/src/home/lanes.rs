@@ -60,6 +60,8 @@ struct Registered {
 #[derive(Default)]
 pub(crate) struct Lanes {
     lanes: Mutex<BTreeMap<BranchId, Registered>>,
+    /// One speculative merge across all branch pairs, independent of lane ownership.
+    pub(super) preview: super::merge_inputs::PreviewSlot,
 }
 
 /// Lanes one operation holds, released when dropped — by a panic too.

@@ -148,7 +148,7 @@ fn encoded(key: &RowKey) -> Vec<u8> {
 }
 
 /// The rows a merge writes onto the target, and what it could not decide.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct MergeOutcome {
     pub(crate) writes: Vec<(RowKey, Option<Cell>)>,
     /// Replayed counters read at the target placement also need a fence.

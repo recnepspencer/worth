@@ -63,6 +63,10 @@ impl InlineBytes {
         &self.0
     }
 
+    pub(crate) fn detached(&self) -> Self {
+        Self(Arc::from(self.as_bytes()))
+    }
+
     pub fn len(&self) -> usize {
         self.0.len()
     }

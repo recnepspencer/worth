@@ -115,6 +115,28 @@ impl ValueKind {
 }
 
 impl Value {
+    /// An equal value whose allocations are independent of the source.
+    /// Use at boundaries where sharing itself would be observable.
+    pub fn detached(&self) -> Self {
+        match self {
+            Self::Bool(_)
+            | Self::Int(_)
+            | Self::UInt(_)
+            | Self::Float(_)
+            | Self::Date(_)
+            | Self::Timestamp(_)
+            | Self::Entity(_)
+            | Self::Stamp(_) => self.clone(),
+            Self::Decimal(value) => Self::decimal(**value),
+            Self::BigInt(value) => Self::big_int((**value).clone()),
+            Self::Text(value) => Self::text(value.as_ref()),
+            Self::Bytes(value) => Self::Bytes(value.detached()),
+            Self::Name(value) => Self::name(**value),
+            Self::Blob(value) => Self::blob(**value),
+            Self::Secret(value) => Self::secret(value.detached()),
+        }
+    }
+
     /// Text shared with `text`'s allocation when it is already an
     /// `Arc<str>`; the other builders below place their payload in a new
     /// shared allocation.

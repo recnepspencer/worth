@@ -10,6 +10,48 @@ use super::super::fixture::{text, Seen};
 use super::{commit, held, insert, matches_fresh, set, world, Account, Ledger, TopAccounts, World};
 
 #[test]
+fn entering_and_reset_rows_do_not_expose_the_live_cache_through_text() {
+    use std::sync::Arc;
+    use worth_query_host::{DisclosedEntity, Value};
+
+    fn label(row: &DisclosedEntity<Account>) -> &Arc<str> {
+        let Some(Value::Text(label)) = row.field(Account::LABEL).and_then(|f| f.value()) else {
+            panic!("expected label")
+        };
+        label
+    }
+    for hidden in [false, true] {
+        let World { editor, viewer, .. } = world();
+        let open = || viewer.live(TopAccounts, Pace::immediate()).unwrap();
+        let mut twins = [open(), open()];
+        for live in &mut twins {
+            assert!(matches!(live.poll().unwrap(), Frame::Reset(page) if page.rows().is_empty()));
+        }
+        let account = insert(&editor, "new", 1);
+        let mut polls = twins.iter_mut();
+        let [a, b] = std::array::from_fn(|index| {
+            if index == 1 && hidden {
+                set(&editor, account, Account::RISK, 76);
+            }
+            let Frame::Delta(changes) = polls.next().unwrap().poll().unwrap() else {
+                panic!("expected delta")
+            };
+            let [RowDelta::Enter { row, .. }]: [_; 1] = changes.try_into().unwrap() else {
+                panic!("expected enter")
+            };
+            row
+        });
+        assert_eq!(Arc::strong_count(label(&a)), 1);
+        assert!(!Arc::ptr_eq(label(&a), label(&b)));
+        let mut late = open();
+        let Frame::Reset(page) = late.poll().unwrap() else {
+            panic!("expected reset")
+        };
+        assert_eq!(Arc::strong_count(label(page.rows().first().unwrap())), 1);
+    }
+}
+
+#[test]
 fn an_update_carries_only_the_fields_whose_disclosure_changed() {
     let World { editor, viewer, .. } = world();
     let row = insert(&editor, "first", 1);

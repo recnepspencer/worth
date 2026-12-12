@@ -13,23 +13,23 @@ use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 
-use worth_id::{BranchId, EntityId};
+use worth_id::BranchId;
 use worth_query_decl::{Declares, FieldRef, QueryParam, WorthQuery};
 use worth_relational::Reader;
 use worth_value::Timestamp;
 
 use super::admitted::Admitted;
-use super::delta::{frame, RowDelta};
+use super::delta::RowDelta;
 use super::fold::{Bucket, FoldTree};
 use super::pacer::Pacer;
 use super::{Aggregate, Foldable, Frame, LiveCursor, LiveStats, Pace};
-use crate::disclose::{Pinned, Slots};
+use crate::disclose::Pinned;
 use crate::home::{Core, DisclosureFingerprint};
-use crate::kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
+use crate::kernel::{plan_poll, PollPlan};
 use crate::lifecycle::FrontDoorOp;
-use crate::query::{self, Matcher, Paging, QueryPage, Serves};
+use crate::query::{self, Matcher, QueryPage, Serves};
 use crate::read::PinnedSnapshot;
-use crate::session::{LiveId, Session, Watches};
+use crate::session::{LiveId, PageRows, Session, Watches};
 use crate::Error;
 
 /// A live query that folds nothing.
@@ -52,7 +52,7 @@ pub type PageFrame<E> = Frame<QueryPage<E>, Vec<RowDelta<E>>>;
 pub(super) enum Held {
     /// A page's rows, with the fold over every row the query admits.
     Page {
-        rows: Vec<(EntityId, Slots)>,
+        rows: PageRows,
         folded: Option<Aggregate>,
     },
     /// Every bucket of a grouped fold that holds a row.
@@ -160,7 +160,7 @@ impl<P, Q: WorthQuery, F: Paged> Live<P, Q, F> {
     /// poll, and the first after the principal's posture moved, evaluate
     /// at once.
     pub fn poll(&mut self) -> Result<PageFrame<Q::From>, Error> {
-        self.drive(evaluate_page::<P, Q>)
+        self.drive(super::delta::evaluate_page::<P, Q>)
     }
 }
 
@@ -346,53 +346,4 @@ pub(super) fn advance<P, Q: WorthQuery, T>(
         return Err(error);
     }
     Ok((snapshot, posture, then))
-}
-
-/// The page `Q` admits at the branch's head as the reader observes it,
-/// with the fold when there is one; the frame, unless it repeats what was
-/// last evaluated, or the reader's posture moved while it ran: then it is
-/// discarded and a retry is owed. When an earlier evaluation of the same
-/// poll left a frame the consumer has not been handed (`superseding`),
-/// this one replaces it, so it resets to the page.
-pub(super) fn evaluate_page<P, Q: WorthQuery>(
-    audience: &(Arc<Core>, BranchId, Reader),
-    state: &mut State<'_>,
-    superseding: bool,
-) -> Result<Option<PageFrame<Q::From>>, Error> {
-    let (snapshot, posture, paging) =
-        advance::<P, Q, _>(audience, state, |pinned, matcher, params| {
-            Paging::new(pinned, matcher.decl, params)
-        })?;
-    let pinned = snapshot.pinned();
-    let page: QueryPage<Q::From> = state.admitted.page(pinned, &paging)?;
-    let folded = state.admitted.folded();
-    let rows: Vec<(EntityId, Slots)> = (page.rows().iter())
-        .map(|row| (row.entity(), row.slots().clone()))
-        .collect();
-    let held = pinned.posture()? == posture;
-    let last = match state.held.take() {
-        Some(Held::Page { rows, folded }) => Some((rows, folded)),
-        Some(Held::Groups(_)) | None => None,
-    };
-    let repeats = (last.as_ref()).is_some_and(|last| last.0 == rows && last.1 == folded);
-    match admit_page(held, repeats) {
-        PageAdmission::Deliver => {
-            let frame = match last.filter(|_| !superseding) {
-                Some((last, _)) => frame(&last, &rows, page),
-                None => Frame::Reset(page),
-            };
-            *state.held = Some(Held::Page { rows, folded });
-            Ok(Some(frame))
-        }
-        PageAdmission::Suppress => {
-            *state.held = last.map(|(rows, folded)| Held::Page { rows, folded });
-            Ok(None)
-        }
-        PageAdmission::Reevaluate => {
-            *state.held = last.map(|(rows, folded)| Held::Page { rows, folded });
-            state.admitted.invalidate();
-            *state.retry = true;
-            Ok(None)
-        }
-    }
 }

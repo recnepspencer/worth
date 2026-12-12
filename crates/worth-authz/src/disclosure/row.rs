@@ -24,6 +24,16 @@ pub enum DisclosedField {
 }
 
 impl DisclosedField {
+    /// Preserve this disclosure without sharing any of its allocations.
+    pub fn detached(&self) -> Self {
+        match self {
+            Self::Value(value) => Self::Value(value.detached()),
+            Self::Withheld => Self::Withheld,
+            Self::Redacted(summary) => Self::Redacted(summary.clone()),
+            Self::Revealable(envelope) => Self::Revealable(Arc::new(envelope.detached())),
+        }
+    }
+
     /// The value, when the field discloses one.
     pub fn value(&self) -> Option<&Value> {
         match self {

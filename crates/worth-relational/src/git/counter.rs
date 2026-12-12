@@ -31,7 +31,7 @@ pub(crate) struct Transfer {
     inherited: Changes,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct SharedCounters {
     weights: BTreeMap<(Field, usize), i128>,
     /// Target-only events to withdraw if the row decision replaces the

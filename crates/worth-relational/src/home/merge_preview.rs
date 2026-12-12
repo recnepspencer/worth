@@ -20,7 +20,7 @@ use worth_id::{BranchId, CommitId};
 use worth_merge::{MergeAdvance, MergePlanDigest};
 
 use super::blind::observing;
-use super::merge_inputs::{merge_inputs, written, MergeInputs};
+use super::merge_inputs::{merge_inputs, written, MergeInputs, Planning};
 use super::merging::{merge_advancing, MergePreview};
 use super::Home;
 use crate::commit::{follow_identified_edges, settle_unsealed, DbRoot, Tx};
@@ -104,6 +104,7 @@ impl Home {
         // a manual field needs one to decide it — as far as the reader sees.
         let fast_forward = advance == MergeAdvance::FastForward
             && !self.lands_by_commit(root, target, &inputs, &visible)?;
+        let mut captured = None;
         let (mut conflicts, landed, draft) = match (up_to_date, fast_forward) {
             (true, _) => {
                 let shown = views.as_ref().map(|_| Landing::default());
@@ -133,10 +134,14 @@ impl Home {
                     blind: &blind,
                     observes: (views.as_ref()).map(|views| observing(views, (head, source_rows))),
                 };
-                let (conflicts, merged) = match (self.merged_on(&merge, resolutions)?, &views) {
+                let (conflicts, merged) = match (
+                    self.merged_on(&merge, resolutions, Planning::Capture(&mut captured))?,
+                    &views,
+                ) {
                     (Ok(tx), _) => (Vec::new(), Some(tx)),
                     (Err(conflicts), None) => (conflicts, None),
                     (Err(conflicts), Some(views)) => {
+                        captured = None;
                         self.unseen_kept(&merge, resolutions, conflicts, views)?
                     }
                 };
@@ -149,6 +154,19 @@ impl Home {
         };
         for conflict in &mut conflicts {
             conflict.identify([head, source_rows])?;
+        }
+        if conflicts.is_empty()
+            && let Some(decisions) = captured
+        {
+            self.shared.lanes.preview.remember(
+                root,
+                (target, source),
+                reader,
+                (digest, resolutions),
+                &inputs,
+                blind,
+                decisions,
+            );
         }
         Ok(Reviewed {
             landing: MergeLanding {
@@ -212,7 +230,10 @@ impl Home {
             return Ok((seen, None));
         }
         let assumed = resolutions.clone().merged_with(&unseen);
-        Ok((seen, self.merged_on(merge, &assumed)?.ok()))
+        Ok((
+            seen,
+            self.merged_on(merge, &assumed, Planning::Compute)?.ok(),
+        ))
     }
 
     /// [`Home::merged`] on a transaction begun on `merge`'s root.
@@ -220,12 +241,13 @@ impl Home {
         &self,
         merge: &Merge<'_>,
         resolutions: &Resolutions,
+        planning: Planning<'_>,
     ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
         let (target, from) = merge.target;
         let mut tx = self.begin_on(merge.pass, merge.root.clone(), target, None)?;
         tx.advancing = merge_advancing(from);
         tx.previewer = merge.observes.clone();
-        self.merged(tx, merge.inputs, (resolutions, merge.blind))
+        self.merged(tx, merge.inputs, (resolutions, merge.blind), planning)
     }
 
     /// The transaction holding the three-way merge of `inputs` onto the
@@ -238,8 +260,9 @@ impl Home {
         tx: Tx,
         inputs: &MergeInputs,
         decided: (&Resolutions, &BTreeSet<RowKey>),
+        planning: Planning<'_>,
     ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
-        let (mut tx, conflicts) = match self.merge_on(tx, inputs, decided) {
+        let (mut tx, conflicts) = match self.merge_on(tx, inputs, decided, planning) {
             Ok(merged) => merged,
             Err(refused) => return law_conflicts(Err(refused)).map(Err),
         };
