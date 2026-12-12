@@ -152,6 +152,46 @@ fn delegated_dependencies_follow_removal_replacement_and_restoration() {
 }
 
 #[test]
+fn branch_grants_select_one_branch_and_status_selects_every_watch_of_the_reader() {
+    let home = home();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .unwrap();
+    let reader = principal(2);
+    let grant = Grant::allow(
+        principal(9),
+        reader,
+        Rights::of(&[Ability::Enter]),
+        GrantTarget::Branch(fork),
+    );
+    let pages = [
+        (fork, principal(1)),
+        (MAIN, reader),
+        (fork, reader),
+        (fork, reader),
+        (MAIN, principal(3)),
+    ]
+    .map(|(branch, who)| home.subscribe(branch, who).unwrap());
+    let calls = pages.each_ref().map(woken);
+    let check = |expected| {
+        assert_eq!(
+            calls.each_ref().map(|n| n.swap(0, Ordering::SeqCst)),
+            expected
+        );
+        for (page, moved) in pages.iter().zip(expected) {
+            assert_eq!(page.poll().unwrap().lagged, u64::try_from(moved).unwrap());
+        }
+    };
+    let before = home.live_posture_checks().unwrap();
+    home.act(fork, |tx| tx.grant(&grant)).unwrap();
+    assert_eq!(home.live_posture_checks().unwrap() - before, 2);
+    check([0, 0, 1, 1, 0]);
+    home.act(MAIN, |tx| tx.set_principal(reader, true)).unwrap();
+    assert_eq!(home.live_posture_checks().unwrap() - before, 5);
+    check([0, 1, 1, 1, 0]);
+}
+
+#[test]
 fn revoking_a_fork_copy_only_rechecks_its_branch_until_the_last_holder_leaves() {
     let home = home();
     let group = principal(1025);

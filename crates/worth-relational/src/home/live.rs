@@ -76,7 +76,7 @@ struct Watch {
     /// leaves the subscription lagged, so nothing decided under the old
     /// authority is delivered under the new.
     posture: AuthorityPosture,
-    inputs: authority::Inputs,
+    inputs: Option<Box<authority::Inputs>>,
 }
 
 #[derive(Default)]
@@ -150,7 +150,7 @@ impl Home {
         &self,
         branch: BranchId,
         reader: Reader,
-    ) -> Result<(AuthorityPosture, authority::Inputs), Error> {
+    ) -> Result<authority::Observation, Error> {
         let root = self.root()?;
         authority::observe(
             &root,
@@ -170,7 +170,7 @@ impl Home {
         // either counted or refused.
         let mut live = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
         admit::<SubscribeOp>(&self.shared.admission)?;
-        let (posture, inputs) = self.observe_watch(branch, reader)?;
+        let authority::Observation { posture, inputs } = self.observe_watch(branch, reader)?;
         let range = match range {
             Some((key, (low, high))) => Some(FieldRange {
                 key,
@@ -189,18 +189,16 @@ impl Home {
             None,
             Some(Posting::of(range, posture)),
         );
-        live.authority.register(id, &inputs);
-        live.watches.insert(
-            id,
-            Watch {
-                branch,
-                reader,
-                first: Some((id, Box::new(first))),
-                shared: BTreeMap::new(),
-                posture,
-                inputs,
-            },
-        );
+        let watch = Watch {
+            branch,
+            reader,
+            first: Some((id, Box::new(first))),
+            shared: BTreeMap::new(),
+            posture,
+            inputs,
+        };
+        live.authority.register(id, &watch);
+        live.watches.insert(id, watch);
         Ok(Subscription {
             home: self.clone(),
             id,

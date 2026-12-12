@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::{Audience, RebacPolicy};
-use worth_id::EntityId;
+use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
 use super::Watch;
@@ -16,81 +16,123 @@ use crate::rows::{ClusterSpec, DisclosureInput, SystemCluster};
 use crate::view::{posture_lanes, upcoming, AuthorityPosture};
 use crate::Error;
 
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-enum Input {
-    Lane(Lane),
-    Parent(EntityId),
-}
-
+/// The watch already stores its principal and branch. Only indirect
+/// dependencies and future boundaries need additional storage.
 #[derive(Eq, PartialEq)]
 pub(super) struct Inputs {
-    keys: Vec<Input>,
+    subjects: Box<[EntityId]>,
+    parents: Box<[EntityId]>,
     next: Option<Timestamp>,
+}
+
+pub(super) struct Observation {
+    pub(super) posture: AuthorityPosture,
+    pub(super) inputs: Option<Box<Inputs>>,
 }
 
 pub(super) fn observe(
     root: &DbRoot,
     policy: &RebacPolicy,
     audience: Audience,
-) -> Result<(AuthorityPosture, Inputs), Error> {
+) -> Result<Observation, Error> {
     let head = root.head(audience.branch())?;
     let (posture, reached) = posture_lanes(root, policy, audience, &head)?;
     let lanes = root.authority.of(&root.home_rows)?;
     let next = upcoming(lanes, &reached, audience.at());
-    let mut keys = Vec::with_capacity(reached.len());
+    let mut subjects = Vec::new();
+    let mut parents = Vec::new();
     for lane in reached {
-        keys.push(Input::Lane(lane));
+        // Reach always visits both the subject and its lane on this branch.
+        if let Lane::Subject(subject) = lane
+            && subject != audience.principal()
+        {
+            subjects.push(subject);
+        }
         for (_, row) in lanes.lane(lane) {
             if let Reach::Parent(id) = row.reach {
                 // Even a missing parent may be restored on a later commit.
-                keys.push(Input::Parent(id));
+                parents.push(id);
             }
         }
     }
-    keys.sort_unstable();
-    keys.dedup();
-    Ok((posture, Inputs { keys, next }))
+    parents.sort_unstable();
+    parents.dedup();
+    let inputs = (!subjects.is_empty() || !parents.is_empty() || next.is_some()).then(|| {
+        Box::new(Inputs {
+            subjects: subjects.into_boxed_slice(),
+            parents: parents.into_boxed_slice(),
+            next,
+        })
+    });
+    Ok(Observation { posture, inputs })
 }
 
 #[derive(Default)]
 pub(super) struct WatchIndex {
-    by_input: BTreeMap<Input, BTreeSet<u64>>,
+    // One entry serves both lanes. A subject change spans all its branches,
+    // a branch grant spans only the exact (subject, branch) prefix.
+    subjects: BTreeSet<(EntityId, BranchId, u64)>,
+    parents: BTreeMap<EntityId, BTreeSet<u64>>,
     deadlines: BTreeSet<(Timestamp, u64)>,
     retry: BTreeSet<u64>,
 }
 
 impl WatchIndex {
-    pub(super) fn register(&mut self, id: u64, inputs: &Inputs) {
-        for &key in &inputs.keys {
-            self.by_input.entry(key).or_default().insert(id);
-        }
-        if let Some(at) = inputs.next {
-            self.deadlines.insert((at, id));
+    pub(super) fn register(&mut self, id: u64, watch: &Watch) {
+        self.subjects
+            .insert((watch.reader.principal(), watch.branch, id));
+        if let Some(inputs) = &watch.inputs {
+            for &subject in &inputs.subjects {
+                self.subjects.insert((subject, watch.branch, id));
+            }
+            for &parent in &inputs.parents {
+                self.parents.entry(parent).or_default().insert(id);
+            }
+            if let Some(at) = inputs.next {
+                self.deadlines.insert((at, id));
+            }
         }
     }
 
-    pub(super) fn retire(&mut self, id: u64, inputs: &Inputs) {
+    pub(super) fn retire(&mut self, id: u64, watch: &Watch) {
         self.retry.remove(&id);
-        for key in &inputs.keys {
-            if let Some(ids) = self.by_input.get_mut(key) {
-                ids.remove(&id);
-                if ids.is_empty() {
-                    self.by_input.remove(key);
+        self.subjects
+            .remove(&(watch.reader.principal(), watch.branch, id));
+        if let Some(inputs) = &watch.inputs {
+            for &subject in &inputs.subjects {
+                self.subjects.remove(&(subject, watch.branch, id));
+            }
+            for parent in &inputs.parents {
+                if let Some(ids) = self.parents.get_mut(parent) {
+                    ids.remove(&id);
+                    if ids.is_empty() {
+                        self.parents.remove(parent);
+                    }
                 }
             }
+            if let Some(at) = inputs.next {
+                self.deadlines.remove(&(at, id));
+            }
         }
-        if let Some(at) = inputs.next {
-            self.deadlines.remove(&(at, id));
-        }
+    }
+
+    fn watching(&self, lane: Lane) -> impl Iterator<Item = u64> + '_ {
+        let (subject, first, last) = match lane {
+            Lane::Subject(s) => (s, BranchId::new(0), BranchId::new(u64::MAX)),
+            Lane::SubjectOn(s, branch) => (s, branch, branch),
+        };
+        self.subjects
+            .range((subject, first, 0)..=(subject, last, u64::MAX))
+            .map(|&(_, _, id)| id)
     }
 
     pub(super) fn update(
         &mut self,
         id: u64,
         watch: &mut Watch,
-        state: Option<(AuthorityPosture, Inputs)>,
+        state: Option<Observation>,
     ) -> Option<AuthorityPosture> {
-        let Some((posture, inputs)) = state else {
+        let Some(Observation { posture, inputs }) = state else {
             // Retain the last good dependencies, but never rely on them
             // until the failed observation has been retried.
             self.retry.insert(id);
@@ -99,9 +141,9 @@ impl WatchIndex {
         if inputs == watch.inputs {
             self.retry.remove(&id);
         } else {
-            self.retire(id, &watch.inputs);
-            self.register(id, &inputs);
+            self.retire(id, watch);
             watch.inputs = inputs;
+            self.register(id, watch);
         }
         Some(posture)
     }
@@ -141,12 +183,10 @@ impl WatchIndex {
                             .into_iter()
                             .flatten()
                         {
-                            if let Some(watches) = self.by_input.get(&Input::Lane(lane)) {
-                                ids.extend(watches);
-                            }
+                            ids.extend(self.watching(lane));
                         }
                         if key.cluster() == SystemCluster::HomeGrants.id()
-                            && let Some(watches) = self.by_input.get(&Input::Parent(key.item()))
+                            && let Some(watches) = self.parents.get(&key.item())
                         {
                             parents.insert(key.item(), watches);
                         }

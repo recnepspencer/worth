@@ -203,7 +203,7 @@ impl Drop for Subscription {
             watch.shared.remove(&self.interest)
         };
         if watch.first.is_none() && watch.shared.is_empty() {
-            authority.retire(self.id, &watch.inputs);
+            authority.retire(self.id, watch);
             watches.remove(&self.id);
         }
         if let Some(query) = &retired
