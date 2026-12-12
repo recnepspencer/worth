@@ -216,3 +216,40 @@ fn undo_merge_refuses_a_newer_equal_label_without_losing_a_sibling_edit_or_takin
         b.create("rollback").unwrap();
     }
 }
+
+#[test]
+fn undo_merge_never_keeps_a_counter_while_reverting_its_sibling_field() {
+    let (_home, teller, north) = opened();
+    let (fork, _) = diverge(
+        &teller,
+        |w| {
+            w.add(north, Account::BALANCE, 5)?;
+            w.set(north, Account::NOTE, Some(text("approved")))
+        },
+        |w| w.set(north, Account::LABEL, text("east")),
+    );
+    let b = teller.branches();
+    let merged = b
+        .merge_branch(fork, &Resolutions::new(), None, None)
+        .unwrap()
+        .commit()
+        .unwrap();
+    let after = teller.pin().unwrap().view(north).unwrap();
+    // Two reverts withdraw the increment twice. New edits then restore
+    // both values, leaving the field equal to the merge result.
+    b.revert_commit(merged).unwrap();
+    b.revert_commit(merged).unwrap();
+    let low = teller.pin().unwrap().view(north).unwrap().balance;
+    act::<Teller, _>(&teller, |w| {
+        w.add(north, Account::BALANCE, after.balance.total() - low.total())?;
+        w.set(north, Account::NOTE, Some(text("approved")))
+    })
+    .unwrap();
+    let restored = teller.pin().unwrap().view(north).unwrap();
+    assert_eq!(
+        (restored.balance, restored.note),
+        (after.balance, after.note)
+    );
+    assert!(b.prepare_undo_merge(merged, "rollback").is_err());
+    assert!(b.lookup("rollback").is_err());
+}

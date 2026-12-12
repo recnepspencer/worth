@@ -84,6 +84,63 @@ fn a_later_child_refuses_the_revert_and_releases_the_name() {
 }
 
 #[test]
+fn a_caller_without_the_delete_right_releases_only_the_fork_its_refused_undo_made() {
+    let (home, s, _, b, _) = deployed(&RamDisk::new());
+    let (new, merged) = merged_insert(&s, b);
+    let rights: Vec<_> = (OWNER.iter().copied())
+        .filter(|right| *right != Ability::Delete)
+        .collect();
+    let limited = home.session(principal(&home, "limited", &rights)).unwrap();
+    let br = limited.branches();
+    br.prepare_undo_merge(merged, "prepared").unwrap();
+    assert!(br.delete("prepared").is_err());
+    s.act::<Edit, _>(Run::Fresh, new.id(), None, |w| {
+        w.insert_owned(new, Hole { slot: 1, depth: 3 })
+    })
+    .unwrap();
+    assert!(br.prepare_undo_merge(merged, "refused").is_err());
+    assert!(s.branches().lookup("refused").is_err());
+    assert!(br.prepare_undo_merge(merged, "prepared").is_err());
+    s.branches().lookup("prepared").unwrap();
+}
+
+#[test]
+fn a_crash_while_releasing_the_name_keeps_the_refusal_and_a_discardable_fork() {
+    let disk = RamDisk::new();
+    let (home, s, _, b, _) = deployed(&disk);
+    let (new, merged) = merged_insert(&s, b);
+    s.act::<Edit, _>(Run::Fresh, new.id(), None, |w| {
+        w.insert_owned(new, Hole { slot: 1, depth: 3 })
+    })
+    .unwrap();
+    let actor = s.principal();
+    drop((s, home));
+    let opening = open_on(RamMedia::new(&disk), config())
+        .media_counters()
+        .file_syncs();
+    // The fork syncs first. The refused revert writes nothing, so the
+    // second sync is the deletion's.
+    let plan = FaultPlan::crash_at(MediaOp::Sync, opening + 2, FaultEffect::CrashBefore);
+    {
+        let home = open_on(RamMedia::with_faults(&disk, plan), config());
+        let s = home.session(actor).unwrap();
+        let refusal = s.branches().prepare_undo_merge(merged, "rollback");
+        assert!(
+            format!("{refusal:?}").contains("MergeConflicts"),
+            "{refusal:?}"
+        );
+        assert!(write(&s, b, 8).is_err(), "the disk is gone");
+    }
+    let home = open_on(RamMedia::new(&disk), config());
+    let s = home.session(actor).unwrap();
+    let br = s.branches();
+    let left = br.lookup("rollback").unwrap();
+    assert!(br.preview_merge(left, &Resolutions::new()).is_err());
+    br.delete("rollback").unwrap();
+    br.create("rollback").unwrap();
+}
+
+#[test]
 fn a_fork_can_rehearse_an_inherited_first_parent_merge() {
     let (home, s, a, _, merged) = deployed(&RamDisk::new());
     let env = home.fork_environment(&s, "staging/rehearse").unwrap();

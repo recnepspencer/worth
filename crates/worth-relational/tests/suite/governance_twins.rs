@@ -187,7 +187,12 @@ fn a_rule_only_hidden_changes_trigger_is_reported_alike_as_untriggered() {
     let raised = reviewed(&world(policy(), Secret::Repriced(15), Main::Still).0);
     assert_eq!(untouched, raised);
     assert_eq!(untouched.2.approvals, vec![]);
-    assert!(untouched.0.contains("fast-forward true"), "{}", untouched.0);
+    // The landing would commit, whatever changed, and the review says so.
+    assert!(
+        untouched.0.contains("fast-forward false"),
+        "{}",
+        untouched.0
+    );
 }
 
 #[test]
@@ -227,18 +232,24 @@ fn extended(policy: BranchPolicyDecl, rebac: RebacPolicy) -> Schema {
 #[test]
 fn hidden_rows_the_source_drops_names_or_claims_never_reach_a_review() {
     // Every merge landing anything Alice sees needs an approval, and every
-    // manual field a merge commit: neither may turn on a hidden row.
+    // manual field a merge commit: neither may turn on a hidden row. Only
+    // without an approval rule can a hidden manual field show in the shape.
     let always = ApprovalDecl::new(REVIEW, ApprovalTouch::Always, distinct(1));
-    let review = |secret| {
-        let policy = BranchPolicyDecl::new(POLICY).approval(always);
-        let schema = extended(policy, RebacPolicy::new());
-        reviewed(&world_on(schema, secret, (Main::Still, false)).0)
-    };
-    let baseline = review(Secret::Repriced(15));
-    assert_eq!(baseline.2.approvals, vec![]);
-    assert!(baseline.0.contains("fast-forward true"), "{}", baseline.0);
-    for secret in [Secret::Transient, Secret::Renamed, Secret::Named] {
-        assert_eq!(review(secret), baseline);
+    let open = || BranchPolicyDecl::new(POLICY);
+    for (policy, shape) in [
+        (open().approval(always), "fast-forward false"),
+        (open(), "fast-forward true"),
+    ] {
+        let review = |secret| {
+            let schema = extended(policy.clone(), RebacPolicy::new());
+            reviewed(&world_on(schema, secret, (Main::Still, false)).0)
+        };
+        let baseline = review(Secret::Repriced(15));
+        assert_eq!(baseline.2.approvals, vec![]);
+        assert!(baseline.0.contains(shape), "{}", baseline.0);
+        for secret in [Secret::Transient, Secret::Renamed, Secret::Named] {
+            assert_eq!(review(secret), baseline);
+        }
     }
 }
 

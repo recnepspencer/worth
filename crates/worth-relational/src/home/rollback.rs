@@ -31,13 +31,35 @@ impl Home {
         {
             return Err(Error::MergePlanChanged.into());
         }
-        match self.revert_proposal(proposal, target, merged, reader) {
-            Ok(receipt) => Ok(receipt),
-            Err(error) => {
-                self.delete_with(proposal, Some(undo.author), Some(undo), forget)?;
-                Err(error.into())
+        self.revert_proposal(proposal, target, merged, reader)
+            .map_err(|error| {
+                // The revert's own refusal, or its unknown outcome, is the
+                // answer. Cleanup can fail in turn: the revert may have
+                // landed, or the disk may be gone. What is left then is an
+                // unlandable fork that a holder of Delete can discard.
+                let _released = self.delete_with(proposal, Some(undo.author), Some(undo), forget);
+                error.into()
+            })
+    }
+
+    /// A merge law can find that the target already holds part of the
+    /// reversal, as when an increment was withdrawn before and edited back.
+    /// Nothing may land unless every change of the merge is undone.
+    pub(super) fn require_whole_revert(
+        tx: &mut crate::commit::Tx,
+        keys: &std::collections::BTreeSet<crate::rows::RowKey>,
+        [before, after]: [&crate::rows::RowSpace; 2],
+    ) -> Result<(), Error> {
+        for key in keys {
+            let restored = before.get(key)?;
+            let cell = restored.as_ref().map(|row| row.cell());
+            if cell != after.get(key)?.as_ref().map(|row| row.cell())
+                && cell != tx.rows.get(key)?.as_ref()
+            {
+                return Err(Error::MergePlanChanged);
             }
         }
+        Ok(())
     }
 
     /// A dependent edge or placement can conflict without appearing in

@@ -37,11 +37,12 @@ pub(super) fn get_reference(
     incarnation: HomeIncarnation,
 ) -> Result<BranchRef, Error> {
     let id = BranchId::new(input.read()?);
-    // MAIN may be inert only in an isolated manifest, checked by open_manifest.
+    // MAIN is never a rollback and inert only in an isolated manifest, both
+    // checked by open_manifest.
     let (live, rollback) = match input.read_tag_u8()? {
         0 => (false, None),
         1 => (true, None),
-        2 if id != crate::MAIN => (false, Some(input.read()?)),
+        2 => (false, Some(input.read()?)),
         _ => return Err(Error::Corrupt("branch execution")),
     };
     let execution = if id == crate::MAIN && !live {

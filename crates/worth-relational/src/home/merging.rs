@@ -249,9 +249,7 @@ impl Home {
             source_head: Some(from),
             bases: bases.clone(),
         };
-        if advance == MergeAdvance::FastForward
-            && !self.lands_by_commit(&root, target, &inputs, keys)?
-        {
+        if advance == MergeAdvance::FastForward && !self.lands_by_commit(&root, target, keys)? {
             // Reconcile the selected commit's own rows and root together.
             let drafts = (
                 &mut Draft::new(source_rows.clone()),
@@ -276,7 +274,7 @@ impl Home {
                 .publish(&pass, lanes, &Default::default(), None, |now| {
                     // Recheck whether the latest policy needs a commit for approvals.
                     if now.reference(target)?.head != into
-                        || self.lands_by_commit(now, target, &inputs, keys)?
+                        || self.lands_by_commit(now, target, keys)?
                     {
                         return Err(Error::HeadMoved { branch: target });
                     }

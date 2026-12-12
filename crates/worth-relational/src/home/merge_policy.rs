@@ -11,7 +11,6 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
 use super::merge_gate::{touched_rows, Writes};
-use super::merge_inputs::MergeInputs;
 use super::Home;
 use crate::commit::{DbRoot, Tx};
 use crate::constraints::Facts;
@@ -207,18 +206,19 @@ fn triggers(
 }
 
 impl Home {
-    /// Whether a merge of `inputs` into `target`, a fast-forward by its
-    /// history, must still land as a merge commit, judged over the source
-    /// keys `keys` (all of them for the merge itself; a preview judges only
-    /// those its principal may read): the source changed a row of an
-    /// aspect with manual fields, which only a merge decides, or the
-    /// target's policy triggers an approval rule, whose approvers only a
-    /// commit records.
+    /// Whether a merge into `target`, a fast-forward by its history, must
+    /// still land as a merge commit. A protected target always does: one
+    /// that forbids direct writes, requires a distinct approver or whose
+    /// policy declares an approval rule. Only a commit records who approved,
+    /// and only a first parent can be rolled back to. What the merge changed
+    /// never matters there, so a preview discloses no hidden row by it.
+    /// Elsewhere it does when one of the source keys `keys` (all of them for
+    /// the merge itself; a preview judges only those its principal may read)
+    /// is of an aspect with manual fields, which only a merge decides.
     pub(super) fn lands_by_commit(
         &self,
         root: &DbRoot,
         target: BranchId,
-        inputs: &MergeInputs,
         keys: &BTreeSet<RowKey>,
     ) -> Result<bool, Error> {
         let schema = &self.shared.schema;
@@ -237,17 +237,11 @@ impl Home {
         let facts = Facts::new(&root.home_rows, head);
         let protection = facts.protection(target, reference.sharing.protection());
         facts.settle()?;
-        // Protected promotions need a first parent for rollback and a
-        // durable account of the approving principals, even on a straight line.
         if protection.forbids_direct_writes() || protection.requires_distinct_approver() {
             return Ok(true);
         }
-        let Some(policy) = schema.branch_policy(protection.policy())? else {
-            return Ok(false);
-        };
-        let sides = [head, &inputs.source];
-        let touched = inputs.touched(schema, keys, head, None)?;
-        Ok(!triggered(policy, keys, &touched, sides)?.is_empty())
+        let policy = schema.branch_policy(protection.policy())?;
+        Ok(policy.is_some_and(|policy| !policy.approvals().is_empty()))
     }
 }
 

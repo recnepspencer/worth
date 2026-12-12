@@ -185,13 +185,11 @@ fn open_manifest(
     let mut incoming = Incoming::new(pages, links);
     let mut home_rows = RowSpace::from_tree(take_tree(manifest.home_rows.take(), &mut incoming)?);
     home_rows.take_grants(std::mem::take(&mut manifest.grants), &mut incoming)?;
-    if manifest
-        .branches
-        .first()
-        .is_none_or(|b| b.id != crate::MAIN || b.is_live() != isolation.is_none())
-        || home_rows
-            .grant_branches()
-            .ne(manifest.branches.iter().map(BranchRef::id))
+    if manifest.branches.first().is_none_or(|b| {
+        b.id != crate::MAIN || b.rollback.is_some() || b.is_live() != isolation.is_none()
+    }) || home_rows
+        .grant_branches()
+        .ne(manifest.branches.iter().map(BranchRef::id))
         || manifest
             .branches
             .last()

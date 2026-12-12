@@ -104,7 +104,7 @@ impl Home {
         // target's policy needs one to record the merge's approvals on, or
         // a manual field needs one to decide it — as far as the reader sees.
         let fast_forward = advance == MergeAdvance::FastForward
-            && !self.lands_by_commit(root, target, &inputs, &visible)?;
+            && !self.lands_by_commit(root, target, &visible)?;
         let schema = &self.shared.schema;
         let covered = root
             .reference(source)?

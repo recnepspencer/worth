@@ -57,6 +57,76 @@ fn a_checkpointed_home_reopens_from_its_image_and_later_records() {
 }
 
 #[test]
+fn a_checkpoint_naming_main_a_rollback_proposal_is_corrupt() {
+    use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, Rights};
+    use worth_relational::{ForkPlan, ForkProtection, MergeOptions, Reader};
+    use worth_store::{RamMedia, Store, StoreConfig};
+    let (disk, clock) = (RamDisk::new(), clock());
+    let home = open(&disk, schema(), &clock);
+    let actor = super::fixture::principal(42);
+    super::fixture::admit(&home, actor, SCOPE, &[Ability::Read, Ability::Write]);
+    home.act(MAIN, |tx| {
+        tx.grant(&Grant::allow(
+            super::fixture::principal(7),
+            actor,
+            Rights::of(&[Ability::Read, Ability::Fork]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })
+    .unwrap();
+    let service = labelled(&home, "payments", 10);
+    let durable = DurabilityPolicy::PowerLossDurable;
+    let source = home.fork(MAIN, durable, no_note).unwrap();
+    let released = vec![Value::text("payments"), Value::Int(11)];
+    home.act(source, |tx| {
+        tx.put(service, super::fixture::LABEL, released)
+    })
+    .unwrap();
+    labelled(&home, "meanwhile", 1);
+    let merged = home
+        .merge_branch(MAIN, source, &MergeOptions::default(), None)
+        .unwrap()
+        .commit()
+        .unwrap();
+    let reader = Reader::new(actor);
+    let plan = ForkPlan {
+        by: Some(actor),
+        protection: ForkProtection::UndoMerge(BranchProtection::open(), reader, merged),
+        ..durable.into()
+    };
+    let proposal = home.fork(MAIN, plan, no_note).unwrap();
+    home.prepare_revert(proposal, MAIN, merged, reader, |_| Ok::<_, Error>(()))
+        .unwrap();
+    labelled(&home, "later", 1);
+    let head = |branch| home.branch(branch).unwrap().head().to_bytes();
+    let (main, proposed) = (head(MAIN), head(proposal));
+    home.checkpoint().unwrap();
+    drop(home);
+
+    // A reference is its ID, execution, incarnation, generation and head.
+    // Give main's the execution the proposal's has.
+    let config = StoreConfig::new(worth_id::HomeId::from_bytes([9; 16]));
+    let (store, recovery) = Store::open(RamMedia::new(&disk), config).unwrap();
+    let (pages, top) = (store.pages(), recovery.roots()[0]);
+    let mut body = pages.read(top).unwrap().to_vec();
+    let at = |id: [u8; 32]| body.windows(32).position(|at| at == id).unwrap();
+    let live = at(main) - 17;
+    let binding = body[at(merged.to_bytes()) - 1..at(proposed) - 16].to_vec();
+    assert_eq!((body[live], binding[0]), (1, 2));
+    body.splice(live..=live, binding);
+    let forged = pages.write(&body, &pages.children(top).unwrap()).unwrap();
+    store.checkpoint(&[forged], store.last_lsn()).unwrap();
+    drop(store);
+    let config = super::fixture::config(&clock);
+    let opened = worth_relational::Home::open(RamMedia::new(&disk), schema(), config);
+    assert!(
+        matches!(opened, Err(Error::Corrupt("branch catalog"))),
+        "{:?}",
+        opened.err()
+    );
+}
+
+#[test]
 fn a_healthy_reopen_calls_no_producer() {
     let (disk, clock) = (RamDisk::new(), clock());
     let calls = Arc::new(AtomicUsize::new(0));

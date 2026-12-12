@@ -1741,7 +1741,11 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   conflict returns no choices. Treat `None` as a fresh review. Use
   `branches.discard_merge_review(source)?` to delete your own draft.
   Landing clears all reviewers' drafts for that branch pair atomically.
-- **Protected targets.** On a target with `require_distinct_approver`, the
+- **Protected targets.** A target that forbids direct writes, requires a
+  distinct approver or has a policy with an approval rule always takes a
+  merge commit, never a fast-forward. The commit records who approved and can
+  be undone. A policy with only quality gates still fast-forwards.
+  On a target with `require_distinct_approver`, the
   approver's own session mints a `MergeApproval` with
   `branches().approve(target, source, digest)`. A holder of `Approve` without
   `Merge` may `preview_merge` the plan it approves. `MergePlanDigest` prints
@@ -1763,13 +1767,17 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Undo one merge.** On the target, call
   `let proposal = branches.prepare_undo_merge(merged, "rollback/payments")?;`
   with the commit ID of a two-parent merge on this branch's first-parent
-  history. Preview the proposal and have each reviewer call
+  history. It may have landed on another branch first, so a fork can
+  rehearse the rollback. Preview the proposal and have each reviewer call
   `approve_plan((target, proposal), &choices, review.digest())?` as usual.
   Confirm manual fields with `Side::Source` to keep the whole revert. Land
   with `branches.undo_merge(merged, proposal, &choices, review.digest())?`.
-  If the target moves, prepare and review again. A later conflicting edit
-  or a potentially sent effect can prevent rollback. A proposal cannot be
-  edited. An authorized owner can delete an interrupted fork by name.
+  If the target moves, prepare and review again. A later edit of a field
+  the merge changed or a potentially sent effect refuses the rollback. For a
+  last-writer-wins field that includes writing the same value again. A
+  refusal leaves no branch and the name stays free. After a crash or a failed
+  write, a holder of `Delete` can delete the unfinished fork by name.
+  A proposal cannot be edited.
   After a lost reply, retry the identical call before preparing another
   proposal. A recorded landing still in the target history returns its
   commit with `changed() == false`. A receipt confirms desired state only.

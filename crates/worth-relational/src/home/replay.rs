@@ -193,6 +193,9 @@ impl Home {
                 conflicts: conflicts.len(),
             });
         }
+        if rollback.is_some() {
+            Self::require_whole_revert(&mut tx, &keys, [before, after])?;
+        }
         // Whoever authored the replayed commit stands behind this one too.
         tx.governed.replayed_from = Some(node.id);
         if let Some(note) = note {
