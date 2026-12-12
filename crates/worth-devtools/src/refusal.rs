@@ -35,6 +35,9 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::OutsideFootprint { .. } => "worth.outside_footprint",
         HostError::UndeclaredEffect => "worth.undeclared_effect",
         HostError::LiveClosed => "worth.live_closed",
+        HostError::ObservationUnavailable => "worth.observation_unavailable",
+        HostError::InvalidReport => "worth.invalid_report",
+        HostError::ObservationCapacity => "worth.observation_capacity",
     }
 }
 
