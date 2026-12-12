@@ -21,7 +21,7 @@ impl BackupReceipt {
         AuditStream::new(self.cut.home, self.cut.lineage, self.cut.release)
     }
 
-    pub(super) fn base_prefix(self) -> Digest {
+    pub(crate) fn base_prefix(self) -> Digest {
         self.stream().start(self.id.digest, self.cut.through)
     }
 

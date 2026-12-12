@@ -70,6 +70,7 @@ pub enum Error {
     ArchivePressure,
     ArchiveDiverged,
     ArchiveState,
+    ReplicaRole,
     ArchiveLimit {
         required: u64,
     },
@@ -204,6 +205,7 @@ impl fmt::Display for Error {
             Self::ArchiveBehind => f.write_str("archive must catch up before checkpoint or drain"),
             Self::ArchivePressure => f.write_str("archive hold capacity reached before append"),
             Self::ArchiveDiverged => f.write_str("archive successor differs from retained history"),
+            Self::ReplicaRole => f.write_str("replica role or enrollment mismatch"),
             Self::ArchiveState => f.write_str("archive enrollment or state mismatch"),
             Self::ArchiveLimit { required } => write!(f, "archive retry needs {required} frames"),
             Self::OutsideCoverage => f.write_str("point outside verified coverage"),
@@ -296,6 +298,7 @@ impl Error {
             Self::ArchiveBehind => ErrorSpec::new("STORE_ARCHIVE_BEHIND", Conflict, FINAL, true, 409, "Archive through the checkpoint first."),
             Self::ArchivePressure => ErrorSpec::new("STORE_ARCHIVE_PRESSURE", Unavailable, FINAL, true, 503, "Drain and checkpoint before retrying."),
             Self::ArchiveDiverged => ErrorSpec::new("STORE_ARCHIVE_DIVERGED", Conflict, FINAL, true, 409, "Check archive custody and contents."),
+            Self::ReplicaRole => ErrorSpec::new("STORE_REPLICA_ROLE", Conflict, FINAL, true, 409, "Check the enrolled replica role."),
             Self::ArchiveState => ErrorSpec::new("STORE_ARCHIVE_STATE", Conflict, FINAL, true, 409, "Check archive enrollment."),
             Self::ArchiveLimit { .. } => ErrorSpec::new("STORE_ARCHIVE_LIMIT", Conflict, FINAL, true, 409, "Retry with the required frame count."),
             Self::OutsideCoverage => ErrorSpec::new("STORE_OUTSIDE_COVERAGE", Conflict, FINAL, true, 409, "Choose a verified point."),
@@ -340,6 +343,7 @@ impl From<Error> for io::Error {
             | Error::ArchiveBehind
             | Error::ArchivePressure
             | Error::ArchiveDiverged
+            | Error::ReplicaRole
             | Error::ArchiveState
             | Error::ArchiveLimit { .. }
             | Error::OutsideCoverage

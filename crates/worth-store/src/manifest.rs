@@ -34,6 +34,7 @@ pub(crate) struct Manifest {
     pub(crate) wal_first_segment: u64,
     /// The generation of the page index file; zero when no page was checkpointed.
     pub(crate) page_index: u64,
+    pub(crate) replica: Option<crate::enrollment::replica::ReplicaEnrollment>,
     pub(crate) archive: Option<crate::enrollment::Enrollment>,
     pub(crate) roots: Vec<PageRef>,
 }
@@ -50,6 +51,7 @@ impl Manifest {
             wal_first_segment: 1,
             page_index: 0,
             archive: None,
+            replica: None,
             roots: Vec::new(),
         }
     }
@@ -89,7 +91,9 @@ impl Manifest {
         for root in &self.roots {
             writer.bytes(&root.to_bytes());
         }
-        if let Some(value) = self.archive {
+        if let Some(value) = self.replica {
+            value.encode(&mut writer);
+        } else if let Some(value) = self.archive {
             value.encode(&mut writer);
         }
         Ok(writer.finish_with_crc())
@@ -111,8 +115,26 @@ impl Manifest {
         for _ in 0..count {
             roots.push(PageRef::from_bytes(reader.array()?));
         }
-        let archive =
-            crate::enrollment::Enrollment::decode(&mut reader, checkpoint_lsn, durable_through)?;
+        let (replica, archive) = if matches!(reader.rest().first(), Some(5..=8)) {
+            (
+                Some(crate::enrollment::replica::ReplicaEnrollment::decode(
+                    &mut reader,
+                    checkpoint_lsn,
+                    durable_through,
+                    epoch,
+                )?),
+                None,
+            )
+        } else {
+            (
+                None,
+                crate::enrollment::Enrollment::decode(
+                    &mut reader,
+                    checkpoint_lsn,
+                    durable_through,
+                )?,
+            )
+        };
         reader.end()?;
         Ok(Self {
             home,
@@ -123,6 +145,7 @@ impl Manifest {
             checkpoint_generation,
             wal_first_segment,
             page_index,
+            replica,
             archive,
             roots,
         })

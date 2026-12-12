@@ -12,6 +12,8 @@ mod isolated;
 pub use isolated::{IsolatedHome, RestoreReport};
 mod observed;
 mod records;
+mod replica;
+pub use replica::{ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource};
 mod standing;
 mod storage;
 
@@ -60,6 +62,8 @@ pub(crate) struct Core {
     /// How many volatile entities this process has minted.
     pub(crate) volatile: AtomicU64,
     observations: observed::Channels,
+    pub(crate) released_rows: AtomicU64,
+    pub(crate) replica: Mutex<std::sync::Weak<replica::Route>>,
     pub(crate) transactions: Arc<Mutex<TransactionLog>>,
     /// Where live sessions stand.
     pub(crate) occupied: Occupancy,
@@ -302,6 +306,8 @@ impl Core {
         config: HomeConfig,
     ) -> Result<Arc<Self>, Error> {
         let core = Self {
+            replica: Mutex::default(),
+            released_rows: AtomicU64::default(),
             observations: observed::Channels::new(program.parts().observed),
             memo: Mutex::new(MemoStore::new(config.memo_budget)),
             footprints: Mutex::new(FootprintClock::default()),

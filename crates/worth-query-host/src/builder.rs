@@ -293,3 +293,26 @@ fn restore_error(error: worth_relational::Error, point: crate::RecoveryPoint) ->
         gesture,
     }
 }
+
+impl<P: WorthProgram> HomeBuilder<P> {
+    /// Enroll blank media or recover its existing import-only role.
+    pub fn open_replica(self, site: crate::ReplicaSite) -> Result<crate::ReadReplica<P>, Error> {
+        if self.owner?.is_some() || self.recovery.is_some() || !self.schedules.handlers.is_empty() {
+            return Err(Error::ReplicaRole);
+        }
+        let program = P::declaration()?;
+        let lowered = backup::lower(&program, &P::authorization(), &self.config, &self.producers)?;
+        let config = self
+            .config
+            .relational()
+            .archive_program(program.name(), program.version());
+        crate::ReadReplica::open(
+            self.source,
+            config,
+            self.config.home,
+            &program,
+            lowered,
+            site,
+        )
+    }
+}

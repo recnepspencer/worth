@@ -131,6 +131,23 @@ def report(row: Row, outcome: run_batch.Outcome) -> bool:
     return outcome.passed
 
 
+def replica_rows() -> list[Row]:
+    model = "ReplicaImport"
+    spec = str(HERE / f"{model}.qnt")
+    invariant = "AppliedWithinDurablePrefix"
+    table: list[Row] = []
+    for mode, prop, result in [("check", invariant, "holds"), ("witness", "witnessRecovery", "reached")]:
+        args = [mode, spec, model, prop, "--samples", "2000", "--steps", "10", "--verify", "8"]
+        table.append((mode, model, prop, args, result, "quint run 2000 x 10, Apalache 8 steps"))
+    for mutant in ['AckBeforeBlobSync', 'LocalIncarnationAppend']:
+        args = ["refute", spec, mutant, invariant, "--verify", "8"]
+        table.append(("refute", mutant, invariant, args, "refuted", "Apalache 8 steps"))
+    trace = model + "Trace"
+    args = ["trace", spec, str(HERE / "replica.itf.json"), "--module", trace]
+    table.append(("trace", trace, "replica.itf.json", args, "replayed", "quint test"))
+    return table
+
+
 def rows() -> list[Row]:
     simulated = f"quint run {SAMPLES} samples x {STEPS} steps"
     table: list[Row] = []
@@ -156,14 +173,16 @@ def rows() -> list[Row]:
         args = ["trace", str(spec), str(trace), "--module", module]
         table.append(("trace", module, f"matches on {trace.name}", args, "replayed",
                       "quint test (TypeScript), 1 sample"))
-    return table
+    return table + replica_rows()
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("--replica", action="store_true")
     parser.add_argument("--jobs", type=int, default=run_batch.default_jobs())
-    jobs = parser.parse_args(argv[1:]).jobs
-    table = rows()
+    options = parser.parse_args(argv[1:])
+    jobs = options.jobs
+    table = replica_rows() if options.replica else rows()
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]

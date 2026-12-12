@@ -23,6 +23,7 @@ struct Service<P> {
     signer: Ed25519KeyPair,
     routes: Routes<P>,
     channels: BTreeMap<&'static str, (BranchId, Enroll<P>)>,
+    site: Option<worth_query_host::ReplicaSite>,
     capacity: usize,
     draining: bool,
 }
@@ -72,6 +73,7 @@ impl<P: WorthProgram> WorthNetServer<P> {
             signer,
             routes: Routes::new(),
             channels: BTreeMap::new(),
+            site: None,
             capacity,
             draining: false,
         };
@@ -79,6 +81,15 @@ impl<P: WorthProgram> WorthNetServer<P> {
             service,
             core: SlabReactor::new()?,
         })
+    }
+    /// Bind a dedicated replication purpose to this Home and deployment.
+    pub fn serve_replica(&mut self, site: worth_query_host::ReplicaSite) -> Result<(), Error> {
+        if self.service.site.is_some() {
+            return Err(Error::Configuration);
+        }
+        self.home().replica_source(site.clone())?;
+        self.service.site = Some(site);
+        Ok(())
     }
     pub fn verifying_key(&self) -> Vec<u8> {
         self.service.signer.public_key().as_ref().to_vec()

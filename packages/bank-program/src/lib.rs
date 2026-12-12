@@ -26,8 +26,22 @@ pub struct Account {
 #[worth(relation = "bank.backed_by", from = Account, to = Account)]
 pub struct BackedBy;
 
+#[derive(Debug, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(namespace = "bank.document")]
+pub struct Document {
+    pub pages: u32,
+}
+#[derive(WorthSchema)]
+#[worth(entity = "bank.attachment")]
+pub struct Attachment {
+    pub file: Option<worth_query_decl::BlobField<Document>>,
+}
+
 #[derive(WorthAction)]
-#[worth(action = "bank.update", writes(Customer, Account, BackedBy))]
+#[worth(
+    action = "bank.update",
+    writes(Customer, Account, BackedBy, Attachment)
+)]
 pub struct Update {}
 
 #[derive(WorthQuery)]
@@ -59,12 +73,20 @@ pub struct Statements;
 #[worth(action = "bank.print", writes(Statement))]
 pub struct Print {}
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthAbilities)]
+#[worth(abilities = "bank.operations")]
+#[repr(u8)]
+pub enum Operations {
+    Replicate = 1,
+}
+
 worth_program! {
     pub struct Bank;
     name: "bank",
-    entities: [Customer, Account,Statement],
+    entities: [Customer, Account, Statement, Attachment],
     relations: [BackedBy],
     actions: [Update,Notify,Print],
     queries: [Board,Minimum,Statements],
+    abilities: [Operations],
     authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(BackedBy::RELATION.kind()))
 }

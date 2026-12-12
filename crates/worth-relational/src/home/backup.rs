@@ -49,7 +49,7 @@ pub fn recovery_release(name: &str, version: u16, deployment: [u8; 32]) -> [u8; 
         .finish()
 }
 
-pub(super) fn lineage(home: HomeId, deployment: [u8; 32]) -> [u8; 32] {
+pub fn recovery_lineage(home: HomeId, deployment: [u8; 32]) -> [u8; 32] {
     Derivation::new(Domain::RecoveryLineage)
         .fixed(&home.to_bytes())
         .fixed(&deployment)
@@ -85,7 +85,7 @@ impl Home {
         self.shared
             .config
             .check_release(request.deployment, release)?;
-        let lineage = lineage(self.store().home(), request.deployment);
+        let lineage = recovery_lineage(self.store().home(), request.deployment);
         self.pinned_inventory(
             true,
             start.map(|plan| (plan, lineage, release)),
@@ -157,7 +157,7 @@ pub(super) fn load_base(
     let cut = base.receipt().cut;
     let declarations = Declarations::installed(schema)?;
     if cut.home != home
-        || cut.lineage != lineage(home, deployment)
+        || cut.lineage != recovery_lineage(home, deployment)
         || cut.release != release
         || cut.declarations != declarations.binding.1
     {

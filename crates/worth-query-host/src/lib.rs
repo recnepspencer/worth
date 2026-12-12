@@ -72,7 +72,8 @@ pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{
     audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint, DueWork,
     Governance, Home, HomeStorage, InstalledRelease, IsolatedHome, ObservedValue, PrincipalId,
-    ReportConnection, ReportStatus, RestoreReport, TimeSelection, VerifiedBase, VerifiedPrefix,
+    ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource, ReportConnection, ReportStatus,
+    RestoreReport, TimeSelection, VerifiedBase, VerifiedPrefix,
 };
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
@@ -118,7 +119,7 @@ pub use worth_relational::{
     ActionReadiness, ApprovalOutcome, ApprovalProgress, AuditEvent, AuditPublication, AuditWrite,
     BlobUpload, CausalBudget, CheckpointReport, CommitMeta, DerivedCauseTree, DerivedReport,
     EntityLineage, GateReadiness, ImpactReport, LeaseGrant, LeaseState, MergeReadiness,
-    PrefixReport, ReadinessReason, RecordedAccount, RetainedEffects, StagedBlobId,
+    PrefixReport, ReadinessReason, RecordedAccount, ReplicaStatus, RetainedEffects, StagedBlobId,
 };
 pub use worth_relational::{
     AspectMerge, Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind,
@@ -143,8 +144,8 @@ pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,
     AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, BlobReader, CacheStats,
     DirectoryMode, FsMedia, Media, MediaCounterSnapshot, RamDisk, RamMedia, RangeReceipt,
-    ReclaimLimits, ReclaimReport, RecoveryLimits, RecoveryPoint, ScrubReport, SharedCachePool,
-    SignedAnchor, StorageBudgetEnvelope,
+    ReclaimLimits, ReclaimReport, RecoveryLimits, RecoveryPoint, ReplicaPoint, ReseedReason,
+    ScrubReport, SharedCachePool, SignedAnchor, StorageBudgetEnvelope,
 };
 pub use worth_value::{
     BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,

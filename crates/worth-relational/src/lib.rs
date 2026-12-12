@@ -65,15 +65,16 @@ pub use git::{
 };
 pub use home::{
     audit_publications, authority_marks, inspect_checkpoint, inspect_prefix, no_note, no_record,
-    recovery_release, ActionPlan, ActionReadiness, ApprovalOutcome, ApprovalProgress, AuditEvent,
-    AuditPublication, AuditWrite, BlobUpload, BreakGlassAudit, BreakGlassReason, BreakGlassRequest,
-    CheckpointReport, CommitNote, CommitOutcome, Dispatch, Divergence, DriveReport, EffectDriver,
-    Elevation, EntryWatch, Fired, ForkPlan, ForkProtection, GateReadiness, Home, HomeConfig,
-    HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview,
-    MergeReadiness, OpenReport, Polled, PostureChange, PostureWatch, PrefixReport, Probe,
-    ProviderAttempt, ProviderFence, ReadinessReason, Receipt, ReconciliationStatus,
-    ReconciliationWatch, RecordEdit, RecordedAccount, ReplayAs, RetainedEffects, SessionHold,
-    Subscription, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    recovery_lineage, recovery_release, ActionPlan, ActionReadiness, ApprovalOutcome,
+    ApprovalProgress, AuditEvent, AuditPublication, AuditWrite, BlobUpload, BreakGlassAudit,
+    BreakGlassReason, BreakGlassRequest, CheckpointReport, CommitNote, CommitOutcome, Dispatch,
+    Divergence, DriveReport, EffectDriver, Elevation, EntryWatch, Fired, ForkPlan, ForkProtection,
+    GateReadiness, Home, HomeConfig, HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding,
+    MergeOptions, MergePreview, MergeReadiness, OpenReport, Polled, PostureChange, PostureWatch,
+    PrefixReport, Probe, ProviderAttempt, ProviderFence, ReadinessReason, Receipt,
+    ReconciliationStatus, ReconciliationWatch, RecordEdit, RecordedAccount, ReplayAs, Replica,
+    ReplicaGrant, ReplicaStatus, RetainedEffects, SessionHold, Subscription,
+    MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::{Arena, KeyProbe};
 pub use lifecycle::{

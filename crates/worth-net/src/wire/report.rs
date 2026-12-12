@@ -11,6 +11,7 @@ const RECEIPT: u8 = 18;
 
 pub(crate) enum Packet {
     Frame(WorthFrame),
+    Replica(Vec<u8>),
     Enroll(String),
     Report(String, u64, Vec<u8>),
     Receipt(u64, ReportStatus),
@@ -20,7 +21,7 @@ fn size(n: usize) -> Result<[u8; 2], Error> {
     Ok(u16::try_from(n).map_err(|_| Error::TooLarge)?.to_be_bytes())
 }
 
-fn packet(tag: u8, parts: &[&[u8]]) -> Result<Vec<u8>, Error> {
+pub(crate) fn packet(tag: u8, parts: &[&[u8]]) -> Result<Vec<u8>, Error> {
     let len = 2 + parts.iter().map(|p| p.len()).sum::<usize>();
     if len > MAX_FRAME_BYTES - 2 {
         return Err(Error::TooLarge);
@@ -83,6 +84,7 @@ fn sequence(data: &[u8]) -> Result<(u64, &[u8]), Error> {
 impl Packet {
     pub fn decode(data: &[u8]) -> Result<Self, Error> {
         match data {
+            [1, 19, body @ ..] => Ok(Self::Replica(body.to_vec())),
             [1, tag @ (ENROLL | REPORT), body @ ..] => {
                 let (name, tail) = field(body)?;
                 let channel = std::str::from_utf8(name).map_err(|_| Error::Invalid)?;
