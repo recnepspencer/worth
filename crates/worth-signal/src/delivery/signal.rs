@@ -1,6 +1,7 @@
 //! Dirty callbacks: each runs on the thread that delivers its wake, never
 //! re-enters itself, and never loses a wake.
 
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
@@ -118,10 +119,14 @@ impl Wakes {
         self.0.is_empty()
     }
 
-    /// Runs each owed callback.
+    /// Runs every owed callback before propagating the first panic.
     pub fn notify(self) {
+        let mut result = Ok(());
         for signal in self.0 {
-            signal.0.raise();
+            result = result.and(catch_unwind(AssertUnwindSafe(|| signal.0.raise())));
+        }
+        if let Err(failure) = result {
+            resume_unwind(failure);
         }
     }
 }

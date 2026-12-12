@@ -6,7 +6,7 @@
 //! by a channel deadline that only ever fails the test.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
@@ -93,6 +93,8 @@ pub(crate) struct GatedMedia {
     gated: Gated,
     gate: Arc<Gate>,
     pub(crate) pages: Gate,
+    panic_at: AtomicUsize,
+    pub(crate) before_panic: Gate,
     dead: AtomicBool,
     pub(crate) reads: Mutex<BTreeMap<String, usize>>,
     fault: Mutex<Option<(MediaOp, Error)>>,
@@ -105,6 +107,8 @@ impl GatedMedia {
             gated,
             gate: Arc::clone(gate),
             pages: Gate::default(),
+            panic_at: AtomicUsize::new(0),
+            before_panic: Gate::default(),
             dead: AtomicBool::new(false),
             reads: Mutex::default(),
             fault: Mutex::default(),
@@ -120,6 +124,10 @@ impl GatedMedia {
 
     pub(crate) fn fail_next(&self, op: MediaOp, error: Error) {
         *self.fault.lock().unwrap() = Some((op, error));
+    }
+
+    pub(crate) fn panic_on_wal_append(&self, nth: usize) {
+        self.panic_at.store(nth, Ordering::SeqCst);
     }
 
     fn check_fault(&self, op: MediaOp) -> Result<(), Error> {
@@ -177,6 +185,15 @@ impl Media for GatedMedia {
             self.gate.pass();
         }
         self.check_fault(MediaOp::Append)?;
+        if name.starts_with("wal")
+            && self
+                .panic_at
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                == Ok(1)
+        {
+            self.before_panic.pass();
+            panic!("interrupted WAL append");
+        }
         self.inner.append(name, bytes)
     }
 

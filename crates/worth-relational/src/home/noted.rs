@@ -152,7 +152,7 @@ impl Home {
         let pass = admit::<DeleteBranchOp>(&self.shared.admission)?;
         let mut branches = vec![branch];
         branches.extend(self.root()?.reference(branch)?.gesture_of);
-        let receipt = self.moved_with(&pass, &branches, |root| {
+        self.moved_with(&pass, &branches, |root| {
             deletable(root, branch)?;
             pass.clear(branch, root.protection(branch)?)?;
             self.require_right(root, (branch, by), Ability::Delete)?;
@@ -162,9 +162,7 @@ impl Home {
                 branch,
                 home: records.settled(Vec::new())?,
             })
-        })?;
-        self.shared.lanes.retire(branch);
-        Ok(receipt)
+        })
     }
 
     /// Refuses `by`, when a principal is bound, unless it holds `ability`

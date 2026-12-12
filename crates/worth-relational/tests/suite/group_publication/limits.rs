@@ -22,11 +22,12 @@ fn creates(home: &Home, count: usize) -> Running<CommitOutcome> {
     enqueue(home, tx)
 }
 
-fn finish_two_flushes(
+fn finish_flushes(
     home: &Home,
     gate: &Gate,
     lead: Running<CommitOutcome>,
     workers: Vec<Running<CommitOutcome>>,
+    expected: u64,
 ) {
     let before = home.store().media_counters();
     let start = home.store().last_lsn().get();
@@ -41,7 +42,7 @@ fn finish_two_flushes(
     assert!(spent.write_bytes < Store::MAX_BATCH_BYTES as u64);
     assert_eq!(
         (spent.writes, spent.full_syncs, spent.atomic_replaces),
-        (2, 2, 3)
+        (expected, expected, expected + 1)
     );
 }
 
@@ -57,7 +58,7 @@ fn a_full_queue_wakes_the_next_caller_when_the_leader_drains_it() {
     assert_eq!(home.queued_commits(), 257);
     assert!(!blocked.finished());
     workers.push(blocked);
-    finish_two_flushes(&home, &gate, lead, workers);
+    finish_flushes(&home, &gate, lead, workers, 2);
 }
 
 #[test]
@@ -66,21 +67,26 @@ fn ordinary_creates_count_toward_the_change_limit_without_splitting_an_action() 
     for counts in [[130, 1, 130], [128, 128, 256], [257, 1, 1]] {
         let (home, gate, lead) = parked();
         let workers = counts.map(|n| creates(&home, n));
-        finish_two_flushes(&home, &gate, lead, workers.into());
+        finish_flushes(&home, &gate, lead, workers.into(), 2);
     }
 }
 
 #[test]
 fn lease_renewals_count_toward_the_change_limit_even_below_the_byte_limit() {
+    renewal_flushes(128, 1);
+    renewal_flushes(129, 2);
+}
+
+fn renewal_flushes(per_action: usize, expected: u64) {
     let gate = Arc::new(Gate::default());
     let media = GatedMedia::new(&RamDisk::new(), Gated::Manifest, &gate);
     let home = Home::open_shared(media, schema(), config(&clock()))
         .unwrap()
         .0;
-    let subjects = leased_subjects(&home, 258);
+    let subjects = leased_subjects(&home, i64::try_from(2 * per_action).unwrap());
     let lead = pause(&home, &gate);
     let mut workers = Vec::new();
-    for chunk in subjects.chunks(129) {
+    for chunk in subjects.chunks(per_action) {
         let mut tx = home.begin(MAIN, Some(principal(1))).unwrap();
         for &subject in chunk {
             home.renew_lease(&mut tx, subject, 1, Duration::from_secs(10))
@@ -88,7 +94,7 @@ fn lease_renewals_count_toward_the_change_limit_even_below_the_byte_limit() {
         }
         workers.push(enqueue(&home, tx));
     }
-    finish_two_flushes(&home, &gate, lead, workers);
+    finish_flushes(&home, &gate, lead, workers, expected);
     let view = home.view(MAIN, principal(1), None).unwrap();
     for subject in subjects {
         assert_eq!(view.lease(subject).unwrap().unwrap().revision, 2);

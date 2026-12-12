@@ -269,7 +269,7 @@ impl Home {
             let reconciled = if fenced { rules } else { carried };
             let lanes = self.lanes(&[target, source])?;
             return self
-                .publish(&pass, &lanes, &Default::default(), None, |now| {
+                .publish(&pass, lanes, &Default::default(), None, |now| {
                     // What the target's policy demands is decided again on
                     // the head published over: a merge that now needs a
                     // commit to record its approvals on lands as one on retry.

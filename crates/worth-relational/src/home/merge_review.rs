@@ -46,7 +46,7 @@ impl Home {
         let key = MergeReviewRow::base(pair).with_item(reader.principal());
         let row = draft.cell()?;
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
-        self.publish_home(&pass, &self.lanes(&[])?, |now| {
+        self.publish_home(&pass, self.lanes(&[])?, |now| {
             if heads(now, pair)? != draft.heads
                 || !self.can_review(now, pair, reader, &draft.choices)?
             {
@@ -143,7 +143,7 @@ impl Home {
     pub fn discard_merge_review(&self, pair: Pair, reviewer: EntityId) -> Result<Receipt, Error> {
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
         let key = MergeReviewRow::base(pair).with_item(reviewer);
-        self.publish_home(&pass, &self.lanes(&[])?, |root| {
+        self.publish_home(&pass, self.lanes(&[])?, |root| {
             if root.home_rows.get(&key)?.is_none() {
                 return Ok::<_, Error>(None);
             }

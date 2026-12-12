@@ -4,6 +4,7 @@
 //! a revocation instead of waiting for its next read.
 
 use std::num::NonZeroUsize;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_id::BranchId;
@@ -208,8 +209,14 @@ pub(super) struct PostureWakes(pub(super) Vec<Wakes>);
 
 impl PostureWakes {
     pub(super) fn notify(self) {
+        // Each delivery already consumed its one-shot arm. Visit every
+        // live callback and window before propagating the first panic.
+        let mut result = Ok(());
         for wakes in self.0 {
-            wakes.notify();
+            result = result.and(catch_unwind(AssertUnwindSafe(|| wakes.notify())));
+        }
+        if let Err(failure) = result {
+            resume_unwind(failure);
         }
     }
 }

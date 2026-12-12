@@ -60,6 +60,18 @@ struct Step {
     showing: Showing,
 }
 
+/// A device panic leaves the assigned prefix to recovery. Wake readers
+/// and close even if a pending publication will never become visible.
+struct Publishing<'a>(&'a Home);
+
+impl Drop for Publishing<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.poisoned_by(Error::Poisoned);
+        }
+    }
+}
+
 pub(super) struct Cut {
     root: Arc<DbRoot>,
     last: u64,
@@ -148,12 +160,16 @@ impl Cut {
     pub(super) fn flush(
         self,
         home: &Home,
-        mut writer: WriterGuard<'_>,
+        writer: WriterGuard<'_>,
         wakes: &mut PostureWakes,
     ) -> Result<(), Error> {
         if self.steps.is_empty() {
             return Ok(());
         }
+        // Move the writer inside the guard's scope so it always unlocks
+        // before the guard reacquires it, including on a tail spill.
+        let _publishing = Publishing(home);
+        let mut writer = writer;
         let store = home.store();
         let records: Vec<_> = self.steps.iter().map(|s| s.bytes.as_slice()).collect();
         let appended = match store.commit_batch(&records, Durability::MemoryOnly) {
@@ -208,14 +224,15 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         lanes: &LaneSet,
-        mut waiting: &mut [Waiting],
+        group: Vec<Waiting>,
         wakes: &mut PostureWakes,
     ) {
-        while !waiting.is_empty() {
+        let mut waiting = group.into_iter();
+        while !waiting.as_slice().is_empty() {
             let writer = match self.enter_writer(pass) {
                 Ok(writer) => writer,
                 Err(error) => {
-                    for caller in waiting {
+                    for caller in waiting.as_mut_slice() {
                         caller.outcome = Some(CommitOutcome::ProvenNoEffect(error.clone()));
                     }
                     return;
@@ -224,7 +241,7 @@ impl Home {
             let mut cut = Cut::new(self, &writer.root);
             let mut count = 0;
             let mut used = 0;
-            for caller in waiting.iter_mut() {
+            for caller in waiting.as_mut_slice() {
                 let action = &mut caller.action;
                 let decided = if action.fence.admits(self.lifecycle()) {
                     self.prepare(&cut.root, lanes, &mut action.decide)
@@ -258,19 +275,19 @@ impl Home {
                 }
                 count += 1;
             }
-            let (current, rest) = waiting.split_at_mut(count);
-            if let Err(failed) = cut.flush(self, writer, wakes) {
-                for caller in current {
-                    if caller
+            let result = cut.flush(self, writer, wakes);
+            // Consuming the completed prefix sends its replies now. An
+            // unwind in a later cut can only fail the remaining waiters.
+            for mut caller in waiting.by_ref().take(count) {
+                if let Err(failed) = &result
+                    && caller
                         .outcome
                         .as_ref()
                         .is_some_and(CommitOutcome::is_committed)
-                    {
-                        caller.outcome = Some(CommitOutcome::Indeterminate(failed.clone()));
-                    }
+                {
+                    caller.outcome = Some(CommitOutcome::Indeterminate(failed.clone()));
                 }
             }
-            waiting = rest;
         }
     }
 }

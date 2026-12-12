@@ -77,7 +77,7 @@ impl Home {
     pub(crate) fn publish<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
-        lanes: &LaneSet,
+        lanes: LaneSet,
         observations: &Observations,
         lease_deadline: Option<Timestamp>,
         decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
@@ -85,13 +85,13 @@ impl Home {
         let mut wakes = PostureWakes::default();
         let result = self.publish_decided(
             pass,
-            lanes,
+            &lanes,
             decide,
             observations,
             lease_deadline,
             &mut wakes,
         );
-        wakes.notify();
+        self.release_lanes(lanes, wakes);
         result.unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
 
@@ -198,7 +198,7 @@ impl Home {
     pub(crate) fn publish_home<Op: GatedOp, E: From<Error>>(
         &self,
         pass: &GatePass<Op>,
-        lanes: &LaneSet,
+        lanes: LaneSet,
         decide: impl FnOnce(&Arc<DbRoot>) -> Result<Decision, E>,
     ) -> Result<CommitOutcome, E> {
         let writer = match self.enter_writer(pass) {
@@ -207,14 +207,14 @@ impl Home {
         };
         let base = writer.root.clone();
         let mut once = Some(decide);
-        let decided = self.prepare(&base, lanes, &mut |_| match once.take() {
+        let decided = self.prepare(&base, &lanes, &mut |_| match once.take() {
             Some(decide) => decide(&base),
             None => Err(Error::Poisoned.into()),
         });
         let mut wakes = PostureWakes::default();
         let result =
             self.publish_prepared(writer, decided, &Observations::default(), None, &mut wakes);
-        wakes.notify();
+        self.release_lanes(lanes, wakes);
         result
     }
 

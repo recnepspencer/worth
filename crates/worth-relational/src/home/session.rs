@@ -176,12 +176,7 @@ impl Home {
                         Ok(lanes) => lanes,
                         Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
                     };
-                    let outcome =
-                        self.publish(pass, &lanes, &observations, lease_deadline, admitted);
-                    if outcome.is_committed() {
-                        self.release_lanes(lanes);
-                    }
-                    outcome
+                    self.publish(pass, lanes, &observations, lease_deadline, admitted)
                 };
                 match outcome {
                     CommitOutcome::Committed(mut receipt) => {

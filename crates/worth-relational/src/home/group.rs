@@ -2,6 +2,7 @@
 //! writer starts immediately. The oldest waiter leads the next cut, so a
 //! continuous stream cannot keep the previous leader from returning.
 
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use worth_id::{BranchId, EntityId};
@@ -121,9 +122,20 @@ impl Home {
         // once all lanes, replies and leadership have left scope. A wake
         // can synchronously submit another action, or unwind its caller.
         let mut wakes = PostureWakes::default();
-        let outcome = self.admit_group(pass, action, &mut wakes);
-        wakes.notify();
-        outcome
+        match catch_unwind(AssertUnwindSafe(|| {
+            self.admit_group(pass, action, &mut wakes)
+        })) {
+            Ok(outcome) => {
+                wakes.notify();
+                outcome
+            }
+            Err(failure) => {
+                // Previous cuts still owe their wakes. Preserve the original
+                // failure even if a subscriber also unwinds.
+                drop(catch_unwind(AssertUnwindSafe(|| wakes.notify())));
+                resume_unwind(failure)
+            }
+        }
     }
 
     fn admit_group<Op: GatedOp>(
@@ -172,14 +184,14 @@ impl Home {
         }
         let branches: Vec<_> = group.iter().map(|w| w.action.branch).collect();
         match self.lanes(&branches) {
-            Ok(lanes) => self.publish_group(pass, &lanes, &mut group, wakes),
+            Ok(lanes) => self.publish_group(pass, &lanes, group, wakes),
             Err(error) => {
                 for waiting in &mut group {
                     waiting.outcome = Some(CommitOutcome::ProvenNoEffect(error.clone()));
                 }
+                drop(group);
             }
         }
-        drop(group);
         match reply.wait() {
             Answer::Finished(answer) => answer,
             Answer::Lead => CommitOutcome::Indeterminate(Error::Poisoned),

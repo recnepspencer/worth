@@ -114,15 +114,20 @@ impl Home {
     /// Releases `lanes` once their delta is shown, forgetting the lanes of
     /// branches it removed. A poisoned root keeps them: nothing commits on
     /// a poisoned home.
-    pub(super) fn release_lanes(&self, lanes: LaneSet) {
+    pub(super) fn release_lanes(&self, lanes: LaneSet, wakes: PostureWakes) {
         let held: Vec<BranchId> = lanes.branches().collect();
         drop(lanes);
-        let Ok(now) = self.root() else { return };
-        for branch in held {
-            if !now.branches.contains_key(&branch) {
-                self.shared.lanes.retire(branch);
+        if !held.is_empty()
+            && let Ok(now) = self.root()
+        {
+            for branch in held {
+                if !now.branches.contains_key(&branch) {
+                    self.shared.lanes.retire(branch);
+                }
             }
         }
+        // A callback can need any released lane, including via a queued leader.
+        wakes.notify();
     }
 
     /// Branch lanes the home keeps now, idle or held.

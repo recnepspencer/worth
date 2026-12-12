@@ -143,6 +143,29 @@ fn unsubscribed_reader_is_refused_and_owed_no_wake() {
     );
 }
 
+#[test]
+fn a_panicking_subscriber_cannot_consume_another_subscribers_wake() {
+    let mut window = window(4);
+    let first = window.subscribe();
+    let second = window.subscribe();
+    let last = window.subscribe();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    window.on_dirty(first, || panic!("first")).unwrap();
+    window
+        .on_dirty(second, move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap();
+    window.on_dirty(last, || panic!("last")).unwrap();
+    let wakes = window.publish(1);
+    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| wakes.notify()))
+        .expect_err("the first callback panicked");
+    assert_eq!(failure.downcast_ref::<&str>(), Some(&"first"));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(items(window.poll(second).unwrap()), [1]);
+}
+
 /// A callback that unwinds must not leave its signal marked as running:
 /// the next wake still runs it.
 #[test]

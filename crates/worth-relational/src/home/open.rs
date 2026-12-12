@@ -226,7 +226,7 @@ impl Home {
             home.checkpoint()?;
         }
         let pass = admit::<OpenOp>(&home.shared.admission)?;
-        home.publish_home(&pass, &LaneSet::none(), |_| {
+        home.publish_home(&pass, LaneSet::none(), |_| {
             Ok::<_, Error>(Some((
                 RootDelta::Incarnation {
                     number: incarnation,
