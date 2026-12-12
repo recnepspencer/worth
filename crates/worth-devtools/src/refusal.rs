@@ -16,6 +16,7 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::NotFound(_) => "worth.not_found",
         HostError::Cursor(_) => "worth.cursor",
         HostError::Invariant { .. } => "worth.invariant",
+        HostError::LeaseChanged => "worth.lease_changed",
         HostError::HeadMoved { .. } => "worth.head_moved",
         HostError::ForeignView => "worth.foreign_view",
         HostError::Contended { .. } => "worth.contended",

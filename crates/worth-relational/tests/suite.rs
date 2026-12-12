@@ -51,6 +51,7 @@ mod suite {
     mod disclosed_counts;
     mod disclosed_lineage;
     mod disclosed_reads;
+    mod durable_leases;
     mod effect_ledger;
     mod elevation_confinement;
     mod emergency_elevation;

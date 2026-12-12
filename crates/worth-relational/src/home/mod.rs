@@ -23,6 +23,7 @@ mod git;
 mod home_records;
 mod keyed;
 mod lanes;
+mod leases;
 mod live;
 mod merge_gate;
 mod merge_inputs;

@@ -12,9 +12,20 @@ use worth_relational::{EntityName, NameSelection, ResolvedName};
 use super::PinnedSnapshot;
 use crate::disclose::{self, disclose_rows, record_slots, DisclosedEntity, Probe};
 use crate::query::{self, Cursor, QueryCall, QueryPage, Ranked};
-use crate::Error;
+use crate::{Error, LeaseState, PrincipalId};
 
 impl<P> PinnedSnapshot<P> {
+    /// The current Home lease of a subject visible at MAIN's head.
+    /// The reader must still be able to enter both the pinned branch
+    /// and MAIN. A branch pin never rewinds Home state.
+    pub fn lease(&self, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {
+        let pinned = self.pinned();
+        let fenced = pinned
+            .core
+            .open_view(self.branch(), pinned.reader, Some(self.commit()))?;
+        Ok(fenced.view.lease(subject)?)
+    }
+
     /// The full row, or `None` if absent or invisible. For entities with
     /// restricted fields, use [`Self::view`].
     pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>

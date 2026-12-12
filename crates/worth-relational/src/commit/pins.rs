@@ -51,6 +51,12 @@ impl SnapshotPins {
     }
 }
 
+impl SnapshotPin {
+    pub(crate) fn belongs_to(&self, pins: &Arc<SnapshotPins>) -> bool {
+        Arc::ptr_eq(&self.pins, pins)
+    }
+}
+
 impl Drop for SnapshotPin {
     fn drop(&mut self) {
         let mut registry = self
