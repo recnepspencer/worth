@@ -277,18 +277,6 @@ impl Home {
         (clock, floor): (i64, worth_id::Stamp),
     ) -> Result<(), Error> {
         let mut changes = Vec::new();
-        let custody = crate::rows::RowKey::cluster_range(
-            crate::rows::Scope::Home,
-            crate::rows::SystemCluster::BlobCustody.id(),
-        );
-        root.home_rows.scan(&custody, |key, row| {
-            changes.push(crate::rows::RowChange {
-                key: *key,
-                before: Some(row.clone()),
-                after: None,
-                phase: crate::rows::AUTHORED,
-            });
-        })?;
         let mut undecodable = Ok(());
         let mut newest = 0;
         root.home_rows.scan(&ledger_range(), |key, row| {
@@ -313,27 +301,55 @@ impl Home {
                 "an inherited effect is newer than the fork's log floor",
             ));
         }
-        changes.push(crate::rows::RowChange {
-            key: posture_key(),
-            before: root.home_rows.get(&posture_key())?,
-            after: Some(EffectPosture::Inert.cell()),
-            phase: crate::rows::AUTHORED,
-        });
-        let stamp = root
-            .home_rows
-            .tree()
-            .summary()
-            .max_stamp()
-            .unwrap_or(worth_id::Stamp::ZERO);
-        root.home_rows.apply(&changes, stamp)?;
-        root.home = config.home;
-        seed(
-            Arc::clone(media),
-            config,
-            (root, clock),
+        prepare_child(root, config, changes)?;
+        let store = worth_store::Store::open_above(
+            worth_store::StoreSource::Shared(media.clone()),
+            config.store(),
             floor,
+        )?
+        .0;
+        seed(
+            &store,
+            None,
+            (root, clock),
             self.store().blobs(),
             self.shared.declarations,
         )
+        .map(drop)
     }
+}
+
+/// Upload tickets never cross media. Keep the ledger untouched for inspection.
+pub(super) fn prepare_child(
+    root: &mut DbRoot,
+    config: &HomeConfig,
+    mut changes: Vec<crate::rows::RowChange>,
+) -> Result<(), Error> {
+    let custody = crate::rows::RowKey::cluster_range(
+        crate::rows::Scope::Home,
+        crate::rows::SystemCluster::BlobCustody.id(),
+    );
+    root.home_rows.scan(&custody, |key, row| {
+        changes.push(crate::rows::RowChange {
+            key: *key,
+            before: Some(row.clone()),
+            after: None,
+            phase: crate::rows::AUTHORED,
+        });
+    })?;
+    changes.push(crate::rows::RowChange {
+        key: posture_key(),
+        before: root.home_rows.get(&posture_key())?,
+        after: Some(EffectPosture::Inert.cell()),
+        phase: crate::rows::AUTHORED,
+    });
+    let stamp = root
+        .home_rows
+        .tree()
+        .summary()
+        .max_stamp()
+        .unwrap_or(worth_id::Stamp::ZERO);
+    root.home_rows.apply(&changes, stamp)?;
+    root.home = config.home;
+    Ok(())
 }

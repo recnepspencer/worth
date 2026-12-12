@@ -17,6 +17,7 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::ArchiveLimit { .. } => "worth.archive_limit",
         HostError::OutsideCoverage => "worth.outside_coverage",
         HostError::BackupIndeterminate { .. } => "worth.backup_indeterminate",
+        HostError::SpeculativeCut { .. } => "worth.speculative_cut",
         HostError::SpeculativeBranches => "worth.speculative_branches",
         HostError::Authz(_) => "worth.authorization",
         HostError::Exec(_) => "worth.execution_stopped",

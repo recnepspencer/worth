@@ -71,8 +71,8 @@ pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{
     BackupArchive, Coverage, DisclosureFingerprint, DueWork, Governance, Home, HomeStorage,
-    InstalledRelease, ObservedValue, PrincipalId, ReportConnection, ReportStatus, TimeSelection,
-    VerifiedBase, VerifiedPrefix,
+    InstalledRelease, IsolatedHome, ObservedValue, PrincipalId, ReportConnection, ReportStatus,
+    RestoreReport, TimeSelection, VerifiedBase, VerifiedPrefix,
 };
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
