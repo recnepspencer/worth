@@ -1,0 +1,157 @@
+"""Count direct dependencies on known lifecycle owners using choke_audit's extractor."""
+from collections import Counter
+from pathlib import Path
+import io
+import subprocess
+import sys
+import tarfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "choke_audit"))
+from workspace import load  # noqa: E402
+
+BASE = "tools/v2_guard_ownership.txt"
+# These are references, not file exemptions. Include imports, method values,
+# impls, declarations, variant uses and calls (including turbofish).
+FROZEN = set("""
+EffectState EffectRetry EffectPosture EffectDue EffectDead EffectFlight EffectWait
+AdmittedDriver KeyedOutcome KeyedReceiptRow RetentionRow KeyedRun KeyedRuns EffectRecord
+SchedulePosture PostureWatch PostureWakes ReconciliationWatch WatchIndex
+ReportStatus ObservedValue ReportConnection LeaseState LeaseExpiries
+ArchiveState ArchiveStatus FlightState SharedPage DirtySignal WorthNetDaemon
+RollbackState CampaignStatus VoterStatus DrainStatus
+Subscription Keyed Pacer LiveCursor Watches LiveReport LiveStreamController ImmediatePages EntryWatch
+DueWork FlightKey RunKey ObservationRevision Observations ReconciliationStatus
+ReplicaConnection ReplicaGrant RangeReceipt ArchivePressure BackupIndeterminate
+shared_page live_streams immediate_pages plan_poll subscribe_range watch_entry
+next_posture_boundary continuous_posture assignment_withdrawn fire_due
+effect_posture schedule_posture due_key wait_key flight_key dead_key project_effects
+enroll_reporter require_observation watch_reconciliation reconciliation_status
+activate_archive start_archive end_archive confirm_completion discover
+retire_reviews anchor_request export_audit audit_publications inspect_audit
+run_with_key retire_keyed_runs idempotency_retention_watermark expect_head expected_head
+act_expected claim_effect drive_effects due_effects dead_letters resume_probe
+tick_schedules set_schedule_posture set_effect_posture next_lease_expiry
+acquire_lease renew_lease release_lease archive_step archive_status on_due_work next_due
+on_dirty watch_posture watch_postures subscribe_invalidations publish_group
+effect_pin set_effect_driver observe_watch
+""".split())
+# Unqualified names like Worker cannot be banned across all crates.
+LOCAL = {
+    "worth-query-host/src/home/mod.rs": {"Listeners"},
+    "worth-net/src/daemon/worker.rs": {"Worker"},
+    "worth-net/src/daemon.rs": {"Deadlines", "retry", "Worker"},
+    "worth-net/src/server/peer/replica.rs": {"poll", "ping_outstanding"},
+    "worth-http/src/live.rs": {"Signal", "State", "Peer"},
+    "worth-net/src/projection.rs": {"Slot", "pending"},
+    "worth-query-host/src/live/page.rs": {"retry"},
+    "worth-query-host/src/live/controller.rs": {"retry"},
+    "worth-query-host/src/live/delta.rs": {"retry"},
+    "worth-query-host/src/live/grouped.rs": {"retry"},
+    "worth-query-host/src/home/replica/read.rs": {"Pending", "Lane", "Route"},
+    "worth-query-host/src/home/due.rs": {"Listeners"},
+    "worth-query-host/src/home/observed.rs": {"Slot", "Entry", "BranchSlots", "Channel", "Channels"},
+    "worth-query-host/src/write/outcome.rs": {"Run", "Committed"},
+    "worth-query-host/src/write/act.rs": {"landed"},
+    "worth-relational/src/home/schedules.rs": {"next_wake", "frontier"},
+    "worth-relational/src/home/reconcile.rs": {"Watchers"},
+    "worth-relational/src/home/posture.rs": {"Watchers"},
+    "worth-query-host/src/live/pacer.rs": {"Schedule"},
+    "worth-query-host/src/memo/store.rs": {"Flight", "Leader"},
+    "worth-relational/src/home/keyed.rs": {"Claim"},
+    "worth-relational/src/home/live.rs": {"Listener", "Watch"},
+}
+
+
+def entrances(item):
+    """Narrow common method names by the call shapes at their owners."""
+    for c in getattr(item, "calls", ()):
+        if c.name == "subscribe" and (len(c.args) == 2 or c.receiver == "rel" or "Home" in c.path):
+            yield "subscribe"
+        if c.name == "landed" and c.kind == "fn" and len(c.args) == 4:
+            yield "landed"
+        if c.name == "report" and c.args:
+            yield "report"
+        if c.name == "observed" and c.kind == "method" and len(c.args) == 1:
+            yield "observed"
+        if c.name == "next_wake" and c.args:
+            yield "next_wake"
+        if c.name == "acquire" and c.kind == "fn" and len(c.args) == 2:
+            yield "acquire"
+
+
+def entries(ws):
+    for u in ws.units:
+        watched = FROZEN | LOCAL.get(u.rel.removeprefix("crates/"), set())
+        if u.crate in {"worth-query-host", "worth-net"}:
+            watched |= {"take_request"}
+        if u.crate == "worth-relational":
+            watched |= {"InFlight", "Interest", "WatchState"}
+        items = {}
+        for item in [*u.src.types, *u.src.fns]:
+            qual = "::".join((*item.module, getattr(item, "qual", item.name)))
+            for line in range(item.line, item.end_line + 1):
+                items[line] = qual
+            for name in entrances(item):
+                if name not in watched:
+                    yield (u.rel, qual, name), u.where(item.line)
+
+        tokens = u.src.tokens
+        for i, (kind, name, line) in enumerate(tokens):
+            if kind != "id" or not u.src.live(i):
+                continue
+            qual = items.get(line, "reference")
+            prev = tokens[i - 1][1] if i else None
+            owner = tokens[i - 2][1] if i >= 2 and prev == "::" else None
+            if name == "Keyed" and (owner == "RecordPlacement" or qual.endswith("::RecordPlacement")):
+                continue
+            if (owner, name) in {("CommitOutcome", "Committed"), ("Committed", "new")}:
+                name = owner + "::" + name
+            elif name == "Dispatch" and i + 1 < len(tokens) and tokens[i + 1][1] == "{":
+                name = "Dispatch{}"
+            elif name not in watched and not (name == "pump" and prev in {".", "::"}):
+                continue
+            yield (u.rel, qual, name), u.where(line)
+
+
+def inventory(text):
+    # Repeated names on the same line are separate occurrences.
+    counts = Counter()
+    for line in text.splitlines():
+        path, item, *names = line.split()
+        counts.update((path, item, name) for name in names)
+    return counts
+
+
+def git(root, *args):
+    return subprocess.check_output(["git", *args], cwd=root)
+
+
+def previous_counts(root, rev):
+    if git(root, "ls-tree", rev, "--", BASE):
+        return inventory(git(root, "show", f"{rev}:{BASE}").decode())
+    # First landing: count only what was already in the target branch.
+    archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
+        ws = load(root, {m.name: tree.extractfile(m).read().decode("utf-8")
+                         for m in tree if m.isfile()})
+    return Counter(key for key, _ in entries(ws))
+
+
+def check(guard, root, rev=None):
+    allowed = inventory((root / BASE).read_text(encoding="utf-8"))
+    if rev or (root / ".git").exists():
+        for key in allowed - previous_counts(root, rev or "HEAD"):
+            guard.error(BASE, "ownership inventory may only shrink: " + " ".join(key))
+
+    ws = load(root)
+    packages = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
+                for p in (root / "packages").glob("*/src/**/*.rs")}
+    ws.units.extend(load(root, packages).units)
+    for key, where in entries(ws):
+        if allowed[key]:
+            allowed[key] -= 1
+        else:
+            guard.error(where, "structural ownership: new dependency " + " ".join(key))
+    for key, count in allowed.items():
+        if count:
+            guard.error(BASE, f"remove stale ownership entry ({count}): " + " ".join(key))

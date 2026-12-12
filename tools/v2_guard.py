@@ -65,6 +65,7 @@ import sys
 import tomllib
 
 import v2_guard_doors
+import v2_guard_ownership
 
 from v2_guard_authority import check_host_shadow_state, check_rows_and_capabilities
 from v2_guard_modules import check_dead_exports
@@ -344,6 +345,8 @@ def main() -> int:
     check_rows_and_capabilities(guard)
     check_host_shadow_state(guard)
     v2_guard_doors.check_doors(guard, ROOT, sanitize, line_of)
+    base = sys.argv[sys.argv.index("--ownership-base") + 1] if "--ownership-base" in sys.argv else None
+    v2_guard_ownership.check(guard, ROOT, base)
     status = guard.run()
     if "--table" in sys.argv[1:]:
         guard.table()
