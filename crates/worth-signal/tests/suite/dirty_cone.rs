@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use worth_signal::{Error, FreshNode, Graph, NodeId};
+use worth_signal::{Error, Graph, NodeId, Signal};
 
 use crate::{serial, set_inputs};
 
@@ -12,7 +12,7 @@ fn chain(graph: &mut Graph<u64, i64>, from: NodeId, length: usize) -> Vec<NodeId
     let mut links = Vec::with_capacity(length);
     let mut previous = from;
     for _ in 0..length {
-        let link = FreshNode::new(move |reads| Ok(reads.get(previous)? + 1));
+        let link = Signal::derive(move |reads| Ok(reads.get(previous)? + 1));
         previous = graph.add(link).expect("add");
         links.push(previous);
     }
@@ -38,13 +38,13 @@ fn invalidation_cost_counts_index_nodes_edges_and_callbacks_apart() {
     let mut graph: Graph<u64, i64> = Graph::new();
     let input = graph.add_input(1).expect("input");
     let left = graph
-        .add(FreshNode::new(move |reads| Ok(reads.get(input)? * 2)))
+        .add(Signal::derive(move |reads| Ok(reads.get(input)? * 2)))
         .expect("left");
     let right = graph
-        .add(FreshNode::new(move |reads| Ok(reads.get(input)? * 3)))
+        .add(Signal::derive(move |reads| Ok(reads.get(input)? * 3)))
         .expect("right");
     let below = graph
-        .add(FreshNode::new(move |reads| Ok(reads.get(left)? + 1)))
+        .add(Signal::derive(move |reads| Ok(reads.get(left)? + 1)))
         .expect("below");
     graph.subscribe(left).expect("subscribe");
     graph.subscribe(below).expect("subscribe");
@@ -89,7 +89,7 @@ fn diamond_lattice_of_1000_nodes_never_shows_a_torn_read() {
         layer = (0..4)
             .map(|_| {
                 let (parents, tears) = (parents.clone(), Arc::clone(&tears));
-                let node = FreshNode::new(move |reads| {
+                let node = Signal::derive(move |reads| {
                     let mut seen = Vec::with_capacity(4);
                     for parent in &parents {
                         seen.push(*reads.get(*parent)?);
@@ -122,7 +122,7 @@ fn lazy_chain_settles_only_when_read_and_only_what_the_read_needs() {
     let mut previous = input;
     let mut links = Vec::new();
     for _ in 0..1500 {
-        let link = FreshNode::new(move |reads| Ok(reads.get(previous)? + 1)).lazy();
+        let link = Signal::derive(move |reads| Ok(reads.get(previous)? + 1)).lazy();
         previous = graph.add(link).expect("add");
         links.push(previous);
     }
@@ -145,7 +145,7 @@ fn reading_a_node_that_reads_back_is_refused_as_a_cycle() {
     let later: Arc<OnceLock<NodeId>> = Arc::new(OnceLock::new());
     let cell = Arc::clone(&later);
     let first = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             match (*reads.get(flag)?, cell.get()) {
                 (1, Some(second)) => Ok(*reads.get(*second)?),
                 (value, _) => Ok(value),
@@ -153,7 +153,7 @@ fn reading_a_node_that_reads_back_is_refused_as_a_cycle() {
         }))
         .expect("first");
     let second = graph
-        .add(FreshNode::new(move |reads| Ok(reads.get(first)? + 1)))
+        .add(Signal::derive(move |reads| Ok(reads.get(first)? + 1)))
         .expect("second");
     later.set(second).expect("once");
     graph.settle_eager(&serial()).expect("settle");
@@ -176,10 +176,10 @@ fn newly_read_dirty_node_settles_before_the_switching_reader_sees_it() {
         let flag = graph.add_input(0).expect("flag");
         let input = graph.add_input(1).expect("input");
         let doubled = graph
-            .add(FreshNode::new(move |reads| Ok(reads.get(input)? * 2)))
+            .add(Signal::derive(move |reads| Ok(reads.get(input)? * 2)))
             .expect("doubled");
         let chosen = graph
-            .add(FreshNode::new(move |reads| {
+            .add(Signal::derive(move |reads| {
                 if *reads.get(flag)? == 1 {
                     Ok(*reads.get(doubled)?)
                 } else {

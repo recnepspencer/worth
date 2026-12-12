@@ -1,14 +1,10 @@
-//! Conformance with the Quint model `proofs/quint/AsyncAndTemporalLifecycle.qnt`:
-//! production transitions, written as ITF traces, must equal the traces
-//! committed under `proofs/quint/conformance/`, which `tools/quint/run_quint.py
-//! trace` replays through the model. Set `WORTH_BLESS_TRACES=1` to rewrite
-//! them after an intended change.
+//! Rust ITF conformance for AsyncAndTemporalLifecycle. WORTH_BLESS_TRACES rewrites the fixtures.
 
 use std::num::NonZeroU32;
 
 use worth_signal::{
-    AsyncPolicy, AttemptId, Backoff, Batch, Completion, Gate, Phase, RetryPolicy, Temporal,
-    TemporalState, Tick, TickSpan,
+    AsyncPolicy, Backoff, Batch, Completion, Gate, Phase, RetryPolicy, Temporal, TemporalState,
+    Tick, TickSpan,
 };
 
 use crate::Fetch;
@@ -115,7 +111,7 @@ enum Step {
 #[test]
 fn obligation_lifecycle_trace_matches_the_committed_model_trace() {
     let retry = RetryPolicy {
-        max_attempts: NonZeroU32::new(3).expect("nonzero"),
+        limit: worth_signal::RetryLimit::Attempts(NonZeroU32::new(3).expect("nonzero")),
         backoff: Backoff::Fixed(TickSpan::ONE),
     };
     let policy = AsyncPolicy {
@@ -161,7 +157,7 @@ fn obligation_lifecycle_trace_matches_the_committed_model_trace() {
                 } else {
                     Completion::Failed
                 };
-                batch.complete(fetch.fetch, AttemptId::new(attempt), completion);
+                batch.complete(fetch.fetch, fetch.tokens[&attempt].clone(), completion);
             }
             Step::Clock => {}
         }
@@ -227,5 +223,176 @@ fn debounce_burst_trace_matches_the_committed_model_trace() {
             ("early", "false".to_string()),
         ]);
     }
-    same_as_committed("debounce_burst.itf.json", DEBOUNCE_TRACE, &itf(&states));
+    let joint = joint_trace();
+    let mut combined: Vec<_> = states
+        .iter()
+        .map(|db| vec![("db", record(db)), ("joint", joint[0].clone())])
+        .collect();
+    for observation in joint.into_iter().skip(1) {
+        combined.push(vec![
+            ("db", record(states.last().expect("burst"))),
+            ("joint", observation),
+        ]);
+    }
+    same_as_committed("debounce_burst.itf.json", DEBOUNCE_TRACE, &itf(&combined));
+}
+
+fn record(fields: &[(&str, String)]) -> String {
+    let pairs: Vec<_> = fields
+        .iter()
+        .map(|(name, value)| format!("\"{name}\": {value}"))
+        .collect();
+    format!("{{ {} }}", pairs.join(", "))
+}
+
+/// The joint projection records the actual read edges, command stream,
+/// active reader, published result and indexed wake after each revision.
+fn joint_trace() -> Vec<String> {
+    use worth_signal::{Command, Graph, Reading, RetryLimit, Signal};
+    let mut graph: Graph<u64, i64> = Graph::new();
+    let enabled = graph.add_input(1).unwrap();
+    let select = graph.add_input(1).unwrap();
+    let north = graph.add_input(50).unwrap();
+    let south = graph.add_input(50).unwrap();
+    let reader = graph.add_input(1).unwrap();
+    let policy = AsyncPolicy {
+        timeout: TickSpan::new(2),
+        retry: RetryPolicy {
+            limit: RetryLimit::WhileDemanded,
+            backoff: Backoff::Fixed(TickSpan::ONE),
+        },
+        ..AsyncPolicy::once()
+    };
+    let request = graph
+        .add(
+            Signal::request(policy, move |r| {
+                let key = if *r.get(select)? == 1 { north } else { south };
+                Ok(*r.get(key)?)
+            })
+            .when(enabled, |flag| *flag == 1)
+            .pace(Temporal::Debounce(TickSpan::ONE)),
+        )
+        .unwrap();
+    let readers = [1, 2].map(|id| {
+        graph
+            .add(Signal::derive(move |r| {
+                if *r.get(reader)? == id {
+                    Ok(crate::shown(r.serving(request)?))
+                } else {
+                    Ok(0)
+                }
+            }))
+            .unwrap()
+    });
+    let mut result = Vec::new();
+    let mut token = None;
+    let mut starts = 0;
+    for (seq, op) in [
+        "initial", "switch", "close", "open", "due", "handoff", "tie", "due", "late", "due",
+        "early", "close", "open", "due", "timeout",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut batch = Batch::new();
+        let next = graph.next_wake().map(Tick::get).unwrap_or_default();
+        match op {
+            "initial" => (),
+            "switch" => {
+                batch.set(select, 2);
+            }
+            "close" | "open" => {
+                batch.set(enabled, i64::from(op == "open"));
+            }
+            "handoff" => {
+                batch.set(reader, 2);
+            }
+            "due" | "timeout" => {
+                batch.advance_clock(Tick::new(next));
+            }
+            "early" | "tie" | "late" => {
+                let at = match op {
+                    "early" => next - 1,
+                    "late" => next + 1,
+                    _ => next,
+                };
+                batch.advance_clock(Tick::new(at)).complete(
+                    request,
+                    token.take().unwrap(),
+                    Completion::Succeeded(9),
+                );
+            }
+            _ => unreachable!(),
+        }
+        graph.commit(crate::stamp(seq as u64 + 1), batch).unwrap();
+        for cmd in graph.settle_eager(&crate::serial()).unwrap().commands() {
+            if let Command::Start {
+                token: issued,
+                request,
+                ..
+            } = cmd
+            {
+                assert_eq!(*request, 50);
+                token = Some(issued.clone());
+                starts += 1;
+            }
+        }
+        let part = graph.export_obligations().remove(0);
+        let enabled_now = graph.peek(enabled).unwrap() == Some(&1);
+        let (phase, tries) = match part.phase {
+            Phase::Running { try_number, .. } => ("Running", try_number),
+            Phase::Ready => ("Ready", 0),
+            Phase::Backoff { failed, .. } => ("Backoff", failed),
+            Phase::Failed { tries } => ("Failed", tries),
+            Phase::Idle | Phase::Cancelled => ("Waiting", 0),
+        };
+        let reads = |id| graph.explain(id).unwrap().readings;
+        let edge = reads(request)
+            .iter()
+            .find_map(|r| match r {
+                Reading::Node { node, .. } if *node == north => Some(1),
+                Reading::Node { node, .. } if *node == south => Some(2),
+                Reading::Node { .. } | Reading::Row { .. } | Reading::Range { .. } => None,
+            })
+            .unwrap_or(0);
+        let active = readers
+            .iter()
+            .enumerate()
+            .filter(|(_, id)| {
+                reads(**id)
+                    .iter()
+                    .any(|r| matches!(r,Reading::Node {node,..} if *node==request))
+            })
+            .map(|(i, _)| i as i64 + 1)
+            .sum();
+        let released = graph.peek(request).unwrap().is_some();
+        assert_eq!(released, enabled_now && phase == "Ready", "{op}");
+        result.push(record(&[
+            ("op", format!("{op:?}")),
+            ("now", int(graph.clock().get() as i64)),
+            ("open", enabled_now.to_string()),
+            ("selected", int(*graph.peek(select).unwrap().unwrap())),
+            ("edge", int(edge)),
+            ("reader", int(active)),
+            (
+                "phase",
+                format!("{:?}", if enabled_now { phase } else { "Closed" }),
+            ),
+            (
+                "wake",
+                int(graph.next_wake().map_or(-1, |w| w.get() as i64)),
+            ),
+            ("starts", int(starts)),
+            ("tries", int(i64::from(tries))),
+            (
+                "finite",
+                matches!(policy.retry.limit, RetryLimit::Attempts(_)).to_string(),
+            ),
+            (
+                "late",
+                (released && matches!(op, "late" | "tie")).to_string(),
+            ),
+        ]));
+    }
+    result
 }

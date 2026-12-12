@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_signal::{AsyncPolicy, Batch, Command, Error, FreshNode, Graph, NodeId};
+use worth_signal::{AsyncPolicy, Batch, Command, Error, Graph, NodeId, Signal};
 
 use crate::{over_cells, serial, stamp, CellGraph, Fetch, Table};
 
@@ -28,12 +28,12 @@ impl Chain {
         let flag = graph.add_input(1).expect("flag");
         let base = graph.add_input(5).expect("base");
         let doubled = graph
-            .add(FreshNode::new(move |reads| Ok(reads.get(base)? * 2)))
+            .add(Signal::derive(move |reads| Ok(reads.get(base)? * 2)))
             .expect("doubled");
         let runs = Arc::new(AtomicU64::new(0));
         let counted = Arc::clone(&runs);
         let shown = graph
-            .add(FreshNode::new(move |reads| {
+            .add(Signal::derive(move |reads| {
                 counted.fetch_add(1, Ordering::Relaxed);
                 match *reads.get(flag)? {
                     0 => Ok(*reads.get(base)?),
@@ -42,7 +42,7 @@ impl Chain {
             }))
             .expect("shown");
         let other = graph
-            .add(FreshNode::new(move |reads| Ok(reads.get(base)? + 100)))
+            .add(Signal::derive(move |reads| Ok(reads.get(base)? + 100)))
             .expect("other");
         graph.settle_eager(&serial()).expect("settle");
         Self {
@@ -130,7 +130,7 @@ fn a_reused_slot_takes_a_new_id_and_the_old_one_stays_refused() {
     let base = chain.base;
     let tripled = chain
         .graph
-        .add(FreshNode::new(move |reads| Ok(reads.get(base)? * 3)))
+        .add(Signal::derive(move |reads| Ok(reads.get(base)? * 3)))
         .expect("tripled");
     assert_ne!(tripled, chain.doubled);
     assert_eq!(tripled.to_string(), "node 2 (reuse 1)");
@@ -154,7 +154,7 @@ fn a_removal_or_reuse_on_one_fork_never_reaches_the_other() {
     let base = left.base;
     let reused = left
         .graph
-        .add(FreshNode::new(move |reads| Ok(reads.get(base)? - 1)))
+        .add(Signal::derive(move |reads| Ok(reads.get(base)? - 1)))
         .expect("reused");
     left.graph.settle_eager(&serial()).expect("settle");
     assert_eq!(left.graph.peek(reused).expect("reused"), Some(&4));
@@ -175,7 +175,7 @@ fn a_removal_or_reuse_on_one_fork_never_reaches_the_other() {
     assert_eq!((left.graph.len(), right.len()), (5, 5));
     // A node declared on the fork stays there too.
     let added = right
-        .add(FreshNode::new(move |reads| Ok(*reads.get(base)?)))
+        .add(Signal::derive(move |reads| Ok(*reads.get(base)?)))
         .expect("added");
     assert_eq!(
         left.graph.peek(added),

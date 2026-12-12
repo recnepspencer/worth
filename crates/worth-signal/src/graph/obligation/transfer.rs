@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 
+use super::{Command, ObligationParts, ObligationTable, Phase};
 use crate::graph::obligation::record::Record;
-use crate::graph::obligation::table::{Command, ObligationParts, ObligationTable};
 use crate::graph::NodeId;
 use crate::Error;
 
@@ -22,6 +22,7 @@ impl<V: Clone> ObligationTable<V> {
                 let record = &obligation.record;
                 ObligationParts {
                     node: obligation.id,
+                    issued: obligation.issued.clone(),
                     phase: record.phase,
                     next_attempt: record.next_attempt,
                     waiters: record.waiters.iter().map(|w| id_of(*w)).collect(),
@@ -59,11 +60,19 @@ impl<V: Clone> ObligationTable<V> {
             waiters,
         };
         let starts_need_request = part.request.is_some() || record.waiters.is_empty();
-        if part.next_attempt > Self::HYDRATION_ATTEMPT_CEILING
+        let issued = match (&part.issued, part.phase) {
+            (Some(token), Phase::Running { attempt, .. }) => {
+                token.node == node && token.attempt == attempt
+            }
+            (None, Phase::Running { .. }) | (Some(_), _) => false,
+            (None, _) => true,
+        };
+        if !issued
+            || part.next_attempt > Self::HYDRATION_ATTEMPT_CEILING
             || record.waiters.len() != part.waiters.len()
             || record.waiters.contains(&node.index())
             || !starts_need_request
-            || !record.is_consistent()
+            || !record.is_consistent(false)
         {
             return Err(Error::InvalidRecord { node });
         }
@@ -76,6 +85,7 @@ impl<V: Clone> ObligationTable<V> {
         let node = part.node.index();
         let new = record.waiters.clone();
         let Some(old) = self.update(node, |obligation| {
+            obligation.issued = part.issued;
             obligation.request = part.request;
             obligation.result = part.result;
             std::mem::replace(&mut obligation.record, record)
@@ -90,9 +100,9 @@ impl<V: Clone> ObligationTable<V> {
         for waiter in old.waiters {
             self.forget(waiter, node);
         }
+        self.track(node);
         for waiter in new {
             self.await_on(waiter, node);
-            self.unconfirmed.insert(waiter);
         }
     }
 }

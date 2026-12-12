@@ -49,13 +49,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         // Every dirty eager node may change: one allocation, sized once.
         report.changed.reserve(self.branch.eager_marked.len());
         let savepoint = self.savepoint();
-        let result = self
-            .with_scratch(|graph, buffers| graph.settle_frontier(work, &mut report, buffers))
-            .map(|()| self.settle_restored_waits());
+        let result =
+            self.with_scratch(|graph, buffers| graph.settle_frontier(work, &mut report, buffers));
         let result = self.conclude(savepoint, result);
         self.assert_structure();
         result?;
         if self.branch.obligations.owes_commands() {
+            // Charge once, at driver handoff. A stopped caller leaves the
+            // commands queued for the next settlement.
+            work.charge(self.branch.obligations.starts(), ChargedBytes::ZERO)?;
             report.commands =
                 std::sync::Arc::make_mut(&mut self.branch.obligations).take_commands();
         }
@@ -111,7 +113,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             work.charge(1, ChargedBytes::ZERO)?;
             match self.evaluate(top, None) {
                 Ok(outcome) => {
-                    self.apply(top, outcome, report);
+                    self.apply(top, outcome, report)?;
                     self.leave(top, stack, &mut on_stack);
                 }
                 Err(Interrupt::Blocked(upstream)) => {

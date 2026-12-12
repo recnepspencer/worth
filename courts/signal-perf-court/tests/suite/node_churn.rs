@@ -3,7 +3,7 @@
 //! dependents and flags are shared in pages, so the cost stays flat as the
 //! graph grows tenfold.
 
-use worth_signal::{Batch, FreshNode, NodeId};
+use worth_signal::{Batch, NodeId, Signal};
 
 use crate::{alone, optimized, per_run, serial, stamp, PerRun, RowGraph, RowReads};
 
@@ -19,7 +19,7 @@ impl Pairs {
         let mut leaf = None;
         for at in 0..nodes {
             let input = graph.add_input(at as i64).expect("input");
-            let reader = FreshNode::new(move |reads: &mut RowReads| Ok(reads.get(input)? + 1));
+            let reader = Signal::derive(move |reads: &mut RowReads| Ok(reads.get(input)? + 1));
             let reader = graph.add(reader).expect("reader");
             if at == nodes / 2 {
                 leaf = Some(reader);

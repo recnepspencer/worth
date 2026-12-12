@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_signal::{Batch, FreshNode, NodeId};
+use worth_signal::{Batch, NodeId, Signal};
 
 use crate::{over_cells, serial, stamp, CellGraph, Table};
 
@@ -27,7 +27,7 @@ fn scanned() -> Scanned {
     let source = rows.source;
     let parity_input = graph.add_input(0).expect("input");
     let parity = graph
-        .add(FreshNode::new(
+        .add(Signal::derive(
             move |reads| Ok(reads.get(parity_input)? % 2),
         ))
         .expect("parity");

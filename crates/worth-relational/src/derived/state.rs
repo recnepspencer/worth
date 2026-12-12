@@ -12,7 +12,7 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 use worth_id::{u32_to_usize, usize_to_u64, EntityId, Stamp};
 use worth_ptree::{Count, HeapNodeStore, PTree};
-use worth_signal::{Batch, FreshNode, Graph, NodeId, Reads, SourceId};
+use worth_signal::{Batch, Graph, NodeId, Reads, Signal, SourceId};
 use worth_value::{BlobRef, Value};
 
 use super::fault::signal;
@@ -143,7 +143,7 @@ impl DerivedState {
         let output = super::advance::output_key(rows, declared, placement, entity)?;
         let (producer, source, schema) = (declared.clone(), self.source, schema.clone());
         let deferred = Arc::clone(&self.deferred);
-        let node = FreshNode::new(move |reads: &mut GraphReads<'_>| {
+        let node = Signal::derive(move |reads: &mut GraphReads<'_>| {
             let fault = |key| deferred_fault(&deferred, &schema, key);
             DerivedReads::new(reads, source, (entity, producer.output), &schema, &fault)
                 .evaluate(&producer)

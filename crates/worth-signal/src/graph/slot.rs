@@ -24,7 +24,7 @@ pub(crate) struct Slot<K, V> {
     /// The node has computed and keeps that output: early cutoff compares
     /// against it.
     pub(crate) evaluated: bool,
-    /// A closed `When` gate is holding back a change.
+    /// A closed `when` gate is holding back a change.
     pub(crate) held: bool,
     /// The next evaluation must recompute whatever its reads' stamps say:
     /// what it read changed without a stamp it could see moving (a key
@@ -54,6 +54,12 @@ impl<K, V> Slot<K, V> {
 
     pub(super) fn wake(&self) -> Option<Tick> {
         self.gates.as_ref()?.wake
+    }
+
+    /// Ordinary formulas may display a held output. A new request,
+    /// produced key or serving read needs a current publication.
+    pub(super) fn withheld(&self) -> bool {
+        self.held || self.timing().pending_since().is_some()
     }
 
     pub(super) fn timing(&self) -> TemporalState {

@@ -35,9 +35,13 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         self.branch.clock
     }
 
-    /// The earliest tick at which a gated node asked to be evaluated again.
+    /// Earliest actionable gate, timeout, retry or serving expiry, rounded
+    /// up to the next whole tick when the boundary has a fractional part.
     pub fn next_wake(&self) -> Option<Tick> {
-        self.branch.wakes.first().map(|(tick, _)| tick)
+        self.branch
+            .wakes
+            .first()
+            .and_then(|(tick, _)| tick.ceiling())
     }
 
     /// The nodes declared and not removed.

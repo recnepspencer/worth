@@ -35,7 +35,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     ) -> Result<(), Error<N::Error>> {
         work.checkpoint()?;
         let mut fed = 0;
-        let result = self.drain_frontier(work, report, buffers, &mut fed);
+        let result = self
+            .drain_frontier(work, report, buffers, &mut fed)
+            .and_then(|()| self.settle_waits());
         match &result {
             Ok(()) => {
                 self.branch.frontier.clear();
@@ -92,7 +94,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     continue;
                 }
                 match outcome {
-                    Ok(outcome) => self.apply(*node, outcome, report),
+                    Ok(outcome) => self.apply(*node, outcome, report)?,
                     Err(upstream) => {
                         self.raise_height(*node, upstream);
                         self.pull(*node, work, report, stack)?;
@@ -151,7 +153,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             };
             // Every node is reached once when declared, so a swept node has
             // settled before: computed, or held back by its gate (a closed
-            // `When`, or a temporal gate that has decided).
+            // `when`, or a temporal gate that has decided).
             debug_assert!(
                 slot.evaluated || slot.held || slot.timing() != TemporalState::default(),
                 "swept {node}, which never settled"

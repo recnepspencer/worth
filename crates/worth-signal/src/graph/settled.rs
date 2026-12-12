@@ -10,7 +10,7 @@ use worth_id::Stamp;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::edges::upstream_nodes;
-use crate::graph::node::{Condition, EvaluationMode, NodeId};
+use crate::graph::node::{EvaluationMode, NodeId};
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
 
@@ -104,7 +104,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// function of its reads and its history, as plain data. Left out, and
     /// so recomputed after a reopen: async nodes (their obligations export
     /// through [`Graph::export_obligations`]), temporally gated nodes, nodes
-    /// a `When` gate is holding, nodes not up to date, and every node that
+    /// a `when` gate is holding, nodes not up to date, and every node that
     /// reads a node left out.
     pub fn export_settled(&self) -> SettledParts<K, V> {
         self.parts_of(self.exportable())
@@ -226,7 +226,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             && !slot.held
             && slot.wake().is_none()
             && derived.mode() != EvaluationMode::Async
-            && !matches!(derived.condition, Some(Condition::Temporal(_)))
+            && derived.temporal.is_none()
     }
 
     /// The exported state of `node`; `None` for a slot past the end, which

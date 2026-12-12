@@ -13,11 +13,20 @@ use crate::graph::source::SourceId;
 use crate::graph::Graph;
 use crate::Error;
 
+/// Where a node read occurred in the declaration.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadRole {
+    Predicate,
+    Boundary,
+    Body,
+}
+
 // v2-guard: plain-data
 /// One read of a node's last evaluation, beside what its target holds now.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Reading<K> {
     Node {
+        role: ReadRole,
         node: NodeId,
         tolerant: bool,
         seen: Stamp,
@@ -51,7 +60,7 @@ pub struct Explanation<K> {
     /// When the output last changed exactly, and beyond tolerance.
     pub changed_at: Stamp,
     pub tolerant_changed_at: Stamp,
-    /// A closed `When` gate is holding a change back.
+    /// A closed `when` gate is holding a change back.
     pub held: bool,
     pub readings: Vec<Reading<K>>,
 }
@@ -91,10 +100,24 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .slots
             .get(node.index())
             .ok_or(Error::UnknownNode { node })?;
+        let spec = self.schema.derived(node.index());
+        let predicate = spec.is_some_and(|d| d.predicate.is_some());
+        let boundary =
+            spec.is_some_and(|d| matches!(d.temporal, Some(super::node::Timing::At(..))));
         let readings = slot
             .deps
             .observed()
-            .map(|dep| self.reading(&dep))
+            .enumerate()
+            .map(|(at, dep)| {
+                let role = if predicate && at == 0 {
+                    ReadRole::Predicate
+                } else if boundary && at == usize::from(predicate) {
+                    ReadRole::Boundary
+                } else {
+                    ReadRole::Body
+                };
+                self.reading(&dep, role)
+            })
             .collect::<Result<_, _>>()?;
         Ok(Explanation {
             node,
@@ -194,13 +217,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         })
     }
 
-    fn reading(&self, dep: &Dep<K>) -> Result<Reading<K>, Error<N::Error>> {
+    fn reading(&self, dep: &Dep<K>, role: ReadRole) -> Result<Reading<K>, Error<N::Error>> {
         Ok(match dep {
             Dep::Node {
                 node,
                 tolerant,
                 seen,
             } => Reading::Node {
+                role,
                 node: self.id(*node),
                 tolerant: *tolerant,
                 seen: *seen,

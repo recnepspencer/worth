@@ -33,7 +33,7 @@ pub enum Backoff {
 
 impl Backoff {
     /// When the try after failed try number `failed` (from 1) starts.
-    pub(super) fn retry_at(self, failed: u32, now: Tick) -> Tick {
+    pub(super) fn retry_at(self, failed: u32, now: Tick) -> Option<Tick> {
         let wait = match self {
             Self::Fixed(span) => span,
             Self::Exponential { initial, cap } => {
@@ -45,11 +45,27 @@ impl Backoff {
     }
 }
 
+/// Stop at a finite count, or keep retrying until the last reader leaves.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RetryLimit {
+    Attempts(NonZeroU32),
+    WhileDemanded,
+}
+
+impl RetryLimit {
+    pub(super) fn permits_retry(self, failed: u32) -> bool {
+        match self {
+            Self::Attempts(limit) => failed < limit.get(),
+            Self::WhileDemanded => true,
+        }
+    }
+}
+
 // v2-guard: plain-data
 /// How many tries an obligation gets, and the wait between them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RetryPolicy {
-    pub max_attempts: NonZeroU32,
+    pub limit: RetryLimit,
     pub backoff: Backoff,
 }
 
@@ -81,7 +97,7 @@ impl AsyncPolicy {
     pub const fn once() -> Self {
         Self {
             retry: RetryPolicy {
-                max_attempts: NonZeroU32::MIN,
+                limit: RetryLimit::Attempts(NonZeroU32::MIN),
                 backoff: Backoff::Fixed(TickSpan::ONE),
             },
             timeout: None,

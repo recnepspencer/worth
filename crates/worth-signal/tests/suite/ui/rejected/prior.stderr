@@ -1,0 +1,8 @@
+error[E0593]: closure is expected to take 1 argument, but it takes 2 arguments
+ --> tests/suite/ui/rejected/prior.rs:4:13
+  |
+4 |     let _ = Signal::<u64,u64>::derive(|_, prior| Ok(1));
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^----------^^^^^^^
+  |             |                         |
+  |             |                         takes 2 arguments
+  |             expected closure that takes 1 argument

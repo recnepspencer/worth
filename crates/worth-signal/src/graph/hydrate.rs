@@ -11,7 +11,7 @@ use worth_ptree::CountAndMaxStamp;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::hot::ChangeStamps;
-use crate::graph::node::{Condition, EvaluationMode, NodeId};
+use crate::graph::node::{EvaluationMode, NodeId};
 use crate::graph::settled::{SettledNode, SettledParts, SettledRead};
 use crate::graph::settled_acyclic::acyclic;
 use crate::graph::source::SourceId;
@@ -35,7 +35,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// temporally gated; and parts that contradict themselves or the rows:
     /// a node named twice, change stamps after the revision or out of
     /// order, a read of a node not in the parts or seen at another stamp
-    /// than its output's, node reads in a cycle, a `When` gate the parts do
+    /// than its output's, node reads in a cycle, a `when` gate the parts do
     /// not show open and read first, a row or range read that the snapshot
     /// does not show, or a range read over a produced key whose producer
     /// the node does not also read.
@@ -173,7 +173,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                         .get(node.index())
                         .is_none_or(|slot| slot.evaluated)
                     || derived.mode() == EvaluationMode::Async
-                    || matches!(derived.condition, Some(Condition::Temporal(_))) =>
+                    || derived.temporal.is_some() =>
             {
                 invalid
             }
@@ -181,7 +181,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
     }
 
-    /// A node behind a `When` gate settled only while the gate was open,
+    /// A node behind a `when` gate settled only while the gate was open,
     /// having read its predicate first and exactly.
     fn admit_gate(
         &self,
@@ -191,12 +191,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let condition = self
             .schema
             .derived(settled.node.index())
-            .and_then(|derived| derived.condition);
-        let Some(Condition::When {
-            node: predicate,
-            holds,
-        }) = condition
-        else {
+            .and_then(|derived| derived.predicate);
+        let Some((predicate, holds)) = condition else {
             return Ok(());
         };
         let open = self

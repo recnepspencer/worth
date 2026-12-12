@@ -15,63 +15,9 @@ use crate::graph::NodeId;
 use crate::time::Tick;
 use crate::Error;
 
-/// What the host must do for an async node.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Command<V> {
-    /// Run `attempt` on `request` and report how it ended with
-    /// [`Batch::complete`](crate::Batch::complete).
-    Start {
-        node: NodeId,
-        attempt: AttemptId,
-        request: V,
-    },
-    /// Stop `attempt`: nothing waits on it any more. Its completion, if one
-    /// comes, will be refused.
-    Cancel { node: NodeId, attempt: AttemptId },
-}
+use super::command::{Command, Completion, CompletionToken};
 
-/// How an attempt ended.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Completion<V> {
-    Succeeded(V),
-    Failed,
-}
-
-/// What an async node serves its readers now.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Serving<'a, V> {
-    /// Nothing may be served yet.
-    Loading,
-    /// The result for the current request.
-    Ready(&'a V),
-    /// The last result, stale, within its revalidation window.
-    StaleWhileRevalidating(&'a V),
-    /// Every try at the current request failed.
-    Failed,
-}
-
-// v2-guard: plain-data
-/// One async node's obligation as plain data, for persistence or transfer.
-/// Its policy is the node's own and is not part of it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ObligationParts<V> {
-    pub node: NodeId,
-    pub phase: Phase,
-    /// The id the next attempt takes.
-    pub next_attempt: u64,
-    /// The nodes waiting on the result.
-    pub waiters: Vec<NodeId>,
-    /// The request attempts run on.
-    pub request: Option<V>,
-    /// The last result published.
-    pub result: Option<V>,
-    /// When the result went stale, if it has.
-    pub stale_since: Option<Tick>,
-    /// An invalidation arrived during an attempt allowed to finish.
-    pub rerun: bool,
-}
-
-/// Which [`Serving`] an async node is in.
+/// Which [Serving](crate::Serving) an async node is in.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum View {
     Loading,
@@ -83,11 +29,14 @@ pub(crate) enum View {
 #[derive(Clone)]
 pub(crate) struct Obligation<V> {
     pub(crate) id: NodeId,
+    pub(in crate::graph) issued: Option<CompletionToken>,
     pub(crate) record: Record,
     pub(crate) request: Option<V>,
     pub(crate) result: Option<V>,
     /// What readers were last served.
     pub(crate) view: View,
+    pub(crate) gate_wake: Option<Tick>,
+    pub(crate) pending_refresh: bool,
 }
 
 impl<V> Obligation<V> {
@@ -111,7 +60,7 @@ pub(crate) struct ObligationTable<V> {
     pub(super) awaiting: PTree<usize, Arc<BTreeSet<usize>>, Count>,
     /// Commands not reported yet, in the order they arose.
     pub(super) outbox: Vec<Command<V>>,
-    /// Restored waiters whose waits have not settled since.
+    /// Subjects whose reads or reader sets changed.
     pub(super) unconfirmed: BTreeSet<usize>,
 }
 
@@ -128,10 +77,13 @@ impl<V: Clone> ObligationTable<V> {
     pub(in crate::graph) fn register(&mut self, id: NodeId, policy: AsyncPolicy) {
         let obligation = Obligation {
             id,
+            issued: None,
             record: Record::new(policy),
             request: None,
             result: None,
             view: View::Loading,
+            gate_wake: None,
+            pending_refresh: false,
         };
         self.put(id.index(), obligation);
     }
@@ -207,12 +159,12 @@ impl<V: Clone> ObligationTable<V> {
         self.entries = put;
     }
 
-    /// Records that `waiter`'s waits are settled.
-    pub(in crate::graph) fn confirm(&mut self, waiter: usize) {
-        self.unconfirmed.remove(&waiter);
+    /// Queue a subject for net demand reconciliation.
+    pub(in crate::graph) fn track(&mut self, subject: usize) {
+        self.unconfirmed.insert(subject);
     }
 
-    /// Restored waiters whose waits have not settled since, taken.
+    /// Take just the subjects affected by this settlement.
     pub(crate) fn unconfirmed(&mut self) -> BTreeSet<usize> {
         std::mem::take(&mut self.unconfirmed)
     }
@@ -226,17 +178,43 @@ impl<V: Clone> ObligationTable<V> {
     }
 
     /// Applies `event` to the obligation of `node` at `now`.
-    pub(crate) fn step(&mut self, node: usize, event: Event, now: Tick) {
+    pub(crate) fn step<E>(&mut self, node: usize, event: Event, now: Tick) -> Result<(), Error<E>> {
         let Some(obligation) = self.get(node) else {
-            return;
+            return Ok(());
         };
-        let (record, effects) = obligation.record.step(event, now);
+        let (record, effects) = obligation.record.step(event, now)?;
         match event {
             Event::Await { waiter } => self.await_on(waiter, node),
-            Event::Release { waiter } => self.forget(waiter, node),
             Event::Invalidate | Event::Elapse => {}
         }
         self.install(node, record, effects);
+        Ok(())
+    }
+
+    pub(in crate::graph) fn detach(&mut self, node: usize, reader: usize) {
+        self.update(node, |o| o.record.waiters.remove(&reader));
+        self.forget(reader, node);
+    }
+
+    pub(in crate::graph) fn cancel_unread(&mut self, node: usize) {
+        let Some(old) = self.get(node) else {
+            return;
+        };
+        if !old.record.waiters.is_empty() {
+            return;
+        }
+        let mut record = old.record.clone();
+        let mut effects = Vec::new();
+        record.cancel_unread(&mut effects);
+        self.install(node, record, effects);
+    }
+
+    pub(in crate::graph) fn starts(&self) -> u64 {
+        self.outbox
+            .iter()
+            .filter(|cmd| matches!(cmd, Command::Start { .. }))
+            .map(|_| 1u64)
+            .sum()
     }
 
     /// Applies the end of `attempt` at `now`. A refused completion changes
@@ -249,6 +227,11 @@ impl<V: Clone> ObligationTable<V> {
         now: Tick,
     ) -> Result<(), Error<E>> {
         let obligation = self.get(node.index()).ok_or(Error::NotAsync { node })?;
+        // Admission checked the token and timeout transition. Let the same
+        // elapse step consume a coincident poll in either callback order.
+        if obligation.record.expired(now) {
+            return Ok(());
+        }
         let succeeded = matches!(completion, Completion::Succeeded(_));
         let (record, effects) = obligation.record.complete(attempt, succeeded, now)?;
         // An attempt that ended needs no start, reported or not.
@@ -286,10 +269,13 @@ impl<V: Clone> ObligationTable<V> {
 
     fn install(&mut self, node: usize, record: Record, effects: Vec<Effect>) {
         debug_assert!(
-            record.is_consistent(),
+            record.is_consistent(self.unconfirmed.contains(&node)),
             "a transition left an inconsistent record"
         );
         let Some((id, request)) = self.update(node, |obligation| {
+            if !matches!(record.phase, Phase::Running { .. }) {
+                obligation.issued = None;
+            }
             obligation.record = record;
             (obligation.id, obligation.request.clone())
         }) else {
@@ -300,7 +286,10 @@ impl<V: Clone> ObligationTable<V> {
                 // Every start has waiters, and waiters only while a request exists.
                 Effect::Start(attempt) => {
                     if let Some(request) = request.clone() {
+                        let token = CompletionToken::issue(id, attempt);
+                        self.update(node, |o| o.issued = Some(token.clone()));
                         self.outbox.push(Command::Start {
+                            token,
                             node: id,
                             attempt,
                             request,

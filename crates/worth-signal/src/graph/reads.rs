@@ -47,6 +47,7 @@ where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
     graph: &'g Graph<K, V, R, N>,
+    external: bool,
     deps: Recording<'g, K>,
     wave: Option<&'g Wave<'g, K, R>>,
     /// The first row read that failed. Once set, every row read fails and
@@ -58,15 +59,13 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     pub(super) fn new(
         graph: &'g Graph<K, V, R, N>,
         previous: &'g Recorded<K>,
+        external: bool,
         wave: Option<&'g Wave<'g, K, R>>,
-        gate: Option<Dep<K>>,
     ) -> Self {
-        let mut deps = Recording::new(previous);
-        if let Some(dep) = gate {
-            deps.push(dep);
-        }
+        let deps = Recording::new(previous);
         Self {
             graph,
+            external,
             wave,
             deps,
             failure: None,
@@ -101,7 +100,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     /// The current output of `node`, re-evaluating the reader only when the
     /// node moves beyond its declared tolerance.
     pub fn get_within_tolerance(&mut self, node: NodeId) -> Result<&'g V, Pending> {
-        self.node(node, true)
+        self.node(node, !self.external)
     }
 
     fn node(&mut self, node: NodeId, tolerant: bool) -> Result<&'g V, Pending> {
@@ -119,6 +118,9 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
             seen: graph.change_stamp(index, tolerant),
             tolerant,
         });
+        if self.external && !matches!(graph.served(index), Serving::Ready(_)) {
+            return Err(Pending(Wait::Unavailable));
+        }
         slot.value.as_ref().ok_or(Pending(Wait::Unavailable))
     }
 
@@ -137,7 +139,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     /// the reader to take its part from. The read depends on `key` alone:
     /// writes to other keys of the same entry do not re-evaluate it.
     ///
-    /// A key a node [produces](crate::FreshNode::produces) is read from
+    /// A key a node [produces](crate::Signal::produces) is read from
     /// that node instead: the read waits while the producer is dirty and
     /// re-evaluates the reader whenever its output changes.
     pub fn row(

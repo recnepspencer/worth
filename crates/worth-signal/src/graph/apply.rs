@@ -1,7 +1,7 @@
 //! Settling one evaluation outcome into the graph. Outcomes apply one at a
 //! time, in a fixed order, whatever evaluated them. An async node's
 //! computation makes its request, not its output: what it serves is settled
-//! from its obligation instead. Applying reads no row, so it cannot fail.
+//! from its obligation instead. Checked scheduling can refuse before the journal commits.
 //!
 //! Applying is where change is pushed: only an output whose stamps move
 //! past early cutoff puts its dirty readers on the frontier. A reader no
@@ -30,30 +30,67 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         node: usize,
         outcome: Outcome<K, V>,
         report: &mut SettleReport<V>,
-    ) {
+    ) -> Result<(), crate::Error<N::Error>> {
         self.touch(node);
+        let withheld = self
+            .branch
+            .slots
+            .get(node)
+            .is_some_and(|slot| slot.withheld());
         report.range_checks += outcome.range_checks;
         if let Some((timing, wake)) = outcome.timing {
             if let Some(slot) = self.branch.slots.get_mut(node) {
                 slot.gates().timing = timing;
             }
-            self.retime(node, wake);
+            if self.branch.obligations.get(node).is_some() {
+                std::sync::Arc::make_mut(&mut self.branch.obligations)
+                    .update(node, |o| o.gate_wake = wake);
+            } else {
+                self.retime(node, wake);
+            }
         }
         let mut request_changed = false;
+        let mut poll = false;
+        self.track_demand(node);
         match outcome.verdict {
             Verdict::Clean => report.verified += 1,
-            Verdict::Held { deps, closed } => {
+            Verdict::Held {
+                deps,
+                closed,
+                withdraw,
+            } => {
+                if withdraw {
+                    request_changed = self.take_request(node, None);
+                }
                 if let Some(deps) = deps {
-                    self.relink(node, deps);
+                    self.reindex_reads(node, &deps.targets);
+                    if let Some(slot) = self.branch.slots.get_mut(node) {
+                        replace_reads(slot, &mut self.branch.scratch, node, deps);
+                    }
                 }
                 // The gate took the change in: held back, or pending.
                 if let Some(slot) = self.branch.slots.get_mut(node) {
                     slot.held = closed;
                     slot.recompute = false;
                 }
+                // Invalidate serving and producer reads on withdrawal.
+                // Ordinary get() retains the last published value.
+                if !withheld
+                    && self.branch.obligations.get(node).is_none()
+                    && let Some(slot) = self.branch.slots.get(node)
+                    && slot.withheld()
+                    && slot.value.is_some()
+                {
+                    self.publish(node, slot.value.clone(), true, report);
+                }
                 report.held += 1;
             }
-            Verdict::Computed { value, deps } => {
+            Verdict::Computed {
+                value,
+                deps,
+                refresh,
+            } => {
+                poll = refresh;
                 let output = match self.branch.obligations.get(node) {
                     Some(_) => {
                         request_changed = self.take_request(node, value);
@@ -63,40 +100,53 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 };
                 report.evaluated += 1;
                 self.reindex_reads(node, &deps.targets);
-                let change = Change {
-                    node,
-                    now: self.branch.revision,
-                    within: self.schema.derived(node).and_then(|derived| derived.within),
-                };
+                if let Some(value) = output {
+                    self.publish(node, value, withheld, report);
+                }
                 let branch = &mut self.branch;
-                let mut moved = None;
-                if let (Some(slot), Some(hot)) =
-                    (branch.slots.get_mut(node), branch.hot.get_mut(node))
-                {
-                    if let Some(value) = output {
-                        let before = hot.stamps;
-                        moved = change
-                            .settle(slot, hot, &mut branch.scratch, value, report)
-                            .map(|beyond| Restamped {
-                                exact: before.exact == change.now,
-                                tolerant: beyond && before.tolerant == change.now,
-                            });
-                    }
+                if let Some(slot) = branch.slots.get_mut(node) {
                     replace_reads(slot, &mut branch.scratch, node, deps);
                     slot.evaluated = true;
                     slot.held = false;
                     slot.recompute = false;
-                }
-                if let Some(restamped) = moved {
-                    self.push_moved(node, restamped);
                 }
             }
         }
         self.branch.marks.set(node, false);
         self.branch.eager_marked.remove(&node);
         self.set_forwarded(node, false);
-        self.settle_waits(node);
-        self.settle_async(node, request_changed, report);
+        self.track_demand(node);
+        self.settle_async(node, request_changed, poll, report)
+    }
+
+    /// All three modes share output equality and tolerance. Availability
+    /// is exact even if the value on either side is equal.
+    pub(super) fn publish(
+        &mut self,
+        node: usize,
+        value: Option<V>,
+        availability_changed: bool,
+        report: &mut SettleReport<V>,
+    ) {
+        let change = Change {
+            node,
+            now: self.branch.revision,
+            within: self.schema.derived(node).and_then(|derived| derived.within),
+            availability_changed,
+        };
+        let branch = &mut self.branch;
+        if let (Some(slot), Some(hot)) = (branch.slots.get_mut(node), branch.hot.get_mut(node)) {
+            let before = hot.stamps;
+            if let Some(beyond) = change.settle(slot, hot, &mut branch.scratch, value, report) {
+                self.push_moved(
+                    node,
+                    Restamped {
+                        exact: before.exact == change.now,
+                        tolerant: beyond && before.tolerant == change.now,
+                    },
+                );
+            }
+        }
     }
 
     /// Puts every dirty reader of `node`, whose output just moved, on the
@@ -173,6 +223,7 @@ struct Change<V> {
     node: usize,
     now: Stamp,
     within: Option<fn(&V, &V) -> bool>,
+    availability_changed: bool,
 }
 
 impl<V: Clone + PartialEq> Change<V> {
@@ -190,8 +241,9 @@ impl<V: Clone + PartialEq> Change<V> {
         value: Option<V>,
         report: &mut SettleReport<V>,
     ) -> Option<bool> {
-        let equal = slot.evaluated && slot.value == value;
+        let equal = !self.availability_changed && slot.evaluated && slot.value == value;
         let within_tolerance = !equal
+            && !self.availability_changed
             && match (self.within, slot.anchor(), &value) {
                 (Some(within), Some(anchor), Some(value)) => within(anchor, value),
                 _ => false,

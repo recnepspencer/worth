@@ -6,8 +6,8 @@
 use std::num::NonZeroU32;
 
 use worth_signal::{
-    AsyncNode, AsyncPolicy, AttemptId, Backoff, Batch, Command, Completion, Error, FreshNode,
-    Graph, NodeId, ObligationParts, Phase, RetryPolicy, Supersede, Tick, TickSpan,
+    AsyncPolicy, AttemptId, Backoff, Batch, Command, Completion, Error, Graph, NodeId,
+    ObligationParts, Phase, RetryPolicy, Signal, Supersede, Tick, TickSpan,
 };
 
 use crate::{serial, shown, stamp, Fetch};
@@ -16,7 +16,7 @@ use crate::{serial, shown, stamp, Fetch};
 fn patient() -> AsyncPolicy {
     AsyncPolicy {
         retry: RetryPolicy {
-            max_attempts: NonZeroU32::new(3).expect("nonzero"),
+            limit: worth_signal::RetryLimit::Attempts(NonZeroU32::new(3).expect("nonzero")),
             backoff: Backoff::Fixed(TickSpan::ONE),
         },
         supersede: Supersede::AfterCurrent,
@@ -85,7 +85,7 @@ fn unreachable_records_are_refused_before_anything_changes() {
         Err(Error::UnknownNode { node: foreign })
     );
     let mut batch = Batch::new();
-    batch.complete(foreign, AttemptId::new(0), Completion::Failed);
+    batch.complete(foreign, f.tokens[&0].clone(), Completion::Failed);
     assert_eq!(
         target.commit(batch),
         Err(Error::UnknownNode { node: foreign })
@@ -96,15 +96,15 @@ fn unreachable_records_are_refused_before_anything_changes() {
 fn bystander_first(graph: &mut Graph<u64, i64>) -> (NodeId, NodeId, NodeId) {
     let query = graph.add_input(1).expect("query");
     let bystander = graph
-        .add(FreshNode::new(move |reads| Ok(*reads.get(query)?)))
+        .add(Signal::derive(move |reads| Ok(*reads.get(query)?)))
         .expect("bystander");
     let fetch = graph
-        .add(AsyncNode::new(AsyncPolicy::once(), move |reads| {
+        .add(Signal::request(AsyncPolicy::once(), move |reads| {
             Ok(*reads.get(query)?)
         }))
         .expect("fetch");
     let reader = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             Ok(shown(reads.serving(fetch)?))
         }))
         .expect("reader");
@@ -115,16 +115,13 @@ fn bystander_first(graph: &mut Graph<u64, i64>) -> (NodeId, NodeId, NodeId) {
 fn restored_waiter_settling_before_its_async_node_is_released_without_changing_what_it_serves() {
     let mut graph: Graph<u64, i64> = Graph::new();
     let (bystander, fetch, reader) = bystander_first(&mut graph);
-    let part = ObligationParts {
-        node: fetch,
-        phase: Phase::Ready,
-        next_attempt: 1,
-        waiters: vec![bystander, reader],
-        request: Some(1),
-        result: Some(5),
-        stale_since: None,
-        rerun: false,
-    };
+    let mut part = graph.export_obligations().remove(0);
+    assert_eq!(part.node, fetch);
+    part.phase = Phase::Ready;
+    part.next_attempt = 1;
+    part.waiters = vec![bystander, reader];
+    part.request = Some(1);
+    part.result = Some(5);
     graph
         .hydrate_obligations(stamp(1), vec![part])
         .expect("hydrate");
@@ -139,11 +136,11 @@ fn lazily_read() -> (Graph<u64, i64>, NodeId, NodeId) {
     let mut graph: Graph<u64, i64> = Graph::new();
     let query = graph.add_input(1).expect("query");
     let fetch = graph
-        .add(AsyncNode::new(AsyncPolicy::once(), move |reads| {
+        .add(Signal::request(AsyncPolicy::once(), move |reads| {
             Ok(*reads.get(query)?)
         }))
         .expect("fetch");
-    let lazy = FreshNode::new(move |reads| Ok(shown(reads.serving(fetch)?))).lazy();
+    let lazy = Signal::derive(move |reads| Ok(shown(reads.serving(fetch)?))).lazy();
     let lazy = graph.add(lazy).expect("lazy");
     (graph, fetch, lazy)
 }
@@ -152,15 +149,14 @@ fn lazily_read() -> (Graph<u64, i64>, NodeId, NodeId) {
 fn restored_lazy_waiter_keeps_the_attempt_only_if_read_before_the_settlement() {
     let (mut graph, fetch, lazy) = lazily_read();
     graph.get(lazy, &serial()).expect("read");
+    let report = graph.settle_eager(&serial()).expect("start");
     let start = Command::Start {
+        token: crate::issued(report.commands(), fetch, 0),
         node: fetch,
         attempt: AttemptId::new(0),
         request: 1,
     };
-    assert_eq!(
-        graph.settle_eager(&serial()).expect("settle").commands(),
-        [start]
-    );
+    assert_eq!(report.commands(), [start]);
     let parts = graph.export_obligations();
 
     // Never read again: its last evaluation read nothing, so it waits on nothing.
@@ -191,35 +187,25 @@ fn restored_lazy_waiter_keeps_the_attempt_only_if_read_before_the_settlement() {
 
 #[test]
 fn hydrated_attempt_counter_keeps_room_for_every_later_start() {
-    let f = Fetch::new(patient(), 1);
-    let running = |next: u64| {
-        let mut part = f.obligation();
-        let attempt = AttemptId::new(next - 1);
-        (part.next_attempt, part.phase) = (
-            next,
-            Phase::Running {
-                attempt,
-                try_number: 1,
-                deadline: None,
-            },
-        );
-        part
-    };
+    let mut f = Fetch::new(patient(), 1);
+    f.complete(0, Completion::Failed).expect("backoff");
+    let mut part = f.obligation();
     let mut target = Fetch::new(patient(), 1);
     let ceiling = u64::MAX / 2;
     for next in [u64::MAX, u64::MAX - 1, ceiling + 1] {
+        part.next_attempt = next;
         assert_eq!(
-            target.hydrate(vec![running(next)]),
+            target.hydrate(vec![part.clone()]),
             Err(Error::InvalidRecord { node: f.fetch })
         );
     }
-    assert_eq!(target.hydrate(vec![running(ceiling)]), Ok(vec![]));
-    // A new request lets the running attempt finish, then starts the next.
-    assert_eq!(target.set(target.query, 2), []);
-    let next = target.start(ceiling, 2);
-    assert_eq!(
-        target.complete(ceiling - 1, Completion::Succeeded(5)),
-        Ok(vec![next])
-    );
+    part.next_attempt = ceiling;
+    assert_eq!(target.hydrate(vec![part]), Ok(vec![]));
+    assert_eq!(target.at(1), [target.start(ceiling, 1)]);
     assert_eq!(target.obligation().next_attempt, ceiling + 1);
+    assert_eq!(target.set(target.query, 2), []);
+    assert_eq!(
+        target.complete(ceiling, Completion::Succeeded(5)),
+        Ok(vec![target.start(ceiling + 1, 2)])
+    );
 }

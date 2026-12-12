@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree, Stamped};
-use worth_signal::{Batch, FreshNode, Graph, NodeId, Reads, RowChange, SourceId, SourceLayout};
+use worth_signal::{Batch, Graph, NodeId, Reads, RowChange, Signal, SourceId, SourceLayout};
 
 use crate::{serial, stamp};
 
@@ -103,7 +103,7 @@ impl Store {
     fn reader(&mut self, entity: u64, field: u32, runs: &Arc<AtomicUsize>) -> NodeId {
         let source = self.source;
         let runs = Arc::clone(runs);
-        let reader = FreshNode::new(move |reads: &mut BundleReads| {
+        let reader = Signal::derive(move |reads: &mut BundleReads| {
             runs.fetch_add(1, Ordering::Relaxed);
             Ok(value_of(
                 reads.row(source, &(entity, field))?.as_deref(),
@@ -206,7 +206,7 @@ fn three_hundred_fields_of_one_entry_are_read_and_produced_with_no_cap() {
     let source = store.source;
     for field in STORED + 1..=FIELDS {
         let mirrored = field - STORED;
-        let derived = FreshNode::new(move |reads: &mut BundleReads| {
+        let derived = Signal::derive(move |reads: &mut BundleReads| {
             Ok(value_of(reads.row(source, &(1, mirrored))?.as_deref(), mirrored) * 2)
         });
         store
@@ -218,7 +218,7 @@ fn three_hundred_fields_of_one_entry_are_read_and_produced_with_no_cap() {
     let readers: Vec<NodeId> = (1..=FIELDS)
         .map(|field| {
             let counter = Arc::clone(&runs);
-            let reader = FreshNode::new(move |reads: &mut BundleReads| {
+            let reader = Signal::derive(move |reads: &mut BundleReads| {
                 counter.fetch_add(1, Ordering::Relaxed);
                 // A produced field's row holds its producer's output alone.
                 let part = if field <= STORED { field } else { u32::MAX };
@@ -262,8 +262,8 @@ fn rollups(graph: &mut BundleGraph, source: SourceId) -> (NodeId, NodeId) {
         )?;
         Ok(total)
     };
-    let first = FreshNode::new(move |reads: &mut BundleReads| sum(reads, 1));
-    let second = FreshNode::new(move |reads: &mut BundleReads| sum(reads, 2));
+    let first = Signal::derive(move |reads: &mut BundleReads| sum(reads, 1));
+    let second = Signal::derive(move |reads: &mut BundleReads| sum(reads, 2));
     (
         graph
             .add(first.produces(source, (1, 2), produced))
@@ -297,7 +297,7 @@ fn a_rollup_inside_the_range_it_scans_reads_only_its_fields_producers() {
 
     // A plain scan reads every producer in its range, its own included.
     let source = store.source;
-    let whole = FreshNode::new(move |reads: &mut BundleReads| {
+    let whole = Signal::derive(move |reads: &mut BundleReads| {
         Ok(
             i64::try_from(reads.scan(source, &(1, 0)..=&(10, u32::MAX), |_, _| {})?)
                 .expect("count"),

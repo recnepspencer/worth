@@ -8,8 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_signal::{
-    Condition, Error, EvaluationMode, FreshNode, Graph, HistoryNode, NodeId, SettledParts,
-    SettledRead, SettledShape,
+    Error, EvaluationMode, Graph, NodeId, SettledParts, SettledRead, SettledShape, Signal,
 };
 
 use crate::{serial, set_inputs};
@@ -40,7 +39,7 @@ impl Ledger {
         let level = graph.add_input(5).expect("level");
         let gate = graph.add_input(1).expect("gate");
         let run = tick();
-        let smooth = FreshNode::<u64, i64>::new(move |reads| {
+        let smooth = Signal::<u64, i64>::derive(move |reads| {
             run();
             Ok(*reads.get(level)?)
         });
@@ -49,42 +48,40 @@ impl Ledger {
             .expect("smooth");
         let run = tick();
         let coarse = graph
-            .add(FreshNode::<u64, i64>::new(move |reads| {
+            .add(Signal::<u64, i64>::derive(move |reads| {
                 run();
                 Ok(*reads.get_within_tolerance(smooth)?)
             }))
             .expect("coarse");
         let run = tick();
         let sign = graph
-            .add(FreshNode::<u64, i64>::new(move |reads| {
+            .add(Signal::<u64, i64>::derive(move |reads| {
                 run();
                 Ok(reads.get(level)?.signum())
             }))
             .expect("sign");
         let run = tick();
         let signed = graph
-            .add(FreshNode::<u64, i64>::new(move |reads| {
+            .add(Signal::<u64, i64>::derive(move |reads| {
                 run();
                 Ok(reads.get(sign)? * 100)
             }))
             .expect("signed");
         let run = tick();
         let history = graph
-            .add(HistoryNode::<u64, i64>::new(move |reads, previous| {
+            .add(Signal::<u64, i64>::history(move |reads, previous| {
                 run();
                 Ok(previous.copied().unwrap_or(0) + reads.get(level)?)
             }))
             .expect("history");
         let run = tick();
-        let gated = FreshNode::<u64, i64>::new(move |reads| {
+        let gated = Signal::<u64, i64>::derive(move |reads| {
             run();
             Ok(reads.get(level)? * 2)
         });
-        let open = Condition::When {
-            node: gate,
-            holds: |gate| *gate != 0,
-        };
-        let gated = graph.add(gated.gated(open)).expect("gated");
+        let gated = graph
+            .add(gated.when(gate, |gate| *gate != 0))
+            .expect("gated");
         Self {
             level,
             gate,

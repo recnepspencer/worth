@@ -6,7 +6,7 @@ use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
 
 use crate::graph::node::NodeId;
-use crate::graph::obligation::{AttemptId, Completion, ObligationParts};
+use crate::graph::obligation::{Completion, CompletionToken, ObligationParts};
 use crate::graph::source::SourceId;
 use crate::time::Tick;
 
@@ -29,7 +29,7 @@ where
     pub(crate) inputs: Vec<(NodeId, V)>,
     pub(crate) rows: Vec<Snapshot<K, R, N>>,
     pub(crate) clock: Option<Tick>,
-    pub(crate) completions: Vec<(NodeId, AttemptId, Completion<V>)>,
+    pub(crate) completions: Vec<(NodeId, CompletionToken, Completion<V>)>,
     pub(crate) restores: Vec<ObligationParts<V>>,
     pub(crate) removals: Vec<NodeId>,
 }
@@ -96,16 +96,16 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Batch<K, V, R, N> {
         self
     }
 
-    /// Reports how `attempt` of async node `node` ended. The commit is
-    /// refused unless `attempt` is the one running then: the result of an
-    /// attempt the node has moved past is never taken.
+    /// Return the token issued by [Start](crate::Command::Start) for this node.
+    /// A mismatched or superseded token refuses the commit. At the deadline
+    /// or later a matching reply counts as a timeout, even on success.
     pub fn complete(
         &mut self,
         node: NodeId,
-        attempt: AttemptId,
+        token: CompletionToken,
         completion: Completion<V>,
     ) -> &mut Self {
-        self.completions.push((node, attempt, completion));
+        self.completions.push((node, token, completion));
         self
     }
 

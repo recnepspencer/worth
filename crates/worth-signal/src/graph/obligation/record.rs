@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::graph::obligation::policy::{AsyncPolicy, AttemptId, Supersede};
+use crate::graph::obligation::policy::{AsyncPolicy, AttemptId, RetryLimit, Supersede};
 use crate::time::Tick;
 use crate::Error;
 
@@ -35,8 +35,6 @@ pub enum Phase {
 pub(crate) enum Event {
     /// `waiter` needs the result.
     Await { waiter: usize },
-    /// `waiter` no longer needs it.
-    Release { waiter: usize },
     /// The request changed: any result so far is stale.
     Invalidate,
     /// The clock moved: timeouts and backoffs may be due.
@@ -89,26 +87,20 @@ impl Record {
     }
 
     /// The record after `event` at `now`, and what the host owes it.
-    pub(crate) fn step(&self, event: Event, now: Tick) -> (Self, Vec<Effect>) {
+    pub(crate) fn step<E>(&self, event: Event, now: Tick) -> Result<(Self, Vec<Effect>), Error<E>> {
         let mut next = self.clone();
         let mut effects = Vec::new();
         match event {
             Event::Await { waiter } => {
                 next.waiters.insert(waiter);
                 if next.needs_start() {
-                    next.start(1, now, &mut effects);
+                    next.start(1, now, &mut effects)?;
                 }
             }
-            Event::Release { waiter } => {
-                next.waiters.remove(&waiter);
-                if next.waiters.is_empty() {
-                    next.cancel(&mut effects);
-                }
-            }
-            Event::Invalidate => next.invalidate(now, &mut effects),
-            Event::Elapse => next.elapse(now, &mut effects),
+            Event::Invalidate => next.invalidate(now, &mut effects)?,
+            Event::Elapse => next.elapse(now, &mut effects)?,
         }
-        (next, effects)
+        Ok((next, effects))
     }
 
     /// The record after `attempt` finished at `now`, refusing an attempt
@@ -123,6 +115,10 @@ impl Record {
         let mut effects = Vec::new();
         next.settle(attempt, succeeded, now, &mut effects)?;
         Ok((next, effects))
+    }
+
+    pub(crate) fn expired(&self, now: Tick) -> bool {
+        matches!(self.phase, Phase::Running { deadline: Some(end), .. } if now >= end)
     }
 
     fn running(&self) -> Option<AttemptId> {
@@ -147,19 +143,35 @@ impl Record {
         }
     }
 
-    fn start(&mut self, try_number: u32, now: Tick, effects: &mut Vec<Effect>) {
+    fn start<E>(
+        &mut self,
+        try_number: u32,
+        now: Tick,
+        effects: &mut Vec<Effect>,
+    ) -> Result<(), Error<E>> {
         let attempt = AttemptId::new(self.next_attempt);
-        self.next_attempt += 1;
-        let deadline = self.policy.timeout.map(|timeout| now.after(timeout));
+        self.next_attempt = self
+            .next_attempt
+            .checked_add(1)
+            .ok_or(Error::AttemptExhausted)?;
+        let deadline = self
+            .policy
+            .timeout
+            .map(|span| now.after(span).ok_or(Error::TimeOverflow))
+            .transpose()?;
         self.phase = Phase::Running {
             attempt,
             try_number,
             deadline,
         };
         effects.push(Effect::Start(attempt));
+        Ok(())
     }
 
-    fn cancel(&mut self, effects: &mut Vec<Effect>) {
+    pub(super) fn cancel_unread(&mut self, effects: &mut Vec<Effect>) {
+        if !self.waiters.is_empty() {
+            return;
+        }
         match self.phase {
             Phase::Running { attempt, .. } => {
                 effects.push(Effect::Abort(attempt));
@@ -171,25 +183,37 @@ impl Record {
         self.rerun = false;
     }
 
-    /// An idle obligation has nothing computed or published to go stale.
-    fn invalidate(&mut self, now: Tick, effects: &mut Vec<Effect>) {
-        if self.phase == Phase::Idle {
-            return;
+    pub(in crate::graph) fn withdraw(&mut self) {
+        self.published = false;
+        self.stale_since = None;
+        if self.next_attempt != 0 {
+            self.phase = Phase::Cancelled;
         }
-        self.stale_since.get_or_insert(now);
+    }
+
+    /// An idle obligation has nothing computed or published to go stale.
+    fn invalidate<E>(&mut self, now: Tick, effects: &mut Vec<Effect>) -> Result<(), Error<E>> {
+        if self.phase == Phase::Idle {
+            return Ok(());
+        }
+        let since = *self.stale_since.get_or_insert(now);
+        if let Some(window) = self.policy.stale_while_revalidate {
+            since.after(window).ok_or(Error::TimeOverflow)?;
+        }
         match (self.phase, self.policy.supersede) {
             (Phase::Running { attempt, .. }, Supersede::Restart) => {
                 effects.push(Effect::Abort(attempt));
-                self.start(1, now, effects);
+                self.start(1, now, effects)?;
             }
             (Phase::Running { .. }, Supersede::AfterCurrent) => self.rerun = true,
-            (Phase::Backoff { .. }, _) => self.start(1, now, effects),
+            (Phase::Backoff { .. }, _) => self.start(1, now, effects)?,
             // The failure was the old request's.
             (Phase::Failed { .. }, _) if self.waiters.is_empty() => self.phase = Phase::Cancelled,
-            (Phase::Failed { .. }, _) => self.start(1, now, effects),
-            _ if !self.waiters.is_empty() && self.needs_start() => self.start(1, now, effects),
+            (Phase::Failed { .. }, _) => self.start(1, now, effects)?,
+            _ if !self.waiters.is_empty() && self.needs_start() => self.start(1, now, effects)?,
             _ => {}
         }
+        Ok(())
     }
 
     fn settle<E>(
@@ -216,26 +240,39 @@ impl Record {
                 presented: attempt.get(),
             });
         }
+        if self.expired(now) {
+            return self.elapse(now, effects);
+        }
         if succeeded {
             self.published = true;
             if std::mem::take(&mut self.rerun) {
-                self.start(1, now, effects);
+                self.start(1, now, effects)?;
             } else {
                 self.stale_since = None;
                 self.phase = Phase::Ready;
             }
         } else {
-            self.fail_try(try_number, now, effects);
+            self.fail_try(try_number, now, effects)?;
         }
         Ok(())
     }
 
-    fn fail_try(&mut self, try_number: u32, now: Tick, effects: &mut Vec<Effect>) {
+    fn fail_try<E>(
+        &mut self,
+        try_number: u32,
+        now: Tick,
+        effects: &mut Vec<Effect>,
+    ) -> Result<(), Error<E>> {
         if std::mem::take(&mut self.rerun) {
             return self.start(1, now, effects);
         }
-        if try_number < self.policy.retry.max_attempts.get() {
-            let retry_at = self.policy.retry.backoff.retry_at(try_number, now);
+        if self.policy.retry.limit.permits_retry(try_number) {
+            let retry_at = self
+                .policy
+                .retry
+                .backoff
+                .retry_at(try_number, now)
+                .ok_or(Error::TimeOverflow)?;
             self.phase = Phase::Backoff {
                 failed: try_number,
                 retry_at,
@@ -243,20 +280,21 @@ impl Record {
         } else {
             self.phase = Phase::Failed { tries: try_number };
         }
+        Ok(())
     }
 
-    fn elapse(&mut self, now: Tick, effects: &mut Vec<Effect>) {
+    fn elapse<E>(&mut self, now: Tick, effects: &mut Vec<Effect>) -> Result<(), Error<E>> {
         match self.phase {
             Phase::Running {
                 attempt,
                 try_number,
-                deadline: Some(deadline),
-            } if deadline <= now => {
+                ..
+            } if self.expired(now) => {
                 effects.push(Effect::Abort(attempt));
-                self.fail_try(try_number, now, effects);
+                self.fail_try(try_number, now, effects)?;
             }
             Phase::Backoff { failed, retry_at } if retry_at <= now => {
-                self.start(failed + 1, now, effects)
+                self.start(failed.saturating_add(1), now, effects)?
             }
             Phase::Idle
             | Phase::Running { .. }
@@ -265,6 +303,7 @@ impl Record {
             | Phase::Failed { .. }
             | Phase::Cancelled => {}
         }
+        Ok(())
     }
 
     pub(super) fn freshness(&self, now: Tick) -> Freshness {
@@ -273,7 +312,9 @@ impl Record {
         }
         match (self.stale_since, self.policy.stale_while_revalidate) {
             (None, _) => Freshness::Fresh,
-            (Some(since), Some(window)) if now < since.after(window) => Freshness::Stale,
+            (Some(since), Some(window)) if since.after(window).is_some_and(|end| now < end) => {
+                Freshness::Stale
+            }
             _ => Freshness::Nothing,
         }
     }
@@ -291,7 +332,7 @@ impl Record {
             self.stale_since,
             self.policy.stale_while_revalidate,
         ) {
-            (Freshness::Stale, Some(since), Some(window)) => Some(since.after(window)),
+            (Freshness::Stale, Some(since), Some(window)) => since.after(window),
             _ => None,
         };
         elapse.into_iter().chain(expiry).min()
@@ -300,8 +341,11 @@ impl Record {
     /// Whether the record could have come from transitions: each phase's
     /// own shape, enough attempts issued for it, nobody waiting on a record owed a start, a current result only
     /// while ready, and a rerun only of a stale result.
-    pub(crate) fn is_consistent(&self) -> bool {
-        let max = self.policy.retry.max_attempts.get();
+    pub(crate) fn is_consistent(&self, reconciling: bool) -> bool {
+        // A removed reader's slot is gone immediately. Its replacement
+        // can still be discovered in this settlement.
+        let demanded = reconciling || !self.waiters.is_empty();
+        let limit = self.policy.retry.limit;
         let next = self.next_attempt;
         let issued = |count: u32| next >= u64::from(count);
         let phase_ok = match self.phase {
@@ -314,15 +358,18 @@ impl Record {
                 // The running attempt is always the last one issued.
                 attempt.get().checked_add(1) == Some(next)
                     && issued(try_number)
-                    && (1..=max).contains(&try_number)
+                    && try_number > 0
+                    && limit.permits_retry(try_number - 1)
                     && deadline.is_some() == self.policy.timeout.is_some()
-                    && !self.waiters.is_empty()
+                    && demanded
             }
             Phase::Backoff { failed, .. } => {
-                (1..max).contains(&failed) && issued(failed) && !self.waiters.is_empty()
+                failed > 0 && limit.permits_retry(failed) && issued(failed) && demanded
             }
             Phase::Ready => self.published && issued(1),
-            Phase::Failed { tries } => (1..=max).contains(&tries) && issued(tries),
+            Phase::Failed { tries } => {
+                matches!(limit, RetryLimit::Attempts(n) if tries == n.get()) && issued(tries)
+            }
             Phase::Cancelled => issued(1),
         };
         let rerun_ok = !self.rerun

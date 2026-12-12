@@ -5,8 +5,7 @@
 use std::num::NonZeroU32;
 
 use worth_signal::{
-    AsyncPolicy, AttemptId, Backoff, Batch, Completion, Error, Phase, RetryPolicy, Supersede, Tick,
-    TickSpan,
+    AsyncPolicy, Backoff, Batch, Completion, Error, Phase, RetryPolicy, Supersede, Tick, TickSpan,
 };
 
 use crate::Fetch;
@@ -17,7 +16,7 @@ fn span(ticks: u64) -> TickSpan {
 
 fn retry(tries: u32, backoff: Backoff) -> RetryPolicy {
     RetryPolicy {
-        max_attempts: NonZeroU32::new(tries).expect("nonzero"),
+        limit: worth_signal::RetryLimit::Attempts(NonZeroU32::new(tries).expect("nonzero")),
         backoff,
     }
 }
@@ -155,6 +154,7 @@ fn exported_attempt_keeps_running_in_a_rebuilt_graph_until_its_result_arrives() 
     let mut rebuilt = Fetch::declare(policy, 2);
     assert_eq!(rebuilt.hydrate(parts.clone()), Ok(vec![]));
     assert_eq!(rebuilt.graph.export_obligations(), parts);
+    rebuilt.tokens = f.tokens.clone();
     assert_eq!(rebuilt.complete(0, Completion::Succeeded(3)), Ok(vec![]));
     assert_eq!((rebuilt.shown(0), rebuilt.shown(1)), (3, 3));
     // A request the reads no longer make is superseded on the first
@@ -162,8 +162,8 @@ fn exported_attempt_keeps_running_in_a_rebuilt_graph_until_its_result_arrives() 
     let mut moved = parts;
     moved[0].request = Some(99);
     for mut target in [Fetch::declare(policy, 2), Fetch::new(policy, 2)] {
-        let superseded = vec![target.cancel(0), target.start(1, 1)];
-        assert_eq!(target.hydrate(moved.clone()), Ok(superseded));
+        let actual = target.hydrate(moved.clone());
+        assert_eq!(actual, Ok(vec![target.cancel(0), target.start(1, 1)]));
     }
 }
 
@@ -209,7 +209,7 @@ fn contradictory_or_foreign_obligation_records_are_refused_with_no_effect() {
         assert_eq!(target.graph.export_obligations(), before);
     }
     let mut batch = Batch::new();
-    batch.complete(f.query, AttemptId::new(0), Completion::Succeeded(1));
+    batch.complete(f.query, f.tokens[&0].clone(), Completion::Succeeded(1));
     assert_eq!(target.commit(batch), Err(Error::NotAsync { node: f.query }));
 }
 
