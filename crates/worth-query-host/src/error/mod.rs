@@ -8,7 +8,7 @@ mod unknown;
 
 use std::fmt;
 
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{BranchId, CommitId, EntityId, HomeId};
 
 pub(crate) use unknown::Unknown;
 pub use worth_id::RefusalKind;
@@ -234,6 +234,63 @@ impl Error {
             | Self::SpeculativeEffect { .. }
             | Self::UndeclaredWrite { .. }
             | Self::AggregateOverflow { .. }
+            | Self::SnapshotStale { .. }
+            | Self::ProducerUnregistered { .. }
+            | Self::ProducerRefused { .. }
+            | Self::IdempotencyUnknown { .. }
+            | Self::Formula { .. }
+            | Self::OutsideFootprint { .. }
+            | Self::UndeclaredEffect
+            | Self::ObservationUnavailable
+            | Self::InvalidReport
+            | Self::ObservationCapacity
+            | Self::LiveClosed => None,
+        }
+    }
+
+    /// When storage refuses an operation because media belongs to another home
+    /// (`STORE_FOREIGN_HOME`), returns the [`HomeId`] found in storage.
+    pub fn foreign_home(&self) -> Option<HomeId> {
+        match self {
+            Self::Store(error) => {
+                if let worth_store::Error::ForeignHome { found, .. } = error.as_ref() {
+                    Some(*found)
+                } else {
+                    None
+                }
+            }
+            Self::Relational(error) => {
+                if let worth_relational::Error::Store(worth_store::Error::ForeignHome {
+                    found,
+                    ..
+                }) = error.as_ref()
+                {
+                    Some(*found)
+                } else {
+                    None
+                }
+            }
+            Self::AggregateOverflow { .. }
+            | Self::Declaration(_)
+            | Self::Authz(_)
+            | Self::Exec(_)
+            | Self::Unsupported { .. }
+            | Self::Undeclared { .. }
+            | Self::NotFound(_)
+            | Self::Cursor(_)
+            | Self::Invariant { .. }
+            | Self::HeadMoved { .. }
+            | Self::LeaseChanged
+            | Self::ForeignView
+            | Self::Contended { .. }
+            | Self::NotExecuted { .. }
+            | Self::UnknownBookmark
+            | Self::BranchName { .. }
+            | Self::StepUpRequired(_)
+            | Self::Withheld { .. }
+            | Self::GestureOpen(_)
+            | Self::SpeculativeEffect { .. }
+            | Self::UndeclaredWrite { .. }
             | Self::SnapshotStale { .. }
             | Self::ProducerUnregistered { .. }
             | Self::ProducerRefused { .. }
