@@ -213,16 +213,13 @@ fn an_empty_action_and_a_closed_staging_door_do_not_start_a_writer() {
 #[test]
 fn a_shared_first_append_recovers_only_complete_frames_and_never_reuses_their_epoch() {
     use worth_store::{FaultEffect::*, FaultPlan, MediaOp::*};
-    // Measure the incarnation alone so a codec change cannot shift the
-    // tear out of the second frame.
-    let (disk, time) = (RamDisk::new(), clock());
-    let home = reopen(&disk, open(&disk, schema(), &time), &time);
-    let _lease = home.stage_blob().unwrap();
-    let prefix = usize::try_from(home.store().media_counters().write_bytes).unwrap();
+    // The second frame carries a full KiB. A half-KiB tear leaves
+    // the small incarnation frame intact and cuts through the action.
+    let value = text(&"x".repeat(1024));
     for (op, nth, edge, replayed) in [
         (Append, 1, CrashBefore, 0),
         (Append, 1, TornWrite { keep: 7 }, 0),
-        (Append, 1, TornWrite { keep: prefix + 7 }, 1),
+        (Append, 1, TornWrite { keep: 512 }, 1),
         (AtomicReplace, 2, CrashAfter, 2),
     ] {
         let (disk, time) = (RamDisk::new(), clock());
@@ -231,7 +228,7 @@ fn a_shared_first_append_recovers_only_complete_frames_and_never_reuses_their_ep
         let (home, _) =
             Home::open(RamMedia::with_faults(&disk, plan), schema(), config(&time)).unwrap();
         let mut tx = home.begin(MAIN, None).unwrap();
-        tx.put_record(principal(7), vec![Value::UInt(1)]).unwrap();
+        tx.put_record(principal(7), vec![value.clone()]).unwrap();
         assert!(
             matches!(home.commit(tx), CommitOutcome::Indeterminate(_)),
             "{plan:?}"
@@ -242,7 +239,7 @@ fn a_shared_first_append_recovers_only_complete_frames_and_never_reuses_their_ep
         assert_eq!(report.replayed, replayed, "{plan:?}");
         assert_eq!(
             home.home_records().unwrap().get(principal(7)).unwrap(),
-            (replayed == 2).then(|| vec![Value::UInt(1)])
+            (replayed == 2).then(|| vec![value.clone()])
         );
         labelled(&home, "next", 1);
         assert_eq!(home.store().epoch().get(), 3);
