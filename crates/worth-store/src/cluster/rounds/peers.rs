@@ -59,6 +59,7 @@ impl Pair {
             key: *key,
             lane: Some(lane),
         });
+        let mut failure = Error::ForeignCommit;
         let mut jobs = [Some(pin!(attempt(left))), Some(pin!(attempt(right)))];
         wait(poll_fn(|cx| {
             for slot in &mut jobs {
@@ -66,13 +67,15 @@ impl Pair {
                     && let Poll::Ready(result) = job.as_mut().poll(cx)
                 {
                     *slot = None;
-                    if result.is_ok() {
-                        return Poll::Ready(result);
+                    match result {
+                        Ok(value) => return Poll::Ready(Ok(value)),
+                        Err(Error::ClockAhead) => failure = Error::ClockAhead,
+                        Err(_) => {}
                     }
                 }
             }
             if jobs.iter().all(Option::is_none) {
-                Poll::Ready(Err(Error::ForeignCommit))
+                Poll::Ready(Err(failure.clone()))
             } else {
                 Poll::Pending
             }

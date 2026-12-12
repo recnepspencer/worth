@@ -86,6 +86,9 @@ impl Voter {
         .ok_or(Error::OutsideCoverage)?;
         let peer = peer.key;
         let reply = Reply::decode(peer, self.config, &raw)?;
+        if matches!(reply, Reply::ClockAhead) {
+            return Err(Error::ClockAhead);
+        }
         if let Reply::Reject(term, _) = reply {
             self.lock()?.peer(peer, peer, self.config, term)?;
         }
@@ -103,9 +106,19 @@ impl Voter {
         let request = Request::decode(peer, self.config, bytes)?;
         let mut s = self.lock()?;
         let reply = match request {
+            Request::Clock(term, floor) => {
+                if term < s.durable.term {
+                    Reply::Reject(s.durable.term, s.last().lsn)
+                } else if s.check_floor(floor).is_err() {
+                    Reply::ClockAhead
+                } else {
+                    Reply::Clock(term, floor)
+                }
+            }
             Request::Vote(v) => Reply::Vote(s.vote(peer, v)?),
             Request::Append(a) => match s.append(peer, &a) {
                 Ok(m) => Reply::Match(m),
+                Err(Error::ClockAhead) => Reply::ClockAhead,
                 Err(Error::OutsideCoverage | Error::ArchiveDiverged | Error::ForeignCommit) => {
                     let status = s.status()?;
                     Reply::Reject(status.term, status.last_durable.lsn)
@@ -217,6 +230,8 @@ impl Voter {
                 | Reply::Match(_)
                 | Reply::Reject(..)
                 | Reply::Done
+                | Reply::Clock(..)
+                | Reply::ClockAhead
                 | Reply::Elected(..) => return Err(Error::OutsideCoverage),
             }
         }
@@ -251,6 +266,17 @@ impl Voter {
         delta: &[u8],
         objects: &[BlobId],
     ) -> Result<QuorumCommitted, Error> {
+        // Check new reservations before appending a potentially unreplicable
+        // suffix. This is advisory only: append checks the receiving clock
+        // again before any durable match can be returned.
+        if floor > self.inherited_floor(t)? {
+            self.replication.first(async |peer| {
+                match self.call(peer, Request::Clock(t.term(), floor)).await? {
+                    Reply::Clock(term, checked) if term == t.term() && checked == floor => Ok(()),
+                    _ => Err(Error::ForeignCommit),
+                }
+            })?;
+        }
         let point = {
             let mut s = self.lock()?;
             s.authorize(t)?;
@@ -291,9 +317,12 @@ impl Voter {
             state.confirm(t, peer.key, ack, pending)?;
             Ok((peer.key, ack))
         });
-        let Ok((peer, ack)) = matched else {
-            self.resign(t)?;
-            return Err(Error::ForeignCommit);
+        let (peer, ack) = match matched {
+            Ok(m) => m,
+            Err(e) => {
+                self.resign(t)?;
+                return Err(e);
+            }
         };
         self.lock()?.commit(t, peer, ack)
     }

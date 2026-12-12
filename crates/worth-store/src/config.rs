@@ -27,9 +27,21 @@ pub struct StoreConfig {
     pub(crate) group_commit: WalGroupCommitPolicy,
     pub(crate) lease_ttl_epochs: u32,
     pub(crate) blob: BlobSettings,
+    pub(crate) voter_wall: std::sync::Arc<dyn Fn() -> Option<u64> + Send + Sync>,
 }
 
 impl StoreConfig {
+    /// Local Unix microseconds for voter clock admission. The default
+    /// logical origin supports stores without a real-time authority.
+    #[must_use]
+    pub fn with_voter_clock(
+        mut self,
+        wall: impl Fn() -> Option<u64> + Send + Sync + 'static,
+    ) -> Self {
+        self.voter_wall = std::sync::Arc::new(wall);
+        self
+    }
+
     /// The defaults: a private cache pool under the default envelope, 64 MiB
     /// WAL segments, the default group-commit policy, staging leases reaped
     /// after two further recovery epochs, 4 MiB blob upload batches, and
@@ -42,6 +54,7 @@ impl StoreConfig {
             segment_bytes: DEFAULT_SEGMENT_BYTES,
             group_commit: WalGroupCommitPolicy::default(),
             lease_ttl_epochs: 2,
+            voter_wall: std::sync::Arc::new(|| Some(0)),
             blob: BlobSettings {
                 batch_bytes: DEFAULT_BLOB_BATCH_BYTES,
                 segment_bytes: DEFAULT_BLOB_SEGMENT_BYTES,

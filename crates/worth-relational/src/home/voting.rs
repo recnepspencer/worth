@@ -19,13 +19,23 @@ fn ceiling(clock: u64) -> Result<u64, Error> {
         .ok_or(Error::HomeClosed)
 }
 impl HomeConfig {
+    fn voting_store(&self) -> worth_store::StoreConfig {
+        let clock = self.clock.clone();
+        self.store()
+            .with_voter_clock(move || u64::try_from(clock.wall().ok()?.unix_micros()).ok())
+    }
     pub fn open_voter(
         &self,
         source: StoreSource,
         member: ClusterConfig,
         create: bool,
     ) -> Result<ClusterStore, Error> {
-        Ok(ClusterStore::start(source, self.store(), member, create)?)
+        Ok(ClusterStore::start(
+            source,
+            self.voting_store(),
+            member,
+            create,
+        )?)
     }
     pub fn open_deployment(
         &self,
@@ -36,7 +46,7 @@ impl HomeConfig {
     ) -> Result<ClusterStore, Error> {
         Ok(ClusterStore::start_deployment(
             source,
-            self.store(),
+            self.voting_store(),
             member,
             mode,
             archive,

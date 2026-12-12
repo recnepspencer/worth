@@ -1012,6 +1012,10 @@ ten-second clock window in the replicated log. Readers share a renewal
 after expiry. Every proposal rechecks the window before staging, including
 settlements and lease extensions after provider I/O. A successor starts at
 least at the inherited ceiling even when its wall clock is behind.
+A leader checks each higher ceiling with a peer before writing it locally.
+Followers independently refuse an entry or snapshot more than five minutes
+ahead of their own wall clock, including the reservation window. The
+operator sees `ClockAhead` when the group refuses a new ceiling.
 Expiry can occur early on failover. A failed renewal prevents release.
 The operator can still drain committed bytes and checkpoint under
 retention pressure without advancing the clock.

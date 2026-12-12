@@ -224,3 +224,22 @@ fn same_term_commit_preserves_an_outstanding_read_index() {
     assert_eq!(a.read_index(&t, B, delayed).unwrap().point(), prior);
     assert!(a.read_index(&t, B, delayed).is_err());
 }
+
+#[test]
+fn follower_refuses_future_entry_before_wal_assignment() {
+    let mut a = ClusterStore::provision(
+        RamMedia::new(&RamDisk::new()),
+        settings().with_voter_clock(|| Some(1_000_000_000)),
+        member(A),
+    )
+    .unwrap();
+    let mut b = node(B);
+    let t = elect(&mut a, &mut b);
+    a.barrier(&t, 1_000_000_001, b"future", &[]).unwrap();
+    let before = b.status().unwrap();
+    assert!(matches!(
+        b.append(A, &a.replicate(&t, 0).unwrap()),
+        Err(Error::ClockAhead)
+    ));
+    assert_eq!(b.status().unwrap().last_durable, before.last_durable);
+}

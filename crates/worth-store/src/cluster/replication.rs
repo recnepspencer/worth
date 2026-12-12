@@ -69,6 +69,17 @@ impl ReadIndex {
 }
 
 impl ClusterStore {
+    pub(super) fn check_floor(&self, floor: u64) -> Result<(), Error> {
+        // Includes the ten-second future reservation. No single voter
+        // can advance group time beyond this bound on an honest peer.
+        const MAX_AHEAD: u64 = 300_000_000;
+        let now = (self.config.voter_wall)().ok_or(Error::ClockAhead)?;
+        if floor > now.saturating_add(MAX_AHEAD) {
+            return Err(Error::ClockAhead);
+        }
+        Ok(())
+    }
+
     fn request_id(&mut self) -> Result<u64, Error> {
         self.serial = self.serial.checked_add(1).ok_or(Error::Exhausted)?;
         Ok(self.serial)
@@ -112,6 +123,7 @@ impl ClusterStore {
         {
             return Err(Error::ForeignCommit);
         }
+        self.check_floor(floor)?;
         let id = self.request_id()?;
         let bytes = log::encode(
             self.durable.config,
@@ -187,6 +199,7 @@ impl ClusterStore {
             self.checked(self.frame(r.prev.lsn))?;
         }
         let point = if let Some(entry) = &r.entry {
+            self.check_floor(log::decode(entry)?.floor)?;
             self.store_entry(r.prev, entry)?
         } else {
             r.prev

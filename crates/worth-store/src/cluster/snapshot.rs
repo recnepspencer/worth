@@ -169,6 +169,7 @@ impl ClusterStore {
         if d.archived.is_some() && (!self.anchored() || !self.covered(p)) {
             return Err(Error::ArchiveBehind);
         }
+        self.check_floor(snapshot.floor)?;
         self.storage.blobs.verify_object(snapshot.image)?;
         let matches = self.coord(p.lsn) == Ok(p);
         let first = if matches {

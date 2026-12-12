@@ -107,3 +107,28 @@ fn a_lagging_candidate_cannot_win_against_current_members() {
     world.elect(0);
     assert_eq!(leaders(&world), [0]);
 }
+
+/// The leader's clock was a year ahead before it failed.
+#[test]
+fn one_wrong_clock_does_not_freeze_time_for_its_successors() {
+    const YEAR: Duration = Duration::from_secs(365 * 86_400);
+    let world = World::new();
+    let [a, b, _] = &world.nodes;
+    a.synchronize().unwrap();
+    let before = a.status().unwrap().store;
+    world.clocks[0].advance(YEAR).unwrap();
+    assert!(matches!(a.leader(),Err(Error::Store(e)) if *e==worth_store::Error::ClockAhead));
+    assert_eq!(a.status().unwrap().store.last_durable, before.last_durable);
+    world.offline.store(true, Ordering::Release);
+    world.elect(1);
+    let home = b.leader().unwrap();
+    let first = home.clock().unwrap();
+    for clock in &world.clocks[1..] {
+        clock.advance(Duration::from_secs(3600)).unwrap();
+    }
+    let later = home.clock().unwrap();
+    assert!(
+        later > first,
+        "an hour passed on the new leader, its clock stayed at {first:?}"
+    );
+}

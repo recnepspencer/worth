@@ -186,7 +186,12 @@ impl<P: WorthProgram> VotingHome<P> {
     /// Trusted operator handle. Every call remains bound to this election.
     pub fn leader(&self) -> Result<Home<P>, Error> {
         let home = self.0.running.lock()?.clone().ok_or(Error::NotLeader)?;
-        home.core.rel.read_fence().map_err(|_| Error::NotLeader)?;
+        home.core.rel.read_fence().map_err(|e| match e {
+            worth_relational::Error::Store(worth_store::Error::ClockAhead) => {
+                Error::from(worth_store::Error::ClockAhead)
+            }
+            _ => Error::NotLeader,
+        })?;
         Ok(home)
     }
     pub fn status(&self) -> Result<VoterStatus, Error> {

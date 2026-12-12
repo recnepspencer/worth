@@ -52,6 +52,7 @@ every_variant! {
     Error::StaleGeneration { .. } => Error::StaleGeneration { slot: 1, presented: 1, current: 2 },
     Error::PageMissing { .. } => Error::PageMissing { slot: 1, generation: 1 },
     Error::TooLarge { .. } => Error::TooLarge { bytes: 9, limit: 8 },
+    Error::ClockAhead => Error::ClockAhead,
     Error::ForeignCommit => Error::ForeignCommit,
     Error::CheckpointAhead { .. } => Error::CheckpointAhead { through: 9, last: 8 },
     Error::CheckpointBehind { .. } => Error::CheckpointBehind { through: 1, checkpointed: 2 },
