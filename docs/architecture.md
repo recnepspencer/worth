@@ -319,14 +319,21 @@ live views at once.
 - `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one
   principal, immutable and shareable. `pin_at(commit)` and
   `diff_commits(from, to)` read history under the authority that holds today.
-- `pin.get::<E>(id)` compiles only for `E: AllOpen`, meaning every field is
-  open.
-- `pin.row::<E>(id)` returns the generated `<Entity>View`. Open fields appear
+- `pin.diff_from(&earlier)` compares two disclosed projections. The views
+  must share a home, principal and purpose. Each update carries the exact
+  `FieldId`s in declaration order. Commit diffs, previews and change streams
+  use the same table and field registries.
+- `pin.why_changed(id, field, limit)` follows first parents from the pinned
+  commit. The view filters writes by their disclosed effects. Branch read
+  authority gates commit metadata and branch `ReadSensitive` gates the actor.
+- `pin.row(id)` requires a full row and `pin.get(id)` returns an optional
+  full row, as on a draft. Both snapshot reads require `E: AllOpen`.
+- `pin.view::<E>(id)` returns the generated `<Entity>View`. Open fields appear
   as values, `sensitive`/`capability` fields as `Disclosed<T>` (`Present`,
   `Absent` or `Withheld`), and `SecretField<T>` as `Sealed<T>`. Making a
   field's policy stricter makes every whole read of that entity fail to
   compile.
-- **A hidden row answers exactly like an absent one.** This holds for `get`,
+- **A hidden row answers exactly like an absent one.** This holds for `get`, `row`, `view`,
   `exists`, `query`, `walk`, `neighbors`, `edge`, branch `lookup` and merge
   previews; a graph read never enters a hidden row, nor follows an
   identified edge whose own row is hidden.
@@ -350,7 +357,8 @@ ordering and paging. `QueryPage::plan()` reports `Scan` when no index
 can narrow the read. A declaration with `require_index` must have a
 usable path even when all optional parameters are absent.
 
-`project_many` applies a `WorthProjection` to the visible IDs.
+`project_many` returns the typed entity reference alongside each projection,
+once per distinct visible ID in entity order.
 `neighbors_many` and `neighbors_in_many` reuse one-hop adjacency and
 count visible source-target pairs in canonical order. A shared target
 is projected once per batch. `PinnedSnapshot::rows_projected()` counts
@@ -610,9 +618,20 @@ proofs are either inline or checked by executable vectors and traces.
   Worth-merge's Verus-proved `reconcile_field` decides every one of them
   against the common ancestor; the spine only reads each key's sides into
   the part its law reads.
+- `why_merged` reads one field of a merge commit from its immutable parent
+  snapshots and all maximal common ancestors. Publication and inspection
+  share `MergeSides::resolve`, including manual escalation, `by_law` and
+  `check_all_bases_agree`. When one base requires a law and another reaches
+  the same outcome directly, the result names the law in either order.
+  A conflict or an override of the automatic value identifies a manual
+  resolution. A redundant choice equal to the automatic result is
+  indistinguishable from it. Commit pages stay at v4 with no extra bytes.
 - A merge fast-forwards exactly when the target is an ancestor of the
   source through either parent, by worth-merge's proved `merge_advance`
   over the verified merge bases, in previews and merges alike.
+- Conditional actions use the home, branch, commit and movement generation
+  from `expected_head`. The commit fence compares the token with the
+  transaction branch under the writer lock. A mismatch publishes nothing.
 - Stamps follow a Lamport merge clock: a merge commit's clock is one past
   both parents', so along one history a rewrite always moves a stamp and an
   equal stamp is an `O(1)` skip (Lean `FieldMergeClock`).

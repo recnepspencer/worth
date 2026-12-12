@@ -145,7 +145,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
             type On = #on;
             const INDEX: ::worth_query_decl::IndexDecl = ::worth_query_decl::IndexDecl::new(
                 #name,
-                <#on as ::worth_query_decl::WorthRow>::NAME,
+                <#on as ::worth_query_decl::WorthRow>::ROW_NAME,
                 ::worth_query_decl::IndexKind::#kind,
             );
         }

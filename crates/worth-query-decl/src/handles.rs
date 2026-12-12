@@ -29,7 +29,7 @@ impl<E: WorthEntity> EntityRef<E> {
     pub fn new(id: EntityId) -> Result<Self, Error> {
         if id.table() != E::ENTITY.table() {
             return Err(Error::WrongTable {
-                entity: E::NAME,
+                entity: E::ROW_NAME,
                 expected: E::ENTITY.table(),
                 found: id.table(),
             });
@@ -88,7 +88,7 @@ impl<E> Hash for EntityRef<E> {
 
 impl<E: WorthEntity> fmt::Debug for EntityRef<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "EntityRef<{}>({:?})", E::NAME, self.id)
+        write!(f, "EntityRef<{}>({:?})", E::ROW_NAME, self.id)
     }
 }
 
@@ -153,7 +153,7 @@ fn admit_decoded<E: WorthEntity>(id: EntityId) -> Result<EntityRef<E>, worth_val
 
 impl<E: WorthEntity> WorthBinaryValue for EntityRef<E> {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::new("worth.entity_ref", 1).field(E::NAME, EntityId::FINGERPRINT);
+        TypeFingerprint::new("worth.entity_ref", 1).field(E::ROW_NAME, EntityId::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = EntityId::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
@@ -178,7 +178,7 @@ impl<E: WorthEntity> OrderedKey for EntityRef<E> {
 impl<E: WorthEntity> FieldType for EntityRef<E> {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity)
         .keyed()
-        .referencing(E::NAME);
+        .referencing(E::ROW_NAME);
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
     fn to_value(self) -> Result<Value, Error> {

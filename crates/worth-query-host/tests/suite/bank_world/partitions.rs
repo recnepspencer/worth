@@ -32,7 +32,7 @@ fn an_account_naming_another_partitions_customer_is_refused() {
     });
     assert!(matches!(moved, Err(Error::Relational(_))), "{moved:?}");
     let pin = teller.pin().unwrap();
-    assert_eq!(pin.row(south.account).unwrap().owner, south.customer);
+    assert_eq!(pin.view(south.account).unwrap().owner, south.customer);
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn a_declared_cross_partition_reference_is_lawful() {
     })
     .unwrap();
     let pin = teller.pin().unwrap();
-    assert_eq!(pin.row(north.account).unwrap().clearing_hub, other);
+    assert_eq!(pin.view(north.account).unwrap().clearing_hub, other);
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn a_partition_read_answers_exactly_its_own_rows() {
         .map(|row| row.entity())
         .collect();
     assert_eq!(labels, vec![south.id()]);
-    assert_eq!(pin.row(south).unwrap().label, text("south"));
+    assert_eq!(pin.view(south).unwrap().label, text("south"));
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn a_signer_from_another_partition_is_refused() {
     });
     assert!(matches!(refused, Err(Error::Relational(_))), "{refused:?}");
     let pin = teller.pin().unwrap();
-    let kept = pin.row(south.account).unwrap().signers;
+    let kept = pin.view(south.account).unwrap().signers;
     assert_eq!(kept, BTreeSet::from([south.customer]));
 }
 
@@ -114,5 +114,5 @@ fn deleting_a_customer_an_account_still_names_is_refused() {
     let refused = act::<Teller, _>(&teller, |w| w.delete(north.customer));
     assert!(matches!(refused, Err(Error::Relational(_))), "{refused:?}");
     let pin = teller.pin().unwrap();
-    assert_eq!(pin.row(north.account).unwrap().owner, north.customer);
+    assert_eq!(pin.view(north.account).unwrap().owner, north.customer);
 }

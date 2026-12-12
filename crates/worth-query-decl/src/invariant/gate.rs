@@ -101,7 +101,7 @@ impl BranchGateDecl {
     pub const fn of<G: WorthGate>() -> Self {
         Self {
             name: G::NAME,
-            entity: <G::Entity as crate::WorthRow>::NAME,
+            entity: <G::Entity as crate::WorthRow>::ROW_NAME,
             table: <G::Entity as WorthEntity>::ENTITY.table(),
             prepare: Prepare::Typed(prepare::<G>),
             decide: Decide::Typed(check::<G>),
@@ -119,7 +119,7 @@ impl BranchGateDecl {
     ) -> Self {
         Self {
             name,
-            entity: <E as crate::WorthRow>::NAME,
+            entity: <E as crate::WorthRow>::ROW_NAME,
             table: E::ENTITY.table(),
             prepare: Prepare::Untyped {
                 select: scope,

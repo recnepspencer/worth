@@ -63,7 +63,7 @@ fn secret_reveal_needs_a_fresh_single_use_proof_and_survives_rotation() {
         .and_then(Acted::executed)
         .unwrap();
     assert!(matches!(
-        owner.pin().unwrap().row(vault).unwrap().pin.seal(),
+        owner.pin().unwrap().view(vault).unwrap().pin.seal(),
         Seal::Revealable(_)
     ));
     let first = proof(1, &owner, vault);
@@ -140,8 +140,8 @@ fn a_reader_who_may_not_reveal_cannot_tell_a_sealed_secret_from_none() {
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let (sealed, empty) = (
-        viewer.pin().unwrap().row(sealed).unwrap(),
-        viewer.pin().unwrap().row(empty).unwrap(),
+        viewer.pin().unwrap().view(sealed).unwrap(),
+        viewer.pin().unwrap().view(empty).unwrap(),
     );
     assert_eq!(sealed.pin, empty.pin);
     assert_eq!(sealed.pin.seal(), &Seal::Withheld);
@@ -165,4 +165,37 @@ fn a_home_without_a_step_up_policy_refuses_every_reveal() {
             .reveal(vault, Vault::PIN, &proof, &keys, &kms()),
         Err(Error::StepUpRequired(_))
     ));
+}
+
+#[test]
+fn a_sealed_value_does_not_displace_a_visible_clear_from_limited_history() {
+    let (_home, owner) = guarded_home();
+    let keys = LocalKmsProvider::from_master_key([9; 32]);
+    let row = vault(&owner);
+    let set = |value| {
+        owner
+            .act::<Edit, _>(Run::Fresh, row.id(), None, |w| {
+                w.seal(row, Vault::PIN, &text(value), (&keys, &kms()))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+    };
+    set("1234");
+    owner
+        .act::<Edit, _>(Run::Fresh, row.id(), None, |w| w.clear(row, Vault::PIN))
+        .and_then(Acted::executed)
+        .unwrap();
+    let clear = owner.pin().unwrap().commit();
+    set("5678");
+    let pin = owner.pin().unwrap();
+    let history = |limit| {
+        pin.why_changed(row, Vault::PIN, limit)
+            .unwrap()
+            .into_iter()
+            .map(|revision| (revision.commit, revision.after.is_none()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(history(10), [(clear, true)]);
+    assert_eq!(history(1), history(10));
+    assert!(history(0).is_empty());
 }

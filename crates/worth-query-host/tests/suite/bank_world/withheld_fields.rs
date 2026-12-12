@@ -91,7 +91,7 @@ fn observed(hidden: Hidden) -> Observed {
         .unwrap();
     let rows = |changes: &[worth_query_host::RowChange]| {
         (changes.iter())
-            .map(|change| (change.row, change.kind))
+            .map(|change| (change.row, change.kind.clone()))
             .collect()
     };
     let Frame::Delta(streamed) = stream.poll().unwrap() else {
@@ -111,7 +111,7 @@ fn a_clerk_cannot_tell_a_first_written_number_from_none() {
     let written = observed(Hidden::Number);
     assert_eq!(written, observed(Hidden::Nothing));
     let relabelled = ChangeKind::Updated {
-        aspect_mask: 1 << (Account::LABEL.index() + 1),
+        fields: vec![Account::LABEL.id()],
     };
     assert_eq!(written.streamed, vec![("bank.account", relabelled)]);
 }

@@ -4,13 +4,13 @@
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
-use worth_authz::{DisclosedRow, Disclosure, RowRef};
+use worth_authz::{DisclosedRow, Disclosure, FieldAccess, RowRef};
 use worth_id::{CommitId, EntityId, SchemaAspectId};
 
 use super::lookup::DisclosedLookup;
 use super::{ReadView, WatchFootprint};
 use crate::git::CommitNode;
-use crate::rows::{aspect_key, directory_key, RowKey, RowSpace, Scope};
+use crate::rows::{aspect_key, directory_key, RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::Error;
 
 /// One visible aspect row that differs between two commits; the presence
@@ -56,17 +56,16 @@ impl ReadView {
         let mut found = Vec::new();
         let mut node = Some(self.selected.clone());
         while let Some(commit) = node.filter(|_| found.len() < limit) {
-            let parent = commit
-                .parents
-                .first()
-                .map(|parent| self.root.commit(*parent))
-                .transpose()?;
+            let parent = self.first_parent(&commit)?;
             let writes = commit.writes.load()?;
             let wrote = |key| writes.binary_search_by_key(&key, |write| write.key).is_ok();
             let placed = wrote(directory);
             if placed || key.is_some_and(wrote) {
                 let before = parent.as_deref().map(project).transpose()?.flatten();
-                if observed_change(before.as_ref(), project(&commit)?.as_ref()) {
+                let after = project(&commit)?;
+                if observed_change(before.as_ref(), after.as_ref())
+                    && (after.is_some() || self.visible_clear(&commit, entity, aspect)?)
+                {
                     found.push(commit.id);
                 }
             }
@@ -82,11 +81,35 @@ impl ReadView {
         Ok(found)
     }
 
+    /// A visible clear consumes a history slot. A loss of access does not.
+    fn visible_clear(
+        &self,
+        commit: &CommitNode,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+    ) -> Result<bool, Error> {
+        let Some(at) = commit.snapshot.rows.placement(entity)? else {
+            return Ok(false);
+        };
+        let shape = self.shape(aspect)?;
+        self.disclose_commit(commit, |d| {
+            let row = d.row(RowRef::new(entity, at.scope), &shape)?;
+            Ok(row.is_visible()
+                && (shape.is_empty()
+                    || (0..shape.len()).any(|i| {
+                        matches!(
+                            row.field_access(i),
+                            FieldAccess::Observed | FieldAccess::Revealable
+                        )
+                    })))
+        })
+    }
+
     /// The aspect rows whose disclosed projection differs from the view
     /// `from` to this one; a change to withheld fields only is not one.
     /// `from` may read any commit of any branch of this home, so an undo,
     /// a redo and a switch of branch each answer what differs between the
-    /// two commits, at a cost in the rows that differ. Each side is
+    /// two commits, including rows whose visibility alone changes. Each side is
     /// disclosed as its own view discloses it, so nothing `from`'s
     /// audience could not see there is told through this view's rights.
     /// Refused unless `from` is of this home and of this view's principal
@@ -182,9 +205,36 @@ impl ReadView {
             return Err(Error::ForeignView);
         }
         let (old, new) = (from.rows(), self.rows());
+        // A change of filter can expose or hide an unchanged bundle. The
+        // structural diff alone is complete only under equivalent filters.
+        if !self.same_filter(from)? {
+            let mut keys = BTreeSet::new();
+            let first = RowKey::cluster_range(Scope::Branch, 0);
+            let last = RowKey::cluster_range(Scope::Branch, RESERVED_CLUSTERS - 1);
+            let application = *first.start()..=*last.end();
+            for rows in [old, new] {
+                rows.scan(&application, |key, _| {
+                    if include(key) {
+                        keys.insert((key.entity(), key.aspect()));
+                    }
+                })?;
+            }
+            return Ok(keys);
+        }
         let (rows, entered) = old.diff(new)?;
         self.note_entered(entered);
         changed_aspects((old, new), rows.into_iter().map(|row| row.key), include)
+    }
+
+    fn same_filter(&self, from: &Self) -> Result<bool, Error> {
+        if self.branch == from.branch
+            && self.relation_epoch() == from.relation_epoch()
+            && self.posture()? == from.posture()?
+        {
+            return Ok(true);
+        }
+        let bases = (self.disclosure_basis()?, from.disclosure_basis()?);
+        Ok(matches!(bases, (Some(a), Some(b)) if a == b))
     }
 
     /// Look up a logical aspect at this side's own placement, including

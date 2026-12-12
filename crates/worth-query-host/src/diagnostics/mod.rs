@@ -6,6 +6,7 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 
 use worth_id::{BranchId, CommitId, EntityId};
+use worth_relational::CommitKind;
 use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
 
 use crate::Error;
@@ -22,6 +23,22 @@ pub enum TransactionKind {
     Revert,
     GestureAdopt,
     ProgramTransition,
+}
+
+/// The front-door movement a commit of `kind` records: a commit is a
+/// batch unless the spine made it as a merge, replay, adoption or
+/// transition. Undo, redo and checkout move a branch without a commit.
+impl From<CommitKind> for TransactionKind {
+    fn from(kind: CommitKind) -> Self {
+        match kind {
+            CommitKind::Merge => TransactionKind::Merge,
+            CommitKind::CherryPick => TransactionKind::CherryPick,
+            CommitKind::Revert => TransactionKind::Revert,
+            CommitKind::GestureAdopt => TransactionKind::GestureAdopt,
+            CommitKind::ProgramTransition => TransactionKind::ProgramTransition,
+            CommitKind::Root | CommitKind::User | CommitKind::Reconcile => TransactionKind::Action,
+        }
+    }
 }
 
 /// One published transaction.

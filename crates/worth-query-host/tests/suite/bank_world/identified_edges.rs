@@ -98,7 +98,14 @@ fn a_declared_counter_and_edge_payload_do_not_grant_other_rows_the_same_slot() {
     .unwrap();
     assert_eq!(edge(&world), Some((world.guarantor, id, 975)));
     assert_eq!(
-        world.teller.pin().unwrap().row(id).unwrap().balance.total(),
+        world
+            .teller
+            .pin()
+            .unwrap()
+            .view(id)
+            .unwrap()
+            .balance
+            .total(),
         125
     );
     let answer = act::<Draw, _>(&world.teller, |w| {

@@ -57,7 +57,7 @@ fn lean_field_vector_observes_landed_writes_and_the_caught_read_fence() {
         let marks = rows
             .iter()
             .enumerate()
-            .filter_map(|(i, &row)| (pin.row(row).unwrap().x == 1).then_some(i as u64))
+            .filter_map(|(i, &row)| (pin.view(row).unwrap().x == 1).then_some(i as u64))
             .collect::<Vec<_>>();
         (marks, commit.attempts())
     };
@@ -132,5 +132,5 @@ fn expired_read_on_a_different_scope_cannot_authorize_publication() {
         matches!(answer, Err(Error::NotFound(id)) if id == input.id()),
         "{answer:?}"
     );
-    assert_eq!(editor.pin().unwrap().row(output).unwrap().x, 0);
+    assert_eq!(editor.pin().unwrap().view(output).unwrap().x, 0);
 }

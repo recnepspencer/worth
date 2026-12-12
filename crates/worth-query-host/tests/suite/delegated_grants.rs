@@ -78,7 +78,7 @@ pub fn child(
 
 /// Whether `session` reads team A's expense.
 pub fn reads(session: &Session<Org>, expense: EntityRef<Expense>) -> bool {
-    session.pin().unwrap().row(expense).is_ok()
+    session.pin().unwrap().view(expense).is_ok()
 }
 
 /// Refuses as the one refusal of delegated governance: a missing protect

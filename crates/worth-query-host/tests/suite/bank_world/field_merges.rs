@@ -7,7 +7,9 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::{BoundedString, Counter, EntityRef};
-use worth_query_host::{ChooseField, ConflictKind, Resolutions, Session, Side, MAIN};
+use worth_query_host::{
+    AspectMerge, ChooseField, ConflictKind, MergeDecision, Resolutions, Session, Side, MAIN,
+};
 
 use super::super::fixture::text;
 use super::program::{
@@ -58,10 +60,17 @@ fn concurrent_counter_set_and_richer_edits_land_without_a_conflict() {
     let balance = landed.iter().find(|row| row.field == "balance").unwrap();
     assert_eq!((balance.entity, balance.row), (north.id(), "bank.account"));
     merge(&teller, fork, &Resolutions::new());
-    let merged = teller.pin().unwrap().row(north).unwrap();
+    let merged = teller.pin().unwrap().view(north).unwrap();
     assert_eq!(merged.balance, Counter::new(110));
     // The tag main removed stays removed; both sides' adds stay.
     assert_eq!(merged.tags, tags(&["payroll", "vip"]));
+    let pin = teller.pin().unwrap();
+    let tags_revision = &pin.why_changed(north, Account::TAGS, 1).unwrap()[0];
+    assert_eq!(tags_revision.after.as_ref(), Some(&merged.tags));
+    assert_eq!(
+        tags_revision.merge_decision,
+        Some(MergeDecision::AutoLaw(AspectMerge::AdditiveSet))
+    );
     // A value beats a concurrent clear.
     assert_eq!(merged.note, Some(text("audited")));
 }
@@ -84,7 +93,7 @@ fn a_label_keeps_its_later_logical_write_from_either_side() {
         let review = teller.branches().preview_merge(fork, &Resolutions::new());
         assert!(review.unwrap().conflicts().is_empty());
         merge(&teller, fork, &Resolutions::new());
-        let merged = teller.pin().unwrap().row(north).unwrap();
+        let merged = teller.pin().unwrap().view(north).unwrap();
         assert_eq!(
             merged.label,
             text("later"),
@@ -115,8 +124,18 @@ fn resolving_the_credit_limit_by_its_source_keeps_the_targets_label_edit() {
     let mut resolutions = Resolutions::new();
     resolutions.choose_field(north, Account::CREDIT_LIMIT, Side::Source);
     merge(&teller, fork, &resolutions);
-    let merged = teller.pin().unwrap().row(north).unwrap();
+    let merged = teller.pin().unwrap().view(north).unwrap();
     assert_eq!(merged.credit_limit, 300);
+    assert_eq!(
+        teller
+            .pin()
+            .unwrap()
+            .why_merged(north, Account::CREDIT_LIMIT)
+            .unwrap()
+            .unwrap()
+            .decision,
+        MergeDecision::ManualResolution
+    );
     assert_eq!(merged.label, text("North Main"));
 }
 
@@ -131,8 +150,15 @@ fn a_cleared_note_stays_cleared_beside_a_sibling_edit() {
     );
     assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
     merge(&teller, fork, &Resolutions::new());
-    let merged = teller.pin().unwrap().row(north).unwrap();
+    let merged = teller.pin().unwrap().view(north).unwrap();
     assert_eq!(merged.note, None);
+    let cleared = &teller
+        .pin()
+        .unwrap()
+        .why_changed(north, Account::NOTE, 1)
+        .unwrap()[0];
+    assert_eq!(cleared.after, None);
+    assert_eq!(cleared.merge_decision, Some(MergeDecision::TookSource));
     assert_eq!(merged.label, text("North Main"));
 }
 
@@ -155,7 +181,7 @@ fn an_edit_against_a_delete_resolves_toward_either_side() {
         let pin = teller.pin().unwrap();
         assert_eq!(pin.exists(north).unwrap(), kept, "{side:?}");
         if kept {
-            let account = pin.row(north).unwrap();
+            let account = pin.view(north).unwrap();
             assert_eq!(account.label, text("North Main"));
             assert_eq!(account.balance, Counter::new(100));
         }

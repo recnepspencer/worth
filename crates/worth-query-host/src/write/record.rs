@@ -31,7 +31,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<R>,
         A: Writes<R>,
     {
-        let aspect = self.core.lowered.aspect(R::NAME)?;
+        let aspect = self.core.lowered.aspect(R::ROW_NAME)?;
         let fields = (aspect.fields.iter().zip(record.into_slots()?))
             .map(|(field, slot)| {
                 slot.unwrap_or_else(|| crate::schema::empty_slot(field.shape().kind()))
@@ -39,7 +39,7 @@ impl<P, A> Draft<'_, P, A> {
             .collect();
         self.visible(entity.id())?;
         self.tx.put(entity.id(), aspect.aspect, fields)?;
-        self.log.wrote(R::NAME);
+        self.log.wrote(R::ROW_NAME);
         Ok(())
     }
 
@@ -50,11 +50,11 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<R>,
         A: Writes<R>,
     {
-        let aspect = self.core.lowered.aspect(R::NAME)?.aspect;
+        let aspect = self.core.lowered.aspect(R::ROW_NAME)?.aspect;
         self.visible(entity.id())?;
         if self.tx.get(entity.id(), aspect)?.is_some() {
             self.tx.remove(entity.id(), aspect)?;
-            self.log.wrote(R::NAME);
+            self.log.wrote(R::ROW_NAME);
         }
         Ok(())
     }
@@ -66,7 +66,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<R>,
         A: Writes<R>,
     {
-        let home = self.home(R::NAME)?;
+        let home = self.home(R::ROW_NAME)?;
         let slots = record.into_slots()?;
         let key = home.key_of(&slots)?;
         self.keyed(&home, &key, Some(home.encode(slots)?))
@@ -79,7 +79,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<R>,
         A: Writes<R>,
     {
-        let home = self.home(R::NAME)?;
+        let home = self.home(R::ROW_NAME)?;
         self.keyed(&home, key, None)
     }
 
@@ -109,7 +109,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<E>,
         A: Writes<E>,
     {
-        let home = self.home(E::NAME)?;
+        let home = self.home(E::ROW_NAME)?;
         let digest = Derivation::new(Domain::HomeEntity)
             .fixed(&self.tx.base_head().to_bytes())
             .fixed(&self.view.audience().principal().to_le_bytes())
@@ -120,7 +120,7 @@ impl<P, A> Draft<'_, P, A> {
         let id = EntityId::new(home.table, slot >> 1, 0);
         if self.tx.record(id)?.is_some() {
             return Err(Error::unsupported(
-                E::NAME,
+                E::ROW_NAME,
                 "a minted home entity id is taken; run the action again",
             ));
         }
@@ -134,7 +134,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<E>,
         A: Writes<E>,
     {
-        let home = self.home(E::NAME)?;
+        let home = self.home(E::ROW_NAME)?;
         self.tx.record(id.id())?.ok_or(Error::NotFound(id.id()))?;
         Ok(self
             .tx
@@ -148,7 +148,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<E>,
         A: Writes<E>,
     {
-        self.home(E::NAME)?;
+        self.home(E::ROW_NAME)?;
         self.tx.record(id.id())?.ok_or(Error::NotFound(id.id()))?;
         Ok(self.tx.delete_record(id.id())?)
     }

@@ -193,10 +193,10 @@ fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
     let merged = (alice.branches()).merge_branch(feature, &Resolutions::new(), None, None);
     refused_by(merged, STAYS);
     alice.branches().revert_commit(approval).unwrap();
-    assert_eq!(alice.pin().unwrap().row(doc).unwrap().state, SUBMITTED);
+    assert_eq!(alice.pin().unwrap().view(doc).unwrap().state, SUBMITTED);
     set_state(&bob, doc, APPROVED).unwrap();
     bob.history().undo().unwrap();
-    assert_eq!(bob.pin().unwrap().row(doc).unwrap().state, SUBMITTED);
+    assert_eq!(bob.pin().unwrap().view(doc).unwrap().state, SUBMITTED);
 }
 
 #[test]

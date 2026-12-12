@@ -27,7 +27,7 @@ fn a_registered_principal_is_minted_as_a_row_id_of_the_principal_entity() {
     assert_eq!(found, (chart.ada.id(), PrincipalStatus::Active));
     assert_eq!(chart.ada.id().table(), Employee::ENTITY.table());
     let pin = chart.hr.pin().unwrap();
-    assert_eq!(pin.row(chart.ada).unwrap().name, text("ada"));
+    assert_eq!(pin.view(chart.ada).unwrap().name, text("ada"));
     assert!(pin.edge::<SubmittedBy>(chart.expense, chart.bob).unwrap());
 }
 
@@ -108,9 +108,16 @@ fn a_manager_edge_on_a_fork_grants_approval_there_alone() {
     let refused = chart.approve(&on_main);
     assert_eq!(refused.map_err(|e| e.kind()), Err(RefusalKind::Authz));
     chart.approve(&on_reorg).unwrap();
-    assert!(on_reorg.pin().unwrap().row(chart.expense).unwrap().approved);
+    assert!(
+        on_reorg
+            .pin()
+            .unwrap()
+            .view(chart.expense)
+            .unwrap()
+            .approved
+    );
     assert!(matches!(
-        on_main.pin().unwrap().row(chart.expense),
+        on_main.pin().unwrap().view(chart.expense),
         Err(Error::NotFound(_))
     ));
     chart.manages(reorg, false);
@@ -151,7 +158,7 @@ fn deleting_a_placed_principal_keeps_its_standing_and_drops_its_edges() {
     chart.approve(&ada).unwrap();
     organize(&chart.hr, |w| w.delete(chart.ada)).unwrap();
     let pin = chart.hr.pin().unwrap();
-    assert!(matches!(pin.row(chart.ada), Err(Error::NotFound(_))));
+    assert!(matches!(pin.view(chart.ada), Err(Error::NotFound(_))));
     assert!(pin
         .neighbors_in::<Manages>(chart.bob, 8)
         .unwrap()
@@ -189,10 +196,10 @@ fn undoing_a_placement_rewinds_the_row_and_never_the_principal() {
     })
     .unwrap();
     let carol_ref = EntityRef::<Employee>::new(carol).unwrap();
-    assert!(chart.hr.pin().unwrap().row(carol_ref).is_ok());
+    assert!(chart.hr.pin().unwrap().view(carol_ref).is_ok());
     chart.hr.history().undo().unwrap();
     let pin = chart.hr.pin().unwrap();
-    assert!(matches!(pin.row(carol_ref), Err(Error::NotFound(_))));
+    assert!(matches!(pin.view(carol_ref), Err(Error::NotFound(_))));
     assert!(pin
         .neighbors_in::<Manages>(chart.bob, 8)
         .unwrap()
@@ -205,7 +212,7 @@ fn undoing_a_placement_rewinds_the_row_and_never_the_principal() {
         "the suspension stands"
     );
     chart.hr.history().redo().unwrap();
-    assert!(chart.hr.pin().unwrap().row(carol_ref).is_ok());
+    assert!(chart.hr.pin().unwrap().view(carol_ref).is_ok());
     assert_eq!(
         governance.find_principal(b"carol").unwrap().1,
         PrincipalStatus::Suspended

@@ -19,11 +19,11 @@ fn sensitive_fields_are_withheld_from_a_plain_reader() {
         .and_then(Acted::executed)
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    let seen = viewer.pin().unwrap().row(bracket).unwrap();
+    let seen = viewer.pin().unwrap().view(bracket).unwrap();
     assert_eq!(seen.x, 3);
     assert_eq!(seen.cost, Disclosed::Withheld);
     assert_eq!(
-        editor.pin().unwrap().row(bracket).unwrap().cost.present(),
+        editor.pin().unwrap().view(bracket).unwrap().cost.present(),
         Some(30)
     );
 }
@@ -51,10 +51,10 @@ fn an_ungranted_reader_cannot_tell_a_hidden_row_from_an_absent_one() {
     let hidden = stranger
         .pin()
         .unwrap()
-        .row(bracket)
+        .view(bracket)
         .map(|_| ())
         .unwrap_err();
-    let absent = stranger.pin().unwrap().row(gone).map(|_| ()).unwrap_err();
+    let absent = stranger.pin().unwrap().view(gone).map(|_| ()).unwrap_err();
     assert!(matches!(hidden, Error::NotFound(id) if id == bracket.id()));
     assert!(matches!(absent, Error::NotFound(id) if id == gone.id()));
     assert!(!stranger.pin().unwrap().exists(bracket).unwrap());
@@ -85,10 +85,10 @@ fn an_absent_field_and_a_withheld_one_answer_apart() {
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     // The editor reads sensitive fields: an unset one is absent.
-    let seen = editor.pin().unwrap().row(empty).unwrap();
+    let seen = editor.pin().unwrap().view(empty).unwrap();
     assert_eq!(seen.drawing, Disclosed::Absent);
     // The viewer may not: unset or not, it is withheld.
-    let seen = viewer.pin().unwrap().row(empty).unwrap();
+    let seen = viewer.pin().unwrap().view(empty).unwrap();
     assert_eq!(seen.drawing, Disclosed::Withheld);
     assert_eq!(seen.label, text("v"));
 }

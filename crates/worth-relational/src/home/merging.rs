@@ -15,9 +15,9 @@ use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
 use crate::constraints::{reclaim_merged, reconcile_by_law};
 use crate::git::{
-    merge_rows, reconcile_holders, CommitKind, ManualMerge, MergeConflict, MergeSides, Resolutions,
+    merge_rows, reconcile_holders, CommitKind, MergeConflict, MergeSides, Resolutions,
 };
-use crate::lifecycle::{admit, CommitOp, GatePass, ManualLaw, MergeBranchOp, Transition};
+use crate::lifecycle::{admit, CommitOp, GatePass, MergeBranchOp, Transition};
 use crate::rows::{ClusterSpec, Draft, RowKey, RowMergeMode, RowSpace, RESERVED_CLUSTERS};
 use crate::schema::{GateLanding, RefMove};
 use crate::view::Reader;
@@ -130,10 +130,7 @@ impl Home {
         (resolutions, blind): (&Resolutions, &BTreeSet<RowKey>),
         target_descends: bool,
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
-        let manual = match tx.transition().laws().manual_fields {
-            ManualLaw::Escalate => ManualMerge::Escalate { blind },
-            ManualLaw::MergeAsAnyField | ManualLaw::NotMerged => ManualMerge::Off,
-        };
+        let manual = tx.transition().manual_merge(blind);
         let schema = &self.shared.schema;
         let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output).collect();
         let mut merged = BTreeSet::new();

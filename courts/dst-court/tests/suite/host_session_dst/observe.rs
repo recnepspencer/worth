@@ -159,14 +159,14 @@ fn memo(
     let memoized = pin
         .produce::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
             Ok(match reads.exists(doc)? {
-                true => reads.row(doc)?.size,
+                true => reads.view(doc)?.size,
                 false => -1,
             })
         })
         .map_err(e)?;
     let exists = pin.exists(doc).map_err(e)?;
     let direct = match exists {
-        true => pin.row(doc).map_err(e)?.size,
+        true => pin.view(doc).map_err(e)?.size,
         false => -1,
     };
     if memoized != direct {
@@ -212,12 +212,12 @@ fn answers(
     for doc in plan.docs.iter().map(|doc| doc[twin]) {
         let code = |error: Error| error.spec().code;
         let exists = pin.exists(doc).map_err(code);
-        let size = pin.row(doc).map(|row| Some(row.size)).map_err(code);
+        let size = pin.view(doc).map(|row| Some(row.size)).map_err(code);
         let rows = [doc.id()];
         let memoized = pin
             .produce::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
                 Ok(match reads.exists(doc)? {
-                    true => reads.row(doc)?.size,
+                    true => reads.view(doc)?.size,
                     false => -1,
                 })
             })
@@ -233,7 +233,7 @@ fn settled(world: &World, doc: EntityRef<Doc>) -> Result<(), String> {
     if !snapshot.exists(doc).map_err(e)? {
         return Ok(());
     }
-    let row = snapshot.row(doc).map_err(e)?;
+    let row = snapshot.view(doc).map_err(e)?;
     let cost = (row.cost.present())
         .ok_or_else(|| format!("{doc:?} withholds its cost from the editor"))?;
     let produced = snapshot.produced::<Weight, Doc>(doc).map_err(e)?;

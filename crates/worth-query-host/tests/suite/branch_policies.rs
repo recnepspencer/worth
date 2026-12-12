@@ -271,7 +271,7 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
         matches!(outcome, LandingOutcome::Landed { .. }),
         "{outcome:?}"
     );
-    assert_eq!(carol.pin().unwrap().get(bolt).unwrap().price, 3);
+    assert_eq!(carol.pin().unwrap().row(bolt).unwrap().price, 3);
 }
 
 #[test]

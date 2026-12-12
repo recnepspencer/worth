@@ -30,7 +30,7 @@ fn an_action_declaring_two_fields_writes_them() {
         w.set(north, Account::NOTE, Some(text("renamed")))
     })
     .unwrap();
-    let account = teller.pin().unwrap().row(north).unwrap();
+    let account = teller.pin().unwrap().view(north).unwrap();
     assert_eq!(account.label, text("North Prime"));
     assert_eq!(account.note, Some(text("renamed")));
 }
@@ -57,7 +57,7 @@ fn ordered_edits_accept_both_declared_fields() {
         )
     })
     .unwrap();
-    let account = teller.pin().unwrap().row(id).unwrap();
+    let account = teller.pin().unwrap().view(id).unwrap();
     assert_eq!(account.label, text("new"));
     assert_eq!(account.note, Some(text("updated")));
 }
@@ -154,7 +154,7 @@ fn a_draft_reads_its_own_writes_for_a_read_modify_write() {
     .unwrap();
     assert_eq!(seen, Some(text("north (125)")));
     assert_eq!(
-        teller.pin().unwrap().row(north).unwrap().label,
+        teller.pin().unwrap().view(north).unwrap().label,
         text("north (125)")
     );
 }
@@ -187,7 +187,7 @@ fn a_rule_refusal_names_the_field_that_witnesses_it() {
     };
     assert_eq!(rule, "bank.credit_floor");
     assert!(message.contains("bank.account.credit_limit"), "{message}");
-    assert_eq!(teller.pin().unwrap().row(north).unwrap().credit_limit, 500);
+    assert_eq!(teller.pin().unwrap().view(north).unwrap().credit_limit, 500);
 }
 
 #[test]

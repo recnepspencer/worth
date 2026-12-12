@@ -68,6 +68,27 @@ fn a_criss_cross_merge_never_reverts_a_later_change_to_a_merged_row() {
             "{refused:?}"
         );
         assert_eq!(rank(&home, target, node), Some(Value::Int(0)));
+        use super::fixture::{principal, SCOPE};
+        use super::governed::grant;
+        use worth_authz::{Ability, GrantTarget};
+        use worth_relational::{MergeDecision, Side};
+        grant(&home, 1, &[Ability::Read], GrantTarget::Scope(SCOPE));
+        grant(
+            &home,
+            1,
+            &[Ability::Read, Ability::Enter],
+            GrantTarget::Branch(target),
+        );
+        let mut options = MergeOptions::default();
+        options
+            .resolutions
+            .choose(&preview.conflicts[0], Side::Source);
+        home.merge_branch(target, source, &options, None).unwrap();
+        let pin = home.view(target, principal(1), None).unwrap();
+        assert_eq!(
+            pin.why_merged(node, LABEL).unwrap().unwrap().decision,
+            MergeDecision::ManualResolution
+        );
     }
 }
 

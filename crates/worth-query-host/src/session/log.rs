@@ -9,7 +9,7 @@
 use worth_authz::DisclosedField;
 use worth_authz::GateId;
 use worth_id::CommitId;
-use worth_relational::{CommitKind, DisclosedCommit};
+use worth_relational::DisclosedCommit;
 use worth_value::Timestamp;
 
 use super::Session;
@@ -30,6 +30,7 @@ pub struct CommitRecord {
     at: Timestamp,
     actor: DisclosedField,
     summary: String,
+    replayed_from: Option<CommitId>,
     approvers: Vec<DisclosedField>,
     bypassed: Vec<GateId>,
 }
@@ -38,11 +39,12 @@ impl CommitRecord {
     fn of(account: DisclosedCommit) -> Self {
         Self {
             commit: account.commit,
-            kind: kind_of(account.kind),
+            kind: account.kind.into(),
             parents: account.parents,
             at: account.at,
             actor: account.actor,
             summary: account.summary,
+            replayed_from: account.replayed_from,
             approvers: account.approvers,
             bypassed: account.bypassed,
         }
@@ -72,6 +74,11 @@ impl CommitRecord {
         &self.actor
     }
 
+    /// The commit picked, reverted or reapplied.
+    pub fn replayed_from(&self) -> Option<CommitId> {
+        self.replayed_from
+    }
+
     pub fn summary(&self) -> &str {
         &self.summary
     }
@@ -85,20 +92,6 @@ impl CommitRecord {
     /// The gates and approval rules the committing principal bypassed.
     pub fn bypassed(&self) -> &[GateId] {
         &self.bypassed
-    }
-}
-
-/// The front-door movement a commit of `kind` records: a commit is a
-/// batch unless the spine made it as a merge, replay, adoption or
-/// transition. Undo, redo and checkout move a branch without a commit.
-fn kind_of(kind: CommitKind) -> TransactionKind {
-    match kind {
-        CommitKind::Merge => TransactionKind::Merge,
-        CommitKind::CherryPick => TransactionKind::CherryPick,
-        CommitKind::Revert => TransactionKind::Revert,
-        CommitKind::GestureAdopt => TransactionKind::GestureAdopt,
-        CommitKind::ProgramTransition => TransactionKind::ProgramTransition,
-        CommitKind::Root | CommitKind::User | CommitKind::Reconcile => TransactionKind::Action,
     }
 }
 

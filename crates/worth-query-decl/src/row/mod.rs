@@ -10,7 +10,7 @@ use crate::Error;
 mod field_ref;
 mod view;
 
-pub use field_ref::{FieldId, FieldRef};
+pub use field_ref::{FieldId, FieldRef, RowField};
 pub use view::{disclosed_slot, Disclosed, Seal, Sealed, Shown, ViewSlots};
 
 /// One declared field: its name and its type's shape.
@@ -167,8 +167,9 @@ impl FieldDecl {
 /// A type whose fields form one stored row shape.
 // v2-guard: law-trait
 pub trait WorthRow: Sized + 'static {
-    /// The persisted name; renaming the Rust type never changes it.
-    const NAME: &'static str;
+    /// The persisted name, independent of the Rust type name. A field
+    /// called `name` has its own typed handle `Self::NAME`.
+    const ROW_NAME: &'static str;
     const VERSION: u16;
     const FIELDS: &'static [FieldDecl];
 
@@ -191,12 +192,12 @@ impl<'a> RowSlots<'a> {
     pub fn admit<R: WorthRow>(slots: &'a [Option<Value>]) -> Result<Self, Error> {
         if slots.len() != R::FIELDS.len() {
             return Err(Error::Value(worth_value::Error::SchemaMismatch {
-                field: R::NAME.to_owned(),
+                field: R::ROW_NAME.to_owned(),
                 reason: "row arity differs from the declared field count",
             }));
         }
         Ok(Self {
-            row: R::NAME,
+            row: R::ROW_NAME,
             fields: R::FIELDS,
             slots,
         })

@@ -110,10 +110,10 @@ fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>
 
     // The one read door: a pinned, disclosed snapshot.
     let pin = s.pin()?;
-    let project: Project = pin.get(to)?;   // all fields open: read whole
-    let task = pin.row(task)?;             // `TaskView`: `cost` is `Disclosed<i64>`
-    if let Disclosed::Present(cost) = task.cost { /* this reader may see it */ }
-    // `pin.get(task)` would not compile: Task has a sensitive field.
+    let project: Project = pin.row(to)?;   // all fields open: read whole
+    let view = pin.view(task)?;            // TaskView exposes cost as Disclosed<i64>
+    if let Disclosed::Present(cost) = view.cost { /* this reader may see it */ }
+    // The sensitive cost field rules out both pin.row(task) and pin.get(task).
 
     // The one live primitive: a query kept current, folded in O(k log N).
     let mut live = s.live(Tasks, Pace::immediate())?.fold(Task::COST);

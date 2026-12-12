@@ -28,7 +28,7 @@ pub struct InProject;
 pub struct ForgedInProject;
 
 impl WorthRow for ForgedInProject {
-    const NAME: &'static str = "plan.forged_in_project";
+    const ROW_NAME: &'static str = "plan.forged_in_project";
     const VERSION: u16 = 1;
     const FIELDS: &'static [FieldDecl] = &[];
 

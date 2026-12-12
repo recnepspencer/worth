@@ -5,29 +5,27 @@
 use std::collections::BTreeMap;
 
 use worth_id::{EntityId, SchemaAspectId};
+use worth_query_decl::FieldId;
 use worth_relational::{ReadView, RowDiff, PRESENCE};
 
 use crate::home::Core;
-use crate::schema::EntityLayout;
-use crate::Error;
+use crate::{Error, PinnedSnapshot};
 
 /// How one row changed.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ChangeKind {
     Inserted,
-    /// Bit `1 + i`: the `i`th declared field changed (bit 0, the row's
-    /// presence, marks only an insert or removal). Bit 63 is shared by
-    /// every field from index 62 on and by an identified edge's endpoints,
-    /// so no change of a row goes unreported.
+    /// Changed fields in declaration order. An endpoint-only change of
+    /// an identified edge has no changed payload fields.
     Updated {
-        aspect_mask: u64,
+        fields: Vec<FieldId>,
     },
     Removed,
 }
 
 /// One program row that changed.
 // v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RowChange {
     pub entity: EntityId,
     /// The declared entity the row belongs to.
@@ -35,93 +33,99 @@ pub struct RowChange {
     pub kind: ChangeKind,
 }
 
-/// The bit `aspect` takes in a change mask of `layout`, if it is one the
-/// mask reports: presence, a declared field, or an identified edge's
-/// endpoints, saturating into the last bit.
-fn aspect_bit(layout: &EntityLayout, aspect: SchemaAspectId) -> Option<u32> {
-    const LAST: u32 = u64::BITS - 1;
-    if aspect == PRESENCE {
-        return Some(0);
+impl<P> PinnedSnapshot<P> {
+    /// Disclosed changes since `earlier`, across branches of one home
+    /// for the same principal and purpose.
+    pub fn diff_from(&self, earlier: &Self) -> Result<Vec<RowChange>, Error> {
+        let pinned = self.pinned();
+        let mut rows = RowChanges::default();
+        for diff in pinned.snapshot_diff(earlier.pinned())? {
+            rows.note(&pinned.core, &diff);
+        }
+        Ok(rows.into_changes())
     }
-    if layout.endpoints == Some(aspect) {
-        return Some(LAST);
-    }
-    let field = layout.field_of(aspect)?;
-    Some(u32::try_from(field + 1).map_or(LAST, |bit| bit.min(LAST)))
 }
 
 /// The program rows `view` shows changed since the view `from` of the same
-/// principal, on `view`'s branch or another, in entity order; `None`,
-/// before anything is buffered, when more than `limit` rows changed in
-/// between.
+/// principal, in entity order. Bound the aspect buffer first, then
+/// charge the grouped rows and their field lists to the byte window.
 pub(crate) fn changes_between(
     core: &Core,
     view: &ReadView,
     from: &ReadView,
-    limit: usize,
+    bytes: usize,
 ) -> Result<Option<Vec<RowChange>>, Error> {
+    let limit = bytes / size_of::<FieldId>();
     let mut rows = RowChanges::default();
     let within = view.diff_from_within(from, limit, &mut |diff| {
         rows.note(core, &diff);
         Ok(())
     })?;
-    Ok(within.then(|| rows.into_changes()))
+    if !within {
+        return Ok(None);
+    }
+    let changes = rows.into_changes();
+    let mut used = std::mem::size_of_val(changes.as_slice());
+    for change in &changes {
+        if let ChangeKind::Updated { fields } = &change.kind {
+            used = used.saturating_add(std::mem::size_of_val(fields.as_slice()));
+        }
+    }
+    Ok((used <= bytes).then_some(changes))
 }
 
 /// The program rows a run of aspect-row diffs changed, as they accrue.
 #[derive(Default)]
-pub(super) struct RowChanges(BTreeMap<EntityId, (&'static str, Option<ChangeKind>)>);
+pub(super) struct RowChanges(BTreeMap<EntityId, RowChange>);
 
 impl RowChanges {
-    /// Counts `diff` toward its row, unless it is no program row's
-    /// declared fields, counter or secret.
     pub(crate) fn note(&mut self, core: &Core, diff: &RowDiff) {
         let shown = (diff.before.is_some(), diff.after.is_some());
         self.note_row(core, (diff.entity, diff.aspect), shown);
     }
 
-    /// Counts a change of `aspect` of `entity`, disclosed before and after
-    /// as `shown` says, toward its row.
     pub(super) fn note_row(
         &mut self,
         core: &Core,
         (entity, aspect): (EntityId, SchemaAspectId),
         shown: (bool, bool),
     ) {
-        let Some(layout) = (core.lowered.layouts()).find(|layout| layout.table == entity.table())
-        else {
+        let Ok(layout) = core.lowered.layout(entity.table()) else {
             return;
         };
-        let Some(bit) = aspect_bit(layout, aspect) else {
+        let field = layout.field_id(aspect);
+        if shown == (false, false)
+            || (field.is_none() && aspect != PRESENCE && layout.endpoints != Some(aspect))
+        {
             return;
-        };
-        let kind = match (bit, shown.0, shown.1) {
-            (0, false, true) => ChangeKind::Inserted,
-            (0, true, false) => ChangeKind::Removed,
-            (_, false, false) => return,
-            _ => ChangeKind::Updated {
-                aspect_mask: 1 << bit,
-            },
-        };
-        let entry = self.0.entry(entity).or_insert((layout.name, None));
-        entry.1 = Some(merge(entry.1, kind));
-    }
-
-    /// Every row changed, in entity order.
-    pub(super) fn into_changes(self) -> Vec<RowChange> {
-        (self.0.into_iter())
-            .filter_map(|(entity, (row, kind))| kind.map(|kind| RowChange { entity, row, kind }))
-            .collect()
-    }
-}
-
-fn merge(held: Option<ChangeKind>, next: ChangeKind) -> ChangeKind {
-    match (held, next) {
-        (Some(ChangeKind::Inserted), _) | (_, ChangeKind::Inserted) => ChangeKind::Inserted,
-        (Some(ChangeKind::Removed), _) | (_, ChangeKind::Removed) => ChangeKind::Removed,
-        (Some(ChangeKind::Updated { aspect_mask: a }), ChangeKind::Updated { aspect_mask: b }) => {
-            ChangeKind::Updated { aspect_mask: a | b }
         }
-        (None, next) => next,
+        let change = self.0.entry(entity).or_insert_with(|| RowChange {
+            entity,
+            row: layout.name,
+            kind: ChangeKind::Updated { fields: Vec::new() },
+        });
+        match (aspect == PRESENCE, shown) {
+            (true, (false, true)) => change.kind = ChangeKind::Inserted,
+            (true, (true, false)) => change.kind = ChangeKind::Removed,
+            _ => {
+                if let ChangeKind::Updated { fields } = &mut change.kind {
+                    fields.extend(field);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn into_changes(self) -> Vec<RowChange> {
+        self.0
+            .into_values()
+            .map(|mut change| {
+                if let ChangeKind::Updated { fields } = &mut change.kind {
+                    fields.sort_unstable();
+                    fields.dedup();
+                    fields.shrink_to_fit();
+                }
+                change
+            })
+            .collect()
     }
 }

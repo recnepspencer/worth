@@ -83,7 +83,7 @@ fn caught_refusal_rechecks_only_the_observed_prefix_at_publication() {
             .unwrap();
         assert_eq!(commit.attempts(), attempts);
         assert_eq!(seen.len(), usize::from(attempts));
-        let landed = editor.pin().unwrap().row(rows[4]).unwrap();
+        let landed = editor.pin().unwrap().view(rows[4]).unwrap();
         assert_eq!(
             (landed.x, landed.y),
             if changed == 1 { (1, 10) } else { (0, 8) }
@@ -145,7 +145,7 @@ fn disjoint_fields_overlap_and_only_reads_of_real_changes_retry() {
         assert_eq!(commit.attempts(), 1);
         let pin = editor.pin().unwrap();
         assert_eq!(commit.commit(), Some(pin.commit()));
-        let row = pin.row(id).unwrap();
+        let row = pin.view(id).unwrap();
         assert_eq!((row.x, row.y), (13, 3));
     }
 }
@@ -171,7 +171,7 @@ fn a_refusal_stales_when_the_accepted_prefix_supplies_the_field() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(editor.pin().unwrap().row(id).unwrap().x, 2);
+    assert_eq!(editor.pin().unwrap().view(id).unwrap().x, 2);
 }
 
 #[test]
@@ -293,7 +293,7 @@ fn caught_worker_panic_rolls_back_and_still_fences_its_deciding_read() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(commit.attempts(), 2);
-    assert_eq!(editor.pin().unwrap().row(id).unwrap().x, 2);
+    assert_eq!(editor.pin().unwrap().view(id).unwrap().x, 2);
 }
 
 #[test]
@@ -392,5 +392,5 @@ fn hidden_and_withheld_fields_use_the_opening_authority_and_a_grant_forces_retry
         .unwrap();
     assert_eq!(seen, [false, true]);
     assert_eq!(commit.attempts(), 2);
-    assert_eq!(owner.pin().unwrap().row(public).unwrap().y, 42);
+    assert_eq!(owner.pin().unwrap().view(public).unwrap().y, 42);
 }

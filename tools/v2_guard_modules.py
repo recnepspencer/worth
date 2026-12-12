@@ -21,7 +21,7 @@ DEAD_EXPORT_ALLOW: dict[str, str] = {
         "HomeOperation", "HomeStageSpec", "NameStanding", "PolicyCheck", "ProtectionCheck",
         "Publication", "Restoration", "SourceRead", "Writability"), _LIFECYCLE),
     **dict.fromkeys((
-        "BranchRef", "CommitNote", "ExpectedHeadToken", "GroupName",
+        "BranchRef", "CommitNote", "GroupName",
         "GroupPart", "Lineage", "LineageOp", "MergeLanding", "MergePreview", "Movement",
         "NameHolder", "NameKind", "OfGroup", "OfRelation", "PersistentName", "RelationEdge",
         "RelationName", "no_note"), _SIGNATURE),

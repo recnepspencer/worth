@@ -45,7 +45,14 @@ fn available_credit_follows_its_limit_and_balance_and_nothing_else() {
     let teller = member(&home, "teller", TELLER);
     let hub = open_hub(&teller);
     let account = open_account(&teller, NORTH, hub, "ada").account;
-    let available = || teller.pin().unwrap().row(account).unwrap().available_credit;
+    let available = || {
+        teller
+            .pin()
+            .unwrap()
+            .view(account)
+            .unwrap()
+            .available_credit
+    };
     // Inserted with a placeholder: the commit computed it.
     assert_eq!(available(), 400);
 
@@ -102,7 +109,7 @@ fn interest_reads_the_accounts_rate_and_stops_at_the_cent() {
     let hub = open_hub(&teller);
     let account = open_account(&teller, NORTH, hub, "ada").account;
     let sub = sub_account(&teller, account);
-    let interest = || teller.pin().unwrap().row(sub).unwrap().interest;
+    let interest = || teller.pin().unwrap().view(sub).unwrap().interest;
     assert_eq!(interest(), decimal("50.00"));
 
     // 1000.004 * 0.05 = 50.0002, to the cent 50.00: evaluated, unchanged.
@@ -151,8 +158,8 @@ fn observed_by_ada(hidden_rate: &str) -> Vec<String> {
         ))
         .unwrap();
     let pin = reader.pin().unwrap();
-    let row = pin.row(mine).unwrap();
-    let account = pin.row(ada).unwrap();
+    let row = pin.view(mine).unwrap();
+    let account = pin.view(ada).unwrap();
     let south = pin.partition::<SubAccount>(SOUTH).unwrap().len();
     vec![
         row.interest.to_string(),

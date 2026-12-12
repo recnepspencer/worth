@@ -289,7 +289,7 @@ impl Certifiable for Governed {
         let reads = (self.items.iter().chain(&self.gone))
             .map(|item| {
                 let exists = pin.exists(*item).map_err(e)?;
-                let row = pin.row(*item).map(|row| row.amount);
+                let row = pin.view(*item).map(|row| row.amount);
                 Ok(format!("{exists} {:?}", row.map_err(|e| e.spec().code)))
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -298,7 +298,7 @@ impl Certifiable for Governed {
                 let mut total = 0;
                 for item in self.items.iter().chain(&self.gone) {
                     if reads.exists(*item)? {
-                        total += reads.row(*item)?.amount;
+                        total += reads.view(*item)?.amount;
                     }
                 }
                 Ok(total)

@@ -23,13 +23,13 @@ impl<P, A> Draft<'_, P, A> {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         if layout.owner.is_some() {
             return Err(Error::unsupported(
-                E::NAME,
+                E::ROW_NAME,
                 "an owned row is inserted with insert_owned under its parent",
             ));
         }
         if E::ENTITY.is_principal() {
             return Err(Error::unsupported(
-                E::NAME,
+                E::ROW_NAME,
                 "a principal's row is placed with place_principal under the id it was registered as",
             ));
         }
@@ -83,9 +83,10 @@ impl<P, A> Draft<'_, P, A> {
     {
         self.visible(parent.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let owner = layout
-            .owner
-            .ok_or(Error::unsupported(E::NAME, "the entity declares no owner"))?;
+        let owner = layout.owner.ok_or(Error::unsupported(
+            E::ROW_NAME,
+            "the entity declares no owner",
+        ))?;
         let entity = self.create(layout, row.into_slots()?, Some(parent.id()))?;
         self.tx.relate(owner.relation, parent.id(), entity)?;
         Ok(EntityRef::new(entity)?)
@@ -282,7 +283,7 @@ impl<P, A> Draft<'_, P, A> {
         A: Writes<E>,
     {
         self.tx.move_scope(entity.id(), scope)?;
-        self.log.wrote(E::NAME);
+        self.log.wrote(E::ROW_NAME);
         Ok(())
     }
 
@@ -294,7 +295,7 @@ impl<P, A> Draft<'_, P, A> {
     {
         self.visible(id.id())?;
         self.tx.delete(id.id())?;
-        self.log.wrote(E::NAME);
+        self.log.wrote(E::ROW_NAME);
         Ok(())
     }
 

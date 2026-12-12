@@ -52,8 +52,9 @@ pub struct Task {
 ```
 
 - **Entities and their names.** `#[worth(entity = "..")]` declares an entity
-  table. The persisted name, not the Rust type name, determines its
-  `TableId`, so renaming the Rust type is safe.
+  table. Its persisted name determines its `TableId`, so renaming the Rust
+  type is safe. With `worth_query_decl::WorthRow` in scope, `Project::ROW_NAME`
+  is `"pm.project"`. Use `Project::NAME` to refer to the `name` field.
 - **Ownership.** `owned_by = Project, key = number` makes `Task` owned. Its
   key is unique under its parent, deleting the parent deletes it, and it
   moves with `draft.reparent`. An ownership cycle between entity types does
@@ -500,8 +501,10 @@ Every execution of a quorum action goes through `act_approved`.
 
 - rows: `insert`, `insert_owned`, `reparent`, `move_scope`, `put`, `set`, `clear`, `add`
   (for `Counter`), `delete`;
-- reads of the attempt's own writes: `get`, `row`, `field` (a field the
-  writer may not observe refuses with `Error::Withheld`);
+- `draft.row(id)?` requires the full row and `draft.get(id)?` returns an
+  optional full row. Both see the attempt's own writes. A withheld field
+  refuses either read with `Error::Withheld`. Use `draft.field(id, field)?`
+  to read just one field.
 - relations: `relate`, `unrelate`; for an identifiable relation, whose
   edges follow their rows (`relate` and `unrelate` refuse it),
   `relate_identified` (returns its `RelationId`), `rewire`, `set_payload`,
@@ -695,8 +698,8 @@ when done. For maintenance, pass only the deletion limits to
 
 ```rust
 let pin = session.pin()?;
-let project: Project = pin.get(beta)?;   // Project is AllOpen: read whole
-let view = pin.row(task)?;               // TaskView
+let project: Project = pin.row(beta)?;   // Required full row
+let view = pin.view(task)?;              // TaskView
 match view.cost {
     Disclosed::Present(cost) => println!("task {} costs {cost}", view.number),
     Disclosed::Absent | Disclosed::Withheld => println!("cost withheld"),
@@ -704,13 +707,17 @@ match view.cost {
 let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, plan()
 ```
 
-- **`get` vs `row`.** `pin.get(task)` does not compile, because `Task` has a
-  sensitive field. Read it through `row`, which returns the generated
-  `TaskView`. A reader without `ReadSensitive` gets `Disclosed::Withheld` for
-  `cost`, and a withheld field never says whether a value is present.
-- **Hidden rows.** A hidden row answers exactly like an absent one:
-  `Error::NotFound` from `get` and `row`, `false` from `exists`, and missing
-  from every query, walk and page.
+- **Full rows.** As on a draft, `pin.row(id)?` requires the row and
+  `pin.get(id)?` returns an `Option`. Both snapshot methods require `AllOpen`.
+  For example, `let project: Option<Project> = pin.get(beta)?;` handles a
+  project that may have been deleted.
+- **Disclosed views.** Use `pin.view(task)?` for the generated `TaskView`.
+  The sensitive `cost` field prevents a whole-row snapshot read at compile
+  time. A reader without `ReadSensitive` gets `Disclosed::Withheld` for
+  `cost`, which reveals nothing about whether a value is present.
+- **Hidden rows.** Missing and hidden rows both yield `None` from `get`,
+  `Error::NotFound` from `row` and `view`, and `false` from `exists`. Queries,
+  walks and pages omit them.
 - **Query plans.** `page.plan()` reports `QueryPlan::Ordered { index }`
   when the index supplied the candidates and `QueryPlan::Scan` for a
   scan, including a scan over a sensitive key. To require an index, put
@@ -792,9 +799,17 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   then target ID order. Check `truncated()` on each batch for omitted
   visible pairs. Hidden rows and edges consume no entries.
 
-  With references in hand, use `pin.project_many::<PartSummary>(&parts)?`.
-  The result contains one value per distinct visible row in entity ID
-  order. A withheld field refuses the projection. Use `pin.rows_projected()`
+  `pin.project_many::<PartSummary>(&parts)?` returns one
+  `(EntityRef<Part>, PartSummary)` pair per distinct visible row in ID
+  order. Missing and hidden rows are omitted. Join by the returned ID,
+  since positions can differ from the input.
+
+  ```rust
+  let summaries: std::collections::BTreeMap<_, _> =
+      pin.project_many::<PartSummary>(&parts)?.into_iter().collect();
+  ```
+
+  A withheld field refuses the batch. Use `pin.rows_projected()`
   to count disclosed projections across reads. A memoized producer may
   project its declared rows through `Confined`. Batched adjacency needs
   the relation and both endpoint tables in `reads(..)` and a whole-table
@@ -818,7 +833,28 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 - **History.** `session.pin_at(commit)` and
   `session.diff_commits(from, to)` read history, disclosed under today's
   authority. `session.commit_log(after, limit)` and `commit_info(commit)`
-  list commits.
+  list commits. `record.replayed_from()` names the original commit of a
+  cherry-pick, revert or reapplied merge.
+- **Snapshot differences.** `let changes = pin.diff_from(&earlier)?` works
+  across branches. A different home, principal or purpose returns
+  `Error::ForeignView`. For `ChangeKind::Updated { fields }`, check
+  `fields.contains(&Task::COST.id())`. Fields are distinct and ordered by
+  declaration. A rewire alone has an empty payload field list.
+- **Field revisions.** `pin.why_changed(task, Task::COST, 10)?` returns up
+  to ten disclosed revisions, newest first. Each includes the commit,
+  kind, typed `after` value (`None` for a clear), timestamp, summary, replay
+  origin and any merge decision. The actor requires branch `ReadSensitive`.
+  Without branch `Read` the history is empty.
+- **Merge decisions.** On a pin at a merge, `pin.why_merged(task, Task::COST)?`
+  returns a `FieldMerge` with a decision and an optional `source_branch`.
+  The branch that wrote the source parent is shown only while readable.
+  Untouched, absent and withheld fields return `None`, as does an ordinary
+  commit. A stable name reference can report `LineagePrecedence` when
+  its disclosed record changes.
+- **Conditional actions.** Take `let expected = session.expected_head()?`
+  and pass it in place of `Run::Fresh` to `act_expected` or
+  `try_act_expected`. A head move, even away and back, returns
+  `Error::HeadMoved` without publishing or retrying the draft.
 
 ## 7. Keep it live with `Session::live`
 
@@ -943,6 +979,8 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   isolated edit you `adopt()` as one undo step, or `cancel()`.
 - **Undo and history.** `session.history()` provides `undo`, `redo`,
   `redo_choices`, `checkout_history`, and bookmarks.
+  `session.branches().reapply_undone_merge(commit)?` reapplies a merge
+  retained in the current branch's history or at its redo tip.
 - **Review.** `preview_merge` works out the whole three-way merge in memory.
   It returns conflicts, landed rows and edges, and a `MergePlanDigest`.
   Settle conflicts with `Resolutions`, then land with `merge_branch`, which
