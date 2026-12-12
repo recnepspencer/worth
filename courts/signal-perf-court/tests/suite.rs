@@ -12,6 +12,7 @@ mod suite {
     mod incremental_seam;
     mod node_churn;
     mod reader_forks;
+    mod shared_reads;
 }
 
 use std::sync::{Mutex, MutexGuard, PoisonError};

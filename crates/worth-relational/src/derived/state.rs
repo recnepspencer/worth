@@ -180,7 +180,7 @@ impl DerivedState {
 
     /// Notes that `target`'s settled state may have changed since `base`.
     pub(crate) fn touch(&mut self, target: Target) {
-        if self.base.is_some() {
+        if self.base.is_some() && matches!(self.dirty.get(&target), Ok(None)) {
             let Ok(dirty) = self.dirty.insert(target, ());
             self.dirty = dirty;
         }

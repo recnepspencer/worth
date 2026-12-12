@@ -73,6 +73,7 @@ impl Routine {
 #[derive(Debug)]
 pub(super) struct Compiled {
     pub(super) expression: Routine,
+    pub(super) pair: Option<Box<super::pair::IntegerPair>>,
     /// Routines `1..`, one per distinct installed function reached.
     functions: Box<[Routine]>,
     pub(super) slots: Box<[(Box<str>, ExpressionType)]>,
@@ -129,6 +130,7 @@ pub(super) fn compile(admitted: &AdmittedExpression) -> Compiled {
         lowered.push(routine(function.program(), calls));
     }
     Compiled {
+        pair: super::pair::IntegerPair::compile(&expression),
         expression,
         functions: lowered.into_boxed_slice(),
         slots: admitted

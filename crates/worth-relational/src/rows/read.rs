@@ -10,10 +10,10 @@ use std::sync::Arc;
 use worth_ptree::{CountAndMaxStamp, RangeCursor};
 
 use super::bundle::EntityBundle;
-use super::cell::{Cell, RowVersion};
+use super::cell::{Atom, Cell, RowVersion};
 use super::draft::Draft;
 use super::key::RowKey;
-use super::space::{as_bundle, RowSpace};
+use super::space::{as_bundle, RangeStamp, RowSpace};
 use crate::pages::PagedTreeStore;
 use crate::Error;
 
@@ -78,7 +78,7 @@ impl RowRead for Committed<'_> {
 
 type Store = PagedTreeStore<RowKey, RowVersion, CountAndMaxStamp>;
 
-/// A cursor per immutable root for the duration of one disclosure only.
+/// A cursor per immutable root for the duration of one read pass.
 pub(crate) struct RowCursor<'a> {
     space: &'a RowSpace,
     cursor: RefCell<RangeCursor<'a, RowKey, RowVersion, CountAndMaxStamp, Store>>,
@@ -90,6 +90,51 @@ impl<'a> RowCursor<'a> {
             space,
             cursor: RefCell::new(space.tree().range_cursor()),
         }
+    }
+
+    /// Adjacent output writes tend to sit together on a resident leaf.
+    pub(super) fn atom(&mut self, key: &RowKey) -> Result<Option<Atom>, Error> {
+        if key.bundled() && key.item() != super::NO_ITEM {
+            return self.space.get(key);
+        }
+        let physical = key.physical();
+        match self.cursor.get_mut().resident(&(physical..=physical)) {
+            Some(rows) if !key.bundled() => match rows.first() {
+                Some((_, RowVersion::Cell { stamp, cell })) => {
+                    Ok(Some(Atom::new(*stamp, cell.clone())))
+                }
+                None => Ok(None),
+                Some((_, RowVersion::Bundle(_))) => Err(super::space::misshapen()),
+            },
+            Some(rows) => Ok(as_bundle(rows.first().map(|(_, row)| row))?
+                .and_then(|bundle| bundle.get(key.aspect()))),
+            None => self.space.get(key),
+        }
+    }
+
+    /// A complete resident adjacency supplies both its rows and its
+    /// summary. A cold or split interval still needs the store.
+    pub(super) fn adjacency(
+        &mut self,
+        range: &RangeInclusive<RowKey>,
+    ) -> Option<(RangeStamp, &'a [(RowKey, RowVersion)])> {
+        if range.start().bundled()
+            || range.start().scope() != range.end().scope()
+            || range.start().cluster() != range.end().cluster()
+            || range.is_empty()
+        {
+            return None;
+        }
+        let rows = self.cursor.get_mut().resident(range)?;
+        let mut seen = RangeStamp::default();
+        for (_, row) in rows {
+            let RowVersion::Cell { stamp, .. } = row else {
+                return None;
+            };
+            seen.count += 1;
+            seen.newest = seen.newest.max(Some(*stamp));
+        }
+        Some((seen, rows))
     }
 
     pub(crate) fn bundle(&mut self, presence: RowKey) -> Result<Option<Arc<EntityBundle>>, Error> {

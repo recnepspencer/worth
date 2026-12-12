@@ -3,21 +3,24 @@
 //! hot half, change stamps and scheduling state, lives in
 //! [`Hot`](super::hot::Hot). What the node is lives in the schema.
 
-use std::sync::Arc;
-
-use crate::graph::dependency::Dep;
+use super::recorded::Recorded;
 use crate::time::{TemporalState, Tick};
 
-/// Cloning a slot never copies its reads: a fork shares them until either
-/// branch evaluates the node again, and an unshared branch replaces them in
-/// place.
+/// Only tolerant and temporal nodes need this state. Keep it off the
+/// pages copied when a branch updates ordinary formula outputs.
+#[derive(Clone)]
+pub(super) struct Gates<V> {
+    pub(super) anchor: Option<V>,
+    pub(super) timing: TemporalState,
+    pub(super) wake: Option<Tick>,
+}
+
 #[derive(Clone)]
 pub(crate) struct Slot<K, V> {
     pub(crate) value: Option<V>,
-    /// The output tolerant readers last saw change, for tolerance checks.
-    pub(crate) anchor: Option<V>,
+    gates: Option<Box<Gates<V>>>,
     /// The reads of the last evaluation, in read order.
-    pub(crate) deps: Arc<Vec<Dep<K>>>,
+    pub(super) deps: Recorded<K>,
     /// The node has computed and keeps that output: early cutoff compares
     /// against it.
     pub(crate) evaluated: bool,
@@ -28,8 +31,6 @@ pub(crate) struct Slot<K, V> {
     /// taken over by a producer, an upstream changed again at the revision
     /// it last changed at). Only a dirty node carries it.
     pub(crate) recompute: bool,
-    pub(crate) timing: TemporalState,
-    pub(crate) wake: Option<Tick>,
     /// How many times this slot was vacated by a removal.
     pub(crate) generation: u32,
     /// A removal vacated the slot and no node has taken it since.
@@ -37,17 +38,37 @@ pub(crate) struct Slot<K, V> {
 }
 
 impl<K, V> Slot<K, V> {
+    pub(super) fn gates(&mut self) -> &mut Gates<V> {
+        self.gates.get_or_insert_with(|| {
+            Box::new(Gates {
+                anchor: None,
+                timing: TemporalState::default(),
+                wake: None,
+            })
+        })
+    }
+
+    pub(super) fn anchor(&self) -> Option<&V> {
+        self.gates.as_ref()?.anchor.as_ref()
+    }
+
+    pub(super) fn wake(&self) -> Option<Tick> {
+        self.gates.as_ref()?.wake
+    }
+
+    pub(super) fn timing(&self) -> TemporalState {
+        self.gates.as_ref().map(|g| g.timing).unwrap_or_default()
+    }
+
     /// An input set to `value`, or a derived node not evaluated yet.
     pub(crate) fn new(value: Option<V>, input: bool) -> Self {
         Self {
             evaluated: input,
             value,
-            anchor: None,
-            deps: Arc::new(Vec::new()),
+            gates: None,
+            deps: Vec::new().into(),
             held: false,
             recompute: false,
-            timing: TemporalState::default(),
-            wake: None,
             generation: 0,
             vacated: false,
         }

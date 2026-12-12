@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use worth_ptree::Interval;
 
+use super::recorded::Recorded;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Scratch;
 use crate::graph::dependency::Dep;
-use crate::graph::journal::Prior;
 use crate::graph::narrow::low_u32;
 use crate::graph::slot::Slot;
 use crate::graph::source::ReaderStage;
@@ -25,7 +25,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let branch = &mut self.branch;
         // Every node relinked is live, so its slot is always found.
         if let Some(slot) = branch.slots.get_mut(node) {
-            replace_reads(slot, &mut branch.scratch, node, deps);
+            replace_reads(slot, &mut branch.scratch, node, deps.into());
         }
     }
 
@@ -36,8 +36,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let Some(slot) = self.branch.slots.get(node) else {
             return;
         };
-        if !same_shape(&slot.deps, deps) {
-            let old = Arc::clone(&slot.deps);
+        if !std::ptr::eq(slot.deps.targets.as_slice(), deps)
+            && !same_shape(&slot.deps.targets, deps)
+        {
+            let old = Arc::clone(&slot.deps.targets);
             self.unlink(node, &old);
             self.link(node, deps);
         }
@@ -112,18 +114,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 }
 
-/// Puts `deps` in `slot`, in place when no fork shares the old list. A
-/// journaling settlement keeps the old one.
+/// Installs the evaluation's reads, keeping the prior observations for rollback.
 pub(super) fn replace_reads<K, V>(
     slot: &mut Slot<K, V>,
     journal: &mut Scratch<K, V>,
     node: usize,
-    deps: Vec<Dep<K>>,
+    deps: Recorded<K>,
 ) {
-    let prior = match Arc::get_mut(&mut slot.deps) {
-        Some(reads) => Prior::Owned(std::mem::replace(reads, deps)),
-        None => Prior::Shared(std::mem::replace(&mut slot.deps, Arc::new(deps))),
-    };
+    let prior = std::mem::replace(&mut slot.deps, deps);
     if journal.journaling {
         journal.keep_deps(node, prior);
     }

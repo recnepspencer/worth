@@ -65,6 +65,7 @@ mod paged;
 mod produced;
 mod reads;
 mod rebind;
+mod recorded;
 mod report;
 mod schedule;
 mod schema;
@@ -75,6 +76,7 @@ mod shadowed;
 mod slot;
 mod source;
 mod staging;
+mod wave;
 
 use std::sync::Arc;
 

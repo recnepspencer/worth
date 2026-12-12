@@ -2,7 +2,6 @@
 //! item)`. One entity's aspects sit side by side inside its cluster, so a
 //! cluster scan, an entity read and an aspect read are each one key range.
 
-use std::cmp::Ordering;
 use std::ops::RangeInclusive;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
@@ -13,7 +12,7 @@ use super::spec::{
 };
 
 /// Which lifecycle a row follows.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Scope {
     /// Forks and rewinds with its branch.
     Branch,
@@ -187,7 +186,8 @@ pub(crate) fn key_entities(key: [u8; 32]) -> (EntityId, EntityId) {
 /// The aspect that records an entity's existence.
 pub const PRESENCE: SchemaAspectId = SchemaAspectId::new(0);
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+// Field order is the persisted key order. Scope variants follow their tags.
 pub(crate) struct RowKey {
     scope: Scope,
     cluster: u64,
@@ -303,29 +303,5 @@ impl RowKey {
     /// Every item of one entity's aspect.
     pub(crate) fn items_range(self) -> RangeInclusive<RowKey> {
         self.with_item(NO_ITEM)..=self.with_item(LAST_ENTITY)
-    }
-
-    fn ordering_tuple(&self) -> (u8, u64, EntityId, u32, EntityId) {
-        (
-            self.scope.tag(),
-            self.cluster,
-            self.entity,
-            self.aspect.get(),
-            self.item,
-        )
-    }
-}
-
-/// Ordered by scope tag, then cluster, entity, aspect and item; the derived
-/// orders of `EntityId` (table, slot, generation) are unsigned throughout.
-impl Ord for RowKey {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.ordering_tuple().cmp(&other.ordering_tuple())
-    }
-}
-
-impl PartialOrd for RowKey {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
     }
 }

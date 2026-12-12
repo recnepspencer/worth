@@ -10,8 +10,10 @@
 use std::ops::{Deref, RangeInclusive};
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
+use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree, Summary};
 
+use super::recorded::{Recorded, Recording};
+use super::wave::Wave;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::{Dep, RangeKeys};
 use crate::graph::node::NodeId;
@@ -45,39 +47,37 @@ where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
     graph: &'g Graph<K, V, R, N>,
-    deps: Vec<Dep<K>>,
-    previous: &'g [Dep<K>],
+    deps: Recording<'g, K>,
+    wave: Option<&'g Wave<'g, K, R>>,
     /// The first row read that failed. Once set, every row read fails and
     /// the evaluation is refused whatever the computation returns.
     failure: Option<N::Error>,
 }
 
 impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g, K, V, R, N> {
-    pub(crate) fn new(graph: &'g Graph<K, V, R, N>, node: usize, gate: Option<Dep<K>>) -> Self {
-        let previous = graph
-            .branch
-            .slots
-            .get(node)
-            .map_or(&[][..], |slot| slot.deps.as_slice());
-        let mut deps = Vec::with_capacity(previous.len());
-        deps.extend(gate);
+    pub(super) fn new(
+        graph: &'g Graph<K, V, R, N>,
+        previous: &'g Recorded<K>,
+        wave: Option<&'g Wave<'g, K, R>>,
+        gate: Option<Dep<K>>,
+    ) -> Self {
+        let mut deps = Recording::new(previous);
+        if let Some(dep) = gate {
+            deps.push(dep);
+        }
         Self {
             graph,
-            previous,
+            wave,
             deps,
             failure: None,
         }
     }
 
     /// The recorded reads, or the store error that refuses them.
-    pub(super) fn finish(mut self) -> Result<Vec<Dep<K>>, N::Error> {
+    pub(super) fn finish(self) -> Result<Recorded<K>, N::Error> {
         match self.failure {
             Some(error) => Err(error),
-            None => {
-                // A computation can switch to a much smaller read set.
-                self.deps.shrink_to_fit();
-                Ok(self.deps)
-            }
+            None => Ok(self.deps.finish()),
         }
     }
 
@@ -136,20 +136,28 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
         key: &K,
     ) -> Result<Option<impl Deref<Target = R> + use<'g, K, V, R, N>>, Pending> {
         let state = self.source(source)?;
+        let (at, id) = (self.deps.len(), source.index());
+        if let Some((stamp, row)) = self.wave.and_then(|wave| wave.get(at, id, key)) {
+            self.deps.point(id, key, Some(stamp));
+            return Ok(Some(RowRef::Shared(row)));
+        }
         if let Some(producer) = state.producer_of(key) {
             return Ok(self.produced(producer)?.map(RowRef::Produced));
         }
-        let layout = state.layout;
+        let physical = state.layout.entry(key);
+        if let Some((stamp, row)) = self
+            .wave
+            .and_then(|wave| wave.sample(at, id, key, &physical, state))
+        {
+            self.deps.point(id, key, Some(stamp));
+            return Ok(Some(RowRef::Shared(row)));
+        }
         let entry = state
             .rows
-            .get(&layout.entry(key))
+            .get(&physical)
             .map_err(|error| self.fail(error))?;
-        let seen = entry.as_ref().and_then(|row| layout.part(row, key));
-        self.deps.push(Dep::Row {
-            source: source.index(),
-            key: key.clone(),
-            seen,
-        });
+        let seen = entry.as_ref().and_then(|row| state.layout.part(row, key));
+        self.deps.point(id, key, seen);
         Ok(entry.filter(|_| seen.is_some()).map(RowRef::Stored))
     }
 
@@ -215,7 +223,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
         let produced = self.produced_in(state, (low, high), part)?;
         let (seen, count) = merge_rows(&state.rows, (low, high), &produced, &mut each)
             .map_err(|error| self.fail(error))?;
-        let keys = match self.previous.get(self.deps.len()) {
+        let keys = match self.deps.previous() {
             Some(Dep::Range { keys, .. })
                 if &keys.low == low && &keys.high == high && keys.part.as_ref() == part =>
             {
@@ -296,6 +304,20 @@ fn merge_rows<K: GraphKey, R: GraphRow, N: GraphStore<K, R>>(
     each: &mut dyn FnMut(&K, &R),
 ) -> Result<(CountAndMaxStamp, u64), N::Error> {
     let mut count = 0;
+    // A single resident leaf can supply both rows and the proof. Use
+    // the tree's own summary law, including multi-atom entries.
+    if produced.is_empty()
+        && let Some(entries) = rows.range_cursor().resident(&(low.clone()..=high.clone()))
+    {
+        let mut seen = CountAndMaxStamp::default();
+        for (key, row) in entries {
+            let entry = CountAndMaxStamp::entry(key, row);
+            seen = <CountAndMaxStamp as Summary<K, R>>::combine(&seen, &entry);
+            count += 1;
+            each(key, row);
+        }
+        return Ok((seen, count));
+    }
     let mut next = produced.iter().peekable();
     let mut emit = |key: &K, row: &R| {
         count += 1;
@@ -327,17 +349,19 @@ fn merge_rows<K: GraphKey, R: GraphRow, N: GraphStore<K, R>>(
 }
 
 /// A row read: lent from the snapshot, or made by its producer.
-enum RowRef<B, R> {
+enum RowRef<'a, B, R> {
+    Shared(&'a R),
     Stored(B),
     Produced(R),
 }
 
-impl<B: Deref<Target = R>, R> Deref for RowRef<B, R> {
+impl<B: Deref<Target = R>, R> Deref for RowRef<'_, B, R> {
     type Target = R;
 
     fn deref(&self) -> &R {
         match self {
             Self::Stored(row) => row,
+            Self::Shared(row) => row,
             Self::Produced(row) => row,
         }
     }

@@ -11,9 +11,9 @@
 
 use std::sync::Arc;
 
+use super::recorded::Recorded;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Scratch;
-use crate::graph::dependency::Dep;
 use crate::graph::hot::Hot;
 use crate::graph::obligation::ObligationTable;
 use crate::graph::Graph;
@@ -33,14 +33,7 @@ pub(crate) struct Undo<K, V> {
     marked: bool,
     value: Option<Option<V>>,
     anchor: Option<Option<V>>,
-    deps: Option<Prior<K>>,
-}
-
-/// Replaced reads: moved out of a slot that owned them, or the list a fork
-/// still shares.
-pub(super) enum Prior<K> {
-    Owned(Vec<Dep<K>>),
-    Shared(Arc<Vec<Dep<K>>>),
+    deps: Option<Recorded<K>>,
 }
 
 /// What a refused settlement restores besides its journaled nodes: the
@@ -69,7 +62,7 @@ impl<K, V> Scratch<K, V> {
         }
     }
 
-    pub(super) fn keep_deps(&mut self, node: usize, old: Prior<K>) {
+    pub(super) fn keep_deps(&mut self, node: usize, old: Recorded<K>) {
         if let Some(undo) = self.entry(node) {
             undo.deps.get_or_insert(old);
         }
@@ -101,8 +94,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             evaluated: slot.evaluated,
             held: slot.held,
             recompute: slot.recompute,
-            timing: slot.timing,
-            wake: slot.wake,
+            timing: slot.timing(),
+            wake: slot.wake(),
             marked: self.branch.marks[node],
             value: None,
             anchor: None,
@@ -141,13 +134,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 .branch
                 .slots
                 .get(node)
-                .map(|slot| Arc::clone(&slot.deps))
+                .map(|slot| Arc::clone(&slot.deps.targets))
                 .unwrap_or_default();
-            let prior = match prior {
-                Prior::Owned(deps) => Arc::new(deps),
-                Prior::Shared(deps) => deps,
-            };
-            self.reindex(node, &current, &prior);
+            self.reindex(node, &current, &prior.targets);
             if let Some(slot) = self.branch.slots.get_mut(node) {
                 slot.deps = prior;
             }
@@ -160,12 +149,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             slot.evaluated = undo.evaluated;
             slot.held = undo.held;
             slot.recompute = undo.recompute;
-            slot.timing = undo.timing;
+            if slot.timing() != undo.timing {
+                slot.gates().timing = undo.timing;
+            }
             if let Some(value) = undo.value {
                 slot.value = value;
             }
             if let Some(anchor) = undo.anchor {
-                slot.anchor = anchor;
+                slot.gates().anchor = anchor;
             }
         }
         self.branch.marks.set(node, undo.marked);

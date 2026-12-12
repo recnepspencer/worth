@@ -35,7 +35,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         report.range_checks += outcome.range_checks;
         if let Some((timing, wake)) = outcome.timing {
             if let Some(slot) = self.branch.slots.get_mut(node) {
-                slot.timing = timing;
+                slot.gates().timing = timing;
             }
             self.retime(node, wake);
         }
@@ -62,7 +62,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     None => Some(value),
                 };
                 report.evaluated += 1;
-                self.reindex_reads(node, &deps);
+                self.reindex_reads(node, &deps.targets);
                 let change = Change {
                     node,
                     now: self.branch.revision,
@@ -115,7 +115,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         while let Some(&reader) = self.branch.frontier.since(at).first() {
             at += 1;
             let owed = self.branch.slots.get(reader).is_some_and(|slot| {
-                slot.deps.iter().any(|dep| {
+                slot.deps.targets.iter().any(|dep| {
                     matches!(dep, Dep::Node { node: upstream, tolerant, .. }
                         if *upstream == node
                             && if *tolerant { restamped.tolerant } else { restamped.exact })
@@ -147,7 +147,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let Some(slot) = self.branch.slots.get_mut(node) else {
             return;
         };
-        let old = std::mem::replace(&mut slot.wake, wake);
+        if slot.wake() == wake {
+            return;
+        }
+        let old = std::mem::replace(&mut slot.gates().wake, wake);
         if let Some(old) = old {
             self.branch.wakes.remove((old, node));
         }
@@ -189,7 +192,7 @@ impl<V: Clone + PartialEq> Change<V> {
     ) -> Option<bool> {
         let equal = slot.evaluated && slot.value == value;
         let within_tolerance = !equal
-            && match (self.within, &slot.anchor, &value) {
+            && match (self.within, slot.anchor(), &value) {
                 (Some(within), Some(anchor), Some(value)) => within(anchor, value),
                 _ => false,
             };
@@ -207,7 +210,7 @@ impl<V: Clone + PartialEq> Change<V> {
             return None;
         }
         if self.within.is_some() && !within_tolerance {
-            let old = std::mem::replace(&mut slot.anchor, value.clone());
+            let old = std::mem::replace(&mut slot.gates().anchor, value.clone());
             if journal.journaling {
                 journal.keep_anchor(self.node, old);
             }
