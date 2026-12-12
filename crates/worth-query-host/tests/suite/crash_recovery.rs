@@ -112,7 +112,7 @@ fn a_crash_before_the_commit_sync_loses_only_that_commit() {
     };
     let opening = {
         let home = open_on(RamMedia::new(&disk), config());
-        home.media_counters().syncs()
+        home.media_counters().file_syncs()
     };
     {
         let plan = FaultPlan::crash_at(MediaOp::Sync, opening + 1, FaultEffect::CrashBefore);
@@ -124,6 +124,7 @@ fn a_crash_before_the_commit_sync_loses_only_that_commit() {
             .and_then(Acted::executed)
             .is_err());
     }
+    assert_eq!(disk.crashes(), 1);
     let home = open_on(RamMedia::new(&disk), config());
     let session = home.session(editor).unwrap();
     assert!(session.pin().unwrap().exists(kept).unwrap());

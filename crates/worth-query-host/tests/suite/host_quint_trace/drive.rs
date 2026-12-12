@@ -314,7 +314,7 @@ impl Script {
             false => RamMedia::new(&self.disk),
             true => {
                 let opening = Home::<Drive>::open(RamMedia::new(&self.disk), config(&self.clock));
-                let syncs = opening.unwrap().0.media_counters().syncs();
+                let syncs = opening.unwrap().0.media_counters().file_syncs();
                 let plan = FaultPlan::crash_at(MediaOp::Sync, syncs + 1, FaultEffect::CrashAfter);
                 RamMedia::with_faults(&self.disk, plan)
             }
