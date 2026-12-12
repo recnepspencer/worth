@@ -1,0 +1,57 @@
+error[E0308]: mismatched types
+ --> tests/suite/ui/backup_restore.rs:5:34
+  |
+5 |     let _ = one.restore_isolated(base);
+  |                 ---------------- ^^^^ expected `VerifiedBase<'_>`, found `BackupReceipt`
+  |                 |
+  |                 arguments to this method are incorrect
+  |
+note: method defined here
+ --> src/builder.rs
+  |
+  |     pub fn restore_isolated(
+  |            ^^^^^^^^^^^^^^^^
+
+error[E0308]: mismatched types
+ --> tests/suite/ui/backup_restore.rs:6:33
+  |
+6 |     let _ = two.restore_through(range);
+  |                 --------------- ^^^^^ expected `VerifiedPrefix<'_>`, found `RangeReceipt`
+  |                 |
+  |                 arguments to this method are incorrect
+  |
+note: method defined here
+ --> src/builder.rs
+  |
+  |     pub fn restore_through(
+  |            ^^^^^^^^^^^^^^^
+
+error[E0599]: no method named `effects` found for struct `IsolatedHome<P>` in the current scope
+ --> tests/suite/ui/backup_restore.rs:9:11
+  |
+9 |     child.effects();
+  |           ^^^^^^^ method not found in `IsolatedHome<P>`
+
+error[E0599]: no method named `tick_schedules` found for struct `IsolatedHome<P>` in the current scope
+  --> tests/suite/ui/backup_restore.rs:10:11
+   |
+10 |     child.tick_schedules(worth_query_host::MAIN);
+   |           ^^^^^^^^^^^^^^ method not found in `IsolatedHome<P>`
+
+error[E0599]: no method named `session` found for struct `IsolatedHome<P>` in the current scope
+  --> tests/suite/ui/backup_restore.rs:11:11
+   |
+11 |     child.session(who);
+   |           ^^^^^^^ method not found in `IsolatedHome<P>`
+
+error[E0599]: no method named `governance` found for struct `IsolatedHome<P>` in the current scope
+  --> tests/suite/ui/backup_restore.rs:12:11
+   |
+12 |     child.governance();
+   |           ^^^^^^^^^^ method not found in `IsolatedHome<P>`
+
+error[E0599]: no method named `secrets` found for struct `PinnedSnapshot<P>` in the current scope
+  --> tests/suite/ui/backup_restore.rs:13:33
+   |
+13 |     child.inspect(who).unwrap().secrets();
+   |                                 ^^^^^^^ method not found in `PinnedSnapshot<P>`

@@ -1883,8 +1883,8 @@ Set `RecoveryLimits` for unique parts, part bytes,
 page depth, logical blob bytes and inspected entries. Limits are inclusive;
 zero is not unlimited. The report describes the exact cut, MAIN, clock
 floor, structural counts and excluded upload custody. Protect the archive
-as you would the original storage. This is structural verification, not a
-restore, permission to resume work, or replay to a later point in time.
+as you would the original storage. Offline verification and inspection
+leave the destination untouched.
 
 ### Archive a running Home and inspect an incident boundary
 
@@ -1945,6 +1945,68 @@ Pending effects include work held on inert previews. Selecting a point
 after preview deletion shows that work as cancelled.
 Later provider history remains unknown. Reconcile with the provider in
 the original system. Inspection exposes no writable Home.
+
+### Restore an isolated child for governed inspection
+
+Keep the expected source Home ID and deployment with the trusted release.
+Choose a new Home ID, a fresh directory and a separate cursor key for the
+child. Configure required producers as for the matching release. Recovery
+reads their recorded outputs and leaves schedule handlers uninstalled.
+Omit `initial_owner` because the child inherits the recorded governance.
+
+For a checkpoint, use the verified base while the archive is open.
+
+```rust
+let verified = archive.verify(BackupId::from_bytes(trusted_id), limits)?;
+let (child, report) = Home::<Bank>::directory(&child_path, DirectoryMode::CreateOnly, child_config.clone())
+    .recovery_source(source_home, deployment)
+    .restore_isolated(verified)?;
+let head = child.inspect(principal)?.commit();
+assert_eq!(head, report.prefix.main_head);
+child.close()?;
+```
+
+For an incident boundary, use a fresh destination and the exact point
+selected from verified coverage.
+
+```rust
+let point = coverage.at_lsn(operator_confirmed_lsn)?;
+let (child, report) = Home::<Bank>::directory(&incident_path, DirectoryMode::CreateOnly, incident_config)
+    .recovery_source(source_home, deployment)
+    .restore_through(coverage.select(point)?)?;
+assert_eq!(report.point(), point);
+child.close()?;
+```
+
+`RestoreReport` identifies the destination and its epoch. Its `prefix`
+reports applied frames, authority floor, MAIN, retained keyed receipts,
+effect states and excluded upload custody. A missing receipt, a pending
+effect, an in-flight claim and a completed effect have different meanings.
+Later provider history remains unknown. Never resend work based on a drill.
+`Error::SpeculativeCut` returns the refused point and identifies an active
+gesture or memory-only branch. Inspect it offline or explicitly choose
+another point.
+
+Reopen the checkpoint child independently of the source and archive.
+
+```rust
+let child = Home::<Bank>::directory(&child_path, DirectoryMode::ExistingOnly, child_config)
+    .recovery_source(source_home, deployment)
+    .open_isolated()?;
+let pin = child.inspect_branch(principal, MAIN)?;
+if let Some(commit) = pin.tag(7)? {
+    let historical = child.inspect_at(principal, MAIN, commit)?;
+    let account = historical.commit_info()?;
+}
+drop(pin);
+child.close()?;
+```
+
+`IsolatedHome` offers governed pins and `inspect_home_row`. Use
+`PinnedSnapshot::open_blob` on the selecting pin. Drop readers and pins
+before closing. Ordinary live open refuses the child, including after a
+restart. After an interrupted seed, try `open_isolated` on the existing
+destination. If publication never completed, restore to fresh media.
 
 - **Inspection.** `worth-devtools` docks an inspector on a session. It
   shows rows, history, branches and tapped transactions exactly as that

@@ -24,6 +24,7 @@ impl Error {
         match self {
             Self::Relational(error) => error.spec(),
             Self::Store(error) => error.spec(),
+            Self::SpeculativeCut { .. } => ErrorSpec::new("HOST_SPECULATIVE_CUT", Validation, FINAL, ORACLE, 409, "Inspect this point offline or select a durable point explicitly."),
             Self::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.spec(),
             Self::ArchiveBehind => worth_store::Error::ArchiveBehind.spec(),
             Self::ArchivePressure => worth_store::Error::ArchivePressure.spec(),

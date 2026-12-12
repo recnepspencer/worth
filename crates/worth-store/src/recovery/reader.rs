@@ -7,13 +7,31 @@ use std::sync::Arc;
 use crate::{BlobId, BlobStore, Error, PageRef, PagedNodeStore, RootPin};
 
 pub struct RecoveryReader {
-    pub(crate) archive_after: Option<u64>,
-    pub(crate) archive_release: Option<([u8; 32], [u8; 32])>,
-    pub(crate) pages: PagedNodeStore,
-    pub(crate) blobs: BlobStore,
+    checkpoint_lsn: u64,
+    archive_after: Option<u64>,
+    archive_release: Option<([u8; 32], [u8; 32])>,
+    pages: PagedNodeStore,
+    blobs: BlobStore,
 }
 
 impl RecoveryReader {
+    pub(crate) fn new(
+        manifest: &crate::manifest::Manifest,
+        pages: &PagedNodeStore,
+        blobs: &BlobStore,
+    ) -> Self {
+        let archive = manifest.archive.filter(|a| a.live());
+        Self {
+            checkpoint_lsn: manifest.checkpoint_lsn,
+            archive_release: archive.map(|a| (a.deployment, a.release)),
+            archive_after: archive.map(|a| a.ack.map_or(a.cut, crate::RangeReceipt::through)),
+            pages: pages.clone(),
+            blobs: blobs.clone(),
+        }
+    }
+    pub fn checkpoint_lsn(&self) -> u64 {
+        self.checkpoint_lsn
+    }
     /// Deployment and release bound to a live enrollment.
     pub fn archive_release(&self) -> Option<([u8; 32], [u8; 32])> {
         self.archive_release

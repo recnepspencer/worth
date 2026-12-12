@@ -166,7 +166,7 @@ pub(super) fn load_base(
     let (scratch, _) = Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home))?;
     let top = base.rehydrate(scratch.pages(), limits)?;
     let pages = Pages::inspection(scratch.pages().clone(), limits.max_entries, blobs);
-    let (root, floor) = checkpoint::load(&pages, home, &[top], declarations)?
+    let (root, floor) = checkpoint::load(&pages, home, &[top], declarations, None)?
         .ok_or(Error::Corrupt("missing checkpoint"))?;
     let entries = pages.finish_inspection(limits.max_entries)?;
     if floor != cut.authority_floor

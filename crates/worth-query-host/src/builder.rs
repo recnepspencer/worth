@@ -15,10 +15,11 @@ use worth_relational::{InitialOwner, Occurrence, OpenReport, Unproduced};
 use worth_store::{DirectoryMode, Media, StoreSource};
 
 use crate::config::HomeConfig;
-use crate::home::{Home, ScheduleRegistry};
+use crate::home::{backup, Core, Home, ScheduleRegistry};
 use crate::produce::{ProducerReads, ProducerRegistry};
 use crate::write::Draft;
 use crate::Error;
+use crate::{HomeId, IsolatedHome, RestoreReport, VerifiedBase, VerifiedPrefix};
 
 impl<P: WorthProgram> Home<P> {
     /// Opens the home on `media`, recovering it if it was open before. The
@@ -71,6 +72,7 @@ pub struct HomeBuilder<P> {
     producers: ProducerRegistry,
     schedules: ScheduleRegistry,
     owner: Result<Option<InitialOwner>, Error>,
+    recovery: Option<(HomeId, [u8; 32])>,
     program: PhantomData<fn() -> P>,
 }
 
@@ -89,6 +91,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             producers: ProducerRegistry::default(),
             schedules: ScheduleRegistry::default(),
             owner: Ok(None),
+            recovery: None,
             program: PhantomData,
         }
     }
@@ -158,6 +161,12 @@ impl<P: WorthProgram> HomeBuilder<P> {
     /// schedule handler is registered for an action that requires an
     /// ability or a step-up.
     pub fn open(self) -> Result<(Home<P>, OpenReport), Error> {
+        if self.recovery.is_some() {
+            return Err(Error::unsupported(
+                "recovery_source",
+                "use an isolated open or restore",
+            ));
+        }
         self.schedules.admit()?;
         Home::open_with(
             self.source,
@@ -166,5 +175,121 @@ impl<P: WorthProgram> HomeBuilder<P> {
             self.schedules,
             self.owner?,
         )
+    }
+}
+
+struct RecoveryProgram {
+    program: worth_query_decl::ProgramDecl,
+    lowered: crate::schema::Lowered,
+    config: worth_relational::HomeConfig,
+    identity: (HomeId, [u8; 32], [u8; 32]),
+}
+
+impl<P: WorthProgram> HomeBuilder<P> {
+    /// Bind the expected parent and deployment independently of the archive.
+    /// The builder's HomeConfig identifies a distinct child.
+    #[must_use]
+    pub fn recovery_source(mut self, parent: HomeId, deployment: [u8; 32]) -> Self {
+        self.recovery = Some((parent, deployment));
+        self
+    }
+
+    /// Seed exactly the checkpoint, with no later WAL records.
+    pub fn restore_isolated(
+        self,
+        source: VerifiedBase<'_>,
+    ) -> Result<(IsolatedHome<P>, RestoreReport), Error> {
+        self.restore_through(source.prefix()?)
+    }
+
+    /// Seed through the selected inclusive record, without running handlers.
+    pub fn restore_through(
+        self,
+        source: VerifiedPrefix<'_>,
+    ) -> Result<(IsolatedHome<P>, RestoreReport), Error> {
+        let RecoveryProgram {
+            program,
+            lowered,
+            config,
+            identity,
+        } = self.isolated_program()?;
+        let (rel, prefix) = worth_relational::Home::restore(
+            self.source,
+            lowered.schema.clone(),
+            config,
+            identity,
+            (source.chain, source.point, source.limits),
+        )
+        .map_err(|error| restore_error(error, source.point))?;
+        let report = RestoreReport {
+            prefix,
+            destination: self.config.home,
+            destination_epoch: rel.store().epoch().get(),
+            release: identity.2,
+        };
+        let core = Core::attach(rel, program, Arc::new(lowered), self.config)?;
+        Ok((IsolatedHome::new(core), report))
+    }
+
+    /// Reopen an immutable child without its parent or archive.
+    pub fn open_isolated(self) -> Result<IsolatedHome<P>, Error> {
+        let RecoveryProgram {
+            program,
+            lowered,
+            config,
+            identity,
+        } = self.isolated_program()?;
+        let rel = worth_relational::Home::open_isolated(
+            self.source,
+            lowered.schema.clone(),
+            config,
+            identity,
+        )?;
+        Ok(IsolatedHome::new(Core::attach(
+            rel,
+            program,
+            Arc::new(lowered),
+            self.config,
+        )?))
+    }
+
+    fn isolated_program(&self) -> Result<RecoveryProgram, Error> {
+        if !matches!(self.owner, Ok(None)) {
+            return Err(Error::unsupported(
+                "initial_owner",
+                "recovery preserves the source governance",
+            ));
+        }
+        let (parent, deployment) = self.recovery.ok_or(Error::unsupported(
+            "recovery_source",
+            "supply the parent Home and deployment",
+        ))?;
+        let program = P::declaration()?;
+        let lowered = backup::lower(&program, &P::authorization(), &self.config, &self.producers)?;
+        let config = self
+            .config
+            .relational()
+            .archive_program(program.name(), program.version());
+        let release = backup::release(&program, deployment);
+        Ok(RecoveryProgram {
+            program,
+            lowered,
+            config,
+            identity: (parent, deployment, release),
+        })
+    }
+}
+
+fn restore_error(error: worth_relational::Error, point: crate::RecoveryPoint) -> Error {
+    let gesture = if let worth_relational::Error::GestureActive(branch) = error {
+        Some(branch)
+    } else if matches!(error, worth_relational::Error::SpeculativeBranches) {
+        None
+    } else {
+        return Error::from(error);
+    };
+    Error::SpeculativeCut {
+        point: Box::new(point),
+        gesture,
     }
 }
