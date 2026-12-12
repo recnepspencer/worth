@@ -10,8 +10,8 @@
 // Assumptions: each mutant below negates one assumption the models list in
 // their own headers, each tied there to the Rust symbol enforcing it:
 //   Directory mutants                 -> DirectoryOpen.qnt header
-//   ReusesTheEpoch, ReservesInMemory   -> recovery/mod.rs `recover` (A2)
-//   RecordsAnUnsyncedCut               -> recovery/mod.rs `recover` (A1)
+//   ReusesTheEpoch, ReservesInMemory   -> recovery/mod.rs `reserve` (A2)
+//   RecordsAnUnsyncedCut               -> recovery/mod.rs `reserve` (A1)
 //   MintsBeforeSync                    -> wal/group_commit.rs durable rounds
 //   DeletesBeforePublishing, PublishesBeforeTheIndex, PublishesUnsealed
 //                                      -> checkpoint.rs `Store::checkpoint`
@@ -23,27 +23,47 @@
 // production modules.
 // Modeled and unmodeled Rust paths: as listed in each model's header.
 module Recovers {
-  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, MINT_AFTER_SYNC = true).*
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "none").*
     from "./DoubleCrashRecovery"
 }
 
 module ReusesTheEpoch {
-  import DoubleCrashRecovery(RESERVE = "none", SETTLE_FIRST = true, MINT_AFTER_SYNC = true).*
+  import DoubleCrashRecovery(RESERVE = "none", SETTLE_FIRST = true, DEFECT = "none").*
     from "./DoubleCrashRecovery"
 }
 
 module ReservesInMemory {
-  import DoubleCrashRecovery(RESERVE = "volatile", SETTLE_FIRST = true, MINT_AFTER_SYNC = true).*
+  import DoubleCrashRecovery(RESERVE = "volatile", SETTLE_FIRST = true, DEFECT = "none").*
     from "./DoubleCrashRecovery"
 }
 
 module RecordsAnUnsyncedCut {
-  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = false, MINT_AFTER_SYNC = true).*
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = false, DEFECT = "none").*
     from "./DoubleCrashRecovery"
 }
 
 module MintsBeforeSync {
-  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, MINT_AFTER_SYNC = false).*
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "unsynced").*
+    from "./DoubleCrashRecovery"
+}
+
+module AnswersOnSync {
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "uncovered").*
+    from "./DoubleCrashRecovery"
+}
+
+module ResetsCoverage {
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "reset").*
+    from "./DoubleCrashRecovery"
+}
+
+module RepairsBeforeChecking {
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "repair").*
+    from "./DoubleCrashRecovery"
+}
+
+module SkipsTailRepair {
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "skip").*
     from "./DoubleCrashRecovery"
 }
 

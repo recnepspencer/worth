@@ -195,7 +195,7 @@ Undo cannot restore the deleted records.
 | Page copies | `worth-relational/src/pages/body.rs::transplant` | Copies a page graph between stores, bounded in depth. |
 | Write-ahead log | `worth-store/src/wal/group_commit.rs::WalLog` | Group commit, sealing and recovery order of the journal. |
 | Directory storage | `worth-store/src/media/fs_media.rs::FsMedia` | Confined artifact names, writer lock, staged replacement and file and namespace sync through the platform's `os_synchronization` module. |
-| Open store | `worth-store/src/store.rs::Store` | One home's WAL, pages and blobs on one media. |
+| Open store | `worth-store/src/store.rs::Store` | One home's WAL, pages and blobs on one media. Both commit and promotion pass through `Store::receipt`. Only `manifest.rs::OpenManifest::cover` witnesses coverage of a synced cohort under the checkpoint lock. |
 
 ## 10. Lower-layer → host wiring map
 

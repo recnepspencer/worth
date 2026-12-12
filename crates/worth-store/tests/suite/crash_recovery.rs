@@ -88,7 +88,7 @@ fn process_exit_at_manifest_publication_keeps_the_checkpoint_and_wal_consistent(
 /// Inject a crash inside the Media operation. Publish the actual checkpoint
 /// bytes with a file sync and a same-directory rename, stopping short of
 /// syncing the directory. This exercises recovery, not physical power loss.
-fn exit_after_rename(dir: &std::path::Path, bytes: &[u8]) -> ! {
+pub(super) fn exit_after_rename(dir: &std::path::Path, bytes: &[u8]) -> ! {
     use std::io::Write;
 
     let staged = dir.join("manifest.crash.tmp");
@@ -202,42 +202,72 @@ fn fs_seed(seed_value: u64) -> Oracle {
     oracle
 }
 
-/// The FS seeds pay real `F_FULLFSYNC`s, so they run as four parallel tests.
-fn fs_quarter(quarter: u64) {
+/// Real WAL and manifest flushes share a device. Keep each test within
+/// the ordinary timeout while retaining all 256 seeds and three rounds.
+fn fs_partition(part: u64) {
+    const WIDTH: u64 = SEEDS / 8;
     let mut recoveries = 0;
-    for seed in quarter * SEEDS / 4..(quarter + 1) * SEEDS / 4 {
+    for seed in part * WIDTH..(part + 1) * WIDTH {
         recoveries += fs_seed(seed).recoveries;
     }
     assert!(
-        recoveries > SEEDS as usize / 2,
+        recoveries > 2 * WIDTH as usize,
         "too few recoveries were exercised: {recoveries}"
     );
 }
 
 #[test]
-fn interrupted_fs_media_keeps_every_durable_commit_first_quarter() {
-    fs_quarter(0);
+fn interrupted_fs_media_keeps_every_durable_commit_first_partition() {
+    fs_partition(0);
 }
 
 #[test]
-fn interrupted_fs_media_keeps_every_durable_commit_second_quarter() {
-    fs_quarter(1);
+fn interrupted_fs_media_keeps_every_durable_commit_second_partition() {
+    fs_partition(1);
 }
 
 #[test]
-fn interrupted_fs_media_keeps_every_durable_commit_third_quarter() {
-    fs_quarter(2);
+fn interrupted_fs_media_keeps_every_durable_commit_third_partition() {
+    fs_partition(2);
 }
 
 #[test]
-fn interrupted_fs_media_keeps_every_durable_commit_fourth_quarter() {
-    fs_quarter(3);
+fn interrupted_fs_media_keeps_every_durable_commit_fourth_partition() {
+    fs_partition(3);
+}
+
+#[test]
+fn interrupted_fs_media_keeps_every_durable_commit_fifth_partition() {
+    fs_partition(4);
+}
+
+#[test]
+fn interrupted_fs_media_keeps_every_durable_commit_sixth_partition() {
+    fs_partition(5);
+}
+
+#[test]
+fn interrupted_fs_media_keeps_every_durable_commit_seventh_partition() {
+    fs_partition(6);
+}
+
+#[test]
+fn interrupted_fs_media_keeps_every_durable_commit_eighth_partition() {
+    fs_partition(7);
 }
 
 /// A crash between the epoch reservation and the truncation leaves the torn
 /// tail in place but the new epoch durable; the next open reserves another.
 #[test]
-fn second_crash_between_epoch_reservation_and_truncation_still_reserves_fresh_epochs() {
+fn repeated_and_mixed_recovery_crashes_preserve_receipts_and_reserve_fresh_epochs() {
+    for depth in [1, 2, 4, 8, 16, 32, 64, 128] {
+        for mixed in [false, true] {
+            interrupt_recovery(depth, mixed);
+        }
+    }
+}
+
+fn interrupt_recovery(depth: u32, mixed: bool) {
     let disk = RamDisk::new();
     let (store, _) = open_ram(&disk, crash_config());
     let kept = store
@@ -256,25 +286,25 @@ fn second_crash_between_epoch_reservation_and_truncation_still_reserves_fresh_ep
     let segment = "wal/0000000000000001.wal";
     let torn_len = disk.contents(segment).unwrap().len();
 
-    let before_truncate = FaultPlan::crash_at(MediaOp::Truncate, 1, FaultEffect::CrashBefore);
-    let refused = Store::open(
-        RamMedia::with_faults(&disk, before_truncate),
-        crash_config(),
-    );
-    assert!(matches!(refused, Err(Error::Crashed)));
-    assert_eq!(
-        disk.contents(segment).unwrap().len(),
-        torn_len,
-        "the torn tail must outlive the crash"
-    );
-
+    let mut epoch = 3;
+    for n in 0..depth {
+        let (op, effect, reserved) = match if mixed { n % 5 } else { 4 } {
+            0 => (MediaOp::Sync, FaultEffect::CrashBefore, false),
+            1 => (MediaOp::Sync, FaultEffect::CrashAfter, false),
+            2 => (MediaOp::AtomicReplace, FaultEffect::CrashBefore, false),
+            3 => (MediaOp::AtomicReplace, FaultEffect::CrashAfter, true),
+            _ => (MediaOp::Truncate, FaultEffect::CrashBefore, true),
+        };
+        let plan = FaultPlan::crash_at(op, 1, effect);
+        let refused = Store::open(RamMedia::with_faults(&disk, plan), crash_config());
+        assert!(matches!(refused, Err(Error::Crashed)), "cut {n} of {depth}");
+        assert_eq!(disk.contents(segment).unwrap().len(), torn_len);
+        epoch += u32::from(reserved);
+    }
+    assert_eq!(disk.crashes(), u64::from(depth) + 1);
     let (store, recovery) = open_ram(&disk, crash_config());
     let report = recovery.report();
-    assert_eq!(
-        report.epoch.get(),
-        4,
-        "opens 1 and 2 and the interrupted recovery each reserved an epoch"
-    );
+    assert_eq!(report.epoch.get(), epoch);
     assert_eq!(report.truncated_bytes, 30);
     assert_eq!(recovery.records().len(), 1);
     assert_eq!(recovery.records()[0].stamp(), kept.stamp());
@@ -283,7 +313,18 @@ fn second_crash_between_epoch_reservation_and_truncation_still_reserves_fresh_ep
         .unwrap()
         .durable()
         .unwrap();
-    assert_eq!((next.stamp().epoch().get(), next.lsn().get()), (4, 2));
+    assert_eq!((next.stamp().epoch().get(), next.lsn().get()), (epoch, 2));
+    drop(store);
+    disk.crash();
+    let (_, again) = open_ram(&disk, crash_config());
+    assert_eq!(again.records().len(), 2);
+    for (record, proof, payload) in [
+        (&again.records()[0], kept, b"kept"),
+        (&again.records()[1], next, b"next"),
+    ] {
+        assert_eq!(record.stamp(), proof.stamp());
+        assert_eq!(record.payload(), payload);
+    }
 }
 
 /// The same double crash on a real file system: the open interrupted just

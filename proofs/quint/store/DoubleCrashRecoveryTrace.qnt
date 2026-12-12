@@ -13,36 +13,49 @@
 // parameters, satisfying `Safe` in every replayed state.
 // Assumptions: a reopen is a power loss (`RamDisk::crash` keeps exactly the
 // synced prefix) followed by the whole recovery sequence (`reopened`); a
-// "strict" commit is an append, a full sync and a receipt (a
+// "strict" commit is an append, a full sync, manifest publication and a receipt (a
 // `Durability::StrictFullSync` commit); a "memory" commit is an append only.
 // Modeled Rust paths: crates/worth-store/src/store.rs (Store::open,
-// Store::commit), recovery/mod.rs (recover), wal/group_commit.rs.
+// Store::commit, Store::make_durable), recovery/mod.rs (reserve), scan.rs,
+// wal/group_commit.rs, checkpoint.rs. The trace ends by damaging the
+// penultimate fixed-size frame. Only memory records can be unwritten.
 // Unmodeled Rust paths: crashes in the middle of recovery (covered by the
-// model, not the recorded trace), torn frames, barrier tiers, checkpoints
+// model, not the recorded trace), torn frames, barrier tiers, checkpoint retirement
 // (checkpoint.itf.json replays those through UnifiedCheckpointTrace).
 module DoubleCrashRecoveryTrace {
-  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, MINT_AFTER_SYNC = true).*
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "none").*
     from "./DoubleCrashRecovery"
 
-  type Observation = { op: str, epoch: int, lsn: int, receipts: int }
+  type Observation = { op: str, epoch: int, lsn: int, receipts: int,
+    cut: int, covered: int, synced: int, readable: int, refused: bool }
 
   // A power loss and the whole recovery sequence.
   pure def reopened(st: State): State = served(reserved(settled(crashed(st, st.synced))))
 
   pure def strict(st: State): State = {
     val written = synced(appended(st))
-    minted(written, length(written.log) - 1)
+    minted(published(written), length(written.log) - 1)
   }
 
   action start = s' = reopened(initial)
 
   action replay(o: Observation): bool =
     if (o.op == "memory") s' = appended(s)
-    else if (o.op == "strict") s' = strict(s)
-    else s' = reopened(s)
+    else if (o.op == "strict" or o.op == "upgrade") s' = strict(s)
+    else if (o.op == "checkpoint") s' = checkpointed(s, 0)
+    else if (o.op == "damage") all {
+      length(s.log) >= 2, length(s.log) - 2 < s.covered,
+      s' = refused(damaged(s, length(s.log) - 2))
+    }
+    else all { o.op == "reopen", s' = reopened(s) }
 
   def matches(o: Observation): bool = and {
     s.epoch == o.epoch,
+    s.cut == o.cut,
+    s.covered == o.covered,
+    s.synced == o.synced,
+    (if (s.damage < 0) s.synced else readable(s)) == o.readable,
+    (s.phase == "refused") == o.refused,
     s.receipts.size() == o.receipts,
     if (o.op == "reopen") length(s.log) == o.lsn
     else s.log[length(s.log) - 1] == { epoch: o.epoch, lsn: o.lsn },

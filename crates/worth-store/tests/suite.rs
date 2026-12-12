@@ -10,6 +10,7 @@
               and discard commit receipts whose content the scenario does not inspect"
 )]
 mod suite {
+    mod acknowledged_wal;
     mod blob_compaction_crashes;
     mod blob_disk;
     mod blob_lease_log_bounds;

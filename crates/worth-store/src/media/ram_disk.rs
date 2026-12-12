@@ -194,16 +194,13 @@ impl DiskState {
     }
 
     pub(crate) fn atomic_replace(&mut self, name: &str, bytes: &[u8]) {
-        self.next_node += 1;
-        let id = self.next_node;
-        self.nodes.insert(
-            id,
-            Node {
-                data: bytes.to_vec(),
-                synced: bytes.to_vec(),
-            },
-        );
-        self.live.insert(name.to_owned(), id);
+        // The disk lock spans replacement and namespace sync. No handle
+        // observes node identity, so reuse the slot instead of retaining
+        // an unreachable manifest for every acknowledged cohort.
+        *self.node_mut_or_create(name) = Node {
+            data: bytes.to_vec(),
+            synced: bytes.to_vec(),
+        };
         self.sync_namespace(parent_of(name));
     }
 

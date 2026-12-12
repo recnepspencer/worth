@@ -1,18 +1,23 @@
-//! The `WRSTMAN1` manifest: the one durable root of a store.
+//! The `WRSTMAN2` manifest: the one durable root of a store.
 //!
 //! The manifest is only ever published by `atomic_replace`, so after any
 //! crash it is either the previous version or the next one. It records the
-//! reserved recovery epoch and the recovery cut, the last checkpoint (its
+//! reserved epoch, recovery cut, durable floor, the last checkpoint (its
 //! LSN, generation, page index and roots), and the first WAL segment that
 //! checkpoint still needs.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use worth_id::{HomeId, Stamp};
 
 use crate::little_endian::{LeReader, LeWriter};
-use crate::{Error, PageRef};
+use crate::media::Health;
+use crate::wal::WalLog;
+use crate::{Error, Media, PageRef};
 
 pub(crate) const MANIFEST_NAME: &str = "manifest";
-const MAGIC: &[u8; 8] = b"WRSTMAN1";
+const MAGIC: &[u8; 8] = b"WRSTMAN2";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Manifest {
@@ -21,6 +26,9 @@ pub(crate) struct Manifest {
     pub(crate) epoch: u32,
     /// The last valid LSN found by the recovery that reserved `epoch`.
     pub(crate) recovery_cut: u64,
+    /// Contiguous synced prefix protected by this publication, including
+    /// every durable receipt. A checkpoint may trail this end.
+    pub(crate) durable_through: u64,
     pub(crate) checkpoint_lsn: u64,
     pub(crate) checkpoint_generation: u64,
     pub(crate) wal_first_segment: u64,
@@ -35,6 +43,7 @@ impl Manifest {
             home,
             epoch: 0,
             recovery_cut: 0,
+            durable_through: 0,
             checkpoint_lsn: 0,
             checkpoint_generation: 0,
             wal_first_segment: 1,
@@ -52,18 +61,24 @@ impl Manifest {
         Self {
             epoch: floor.epoch().get(),
             recovery_cut: lsn,
+            durable_through: lsn,
             checkpoint_lsn: lsn,
             ..Self::fresh(home)
         }
     }
 
     pub(crate) fn encode(&self) -> Result<Vec<u8>, Error> {
-        let mut writer = LeWriter::with_capacity(80 + 16 * self.roots.len());
+        self.encode_through(self.durable_through)
+    }
+
+    fn encode_through(&self, through: u64) -> Result<Vec<u8>, Error> {
+        let mut writer = LeWriter::with_capacity(84 + 16 * self.roots.len());
         writer
             .bytes(MAGIC)
             .bytes(&self.home.to_bytes())
             .u32(self.epoch)
             .u64(self.recovery_cut)
+            .u64(through)
             .u64(self.checkpoint_lsn)
             .u64(self.checkpoint_generation)
             .u64(self.wal_first_segment)
@@ -77,10 +92,11 @@ impl Manifest {
 
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let mut reader = LeReader::checked(MANIFEST_NAME, bytes)?;
-        reader.expect(MAGIC, "not a WRSTMAN1 manifest")?;
+        reader.expect(MAGIC, "unsupported manifest format; expected WRSTMAN2")?;
         let home = HomeId::from_bytes(reader.array()?);
         let epoch = reader.u32()?;
         let recovery_cut = reader.u64()?;
+        let durable_through = reader.u64()?;
         let checkpoint_lsn = reader.u64()?;
         let checkpoint_generation = reader.u64()?;
         let wal_first_segment = reader.u64()?;
@@ -95,11 +111,85 @@ impl Manifest {
             home,
             epoch,
             recovery_cut,
+            durable_through,
             checkpoint_lsn,
             checkpoint_generation,
             wal_first_segment,
             page_index,
             roots,
+        })
+    }
+}
+
+// Even copies of a home at the same epoch have distinct pending receipts.
+static NEXT_OPEN: AtomicU64 = AtomicU64::new(1);
+
+/// Serializes receipt publication with checkpoints of this open.
+pub(crate) struct OpenManifest {
+    open: u64,
+    current: Mutex<Manifest>,
+    health: Health,
+}
+
+/// Only an already published manifest can witness this open's coverage.
+pub(crate) struct Coverage {
+    open: u64,
+    through: u64,
+}
+
+impl Coverage {
+    pub(crate) fn covers(&self, issuer: u64, lsn: u64) -> bool {
+        self.open == issuer && lsn <= self.through
+    }
+}
+
+impl OpenManifest {
+    pub(crate) fn new(current: Manifest, health: Health) -> Self {
+        Self {
+            open: NEXT_OPEN.fetch_add(1, Ordering::Relaxed),
+            current: Mutex::new(current),
+            health,
+        }
+    }
+
+    pub(crate) fn issuer(&self) -> u64 {
+        self.open
+    }
+
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Manifest> {
+        self.current
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Release the WAL lock before waiting here. A checkpoint or a
+    /// newer cohort may already have advanced the floor while we waited.
+    pub(crate) fn cover(
+        &self,
+        media: &dyn Media,
+        wal: &WalLog,
+        requested: u64,
+    ) -> Result<Coverage, Error> {
+        let synced = wal.synced_through();
+        if synced < requested {
+            return Err(Error::ForeignCommit);
+        }
+        let mut current = self.lock();
+        self.health.check()?;
+        if current.durable_through < requested {
+            let result = current
+                .encode_through(synced)
+                .and_then(|bytes| media.atomic_replace(MANIFEST_NAME, &bytes));
+            if let Err(error) = result {
+                self.health.fuse(&error);
+                return Err(error);
+            }
+            current.durable_through = synced;
+        }
+        self.health.check()?;
+        Ok(Coverage {
+            open: self.open,
+            through: current.durable_through,
         })
     }
 }

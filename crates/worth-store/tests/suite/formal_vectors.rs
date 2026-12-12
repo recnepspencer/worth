@@ -7,8 +7,8 @@
 use std::io::Write;
 
 use worth_store::{
-    BlobId, Durability, RamDisk, ReclaimLimits, StorageBudgetEnvelope, StorageRequest,
-    StorageUsage, Store,
+    crc32c, BlobId, Commit, Durability, Error, Lsn, RamDisk, RamMedia, ReclaimLimits,
+    StorageBudgetEnvelope, StorageRequest, StorageUsage, Store,
 };
 
 use crate::{config, open_ram};
@@ -74,32 +74,113 @@ struct Observed {
     epoch: u64,
     lsn: u64,
     receipts: u64,
+    cut: u64,
+    covered: u64,
+    synced: u64,
+    readable: u64,
+    refused: bool,
+}
+
+const WAL: &str = "wal/0000000000000001.wal";
+const AFTER_CHECKPOINT: &str = "wal/0000000000000002.wal";
+
+// This trace writes only strict or memory records of six bytes. Until
+// injected damage, every frame on media was fully synced. Measure the
+// valid prefix independently from the fixed layout and frame CRCs.
+fn observed(disk: &RamDisk, op: &'static str, lsn: u64, receipts: u64, refused: bool) -> Observed {
+    let manifest = disk.contents("manifest").unwrap();
+    let wal = disk.contents(WAL).unwrap();
+    let mut records = wal[40..].to_vec();
+    if let Some(active) = disk.contents(AFTER_CHECKPOINT) {
+        records.extend_from_slice(&active[40..]);
+    }
+    let (frames, remainder) = records.as_chunks::<30>();
+    assert!(remainder.is_empty());
+    let synced = frames.len() as u64;
+    let readable = frames
+        .iter()
+        .take_while(|frame| frame[4..8] == crc32c(&frame[8..]).to_le_bytes())
+        .count() as u64;
+    Observed {
+        op,
+        lsn,
+        receipts,
+        refused,
+        synced,
+        readable,
+        epoch: u64::from(u32::from_le_bytes(manifest[24..28].try_into().unwrap())),
+        cut: u64::from_le_bytes(manifest[28..36].try_into().unwrap()),
+        covered: u64::from_le_bytes(manifest[36..44].try_into().unwrap()),
+    }
+}
+
+/// Keep a sealed segment behind a trailing cut. Damage the promoted
+/// record inside the *active* segment with a valid strict frame after it.
+fn observe_damage(disk: &RamDisk, store: Store, mut receipts: u64, seen: &mut Vec<Observed>) {
+    store.checkpoint(&[], Lsn::ZERO).unwrap();
+    seen.push(observed(
+        disk,
+        "checkpoint",
+        store.last_lsn().get(),
+        receipts,
+        false,
+    ));
+    let Commit::Pending(pending) = store.commit(b"record", Durability::MemoryOnly, ()).unwrap()
+    else {
+        panic!()
+    };
+    let proof = store.make_durable(pending).unwrap();
+    receipts += 1;
+    seen.push(observed(
+        disk,
+        "upgrade",
+        proof.lsn().get(),
+        receipts,
+        false,
+    ));
+    let last = store
+        .commit(b"record", Durability::StrictFullSync, ())
+        .unwrap()
+        .durable()
+        .unwrap();
+    receipts += 1;
+    let lsn = last.lsn().get();
+    seen.push(observed(disk, "strict", lsn, receipts, false));
+    drop(store);
+    let wal = disk.contents(AFTER_CHECKPOINT).unwrap();
+    let at = wal.len() - 31;
+    assert!(disk.corrupt(AFTER_CHECKPOINT, at, &[wal[at] ^ 1]));
+    let result = Store::open(RamMedia::new(disk), config(1));
+    let refused = matches!(result, Err(Error::Corrupt { .. }));
+    seen.push(observed(disk, "damage", lsn, receipts, refused));
 }
 
 /// Runs `ops` (0: `MemoryOnly`, 1: `StrictFullSync`, 2: power loss and
-/// reopen) on a real store, after the first open.
+/// reopen, 3: trailing checkpoint and active WAL damage), after the first open.
 fn observe(ops: &[u64]) -> Vec<Observed> {
     let disk = RamDisk::new();
     let (mut store, _) = open_ram(&disk, config(1));
-    let mut seen = vec![Observed {
-        op: "open",
-        epoch: 1,
-        lsn: 0,
-        receipts: 0,
-    }];
+    let mut seen = vec![observed(&disk, "open", 0, 0, false)];
     let mut receipts = 0;
     for &op in ops {
-        if op >= 2 {
+        if op == 3 {
+            observe_damage(&disk, store, receipts, &mut seen);
+            break;
+        }
+        if op == 2 {
             drop(store);
             disk.crash();
             let (reopened, recovery) = open_ram(&disk, config(1));
             let epoch = u64::from(reopened.epoch().get());
-            seen.push(Observed {
-                op: "reopen",
-                epoch,
-                lsn: recovery.records().len() as u64,
+            let row = observed(
+                &disk,
+                "reopen",
+                recovery.records().len() as u64,
                 receipts,
-            });
+                false,
+            );
+            assert_eq!(row.epoch, epoch);
+            seen.push(row);
             store = reopened;
             continue;
         }
@@ -111,12 +192,15 @@ fn observe(ops: &[u64]) -> Vec<Observed> {
         let commit = store.commit(b"record", tier, ()).unwrap();
         let (epoch, lsn) = (u64::from(commit.stamp().epoch().get()), commit.lsn().get());
         receipts += u64::from(commit.durable().is_some());
-        seen.push(Observed {
-            op: if op == 0 { "memory" } else { "strict" },
-            epoch,
+        let row = observed(
+            &disk,
+            if op == 0 { "memory" } else { "strict" },
             lsn,
             receipts,
-        });
+            false,
+        );
+        assert_eq!(row.epoch, epoch);
+        seen.push(row);
     }
     seen
 }
@@ -139,16 +223,16 @@ fn itf(observed: &[Observed]) -> String {
         .enumerate()
         .map(|(index, seen)| {
             format!(
-                "{{\"#meta\":{{\"index\":{index}}},\"op\":\"{}\",\"epoch\":{},\"lsn\":{},\"receipts\":{}}}",
+                "{{\"#meta\":{{\"index\":{index}}},\"op\":\"{}\",\"epoch\":{},\"lsn\":{},\"receipts\":{},\"cut\":{},\"covered\":{},\"synced\":{},\"readable\":{},\"refused\":{}}}",
                 seen.op,
                 number(seen.epoch),
                 number(seen.lsn),
-                number(seen.receipts)
+                number(seen.receipts), number(seen.cut), number(seen.covered), number(seen.synced), number(seen.readable), seen.refused
             )
         })
         .collect();
     format!(
-        "{{\"#meta\":{{\"format\":\"ITF\",\"source\":\"crates/worth-store/tests/suite/formal_vectors.rs\"}},\n\"vars\":[\"op\",\"epoch\",\"lsn\",\"receipts\"],\n\"states\":[\n{}\n]}}\n",
+        "{{\"#meta\":{{\"format\":\"ITF\",\"source\":\"crates/worth-store/tests/suite/formal_vectors.rs\"}},\n\"vars\":[\"op\",\"epoch\",\"lsn\",\"receipts\",\"cut\",\"covered\",\"synced\",\"readable\",\"refused\"],\n\"states\":[\n{}\n]}}\n",
         states.join(",\n")
     )
 }
@@ -157,11 +241,17 @@ fn itf(observed: &[Observed]) -> String {
 /// through the Quint model checks the model against the real store.
 #[test]
 fn the_recorded_recovery_trace_is_what_the_store_produces() {
-    let produced = itf(&observe(&lean_vector(RECEIPT, "traceOps")));
-    assert_eq!(
-        RECOVERY_TRACE, produced,
-        "proofs/quint/store/recovery.itf.json is stale; it should read:\n{produced}"
-    );
+    let mut ops = lean_vector(RECEIPT, "traceOps");
+    ops.push(3); // trailing checkpoint, promotion, damage and refusal
+    let produced = itf(&observe(&ops));
+    if let Some(dir) = std::env::var_os("WORTH_DST_TRACE_DIR") {
+        std::fs::write(
+            std::path::Path::new(&dir).join("recovery.itf.json"),
+            &produced,
+        )
+        .unwrap();
+    }
+    super::quint_traces::same_as_committed("recovery.itf.json", RECOVERY_TRACE, &produced);
 }
 
 /// One reclamation scenario: blobs `(live, young, chunks)`, lease chunk

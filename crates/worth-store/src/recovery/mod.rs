@@ -195,6 +195,7 @@ pub(crate) fn reserve(media: &dyn Media, pending: PendingRecovery) -> Result<Rec
     let manifest = Manifest {
         epoch: epoch.get(),
         recovery_cut: scan.last_lsn,
+        durable_through: scan.last_lsn,
         ..previous
     };
     media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;

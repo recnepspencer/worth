@@ -50,7 +50,9 @@ fn concurrent_strict_commits(store: &Arc<Store>) -> u64 {
         (1..=(THREADS * PER_THREAD) as u64).collect::<Vec<_>>(),
         "every LSN issued exactly once"
     );
-    store.media_counters().since(&before).full_syncs
+    let spent = store.media_counters().since(&before);
+    assert!(spent.atomic_replaces > 0 && spent.atomic_replaces <= spent.full_syncs);
+    spent.full_syncs
 }
 
 #[test]

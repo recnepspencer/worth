@@ -42,13 +42,14 @@ fn memory_only_commits_touch_no_media_until_a_stronger_commit() {
         "one cohort, one write, one full sync"
     );
 
+    assert_eq!(flushed.atomic_replaces, 1);
     let settled = store.media_counters();
     for (n, open) in pending.into_iter().enumerate() {
         assert_eq!(*store.make_durable(open).unwrap().value(), n as u8);
     }
     assert_eq!(
-        spent(&store, &settled).syncs(),
-        0,
+        spent(&store, &settled),
+        MediaCounterSnapshot::default(),
         "the strict commit's sync already covered them"
     );
 }
@@ -67,7 +68,7 @@ fn checkpoint_sync_writes_without_syncing() {
 }
 
 #[test]
-fn strict_full_sync_mints_its_proof_after_exactly_one_full_sync() {
+fn strict_receipt_costs_one_wal_sync_and_one_manifest_publication() {
     let disk = RamDisk::new();
     let (store, _) = open_ram(&disk, config(1));
     let before = store.media_counters();
@@ -77,6 +78,7 @@ fn strict_full_sync_mints_its_proof_after_exactly_one_full_sync() {
         .durable()
         .expect("durable");
     let cost = spent(&store, &before);
+    assert_eq!(cost.atomic_replaces, 1);
     assert_eq!(
         (cost.writes, cost.full_syncs, cost.barrier_syncs),
         (1, 1, 0)

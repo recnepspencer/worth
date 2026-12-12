@@ -1,54 +1,21 @@
-// Recovery of a worth-store WAL across any number of crashes, including a
-// crash in the middle of recovery itself.
-//
-// A crash keeps a prefix of the log at least as long as the synced one (a
-// power loss keeps exactly the synced frames; a process crash may keep
-// more). Recovery syncs the prefix it found, durably reserves the next epoch
-// together with the recovery cut, and only then truncates the torn tail and
-// serves commits in the new epoch. Every stamp handed out is recorded,
-// durable or not: a reader may have observed it before the crash.
-//
 // Assumptions & Code-Path Map
-//
-// System guarantee: every durable receipt names a frame a completed sync
-// covers, no (epoch, LSN) stamp is ever issued twice, records a recovery
-// replayed are never lost by a later crash, and no frame carries an epoch
-// the manifest has not durably reserved (`Safe`), across crashes at any
-// point, recovery included.
-//
-// Assumptions:
-//   A1 Recovery syncs the prefix it scanned before recording the cut:
-//      `recover` syncs the last chain segment first
-//      (crates/worth-store/src/recovery/mod.rs); mutant `RecordsAnUnsyncedCut`.
-//   A2 The next epoch and the recovery cut are reserved by the manifest's
-//      `atomic_replace` before the torn tail is touched: `recover` then
-//      `repair_tail` (recovery/mod.rs), `RecoveryEpoch::next`; mutants
-//      `ReusesTheEpoch`, `ReservesInMemory`.
-//   A3 A durable receipt is minted only after a completed full sync:
-//      group commit's `Need::Durable` rounds (crates/worth-store/src/wal/
-//      group_commit.rs `write_round`, `seal`); mutant `MintsBeforeSync`.
-//   A4 Environment: the media keeps at least every synced byte across a
-//      crash (`RamDisk::crash` keeps exactly the synced prefix; a process
-//      crash may keep more); `atomic_replace` is atomic.
-//   Reachability: `witnessDoubleCrashReplay` (a crash, a crash in the middle
-//   of the following recovery, then a recovery that replays a non-empty
-//   prefix) is witnessed by `run_quint.py witness`. Conformance:
-//   `DoubleCrashRecoveryTrace` replays `recovery.itf.json`, recorded from the
-//   real store by crates/worth-store/tests/suite/formal_vectors.rs.
-//
-// Modeled Rust paths:
-//   crates/worth-store/src/recovery/mod.rs: recover, repair_tail
-//   crates/worth-store/src/recovery/scan.rs: the chain scan (as "a prefix")
-//   crates/worth-store/src/wal/group_commit.rs: commit rounds, durable
-//     receipts
-//   crates/worth-store/src/store.rs: Store::open, Store::commit
-//
-// Unmodeled Rust paths (outside this model's boundary):
-//   torn and corrupt frames inside a segment (checksums, `TailRepair::
-//   Truncate`/`Recreate`, tests/suite/checksums.rs and crash_recovery.rs);
-//   segment rolls and checkpoints (UnifiedCheckpoint.qnt); barrier and
-//   checkpoint-sync tiers; group-commit batching and concurrency; the
-//   verified frame-span scan kernel (Verus, crates/worth-store/src/kernel).
+// Safe: never reissue a stamp, roll back a published prefix, issue outside
+// reservation, or answer beyond synced and manifest-covered ends. Permanent
+// damage below coverage must refuse without changing the evidence.
+// crates/worth-store/src/recovery/mod.rs::reserve syncs before publishing
+// (RecordsAnUnsyncedCut), reserves durably before repair (ReservesInMemory,
+// ReusesTheEpoch), completes repair before serving (SkipsTailRepair).
+// recovery/scan.rs::scan checks the readable prefix before
+// repair (RepairsBeforeChecking). store.rs::make_durable and commit require
+// wal/group_commit.rs::drive then manifest coverage (MintsBeforeSync,
+// AnswersOnSync). checkpoint.rs::checkpoint retains the sealed end even for
+// a trailing cut (ResetsCoverage). Atomic replacement and prefix-preserving
+// crashes are media assumptions. Damage is a separate offline loss of
+// readability within protected WAL, with the original log as ghost evidence.
+// Witnesses cover interrupted recovery, repeated crashes and damage refusal.
+// DoubleCrashRecoveryTrace replays tests/suite/formal_vectors.rs. Abstracts
+// from byte checksums, concurrency, tiers, pages and retirement (see
+// UnifiedCheckpoint); log includes logical history behind checkpoints.
 module DoubleCrashRecovery {
   // How recovery reserves its epoch: "durable" (the manifest is replaced
   // before the tail is touched), "volatile" (kept in memory only) or "none"
@@ -56,8 +23,8 @@ module DoubleCrashRecovery {
   const RESERVE: str
   // Whether recovery syncs the prefix it found before recording the cut.
   const SETTLE_FIRST: bool
-  // Whether a receipt waits for a completed sync.
-  const MINT_AFTER_SYNC: bool
+  // One faulty publication or recovery rule, or "none".
+  const DEFECT: str
 
   type Stamp = { epoch: int, lsn: int }
   type State = {
@@ -67,6 +34,15 @@ module DoubleCrashRecovery {
     epoch: int,
     log: List[Stamp],
     synced: int,
+    covered: int,
+    checkpoint: int,
+    // First unreadable offset in records, or -1 on intact media.
+    damage: int,
+    evidence: int,
+    torn: bool,
+    // Ghost: distinguish a receipt publication from a checkpoint.
+    cohort: int,
+    interruptions: Set[str],
     issued: Set[Stamp],
     reissued: bool,
     receipts: Set[Stamp],
@@ -79,6 +55,7 @@ module DoubleCrashRecovery {
 
   pure val initial: State = {
     manifest: 0, cut: 0, phase: "down", epoch: 0, log: [], synced: 0,
+    covered: 0, checkpoint: 0, damage: -1, evidence: 0, torn: false, cohort: 0, interruptions: Set(),
     issued: Set(), reissued: false, receipts: Set(), seen: [], recoveryCrashes: 0,
   }
 
@@ -90,11 +67,30 @@ module DoubleCrashRecovery {
 
   pure def synced(st: State): State = { ...st, synced: length(st.log) }
 
+  pure def published(st: State): State = { ...st, covered: st.synced, cohort: st.synced }
+
+  pure def checkpointed(st: State, k: int): State = {
+    ...st, checkpoint: k, synced: length(st.log),
+    covered: if (DEFECT == "reset") k else length(st.log)
+  }
+
+  pure def readable(st: State): int = if (st.damage < 0) length(st.log) else st.damage
+
+  pure def damaged(st: State, k: int): State = {
+    ...st, phase: "down", damage: k, evidence: length(st.log)
+  }
+
+  pure def refused(st: State): State = {
+    ...st, phase: "refused",
+    log: if (DEFECT == "repair") st.log.slice(0, readable(st)) else st.log
+  }
+
   pure def minted(st: State, i: int): State = { ...st, receipts: st.receipts.union(Set(st.log[i])) }
 
   pure def crashed(st: State, k: int): State = {
     val interrupted = st.phase == "settled" or st.phase == "reserved"
     { ...st, phase: "down", log: st.log.slice(0, k),
+      interruptions: st.interruptions.union(Set(st.phase)),
       recoveryCrashes: st.recoveryCrashes + (if (interrupted) 1 else 0) }
   }
 
@@ -105,14 +101,17 @@ module DoubleCrashRecovery {
     val durable = RESERVE == "durable"
     { ...st, phase: "reserved", epoch: reservedEpoch, seen: st.log,
       manifest: if (durable) reservedEpoch else st.manifest,
+      covered: if (durable) length(st.log) else st.covered,
       cut: if (durable) length(st.log) else st.cut }
   }
 
-  pure def served(st: State): State = { ...st, phase: "serving" }
+  pure def served(st: State): State = {
+    ...st, phase: "serving", torn: st.torn and DEFECT == "skip"
+  }
 
   pure val reserveFrom = if (SETTLE_FIRST) "settled" else "down"
 
-  def mintable(i: int): bool = i < length(s.log) and (not(MINT_AFTER_SYNC) or i < s.synced)
+  def mintable(i: int): bool = i < length(s.log) and (DEFECT == "unsynced" or (i < s.synced and (DEFECT == "uncovered" or i < s.covered)))
 
   action init = s' = initial
 
@@ -122,9 +121,17 @@ module DoubleCrashRecovery {
       all { s.phase == "serving", s' = appended(s) },
       all { s.phase == "serving", s' = synced(s) },
       all { s.phase == "serving", mintable(k), s' = minted(s, k) },
-      all { s.synced <= k, s' = crashed(s, k) },
-      all { s.phase == "down", s' = settled(s) },
-      all { s.phase == reserveFrom, s' = reserved(s) },
+      all { s.phase == "serving", s' = published(s) },
+      all { s.phase == "serving", s.checkpoint <= k, s' = checkpointed(s, k) },
+      all { s.phase == "serving", s.checkpoint <= k, k < s.covered, s' = damaged(s, k) },
+      // A partially written next frame may survive without belonging to
+      // the readable log. Crashes before repair preserve that obligation.
+      all { s.phase == "serving", s.synced <= k, k < length(s.log),
+            s' = { ...crashed(s, k), torn: true } },
+      all { s.phase == "down", readable(s) < s.covered, s' = refused(s) },
+      all { s.synced <= k, s.damage < 0 or k == length(s.log), s' = crashed(s, k) },
+      all { s.phase == "down", readable(s) >= s.covered, s' = settled(s) },
+      all { s.phase == reserveFrom, readable(s) >= s.covered, s' = reserved(s) },
       all { s.phase == "reserved", s' = served(s) },
     }
   }
@@ -142,7 +149,15 @@ module DoubleCrashRecovery {
   // recovery refuses as corruption).
   val FramesWithinReservation = s.log.indices().forall(i => s.log[i].epoch <= s.manifest)
 
-  val Safe = ReceiptsDurable and StampsNeverReissued and ReplayedPrefixKept and FramesWithinReservation
+  val ReceiptsCovered = s.receipts.forall(r => r.lsn <= s.covered)
+  val EvidenceKept = s.damage < 0 or (length(s.log) == s.evidence and
+    (s.phase == "down" or s.phase == "refused"))
+  val RepairedBeforeServing = s.phase != "serving" or not(s.torn)
+  val Safe = RepairedBeforeServing and ReceiptsCovered and EvidenceKept and s.cut <= s.covered and ReceiptsDurable and StampsNeverReissued and ReplayedPrefixKept and FramesWithinReservation
+
+  val witnessDamageRefusal = s.phase == "refused" and s.receipts.exists(r => r.lsn > readable(s) and r.lsn <= s.cohort)
+  val witnessRepeatedRecovery = s.phase == "serving" and s.receipts.exists(r => r.epoch == s.epoch)
+    and Set("down", "settled", "reserved").subseteq(s.interruptions)
 
   // Witness: a crash interrupted a recovery, and a later recovery reserved
   // its epoch over a non-empty replayed prefix.

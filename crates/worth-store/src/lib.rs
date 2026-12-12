@@ -8,7 +8,7 @@
 //! content-addressed, deduplicating [`BlobStore`].
 //!
 //! Only this crate can mint [`DurablyCommitted`]: holding one proves the
-//! record's sync completed.
+//! record's WAL sync and manifest publication completed.
 //!
 //! ```
 //! use worth_id::HomeId;

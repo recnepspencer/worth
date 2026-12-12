@@ -29,7 +29,7 @@ impl Store {
     /// Publishes `roots` as the durable page state that reflects every
     /// record through `through`, and retires the WAL before it.
     pub fn checkpoint(&self, roots: &[PageRef], through: Lsn) -> Result<CheckpointReceipt, Error> {
-        let mut manifest = self.manifest();
+        let mut manifest = self.manifest.lock();
         let last = self.wal.last_lsn();
         if through.get() > last {
             return Err(Error::CheckpointAhead {
@@ -44,11 +44,12 @@ impl Store {
             });
         }
         self.blobs.persist_index()?;
-        self.wal.seal()?;
+        let sealed = self.wal.seal()?;
         let generation = manifest.checkpoint_generation + 1;
         let pages = self.pages.checkpoint(roots, generation)?;
         let (retired, wal_first_segment) = self.wal.retirement(through.get());
         let next = Manifest {
+            durable_through: manifest.durable_through.max(sealed).max(through.get()),
             checkpoint_lsn: through.get(),
             checkpoint_generation: generation,
             wal_first_segment,
