@@ -21,9 +21,11 @@ fn directory_voters_use_pinned_mutual_tls_and_reject_minority_reads() -> Test {
     };
     assert!(matches!(b.leader(), Err(Error::NotLeader)));
     assert_eq!(a.campaign()?, CampaignStatus::Ready);
-    let actor = a.leader()?.governance().register_principal(b"writer")?;
-    let drill = recovery::begin(&a.leader()?, actor, &root)?;
-    let old = a.session(actor)?;
+    let actor = elected(a)?.governance().register_principal(b"writer")?;
+    let drill = recovery::begin(&elected(a)?, actor, &root)?;
+    let old = a
+        .session(actor)
+        .map_err(|e| format!("open writer session: {e:?}"))?;
     old.pin()?;
     a.synchronize()?;
     let provider = recovery::Interrupted::new(a, link);
@@ -31,8 +33,13 @@ fn directory_voters_use_pinned_mutual_tls_and_reject_minority_reads() -> Test {
     assert!(old.pin().is_err());
     assert!(a.leader().is_err());
     assert_eq!(b.campaign()?, CampaignStatus::Ready);
-    assert_eq!(b.leader()?.governance().find_principal(b"writer")?.0, actor);
-    assert_eq!(b.drive_effects(7, &provider, 1)?.reconciled, 1);
+    assert_eq!(elected(b)?.governance().find_principal(b"writer")?.0, actor);
+    assert_eq!(
+        b.drive_effects(7, &provider, 1)
+            .map_err(|e| format!("reconcile on successor: {e:?}"))?
+            .reconciled,
+        1
+    );
     provider.assert_once()?;
     drill.check(b, &keys)?;
     link.online(true);
@@ -41,7 +48,7 @@ fn directory_voters_use_pinned_mutual_tls_and_reject_minority_reads() -> Test {
     assert_eq!(b.status()?.store.committed, c.status()?.store.committed);
     assert!(!a.status()?.ready);
     let prior = b.status()?.store.committed;
-    b.leader()?.checkpoint()?;
+    elected(b)?.checkpoint()?;
     assert_eq!(b.status()?.store.snapshot_boundary, prior);
     b.synchronize()?;
     drop(old);
@@ -56,7 +63,7 @@ fn directory_voters_use_pinned_mutual_tls_and_reject_minority_reads() -> Test {
     let (winner, _) = restarted.first().ok_or("missing voter")?;
     assert_eq!(winner.campaign()?, CampaignStatus::Ready);
     assert_eq!(
-        winner.leader()?.governance().find_principal(b"writer")?.0,
+        elected(winner)?.governance().find_principal(b"writer")?.0,
         actor
     );
     assert_eq!(winner.status()?.store.committed.lsn, prior.lsn + 1);
@@ -65,14 +72,22 @@ fn directory_voters_use_pinned_mutual_tls_and_reject_minority_reads() -> Test {
     Ok(())
 }
 
+#[track_caller]
+fn elected(node: &worth_query_host::VotingHome<Bank>) -> Test<Home<Bank>> {
+    let caller = std::panic::Location::caller();
+    node.leader()
+        .map_err(|e| format!("leader at {caller}: {e:?}, status {:?}", node.status()).into())
+}
+
 type Nodes = Vec<(worth_query_host::VotingHome<Bank>, VoterDriver)>;
 fn start(
     root: Option<&std::path::Path>,
     keys: &[Keys; 3],
     mode: DirectoryMode,
-) -> Test<(Nodes, Vec<std::net::SocketAddr>)> {
+) -> Test<(Nodes, TcpListener)> {
     let bind = || TcpListener::bind("127.0.0.1:0");
     let listeners = [bind()?, bind()?, bind()?];
+    let second = listeners[1].try_clone()?;
     let mut addresses = Vec::new();
     for (key, listener) in keys.iter().zip(&listeners) {
         addresses.push((
@@ -113,7 +128,7 @@ fn start(
         )?);
     }
 
-    Ok((nodes, addresses.into_iter().map(|a| a.1).collect()))
+    Ok((nodes, second))
 }
 
 #[test]
@@ -121,12 +136,13 @@ fn idle_connections_do_not_block_consensus_or_shutdown() -> Test {
     use std::{net::TcpStream, time::Duration};
     use worth_query_host::{Clock, SystemClock};
     let keys = [Keys::new()?, Keys::new()?, Keys::new()?];
-    let (mut nodes, addresses) = start(None, &keys, DirectoryMode::CreateOnly)?;
+    let (mut nodes, second) = start(None, &keys, DirectoryMode::CreateOnly)?;
     let (_c, link) = nodes.pop().ok_or("missing third voter")?;
     link.online(false);
     let (_b, listener) = nodes.pop().ok_or("missing second voter")?;
     let (a, _driver) = nodes.pop().ok_or("missing first voter")?;
-    let address = *addresses.get(1).ok_or("missing address")?;
+    let address = second.local_addr()?;
+    drop(second);
     let idle = [TcpStream::connect(address)?, TcpStream::connect(address)?];
     let clock = SystemClock::new();
     let start = clock.monotonic();
@@ -140,5 +156,35 @@ fn idle_connections_do_not_block_consensus_or_shutdown() -> Test {
     drop(listener);
     assert!(clock.monotonic().saturating_duration_since(appended) < Duration::from_millis(750));
     drop((idle, another));
+    Ok(())
+}
+
+#[test]
+fn expired_quorum_read_refuses_then_recovers_in_the_same_term() -> Test {
+    use std::time::Duration;
+    use worth_query_host::{Clock, SystemClock};
+    let keys = [Keys::new()?, Keys::new()?, Keys::new()?];
+    let (mut nodes, silent) = start(None, &keys, DirectoryMode::CreateOnly)?;
+    let (_c, link) = nodes.pop().ok_or("missing third voter")?;
+    let (_b, listener) = nodes.pop().ok_or("missing second voter")?;
+    let (a, _driver) = nodes.pop().ok_or("missing first voter")?;
+    assert_eq!(a.campaign()?, CampaignStatus::Ready);
+    a.synchronize()?;
+    let term = a.status()?.store.term;
+
+    // B's port remains bound, but nobody answers TLS. With C offline,
+    // the fresh ReadIndex cannot succeed on the previous response.
+    drop(listener);
+    link.online(false);
+    let clock = SystemClock::new();
+    let start = clock.monotonic();
+    assert!(matches!(a.leader(), Err(Error::NotLeader)));
+    assert!(clock.monotonic().saturating_duration_since(start) >= Duration::from_secs(2));
+    link.online(true);
+    let status = a.status()?;
+    assert!(status.ready);
+    assert_eq!(status.store.term, term);
+    elected(&a)?.governance().register_principal(b"writer")?;
+    drop(silent);
     Ok(())
 }

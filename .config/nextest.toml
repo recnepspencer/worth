@@ -16,3 +16,11 @@ slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 [[profile.default.overrides]]
 filter = 'test(/(only_declared_actions_and_queries_mount|::scale::)/)'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
+
+# The Directory drill performs full sync, TLS, cold replay and offline audit.
+# Run it alone so other disk-heavy courts cannot starve a peer RPC.
+# Each peer RPC retains its own production deadline.
+[[profile.default.overrides]]
+filter = 'package(worth-net) & test(directory_voters_use_pinned_mutual_tls_and_reject_minority_reads)'
+threads-required = "num-test-threads"
+slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }

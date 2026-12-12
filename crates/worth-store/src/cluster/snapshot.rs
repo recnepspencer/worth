@@ -24,6 +24,18 @@ impl ClusterSnapshot {
     }
 }
 
+impl super::VoterState {
+    pub(super) fn enroll(&mut self, cap: u64) -> Result<(), Error> {
+        if self.archived.is_some() {
+            return Err(Error::ArchiveState);
+        }
+        crate::wal::WalLog::check_hold_capacity(cap, super::log::ENVELOPE_BYTES + 1)?;
+        self.archive_cap = cap;
+        self.archived = Some(self.snapshot_boundary);
+        Ok(())
+    }
+}
+
 impl ClusterStore {
     pub fn archive_cap(&self) -> Option<u64> {
         self.durable.archived.map(|_| self.durable.archive_cap)
@@ -31,14 +43,7 @@ impl ClusterStore {
     /// Start a local retention hold at the existing checkpoint boundary.
     pub fn enroll_archive(&mut self, cap: u64) -> Result<(), Error> {
         self.health.check()?;
-        if self.durable.archived.is_some() {
-            return Err(Error::ArchiveState);
-        }
-        self.storage
-            .wal
-            .check_hold_capacity(cap, super::log::ENVELOPE_BYTES + 1)?;
-        self.durable.archive_cap = cap;
-        self.durable.archived = Some(self.durable.snapshot_boundary);
+        self.durable.enroll(cap)?;
         // Rebuild the existing WAL budget and pins before accepting work.
         if let Err(error) = self.restore_hold() {
             self.durable.archived = None;
@@ -67,7 +72,7 @@ impl ClusterStore {
         let point = self.coord(start)?;
         // The local hash chain starts at the full genesis configuration
         // digest, binding membership, cluster and epoch as well as lineage.
-        if coverage.first() != Some(&point) {
+        if local != self.durable.config.origin() && coverage.first() != Some(&point) {
             return Err(Error::ArchiveDiverged);
         }
         if end > local.lsn
@@ -87,6 +92,24 @@ impl ClusterStore {
             self.archive_verified = coverage;
         }
         Ok(())
+    }
+    // A vote changes authority, not the committed history. Only a verified
+    // extension needed for follower catch-up can cross that transition.
+    // Local compaction still needs fresh confirmation on the next leader.
+    pub(super) fn retain_extension(&mut self) {
+        let local = self.durable.committed;
+        if self
+            .archive_verified
+            .last()
+            .is_none_or(|end| end.lsn <= local.lsn)
+            || !self.anchored()
+        {
+            self.archive_verified.clear();
+        }
+    }
+    fn anchored(&self) -> bool {
+        let d = &self.durable;
+        d.committed == d.config.origin() || self.covered(d.committed)
     }
     fn covered(&self, point: LogCoord) -> bool {
         self.archive_verified
@@ -140,10 +163,10 @@ impl ClusterStore {
         {
             return Err(Error::ForeignCommit);
         }
-        // The verified range must start at this exact local prefix and
-        // end at the donor's coordinate. A future archive tip alone never
-        // advances retention or authorizes retirement of an unrelated log.
-        if d.archived.is_some() && (!self.covered(d.committed) || !self.covered(p)) {
+        // Recheck both coordinates at use, even after a term change.
+        // At genesis only, the authenticated donor's exact snapshot digest
+        // binds the verified range to the group without a local WAL entry.
+        if d.archived.is_some() && (!self.anchored() || !self.covered(p)) {
             return Err(Error::ArchiveBehind);
         }
         self.storage.blobs.verify_object(snapshot.image)?;

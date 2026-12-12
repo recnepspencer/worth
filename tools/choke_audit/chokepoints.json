@@ -316,7 +316,7 @@
     {"id": "leader-admission-token", "file": "crates/worth-relational/src/lifecycle/leader.rs", "item": "LeaderAdmission.token", "max": "private",
      "why": "only the live Home admission can lend its Store generation"},
     {"id": "voter-archive-observation", "file": "crates/worth-store/src/cluster/mod.rs", "item": "ClusterStore.archive_verified", "max": "private",
-     "why": "volatile coverage stays inside the current voter generation"},
+     "why": "volatile archive coverage stays with the voter and is rechecked against committed history at install"},
     {"id": "quorum-receipt-point", "file": "crates/worth-store/src/cluster/replication.rs", "item": "QuorumCommitted.point", "max": "private",
      "why": "only a matching current-term quorum mints a committed position"},
     {"id": "dispatch-term", "file": "crates/worth-relational/src/home/driving/fence.rs", "item": "ProviderFence.term", "max": "private",

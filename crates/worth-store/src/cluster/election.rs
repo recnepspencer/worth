@@ -61,7 +61,7 @@ impl ClusterStore {
         }
     }
     pub fn step_down(&mut self) {
-        self.archive_verified.clear();
+        self.retain_extension();
         self.role = Role::Follower(None);
         self.pending = None;
         self.read = None;

@@ -1,0 +1,10 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["op","published","accepted","enrolled"],
+  "states": [
+    { "op": "start", "published": false, "accepted": false, "enrolled": false },
+    { "op": "interrupt", "published": true, "accepted": false, "enrolled": false },
+    { "op": "mismatch", "published": true, "accepted": false, "enrolled": false },
+    { "op": "reopen", "published": true, "accepted": true, "enrolled": true }
+  ]
+}

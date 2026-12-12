@@ -88,7 +88,7 @@ pub(super) fn begin(home: &Home<Bank>, actor: PrincipalId, dir: &Path) -> Test<D
 }
 impl Drill {
     pub(super) fn check(mut self, node: &VotingHome<Bank>, keys: &[Keys; 3]) -> Test {
-        let home = node.leader()?;
+        let home = super::elected(node)?;
         assert!(matches!(
             notify(&home, self.actor, self.row.id())?,
             Acted::Replayed { .. }

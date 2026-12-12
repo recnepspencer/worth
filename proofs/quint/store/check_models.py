@@ -16,6 +16,10 @@ macro-steps and four terms. Replay cluster.itf.json from worth-store
 an early publication in the same trace to fail. Check the voter recovery
 projection through eight steps, replay voter_cleanup.itf.json from
 tests/suite/voter_recovery/restart.rs, and reject rollback after WAL loss.
+Check atomic voter setup and archive rejoin across a vote. Replay
+voter_setup.itf.json and survivor.itf.json from voting_home/outages.rs
+and archive_rejoin.itf.json from voting_home/retention.rs. Reject an
+accepted policy mismatch, missing snapshot or premature archive advance.
 Also replay the ITF traces
 `directory.itf.json` from worth-query-host (tests/suite/directory_open/trace.rs)
 through `DirectoryOpenTrace`, and the worth-store traces: `recovery.itf.json`
@@ -117,6 +121,8 @@ WITNESSES: list[tuple[str, str, str]] = [
 # (model file, trace module, recorded trace)
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (HERE / "ClusterFailover.qnt", "ClusterTrace", HERE / "cluster.itf.json"),
+    (HERE / "ClusterFailover.qnt", "SetupTrace", HERE / "voter_setup.itf.json"),
+    (HERE / "ClusterFailover.qnt", "RejoinTrace", HERE / "survivor.itf.json"),
     (HERE / "ClusterFailover.qnt", "RejoinTrace", HERE / "archive_rejoin.itf.json"),
     (HERE / "ClusterFailover.qnt", "VoterRecoveryTrace", HERE / "voter_cleanup.itf.json"),
     (HERE / "RecursiveRecovery.qnt", "RecursiveRecoveryTrace", HERE / "recursive.itf.json"),
@@ -164,6 +170,13 @@ def rows() -> list[Row]:
     table: list[Row] = []
     cluster = str(HERE / "ClusterFailover.qnt")
     for mode, module, prop, bound in [
+        ("check", "AtomicSetup", "Resumable", "3"),
+        ("witness", "AtomicSetup", "witnessReopen", "2"),
+        ("refute", "SplitEnrollment", "Resumable", "2"),
+        ("refute", "IgnorePolicy", "Resumable", "2"),
+        ("witness", "VerifiedRejoin", "witnessElection", "3"),
+        ("refute", "ForgetOnVote", "SafeRejoin", "2"),
+        ("refute", "IgnoreShift", "SafeRejoin", "3"),
         ("check", "VerifiedRejoin", "SafeRejoin", "5"),
         ("witness", "VerifiedRejoin", "witnessSurvive", "3"),
         ("refute", "BarePosition", "SafeRejoin", "1"),
@@ -249,6 +262,8 @@ def main(argv: list[str]) -> int:
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
     passed.append(rejects_tampering("cluster.itf.json", "ClusterTrace", 2, "committed", 1))
+    passed.append(rejects_tampering("voter_setup.itf.json", "SetupTrace", 2, "accepted", True))
+    passed.append(rejects_tampering("survivor.itf.json", "RejoinTrace", 2, "joined", False))
     passed.append(rejects_tampering("archive_rejoin.itf.json", "RejoinTrace", 2, "advanced", True))
     passed.append(rejects_tampering("voter_cleanup.itf.json", "VoterRecoveryTrace", 3, "reserved", False))
     return 0 if all(passed) else 1

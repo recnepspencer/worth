@@ -146,7 +146,14 @@ impl crate::VerifiedChain {
             .through
             .checked_add(worth_id::usize_to_u64(self.records().len()))
             .ok_or(Error::Exhausted)?;
-        let start = end.min(local);
+        // A member at the group origin has no committed entries to cover.
+        // Keep only real archive coordinates. Install still requires an
+        // exact match with the authenticated group's snapshot.
+        let start = if local == 0 {
+            base.cut.through
+        } else {
+            end.min(local)
+        };
         let mut coverage = Vec::new();
         for lsn in start..=end {
             let p = self.point(lsn)?;

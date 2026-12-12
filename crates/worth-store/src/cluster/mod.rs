@@ -23,6 +23,12 @@ use crate::{BlobId, ClusterConfig, Error, LogCoord, Media, MemberKey, StoreConfi
 use crate::{Store, StoreSource};
 use std::sync::Arc;
 
+enum Setup {
+    Create(Option<u64>),
+    Existing,
+    Require(Option<u64>),
+}
+
 enum Role {
     Follower(Option<MemberKey>),
     Candidate,
@@ -90,7 +96,28 @@ impl ClusterStore {
         member: ClusterConfig,
         create: bool,
     ) -> Result<Self, Error> {
-        Self::start_with(source, config, member, create, None)
+        let setup = if create {
+            Setup::Create(None)
+        } else {
+            Setup::Existing
+        };
+        Self::start_with(source, config, member, setup, None)
+    }
+
+    /// The first manifest publishes membership and retention together.
+    /// Reopening checks the supplied policy before changing any durable state.
+    pub fn start_deployment(
+        source: StoreSource,
+        config: StoreConfig,
+        member: ClusterConfig,
+        mode: crate::DirectoryMode,
+        archive: Option<u64>,
+    ) -> Result<Self, Error> {
+        let setup = match mode {
+            crate::DirectoryMode::CreateOnly => Setup::Create(archive),
+            crate::DirectoryMode::ExistingOnly => Setup::Require(archive),
+        };
+        Self::start_with(source, config, member, setup, None)
     }
 
     /// Offline content repair. Requires the original readable voter manifest
@@ -111,7 +138,7 @@ impl ClusterStore {
             StoreSource::Shared(Arc::new(media)),
             config,
             member,
-            false,
+            Setup::Existing,
             Some(&donor.storage.blobs),
         )
     }
@@ -119,7 +146,7 @@ impl ClusterStore {
         source: StoreSource,
         config: StoreConfig,
         member: ClusterConfig,
-        create: bool,
+        setup: Setup,
         donor: Option<&crate::BlobStore>,
     ) -> Result<Self, Error> {
         if config.home != member.genesis.home {
@@ -133,10 +160,11 @@ impl ClusterStore {
             open_wal,
             pages,
         } = Store::recovered(source, &config, |media, mode| {
+            let create = matches!(setup, Setup::Create(_));
             if mode.is_some_and(|m| create != (m == crate::DirectoryMode::CreateOnly)) {
                 return Err(refused("voter directory mode"));
             }
-            let mut manifest = if create {
+            let mut manifest = if let Setup::Create(archive) = setup {
                 // A killed first atomic_replace can leave only its staging
                 // file. Never treat any published state as fresh membership.
                 match media.list("")?.as_slice() {
@@ -145,7 +173,11 @@ impl ClusterStore {
                     _ => return Err(Error::DirectoryOccupied),
                 }
                 let mut m = Manifest::fresh(config.home);
-                m.voter = Some(Box::new(VoterState::new(member)));
+                let mut state = VoterState::new(member);
+                if let Some(cap) = archive {
+                    state.enroll(cap)?;
+                }
+                m.voter = Some(Box::new(state));
                 m.epoch = member.genesis.epoch_floor;
                 media.atomic_replace(MANIFEST_NAME, &m.encode()?)?;
                 m
@@ -156,6 +188,11 @@ impl ClusterStore {
                 return Err(refused("voter identity or configuration mismatch"));
             }
             let local = manifest.voter.as_deref_mut().ok_or(Error::ForeignCommit)?;
+            if let Setup::Require(archive) = setup
+                && archive != local.archived.map(|_| local.archive_cap)
+            {
+                return Err(Error::ArchiveState);
+            }
             local.lease_epoch = local.lease_epoch.checked_add(1).ok_or(Error::Exhausted)?;
             let epochs = OpenEpoch::Voter {
                 term: manifest.epoch,

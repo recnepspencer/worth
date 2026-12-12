@@ -606,12 +606,16 @@ With retention enabled, export a base via `leader()?.storage().backup`
 using the deployment ID and a fresh attempt ID. The base carries the
 committed prefix digest. Save the receipt and `voter_tip(archive_id)`. Persist
 each successor from `archive_step`, verify independently and call
-`confirm_archive` on caught-up peers. Reconfirm after restart or election.
+`confirm_archive` on caught-up peers. Reconfirm after restart and on
+the newly elected leader before compaction.
 For a follower behind a compacted boundary, retain the archive base and
-ranges covering its last committed point. Let it observe the leader term,
-then call `confirm_archive` there with a receipt at or beyond the snapshot
-cut. Keep the chain that covers both the local prefix and that cut. An
-LSN alone cannot release the hold.
+ranges covering its last committed point and the snapshot. Call
+`confirm_archive` there with a receipt at or beyond the snapshot cut.
+If only two voters remain, do this before campaigning on the up-to-date
+member. The follower keeps the verified extension across the vote.
+A member still at zero can use a base at or before the snapshot. The
+snapshot from the elected leader must match the verified digest and term.
+An LSN alone cannot release the hold.
 Run `synchronize` on the leader and check the follower's committed and
 archived coordinates. A gap or mismatched digest blocks retirement.
 Rotate bases before exhausting the recovery limits. On pressure, drain
@@ -621,7 +625,9 @@ cluster. Checkpoints and replica seeds must fit the 32 MiB transfer bound.
 
 **Interrupted first start.** If the only artifact is the first manifest
 staging file, retry creation with the same configuration. Once a manifest
-exists, open the original directory in existing-only mode.
+exists, open the original directory in existing-only mode. Supply the
+same retention setting and byte limit. The first manifest records both
+membership and retention. A policy mismatch returns `ArchiveState`.
 
 **Damaged image or attachment.** Take the affected voter offline. At the
 Store maintenance boundary, use `ClusterStore::repair_from` on its own media

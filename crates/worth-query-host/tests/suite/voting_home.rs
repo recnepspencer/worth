@@ -296,6 +296,7 @@ fn fenced_dispatch_reconciles_one_stable_key_and_only_retries_closed_attempts() 
 
 mod authority;
 mod availability;
+mod outages;
 mod retention;
 mod slow_calls;
 

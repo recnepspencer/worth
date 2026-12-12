@@ -114,18 +114,9 @@ impl<P: WorthProgram> VotingHome<P> {
             release: backup::release(&program, cluster),
         };
         let member = ClusterConfig::new(genesis, local)?;
-        let mut store =
-            config
-                .relational()
-                .open_voter(source, member, mode == DirectoryMode::CreateOnly)?;
-        if let Some(cap) = archive
-            && mode == DirectoryMode::CreateOnly
-        {
-            store.enroll_archive(cap)?
-        }
-        if archive != store.archive_cap() {
-            return Err(Error::ArchiveState);
-        }
+        let store = config
+            .relational()
+            .open_deployment(source, member, mode, archive)?;
         let this = Arc::new(Running {
             voter: Arc::new(Voter::new(store, exchange)?),
             config,

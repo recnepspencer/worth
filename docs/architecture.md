@@ -74,7 +74,10 @@ recovery cut names the last open's accepted prefix.
 
 The Store voter kernel has a separate open on the same media abstraction.
 Provisioning requires empty media and a common genesis with three sorted
-member keys. A manifest binds one member, its term and vote, the committed
+member keys. The first manifest includes the requested retention policy.
+An interrupted setup leaves either vacant media or an enrolled voter.
+Reopening checks that policy before reserving the new lease.
+A manifest binds one member, its term and vote, the committed
 prefix, the installed image, any pending trim and the archive hold. Boot
 starts the voter as a follower. Recovery syncs and records the complete
 private suffix in the durable end before any replay can acknowledge it.
@@ -101,10 +104,14 @@ term. With an active archive hold, the owner must verify the external prefix
 again after a restart or leadership change before compaction can proceed.
 The voter checks that observation against the local committed log.
 A lagging follower can verify an external range from its exact committed
-prefix through a newer snapshot. The observation stays volatile until
-installation publishes the snapshot, commit and archive cut atomically.
-A verified range may continue beyond that cut. The follower checks both
-coordinates against the same chain. It retains the current image and the
+prefix through a newer snapshot. A vote changes the term while preserving
+the committed history. The follower keeps this verified extension across
+the vote and checks both coordinates again at installation. A voter still
+at the group origin has no committed entry to cover. It can start at the
+archive base, but the authenticated group's snapshot must still match a
+verified coordinate exactly. Restart discards the observation. Installation
+publishes the snapshot, commit and archive cut atomically. A verified range
+may continue beyond that cut. The follower retains the current image and the
 attachments of every surviving WAL entry, including the private suffix.
 The blob collector respects pinned readers, archive holds and staging leases.
 Recovery repeats an interrupted collection after reserving the manifest.

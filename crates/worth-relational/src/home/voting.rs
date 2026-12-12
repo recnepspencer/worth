@@ -27,6 +27,21 @@ impl HomeConfig {
     ) -> Result<ClusterStore, Error> {
         Ok(ClusterStore::start(source, self.store(), member, create)?)
     }
+    pub fn open_deployment(
+        &self,
+        source: StoreSource,
+        member: ClusterConfig,
+        mode: worth_store::DirectoryMode,
+        archive: Option<u64>,
+    ) -> Result<ClusterStore, Error> {
+        Ok(ClusterStore::start_deployment(
+            source,
+            self.store(),
+            member,
+            mode,
+            archive,
+        )?)
+    }
     fn deployment_clock(&self) -> Result<u64, Error> {
         u64::try_from(self.clock.wall()?.unix_micros()).map_err(|_| Error::HomeClosed)
     }
