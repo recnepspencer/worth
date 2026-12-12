@@ -32,7 +32,7 @@ fn inserts(session: &Session<Cad>, scope: worth_query_host::ScopeKey) -> bool {
 
 /// Whether `session` may read `row`, by trying.
 fn reads(session: &Session<Cad>, row: EntityRef<Part>) -> bool {
-    session.pin().and_then(|pin| pin.row(row)).is_ok()
+    session.pin().and_then(|pin| pin.view(row)).is_ok()
 }
 
 /// Whether `session` may fork its branch, by trying.

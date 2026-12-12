@@ -222,7 +222,7 @@ fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_stat
         before,
         "nothing of the refused commit published"
     );
-    assert_eq!(after.row(id).unwrap().width, 3);
+    assert_eq!(after.view(id).unwrap().width, 3);
     assert_eq!(after.produced::<Area, Panel>(id).unwrap(), Some(12));
 }
 
@@ -289,7 +289,7 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
     // The outputs read the sensitive cost, so each is sensitive itself.
     let viewer = principal(&home, "viewer", VIEWER);
     let seen = viewer.pin().unwrap();
-    assert_eq!(seen.row(id).unwrap().cost, Disclosed::Withheld);
+    assert_eq!(seen.view(id).unwrap().cost, Disclosed::Withheld);
     let withheld = seen.produced::<UnitPrice, Panel>(id).err().unwrap();
     assert!(
         matches!(

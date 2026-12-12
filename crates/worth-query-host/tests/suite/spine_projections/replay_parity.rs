@@ -22,7 +22,7 @@ fn reverting_a_commit_restores_its_projections_beside_later_edits() {
     })
     .unwrap();
     session.branches().revert_commit(moved).unwrap();
-    let fields = session.pin().unwrap().row(row).unwrap();
+    let fields = session.pin().unwrap().view(row).unwrap();
     assert_eq!((fields.a, fields.start, fields.end), (None, 10, 30));
     assert_eq!(stabbed(&session, 5), []);
     assert_eq!(stabbed(&session, 25), [row.id()]);
@@ -61,7 +61,7 @@ fn picking_a_commit_claims_the_key_and_moves_the_interval_it_completes() {
     })
     .unwrap();
     session.branches().cherry_pick(picked).unwrap();
-    let fields = session.pin().unwrap().row(row).unwrap();
+    let fields = session.pin().unwrap().view(row).unwrap();
     assert_eq!((fields.a, fields.b), (Some(1), Some(2)));
     assert_eq!(stabbed(&session, 5), [row.id()]);
     assert_eq!(stabbed(&session, 25), [row.id()]);

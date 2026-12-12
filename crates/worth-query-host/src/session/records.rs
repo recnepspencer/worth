@@ -32,7 +32,7 @@ impl<P> Session<P> {
     where
         P: Declares<R>,
     {
-        let home = self.volatile(R::NAME)?;
+        let home = self.volatile(R::ROW_NAME)?;
         let slots = record.into_slots()?;
         let key = home.key_of(&slots)?;
         self.admit_home(home, &key, Ability::Write)?;
@@ -46,7 +46,7 @@ impl<P> Session<P> {
     where
         P: Declares<R>,
     {
-        let home = self.volatile(R::NAME)?;
+        let home = self.volatile(R::ROW_NAME)?;
         self.admit_home(home, key, Ability::Write)?;
         (self.core.records()).observe(&program_space(home), &home.key_bytes(key)?, None)
     }
@@ -68,7 +68,7 @@ impl<P> Session<P> {
     where
         P: Declares<R>,
     {
-        let home = self.core.lowered.home(R::NAME)?;
+        let home = self.core.lowered.home(R::ROW_NAME)?;
         let bytes = home.key_bytes(key)?;
         self.admit_home(home, key, Ability::Read)?;
         let row = match home.scope {
@@ -106,7 +106,7 @@ impl<P> Session<P> {
     where
         P: Declares<E>,
     {
-        let home = self.volatile(E::NAME)?;
+        let home = self.volatile(E::ROW_NAME)?;
         self.admit_home(home, &[], Ability::Write)?;
         let fields = row.map(|row| home.encode(row.into_slots()?)).transpose()?;
         self.core
@@ -121,7 +121,7 @@ impl<P> Session<P> {
     where
         P: Declares<E>,
     {
-        let home = self.core.lowered.home(E::NAME)?;
+        let home = self.core.lowered.home(E::ROW_NAME)?;
         self.admit_home(home, &[], Ability::Read)?;
         let row = match home.scope {
             RowScope::Volatile => {

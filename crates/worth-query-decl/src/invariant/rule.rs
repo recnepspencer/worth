@@ -30,7 +30,7 @@ impl Violation {
         field: FieldRef<R, T, I>,
     ) -> Self {
         if let Some(decl) = R::FIELDS.get(field.index()) {
-            self.witnesses.push((R::NAME, decl.name()));
+            self.witnesses.push((R::ROW_NAME, decl.name()));
         }
         self
     }
@@ -117,7 +117,7 @@ impl RuleDecl {
     pub const fn of<I: WorthInvariant>() -> Self {
         Self {
             name: I::NAME,
-            entity: <I::Entity as crate::WorthRow>::NAME,
+            entity: <I::Entity as crate::WorthRow>::ROW_NAME,
             table: <I::Entity as WorthEntity>::ENTITY.table(),
             follows: follows::<I>,
             prepare: prepare::<I>,

@@ -48,7 +48,7 @@ fn readings(
             let reading = Reading::of(&key).rows(&rows);
             observed(home, || {
                 snapshot
-                    .produce::<PartCount>(reading, |reads| Ok(reads.row(*id)?.x as u64))
+                    .produce::<PartCount>(reading, |reads| Ok(reads.view(*id)?.x as u64))
                     .unwrap()
             })
         })
@@ -146,7 +146,7 @@ fn a_reading_that_reads_outside_its_footprint_refuses() {
     let snapshot = editor.pin().unwrap();
     let rows = [ids[0].id()];
     let other_row = snapshot.produce::<PartCount>(Reading::of(b"a").rows(&rows), |reads| {
-        Ok(reads.row(ids[1])?.x as u64)
+        Ok(reads.view(ids[1])?.x as u64)
     });
     assert!(
         matches!(

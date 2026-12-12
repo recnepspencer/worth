@@ -210,7 +210,7 @@ fn a_typed_write_past_the_stored_depth_is_refused_as_it_is_written() {
     }
     let pinned = session.pin().unwrap();
     assert_eq!(pinned.commit(), head, "the refused writes left the head");
-    assert_eq!(pinned.get(held).unwrap().outline, Outline(63));
+    assert_eq!(pinned.row(held).unwrap().outline, Outline(63));
 }
 
 #[test]
@@ -227,7 +227,7 @@ fn an_invariant_reading_a_payload_past_the_decode_budget_refuses_the_commit() {
     }
     let pinned = session.pin().unwrap();
     assert_eq!(pinned.commit(), head, "the refused commit left the head");
-    assert_eq!(pinned.get(held).unwrap().scrawl, Scrawl(63));
+    assert_eq!(pinned.row(held).unwrap().scrawl, Scrawl(63));
 }
 
 #[test]
@@ -252,7 +252,7 @@ fn a_manifest_of_many_digests_and_a_wide_integer_reopens_cleanly() {
             .expect("32768 digests are 32768 items, and limbs are bytes")
             .0
     };
-    let reopened = drawer_on(&disk).pin().unwrap().get(release).unwrap();
+    let reopened = drawer_on(&disk).pin().unwrap().row(release).unwrap();
     assert_eq!(reopened.digests, digests);
     assert_eq!(reopened.total, total);
 }

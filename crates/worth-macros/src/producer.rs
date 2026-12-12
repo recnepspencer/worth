@@ -79,7 +79,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     };
     let mut decl = quote! {
         ::worth_query_decl::ProducerDecl::new::<#output>(#name, #version, ::worth_query_decl::Evaluation::#evaluation)
-            .reads(&[#(<#reads as ::worth_query_decl::WorthRow>::NAME),*])
+            .reads(&[#(<#reads as ::worth_query_decl::WorthRow>::ROW_NAME),*])
     };
     if let Some(entry) = attrs.take("memo")? {
         let fields = entry.names()?;

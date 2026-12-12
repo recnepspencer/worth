@@ -142,7 +142,7 @@ impl<'a, E: WorthEntity> Row<'a, E> {
         match self.row.deleted {
             false => Ok(()),
             true => Err(Error::invalid(
-                E::NAME,
+                E::ROW_NAME,
                 "the movement deleted this row, which holds no value after it; ask `exists()` and read how it stood with `before()`",
             )),
         }
@@ -155,7 +155,7 @@ impl<'a, E: WorthEntity> Row<'a, E> {
     pub fn before(&self) -> Result<Option<Row<'a, E>>, Error> {
         match &self.row.prior {
             Prior::Unread => Err(Error::invalid(
-                E::NAME,
+                E::ROW_NAME,
                 "only a `WorthGate` reads a row as it stood before the movement; an invariant decides the rows a movement leaves",
             )),
             Prior::Unchanged => Ok(Some(Row {
@@ -177,7 +177,7 @@ impl<'a, E: WorthEntity> Row<'a, E> {
     ) -> Result<ScopeRows<'a, N>, Error> {
         let at = (self.follows.iter()).position(|follow| {
             follow.decl() == path
-                && path.neighbor() == N::NAME
+                && path.neighbor() == N::ROW_NAME
                 && path.neighbor_table() == N::ENTITY.table()
         });
         let rows = at.and_then(|at| self.row.neighbors.get(at)).ok_or_else(|| {
@@ -185,7 +185,7 @@ impl<'a, E: WorthEntity> Row<'a, E> {
                 .map(|hop| format!("`{}` {:?}", hop.relation(), hop.direction()))
                 .collect();
             Error::invalid(
-                E::NAME,
+                E::ROW_NAME,
                 format!("a rule reads relation {} without following it; list the path in `WorthInvariant::FOLLOWS`", hops.join(", then ")),
             )
         })?;
@@ -229,13 +229,13 @@ impl<'a, E: WorthEntity> ScopeRows<'a, E> {
             if !after || before.is_some_and(|before| before.entity != row.entity || !arity(before))
             {
                 return Err(mismatch(
-                    E::NAME,
+                    E::ROW_NAME,
                     "row arity differs from the entity's field count",
                 ));
             }
             if row.neighbors.len() != follows.len() {
                 return Err(mismatch(
-                    E::NAME,
+                    E::ROW_NAME,
                     "a row carries one list of reached rows per followed path",
                 ));
             }

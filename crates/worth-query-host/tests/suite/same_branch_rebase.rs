@@ -57,7 +57,7 @@ fn disjoint_writes_racing_for_one_head_both_land_on_the_first_attempt() {
     let pinned = first.pin().unwrap();
     assert_eq!(pinned.commit(), committed.commit().unwrap());
     assert_eq!(
-        (pinned.row(left).unwrap().x, pinned.row(right).unwrap().x),
+        (pinned.view(left).unwrap().x, pinned.view(right).unwrap().x),
         (5, 7)
     );
 }
@@ -81,7 +81,7 @@ fn a_write_racing_another_on_the_same_row_runs_again_on_the_new_head() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(committed.attempts(), 2);
-    let row = first.pin().unwrap().row(left).unwrap();
+    let row = first.pin().unwrap().view(left).unwrap();
     assert_eq!((row.x, row.y), (7, 5), "the rerun wrote over the new head");
 }
 

@@ -89,7 +89,7 @@ fn moving_a_task_requires_both_write_grants_and_never_distinguishes_hidden_from_
     let pin = destination.pin().unwrap();
     assert!(pin.partition::<Task>(SCOPE).unwrap().is_empty());
     assert_eq!(pin.partition::<Task>(DEST).unwrap().len(), 1);
-    assert_eq!(pin.row(row).unwrap().title.as_str(), "inventory");
+    assert_eq!(pin.view(row).unwrap().title.as_str(), "inventory");
 }
 
 const SAME_CLUSTER: ScopeKey = ScopeKey::new(u64::MAX - 64);

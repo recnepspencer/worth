@@ -60,7 +60,7 @@ fn round_trip(destination: ScopeKey, replace: bool) -> Vec<usize> {
     let observe = || {
         let pin = editor.pin().unwrap();
         assert!(pin.exists(member).unwrap());
-        let read = pin.row(member).unwrap();
+        let read = pin.view(member).unwrap();
         assert_eq!((read.code, read.rank), (1, 7));
         let result = pin.query(MembersByCode { code: 1 }).unwrap();
         assert!(result.rows().iter().all(|found| found.entity() == id));

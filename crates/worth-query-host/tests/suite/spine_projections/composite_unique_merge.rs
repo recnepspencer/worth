@@ -16,7 +16,7 @@ fn two_branches_completing_one_optional_key_merge_into_a_claimed_key() {
     let (conflicts, merged) = merge(&session, feature);
     assert_eq!(conflicts, []);
     merged.unwrap();
-    let landed = session.pin().unwrap().row(row).unwrap();
+    let landed = session.pin().unwrap().view(row).unwrap();
     assert_eq!((landed.a, landed.b), (Some(1), Some(2)));
     let duplicate = || Slot {
         a: Some(1),
@@ -58,8 +58,8 @@ fn a_merge_completing_a_key_another_row_holds_is_refused() {
     assert_eq!(conflicts, [ConflictKind::Law]);
     assert!(merged.is_err());
     let kept = session.pin().unwrap();
-    assert_eq!(kept.row(first).unwrap().a, None);
-    assert_eq!(kept.row(second).unwrap().b, None);
+    assert_eq!(kept.view(first).unwrap().a, None);
+    assert_eq!(kept.view(second).unwrap().b, None);
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn two_rows_exchanging_their_keys_in_one_commit_land() {
     .unwrap();
     let pinned = session.pin().unwrap();
     let key = |row: worth_query_decl::EntityRef<Slot>| {
-        let row = pinned.row(row).unwrap();
+        let row = pinned.view(row).unwrap();
         (row.a, row.b)
     };
     assert_eq!(

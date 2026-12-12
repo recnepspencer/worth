@@ -62,7 +62,7 @@ fn a_revocation_landing_mid_attempt_refuses_the_approval_with_nothing_written() 
             "{run:?}: {refused:?}"
         );
         assert!(
-            !approver.pin().unwrap().row(po).unwrap().approved,
+            !approver.pin().unwrap().view(po).unwrap().approved,
             "{run:?}"
         );
         assert_eq!(attempts, 2, "{run:?}: the revocation reran the attempt");
@@ -92,7 +92,7 @@ fn an_approval_whose_grant_lapses_before_the_commit_seals_is_refused_with_nothin
         w.set(po, PurchaseOrder::APPROVED, true)
     });
     assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
-    assert!(!approver.pin().unwrap().row(po).unwrap().approved);
+    assert!(!approver.pin().unwrap().view(po).unwrap().approved);
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn a_subject_the_approver_may_not_see_refuses_as_an_absent_one() {
         format!("{refused:?}").replace(&format!("{:?}", subject.id()), "SUBJECT")
     };
     assert_eq!(approve(hidden), approve(absent));
-    assert!(!approver.pin().unwrap().row(po).unwrap().approved);
+    assert!(!approver.pin().unwrap().view(po).unwrap().approved);
 }
 
 fn every_second() -> Temporal {

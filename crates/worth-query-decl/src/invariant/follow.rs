@@ -62,7 +62,7 @@ impl FollowHop {
         Self {
             relation,
             direction,
-            neighbor: N::NAME,
+            neighbor: N::ROW_NAME,
             neighbor_table: N::ENTITY.table(),
         }
     }

@@ -42,7 +42,7 @@ fn a_restored_row_reclaims_a_key_another_row_gives_up_in_the_same_merge() {
         .unwrap();
     let pinned = session.pin().unwrap();
     let key = |row: worth_query_decl::EntityRef<Slot>| {
-        let row = pinned.row(row).unwrap();
+        let row = pinned.view(row).unwrap();
         (row.a, row.b)
     };
     assert_eq!(key(first), (Some(1), Some(1)));

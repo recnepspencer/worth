@@ -255,7 +255,7 @@ fn computed_indexes_refuse_fields_and_ties_their_kind_cannot_read() {
         },
     )];
     assert!(refused(FIELDS, RAW_BLOB).contains("give it an extractor"));
-    assert_eq!(<File as WorthRow>::NAME, FIELDS.name());
+    assert_eq!(<File as WorthRow>::ROW_NAME, FIELDS.name());
 }
 
 const fn postings<X: WorthExtractor>(name: &'static str, field: u16) -> IndexDecl {

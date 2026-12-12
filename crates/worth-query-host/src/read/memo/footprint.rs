@@ -94,29 +94,38 @@ impl<P> Confined<'_, P> {
         }
     }
 
-    /// Row `id` in full, as [`PinnedSnapshot::get`] reads it.
-    pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
+    /// Optional full row, as in [`PinnedSnapshot::get`].
+    pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
         P: Declares<E>,
     {
-        self.admit(E::NAME, Some(id.id()))?;
+        self.admit(E::ROW_NAME, Some(id.id()))?;
         self.snapshot.get(id)
     }
 
-    /// Row `id` through its view, as [`PinnedSnapshot::row`] reads it.
-    pub fn row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
+    /// Required full row, as in [`PinnedSnapshot::row`].
+    pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
     where
         P: Declares<E>,
     {
-        self.admit(E::NAME, Some(id.id()))?;
+        self.admit(E::ROW_NAME, Some(id.id()))?;
         self.snapshot.row(id)
+    }
+
+    /// Disclosed view, as in [`PinnedSnapshot::view`].
+    pub fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
+    where
+        P: Declares<E>,
+    {
+        self.admit(E::ROW_NAME, Some(id.id()))?;
+        self.snapshot.view(id)
     }
 
     pub fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
     where
         P: Declares<E>,
     {
-        self.admit(E::NAME, Some(id.id()))?;
+        self.admit(E::ROW_NAME, Some(id.id()))?;
         self.snapshot.exists(id)
     }
 
@@ -125,12 +134,12 @@ impl<P> Confined<'_, P> {
     pub fn project_many<M: WorthProjection>(
         &self,
         refs: &[EntityRef<M::Of>],
-    ) -> Result<Vec<M>, Error>
+    ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
     where
         P: Declares<M::Of>,
     {
         for id in refs {
-            self.admit(M::Of::NAME, Some(id.id()))?;
+            self.admit(M::Of::ROW_NAME, Some(id.id()))?;
         }
         self.snapshot.project_many::<M>(refs)
     }
@@ -138,9 +147,9 @@ impl<P> Confined<'_, P> {
     /// Adjacency requires the declared relation and both endpoint tables.
     /// The memo versions already partition reads by relation epoch.
     fn admit_relation<R: WorthRelation>(&self) -> Result<(), Error> {
-        self.admit(R::NAME, None)?;
-        self.admit(R::From::NAME, None)?;
-        self.admit(R::To::NAME, None)
+        self.admit(R::ROW_NAME, None)?;
+        self.admit(R::From::ROW_NAME, None)?;
+        self.admit(R::To::ROW_NAME, None)
     }
 
     pub fn neighbors_many<R, M>(
@@ -192,11 +201,11 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<E>,
     {
-        self.admit_row(E::NAME, Some(id.id()))?;
+        self.admit_row(E::ROW_NAME, Some(id.id()))?;
         if (self.fields).is_some_and(|fields| !fields.contains(&field.id())) {
             return Err(Error::OutsideFootprint {
                 reading: self.reading,
-                row: E::NAME,
+                row: E::ROW_NAME,
             });
         }
         let slot = self.snapshot.disclosed_field(id, field.index())?;

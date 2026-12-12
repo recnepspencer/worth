@@ -85,7 +85,9 @@ that owner; a second implementation is a review blocker. Paths are under
 | Batch disclosure | `worth-relational/src/view/fields.rs::ReadView::fields_many` | One disclosure context for distinct visible rows and requested aspects. |
 | Required index | `worth-query-decl/src/program/uses.rs::check_query` | Check `require_index` against required leading bounds and open keys. |
 | Query plan | `worth-query-host/src/query/matcher.rs::Matcher::candidates` | Report the ordered index used or the disclosed scan. |
-| Batch projection | `worth-query-host/src/read/fields.rs::PinnedSnapshot::project_many` | Decode each visible entity once through its typed projection. |
+| Row and field names | `worth-query-decl/src/row/mod.rs::WorthRow` | `ROW_NAME` identifies the persisted row type. The derive generates `NAME` for a field called `name`. |
+| Single-row reads | `worth-query-host/src/read/access.rs::PinnedSnapshot`, `worth-query-host/src/write/reads.rs::Draft` | `row` requires a full row and `get` returns an optional full row. Snapshots require `AllOpen` for both and offer `view` for disclosed fields. |
+| Batch projection | `worth-query-host/src/read/fields.rs::PinnedSnapshot::project_many` | Return one `(EntityRef<M::Of>, M)` per distinct visible ID in order. Omit hidden and missing rows. |
 | Batch adjacency | `worth-query-host/src/read/graph.rs::NeighborBatch` | Attribute visible neighbors to each source and share target projections in either direction. |
 | Disclosed selection | `worth-relational/src/view/query.rs::Select` | Filter, order, page and aggregate after disclosure. |
 | Aspect rows | `worth-relational/src/view/query.rs::ReadView::aspect_rows` | The rows of one aspect, scanning only its table. |

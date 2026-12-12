@@ -125,7 +125,7 @@ fn a_class_owner_moves_all_children_and_keeps_their_formula_dependencies() {
     assert_eq!(after.partition::<Account>(SOUTH).unwrap().len(), 1);
     assert_eq!(after.partition::<SubAccount>(SOUTH).unwrap().len(), 5);
     for child in children {
-        let row = after.row(child).unwrap();
+        let row = after.view(child).unwrap();
         assert_eq!(row.parent, opened.account);
         assert_eq!(row.interest, decimal("70.00"));
     }
