@@ -50,6 +50,7 @@ pub struct Schema(Arc<Catalog>);
 
 #[derive(Default)]
 struct Catalog {
+    program_name: Option<&'static str>,
     tables: BTreeSet<TableId>,
     aspects: BTreeMap<SchemaAspectId, AspectDecl>,
     relations: BTreeMap<u32, RelationDecl>,
@@ -69,8 +70,7 @@ struct Catalog {
     transition: Option<Ability>,
     /// The table the program's principals are minted in, when declared.
     principal: Option<TableId>,
-    /// The digest of `invariants`, `unique`, `one_of` and the isolated
-    /// aspects, set by `build`.
+    /// Digest of invariants, unique, one_of and isolated aspects, set by `build`.
     rules: Option<InvariantSetDigest>,
 }
 
@@ -81,6 +81,10 @@ pub struct SchemaBuilder(Catalog);
 impl Schema {
     pub fn builder() -> SchemaBuilder {
         SchemaBuilder::default()
+    }
+
+    pub(crate) fn program_name(&self) -> Option<&'static str> {
+        self.0.program_name
     }
 
     pub(crate) fn aspect(&self, id: SchemaAspectId) -> Result<&AspectDecl, Error> {
@@ -181,6 +185,12 @@ impl Schema {
 }
 
 impl SchemaBuilder {
+    /// Bind the host's checked program name. Direct schemas default to unnamed.
+    pub fn program_name(mut self, name: &'static str) -> Self {
+        self.0.program_name = Some(name);
+        self
+    }
+
     pub fn table(mut self, table: TableId) -> Self {
         self.0.tables.insert(table);
         self

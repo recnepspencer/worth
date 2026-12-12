@@ -39,6 +39,7 @@ every_variant! {
     Error::Crashed => Error::Crashed,
     Error::Corrupt { .. } => Error::Corrupt { name: "wal/0".into(), offset: 7, reason: "crc" },
     Error::ForeignHome { .. } => Error::ForeignHome { expected: home(1), found: home(2) },
+    Error::DirectoryOccupied => Error::DirectoryOccupied,
     Error::SeedOverHistory => Error::SeedOverHistory,
     Error::InvalidConfig { .. } => Error::InvalidConfig { reason: "zero frames" },
     Error::BudgetExceeded { .. } => Error::BudgetExceeded {

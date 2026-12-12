@@ -18,7 +18,7 @@ use worth_authz::BranchOperation;
 use worth_id::BranchId;
 use worth_query_decl::{ActionDecl, ProgramDecl, WorthProgram};
 use worth_relational::{HolderCensus, Occurrence, OpenReport, Reader, Sharing, Tx, MAIN};
-use worth_store::{Media, MediaCounterSnapshot};
+use worth_store::{Media, MediaCounterSnapshot, StoreSource};
 use worth_value::Timestamp;
 
 pub(crate) use branch_records::{line_key, BranchName};
@@ -226,23 +226,23 @@ impl<P> Home<P> {
 }
 
 impl<P: WorthProgram> Home<P> {
-    /// Opens the home on `media` with the implementations `producers`
+    /// Opens the home on `source` with the implementations `producers`
     /// gives its declared producers.
     pub(crate) fn open_with(
-        media: Arc<dyn Media>,
+        source: StoreSource,
         config: HomeConfig,
         producers: &ProducerRegistry,
         schedules: ScheduleRegistry,
     ) -> Result<(Self, OpenReport), Error> {
         let program = P::declaration()?;
-        let (core, report) = Core::open(media, program, P::authorization(), config, producers)?;
+        let (core, report) = Core::open(source, program, P::authorization(), config, producers)?;
         Ok((Self::from_core(core, Arc::new(schedules))?, report))
     }
 }
 
 impl Core {
     fn open(
-        media: Arc<dyn Media>,
+        source: StoreSource,
         program: ProgramDecl,
         authorization: worth_query_decl::BranchAuthorization,
         config: HomeConfig,
@@ -256,11 +256,8 @@ impl Core {
             governed.policy().clone(),
             (config.transitions, &outputs),
         )?;
-        let (rel, report) = worth_relational::Home::open_shared(
-            media,
-            lowered.schema.clone(),
-            config.relational(),
-        )?;
+        let (rel, report) =
+            worth_relational::Home::open_from(source, lowered.schema.clone(), config.relational())?;
         Ok((
             Self::attach(rel, program, Arc::new(lowered), config)?,
             report,

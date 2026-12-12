@@ -63,10 +63,10 @@ pub use crc32c::crc32c;
 pub use durability::{Commit, Durability, DurablyCommitted, Lsn, PendingCommit};
 pub use error::{BudgetResource, Error, MediaOp};
 pub use media::{
-    AchievedDurability, FaultEffect, FaultPlan, FsMedia, Media, MediaCounterObserver,
-    MediaCounterSnapshot, RamDisk, RamMedia, SyncStrength,
+    AchievedDurability, DirectoryMode, FaultEffect, FaultPlan, FsMedia, Media,
+    MediaCounterObserver, MediaCounterSnapshot, RamDisk, RamMedia, SyncStrength,
 };
 pub use pages::{PageRef, PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES};
-pub use recovery::{RecoveredRecord, Recovery, RecoveryReport};
-pub use store::Store;
+pub use recovery::{RecoveredRecord, Recovery, RecoveryReader, RecoveryReport};
+pub use store::{Store, StoreSource};
 pub use wal::WalGroupCommitPolicy;

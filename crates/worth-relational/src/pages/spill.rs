@@ -41,7 +41,7 @@ impl<T: PageCodec> Spilled<T> {
             Self::Resident(value) => Ok(Arc::clone(value)),
             Self::Cold { pages, page } => {
                 pages.loaded();
-                let (body, links) = read_body(pages.store(), *page)?;
+                let (body, links) = read_body(pages, *page)?;
                 let wire = decode_admitted::<T::Wire>(&body, DecodeBudget::STORED)?;
                 let mut incoming = Incoming::new(pages, links);
                 let value = T::unwire(wire, &mut incoming)?;
@@ -67,7 +67,7 @@ impl<T: PageCodec> PageCodec for Spilled<T> {
                 match pages.remembered(key) {
                     Some(page) => page,
                     None => {
-                        let page = write_body(pages.store(), &body, &links)?;
+                        let page = write_body(pages.writer()?, &body, &links)?;
                         pages.persisted();
                         pages.remember(key, page);
                         page

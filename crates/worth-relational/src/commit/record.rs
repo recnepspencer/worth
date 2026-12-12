@@ -53,6 +53,9 @@ pub(crate) enum Move {
     Share(Sharing),
 }
 
+/// Program identity and positional layout, in that order on both durable paths.
+pub(crate) type DeclarationBinding = ([u8; 32], [u8; 32]);
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum RootDelta {
     /// A merge's source branch selects the private review range to retire.
@@ -84,7 +87,7 @@ pub(crate) enum RootDelta {
     },
     Incarnation {
         number: u64,
-        declarations: [u8; 32],
+        declarations: DeclarationBinding,
     },
 }
 
@@ -249,7 +252,8 @@ impl WorthBinaryValue for LoggedDelta {
 }
 
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 10)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 11)
+        .field("declarations", DeclarationBinding::FINGERPRINT)
         .field("commit", CommitRecord::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
 

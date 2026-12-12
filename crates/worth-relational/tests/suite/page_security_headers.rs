@@ -67,3 +67,21 @@ fn a_page_ending_inside_its_header_is_refused_as_corrupt() {
         );
     }
 }
+
+#[test]
+fn a_layout_only_checkpoint_is_refused_by_fingerprint() {
+    const LAYOUT_V7: u64 = 727_449_033_177_860_264;
+    let result = reopened_with(|bytes| {
+        // Inline tag and security header, then the manifest fingerprint.
+        assert_eq!(bytes[0], 0);
+        bytes[8..16].copy_from_slice(&LAYOUT_V7.to_le_bytes());
+        bytes.drain(16..48); // v7 had no program digest.
+    });
+    assert!(matches!(
+        result,
+        Err(Error::Value(worth_value::Error::FingerprintMismatch {
+            found: LAYOUT_V7,
+            ..
+        }))
+    ));
+}

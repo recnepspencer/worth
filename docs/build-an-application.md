@@ -433,6 +433,41 @@ learns nothing about grants or groups it may not see.
   functions (`.produce::<W, E>(..)`) and schedule handlers
   (`.on_schedule::<A>(..)`) before `.open()`.
 
+For separate **New** and **Open** commands, pass the path directly to
+the builder. A drive application can enroll its owner on creation and look
+up that same principal on reopen.
+
+```rust
+use worth_query_host::{DirectoryMode, Home, PrincipalStatus};
+
+let (drive, _) = Home::<Drive>::directory(&path, DirectoryMode::CreateOnly, config.clone()).open()?;
+let owner = drive.governance().register_principal(b"owner")?;
+drop(drive);
+
+let (drive, _) = Home::<Drive>::directory(&path, DirectoryMode::ExistingOnly, config).open()?;
+let (found, status) = drive.governance().find_principal(b"owner")?;
+assert_eq!((found, status), (owner, PrincipalStatus::Active));
+```
+
+`CreateOnly` accepts a missing or empty directory. A competing creator
+cannot reopen the winner's home, even after it closes. `ExistingOnly`
+requires an existing lock file, a matching `HomeId` and a checkpoint
+root or journal record. It leaves missing paths and empty media untouched.
+Both use the ordinary writer lock and accept the same producer and schedule
+registrations. Under that lock, recovery loads the checkpoint manifest
+and replays the journal suffix before changing any stored bytes. A foreign
+Home or incompatible image refused during admission keeps its epoch and
+all its artifacts. A successful reopen runs normal recovery and advances
+the epoch. Enrollment is a separate governance write while the creator holds
+the lock. If interrupted, opening an existing home never retries enrollment.
+Alongside `HomeId`, recovery requires the same declared program name,
+ordered index slots and derived output ordinals. A different name returns
+`REL_SCHEMA` with `incompatible program name`, even with identical layouts.
+A direct relational schema without a name is a distinct installation.
+Compatible releases may change the program version. Memo reuse and rule
+rollout still apply their own checks. Deployment remains responsible for
+the code behind extractors and producers.
+
 **Configuration.** `HomeConfig::desktop_default` and `server_default` choose
 production clocks and budgets. Builder methods tune the config further:
 `workers`, `storage_budget`, `execution_budget`, `live_capacity`, `fresh_auth`, `memo_budget`,

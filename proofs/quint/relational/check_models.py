@@ -43,6 +43,7 @@ RUNS: list[tuple[pathlib.Path, str, bool]] = [
     (BINDING, "SkipWal", False),
     (BINDING, "SkipTop", False),
     (BINDING, "IgnoreIndex", False),
+    (BINDING, "IgnoreProgram", False),
     (BINDING, "IgnoreCount", False),
     (BINDING, "IgnoreOrder", False),
     (BINDING, "AllowUnbound", False),
@@ -64,6 +65,7 @@ RUNS: list[tuple[pathlib.Path, str, bool]] = [
 # (model file, module, witness scenario)
 WITNESSES: list[tuple[pathlib.Path, str, str]] = [
     (BINDING, "BindsDeclarations", "witnessWal"),
+    (BINDING, "BindsDeclarations", "witnessProgram"),
     (BINDING, "BindsDeclarations", "witnessSwap"),
     (BINDING, "BindsDeclarations", "witnessSuffix"),
     (GIT, "ScopeMove", "witnessClusterRekey"),

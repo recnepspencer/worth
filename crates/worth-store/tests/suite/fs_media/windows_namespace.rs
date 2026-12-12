@@ -44,6 +44,27 @@ fn a_dos_path_must_reopen_the_pinned_directory() {
 }
 
 #[test]
+fn unsupported_parent_leaves_missing_descendants_absent() {
+    use worth_store::{DirectoryMode, Store, StoreSource};
+
+    let base = scratch_dir("unsupported-parent").canonicalize().unwrap();
+    let parent = base.join("ambiguous.");
+    fs::create_dir(&parent).unwrap();
+    for first in [parent.join("missing"), base.join("new.")] {
+        let source = StoreSource::Directory(first.join("home"), DirectoryMode::CreateOnly);
+        assert!(matches!(
+            Store::open_from(source, crate::config(1)),
+            Err(Error::Media {
+                op: MediaOp::SyncNamespace,
+                kind: std::io::ErrorKind::Unsupported,
+                ..
+            })
+        ));
+        assert!(!first.try_exists().unwrap());
+    }
+}
+
+#[test]
 fn only_absent_entries_count_as_missing() {
     let dir = scratch_dir("missing-entry");
     let media = FsMedia::open(&dir).unwrap();

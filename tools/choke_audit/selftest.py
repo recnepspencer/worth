@@ -172,7 +172,7 @@ LIVE_PLANTS = {
     "store-raw-media-mutation": ("crates/worth-store/src/store.rs", 'fn bypass(s: &S) { let _ = s.inner.remove("x"); }'),
     "store-fuse-at-birth": ("crates/worth-store/src/store.rs", "fn bypass(m: M) { let _ = FusedMedia::new(m); }"),
     "store-subsystem-media-handles": ("crates/worth-store/src/blob/writer.rs",
-                                      "fn bypass() { let _ = BlobStore::open(a, b, c, d, e); }"),
+                                      "fn bypass() { let _ = BlobStore::scan(a, b, c, d, e); }"),
     "store-os-files": ("crates/worth-store/src/wal/segments.rs", 'fn bypass() { let _ = std::fs::remove_file("x"); }'),
     "store-os-file-writes": ("crates/worth-store/src/pages/node_store.rs", 'fn bypass(f: &mut F) { f.write_all(b"x"); }'),
     "media-devices": ("crates/worth-relational/src/lib.rs", "struct Shadow;\nimpl worth_store::Media for Shadow {}"),

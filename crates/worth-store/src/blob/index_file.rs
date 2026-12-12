@@ -26,10 +26,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::blob::frame::{scan_at, Scanned};
 use crate::blob::index::{BlobIndex, ObjectEntry};
+use crate::blob::recover::BlobRepair;
 use crate::blob::segment::{index_name, parse_file, segment_name, Frame, Location, SEGMENTS_DIR};
 use crate::blob::{BlobId, ChunkId, LeaseId};
 use crate::little_endian::{LeReader, LeWriter};
-use crate::media::{read_all, sync_full};
+use crate::media::read_all;
 use crate::{Error, Media};
 
 const MAGIC: &[u8; 8] = b"WRSTSIX1";
@@ -148,6 +149,7 @@ struct Recovered {
 pub(crate) fn load(
     media: &dyn Media,
     roll_bytes: u64,
+    repairs: &mut Vec<BlobRepair>,
 ) -> Result<(BlobIndex, BTreeSet<LeaseId>), Error> {
     let mut segments = BTreeSet::new();
     let mut indexed = BTreeSet::new();
@@ -159,7 +161,7 @@ pub(crate) fn load(
         };
     }
     for orphan in indexed.difference(&segments) {
-        media.remove(&index_name(*orphan))?;
+        repairs.push(BlobRepair::Remove(index_name(*orphan)));
     }
     let newest = segments.last().copied();
     let next = segments.iter().chain(&indexed).max().map_or(1, |id| id + 1);
@@ -167,7 +169,7 @@ pub(crate) fn load(
     let mut objects = Vec::new();
     for &segment in &segments {
         let is_newest = Some(segment) == newest;
-        let found = recover(media, &mut index, &mut objects, segment, is_newest)?;
+        let found = recover(media, &mut index, &mut objects, segment, is_newest, repairs)?;
         index.adopt(segment, found.len, found.tail, is_newest && found.valid);
     }
     let mut committed = BTreeSet::new();
@@ -188,6 +190,7 @@ fn recover(
     objects: &mut Vec<FoundObject>,
     segment: u64,
     is_newest: bool,
+    repairs: &mut Vec<BlobRepair>,
 ) -> Result<Recovered, Error> {
     let name = segment_name(segment);
     let len = media.stat(&name)?.unwrap_or(0);
@@ -254,11 +257,11 @@ fn recover(
     let valid = at > 0;
     let mut len = len;
     if is_newest && valid && at < len {
-        media.truncate(&name, at)?;
+        repairs.push(BlobRepair::Truncate(name.clone(), at));
         len = at;
     }
     if len > scanned_from {
-        sync_full(media, &name)?;
+        repairs.push(BlobRepair::Sync(name));
     }
     Ok(Recovered {
         len,

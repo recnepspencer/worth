@@ -1,4 +1,4 @@
-//! Opening a home: open the store, open its checkpoint's manifest page on
+//! Under the store lock, open the checkpoint manifest on
 //! cold tree roots, replay only the WAL records after it through the same
 //! apply the writer used, resume the authority clock from the latest
 //! reading the checkpoint or a replayed record carries, then move to a new
@@ -9,14 +9,14 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, AtomicU64};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 
-use worth_store::{Media, Store};
+use worth_store::{Media, PageRef, RecoveredRecord, RecoveryReader, Store, StoreSource};
 use worth_value::{decode_admitted, DecodeBudget};
 
 use super::checkpoint::load;
 use super::declarations::Declarations;
 use super::lanes::LaneSet;
 use super::{Home, HomeConfig, Shared, Writer};
-use crate::commit::{apply, DbRoot, LogPosition, LoggedDelta, RootDelta};
+use crate::commit::{apply, DbRoot, LogPosition, LoggedDelta, RootDelta, MAIN};
 use crate::lifecycle::{admit, OpenOp};
 use crate::pages::Pages;
 use crate::rows::RowSpace;
@@ -43,6 +43,76 @@ pub struct OpenReport {
     pub epoch: u32,
 }
 
+/// The accepted root and the facts needed to publish and report this open.
+struct Rebuilt {
+    root: DbRoot,
+    clock: i64,
+    last: u64,
+    from_checkpoint: bool,
+    checkpoint_loads: u64,
+    replayed: usize,
+    incarnation: u64,
+}
+
+/// One checkpoint load and one pass over the scanned suffix. All format
+/// and schema checks here run before the store reserves its next epoch.
+fn rebuild(
+    reader: RecoveryReader,
+    roots: &[PageRef],
+    records: &[RecoveredRecord],
+    schema: &Schema,
+    declarations: Declarations,
+    home: worth_id::HomeId,
+) -> Result<Rebuilt, Error> {
+    let pages = Pages::recovering(reader);
+    let checkpointed = load(&pages, home, roots, declarations)?;
+    let checkpoint_loads = pages.loads();
+    let from_checkpoint = checkpointed.is_some();
+    let (mut root, mut clock) = match checkpointed {
+        Some((root, clock)) => (root, clock),
+        None => (DbRoot::genesis(schema, home, &pages)?, i64::MIN),
+    };
+    // A checkpoint binds its plain suffix. Otherwise the first record
+    // must establish the binding before any mutation.
+    let mut bound = from_checkpoint;
+    for record in records {
+        let logged: LoggedDelta = decode_admitted(record.payload(), DecodeBudget::STORED)?;
+        if let RootDelta::Incarnation {
+            declarations: stored,
+            ..
+        } = &logged.delta
+        {
+            declarations.require(*stored)?;
+            bound = true;
+        } else if !bound {
+            return Err(Error::Corrupt("WAL mutation before declaration binding"));
+        }
+        clock = clock.max(logged.clock);
+        let at = LogPosition {
+            lsn: record.lsn().get(),
+            stamp: record.stamp(),
+        };
+        root = apply(&root, schema, &logged.delta, at, None)?;
+    }
+    // Every home needs MAIN, even when the checkpoint has no WAL suffix.
+    root.reference(MAIN)?;
+    let last = records.last().map_or(0, |record| record.lsn().get());
+    let incarnation = root
+        .incarnation
+        .get()
+        .checked_add(1)
+        .ok_or(Error::Corrupt("incarnation exhausted"))?;
+    Ok(Rebuilt {
+        root,
+        clock,
+        last,
+        from_checkpoint,
+        checkpoint_loads,
+        replayed: records.len(),
+        incarnation,
+    })
+}
+
 impl Home {
     pub fn open(
         media: impl Media + 'static,
@@ -57,42 +127,31 @@ impl Home {
         schema: Schema,
         config: HomeConfig,
     ) -> Result<(Self, OpenReport), Error> {
+        Self::open_from(StoreSource::Shared(media), schema, config)
+    }
+
+    /// The schema is admitted before the source acquires the writer lock.
+    pub fn open_from(
+        source: StoreSource,
+        schema: Schema,
+        config: HomeConfig,
+    ) -> Result<(Self, OpenReport), Error> {
         let declarations = Declarations::installed(&schema)?;
-        let (store, recovery) = Store::open_shared(media, config.store())?;
-        let pages = Pages::with_blobs(store.pages().clone(), store.blobs().clone());
-        let checkpointed = load(&store, &pages, config.home, recovery.roots(), declarations)?;
-        let checkpoint_loads = pages.loads();
-        let from_checkpoint = checkpointed.is_some();
-        let records = recovery.into_records();
-        let created = !from_checkpoint && records.is_empty();
-        let (mut root, mut clock) = match checkpointed {
-            Some((root, clock)) => (root, clock),
-            None => (DbRoot::genesis(&schema, config.home, &pages)?, i64::MIN),
-        };
-        // A checkpoint binds its plain suffix. Without one only an
-        // incarnation may precede the first mutation.
-        let mut bound = from_checkpoint;
-        for record in &records {
-            let logged: LoggedDelta = decode_admitted(record.payload(), DecodeBudget::STORED)?;
-            if let RootDelta::Incarnation {
-                declarations: stored,
-                ..
-            } = &logged.delta
-            {
-                declarations.require(*stored)?;
-                bound = true;
-            } else if !bound {
-                return Err(Error::Corrupt("WAL mutation before declaration binding"));
-            }
-            clock = clock.max(logged.clock);
-            let at = LogPosition {
-                lsn: record.lsn().get(),
-                stamp: record.stamp(),
-            };
-            root = apply(&root, &schema, &logged.delta, at, None)?;
-        }
-        let last = records.last().map_or(0, |record| record.lsn().get());
-        let incarnation = root.incarnation.get() + 1;
+        let (store, recovered) =
+            Store::open_admitted(source, config.store(), |reader, roots, records| {
+                rebuild(reader, roots, records, &schema, declarations, config.home)
+            })?;
+        let Rebuilt {
+            root,
+            clock,
+            last,
+            from_checkpoint,
+            checkpoint_loads,
+            replayed,
+            incarnation,
+        } = recovered;
+        let pages = root.pages.clone();
+        pages.activate(&store)?;
         let shared = Shared {
             declarations,
             schema,
@@ -129,17 +188,17 @@ impl Home {
             Ok::<_, Error>(Some((
                 RootDelta::Incarnation {
                     number: incarnation,
-                    declarations: declarations.0,
+                    declarations: declarations.binding,
                 },
                 None,
             )))
         })?
         .into_result()?;
         let report = OpenReport {
-            created,
+            created: !from_checkpoint && replayed == 0,
             from_checkpoint,
             checkpoint_loads,
-            replayed: records.len(),
+            replayed,
             incarnation,
             epoch: home.shared.store.epoch().get(),
         };
