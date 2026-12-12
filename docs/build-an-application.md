@@ -420,8 +420,11 @@ cannot reopen the winner's home, even after it closes. `ExistingOnly`
 requires an existing lock file, a matching `HomeId` and a checkpoint
 root or journal record. It leaves missing paths and empty media untouched.
 Both use the ordinary writer lock and accept the same producer and schedule
-registrations. A successful reopen runs normal recovery and advances the
-epoch. Enrollment is a separate governance write while the creator holds
+registrations. Under that lock, recovery loads the checkpoint manifest
+and replays the journal suffix before changing any stored bytes. A foreign
+Home or incompatible image refused during admission keeps its epoch and
+all its artifacts. A successful reopen runs normal recovery and advances
+the epoch. Enrollment is a separate governance write while the creator holds
 the lock. If interrupted, opening an existing home never retries enrollment.
 The physical identity check compares `HomeId` only. It does not verify that
 two programs using the same ID have matching declarations.

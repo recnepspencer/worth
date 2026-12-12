@@ -1,6 +1,8 @@
 //! A drive owner creates and enrolls once. Opening an existing drive must
 //! never turn absence or incompatible storage into a new drive.
 
+mod trace;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -48,7 +50,13 @@ fn refused(path: &Path, mode: DirectoryMode, id: HomeId, code: &str) {
     let before = image(path);
     let error = open(path, mode, id).err().expect("must refuse");
     assert_eq!(error.spec().code, code);
-    assert_eq!(before, image(path));
+    let after = image(path);
+    let changed: Vec<_> = before
+        .keys()
+        .chain(after.keys().filter(|k| !before.contains_key(*k)))
+        .filter(|file| before.get(*file) != after.get(*file))
+        .collect();
+    assert!(changed.is_empty(), "{code} changed {changed:?}");
 }
 
 #[test]
@@ -217,64 +225,139 @@ fn only_the_winning_creator_enrolls_and_a_fresh_process_reads_its_document() {
     });
 }
 
+fn claim(path: &Path) -> fs::File {
+    fs::create_dir(path).unwrap();
+    fs::File::create_new(path.join("lock")).unwrap()
+}
+
 #[test]
-fn explicit_open_trace_matches_the_store_model() {
-    const COMMITTED: &str = include_str!("../../../../proofs/quint/store/directory.itf.json");
-    in_directory("trace", |path| {
-        let mut held = None;
-        let mut states = Vec::new();
-        for op in [
-            "start", "existing", "create", "existing", "create", "close", "wrong", "create",
-            "existing", "close",
-        ] {
-            let before = image(path);
-            let answer = match op {
-                "start" => "start",
-                "close" => {
-                    drop(held.take());
-                    "closed"
-                }
-                _ => {
-                    let mode = if op == "create" {
-                        CreateOnly
-                    } else {
-                        ExistingOnly
-                    };
-                    let id = if op == "wrong" {
-                        HomeId::from_bytes([9; 16])
-                    } else {
-                        HOME
-                    };
-                    match open(path, mode, id) {
-                        Ok((home, report)) => {
-                            held = Some(home);
-                            if report.created {
-                                "created"
-                            } else {
-                                "opened"
-                            }
-                        }
-                        Err(_) => "refused",
-                    }
-                }
-            };
-            let changed = image(path) != before;
-            states.push(format!(
-                r#"    {{ "op": "{op}", "answer": "{answer}", "changed": {changed} }}"#
-            ));
+fn absence_precedes_contention_on_a_creators_bare_lock() {
+    in_directory("bare", |path| {
+        let file = claim(path);
+        refused(path, ExistingOnly, HOME, "STORE_NOT_FOUND");
+        file.try_lock().unwrap();
+        refused(path, ExistingOnly, HOME, "STORE_NOT_FOUND");
+        refused(path, CreateOnly, HOME, "STORE_DIRECTORY_OCCUPIED");
+    });
+}
+
+// The first checkpoint writes its manifest page last, after all its links.
+// Truncate the final byte without changing the valid, published page index.
+fn damage_checkpoint(path: &Path) -> Vec<u8> {
+    let (home, _) = open(path, ExistingOnly, HOME).unwrap();
+    home.checkpoint().unwrap();
+    drop(home);
+    let slots = path.join("pages/slots.dat");
+    let bytes = fs::read(&slots).unwrap();
+    fs::write(slots, &bytes[..bytes.len() - 1]).unwrap();
+    bytes
+}
+
+fn append_incompatible_record(path: &Path) -> Vec<u8> {
+    use worth_store::{Durability, Store, StoreConfig};
+    let (store, recovery) =
+        Store::open(FsMedia::open(path).unwrap(), StoreConfig::new(HOME)).unwrap();
+    assert!(!recovery.records().is_empty());
+    let wal = only_file(path, "wal", "");
+    let bytes = fs::read(wal).unwrap();
+    store
+        .commit(b"not a LoggedDelta", Durability::StrictFullSync, ())
+        .unwrap()
+        .durable()
+        .unwrap();
+    store.blobs().put(b"preserve this segment").unwrap();
+    bytes
+}
+
+fn only_file(path: &Path, dir: &str, suffix: &str) -> PathBuf {
+    let mut files = fs::read_dir(path.join(dir))
+        .unwrap()
+        .map(Result::unwrap)
+        .filter(|e| e.file_name().to_string_lossy().ends_with(suffix));
+    let file = files.next().unwrap().path();
+    assert!(files.next().is_none());
+    file
+}
+
+#[test]
+fn damaged_checkpoint_top_preserves_every_artifact_until_admitted() {
+    in_directory("top", |path| {
+        drop(open(path, CreateOnly, HOME).unwrap());
+        let slots = damage_checkpoint(path);
+        let stale = path.join("pages/index-unpublished");
+        fs::write(&stale, b"keep").unwrap();
+        refused(path, ExistingOnly, HOME, "STORE_CORRUPT");
+        fs::write(path.join("pages/slots.dat"), slots).unwrap();
+        let (_home, report) = open(path, ExistingOnly, HOME).unwrap();
+        assert!(report.from_checkpoint);
+        assert_eq!(report.epoch, 3);
+        assert!(!stale.exists());
+    });
+}
+
+#[test]
+fn incompatible_wal_payload_precedes_wal_blob_and_lease_repair() {
+    use std::io::Write;
+    in_directory("payload", |path| {
+        drop(open(path, CreateOnly, HOME).unwrap());
+        let valid = append_incompatible_record(path);
+        let wal = only_file(path, "wal", "");
+        let segment = only_file(path, "blobs/segments", ".seg");
+        let intact = fs::read(&segment).unwrap();
+        for file in [&wal, &segment] {
+            fs::OpenOptions::new()
+                .append(true)
+                .open(file)
+                .unwrap()
+                .write_all(b"torn")
+                .unwrap();
         }
-        let trace = format!("{{\n  \"#meta\": {{ \"format\": \"ITF\" }},\n  \"vars\": [\"op\", \"answer\", \"changed\"],\n  \"states\": [\n{}\n  ]\n}}\n", states.join(",\n"));
-        if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
-            fs::write(
-                concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/../../proofs/quint/store/directory.itf.json"
-                ),
-                trace,
-            )
+        let orphan = path.join("blobs/segments/00000000000000ff.idx");
+        let lease = path.join("blobs/leases/00000000000000ff");
+        fs::write(&orphan, b"unpublished").unwrap();
+        fs::create_dir_all(path.join("blobs/leases")).unwrap();
+        fs::write(&lease, b"torn").unwrap();
+        refused(path, ExistingOnly, HOME, "REL_VALUE");
+        fs::write(&wal, valid).unwrap();
+        let (_home, report) = open(path, ExistingOnly, HOME).unwrap();
+        assert_eq!(report.epoch, 3);
+        assert_eq!(report.replayed, 1);
+        assert_eq!(fs::read(segment).unwrap(), intact);
+        assert!(!orphan.exists() && !lease.exists());
+    });
+}
+
+#[test]
+fn a_decodable_delta_for_a_deleted_branch_refuses_before_reservation() {
+    use super::fixture::grant;
+    use worth_query_host::{Ability, GrantTarget};
+    use worth_store::{Durability, Store, StoreConfig};
+
+    in_directory("replay", |path| {
+        {
+            let (home, _) = open(path, CreateOnly, HOME).unwrap();
+            let owner = principal(&home, "editor", EDITOR);
+            let session = home.session(owner).unwrap();
+            let branch = session.branches().create("feature").unwrap();
+            grant(
+                &home,
+                ("delete", owner),
+                &[Ability::Delete],
+                GrantTarget::Branch(branch),
+            );
+            session.branches().delete("feature").unwrap();
+        }
+        // Repeat the real deletion in a new, checksummed WAL frame. Only
+        // applying the second delta can discover that the branch is gone.
+        let (store, recovery) =
+            Store::open(FsMedia::open(path).unwrap(), StoreConfig::new(HOME)).unwrap();
+        let deletion = recovery.records().last().unwrap();
+        store
+            .commit(deletion.payload(), Durability::StrictFullSync, ())
+            .unwrap()
+            .durable()
             .unwrap();
-        } else {
-            assert_eq!(trace, COMMITTED);
-        }
+        drop(store);
+        refused(path, ExistingOnly, HOME, "REL_UNKNOWN_BRANCH");
     });
 }

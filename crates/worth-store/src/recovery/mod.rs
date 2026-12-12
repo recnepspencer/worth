@@ -1,4 +1,4 @@
-//! Opening a store: reserve a recovery epoch, then repair the log.
+//! Inspect the image under lock, reserve an epoch after admission, then repair.
 //!
 //! The order is the point. Recovery finds the WAL's valid prefix, makes it
 //! durable, and then durably reserves the next recovery epoch together with
@@ -8,7 +8,10 @@
 //! second recovery finds the same prefix and reserves a fresh epoch again:
 //! no `(epoch, LSN)` stamp is ever issued for two different records.
 
+mod reader;
 mod scan;
+
+pub use reader::RecoveryReader;
 
 use worth_id::{usize_to_u64, HomeId, RecoveryEpoch, Stamp};
 
@@ -91,7 +94,6 @@ impl Recovery {
 pub(crate) struct Recovered {
     pub(crate) manifest: Manifest,
     pub(crate) tip: WalTip,
-    pub(crate) table: PageTable,
     pub(crate) recovery: Recovery,
 }
 
@@ -130,14 +132,31 @@ fn admitted_manifest(
     Ok(previous)
 }
 
-/// Locks the media and runs recovery. With a `floor`, the media must be
-/// empty, and the store it starts resumes strictly above the floor.
-pub(crate) fn recover(
+/// The valid prefix and proposed epoch, private until admission succeeds.
+pub(crate) struct PendingRecovery {
+    previous: Manifest,
+    scan: WalScan,
+    pub(crate) epoch: RecoveryEpoch,
+}
+
+impl PendingRecovery {
+    pub(crate) fn roots(&self) -> &[PageRef] {
+        &self.previous.roots
+    }
+
+    pub(crate) fn records(&self) -> &[RecoveredRecord] {
+        &self.scan.records
+    }
+}
+
+/// Lock the media and read the image without repairing it. With a `floor`,
+/// the media must be empty and the log resumes strictly above the floor.
+pub(crate) fn inspect(
     media: &dyn Media,
     home: HomeId,
     floor: Option<Stamp>,
     mode: Option<DirectoryMode>,
-) -> Result<Recovered, Error> {
+) -> Result<(PendingRecovery, PageTable), Error> {
     let previous = admitted_manifest(media, home, floor, mode)?;
     let scan = scan::scan(media, &previous)?;
     // An interrupted initialization may have reserved an epoch and
@@ -151,17 +170,35 @@ pub(crate) fn recover(
         });
     }
     let table = load_pages(media, &previous)?;
+    let epoch = RecoveryEpoch::new(previous.epoch).next()?;
+    Ok((
+        PendingRecovery {
+            previous,
+            scan,
+            epoch,
+        },
+        table,
+    ))
+}
+
+/// Make the accepted prefix durable before publishing its cut. Only the
+/// durable reservation permits repair, retirement and further appends.
+pub(crate) fn reserve(media: &dyn Media, pending: PendingRecovery) -> Result<Recovered, Error> {
+    let PendingRecovery {
+        previous,
+        scan,
+        epoch,
+    } = pending;
     if let Some(segment) = scan.chain.last() {
         sync_full(media, &segment.name())?;
     }
-    let epoch = RecoveryEpoch::new(previous.epoch).next()?;
     let manifest = Manifest {
         epoch: epoch.get(),
         recovery_cut: scan.last_lsn,
         ..previous
     };
     media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
-    let (tip, truncated_bytes) = repair_tail(media, home, &scan)?;
+    let (tip, truncated_bytes) = repair_tail(media, manifest.home, &scan)?;
     for &index in &scan.stale {
         media.remove(
             &Segment {
@@ -189,7 +226,6 @@ pub(crate) fn recover(
     Ok(Recovered {
         manifest,
         tip,
-        table,
         recovery,
     })
 }

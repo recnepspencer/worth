@@ -115,3 +115,6 @@ module IgnoresHome {
 module WritesOnRefusal {
   import DirectoryOpen(defect = "early").* from "./DirectoryOpen"
 }
+module StealsLock {
+  import DirectoryOpen(defect = "steal").* from "./DirectoryOpen"
+}

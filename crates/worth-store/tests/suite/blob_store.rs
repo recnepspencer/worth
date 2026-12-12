@@ -224,3 +224,43 @@ fn blobs_stored_since_the_last_checkpoint_survive_collection() {
     assert_eq!((report.objects_removed, report.chunks_removed), (1, 1));
     drop::<Store>(store);
 }
+
+#[test]
+fn admission_reads_verify_blob_chunks_without_quarantining_or_syncing() {
+    use std::sync::Arc;
+    use worth_store::{Media, RamMedia, StoreSource};
+
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1));
+    let good = put(store.blobs(), b"still readable");
+    let bytes = Seed::new(8).bytes(2048);
+    let damaged = put(store.blobs(), &bytes);
+    store.checkpoint(&[], store.last_lsn()).unwrap();
+    drop(store);
+    let (segment, at) = locate(&disk, &bytes);
+    assert!(disk.corrupt(&segment, at, b"rot"));
+    let media = Arc::new(RamMedia::new(&disk));
+    let observer = media.observer();
+    let result = Store::open_admitted(StoreSource::Shared(media), config(1), |reader, _, _| {
+        assert!(matches!(
+            Store::open(RamMedia::new(&disk), config(1)),
+            Err(Error::WriterLocked)
+        ));
+        assert_eq!(reader.read_blob(good)?, b"still readable");
+        reader.read_blob(damaged)
+    });
+    assert!(matches!(result, Err(Error::ChunkCorrupt { .. })));
+    let ops = observer.snapshot();
+    assert_eq!(
+        (ops.write_bytes, ops.syncs(), ops.removals, ops.truncations),
+        (0, 0, 0, 0)
+    );
+
+    let (store, _) = open_ram(&disk, config(1));
+    assert_eq!(store.epoch().get(), 2);
+    assert!(matches!(
+        store.blobs().read_all(damaged),
+        Err(Error::ChunkCorrupt { .. })
+    ));
+    assert_eq!(store.blobs().inventory().unwrap().quarantined, 1);
+}

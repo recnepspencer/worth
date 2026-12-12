@@ -7,11 +7,11 @@ Usage: python3 proofs/quint/store/check_models.py [--jobs N]
 Each model as built is simulated (`quint run`) and then verified by Apalache
 up to its step bound; each mutant must be refuted (Apalache finds the
 invariant violated) within the same bound. The bound covers every
-counterexample the mutants need (the longest, a reused epoch, takes 9 steps;
+counterexample the mutants need (a second creation takes 11 steps, a reused epoch takes 9;
 the blob mutants take at most 6). Each model's witness scenario must be
 reached on the unmutated model by simulation and by Apalache within the same
 bound, so no invariant holds vacuously. Then replay the ITF traces:
-`directory.itf.json` from worth-query-host (tests/suite/directory_open.rs)
+`directory.itf.json` from worth-query-host (tests/suite/directory_open/trace.rs)
 through `DirectoryOpenTrace`, and the worth-store traces: `recovery.itf.json`
 (tests/suite/formal_vectors.rs) through `DoubleCrashRecoveryTrace`, and
 `checkpoint.itf.json` and `blob_gc.itf.json` (tests/suite/quint_traces.rs)
@@ -33,17 +33,19 @@ sys.path.insert(0, str(HERE.parents[2] / "tools/quint"))
 import run_batch  # noqa: E402  (the shared Quint scheduler, beside run_quint.py)
 
 MODELS = HERE / "StoreModels.qnt"
+DIRECTORY = "11"  # two five-phase creates separated by a close
 RECOVERY, CHECKPOINT, BLOBS = "10", "10", "6"
 SAMPLES, STEPS = "5000", "14"
 
 # (module, invariant, must hold, Apalache step bound)
 RUNS: list[tuple[str, str, bool, str]] = [
-    ("OpensDirectory", "Safe", True, "4"),
-    ("IgnoresWriter", "Safe", False, "4"),
-    ("Recreates", "Safe", False, "4"),
-    ("OpensEmpty", "Safe", False, "4"),
-    ("IgnoresHome", "Safe", False, "4"),
-    ("WritesOnRefusal", "Safe", False, "4"),
+    ("OpensDirectory", "Safe", True, DIRECTORY),
+    ("IgnoresWriter", "Safe", False, DIRECTORY),
+    ("Recreates", "Safe", False, DIRECTORY),
+    ("OpensEmpty", "Safe", False, DIRECTORY),
+    ("IgnoresHome", "Safe", False, DIRECTORY),
+    ("WritesOnRefusal", "Safe", False, DIRECTORY),
+    ("StealsLock", "Safe", False, DIRECTORY),
     ("Recovers", "Safe", True, RECOVERY),
     ("ReusesTheEpoch", "StampsNeverReissued", False, RECOVERY),
     ("ReservesInMemory", "FramesWithinReservation", False, RECOVERY),
@@ -63,9 +65,11 @@ RUNS: list[tuple[str, str, bool, str]] = [
 
 # (module, witness scenario, Apalache step bound)
 WITNESSES: list[tuple[str, str, str]] = [
-    ("OpensDirectory", "witnessCompetition", "4"),
-    ("OpensDirectory", "witnessReopen", "4"),
-    ("OpensDirectory", "witnessInterrupted", "4"),
+    ("OpensDirectory", "witnessCompetition", DIRECTORY),
+    ("OpensDirectory", "witnessCreators", DIRECTORY),
+    ("OpensDirectory", "witnessReopen", DIRECTORY),
+    ("OpensDirectory", "witnessInterrupted", DIRECTORY),
+    ("OpensDirectory", "witnessUpper", DIRECTORY),
     ("Recovers", "witnessDoubleCrashReplay", RECOVERY),
     ("Checkpoints", "witnessPublishedAndRetired", CHECKPOINT),
     ("Collects", "witnessReaderAlone", BLOBS),

@@ -20,18 +20,37 @@ use crate::blob::{BlobStore, LEASES_DIR};
 use crate::media::{sync_full, Health};
 use crate::{Error, Media};
 
+/// Effects of the read-only scan, in durability order. No cleanup or
+/// sync is allowed until the caller accepts the entire recovery image.
+pub(crate) enum BlobRepair {
+    Remove(String),
+    Truncate(String, u64),
+    Sync(String),
+    SyncLeases,
+}
+
+impl BlobRepair {
+    pub(crate) fn apply(self, media: &dyn Media) -> Result<(), Error> {
+        match self {
+            Self::Remove(name) => media.remove(&name),
+            Self::Truncate(name, end) => media.truncate(&name, end),
+            Self::Sync(name) => sync_full(media, &name),
+            Self::SyncLeases => media.sync_namespace(LEASES_DIR),
+        }
+    }
+}
+
 impl BlobStore {
-    /// Opens the blob store over `media`, recovering the index and every
-    /// lease log and reaping leases older than `lease_ttl_epochs` recovery
-    /// epochs.
-    pub(crate) fn open(
+    /// Read the index and leases as they will stand after repair.
+    pub(crate) fn scan(
         media: Arc<dyn Media>,
         health: Health,
         epoch: u32,
         lease_ttl_epochs: u32,
         settings: BlobSettings,
-    ) -> Result<Self, Error> {
-        let (index, committed) = load(media.as_ref(), settings.segment_bytes)?;
+    ) -> Result<(Self, Vec<BlobRepair>), Error> {
+        let mut repairs = Vec::new();
+        let (index, committed) = load(media.as_ref(), settings.segment_bytes, &mut repairs)?;
         let mut leases = BTreeMap::new();
         for file in media.list(LEASES_DIR)? {
             let Some(lease) = parse_lease(&file) else {
@@ -43,25 +62,26 @@ impl BlobStore {
                 let expires = log.record.created_epoch.saturating_add(lease_ttl_epochs);
                 expires >= epoch && !committed.contains(&lease)
             }) else {
-                media.remove(&name)?;
+                repairs.push(BlobRepair::Remove(name));
                 continue;
             };
             if log.valid_len < log.log_len {
-                media.truncate(&name, log.valid_len)?;
+                repairs.push(BlobRepair::Truncate(name, log.valid_len));
             } else {
-                sync_full(media.as_ref(), &name)?;
+                repairs.push(BlobRepair::Sync(name));
             }
             leases.insert(lease, OpenLease::new(log.record, false, LeaseLog::Current));
         }
         if !leases.is_empty() {
-            media.sync_namespace(LEASES_DIR)?;
+            repairs.push(BlobRepair::SyncLeases);
         }
-        Ok(Self::assemble(
+        let blobs = Self::assemble(
             media,
             health,
             epoch,
             settings,
             BlobsState::new(leases, index),
-        ))
+        );
+        Ok((blobs, repairs))
     }
 }

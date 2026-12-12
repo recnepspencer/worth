@@ -102,7 +102,7 @@ where
     if let Some(page) = pages.remembered(key) {
         return Ok(page);
     }
-    let page = write_body(pages.store(), &body, &links)?;
+    let page = write_body(pages.writer()?, &body, &links)?;
     pages.persisted();
     pages.remember(key, page);
     Ok(page)
@@ -118,7 +118,7 @@ where
     V: PageCodec,
     S: PageCodec + Summary<K, V>,
 {
-    let (body, links) = read_body(pages.store(), page)?;
+    let (body, links) = read_body(pages, page)?;
     let wire: NodeWire<K::Wire, V::Wire, S::Wire> = decode_admitted(&body, DecodeBudget::STORED)?;
     let mut incoming = Incoming::new(pages, links);
     let node = match wire {

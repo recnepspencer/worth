@@ -195,7 +195,7 @@ impl fmt::Display for Error {
             Self::BlobMissing { blob } => write!(f, "blob {blob} is not stored"),
             Self::ChunkCorrupt { chunk } => write!(
                 f,
-                "chunk {chunk} no longer matches its content hash and was quarantined; restore the blob from its source"
+                "chunk {chunk} no longer matches its content hash. Restore the blob from its source"
             ),
             Self::LeaseMissing { lease } => write!(
                 f,

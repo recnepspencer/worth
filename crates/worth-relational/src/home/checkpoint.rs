@@ -182,8 +182,8 @@ struct Opened {
     pin: Arc<RootPin>,
 }
 
-fn open_manifest(store: &Store, pages: &Pages, top: PageRef) -> Result<Opened, Error> {
-    let (body, links) = read_body(store.pages(), top)?;
+fn open_manifest(pages: &Pages, top: PageRef) -> Result<Opened, Error> {
+    let (body, links) = read_body(pages, top)?;
     let mut manifest: Manifest = decode_admitted(&body, DecodeBudget::STORED)?;
     let mut incoming = Incoming::new(pages, links);
     let home_rows = RowSpace::from_tree(take_tree(manifest.home_rows.take(), &mut incoming)?);
@@ -198,14 +198,13 @@ fn open_manifest(store: &Store, pages: &Pages, top: PageRef) -> Result<Opened, E
         home_rows,
         graph,
         derived,
-        pin: Arc::new(store.pages().pin_root(top)?),
+        pin: Arc::new(pages.pin_root(top)?),
     })
 }
 
 /// The root a store's checkpoint holds with its authority clock's
 /// high-water mark, or `None` when it has none.
 pub(crate) fn load(
-    store: &Store,
     pages: &Pages,
     home: HomeId,
     roots: &[PageRef],
@@ -213,7 +212,7 @@ pub(crate) fn load(
     let Some(top) = roots.first() else {
         return Ok(None);
     };
-    let opened = open_manifest(store, pages, *top)?;
+    let opened = open_manifest(pages, *top)?;
     let clock = opened.manifest.authority_clock;
     let root = DbRoot {
         home,
@@ -253,9 +252,10 @@ pub(super) fn seed(
     super::blob_gc::seed_blobs(root, blobs, store.blobs())?;
     let (body, links) = flush(root, clock)?;
     let mut copied = BTreeMap::new();
+    let source = root.pages.writer()?;
     let links = links
         .into_iter()
-        .map(|link| transplant(root.pages.store(), store.pages(), link, &mut copied))
+        .map(|link| transplant(source, store.pages(), link, &mut copied))
         .collect::<Result<Vec<_>, Error>>()?;
     let top = write_body(store.pages(), &body, &links)?;
     store.checkpoint(&[top], store.last_lsn())?;
@@ -338,7 +338,7 @@ impl Home {
         let (body, links) = flush(base, self.now()?.unix_micros())?;
         let top = write_body(store.pages(), &body, &links)?;
         store.checkpoint(&[top], lsn)?;
-        let opened = open_manifest(store, &base.pages, top)?;
+        let opened = open_manifest(&base.pages, top)?;
         let rows_of = |head| Ok(opened.graph.get(head)?.snapshot.rows.clone());
         let derived = repointed(&base.derived, rows_of, &opened.derived)?;
         let cold = DbRoot {

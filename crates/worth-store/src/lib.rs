@@ -67,6 +67,6 @@ pub use media::{
     MediaCounterObserver, MediaCounterSnapshot, RamDisk, RamMedia, SyncStrength,
 };
 pub use pages::{PageRef, PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES};
-pub use recovery::{RecoveredRecord, Recovery, RecoveryReport};
+pub use recovery::{RecoveredRecord, Recovery, RecoveryReader, RecoveryReport};
 pub use store::{Store, StoreSource};
 pub use wal::WalGroupCommitPolicy;
