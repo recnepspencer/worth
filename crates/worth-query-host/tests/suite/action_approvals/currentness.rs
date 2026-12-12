@@ -3,8 +3,9 @@
 use std::time::Duration;
 
 use worth_query_host::{
-    Ability, Acted, ActionPlanDigest, ApprovalDiscard, CursorKey, EntityId, Error, Grant,
-    GrantTarget, Home, HomeConfig, RamDisk, RamMedia, RefusalKind, Rights, Run, Timestamp, MAIN,
+    Ability, Acted, ActionPlanDigest, ApprovalDiscard, CursorKey, EntityId, Error, GateReadiness,
+    Grant, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, RefusalKind, Rights, Run, Timestamp,
+    MAIN,
 };
 
 use super::super::fixture::{clock, grant, principal, HOME, SCOPE};
@@ -94,8 +95,33 @@ fn withheld_and_absent_subjects() -> (Review, [EntityId; 2], ActionPlanDigest) {
         .and_then(Acted::executed)
         .unwrap();
     let plan = r.author.preview_action(ids[0], INPUT).unwrap();
-    assert!(r.qa[0].preview_action(ids[0], INPUT).is_err());
     (r, ids, plan)
+}
+
+#[test]
+fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
+    let (r, ids, current) = withheld_and_absent_subjects();
+    let reader = &r.qa[0];
+    for id in ids {
+        assert!(matches!(reader.preview_action(id, INPUT), Err(Error::NotFound(row)) if row == id));
+        for digest in [current, r.plan] {
+            let result = reader.action_readiness_for(id, INPUT, digest).unwrap();
+            assert_eq!(result.verdict, GateReadiness::Unknown);
+            assert!(result.approvers.is_empty() && result.discarded.is_empty());
+        }
+    }
+    // The author sees the subject but lacks the approval ability.
+    for digest in [current, r.plan] {
+        let refused = r.author.approve_action(ids[0], INPUT, digest).unwrap_err();
+        assert_eq!(refused.kind(), RefusalKind::Approval);
+    }
+    assert_eq!(
+        r.author
+            .action_readiness_for(ids[0], INPUT, r.plan)
+            .unwrap_err()
+            .kind(),
+        RefusalKind::StalePlan
+    );
 }
 
 #[test]

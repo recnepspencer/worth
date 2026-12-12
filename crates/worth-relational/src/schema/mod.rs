@@ -24,7 +24,7 @@ use worth_id::{SchemaAspectId, TableId};
 pub(crate) use aspect::PartitionRule;
 pub use aspect::{AspectDecl, AspectMerge};
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
-pub(crate) use disclosure::CoDisclosure;
+pub(crate) use disclosure::{ActionSubject, CoDisclosure};
 pub use index::{ExtractInput, Extractor, IndexDecl};
 pub use invariant::{
     ChangedRow, FollowHop, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
