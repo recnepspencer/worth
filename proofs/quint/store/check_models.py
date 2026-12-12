@@ -148,10 +148,10 @@ def replica_rows() -> list[Row]:
         ("witness", "witnessRetry", "reached"),
         ("witness", "witnessConflict", "reached"),
     ]:
-        args = [mode, spec, model, prop, "--samples", "2000", "--steps", "10", "--verify", "8"]
-        table.append((mode, model, prop, args, result, "quint run 2000 x 10, Apalache 8 steps"))
-    args = ["witness", spec, model, "witnessReseed", "--samples", "5000", "--steps", "30"]
-    table.append(("witness", model, "witnessReseed", args, "reached", "quint run 5000 x 30"))
+        args = [mode, spec, model, prop, "--samples", "10000", "--steps", "30", "--verify", "8"]
+        table.append((mode, model, prop, args, result, "quint run 10000 x 30, Apalache 8 steps"))
+    args = ["witness", spec, model, "witnessReseed", "--samples", "10000", "--steps", "30", "--verify", "11"]
+    table.append(("witness", model, "witnessReseed", args, "reached", "quint run 10000 x 30, Apalache 11 steps"))
     for mutant in ['PublishPartial', 'InfiniteWindow', 'AckBeforeBlobSync', 'LocalIncarnationAppend', 'PublishPrepared', 'TrustDifferentRetry']:
         args = ["refute", spec, mutant, invariant, "--verify", "8"]
         table.append(("refute", mutant, invariant, args, "refuted", "Apalache 8 steps"))

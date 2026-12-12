@@ -6,7 +6,7 @@ use bank_program::{Account, Attachment, Bank, Customer, EntityRef, Operations, U
 use std::{
     error::Error as E,
     fs,
-    io::BufRead,
+    io::{BufRead, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -74,19 +74,20 @@ fn follower(dir: &Path, port: u16) -> T {
     )?;
     let registration = client.follow(&replica)?;
     let worker = std::thread::spawn(move || client.run_follower(([127, 0, 0, 1], port).into()));
-    println!("ready");
+    writeln!(std::io::stdout(), "ready")?;
     for line in std::io::stdin().lock().lines() {
         if line? == "quit" {
             break;
         }
         let status = replica.status()?;
-        println!(
+        writeln!(
+            std::io::stdout(),
             "{:?} installed={} applied={} reseed={:?}",
             registration.status(),
             status.durable.is_some(),
             status.applied.is_some(),
             status.reseed
-        );
+        )?;
     }
     registration.cancel()?;
     worker.join().map_err(|_| "follower worker failed")??;
@@ -195,7 +196,7 @@ fn source(dir: &Path, port: u16) -> T {
     let writer = home.session(author)?;
     let reader = home.session(clerk)?;
     let mut gesture = None;
-    println!("ready");
+    writeln!(std::io::stdout(), "ready")?;
     for line in std::io::stdin().lock().lines() {
         let line = line?;
         let mut args = line.split_whitespace();
@@ -204,7 +205,7 @@ fn source(dir: &Path, port: u16) -> T {
         match op {
             "quit" => break,
             "status" => {
-                println!("{:?}", registration.status());
+                writeln!(std::io::stdout(), "{:?}", registration.status())?;
                 continue;
             }
             "read" => {
@@ -217,7 +218,11 @@ fn source(dir: &Path, port: u16) -> T {
                 {
                     return Err("read mismatch".into());
                 }
-                println!("matched remote={}", source.released_rows() > before);
+                writeln!(
+                    std::io::stdout(),
+                    "matched remote={}",
+                    source.released_rows() > before
+                )?;
                 continue;
             }
             "checkpoint" => {
@@ -276,7 +281,7 @@ fn source(dir: &Path, port: u16) -> T {
             }
             _ => return Err("unknown command".into()),
         }
-        println!("ok");
+        writeln!(std::io::stdout(), "ok")?;
     }
     drop((gesture, writer, reader));
     registration.cancel()?;

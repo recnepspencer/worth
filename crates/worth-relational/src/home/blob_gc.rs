@@ -279,50 +279,68 @@ impl Home {
         let root = self.root()?;
         let snapshots = self.shared.pins.retained()?;
         let pending: Vec<_> = writer.shown.pending().cloned().collect();
-        self.checkpoint_locked(
-            writer,
-            None,
-            |cut| {
-                let mut reach = Reachability::trace(&root)?;
-                reach
-                    .tips
-                    .extend(snapshots.iter().filter_map(|pin| pin.commit));
-                let records = RowKey::cluster_range(Scope::Home, SystemCluster::Records.id());
-                // Pins are registered in snapshot order. Skip the current
-                // root and repeated registrations of the same record tree.
-                let mut previous = &root;
-                for pinned in snapshots.iter().filter_map(|pin| pin.records.as_ref()) {
-                    if Arc::ptr_eq(pinned, &root) || Arc::ptr_eq(pinned, previous) {
-                        continue;
+        let trace = |cut: &DbRoot| -> Result<Reachability, Error> {
+            let mut reach = Reachability::trace(&root)?;
+            reach
+                .tips
+                .extend(snapshots.iter().filter_map(|pin| pin.commit));
+            let records = RowKey::cluster_range(Scope::Home, SystemCluster::Records.id());
+            // Pins are registered in snapshot order. Skip the current
+            // root and repeated registrations of the same record tree.
+            let mut previous = &root;
+            for pinned in snapshots.iter().filter_map(|pin| pin.records.as_ref()) {
+                if Arc::ptr_eq(pinned, &root) || Arc::ptr_eq(pinned, previous) {
+                    continue;
+                }
+                let mut marked = Ok(());
+                pinned.home_rows.scan(&records, |_, row| {
+                    if marked.is_ok() {
+                        marked = reach.mark(row.cell());
                     }
-                    let mut marked = Ok(());
-                    pinned.home_rows.scan(&records, |_, row| {
-                        if marked.is_ok() {
-                            marked = reach.mark(row.cell());
-                        }
-                    })?;
-                    marked?;
-                    previous = pinned;
-                }
-                for staged in &pending {
-                    reach.staged(staged)?;
-                }
-                reach.walk(cut)?;
-                Ok(reach)
-            },
-            |_, mut reach, latest, suffix| {
-                pass.recheck(&self.shared.admission)?;
-                for (staged, _) in suffix {
-                    reach.staged(staged)?;
-                }
-                // Only the respliced graph includes the suffix's commits.
-                reach.walk(latest)?;
-                let ids: Vec<_> = reach.live.into_iter().collect();
-                let mut report = self.store().blobs().reclaim_within_budget(&ids, limits)?;
-                report.more_remaining |= more;
-                Ok(report)
-            },
-        )
+                })?;
+                marked?;
+                previous = pinned;
+            }
+            for staged in &pending {
+                reach.staged(staged)?;
+            }
+            reach.walk(cut)?;
+            Ok(reach)
+        };
+        let finish = |mut reach: Reachability,
+                      latest: &DbRoot,
+                      suffix: &[(Arc<Staged>, crate::commit::LogPosition)]|
+         -> Result<ReclaimReport, Error> {
+            pass.recheck(&self.shared.admission)?;
+            for (staged, _) in suffix {
+                reach.staged(staged)?;
+            }
+            // Only the respliced graph includes the suffix's commits.
+            reach.walk(latest)?;
+            let ids: Vec<_> = reach.live.into_iter().collect();
+            let mut report = self.store().blobs().reclaim_within_budget(&ids, limits)?;
+            report.more_remaining |= more;
+            Ok(report)
+        };
+        // A periodic sweep can reuse an unchanged recovery cut. Trace off
+        // the writer lane, then recheck under the same fence as deletion.
+        let cut = self.store().checkpoint_reader()?.checkpoint_lsn();
+        if cut == self.store().last_lsn().get() && !self.store().blobs().needs_checkpoint() {
+            let base = writer.root.clone();
+            drop(writer);
+            let reach = trace(&base)?;
+            let writer = self.writer()?;
+            if cut != self.store().last_lsn().get() {
+                return Ok(ReclaimReport {
+                    more_remaining: true,
+                    ..Default::default()
+                });
+            }
+            return finish(reach, &writer.root, &[]);
+        }
+        self.checkpoint_locked(writer, None, trace, |_, reach, latest, suffix| {
+            finish(reach, latest, suffix)
+        })
     }
 }
 

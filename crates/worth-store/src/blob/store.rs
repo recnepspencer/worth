@@ -237,6 +237,10 @@ impl BlobStore {
         self.inner.media.remove(&lease_name(lease))
     }
 
+    pub fn needs_checkpoint(&self) -> bool {
+        !self.inner.state_unchecked().young.is_empty()
+    }
+
     pub fn has_artifacts(&self) -> bool {
         let state = self.inner.state_unchecked();
         !state.leases.is_empty()

@@ -4,8 +4,7 @@ use super::pack::Pack;
 use crate::little_endian::{LeReader, LeWriter};
 use crate::{
     BackupArchive, BackupId, BlobCharges, BlobId, BlobReader, BlobStore, BlobWriter, DirectoryMode,
-    Error, Media, RecoveredRecord, RecoveryLimits, ReplicaPoint, Store,
-    VerifiedChain,
+    Error, Media, RecoveredRecord, RecoveryLimits, ReplicaPoint, Store, VerifiedChain,
 };
 use std::{io::Read, sync::Arc};
 use worth_id::{usize_to_u64, HomeId};
@@ -14,12 +13,11 @@ const PIECE: usize = 256 << 10;
 const ARCHIVE: u8 = 1;
 const OBJECT: u8 = 2;
 pub(super) const BASE: u8 = 3;
-const EXTEND: u8 = 4;
+pub(super) const EXTEND: u8 = 4;
 
-enum Contents {
+pub(super) enum Contents {
     Archive {
         media: Arc<Pack>,
-        names: std::vec::IntoIter<String>,
         current: Option<(String, u64)>,
     },
     Objects {
@@ -31,9 +29,9 @@ enum Contents {
 }
 
 pub struct ReplicaTransfer {
-    point: ReplicaPoint,
-    contents: Contents,
-    descriptor: Option<Vec<u8>>,
+    pub(super) point: ReplicaPoint,
+    pub(super) contents: Contents,
+    pub(super) descriptor: Option<Vec<u8>>,
 }
 impl ReplicaTransfer {
     // Each data piece is small. A single original WAL member may exceed
@@ -71,12 +69,11 @@ impl Store {
             .bytes(&receipt.id.to_bytes())
             .u32(point.epoch)
             .bytes(&point.digest);
-        let names = media.list("")?.into_iter();
+        drop(archive);
         Ok(ReplicaTransfer {
             point,
             contents: Contents::Archive {
                 media,
-                names,
                 current: None,
             },
             descriptor: Some(out.finish_with_crc()),
@@ -90,16 +87,17 @@ impl ReplicaTransfer {
         match &mut self.contents {
             Contents::Archive {
                 media,
-                names,
                 current,
             } => {
                 let mut room = PIECE;
                 out.u8(ARCHIVE);
                 while room > 160 {
-                    let Some((name, offset)) =
-                        current.take().or_else(|| names.next().map(|n| (n, 0)))
-                    else {
-                        break;
+                    let (name,offset)=match current.take(){
+                        Some(entry)=>entry,
+                        None=>match media.next_name()? {
+                            Some(name)=>(name,0),
+                            None=>break,
+                        }
                     };
                     let length = media.stat(&name)?.ok_or(Error::ArchiveDiverged)?;
                     let count = usize::try_from(length - offset)
@@ -115,7 +113,7 @@ impl ReplicaTransfer {
                     let end = offset + usize_to_u64(count);
                     if end < length {
                         *current = Some((name, end));
-                    }
+                    } else {media.sent(&name)?;}
                 }
                 if room < PIECE {
                     return Ok((out.finish_with_crc(), false));
@@ -161,9 +159,11 @@ pub struct ReplicaStage {
     objects: BlobCharges,
 }
 impl Drop for ReplicaStage {
- fn drop(&mut self) {
-    if let Some((_,_,w)) = self.object.take(){let _=w.abort();}
- }
+    fn drop(&mut self) {
+        if let Some((_, _, w)) = self.object.take() {
+            drop(w.abort());
+        }
+    }
 }
 impl ReplicaStage {
     pub fn is_base(&self) -> bool {
@@ -191,53 +191,59 @@ impl ReplicaStage {
             OBJECT if self.archive.is_none() => {
                 let id = BlobId::from_bytes(input.array()?);
                 let left = input.u64()?;
-                let mut writer = match self.object.take() {
-                    Some((expected, remaining, w)) if expected == id && remaining == left => w,
-                    None if !self.objects.contains_key(&id) => blobs.writer()?,
-                    _ => return Err(Error::ArchiveDiverged),
-                };
                 let data = input.rest();
                 if usize_to_u64(data.len()) != left.min(usize_to_u64(PIECE)) {
                     return Err(Error::ArchiveDiverged);
                 }
+                if self.object.is_none() && !self.objects.contains_key(&id) {
+                    self.object = Some((id, left, blobs.writer()?));
+                }
+                let (expected, remaining, writer) =
+                    self.object.as_mut().ok_or(Error::ArchiveDiverged)?;
+                if *expected != id || *remaining != left {
+                    return Err(Error::ArchiveDiverged);
+                }
                 writer.push(data)?;
-                if left == usize_to_u64(data.len()) {
+                *remaining -= usize_to_u64(data.len());
+                if *remaining == 0 {
+                    let (_, _, writer) = self.object.take().ok_or(Error::ArchiveDiverged)?;
                     let len = writer.len();
                     if writer.commit()? != id {
                         return Err(Error::ArchiveDiverged);
                     }
                     self.objects.insert(id, len);
-                } else {
-                    self.object = Some((id, left - usize_to_u64(data.len()), writer));
                 }
             }
             _ => return Err(Error::ReplicaRole),
         }
         Ok(())
     }
-    pub(super) fn unpack(mut self, mut input: LeReader<'_>) -> Result<(VerifiedChain,ReplicaPoint), Error> {
+    pub(super) fn unpack(
+        mut self,
+        mut input: LeReader<'_>,
+    ) -> Result<(VerifiedChain, ReplicaPoint), Error> {
         let id = BackupId::from_bytes(input.array()?);
         let epoch = input.u32()?;
         let digest = input.array()?;
         input.end()?;
-        let chain=BackupArchive::on_media(
+        let chain = BackupArchive::on_media(
             self.archive.take().ok_or(Error::ReplicaRole)?,
             DirectoryMode::ExistingOnly,
         )?
         .verify_base(id, ReplicaTransfer::limits())?;
-    let cut = chain.base().receipt().cut;
-    if epoch > cut.epoch {
-        return Err(Error::ArchiveDiverged);
+        let cut = chain.base().receipt().cut;
+        if epoch > cut.epoch {
+            return Err(Error::ArchiveDiverged);
+        }
+        Ok((
+            chain,
+            ReplicaPoint {
+                lsn: cut.through,
+                epoch,
+                digest,
+            },
+        ))
     }
-    Ok((
-        chain,
-        ReplicaPoint {
-            lsn: cut.through,
-            epoch,
-            digest,
-        },
-    ))
-}
 }
 fn field<'a>(input: &mut LeReader<'a>) -> Result<&'a [u8], Error> {
     let len = input.count(1)?;
@@ -254,88 +260,6 @@ pub(super) fn open(bytes: &[u8]) -> Result<(u8, LeReader<'_>), Error> {
     Ok((input.u8()?, input))
 }
 
-/// Evidence of a full match against a source's durable WAL. No wire decoder.
-#[derive(Clone, Copy)]
-pub struct MatchedPrefix(ReplicaPoint);
-impl MatchedPrefix {
-    pub fn point(self) -> ReplicaPoint {
-        self.0
-    }
-}
-
-impl Store {
-    pub fn durable_lsn(&self) -> u64 {
-        self.wal.synced_through()
-    }
-
-    /// A memory-only gesture still occupies its original position. Drive
-    /// a trailing group through the ordinary durability owner before export.
-    pub fn sync_replica_prefix(&self, through: u64) -> Result<(), Error> {
-        if through > self.last_lsn().get() {
-            return Err(Error::OutsideCoverage);
-        }
-        self.wal.shipping();
-        self.wal.drive(through, crate::wal::Need::Durable)?;
-        self.manifest
-            .cover(self.media.as_ref(), &self.wal, through)?;
-        Ok(())
-    }
-    pub fn match_replica(&self, claim: ReplicaPoint) -> Result<MatchedPrefix, Error> {
-        let local = self.wal.point(claim.lsn)?;
-        if local != claim {
-            return Err(Error::ArchiveDiverged);
-        }
-        Ok(MatchedPrefix(local))
-    }
-    pub fn replica_extension<E: From<Error>>(
-        &self,
-        after: ReplicaPoint,
-        mut references: impl FnMut(&RecoveredRecord) -> Result<BlobCharges, E>,
-    ) -> Result<Option<ReplicaTransfer>, E> {
-        self.wal.shipping();
-        self.match_replica(after)?;
-        let durable = self.durable_lsn();
-        if after.lsn == durable {
-            return Ok(None);
-        }
-        let through = after
-            .lsn
-            .saturating_add(usize_to_u64(Self::MAX_BATCH_RECORDS))
-            .min(durable);
-        let cursor = self.read_durable_range(after.lsn, through)?;
-        let frames = cursor.bounded_frames(Self::MAX_BATCH_BYTES)?;
-        let mut point = after;
-        let mut refs = BlobCharges::new();
-        let mut body = LeWriter::default();
-        for (bytes, r) in &frames {
-            point = point.next(self.home, r)?;
-            refs.extend(references(r)?);
-            body.count(bytes.len())?.bytes(bytes);
-        }
-        self.match_replica(point)?;
-        let pins = match self.blobs.pin_charges(&refs) {
-            Err(Error::BlobMissing { .. }) if after.lsn < self.manifest.lock()?.checkpoint_lsn => {
-                return Err(Error::OutsideCoverage.into())
-            }
-            pins => pins?,
-        };
-        let mut out = LeWriter::default();
-        out.u8(EXTEND);
-        after.write(&mut out);
-        point.write(&mut out);
-        out.count(frames.len())?.bytes(&body.finish());
-        Ok(Some(ReplicaTransfer {
-            point,
-            contents: Contents::Objects {
-                blobs: self.blobs.clone(),
-                refs: refs.into_iter(),
-                current: None,
-                _pins: pins,
-            },
-            descriptor: Some(out.finish_with_crc()),
-        }))
-    }
-}
 pub(super) struct Extension<'a> {
     pub previous: ReplicaPoint,
     pub point: ReplicaPoint,

@@ -70,7 +70,7 @@ impl ReplicaStore {
         if kind != transfer::BASE || self.state.role == Role::Quarantined {
             return Err(Error::ReplicaRole);
         }
-        let (chain,point) = stage.unpack(input)?;
+        let (chain, point) = stage.unpack(input)?;
         let base = chain.base();
         let receipt = base.receipt();
         let cut = receipt.cut;

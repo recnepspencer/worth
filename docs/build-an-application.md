@@ -1571,24 +1571,42 @@ source.authorize(peer)?;
 ```
 
 The transport operator maps the destination certificate to that active peer,
-who also needs `Enter` on `MAIN`. Register `server.serve_replica(site.clone())?`.
-On the destination use the same Home ID with a separate empty directory,
-`DirectoryMode::CreateOnly` and `Home::<Bank>::directory(path, mode, config)
-.open_replica(site)?`. Reopen with `ExistingOnly`. Call
-`client.follow(&replica)?` on a fresh mutually authenticated connection and
-drive the usual Net steps. Keep all schedule and effect handlers at the source.
+who also needs `Enter` on `MAIN`. Use a distinct channel per destination.
+Each destination opens the same Home ID in its own directory using
+`DirectoryMode::CreateOnly` on enrollment and `ExistingOnly` after restart.
 
-`replica.status()?` reports received, durable and applied points, the release
-and any reseed reason. A received frame can still await source confirmation
-after a crash. The source operator can call `source.reseed_reason()?` for
-the last reason observed for this channel on this open. Reconnect after a
-transport interruption to revalidate the prefix or report a persisted stop.
-`Retired` means the source no longer has enough history or objects to
-continue. `Diverged` means the follower conflicts with the source history.
-Both leave readers on the source. In either case, isolate the old
-directory and enroll a new blank destination. A base or individual successor
-including its objects must fit the 32 MiB transfer limit. There is no
-promotion, writer reopen, disconnected session or secret reveal on this handle.
+```rust,ignore
+// Source, before starting the daemon
+let serving = server.serve_replica(site.clone())?;
+
+// Destination, using the same deployment and pinned certificates
+let replica = Home::<Bank>::directory(path, mode, config).open_replica(site)?;
+let following = client.follow(&replica)?;
+let worker = std::thread::spawn(move || client.run_follower(source_address));
+```
+
+The [compiled operator example](../crates/worth-net/examples/replica.rs)
+shows both processes, including shutdown. Its local credentials are for
+demonstration only. Keep schedules and effect handlers at the source.
+`run_follower` blocks until cancellation and reconnects automatically.
+Use `following.cancel()?` to wake it and join the worker. On either side
+`registration.drain(timeout)?` cancels and returns whether all admitted
+work finished within the bound. Manual step drivers must keep pumping or
+drop the client before waiting.
+
+Use `serving.status()` and `following.status()` for connection state,
+the last issue and reseed count. `replica.status()?` reports received,
+durable and applied points and the release. Received work can await source
+confirmation after a crash. `source.reseed_reason()?` reports the current
+reason for this channel. Reads fall back to the source during lag,
+interruption and reseeding.
+
+When coverage expires, `Retired` automatically starts a fresh installation.
+Keep enough temporary space for a checkpoint copy on each side. A large
+attachment can span many transfers. A conflicting history (`Diverged`)
+stays quarantined. Investigate the source history before enrolling a new
+blank destination. This handle cannot promote the copy, reopen a writer,
+serve disconnected sessions or reveal secrets.
 
 ## 7. Keep it live with `Session::live`
 

@@ -43,7 +43,7 @@ fn next(store: &Store, point: ReplicaPoint) -> Result<ReplicaTransfer, Error> {
         .replica_extension(point, |_| Ok::<_, Error>(Default::default()))?
         .ok_or(Error::OutsideCoverage)
 }
-fn install(replica:&mut ReplicaStore,mut base:ReplicaTransfer){
+fn install(replica: &mut ReplicaStore, mut base: ReplicaTransfer) {
     let mut stage = Default::default();
     let descriptor = loop {
         let (data, last) = base.part().unwrap();
@@ -73,7 +73,7 @@ fn replica_retries_gaps_and_rejects_conflicting_duplicate_frames() {
     let cut = base.point();
     let disk = RamDisk::new();
     let mut replica = open(&disk);
-    install(&mut replica,base);
+    install(&mut replica, base);
     // Stage a delayed, conflicting delivery while both sources genuinely
     // match the installed receipt. Reconnect itself is exercised over Net.
     let (fork, _) = open_ram(&RamDisk::new(), config(1));
@@ -81,11 +81,15 @@ fn replica_retries_gaps_and_rejects_conflicting_duplicate_frames() {
     let _ = fork
         .commit(b"other history", Durability::StrictFullSync, ())
         .unwrap();
-    let conflict = next(&fork, replica.point().unwrap()).unwrap().part().unwrap().0;
-    append(&store,1);
-    let mut a=next(&store,cut).unwrap();
-    append(&store,1);
-    let mut b=next(&store,a.point()).unwrap();
+    let conflict = next(&fork, replica.point().unwrap())
+        .unwrap()
+        .part()
+        .unwrap()
+        .0;
+    append(&store, 1);
+    let mut a = next(&store, cut).unwrap();
+    append(&store, 1);
+    let mut b = next(&store, a.point()).unwrap();
     let end = b.point();
     let (a, b) = (a.part().unwrap().0, b.part().unwrap().0);
     assert!(matches!(
@@ -191,7 +195,7 @@ fn a_different_retransmission_cannot_certify_a_prepared_successor() {
     let (source, _) = open_ram(&RamDisk::new(), config(1));
     append(&source, 1);
     let mut replica = open(&disk);
-    install(&mut replica,export(&source));
+    install(&mut replica, export(&source));
     let certified = replica.point().unwrap();
     drop(replica);
     append(&source, 1);
@@ -222,4 +226,51 @@ fn a_different_retransmission_cannot_certify_a_prepared_successor() {
     let reopened = open(&disk);
     assert_eq!(reopened.point(), Some(certified));
     assert_eq!(reopened.reseed(), Some(ReseedReason::Diverged));
+}
+
+#[test]
+fn replica_batches_and_compacts_the_certified_log_on_reopen() {
+    let (source, _) = open_ram(&RamDisk::new(), config(1));
+    append(&source, 1);
+    let disk = RamDisk::new();
+    let mut replica = open(&disk);
+    install(&mut replica, export(&source));
+    for _ in 0..4096 {
+        let _ = source
+            .commit(b"frame", Durability::StrictFullSync, ())
+            .unwrap();
+    }
+    let mut groups = 0;
+    while replica.point().unwrap().lsn() < 4097 {
+        let mut group = next(&source, replica.point().unwrap()).unwrap();
+        let (descriptor, last) = group.part().unwrap();
+        assert!(last);
+        let count = replica
+            .receive(
+                Default::default(),
+                &descriptor,
+                [2; 32],
+                |records| Ok::<_, Error>((records.len(), Default::default())),
+                |_, pages| pages.write(b"new root", &[]),
+            )
+            .unwrap()
+            .unwrap();
+        assert!(count > 1);
+        groups += 1;
+    }
+    assert!(groups <= 32);
+    let tip = replica.point();
+    drop(replica);
+    disk.crash();
+    let (replica, records) = ReplicaStore::open(
+        StoreSource::Shared(Arc::new(RamMedia::new(&disk))),
+        config(1),
+        binding(),
+    )
+    .unwrap();
+    assert!(records.is_empty());
+    assert_eq!(replica.point(), tip);
+    let (reader, roots) = replica.checkpoint();
+    assert_eq!(reader.checkpoint_lsn(), 4097);
+    assert_eq!(&*reader.read(roots[0]).unwrap(), b"new root");
 }

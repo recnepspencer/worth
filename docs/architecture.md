@@ -880,27 +880,44 @@ source, a different epoch or a different digest means divergence. An
 extension checks its predecessor even at the tip, then checks the original
 frame against the source's own indexed successor.
 
-The sealed base carries the verified checkpoint and the source WAL point
-at its exact cut. Page rehydration preserves the original
-Home and secret bindings. The manifest moves to `Replica` after the pages,
-object inventory and their names are durable. For each successor the receiver
-checks the predecessor, frame, stamp, digest and exact dependency inventory.
-It validates replay privately, syncs the objects, records a prepared successor,
-appends the original bytes to its one WAL, syncs and certifies the new prefix.
-A complete prepared frame can survive loss of the final manifest replacement.
-On reopen it is received only. Replay, resume and reads stop at the certified
-point. A matching retransmission on the new channel confirms that frame
-without a second append. A torn unacknowledged tail can be retried. Damage
-at or below the certified point fails recovery. Conflicting histories
-quarantine the destination durably.
+The sealed base carries a checkpoint of the live root and the source WAL
+point at its exact cut. The source captures the root and position together,
+drives trailing memory-only records through the WAL durability owner, and
+pins the page graph and retained objects before export. The cut is
+independent of the recovery checkpoint and continuous archive cursor.
+It can include transient members. Backup admission stays separate.
+
+Both ends stage the archive in anonymous scratch storage and use the
+archive verifier and page rehydrator. The stream carries 256 KiB pieces.
+Object bytes pass through chunk readers and writers. Inventory, page
+references and the live graph still require metadata proportional to
+their entries. Disconnect discards incomplete input. Only a complete,
+checked descriptor can publish the new root and its exact source point.
+
+Each extension groups up to 256 consecutive frames within 256 KiB, or one
+larger legal WAL record. The receiver checks each predecessor, stamp and
+digest and compares the union of dependencies against private replay.
+It syncs objects, records a prepared endpoint, appends the original
+frames to its one WAL, syncs once and certifies the group. A partial group
+is truncated on reopen. A complete prepared group remains received only.
+A matching retransmission can certify it without appending it twice,
+including when the new group extends further. Conflicting histories
+quarantine the destination. Damage within certified history fails recovery.
 
 Relational recovery uses the same `replay_prefix` as writer recovery.
 Publication replaces the point, authority time and immutable root together.
 Earlier grants retain the root they pinned. No local incarnation, schedule
 installation, effect reconciliation or grant edit runs on a follower.
-The source borrows a durable range only while copying it. A checkpoint can
-retire an interval while a follower is offline. That follower needs a new
-base on fresh media and never delays a writer.
+The source borrows a durable range only while copying it. Once shipping
+starts, checkpoint retirement keeps at most four additional complete
+segments within 8 MiB. An archive hold takes precedence, and object
+reclamation can shorten coverage. No peer controls the retirement floor.
+Routine maintenance skips short logs without blob work. A coverage gap
+withdraws placement and starts a verified seed under the same enrollment.
+The importer stages fresh checkpoint and WAL generations in the exclusively
+locked directory and switches them together by manifest replacement.
+Previously granted reads retain their old roots. The same publication
+path compacts the follower after 4,096 imported positions.
 
 ## 4. Four-layer verification
 
@@ -1231,17 +1248,20 @@ channel, direction, monotone sequence, message type, handle, offset, final
 bit and payload length. Global positions and recovery bytes stay inside
 the ciphertext.
 
-One peer has one transfer, one fragment credit and at most one pending
-row request. Each turn emits at most one 16 KiB frame. The terminal control
-slot displaces queued data on revocation or expiry. A receipt follows durable
-import and publication. Resume and acknowledgment require both a valid
-token and a matching source prefix. A sealed reseed control distinguishes
-retired coverage from divergence. On reconnect a stopped follower reports
-its persisted reason instead of requesting more data. The stream shares
-the mio reactor with ordinary
-subscriptions and never installs a projection or a permanent retention hold.
-The bounded Store transfer accepts at most 32 MiB and 32,768 parts, including
-the checkpoint or a single frame with its dependencies.
+A server can register multiple channels up to its connection capacity.
+Each channel has one current route, one transfer, one fragment credit and
+at most one pending row request. A daemon builds at most one seed per
+registration off the socket loop. The reactor emits at most one 16 KiB
+frame per turn. Fragment credit acknowledges no durability. Only the
+terminal receipt follows durable import and publication. Resume and
+acknowledgment require a valid token and a matching source prefix.
+A timed-out row suppresses further placement until the peer proves progress.
+
+The client reactor reconnects with fresh challenges. Sealed controls
+distinguish lost coverage from divergence and carry only bounded reason
+codes. Both registrations expose connection state, the last issue and
+reseed count. Cancellation wakes the reactor. Drain waits for admitted
+sessions and seed work to release the registration.
 
 ### Binary projections
 

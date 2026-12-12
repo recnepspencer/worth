@@ -83,7 +83,7 @@ impl Link {
             let request = self.request()?;
             self.send(&request)?;
             if r.status()?.applied.is_some()
-                && r.status()?.reseed.is_none()
+                && r.status()?.reseed != Some(worth_query_host::ReseedReason::Retired)
                 && self.response.is_empty()
             {
                 return Ok(());

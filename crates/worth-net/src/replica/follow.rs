@@ -36,7 +36,7 @@ impl<P> Follower<P> {
             hello,
         ))
     }
-    pub fn receive(&mut self, bytes: &[u8], cert: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+    pub(crate) fn receive(&mut self, bytes: &[u8], cert: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         let site = self.replica.site();
         if !site.matches_source(cert) {
             return Err(Error::Unauthorized);
@@ -47,7 +47,12 @@ impl<P> Follower<P> {
             let mut sealed = Sealed::new(site, channel, self.nonce, server, false)?;
             self.replica.connected(self.nonce, server)?;
             let packet = match self.replica.status()?.reseed {
-                Some(reason @ worth_query_host::ReseedReason::Diverged) => sealed.control(RESEED, &reseed_code(reason))?,
+                Some(reason @ worth_query_host::ReseedReason::Diverged) => {
+                    self.session
+                        .registration
+                        .issue(super::ReplicaIssue::Diverged);
+                    sealed.control(RESEED, &reseed_code(reason))?
+                }
                 _ => sealed.control(RESUME, &self.replica.resume()?)?,
             };
             self.session.connected(sealed.id);
@@ -59,17 +64,31 @@ impl<P> Follower<P> {
         }
         let msg = sealed.open(bytes)?;
         match self.process(msg) {
-            Err(Error::Host(error)) => {
-                let issue = super::ReplicaIssue::classify(&error);
-                self.session.registration.issue(issue);
-                self.sealed
-                    .as_mut()
-                    .ok_or(Error::Invalid)?
-                    .control(super::REFUSED, &[issue.byte()])
-                    .map(Some)
-            }
+            Err(Error::Host(error)) => self.refuse(error),
             result => result,
         }
+    }
+    fn refuse(&mut self, error: worth_query_host::Error) -> Result<Option<Vec<u8>>, Error> {
+        if let Some(reason @ worth_query_host::ReseedReason::Diverged) =
+            self.replica.status()?.reseed
+        {
+            self.session
+                .registration
+                .issue(super::ReplicaIssue::Diverged);
+            return self
+                .sealed
+                .as_mut()
+                .ok_or(Error::Invalid)?
+                .control(RESEED, &reseed_code(reason))
+                .map(Some);
+        }
+        let issue = super::ReplicaIssue::classify(&error);
+        self.session.registration.issue(issue);
+        self.sealed
+            .as_mut()
+            .ok_or(Error::Invalid)?
+            .control(super::REFUSED, &[issue.byte()])
+            .map(Some)
     }
     fn process(&mut self, msg: super::Message) -> Result<Option<Vec<u8>>, Error> {
         let sealed = self.sealed.as_mut().ok_or(Error::Invalid)?;
@@ -109,13 +128,17 @@ impl<P> Follower<P> {
                 }
             }
             RESEED => {
-                let reason=reseed_reason(&msg.data)?;
+                let reason = reseed_reason(&msg.data)?;
                 self.replica.require_reseed(reason)?;
                 if reason == worth_query_host::ReseedReason::Diverged {
-                    self.session.registration.issue(super::ReplicaIssue::Diverged);
+                    self.session
+                        .registration
+                        .issue(super::ReplicaIssue::Diverged);
                     return Ok(None);
                 }
-                self.session.registration.issue(super::ReplicaIssue::Reseeding);
+                self.session
+                    .registration
+                    .issue(super::ReplicaIssue::Reseeding);
                 sealed.control(RESUME, &self.replica.resume()?)?
             }
             super::REFUSED => {

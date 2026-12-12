@@ -1,5 +1,5 @@
-//! One staged object and one credit per admitted peer. The source cursor
-//! and every object loan are gone before the first byte waits on a socket.
+//! One credit per admitted peer. A WAL loan ends before network I/O.
+//! A shipment retains only scratch data or the referenced blob pins.
 use super::{Peer, Service};
 use crate::{
     lease,
@@ -17,6 +17,7 @@ use worth_query_host::{
     ReseedReason,
 };
 
+type Delivery = Result<Option<worth_query_host::ReplicaShipment>, HostError>;
 enum Progress {
     AwaitingResume,
     Following(Vec<u8>),
@@ -36,6 +37,7 @@ pub(super) struct Shipping {
     object: Vec<u8>,
     offset: usize,
     credit: bool,
+    preparing: Option<std::sync::mpsc::Receiver<Delivery>>,
     shipment: Option<worth_query_host::ReplicaShipment>,
     pub(super) poll: i64,
     heartbeat: i64,
@@ -47,11 +49,21 @@ impl Shipping {
             && self.principal == principal
             && self.route.current().unwrap_or(false)
     }
+    pub(super) fn report(&self, issue: crate::ReplicaIssue) {
+        if !self.session.registration.status().cancelled {
+            self.session.registration.issue(issue);
+        }
+    }
     fn stop(&mut self, reason: ReseedReason) -> Result<(), Error> {
-        self.session.registration.issue(match reason {ReseedReason::Retired=>crate::ReplicaIssue::Reseeding,ReseedReason::Diverged=>crate::ReplicaIssue::Diverged});
+        self.session.registration.issue(match reason {
+            ReseedReason::Retired => crate::ReplicaIssue::Reseeding,
+            ReseedReason::Diverged => crate::ReplicaIssue::Diverged,
+        });
         self.route.require_reseed(reason)?;
         self.progress = Progress::Stopped;
-        if self.pending.take().is_some(){self.handle=self.handle.checked_add(1).ok_or(Error::Invalid)?;}
+        if self.pending.take().is_some() {
+            self.handle = self.handle.checked_add(1).ok_or(Error::Invalid)?;
+        }
         self.credit = false;
         Ok(())
     }
@@ -72,14 +84,18 @@ impl Shipping {
             return Ok(None);
         };
         self.progress = match reason {
-          ReseedReason::Retired=> Progress::AwaitingResume, ReseedReason::Diverged=>Progress::Stopped,
+            ReseedReason::Retired => Progress::AwaitingResume,
+            ReseedReason::Diverged => Progress::Stopped,
         };
         self.sealed.control(RESEED, &reseed_code(reason)).map(Some)
     }
     fn receive<P>(&mut self, source: ReplicaSource<'_, P>, packet: &[u8]) -> Result<(), Error> {
         let msg = self.sealed.open(packet)?;
         let opening = matches!(self.progress, Progress::AwaitingResume);
-        let ack_due = self.shipment.is_none() && self.pending.is_some() && !self.credit && self.object.is_empty();
+        let ack_due = self.shipment.is_none()
+            && self.pending.is_some()
+            && !self.credit
+            && self.object.is_empty();
         match msg.kind {
             RESUME | ACK if (msg.kind == RESUME && opening) || (msg.kind == ACK && ack_due) => {
                 if let Err(error) = self.route.acknowledge(&source, &msg.data, self.pending) {
@@ -113,8 +129,43 @@ impl Shipping {
         }
         Ok(())
     }
-    fn send<P>(
+    // Only the reactor sees the socket, credentials, credits and queue.
+    // A slow snapshot cannot occupy its turn or delay other registrations.
+    fn seed<P: WorthProgram>(&mut self, service: &Service<P>) -> Result<Delivery, Error> {
+        use std::sync::mpsc::{sync_channel, TryRecvError};
+        if let Some(job) = &self.preparing {
+            return match job.try_recv() {
+                Ok(result) => {
+                    self.preparing = None;
+                    Ok(result)
+                }
+                Err(TryRecvError::Empty) => Ok(Ok(None)),
+                Err(TryRecvError::Disconnected) => Err(Error::Transport),
+            };
+        }
+        let Some(permit) = self.session.registration.prepare()? else {
+            return Ok(Ok(None));
+        };
+        let (tx, rx) = sync_channel(1);
+        let home = service.home.clone();
+        let site = self.site.clone();
+        let principal = self.principal;
+        std::thread::Builder::new()
+            .name("worth-seed".into())
+            .spawn(move || {
+                let result = home
+                    .replica_source(site)
+                    .and_then(|source| source.next(principal, &[]));
+                drop(tx.send(result));
+                drop(permit);
+            })
+            .map_err(|_| Error::Transport)?;
+        self.preparing = Some(rx);
+        Ok(Ok(None))
+    }
+    fn send<P: WorthProgram>(
         &mut self,
+        service: &Service<P>,
         source: ReplicaSource<'_, P>,
         now: i64,
     ) -> Result<Option<Vec<u8>>, Error> {
@@ -131,7 +182,12 @@ impl Shipping {
             return Ok(None);
         }
         if self.pending.is_none() {
-            match source.next(self.principal, resume) {
+            let next = if service.managed && resume.is_empty() {
+                self.seed(service)?
+            } else {
+                source.next(self.principal, resume)
+            };
+            match next {
                 Ok(Some(shipment)) => {
                     self.pending = Some(shipment.point());
                     self.shipment = Some(shipment);
@@ -206,6 +262,7 @@ impl Peer {
         let mut session = registration.hold()?;
         let identity = self.tls.identity()?;
         if identity.fingerprint != lease::digest(&[site.destination_certificate()]) {
+            registration.issue(crate::ReplicaIssue::Unauthorized);
             return Err(Error::Unauthorized);
         }
         let principal = service.active(&identity.directory)?;
@@ -217,7 +274,10 @@ impl Peer {
         let wake = waker.clone();
         let route = source
             .connect(principal, sealed.id, move || drop(wake.wake()))
-            .map_err(|_| Error::Unauthorized)?;
+            .map_err(|_| {
+                registration.issue(crate::ReplicaIssue::Unauthorized);
+                Error::Unauthorized
+            })?;
         session.connected(sealed.id);
         self.shipping = Some(Box::new(Shipping {
             session,
@@ -231,6 +291,7 @@ impl Peer {
             object: Vec::new(),
             offset: 0,
             credit: false,
+            preparing: None,
             shipment: None,
             ping_outstanding: false,
             poll: now,
@@ -253,7 +314,7 @@ impl Peer {
                 return Ok(());
             }
             let source = service.home.replica_source(shipping.site.clone())?;
-            let output = match shipping.send(source, now) {
+            let output = match shipping.send(service, source, now) {
                 Ok(output) => output,
                 Err(Error::Host(e)) => {
                     let issue = crate::ReplicaIssue::classify(&e);

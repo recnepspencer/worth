@@ -118,3 +118,98 @@ fn interrupted_reseed_preserves_the_old_pin_until_replacement() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn registered_channels_cancel_and_drain_independently() -> Test {
+    let w = World::new()?;
+    let (server, client) = (Keys::new()?, Keys::new()?);
+    let east = site(&w, &server, &client)?;
+    let ability = Operations::Replicate.ability();
+    let west = ReplicaSite::new(
+        [3; 32],
+        [9; 32],
+        1,
+        ability,
+        [7; 32],
+        (&server.cert, &client.cert),
+    )?;
+    let g = w.home.governance();
+    g.grant(&Grant::allow(
+        g.grant_id(b"replicate west"),
+        w.reader,
+        Rights::of(&[ability]),
+        west.target(HOME),
+    ))?;
+    let mut s = w.server(&server, &client, b"reader")?;
+    let serving = s.serve_replica(east.clone())?;
+    assert!(s.serve_replica(east.clone()).is_err());
+    let other = s.serve_replica(west.clone())?;
+    let mut connect = |site: &ReplicaSite| -> Test<_> {
+        let replica = open_replica(&w, &RamDisk::new(), site)?;
+        let mut c = Client::new(
+            client.identity(&server)?,
+            "localhost".try_into()?,
+            s.verifying_key(),
+        )?;
+        let following = c.follow(&replica)?;
+        let id = s.connect()?;
+        let mut response = Vec::new();
+        for _ in 0..32 {
+            let mut request = Vec::new();
+            assert!(c.step(&response, &mut request, now())?.is_empty());
+            response.clear();
+            assert_eq!(
+                s.step(id, &request, Some(&mut response))?.consumed,
+                request.len()
+            );
+            if replica.status()?.applied.is_some() && response.is_empty() {
+                break;
+            }
+        }
+        assert!(replica.status()?.applied.is_some());
+        Ok((c, id, following))
+    };
+    let (first, id, following) = connect(&east)?;
+    let (c, second, _) = connect(&west)?;
+    assert!(serving.status().connected && other.status().connected);
+    assert!(!serving.drain(Duration::ZERO)?);
+    s.disconnect(id);
+    assert!(serving.drain(Duration::ZERO)?);
+    assert!(!following.drain(Duration::ZERO)?);
+    drop(first);
+    assert!(following.drain(Duration::ZERO)?);
+    assert!(other.status().connected);
+    let mut link = Link {
+        s,
+        c,
+        id: second,
+        response: Vec::new(),
+    };
+    link.read(&w, &west, false)
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release replication court")]
+fn compacted_follower_reopens_and_serves_the_next_group() -> Test {
+    let w = World::new()?;
+    let (server, client) = (Keys::new()?, Keys::new()?);
+    let site = site(&w, &server, &client)?;
+    let disk = RamDisk::new();
+    let r = open_replica(&w, &disk, &site)?;
+    let mut link = Link::new(&w, &server, &client, &r)?;
+    link.sync(&r)?;
+    for n in 1..=4097 {
+        w.balance(n)?;
+        if n % 256 == 0 {
+            link.sync(&r)?;
+            link.read(&w, &site, false)?;
+        }
+    }
+    drop(link);
+    drop(r);
+    disk.crash();
+    let r = open_replica(&w, &disk, &site)?;
+    let mut link = Link::new(&w, &server, &client, &r)?;
+    link.sync(&r)?;
+    link.read(&w, &site, false)
+}

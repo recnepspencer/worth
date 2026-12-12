@@ -213,7 +213,16 @@ impl Replica {
         if import.store.reseed() == Some(ReseedReason::Retired) {
             return Ok(None);
         }
-        if import.pending.is_some() || import.store.reseed().is_some() {
+        let applied = self
+            .published
+            .read()
+            .map_err(|_| Error::Poisoned)?
+            .as_ref()
+            .map(|p| p.point);
+        if applied != import.store.point()
+            || import.pending.is_some()
+            || import.store.reseed().is_some()
+        {
             return Err(worth_store::Error::ReplicaRole.into());
         }
         Ok(import.store.point().map(|p| (p, import.store.token())))
@@ -319,8 +328,10 @@ impl Replica {
         prev: &Applied,
         records: &[RecoveredRecord],
     ) -> Result<((DbRoot, i64), BlobCharges), Error> {
-        let mut refs=BlobCharges::new();
-        let replay=replay_prefix(((*prev.root).clone(),prev.clock),records.iter().cloned().map(Ok),
+        let mut refs = BlobCharges::new();
+        let replay = replay_prefix(
+            ((*prev.root).clone(), prev.clock),
+            records.iter().map(Ok),
             &self.schema,
             self.declarations,
             true,

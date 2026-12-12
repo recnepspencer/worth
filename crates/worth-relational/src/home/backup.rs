@@ -144,8 +144,12 @@ impl Home {
         request: BackupRequest,
         release: [u8; 32],
     ) -> Result<BackupReceipt, Error> {
+        use crate::lifecycle::{admit, PinSnapshotOp, Role};
+        let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
+        let _held = self.hold(&pass, Role::PinnedSnapshot)?;
         let guard = self.checkpoint_guard()?;
         let writer = self.writer()?;
+        pass.recheck(&self.shared.admission)?;
         let root = writer.root.clone();
         let store = self.store();
         let lsn = store.last_lsn().get();

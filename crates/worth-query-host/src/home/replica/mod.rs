@@ -186,7 +186,8 @@ impl<P> ReplicaSource<'_, P> {
             .core
             .replica_reseed
             .lock()?
-            .get(&self.channel()).copied())
+            .get(&self.channel())
+            .copied())
     }
     pub fn released_rows(&self) -> u64 {
         self.home

@@ -87,6 +87,9 @@ impl Peer {
         Ok(())
     }
     fn deny<P: WorthProgram>(&mut self, service: &Service<P>, now: i64) -> Result<(), Error> {
+        if let Some(shipping) = &self.shipping {
+            shipping.report(crate::ReplicaIssue::Unauthorized);
+        }
         let withdrawn = self.stream.as_ref().is_some_and(|s| s.slot.withdrawn())
             && self
                 .tls
@@ -280,6 +283,9 @@ impl Peer {
             return self.deny(service, now);
         }
         if now >= self.until {
+            if let Some(shipping) = &self.shipping {
+                shipping.report(crate::ReplicaIssue::Timeout);
+            }
             return self.finish(WorthFrame::Withdraw, now);
         }
         if !service.draining {

@@ -21,17 +21,8 @@ impl<P> WorthNetClient<P> {
         let _owner = registration.hold()?;
         let clock = SystemClock::new();
         while !registration.status().cancelled {
-            match reactor.connect((), address) {
-                Ok(id) => {
-                    let result = self.drive(&mut reactor, id, &registration, &clock);
-                    reactor.disconnect(id);
-                    if matches!(result, Err(Error::Unauthorized)) {
-                        registration.issue(ReplicaIssue::Unauthorized);
-                    }
-                    self.withdraw();
-                }
-                Err(_) => registration.issue(ReplicaIssue::Disconnected),
-            }
+            self.connect_once(&mut reactor, address, &registration, &clock);
+            self.withdraw();
             if registration.status().cancelled {
                 break;
             }
@@ -39,20 +30,56 @@ impl<P> WorthNetClient<P> {
             if registration.status().cancelled {
                 break;
             }
-            let session = match registration.hold() {
-                Ok(session) => session,
-                Err(Error::Draining) => break,
-                Err(e) => return Err(e),
-            };
-            let tls = UnbufferedClientConnection::new(self.config.clone(), self.name.clone())
-                .map_err(|_| Error::Configuration)?;
-            self.tls = RecordLayer::new(tls);
-            self.decoder = Default::default();
-            let (follower, hello) = Follower::new(&replica, session)?;
-            self.closed = false;
-            self.follower = Some(Box::new(follower));
-            self.outgoing.push_back(hello);
+            self.restart(&registration, &replica)?;
         }
+        Ok(())
+    }
+    fn connect_once(
+        &mut self,
+        reactor: &mut SlabReactor<()>,
+        address: SocketAddr,
+        registration: &ReplicaRegistration,
+        clock: &SystemClock,
+    ) {
+        let Ok(id) = reactor.connect((), address) else {
+            registration.issue(ReplicaIssue::Disconnected);
+            return;
+        };
+        let result = self.drive(reactor, id, registration, clock);
+        reactor.disconnect(id);
+        match result {
+            Err(Error::Unauthorized) => registration.issue(ReplicaIssue::Unauthorized),
+            Err(Error::Invalid) => registration.issue(ReplicaIssue::Invalid),
+            Err(Error::TooLarge) => registration.issue(ReplicaIssue::TooLarge),
+            Err(Error::Host(error)) => registration.issue(ReplicaIssue::classify(&error)),
+            Err(
+                Error::Transport
+                | Error::Edge(_)
+                | Error::Configuration
+                | Error::Busy
+                | Error::Draining,
+            )
+            | Ok(()) => {}
+        }
+    }
+    fn restart(
+        &mut self,
+        registration: &ReplicaRegistration,
+        replica: &worth_query_host::ReadReplica<P>,
+    ) -> Result<(), Error> {
+        let session = match registration.hold() {
+            Ok(session) => session,
+            Err(Error::Draining) => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let tls = UnbufferedClientConnection::new(self.config.clone(), self.name.clone())
+            .map_err(|_| Error::Configuration)?;
+        self.tls = RecordLayer::new(tls);
+        self.decoder = Default::default();
+        let (follower, hello) = Follower::new(replica, session)?;
+        self.closed = false;
+        self.follower = Some(Box::new(follower));
+        self.outgoing.push_back(hello);
         Ok(())
     }
     fn drive(

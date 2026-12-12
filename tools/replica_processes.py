@@ -13,7 +13,7 @@ import time
 class Operator:
     def __init__(self, role, root, port):
         self.child = subprocess.Popen(
-            [sys.argv[1], role, root, str(port)],
+            [Path(sys.argv[1]).resolve(), role, root, str(port)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
         )
         self.lines = queue.Queue()
@@ -82,6 +82,8 @@ class Relay:
             except OSError:
                 left.close()
                 continue
+            for sock in (left, right):
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             for pair in ((left, right), (right, left)):
                 threading.Thread(target=self.copy, args=pair, daemon=True).start()
 
@@ -111,10 +113,10 @@ def exercise(root, cleanup):
         return operator
 
     source = start("source")
-    assert source.call("blob 33") == "ok"
+    assert source.call("blob 1" if "--small" in sys.argv else "blob 33") == "ok"
     follower = start("follower")
     remote(source, follower)
-    print("large enrollment passed", flush=True)
+    print("enrollment passed", flush=True)
     relay.forward.clear()
     for i in range(4):
         before = time.monotonic()
@@ -135,7 +137,7 @@ def exercise(root, cleanup):
 
     # Crash with a large dependency in transit. Reuse only verified custody.
     relay.delay = 0.01
-    assert source.call("blob 34") == "ok"
+    assert source.call("blob 2" if "--small" in sys.argv else "blob 34") == "ok"
     time.sleep(0.35)
     follower.kill()
     assert source.call("read") == "matched remote=false"
@@ -150,6 +152,9 @@ def exercise(root, cleanup):
         follower = start("follower")
         remote(source, follower)
         assert ("reseeds: 1" if lag == 5 else "reseeds: 0") in follower.call("status")
+    for peer in (source, follower):
+        status = peer.call("status")
+        assert "Reseeding" in status and "reseeds: 1" in status, status
     print("checkpoint interruptions passed", flush=True)
     source.kill()
     source = start("source")
@@ -158,6 +163,27 @@ def exercise(root, cleanup):
     source.stop()
 
 
+def live_seed(root, cleanup):
+    with socket.create_server(("127.0.0.1", 0)) as reserve:
+        port = reserve.getsockname()[1]
+    source = Operator("source", root, port)
+    cleanup.callback(source.kill)
+    assert source.call("archive") == "ok"
+    assert source.call("set 93") == "ok"
+    assert source.call("hold 94") == "ok"
+    follower = Operator("follower", root, port)
+    cleanup.callback(follower.kill)
+    remote(source, follower)
+    assert source.call("close") == "ok"
+    remote(source, follower)
+    follower.stop()
+    # The archive is deliberately behind. A graceful close would require draining it.
+    source.kill()
+    print("lagging archive and live gesture passed", flush=True)
+
+
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
+        live_seed(Path(tmp), stack)
     with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
         exercise(Path(tmp), stack)

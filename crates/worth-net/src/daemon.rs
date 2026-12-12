@@ -179,6 +179,7 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
             .min())
     }
     pub fn serve(mut self, mut listener: TcpListener) -> Result<(), Error> {
+        self.server.manage_transfers();
         let mut deadlines = self.deadlines;
         let home = self.server.home().clone();
         let report = self.report.clone();

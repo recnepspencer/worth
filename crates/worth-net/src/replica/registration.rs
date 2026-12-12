@@ -73,6 +73,7 @@ struct State {
     status: RegistrationStatus,
     active: Option<Digest>,
     holders: usize,
+    preparing: bool,
     wake: Option<Arc<Waker>>,
 }
 #[derive(Clone, Default)]
@@ -117,6 +118,16 @@ impl ReplicaRegistration {
             id: None,
         })
     }
+    // A dropped connection cannot leave an unbounded queue of builders.
+    pub(crate) fn prepare(&self) -> Result<Option<Preparation>, Error> {
+        let session = self.hold()?;
+        let mut state = self.lock();
+        if state.preparing {
+            return Ok(None);
+        }
+        state.preparing = true;
+        Ok(Some(Preparation(session)))
+    }
     pub(crate) fn issue(&self, issue: ReplicaIssue) {
         let mut state = self.lock();
         state.status.last_issue = Some(issue);
@@ -150,5 +161,16 @@ impl Drop for Session {
         }
         state.holders -= 1;
         self.registration.0 .1.notify_all();
+    }
+}
+
+pub(crate) struct Preparation(Session);
+impl Drop for Preparation {
+    fn drop(&mut self) {
+        let mut state = self.0.registration.lock();
+        state.preparing = false;
+        if let Some(w) = &state.wake {
+            drop(w.wake());
+        }
     }
 }

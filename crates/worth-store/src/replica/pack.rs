@@ -13,6 +13,26 @@ pub(super) struct Pack {
     index: Mutex<BTreeMap<String, (u64, u64)>>,
 }
 const BODY: &str = "archive";
+impl Pack {
+    // Once the verifier releases the archive, the sender consumes its
+    // existing index in order, freeing each entry as its last piece leaves.
+    pub(super) fn next_name(&self) -> Result<Option<String>, Error> {
+        Ok(self
+            .index
+            .lock()
+            .map_err(|_| Error::Poisoned)?
+            .first_key_value()
+            .map(|(name, _)| name.clone()))
+    }
+    pub(super) fn sent(&self, name: &str) -> Result<(), Error> {
+        self.index
+            .lock()
+            .map_err(|_| Error::Poisoned)?
+            .remove(name)
+            .ok_or(Error::ArchiveDiverged)?;
+        Ok(())
+    }
+}
 impl Media for Pack {
     fn lock(&self) -> Result<WriterLease, Error> {
         self.file.lock()

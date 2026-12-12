@@ -26,6 +26,7 @@ struct Service<P> {
     sites: BTreeMap<[u8; 32], (worth_query_host::ReplicaSite, crate::ReplicaRegistration)>,
     capacity: usize,
     draining: bool,
+    managed: bool,
 }
 
 impl<P: WorthProgram> Service<P> {
@@ -76,6 +77,7 @@ impl<P: WorthProgram> WorthNetServer<P> {
             sites: BTreeMap::new(),
             capacity,
             draining: false,
+            managed: false,
         };
         Ok(Self {
             service,
@@ -131,6 +133,9 @@ impl<P: WorthProgram> WorthNetServer<P> {
             .channels
             .insert(C::NAME, (branch, Session::enroll_reporter::<C>));
         Ok(())
+    }
+    pub(crate) fn manage_transfers(&mut self) {
+        self.service.managed = true;
     }
     pub(crate) fn home(&self) -> &Home<P> {
         &self.service.home

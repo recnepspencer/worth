@@ -91,7 +91,12 @@ impl ReplicaConnection {
         }
         self.route.lane.lock()?.applied = point;
         if point.is_some() {
-            source.home.core.replica_reseed.lock()?.remove(&self.route.channel);
+            source
+                .home
+                .core
+                .replica_reseed
+                .lock()?
+                .remove(&self.route.channel);
         }
         Ok(())
     }
@@ -103,7 +108,9 @@ impl ReplicaConnection {
         let mut lane = self.route.lane.lock()?;
         lane.applied = None;
         lane.pending = None;
-        core.replica_reseed.lock()?.insert(self.route.channel, reason);
+        core.replica_reseed
+            .lock()?
+            .insert(self.route.channel, reason);
         Ok(())
     }
     pub fn take_request(&self) -> Result<Option<Vec<u8>>, Error> {

@@ -53,7 +53,9 @@ mod pages;
 mod recovery;
 mod replica;
 pub use enrollment::replica::{ReplicaBinding, ReplicaPoint};
-pub use replica::{MatchedPrefix,ReplicaPages, ReplicaStage, ReplicaStore, ReplicaTransfer, ReseedReason};
+pub use replica::{
+    MatchedPrefix, ReplicaPages, ReplicaStage, ReplicaStore, ReplicaTransfer, ReseedReason,
+};
 mod store;
 mod wal;
 

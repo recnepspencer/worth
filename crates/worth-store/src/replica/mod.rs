@@ -3,6 +3,7 @@
 mod checkpoint;
 mod pack;
 pub use checkpoint::ReplicaPages;
+mod source;
 mod transfer;
 use crate::enrollment::replica::{ReplicaEnrollment, Role};
 use crate::manifest::{Manifest, MANIFEST_NAME};
@@ -13,8 +14,9 @@ use crate::{
     BlobCharges, BlobStore, DirectoryMode, Error, Media, PageRef, PagedNodeStore, RecoveredRecord,
     RecoveryReader, ReplicaBinding, ReplicaPoint, Store, StoreConfig, StoreSource, VerifiedChain,
 };
+pub use source::MatchedPrefix;
 use std::sync::Arc;
-pub use transfer::{MatchedPrefix,ReplicaStage, ReplicaTransfer};
+pub use transfer::{ReplicaStage, ReplicaTransfer};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReseedReason {
@@ -251,11 +253,7 @@ impl ReplicaStore {
         if self.state.role != Role::Replica {
             return Err(Error::ReplicaRole);
         }
-        let ext = transfer::Extension::decode(
-            bytes,
-            stage,
-            self.manifest.home,
-        )?;
+        let ext = transfer::Extension::decode(bytes, stage, self.manifest.home)?;
         if ext.point.lsn <= self.state.durable.lsn {
             if self.known_point(ext.point.lsn)? == ext.point {
                 return Ok(None);
@@ -271,10 +269,14 @@ impl ReplicaStore {
         if let Some(prepared) = self.state.prepared {
             let mut at = ext.previous;
             for record in &ext.records {
-                at = at.next(self.manifest.home,record)?;
-                if at.lsn == prepared.lsn {break;}
+                at = at.next(self.manifest.home, record)?;
+                if at.lsn == prepared.lsn {
+                    break;
+                }
             }
-            if at != prepared {return Err(self.diverged()?);}
+            if at != prepared {
+                return Err(self.diverged()?);
+            }
         }
         self.received = Some(ext.point);
         Ok(Some(ext))
@@ -286,12 +288,12 @@ impl ReplicaStore {
             return Ok(self.state.durable);
         }
         let mut point = self.state.base;
-        let stream = self.manifest.home;
+        let home = self.manifest.home;
         for r in scan(self.media.as_ref(), &self.manifest)?.records {
             if point.lsn >= lsn {
                 break;
             }
-            point = point.next(stream, &r)?;
+            point = point.next(home, &r)?;
         }
         if point.lsn != lsn {
             return Err(Error::OutsideCoverage);
@@ -305,16 +307,22 @@ impl ReplicaStore {
     ) -> Result<(), Error> {
         let _pins = self.blobs.pin_charges(&ext.refs)?;
         let prior = self.state.prepared.unwrap_or(ext.previous);
+        // An in-process retry after a failed WAL sync cannot borrow the
+        // prepared marker as proof of durability. Recovery must repair it.
+        if self.wal.as_ref().ok_or(Error::ReplicaRole)?.synced_through() != prior.lsn {
+            return Err(Error::ReplicaRole);
+        }
         if prior != ext.point {
-        let skip = usize::try_from(prior.lsn-ext.previous.lsn).map_err(|_| Error::Exhausted)?;
-        self.publish(ReplicaEnrollment {
-            prepared: Some(ext.point),
-            ..self.state
-        })?;
-        self.wal
-            .as_ref()
-            .ok_or(Error::ReplicaRole)?
-            .import(prior.lsn + 1, ext.frames.get(skip..).ok_or(Error::ArchiveDiverged)?)?;
+            let skip =
+                usize::try_from(prior.lsn - ext.previous.lsn).map_err(|_| Error::Exhausted)?;
+            self.publish(ReplicaEnrollment {
+                prepared: Some(ext.point),
+                ..self.state
+            })?;
+            self.wal.as_ref().ok_or(Error::ReplicaRole)?.import(
+                prior.lsn + 1,
+                ext.frames.get(skip..).ok_or(Error::ArchiveDiverged)?,
+            )?;
         }
         self.publish(ReplicaEnrollment {
             prepared: None,

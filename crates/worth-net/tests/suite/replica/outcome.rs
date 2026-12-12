@@ -113,9 +113,10 @@ fn rollback(distance: i64, checkpoint: bool, restart_source: bool, restart_targe
 
     // Verify the actual positions after exercising reconnect without forcing
     // a checkpoint on the uncheckpointed paths.
-    let (tip, _) = source
+    let tip = source
         .next(restored.reader, &[])?
-        .ok_or("missing source cut")?;
+        .ok_or("missing source cut")?
+        .point();
     assert_eq!(
         tip.lsn(),
         prior
