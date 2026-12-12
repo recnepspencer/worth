@@ -3,6 +3,7 @@
 
 mod branch_deletion;
 mod enrollment_wire;
+mod foreign_home;
 mod initial_owner;
 mod owner_recovery;
 mod trace;
