@@ -164,15 +164,19 @@ fn a_replay_reports_the_live_state_of_the_effects_its_first_run_sent() {
         [EffectState::Pending]
     );
     let ledger = home.effects();
-    let claim = ledger.claim_effect(*effect).unwrap();
-    let states = replayed_states(&session, key, subject);
-    assert!(
-        matches!(states[..], [EffectState::InFlight { .. }]),
-        "{states:?}"
-    );
-    ledger
-        .settle_effect(claim, DriverOutcome::Uncertain)
-        .unwrap();
+    let observe = super::effect_dispatch::DuringCall {
+        send: |_: &worth_query_host::Dispatch<'_>| {
+            assert_eq!(ledger.effect(*effect).unwrap().generation(), 1);
+            let states = replayed_states(&session, key, subject);
+            assert!(
+                matches!(states[..], [EffectState::InFlight { .. }]),
+                "{states:?}"
+            );
+            DriverOutcome::Uncertain
+        },
+        poll: |_: &worth_query_host::Probe<'_>| panic!("unexpected probe"),
+    };
+    ledger.drive_effects(&observe, 1).unwrap();
     assert_eq!(
         replayed_states(&session, key, subject),
         [EffectState::Uncertain],
@@ -251,14 +255,10 @@ fn reconciling_an_ambiguous_answer_keeps_the_effect_uncertain() {
     };
     let ledger = home.effects();
     let (confirmed, retried) = (send(10), send(11));
-    for effect in [confirmed, retried] {
-        let claim = ledger.claim_effect(effect).unwrap();
-        ledger
-            .settle_effect(claim, DriverOutcome::Uncertain)
-            .unwrap();
-    }
+    let pin = super::effect_dispatch::dispatch_one(&ledger, DriverOutcome::Uncertain);
+    super::effect_dispatch::dispatch_one(&ledger, DriverOutcome::Uncertain);
     let still = ledger
-        .reconcile_effect(confirmed, ReconcileOutcome::StillUncertain)
+        .report(pin, ReconcileOutcome::StillUncertain)
         .unwrap();
     assert_eq!(still, Inbound::AlreadyRecorded);
     assert_eq!(
@@ -270,18 +270,25 @@ fn reconciling_an_ambiguous_answer_keeps_the_effect_uncertain() {
         "StillUncertain resends nothing"
     );
     assert!(matches!(
-        ledger
-            .reconcile_effect(confirmed, ReconcileOutcome::Confirmed)
-            .unwrap(),
+        ledger.report(pin, ReconcileOutcome::Confirmed).unwrap(),
         Inbound::Recorded(_)
     ));
     assert_eq!(
         ledger.effect(confirmed).unwrap().state(),
         EffectState::Completed
     );
+    clock.advance(Duration::from_secs(1)).unwrap();
     ledger
-        .reconcile_effect(retried, ReconcileOutcome::ProvenNotExecuted)
+        .drive_effects(
+            &super::effect_dispatch::DuringCall {
+                send: |_: &worth_query_host::Dispatch<'_>| panic!("unexpected resend"),
+                poll: |_: &worth_query_host::Probe<'_>| ReconcileOutcome::ProvenNotExecuted,
+            },
+            1,
+        )
         .unwrap();
+    assert!(ledger.due_effects(8).unwrap().is_empty());
+    clock.advance(Duration::from_secs(1)).unwrap();
     assert_eq!(
         ledger.effect(retried).unwrap().state(),
         EffectState::Pending
@@ -298,7 +305,7 @@ fn reconciling_an_ambiguous_answer_keeps_the_effect_uncertain() {
         "only a provably unsent effect may be sent again"
     );
     let conflicting = ledger
-        .reconcile_effect(confirmed, ReconcileOutcome::ProvenNotExecuted)
+        .report(pin, ReconcileOutcome::ProvenNotExecuted)
         .unwrap();
     assert_eq!(
         conflicting,

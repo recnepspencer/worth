@@ -11,7 +11,7 @@ use cad_graph_court::{clock, config, reader, SCOPE};
 use worth_authz::{Ability, AbilityId, BranchProtection, FieldPolicy, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    no_note, AspectDecl, DurabilityPolicy, EffectClaim, EffectIntent, EffectPayload, Error, Home,
+    no_note, AspectDecl, DurabilityPolicy, EffectIntent, EffectPayload, EffectPin, Error, Home,
     HomeLifecycle, MergeOptions, ScheduleSpec, Schema, Sharing, Tx, MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
@@ -119,8 +119,7 @@ pub(super) struct World {
     pub(super) merged_line: BranchId,
     pub(super) gesture: BranchId,
     pub(super) pending: u64,
-    pub(super) claimed: u64,
-    pub(super) claim: EffectClaim,
+    pub(super) claim: EffectPin,
     /// Holders the closing state waits for, kept to act on there.
     pub(super) session_as: Option<Tx>,
 }
@@ -194,8 +193,9 @@ impl World {
         let (_, on_feature) = home
             .act(feature, |tx| write(tx, other, 1))
             .expect("commits");
-        let (pending, claimed) = (enqueue(&home, item), enqueue(&home, item));
-        let claim = home.claim_effect(claimed).expect("claims");
+        let (claimed, pending) = (enqueue(&home, item), enqueue(&home, item));
+        let claim = super::super::effect_reports::abandon(&home);
+        assert_eq!(claim.effect(), claimed);
         let mut world = Self {
             home,
             disk,
@@ -210,7 +210,6 @@ impl World {
             merged_line: spare,
             gesture: feature,
             pending,
-            claimed,
             claim,
             session_as: None,
         };
@@ -325,10 +324,8 @@ impl World {
     /// Lets go of every holder, keeping their (now stale) handles.
     fn release(&self) {
         self.home.cancel_gesture(self.gesture).expect("cancels");
-        let completed = worth_relational::DriverOutcome::Completed;
-        self.home
-            .settle_effect(self.claim, completed)
-            .expect("settles");
+        let completed = worth_relational::ReconcileOutcome::Confirmed;
+        self.home.report(self.claim, completed).expect("settles");
     }
 
     /// Shares `branch` under `protection`.

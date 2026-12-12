@@ -63,7 +63,7 @@ pub use builder::HomeBuilder;
 pub use compute::{JobContext, ManagedComputeJob};
 pub use config::{CursorKey, HomeConfig};
 pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
-pub use disclose::{DisclosedEntity, FieldRevision, Probe};
+pub use disclose::{DisclosedEntity, FieldRevision, IndexProbe};
 pub use effects::HomeEffectLedger;
 pub(crate) use error::Unknown;
 pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
@@ -127,9 +127,9 @@ pub use worth_relational::{
     MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_relational::{
-    DriveReport, DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectPin,
-    EffectPosture, EffectRecord, EffectState, Fired, IdempotencyKey, Inbound, Occurrence,
-    ReconcileOutcome,
+    Dispatch, DriveReport, DriverOutcome, EffectDisposition, EffectDriver, EffectIntent,
+    EffectPayload, EffectPin, EffectPosture, EffectRecord, EffectRetry, EffectState, Fired,
+    IdempotencyKey, Inbound, Occurrence, Probe, ProviderAttempt, ProviderFence, ReconcileOutcome,
 };
 pub use worth_relational::{
     InvariantSetDigest, PostureChange, PostureWatch, ReconciliationStatus, ReconciliationWatch,

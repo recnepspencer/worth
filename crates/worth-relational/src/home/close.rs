@@ -12,11 +12,9 @@ use std::sync::MutexGuard;
 use worth_id::{usize_to_u64, BranchId};
 use worth_store::BlobWriter;
 
-use super::effects::effects_in;
 use super::record_edit::RecordEdit;
 use super::{Home, Writer};
 use crate::commit::{DbRoot, RootDelta};
-use crate::effects::EffectState;
 use crate::git::DurabilityPolicy;
 use crate::lifecycle::{
     admit, CloseOp, GatePass, GatedOp, HoldSessionOp, Holder, HolderCensus, HomeLifecycle, Role,
@@ -81,19 +79,14 @@ impl Home {
             .filter(|reference| reference.gesture_of.is_some())
             .count();
         let subscriptions = self.shared.live.lock().map_err(|_| Error::Poisoned)?.len();
-        let in_flight = effects_in(root)?
-            .iter()
-            .filter(|record| {
-                matches!(record.state, EffectState::InFlight { incarnation, .. } if incarnation == root.incarnation)
-            })
-            .count();
+        let in_flight = root.home_rows.current_flights(root.incarnation.get())?;
         Ok(HolderCensus {
             sessions: admission.holders(Role::Session),
             pinned_snapshots: admission.holders(Role::PinnedSnapshot),
             workspace_gestures: usize_to_u64(gestures),
             live_subscriptions: usize_to_u64(subscriptions),
             blob_staging_leases: usize_to_u64(self.shared.store.blobs().active_holders()),
-            in_flight_effects: usize_to_u64(in_flight),
+            in_flight_effects: in_flight,
         })
     }
 

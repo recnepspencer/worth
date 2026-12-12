@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::SpatialBox;
-use worth_query_host::{Acted, Probe, Run, Session, Value};
+use worth_query_host::{Acted, IndexProbe, Run, Session, Value};
 
 use super::fixture::{
     editor_home, principal, text, Cad, Edit, Region, RegionsByArea, RegionsByTag, VIEWER,
@@ -57,7 +57,7 @@ fn placed() -> (worth_query_host::Home<Cad>, Session<Cad>) {
 fn a_spatial_probe_answers_exactly_the_boxes_that_meet_the_area() {
     let (_home, editor) = placed();
     let area = SpatialBox::new([0.0, 0.0], [10.2, 10.2]).unwrap();
-    let probe = Probe::overlapping(area).unwrap();
+    let probe = IndexProbe::overlapping(area).unwrap();
     let found = editor
         .pin()
         .unwrap()
@@ -73,12 +73,12 @@ fn a_spatial_probe_answers_exactly_the_boxes_that_meet_the_area() {
 #[test]
 fn an_each_probe_answers_the_rows_holding_an_element() {
     let (_home, editor) = placed();
-    let steel = Probe::Exact(Value::text("steel"));
+    let steel = IndexProbe::Exact(Value::text("steel"));
     assert_eq!(
         names(editor.pin().unwrap().probe::<RegionsByTag>(&steel).unwrap()),
         ["far", "plate"]
     );
-    let either = Probe::Any(vec![Value::text("bolt"), Value::text("brass")]);
+    let either = IndexProbe::Any(vec![Value::text("bolt"), Value::text("brass")]);
     assert_eq!(
         names(
             editor
@@ -96,14 +96,14 @@ fn a_spatial_probe_never_matches_a_box_its_reader_may_not_see() {
     let (home, _editor) = placed();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let area = SpatialBox::new([0.0, 0.0], [100.0, 100.0]).unwrap();
-    let probe = Probe::overlapping(area).unwrap();
+    let probe = IndexProbe::overlapping(area).unwrap();
     assert!(viewer
         .pin()
         .unwrap()
         .probe::<RegionsByArea>(&probe)
         .unwrap()
         .is_empty());
-    let steel = Probe::Exact(Value::text("steel"));
+    let steel = IndexProbe::Exact(Value::text("steel"));
     assert_eq!(
         names(viewer.pin().unwrap().probe::<RegionsByTag>(&steel).unwrap()),
         ["far", "plate"]
@@ -139,7 +139,7 @@ fn a_probe_checks_the_pinned_posture_once_for_all_matching_entities() {
     let pin = editor.pin().unwrap();
     clock.1.store(0, Ordering::Relaxed);
     let rows = pin
-        .probe::<RegionsByTag>(&Probe::Exact(Value::text("steel")))
+        .probe::<RegionsByTag>(&IndexProbe::Exact(Value::text("steel")))
         .unwrap();
     assert_eq!(rows.len(), 3);
     assert_eq!(clock.1.load(Ordering::Relaxed), 1);

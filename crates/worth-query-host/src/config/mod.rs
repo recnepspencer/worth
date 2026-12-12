@@ -60,6 +60,7 @@ pub struct HomeConfig {
     pub(crate) cursor_key: CursorKey,
     pub(crate) transitions: Option<Ability>,
     pub(crate) memo_budget: MemoBudget,
+    effect_retry: Option<crate::EffectRetry>,
     pub(crate) rollout: RolloutPosture,
 }
 
@@ -90,6 +91,7 @@ impl HomeConfig {
             transitions: None,
             memo_budget: MemoBudget::default(),
             rollout: RolloutPosture::default(),
+            effect_retry: None,
         }
     }
 
@@ -249,13 +251,21 @@ impl HomeConfig {
         self
     }
 
+    /// Set the retry policy for subsequent enqueues. Existing operations
+    /// keep their durable version.
+    pub fn effect_retry(mut self, policy: crate::EffectRetry) -> Result<Self, Error> {
+        policy.validate_at(self.clock.wall()?)?;
+        self.effect_retry = Some(policy);
+        Ok(self)
+    }
+
     /// The home's clock.
     pub fn clock(&self) -> &Arc<dyn Clock> {
         &self.clock
     }
 
     pub(crate) fn relational(&self) -> worth_relational::HomeConfig {
-        worth_relational::HomeConfig::new(self.home, self.clock.clone())
+        let config = worth_relational::HomeConfig::new(self.home, self.clock.clone())
             .workers(self.workers)
             .cache_pool(
                 self.cache_pool
@@ -263,6 +273,10 @@ impl HomeConfig {
                     .unwrap_or_else(|| SharedCachePool::new(self.budget)),
             )
             .live_capacity(self.live_capacity)
-            .rollout(self.rollout)
+            .rollout(self.rollout);
+        match self.effect_retry {
+            Some(policy) => config.effect_retry(policy),
+            None => config,
+        }
     }
 }

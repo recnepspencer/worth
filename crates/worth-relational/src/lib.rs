@@ -52,10 +52,10 @@ pub use commit::{
 };
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::DerivedReport;
+pub use effects::record::EffectRecord;
 pub use effects::{
-    DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectPin,
-    EffectPosture, EffectRecord, EffectState, IdempotencyKey, Inbound, ReconcileOutcome,
-    AUDIT_DESTINATION,
+    DriverOutcome, EffectIntent, EffectPayload, EffectPin, EffectRetry, EffectState,
+    IdempotencyKey, Inbound, ReconcileOutcome, AUDIT_DESTINATION,
 };
 pub use error::{ConflictReason, Error};
 pub use git::{
@@ -65,12 +65,13 @@ pub use git::{
 };
 pub use home::{
     no_note, no_record, ActionPlan, ActionReadiness, ApprovalOutcome, ApprovalProgress, BlobUpload,
-    BreakGlassAudit, BreakGlassReason, BreakGlassRequest, CommitNote, CommitOutcome, Divergence,
-    DriveReport, Elevation, Fired, ForkPlan, ForkProtection, GateReadiness, Home, HomeConfig,
-    HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview,
-    MergeReadiness, OpenReport, Polled, PostureChange, PostureWatch, ReadinessReason, Receipt,
-    ReconciliationStatus, ReconciliationWatch, RecordEdit, ReplayAs, SessionHold, Subscription,
-    MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    BreakGlassAudit, BreakGlassReason, BreakGlassRequest, CommitNote, CommitOutcome, Dispatch,
+    Divergence, DriveReport, EffectDriver, Elevation, Fired, ForkPlan, ForkProtection,
+    GateReadiness, Home, HomeConfig, HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding,
+    MergeOptions, MergePreview, MergeReadiness, OpenReport, Polled, PostureChange, PostureWatch,
+    Probe, ProviderAttempt, ProviderFence, ReadinessReason, Receipt, ReconciliationStatus,
+    ReconciliationWatch, RecordEdit, ReplayAs, SessionHold, Subscription, MAX_BREAK_GLASS_REASON,
+    MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::{Arena, KeyProbe};
 pub use lifecycle::{
@@ -86,6 +87,7 @@ pub use naming::{
 };
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
+pub use rows::{EffectDisposition, EffectPosture};
 pub use schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangedRow,
     DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, FollowHop, GateDecl,

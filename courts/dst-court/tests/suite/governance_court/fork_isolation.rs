@@ -13,9 +13,9 @@ use dst_court::{Matrix, Rng, Trace};
 use worth_authz::FieldPolicy;
 use worth_id::{HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    no_note, AspectDecl, DriverOutcome, DurabilityPolicy, EffectClaim, EffectDriver, EffectIntent,
-    EffectPayload, EffectPosture, EffectState, Home, HomeConfig, IdempotencyKey, MergeOptions,
-    ReconcileOutcome, Resolutions, Schema, MAIN,
+    no_note, AspectDecl, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent,
+    EffectPayload, EffectPosture, EffectState, Home, HomeConfig, MergeOptions, ReconcileOutcome,
+    Resolutions, Schema, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{InlineBytes, ManualClock, Timestamp, Value};
@@ -79,14 +79,14 @@ fn enqueue(home: &Home, operation: u64) -> u64 {
 struct Asked(AtomicUsize);
 
 impl EffectDriver for Asked {
-    fn dispatch(&self, _: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, _: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         self.0.fetch_add(1, Ordering::SeqCst);
         DriverOutcome::Uncertain
     }
 
-    fn reconcile(&self, _: &IdempotencyKey) -> DriverOutcome {
+    fn reconcile(&self, _: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
         self.0.fetch_add(1, Ordering::SeqCst);
-        DriverOutcome::Uncertain
+        worth_relational::ReconcileOutcome::StillUncertain
     }
 }
 
@@ -104,12 +104,14 @@ fn isolate(seed: u64, trace: &mut Trace) {
         EffectState::Uncertain
     );
     let claimed = enqueue(&production, 2);
-    let production_claim = production.claim_effect(claimed).expect("production claims");
+    production
+        .drive_effects(&Asked::default(), 1)
+        .expect("production sends");
     let disk = RamDisk::new();
     let (mut fork, _) = production
         .environment_fork(Arc::new(RamMedia::new(&disk)), config(SANDBOX))
         .expect("forks");
-    domain_separated(&production, &fork, (claimed, production_claim));
+    domain_separated(&production, &fork, claimed);
     let asked = Asked::default();
     let mut enqueued = Vec::new();
     for round in 0..rng.range(1, 4) {
@@ -224,8 +226,8 @@ fn a_merge_proposal_sealed_on_a_fork_is_refused_by_production() {
 }
 
 /// What either home mints is refused by the other, judged on an effect
-/// both ledgers hold under one id: claimed on production before the fork.
-fn domain_separated(production: &Home, fork: &Home, (shared, claim): (u64, EffectClaim)) {
+/// both ledgers hold under one id: sent on production before the fork.
+fn domain_separated(production: &Home, fork: &Home, shared: u64) {
     let (home, sandbox) = (production.store().home(), fork.store().home());
     assert_ne!(
         intent(9).key(home),
@@ -234,12 +236,9 @@ fn domain_separated(production: &Home, fork: &Home, (shared, claim): (u64, Effec
     );
     let held = |home: &Home| home.effect(shared).expect("an effect").state();
     let on_fork = held(fork);
-    assert!(
-        fork.settle_effect(claim, DriverOutcome::Completed).is_err(),
-        "the fork honored a production claim"
-    );
-    let refused = production.complete_effect(
-        fork.effect_pin(shared).expect("a pin"),
+    let refused = production.report(
+        fork.effect_pin(shared, &intent(2).key(sandbox))
+            .expect("a pin"),
         ReconcileOutcome::Confirmed,
     );
     assert!(
@@ -247,16 +246,14 @@ fn domain_separated(production: &Home, fork: &Home, (shared, claim): (u64, Effec
         "production honored a fork pin: {refused:?}"
     );
     assert!(
-        matches!(held(production), EffectState::InFlight { .. }),
+        matches!(held(production), EffectState::Uncertain),
         "a refused pin moved production's effect"
     );
-    production
-        .settle_effect(claim, DriverOutcome::Accepted)
-        .expect("production settles its own claim");
-    let pin = production.effect_pin(shared).expect("a pin");
+    let pin = production
+        .effect_pin(shared, &intent(2).key(home))
+        .expect("a pin");
     assert!(
-        fork.complete_effect(pin, ReconcileOutcome::Confirmed)
-            .is_err(),
+        fork.report(pin, ReconcileOutcome::Confirmed).is_err(),
         "the fork honored a production pin"
     );
     assert_eq!(

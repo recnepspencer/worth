@@ -10,7 +10,7 @@ use worth_query_decl::{
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
 use super::PinnedSnapshot;
-use crate::disclose::{self, disclose_rows, record_slots, DisclosedEntity, Probe};
+use crate::disclose::{self, disclose_rows, record_slots, DisclosedEntity, IndexProbe};
 use crate::query::{self, Cursor, QueryCall, QueryPage, Ranked};
 use crate::{Error, LeaseState, PrincipalId};
 
@@ -183,7 +183,10 @@ impl<P> PinnedSnapshot<P> {
     }
 
     /// The rows postings or interval index `I` answers for `probe`.
-    pub fn probe<I: WorthIndex>(&self, probe: &Probe) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    pub fn probe<I: WorthIndex>(
+        &self,
+        probe: &IndexProbe,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         P: Declares<I>,
     {
