@@ -242,7 +242,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .slots
             .get(reader)
             .into_iter()
-            .flat_map(|slot| slot.deps.iter())
+            .flat_map(|slot| slot.deps.targets.iter())
             .filter_map(|dep| match dep {
                 Dep::Node { node, .. } if self.branch.obligations.get(*node).is_some() => {
                     Some(*node)

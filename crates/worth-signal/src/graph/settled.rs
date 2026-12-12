@@ -97,7 +97,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .slots
             .get(node.index())
             .ok_or(crate::Error::UnknownNode { node })?;
-        Ok(slot.deps.iter().map(|dep| self.settled_read(dep)))
+        Ok(slot.deps.observed().map(|dep| self.settled_read(&dep)))
     }
 
     /// Every input and every up-to-date derived node whose output is a
@@ -177,7 +177,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         while let Some((node, reads_judged)) = walk.pop() {
             let upstream = || {
                 let slot = self.branch.slots.get(node);
-                slot.map(|slot| upstream_nodes(&slot.deps))
+                slot.map(|slot| upstream_nodes(&slot.deps.targets))
                     .unwrap_or_default()
             };
             if reads_judged {
@@ -224,7 +224,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         !self.branch.marks[node]
             && slot.evaluated
             && !slot.held
-            && slot.wake.is_none()
+            && slot.wake().is_none()
             && derived.mode() != EvaluationMode::Async
             && !matches!(derived.condition, Some(Condition::Temporal(_)))
     }
@@ -233,14 +233,18 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// no exported node is.
     fn settled(&self, node: usize) -> Option<SettledNode<K, V>> {
         let slot = self.branch.slots.get(node)?;
-        let reads = slot.deps.iter().map(|dep| self.settled_read(dep)).collect();
+        let reads = slot
+            .deps
+            .observed()
+            .map(|dep| self.settled_read(&dep))
+            .collect();
         Some(SettledNode {
             node: self.id(node),
             shape: self.shape(node),
             value: slot.value.clone(),
             changed: self.stamps(node).exact,
             changed_beyond_tolerance: self.stamps(node).tolerant,
-            anchor: slot.anchor.clone(),
+            anchor: slot.anchor().cloned(),
             reads,
         })
     }

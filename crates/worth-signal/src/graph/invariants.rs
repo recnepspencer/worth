@@ -1,11 +1,8 @@
 //! The structural invariants every public operation leaves the graph in,
 //! checked in debug builds after each one.
 
-use std::collections::BTreeSet;
-
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
-use crate::graph::edges::upstream_nodes;
 use crate::graph::Graph;
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
@@ -23,33 +20,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 && self.schema.kinds.len() == count
                 && self.schema.sources == branch.sources.len()
         );
-        // Each reader sits once among the readers of each key it reads.
-        let mut row_reads = BTreeSet::new();
-        let mut range_reads = 0;
+        self.assert_reads();
         for (node, slot) in branch.slots.iter().enumerate() {
-            for upstream in upstream_nodes(&slot.deps) {
-                assert!(
-                    branch.dependents.of(upstream).any(|reader| reader == node),
-                    "node {node} reads {upstream} unindexed"
-                );
-                // The dirty cone is closed under dependents.
-                assert!(
-                    !branch.marks[upstream] || branch.marks[node],
-                    "dirty {upstream} has clean reader {node}"
-                );
-            }
-            self.assert_bound(node, &slot.deps);
-            for dep in slot.deps.iter() {
-                match dep {
-                    Dep::Node { .. } => {}
-                    // One bucket entry per aspect read, or one for the whole row
-                    // or its mere presence.
-                    Dep::Row { source, key, .. } => {
-                        row_reads.insert((*source, key.clone(), node));
-                    }
-                    Dep::Range { keys, .. } => range_reads += usize::from(keys.low <= keys.high),
-                }
-            }
             assert_eq!(
                 branch.eager_marked.contains(&node),
                 branch.marks[node] && self.schema.is_eager(node)
@@ -60,14 +32,13 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     self.schema.is_eager(node)
                 );
             }
-            if let Some(wake) = slot.wake {
+            if let Some(wake) = slot.wake() {
                 assert!(
                     branch.wakes.contains(&(wake, node)),
                     "node {node} lost its wake"
                 );
             }
         }
-        assert!(branch.dependents.places_agree(), "dependent places drifted");
         assert!(self.produced_agree(), "produced keys drifted");
         assert!(
             branch.frontier.iter().all(|node| node < count),
@@ -86,14 +57,53 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             "a clean node is still owed a recomputation"
         );
         assert!(branch.marks.log_agrees(), "marked log drifted");
-        for (upstream, dependents) in branch.dependents.iter().enumerate() {
-            for dependent in dependents.iter() {
-                assert!(branch
-                    .slots
-                    .get(*dependent)
-                    .is_some_and(|slot| upstream_nodes(&slot.deps).contains(&upstream)));
+        assert!(branch.wakes.iter().all(|(tick, node)| branch
+            .slots
+            .get(node)
+            .is_some_and(|slot| slot.wake() == Some(tick))));
+        assert!(branch.scratch.undo.is_empty() && !branch.scratch.journaling);
+        self.assert_vacated();
+        branch
+            .obligations
+            .assert_waiters(|waiter| waiter < count && self.schema.derived(waiter).is_some());
+    }
+
+    /// Walk each read list once for the reverse indexes. A reader has
+    /// one entry per distinct point, but one per nonempty range read.
+    fn assert_reads(&self) {
+        let branch = &self.branch;
+        let mut by_reader = Vec::with_capacity(branch.slots.len());
+        let mut upstreams = Vec::with_capacity(branch.slots.len());
+        let mut nodes = Vec::new();
+        let mut points = Vec::new();
+        let (mut row_reads, mut range_reads) = (0, 0);
+        for (reader, slot) in branch.slots.iter().enumerate() {
+            self.assert_bound(reader, &slot.deps);
+            nodes.clear();
+            points.clear();
+            for dep in slot.deps.targets.iter() {
+                match dep {
+                    Dep::Node { node, .. } => {
+                        nodes.push(*node);
+                        assert!(
+                            !branch.marks[*node] || branch.marks[reader],
+                            "dirty {node} has clean reader {reader}"
+                        );
+                    }
+                    Dep::Row { source, key, .. } => points.push((*source, key)),
+                    Dep::Range { keys, .. } => range_reads += usize::from(keys.low <= keys.high),
+                }
             }
+            nodes.sort_unstable();
+            nodes.dedup();
+            let start = upstreams.len();
+            upstreams.extend_from_slice(&nodes);
+            by_reader.push(start..upstreams.len());
+            points.sort_unstable();
+            points.dedup();
+            row_reads += points.len();
         }
+        branch.dependents.assert_edges(&upstreams, by_reader);
         let indexed_rows: usize = branch
             .sources
             .iter()
@@ -107,35 +117,26 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .sum();
         assert_eq!(
             (indexed_rows, indexed_ranges),
-            (row_reads.len(), range_reads),
+            (row_reads, range_reads),
             "reverse indexes drifted"
         );
-        assert!(branch.wakes.iter().all(|(tick, node)| branch
-            .slots
-            .get(node)
-            .is_some_and(|slot| slot.wake == Some(tick))));
-        assert!(branch.scratch.undo.is_empty() && !branch.scratch.journaling);
-        self.assert_vacated();
-        branch
-            .obligations
-            .assert_waiters(|waiter| waiter < count && self.schema.derived(waiter).is_some());
     }
 
     /// Revision binding: a clean node's every node read is bound to the
     /// change its upstream node last made, so a clean node never looks
     /// clean over a change it missed, however often its edges were dropped
     /// and recreated. A forwarded node is dirty; only dirty nodes forward.
-    fn assert_bound(&self, node: usize, deps: &[Dep<K>]) {
+    fn assert_bound(&self, node: usize, deps: &super::recorded::Recorded<K>) {
         if self.branch.marks[node] {
             return;
         }
         assert!(!self.forwarded(node), "clean {node} is forwarded");
-        for dep in deps {
+        for dep in deps.observed() {
             if let Dep::Node {
                 node: upstream,
                 seen,
                 tolerant,
-            } = dep
+            } = &*dep
             {
                 assert_eq!(
                     *seen,
@@ -159,8 +160,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             }
             removed += 1;
             assert!(slot.vacated);
-            assert!(slot.deps.is_empty() && branch.dependents.of(node).next().is_none());
-            assert!(!branch.marks[node] && !branch.subscribed[node] && slot.wake.is_none());
+            assert!(slot.deps.targets.is_empty() && branch.dependents.of(node).next().is_none());
+            assert!(!branch.marks[node] && !branch.subscribed[node] && slot.wake().is_none());
             assert!(slot.value.is_none() && branch.obligations.get(node).is_none());
             assert!(branch.free.contains(&node) || slot.generation == u32::MAX);
         }

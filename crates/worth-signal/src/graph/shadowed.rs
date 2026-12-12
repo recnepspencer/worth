@@ -68,7 +68,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             };
             let Some(Dep::Range {
                 source, keys, seen, ..
-            }) = slot.deps.get(at)
+            }) = slot.deps.targets.get(at)
             else {
                 continue;
             };
@@ -83,7 +83,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 .map(|state| state.rows.range_summary(&keys.low..=&keys.high));
             if let (Some(Ok(old)), Some(Ok(now))) = (old, now)
                 && old == *seen
-                && let Some(Dep::Range { seen, .. }) = Arc::make_mut(&mut slot.deps).get_mut(at)
+                && let Some(Dep::Range { seen, .. }) =
+                    Arc::make_mut(&mut slot.deps.targets).get_mut(at)
             {
                 *seen = now;
             }

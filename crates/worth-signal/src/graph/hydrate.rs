@@ -287,7 +287,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             // Admission checked every node, so its slot is always found.
             if let Some(slot) = self.branch.slots.get_mut(node) {
                 slot.value = settled.value;
-                slot.anchor = settled.anchor;
+                if settled.anchor.is_some() || slot.anchor().is_some() {
+                    slot.gates().anchor = settled.anchor;
+                }
                 slot.evaluated = true;
                 slot.held = false;
                 slot.recompute = false;

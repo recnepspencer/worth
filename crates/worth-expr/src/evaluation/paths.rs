@@ -291,7 +291,7 @@ impl Recorder {
         }
         reads.sort();
         Ok(ExpressionConsumption {
-            reads: reads.into_boxed_slice(),
+            reads: reads.into(),
         })
     }
 

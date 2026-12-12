@@ -77,9 +77,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             // A failed evaluation fails the level before anything of it
             // applies: no pull for an earlier node may retry the read and
             // hide the failure. `Err` is a node blocked on a dirty node.
+            let wave = (ready.len() > 1).then(super::wave::Wave::new);
             let outcomes = work.map_ordered(ready, |piece, node| {
                 piece.charge(1, ChargedBytes::ZERO)?;
-                match self.evaluate(*node) {
+                match self.evaluate(*node, wave.as_ref()) {
                     Ok(outcome) => Ok(Ok(outcome)),
                     Err(Interrupt::Blocked(upstream)) => Ok(Err(upstream)),
                     Err(Interrupt::Failed(error)) => Err(error),
@@ -152,10 +153,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             // settled before: computed, or held back by its gate (a closed
             // `When`, or a temporal gate that has decided).
             debug_assert!(
-                slot.evaluated || slot.held || slot.timing != TemporalState::default(),
+                slot.evaluated || slot.held || slot.timing() != TemporalState::default(),
                 "swept {node}, which never settled"
             );
-            for dep in slot.deps.iter() {
+            for dep in slot.deps.targets.iter() {
                 if let Dep::Node { node: upstream, .. } = dep
                     && branch.marks[*upstream]
                     && !self.forwarded(*upstream)
