@@ -41,7 +41,6 @@ use cut::Cut;
 pub(crate) struct Requirements {
     pub(super) observations: Observations,
     pub(super) lease_deadline: Option<Timestamp>,
-    pub(super) produced: std::collections::BTreeMap<worth_store::BlobId, Vec<u8>>,
 }
 
 /// Whether `delta` must survive a power loss before it is shown.
@@ -89,35 +88,35 @@ impl Home {
         pass: &GatePass<Op>,
         lanes: LaneSet,
         checks: Requirements,
-        mut decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
+        decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
     ) -> CommitOutcome {
         let mut wakes = PostureWakes::default();
-        let result = self
-            .stage_outputs(pass, &lanes, &mut decide, &checks)
-            .and_then(|_pins| self.publish_decided(pass, &lanes, decide, checks, &mut wakes));
+        let result = self.publish_decided(pass, &lanes, decide, checks, &mut wakes);
         self.release_lanes(lanes, wakes);
         result.unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
 
-    /// Price and fence producer work before the first byte. Keep its
-    /// branch lanes, but neither the Home writer nor group leadership,
-    /// across blob sync. Re-decide against the latest Home rows and
-    /// deadlines at publication. Pins bridge staging to the WAL.
-    fn stage_outputs<Op: GatedOp>(
+    /// Price and fence producer work before the first byte. A group
+    /// leader may need any of these lanes, so release them and the
+    /// writer before staging. Publication takes fresh lanes and repeats
+    /// the decision. Only pins need to bridge the gap.
+    pub(super) fn stage_outputs<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
-        lanes: &LaneSet,
+        branches: &[BranchId],
         decide: &mut impl FnMut(&DbRoot) -> Result<Decision, Error>,
         checks: &Requirements,
+        produced: std::collections::BTreeMap<worth_store::BlobId, Vec<u8>>,
     ) -> Result<Vec<worth_store::BlobPin>, Error> {
-        if checks.produced.is_empty() {
+        if produced.is_empty() {
             return Ok(Vec::new());
         }
         flush::guarded(self, || {
             {
+                let lanes = self.lanes(branches)?;
                 let writer = self.enter_writer(pass)?;
                 let mut cut = Cut::new(self, &writer.root, false)?;
-                let decided = self.prepare(&cut.root, lanes, decide);
+                let decided = self.prepare(&cut.root, &lanes, decide);
                 cut.accept(self, decided, checks)?.into_result()?;
                 if cut.empty() {
                     return Ok(Vec::new());
@@ -125,11 +124,11 @@ impl Home {
                 cut.reserve(self)?;
             }
             let mut pins = Vec::new();
-            for (id, bytes) in &checks.produced {
+            for (id, bytes) in produced {
                 let mut writer = self.store().blobs().writer()?;
-                writer.push(bytes)?;
+                writer.push(&bytes)?;
                 let pin = writer.commit_pinned()?;
-                if pin.id() != *id {
+                if pin.id() != id {
                     return Err(Error::Corrupt("producer blob digest changed"));
                 }
                 pins.push(pin);

@@ -153,9 +153,9 @@ impl Home {
                 let checks = super::publish::Requirements {
                     observations,
                     lease_deadline,
-                    produced: std::mem::take(&mut prepared.produced),
                 };
-                let admitted = move |root: &DbRoot| {
+                let produced = std::mem::take(&mut prepared.produced);
+                let mut admitted = move |root: &DbRoot| {
                     let branch = prepared.branch;
                     if let Some(expected) = expected
                         && root.reference(branch)?.token(root.home) != expected
@@ -165,7 +165,12 @@ impl Home {
                     check(root)?;
                     admit_prepared(root, &prepared, observed)
                 };
-                let outcome = if strict && branches.len() == 1 && checks.produced.is_empty() {
+                let _pins =
+                    match self.stage_outputs(pass, &branches, &mut admitted, &checks, produced) {
+                        Ok(pins) => pins,
+                        Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
+                    };
+                let outcome = if strict && branches.len() == 1 {
                     self.submit(
                         pass,
                         Submission {

@@ -104,6 +104,15 @@ fn a_revision_lost_during_staging_refuses_the_row_and_releases_the_blob_pin() {
 
 #[test]
 fn a_slow_producer_sync_does_not_block_an_unrelated_durable_branch() {
+    stalled_producer(false);
+}
+
+#[test]
+fn same_branch_waiters_cannot_block_main_and_a_moved_head_refuses_the_producer() {
+    stalled_producer(true);
+}
+
+fn stalled_producer(queue_siblings: bool) {
     let gate = Arc::new(Gate::default());
     let home = reopened(Gated::BlobSync, &gate);
     let plain = home
@@ -118,6 +127,11 @@ fn a_slow_producer_sync_does_not_block_an_unrelated_durable_branch() {
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
         .unwrap();
     let mut producer = home.begin(branch, None).unwrap();
+    if queue_siblings {
+        producer
+            .expect_head(&home.expected_head(branch).unwrap())
+            .unwrap();
+    }
     label(&mut producer, "slow", 1);
     let mut independent = home.begin(MAIN, None).unwrap();
     independent.put(plain, SCORE, vec![Value::Int(1)]).unwrap();
@@ -125,13 +139,51 @@ fn a_slow_producer_sync_does_not_block_an_unrelated_durable_branch() {
     let owner = home.clone();
     let slow = spawn(move || owner.commit(producer));
     gate.await_parked();
+    let mut siblings = Vec::new();
+    if queue_siblings {
+        for n in [2, 3] {
+            let mut tx = home.begin(branch, None).unwrap();
+            tx.put(plain, SCORE, vec![Value::Int(n)]).unwrap();
+            let owner = home.clone();
+            siblings.push(spawn(move || owner.commit(tx)));
+        }
+        // A blocked leader leaves its follower queued. A free branch
+        // may instead complete both before the test thread runs.
+        let timer = SystemClock::default();
+        let start = timer.monotonic();
+        while home.queued_commits() == 0 && !siblings.iter_mut().all(Running::finished) {
+            assert!(timer.monotonic().saturating_duration_since(start) < DEADLOCK);
+            std::thread::yield_now();
+        }
+    }
     let (sent, done) = mpsc::channel();
     let fast = spawn(move || drop(sent.send(home.commit(independent))));
     let result = done.recv_timeout(Duration::from_secs(10));
+    let timer = SystemClock::default();
+    let start = timer.monotonic();
+    while result.is_ok()
+        && !siblings.iter_mut().all(Running::finished)
+        && timer.monotonic().saturating_duration_since(start) < Duration::from_secs(10)
+    {
+        std::thread::yield_now();
+    }
+    let advanced = siblings.iter_mut().all(Running::finished);
     gate.release();
     fast.finish("unrelated publication");
-    assert!(slow.finish("producer").is_committed());
     assert!(result
         .expect("unrelated branch waited for producer sync")
         .is_committed());
+    assert!(advanced, "the producer held its branch across sync");
+    let outcome = slow.finish("producer");
+    if queue_siblings {
+        assert!(siblings
+            .into_iter()
+            .map(|w| w.finish("sibling"))
+            .any(|o| o.is_committed()));
+        assert!(
+            matches!(outcome, CommitOutcome::ProvenNoEffect(Error::HeadMoved { branch: moved }) if moved == branch)
+        );
+    } else {
+        assert!(outcome.is_committed());
+    }
 }

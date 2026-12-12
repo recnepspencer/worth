@@ -126,9 +126,9 @@ least as high as that checkpoint, so a recreated tip never borrows the
 old seal. Without this evidence the writer syncs the WAL and its directory.
 It then reserves the epoch and cut by atomic replacement. The root directory
 flush also covers top-level directories already listed during recovery.
-Producer commits retain their branch lanes while staging and pinning blobs
-outside the writer lock and commit queue. They recheck the latest Home rows
-and deadlines under the writer before publication. If a fence moved, dropping
+Producer commits release their branch lanes and the writer before staging
+and pinning blobs. They rejoin normal publication with fresh lanes and
+recheck branch heads, Home rows and deadlines before publication. If a fence moved, dropping
 the pins leaves unreferenced bytes eligible for normal reclamation.
 The incarnation precedes the action in the WAL. Both share a full sync
 under the writer lock before publication or dispatch. Recovery can see
