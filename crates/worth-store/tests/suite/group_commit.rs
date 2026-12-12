@@ -1,11 +1,14 @@
 //! Leader/follower group commit: one sync settles a cohort.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
-use worth_store::{Durability, Error, RamDisk, RamMedia, Store, WalGroupCommitPolicy};
+use worth_store::{
+    Commit, Durability, Error, MediaOp, RamDisk, RamMedia, Store, WalGroupCommitPolicy,
+};
 
-use crate::{config, ScriptedMedia};
+use crate::{config, Landing, ScriptedMedia};
 
 const THREADS: usize = 16;
 const PER_THREAD: usize = 8;
@@ -63,6 +66,54 @@ fn concurrent_strict_commits_share_syncs_in_cohorts() {
         syncs < (THREADS * PER_THREAD) as u64 / 2,
         "{syncs} syncs for {} commits",
         THREADS * PER_THREAD
+    );
+}
+
+#[test]
+fn a_waiting_receipt_covers_the_prefix_synced_during_publication() {
+    let disk = RamDisk::new();
+    let armed = Arc::new(AtomicBool::new(false));
+    let pause = armed.clone();
+    let publishing = Arc::new(Barrier::new(2));
+    let gate = publishing.clone();
+    let appended = Arc::new(Barrier::new(2));
+    let waiter = appended.clone();
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_payload_hook(Box::new(
+        move |op, name, at, bytes| {
+            if name == "manifest" && at == Landing::Before && pause.swap(false, Ordering::SeqCst) {
+                gate.wait();
+                gate.wait();
+            } else if op == MediaOp::Append && at == Landing::After && bytes.ends_with(b"waiter") {
+                waiter.wait();
+            }
+            Ok(())
+        },
+    ));
+    let (store, _) = Store::open(media, config(1).with_segment_bytes(4096)).unwrap();
+    armed.store(true, Ordering::SeqCst);
+    let strict = |bytes: &[u8]| {
+        store
+            .commit(bytes, Durability::StrictFullSync, ())
+            .unwrap()
+            .durable()
+            .unwrap();
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| strict(b"first"));
+        publishing.wait();
+        scope.spawn(|| strict(b"waiter"));
+        appended.wait();
+        // The waiter's batch is already detached. Roll over the next record
+        // without requesting another receipt or syncing the new segment's tail.
+        let third = store.commit(&[3; 3000], Durability::MemoryOnly, ());
+        let fourth = store.commit(&[4; 3000], Durability::CheckpointSync, ());
+        publishing.wait();
+        assert!(matches!(third, Ok(Commit::Pending(_))));
+        assert!(matches!(fourth, Ok(Commit::Pending(_))));
+    });
+    assert_eq!(
+        disk.contents("manifest").unwrap()[36..44],
+        3_u64.to_le_bytes()
     );
 }
 

@@ -50,8 +50,9 @@ open's accepted prefix.
 
 A WAL leader syncs a cohort and releases its turn. Before issuing any
 durable proof, including a barrier promotion or pending upgrade, Store
-takes the contiguous synced end and releases the WAL lock. Under the
-manifest lock it reuses existing coverage or atomically replaces the
+takes the manifest lock, then briefly locks the WAL to sample the contiguous
+synced end, including cohorts synced while it waited. It releases the WAL
+lock before reusing existing coverage or atomically replacing the
 current manifest and flushes its directory. This adds a staged file sync
 and namespace flush per publication. Failure fuses the open. Checkpoint
 takes the manifest lock first and retains the sealed end even when its

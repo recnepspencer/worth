@@ -162,19 +162,20 @@ impl OpenManifest {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Release the WAL lock before waiting here. A checkpoint or a
-    /// newer cohort may already have advanced the floor while we waited.
+    /// Enter without WAL leadership or its lock. Sample under the manifest
+    /// guard so one publication covers cohorts synced while we waited.
+    /// The WAL guard is released by synced_through before any media I/O.
     pub(crate) fn cover(
         &self,
         media: &dyn Media,
         wal: &WalLog,
         requested: u64,
     ) -> Result<Coverage, Error> {
+        let mut current = self.lock();
         let synced = wal.synced_through();
         if synced < requested {
             return Err(Error::ForeignCommit);
         }
-        let mut current = self.lock();
         self.health.check()?;
         if current.durable_through < requested {
             let result = current
