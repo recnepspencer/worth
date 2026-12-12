@@ -77,7 +77,7 @@ fn fence(cluster: u64, kind: u64, key: u64) -> bool {
         let doomed = keys[&key];
         home.act(MAIN, |tx| tx.delete(doomed)).unwrap();
     }
-    match home.commit(tx, None) {
+    match home.commit(tx) {
         CommitOutcome::Committed(_) => true,
         CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged)) => false,
         other => panic!("the fence decided neither way: {other:?}"),

@@ -105,7 +105,6 @@ pub(super) struct World {
     /// What the home's media holds, to reopen it on.
     disk: RamDisk,
     pub(super) clock: Arc<ManualClock>,
-    pub(super) state: HomeLifecycle,
     /// The principal principal-bound operations run as.
     pub(super) who: EntityId,
     pub(super) item: EntityId,
@@ -201,7 +200,6 @@ impl World {
             home,
             disk,
             clock,
-            state,
             who,
             item,
             feature,
@@ -262,7 +260,7 @@ impl World {
         tx.define_schedule(ScheduleSpec::new(SCHEDULE, every, ACTION))
             .expect("defines");
         self.home
-            .commit(tx, None)
+            .commit(tx)
             .into_result()
             .expect("the definition commits");
         self.home.fire_due(MAIN).expect("the schedule activates");

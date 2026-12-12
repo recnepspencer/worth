@@ -36,7 +36,7 @@ fn every_right_on_a_branch_still_reads_and_writes_none_of_its_rows() {
     let mut tx = home.begin(MAIN, Some(principal(HOLDER))).unwrap();
     tx.put(row, LABEL, vec![text("overwritten"), Value::Int(2)])
         .unwrap();
-    let outcome = home.commit(tx, None);
+    let outcome = home.commit(tx);
     assert!(!outcome.is_committed(), "{outcome:?}");
 
     grant(&home, 2, |id| {
@@ -46,7 +46,7 @@ fn every_right_on_a_branch_still_reads_and_writes_none_of_its_rows() {
     let mut tx = home.begin(MAIN, Some(principal(HOLDER))).unwrap();
     tx.put(row, LABEL, vec![text("edited"), Value::Int(2)])
         .unwrap();
-    assert!(home.commit(tx, None).is_committed(), "row rights admit it");
+    assert!(home.commit(tx).is_committed(), "row rights admit it");
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn writing_a_granted_row_needs_commit_on_the_branch() {
         let mut tx = home.begin(MAIN, Some(principal(HOLDER))).unwrap();
         tx.put(row, LABEL, vec![text("edited"), Value::Int(2)])
             .unwrap();
-        home.commit(tx, None).is_committed()
+        home.commit(tx).is_committed()
     };
     assert!(!edit(&home), "no commit right on the branch");
     home.act(MAIN, |tx| lifecycle(tx, principal(HOLDER), MAIN))

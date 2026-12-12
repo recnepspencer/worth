@@ -128,7 +128,7 @@ fn a_closing_home_refuses_new_holders_and_names_every_one_it_waits_for() {
     ));
     assert!(matches!(parts.home.stage_blob(), Err(Error::HomeClosed)));
     assert!(matches!(
-        parts.home.commit(tx, None).into_result(),
+        parts.home.commit(tx).into_result(),
         Err(Error::HomeClosed)
     ));
     drop((view, subscription));
@@ -237,7 +237,7 @@ fn an_exhausted_work_budget_refuses_the_commit_as_an_execution_stop() {
     let label = (super::part_graph::LABELS_IN.create(&mut tx, 0, SEEN)).unwrap();
     tx.put(label, super::part_graph::ROOT, vec![Value::Entity(root)])
         .unwrap();
-    let error = parts.home.commit(tx, None).into_result().unwrap_err();
+    let error = parts.home.commit(tx).into_result().unwrap_err();
     assert!(error.stop().is_some(), "a stop, not a refusal: {error:?}");
     assert!(!matches!(error, Error::Producer(_)));
 }

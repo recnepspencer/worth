@@ -128,7 +128,7 @@ fn a_split_whose_declared_posture_contradicts_its_holders_refuses_whole() {
     batch.split(NameInput::Existing(name), SplitPosture::MintNew, &sides);
     tx.name(&batch).unwrap();
     assert!(matches!(
-        parts.home.commit(tx, None).into_result(),
+        parts.home.commit(tx).into_result(),
         Err(Error::LineagePostureMismatch { identity }) if identity == name.id()
     ));
     let kept = split(

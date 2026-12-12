@@ -36,7 +36,7 @@ fn a_write_cannot_move_an_entity_out_of_a_forbidden_partition() {
         .0;
     let mut tx = home.begin(MAIN, Some(writer)).unwrap();
     move_to(&mut tx, node, SCOPE).unwrap();
-    let outcome = home.commit(tx, None);
+    let outcome = home.commit(tx);
     assert!(
         matches!(outcome, CommitOutcome::ProvenNoEffect(Error::Authz(_))),
         "{outcome:?}"
@@ -46,7 +46,7 @@ fn a_write_cannot_move_an_entity_out_of_a_forbidden_partition() {
     let mine = own.create(NODE, 0, SCOPE).unwrap();
     move_to(&mut own, mine, SCOPE).unwrap();
     assert!(
-        home.commit(own, None).is_committed(),
+        home.commit(own).is_committed(),
         "a move within the writer's partition is admitted"
     );
 }

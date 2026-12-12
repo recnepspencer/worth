@@ -13,10 +13,7 @@ use super::receipt::{CommitOutcome, Receipt};
 use super::Home;
 use crate::commit::{admit_prepared, seal, CommitStage, DbRoot, Tx};
 use crate::constraints::class_grant;
-use crate::git::{CommitKind, ExpectedHeadToken};
-use crate::lifecycle::{
-    admit, ActAsPrincipalOp, ActOp, CommitExpectedOp, CommitOp, GatePass, GatedOp, Role,
-};
+use crate::lifecycle::{admit, ActAsPrincipalOp, ActOp, CommitOp, GatePass, GatedOp, Role};
 use crate::schema::RolloutPosture;
 use crate::Error;
 
@@ -74,20 +71,12 @@ impl Home {
     /// Seals `tx` under its branch's lane, then admits it through the fence.
     /// It is admitted as the action its session was begun for: a
     /// principal's when one is bound, an unauthenticated one otherwise.
-    /// With `expected`, it commits as that kind only if its branch is
-    /// still exactly at the expected head: a program transition never
-    /// rebases.
-    pub fn commit(
-        &self,
-        tx: Tx,
-        expected: Option<(ExpectedHeadToken, CommitKind)>,
-    ) -> CommitOutcome {
-        let admitted = match (expected, tx.actor) {
-            (Some((expected, kind)), _) => admit::<CommitExpectedOp>(&self.shared.admission)
-                .map(|pass| self.commit_at(&pass, tx, expected, kind)),
-            (None, None) => admit::<ActOp>(&self.shared.admission)
+    /// A transaction fenced by [`Tx::expect_head`] cannot rebase.
+    pub fn commit(&self, tx: Tx) -> CommitOutcome {
+        let admitted = match tx.actor {
+            None => admit::<ActOp>(&self.shared.admission)
                 .map(|pass| self.commit_checked(&pass, tx, |_| Ok(()))),
-            (None, Some(_)) => admit::<ActAsPrincipalOp>(&self.shared.admission)
+            Some(_) => admit::<ActAsPrincipalOp>(&self.shared.admission)
                 .map(|pass| self.commit_checked(&pass, tx, |_| Ok(()))),
         };
         admitted.unwrap_or_else(CommitOutcome::ProvenNoEffect)

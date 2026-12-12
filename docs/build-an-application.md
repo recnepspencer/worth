@@ -574,8 +574,10 @@ session.act::<Plan, _>(Run::Fresh, ada, None, |draft| draft.reparent(task, beta)
 **Arguments.** `act::<A, _>(run, subject, proof, write)` takes:
 
 - `run`: `Run::Fresh` commits on every call. `Run::Keyed { key: RunKey,
-  request }` commits at most once per principal and request digest. A retry
-  returns `Acted::Replayed` with the original receipt. Build keys with
+  request }` commits at most once for that key on the branch. Every attempt
+  needs `Enter` and `Commit` on the branch. A retry with the same principal,
+  action, subject and request digest returns `Acted::Replayed` with the original
+  receipt. Changing any of them returns `Acted::Conflict`. Build keys with
   `RunKey::uuid_v7`, `RunKey::windowed` or `RunKey::unbounded`.
 - `subject`: the entity the action is about.
 - `proof`: the `FreshAuthProof` that `fresh_auth` actions require.

@@ -11,7 +11,7 @@ use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, ScopeKey,
 use worth_ptree::Aabb;
 use worth_value::Value;
 
-use super::expect::Expectation;
+use super::expect::{Expectation, HeadFence};
 use super::feed::feed_indexes;
 use super::governed::Governed;
 use super::probes::{spatial_answer, SpatialProbe};
@@ -37,8 +37,7 @@ pub struct Tx {
     pub(crate) base: Arc<DbRoot>,
     pub(crate) branch: BranchId,
     pub(crate) reference: BranchRef,
-    /// Publication must still see the exact opening reference.
-    pub(super) head_fenced: bool,
+    pub(super) head_fence: HeadFence,
     pub(crate) actor: Option<Audience>,
     /// Whom [`Tx::view`] discloses to without an actor: the principal an
     /// unauthenticated program transition was authorized for.
@@ -110,7 +109,7 @@ impl Tx {
             schema,
             branch,
             reference,
-            head_fenced: false,
+            head_fence: HeadFence::Unset,
             actor,
             observer: None,
             rows: Draft::new(head.snapshot.rows.clone()),

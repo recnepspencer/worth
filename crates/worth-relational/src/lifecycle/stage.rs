@@ -152,6 +152,9 @@ pub enum ConflictSurface {
     None,
     /// The fence revalidates every read and rebases the delta.
     ReadSet,
+    /// Read-set revalidation, with any head movement also refusing a
+    /// transaction fenced by [`Tx::expect_head`](crate::Tx::expect_head).
+    ReadSetOrExpectedHead,
     /// Three-way conflicts refuse it, then the fence revalidates the reads.
     ThreeWayThenReadSet,
     /// Any movement of the branch head refuses it.

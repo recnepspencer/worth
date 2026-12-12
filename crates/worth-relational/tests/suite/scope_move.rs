@@ -46,7 +46,7 @@ fn adopting_a_move_rechecks_the_original_visibility_and_both_writes() {
         let gesture = home.begin_gesture(MAIN).unwrap();
         let mut tx = home.begin(gesture, Some(writer)).unwrap();
         tx.move_scope(row, dest).unwrap();
-        home.commit(tx, None).into_result().unwrap();
+        home.commit(tx).into_result().unwrap();
         let head = home.branch(MAIN).unwrap().head();
         for scope in [SCOPE, dest] {
             admit(&home, writer, scope, &[Ability::Read]);
@@ -94,7 +94,7 @@ fn adopting_a_move_into_a_write_only_scope_preserves_the_optional_name() {
         let gesture = home.begin_gesture(MAIN).unwrap();
         let mut tx = home.begin(gesture, Some(writer)).unwrap();
         tx.move_scope(row, LOWER).unwrap();
-        home.commit(tx, None).into_result().unwrap();
+        home.commit(tx).into_result().unwrap();
         assert_eq!(home.branch(MAIN).unwrap().head(), before.commit());
         let adoption = home.adopt_gesture(gesture, Some(writer), None);
         assert!(adoption.is_ok(), "named={named}: {adoption:?}");
@@ -322,7 +322,7 @@ fn a_handled_move_refusal_fences_the_claim_that_selected_the_fallback() {
         ));
         pending.put(row, NOTE, vec![text("fallback")]).unwrap();
         home.act(MAIN, |tx| tx.delete(holder)).unwrap();
-        let result = home.commit(pending, None);
+        let result = home.commit(pending);
         assert!(
             matches!(
                 result,

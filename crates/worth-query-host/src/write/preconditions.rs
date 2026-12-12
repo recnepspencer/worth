@@ -12,7 +12,8 @@ use crate::Error;
 impl<P, A> Draft<'_, P, A> {
     /// Require the reviewed Home, branch, head and movement generation
     /// through publication. A mismatch returns [`Error::HeadMoved`] without
-    /// retrying. A keyed replay skips the draft entirely.
+    /// retrying and prevents publication even if the caller ignores the
+    /// error. A keyed replay skips the draft entirely.
     pub fn expect_head(&mut self, expected: &ExpectedHeadToken) -> Result<(), Error> {
         self.view.require_on_branch(Ability::Enter)?;
         Ok(self.tx.expect_head(expected)?)

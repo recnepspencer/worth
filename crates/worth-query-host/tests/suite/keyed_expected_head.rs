@@ -2,13 +2,14 @@
 //! only current authority and the keyed request decide a replay.
 
 use worth_query_host::{
-    Acted, CursorKey, Error, ExpectedHeadToken, GrantTarget, Home, HomeConfig, HomeId, RamDisk,
-    RamMedia, Run, RunKey, Session, Stamp, MAIN,
+    Ability, Acted, CursorKey, Error, ExpectedHeadToken, GrantTarget, Home, HomeConfig, HomeId,
+    RamDisk, RamMedia, Run, RunKey, Session, Stamp, MAIN,
 };
 
 use super::effects_and_schedules::{intent, ops, ticket, Edit as EditTicket, Notify, Ticket};
 use super::fixture::{
-    clock, config, editor_home, issuer, open_on, part, principal, Cad, Edit, Invoice, Part, EDITOR,
+    clock, config, editor_home, grant, issuer, open_on, part, principal, Cad, Edit, Invoice, Part,
+    EDITOR, VIEWER,
 };
 
 fn keyed() -> Run {
@@ -303,4 +304,76 @@ fn losing_branch_access_hides_the_receipt_even_without_a_declared_subject_abilit
         )
         .unwrap();
     assert!(matches!(apply(), Err(Error::Authz(_))));
+}
+
+#[test]
+fn a_downgraded_editor_cannot_replay_with_only_read_access_to_the_branch() {
+    let (home, session) = editor_home();
+    let who = session.principal();
+    let apply = || session.act::<Edit, _>(keyed(), who, None, |w| w.insert(part("private", 1, 2)));
+    let (row, _) = apply().and_then(Acted::executed).unwrap();
+    let target = GrantTarget::Branch(MAIN);
+    grant(&home, ("reader", who), VIEWER, target);
+    let governance = home.governance();
+    governance
+        .revoke(target, governance.grant_id(b"editor@main"))
+        .unwrap();
+    assert!(session.pin().unwrap().exists(row).unwrap());
+    let retry = apply();
+    assert!(matches!(retry, Err(Error::Authz(_))), "{retry:?}");
+}
+
+#[test]
+fn a_viewer_cannot_distinguish_unused_in_flight_and_committed_keys() {
+    let (home, writer) = editor_home();
+    let who = principal(&home, "viewer", VIEWER);
+    let viewer = home.session(who).unwrap();
+    let subject = writer.principal();
+    let probe = || viewer.act::<Edit, _>(keyed(), subject, None, |_| Ok(()));
+    let unused = probe();
+    let (in_flight, _) = writer
+        .act::<Edit, _>(keyed(), subject, None, |_| Ok(probe()))
+        .and_then(Acted::executed)
+        .unwrap();
+    for result in [unused, in_flight, probe()] {
+        let Err(Error::Authz(denied)) = result else {
+            panic!("key state disclosed: {result:?}");
+        };
+        assert_eq!(
+            *denied,
+            worth_authz::Error::MissingRight {
+                principal: who,
+                ability: Ability::Commit,
+                target: GrantTarget::Branch(MAIN),
+            }
+        );
+    }
+}
+
+#[test]
+fn ignoring_a_stale_head_cannot_publish_or_consume_the_key() {
+    let (_home, session) = editor_home();
+    let who = session.principal();
+    let stale = session.expected_head().unwrap();
+    let (row, _) = session
+        .act::<Edit, _>(Run::Fresh, who, None, |w| w.insert(part("current", 1, 2)))
+        .and_then(Acted::executed)
+        .unwrap();
+    let current = session.expected_head().unwrap();
+    for run in [Run::Fresh, keyed()] {
+        let result = session.act::<Edit, _>(run, who, None, |w| {
+            let _ = w.expect_head(&stale);
+            w.set(row, Part::Y, 8)
+        });
+        assert!(
+            matches!(result, Err(Error::HeadMoved { branch: MAIN })),
+            "{result:?}"
+        );
+        assert_eq!(session.expected_head().unwrap(), current);
+        assert_eq!(session.pin().unwrap().view(row).unwrap().y, 2);
+    }
+    session
+        .act::<Edit, _>(keyed(), who, None, |w| w.expect_head(&current))
+        .and_then(Acted::executed)
+        .unwrap();
 }

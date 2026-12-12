@@ -26,7 +26,7 @@ fn a_report_can_replace_the_revision_while_the_memory_only_wal_spills() {
         .unwrap();
 
     gate.arm();
-    let mut publishing = spawn(move || home.commit(tx, None));
+    let mut publishing = spawn(move || home.commit(tx));
     gate.await_parked();
     spawn(move || slot.advance(2))
         .finish("report during WAL spill")

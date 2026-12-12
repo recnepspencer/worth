@@ -225,7 +225,7 @@ fn deleting_a_record_conflicts_with_a_racing_repeat_reference() {
         .unwrap();
     assert!(
         matches!(
-            home.commit(deletion, None),
+            home.commit(deletion),
             worth_relational::CommitOutcome::ProvenNoEffect(Error::Conflict(_))
         ),
         "the deletion read no reference; one was taken since"

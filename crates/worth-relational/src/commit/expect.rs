@@ -12,6 +12,15 @@ use crate::git::ExpectedHeadToken;
 use crate::rows::{aspect_key, directory_key, DirectoryRow, RowKey, Scope};
 use crate::Error;
 
+/// A mismatch is final even if the caller discards the error or
+/// subsequently supplies a matching token.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum HeadFence {
+    Unset,
+    Matched,
+    Refused,
+}
+
 /// One stated precondition.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Expectation {
@@ -31,18 +40,21 @@ impl Tx {
     /// opening reference is immutable, so repeating the same token is safe
     /// and no other token can replace it.
     pub fn expect_head(&mut self, expected: &ExpectedHeadToken) -> Result<(), Error> {
-        if self.reference.token(self.base.home) != *expected {
+        if self.head_fence == HeadFence::Refused
+            || self.reference.token(self.base.home) != *expected
+        {
+            self.head_fence = HeadFence::Refused;
             return Err(Error::HeadMoved {
                 branch: self.branch,
             });
         }
-        self.head_fenced = true;
+        self.head_fence = HeadFence::Matched;
         Ok(())
     }
 
     /// A fenced attempt may neither rebase nor retry on a different head.
     pub fn head_fenced(&self) -> bool {
-        self.head_fenced
+        self.head_fence != HeadFence::Unset
     }
 
     /// Commits only if `entity`'s newest row the writer observes on the
@@ -74,6 +86,11 @@ impl Tx {
 
     /// Checks every stated precondition against the head as committed.
     pub(super) fn check_expectations(&mut self) -> Result<(), Error> {
+        if self.head_fence == HeadFence::Refused {
+            return Err(Error::HeadMoved {
+                branch: self.branch,
+            });
+        }
         for expectation in self.expectations.clone() {
             let (entity, holds) = match expectation {
                 Expectation::Stamp { entity, stamp } => (entity, self.stamp_of(entity)? == stamp),

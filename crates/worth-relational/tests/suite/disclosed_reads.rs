@@ -207,7 +207,7 @@ fn spatial_queries_see_an_actions_uncommitted_boxes() {
     tx.put(node, BOUNDS, bounds(0, 10)).unwrap();
     let query = Aabb::new([5, 5, 5], [6, 6, 6]).unwrap();
     assert_eq!(tx.spatial(BOUNDS, &query).unwrap(), vec![node]);
-    home.commit(tx, None).into_result().unwrap();
+    home.commit(tx).into_result().unwrap();
     let reader = principal(7);
     admit(&home, reader, SCOPE, &[Ability::Read]);
     assert_eq!(

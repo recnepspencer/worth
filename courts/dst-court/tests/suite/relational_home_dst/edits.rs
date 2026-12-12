@@ -349,7 +349,7 @@ pub(super) fn edit(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
         group,
         None,
     );
-    let receipt = landed(sim.home().commit(tx, None), &after)?
+    let receipt = landed(sim.home().commit(tx), &after)?
         .unwrap_or_else(|error| panic!("edit refused: {error:?}"));
     sim.tally.note("commit");
     if acts.iter().any(|act| matches!(act, Act::MoveScope { entity, .. }

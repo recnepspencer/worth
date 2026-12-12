@@ -24,8 +24,8 @@ fn disjoint_commits_prepared_on_one_head_both_publish() {
     let mut second = home.begin(MAIN, None).unwrap();
     let a = label(&mut first, "a", 1);
     let b = label(&mut second, "b", 2);
-    assert!(home.commit(first, None).is_committed());
-    assert!(home.commit(second, None).is_committed());
+    assert!(home.commit(first).is_committed());
+    assert!(home.commit(second).is_committed());
     let mut tx = home.begin(MAIN, None).unwrap();
     assert!(tx.exists(a).unwrap() && tx.exists(b).unwrap());
 }
@@ -46,7 +46,7 @@ fn a_commit_whose_read_changed_meanwhile_is_refused() {
     })
     .unwrap();
     assert_eq!(
-        conflict(home.commit(reader, None)),
+        conflict(home.commit(reader)),
         ConflictReason::ReadSetChanged
     );
 }
@@ -63,11 +63,8 @@ fn two_writes_of_one_row_conflict_as_write_write() {
     second
         .put(node, LABEL, vec![text("row"), Value::Int(6)])
         .unwrap();
-    assert!(home.commit(first, None).is_committed());
-    assert_eq!(
-        conflict(home.commit(second, None)),
-        ConflictReason::WriteWrite
-    );
+    assert!(home.commit(first).is_committed());
+    assert_eq!(conflict(home.commit(second)), ConflictReason::WriteWrite);
 }
 
 #[test]
@@ -77,7 +74,7 @@ fn an_undo_between_prepare_and_commit_refuses_as_rewound() {
     let mut tx = home.begin(MAIN, None).unwrap();
     label(&mut tx, "two", 2);
     home.undo(MAIN, None).unwrap();
-    assert_eq!(conflict(home.commit(tx, None)), ConflictReason::Rewound);
+    assert_eq!(conflict(home.commit(tx)), ConflictReason::Rewound);
 }
 
 #[test]
@@ -95,8 +92,8 @@ fn commits_on_different_branches_never_conflict() {
     on_fork
         .put(node, LABEL, vec![text("shared"), Value::Int(3)])
         .unwrap();
-    assert!(home.commit(on_main, None).is_committed());
-    assert!(home.commit(on_fork, None).is_committed());
+    assert!(home.commit(on_main).is_committed());
+    assert!(home.commit(on_fork).is_committed());
 }
 
 #[test]
@@ -111,10 +108,7 @@ fn a_revocation_committed_meanwhile_refuses_the_write_it_admitted() {
         Ok(())
     })
     .unwrap();
-    assert_eq!(
-        conflict(home.commit(tx, None)),
-        ConflictReason::ReadSetChanged
-    );
+    assert_eq!(conflict(home.commit(tx)), ConflictReason::ReadSetChanged);
 }
 
 #[test]
@@ -125,7 +119,7 @@ fn a_write_without_the_write_ability_is_refused() {
     let mut tx = home.begin(MAIN, Some(reader)).unwrap();
     label(&mut tx, "not allowed", 1);
     assert!(matches!(
-        home.commit(tx, None),
+        home.commit(tx),
         CommitOutcome::ProvenNoEffect(Error::Authz(_))
     ));
 }
@@ -218,7 +212,7 @@ fn a_matching_stamp_allows_an_authenticated_write_to_publish() {
     tx.expect_stamp(node, Some(stamp));
     tx.put(node, LABEL, vec![text("observed"), Value::Int(2)])
         .unwrap();
-    let receipt = home.commit(tx, None).into_result().unwrap();
+    let receipt = home.commit(tx).into_result().unwrap();
     assert!(receipt.changed());
     assert_eq!(home.census().unwrap().sessions, 0);
     assert_eq!(home.census().unwrap().pinned_snapshots, 0);
@@ -249,7 +243,7 @@ fn a_stale_stamp_refuses_the_write_with_the_failed_entity() {
     tx.expect_stamp(node, Some(stamp));
     tx.put(node, LABEL, vec![text("observed"), Value::Int(3)])
         .unwrap();
-    let outcome = home.commit(tx, None);
+    let outcome = home.commit(tx);
     assert!(
         matches!(outcome, CommitOutcome::ProvenNoEffect(Error::ExpectationFailed { entity }) if entity == node),
         "{outcome:?}"

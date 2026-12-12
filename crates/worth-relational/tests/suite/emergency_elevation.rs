@@ -218,7 +218,7 @@ fn an_ordinary_action_cannot_forge_an_audit_record() {
         operation: 1,
         payload: EffectPayload::Inline(InlineBytes::from_array(&[0])),
     });
-    let refused = home.commit(tx, None).into_result().unwrap_err();
+    let refused = home.commit(tx).into_result().unwrap_err();
     assert_eq!(refused.spec().code, "REL_BREAK_GLASS", "{refused:?}");
     assert!(home.effects().unwrap().is_empty());
 }

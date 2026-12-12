@@ -147,7 +147,7 @@ fn switching_a_batch_to_another_producer_fences_its_output_even_on_cutoff() {
     // writes overlap the winner. Only the new producer read can conflict.
     home.act(MAIN, |tx| tx.put(next, VALUE, int(8))).unwrap();
     assert!(matches!(
-        home.commit(switch, None),
+        home.commit(switch),
         CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged))
     ));
     assert_eq!(shown(&home, next, DOUBLED), Some(int(16)));

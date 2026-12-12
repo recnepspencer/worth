@@ -78,6 +78,9 @@ impl ActionRun {
             return Ok(run);
         }
         let view = core.open_view(branch, super::writer(actor), None)?.view;
+        if matches!(mode, Run::Keyed { .. }) {
+            view.require_on_branch(Ability::Commit)?;
+        }
         if let Some(ability) = decl.required_ability() {
             let permitted = view.permits(ability, GrantTarget::Entity(subject))?;
             run.decide(permitted, actor.principal())?;

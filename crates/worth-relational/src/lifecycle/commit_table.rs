@@ -13,8 +13,6 @@ pub enum CommitLifecycle {
     Act,
     /// `Home::begin` with a principal, then `Home::commit`.
     ActAsPrincipal,
-    /// `Home::commit` with an expected head.
-    CommitExpected,
     /// `Home::merge_branch`.
     MergeBranch,
     /// `Home::preview_merge`.
@@ -45,7 +43,6 @@ impl CommitLifecycle {
     pub const ALL: &'static [Self] = &[
         Self::Act,
         Self::ActAsPrincipal,
-        Self::CommitExpected,
         Self::MergeBranch,
         Self::PreviewMerge,
         Self::CherryPick,
@@ -70,7 +67,7 @@ impl CommitLifecycle {
                 protection: X::None,
                 branch: B::Exists,
                 publishes: U::Commit,
-                conflict: C::ReadSet,
+                conflict: C::ReadSetOrExpectedHead,
                 policy: G::GatesAtSeal,
             },
             Self::ActAsPrincipal | Self::KeyedRun | Self::FireSchedule => CommitStageSpec {
@@ -80,17 +77,7 @@ impl CommitLifecycle {
                 protection: X::DirectWriteWithActor,
                 branch: B::Exists,
                 publishes: U::Commit,
-                conflict: C::ReadSet,
-                policy: G::GatesAtSeal,
-            },
-            Self::CommitExpected => CommitStageSpec {
-                fence: F::SessionThenPublication,
-                principal: P::ActorIfPresent,
-                source_read: S::NotApplicable,
-                protection: X::DirectWriteWithActor,
-                branch: B::HeadAtExpected,
-                publishes: U::Commit,
-                conflict: C::ExpectedHead,
+                conflict: C::ReadSetOrExpectedHead,
                 policy: G::GatesAtSeal,
             },
             Self::MergeBranch => CommitStageSpec {

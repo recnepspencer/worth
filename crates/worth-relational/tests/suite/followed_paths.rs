@@ -239,7 +239,7 @@ fn a_commit_relying_on_a_second_hop_moved_meanwhile_is_refused_to_run_again() {
                 tx.relate(IN_PROJECT, milestone, closed)
             }
         });
-        read_set_changed(world.0.commit(activate, None));
+        read_set_changed(world.0.commit(activate));
     }
 }
 

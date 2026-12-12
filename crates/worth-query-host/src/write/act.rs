@@ -67,7 +67,7 @@ fn fresh<P, A, R, E: From<Error>>(
         action.fence(&mut tx, actor.principal())?;
         super::note(core, &mut tx, actor.principal(), summary)?;
         let fenced = tx.head_fenced();
-        match core.rel.commit(tx, None) {
+        match core.rel.commit(tx) {
             CommitOutcome::Committed(receipt) => {
                 let committed = landed(core, (branch, actor), receipt, attempts)?;
                 return Ok(Acted::Executed(answer, committed));
