@@ -4,7 +4,7 @@
 use crate::node::{Body, Child, Link, Node};
 use crate::store::NodeStore;
 use crate::summary::Summary;
-use crate::tree::PTree;
+use crate::tree::{PTree, Root};
 
 impl<K, V, S, N> PTree<K, V, S, N>
 where
@@ -27,8 +27,8 @@ where
         if self.root_handle().is_some() {
             return Ok(self.clone());
         }
-        let handle = persisted(&root.link(), &self.store)?;
-        root.schedule(&self.store, handle.clone());
+        let handle = persisted(&root.link(), &self.store, root, false)?;
+        root.schedule(&self.store, &handle, None);
         if self.root_handle().is_some() {
             return Ok(self.clone());
         }
@@ -43,7 +43,12 @@ where
 
 /// The handle `link` is persisted behind, persisting it and its resident
 /// descendants first if it is resident.
-fn persisted<K, V, S, N>(link: &Link<K, V, S, N::Handle>, store: &N) -> Result<N::Handle, N::Error>
+fn persisted<K, V, S, N>(
+    link: &Link<K, V, S, N::Handle>,
+    store: &N,
+    root: &Root<K, V, S, N>,
+    child: bool,
+) -> Result<N::Handle, N::Error>
 where
     K: Clone,
     V: Clone,
@@ -54,7 +59,10 @@ where
         Link::Cold(handle) => return Ok(handle.clone()),
         Link::Resident(node) => node,
     };
-    match &node.body {
+    if let Some(page) = node.page() {
+        return Ok(page);
+    }
+    let handle = match &node.body {
         Body::Branch(children)
             if children
                 .iter()
@@ -63,7 +71,7 @@ where
             let children = children
                 .iter()
                 .map(|child| {
-                    let handle = persisted(&child.link, store)?;
+                    let handle = persisted(&child.link, store, root, true)?;
                     Ok(Child::cold(
                         child.first().clone(),
                         child.len(),
@@ -75,5 +83,9 @@ where
             store.persist(&Node::new(Body::Branch(children)))
         }
         Body::Branch(_) | Body::Leaf(_) => store.persist(node),
+    }?;
+    if child {
+        root.schedule(store, &handle, Some(node));
     }
+    Ok(handle)
 }

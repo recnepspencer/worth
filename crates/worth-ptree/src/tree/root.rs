@@ -5,31 +5,56 @@
 use std::borrow::Cow;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
-use crate::node::{Child, Link};
+use crate::node::{Child, Link, Node};
 use crate::store::NodeStore;
 
 type Page<K, V, S, N> = Link<K, V, S, <N as NodeStore<K, V, S>>::Handle>;
 type Schedule<K, V, S, N> = fn(&N, Eviction<K, V, S, N>);
 
-/// A completed flush awaiting a protected reader. Dropping this request
+/// A persisted root or child awaiting protection. Dropping this request
 /// (e.g. on a failed checkpoint) leaves the original snapshot resident.
 /// A pending request owns neither the tree nor the store.
 pub struct Eviction<K, V, S, N: NodeStore<K, V, S>> {
-    root: Weak<Retained<K, V, S, N>>,
+    target: Target<K, V, S, N>,
     handle: N::Handle,
 }
 
+enum Target<K, V, S, N: NodeStore<K, V, S>> {
+    Root(Weak<Retained<K, V, S, N>>),
+    Subtree(Weak<Node<K, V, S, N::Handle>>),
+}
+
 impl<K, V, S, N: NodeStore<K, V, S>> Eviction<K, V, S, N> {
-    /// The root the reader must protect, including every reachable page.
+    /// The page the reader must protect, including every reachable page.
     pub fn handle(&self) -> &N::Handle {
         &self.handle
     }
 
-    /// Release the dirty copy in all snapshots. The supplied clone of
-    /// the original store must keep this root reachable across collection,
-    /// including for edits that inherit its untouched subtrees.
-    pub fn install(self, reader: N) {
-        if let Some(root) = self.root.upgrade()
+    /// The allocation of a shared subtree, for coalescing requests within
+    /// one flush. The weak reference prevents address reuse while queued.
+    pub fn subtree_address(&self) -> Option<usize> {
+        match &self.target {
+            Target::Root(_) => None,
+            Target::Subtree(node) => Some(node.as_ptr().addr()),
+        }
+    }
+
+    /// Switch snapshots to the protected reader. Descendants inherited
+    /// by concurrent edits retain only the guard and their own handle.
+    pub fn install(self, reader: N, guard: impl Send + Sync + 'static)
+    where
+        N::Handle: Send + Sync + 'static,
+    {
+        let root = match self.target {
+            Target::Root(root) => root,
+            Target::Subtree(node) => {
+                if let Some(node) = node.upgrade() {
+                    node.publish(self.handle, guard);
+                }
+                return;
+            }
+        };
+        if let Some(root) = root.upgrade()
             && root.cold.set((Link::Cold(self.handle), reader)).is_ok()
         {
             let old = root
@@ -133,13 +158,21 @@ impl<K, V, S, N: NodeStore<K, V, S>> Root<K, V, S, N> {
         }
     }
 
-    pub(crate) fn schedule(&self, store: &N, handle: N::Handle) {
+    pub(crate) fn schedule(
+        &self,
+        store: &N,
+        handle: &N::Handle,
+        subtree: Option<&Arc<Node<K, V, S, N::Handle>>>,
+    ) {
         if let RootLink::Shared(shared) = &self.link {
             (shared.schedule)(
                 store,
                 Eviction {
-                    root: Arc::downgrade(shared),
-                    handle,
+                    target: match subtree {
+                        Some(node) => Target::Subtree(Arc::downgrade(node)),
+                        None => Target::Root(Arc::downgrade(shared)),
+                    },
+                    handle: handle.clone(),
                 },
             );
         }

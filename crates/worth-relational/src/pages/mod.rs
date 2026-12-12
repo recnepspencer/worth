@@ -16,7 +16,7 @@ mod node;
 mod security;
 mod spill;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -75,6 +75,9 @@ const DECODED_SHARE: u64 = 4;
 #[derive(Default)]
 struct Memo {
     by_content: BTreeMap<[u8; 32], PageRef>,
+    // Only coalesce notifications. Queued Weak references prevent reuse
+    // of these addresses. Persisted page identity always comes from content.
+    scheduled: BTreeSet<usize>,
 }
 
 impl Pages {
@@ -304,15 +307,24 @@ impl<K, V, S> PagedTreeStore<K, V, S> {
         V: Send + Sync + 'static,
         S: Send + Sync + 'static,
     {
+        if let Some(address) = eviction.subtree_address()
+            && let Some(memo) = self.pages.memo().as_mut()
+            && !memo.scheduled.insert(address)
+        {
+            return;
+        }
         let decoded = Arc::downgrade(&self.decoded);
         self.pages.readers().push(Box::new(move |pages, pin| {
             if let Some(decoded) = decoded.upgrade() {
-                eviction.install(Self {
-                    pages: pages.clone(),
-                    decoded,
-                    pin: Some(pin),
-                    types: PhantomData,
-                });
+                eviction.install(
+                    Self {
+                        pages: pages.clone(),
+                        decoded,
+                        pin: Some(pin.clone()),
+                        types: PhantomData,
+                    },
+                    pin,
+                );
             }
         }));
     }
@@ -342,6 +354,10 @@ where
 {
     type Handle = PageRef;
     type Error = Error;
+
+    fn shares_handles(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.pages.shared, &other.pages.shared)
+    }
 
     fn load(&self, handle: &PageRef) -> Result<Arc<Node<K, V, S, PageRef>>, Error> {
         self.pages.loaded();

@@ -4,7 +4,7 @@
 mod root;
 
 pub use root::Eviction;
-use root::Root;
+pub(crate) use root::Root;
 use std::borrow::Cow;
 use std::fmt;
 use std::marker::PhantomData;
@@ -72,8 +72,9 @@ where
     }
 
     /// Share the residency of this root with subsequent clones. Each
-    /// flush of the resident root offers the store an eviction request.
-    /// Install it only once the store protects the complete page graph.
+    /// flush offers requests for persisted children before their root.
+    /// Install them in order only once the complete page graph is protected.
+    /// An edit made during the flush can then reuse its unchanged pages.
     pub fn evict_on_flush(&mut self, schedule: fn(&N, Eviction<K, V, S, N>)) {
         if let Some(root) = &mut self.root {
             root.retain(schedule);

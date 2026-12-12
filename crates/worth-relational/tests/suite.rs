@@ -36,6 +36,7 @@ mod suite {
     mod co_disclosure_reads;
     mod co_disclosure_rollout;
     mod co_disclosure_schemas;
+    mod cold_history;
     mod commit_accounts;
     mod commit_fence;
     mod conflict_refusals;

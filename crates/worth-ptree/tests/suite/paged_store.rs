@@ -152,6 +152,10 @@ where
     type Handle = PageId;
     type Error = Fault;
 
+    fn shares_handles(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+
     fn load(&self, handle: &PageId) -> Result<Arc<Node<K, V, S, PageId>>, Fault> {
         let mut pages = self.0.borrow_mut();
         admit(&mut pages.loads_left)?;

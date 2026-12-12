@@ -159,7 +159,11 @@ impl RowRead for RowCursor<'_> {
         {
             return self.space.rows(range, each);
         }
-        let Some(rows) = self.cursor.borrow_mut().resident(range) else {
+        // A callback may re-enter this reader while borrowing its leaf.
+        let Ok(mut cursor) = self.cursor.try_borrow_mut() else {
+            return self.space.rows(range, each);
+        };
+        let Some(rows) = cursor.resident(range) else {
             return self.space.rows(range, each);
         };
         for (key, row) in rows {

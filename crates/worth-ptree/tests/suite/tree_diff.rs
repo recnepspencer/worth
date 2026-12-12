@@ -162,3 +162,24 @@ fn the_structural_diff_matches_the_lean_tree_diff_vector() {
         assert_eq!(changes(&base, &edited).0, expected, "row {row:?}");
     }
 }
+
+#[test]
+fn matching_child_numbers_in_distinct_stores_do_not_skip_entries() {
+    let build = |value| {
+        Paged::<u64, u64, Count>::new(PageStore::default())
+            .edit_batch((0..256).map(|k| Edit::Put(k, if k == 0 { value } else { k })))
+            .unwrap()
+            .flush()
+            .unwrap()
+    };
+    let left = build(1);
+    let right = build(2);
+    assert_eq!(left.root_handle(), right.root_handle());
+    // Give the second root a distinct page while keeping its first child.
+    let edited = right.insert(255, 256).unwrap().flush().unwrap();
+    assert_ne!(left.root_handle(), edited.root_handle());
+    assert_eq!(
+        changes(&left, &edited).0,
+        [(0, Some(1), Some(2)), (255, Some(255), Some(256))]
+    );
+}

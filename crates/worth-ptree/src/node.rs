@@ -5,6 +5,8 @@ mod child;
 
 pub use child::{Child, Link};
 
+use std::sync::OnceLock;
+
 use crate::error::Error;
 use crate::kernel::node_width_admitted;
 use crate::summary::Summary;
@@ -17,11 +19,33 @@ use crate::summary::Summary;
 /// [`body`](Node::body): leaf entries, or each child's first key, length,
 /// summary and handle. The node's own length and summary are derived from
 /// that body, never stored beside it.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Node<K, V, S, H> {
     len: usize,
     summary: S,
     pub(crate) body: Body<K, V, S, H>,
+    published: OnceLock<Published<H>>,
+}
+
+/// A handle that cannot outlive its reachability guard. A publication
+/// adds no owning edge back to the tree or its decoded cache.
+struct Published<H>(Box<dyn Fn() -> H + Send + Sync>);
+
+impl<H> std::fmt::Debug for Published<H> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Published")
+    }
+}
+
+impl<K: Clone, V: Clone, S: Clone, H: Clone> Clone for Node<K, V, S, H> {
+    fn clone(&self) -> Self {
+        Self {
+            len: self.len,
+            summary: self.summary.clone(),
+            body: self.body.clone(),
+            published: OnceLock::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -40,6 +64,24 @@ pub enum NodeBody<'a, K, V, S, H> {
 }
 
 impl<K, V, S, H> Node<K, V, S, H> {
+    /// Keep the page protected even if the original root disappears
+    /// before the edit sharing this child gets its own checkpoint.
+    pub(crate) fn publish(&self, handle: H, guard: impl Send + Sync + 'static)
+    where
+        H: Clone + Send + Sync + 'static,
+    {
+        self.published.get_or_init(|| {
+            Published(Box::new(move || {
+                let _protected = &guard;
+                handle.clone()
+            }))
+        });
+    }
+
+    pub(crate) fn page(&self) -> Option<H> {
+        self.published.get().map(|page| (page.0)())
+    }
+
     /// How many entries lie below this node.
     pub fn len(&self) -> usize {
         self.len
@@ -130,6 +172,7 @@ impl<K, V, S: Summary<K, V>, H> Node<K, V, S, H> {
         let mut node = Self {
             len: 0,
             summary: S::empty(),
+            published: OnceLock::new(),
             body,
         };
         node.refresh();
@@ -139,6 +182,8 @@ impl<K, V, S: Summary<K, V>, H> Node<K, V, S, H> {
     /// Recomputes the count and summary from the body; a branch reads only
     /// its children's cached lengths and summaries.
     pub(crate) fn refresh(&mut self) {
+        // Arc::make_mut can also reuse a uniquely owned allocation.
+        self.published.take();
         let (len, summary) = match &self.body {
             Body::Leaf(entries) => entries
                 .iter()
