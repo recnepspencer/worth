@@ -181,9 +181,19 @@ impl IndexSet {
         group: Group,
         changes: Vec<GroupEdit>,
     ) -> Result<(u64, i128), Error> {
+        self.group_prefix(schema, position, changes)?(group)
+    }
+
+    /// One persistent scratch root per measured slot, regardless of group count.
+    pub(crate) fn group_prefix(
+        &self,
+        schema: &Schema,
+        position: usize,
+        changes: Vec<GroupEdit>,
+    ) -> Result<impl Fn(Group) -> Result<(u64, i128), Error> + use<>, Error> {
         let mut scratch = self.measured_slot(schema, position)?.clone();
         scratch.apply_members(changes.into_iter())?;
-        scratch.total(group)
+        Ok(move |group| scratch.total(group))
     }
 
     fn measured_slot(&self, schema: &Schema, position: usize) -> Result<&GroupSlot, Error> {

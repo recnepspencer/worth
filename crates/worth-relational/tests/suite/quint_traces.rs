@@ -7,6 +7,7 @@
 mod declaration_binding;
 mod effects;
 mod group_draft;
+mod group_floor;
 mod groups;
 mod incarnation_wire;
 

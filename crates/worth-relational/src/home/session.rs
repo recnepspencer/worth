@@ -132,14 +132,15 @@ impl Home {
         }
         let expected = tx.head_fenced().then(|| tx.reference.token(tx.base.home));
         let lease_deadline = tx.lease_deadline;
-        let observations = std::mem::take(&mut tx.observations);
         match seal(
             tx,
             merge_from,
             self.shared.config.workers,
             self.shared.store.blobs(),
         ) {
-            Ok(prepared) => {
+            Ok(mut prepared) => {
+                // Blind floors can first observe an authority deadline during sealing.
+                let observations = std::mem::take(&mut prepared.observations);
                 let tx_branch = prepared.branch;
                 let mut branches = vec![tx_branch];
                 branches.extend(prepared.adopts.map(|(gesture, _)| gesture));

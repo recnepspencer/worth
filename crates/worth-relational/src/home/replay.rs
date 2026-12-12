@@ -23,6 +23,7 @@ use crate::git::{CommitKind, CommitNode, Resolutions, SharedCounters};
 use crate::lifecycle::{
     admit, AdoptGestureOp, CherryPickOp, CommitOp, GatePass, ReapplyMergeOp, RevertCommitOp,
 };
+use crate::rows::directory_key;
 use crate::EffectRecord;
 use crate::Error;
 
@@ -154,15 +155,13 @@ impl Home {
             // The replay carries the commit's rows out of the source: the
             // actor must read every one of them there, as a merge would.
             let rows = touched_rows(&keys, [before, after])?;
-            let policy = tx.schema.policy().clone();
             let reader = Audience::new(by.actor, by.source, self.now()?);
-            let source = &root.head(by.source)?.snapshot.rows;
-            tx.with_facts(|facts| {
-                let at_source = facts.with_branch(source);
-                let read = BranchAuthorization::all_from(policy)
-                    .authorize_source_read(&at_source, reader, &rows);
-                at_source.settle().map(|()| read)
-            })???;
+            read_source(&mut tx, reader, &root.head(by.source)?.snapshot.rows, &rows)?;
+            if tx.schema.has_floors() {
+                for side in [before, after] {
+                    read_protected(&mut tx, reader, side, &keys)?;
+                }
+            }
         }
         let rows = match replayed {
             Replayed::Revert => (std::slice::from_ref(after), before),
@@ -191,8 +190,17 @@ impl Home {
         }
         // Custody again on the root the commit lands on: an effect claimed
         // since the replay began is sent, and its commit no longer rewinds.
-        self.commit_checked(pass, tx, move |now| custody_admits(now, &node, reverting))
-            .into_result()
+        let protected = tx.schema.has_floors();
+        self.commit_checked(pass, tx, move |now| {
+            if let Some(by) = by
+                && protected
+                && root.reference(by.source)?.head != now.reference(by.source)?.head
+            {
+                return Err(Error::HeadMoved { branch: by.source });
+            }
+            custody_admits(now, &node, reverting)
+        })
+        .into_result()
     }
 
     /// Applies what `commit` changed relative to its first parent onto
@@ -267,6 +275,16 @@ impl Home {
         let (into, from) = (root.reference(parent)?.head, root.reference(gesture)?.head);
         let inputs = merge_inputs(&root, (into, from), &root.graph.merge_bases(into, from)?)?;
         let mut tx = self.begin_tx(&pass, parent, by)?;
+        if let Some(actor) = by
+            && tx.schema.has_floors()
+        {
+            read_protected(
+                &mut tx,
+                Audience::new(actor, gesture, self.now()?),
+                &inputs.source,
+                &inputs.source_keys,
+            )?;
+        }
         (tx.kind, tx.advancing) = (
             CommitKind::GestureAdopt,
             Advancing {
@@ -289,4 +307,46 @@ impl Home {
         }
         self.commit_checked(&pass, tx, |_| Ok(())).into_result()
     }
+}
+
+// An inherited grant reaches the child only on the side where the child
+// and its owner edge exist. The target's own edits pass floor admission.
+fn read_protected(
+    tx: &mut Tx,
+    reader: Audience,
+    side: &crate::rows::RowSpace,
+    keys: &BTreeSet<crate::rows::RowKey>,
+) -> Result<(), Error> {
+    // Retired names retain their last holder even after its owner edge is gone.
+    let mut rows = Vec::new();
+    for row in touched_rows(keys, [side])? {
+        if tx.schema.protects_group(row.entity().table())
+            && side.get(&directory_key(row.entity()))?.is_some()
+        {
+            rows.push(row);
+        }
+    }
+    if !rows.is_empty() {
+        read_source(tx, reader, side, &rows)?;
+    }
+    Ok(())
+}
+
+fn read_source(
+    tx: &mut Tx,
+    reader: Audience,
+    source: &crate::rows::RowSpace,
+    rows: &[worth_authz::RowRef],
+) -> Result<(), Error> {
+    if tx.schema.has_floors() {
+        tx.fence_group_access(reader)?;
+    }
+    let policy = tx.schema.policy().clone();
+    tx.with_facts(|facts| {
+        let at_source = facts.with_branch(source);
+        let read =
+            BranchAuthorization::all_from(policy).authorize_source_read(&at_source, reader, rows);
+        at_source.settle().map(|()| read)
+    })???;
+    Ok(())
 }

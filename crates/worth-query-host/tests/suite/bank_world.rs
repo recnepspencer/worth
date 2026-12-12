@@ -16,6 +16,7 @@ mod identified_edges;
 mod live_board;
 mod partitions;
 mod pocket_actions;
+mod pocket_floor;
 mod pocket_totals;
 mod preconditions;
 mod risk_report;

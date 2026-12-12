@@ -264,7 +264,16 @@ fn rules_of(program: &ProgramDecl) -> NamedRules {
         .map(|index| named(index.name(), index.on(), format!("{:?}", index.kind())))
         .collect();
     let invariants = (program.parts().rules.iter())
-        .map(|rule| named(rule.name(), rule.entity(), "invariant".to_owned()))
+        .map(|rule| {
+            named(
+                rule.name(),
+                rule.entity(),
+                rule.measure().map_or_else(
+                    || "invariant".to_owned(),
+                    |index| format!("nonnegative({})", index.name()),
+                ),
+            )
+        })
         .collect();
     let queries = (program.parts().queries.iter())
         .map(|query| {

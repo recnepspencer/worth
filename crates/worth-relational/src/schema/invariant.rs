@@ -163,8 +163,16 @@ pub struct InvariantDecl {
     pub(crate) reads: Vec<SchemaAspectId>,
     pub(crate) owner: Option<OwnerEdge>,
     pub(crate) follows: Vec<InvariantFollow>,
-    pub(crate) prepare: ScopePrepare,
-    pub(crate) check: ScopeCheck,
+    pub(crate) input: InvariantInput,
+}
+
+#[derive(Clone)]
+pub(crate) enum InvariantInput {
+    Rows {
+        prepare: ScopePrepare,
+        check: ScopeCheck,
+    },
+    Nonnegative(SchemaAspectId),
 }
 
 impl InvariantDecl {
@@ -186,8 +194,22 @@ impl InvariantDecl {
             reads: reads.to_vec(),
             owner: None,
             follows: Vec::new(),
-            prepare: Arc::new(prepare),
-            check: Arc::new(check),
+            input: InvariantInput::Rows {
+                prepare: Arc::new(prepare),
+                check: Arc::new(check),
+            },
+        }
+    }
+
+    /// The installed group sum must be at least zero in every affected bucket.
+    pub fn nonnegative(name: &'static str, table: TableId, aspect: SchemaAspectId) -> Self {
+        Self {
+            name,
+            table,
+            reads: Vec::new(),
+            owner: None,
+            follows: Vec::new(),
+            input: InvariantInput::Nonnegative(aspect),
         }
     }
 

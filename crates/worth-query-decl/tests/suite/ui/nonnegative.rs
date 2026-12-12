@@ -1,0 +1,32 @@
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthManagedIndex, WorthSchema};
+
+#[derive(WorthSchema)]
+#[worth(entity = "bank.account")]
+pub struct Account { pub number: i64 }
+
+#[derive(WorthSchema)]
+#[worth(entity = "bank.allocation", disclosed_with = Account)]
+pub struct Allocation {
+    pub account: EntityRef<Account>,
+    pub pocket: i64,
+    pub amount: i64,
+}
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "bank.by_pocket", on = Allocation, group_sum(account, pocket, amount), unit = "bank.cent")]
+pub struct ByPocket;
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "bank.ordered", on = Allocation, ordered(pocket))]
+pub struct Ordered;
+
+worth_program! {
+    pub struct Bank;
+    name: "bank",
+    entities: [Account, Allocation],
+    indexes: [Ordered],
+    rules: [nonnegative(Ordered, "bank.ordered_floor"), nonnegative(ByPocket, "bank.missing")],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn main() {}

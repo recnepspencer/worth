@@ -1,0 +1,58 @@
+error[E0277]: the trait bound `Ordered: GroupIndex` is not satisfied
+  --> tests/suite/ui/nonnegative.rs:28:25
+   |
+28 |     rules: [nonnegative(Ordered, "bank.ordered_floor"), nonnegative(ByPocket, "bank.missing")],
+   |                         ^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `GroupIndex` is not implemented for `Ordered`
+  --> tests/suite/ui/nonnegative.rs:21:1
+   |
+21 | pub struct Ordered;
+   | ^^^^^^^^^^^^^^^^^^
+help: the trait `GroupIndex` is implemented for `ByPocket`
+  --> tests/suite/ui/nonnegative.rs:15:10
+   |
+15 | #[derive(WorthManagedIndex)]
+   |          ^^^^^^^^^^^^^^^^^
+note: required by a bound in `RuleDecl::nonnegative`
+  --> src/invariant/rule.rs
+   |
+   |     pub const fn nonnegative<I: crate::GroupIndex>(name: &'static str) -> Self
+   |                                 ^^^^^^^^^^^^^^^^^ required by this bound in `RuleDecl::nonnegative`
+   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Bank` does not declare `ByPocket`
+  --> tests/suite/ui/nonnegative.rs:24:16
+   |
+24 |     pub struct Bank;
+   |                ^^^^ not listed in this program
+   |
+help: the trait `Declares<ByPocket>` is not implemented for `Bank`
+  --> tests/suite/ui/nonnegative.rs:23:1
+   |
+23 | / worth_program! {
+24 | |     pub struct Bank;
+   | |___________________^
+   = note: add `ByPocket` to the program's worth_program! lists
+help: `Bank` implements trait `Declares<D>`
+  --> tests/suite/ui/nonnegative.rs:23:1
+   |
+23 | / worth_program! {
+24 | |     pub struct Bank;
+   | |                   ^
+   | |                   |
+   | |                   `Declares<Account>`
+   | |___________________`Declares<Allocation>`
+   |                     `Declares<Ordered>`
+note: required by a bound in `<Bank as WorthProgram>::PARTS::declared`
+  --> tests/suite/ui/nonnegative.rs:23:1
+   |
+23 | / worth_program! {
+24 | |     pub struct Bank;
+25 | |     name: "bank",
+26 | |     entities: [Account, Allocation],
+...  |
+29 | |     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+30 | | }
+   | |_^ required by this bound in `declared`
+   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

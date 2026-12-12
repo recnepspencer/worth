@@ -11,24 +11,7 @@ use crate::indexes::IndexSet;
 use crate::schema::Schema;
 use crate::{ConflictReason, Error};
 
-#[derive(Clone, Debug, PartialEq)]
-pub(super) enum IndexProbe {
-    Spatial(SpatialProbe),
-    Group {
-        aspect: SchemaAspectId,
-        owner: EntityId,
-        bucket: i64,
-        seen: (u64, i128),
-    },
-}
-
-/// One spatial query and what the head the action began on answered.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct SpatialProbe {
-    pub(super) aspect: SchemaAspectId,
-    pub(super) query: Aabb,
-    pub(super) seen: Vec<EntityId>,
-}
+pub(super) use crate::indexes::{IndexProbe, SpatialProbe};
 
 /// The entities of the spatial `aspect` meeting `query` in `indexes`, in
 /// id order.

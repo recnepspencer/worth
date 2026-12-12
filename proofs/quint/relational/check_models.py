@@ -118,15 +118,20 @@ Row = tuple[str, str, str, list[str], str, str]
 GROUP_SUM = HERE / "GroupSum.qnt"
 GROUP_PIN = HERE / "GroupPin.qnt"
 GROUP_DRAFT = HERE / "GroupDraft.qnt"
-GROUP_MODELS = (GROUP_SUM, GROUP_PIN, GROUP_DRAFT)
-BOUNDS = {BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7"}
+GROUP_FLOOR = HERE / "GroupFloor.qnt"
+GROUP_MODELS = (GROUP_FLOOR, GROUP_SUM, GROUP_PIN, GROUP_DRAFT)
+BOUNDS = {BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
 TRACES.extend([
+    (GROUP_FLOOR, "GroupFloorTrace", CONFORMANCE / "group_floor.itf.json"),
     (GROUP_DRAFT, "GroupDraftTrace", CONFORMANCE / "group_draft.itf.json"),
     (GROUP_SUM, "GroupSumTrace", CONFORMANCE / "group_sum.itf.json"),
     (GROUP_PIN, "GroupPinTrace", CONFORMANCE / "group_pin.itf.json"),
 ])
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
+    (GROUP_FLOOR, "FloorMoves",
+     ("DestinationOnly", "AddParents", "Blind", "StampHistory", "SplitRoot"),
+     ("Parents", "Resolution", "Adoption", "Departure", "History", "RecoveredZero")),
     (GROUP_DRAFT, "DraftReads",
      ("IgnoreEmpty", "CompareCandidate", "DropDeparture", "SkipHome"),
      ("TwoReads", "Negative", "Losing", "Rebase", "Progress")),
@@ -149,7 +154,7 @@ PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads")
 PART_MODELS = {
     "owner-binding": (OWNER, BINDING, EFFECTS),
     "git-undo": (GIT, UNDO),
-    "group-publication": (GROUP_SUM, GROUP_DRAFT),
+    "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
 }
 

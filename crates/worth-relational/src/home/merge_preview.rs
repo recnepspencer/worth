@@ -24,8 +24,9 @@ use super::merge_inputs::{merge_inputs, written, MergeInputs, Planning};
 use super::merging::{merge_advancing, MergePreview};
 use super::Home;
 use crate::commit::{follow_identified_edges, settle_unsealed, DbRoot, Tx};
-use crate::constraints::Observes;
+use crate::constraints::{FloorCheck, Observes};
 use crate::git::{ConflictKind, MergeConflict, Resolutions, Side};
+use crate::lifecycle::Transition;
 use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
 use crate::rows::{directory_key, Draft, RowKey, OUTPUTS};
 use crate::schema::RefMove;
@@ -104,6 +105,14 @@ impl Home {
         // a manual field needs one to decide it — as far as the reader sees.
         let fast_forward = advance == MergeAdvance::FastForward
             && !self.lands_by_commit(root, target, &inputs, &visible)?;
+        let schema = &self.shared.schema;
+        let covered = root
+            .reference(source)?
+            .reconciled
+            .covers(schema.invariant_digest());
+        let observer = views
+            .as_ref()
+            .map(|views| observing(views, (head, source_rows)));
         let mut captured = None;
         let (mut conflicts, landed, draft) = match (up_to_date, fast_forward) {
             (true, _) => {
@@ -115,6 +124,15 @@ impl Home {
                 )
             }
             (false, true) => {
+                if schema.has_floors() && Transition::FastForward.laws().reconcile.required(covered)
+                {
+                    FloorCheck::review(
+                        schema,
+                        &root.commit(from)?.snapshot.indexes,
+                        source_rows,
+                        observer.as_ref(),
+                    )?;
+                }
                 let shown = match &views {
                     Some((view, source_view)) => {
                         let keys = written(root, from, into)?;
@@ -132,7 +150,7 @@ impl Home {
                     target: (target, from),
                     inputs: &inputs,
                     blind: &blind,
-                    observes: (views.as_ref()).map(|views| observing(views, (head, source_rows))),
+                    observes: observer,
                 };
                 let (conflicts, merged) = match (
                     self.merged_on(&merge, resolutions, Planning::Capture(&mut captured))?,
@@ -145,6 +163,18 @@ impl Home {
                         self.unseen_kept(&merge, resolutions, conflicts, views)?
                     }
                 };
+                if let Some(tx) = &merged
+                    && schema.has_floors()
+                    && tx.transition().laws().reconcile.required(covered)
+                {
+                    let snapshot = tx.candidate(None)?;
+                    FloorCheck::review(
+                        schema,
+                        &snapshot.indexes,
+                        &snapshot.rows,
+                        merge.observes.as_ref(),
+                    )?;
+                }
                 let shown = match (&merged, &views) {
                     (Some(tx), Some((view, source))) => Some(landing(view, tx, source)?),
                     _ => None,

@@ -322,3 +322,49 @@ fn staged_grants_cannot_admit_and_expiry_after_seal_still_refuses() {
     stale(pending.finish("expiry before publication"));
     assert!(home.effects().unwrap().is_empty());
 }
+
+#[test]
+fn blind_floor_admission_expires_between_seal_and_publication() {
+    let time = Arc::new(Staged::default());
+    let cfg = HomeConfig::new(HomeId::from_bytes([9; 16]), time.clone());
+    let home = Home::open(
+        RamMedia::new(&RamDisk::new()),
+        super::floor::protected(),
+        cfg,
+    )
+    .unwrap()
+    .0;
+    let who = principal(1);
+    let grant = admit(&home, who, SCOPE, &[Ability::Write]);
+    let (owner, hold) = home
+        .act(MAIN, |tx| {
+            tx.grant(
+                &Grant::allow(
+                    grant,
+                    who,
+                    Rights::of(&[Ability::Read, Ability::Write]),
+                    GrantTarget::Scope(SCOPE),
+                )
+                .expiring_at(Timestamp::from_unix_micros(1_000_001)),
+            )?;
+            let owner = tx.create_owner(SHEET, SCOPE)?;
+            insert(tx, owner, 7, 100)?;
+            Ok((owner, insert(tx, owner, 7, 0)?))
+        })
+        .unwrap()
+        .0;
+    let mut tx = read(&home);
+    tx.put(hold, PRICE, vec![Value::Int(-60)]).unwrap();
+    tx.enqueue_effect(intent(11));
+    time.samples.store(0, Ordering::SeqCst);
+    time.gate.arm();
+    let writer = home.clone();
+    let pending = spawn(move || writer.commit(tx));
+    time.gate.await_parked();
+    time.elapsed.store(1, Ordering::SeqCst);
+    time.gate.release();
+    stale(pending.finish("blind floor expiry"));
+    assert!(home.effects().unwrap().is_empty());
+    admit(&home, who, SCOPE, &[Ability::Read]);
+    assert_eq!(total(&home, owner, 7), (2, 100));
+}

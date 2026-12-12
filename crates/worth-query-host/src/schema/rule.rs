@@ -29,11 +29,36 @@ pub(super) fn lower_rule(
     rule: RuleDecl,
     layouts: &BTreeMap<TableId, EntityLayout>,
     kinds: &BTreeMap<&'static str, u32>,
+    indexes: &BTreeMap<&'static str, super::LoweredIndex>,
 ) -> Result<InvariantDecl, Error> {
     let layout = (layouts.get(&rule.table())).ok_or(Error::unsupported(
         rule.name(),
         "an invariant is declared over a branch entity's rows",
     ))?;
+    match rule.input() {
+        worth_query_decl::RuleInput::Rows { .. } => {}
+        worth_query_decl::RuleInput::Nonnegative { index, owner } => {
+            let Some(super::LoweredIndex {
+                table,
+                plan:
+                    super::IndexPlan::GroupSum {
+                        aspect,
+                        owner: class,
+                        ..
+                    },
+            }) = indexes.get(index.name())
+            else {
+                return Err(Error::unsupported(
+                    rule.name(),
+                    "expected a declared measured index",
+                ));
+            };
+            if *table != layout.table || *class != owner {
+                return Err(Error::unsupported(rule.name(), "foreign group class"));
+            }
+            return Ok(InvariantDecl::nonnegative(rule.name(), *table, *aspect));
+        }
+    }
     let mut follows = Vec::new();
     let mut followed = Vec::new();
     for follow in rule.follows() {

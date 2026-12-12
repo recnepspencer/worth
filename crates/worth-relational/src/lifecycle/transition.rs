@@ -77,6 +77,16 @@ pub(crate) enum ReconcileLaw {
     Exempt,
 }
 
+impl ReconcileLaw {
+    pub(crate) fn required(self, covered: bool) -> bool {
+        match self {
+            Self::Always => true,
+            Self::WhenSourceUnreconciled => !covered,
+            Self::KeepsBranchStamp | Self::Exempt => false,
+        }
+    }
+}
+
 /// Whether a transition checks a law over the rows it writes (and over
 /// the whole branch when it reconciles), or writes no rows and lands only
 /// heads whose own commits checked it.

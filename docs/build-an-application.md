@@ -1447,6 +1447,42 @@ a fast-forward or an arbitrary historical selection can yield
 `SnapshotStale`. Acquire a new head pin if the current balance is acceptable.
 Never substitute today's balance for an unavailable historical one.
 
+### Keep every pocket nonnegative
+
+Add the floor to the program’s existing rules list. The index must be a
+declared `group_sum` over the same co-disclosed class.
+
+```rust
+// Inside worth_program!
+indexes: [ByPocket],
+rules: [CreditFloor, nonnegative(ByPocket, "bank.pocket_floor")],
+```
+
+A teller can replace a hold without first looking up the balance.
+
+```rust
+fn replace_hold(teller: &Session<Bank>, hold: EntityRef<Allocation>, cents: i64)
+    -> Result<worth_query_host::Acted<()>, worth_query_host::Error>
+{
+    teller.act::<Teller, _>(worth_query_host::Run::Fresh, hold.id(), None, |w| {
+        w.set(hold, Allocation::USD_CENTS, cents)
+    })
+}
+```
+
+With 100 cents and a zero hold, setting the hold to −100 succeeds.
+Setting it to −101 leaves the head unchanged and returns
+`Error::Invariant { rule: "bank.pocket_floor", .. }` with the message
+“the group total would be negative”. The teller needs write permission
+and read access to the affected accounts, including the one a move leaves.
+A write-only caller cannot use the response to test a guessed balance.
+
+Merges check the combined holds. Resolve field conflicts first. If the
+floor still fails, correct the source allocations and preview again.
+When adding the rule to existing data, reconcile each branch before
+relying on full coverage. Repair a negative pocket under the prior
+program or in an authorized migration and retry the transition.
+
 ### Guard a withdrawal with the staged balance
 
 Use the same index in an ordinary action. Declare `Teller` with
@@ -1486,7 +1522,8 @@ fn withdraw(
 With 100 cents available the first successful call returns
 `Acted::Executed(40, committed)`. The second read includes the hold. A
 propagated domain refusal rolls back every write in this attempt. The
-guard protects this decision only. An action that omits it can overdraw.
+guard supplies the application’s own refusal. Without a declared floor,
+another action can still overdraw.
 
 Keep external calls out of the closure. A fresh action can retry proven
 no-effect races up to eight attempts before `Contended`. Keyed actions use

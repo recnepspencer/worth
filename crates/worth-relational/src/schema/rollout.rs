@@ -6,9 +6,9 @@ use std::collections::BTreeSet;
 
 use worth_id::{derive, usize_to_u64, Derivation, Domain};
 
-use super::invariant::{FollowHop, InvariantDecl, InvariantFollow};
-use super::rules::UniqueDecl;
-use super::CoDisclosure;
+use super::invariant::{FollowHop, InvariantFollow, InvariantInput};
+use super::{IndexDecl, Schema};
+use crate::Error;
 use worth_id::SchemaAspectId;
 
 /// The canonical SHA-256 digest of a program's declared row rules: every
@@ -46,15 +46,29 @@ impl InvariantSetDigest {
     /// The digest of `invariants`, `unique`, `one_of`, the `isolated`
     /// aspects and the co-disclosure `classes`, independent of declaration
     /// order.
-    pub(crate) fn of(
-        invariants: &[InvariantDecl],
-        unique: &[UniqueDecl],
-        one_of: &[Vec<SchemaAspectId>],
-        isolated: &[SchemaAspectId],
-        classes: &CoDisclosure,
-    ) -> Self {
+    pub(crate) fn of(schema: &Schema, isolated: &[SchemaAspectId]) -> Result<Self, Error> {
+        let catalog = &schema.0;
+        let (unique, one_of, classes) = (&catalog.unique, &catalog.one_of, &catalog.classes);
         let mut rules = BTreeSet::new();
-        for invariant in invariants {
+        for invariant in &catalog.invariants {
+            match invariant.input {
+                InvariantInput::Rows { .. } => {}
+                InvariantInput::Nonnegative(aspect) => {
+                    let position = schema.group_slot(aspect)?;
+                    let Some(IndexDecl::GroupSum { unit, .. }) = schema.indexes().get(position)
+                    else {
+                        return Err(Error::Schema("missing measured floor input"));
+                    };
+                    let hash = Derivation::new(Domain::InvariantSet)
+                        .framed(b"nonnegative")
+                        .framed(invariant.name.as_bytes())
+                        .framed(b">=")
+                        .fixed(&0i128.to_le_bytes());
+                    let hash = schema.index_binding(hash, aspect)?;
+                    rules.insert(schema.group_binding(hash, position, aspect, unit)?.finish());
+                    continue;
+                }
+            }
             let reads: Vec<u8> = (invariant.reads.iter())
                 .flat_map(|aspect| aspect.get().to_le_bytes())
                 .collect();
@@ -121,7 +135,7 @@ impl InvariantSetDigest {
             })
             .u64(usize_to_u64(rules.len()))
             .finish();
-        Self(set)
+        Ok(Self(set))
     }
 }
 
