@@ -2,13 +2,15 @@
 //! partition, shared at fork. Edits replace only the changed id's entries.
 //! For each subject, ability and polarity the newest unconditional vote
 //! proves existence after the last ceiling cut. Only conditional candidates
-//! need individual authorization, stopping at the first live one.
+//! need individual authorization. Seek past expired votes before decoding
+//! any grants, then stop at the first live one.
 
 use super::{
     by_id, Atom, BranchId, EntityId, Error, GrantRow, Grants, Masks, RowChange, RowKey, RowSpace,
-    SchemaAspectId, Stamp, SystemCluster, AUTHORED, NO_ITEM,
+    SchemaAspectId, Stamp, SystemCluster, AUTHORED,
 };
 use std::collections::BTreeSet;
+use worth_value::Timestamp;
 
 fn prefix(subject: EntityId, aspect: u32) -> RowKey {
     RowKey::system(
@@ -18,8 +20,25 @@ fn prefix(subject: EntityId, aspect: u32) -> RowKey {
     )
 }
 
-fn windowed() -> RowKey {
-    prefix(NO_ITEM, 3)
+fn ordered(at: Timestamp) -> u64 {
+    at.unix_micros().cast_unsigned() ^ (1 << 63)
+}
+
+// In the private overlay, low Home clusters are disjoint from HomeGrants.
+// Pack the subject generation, seven-bit ability and polarity there. The
+// remaining subject prefix precedes the full ordered expiry, then grant id
+// as a tie breaker. No timestamp or grant id is reserved as a sentinel.
+fn expiring(subject: EntityId, bit: u32, allow: bool, expiry: u64) -> RowKey {
+    let lane = u64::from(subject.generation()) << 8 | u64::from(bit) << 1 | u64::from(allow);
+    let [a, b, c, d, e, f, g, h] = expiry.to_be_bytes();
+    let high = u32::from_be_bytes([a, b, c, d]);
+    let low = u32::from_be_bytes([e, f, g, h]);
+    RowKey::new(
+        crate::rows::Scope::Home,
+        lane,
+        EntityId::new(subject.table(), subject.slot(), high),
+        SchemaAspectId::new(low),
+    )
 }
 
 fn vote(subject: EntityId, bit: u32, allow: bool, conditional: bool) -> RowKey {
@@ -62,8 +81,7 @@ impl Grants {
                 continue;
             };
             let grant = GrantRow::decode(fields)?;
-            let timed = grant.valid_from.is_some() || grant.expires_at.is_some();
-            let conditional = timed
+            let conditional = grant.valid_from.is_some()
                 || grant.emergency.is_some()
                 || grant.purpose.is_some()
                 || grant.parent.is_some();
@@ -75,11 +93,11 @@ impl Grants {
                     phase: AUTHORED,
                 })
             };
-            if timed {
-                edit(windowed());
-            }
             for bit in bits((grant.builtin, grant.custom)) {
-                edit(vote(grant.subject, bit, grant.allow, conditional));
+                edit(match grant.expires_at {
+                    Some(end) => expiring(grant.subject, bit, grant.allow, ordered(end)),
+                    None => vote(grant.subject, bit, grant.allow, conditional),
+                });
             }
         }
         self.local.write(&edits, |_| at)
@@ -87,17 +105,13 @@ impl Grants {
 }
 
 impl RowSpace {
-    pub(crate) fn branch_windows(&self, branch: BranchId) -> Result<bool, Error> {
-        let grant = self.2.get(&branch).ok_or(Error::UnknownBranch(branch))?;
-        Ok(grant.local.range_stamp(&windowed().items_range())?.count != 0)
-    }
-
     pub(crate) fn branch_vote(
         &self,
         branch: BranchId,
         subjects: &BTreeSet<EntityId>,
         masks: Masks,
         allow: bool,
+        at: Timestamp,
         mut accept: impl FnMut(&Atom) -> Result<bool, Error>,
     ) -> Result<bool, Error> {
         let grants = self.2.get(&branch).ok_or(Error::UnknownBranch(branch))?;
@@ -124,17 +138,24 @@ impl RowSpace {
         }
         for &subject in subjects {
             let mut found = false;
-            let range = vote(subject, bit, allow, true).items_range();
-            grants.local.scan_while(&range, |key, row| {
-                if row.stamp() >= cut
-                    && let Some(row) = grants.get(key.item())?
-                {
-                    found = accept(&row)?;
+            let unbounded = vote(subject, bit, allow, true).items_range();
+            let finite = ordered(at).checked_add(1).map(|start| {
+                let low = expiring(subject, bit, allow, start);
+                let high = expiring(subject, bit, allow, u64::MAX);
+                low..=*high.items_range().end()
+            });
+            for range in [Some(unbounded), finite].into_iter().flatten() {
+                grants.local.scan_while(&range, |key, row| {
+                    if row.stamp() >= cut
+                        && let Some(row) = grants.get(key.item())?
+                    {
+                        found = accept(&row)?;
+                    }
+                    Ok(!found)
+                })?;
+                if found {
+                    return Ok(true);
                 }
-                Ok(!found)
-            })?;
-            if found {
-                return Ok(true);
             }
         }
         Ok(false)

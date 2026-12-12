@@ -264,6 +264,7 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
         subjects: &BTreeSet<EntityId>,
         ability: worth_authz::Ability,
         effect: worth_authz::GrantEffect,
+        at: worth_value::Timestamp,
         accept: &mut dyn FnMut(&Grant) -> bool,
     ) -> Option<bool> {
         let home = self.home.indexed()?;
@@ -273,6 +274,7 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
             subjects,
             masks,
             effect == worth_authz::GrantEffect::Allow,
+            at,
             |row| {
                 Ok(accept(&decode_grant(
                     GrantTarget::Branch(branch),

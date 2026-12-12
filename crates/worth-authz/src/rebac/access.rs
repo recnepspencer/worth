@@ -171,6 +171,7 @@ impl<'a> Access<'a> {
                 &self.subjects,
                 ability,
                 effect,
+                self.audience.at(),
                 &mut |grant| {
                     grant.effect() == effect && self.live_rights(target, grant).contains(ability)
                 },

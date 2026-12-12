@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
-use worth_authz::{Ability, DisclosedRow, Disclosure, RowRef};
+use worth_authz::{Ability, DisclosedField, DisclosedRow, Disclosure, RowRef};
 use worth_id::{EntityId, SchemaAspectId};
 
 use super::history::changed_aspects;
@@ -50,6 +50,40 @@ pub struct Landing {
     pub rows: Vec<LandedRow>,
     /// In key order: by source end, relation, then target end.
     pub edges: Vec<LandedEdge>,
+}
+
+impl Landing {
+    /// Compare only secrets the reviewer can see. An unrelated visible
+    /// field changing on the same row grants no access to sealed values.
+    pub(crate) fn changes_secrets(&self, production: bool) -> bool {
+        fn secrets(row: &Option<DisclosedRow>) -> impl Iterator<Item = (usize, &DisclosedField)> {
+            row.iter()
+                .flat_map(DisclosedRow::fields)
+                .enumerate()
+                .filter(|(_, field)| matches!(field, DisclosedField::Revealable(_)))
+        }
+        self.rows.iter().any(|row| {
+            if secrets(&row.before).eq(secrets(&row.after)) {
+                return false;
+            }
+            // Different rights on MAIN and the target can give the same
+            // stored row different projections. Only a difference between
+            // mutually visible values proves a departure from MAIN.
+            if !production {
+                return true;
+            }
+            let (Some(source), Some(after)) = (&row.source, &row.after) else {
+                return false;
+            };
+            source.fields().iter().zip(after.fields()).any(|(a, b)| {
+                use DisclosedField::{Revealable, Value};
+                matches!(
+                    (a, b),
+                    (Value(_), Value(_)) | (Revealable(_), Revealable(_))
+                ) && a != b
+            })
+        })
+    }
 }
 
 impl ReadView {

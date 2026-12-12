@@ -57,7 +57,8 @@ fn corrupt(what: &'static str) -> ValueError {
 }
 
 impl WorthBinaryValue for Manifest {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 10)
+    // v11 orders expiring branch votes by deadline in each grant overlay.
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 11)
         .field("grants", Vec::<GrantWire>::FINGERPRINT)
         .field("declarations", DeclarationBinding::FINGERPRINT)
         .field("incarnation", u64::FINGERPRINT)

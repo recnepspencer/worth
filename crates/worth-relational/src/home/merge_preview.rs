@@ -3,8 +3,8 @@
 //! sealed or published, so a preview writes nothing — no WAL record, no
 //! LSN, no branch — and needs no leave to fork the target. Its merged rows
 //! are checked against the graph laws and row rules exactly as the merge
-//! commit would be, so the preview reports as a conflict each refusal the
-//! merge itself would meet, and a clean preview is a merge the laws admit.
+//! commit would be. A disclosed review cannot promise publication:
+//! hidden changes are judged only by the trusted preview and the writer.
 //! The target, source and proposed target disclose their own values
 //! to the reviewing principal.
 //!
@@ -187,7 +187,17 @@ impl Home {
             && let Some((_, candidate)) = &draft
         {
             let production = root.reference(source)?.is_live().then_some(source_rows);
-            if fast_forward {
+            if reader.is_some() {
+                // S8: never turn an undisclosed change into a posture error.
+                // The landing contains no schedules and projects each field
+                // independently at the target, source and proposed placement.
+                if landed
+                    .as_ref()
+                    .is_some_and(|shown| shown.changes_secrets(production.is_some()))
+                {
+                    return Err(Error::EffectPosture { branch: target });
+                }
+            } else if fast_forward {
                 if production.is_none() {
                     crate::commit::check_preview_changes(
                         target,

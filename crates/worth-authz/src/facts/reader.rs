@@ -68,7 +68,8 @@ pub trait FactReader {
 
     /// Indexed existence of one branch vote for these subjects. An
     /// unconditional grant needs no evaluation. Conditional candidates
-    /// must pass the caller's window, purpose and delegation checks.
+    /// expiring after the audience instant (or without expiry) must
+    /// pass the caller's window, purpose and delegation checks.
     /// Return None when the read must track the entire grant range.
     fn branch_vote(
         &self,
@@ -76,6 +77,7 @@ pub trait FactReader {
         _subjects: &BTreeSet<EntityId>,
         _ability: super::Ability,
         _effect: super::GrantEffect,
+        _at: Timestamp,
         _accept: &mut dyn FnMut(&Grant) -> bool,
     ) -> Option<bool> {
         None

@@ -204,3 +204,60 @@ fn retirement_cost_excludes_other_origins() {
         assert!(b <= a * 2, "{small:?} {large:?}");
     }
 }
+
+fn expired_denies(count: u64) -> [[u64; 3]; 2] {
+    use worth_query_host::{FsMedia, Timestamp};
+    let mut samples = [[0; 3]; 2];
+    super::super::directory_open::in_directory(&format!("expired-{count}"), |path| {
+        std::fs::create_dir(path).unwrap();
+        let open = || open_on(FsMedia::open(path).unwrap(), config());
+        let who = {
+            let home = open();
+            let who = principal(&home, "owner", OWNER);
+            let g = home.governance();
+            for i in 0..count {
+                let deny = Grant::deny(
+                    g.grant_id(&i.to_le_bytes()),
+                    who,
+                    Rights::of(&[Ability::Fork]),
+                    GrantTarget::Branch(MAIN),
+                );
+                g.grant(&deny.expiring_at(Timestamp::from_unix_micros(900_000)))
+                    .unwrap();
+            }
+            home.checkpoint().unwrap();
+            who
+        };
+        let home = open();
+        let session = home.session(who).unwrap();
+        let misses = || home.storage().cache_stats().misses;
+        let before = misses();
+        let mut branch = MAIN;
+        let fork = allocation_counter::measure(|| {
+            branch = home.fork_environment(&session, "preview").unwrap();
+        });
+        let middle = misses();
+        let switch = allocation_counter::measure(|| session.branches().switch(branch).unwrap());
+        samples = [
+            [fork.bytes_total, fork.count_total, middle - before],
+            [switch.bytes_total, switch.count_total, misses() - middle],
+        ];
+        writeln!(
+            std::io::stderr().lock(),
+            "expired={count} [bytes, allocations, misses] {samples:?}"
+        )
+        .unwrap();
+    });
+    samples
+}
+
+#[test]
+fn expired_denies_do_not_load_the_grant_history_on_cold_fork_or_switch() {
+    let [small, large] = [10, 1000].map(expired_denies);
+    for ([bytes, allocations, misses], [b, a, m]) in small.into_iter().zip(large) {
+        assert!(
+            b <= bytes * 2 && a <= allocations * 2 && m <= misses + 12,
+            "{small:?} {large:?}"
+        );
+    }
+}

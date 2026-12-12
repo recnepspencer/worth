@@ -1,6 +1,7 @@
 //! Differential checks against the ordinary eager grant projection.
 mod admission;
 mod retirement;
+mod review;
 use super::effect_ledger::{intent, provider};
 use super::fixture::{clock, label, open, principal, schema};
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
@@ -188,24 +189,8 @@ fn lifecycle_notes_cannot_overwrite_or_remove_production_records() {
     }
 }
 
-#[test]
-fn production_timers_and_secrets_follow_head_merge_and_pick_but_stay_inert() {
-    use super::fixture::PRIVATE;
-    use super::schedule_firing::spec;
+fn private_fields(entity: worth_id::EntityId) -> Vec<worth_value::Value> {
     use worth_value::{seal_secret, KmsScope, LocalKmsProvider, SecretBinding, SecretInput, Value};
-    let disk = RamDisk::new();
-    let time = clock();
-    let home = open(&disk, schema(), &time);
-    let (entity, _) = home.act(MAIN, |tx| Ok(label(tx, "keeper", 1))).unwrap();
-    let [fast, diverged, pick] = [(); 3].map(|_| {
-        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
-            .unwrap()
-    });
-    home.act(diverged, |tx| {
-        label(tx, "independent", 2);
-        Ok(())
-    })
-    .unwrap();
     let binding = SecretBinding {
         home: worth_id::HomeId::from_bytes([9; 16]),
         entity,
@@ -219,7 +204,28 @@ fn production_timers_and_secrets_follow_head_merge_and_pick_but_stay_inert() {
         &SecretInput::new(&"token".to_string()).unwrap(),
     )
     .unwrap();
-    let fields = vec![Value::Int(1), Value::Int(2), Value::secret(secret)];
+    vec![Value::Int(1), Value::Int(2), Value::secret(secret)]
+}
+
+#[test]
+fn production_timers_and_secrets_follow_head_merge_and_pick_but_stay_inert() {
+    use super::fixture::PRIVATE;
+    use super::schedule_firing::spec;
+    use worth_value::Value;
+    let disk = RamDisk::new();
+    let time = clock();
+    let home = open(&disk, schema(), &time);
+    let (entity, _) = home.act(MAIN, |tx| Ok(label(tx, "keeper", 1))).unwrap();
+    let [fast, diverged, pick] = [(); 3].map(|_| {
+        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .unwrap()
+    });
+    home.act(diverged, |tx| {
+        label(tx, "independent", 2);
+        Ok(())
+    })
+    .unwrap();
+    let fields = private_fields(entity);
     assert!(matches!(
         home.act(fast, |tx| tx.put(entity, PRIVATE, fields.clone())),
         Err(Error::EffectPosture { .. })
