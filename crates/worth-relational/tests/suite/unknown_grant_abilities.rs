@@ -1,10 +1,7 @@
-//! A grant row holding a built-in ability this build does not know, as a
-//! newer build or a rotted image would write it: an allow keeps the rights
-//! this build knows, which only narrows it, while a deny is refused as
-//! corrupt wherever it is decided, since dropping the bit would narrow the
-//! deny and open what it withholds.
+//! Unknown persisted rights are corrupt on either grant effect. In particular,
+//! narrowing a deny could disclose a row covered by a broader allow.
 
-use worth_authz::{Ability, Grant, GrantTarget, Rights};
+use worth_authz::{Ability, AbilityId, Grant, GrantTarget, Rights};
 use worth_id::{EntityId, HomeId, TableId};
 use worth_relational::{Error, Home, MAIN};
 use worth_store::{PageRef, PagedNodeStore, RamDisk, RamMedia, Store, StoreConfig};
@@ -19,6 +16,7 @@ const PLANTED: &[Ability] = &[
     Ability::Reveal,
     Ability::Approve,
     Ability::Delete,
+    Ability::Custom(AbilityId::slot::<63>()),
 ];
 /// The mask of [`PLANTED`], and the same with bit 12 set: the first bit
 /// no built-in ability of this build holds.
@@ -100,14 +98,22 @@ fn reread_with_unknown_bit(disk: &RamDisk, node: EntityId, allow: bool) -> Resul
 }
 
 #[test]
-fn an_allow_holding_an_unknown_built_in_ability_keeps_what_it_knows() {
-    let (disk, node) = planted(true);
-    assert!(reread_with_unknown_bit(&disk, node, true).unwrap());
+fn rights_of_rejects_unknown_builtin_bits_on_persisted_allows_and_denies() {
+    for allow in [false, true] {
+        let (disk, node) = planted(allow);
+        let refused = reread_with_unknown_bit(&disk, node, allow);
+        assert!(
+            matches!(refused, Err(Error::Corrupt(_))),
+            "allow={allow}: {refused:?}"
+        );
+    }
 }
 
 #[test]
-fn a_deny_holding_an_unknown_built_in_ability_is_refused_as_corrupt() {
-    let (disk, node) = planted(false);
-    let refused = reread_with_unknown_bit(&disk, node, false);
-    assert!(matches!(refused, Err(Error::Corrupt(_))), "{refused:?}");
+fn rights_of_preserves_the_highest_custom_slot_after_reopen() {
+    let (disk, node) = planted(true);
+    let home = open(&disk, schema(), &clock());
+    let grants = home.grants_on(GrantTarget::Entity(node)).unwrap();
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0].rights(), Rights::of(PLANTED));
 }

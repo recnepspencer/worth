@@ -142,14 +142,19 @@ pub(super) fn authorize<'t>(
         let key = directory_key(entity);
         // An entity moved across partitions needs the write right in the
         // one it leaves and the one it enters.
-        let committed = tx.rows.base().get(&key)?.map(|row| row.cell().clone());
-        for found in [committed, tx.rows.peek(&key)?].into_iter().flatten() {
-            let row = RowRef::new(entity, DirectoryRow::decode(&found)?.scope);
-            if needed == Ability::Write {
-                written.insert(row);
-            } else {
-                linked.insert((row, needed));
+        let committed = tx.rows.base().placement(entity)?;
+        if let Some(at) = committed {
+            let row = RowRef::new(entity, at.scope);
+            needed.record(row, &mut written, &mut linked);
+            // A replay or adoption has no host Draft::relate call. Recheck
+            // visibility on the committed target under the same fence.
+            if matches!(needed, Need::Link(_)) {
+                linked.insert((row, Ability::Read));
             }
+        }
+        if let Some(found) = tx.rows.peek(&key)? {
+            let row = RowRef::new(entity, DirectoryRow::decode(&found)?.scope);
+            needed.record(row, &mut written, &mut linked);
         }
     }
     let rows: Vec<RowRef> = written.into_iter().collect();
@@ -176,22 +181,42 @@ pub(super) fn admit_writes(
     })??)
 }
 
-fn row_needs(tx: &mut Tx, key: &RowKey) -> Result<Option<Ability>, Error> {
-    Ok(match Edge::from_row(key) {
-        Some(edge) => edge_needs(tx, key, edge)?,
-        // An edge name is indexed on its source. Dropping that
-        // index with a detached edge is the same cleanup.
-        None if key.cluster() == SystemCluster::EdgeNames.id() => {
-            let edge = Edge {
-                kind: key.aspect().get(),
-                from: key.entity(),
-                to: key.item(),
-            };
-            let [forward, _] = edge.keys();
-            edge_needs(tx, &forward, edge)?
+#[derive(Clone, Copy)]
+enum Need {
+    Write,
+    Link(Ability),
+}
+
+impl Need {
+    fn record(
+        self,
+        row: RowRef,
+        written: &mut BTreeSet<RowRef>,
+        linked: &mut BTreeSet<(RowRef, Ability)>,
+    ) {
+        match self {
+            Self::Write | Self::Link(Ability::Write) => {
+                written.insert(row);
+            }
+            Self::Link(ability) => {
+                linked.insert((row, ability));
+            }
         }
-        None => Some(Ability::Write),
-    })
+    }
+}
+
+fn row_needs(tx: &mut Tx, key: &RowKey) -> Result<Option<Need>, Error> {
+    let Some(edge) = Edge::from_row_or_name(key) else {
+        return Ok(Some(Need::Write));
+    };
+    // A name index is keyed by its source and follows the forward half.
+    let half = if key.cluster() == SystemCluster::EdgeNames.id() {
+        let [forward, _] = edge.keys();
+        forward
+    } else {
+        *key
+    };
+    edge_needs(tx, &half, edge)
 }
 
 /// A name is keyed by its digest. Check both holders, including the
@@ -208,7 +233,7 @@ fn authorize_holders(
     {
         let record = Record::decode(&cell)?;
         for (position, row) in record.holder_rows().enumerate() {
-            let mut needed = Ability::Write;
+            let mut needed = Need::Write;
             if let NameHolder::Relation(holder) = record.state.holder() {
                 let edge = Edge::from(holder);
                 let [forward, reverse] = edge.keys();
@@ -218,11 +243,7 @@ fn authorize_holders(
                 };
                 needed = ability;
             }
-            if needed == Ability::Write {
-                written.insert(row);
-            } else {
-                linked.insert((row, needed));
-            }
+            needed.record(row, written, linked);
             if tx
                 .rows
                 .get_committed(&directory_key(row.entity()))?
@@ -243,9 +264,9 @@ fn authorize_holders(
 /// as its delete, so detaching a deleted target never reaches sources the
 /// deleter cannot see. Only a detaching target's delete, or a source's
 /// that its relation does not own, removes such a half.
-fn edge_needs(tx: &mut Tx, key: &RowKey, edge: Edge) -> Result<Option<Ability>, Error> {
+fn edge_needs(tx: &mut Tx, key: &RowKey, edge: Edge) -> Result<Option<Need>, Error> {
     let Some(decl) = tx.schema.relation(edge.kind).ok() else {
-        return Ok(Some(Ability::Write));
+        return Ok(Some(Need::Write));
     };
     let (target_ability, detaches, owned) = (
         decl.target_ability,
@@ -253,7 +274,7 @@ fn edge_needs(tx: &mut Tx, key: &RowKey, edge: Edge) -> Result<Option<Ability>, 
         decl.owned,
     );
     let Some(ability) = target_ability else {
-        return Ok(Some(Ability::Write));
+        return Ok(Some(Need::Write));
     };
     if tx.edges.get(key) == Some(&EdgeOrigin::Cleanup)
         && tx.rows.peek(key)?.is_none()
@@ -262,8 +283,8 @@ fn edge_needs(tx: &mut Tx, key: &RowKey, edge: Edge) -> Result<Option<Ability>, 
         return Ok(None);
     }
     Ok(Some(match Edge::from_out_row(key) {
-        Some(_) => Ability::Write,
-        None => ability,
+        Some(_) => Need::Write,
+        None => Need::Link(ability),
     }))
 }
 

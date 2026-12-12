@@ -56,7 +56,7 @@ pub struct ActionDecl {
     writes: &'static [ActionWrite],
     effect: EffectPosture,
     fresh_auth: Option<AuthChallengePolicy>,
-    requires: Option<Ability>,
+    required_ability: Option<Ability>,
     approval: Option<ApprovalRule>,
 }
 
@@ -69,7 +69,7 @@ impl ActionDecl {
             writes: &[],
             effect: EffectPosture::Pure,
             fresh_auth: None,
-            requires: None,
+            required_ability: None,
             approval: None,
         }
     }
@@ -107,7 +107,7 @@ impl ActionDecl {
     /// landing meanwhile refuses it.
     pub const fn requires(self, ability: Ability) -> Self {
         Self {
-            requires: Some(ability),
+            required_ability: Some(ability),
             ..self
         }
     }
@@ -143,7 +143,7 @@ impl ActionDecl {
 
     /// The ability every run needs on its subject, if any.
     pub const fn required_ability(&self) -> Option<Ability> {
-        self.requires
+        self.required_ability
     }
 
     pub const fn name(&self) -> &'static str {

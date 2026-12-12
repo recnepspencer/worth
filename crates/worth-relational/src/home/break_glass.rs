@@ -137,7 +137,7 @@ impl BreakGlassAudit {
             principal,
             grant,
             branch: BranchId::new(branch),
-            rights: rights_of(builtin, custom),
+            rights: rights_of(builtin, custom).ok()?,
             activated,
             expires,
             reason,

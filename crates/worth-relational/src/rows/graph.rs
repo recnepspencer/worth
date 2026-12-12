@@ -191,6 +191,18 @@ impl Edge {
         Self::from_out_row(key).or_else(|| Self::from_in_row(key))
     }
 
+    /// Both edge halves and the source-keyed name index follow the
+    /// same endpoint authority.
+    pub(crate) fn from_row_or_name(key: &RowKey) -> Option<Self> {
+        Self::from_row(key).or_else(|| {
+            (key.cluster() == SystemCluster::EdgeNames.id()).then(|| Self {
+                kind: key.aspect().get(),
+                from: key.entity(),
+                to: key.item(),
+            })
+        })
+    }
+
     /// The edge a reverse edge row stores, if `key` is one.
     fn from_in_row(key: &RowKey) -> Option<Self> {
         (key.scope() == Scope::Branch && key.cluster() == SystemCluster::RelationIn.id()).then(

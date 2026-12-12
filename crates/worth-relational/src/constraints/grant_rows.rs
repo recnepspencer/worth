@@ -94,29 +94,26 @@ pub(crate) fn rights_masks(rights: Rights) -> (u64, u64) {
         })
 }
 
-/// Whether built-in mask `builtin` sets a bit no built-in ability of this
-/// build holds, as a row a newer build or a corrupt image wrote would.
-fn unknown_builtin(builtin: u64) -> bool {
-    let known = u32::try_from(Ability::ALL.len()).unwrap_or(u32::MAX);
-    builtin.checked_shr(known).unwrap_or(0) != 0
-}
-
-/// The rights the masks hold. A built-in bit this build does not know is
-/// dropped, which narrows an allow; a deny refuses it at [`decode_grant`].
-pub(crate) fn rights_of(builtin: u64, custom: u64) -> Rights {
-    let mut abilities: Vec<Ability> = Ability::ALL
-        .iter()
-        .enumerate()
-        .filter(|(bit, _)| builtin >> bit & 1 == 1)
-        .map(|(_, a)| *a)
-        .collect();
-    abilities.extend(
-        (0..AbilityId::CAPACITY)
-            .filter(|bit| custom >> bit & 1 == 1)
-            .filter_map(AbilityId::new)
-            .map(Ability::Custom),
-    );
-    Rights::of(&abilities)
+/// Decode every set bit or reject the whole mask. Dropping even one
+/// unknown right can turn a persisted deny into permission.
+pub(crate) fn rights_of(mut builtin: u64, mut custom: u64) -> Result<Rights, Error> {
+    let mut rights = Rights::NONE;
+    for ability in Ability::ALL {
+        if builtin & 1 != 0 {
+            rights = rights.with(ability);
+        }
+        builtin >>= 1;
+    }
+    if builtin != 0 {
+        return Err(Error::Corrupt("unknown built-in ability"));
+    }
+    while custom != 0 {
+        let id = AbilityId::new(custom.trailing_zeros())
+            .ok_or(Error::Corrupt("unknown custom ability"))?;
+        rights = rights.with(Ability::Custom(id));
+        custom &= custom - 1;
+    }
+    Ok(rights)
 }
 
 /// A grant as its row.
@@ -139,9 +136,7 @@ pub(crate) fn grant_cell(grant: &Grant) -> Cell {
     .cell()
 }
 
-/// The grant on `target` a grant row holds, every field of it. A deny
-/// holding a built-in bit this build does not know is refused as corrupt:
-/// dropping the bit would narrow the deny and open what it withholds.
+/// The grant on `target` a grant row holds, every field of it.
 pub(crate) fn decode_grant(target: GrantTarget, fields: &[Value]) -> Result<Grant, Error> {
     let GrantRow {
         id,
@@ -157,12 +152,7 @@ pub(crate) fn decode_grant(target: GrantTarget, fields: &[Value]) -> Result<Gran
         ceiling,
         emergency,
     } = GrantRow::decode(fields)?;
-    if !allow && unknown_builtin(builtin) {
-        return Err(Error::Corrupt(
-            "a deny grant row holds an unknown built-in ability",
-        ));
-    }
-    let rights = rights_of(builtin, custom);
+    let rights = rights_of(builtin, custom)?;
     let mut grant = if allow {
         Grant::allow(id, subject, rights, target)
     } else {
@@ -194,21 +184,6 @@ pub(crate) fn decode_grant(target: GrantTarget, fields: &[Value]) -> Result<Gran
 
 /// Whether a grant row is a readable allow; any other row may deny.
 pub(super) fn readable_allow(fields: &[Value]) -> bool {
-    match GrantRow::decode(fields) {
-        Ok(GrantRow {
-            id: _,
-            subject: _,
-            builtin: _,
-            allow,
-            expires_at: _,
-            custom: _,
-            valid_from: _,
-            parent: _,
-            delegable: _,
-            purpose: _,
-            ceiling: _,
-            emergency: _,
-        }) => allow,
-        Err(_) => false,
-    }
+    GrantRow::decode(fields)
+        .is_ok_and(|row| row.allow && rights_of(row.builtin, row.custom).is_ok())
 }

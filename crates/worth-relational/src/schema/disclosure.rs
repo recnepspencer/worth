@@ -205,6 +205,19 @@ impl CoDisclosure {
         for relation in relations.values() {
             let kind = RelationKind::new(relation.kind);
             let classed = |table| self.class_of(table).is_some();
+            if relation.target_ability.is_some()
+                && (relation.symmetric
+                    || relation.on_delete == DeleteRule::Cascade
+                    || relation.owned
+                    || relation.identified.is_some()
+                    || classed(relation.from)
+                    || classed(relation.to)
+                    || policy.inheriting().contains(&kind))
+            {
+                return Err(Error::Schema(
+                    "target_ability needs a directed anonymous link outside ownership, cascade, co-disclosure and inheritance",
+                ));
+            }
             let ruled = paths.contains(&kind) || conflicts.contains(&kind);
             let inherited = policy.inheriting().contains(&kind)
                 && self.children.contains_key(&relation.from)

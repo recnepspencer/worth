@@ -102,8 +102,7 @@ impl WorthBinaryValue for Genesis {
             return Err(bad());
         }
         // Compare the entire row, including cluster, key, phase, subject,
-        // authority masks and every optional grant field. A decoder alone
-        // could silently narrow an allow with unknown bits.
+        // authority masks and every optional grant field.
         let mut previous = None;
         for row in grants {
             let target = target_of(row.key).map_err(|_| bad())?;
