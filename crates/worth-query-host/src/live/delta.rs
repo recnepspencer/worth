@@ -8,13 +8,20 @@
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 
-use worth_authz::DisclosedField;
-use worth_id::EntityId;
-use worth_query_decl::{Disclosed, FieldRef, FieldType, WorthRow};
+use std::sync::Arc;
 
+use worth_authz::DisclosedField;
+use worth_id::{BranchId, EntityId};
+use worth_query_decl::{Disclosed, FieldRef, FieldType, WorthQuery, WorthRow};
+use worth_relational::Reader;
+
+use super::page::{advance, Held, State};
 use super::{Frame, PageFrame};
 use crate::disclose::{observed, DisclosedEntity, Slots};
-use crate::query::QueryPage;
+use crate::home::Core;
+use crate::kernel::{admit_page, PageAdmission};
+use crate::query::{Paging, QueryPage};
+use crate::session::{FieldChanges, PageRows, Point};
 use crate::Error;
 
 /// How one row of a live page changed since the last frame.
@@ -51,7 +58,7 @@ impl<E> RowDelta<E> {
 /// The fields of one row of `E` whose disclosure changed, each as it is
 /// disclosed now; `None` where the field now holds nothing.
 pub struct FieldPatch<E> {
-    fields: Vec<(usize, Option<DisclosedField>)>,
+    fields: FieldChanges,
     row: PhantomData<fn() -> E>,
 }
 
@@ -76,8 +83,8 @@ impl<E> FieldPatch<E> {
         let width = before.len().max(after.len());
         let fields = (0..width)
             .filter_map(|field| {
-                let now = after.get(field).cloned().flatten();
-                (before.get(field).cloned().flatten() != now).then_some((field, now))
+                let now = after.get(field).and_then(Option::as_ref);
+                (before.get(field).and_then(Option::as_ref) != now).then(|| (field, now.cloned()))
             })
             .collect();
         Self {
@@ -101,7 +108,7 @@ impl<E> FieldPatch<E> {
     }
 
     fn apply(self, slots: &mut Slots) {
-        for (field, now) in self.fields {
+        for (field, now) in self.fields.iter().cloned() {
             if let Some(slot) = slots.get_mut(field) {
                 *slot = now;
             }
@@ -126,7 +133,7 @@ impl<E: WorthRow> FieldPatch<E> {
 /// row that left, then every row that entered or changed, in the page's
 /// order, so applying them in turn rebuilds the page. A fold that moved
 /// with no row changing delivers an empty `Delta`.
-pub(super) fn frame<E>(
+fn frame<E>(
     last: &[(EntityId, Slots)],
     now: &[(EntityId, Slots)],
     page: QueryPage<E>,
@@ -161,4 +168,97 @@ pub(super) fn frame<E>(
         }
     }
     Frame::Delta(deltas)
+}
+
+/// At most one leave and one enter, or an update. The public frame owns
+/// its vector, but matching updates all borrow the same immutable patch.
+fn point_frame<E>(last: &PageRows, point: &Point) -> PageFrame<E> {
+    if let ([(old, before)], [(entity, after)]) = (&**last, &*point.rows)
+        && old == entity
+    {
+        let (baseline, fields) = point
+            .patch
+            .get_or_init(|| (last.clone(), FieldPatch::<E>::between(before, after).fields));
+        let fields = if baseline == last {
+            FieldPatch {
+                fields: fields.clone(),
+                row: PhantomData,
+            }
+        } else {
+            FieldPatch::between(before, after)
+        };
+        return Frame::Delta(vec![RowDelta::Update {
+            entity: *entity,
+            fields,
+        }]);
+    }
+    let left = last.iter().map(|(id, _)| RowDelta::Leave(*id));
+    let entered = point.rows.iter().map(|(id, slots)| RowDelta::Enter {
+        at: 0,
+        row: DisclosedEntity::new(*id, slots.clone()),
+    });
+    Frame::Delta(left.chain(entered).collect())
+}
+
+/// The page `Q` admits at the branch's head as the reader observes it,
+/// with the fold when there is one; the frame, unless it repeats what was
+/// last evaluated, or the reader's posture moved while it ran: then it is
+/// discarded and a retry is owed. When an earlier evaluation of the same
+/// poll left a frame the consumer has not been handed (`superseding`),
+/// this one replaces it, so it resets to the page.
+pub(super) fn evaluate_page<P, Q: WorthQuery>(
+    audience: &(Arc<Core>, BranchId, Reader),
+    state: &mut State<'_>,
+    superseding: bool,
+) -> Result<Option<PageFrame<Q::From>>, Error> {
+    let (snapshot, posture, paging) =
+        advance::<P, Q, _>(audience, state, |pinned, matcher, params| {
+            Paging::new(pinned, matcher.decl, params)
+        })?;
+    let pinned = snapshot.pinned();
+    let point = state.admitted.point();
+    let page = || state.admitted.page::<Q::From>(pinned, &paging);
+    let folded = state.admitted.folded();
+    let last = match &*state.held {
+        Some(Held::Page { rows, folded }) => Some((rows, *folded)),
+        Some(Held::Groups(_)) | None => None,
+    };
+    let (rows, built) = match point {
+        Some(point) => (point.rows.clone(), None),
+        None => {
+            let page = page()?;
+            let rows = page
+                .rows()
+                .iter()
+                .map(|row| (row.entity(), row.slots().clone()))
+                .collect();
+            (rows, Some(page))
+        }
+    };
+    let repeats = last.is_some_and(|(prior, total)| *prior == rows && total == folded);
+    match admit_page(pinned.posture()? == posture, repeats) {
+        PageAdmission::Deliver => {
+            let frame = match (last.filter(|_| !superseding), point) {
+                (Some((last, _)), Some(point)) if last.len() <= 1 => point_frame(last, point),
+                (last, _) => {
+                    let page = match built {
+                        Some(page) => page,
+                        None => page()?,
+                    };
+                    match last {
+                        Some((last, _)) => frame(last, &rows, page),
+                        None => Frame::Reset(page),
+                    }
+                }
+            };
+            *state.held = Some(Held::Page { rows, folded });
+            Ok(Some(frame))
+        }
+        PageAdmission::Suppress => Ok(None),
+        PageAdmission::Reevaluate => {
+            state.admitted.invalidate();
+            *state.retry = true;
+            Ok(None)
+        }
+    }
 }

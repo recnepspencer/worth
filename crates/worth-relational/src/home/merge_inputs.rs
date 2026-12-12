@@ -1,11 +1,16 @@
 //! The frozen branch heads, bases and row differences used by merge planning.
 
 use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, Weak};
 
-use worth_id::CommitId;
+use worth_id::{BranchId, CommitId};
+use worth_merge::MergePlanDigest;
 
+use super::{Home, MergeOptions};
 use crate::commit::DbRoot;
+use crate::git::{MergeOutcome, Resolutions, SharedCounters};
 use crate::rows::{RowKey, RowSpace};
+use crate::view::Reader;
 use crate::Error;
 
 /// What a merge of `from` into `into` reads: the rows of every base, the
@@ -59,4 +64,110 @@ pub(super) fn written(
             .map(|row| row.key)
             .collect(),
     )
+}
+
+/// Only the structural decisions. In particular no draft, view, pin,
+/// disclosure verdict, unique claim, gate decision or settled output.
+#[derive(Clone)]
+pub(super) struct Decisions {
+    pub(super) rows: MergeOutcome,
+    pub(super) counters: SharedCounters,
+}
+
+pub(super) enum Planning<'a> {
+    Compute,
+    Capture(&'a mut Option<Decisions>),
+    Reuse(Box<Decisions>),
+}
+
+#[derive(Default)]
+pub(super) struct PreviewSlot(Mutex<Option<Preview>>);
+
+struct Preview {
+    root: Weak<DbRoot>,
+    pair: (BranchId, BranchId),
+    reader: Option<Reader>,
+    digest: MergePlanDigest,
+    resolutions: Resolutions,
+    blind: BTreeSet<RowKey>,
+    source_keys: BTreeSet<RowKey>,
+    keys: BTreeSet<RowKey>,
+    decisions: Box<Decisions>,
+}
+
+impl PreviewSlot {
+    pub(super) fn remember(
+        &self,
+        root: &Arc<DbRoot>,
+        pair: (BranchId, BranchId),
+        reader: Option<Reader>,
+        plan: (MergePlanDigest, &Resolutions),
+        inputs: &MergeInputs,
+        blind: BTreeSet<RowKey>,
+        decisions: Decisions,
+    ) {
+        let preview = Preview {
+            root: Arc::downgrade(root),
+            pair,
+            reader,
+            digest: plan.0,
+            resolutions: plan.1.clone(),
+            blind,
+            source_keys: inputs.source_keys.clone(),
+            keys: inputs.keys.clone(),
+            decisions: Box::new(decisions),
+        };
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = Some(preview);
+        }
+    }
+}
+
+impl Home {
+    /// The digest was just recomputed from this home's heads, bases and
+    /// resolutions. Require the identical published root as well: even a
+    /// Home-only policy, grant or review save invalidates the handoff.
+    /// Never hold a publication lock while computing the merge.
+    pub(super) fn landing_inputs(
+        &self,
+        root: &Arc<DbRoot>,
+        pair: (BranchId, BranchId),
+        heads: (CommitId, CommitId),
+        bases: &[CommitId],
+        options: &MergeOptions,
+    ) -> Result<(MergeInputs, Option<(BTreeSet<RowKey>, Box<Decisions>)>), Error> {
+        let take = || {
+            let digest = options.expected?;
+            let published = self.shared.published.read().ok()?;
+            if !Arc::ptr_eq(&published, root) {
+                return None;
+            }
+            let mut slot = self.shared.lanes.preview.0.lock().ok()?;
+            let p = slot.as_ref()?;
+            if p.pair != pair
+                || p.reader != options.actor.map(Reader::new)
+                || p.digest != digest
+                || !p.root.ptr_eq(&Arc::downgrade(root))
+                || p.resolutions != options.resolutions
+            {
+                return None;
+            }
+            slot.take()
+        };
+        let Some(p) = take() else {
+            return Ok((merge_inputs(root, heads, bases)?, None));
+        };
+        let inputs = MergeInputs {
+            heads,
+            base_ids: bases.to_vec(),
+            bases: bases
+                .iter()
+                .map(|id| Ok(root.commit(*id)?.snapshot.rows.clone()))
+                .collect::<Result<_, Error>>()?,
+            source: root.commit(heads.1)?.snapshot.rows.clone(),
+            source_keys: p.source_keys,
+            keys: p.keys,
+        };
+        Ok((inputs, Some((p.blind, p.decisions))))
+    }
 }

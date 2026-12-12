@@ -2,9 +2,10 @@
 //! wake accounting, authority checks, pacing, delivery and diff baselines
 //! stay independent. The cache retains neither a view nor a history pin.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
-use worth_authz::RowRef;
+use worth_authz::{DisclosedField, SortKey};
+use worth_id::EntityId;
 use worth_query_decl::QueryParam;
 use worth_relational::Reader;
 
@@ -27,8 +28,21 @@ struct Key {
 struct Entry {
     key: Key,
     params: Vec<QueryParam>,
-    rows: Vec<(RowRef, Slots)>,
-    plan: QueryPlan,
+    point: Arc<Point>,
+}
+
+pub(crate) type PageRows = Arc<[(EntityId, Slots)]>;
+pub(crate) type FieldChanges = Arc<[(usize, Option<DisclosedField>)]>;
+
+/// An unfolded result small enough to need neither a ranking tree nor a
+/// reverse index. Keep the last disclosure itself as the patch key: the
+/// last evaluation need not have been the last delivery. Never link to
+/// the previous Point (a slow poller must not retain a chain of pages).
+pub(crate) struct Point {
+    pub(crate) rows: PageRows,
+    pub(crate) key: Option<SortKey>,
+    pub(crate) plan: QueryPlan,
+    pub(crate) patch: OnceLock<(PageRows, FieldChanges)>,
 }
 
 pub(crate) struct Transition<'a> {
@@ -64,20 +78,19 @@ impl<'a> Transition<'a> {
             })
     }
 
-    pub(crate) fn lookup(&self) -> Option<(Vec<(RowRef, Slots)>, QueryPlan)> {
+    pub(crate) fn lookup(&self) -> Option<Arc<Point>> {
         let slot = self.shared.0.lock().ok()?;
         let entry = slot.as_ref()?;
         (entry.key == self.key && same_params(&entry.params, self.params))
-            .then(|| (entry.rows.clone(), entry.plan))
+            .then(|| entry.point.clone())
     }
 
-    pub(crate) fn remember(self, rows: Vec<(RowRef, Slots)>, plan: QueryPlan) {
+    pub(crate) fn remember(self, point: Arc<Point>) {
         if let Ok(mut slot) = self.shared.0.lock() {
             *slot = Some(Entry {
                 key: self.key,
                 params: self.params.to_vec(),
-                rows,
-                plan,
+                point,
             });
         }
     }

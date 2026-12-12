@@ -25,7 +25,7 @@ pub use history::CommitKind;
 pub(crate) use history::{commit_id, kind_of, kind_tag, CommitGraph, CommitNode, Snapshot};
 pub(crate) use holders::{reconcile_holders, settle_dead_name};
 pub(crate) use manual::ManualMerge;
-pub(crate) use merge::{merge_rows, MergeSides};
+pub(crate) use merge::{merge_rows, MergeOutcome, MergeSides};
 pub use merge::{ConflictKind, MergeConflict, Resolutions, Side};
 pub(crate) use placement::only_holder_scopes;
 pub use transition::{transition, Movement};

@@ -44,7 +44,7 @@ pub use landing::{LandingOutcome, LandingRequest};
 pub use log::{CommitLogPage, CommitRecord};
 pub use review::MergeReview;
 pub use secrets::{reveal_intent, SessionSecrets};
-pub(crate) use shared::{SharedPage, Transition};
+pub(crate) use shared::{FieldChanges, PageRows, Point, SharedPage, Transition};
 pub use tags::TagChange;
 pub use undo::SessionUndo;
 pub use watches::LiveId;

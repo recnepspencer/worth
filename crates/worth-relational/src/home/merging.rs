@@ -4,12 +4,13 @@
 //! never merged: their inputs are, and the seal recomputes them.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::{MergeAdvance, MergePlanDigest};
 
 use super::deleted::Deletions;
-use super::merge_inputs::{merge_inputs, MergeInputs};
+use super::merge_inputs::{Decisions, MergeInputs, Planning};
 use super::merge_policy::{authors_of, resolving, MergeEvidence};
 use super::receipt::Receipt;
 use super::Home;
@@ -54,17 +55,22 @@ impl Home {
         tx: Tx,
         inputs: &MergeInputs,
         decided: (&Resolutions, &BTreeSet<RowKey>),
+        planning: Planning<'_>,
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
-        let shared = SharedCounters::between(
-            &tx.base.graph,
-            inputs.heads,
-            &inputs.base_ids,
-            &tx.schema,
-            &inputs.keys,
-            tx.advancing.merge_source.is_some(),
-        )?;
+        let shared = if matches!(planning, Planning::Reuse(_)) {
+            SharedCounters::default()
+        } else {
+            SharedCounters::between(
+                &tx.base.graph,
+                inputs.heads,
+                &inputs.base_ids,
+                &tx.schema,
+                &inputs.keys,
+                tx.advancing.merge_source.is_some(),
+            )?
+        };
         let rows = (&inputs.bases[..], &inputs.source);
-        self.three_way_on(tx, rows, &inputs.keys, decided, shared)
+        self.three_way_on(tx, rows, &inputs.keys, decided, shared, planning)
     }
 
     /// Track each inspected key for the commit fence. Only a replay has
@@ -77,6 +83,7 @@ impl Home {
         keys: &BTreeSet<RowKey>,
         (resolutions, blind): (&Resolutions, &BTreeSet<RowKey>),
         mut shared: SharedCounters,
+        planning: Planning<'_>,
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
         let target_descends = !matches!(
             tx.transition(),
@@ -112,7 +119,24 @@ impl Home {
             target_descends,
             single_parent: tx.advancing.merge_source.is_none(),
         };
-        let mut outcome = merge_rows(schema, &sides, &keys, resolutions, &mut shared)?;
+        let mut outcome = match planning {
+            Planning::Reuse(plan) => {
+                shared = plan.counters;
+                plan.rows
+            }
+            mode @ (Planning::Compute | Planning::Capture(_)) => {
+                let rows = merge_rows(schema, &sides, &keys, resolutions, &mut shared)?;
+                if let Planning::Capture(slot) = mode
+                    && rows.conflicts.is_empty()
+                {
+                    *slot = Some(Decisions {
+                        rows: rows.clone(),
+                        counters: shared.clone(),
+                    });
+                }
+                rows
+            }
+        };
         for key in outcome.relocated_reads {
             tx.rows.note_read(&key)?;
         }
@@ -170,7 +194,8 @@ impl Home {
     /// Merges `source` into `target`: up to date, a fast-forward, or a
     /// merge commit. Refused with the conflict count when any remain, when
     /// the plan differs from the previewed one, and when `target` moved
-    /// after the plan. The merge gate reads its facts as the fast-forward
+    /// after the plan. A reviewed merge also refuses a source move
+    /// before publication. The merge gate reads its facts as the fast-forward
     /// is decided or through the merge commit's tracked drafts, so a
     /// revocation racing the merge refuses it. `note`, when given, is
     /// written into the merge commit (not run for a fast-forward or an
@@ -200,7 +225,8 @@ impl Home {
         if options.expected.is_some_and(|expected| expected != digest) {
             return Err(Error::MergePlanChanged);
         }
-        let inputs = merge_inputs(&root, (into, from), &bases)?;
+        let (inputs, cached) =
+            self.landing_inputs(&root, (target, source), (into, from), &bases, options)?;
         let (keys, source_rows) = (&inputs.source_keys, &inputs.source);
         if advance == MergeAdvance::UpToDate {
             self.admit_on_head(
@@ -252,6 +278,9 @@ impl Home {
                     {
                         return Err(Error::HeadMoved { branch: target });
                     }
+                    if options.expected.is_some() && now.reference(source)?.head != from {
+                        return Err(Error::MergePlanChanged);
+                    }
                     let judged = (options, Some(&landing));
                     self.admit_on_head(now, (target, source), (source_rows, keys), judged)?;
                     Ok(Some((
@@ -282,7 +311,14 @@ impl Home {
         };
         let mut tx = self.begin_tx(&pass, target, None)?;
         tx.advancing = merge_advancing(from);
-        let (mut tx, conflicts) = self.merge_on(tx, &inputs, (&options.resolutions, &blind))?;
+        let planning = match cached {
+            Some((seen, plan)) if seen == blind && Arc::ptr_eq(&root, &tx.base) => {
+                Planning::Reuse(plan)
+            }
+            _ => Planning::Compute,
+        };
+        let (mut tx, conflicts) =
+            self.merge_on(tx, &inputs, (&options.resolutions, &blind), planning)?;
         if tx.reference.head != into {
             return Err(Error::HeadMoved { branch: target });
         }
@@ -333,8 +369,13 @@ impl Home {
             note(&mut tx)?;
         }
         tx.reconcile(carried)?;
-        self.commit_with(&pass, tx, Some(source), |_| Ok(()))
-            .into_result()
+        self.commit_with(&pass, tx, Some(source), |now| {
+            if options.expected.is_some() && now.reference(source)?.head != from {
+                return Err(Error::MergePlanChanged);
+            }
+            Ok(())
+        })
+        .into_result()
     }
 }
 

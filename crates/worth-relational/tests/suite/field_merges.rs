@@ -8,7 +8,7 @@
 use worth_authz::FieldPolicy;
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{
-    no_note, AspectDecl, AspectMerge, ConflictKind, DurabilityPolicy, Home, MergeOptions,
+    no_note, AspectDecl, AspectMerge, ConflictKind, DurabilityPolicy, Error, Home, MergeOptions,
     Resolutions, Schema, Side, MAIN,
 };
 use worth_store::RamDisk;
@@ -88,6 +88,39 @@ fn edits_of_different_fields_both_land() {
     merge(&home, fork, Resolutions::new());
     assert_eq!(read(&home, node, TITLE), Some(vec![int(7)]));
     assert_eq!(read(&home, node, RANK), Some(vec![int(2)]));
+}
+
+#[test]
+fn a_reviewed_merge_refuses_a_source_save_between_admission_and_publication() {
+    let home = home();
+    let node = node(&home);
+    let source = fork(&home);
+    put(&home, MAIN, node, RANK, vec![int(2)]);
+    put(&home, source, node, TITLE, vec![int(7)]);
+    let preview = home
+        .preview_merge(MAIN, source, &Resolutions::new())
+        .unwrap();
+    let options = MergeOptions {
+        expected: Some(preview.digest),
+        ..MergeOptions::default()
+    };
+    // Commit notes run after the merge gate, before acquiring both lanes.
+    let result = home.merge_branch(
+        MAIN,
+        source,
+        &options,
+        Some(&mut |_| {
+            put(&home, source, node, TITLE, vec![int(8)]);
+            Ok(())
+        }),
+    );
+    assert!(matches!(result, Err(Error::MergePlanChanged)));
+    assert_eq!(read(&home, node, TITLE), Some(vec![int(1)]));
+    assert_eq!(read(&home, node, RANK), Some(vec![int(2)]));
+    let fresh = home
+        .preview_merge(MAIN, source, &Resolutions::new())
+        .unwrap();
+    assert_ne!(preview.digest, fresh.digest);
 }
 
 #[test]
