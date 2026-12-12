@@ -1799,7 +1799,10 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   Ordinary branches share the Home ledger. To create a separate Home,
   call `home.environment_fork(media, config)?` with fresh media, a
   different Home id and the same program transition policy. A media
-  fork starts inert. Enabling it can release only its own new effects.
+  fork starts with schedules paused and dispatch inert. A nested fork
+  starts the same way. Use synthetic data. A distinct Home id prevents
+  revealing copied sealed fields even with the original keys, but the
+  copy still contains ordinary data and history.
 - **Same-Home previews.** `home.fork_environment(&session, "rollout")?`
   captures the current head and returns a new branch ID. Switch with
   `session.branches().switch(id)?` and inspect `session.branches().effect_posture()?`.
@@ -1809,6 +1812,34 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   schedules or write shared application records or governance. Use domain
   actions and synthetic inputs to rehearse a change. Shared Home data
   remains visible under the current disclosure policy.
+- **Replay a preview.** Only the trusted Home operator can inspect or set
+  schedule posture. A primary starts `Running`. While paused, a valid branch
+  has no wake and a tick leaves its frontier unchanged. Starting timers can
+  change application data. Keep providers inert while inspecting the new
+  backlog, including effects from each catch-up batch.
+
+  ```rust
+  assert_eq!(preview.schedule_posture()?, SchedulePosture::Paused);
+  assert_eq!(preview.effects().effect_posture()?, EffectPosture::Inert);
+  preview.set_schedule_posture(SchedulePosture::Running)?;
+  let fired = preview.tick_schedules(MAIN)?;
+  preview.set_schedule_posture(SchedulePosture::Paused)?;
+  for firing in fired {
+      for &id in firing.receipt.effects() {
+          let held = preview.effects().effect(id)?;
+          println!("held {id} for destination {}", held.intent().destination);
+      }
+  }
+  preview.checkpoint()?;
+  preview.close()?;
+  ```
+
+  A pause takes effect at its durable receipt. Earlier commits stand.
+  An in-flight handler can finish computing, but a stale attempt cannot
+  publish. Resume uses the original frontier and catches up at most 1,024
+  occurrences per schedule per tick. Check `next_wake(MAIN)?` again for
+  remaining work. Enabling a destination separately can release only the
+  fork's own effects, even while timers are paused.
 - **Schedules.** `draft.schedule::<A>(name, Temporal::..)` defines a
   schedule on `MAIN`. Other branches never fire schedules. `HomeBuilder::on_schedule::<A>(..)` registers what
   it does. `home.tick_schedules(branch)` fires everything due by the home's

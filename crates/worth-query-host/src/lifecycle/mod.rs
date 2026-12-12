@@ -52,7 +52,8 @@ pub enum FrontDoorOp {
     PreviewMerge,
     /// `Home::effects`: the home effect ledger, for the trusted driver.
     Effects,
-    /// `Home::tick_schedules` and `Home::next_wake`.
+    /// `Home::tick_schedules`, `Home::next_wake`, `Home::schedule_posture`
+    /// and `Home::set_schedule_posture`.
     Schedules,
     /// `HomeStorage::retire_keyed_runs`.
     RetireKeyedRuns,

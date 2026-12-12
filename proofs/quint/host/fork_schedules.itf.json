@@ -1,0 +1,20 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "seed", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "tick", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 3 }, "op": "restart", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 4 }, "op": "resume", "who": { "#bigint": "0" }, "a": { "#bigint": "1" }, "b": { "#bigint": "0" }, "c": { "#bigint": "1" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 5 }, "op": "begin", "who": { "#bigint": "0" }, "a": { "#bigint": "1" }, "b": { "#bigint": "0" }, "c": { "#bigint": "1" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 6 }, "op": "pause", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 7 }, "op": "finish", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "conflict", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 8 }, "op": "resume", "who": { "#bigint": "0" }, "a": { "#bigint": "1" }, "b": { "#bigint": "0" }, "c": { "#bigint": "1" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 9 }, "op": "tick", "who": { "#bigint": "0" }, "a": { "#bigint": "1" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "1" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 10 }, "op": "pause", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 11 }, "op": "claim", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 12 }, "op": "enable", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "1" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 13 }, "op": "claim", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "1" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "1" } }
+  ]
+}

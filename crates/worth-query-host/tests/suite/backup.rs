@@ -31,6 +31,11 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
             })
             .and_then(Acted::executed)
             .unwrap();
+        home.set_schedule_posture(worth_query_host::SchedulePosture::Paused)
+            .unwrap();
+        home.effects()
+            .set_effect_posture(worth_query_host::EffectPosture::Scoped([7, 12].into()))
+            .unwrap();
         let main = session.pin().unwrap().commit();
         let mut archive = BackupArchive::create(&dir).unwrap();
         assert!(BackupArchive::open(&dir).is_err());

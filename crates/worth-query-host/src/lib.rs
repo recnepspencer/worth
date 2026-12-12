@@ -132,6 +132,7 @@ pub use worth_relational::{
     Dispatch, DriveReport, DriverOutcome, EffectDisposition, EffectDriver, EffectIntent,
     EffectPayload, EffectPin, EffectPosture, EffectRecord, EffectRetry, EffectState, Fired,
     IdempotencyKey, Inbound, Occurrence, Probe, ProviderAttempt, ProviderFence, ReconcileOutcome,
+    SchedulePosture,
 };
 pub use worth_relational::{
     InvariantSetDigest, PostureChange, PostureWatch, ReconciliationStatus, ReconciliationWatch,

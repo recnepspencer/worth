@@ -20,7 +20,7 @@ use crate::effects::{
 use crate::lifecycle::{
     admit, EnvironmentForkOp, ReportEffectOp, ResumeProbeOp, SetEffectPostureOp,
 };
-use crate::rows::{posture_key, EffectPosture, LoggedWrite};
+use crate::rows::{posture_key, EffectPosture, HomePosture, LoggedWrite, SchedulePosture};
 use crate::EffectRecord;
 use crate::Error;
 
@@ -156,14 +156,33 @@ impl Home {
     /// Sets which effects this home may dispatch, durably: opting an
     /// environment fork in to dispatch, or holding a home's effects back.
     pub fn set_effect_posture(&self, posture: EffectPosture) -> Result<Receipt, Error> {
+        self.update_posture(|row| row.effects = posture)
+    }
+
+    /// The durable schedule control, independent of destination admission.
+    pub fn schedule_posture(&self) -> Result<SchedulePosture, Error> {
+        admit::<crate::lifecycle::FireScheduleOp>(&self.shared.admission)?;
+        Ok(HomePosture::of(&self.root()?.home_rows)?.schedules)
+    }
+
+    /// Pause or resume every live branch without moving its frontier.
+    pub fn set_schedule_posture(&self, posture: SchedulePosture) -> Result<Receipt, Error> {
+        self.update_posture(|row| row.schedules = posture)
+    }
+
+    fn update_posture(&self, edit: impl FnOnce(&mut HomePosture)) -> Result<Receipt, Error> {
         let pass = admit::<SetEffectPostureOp>(&self.shared.admission)?;
-        if let EffectPosture::Scoped(set) = &posture
-            && set.len() > crate::rows::MAX_DESTINATIONS
-        {
-            return Err(Error::Schema("too many enabled effect destinations"));
-        }
-        let row = posture.cell();
-        self.publish_home(&pass, LaneSet::none(), |_| {
+        // Read inside the writer lane, including changes awaiting visibility.
+        // Neither setter can publish a stale copy of the other half.
+        self.publish_home(&pass, LaneSet::none(), |root| {
+            let mut posture = HomePosture::of(&root.home_rows)?;
+            edit(&mut posture);
+            if let EffectPosture::Scoped(set) = &posture.effects
+                && set.len() > crate::rows::MAX_DESTINATIONS
+            {
+                return Err(Error::Schema("too many enabled effect destinations"));
+            }
+            let row = posture.cell();
             Ok::<_, Error>(Some((
                 RootDelta::Home {
                     writes: vec![LoggedWrite::authored(posture_key(), Some(row))],
@@ -237,8 +256,8 @@ impl Home {
 
     /// A new environment seeded with the root readers see now, in which
     /// every unfinished inherited effect is kept for inspection but can
-    /// never be dispatched, and whose effect posture starts inert: nothing
-    /// it enqueues later is dispatched until it is opted in. The copy runs
+    /// never be dispatched. Timers start paused and newly enqueued effects
+    /// stay held until a separate dispatch opt-in. The copy runs
     /// on no lane: every branch keeps committing meanwhile.
     pub fn environment_fork(
         &self,
@@ -340,7 +359,7 @@ pub(super) fn prepare_child(
     changes.push(crate::rows::RowChange {
         key: posture_key(),
         before: root.home_rows.get(&posture_key())?,
-        after: Some(EffectPosture::Inert.cell()),
+        after: Some(HomePosture::FORK.cell()),
         phase: crate::rows::AUTHORED,
     });
     let stamp = root

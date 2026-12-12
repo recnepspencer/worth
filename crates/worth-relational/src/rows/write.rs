@@ -49,6 +49,13 @@ impl RowSpace {
         let mut bundled: BTreeMap<RowKey, Vec<AspectWrite>> = BTreeMap::new();
         for change in changes {
             let (key, stamp) = (change.key, stamp_of(change));
+            if key.cluster() == super::SystemCluster::EffectPosture.id() {
+                // A WAL edit or fork seed must not hide a corrupt cold row.
+                if let Some(before) = &change.before {
+                    super::HomePosture::validate(&key, Some(before.cell()))?;
+                }
+                super::HomePosture::validate(&key, change.after.as_ref())?;
+            }
             if let Some(branch) = super::grants::partition(&key) {
                 self.write_grant(branch, change, stamp)?;
                 continue;

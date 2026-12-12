@@ -98,9 +98,14 @@ impl Frontier {
     /// change a schedule's state after activation, so replaying the
     /// activation and the recorded firings rebuilds it exactly.
     pub(crate) fn hydrate(&self, temporal: Temporal) -> Result<TemporalState, Error> {
-        let mut state = temporal
-            .decide(TemporalState::default(), true, Tick::new(self.activation))
-            .state();
+        let registration =
+            temporal.decide(TemporalState::default(), true, Tick::new(self.activation));
+        // First activation may already be due (e.g. an absolute reminder
+        // after a pause). Only a recorded firing can consume that decision.
+        let mut state = match registration.gate() {
+            Gate::Eligible => TemporalState::default(),
+            Gate::Suppressed | Gate::Deferred { .. } => registration.state(),
+        };
         let Some(last) = self.last_fired else {
             return Ok(state);
         };
