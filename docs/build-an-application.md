@@ -561,7 +561,11 @@ lost vote state.
 
 Give each member exclusive, non-rollbackable Directory media and a
 distinct mutual TLS identity. Configure the other two members' addresses,
-verified server names and leaf certificate pins from `VoterDriver::pin`.
+verified server names and public key pins from `VoterDriver::pin`.
+The pin hashes the leaf certificate's DER SubjectPublicKeyInfo. Renew a
+certificate with the same key and update peer trust roots before cutover.
+A different public key changes membership. TLS still checks the certificate
+chain, validity and server name.
 Use the same fresh random deployment ID, Home ID, application release,
 cursor secret and archive policy on all three sites. Keep the voter
 listener separate from application traffic and retain its driver.

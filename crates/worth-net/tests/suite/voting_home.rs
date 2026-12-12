@@ -91,14 +91,14 @@ fn start(
     let mut addresses = Vec::new();
     for (key, listener) in keys.iter().zip(&listeners) {
         addresses.push((
-            VoterDriver::pin(&key.cert),
+            VoterDriver::pin(&key.cert)?,
             listener.local_addr()?,
             "localhost".try_into()?,
         ));
     }
     let mut nodes = Vec::new();
     for (i, (key, listener)) in keys.iter().zip(listeners).enumerate() {
-        let local = VoterDriver::pin(&key.cert);
+        let local = VoterDriver::pin(&key.cert)?;
         let peers = addresses
             .iter()
             .filter(|p| p.0 != local)
@@ -186,5 +186,52 @@ fn expired_quorum_read_refuses_then_recovers_in_the_same_term() -> Test {
     assert_eq!(status.store.term, term);
     elected(&a)?.governance().register_principal(b"writer")?;
     drop(silent);
+    Ok(())
+}
+
+#[test]
+fn renewed_certificate_reopens_the_same_member_and_keeps_the_log() -> Test {
+    let root = std::env::temp_dir().join(format!("worth-voter-renew-{}", std::process::id()));
+    std::fs::create_dir(&root)?;
+    let mut keys = [Keys::new()?, Keys::new()?, Keys::new()?];
+    let pair = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
+    let issue = |serial: u64| -> Test<_> {
+        let mut params = rcgen::CertificateParams::new(vec!["localhost".to_string()])?;
+        params.serial_number = Some(serial.into());
+        Ok(params.self_signed(&pair)?.der().clone())
+    };
+    keys[0].key = pair.serialize_der();
+    keys[0].cert = issue(1)?;
+    let (nodes, _) = start(Some(&root), &keys, DirectoryMode::CreateOnly)?;
+    let a = &nodes[0].0;
+    assert_eq!(a.campaign()?, CampaignStatus::Ready);
+    let actor = elected(a)?.governance().register_principal(b"writer")?;
+    a.synchronize()?;
+    let prior = a.status()?.store;
+    drop(nodes);
+    let original = keys[0].cert.clone();
+    keys[0].cert = issue(2)?;
+    assert_ne!(keys[0].cert, original);
+    assert_eq!(
+        VoterDriver::pin(&keys[0].cert)?,
+        VoterDriver::pin(&original)?
+    );
+    assert_ne!(
+        VoterDriver::pin(&keys[1].cert)?,
+        VoterDriver::pin(&original)?
+    );
+    let (nodes, _) = start(Some(&root), &keys, DirectoryMode::ExistingOnly)?;
+    let successor = &nodes[0].0;
+    assert_eq!(successor.status()?.store.committed, prior.committed);
+    assert_eq!(successor.campaign()?, CampaignStatus::Ready);
+    assert_eq!(
+        elected(successor)?
+            .governance()
+            .find_principal(b"writer")?
+            .0,
+        actor
+    );
+    drop(nodes);
+    std::fs::remove_dir_all(root)?;
     Ok(())
 }

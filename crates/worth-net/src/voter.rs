@@ -1,6 +1,6 @@
 //! Fixed membership has a separate mutually authenticated listener so a
 //! stalled application stream cannot block an election. One bounded request
-//! per fresh TLS session. A peer is the SHA-256 pin of its leaf certificate.
+//! per fresh TLS session. A peer is the SHA-256 pin of its leaf public key.
 use crate::{Error, Identity, WorthNetDaemon};
 use mio::{Events, Interest, Poll, Token, Waker};
 use rustls::{
@@ -32,11 +32,17 @@ pub struct VoterDriver {
     online: Arc<AtomicBool>,
 }
 impl VoterDriver {
-    pub fn pin(cert: &[u8]) -> MemberKey {
-        let hash = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, cert);
+    /// SHA-256 of DER SubjectPublicKeyInfo. TLS still validates the current
+    /// certificate chain, lifetime, name and possession of the private key.
+    pub fn pin(cert: &[u8]) -> Result<MemberKey, Error> {
+        let der = rustls::pki_types::CertificateDer::from(cert);
+        let parsed =
+            rustls::server::ParsedCertificate::try_from(&der).map_err(|_| Error::Configuration)?;
+        let spki = parsed.subject_public_key_info();
+        let hash = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, spki.as_ref());
         let mut pin = [0; 32];
         pin.copy_from_slice(hash.as_ref());
-        pin
+        Ok(pin)
     }
     /// Pause both directions during operator maintenance. No authority
     /// changes until Store observes a new term or a failed quorum.
@@ -91,7 +97,7 @@ fn request(config: Arc<ClientConfig>, peer: &Peer, bytes: &[u8]) -> Result<Vec<u
         .peer_certificates()
         .and_then(|c| c.first())
         .ok_or(Error::Unauthorized)?;
-    if VoterDriver::pin(cert) != peer.0 || client.alpn_protocol() != Some(crate::tls::ALPN) {
+    if VoterDriver::pin(cert)? != peer.0 || client.alpn_protocol() != Some(crate::tls::ALPN) {
         return Err(Error::Unauthorized);
     }
     let mut stream = StreamOwned::new(client, socket);
@@ -112,7 +118,7 @@ fn serve(
         .peer_certificates()
         .and_then(|c| c.first())
         .ok_or(Error::Unauthorized)?;
-    let member = VoterDriver::pin(cert);
+    let member = VoterDriver::pin(cert)?;
     if !peers.iter().any(|p| p.0 == member) || server.alpn_protocol() != Some(crate::tls::ALPN) {
         return Err(Error::Unauthorized);
     }
@@ -145,7 +151,7 @@ fn listen(
     cluster: [u8; 32],
     mode: DirectoryMode,
 ) -> Result<(VoterDeployment, VoterDriver), Error> {
-    let local = VoterDriver::pin(identity.chain.first().ok_or(Error::Configuration)?);
+    let local = VoterDriver::pin(identity.chain.first().ok_or(Error::Configuration)?)?;
     let [(a, _, _), (b, _, _)] = &peers;
     let mut members = [local, *a, *b];
     members.sort();

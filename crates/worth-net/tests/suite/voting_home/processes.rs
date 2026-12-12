@@ -35,7 +35,7 @@ fn child(path: &Path) -> Test {
         let cert = receive(&mut input)?;
         let port = u16::from_be_bytes(receive(&mut input)?.as_slice().try_into()?);
         peers.push((
-            VoterDriver::pin(&cert),
+            VoterDriver::pin(&cert)?,
             ([127, 0, 0, 1], port).into(),
             "localhost".try_into()?,
         ));
