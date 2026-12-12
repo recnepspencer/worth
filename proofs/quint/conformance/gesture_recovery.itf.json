@@ -1,0 +1,17 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "open", "parent": { "#bigint": "0" }, "other": { "#bigint": "-1" }, "preview": { "#bigint": "-1" }, "holders": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "fork", "parent": { "#bigint": "0" }, "other": { "#bigint": "0" }, "preview": { "#bigint": "-1" }, "holders": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "beginGesture", "parent": { "#bigint": "0" }, "other": { "#bigint": "0" }, "preview": { "#bigint": "0" }, "holders": { "#bigint": "1" } },
+    { "#meta": { "index": 3 }, "op": "drag", "parent": { "#bigint": "0" }, "other": { "#bigint": "0" }, "preview": { "#bigint": "1" }, "holders": { "#bigint": "1" } },
+    { "#meta": { "index": 4 }, "op": "commit", "parent": { "#bigint": "0" }, "other": { "#bigint": "1" }, "preview": { "#bigint": "1" }, "holders": { "#bigint": "1" } },
+    { "#meta": { "index": 5 }, "op": "crash", "parent": { "#bigint": "0" }, "other": { "#bigint": "1" }, "preview": { "#bigint": "-1" }, "holders": { "#bigint": "0" } },
+    { "#meta": { "index": 6 }, "op": "beginGesture", "parent": { "#bigint": "0" }, "other": { "#bigint": "1" }, "preview": { "#bigint": "0" }, "holders": { "#bigint": "1" } },
+    { "#meta": { "index": 7 }, "op": "drag", "parent": { "#bigint": "0" }, "other": { "#bigint": "1" }, "preview": { "#bigint": "1" }, "holders": { "#bigint": "1" } },
+    { "#meta": { "index": 8 }, "op": "checkpoint", "parent": { "#bigint": "0" }, "other": { "#bigint": "1" }, "preview": { "#bigint": "1" }, "holders": { "#bigint": "1" } },
+    { "#meta": { "index": 9 }, "op": "crash", "parent": { "#bigint": "0" }, "other": { "#bigint": "1" }, "preview": { "#bigint": "-1" }, "holders": { "#bigint": "0" } },
+    { "#meta": { "index": 10 }, "op": "crash", "parent": { "#bigint": "0" }, "other": { "#bigint": "1" }, "preview": { "#bigint": "-1" }, "holders": { "#bigint": "0" } }
+  ]
+}

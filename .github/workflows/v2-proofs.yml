@@ -314,20 +314,22 @@ jobs:
         # verified to 4 steps here (about 10 s); 5 steps also pass locally
         # (23 s), 6 took 41 s. Each mutant dies at its shortest
         # counterexample, 2 to 6 steps: 6-13 s each, 22 s for the 6-step
-        # approval mutant. Witnesses run by simulation: the close witness
+        # approval mutant. The flushed gesture witness also runs through
+        # Apalache at 3 steps. Other witnesses use simulation. The close witness
         # needs 5 steps and the hidden-commit witness 7, so it and the
         # gated-merge witness use 48-step runs (first reached after at most
         # about 10k and 2.3k samples; 16- or 24-step runs needed up to 400k
         # and 38k). The 3- and 4-step witnesses (gesture adopt and crash
         # drop, fence-refused replay, memo wipe) also pass `--verify 3` or
         # `--verify 4` locally, and the close witness `--verify 5`, in about
-        # 10 s each. The whole step took 123 s.
+        # 10 s each.
         run: |
           python3 tools/quint/run_batch.py <<'EOF'
           check proofs/quint/WholeSystemLifecycle.qnt Production safety --samples 20000 --steps 24 --verify 4
           witness proofs/quint/WholeSystemLifecycle.qnt Production witnessCloseRefusedThenClosed --samples 20000 --steps 24
           witness proofs/quint/WholeSystemLifecycle.qnt Production witnessGestureAdopted --samples 20000 --steps 24
           witness proofs/quint/WholeSystemLifecycle.qnt Production witnessGestureCrashDropped --samples 20000 --steps 24
+          witness proofs/quint/WholeSystemLifecycle.qnt Production witnessFlushedGestureDropped --samples 5000 --steps 16 --verify 3
           witness proofs/quint/WholeSystemLifecycle.qnt Production witnessHiddenCommitQuiet --samples 1000000 --steps 48
           witness proofs/quint/WholeSystemLifecycle.qnt Production witnessReplayRefusedAtFence --samples 20000 --steps 24
           witness proofs/quint/WholeSystemLifecycle.qnt Production witnessMemoWipeKeepsAnswer --samples 20000 --steps 24
@@ -346,6 +348,8 @@ jobs:
           refute proofs/quint/WholeSystemLifecycle.qnt MemoIgnoresDisclosure answersFaithful --verify 3
           refute proofs/quint/WholeSystemLifecycle.qnt CloseKeepsSpeculative closedKeepsNoSpeculative --verify 3
           refute proofs/quint/WholeSystemLifecycle.qnt CloseDiscardsProtected protectionHonored --verify 4
+          refute proofs/quint/WholeSystemLifecycle.qnt RestoresGestures noRecoveredGesture --verify 3
+          trace proofs/quint/WholeSystemLifecycle.qnt proofs/quint/conformance/gesture_recovery.itf.json --module Production
           EOF
       - name: Store models, witnesses, mutants and trace replays
         if: matrix.track == 'store'

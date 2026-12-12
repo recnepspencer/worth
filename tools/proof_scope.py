@@ -70,7 +70,10 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
         "proofs/quint/Rebac.qnt",
         "proofs/quint/conformance/rebac_closure.itf.json",
     ),
-    "whole-system": ("proofs/quint/WholeSystemLifecycle.qnt",),
+    "whole-system": (
+        "proofs/quint/WholeSystemLifecycle.qnt",
+        "proofs/quint/conformance/gesture_recovery.itf.json",
+    ),
     "store": ("proofs/quint/store/",),
     "relational": (
         "proofs/quint/relational/",

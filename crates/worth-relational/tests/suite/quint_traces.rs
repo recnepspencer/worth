@@ -1,5 +1,5 @@
-//! Conformance with the Quint models `proofs/quint/relational/`: a real
-//! home is driven through fixed scripts and its ITF traces must equal the
+//! Conformance with the relational and whole-system Quint models.
+//! Fixed scripts drive a real home. Its ITF traces must equal the
 //! files committed under `proofs/quint/`, which `run_quint.py
 //! trace` replays through their trace modules. Set
 //! `WORTH_BLESS_TRACES=1` to rewrite them after an intended change.
@@ -323,3 +323,60 @@ fn workspace_undo_matches_the_quint_trace() {
 }
 
 mod scope_move;
+
+#[test]
+fn gesture_recovery_preserves_the_durable_heads_across_repeated_crashes() {
+    use super::fixture::{clock, open, schema};
+    use worth_store::RamDisk;
+
+    const TRACE: &str =
+        include_str!("../../../../proofs/quint/conformance/gesture_recovery.itf.json");
+    let (disk, clock) = (RamDisk::new(), clock());
+    let mut home = open(&disk, schema(), &clock);
+    let row = labelled(&home, "part", 0);
+    let mut states = Vec::new();
+    let mut observe = |home: &Home, op, fork: Option<BranchId>| {
+        let read = |branch| counter(&mut home.begin(branch, None).unwrap(), row);
+        let preview = home.branch(MAIN).unwrap().gesture().map_or(-1, read);
+        states.push(vec![
+            ("op", string(op)),
+            ("parent", int(read(MAIN))),
+            ("other", int(fork.map_or(-1, read))),
+            ("preview", int(preview)),
+            (
+                "holders",
+                int(home.census().unwrap().workspace_gestures as i64),
+            ),
+        ]);
+    };
+    observe(&home, "open", None);
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    observe(&home, "fork", Some(fork));
+    for flush in ["commit", "checkpoint"] {
+        let gesture = home.begin_gesture(MAIN).unwrap();
+        observe(&home, "beginGesture", Some(fork));
+        home.act(gesture, |tx| increment(tx, row)).unwrap();
+        observe(&home, "drag", Some(fork));
+        if flush == "commit" {
+            home.act(fork, |tx| increment(tx, row)).unwrap();
+        } else {
+            home.checkpoint().unwrap();
+        }
+        observe(&home, flush, Some(fork));
+        drop(home);
+        disk.crash();
+        home = open(&disk, schema(), &clock);
+        observe(&home, "crash", Some(fork));
+        assert!(home.branch(gesture).is_err());
+    }
+    drop(home);
+    disk.crash();
+    observe(&open(&disk, schema(), &clock), "crash", Some(fork));
+    same_as_committed(
+        "conformance/gesture_recovery.itf.json",
+        TRACE,
+        &itf(&states),
+    );
+}

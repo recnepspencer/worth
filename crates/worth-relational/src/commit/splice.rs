@@ -69,7 +69,8 @@ pub(crate) struct Staged {
     pub(crate) branch: Option<BranchId>,
     /// The branch rows the delta changes, for live subscribers.
     pub(crate) changes: Vec<RowChange>,
-    /// Every branch whose reference or history the delta reads or writes.
+    /// Every published branch whose lane the delta needs. Opening a new
+    /// incarnation retires abandoned gestures before any lane is available.
     pub(crate) footprint: Vec<BranchId>,
 }
 

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use dst_court::{Rng, Trace};
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{BranchRef, DurabilityPolicy, Home};
+use worth_relational::{BranchRef, Home};
 use worth_store::{FaultEffect, FaultPlan, RamDisk, RamMedia, SharedCachePool};
 use worth_value::ManualClock;
 
@@ -108,22 +108,10 @@ pub(super) fn recover(sim: &mut Sim, crash: Crash, trace: &mut Trace) {
     }
 }
 
-/// Cancels stray gestures, picks the candidate the home recovered to, and
-/// checks it in full.
+/// Check the recovered refs as returned, before any caller can repair them.
 fn settle(sim: &mut Sim, crash: &Crash, trace: &mut Trace) -> Result<(), Crash> {
-    let mut refs = must(sim.home().branches(), "branches")?;
-    for reference in &refs {
-        if reference.durability() == DurabilityPolicy::MemoryOnly
-            && !sim.model.branches.contains_key(&reference.id())
-        {
-            trace.note(format_args!(
-                "cancel the gesture {:?} the crash left open",
-                reference.id()
-            ));
-            must(sim.home().cancel_gesture(reference.id()), "cancel_gesture")?;
-        }
-    }
-    refs = must(sim.home().branches(), "branches")?;
+    let refs = must(sim.home().branches(), "branches")?;
+    assert!(refs.iter().all(|reference| reference.gesture().is_none()));
     let mut chosen = None;
     for candidate in std::iter::once(&sim.model).chain(&crash.afters) {
         if let Some(found) = matching(sim, candidate.clone(), &refs)? {
