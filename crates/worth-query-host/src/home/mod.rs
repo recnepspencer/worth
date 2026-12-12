@@ -27,7 +27,9 @@ use worth_relational::{
 use worth_store::{Media, MediaCounterSnapshot, StoreSource};
 use worth_value::Timestamp;
 
-pub use backup::{BackupArchive, InstalledRelease, VerifiedBase};
+pub use backup::{
+    BackupArchive, Coverage, InstalledRelease, TimeSelection, VerifiedBase, VerifiedPrefix,
+};
 pub(crate) use branch_records::{line_key, BranchName};
 pub use branch_records::{Bookmark, HistoryLine};
 pub use fenced::DisclosureFingerprint;
@@ -278,7 +280,9 @@ impl Core {
         let (rel, report) = worth_relational::Home::open_from(
             source,
             lowered.schema.clone(),
-            config.relational(),
+            config
+                .relational()
+                .archive_program(program.name(), program.version()),
             owner,
         )?;
         Ok((

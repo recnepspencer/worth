@@ -186,7 +186,12 @@ impl Pages {
     pub(crate) fn blob(&self, blob: &BlobRef) -> Result<Vec<u8>, Error> {
         let id = BlobId::from_bytes(blob.chunk_root());
         match &self.shared.backing {
-            Backing::Standalone(_) => Err(Error::Schema("these pages read no blobs")),
+            Backing::Standalone(_) => Ok(self
+                .audit
+                .as_ref()
+                .and_then(|a| a.blobs.as_ref())
+                .ok_or(Error::Schema("these pages read no blobs"))?
+                .read_all(id)?),
             Backing::Home { reader, writers } => Ok(match writers.get() {
                 Some((_, blobs)) => blobs.read_all(id)?,
                 None => reader.read_blob(id)?,

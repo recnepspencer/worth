@@ -54,6 +54,9 @@ pub struct BackupCut {
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BackupReceipt {
+    // A copied receipt can expose its report without allowing edited
+    // public fields to authorize a different enrollment.
+    pub(super) issued: Option<(BackupId, BackupCut)>,
     pub id: BackupId,
     pub cut: BackupCut,
     pub parts: u64,
@@ -121,6 +124,7 @@ impl Header {
 
     pub fn receipt(&self, id: BackupId) -> BackupReceipt {
         BackupReceipt {
+            issued: None,
             id,
             cut: self.cut,
             parts: self.parts,

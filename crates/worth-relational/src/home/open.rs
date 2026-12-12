@@ -9,16 +9,16 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, AtomicU64};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 
+use super::blob_gc::Reachability;
 use worth_store::{
     DirectoryMode, Media, PageRef, RecoveredRecord, RecoveryReader, Store, StoreSource,
 };
-use worth_value::{decode_admitted, DecodeBudget};
 
 use super::checkpoint::load;
 use super::declarations::Declarations;
 use super::lanes::LaneSet;
 use super::{Home, HomeConfig, Shared, Writer};
-use crate::commit::{apply, DbRoot, LogPosition, LoggedDelta, RootDelta, MAIN};
+use crate::commit::{apply, DbRoot, LogPosition, RootDelta, MAIN};
 use crate::constraints::{Genesis, InitialOwner};
 use crate::lifecycle::{admit, OpenOp};
 use crate::pages::Pages;
@@ -60,6 +60,7 @@ struct Rebuilt {
     checkpoint_loads: u64,
     replayed: usize,
     incarnation: u64,
+    charges: Vec<(u64, worth_store::BlobCharges)>,
     checkpoint_before_open: bool,
 }
 
@@ -73,20 +74,69 @@ fn rebuild(
     declarations: Declarations,
     home: worth_id::HomeId,
 ) -> Result<Rebuilt, Error> {
+    let archive_after = reader.archive_after();
     let pages = Pages::recovering(reader);
     let checkpointed = load(&pages, home, roots, declarations)?;
     let checkpoint_loads = pages.loads();
     let from_checkpoint = checkpointed.is_some();
-    let (mut root, mut clock) = match checkpointed {
+    let (root, clock) = match checkpointed {
         Some((root, clock)) => (root, clock),
         None => (DbRoot::genesis(schema, home, &pages)?, i64::MIN),
     };
+    let Replay {
+        root,
+        clock,
+        consecutive_incarnations,
+        charges,
+    } = replay_prefix(
+        (root, clock),
+        records,
+        schema,
+        declarations,
+        from_checkpoint,
+        archive_after,
+    )?;
+    let last = records.last().map_or(0, |record| record.lsn().get());
+    let incarnation = root
+        .incarnation
+        .get()
+        .checked_add(1)
+        .ok_or(Error::Corrupt("incarnation exhausted"))?;
+    Ok(Rebuilt {
+        root,
+        clock,
+        last,
+        from_checkpoint,
+        checkpoint_loads,
+        replayed: records.len(),
+        charges,
+        checkpoint_before_open: consecutive_incarnations >= MAX_CONSECUTIVE_INCARNATIONS,
+        incarnation,
+    })
+}
+
+pub(super) struct Replay {
+    pub(super) root: DbRoot,
+    pub(super) clock: i64,
+    consecutive_incarnations: usize,
+    pub(super) charges: Vec<(u64, worth_store::BlobCharges)>,
+}
+
+pub(super) fn replay_prefix(
+    (mut root, mut clock): (DbRoot, i64),
+    records: &[RecoveredRecord],
+    schema: &Schema,
+    declarations: Declarations,
+    from_checkpoint: bool,
+    archive_after: Option<u64>,
+) -> Result<Replay, Error> {
+    let mut charges = Vec::new();
     // A checkpoint binds its plain suffix. Otherwise the first record
     // must establish the binding before any mutation.
     let mut bound = from_checkpoint;
     let mut consecutive_incarnations = 0;
     for record in records {
-        let logged: LoggedDelta = decode_admitted(record.payload(), DecodeBudget::STORED)?;
+        let logged = Reachability::logged(record.payload())?;
         if let RootDelta::Incarnation {
             declarations: stored,
             bootstrap,
@@ -111,24 +161,18 @@ fn rebuild(
             stamp: record.stamp(),
         };
         root = apply(&root, schema, &logged.delta, at, None)?;
+        if archive_after.is_some_and(|after| at.lsn > after) {
+            charges.push((at.lsn, Reachability::suffix(&root, &logged.delta)?));
+        }
     }
     // Every home needs MAIN, even when the checkpoint has no WAL suffix.
     root.reference(MAIN)?;
-    let last = records.last().map_or(0, |record| record.lsn().get());
-    let incarnation = root
-        .incarnation
-        .get()
-        .checked_add(1)
-        .ok_or(Error::Corrupt("incarnation exhausted"))?;
-    Ok(Rebuilt {
+
+    Ok(Replay {
         root,
         clock,
-        last,
-        from_checkpoint,
-        checkpoint_loads,
-        replayed: records.len(),
-        checkpoint_before_open: consecutive_incarnations >= MAX_CONSECUTIVE_INCARNATIONS,
-        incarnation,
+        consecutive_incarnations,
+        charges,
     })
 }
 
@@ -175,6 +219,9 @@ impl Home {
             .transpose()?;
         let (store, recovered) =
             Store::open_admitted(source, config.store(), |reader, roots, records| {
+                if let Some((deployment, expected)) = reader.archive_release() {
+                    config.check_release(deployment, expected)?;
+                }
                 rebuild(reader, roots, records, &schema, declarations, config.home)
             })?;
         let Rebuilt {
@@ -185,8 +232,12 @@ impl Home {
             checkpoint_loads,
             replayed,
             incarnation,
+            charges,
             checkpoint_before_open,
         } = recovered;
+        for (lsn, refs) in charges {
+            store.recover_archive_blobs(lsn, refs)?;
+        }
         let pages = root.pages.clone();
         pages.activate(&store)?;
         let shared = Shared {
@@ -223,7 +274,12 @@ impl Home {
             shared: Arc::new(shared),
         };
         if checkpoint_before_open {
-            home.checkpoint()?;
+            // The checkpoint fence already compares this exact writer tip
+            // with durable coverage. Defer only while the archive lags.
+            match home.checkpoint() {
+                Ok(_) | Err(Error::Store(worth_store::Error::ArchiveBehind)) => {}
+                Err(error) => return Err(error),
+            }
         }
         let pass = admit::<OpenOp>(&home.shared.admission)?;
         home.publish_home(&pass, LaneSet::none(), |_| {

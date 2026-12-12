@@ -259,13 +259,8 @@ impl Home {
     /// Persists the current root and publishes it as the store's checkpoint,
     /// retiring the WAL it covers; answers the LSN it covers.
     ///
-    /// The home lane is held only to take the root and its LSN, and again
-    /// to install the result: flushing, writing pages and the manifest,
-    /// and the store's checkpoint all run while every branch keeps
-    /// committing. What was committed meanwhile is spliced onto the cold
-    /// root again, staged as it was, so the root that replaces the current
-    /// one holds store handles for all the checkpoint covers, and from then
-    /// on the store's frame cache alone decides what stays resident.
+    /// Capture under the writer, flush off-lane, then resplice the suffix
+    /// onto the cold root so the store cache owns checkpoint residency.
     pub fn checkpoint(&self) -> Result<u64, Error> {
         admit::<CheckpointOp>(&self.shared.admission)?;
         self.checkpoint_unlocked()
@@ -274,15 +269,12 @@ impl Home {
     /// [`Home::checkpoint`] past the admission fence, for a close.
     pub(super) fn checkpoint_unlocked(&self) -> Result<u64, Error> {
         let _one = self.checkpoint_guard()?;
-        self.checkpoint_locked(self.writer()?, |_| Ok(()), |cut, (), _, _| Ok(cut.lsn))
-    }
-
-    /// Keep checkpoint pages and blobs stable while other writers continue.
-    pub(super) fn checkpoint_guard(&self) -> Result<MutexGuard<'_, ()>, Error> {
-        self.shared
-            .checkpointing
-            .lock()
-            .map_err(|_| Error::Poisoned)
+        self.checkpoint_locked(
+            self.writer()?,
+            None,
+            |_| Ok(()),
+            |cut, (), _, _| Ok(cut.lsn),
+        )
     }
 
     /// Capture the suffix throughout both the flush and the off-lane trace.
@@ -290,15 +282,21 @@ impl Home {
     pub(super) fn checkpoint_locked<T, R>(
         &self,
         mut writer: MutexGuard<'_, Writer>,
+        mut start: Option<worth_store::ArchiveStart<'_>>,
         trace: impl FnOnce(&DbRoot) -> Result<T, Error>,
         finish: impl FnOnce(PublishedCut, T, &DbRoot, &[(Arc<Staged>, LogPosition)]) -> Result<R, Error>,
     ) -> Result<R, Error> {
+        self.store().check_checkpoint(self.store().last_lsn())?;
         writer.since_checkpoint = Some(Vec::new());
         let base = Arc::clone(&writer.root);
         let lsn = self.shared.store.last_lsn();
         drop(writer);
-        let cold = self.cold_root(&base, lsn).map(|root| (root, trace(&base)));
+        let cold = self
+            .cold_root(&base, lsn, start.as_mut())
+            .map(|root| (root, trace(&base)));
         let mut writer = self.writer()?;
+        // Roll back a failed reservation only between writer cuts.
+        drop(start);
         let logged = writer.since_checkpoint.take().unwrap_or_default();
         let ((mut cold, cut), traced) = cold?;
         for (staged, at) in &logged {
@@ -319,13 +317,17 @@ impl Home {
         &self,
         base: &DbRoot,
         lsn: worth_store::Lsn,
+        start: Option<&mut worth_store::ArchiveStart<'_>>,
     ) -> Result<(DbRoot, PublishedCut), Error> {
         let store = &self.shared.store;
         // The clock read now: no later reading is ever earlier, so the
         // mark recorded never runs ahead of what readers were shown.
         let (body, links) = flush(base, self.now()?.unix_micros(), self.shared.declarations)?;
         let top = write_body(store.pages(), &body, &links)?;
-        let receipt = store.checkpoint(&[top], lsn)?;
+        let receipt = match start {
+            Some(reserved) => reserved.publish_held(&[top])?,
+            None => store.checkpoint(&[top], lsn)?,
+        };
         let opened = open_manifest(&base.pages, top, self.shared.declarations)?;
         let rows_of = |head| Ok(opened.graph.get(head)?.snapshot.rows.clone());
         let derived = repointed(&base.derived.checkpoint_heads(), rows_of, &opened.derived)?.into();

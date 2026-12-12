@@ -5,6 +5,14 @@ impl From<worth_relational::Error> for Error {
         use worth_relational::Error as Rel;
         match error {
             Rel::SpeculativeBranches => Self::SpeculativeBranches,
+            Rel::Store(
+                error @ (worth_store::Error::ArchiveBehind
+                | worth_store::Error::ArchivePressure
+                | worth_store::Error::ArchiveDiverged
+                | worth_store::Error::ArchiveState
+                | worth_store::Error::ArchiveLimit { .. }
+                | worth_store::Error::OutsideCoverage),
+            ) => Self::from(error),
             Rel::Store(error @ worth_store::Error::BackupIndeterminate { .. }) => Self::from(error),
             Rel::Store(error @ worth_store::Error::LeaseMissing { .. }) => Self::from(error),
             Rel::Conflict(worth_relational::ConflictReason::ObservationUnavailable) => {
@@ -132,6 +140,24 @@ impl From<worth_merge::Error> for Error {
 
 impl From<worth_store::Error> for Error {
     fn from(error: worth_store::Error) -> Self {
+        if let worth_store::Error::ArchiveBehind = error {
+            return Self::ArchiveBehind;
+        }
+        if let worth_store::Error::ArchivePressure = error {
+            return Self::ArchivePressure;
+        }
+        if let worth_store::Error::ArchiveDiverged = error {
+            return Self::ArchiveDiverged;
+        }
+        if let worth_store::Error::ArchiveState = error {
+            return Self::ArchiveState;
+        }
+        if let worth_store::Error::ArchiveLimit { required } = error {
+            return Self::ArchiveLimit { required };
+        }
+        if let worth_store::Error::OutsideCoverage = error {
+            return Self::OutsideCoverage;
+        }
         if let worth_store::Error::BackupIndeterminate { id } = error {
             return Self::BackupIndeterminate { id: Box::new(id) };
         }

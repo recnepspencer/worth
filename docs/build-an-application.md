@@ -1884,6 +1884,66 @@ floor, structural counts and excluded upload custody. Protect the archive
 as you would the original storage. This is structural verification, not a
 restore, permission to resume work, or replay to a later point in time.
 
+### Archive a running Home and inspect an incident boundary
+
+Give the storage operator a separate archive directory and an independent
+durable custody record. Use a fresh 32-byte archive ID and attempt for each
+enrollment. Schedule bounded calls with one borrower per destination.
+
+```rust
+let storage = home.storage();
+let plan = ArchivePlan {
+    archive_id, request, hold_bytes_cap: 1 << 30, max_frames_per_range: 256,
+};
+let base = storage.start_archive(&mut archive, plan)?;
+custody.save_base(base.id.to_bytes())?;
+storage.activate_archive(&base)?;
+let status = storage.archive_step(&mut archive, 128)?;
+if let Some(tip) = status.acknowledged {
+    custody.save_tip(tip.to_bytes())?;
+}
+```
+
+Here `custody` is your external durable record. Activation attests the base
+save. After a crash, read `archive_status()`, confirm the saved ID with
+`archive.confirm_completion(id, limits)`, then activate that receipt again.
+Activation preserves later progress. Without a trustworthy ID explicitly
+end the attempt with `ArchiveEnd::BreakCoverage` before starting over.
+The last acknowledgment records past custody. Verify current availability
+from the external copy before relying on it.
+
+At `ArchiveLimit { required }` retry with at least that many frames.
+A visible successor fixes the interval even if newer writes arrived.
+On `ArchiveBehind` or `ArchivePressure`, drain through the writer tip,
+then checkpoint to release retained segments or retry close. The cap
+includes WAL headers, a segment overlapping a cut and outstanding blob
+content. Leave room for the largest transaction and 4 KiB of maintenance.
+Recovery and close can take held bytes above the cap. Keep free disk space
+for them and drain the backlog before resuming ordinary writes.
+Stop writes for a final drain and call
+`storage.end_archive(archive_id, ArchiveEnd::Drain)`. A deliberate break
+releases the hold with a recorded gap. Never infer coverage from poll time.
+
+```rust
+let tip = RangeReceipt::from_bytes(&custody.load_tip()?)?;
+let coverage = archive.coverage(tip, limits)?;
+let candidate = coverage.at_high_water(incident_time)?;
+let exact = coverage.at_lsn(operator_confirmed_lsn)?;
+let report = coverage.select(exact)?.inspect(&release, limits)?;
+```
+
+Check the candidate's whole tie span and next strictly higher recorded
+authority time before confirming the exact LSN. A backwards clock extends
+a tie. Times beyond the last observation and before the base are refused.
+The point immediately before a suspect write can also be selected by its
+checked predecessor LSN. A raw action receipt supplies only a search hint.
+The report gives the applied count, MAIN, authority floor, branch and
+commit counts, retained blobs, keyed receipts and effects by state.
+Pending effects include work held on inert previews. Selecting a point
+after preview deletion shows that work as cancelled.
+Later provider history remains unknown. Reconcile with the provider in
+the original system. Inspection exposes no writable Home.
+
 - **Inspection.** `worth-devtools` docks an inspector on a session. It
   shows rows, history, branches and tapped transactions exactly as that
   session may see them. The `worth-devtools` binary inspects, verifies and

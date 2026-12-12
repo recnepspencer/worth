@@ -1,5 +1,6 @@
 //! References remain readable through every retained root and across handoff.
 
+mod archive;
 mod backup;
 mod interrupted_recovery;
 

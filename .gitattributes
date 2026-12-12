@@ -3,6 +3,7 @@
 scripts/*.cmd text eol=crlf
 proofs/lean/signal_equiv/SignalEquiv.lean text eol=lf
 proofs/quint/store/*.itf.json text eol=lf
+proofs/quint/store/ContinuousArchive.qnt text eol=lf
 proofs/quint/host/*.itf.json text eol=lf
 proofs/quint/relational/*.itf.json text eol=lf
 proofs/quint/conformance/debounce_burst.itf.json text eol=lf

@@ -71,6 +71,13 @@ pub enum CommitOutcome {
 }
 
 impl CommitOutcome {
+    pub(super) fn append_failure(error: Error) -> Self {
+        if matches!(error, Error::Store(worth_store::Error::ArchivePressure)) {
+            Self::ProvenNoEffect(error)
+        } else {
+            Self::Indeterminate(error)
+        }
+    }
     pub fn into_result(self) -> Result<Receipt, Error> {
         match self {
             Self::Committed(receipt) => Ok(receipt),

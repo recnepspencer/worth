@@ -38,6 +38,14 @@ pub enum Error {
     /// The relational spine refused.
     Relational(Box<worth_relational::Error>),
     Store(Box<worth_store::Error>),
+    ArchiveBehind,
+    ArchivePressure,
+    ArchiveDiverged,
+    ArchiveState,
+    ArchiveLimit {
+        required: u64,
+    },
+    OutsideCoverage,
     BackupIndeterminate {
         id: Box<worth_store::BackupId>,
     },
@@ -173,6 +181,12 @@ impl fmt::Display for Error {
             Self::Relational(e) => write!(f, "{e}"),
             Self::Store(e) => write!(f, "store: {e}"),
             Self::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.fmt(f),
+            Self::ArchiveBehind => worth_store::Error::ArchiveBehind.fmt(f),
+            Self::ArchivePressure => worth_store::Error::ArchivePressure.fmt(f),
+            Self::ArchiveDiverged => worth_store::Error::ArchiveDiverged.fmt(f),
+            Self::ArchiveState => worth_store::Error::ArchiveState.fmt(f),
+            Self::ArchiveLimit { required } => worth_store::Error::ArchiveLimit { required: *required }.fmt(f),
+            Self::OutsideCoverage => worth_store::Error::OutsideCoverage.fmt(f),
             Self::BackupIndeterminate { id } => worth_store::Error::BackupIndeterminate { id: **id }.fmt(f),
             Self::Authz(e) => write!(f, "authorization: {e}"),
             Self::Exec(e) => write!(f, "execution stopped: {e}"),
@@ -222,6 +236,12 @@ impl Error {
             Self::Declaration(_)
             | Self::Store(_)
             | Self::SpeculativeBranches
+            | Self::ArchiveBehind
+            | Self::ArchivePressure
+            | Self::ArchiveDiverged
+            | Self::ArchiveState
+            | Self::ArchiveLimit { .. }
+            | Self::OutsideCoverage
             | Self::BackupIndeterminate { .. }
             | Self::Authz(_)
             | Self::Unsupported { .. }
@@ -278,7 +298,13 @@ impl Error {
                     None
                 }
             }
-            Self::BackupIndeterminate { .. }
+            Self::ArchiveBehind
+            | Self::ArchivePressure
+            | Self::ArchiveDiverged
+            | Self::ArchiveState
+            | Self::ArchiveLimit { .. }
+            | Self::OutsideCoverage
+            | Self::BackupIndeterminate { .. }
             | Self::SpeculativeBranches
             | Self::AggregateOverflow { .. }
             | Self::Declaration(_)

@@ -7,7 +7,9 @@
 
 mod action_plan;
 mod approval;
+mod archive;
 mod authority_rows;
+pub use archive::{authority_marks, inspect_prefix, PrefixReport, RetainedEffects};
 mod backup;
 mod blind;
 mod blob_gc;
@@ -72,7 +74,7 @@ use crate::view::{ReadView, Reader};
 use crate::Error;
 
 pub use action_plan::{ActionPlan, ActionReadiness, ApprovalOutcome, ReadinessReason};
-pub use backup::{inspect_checkpoint, CheckpointReport};
+pub use backup::{inspect_checkpoint, recovery_release, CheckpointReport};
 pub use break_glass::{
     BreakGlassAudit, BreakGlassReason, BreakGlassRequest, Elevation, MAX_BREAK_GLASS_REASON,
     MAX_BREAK_GLASS_TTL,
@@ -279,5 +281,15 @@ impl Home {
             .map_err(|_| Error::Poisoned)?
             .insert(id, Arc::new(action));
         Ok(())
+    }
+}
+
+impl Home {
+    /// Keep checkpoint pages and blobs stable while other writers continue.
+    pub(super) fn checkpoint_guard(&self) -> Result<MutexGuard<'_, ()>, Error> {
+        self.shared
+            .checkpointing
+            .lock()
+            .map_err(|_| Error::Poisoned)
     }
 }

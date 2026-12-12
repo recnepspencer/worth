@@ -243,6 +243,11 @@ const LABELS: [&str; Domain::ALL.len()] = [
     "worth.recovery.inventory.v1",
     "worth.recovery.base.v1",
     "worth.recovery.lineage.v1",
+    "worth.recovery.range.v1",
+    "worth.audit.start.v1",
+    "worth.audit.record.v1",
+    "worth.audit.link.v1",
+    "worth.audit.anchor.v1",
 ];
 
 #[test]
@@ -300,4 +305,29 @@ fn table_and_slot_derivations_read_the_digest_little_endian() {
     let slot = sha256(&[b"worth.principal.v1\0", &5u64.to_le_bytes(), b"alice"]);
     let word = u64::from_le_bytes(slot[..8].try_into().unwrap());
     assert_eq!(Domain::Principal.slot(b"alice"), word >> 1);
+}
+
+#[test]
+fn archive_prefix_matches_little_endian_sha256_vectors() {
+    use worth_id::{AuditStream, CommitSeq, HomeId, RecoveryEpoch, Stamp};
+    let stream = AuditStream::new(HomeId::from_bytes([1; 16]), [2; 32], [3; 32]);
+    let initial = stream.start([4; 32], 0x0102_0304_0506_0708);
+    assert_eq!(
+        initial,
+        [
+            221, 216, 186, 148, 79, 81, 35, 60, 10, 37, 109, 228, 246, 15, 162, 130, 209, 202, 22,
+            38, 187, 253, 108, 178, 170, 194, 118, 14, 42, 10, 13, 143
+        ]
+    );
+    let stamp = Stamp::new(
+        RecoveryEpoch::new(0x0102_0304),
+        CommitSeq::new(0x0102_0304_0506_0709),
+    );
+    assert_eq!(
+        stream.link(initial, stamp, 1, b"a\0bc"),
+        [
+            180, 143, 175, 241, 145, 90, 234, 125, 81, 191, 254, 7, 43, 185, 59, 230, 91, 225, 63,
+            22, 56, 18, 79, 136, 54, 228, 170, 50, 40, 153, 28, 140
+        ]
+    );
 }

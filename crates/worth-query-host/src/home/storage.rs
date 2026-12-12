@@ -26,6 +26,38 @@ impl<'h> HomeStorage<'h> {
         Ok(self.core.rel.backup(&mut dst.0, request, release)?)
     }
 
+    pub fn start_archive(
+        &self,
+        dst: &mut super::BackupArchive,
+        plan: worth_store::ArchivePlan,
+    ) -> Result<worth_store::BackupReceipt, Error> {
+        let release = super::backup::release(&self.core.program, plan.request.deployment);
+        Ok(self.core.rel.start_archive(&mut dst.0, plan, release)?)
+    }
+    pub fn activate_archive(
+        &self,
+        receipt: &worth_store::BackupReceipt,
+    ) -> Result<worth_store::ArchiveStatus, Error> {
+        Ok(self.core.rel.store().activate_archive(receipt)?)
+    }
+    pub fn archive_status(&self) -> Result<Option<worth_store::ArchiveStatus>, Error> {
+        Ok(self.core.rel.store().archive_status()?)
+    }
+    pub fn archive_step(
+        &self,
+        dst: &mut super::BackupArchive,
+        limit: u64,
+    ) -> Result<worth_store::ArchiveStatus, Error> {
+        Ok(self.core.rel.archive_step(&mut dst.0, limit)?)
+    }
+    pub fn end_archive(
+        &self,
+        expected: worth_store::ArchiveId,
+        mode: worth_store::ArchiveEnd,
+    ) -> Result<worth_store::ArchiveStatus, Error> {
+        Ok(self.core.rel.end_archive(expected, mode)?)
+    }
+
     pub(super) fn new(core: &'h Core) -> Self {
         Self { core }
     }
