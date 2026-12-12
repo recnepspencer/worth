@@ -41,6 +41,7 @@ mod suite {
     mod delegated_revocation;
     mod derived_inserts;
     mod disclosure_twins;
+    mod display_history;
     mod edit_ordered;
     mod effect_dispatch;
     mod effects_and_schedules;
