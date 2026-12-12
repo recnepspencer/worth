@@ -40,6 +40,7 @@ mod suite {
     mod delegated_grants;
     mod delegated_revocation;
     mod disclosure_twins;
+    mod display_history;
     mod effect_dispatch;
     mod effects_and_schedules;
     mod emergency_elevation;
