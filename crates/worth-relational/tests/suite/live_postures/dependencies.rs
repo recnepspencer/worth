@@ -1,6 +1,7 @@
 //! Compare publication wakes with recomputing every posture independently.
 //! Observe callbacks before polling, which could otherwise mask a missed move.
 use super::*;
+use worth_relational::{no_note, DurabilityPolicy};
 
 fn read(id: u64, subject: EntityId) -> Grant {
     Grant::allow(
@@ -148,4 +149,65 @@ fn delegated_dependencies_follow_removal_replacement_and_restoration() {
     home.act(MAIN, |tx| tx.set_principal(replacement, false))
         .unwrap();
     compare();
+}
+
+#[test]
+fn revoking_a_fork_copy_only_rechecks_its_branch_until_the_last_holder_leaves() {
+    let home = home();
+    let group = principal(1025);
+    let enter = |id, subject| {
+        Grant::allow(
+            EntityId::new(TableId::new(95), id, 0),
+            subject,
+            Rights::of(&[Ability::Enter]),
+            GrantTarget::Branch(MAIN),
+        )
+    };
+    let parent = enter(1, principal(1026)).delegable();
+    let child = enter(2, group).delegated_from(parent.id());
+    home.act(MAIN, |tx| {
+        tx.grant(&parent)?;
+        tx.grant(&child)?;
+        for slot in 1..=1024 {
+            tx.add_member(principal(slot), group)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .unwrap();
+    let mut watches: Vec<_> = (1..=1024)
+        .map(|slot| (MAIN, principal(slot)))
+        .chain([(fork, principal(1))])
+        .map(|(branch, reader)| {
+            let page = home.subscribe(branch, reader).unwrap();
+            let calls = woken(&page);
+            let prior = home.posture(branch, reader).unwrap();
+            (branch, reader, page, calls, prior)
+        })
+        .collect();
+    let mut checked = home.live_posture_checks().unwrap();
+    let mut compare = |expected| {
+        let total = home.live_posture_checks().unwrap();
+        assert_eq!(total - checked, expected);
+        checked = total;
+        for (branch, reader, page, calls, prior) in &mut watches {
+            let now = home.posture(*branch, *reader).unwrap();
+            let moved = now != *prior;
+            assert_eq!(moved, *branch == fork || expected == 1025);
+            assert_eq!(calls.swap(0, Ordering::SeqCst), usize::from(moved));
+            assert_eq!(page.poll().unwrap().lagged, u64::from(moved));
+            *prior = now;
+        }
+    };
+    home.act(fork, |tx| tx.revoke(GrantTarget::Branch(fork), parent.id()))
+        .unwrap();
+    compare(1);
+    // The fork still references the parent even without a local copy.
+    home.act(MAIN, |tx| tx.revoke(parent.target(), parent.id()))
+        .unwrap();
+    compare(1025);
+    home.act(MAIN, |tx| tx.grant(&parent)).unwrap();
+    compare(1025);
 }

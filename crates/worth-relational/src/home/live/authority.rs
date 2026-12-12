@@ -122,11 +122,7 @@ impl WatchIndex {
         let new = after.authority.of(&after.home_rows).ok()?;
         let mut ids = self.retry.clone();
         ids.extend(self.deadlines.range(..=(at, u64::MAX)).map(|&(_, id)| id));
-        let mut include = |input| {
-            if let Some(watches) = self.by_input.get(&input) {
-                ids.extend(watches);
-            }
-        };
+        let mut parents = BTreeMap::new();
         for step in &transition.staged.steps {
             match step {
                 Step::Home { writes, .. } => {
@@ -145,10 +141,14 @@ impl WatchIndex {
                             .into_iter()
                             .flatten()
                         {
-                            include(Input::Lane(lane));
+                            if let Some(watches) = self.by_input.get(&Input::Lane(lane)) {
+                                ids.extend(watches);
+                            }
                         }
-                        if key.cluster() == SystemCluster::HomeGrants.id() {
-                            include(Input::Parent(key.item()));
+                        if key.cluster() == SystemCluster::HomeGrants.id()
+                            && let Some(watches) = self.by_input.get(&Input::Parent(key.item()))
+                        {
+                            parents.insert(key.item(), watches);
                         }
                     }
                 }
@@ -162,6 +162,16 @@ impl WatchIndex {
                 | Step::DropPlane(_)
                 | Step::NextBranch(_)
                 | Step::Incarnation(_) => return None,
+            }
+        }
+        // Forks copy grant IDs. A changed row always affects its own lane,
+        // but a parent edge reaches distinct subjects, regardless of how
+        // many targets install the same grant for each subject.
+        for (grant, watches) in parents {
+            let before = old.holders_of(grant).collect::<BTreeSet<_>>();
+            let after = new.holders_of(grant).collect::<BTreeSet<_>>();
+            if before != after {
+                ids.extend(watches);
             }
         }
         Some(ids)
