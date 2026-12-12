@@ -172,6 +172,11 @@ impl Home {
         lease_deadline: Option<Timestamp>,
         wakes: &mut PostureWakes,
     ) -> Result<CommitOutcome, E> {
+        if self.is_voter() {
+            return self.publish_voter(pass, lanes, observations, lease_deadline, wakes, |base| {
+                self.prepare(base, lanes, &mut decide)
+            });
+        }
         let (base, version) = match self.enter_writer(pass) {
             Ok(writer) => (writer.root.clone(), writer.home_version),
             Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
@@ -208,6 +213,24 @@ impl Home {
         lanes: LaneSet,
         decide: impl FnOnce(&Arc<DbRoot>) -> Result<Decision, E>,
     ) -> Result<CommitOutcome, E> {
+        if self.is_voter() {
+            let mut wakes = PostureWakes::default();
+            let mut once = Some(decide);
+            let result = self.publish_voter(
+                pass,
+                &lanes,
+                &Observations::default(),
+                None,
+                &mut wakes,
+                |base| {
+                    self.prepare(base, &lanes, &mut |_| {
+                        once.take().ok_or(Error::Poisoned)?(base)
+                    })
+                },
+            );
+            self.release_lanes(lanes, wakes);
+            return result;
+        }
         let writer = match self.enter_writer(pass) {
             Ok(writer) => writer,
             Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),

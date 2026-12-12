@@ -191,6 +191,7 @@ impl Subscription {
     /// Return just this query's observable changes and missed deliveries.
     /// A lag discards its window so the consumer resynchronizes.
     pub fn poll(&self) -> Result<Polled, Error> {
+        self.home.read_fence()?;
         let mut live = self.home.shared.live.lock().map_err(|_| Error::Poisoned)?;
         let Live {
             watches,

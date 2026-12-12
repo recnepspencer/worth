@@ -295,6 +295,27 @@ fn restore_error(error: worth_relational::Error, point: crate::RecoveryPoint) ->
 }
 
 impl<P: WorthProgram> HomeBuilder<P> {
+    /// Provision a new voter or reopen its own qualified stable media.
+    pub fn open_voter(
+        self,
+        deployment: crate::VoterDeployment,
+    ) -> Result<crate::VotingHome<P>, Error> {
+        if self.owner?.is_some() || self.recovery.is_some() {
+            return Err(Error::ReplicaRole);
+        }
+        self.schedules.admit()?;
+        let program = P::declaration()?;
+        let lowered = backup::lower(&program, &P::authorization(), &self.config, &self.producers)?;
+        crate::VotingHome::open(
+            self.source,
+            deployment,
+            program,
+            lowered,
+            self.config,
+            self.schedules,
+        )
+    }
+
     /// Enroll blank media or recover its existing import-only role.
     pub fn open_replica(self, site: crate::ReplicaSite) -> Result<crate::ReadReplica<P>, Error> {
         if self.owner?.is_some() || self.recovery.is_some() || !self.schedules.handlers.is_empty() {

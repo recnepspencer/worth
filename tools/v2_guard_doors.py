@@ -32,9 +32,13 @@ def check_doors(guard, root: pathlib.Path, sanitize: Callable[[str], str],
     host = root / HOST
     for path in sorted(host.rglob("*.rs")):
         inner = path.relative_to(host).as_posix()
+        code = sanitize(path.read_text())
+        if inner != "home/voting.rs":
+            for call in re.finditer(r"\.\s*drive_fenced\s*\(", code):
+                guard.error(f"{guard.rel(path)}:{line_of(code, call.start())}",
+                            "clustered dispatch must enter through VotingHome::drive_effects")
         if inner == FENCED_READ_FILE:
             continue
-        code = sanitize(path.read_text())
         for m in DIRECT_SPINE_READ.finditer(code):
             guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
                         "reads a spine view or posture outside `Core::open_view`; take the view and the "

@@ -4,6 +4,7 @@ use crate::{BackupId, Error};
 use worth_id::{usize_to_u64, CommitId, Derivation, Domain, HomeId};
 
 pub(super) const HEADER: usize = 272;
+const CLUSTER: &[u8] = b"WRTBASE1\x02\0\0\0";
 const MAGIC: &[u8] = b"WRTBASE1\x01\0\0\0";
 
 // v2-guard: plain-data
@@ -54,6 +55,7 @@ pub struct BackupCut {
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BackupReceipt {
+    pub(crate) voter_prefix: Option<Digest>,
     // A copied receipt can expose its report without allowing edited
     // public fields to authorize a different enrollment.
     pub(super) issued: Option<(BackupId, BackupCut)>,
@@ -64,6 +66,7 @@ pub struct BackupReceipt {
 }
 
 pub(super) struct Header {
+    pub voter_prefix: Option<Digest>,
     pub cut: BackupCut,
     pub top: Digest,
     pub inventory: Digest,
@@ -75,27 +78,38 @@ impl Header {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = LeWriter::with_capacity(HEADER);
         let cut = self.cut;
-        out.bytes(MAGIC)
-            .bytes(&cut.home.to_bytes())
-            .bytes(&cut.lineage)
-            .bytes(&cut.release)
-            .bytes(&cut.declarations)
-            .u64(cut.generation)
-            .u64(cut.through)
-            .u32(cut.epoch)
-            .u64(cut.incarnation)
-            .bytes(&cut.authority_floor.to_le_bytes())
-            .bytes(&cut.main.to_bytes())
-            .bytes(&self.top)
-            .bytes(&self.inventory)
-            .u64(self.parts)
-            .u64(self.bytes);
+        out.bytes(if self.voter_prefix.is_some() {
+            CLUSTER
+        } else {
+            MAGIC
+        })
+        .bytes(&cut.home.to_bytes())
+        .bytes(&cut.lineage)
+        .bytes(&cut.release)
+        .bytes(&cut.declarations)
+        .u64(cut.generation)
+        .u64(cut.through)
+        .u32(cut.epoch)
+        .u64(cut.incarnation)
+        .bytes(&cut.authority_floor.to_le_bytes())
+        .bytes(&cut.main.to_bytes())
+        .bytes(&self.top)
+        .bytes(&self.inventory)
+        .u64(self.parts)
+        .u64(self.bytes);
+        if let Some(prefix) = self.voter_prefix {
+            out.bytes(&prefix);
+        }
         out.finish()
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let mut input = LeReader::new("base", bytes);
-        input.expect(MAGIC, "unsupported checkpoint archive")?;
+        let clustered = bytes.starts_with(CLUSTER);
+        input.expect(
+            if clustered { CLUSTER } else { MAGIC },
+            "unsupported checkpoint archive",
+        )?;
         let cut = BackupCut {
             home: HomeId::from_bytes(input.array()?),
             lineage: input.array()?,
@@ -114,6 +128,7 @@ impl Header {
             inventory: input.array()?,
             parts: input.u64()?,
             bytes: input.u64()?,
+            voter_prefix: clustered.then(|| input.array()).transpose()?,
         };
         input.end()?;
         if cut.generation == 0 || cut.epoch == 0 || header.parts == 0 {
@@ -124,6 +139,7 @@ impl Header {
 
     pub fn receipt(&self, id: BackupId) -> BackupReceipt {
         BackupReceipt {
+            voter_prefix: self.voter_prefix,
             issued: None,
             id,
             cut: self.cut,

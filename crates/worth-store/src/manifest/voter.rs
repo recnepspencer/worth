@@ -90,10 +90,10 @@ pub struct LogCoord {
 }
 
 impl LogCoord {
-    fn write(self, w: &mut LeWriter) {
+    pub(crate) fn write(self, w: &mut LeWriter) {
         w.u64(self.lsn).u64(self.term).bytes(&self.digest);
     }
-    fn read(r: &mut LeReader<'_>) -> Result<Self, Error> {
+    pub(crate) fn read(r: &mut LeReader<'_>) -> Result<Self, Error> {
         Ok(Self {
             lsn: r.u64()?,
             term: r.u64()?,

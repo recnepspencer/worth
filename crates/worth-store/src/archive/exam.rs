@@ -170,7 +170,9 @@ impl Input<'_> {
         self.tag = None;
         self.objects -= 1;
         let length = u64::from_le_bytes(self.read()?);
-        if exact.is_some_and(|n| n != length) || (tag == ANCHOR && length > 485) {
+        if exact.is_some_and(|n| n != length && !(tag == BASE && length == n + 32))
+            || (tag == ANCHOR && length > 485)
+        {
             return Err(bad("audit object length"));
         }
         check(length, self.left)?;

@@ -13,6 +13,7 @@ pub struct Receipt {
     pub(crate) commit: Option<CommitId>,
     pub(crate) branch: Option<BranchId>,
     pub(crate) lsn: u64,
+    pub(crate) stamp: worth_id::Stamp,
     pub(crate) effects: Vec<u64>,
     pub(crate) derived: DerivedReport,
     pub(crate) stages: Vec<CommitStage>,
@@ -32,6 +33,10 @@ impl Receipt {
     /// The WAL position of the record; `0` when nothing was written.
     pub fn lsn(&self) -> u64 {
         self.lsn
+    }
+
+    pub fn stamp(&self) -> worth_id::Stamp {
+        self.stamp
     }
 
     /// The ids of the effects the delta enqueued.
@@ -97,6 +102,7 @@ impl Receipt {
             commit: None,
             branch: None,
             lsn: 0,
+            stamp: worth_id::Stamp::ZERO,
             effects: Vec::new(),
             derived: DerivedReport::default(),
             stages: Vec::new(),

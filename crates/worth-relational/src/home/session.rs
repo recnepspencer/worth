@@ -29,6 +29,7 @@ impl Home {
         branch: BranchId,
         principal: Option<EntityId>,
     ) -> Result<Tx, Error> {
+        self.read_fence()?;
         // Register the transaction before its branch can be retired.
         let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
         self.begin_on(pass, root.clone(), branch, principal)

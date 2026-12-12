@@ -70,10 +70,11 @@ pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{
-    audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint, DueWork,
-    Governance, Home, HomeStorage, InstalledRelease, IsolatedHome, ObservedValue, PrincipalId,
-    ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource, ReportConnection, ReportStatus,
-    RestoreReport, TimeSelection, VerifiedBase, VerifiedPrefix,
+    audit_publications, inspect_audit, BackupArchive, CampaignStatus, Coverage,
+    DisclosureFingerprint, DrainStatus, DueWork, Governance, Home, HomeStorage, InstalledRelease,
+    IsolatedHome, ObservedValue, PrincipalId, ReadReplica, ReplicaConnection, ReplicaSite,
+    ReplicaSource, ReportConnection, ReportStatus, RestoreReport, TimeSelection, VerifiedBase,
+    VerifiedPrefix, VoterDeployment, VoterPort, VoterStatus, VotingHome,
 };
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
@@ -131,9 +132,9 @@ pub use worth_relational::{
 };
 pub use worth_relational::{
     Dispatch, DriveReport, DriverOutcome, EffectDisposition, EffectDriver, EffectIntent,
-    EffectPayload, EffectPin, EffectPosture, EffectRecord, EffectRetry, EffectState, Fired,
-    IdempotencyKey, Inbound, Occurrence, Probe, ProviderAttempt, ProviderFence, ReconcileOutcome,
-    SchedulePosture,
+    EffectPayload, EffectPin, EffectPosture, EffectRecord, EffectRetry, EffectState,
+    FencedProvider, Fired, IdempotencyKey, Inbound, Occurrence, Probe, ProviderAttempt,
+    ProviderFence, ReconcileOutcome, SchedulePosture,
 };
 pub use worth_relational::{
     InvariantSetDigest, PostureChange, PostureWatch, ReconciliationStatus, ReconciliationWatch,
@@ -143,9 +144,9 @@ pub use worth_signal::{MissedTicks, Temporal, Tick, TickSpan};
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,
     AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, BlobReader, CacheStats,
-    DirectoryMode, FsMedia, Media, MediaCounterSnapshot, RamDisk, RamMedia, RangeReceipt,
-    ReclaimLimits, ReclaimReport, RecoveryLimits, RecoveryPoint, ReplicaPoint, ReseedReason,
-    ScrubReport, SharedCachePool, SignedAnchor, StorageBudgetEnvelope,
+    ClusterStatus, DirectoryMode, FsMedia, LogCoord, Media, MediaCounterSnapshot, MemberKey,
+    RamDisk, RamMedia, RangeReceipt, ReclaimLimits, ReclaimReport, RecoveryLimits, RecoveryPoint,
+    ReplicaPoint, ReseedReason, ScrubReport, SharedCachePool, SignedAnchor, StorageBudgetEnvelope,
 };
 pub use worth_value::{
     BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,

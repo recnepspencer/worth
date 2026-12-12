@@ -115,6 +115,9 @@ impl Home {
 
     /// Opens a memory-only gesture branch over `branch`; one at a time.
     pub fn begin_gesture(&self, branch: BranchId) -> Result<BranchId, Error> {
+        if self.is_voter() {
+            return Err(Error::SpeculativeBranches);
+        }
         let pass = admit::<BeginGestureOp>(&self.shared.admission)?;
         let mut gesture = None;
         self.moved(&pass, &[branch], |root| {

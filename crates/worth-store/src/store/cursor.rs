@@ -11,6 +11,7 @@ pub struct DurableRange<'a> {
 
 impl Store {
     pub fn read_durable_range(&self, after: u64, through: u64) -> Result<DurableRange<'_>, Error> {
+        self.manifest.standalone()?;
         // Do not slip between retirement planning and unlink.
         let _guard = self
             .checkpoints

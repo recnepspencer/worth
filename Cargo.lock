@@ -1873,6 +1873,7 @@ dependencies = [
  "worth-http",
  "worth-query-decl",
  "worth-query-host",
+ "worth-store",
 ]
 
 [[package]]

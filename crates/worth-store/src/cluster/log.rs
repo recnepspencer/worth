@@ -9,13 +9,13 @@ use std::collections::VecDeque;
 
 use worth_id::{usize_to_u64, CommitSeq, RecoveryEpoch, Stamp};
 
-pub(super) struct Entry<'a> {
+pub(crate) struct Entry<'a> {
     config: [u8; 32],
-    term: u64,
+    pub(crate) term: u64,
     pub(super) floor: u64,
     barrier: bool,
-    dependencies: &'a [u8],
-    pub(super) payload: &'a [u8],
+    pub(super) dependencies: &'a [u8],
+    pub(crate) payload: &'a [u8],
 }
 
 pub(super) fn encode(
@@ -47,7 +47,7 @@ pub(super) fn encode(
     w.bytes(payload);
     Ok(w.finish())
 }
-pub(super) fn decode(bytes: &[u8]) -> Result<Entry<'_>, Error> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<Entry<'_>, Error> {
     let mut r = LeReader::new("cluster frame", bytes);
     let config = r.array()?;
     let term = r.u64()?;
@@ -176,18 +176,27 @@ impl ClusterStore {
             if self.coord(ack.lsn)? != ack {
                 return Err(Error::ArchiveDiverged);
             }
-            self.wal.resume_hold(self.durable.archive_cap)?;
+            self.storage.wal.resume_hold(self.durable.archive_cap)?;
             for lsn in ack.lsn.saturating_add(1)..=self.last().lsn {
                 let bytes = self.frame(lsn)?;
-                self.wal.restore_charges(lsn, pins(&self.blobs, &bytes)?)?;
+                self.storage
+                    .wal
+                    .restore_charges(lsn, pins(&self.storage.blobs, &bytes)?)?;
             }
         }
         Ok(())
     }
     pub(super) fn frame(&self, lsn: u64) -> Result<Vec<u8>, Error> {
+        let bytes = self.wire_frame(lsn)?;
+        let term = epoch(self.coord(lsn)?.term)?;
+        Ok(strict_kind(&bytes, lsn, term, term, CLUSTER_FRAME)?
+            .payload
+            .to_vec())
+    }
+    pub(super) fn wire_frame(&self, lsn: u64) -> Result<Vec<u8>, Error> {
         let prev = self.coord(lsn.checked_sub(1).ok_or(Error::OutsideCoverage)?)?;
         let point = self.coord(lsn)?;
-        let loan = self.wal.loan(prev.lsn, lsn)?;
+        let loan = self.storage.wal.loan(prev.lsn, lsn)?;
         let name = loan.segments.first().ok_or(Error::OutsideCoverage)?.name();
         let len = loan
             .ends
@@ -195,16 +204,22 @@ impl ClusterStore {
             .and_then(|e| e.checked_sub(loan.starts_at))
             .and_then(|n| usize::try_from(n).ok())
             .ok_or(Error::OutsideCoverage)?;
-        let bytes = self.media.read_range(&name, loan.starts_at, len)?;
+        let bytes = self.storage.media.read_range(&name, loan.starts_at, len)?;
         let term = epoch(point.term)?;
         let frame = strict_kind(&bytes, lsn, term, term, CLUSTER_FRAME)?;
-        if extend(self.durable.config, prev, frame.payload, &self.blobs)? != point {
+        if extend(
+            self.durable.config,
+            prev,
+            frame.payload,
+            &self.storage.blobs,
+        )? != point
+        {
             return Err(Error::ArchiveDiverged);
         }
-        Ok(frame.payload.to_vec())
+        Ok(bytes)
     }
     pub(super) fn store_entry(&mut self, prev: LogCoord, bytes: &[u8]) -> Result<LogCoord, Error> {
-        let point = extend(self.durable.config, prev, bytes, &self.blobs)?;
+        let point = extend(self.durable.config, prev, bytes, &self.storage.blobs)?;
         if point.term > self.durable.term {
             return Err(Error::ForeignCommit);
         }
@@ -229,17 +244,17 @@ impl ClusterStore {
             return Err(Error::OutsideCoverage);
         }
         let holds = if self.durable.archived.is_some() {
-            vec![pins(&self.blobs, bytes)?]
+            vec![pins(&self.storage.blobs, bytes)?]
         } else {
             Vec::new()
         };
-        let lsn = self.wal.append(
+        let lsn = self.storage.wal.append(
             &[record],
             Some(Need::Durable),
             holds,
             decode(bytes)?.barrier,
         )?;
-        if lsn != point.lsn || self.wal.synced_through() != lsn {
+        if lsn != point.lsn || self.storage.wal.synced_through() != lsn {
             return self.checked(Err(Error::ForeignCommit));
         }
         self.coords.push_back(point);

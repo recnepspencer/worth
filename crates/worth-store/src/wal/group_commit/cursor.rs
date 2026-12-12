@@ -8,8 +8,8 @@ use worth_id::usize_to_u64;
 impl WalLog {
     /// Exclusive voter only, after a durable trim or snapshot switch.
     /// All loans have ended and retention is rebuilt from the new prefix.
-    pub(crate) fn reset_tip(&mut self, tip: WalTip) {
-        self.state = std::sync::Mutex::new(WalState::from_tip(tip));
+    pub(crate) fn reset_tip(&self, tip: WalTip) {
+        *self.lock() = WalState::from_tip(tip);
     }
 }
 

@@ -128,6 +128,9 @@ impl<Op: GatedOp> GatePass<Op> {
     /// Re-checks the fence against the state now: where a door decides,
     /// under the lock the close's census also takes.
     pub(crate) fn recheck(&self, admission: &Admission) -> Result<(), Error> {
+        if let Some(leader) = admission.leader.get() {
+            leader.check()?;
+        }
         match self.fence().admits(admission.state()) {
             true => Ok(()),
             false => Err(Error::HomeClosed),

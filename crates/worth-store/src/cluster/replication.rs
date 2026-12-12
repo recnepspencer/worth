@@ -6,23 +6,23 @@ use std::sync::Arc;
 /// transport must preserve the sender binding. A retry can reuse the bytes.
 #[derive(Clone, Debug)]
 pub struct AppendRequest {
-    config: [u8; 32],
-    leader: MemberKey,
-    term: u64,
-    id: u64,
-    prev: LogCoord,
-    entry: Option<Arc<[u8]>>,
-    committed: u64,
+    pub(super) config: [u8; 32],
+    pub(super) leader: MemberKey,
+    pub(super) term: u64,
+    pub(super) id: u64,
+    pub(super) prev: LogCoord,
+    pub(super) entry: Option<Arc<[u8]>>,
+    pub(super) committed: u64,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct DurableMatch {
-    config: [u8; 32],
-    member: MemberKey,
-    leader: MemberKey,
-    term: u64,
-    id: u64,
-    point: LogCoord,
+    pub(super) config: [u8; 32],
+    pub(super) member: MemberKey,
+    pub(super) leader: MemberKey,
+    pub(super) term: u64,
+    pub(super) id: u64,
+    pub(super) point: LogCoord,
 }
 impl DurableMatch {
     pub fn point(self) -> LogCoord {
@@ -196,7 +196,7 @@ impl ClusterStore {
             self.advance(self.coord(through)?)?;
         }
         self.health.check()?;
-        if r.term != self.durable.term || self.wal.synced_through() < point.lsn {
+        if r.term != self.durable.term || self.storage.wal.synced_through() < point.lsn {
             return Err(Error::ForeignCommit);
         }
         Ok(DurableMatch {
@@ -230,7 +230,7 @@ impl ClusterStore {
             || ack.leader != self.durable.config.local
             || expected != Some((ack.id, ack.point))
             || self.coord(ack.point.lsn)? != ack.point
-            || self.wal.synced_through() < ack.point.lsn
+            || self.storage.wal.synced_through() < ack.point.lsn
         {
             return Err(Error::ForeignCommit);
         }

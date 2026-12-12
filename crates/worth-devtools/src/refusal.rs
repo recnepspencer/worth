@@ -13,6 +13,7 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::ArchiveBehind => "worth.archive_behind",
         HostError::ArchivePressure => "worth.archive_pressure",
         HostError::ArchiveDiverged => "worth.archive_diverged",
+        HostError::NotLeader => "worth.unavailable",
         HostError::ReplicaRole => "worth.replica_role",
         HostError::ArchiveState => "worth.archive_state",
         HostError::ArchiveLimit { .. } => "worth.archive_limit",

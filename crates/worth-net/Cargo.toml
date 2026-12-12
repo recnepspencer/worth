@@ -18,6 +18,7 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 aws-lc-rs = "1"
 
 [dev-dependencies]
+worth-store.workspace = true
 worth-query-decl.workspace = true
 bank-program = { path = "../../packages/bank-program" }
 allocation-counter = "0.8"

@@ -60,6 +60,7 @@ mod transition;
 mod uploads;
 mod visible;
 mod volatile;
+mod voting;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
@@ -87,7 +88,9 @@ pub use break_glass::{
 pub use close::SessionHold;
 pub use config::HomeConfig;
 pub use divergence::Divergence;
-pub use driving::{Dispatch, DriveReport, EffectDriver, Probe, ProviderAttempt, ProviderFence};
+pub use driving::{
+    Dispatch, DriveReport, EffectDriver, FencedProvider, Probe, ProviderAttempt, ProviderFence,
+};
 pub use home_records::HomeRecords;
 pub use keyed::{KeyedOutcome, KeyedRun};
 pub use live::{EntryWatch, LiveChange, Polled, Subscription};
@@ -126,7 +129,7 @@ pub(crate) struct Writer {
 pub(crate) struct Shared {
     pub(crate) schema: Schema,
     declarations: declarations::Declarations,
-    pub(crate) store: Store,
+    pub(crate) store: Arc<Store>,
     pub(crate) config: HomeConfig,
     pub(crate) writer: Mutex<Writer>,
     group: group::Queue,
@@ -211,10 +214,11 @@ impl Home {
     /// the latch, and a reopen resumes from the latest it replays, so a
     /// grant or emergency elevation seen expired at or before the last
     /// durable write stays expired however the wall clock is set back,
-    /// across crashes and restarts too. Reads write nothing: a reading
-    /// taken after the last durable write is lost with a crash.
+    /// across crashes and restarts too. Standalone reads do not write.
+    /// A voter additionally requires a committed ceiling for every release.
     pub(crate) fn now(&self) -> Result<Timestamp, Error> {
         let wall = self.shared.config.clock.wall()?.unix_micros();
+        self.shared.admission.check_clock(wall)?;
         let latched = self.shared.latest.fetch_max(wall, Ordering::SeqCst);
         Ok(Timestamp::from_unix_micros(latched.max(wall)))
     }
@@ -222,6 +226,7 @@ impl Home {
     /// The home's clock now: the instant grant validity windows, live
     /// delivery cutoffs and schedules are decided against.
     pub fn clock(&self) -> Result<Timestamp, Error> {
+        self.read_fence()?;
         self.now()
     }
 
@@ -265,6 +270,7 @@ impl Home {
         reader: impl Into<Reader>,
         at: Option<worth_id::CommitId>,
     ) -> Result<ReadView, Error> {
+        self.read_fence()?;
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
         let held = self.hold(&pass, Role::PinnedSnapshot)?;
         let audience = reader.into().on(branch, self.now()?);

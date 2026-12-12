@@ -90,6 +90,7 @@ pub(crate) enum Role {
 pub(crate) struct Admission {
     /// The rank of the home's [`HomeLifecycle`]; only ever raised.
     state: AtomicU8,
+    pub(crate) leader: std::sync::OnceLock<super::LeaderAdmission>,
     sessions: AtomicU64,
     snapshots: AtomicU64,
 }

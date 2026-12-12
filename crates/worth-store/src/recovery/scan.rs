@@ -128,7 +128,7 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
             first_lsn,
             epoch_floor,
             manifest.epoch,
-            manifest.voter.is_some(),
+            manifest.voter.is_some() || manifest.replica.is_some_and(|r| r.clustered),
         )?;
         if let Some(lsn) = trim {
             let keep = usize::try_from((lsn + 1).saturating_sub(first_lsn))

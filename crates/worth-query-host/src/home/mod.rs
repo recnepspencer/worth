@@ -16,6 +16,10 @@ mod replica;
 pub use replica::{ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource};
 mod standing;
 mod storage;
+mod voting;
+pub use voting::{
+    CampaignStatus, DrainStatus, VoterDeployment, VoterPort, VoterStatus, VotingHome,
+};
 
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
@@ -83,6 +87,7 @@ impl Core {
     /// (the spine's lifecycle is the only close fence), only an operation
     /// whose fence admits a closing home passes.
     pub(crate) fn admit(&self, op: FrontDoorOp) -> Result<(), Error> {
+        self.rel.read_fence()?;
         match self.rel.is_closing() && !op.admitted_while_closing() {
             true => Err(worth_relational::Error::HomeClosed.into()),
             false => Ok(()),

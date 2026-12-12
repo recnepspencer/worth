@@ -152,6 +152,7 @@ impl Store {
             lease,
             config.lease_ttl_epochs,
             config.blob,
+            clustered,
         )?;
         let settings = WalSettings {
             home: config.home,

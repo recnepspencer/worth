@@ -1,0 +1,303 @@
+//! The managed driver exchanges owned packets. Only ClusterStore counts
+//! votes, verifies prefix matches and mints witnesses. No peer wait holds
+//! its mutex. A failed proposal surrenders the role to force recovery.
+use super::{
+    log,
+    wire::{Reply, Request},
+    ClusterLeaderToken, ClusterStatus, ClusterStore, QuorumCommitted, ReadIndex,
+};
+use crate::{BlobId, Error, LogCoord, MemberKey, RecoveredRecord, RecoveryReader, Store};
+use std::sync::{Arc, Mutex, MutexGuard};
+use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
+
+type Exchange = dyn Fn(MemberKey, &[u8]) -> Option<Vec<u8>> + Send + Sync;
+
+pub struct Voter {
+    state: Mutex<ClusterStore>,
+    peers: [MemberKey; 2],
+    config: [u8; 32],
+    exchange: Arc<Exchange>,
+}
+
+impl Voter {
+    pub const MAX_PACKET: usize = super::wire::LIMIT;
+    pub fn new(store: ClusterStore, exchange: Arc<Exchange>) -> Result<Self, Error> {
+        let config = store.durable.config;
+        let mut others = config
+            .genesis
+            .members
+            .into_iter()
+            .filter(|k| *k != config.local);
+        let peers = [
+            others.next().ok_or(Error::ForeignCommit)?,
+            others.next().ok_or(Error::ForeignCommit)?,
+        ];
+        Ok(Self {
+            state: Mutex::new(store),
+            peers,
+            config: config.digest,
+            exchange,
+        })
+    }
+    pub(super) fn lock(&self) -> Result<MutexGuard<'_, ClusterStore>, Error> {
+        self.state.lock().map_err(|_| Error::ForeignCommit)
+    }
+    pub fn status(&self) -> Result<ClusterStatus, Error> {
+        self.lock()?.status()
+    }
+    pub fn authorize(&self, t: &ClusterLeaderToken) -> Result<(), Error> {
+        self.lock()?.authorize(t)
+    }
+    pub fn resign(&self, t: &ClusterLeaderToken) -> Result<(), Error> {
+        let mut s = self.lock()?;
+        s.authorize(t)?;
+        s.step_down();
+        Ok(())
+    }
+    pub fn handoff(&self, term: u64) {
+        for peer in self.peers {
+            if matches!(self.call(peer, Request::Handoff(term)), Ok(Reply::Done)) {
+                break;
+            }
+        }
+    }
+    /// The transport authenticates both directions and associates a
+    /// single response with this request. No routing hint is a match.
+    fn call(&self, peer: MemberKey, request: Request) -> Result<Reply, Error> {
+        let bytes = request.encode(self.config);
+        let raw = (self.exchange)(peer, &bytes).ok_or(Error::OutsideCoverage)?;
+        let reply = Reply::decode(peer, self.config, &raw)?;
+        if let Reply::Reject(term, _) = reply {
+            self.lock()?.peer(peer, peer, self.config, term)?;
+        }
+        Ok(reply)
+    }
+    pub fn receive(
+        &self,
+        peer: MemberKey,
+        bytes: &[u8],
+        campaign: &dyn Fn() -> bool,
+    ) -> Result<Vec<u8>, Error> {
+        if !self.peers.contains(&peer) {
+            return Err(Error::ForeignCommit);
+        }
+        let request = Request::decode(peer, self.config, bytes)?;
+        let mut s = self.lock()?;
+        let reply = match request {
+            Request::Vote(v) => Reply::Vote(s.vote(peer, v)?),
+            Request::Append(a) => match s.append(peer, &a) {
+                Ok(m) => Reply::Match(m),
+                Err(Error::OutsideCoverage | Error::ArchiveDiverged | Error::ForeignCommit) => {
+                    let status = s.status()?;
+                    Reply::Reject(status.term, status.last_durable.lsn)
+                }
+                Err(e) => return Err(e),
+            },
+            Request::Object(id, data) => {
+                if s.stage(&data)? != id {
+                    return Err(Error::ArchiveDiverged);
+                }
+                Reply::Done
+            }
+            Request::Snapshot(d) => {
+                if !matches!(s.role,super::Role::Follower(Some(id)) if id==peer) {
+                    return Err(Error::ForeignCommit);
+                }
+                s.install(peer, d)?;
+                Reply::Done
+            }
+            Request::Handoff(term) => {
+                if term != s.durable.term
+                    || !matches!(s.role,super::Role::Follower(Some(id)) if id==peer)
+                {
+                    return Err(Error::ForeignCommit);
+                }
+                drop(s);
+                if !campaign() {
+                    return Err(Error::ForeignCommit);
+                }
+                Reply::Done
+            }
+        };
+        Ok(reply.encode(self.config))
+    }
+    pub fn elect(&self) -> Result<ClusterLeaderToken, Error> {
+        let vote = self.lock()?.campaign()?;
+        for peer in self.peers {
+            if let Ok(Reply::Vote(reply)) = self.call(peer, Request::Vote(vote))
+                && let Ok(t) = self.lock()?.win(peer, reply)
+            {
+                return Ok(t);
+            }
+        }
+        Err(Error::ForeignCommit)
+    }
+    fn object(&self, peer: MemberKey, id: BlobId) -> Result<(), Error> {
+        let bytes = self.lock()?.object(id)?;
+        if !matches!(self.call(peer, Request::Object(id, bytes))?, Reply::Done) {
+            return Err(Error::ForeignCommit);
+        }
+        Ok(())
+    }
+    // Backtrack on mismatches, then advance strictly. Never keep a queue
+    // of frames for a stalled peer. A second mismatch during repair aborts.
+    fn catch_up(
+        &self,
+        t: &ClusterLeaderToken,
+        peer: MemberKey,
+        target: u64,
+    ) -> Result<super::DurableMatch, Error> {
+        let mut after = target.checked_sub(1).ok_or(Error::OutsideCoverage)?;
+        let mut advancing = false;
+        loop {
+            let snapshot = self.lock()?.installed()?;
+            if let Some(d) = snapshot
+                && after < d.point().lsn
+            {
+                self.object(peer, d.image())?;
+                if !matches!(self.call(peer, Request::Snapshot(d))?, Reply::Done) {
+                    return Err(Error::ForeignCommit);
+                }
+                after = d.point().lsn;
+                advancing = true;
+                if after == target {
+                    let heartbeat = self.lock()?.heartbeat(t, target)?;
+                    if let Reply::Match(m) = self.call(peer, Request::Append(heartbeat))? {
+                        return Ok(m);
+                    }
+                    return Err(Error::OutsideCoverage);
+                }
+            }
+            let packet = self.lock()?.replicate(t, after)?;
+            if let Some(entry) = &packet.entry {
+                for id in log::decode(entry)?.dependencies.as_chunks::<32>().0 {
+                    self.object(peer, BlobId::from_bytes(*id))?;
+                }
+            }
+            match self.call(peer, Request::Append(packet))? {
+                Reply::Match(m) if m.point().lsn == after + 1 => {
+                    after += 1;
+                    if after == target {
+                        return Ok(m);
+                    }
+                    advancing = true;
+                }
+                Reply::Reject(_, last) if !advancing && after > 0 => after = (after - 1).min(last),
+                Reply::Vote(_) | Reply::Match(_) | Reply::Reject(..) | Reply::Done => {
+                    return Err(Error::OutsideCoverage)
+                }
+            }
+        }
+    }
+    pub fn read(&self, t: &ClusterLeaderToken) -> Result<ReadIndex, Error> {
+        let packet = self.lock()?.begin_read(t)?;
+        for peer in self.peers {
+            let mut reply = self.call(peer, Request::Append(packet.clone()));
+            if matches!(reply, Ok(Reply::Reject(..)))
+                && self.catch_up(t, peer, packet.prev.lsn).is_ok()
+            {
+                reply = self.call(peer, Request::Append(packet.clone()));
+            }
+            if let Ok(Reply::Match(m)) = reply
+                && let Ok(index) = self.lock()?.read_index(t, peer, m)
+            {
+                return Ok(index);
+            }
+        }
+        Err(Error::ForeignCommit)
+    }
+    pub fn inherited_floor(&self, t: &ClusterLeaderToken) -> Result<u64, Error> {
+        let s = self.lock()?;
+        s.authorize(t)?;
+        if s.last() == s.durable.snapshot_boundary {
+            return Ok(s.durable.snapshot_floor);
+        }
+        Ok(log::decode(&s.frame(s.last().lsn)?)?.floor)
+    }
+    pub fn propose(
+        &self,
+        t: &ClusterLeaderToken,
+        predecessor: LogCoord,
+        floor: u64,
+        delta: &[u8],
+        objects: &[BlobId],
+    ) -> Result<QuorumCommitted, Error> {
+        let point = {
+            let mut s = self.lock()?;
+            s.authorize(t)?;
+            if s.last() != predecessor {
+                return Err(Error::ForeignCommit);
+            }
+            for id in objects {
+                let bytes = s.storage.blobs.reader(*id)?.len();
+                let limit = worth_id::usize_to_u64(crate::kernel::MAX_FRAME_PAYLOAD);
+                if bytes > limit {
+                    return Err(Error::TooLarge { bytes, limit });
+                }
+            }
+            if predecessor.term < t.term() {
+                s.barrier(t, floor, delta, objects)?
+            } else {
+                s.publish(t, floor, delta, objects)?
+            }
+        };
+        for peer in self.peers {
+            if let Ok(m) = self.catch_up(t, peer, point.lsn)
+                && m.point() == point
+            {
+                let mut state = self.lock()?;
+                match state.commit(t, peer, m) {
+                    Err(Error::ForeignCommit) => state.authorize(t)?,
+                    result => return result,
+                }
+            }
+        }
+        self.resign(t)?;
+        Err(Error::ForeignCommit)
+    }
+    /// Operator-driven bounded-memory repair, independent of the fast quorum.
+    pub fn synchronize(&self, t: &ClusterLeaderToken) -> Result<(), Error> {
+        let target = self.status()?.committed.lsn;
+        for peer in self.peers {
+            let packet = self.lock()?.heartbeat(t, target)?;
+            let mut reply = self.call(peer, Request::Append(packet.clone()));
+            if matches!(reply, Ok(Reply::Reject(..))) {
+                self.catch_up(t, peer, target)?;
+                reply = self.call(peer, Request::Append(packet));
+            }
+            // An already caught-up follower also needs to retire its own
+            // segments. Installation still requires its local archive proof.
+            let image = self.lock()?.installed()?;
+            if matches!(reply, Ok(Reply::Match(m)) if m.point().lsn==target)
+                && let Some(d) = image
+                && d.point().lsn == target
+            {
+                self.object(peer, d.image())?;
+                if !matches!(self.call(peer, Request::Snapshot(d))?, Reply::Done) {
+                    return Err(Error::OutsideCoverage);
+                }
+            }
+        }
+        self.authorize(t)
+    }
+    pub fn recovery(&self, t: &ClusterLeaderToken) -> Result<(Arc<Store>, RecoveryReader), Error> {
+        let s = self.lock()?;
+        s.authorize(t)?;
+        let reader = RecoveryReader::new(&s.manifest()?, &s.storage.pages, &s.storage.blobs);
+        Ok((s.storage.clone(), reader))
+    }
+    pub fn record(&self, t: &ClusterLeaderToken, lsn: u64) -> Result<RecoveredRecord, Error> {
+        let s = self.lock()?;
+        s.authorize(t)?;
+        let payload = s.committed_record(lsn)?;
+        let stamp = Stamp::new(
+            RecoveryEpoch::new(super::epoch(s.coord(lsn)?.term)?),
+            CommitSeq::new(lsn),
+        );
+        Ok(RecoveredRecord {
+            lsn: crate::Lsn::new(lsn),
+            stamp,
+            payload,
+        })
+    }
+}

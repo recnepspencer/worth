@@ -72,7 +72,8 @@ fn fresh<P, A, R, E: From<Error>>(
                 let committed = landed(core, (branch, actor), receipt, attempts)?;
                 return Ok(Acted::Executed(answer, committed));
             }
-            CommitOutcome::ProvenNoEffect(error) if !fenced && lost_race(&error) => {}
+            CommitOutcome::ProvenNoEffect(error)
+                if !core.rel.is_voter() && !fenced && lost_race(&error) => {}
             CommitOutcome::ProvenNoEffect(error) => return Err(Error::from(error).into()),
             CommitOutcome::Indeterminate(error) => return Ok(Acted::Indeterminate(error.into())),
         }
@@ -92,12 +93,7 @@ pub(super) fn landed(
         branch,
         &receipt,
     )?;
-    Ok(Committed::new(
-        receipt,
-        core.rel.store().epoch(),
-        branch,
-        attempts,
-    ))
+    Ok(Committed::new(receipt, branch, attempts))
 }
 
 /// Whether a refused commit lost the branch to another commit, so the

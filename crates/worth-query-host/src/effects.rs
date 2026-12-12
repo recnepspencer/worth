@@ -26,6 +26,12 @@ impl<P> Home<P> {
 }
 
 impl HomeEffectLedger<'_> {
+    fn standalone(&self) -> Result<(), Error> {
+        if self.core.rel.is_voter() {
+            return Err(Error::ReplicaRole);
+        }
+        Ok(())
+    }
     /// Sends pending effects under durable claims and reconciles uncertain
     /// and orphaned claims by key, at most `limit` total per pass.
     pub fn drive_effects(
@@ -44,12 +50,14 @@ impl HomeEffectLedger<'_> {
     /// Up to `limit` pending effects this home may dispatch, in lane order.
     pub fn due_effects(&self, limit: usize) -> Result<Vec<EffectRecord>, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
+        self.standalone()?;
         Ok(self.core.rel.due_effects(limit)?)
     }
 
     /// Effect `id` as the ledger records it.
     pub fn effect(&self, id: u64) -> Result<EffectRecord, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
+        self.standalone()?;
         Ok(self.core.rel.effect(id)?)
     }
 
@@ -60,6 +68,7 @@ impl HomeEffectLedger<'_> {
     }
     pub fn dead_letters(&self, after: Option<u64>, limit: u16) -> Result<Vec<EffectRecord>, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
+        self.standalone()?;
         Ok(self.core.rel.dead_letters(after, limit)?)
     }
     pub fn resume_probe(&self, id: u64, expected_generation: u64) -> Result<Receipt, Error> {

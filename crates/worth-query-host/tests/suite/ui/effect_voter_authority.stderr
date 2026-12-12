@@ -1,0 +1,49 @@
+error[E0603]: module `lifecycle` is private
+ --> tests/suite/ui/effect_voter_authority.rs:9:31
+  |
+9 |     let _ = worth_relational::lifecycle::LeaderAdmission {};
+  |                               ^^^^^^^^^  --------------- struct `LeaderAdmission` is not publicly re-exported
+  |                               |
+  |                               private module
+  |
+note: the module `lifecycle` is defined here
+ --> $WORKSPACE/crates/worth-relational/src/lib.rs
+  |
+  | mod lifecycle;
+  | ^^^^^^^^^^^^^
+
+error[E0599]: no method named `clone` found for struct `ClusterLeaderToken` in the current scope
+ --> tests/suite/ui/effect_voter_authority.rs:4:19
+  |
+4 |     let _ = token.clone();
+  |                   ^^^^^ method not found in `ClusterLeaderToken`
+
+error[E0599]: no method named `clone` found for struct `QuorumCommitted` in the current scope
+ --> tests/suite/ui/effect_voter_authority.rs:5:23
+  |
+5 |     let _ = committed.clone();
+  |                       ^^^^^ method not found in `QuorumCommitted`
+
+error: cannot construct `worth_relational::lifecycle::leader::LeaderAdmission` with struct literal syntax due to private fields
+ --> tests/suite/ui/effect_voter_authority.rs:9:13
+  |
+9 |     let _ = worth_relational::lifecycle::LeaderAdmission {};
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: you might have meant to use the `new` associated function
+  |
+9 -     let _ = worth_relational::lifecycle::LeaderAdmission {};
+9 +     let _ = worth_relational::lifecycle::LeaderAdmission::new(_, _);
+  |
+
+error: cannot construct `ClusterLeaderToken` with struct literal syntax due to private fields
+  --> tests/suite/ui/effect_voter_authority.rs:10:13
+   |
+10 |     let _ = ClusterLeaderToken {};
+   |             ^^^^^^^^^^^^^^^^^^
+
+error: cannot construct `QuorumCommitted` with struct literal syntax due to private fields
+  --> tests/suite/ui/effect_voter_authority.rs:11:13
+   |
+11 |     let _ = QuorumCommitted {};
+   |             ^^^^^^^^^^^^^^^

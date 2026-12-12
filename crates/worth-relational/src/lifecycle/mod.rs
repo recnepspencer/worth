@@ -9,9 +9,11 @@ mod checks;
 mod commit_table;
 mod entity;
 mod home_table;
+mod leader;
 mod pass;
 mod stage;
 mod state;
+pub(crate) use leader::LeaderAdmission;
 mod transition;
 
 pub use commit_table::CommitLifecycle;

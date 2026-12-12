@@ -167,6 +167,7 @@ impl Pinned {
             let current = self.current.lock()?;
             return Ok(current.posture);
         }
+        self.core.rel.read_fence()?;
         let posture = Unknown::Branch.absent(self.core.posture(self.reader, self.branch()))?;
         posture.ok_or(Error::SnapshotStale {
             commit: self.commit(),

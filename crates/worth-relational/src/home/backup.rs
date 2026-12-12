@@ -85,6 +85,12 @@ impl Home {
         self.shared
             .config
             .check_release(request.deployment, release)?;
+        if self.is_voter() {
+            if start.is_some() {
+                return Err(worth_store::Error::ArchiveState.into());
+            }
+            return self.export_voter(dst, request, release);
+        }
         let lineage = recovery_lineage(self.store().home(), request.deployment);
         self.pinned_inventory(
             true,

@@ -239,11 +239,7 @@ impl Home {
             return Ok(Receipt {
                 commit: Some(into),
                 branch: Some(target),
-                lsn: 0,
-                effects: Vec::new(),
-                derived: crate::DerivedReport::default(),
-                stages: Vec::new(),
-                affected: 0,
+                ..Receipt::unchanged()
             });
         }
         let landing = GateLanding {

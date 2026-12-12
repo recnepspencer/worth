@@ -7,6 +7,15 @@ use std::{
 };
 use worth_query_host::Error as HostError;
 
+pub(crate) fn launch_worker(
+    name: &'static str,
+    work: impl FnOnce() + Send + 'static,
+) -> Result<std::thread::JoinHandle<()>, Error> {
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(work)
+        .map_err(|_| Error::Transport)
+}
 type Completion = Result<i64, HostError>;
 pub(super) struct Worker<I> {
     launch: SyncSender<I>,
@@ -23,30 +32,27 @@ impl<I: Send + 'static> Worker<I> {
     ) -> Result<Self, Error> {
         let (launch, work) = mpsc::sync_channel(1);
         let (finish, done) = mpsc::sync_channel(1);
-        std::thread::Builder::new()
-            .name("worth-net-home".into())
-            .spawn(move || {
-                while let Ok(job) = work.recv() {
-                    let result = if stop.requested.load(Ordering::Acquire) {
-                        Ok(i64::MAX)
-                    } else {
-                        // Dropping a panicking driver leaves the durable reservation
-                        // intact. Wake the owner even on an abnormal worker exit.
-                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(job))) {
-                            Ok(result) => result,
-                            Err(_) => {
-                                drop(finish);
-                                drop(stop.wake.wake());
-                                return;
-                            }
+        launch_worker("worth-net-home", move || {
+            while let Ok(job) = work.recv() {
+                let result = if stop.requested.load(Ordering::Acquire) {
+                    Ok(i64::MAX)
+                } else {
+                    // Dropping a panicking driver leaves the durable reservation
+                    // intact. Wake the owner even on an abnormal worker exit.
+                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(job))) {
+                        Ok(result) => result,
+                        Err(_) => {
+                            drop(finish);
+                            drop(stop.wake.wake());
+                            return;
                         }
-                    };
-                    if finish.send(result).is_err() || stop.wake.wake().is_err() {
-                        return;
                     }
+                };
+                if finish.send(result).is_err() || stop.wake.wake().is_err() {
+                    return;
                 }
-            })
-            .map_err(|_| Error::Transport)?;
+            }
+        })?;
         Ok(Self {
             launch,
             done,

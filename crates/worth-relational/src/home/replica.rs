@@ -19,7 +19,11 @@ impl Home {
     /// A view of a partially shown group cannot authorize a remote read.
     pub fn shown_prefix(&self, view: &ReadView) -> Result<Option<u64>, Error> {
         let writer = self.writer()?;
-        let last = self.store().last_lsn().get();
+        let last = if self.is_voter() {
+            self.applied()?
+        } else {
+            self.store().last_lsn().get()
+        };
         Ok((writer.shown.is_empty()
             && Arc::ptr_eq(&self.root()?, &view.root)
             && last == self.store().durable_lsn())
@@ -38,6 +42,10 @@ impl Home {
             return Err(worth_store::Error::ReplicaRole.into());
         }
         if let Some(point) = after {
+            if self.is_voter() {
+                let (voter, token) = self.leader()?.storage();
+                return Ok(voter.replica_next(token, binding, point, self.applied()?)?);
+            }
             self.store().replica_extension(binding, point, |r| {
                 let root = self.writer()?.root.clone();
                 let logged = Reachability::logged(r.payload())?;

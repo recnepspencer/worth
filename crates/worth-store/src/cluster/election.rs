@@ -22,10 +22,10 @@ impl ClusterLeaderToken {
 
 #[derive(Clone, Copy, Debug)]
 pub struct RequestVote {
-    config: [u8; 32],
-    candidate: MemberKey,
-    term: u64,
-    last: LogCoord,
+    pub(super) config: [u8; 32],
+    pub(super) candidate: MemberKey,
+    pub(super) term: u64,
+    pub(super) last: LogCoord,
 }
 impl RequestVote {
     pub fn term(self) -> u64 {
@@ -38,11 +38,11 @@ impl RequestVote {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Vote {
-    config: [u8; 32],
-    member: MemberKey,
-    term: u64,
-    candidate: MemberKey,
-    granted: bool,
+    pub(super) config: [u8; 32],
+    pub(super) member: MemberKey,
+    pub(super) term: u64,
+    pub(super) candidate: MemberKey,
+    pub(super) granted: bool,
 }
 impl Vote {
     pub fn granted(self) -> bool {
@@ -51,7 +51,7 @@ impl Vote {
 }
 
 impl ClusterStore {
-    pub(super) fn authorize(&self, token: &ClusterLeaderToken) -> Result<(), Error> {
+    pub fn authorize(&self, token: &ClusterLeaderToken) -> Result<(), Error> {
         self.health.check()?;
         if matches!(&self.role, Role::Leader(g) if Arc::ptr_eq(g, &token.generation) && token.term == self.durable.term)
         {

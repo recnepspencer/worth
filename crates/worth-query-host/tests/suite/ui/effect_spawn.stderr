@@ -9,7 +9,7 @@ error[E0277]: `Cell<u64>` cannot be shared between threads safely
   = help: within `Dispatch<'_>`, the trait `Sync` is not implemented for `Cell<u64>`
   = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` or `std::sync::atomic::AtomicU64` instead
 note: required because it appears within the type `Dispatch<'_>`
- --> $WORKSPACE/crates/worth-relational/src/home/driving.rs
+ --> $WORKSPACE/crates/worth-relational/src/home/driving/attempt.rs
   |
   | pub struct Dispatch<'a> {
   |            ^^^^^^^^

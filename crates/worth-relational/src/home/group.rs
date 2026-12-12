@@ -157,6 +157,9 @@ impl Home {
         action: Submission,
         wakes: &mut PostureWakes,
     ) -> CommitOutcome {
+        if self.is_voter() {
+            return self.publish_one(pass, action, wakes);
+        }
         let queue = &self.shared.group;
         let mut state = queue.state.lock().unwrap_or_else(PoisonError::into_inner);
         while state.waiting.len() == Store::MAX_BATCH_RECORDS {

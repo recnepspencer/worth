@@ -2,9 +2,13 @@
 //! Callers exchange owned messages between calls. No callback, timer or peer
 //! wait runs under a consensus lock.
 mod election;
-mod log;
+pub(crate) mod log;
+mod maintenance;
 mod replication;
+mod rounds;
 mod snapshot;
+mod wire;
+pub use rounds::Voter;
 
 pub use election::{ClusterLeaderToken, RequestVote, Vote};
 pub use replication::{AppendRequest, DurableMatch, QuorumCommitted, ReadIndex};
@@ -13,8 +17,8 @@ pub use snapshot::ClusterSnapshot;
 use crate::manifest::{Manifest, VoterState, MANIFEST_NAME};
 use crate::media::{read_all, Health};
 use crate::store::{OpenEpoch, Opening};
-use crate::wal::WalLog;
-use crate::{BlobId, BlobStore, ClusterConfig, Error, LogCoord, Media, MemberKey, StoreConfig};
+
+use crate::{BlobId, ClusterConfig, Error, LogCoord, Media, MemberKey, StoreConfig};
 use crate::{Store, StoreSource};
 use std::sync::Arc;
 
@@ -39,13 +43,13 @@ pub struct ClusterStatus {
 }
 
 pub struct ClusterStore {
-    media: Arc<dyn Media>,
+    storage: Arc<Store>,
     health: Health,
     config: StoreConfig,
-    blobs: BlobStore,
+
     durable: VoterState,
     first: u64,
-    wal: WalLog,
+
     // Indexed prefix commitments only. Payloads stay in the WAL.
     coords: std::collections::VecDeque<LogCoord>,
     role: Role,
@@ -70,17 +74,17 @@ impl ClusterStore {
         config: StoreConfig,
         member: ClusterConfig,
     ) -> Result<Self, Error> {
-        Self::start(Arc::new(media), config, member, true)
+        Self::start(StoreSource::Shared(Arc::new(media)), config, member, true)
     }
     pub fn open(
         media: impl Media + 'static,
         config: StoreConfig,
         member: ClusterConfig,
     ) -> Result<Self, Error> {
-        Self::start(Arc::new(media), config, member, false)
+        Self::start(StoreSource::Shared(Arc::new(media)), config, member, false)
     }
-    fn start(
-        raw: Arc<dyn Media>,
+    pub fn start(
+        source: StoreSource,
         config: StoreConfig,
         member: ClusterConfig,
         create: bool,
@@ -94,8 +98,11 @@ impl ClusterStore {
             blobs,
             repairs,
             open_wal,
-            ..
-        } = Store::recovered(StoreSource::Shared(raw), &config, |media, _| {
+            pages,
+        } = Store::recovered(source, &config, |media, mode| {
+            if mode.is_some_and(|m| create != (m == crate::DirectoryMode::CreateOnly)) {
+                return Err(refused("voter directory mode"));
+            }
             let mut manifest = if create {
                 if !media.list("")?.is_empty() {
                     return Err(Error::DirectoryOccupied);
@@ -126,15 +133,24 @@ impl ClusterStore {
             repair.apply(media.as_ref())?;
         }
         let wal = open_wal(tip);
-        let durable = *manifest.voter.ok_or(Error::ForeignCommit)?;
-        let store = Self {
+        let durable = *manifest.voter.as_deref().ok_or(Error::ForeignCommit)?;
+        let first = manifest.wal_first_segment;
+        let storage = Arc::new(Store {
             media,
+            home: config.home,
+            epoch: worth_id::RecoveryEpoch::new(manifest.epoch),
+            wal,
+            pages,
+            blobs,
+            checkpoints: Default::default(),
+            manifest: crate::manifest::OpenManifest::new(manifest, health.clone()),
+        });
+        let store = Self {
+            storage,
             health,
             config,
-            blobs,
             durable,
-            first: manifest.wal_first_segment,
-            wal,
+            first,
             coords,
             role: Role::Follower(None),
             archive_verified: false,
@@ -194,7 +210,7 @@ impl ClusterStore {
         let result = self
             .manifest()
             .and_then(|m| m.encode())
-            .and_then(|bytes| self.media.atomic_replace(MANIFEST_NAME, &bytes));
+            .and_then(|bytes| self.storage.media.atomic_replace(MANIFEST_NAME, &bytes));
         self.checked(result)
     }
     fn checked<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
@@ -204,8 +220,12 @@ impl ClusterStore {
         result
     }
     fn reload(&mut self, mut m: Manifest) -> Result<(), Error> {
-        let (tip, coords) = self.checked(log::recover(self.media.as_ref(), &mut m, &self.blobs))?;
-        self.wal.reset_tip(tip);
+        let (tip, coords) = self.checked(log::recover(
+            self.storage.media.as_ref(),
+            &mut m,
+            &self.storage.blobs,
+        ))?;
+        self.storage.wal.reset_tip(tip);
         self.coords = coords;
         self.durable = *m.voter.ok_or(Error::ForeignCommit)?;
         self.first = m.wal_first_segment;
@@ -215,10 +235,10 @@ impl ClusterStore {
     /// Transfer immutable dependencies before requesting their WAL match.
     /// No blob GC or standalone publication capability escapes this owner.
     pub fn stage(&mut self, bytes: &[u8]) -> Result<BlobId, Error> {
-        self.blobs.put(bytes)
+        self.storage.blobs.put(bytes)
     }
     pub fn object(&self, id: BlobId) -> Result<Vec<u8>, Error> {
-        self.blobs.read_all(id)
+        self.storage.blobs.read_all(id)
     }
     pub fn committed_record(&self, lsn: u64) -> Result<Vec<u8>, Error> {
         self.health.check()?;

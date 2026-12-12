@@ -162,7 +162,7 @@ impl Manifest {
             }
             _ => return Err(Error::corrupt(MANIFEST_NAME, 0, "unknown store role")),
         };
-        let (replica, archive) = if matches!(reader.rest().first(), Some(5..=8)) {
+        let (replica, archive) = if matches!(reader.rest().first(), Some(5..=8 | 10..=12)) {
             (
                 Some(crate::enrollment::replica::ReplicaEnrollment::decode(
                     &mut reader,
@@ -206,7 +206,7 @@ static NEXT_OPEN: AtomicU64 = AtomicU64::new(1);
 /// Serializes receipt publication with checkpoints of this open.
 pub(crate) struct OpenManifest {
     open: u64,
-    current: Mutex<Manifest>,
+    current: Option<Mutex<Manifest>>,
     health: Health,
 }
 
@@ -226,9 +226,17 @@ impl OpenManifest {
     pub(crate) fn new(current: Manifest, health: Health) -> Self {
         Self {
             open: NEXT_OPEN.fetch_add(1, Ordering::Relaxed),
-            current: Mutex::new(current),
+            // Voter state is serialized exclusively by ClusterStore.
+            current: current.voter.is_none().then(|| Mutex::new(current)),
             health,
         }
+    }
+
+    pub(crate) fn standalone(&self) -> Result<(), Error> {
+        self.current
+            .as_ref()
+            .ok_or(Error::ForeignCommit)
+            .map(|_| ())
     }
 
     pub(crate) fn issuer(&self) -> u64 {
@@ -238,6 +246,8 @@ impl OpenManifest {
     pub(crate) fn lock(&self) -> Result<MutexGuard<'_, Manifest>, Error> {
         let current = self
             .current
+            .as_ref()
+            .ok_or(Error::ForeignCommit)?
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.health.check()?;

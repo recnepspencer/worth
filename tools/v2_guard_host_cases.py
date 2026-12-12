@@ -13,6 +13,9 @@ WRITE_DOOR = 'outside `Core::open_tx`'
 BUILT = 'builds a `DisclosedField` outside worth-authz'
 NOT_LITERAL = 'must be one plain string literal'
 HOST_CASES = [
+ ("fenced provider beside voter entry", 'crates/worth-query-host/src/effects.rs', '\nuse ',
+  '\nfn bypass(core: &Core) { core.rel.drive_fenced(7, todo!(), 1); }\nuse ',
+  'clustered dispatch must enter through VotingHome::drive_effects'),
  ("host posture shadow record", 'crates/worth-query-host/src/history/lines.rs', '\nuse ',
   '\nstruct Ledger;\nimpl Ledger { const SPACE: &\'static str = "worth.host.posture.authority"; }\nuse ', SHADOW),
  ("host receipt shadow record", 'crates/worth-query-host/src/write/keyed.rs', '\nuse ',

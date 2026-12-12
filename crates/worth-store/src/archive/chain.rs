@@ -107,17 +107,29 @@ impl VerifiedChain {
             let length = size(input.u64()?)?;
             let bytes = input.take(length)?;
             point.inclusive = point.inclusive.checked_add(1).ok_or(Error::Exhausted)?;
-            let record: RecoveredRecord = crate::wal::strict_frame(
+            let kind = if base.voter_prefix.is_some() {
+                crate::wal::CLUSTER_FRAME
+            } else {
+                1
+            };
+            let frame = crate::wal::strict_kind(
                 bytes,
                 point.inclusive,
                 point.epoch.unwrap_or(base.cut.epoch),
                 u32::MAX,
-            )?
-            .into();
+                kind,
+            )?;
+            let raw = frame.payload;
+            let mut record: RecoveredRecord = frame.into();
+            if base.voter_prefix.is_some() {
+                let entry = crate::cluster::log::decode(raw)?;
+                if entry.term != u64::from(record.stamp().epoch().get()) {
+                    return Err(Error::ArchiveDiverged);
+                }
+                record.payload = entry.payload.to_vec();
+            }
             point.epoch = Some(record.stamp().epoch().get());
-            point.digest = base
-                .stream()
-                .link(point.digest, record.stamp(), 1, record.payload());
+            point.digest = base.stream().link(point.digest, record.stamp(), kind, raw);
             self.records.push(record);
             self.points.push(point);
         }

@@ -557,6 +557,70 @@ qualified migration. Standalone opens refuse cluster voter media. Preserve
 the original voter media and identity together. A backup cannot replace
 lost vote state.
 
+### Run three fixed voters
+
+Give each member exclusive, non-rollbackable Directory media and a
+distinct mutual TLS identity. Configure the other two members' addresses,
+verified server names and leaf certificate pins from `VoterDriver::pin`.
+Use the same fresh random deployment ID, Home ID, application release,
+cursor secret and archive policy on all three sites. Keep the voter
+listener separate from application traffic and retain its driver.
+
+```rust,ignore
+let mode = DirectoryMode::CreateOnly;
+let builder = Home::<Bank>::directory(path, mode, config);
+let (voter, driver) = WorthNetDaemon::<Bank>::register_voter(
+    listener, identity, peers, deployment_id, mode,
+    |site| builder.open_voter(site.retain_archive(1 << 30)),
+)?;
+```
+
+Use `CreateOnly` once on blank media and `ExistingOnly` on restart.
+Start the listeners before calling `campaign()` on a candidate. Retry
+a split election on an up-to-date member. Route after
+`CampaignStatus::Ready` and a fresh `status()?.ready`. Use the trusted
+`leader()?.governance()` for principal enrollment and grants. Call
+`voter.session(actor)` for application work. Discard sessions on a
+leadership change. Keep `NotLeader` and topology private. A majority
+must be reachable for reads and writes. For handoff call `drain()` and
+verify a ready successor. The drained member remains a voter. Use
+`synchronize()` to repair a returning peer and compare committed
+coordinates on the operator plane.
+
+Persist a `Run::Keyed` key and canonical request digest before submission.
+Retry an interrupted or indeterminate submission with the original actor,
+key and request. `Executed` and `Replayed` identify the same publication.
+For `InFlight`, wait and query again. Investigate `Conflict` before
+changing the request. After expiry, `IdempotencyUnknown` requires
+independent reconciliation. Never infer nonexecution from a timeout.
+
+Use `voter.drive_effects(destination, &provider, limit)` only if the
+`FencedProvider` persists the greatest term, rejects older sends atomically,
+deduplicates across terms and answers authoritative probes by the original
+Home and provider key. Registration must acknowledge durable storage.
+Negative probes must close even queued attempts through the given
+generation. Return `StillUncertain` otherwise. Leave incompatible
+destinations disabled. The standalone ledger cannot drive these deliveries.
+
+With retention enabled, export a base via `leader()?.storage().backup`
+using the deployment ID and a fresh attempt ID. The base carries the
+committed prefix digest. Save the receipt and `voter_tip(archive_id)`. Persist
+each successor from `archive_step`, verify independently and call
+`confirm_archive` on caught-up peers. Reconfirm after restart or election.
+Rotate bases before exhausting the recovery limits. On pressure, drain
+the sink, synchronize, verify the tip on each member, checkpoint and
+synchronize again to retire segments. Keep signed anchors outside the
+cluster. Checkpoints and replica seeds must fit the 32 MiB transfer bound.
+
+**Lost member.** Isolate the node. With two intact members, campaign on
+the freshest survivor and preserve both disks. Rejoin only the original
+member with its intact vote history and key. Never clone an identity,
+reprovision lost media under the same key or lower quorum. If a majority
+is lost, stop production and recover original stable state. Membership is
+fixed. **Never restore an isolated backup as a production election.**
+Inspect it offline under a separate Home ID.
+
+
 **Configuration.** `HomeConfig::desktop_default` and `server_default` choose
 production clocks and budgets. Builder methods tune the config further:
 `workers`, `storage_budget`, `execution_budget`, `live_capacity`, `fresh_auth`, `memo_budget`,

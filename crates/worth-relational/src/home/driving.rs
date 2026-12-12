@@ -26,97 +26,11 @@ pub struct DriveReport {
     pub uncertain: usize,
 }
 
-/// Clustered admission is unavailable until Recovery can issue this fence.
-pub enum ProviderFence {}
+mod fence;
+pub use fence::{FencedProvider, ProviderAttempt, ProviderFence};
 
-/// Metadata for the authenticated provider channel only.
-pub struct ProviderAttempt<'a> {
-    pin: &'a EffectPin,
-}
-impl ProviderAttempt<'_> {
-    pub fn generation(&self) -> u64 {
-        self.pin.generation
-    }
-    pub fn fence(&self) -> Option<&ProviderFence> {
-        None
-    }
-}
-
-/// A synchronous, borrowed send. The lease revision is local to this call.
-pub struct Dispatch<'a> {
-    home: &'a Home,
-    pin: EffectPin,
-    revision: Cell<u64>,
-}
-impl Dispatch<'_> {
-    pub fn key(&self) -> &IdempotencyKey {
-        &self.pin.key
-    }
-    pub fn attempt(&self) -> ProviderAttempt<'_> {
-        ProviderAttempt { pin: &self.pin }
-    }
-    pub fn pin(&self) -> EffectPin {
-        EffectPin {
-            revision: Some(self.revision.get()),
-            ..self.pin
-        }
-    }
-    pub fn renew(&self) -> Result<Timestamp, Error> {
-        let home = self.home;
-        let pass = admit::<DriveEffectsOp>(&home.shared.admission)?;
-        let pin = self.pin();
-        let mut renewed = None;
-        home.publish_home(&pass, LaneSet::none(), |root| {
-            let mut row = record(root, pin.effect)?;
-            let now = home.effect_time()?;
-            let stale = || Error::StaleClaim { effect: pin.effect };
-            if !current(root, &row, &pin, now, false)? {
-                return Err(stale());
-            }
-            let policy = EffectRetry::load(&root.home_rows, row.policy_revision())?;
-            let ceiling = deadline(row.progress.start, policy.max_runtime)?;
-            let end = deadline(now, policy.lease.min(ceiling.saturating_sub(now)))?;
-            if end <= row.progress.due {
-                return Err(stale());
-            }
-            row.bump()?;
-            row.progress.due = end;
-            row.state = EffectState::InFlight {
-                incarnation: root.incarnation,
-                claim: row.claims,
-                lease_until: end,
-            };
-            renewed = Some((EffectPin::new(root.home, &row), end));
-            Ok(Some((rewrite(&row), None)))
-        })?
-        .into_result()?;
-        let (pin, end) = renewed.ok_or(Error::Poisoned)?;
-        if !home.may_dispatch(&pass, &pin, false)? {
-            return Err(Error::StaleClaim { effect: pin.effect });
-        }
-        self.revision.set(pin.revision.ok_or(Error::Poisoned)?);
-        due::timestamp(end)
-    }
-}
-
-/// A status-only question. It has no send or renewal operation.
-pub struct Probe<'a> {
-    pin: &'a EffectPin,
-}
-impl Probe<'_> {
-    pub fn key(&self) -> &IdempotencyKey {
-        &self.pin.key
-    }
-    pub fn attempt(&self) -> ProviderAttempt<'_> {
-        ProviderAttempt { pin: self.pin }
-    }
-    pub fn through_generation(&self) -> u64 {
-        self.pin.generation
-    }
-    pub fn pin(&self) -> EffectPin {
-        *self.pin
-    }
-}
+mod attempt;
+pub use attempt::{Dispatch, Probe};
 
 // A durable parent remains active when it owns an open gesture. The
 // gesture itself has no provider authority. Deleted origins retain only
@@ -216,19 +130,23 @@ struct AdmittedDriver<'a> {
     home: &'a Home,
     driver: &'a dyn EffectDriver,
     pass: GatePass<DriveEffectsOp>,
+    fence: Option<&'a ProviderFence>,
 }
 impl AdmittedDriver<'_> {
     fn run(&self, job: Reservation, counts: &mut DriveReport) -> Result<(), Error> {
         let Reservation { row, pin, probe } = job;
         let allowed = self.home.may_dispatch(&self.pass, &pin, probe);
         if !matches!(allowed, Ok(true)) {
-            if !probe {
+            if !probe && self.fence.is_none() {
                 self.home.finish_send(pin, None)?;
             }
             return allowed.map(drop);
         }
         if probe {
-            let outcome = self.driver.reconcile(&Probe { pin: &pin });
+            let outcome = self.driver.reconcile(&Probe {
+                pin: &pin,
+                fence: self.fence,
+            });
             self.home.finish_probe(pin, outcome)?;
             counts.reconciled += 1;
         } else {
@@ -236,9 +154,10 @@ impl AdmittedDriver<'_> {
                 home: self.home,
                 pin,
                 revision: Cell::new(row.revision()),
+                fence: self.fence,
             };
             let outcome = self.driver.dispatch(&send, &row.intent);
-            self.home.finish_send(send.pin(), Some(outcome))?;
+            self.home.finish_send(send.local_pin(), Some(outcome))?;
             counts.dispatched += 1;
             counts.uncertain += usize::from(outcome == DriverOutcome::Uncertain);
         }
@@ -252,10 +171,22 @@ impl Home {
         driver: &dyn EffectDriver,
         limit: usize,
     ) -> Result<DriveReport, Error> {
+        if self.is_voter() {
+            return Err(Error::HomeClosed);
+        }
+        self.drive(driver, limit, None)
+    }
+    fn drive(
+        &self,
+        driver: &dyn EffectDriver,
+        limit: usize,
+        fence: Option<&ProviderFence>,
+    ) -> Result<DriveReport, Error> {
         let pass = admit::<DriveEffectsOp>(&self.shared.admission)?;
         let admitted = AdmittedDriver {
             home: self,
             driver,
+            fence,
             pass,
         };
         let mut counts = DriveReport::default();
@@ -267,6 +198,9 @@ impl Home {
                 let now = self.effect_time()?;
                 let page = due::lanes(root)?;
                 for (index, &(dest, lane)) in page.lanes.iter().enumerate() {
+                    if fence.is_some_and(|f| f.destination() != dest) {
+                        continue;
+                    }
                     let Some((_, id)) = due::first(root, dest, lane, now)? else {
                         continue;
                     };
@@ -296,6 +230,7 @@ impl Home {
         pin: &EffectPin,
         probe: bool,
     ) -> Result<bool, Error> {
+        self.read_fence()?;
         let writer = self.enter_writer(pass)?;
         let root = &writer.root;
         let row = record(root, pin.effect)?;

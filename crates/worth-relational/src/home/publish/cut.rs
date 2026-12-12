@@ -8,6 +8,7 @@ use worth_id::{CommitSeq, Stamp};
 use worth_store::{Commit, Durability, Error as StoreError, Store};
 use worth_value::Timestamp;
 
+mod quorum;
 use super::{Decided, Prepared};
 use crate::commit::{splice, DbRoot, LogPosition, Observations, Staged};
 use crate::home::blob_gc::Reachability;
@@ -93,7 +94,7 @@ impl Cut {
             reconcile: false,
             // Enrollment starts under the writer. A provisional hold can
             // disappear, but a cut must charge every record or none.
-            charges: home.store().archive_holding().then(Vec::new),
+            charges: (home.is_voter() || home.store().archive_holding()).then(Vec::new),
             maintenance,
         }
     }
@@ -105,6 +106,20 @@ impl Cut {
         observations: &Observations,
         lease_deadline: Option<Timestamp>,
     ) -> Result<CommitOutcome, E> {
+        let result = self.stage_receipt(home, decided, observations, lease_deadline)?;
+        Ok(match result {
+            Ok(receipt) => CommitOutcome::Committed(receipt),
+            Err(error) => CommitOutcome::ProvenNoEffect(error),
+        })
+    }
+
+    fn stage_receipt<E>(
+        &mut self,
+        home: &Home,
+        decided: Decided<E>,
+        observations: &Observations,
+        lease_deadline: Option<Timestamp>,
+    ) -> Result<Result<Receipt, Error>, E> {
         let result = match decided {
             Decided::Ready(prepared) => self.add(home, prepared, observations, lease_deadline),
             Decided::Nothing => home
@@ -113,10 +128,7 @@ impl Cut {
             Decided::Refused(error) => return Err(error),
             Decided::NoEffect(error) => Err(error),
         };
-        Ok(match result {
-            Ok(receipt) => CommitOutcome::Committed(receipt),
-            Err(error) => CommitOutcome::ProvenNoEffect(error),
-        })
+        Ok(result)
     }
 
     fn add(
@@ -132,7 +144,16 @@ impl Cut {
         let lsn = self.last.checked_add(1).ok_or(StoreError::Exhausted)?;
         let at = LogPosition {
             lsn,
-            stamp: Stamp::new(home.store().epoch(), CommitSeq::new(lsn)),
+            stamp: Stamp::new(
+                if home.is_voter() {
+                    worth_id::RecoveryEpoch::new(
+                        u32::try_from(home.leader()?.term()).map_err(|_| Error::HomeClosed)?,
+                    )
+                } else {
+                    home.store().epoch()
+                },
+                CommitSeq::new(lsn),
+            ),
         };
         let mut next = (*self.root).clone();
         let effects = splice(&mut next, &mut prepared.staged, at)?;
@@ -151,6 +172,7 @@ impl Cut {
         let receipt = Receipt {
             commit: staged.commit,
             branch: staged.branch,
+            stamp: at.stamp,
             lsn,
             effects,
             ..Receipt::unchanged()
@@ -192,6 +214,9 @@ impl Cut {
         mut writer: WriterGuard<'_>,
         wakes: &mut PostureWakes,
     ) -> Result<(), Error> {
+        if home.is_voter() {
+            return Err(Error::HomeClosed);
+        }
         let store = home.store();
         let records: Vec<_> = self.steps.iter().map(|s| s.bytes.as_slice()).collect();
         let appended = match store.commit_with_blobs(

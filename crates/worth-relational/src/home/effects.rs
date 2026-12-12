@@ -223,6 +223,13 @@ impl Home {
         let receipt = self
             .publish_home(&pass, LaneSet::none(), |root| {
                 let mut found = record(root, pin.effect)?;
+                if self.is_voter()
+                    && !found.state.is_terminal()
+                    && outcome == ReconcileOutcome::ProvenNotExecuted
+                    && pin.fence != Some(self.leader()?.term())
+                {
+                    return Err(Error::StaleClaim { effect: pin.effect });
+                }
                 let decision = adjudicate(&found, root.home, &pin, outcome)?;
                 match decision {
                     Inbound::Recorded(mut next) => {
@@ -265,6 +272,9 @@ impl Home {
         config: HomeConfig,
     ) -> Result<(Home, OpenReport), Error> {
         admit::<EnvironmentForkOp>(&self.shared.admission)?;
+        if self.is_voter() {
+            return Err(Error::HomeClosed);
+        }
         if config.home == self.shared.config.home {
             return Err(Error::EnvironmentForkSharesHome { home: config.home });
         }

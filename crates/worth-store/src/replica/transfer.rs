@@ -23,6 +23,17 @@ impl ReplicaTransfer {
             ..RecoveryLimits::default()
         }
     }
+    pub(crate) fn voter_image(bytes: &[u8]) -> Result<VerifiedChain, Error> {
+        let (kind, input) = open(bytes)?;
+        if kind != 1 {
+            return Err(Error::ArchiveDiverged);
+        }
+        let chain = unpack(input)?;
+        if chain.base().receipt().voter_prefix.is_none() {
+            return Err(Error::ArchiveDiverged);
+        }
+        Ok(chain)
+    }
     pub fn point(&self) -> ReplicaPoint {
         self.point
     }
@@ -121,7 +132,7 @@ impl Store {
         let refs = references(&record)?;
         Ok(Some(self.pack_extension(after, point, bytes, refs)?))
     }
-    fn pack_extension(
+    pub(crate) fn pack_extension(
         &self,
         after: ReplicaPoint,
         point: ReplicaPoint,
@@ -169,13 +180,22 @@ pub(super) struct Extension<'a> {
     pub refs: BlobCharges,
 }
 impl<'a> Extension<'a> {
-    pub(super) fn decode(mut input: LeReader<'a>, stream: AuditStream) -> Result<Self, Error> {
+    pub(super) fn decode(
+        mut input: LeReader<'a>,
+        stream: AuditStream,
+        clustered: bool,
+    ) -> Result<Self, Error> {
         let previous = ReplicaPoint::read(&mut input)?;
         let point = ReplicaPoint::read(&mut input)?;
         let frame = field(&mut input)?;
-        let record =
-            crate::wal::strict_frame(frame, point.lsn, previous.epoch, point.epoch)?.into();
-        if previous.next(stream, &record)? != point {
+        let kind = if clustered {
+            crate::wal::CLUSTER_FRAME
+        } else {
+            1
+        };
+        let mut record =
+            crate::wal::strict_kind(frame, point.lsn, previous.epoch, point.epoch, kind)?.into();
+        if previous.import(stream, &mut record, clustered)? != point {
             return Err(Error::ArchiveDiverged);
         }
         let mut refs = BlobCharges::new();

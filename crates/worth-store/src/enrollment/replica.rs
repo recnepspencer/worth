@@ -72,6 +72,7 @@ pub(crate) enum Role {
 pub(crate) struct ReplicaEnrollment {
     pub binding: ReplicaBinding,
     pub role: Role,
+    pub clustered: bool,
     pub base: ReplicaPoint,
     pub durable: ReplicaPoint,
     pub token: Digest,
@@ -80,18 +81,19 @@ pub(crate) struct ReplicaEnrollment {
 impl ReplicaEnrollment {
     pub(crate) fn encode(self, out: &mut LeWriter) {
         let b = self.binding;
-        out.u8(match self.role {
+        let code = match self.role {
             Role::InstallingReplica => 5,
             Role::Replica => 6,
             Role::Quarantined => 7,
             Role::Retired => 8,
-        })
-        .bytes(&b.lineage)
-        .bytes(&b.release)
-        .bytes(&b.member)
-        .u64(b.generation)
-        .bytes(&b.channel)
-        .bytes(&b.authority);
+        };
+        out.u8(if self.clustered { code + 4 } else { code })
+            .bytes(&b.lineage)
+            .bytes(&b.release)
+            .bytes(&b.member)
+            .u64(b.generation)
+            .bytes(&b.channel)
+            .bytes(&b.authority);
         self.base.write(out);
         self.durable.write(out);
         out.bytes(&self.token);
@@ -106,7 +108,9 @@ impl ReplicaEnrollment {
         through: u64,
         epoch: u32,
     ) -> Result<Self, Error> {
-        let role = match input.u8()? {
+        let code = input.u8()?;
+        let clustered = matches!(code, 10..=12);
+        let role = match if clustered { code - 4 } else { code } {
             5 => Role::InstallingReplica,
             6 => Role::Replica,
             7 => Role::Quarantined,
@@ -143,6 +147,7 @@ impl ReplicaEnrollment {
         }
         Ok(Self {
             binding,
+            clustered,
             role,
             base,
             durable,

@@ -48,6 +48,7 @@ impl BlobStore {
         epoch: u32,
         lease_ttl_epochs: u32,
         settings: BlobSettings,
+        clustered: bool,
     ) -> Result<(Self, Vec<BlobRepair>), Error> {
         let mut repairs = Vec::new();
         let (index, committed) = load(media.as_ref(), settings.segment_bytes, &mut repairs)?;
@@ -87,7 +88,7 @@ impl BlobStore {
             .unwrap_or_default();
         let mut state = BlobsState::new(leases, index);
         state.next_lease = floor;
-        let blobs = Self::assemble(media, health, epoch, settings, state);
+        let blobs = Self::assemble(media, health, epoch, settings, state, clustered);
         Ok((blobs, repairs))
     }
 }

@@ -32,7 +32,9 @@ mod queue;
 mod replica;
 mod server;
 mod tls;
+mod voter;
 mod wire;
+pub use voter::VoterDriver;
 
 pub use client::WorthNetClient;
 pub use daemon::{Shutdown, WorthNetDaemon};

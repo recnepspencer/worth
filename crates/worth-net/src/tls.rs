@@ -50,6 +50,9 @@ impl Identity {
         config.alpn_protocols = vec![ALPN.to_vec()];
         Ok(Arc::new(config))
     }
+    pub(crate) fn client_copy(&self) -> Result<Arc<ClientConfig>, Error> {
+        Self::new(self.chain.clone(), self.key.clone_key(), self.roots.clone()).client()
+    }
     pub(crate) fn client(self) -> Result<Arc<ClientConfig>, Error> {
         let mut config = ClientConfig::builder_with_provider(provider())
             .with_protocol_versions(&[&rustls::version::TLS13])

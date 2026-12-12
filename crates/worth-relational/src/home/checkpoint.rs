@@ -116,7 +116,7 @@ impl WorthBinaryValue for Manifest {
 /// links. Some flushed trees are built for the pass and dropped
 /// in it (each branch's derived parts); the content-keyed memo is what
 /// keeps their reused addresses from aliasing.
-fn flush(
+pub(super) fn flush(
     root: &DbRoot,
     clock: i64,
     declarations: Declarations,
@@ -285,6 +285,9 @@ impl Home {
     /// onto the cold root so the store cache owns checkpoint residency.
     pub fn checkpoint(&self) -> Result<u64, Error> {
         admit::<CheckpointOp>(&self.shared.admission)?;
+        if self.is_voter() {
+            return self.checkpoint_voter();
+        }
         self.checkpoint_unlocked()
     }
 

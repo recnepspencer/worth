@@ -82,8 +82,9 @@ The committed point still advances only through the consensus protocol.
 Cluster WAL kind 2 binds configuration and term into the audit chain.
 Only a durable match from a second member for a current-term proposal
 advances the leader's commit. Each new term begins with an incarnation
-barrier. An independent request and matching reply fence each read. This
-kernel has no application or network entry point yet.
+barrier. An independent request and matching reply fence each read. The managed
+voter listener authenticates each peer. The host port passes bounded
+packets to Store, which alone decides votes, matches and commitment.
 
 A voter persists its term before accepting frames. A replacement first
 records the matching prefix as a trim intent. Reopening completes the cut,
@@ -233,6 +234,29 @@ immediately there. The caller receives a new state only after the last wave
 succeeds.
 
 ## 3. The fail-closed front door
+
+A voting Home opens as a follower. A successful campaign commits an
+incarnation barrier and replays through it before installing a fresh
+Core. Outstanding sessions retain their original Store generation.
+Only trusted routers receive `NotLeader` or inspect voter status.
+
+Clustered mutations take branch lanes, the Home writer and one nonblocking
+proposal slot. The writer stages once from the committed root. The slot
+remains occupied while the writer and lanes are released for local sync
+and replication. A second durable voter must match the exact term,
+request and prefix. Reacquisition checks generation and predecessor
+before showing the staged splice. Losing the response or leadership
+after commitment can leave the caller indeterminate. Replay establishes
+the answer. Local checkpoints and the four local durability levels
+confer no cluster authority. Speculative branches and gestures are refused.
+
+Providers register durable fences by Home and destination. A registered
+destination receives a majority-committed claim. The provider checks the
+term atomically with accepting the stable key. The successor probes old
+flights, accepted work and uncertain work. Confirmation completes the
+intent. A negative answer releases a retry only after all older attempts
+are durably closed. An unavailable provider keeps that destination held.
+
 
 ### Principle #0
 
@@ -869,6 +893,13 @@ base on fresh media and never delays a writer.
 
 ## 4. Four-layer verification
 
+Voter tests distinguish locally durable bytes from committed history.
+The Directory drill uses mutually authenticated members, a detached
+Ed25519 witness and a fresh import-only replica. Offline examination
+compares the base, epoch, LSN, prefix digest and replayed head. The local
+archive namespace does not travel in the package.
+
+
 | Layer | Mechanism | Scope on `master` |
 |---|---|---|
 | **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 9 kernels: `value_codec`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
@@ -937,6 +968,17 @@ conformance runs on every change. `proof-mirror:` line pins are banned:
 proofs are either inline or checked by executable vectors and traces.
 
 ## 5. Structural three-way merge and S8 non-interference
+
+A new linearizable read needs a new quorum response in the same term
+and local application through that index. A prior heartbeat or data
+pin cannot establish that fact. Current disclosure still applies to
+pinned data. Before time-dependent release the leader reserves a
+one-second clock window in the replicated log. A successor starts at
+least at the inherited ceiling even when its wall clock is behind.
+Expiry can occur early on failover. A failed renewal prevents release.
+The operator can still drain committed bytes and checkpoint under
+retention pressure without advancing the clock.
+
 
 **Merge is structural, not textual, and uses no JSON.**
 

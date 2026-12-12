@@ -105,6 +105,9 @@ impl Home {
         plan: ForkPlan,
         note: impl FnOnce(&mut RecordEdit<'_>, BranchId, CommitId) -> Result<(), E>,
     ) -> Result<BranchId, E> {
+        if self.is_voter() && plan.durability == DurabilityPolicy::MemoryOnly {
+            return Err(Error::SpeculativeBranches.into());
+        }
         let mut forked = None;
         self.moved_with(pass, &[from], |root| {
             pass.clear(from, root.protection(from)?)?;

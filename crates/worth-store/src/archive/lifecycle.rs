@@ -22,6 +22,9 @@ impl BackupReceipt {
     }
 
     pub(crate) fn base_prefix(self) -> Digest {
+        if let Some(prefix) = self.voter_prefix {
+            return prefix;
+        }
         self.stream().start(self.id.digest, self.cut.through)
     }
 
@@ -98,7 +101,8 @@ impl Store {
         let mut m = self.manifest.lock()?;
         let mut a = m.archive.filter(|a| a.live()).ok_or(Error::ArchiveState)?;
         let cut = receipt.cut;
-        if receipt.issued != Some((receipt.id, cut))
+        if receipt.voter_prefix.is_some()
+            || receipt.issued != Some((receipt.id, cut))
             || cut.home != self.home
             || cut.lineage != a.lineage
             || cut.release != a.release

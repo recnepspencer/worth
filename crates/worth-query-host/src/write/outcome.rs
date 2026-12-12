@@ -3,7 +3,7 @@
 //! commits at most once per idempotency key and answers a retry from the
 //! first run's receipt. Either may leave its outcome to recovery.
 
-use worth_id::{BranchId, CommitId, CommitSeq, RecoveryEpoch, Stamp};
+use worth_id::{BranchId, CommitId, Stamp};
 use worth_relational::{DerivedReport, EffectRecord, Receipt};
 use worth_value::Timestamp;
 
@@ -33,19 +33,8 @@ pub struct Committed {
 }
 
 impl Committed {
-    pub(crate) fn new(
-        receipt: Receipt,
-        epoch: RecoveryEpoch,
-        branch: BranchId,
-        attempts: u8,
-    ) -> Self {
-        // The issuing Store reserves one immutable epoch for its entire
-        // open. Pair it with this receipt's LSN once, before returning.
-        let stamp = if receipt.changed() {
-            Stamp::new(epoch, CommitSeq::new(receipt.lsn()))
-        } else {
-            Stamp::ZERO
-        };
+    pub(crate) fn new(receipt: Receipt, branch: BranchId, attempts: u8) -> Self {
+        let stamp = receipt.stamp();
         Self {
             receipt,
             stamp,

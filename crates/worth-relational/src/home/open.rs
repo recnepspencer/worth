@@ -274,13 +274,14 @@ impl Home {
     }
 
     pub(super) fn assemble(
-        store: Store,
+        store: impl Into<Arc<Store>>,
         schema: Schema,
         config: HomeConfig,
         declarations: Declarations,
         root: DbRoot,
         (last, clock): (u64, i64),
     ) -> Result<Self, Error> {
+        let store = store.into();
         let pages = root.pages.clone();
         pages.activate(&store)?;
         let shared = Shared {

@@ -127,7 +127,13 @@ impl BackupArchive {
     }
 
     fn descriptor(&self, attempt: Digest) -> Result<Vec<u8>, Error> {
-        self.read(&format!("{}-base", hex(&attempt)), HEADER)
+        let name = format!("{}-base", hex(&attempt));
+        let len = if self.media.stat(&name)? == Some(usize_to_u64(HEADER + 32)) {
+            HEADER + 32
+        } else {
+            HEADER
+        };
+        self.read(&name, len)
     }
 
     pub fn discover(&self, attempt: Digest) -> Result<Option<BackupId>, Error> {
@@ -235,10 +241,30 @@ impl BackupParts<'_> {
     }
 
     pub fn finish(self, cut: BackupCut, top: Digest) -> Result<BackupReceipt, Error> {
+        self.complete(cut, top, None)
+    }
+    pub fn finish_voter(
+        self,
+        cut: BackupCut,
+        top: Digest,
+        point: crate::LogCoord,
+    ) -> Result<BackupReceipt, Error> {
+        if point.lsn != cut.through || point.term != u64::from(cut.epoch) {
+            return Err(Error::ArchiveDiverged);
+        }
+        self.complete(cut, top, Some(point.digest))
+    }
+    fn complete(
+        self,
+        cut: BackupCut,
+        top: Digest,
+        voter_prefix: Option<Digest>,
+    ) -> Result<BackupReceipt, Error> {
         let attempt = self.request.attempt;
         let parts = usize_to_u64(self.parts.len());
         let inventory = encode_inventory(&self.parts);
         let header = Header {
+            voter_prefix,
             cut,
             top,
             parts,

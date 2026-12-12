@@ -68,13 +68,13 @@ pub use home::{
     recovery_lineage, recovery_release, ActionPlan, ActionReadiness, ApprovalOutcome,
     ApprovalProgress, AuditEvent, AuditPublication, AuditWrite, BlobUpload, BreakGlassAudit,
     BreakGlassReason, BreakGlassRequest, CheckpointReport, CommitNote, CommitOutcome, Dispatch,
-    Divergence, DriveReport, EffectDriver, Elevation, EntryWatch, Fired, ForkPlan, ForkProtection,
-    GateReadiness, Home, HomeConfig, HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding,
-    MergeOptions, MergePreview, MergeReadiness, OpenReport, Polled, PostureChange, PostureWatch,
-    PrefixReport, Probe, ProviderAttempt, ProviderFence, ReadinessReason, Receipt,
-    ReconciliationStatus, ReconciliationWatch, RecordEdit, RecordedAccount, ReplayAs, Replica,
-    ReplicaGrant, ReplicaStatus, RetainedEffects, SessionHold, Subscription,
-    MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    Divergence, DriveReport, EffectDriver, Elevation, EntryWatch, FencedProvider, Fired, ForkPlan,
+    ForkProtection, GateReadiness, Home, HomeConfig, HomeRecords, KeyedOutcome, KeyedRun,
+    LiveChange, MergeLanding, MergeOptions, MergePreview, MergeReadiness, OpenReport, Polled,
+    PostureChange, PostureWatch, PrefixReport, Probe, ProviderAttempt, ProviderFence,
+    ReadinessReason, Receipt, ReconciliationStatus, ReconciliationWatch, RecordEdit,
+    RecordedAccount, ReplayAs, Replica, ReplicaGrant, ReplicaStatus, RetainedEffects, SessionHold,
+    Subscription, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::{Arena, KeyProbe};
 pub use lifecycle::{

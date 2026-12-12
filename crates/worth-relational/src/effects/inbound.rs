@@ -21,6 +21,7 @@ pub struct EffectPin {
     pub(crate) incarnation: HomeIncarnation,
     pub(crate) effect: u64,
     pub(crate) generation: u64,
+    pub(crate) fence: Option<u64>,
     // A lookup can correlate a completion, but can never attest which
     // generations a provider closed. Only an admitted call carries coverage.
     pub(crate) revision: Option<u64>,
@@ -36,6 +37,7 @@ impl EffectPin {
             incarnation: row.origin_incarnation,
             effect: row.id,
             generation: row.claims,
+            fence: None,
             revision: Some(row.revision()),
         }
     }

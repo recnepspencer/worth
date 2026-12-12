@@ -136,6 +136,24 @@ impl LaneSet {
         Self { held: Vec::new() }
     }
 
+    /// Keep the registered lane identities, but cede ownership across a
+    /// quorum wait. Even unwind must reacquire before LaneSet::drop.
+    pub(super) fn outside<T>(&self, wait: impl FnOnce() -> T) -> T {
+        struct Resume<'a>(&'a LaneSet);
+        impl Drop for Resume<'_> {
+            fn drop(&mut self) {
+                for (_, lane) in &self.0.held {
+                    lane.take();
+                }
+            }
+        }
+        for (_, lane) in self.held.iter().rev() {
+            lane.release();
+        }
+        let _resume = Resume(self);
+        wait()
+    }
+
     /// The branches whose lanes are held.
     pub(crate) fn branches(&self) -> impl Iterator<Item = BranchId> + '_ {
         self.held.iter().map(|(branch, _)| *branch)

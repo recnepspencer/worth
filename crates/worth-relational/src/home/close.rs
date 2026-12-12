@@ -115,6 +115,9 @@ impl Home {
         &self,
         mut note: impl FnMut(&mut RecordEdit<'_>, BranchId) -> Result<(), E>,
     ) -> Result<(), E> {
+        if self.is_voter() {
+            return Err(Error::HomeClosed.into());
+        }
         let pass = admit::<CloseOp>(&self.shared.admission)?;
         self.shared.admission.advance(HomeLifecycle::Closing);
         if self.drained(false)? {

@@ -42,6 +42,7 @@ pub enum Error {
     ArchivePressure,
     ArchiveDiverged,
     ReplicaRole,
+    NotLeader,
     ArchiveState,
     ArchiveLimit {
         required: u64,
@@ -191,6 +192,7 @@ impl fmt::Display for Error {
             Self::ArchiveBehind => worth_store::Error::ArchiveBehind.fmt(f),
             Self::ArchivePressure => worth_store::Error::ArchivePressure.fmt(f),
             Self::ArchiveDiverged => worth_store::Error::ArchiveDiverged.fmt(f),
+            Self::NotLeader => f.write_str("home unavailable"),
             Self::ReplicaRole => worth_store::Error::ReplicaRole.fmt(f),
             Self::ArchiveState => worth_store::Error::ArchiveState.fmt(f),
             Self::ArchiveLimit { required } => worth_store::Error::ArchiveLimit { required: *required }.fmt(f),
@@ -248,6 +250,7 @@ impl Error {
             | Self::ArchiveBehind
             | Self::ArchivePressure
             | Self::ArchiveDiverged
+            | Self::NotLeader
             | Self::ReplicaRole
             | Self::ArchiveState
             | Self::ArchiveLimit { .. }
@@ -311,6 +314,7 @@ impl Error {
             Self::ArchiveBehind
             | Self::ArchivePressure
             | Self::ArchiveDiverged
+            | Self::NotLeader
             | Self::ReplicaRole
             | Self::ArchiveState
             | Self::ArchiveLimit { .. }

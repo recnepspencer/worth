@@ -7,11 +7,11 @@ use crate::{BlobId, Error, LogCoord, MemberKey};
 /// and blob closure. Stage the exact bytes locally before installation.
 #[derive(Clone, Copy, Debug)]
 pub struct ClusterSnapshot {
-    config: [u8; 32],
-    source: MemberKey,
-    point: LogCoord,
-    floor: u64,
-    image: BlobId,
+    pub(super) config: [u8; 32],
+    pub(super) source: MemberKey,
+    pub(super) point: LogCoord,
+    pub(super) floor: u64,
+    pub(super) image: BlobId,
 }
 impl ClusterSnapshot {
     pub fn point(self) -> LogCoord {
@@ -26,6 +26,9 @@ impl ClusterSnapshot {
 }
 
 impl ClusterStore {
+    pub fn archive_cap(&self) -> Option<u64> {
+        self.durable.archived.map(|_| self.durable.archive_cap)
+    }
     /// Start a local retention hold at the existing checkpoint boundary.
     pub fn enroll_archive(&mut self, cap: u64) -> Result<(), Error> {
         self.health.check()?;
@@ -41,7 +44,7 @@ impl ClusterStore {
         if let Err(error) = self.restore_hold() {
             self.durable.archived = None;
             self.durable.archive_cap = 0;
-            self.wal.end_hold();
+            self.storage.wal.end_hold();
             return Err(error);
         }
         self.persist()
@@ -59,7 +62,7 @@ impl ClusterStore {
         }
         self.durable.archived = Some(point);
         self.persist()?;
-        self.wal.acknowledged(point.lsn);
+        self.storage.wal.acknowledged(point.lsn);
         self.archive_verified = true;
         Ok(())
     }
@@ -115,16 +118,16 @@ impl ClusterStore {
         {
             return Err(Error::ArchiveBehind);
         }
-        self.blobs.verify_object(snapshot.image)?;
+        self.storage.blobs.verify_object(snapshot.image)?;
         let matches = self.coord(p.lsn) == Ok(p);
         let first = if matches {
-            self.wal.seal()?;
-            self.wal.retirement(p.lsn).1
+            self.storage.wal.seal()?;
+            self.storage.wal.retirement(p.lsn).1
         } else {
             // Switch to a fresh segment namespace in the atomic publication.
             // Before it, the old chain is intact. After it, recovery may
             // create the new tip and unlink the entire superseded chain.
-            self.wal.after_active()?
+            self.storage.wal.after_active()?
         };
         let next = super::VoterState {
             snapshot_boundary: p,
@@ -141,7 +144,11 @@ impl ClusterStore {
         if !matches {
             m.durable_through = p.lsn;
         }
-        self.checked(self.media.atomic_replace(MANIFEST_NAME, &m.encode()?))?;
+        self.checked(
+            self.storage
+                .media
+                .atomic_replace(MANIFEST_NAME, &m.encode()?),
+        )?;
         self.reload(m)
     }
 }

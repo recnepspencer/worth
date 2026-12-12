@@ -1,4 +1,4 @@
-mod worker;
+pub(crate) mod worker;
 use crate::{ConnectionId, Error, WorthNetServer};
 use mio::{
     net::{TcpListener, TcpStream},

@@ -10,5 +10,6 @@ mod suite {
     mod records;
     mod replica;
     mod transport;
+    mod voting_home;
     mod work;
 }

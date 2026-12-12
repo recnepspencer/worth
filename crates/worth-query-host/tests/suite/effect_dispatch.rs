@@ -368,6 +368,7 @@ fn effect_permissions_cannot_escape_the_provider_call() {
     let cases = trybuild::TestCases::new();
     cases.compile_fail("tests/suite/ui/effect_*.rs");
     cases.pass("tests/suite/ui/image_puller.rs");
+    cases.pass("tests/suite/ui/keyed_voter.rs");
 }
 
 #[test]

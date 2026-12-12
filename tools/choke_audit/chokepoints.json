@@ -5,7 +5,7 @@
       "id": "exec-worker-creation",
       "match": {"kind": "path", "paths": [["thread", "spawn"], ["thread", "scope"], ["thread", "Builder"]],
                 "crate_paths": ["rayon"]},
-      "allow": [{"crate": "worth-exec"}, {"file": "crates/worth-net/src/daemon/worker.rs", "fn": "Worker::new"}],
+      "allow": [{"crate": "worth-exec"}, {"file": "crates/worth-net/src/daemon/worker.rs", "fn": "launch_worker"}],
       "why": "starts or imports parallel work outside worth-exec; use Work so nested calls share the request's worker lease"
     },
     {
@@ -279,6 +279,12 @@
     }
   ],
   "seals": [
+    {"id": "leader-admission-token", "file": "crates/worth-relational/src/lifecycle/leader.rs", "item": "LeaderAdmission.token", "max": "private",
+     "why": "only the live Home admission can lend its Store generation"},
+    {"id": "quorum-receipt-point", "file": "crates/worth-store/src/cluster/replication.rs", "item": "QuorumCommitted.point", "max": "private",
+     "why": "only a matching current-term quorum mints a committed position"},
+    {"id": "dispatch-term", "file": "crates/worth-relational/src/home/driving/fence.rs", "item": "ProviderFence.term", "max": "private",
+     "why": "a provider fence is minted only on the leader-bound dispatch path"},
     {"id": "http-caller", "file": "crates/worth-http/src/server.rs", "item": "Caller.0", "max": "private",
      "why": "only a verified active caller can open a session"},
     {"id": "http-permit", "file": "crates/worth-http/src/server.rs", "item": "Permit.gate", "max": "private",

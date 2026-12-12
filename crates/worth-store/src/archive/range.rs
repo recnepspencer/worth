@@ -114,6 +114,7 @@ impl Interval {
     }
 }
 
+mod voter;
 impl BackupArchive {
     pub(super) fn successor(
         &self,
@@ -167,7 +168,9 @@ impl BackupArchive {
                 .ok_or_else(|| Error::ArchiveState.into());
         };
         let blobs = references(&pending.records)?;
-        Ok(self.finish_range(store, pending, blobs)?)
+        let enrollment = pending.a;
+        let next = self.finish_range(store, pending, blobs)?;
+        Ok(store.acknowledge(enrollment, next)?)
     }
 
     fn prepare<'a>(&self, store: &'a Store, limit: u64) -> Result<Option<Pending<'a>>, Error> {
@@ -230,7 +233,7 @@ impl BackupArchive {
             prefix,
             records,
             bundle,
-            _loan: cursor,
+            _loan: Some(cursor),
         }))
     }
 
@@ -239,7 +242,7 @@ impl BackupArchive {
         store: &Store,
         pending: Pending<'_>,
         blobs: BlobCharges,
-    ) -> Result<ArchiveStatus, Error> {
+    ) -> Result<RangeReceipt, Error> {
         let Pending {
             a,
             prev,
@@ -308,7 +311,7 @@ impl BackupArchive {
         parts
             .archive
             .publish_range(&range, base, prev, &inventory, &frame_bytes, retry)?;
-        store.acknowledge(a, next)
+        Ok(next)
     }
 
     fn publish_range(
@@ -342,5 +345,5 @@ struct Pending<'a> {
     prefix: Digest,
     records: Vec<RecoveredRecord>,
     bundle: LeWriter,
-    _loan: crate::DurableRange<'a>,
+    _loan: Option<crate::DurableRange<'a>>,
 }

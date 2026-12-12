@@ -122,6 +122,7 @@ impl<P> Session<P> {
 
     /// The branch this session reads and commits on.
     pub fn branch(&self) -> Result<BranchId, Error> {
+        self.core.rel.read_fence()?;
         Ok(self.standing.lock()?.branch())
     }
 
@@ -328,5 +329,11 @@ impl<P> Session<P> {
     /// delegated, and managing the groups it protects.
     pub fn governance(&self) -> DelegatedGovernance<'_, P> {
         DelegatedGovernance::new(self)
+    }
+}
+
+impl<P: worth_query_decl::WorthProgram> crate::VotingHome<P> {
+    pub fn session(&self, actor: crate::PrincipalId) -> Result<Session<P>, Error> {
+        self.leader()?.session(actor)
     }
 }

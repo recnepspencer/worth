@@ -31,6 +31,7 @@ pub(crate) struct BlobsInner {
     pub(crate) media: Arc<dyn Media>,
     pub(crate) epoch: u32,
     pub(crate) settings: BlobSettings,
+    pub(crate) clustered: bool,
     /// Fused by the first media failure; the store refuses from then on.
     health: Health,
     state: Mutex<BlobsState>,
@@ -161,6 +162,7 @@ impl BlobStore {
         epoch: u32,
         settings: BlobSettings,
         state: BlobsState,
+        clustered: bool,
     ) -> Self {
         Self {
             inner: Arc::new(BlobsInner {
@@ -169,6 +171,7 @@ impl BlobStore {
                 settings,
                 health,
                 state: Mutex::new(state),
+                clustered,
             }),
         }
     }

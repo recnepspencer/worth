@@ -1,6 +1,7 @@
 //! Import-only ownership. Never return Store, writable pages or a blob
 //! writer from this open, including during incomplete installation.
 mod transfer;
+mod voter;
 use crate::enrollment::replica::{ReplicaEnrollment, Role};
 use crate::manifest::{Manifest, MANIFEST_NAME};
 use crate::media::{read_all, sync_full, FusedMedia};
@@ -97,6 +98,7 @@ impl ReplicaStore {
             m.replica = Some(ReplicaEnrollment {
                 binding,
                 role: Role::InstallingReplica,
+                clustered: false,
                 base: ReplicaPoint::default(),
                 durable: ReplicaPoint::default(),
                 token: [0; 32],
@@ -117,11 +119,11 @@ impl ReplicaStore {
     fn restart(&mut self) -> Result<Vec<RecoveredRecord>, Error> {
         let m = &self.manifest;
         let media = self.media.as_ref();
-        let scan = scan(media, m)?;
+        let mut scan = scan(media, m)?;
         let stream = self.state.binding.stream(m.home);
         let mut point = self.state.base;
-        for r in &scan.records {
-            point = point.next(stream, r)?;
+        for r in &mut scan.records {
+            point = point.import(stream, r, self.state.clustered)?;
             if point.lsn == m.durable_through && point != self.state.durable {
                 return Err(Error::ArchiveDiverged);
             }
@@ -264,6 +266,7 @@ impl ReplicaStore {
             durable: point,
             token,
             role: Role::Replica,
+            clustered: base.receipt().voter_prefix.is_some(),
             ..self.state
         })?;
         self.pages.published(0)?;
@@ -300,8 +303,11 @@ impl ReplicaStore {
         if kind != 2 || self.state.role != Role::Replica {
             return Err(Error::ReplicaRole);
         }
-        let ext =
-            transfer::Extension::decode(input, self.state.binding.stream(self.manifest.home))?;
+        let ext = transfer::Extension::decode(
+            input,
+            self.state.binding.stream(self.manifest.home),
+            self.state.clustered,
+        )?;
         if ext.point.lsn <= self.state.durable.lsn {
             if self.known_point(ext.point.lsn)? == ext.point {
                 return Ok(None);
@@ -325,11 +331,11 @@ impl ReplicaStore {
         }
         let mut point = self.state.base;
         let stream = self.state.binding.stream(self.manifest.home);
-        for r in scan(self.media.as_ref(), &self.manifest)?.records {
+        for mut r in scan(self.media.as_ref(), &self.manifest)?.records {
             if point.lsn >= lsn {
                 break;
             }
-            point = point.next(stream, &r)?;
+            point = point.import(stream, &mut r, self.state.clustered)?;
         }
         if point.lsn != lsn {
             return Err(Error::OutsideCoverage);
