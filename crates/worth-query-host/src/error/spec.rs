@@ -43,7 +43,7 @@ impl Error {
             Self::Withheld { .. } => ErrorSpec::new("HOST_WITHHELD", Authz, FINAL, SAFE, 403, "Read the row through its view with PinnedSnapshot::view."),
             Self::GestureOpen(_) => ErrorSpec::new("HOST_GESTURE_OPEN", Conflict, FINAL, SAFE, 409, "Adopt or cancel the open gesture first."),
             Self::SpeculativeEffect { .. } => ErrorSpec::new("HOST_SPECULATIVE_EFFECT", Validation, FINAL, SAFE, 409, "Run the effectful action on a durable branch."),
-            Self::UndeclaredWrite { .. } => ErrorSpec::new("HOST_UNDECLARED_WRITE", Validation, FINAL, SAFE, 422, "Declare the written row in the action's `writes`."),
+            Self::UndeclaredWrite { .. } => ErrorSpec::new("HOST_UNDECLARED_WRITE", Validation, FINAL, SAFE, 422, "Declare the written field or row in the action's `writes`."),
             Self::SnapshotStale { .. } => ErrorSpec::new("HOST_SNAPSHOT_STALE", Stale, FINAL, SAFE, 409, "Pin the branch again: authority changed and the pinned commit left its branch."),
             Self::ProducerUnregistered { .. } => ErrorSpec::new("HOST_PRODUCER_UNREGISTERED", Internal, FINAL, SAFE, 500, "Register every required producer with HomeBuilder::produce before opening."),
             Self::IdempotencyUnknown { .. } => ErrorSpec::new("HOST_IDEMPOTENCY_UNKNOWN", Conflict, FINAL, SAFE, 409, "Reconcile the request out of band; its receipt retired with the retention watermark."),

@@ -46,7 +46,7 @@ mod time;
 mod view;
 mod walks;
 
-pub use commit::{CommitStage, DelegatedChange, StagedBlobId, Tx, MAIN};
+pub use commit::{CommitStage, DelegatedChange, FieldReader, FieldWrites, StagedBlobId, Tx, MAIN};
 pub use constraints::ForkGrantCeiling;
 pub use derived::DerivedReport;
 pub use effects::{

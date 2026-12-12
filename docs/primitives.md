@@ -74,7 +74,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Law reconciliation | `worth-relational/src/constraints/mod.rs::reconcile_by_law` | Re-runs every rule a movement can break before it lands. |
 | Host write door | `worth-query-host/src/home/mod.rs::Core::open_tx` | Every authenticated host transaction opens here. |
 | Entity splits | `worth-relational/src/naming/split.rs::Naming::split` | Retires or continues the parent, mints the children and records the posture. Typed splits prepare all births first and persist successors in name order. |
-| Declared actions | `worth-query-host/src/session/mod.rs::Session::act` | Typed, idempotent writes bounded by `Writes<E>`. |
+| Declared actions | `worth-query-host/src/session/mod.rs::Session::act` | Typed, idempotent writes bounded by `Writes<E>` and `WritesField<E, F>`. `write::action::confine` checks ordinary and staged writes against `ActionDecl::written()`. |
 | Blob attachment | `worth-relational/src/commit/blobs.rs::Tx::consume_blobs` | Checks the settled target and spends the principal's ticket in the row's own commit. |
 | Upload custody | `worth-relational/src/home/uploads.rs` | Owns non-rewinding deadlines, finish, abort and bounded expiry. |
 | Blob reachability | `worth-relational/src/home/blob_gc.rs::Reachability::trace` | Walks branch heads, redo tips, tags and home rows for `Home::with_checkpoint_inventory` and environment copies. GC extends the same visited set with snapshots, pending publications and the WAL suffix. |
@@ -202,6 +202,7 @@ Undo cannot restore the deleted records.
 | Host surface | Canonical owner | Lower owner it reaches |
 |---|---|---|
 | Writes | `worth-query-host/src/home/mod.rs::Core::open_tx` | `worth-relational` `Tx`, the commit fence and seal. |
+| Ordered field edits | `worth-query-host/src/write/ordered.rs::Draft::edit_ordered` | `Tx::edit_fields` gives `Work::speculate_ordered_waves` immutable draft prefixes. Only accepted field reads join the attempt. Serial `FieldWrites` reports the changed cells and rolls back with the host field log on failure. |
 | Uploads and reads | `worth-query-host/src/session/blobs.rs::SessionBlobs` | Relational `BlobUpload` and a store reader opened through a disclosed field. |
 | Attachments | `worth-query-host/src/write/rows.rs::Draft::attach_blob` | `Tx::bind_blob`, normal typed writes, then the commit seal and fence. |
 | Blob GC | `worth-query-host/src/home/storage.rs::HomeStorage::reclaim_within_budget` | Relational `Home::reclaim_blobs` supplies the roots to the store. |

@@ -87,7 +87,10 @@ pub use session::{
     SessionSecrets, SessionUndo, TagChange,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed};
-pub use write::{action_intent, Acted, Committed, Draft, Run, RunKey, SecretSlot, Transition};
+pub use write::{
+    action_intent, Acted, Committed, Draft, EditStage, EditView, Run, RunKey, SecretSlot,
+    Transition,
+};
 
 pub use worth_authz::{
     Ability, ApprovalDiscard, AuthChallengePolicy, AuthenticatedEvent, BranchOperation,

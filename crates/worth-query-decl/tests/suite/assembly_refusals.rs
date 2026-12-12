@@ -2,11 +2,11 @@
 //! the declaration at fault and the fix.
 
 use worth_query_decl::{
-    ActionDecl, BoundedString, CanonicalF64, CompareOp, EntityDecl, EntityRef, Error, Evaluation,
-    FieldDecl, GraphLaw, IndexDecl, IndexKind, MemoFootprint, OneOfDecl, OrderDecl, ParamDecl,
-    ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RelationDecl, RowScope, SecretField,
-    SortDirection, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer, WorthQuery,
-    WorthRecord, WorthRelation, WorthRow, WorthSchema,
+    ActionDecl, ActionWrite, BoundedString, CanonicalF64, CompareOp, EntityDecl, EntityRef, Error,
+    Evaluation, FieldDecl, GraphLaw, IndexDecl, IndexKind, MemoFootprint, OneOfDecl, OrderDecl,
+    ParamDecl, ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RelationDecl, RowScope,
+    SecretField, SortDirection, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer,
+    WorthQuery, WorthRecord, WorthRelation, WorthRow, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -295,10 +295,23 @@ fn assembly_refuses_a_prefix_of_anything_but_text() {
 }
 
 #[test]
+fn an_action_field_must_exist_in_the_assembled_row() {
+    const SHORT: EntityDecl = Task::ENTITY.fields(&[FieldDecl::of::<u32>("only")]);
+    const EDIT: ActionDecl =
+        ActionDecl::new("refuse.edit", 1).writes(&[ActionWrite::Field(Task::RANK.id())]);
+    const PARTS: ProgramParts = ProgramParts::new().entities(&[SHORT]).actions(&[EDIT]);
+    refused_as(
+        &PARTS,
+        "refuse.edit",
+        "writes undeclared field 2 of `refuse.task`",
+    );
+}
+
+#[test]
 fn assembly_refuses_action_references_and_one_of_group_names_it_cannot_resolve() {
     const DANGLING: ActionDecl = ActionDecl::new("refuse.dangling", 1)
         .fields(&[FieldDecl::of::<EntityRef<Pin>>("pin")])
-        .writes(&["refuse.task"]);
+        .writes(&[ActionWrite::Row("refuse.task")]);
     const ACTION: ProgramParts = ProgramParts::new().entities(TASKS).actions(&[DANGLING]);
     assert!(
         matches!(refusal(&ACTION), Error::Undeclared { by, missing, .. } if by == "refuse.dangling" && missing == "refuse.pin")

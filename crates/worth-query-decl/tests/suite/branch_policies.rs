@@ -158,13 +158,14 @@ fn a_manual_condition_that_is_not_boolean_is_refused() {
 
 #[test]
 fn action_quorums_and_bypasses_validate_every_custom_ability() {
-    use worth_query_decl::{custom_slot, ActionDecl, Error};
+    use worth_query_decl::{custom_slot, ActionDecl, ActionWrite, Error};
     const UNKNOWN: QuorumExpr = QuorumExpr::AtLeast {
         count: NonZeroU8::MIN,
         ability: Ability::Custom(custom_slot::<9>()),
         distinct_from_authors: false,
     };
-    const EDIT: ActionDecl = ActionDecl::new("shop.edit", 1).writes(&["shop.item"]);
+    const EDIT: ActionDecl =
+        ActionDecl::new("shop.edit", 1).writes(&[ActionWrite::Row("shop.item")]);
     const NESTED: ActionDecl = EDIT.quorum(QuorumExpr::Any(&[TWO, UNKNOWN]));
     const BYPASS: ActionDecl = EDIT.quorum(TWO).bypassable_by(custom_slot::<9>());
     for parts in [ITEMS.actions(&[NESTED]), ITEMS.actions(&[BYPASS])] {

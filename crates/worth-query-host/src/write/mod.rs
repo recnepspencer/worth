@@ -11,6 +11,7 @@ mod draft;
 mod effect;
 mod keyed;
 mod naming;
+mod ordered;
 mod outcome;
 mod preconditions;
 mod reads;
@@ -33,6 +34,7 @@ pub use action::action_intent;
 pub use draft::Draft;
 pub(crate) use effect::{action_id, schedulable};
 pub use keyed::RunKey;
+pub use ordered::{EditStage, EditView};
 pub use outcome::{Acted, Committed, Run};
 pub(crate) use secret::secret_binding;
 pub use secret::SecretSlot;
@@ -53,11 +55,7 @@ pub(crate) fn writer(actor: Reader) -> Reader {
 #[derive(Default)]
 pub(crate) struct WriteLog {
     created: BTreeSet<EntityId>,
-    /// Each formula field the attempt wrote: its writer knows its source,
-    /// whatever it may read of the row.
-    formulas: BTreeSet<(EntityId, usize)>,
-    /// The name of every row, record and relation the attempt wrote.
-    wrote: BTreeSet<&'static str>,
+    fields: FieldLog,
     /// How many home rows the attempt wrote, minting each new one apart.
     homes: usize,
     summary: Option<String>,
@@ -65,9 +63,21 @@ pub(crate) struct WriteLog {
     effects_admitted: bool,
 }
 
+/// The only action evidence that setting fields can add. A batch collects
+/// just its additions and hands them to the action after success.
+#[derive(Default)]
+struct FieldLog {
+    /// Each formula field the attempt wrote: its writer knows its source,
+    /// whatever it may read of the row.
+    formulas: BTreeSet<(EntityId, usize)>,
+    /// Actual layout and slot targeted, including no-ops. A structural
+    /// operation needs the whole row even when only one value changes.
+    wrote: BTreeSet<(&'static str, Option<usize>)>,
+}
+
 impl WriteLog {
     fn wrote(&mut self, name: &'static str) {
-        self.wrote.insert(name);
+        self.fields.wrote.insert((name, None));
     }
 }
 

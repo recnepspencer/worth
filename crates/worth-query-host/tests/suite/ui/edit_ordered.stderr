@@ -1,0 +1,39 @@
+error[E0599]: no method named `set` found for mutable reference `&mut EditView<'_, Records, Change>` in the current scope
+  --> tests/suite/ui/edit_ordered.rs:32:18
+   |
+32 |     let _ = view.set(row, Row::RANK, 1);
+   |                  ^^^ method not found in `&mut EditView<'_, Records, Change>`
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/edit_ordered.rs:33:28
+   |
+33 |     let _ = stage.set(row, Row::TOTAL, 1);
+   |                   ---      ^^^^^^^^^^ expected `0`, found `1`
+   |                   |
+   |                   arguments to this method are incorrect
+   |
+   = note: expected struct `FieldRef<Row, {integer}, 0>`
+              found struct `FieldRef<Row, i64, 1>`
+note: method defined here
+  --> src/write/ordered.rs
+   |
+   |     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+   |            ^^^
+
+error[E0599]: no method named `insert` found for mutable reference `&mut EditStage<'_, Records, Change>` in the current scope
+  --> tests/suite/ui/edit_ordered.rs:34:19
+   |
+34 |     let _ = stage.insert(Row { rank: 1, total: 0 });
+   |                   ^^^^^^
+   |
+help: there is a method `set` with a similar name, but with different arguments
+  --> src/write/ordered.rs
+   |
+   | /     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+   | |         &mut self,
+   | |         id: EntityRef<E>,
+   | |         field: FieldRef<E, T, I>,
+...  |
+   | |         P: Declares<E>,
+   | |         A: WritesField<E, I>,
+   | |_____________________________^

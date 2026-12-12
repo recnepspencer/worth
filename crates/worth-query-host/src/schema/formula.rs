@@ -230,12 +230,17 @@ pub(crate) enum Written {
 }
 
 impl Written {
-    pub(crate) fn contains(self, field: usize) -> bool {
+    /// The addressed slot, or none for a structural operation (including
+    /// a move, which supplies no field values).
+    pub(crate) fn slot(self) -> Option<usize> {
         match self {
-            Self::None => false,
-            Self::One(named) | Self::Attachment(named, _) => named == field,
-            Self::All => true,
+            Self::One(index) | Self::Attachment(index, _) => Some(index),
+            Self::All | Self::None => None,
         }
+    }
+
+    pub(crate) fn contains(self, field: usize) -> bool {
+        matches!(self, Self::All) || self.slot() == Some(field)
     }
 }
 

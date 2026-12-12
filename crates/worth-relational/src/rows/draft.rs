@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 
 use worth_id::Stamp;
 
@@ -17,6 +18,8 @@ use crate::Error;
 /// What a draft depended on.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ReadSet {
+    /// Disclosure can change with time even if no row stamp moves.
+    pub(crate) disclosure: bool,
     points: BTreeMap<RowKey, Option<Stamp>>,
     ranges: BTreeMap<(RowKey, RowKey), RangeStamp>,
 }
@@ -37,6 +40,10 @@ pub(crate) enum ReadCheck {
 impl ReadSet {
     pub(crate) fn is_empty(&self) -> bool {
         self.points.is_empty() && self.ranges.is_empty()
+    }
+
+    pub(crate) fn observes(&self, key: &RowKey) -> bool {
+        self.points.contains_key(key) || self.ranges.keys().any(|(a, b)| a <= key && key <= b)
     }
 
     /// Every dependency paired with what `current` holds now.
@@ -62,16 +69,38 @@ impl ReadSet {
 
 #[derive(Clone)]
 pub(crate) struct Draft {
-    candidate: RowCandidate,
+    candidate: Arc<RowCandidate>,
     reads: ReadSet,
 }
 
 impl Draft {
     pub(crate) fn new(base: RowSpace) -> Self {
         Self {
-            candidate: RowCandidate::new(base),
+            candidate: Arc::new(RowCandidate::new(base)),
             reads: ReadSet::default(),
         }
+    }
+
+    /// Share the immutable root and pending edits, with independent evidence.
+    pub(crate) fn fork(&self) -> Self {
+        Self {
+            candidate: self.candidate.clone(),
+            reads: ReadSet::default(),
+        }
+    }
+
+    pub(crate) fn adopt(&mut self, observed: ReadSet) {
+        self.reads.disclosure |= observed.disclosure;
+        self.reads.points.extend(observed.points);
+        self.reads.ranges.extend(observed.ranges);
+    }
+
+    pub(crate) fn into_reads(self) -> ReadSet {
+        self.reads
+    }
+
+    pub(crate) fn restore(&mut self, saved: Self) {
+        self.candidate = saved.candidate;
     }
 
     /// Roll back only pending writes on refusal. The caller can act on
@@ -80,9 +109,9 @@ impl Draft {
         &mut self,
         write: impl FnOnce(&mut Self) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let saved = self.candidate.clone();
+        let saved = self.fork();
         if let Err(error) = write(self) {
-            self.candidate = saved;
+            self.restore(saved);
             return Err(error);
         }
         Ok(())
@@ -116,13 +145,13 @@ impl Draft {
     /// so two commits writing one row never both land on a stale base.
     pub(crate) fn put(&mut self, key: RowKey, cell: Cell) -> Result<(), Error> {
         self.note_point(&key)?;
-        self.candidate.put(key, cell);
+        Arc::make_mut(&mut self.candidate).put(key, cell);
         Ok(())
     }
 
     pub(crate) fn delete(&mut self, key: RowKey) -> Result<(), Error> {
         self.note_point(&key)?;
-        self.candidate.delete(key);
+        Arc::make_mut(&mut self.candidate).delete(key);
         Ok(())
     }
 
@@ -130,7 +159,7 @@ impl Draft {
     /// unchanged ([`RowCandidate::restamp`]).
     pub(crate) fn restamp(&mut self, key: RowKey, cell: Cell) -> Result<(), Error> {
         self.note_point(&key)?;
-        self.candidate.restamp(key, cell);
+        Arc::make_mut(&mut self.candidate).restamp(key, cell);
         Ok(())
     }
 
@@ -151,7 +180,11 @@ impl Draft {
 
     /// Makes every later write take `phase` of the commit.
     pub(crate) fn enter_phase(&mut self, phase: Phase) {
-        self.candidate.enter_phase(phase);
+        Arc::make_mut(&mut self.candidate).enter_phase(phase);
+    }
+
+    pub(crate) fn note_disclosure(&mut self) {
+        self.reads.disclosure = true;
     }
 
     pub(crate) fn reads(&self) -> &ReadSet {

@@ -315,6 +315,10 @@ const TO_PROJECT: FollowPath<Task, Project> =
   else. `writes(Account::LABEL, Account::NOTE)` declares single fields
   instead: the action may `set`, `clear` or `add` exactly those
   (`WritesField<E, F>`), and a write of any other field does not compile.
+  `ActionDecl::written()` records each `ActionWrite::Row` or
+  `ActionWrite::Field` separately. The host checks ordinary and ordered
+  writes against that declaration even for handwritten trait implementations.
+  Only a whole-row declaration allows insertion, replacement or deletion.
 - A rule's `Violation::new(..).witness(Account::CREDIT_LIMIT)` names the
   fields that witness it, and the refusal reports them.
 - `effect = external` allows `draft.send_effect`.
@@ -568,8 +572,35 @@ in the same action when their relation requires a shared scope. A grant,
 relation or uniqueness failure leaves the branch unchanged.
 
 **Concurrency.** Concurrent writers on one branch are rebased by the spine.
-A closure runs again only when another commit moved a row it read, or the
-scope of an invariant it touched.
+An action can retry when a competing commit changes a row it read or the
+scope of an invariant it touched. A grant window opening or closing before
+seal can also invalidate the disclosure of an input field.
+
+**Ordered field edits.** Inside one `act` or `try_act`, pass authored inputs
+in order. For example, this action sets each account's label from another
+account, including a label assigned earlier in the same batch.
+
+```rust
+draft.edit_ordered(
+    &copies,
+    |view, &(from, to)| {
+        let label = view.field(from, Account::LABEL)?.ok_or(Error::NotFound(from.id()))?;
+        Ok((to, label))
+    },
+    |stage, (to, label)| stage.set(to, Account::LABEL, label),
+)?;
+```
+
+The home worker policy bounds the batch. Ordinary actions supply no caller
+budget or cancellation token. Use `view.work()` for nested calculations. Evaluations must be deterministic and may repeat. Read only
+through `view.field`, which sees the attempt's own writes with its opening
+authority. The serial stage exposes only `set` on fields the action declares.
+Keep both callbacks free of external effects. Earlier changes invalidate
+speculative answers that read those fields, including a missing value or
+a refusal. A failure rolls back the entire batch. If the action handles it,
+the reads that led to that result still fence publication. The enclosing
+action commits once and may itself retry. Graph and index queries, creation,
+attachments and effects are outside the batch.
 
 **Ordered computation.** For a private candidate that you can clone in
 isolation, `Work::speculate_ordered_waves` evaluates proposals on a shared
@@ -1183,11 +1214,12 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   it began with, and writes in the same draft: a recurring task copies its
   template rows. The query refuses a definer that may not enter the
   branch. The query's whole table, and every grant deciding who sees its
-  rows, joins the attempt's read set: when a commit changes either before
-  the firing lands, `tick_schedules` returns that `Conflict` and leaves
-  the occurrence due, so the next tick fires it again on the new head.
-  Any action's draft can query the same way; `Session::act` runs such an
-  attempt again by itself.
+  rows, joins the attempt's read set. A competing commit that changes
+  either can invalidate the firing. A handler that reads a field can also
+  cross a grant boundary before sealing, including expiry without a new
+  commit. In that case the host reports a `ReadSetChanged` conflict.
+  On conflict, `tick_schedules` leaves the occurrence due so the next tick
+  can retry with current authority. A fresh `Session::act` retries internally.
 
 ## 10. Inspect and certify
 
