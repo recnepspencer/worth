@@ -203,7 +203,12 @@ impl Home {
         let pass = admit::<UndoOp>(&self.shared.admission)?;
         self.moved(&pass, &[branch], |root| {
             let (undone, to) = undo_span(root, branch)?;
-            self.rewind_admits(root, (branch, by), (&undone, to))?;
+            self.rewind_admits(
+                root,
+                (branch, by),
+                super::rewind::Direction::Undo,
+                (&undone, to),
+            )?;
             let home = cancel_effects(branch, root, &undone)?;
             Ok(RootDelta::Move {
                 branch,
@@ -241,7 +246,12 @@ impl Home {
             };
             let redone = chain.get(..span).ok_or(Error::NothingToRedo)?;
             let last = redone.last().ok_or(Error::NothingToRedo)?;
-            self.rewind_admits(root, (branch, by), (redone, last.id))?;
+            self.rewind_admits(
+                root,
+                (branch, by),
+                super::rewind::Direction::Redo,
+                (redone, last.id),
+            )?;
             let mut home = Vec::new();
             for effect in redone.iter().flat_map(|commit| commit.effects.iter()) {
                 if let Some(row) = root.home_rows.get(&effect_key(*effect))? {

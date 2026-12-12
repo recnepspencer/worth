@@ -11,7 +11,6 @@ use worth_id::{BranchId, EntityId};
 use worth_merge::MergePlanDigest;
 use worth_value::Timestamp;
 
-use super::merge_gate::touched_rows;
 use super::merge_inputs::merge_inputs;
 use super::receipt::Receipt;
 use super::Home;
@@ -46,7 +45,7 @@ impl Home {
             }
             let inputs = merge_inputs(root, (into, from), &bases)?;
             let head = &root.commit(into)?.snapshot.rows;
-            let touched = touched_rows(&inputs.source_keys, [head, &inputs.source])?;
+            let touched = inputs.touched(&self.shared.schema, &inputs.source_keys, head, None)?;
             let facts = Facts::new(&root.home_rows, head);
             let at_source = facts.with_branch(&inputs.source);
             let admitted = authorization.authorize_approval(

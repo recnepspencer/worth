@@ -6,10 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::{
-    Ability, Audience, Authorizer, BranchAuthorization, BranchOperation, BranchProtection,
-    MergeRequest, RowRef,
-};
+use worth_authz::{Audience, BranchAuthorization, BranchOperation, BranchProtection, MergeRequest};
 use worth_id::BranchId;
 
 use super::merge_policy::{triggered, MergeAdmitted, MergeEvidence};
@@ -18,7 +15,7 @@ use super::Home;
 use crate::commit::{with_bypass, DbRoot, Tx};
 use crate::constraints::{require_gates, Facts};
 use crate::git::{BranchRef, Sharing};
-use crate::rows::{directory_key, ClusterSpec, DirectoryRow, RowKey, RowRead, RowSpace};
+use crate::rows::{RowKey, RowRead, RowSpace};
 use crate::schema::GateLanding;
 use crate::Error;
 
@@ -46,79 +43,10 @@ impl MergeGovernance {
     }
 }
 
-/// The rows `keys` touch: every entity a key belongs to — both endpoints
-/// of an edge, rights-bearing edges included — at its partition on each of
-/// `sides` where it exists there, so moving an entity across partitions
-/// touches both.
-pub(super) fn touched_rows<const N: usize>(
-    keys: &BTreeSet<RowKey>,
-    sides: [&RowSpace; N],
-) -> Result<Vec<RowRef>, Error> {
-    Ok(touches(keys, sides)?.0)
-}
-
-/// Naming changes also need read on the target, just as a direct split
-/// does. Include last placements, even when a directory is already gone.
-pub(super) fn touches<const N: usize>(
-    keys: &BTreeSet<RowKey>,
-    sides: [&RowSpace; N],
-) -> Result<(Vec<RowRef>, BTreeSet<RowRef>), Error> {
-    let mut touched = BTreeSet::new();
-    let mut holders = BTreeSet::new();
-    for key in keys {
-        if crate::naming::is_lineage_row(key) {
-            for side in sides {
-                if let Some(row) = side.get(key)? {
-                    holders.extend(crate::naming::Record::decode(row.cell())?.holder_rows());
-                }
-            }
-            continue;
-        }
-        for entity in ClusterSpec::of(key)?
-            .endpoints
-            .of(key)
-            .into_iter()
-            .flatten()
-        {
-            for side in sides {
-                if let Some(row) = side.get(&directory_key(entity))? {
-                    touched.insert(RowRef::new(entity, DirectoryRow::decode(row.cell())?.scope));
-                }
-            }
-        }
-    }
-    touched.extend(&holders);
-    Ok((touched.into_iter().collect(), holders))
-}
+mod touches;
+pub(super) use touches::{touched_rows, Changes, Writes};
 
 impl Home {
-    fn read_holders(
-        &self,
-        facts: &dyn worth_authz::FactReader,
-        audience: Audience,
-        holders: &BTreeSet<RowRef>,
-    ) -> Result<(), Error> {
-        if holders.is_empty() {
-            return Ok(());
-        }
-        let access = Authorizer::new(facts, self.shared.schema.policy()).access(audience)?;
-        let mut unreachable = 0;
-        for &row in holders {
-            if !access.check(Ability::Read, row)?.is_allowed() {
-                unreachable += 1;
-            }
-        }
-        if unreachable > 0 {
-            return Err(worth_authz::Error::RowsOutOfReach {
-                ability: Ability::Read,
-                branch: audience.branch(),
-                unreachable,
-            }
-            .into());
-        }
-        Ok(())
-    }
-
     /// Admits a merge into `target` through the merge gate, reading grants,
     /// relations, both branches' protection and the recorded approvals of
     /// the plan through `facts`, and the source's own relations and fields
@@ -169,17 +97,17 @@ impl Home {
                 ))
             }
         };
-        let (touched, mut holders) = touches(keys, [rows.0, rows.1])?;
-        // Source admission alone does not disclose the target balance.
-        // Include old and incoming placements even on a ref-only landing.
-        holders.extend(
-            touched
-                .iter()
-                .filter(|row| schema.protects_group(row.entity().table()))
-                .copied(),
-        );
+        let direct;
+        let writes = if let Some(evidence) = evidence {
+            &evidence.writes
+        } else {
+            let sides = [rows.0, rows.1];
+            let judged = Changes::between(sides).authority_keys(schema, keys)?;
+            direct = Writes::merging(schema, &judged, sides)?;
+            &direct
+        };
+        let touched = writes.touched();
         let audience = Audience::new(actor, target.id, self.now()?);
-        self.read_holders(facts, audience, &holders)?;
         let rules = match (policy, evidence) {
             (Some(policy), Some(_)) => triggered(policy, keys, &touched, [rows.0, rows.1])?,
             _ => Vec::new(),
@@ -193,6 +121,7 @@ impl Home {
         };
         let resolving = evidence.map_or(&[][..], |evidence| &evidence.resolving[..]);
         let mut request = MergeRequest::new(audience, source.id, &touched)
+            .target_rights(&writes.required)
             .protected_by(protection)
             .source_protected_by(source_protection)
             .source_facts(at_source)
@@ -236,18 +165,18 @@ impl Home {
     /// Admits telling `actor` a merge into `target` has conflicts: an
     /// actorless merge only into an ungoverned branch, and an actor only
     /// when it may merge every row `keys` touch — enter and read at the
-    /// source, merge on the target and write there — so a conflict on a
+    /// source, merge and the required row rights on the target — so a conflict on a
     /// row it may not read is refused as that, never counted (S8).
     pub(super) fn admit_before_conflicts(
         &self,
         tx: &mut Tx,
         (target, source): (&BranchRef, &BranchRef),
-        source_rows: &RowSpace,
+        inputs: &super::merge_inputs::MergeInputs,
         keys: &BTreeSet<RowKey>,
         actor: Option<worth_id::EntityId>,
     ) -> Result<(), Error> {
-        let head = tx.rows.base().clone();
-        let (touched, holders) = touches(keys, [&head, source_rows])?;
+        let writes = Writes::landing(tx, inputs, keys)?;
+        let touched = writes.touched();
         let now = self.now()?;
         let policy = self.shared.schema.policy().clone();
         tx.with_facts(|facts| {
@@ -269,10 +198,10 @@ impl Home {
                 true => BranchProtection::open().forbid_merge_into(),
                 false => BranchProtection::open(),
             };
-            let at_source = facts.with_branch(source_rows);
+            let at_source = facts.with_branch(&inputs.source);
             let audience = Audience::new(actor, target.id, now);
-            self.read_holders(facts, audience, &holders)?;
             let request = MergeRequest::new(audience, source.id, &touched)
+                .target_rights(&writes.required)
                 .protected_by(merging)
                 .source_protected_by(source_protection)
                 .source_facts(&at_source);

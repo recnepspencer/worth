@@ -9,27 +9,34 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_authz::{Ability, Audience, BranchAuthorization, RowRef, WriteRequest};
+use worth_authz::{Ability, Audience, BranchAuthorization, WriteRequest};
 use worth_id::{BranchId, CommitId, EntityId};
 
-use super::merge_gate::touches;
+use super::merge_gate::{Changes, Writes};
 use super::Home;
 use crate::commit::DbRoot;
 use crate::constraints::{require_gates, Facts};
 use crate::git::{only_holder_scopes, CommitNode};
 use crate::naming::is_lineage_row;
-use crate::schema::{GateLanding, RefMove};
+use crate::schema::{GateLanding, RefMove, Schema};
 use crate::Error;
+
+#[derive(Clone, Copy)]
+pub(super) enum Direction {
+    Undo,
+    Redo,
+}
 
 /// Judge each step of a group against its own parent. A move writes both
 /// placements, even an intermediate one. Only an actual naming change
 /// also touches the prior and new holders.
 fn rewind_touches(
+    schema: &Schema,
     root: &DbRoot,
     passed: &[Arc<CommitNode>],
-) -> Result<(Vec<RowRef>, BTreeSet<RowRef>), Error> {
-    let mut rows = BTreeSet::new();
-    let mut holders = BTreeSet::new();
+    direction: Direction,
+) -> Result<Writes, Error> {
+    let mut writes = Writes::default();
     for node in passed {
         let Some(&parent) = node.parents.first() else {
             return Err(Error::Corrupt("rewind parent"));
@@ -47,11 +54,15 @@ fn rewind_touches(
             }
             keys.insert(write.key);
         }
-        let (touched, named) = touches(&keys, [before, after])?;
-        rows.extend(touched);
-        holders.extend(named);
+        // Undo of a delete reattaches links and requires both endpoints.
+        let sides = match direction {
+            Direction::Undo => [after, before],
+            Direction::Redo => [before, after],
+        };
+        let judged = Changes::between(sides).authority_keys(schema, &keys)?;
+        writes.include(schema, &judged, sides)?;
     }
-    Ok((rows.into_iter().collect(), holders))
+    Ok(writes)
 }
 
 impl Home {
@@ -61,6 +72,7 @@ impl Home {
         &self,
         root: &DbRoot,
         (branch, by): (BranchId, Option<EntityId>),
+        direction: Direction,
         (passed, to): (&[Arc<CommitNode>], CommitId),
     ) -> Result<(), Error> {
         let reference = root.reference(branch)?;
@@ -71,16 +83,24 @@ impl Home {
         let admitted = match by {
             None => Ok(()),
             Some(actor) => {
-                let (rows, holders) = rewind_touches(root, passed)?;
-                let reads: Vec<_> = holders
-                    .into_iter()
-                    .map(|row| (row, Ability::Read))
-                    .collect();
+                let writes = rewind_touches(&self.shared.schema, root, passed, direction)?;
+                let mut rows = Vec::new();
+                let mut linked = BTreeSet::new();
+                for (row, rights) in writes.required {
+                    let other = rights.without(worth_authz::Rights::NONE.with(Ability::Write));
+                    if rights.contains(Ability::Write) {
+                        rows.push(row);
+                    }
+                    if !other.is_empty() {
+                        linked.extend(other.iter().map(|ability| (row, ability)));
+                    }
+                }
+                let linked = Vec::from_iter(linked);
                 let audience = Audience::new(actor, branch, self.now()?);
                 BranchAuthorization::all_from(self.shared.schema.policy().clone())
                     .authorize_write(
                         &facts,
-                        &WriteRequest::new(audience, protection, &rows).linking(&reads),
+                        &WriteRequest::new(audience, protection, &rows).linking(&linked),
                     )
                     .map(|_| ())
             }

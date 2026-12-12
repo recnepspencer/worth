@@ -327,16 +327,29 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   only for a holder of it on its subject row. Admission decides it before
   a keyed run replays its receipt, and the commit decides it again
   through its tracked facts, so a revocation landing mid-attempt refuses
-  with nothing written. No schedule fires it (nor a `fresh_auth` action):
-  a firing has no subject or proof to decide.
-- **Linking without write.** Relating an edge of a relation declared
-  `target_ability = <Ability>` needs write on the source and that ability,
-  not write, on the target, judged per row by the spine's one write
-  authorization; the host still requires the target in sight. A half only
-  the erase of a deleted endpoint removed is that endpoint's cleanup, so
-  `on_delete = detach` never reaches sources the deleter cannot see; an
-  edge the action unrelates itself still needs write on its source. A
-  policy may not inherit grants through such a relation.
+  with nothing written. A fresh-auth challenge checks this same ability,
+  defaulting to `Write` only for actions without `requires`. A schedule
+  supplies neither a subject nor a proof, so it cannot fire either kind
+  of protected action.
+- **Linking without write.** For a relation with `target_ability = <Ability>`,
+  adding or removing a link needs `Write` on the source and the declared
+  ability plus `Read` on the existing target. Merges, replay, gesture
+  adoption and undo/redo preserve those requirements. Editing a target
+  field in the same change still needs `Write`. Deleting a target with
+  `on_delete = detach` cleans up even unreadable sources. An explicit
+  unlink still needs source write access. Branch movements apply the same
+  cleanup rule in the direction of travel. Undoing a deletion restores links
+  and requires permission on both ends, so a hidden endpoint can block undo.
+  Policies cannot inherit grants through such a relation.
+- **Approvals for automatic detach.** Deleting a shared target can detach
+  hidden links. This cleanup triggers neither `TouchedScope` nor
+  `TouchedEntity` (`ApprovalTouch::Table`) on the surviving orders, even when another branch has
+  already removed the links. Govern the deletion on the target's own scope
+  or table. Aspect rules cover application fields and set members only.
+  A relation kind sharing an aspect's number cannot trigger its rule.
+- **Persisted grants.** Both declarations use the existing 12 built-in
+  abilities and 64 custom slots. Unknown mask bits make an allow or deny
+  corrupt. Dropping even one deny bit could otherwise grant access.
 - **Placed principals.** A program's one principal entity
   (`#[worth(entity = "..", principal)]`) is the table principals are
   minted in: `Draft::place_principal` places a registered principal on a

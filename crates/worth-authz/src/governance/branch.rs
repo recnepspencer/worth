@@ -40,16 +40,7 @@ impl BranchAuthorization {
         (request.protection).require(BranchOperation::DirectWrite, branch)?;
         require_on_branch(&actor, Ability::Commit, branch)?;
         require_on_rows(&actor, Ability::Write, request.rows)?;
-        let mut abilities: Vec<Ability> = request.linked.iter().map(|&(_, a)| a).collect();
-        abilities.sort_unstable();
-        abilities.dedup();
-        for ability in abilities {
-            let rows: Vec<RowRef> = (request.linked.iter())
-                .filter(|&&(_, needed)| needed == ability)
-                .map(|&(row, _)| row)
-                .collect();
-            require_on_rows(&actor, ability, &rows)?;
-        }
+        require_writes(&actor, request.linked.iter().copied())?;
         Ok(WriteAdmission {
             actor: request.actor.principal(),
             branch,
@@ -140,6 +131,28 @@ impl BranchAuthorization {
         }
         Ok(access)
     }
+}
+
+/// Ordinary writes and relation targets are independent requirements:
+/// editing a linked row in the same change must satisfy both.
+pub(super) fn require_writes(
+    access: &Access<'_>,
+    rows: impl Iterator<Item = (RowRef, Ability)>,
+) -> Result<(), Error> {
+    let mut denied = std::collections::BTreeMap::new();
+    for (row, ability) in rows {
+        if !access.allows(row, Rights::NONE.with(ability))? {
+            *denied.entry(ability).or_insert(0) += 1;
+        }
+    }
+    if let Some((ability, unreachable)) = denied.into_iter().next() {
+        return Err(Error::RowsOutOfReach {
+            ability,
+            branch: access.audience().branch(),
+            unreachable,
+        });
+    }
+    Ok(())
 }
 
 /// Refuses unless `access` holds `ability` on every one of `rows`, counting

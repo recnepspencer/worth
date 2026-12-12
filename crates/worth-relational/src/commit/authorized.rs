@@ -12,13 +12,10 @@ use std::collections::BTreeSet;
 
 use worth_authz::{Ability, Audience, BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::Work;
-use worth_id::EntityId;
 use worth_store::BlobStore;
-use worth_value::DeleteRule;
 
 use super::settle::{settle_derived, Settlement};
 use super::tx::Tx;
-use super::tx_graph::EdgeOrigin;
 use crate::constraints::{check_referential_integrity, Facts};
 use crate::naming::{NameHolder, Record};
 use crate::rows::{
@@ -126,6 +123,9 @@ pub(super) fn authorize<'t>(
     // would, or its silent success would confirm a guessed value.
     let (mut written, mut linked) = (BTreeSet::new(), BTreeSet::new());
     for key in tx.rows.written() {
+        if tx.cleanup_only(&key)? {
+            continue;
+        }
         if crate::naming::is_lineage_row(&key) {
             // A scope refresh follows the directory write checked below.
             // It edits neither the name nor a relation's other endpoint.
@@ -134,22 +134,24 @@ pub(super) fn authorize<'t>(
             }
             continue;
         }
-        let needed = row_needs(tx, &key)?;
-        let Some(needed) = needed else {
-            continue;
-        };
+        let needed = row_needs(tx, &key);
         let entity = key.entity();
         let key = directory_key(entity);
         // An entity moved across partitions needs the write right in the
         // one it leaves and the one it enters.
-        let committed = tx.rows.base().get(&key)?.map(|row| row.cell().clone());
-        for found in [committed, tx.rows.peek(&key)?].into_iter().flatten() {
-            let row = RowRef::new(entity, DirectoryRow::decode(&found)?.scope);
-            if needed == Ability::Write {
-                written.insert(row);
-            } else {
-                linked.insert((row, needed));
+        let committed = tx.rows.base().placement(entity)?;
+        if let Some(at) = committed {
+            let row = RowRef::new(entity, at.scope);
+            needed.record(row, &mut written, &mut linked);
+            // A replay or adoption has no host Draft::relate call. Recheck
+            // visibility on the committed target under the same fence.
+            if matches!(needed, Need::Link(_)) {
+                linked.insert((row, Ability::Read));
             }
+        }
+        if let Some(found) = tx.rows.peek(&key)? {
+            let row = RowRef::new(entity, DirectoryRow::decode(&found)?.scope);
+            needed.record(row, &mut written, &mut linked);
         }
     }
     let rows: Vec<RowRef> = written.into_iter().collect();
@@ -176,22 +178,45 @@ pub(super) fn admit_writes(
     })??)
 }
 
-fn row_needs(tx: &mut Tx, key: &RowKey) -> Result<Option<Ability>, Error> {
-    Ok(match Edge::from_row(key) {
-        Some(edge) => edge_needs(tx, key, edge)?,
-        // An edge name is indexed on its source. Dropping that
-        // index with a detached edge is the same cleanup.
-        None if key.cluster() == SystemCluster::EdgeNames.id() => {
-            let edge = Edge {
-                kind: key.aspect().get(),
-                from: key.entity(),
-                to: key.item(),
-            };
-            let [forward, _] = edge.keys();
-            edge_needs(tx, &forward, edge)?
+#[derive(Clone, Copy)]
+enum Need {
+    Write,
+    Link(Ability),
+}
+
+impl Need {
+    fn record(
+        self,
+        row: RowRef,
+        written: &mut BTreeSet<RowRef>,
+        linked: &mut BTreeSet<(RowRef, Ability)>,
+    ) {
+        match self {
+            Self::Write | Self::Link(Ability::Write) => {
+                written.insert(row);
+            }
+            Self::Link(ability) => {
+                linked.insert((row, ability));
+            }
         }
-        None => Some(Ability::Write),
-    })
+    }
+}
+
+fn row_needs(tx: &Tx, key: &RowKey) -> Need {
+    if key.cluster() == SystemCluster::RelationIn.id()
+        && let Some(edge) = Edge::from_row(key)
+    {
+        return target_need(tx, edge.kind);
+    }
+    Need::Write
+}
+
+fn target_need(tx: &Tx, kind: u32) -> Need {
+    tx.schema
+        .relation(kind)
+        .ok()
+        .and_then(|decl| decl.target_ability)
+        .map_or(Need::Write, Need::Link)
 }
 
 /// A name is keyed by its digest. Check both holders, including the
@@ -208,21 +233,11 @@ fn authorize_holders(
     {
         let record = Record::decode(&cell)?;
         for (position, row) in record.holder_rows().enumerate() {
-            let mut needed = Ability::Write;
-            if let NameHolder::Relation(holder) = record.state.holder() {
-                let edge = Edge::from(holder);
-                let [forward, reverse] = edge.keys();
-                let half = if position == 0 { forward } else { reverse };
-                let Some(ability) = edge_needs(tx, &half, edge)? else {
-                    continue;
-                };
-                needed = ability;
-            }
-            if needed == Ability::Write {
-                written.insert(row);
-            } else {
-                linked.insert((row, needed));
-            }
+            let needed = match record.state.holder() {
+                NameHolder::Relation(holder) if position == 1 => target_need(tx, holder.relation()),
+                NameHolder::Relation(_) | NameHolder::Entity(_) | NameHolder::Group => Need::Write,
+            };
+            needed.record(row, written, linked);
             if tx
                 .rows
                 .get_committed(&directory_key(row.entity()))?
@@ -233,44 +248,6 @@ fn authorize_holders(
         }
     }
     Ok(())
-}
-
-/// What a written half of `edge` needs on the row it is keyed by: write,
-/// unless its relation names a target ability. Then the source half needs
-/// write and the target half that ability. A half only the erase of a
-/// deleted endpoint removed, never one the action related, unrelated
-/// or named itself, needs nothing of its own: the endpoint's own rows are admitted
-/// as its delete, so detaching a deleted target never reaches sources the
-/// deleter cannot see. Only a detaching target's delete, or a source's
-/// that its relation does not own, removes such a half.
-fn edge_needs(tx: &mut Tx, key: &RowKey, edge: Edge) -> Result<Option<Ability>, Error> {
-    let Some(decl) = tx.schema.relation(edge.kind).ok() else {
-        return Ok(Some(Ability::Write));
-    };
-    let (target_ability, detaches, owned) = (
-        decl.target_ability,
-        decl.on_delete == DeleteRule::Detach,
-        decl.owned,
-    );
-    let Some(ability) = target_ability else {
-        return Ok(Some(Ability::Write));
-    };
-    if tx.edges.get(key) == Some(&EdgeOrigin::Cleanup)
-        && tx.rows.peek(key)?.is_none()
-        && ((detaches && deleted(tx, edge.to)?) || (!owned && deleted(tx, edge.from)?))
-    {
-        return Ok(None);
-    }
-    Ok(Some(match Edge::from_out_row(key) {
-        Some(_) => Ability::Write,
-        None => ability,
-    }))
-}
-
-/// Whether the draft deletes committed entity `entity`.
-fn deleted(tx: &mut Tx, entity: EntityId) -> Result<bool, Error> {
-    let key = directory_key(entity);
-    Ok(tx.rows.base().get(&key)?.is_some() && tx.rows.peek(&key)?.is_none())
 }
 
 fn logged(changes: &[crate::rows::RowChange]) -> Vec<LoggedWrite> {

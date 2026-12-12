@@ -55,6 +55,23 @@ fn refused(builder: SchemaBuilder) -> bool {
 }
 
 #[test]
+fn target_ability_cannot_relax_a_disclosure_via_symmetric_or_cascade_edge() {
+    let [cardinality, partition, _] = lawful();
+    let owner = via(&[cardinality, partition]);
+    assert!(with_via(owner.clone(), inherited()).build().is_ok());
+    assert!(refused(with_via(
+        owner.target_ability(Ability::Read),
+        inherited()
+    )));
+
+    let link = RelationDecl::new(LOOSE_LINK, LOOSE, LOOSE).target_ability(Ability::Read);
+    assert!(tables().relation(link.clone()).build().is_ok());
+    for law in [GraphLaw::Symmetric, GraphLaw::OnDelete(DeleteRule::Cascade)] {
+        assert!(refused(tables().relation(link.clone().law(law))));
+    }
+}
+
+#[test]
 fn a_via_the_policy_does_not_inherit_through_or_the_laws_do_not_hold_together_is_refused() {
     assert!(
         !refused(with_via(via(&lawful()), inherited())),
