@@ -22,26 +22,24 @@ impl Home {
     pub(super) fn show(
         &self,
         writer: &mut Writer,
+        wakes: &mut PostureWakes,
         step: impl FnOnce(&mut Shown, Roots<'_>) -> Result<Option<Publication>, Error>,
-    ) -> Result<PostureWakes, Error> {
+    ) -> Result<(), Error> {
         let published = self.root()?;
         let Writer { shown, root, .. } = writer;
         if let Some(next) = step(shown, (&published, root))? {
-            let wakes = self.install(next)?;
+            self.install(next, wakes)?;
             self.shared.shown.notify_all();
-            return Ok(wakes);
         }
-        Ok(PostureWakes::default())
+        Ok(())
     }
 
     /// Shows what a sync through `lsn` made durable.
-    pub(super) fn synced_through(&self, lsn: u64) -> Result<(), Error> {
+    pub(super) fn synced_through(&self, lsn: u64, wakes: &mut PostureWakes) -> Result<(), Error> {
         let mut writer = self.writer()?;
-        let shown = self.show(&mut writer, |shown, roots| shown.synced(lsn, roots));
+        let shown = self.show(&mut writer, wakes, |shown, roots| shown.synced(lsn, roots));
         drop(writer);
-        shown
-            .map(PostureWakes::notify)
-            .map_err(|failed| self.poisoned_by(failed))
+        shown.map_err(|failed| self.poisoned_by(failed))
     }
 
     /// Waits until the delta at `lsn` is shown, or the home is poisoned.

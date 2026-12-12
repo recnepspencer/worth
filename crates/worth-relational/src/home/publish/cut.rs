@@ -13,32 +13,44 @@ use crate::commit::{splice, DbRoot, LogPosition, Observations, Staged};
 use crate::home::close::WriterGuard;
 use crate::home::group::Waiting;
 use crate::home::lanes::LaneSet;
+use crate::home::posture::PostureWakes;
 use crate::home::shown::Showing;
 use crate::home::{CommitOutcome, Home, Receipt};
 use crate::lifecycle::{GatePass, GatedOp};
-use crate::rows::SystemCluster;
+use crate::rows::{SystemCluster, PRESENCE};
 use crate::Error;
 
-// An action with several lease mutations consumes one place per primary
-// row. The expiry index is part of the same mutation.
+// Count each primary row once. Cluster presence mirrors a directory
+// placement, just as the expiry index mirrors its lease.
 fn changes(staged: &Staged) -> usize {
-    staged
+    let branch = staged
+        .changes
+        .iter()
+        .filter(|row| {
+            row.key.aspect() != PRESENCE || SystemCluster::of(row.key.cluster()).is_some()
+        })
+        .count();
+    let home = staged
         .steps
         .iter()
         .filter_map(|step| {
-            if let crate::commit::Step::Home { writes, .. } = step {
+            if let crate::commit::Step::Home {
+                writes, effects, ..
+            } = step
+            {
                 Some(
                     writes
                         .iter()
-                        .filter(|w| w.key.cluster() == SystemCluster::Leases.id())
-                        .count(),
+                        .filter(|w| w.key.cluster() != SystemCluster::LeaseExpiries.id())
+                        .count()
+                        + effects.len(),
                 )
             } else {
                 None
             }
         })
-        .sum::<usize>()
-        .max(1)
+        .sum::<usize>();
+    (branch + home).max(1)
 }
 
 struct Step {
@@ -95,6 +107,9 @@ impl Cut {
         observations: &Observations,
         lease_deadline: Option<Timestamp>,
     ) -> Result<Receipt, Error> {
+        // This is the last size refusal with proof of no effect. The same
+        // error from media during append or receipt publication is ambiguous.
+        Store::validate_record(&prepared.bytes)?;
         let lsn = self.last.checked_add(1).ok_or(StoreError::Exhausted)?;
         let at = LogPosition {
             lsn,
@@ -130,7 +145,12 @@ impl Cut {
         Ok(receipt)
     }
 
-    pub(super) fn flush(self, home: &Home, mut writer: WriterGuard<'_>) -> Result<(), Error> {
+    pub(super) fn flush(
+        self,
+        home: &Home,
+        mut writer: WriterGuard<'_>,
+        wakes: &mut PostureWakes,
+    ) -> Result<(), Error> {
         if self.steps.is_empty() {
             return Ok(());
         }
@@ -138,7 +158,6 @@ impl Cut {
         let records: Vec<_> = self.steps.iter().map(|s| s.bytes.as_slice()).collect();
         let appended = match store.commit_batch(&records, Durability::MemoryOnly) {
             Ok(appended) if appended.lsn().get() == self.last => appended,
-            Err(error @ StoreError::TooLarge { .. }) => return Err(error.into()),
             other => {
                 let failed = other
                     .err()
@@ -159,7 +178,7 @@ impl Cut {
             }
         }
         writer.root = self.root;
-        let shown = home.show(&mut writer, |shown, roots| {
+        let shown = home.show(&mut writer, wakes, |shown, roots| {
             let mut publication = None;
             for step in self.steps {
                 publication = shown.admit(roots, step.staged, step.at, step.showing)?;
@@ -168,36 +187,29 @@ impl Cut {
         });
         drop(writer);
         let fail = |error| home.poisoned_by(error);
-        shown.map_err(fail)?.notify();
+        shown.map_err(fail)?;
         if sync {
             if let Commit::Pending(pending) = appended {
                 store.make_durable(pending).map_err(|e| fail(e.into()))?;
             }
             home.shared.synced.fetch_max(self.last, Ordering::AcqRel);
-            home.synced_through(self.last)?;
+            home.synced_through(self.last, wakes)?;
         }
         home.await_shown(self.last)?;
         if self.reconcile {
-            home.reconciliation_moved();
+            home.reconciliation_moved(wakes);
         }
         Ok(())
     }
 }
 
 impl Home {
-    pub(super) fn flush_failure(failed: Error) -> CommitOutcome {
-        if matches!(failed, Error::Store(StoreError::TooLarge { .. })) {
-            CommitOutcome::ProvenNoEffect(failed)
-        } else {
-            CommitOutcome::Indeterminate(failed)
-        }
-    }
-
     pub(in crate::home) fn publish_group<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
         lanes: &LaneSet,
         mut waiting: &mut [Waiting],
+        wakes: &mut PostureWakes,
     ) {
         while !waiting.is_empty() {
             let writer = match self.enter_writer(pass) {
@@ -247,14 +259,14 @@ impl Home {
                 count += 1;
             }
             let (current, rest) = waiting.split_at_mut(count);
-            if let Err(failed) = cut.flush(self, writer) {
+            if let Err(failed) = cut.flush(self, writer, wakes) {
                 for caller in current {
                     if caller
                         .outcome
                         .as_ref()
                         .is_some_and(CommitOutcome::is_committed)
                     {
-                        caller.outcome = Some(Self::flush_failure(failed.clone()));
+                        caller.outcome = Some(CommitOutcome::Indeterminate(failed.clone()));
                     }
                 }
             }

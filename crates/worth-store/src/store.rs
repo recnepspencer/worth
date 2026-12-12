@@ -185,6 +185,12 @@ impl Store {
     /// intact and is subject to the ordinary single-frame limit.
     pub const MAX_BATCH_BYTES: usize = 256 << 10;
 
+    /// Check single-frame admission without assigning a WAL position.
+    /// A caller building a batch can refuse this record independently.
+    pub fn validate_record(record: &[u8]) -> Result<(), Error> {
+        RecordPayload::new(record).map(drop)
+    }
+
     /// Assign contiguous LSNs in input order. The receipt for the final
     /// LSN covers the entire prefix, including every record in this batch.
     /// Validate every length before reserving anything. Each record remains

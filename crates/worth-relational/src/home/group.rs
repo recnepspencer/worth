@@ -8,6 +8,7 @@ use worth_id::{BranchId, EntityId};
 use worth_store::Store;
 use worth_value::Timestamp;
 
+use super::posture::PostureWakes;
 use super::publish::Decision;
 use super::{CommitOutcome, Home};
 use crate::commit::{DbRoot, Observations};
@@ -75,6 +76,7 @@ impl Drop for Waiting {
 #[derive(Default)]
 struct State {
     busy: bool,
+    blocked: usize,
     waiting: Vec<Waiting>,
 }
 
@@ -98,15 +100,16 @@ impl Drop for Leader<'_> {
 }
 
 impl Home {
-    /// Sealed actions waiting for admission, excluding the current flush.
+    /// Sealed actions waiting for admission, including those waiting for
+    /// queue space and excluding the current flush.
     pub fn queued_commits(&self) -> usize {
-        self.shared
+        let state = self
+            .shared
             .group
             .state
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .waiting
-            .len()
+            .unwrap_or_else(PoisonError::into_inner);
+        state.waiting.len() + state.blocked
     }
 
     pub(super) fn submit<Op: GatedOp>(
@@ -114,19 +117,36 @@ impl Home {
         pass: &GatePass<Op>,
         action: Submission,
     ) -> CommitOutcome {
+        // Install deliveries in publication order, but call user code only
+        // once all lanes, replies and leadership have left scope. A wake
+        // can synchronously submit another action, or unwind its caller.
+        let mut wakes = PostureWakes::default();
+        let outcome = self.admit_group(pass, action, &mut wakes);
+        wakes.notify();
+        outcome
+    }
+
+    fn admit_group<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
+        action: Submission,
+        wakes: &mut PostureWakes,
+    ) -> CommitOutcome {
         let queue = &self.shared.group;
         let mut state = queue.state.lock().unwrap_or_else(PoisonError::into_inner);
         while state.waiting.len() == Store::MAX_BATCH_RECORDS {
+            state.blocked += 1;
             state = queue
                 .space
                 .wait(state)
                 .unwrap_or_else(PoisonError::into_inner);
+            state.blocked -= 1;
         }
         if !state.busy {
             state.busy = true;
             drop(state);
             let _leader = Leader(queue);
-            return self.publish_one(pass, action);
+            return self.publish_one(pass, action, wakes);
         }
         let reply = Arc::new(Reply::default());
         state.waiting.push(Waiting {
@@ -152,7 +172,7 @@ impl Home {
         }
         let branches: Vec<_> = group.iter().map(|w| w.action.branch).collect();
         match self.lanes(&branches) {
-            Ok(lanes) => self.publish_group(pass, &lanes, &mut group),
+            Ok(lanes) => self.publish_group(pass, &lanes, &mut group, wakes),
             Err(error) => {
                 for waiting in &mut group {
                     waiting.outcome = Some(CommitOutcome::ProvenNoEffect(error.clone()));
@@ -164,19 +184,5 @@ impl Home {
             Answer::Finished(answer) => answer,
             Answer::Lead => CommitOutcome::Indeterminate(Error::Poisoned),
         }
-    }
-
-    fn publish_one<Op: GatedOp>(&self, pass: &GatePass<Op>, action: Submission) -> CommitOutcome {
-        let lanes = match self.lanes(&[action.branch]) {
-            Ok(lanes) => lanes,
-            Err(error) => return CommitOutcome::ProvenNoEffect(error),
-        };
-        self.publish(
-            pass,
-            &lanes,
-            &action.observations,
-            action.lease_deadline,
-            action.decide,
-        )
     }
 }

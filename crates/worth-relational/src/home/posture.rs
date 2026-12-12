@@ -166,8 +166,7 @@ impl Home {
     /// Watch creation, polling and delivery all read the published root
     /// under the live lock. Install an authority-changing root and its
     /// decisions in that same critical section. No callback runs here.
-    pub(super) fn install(&self, next: Publication) -> Result<PostureWakes, Error> {
-        let mut wakes = PostureWakes::default();
+    pub(super) fn install(&self, next: Publication, wakes: &mut PostureWakes) -> Result<(), Error> {
         let mut live = if next.transitions.is_empty() {
             None
         } else {
@@ -200,12 +199,12 @@ impl Home {
                 }
             }
         }
-        Ok(wakes)
+        Ok(())
     }
 }
 
 #[derive(Default)]
-pub(super) struct PostureWakes(Vec<Wakes>);
+pub(super) struct PostureWakes(pub(super) Vec<Wakes>);
 
 impl PostureWakes {
     pub(super) fn notify(self) {

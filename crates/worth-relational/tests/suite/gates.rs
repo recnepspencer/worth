@@ -92,6 +92,7 @@ pub(crate) struct GatedMedia {
     inner: RamMedia,
     gated: Gated,
     gate: Arc<Gate>,
+    pub(crate) pages: Gate,
     dead: AtomicBool,
     pub(crate) reads: Mutex<BTreeMap<String, usize>>,
     fault: Mutex<Option<(MediaOp, Error)>>,
@@ -103,6 +104,7 @@ impl GatedMedia {
             inner: RamMedia::new(disk),
             gated,
             gate: Arc::clone(gate),
+            pages: Gate::default(),
             dead: AtomicBool::new(false),
             reads: Mutex::default(),
             fault: Mutex::default(),
@@ -136,8 +138,11 @@ impl GatedMedia {
     }
 
     fn page_write(&self, name: &str) -> Result<(), Error> {
-        if matches!(self.gated, Gated::PageWrite) && name.starts_with("pages/") {
-            self.gate.pass();
+        if name.starts_with("pages/") {
+            self.pages.pass();
+            if matches!(self.gated, Gated::PageWrite) {
+                self.gate.pass();
+            }
         }
         self.alive()
     }

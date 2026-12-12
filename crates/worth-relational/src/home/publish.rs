@@ -23,7 +23,9 @@ use worth_id::BranchId;
 use worth_value::{encode_column, Timestamp};
 
 use super::close::WriterGuard;
+use super::group::Submission;
 use super::lanes::LaneSet;
+use super::posture::PostureWakes;
 use super::receipt::CommitOutcome;
 use super::Home;
 use crate::commit::{stage, DbRoot, LoggedDelta, Observations, RootDelta, Staged};
@@ -80,8 +82,40 @@ impl Home {
         lease_deadline: Option<Timestamp>,
         decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
     ) -> CommitOutcome {
-        self.publish_decided(pass, lanes, decide, observations, lease_deadline)
-            .unwrap_or_else(CommitOutcome::ProvenNoEffect)
+        let mut wakes = PostureWakes::default();
+        let result = self.publish_decided(
+            pass,
+            lanes,
+            decide,
+            observations,
+            lease_deadline,
+            &mut wakes,
+        );
+        wakes.notify();
+        result.unwrap_or_else(CommitOutcome::ProvenNoEffect)
+    }
+
+    /// The idle queue leader owns a single branch and delivers wakes
+    /// only after handing off admission.
+    pub(super) fn publish_one<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
+        action: Submission,
+        wakes: &mut PostureWakes,
+    ) -> CommitOutcome {
+        let lanes = match self.lanes(&[action.branch]) {
+            Ok(lanes) => lanes,
+            Err(error) => return CommitOutcome::ProvenNoEffect(error),
+        };
+        self.publish_decided(
+            pass,
+            &lanes,
+            action.decide,
+            &action.observations,
+            action.lease_deadline,
+            wakes,
+        )
+        .unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
 
     fn prepare<E: From<Error>>(
@@ -136,6 +170,7 @@ impl Home {
         mut decide: impl FnMut(&DbRoot) -> Result<Decision, E>,
         observations: &Observations,
         lease_deadline: Option<Timestamp>,
+        wakes: &mut PostureWakes,
     ) -> Result<CommitOutcome, E> {
         let (base, version) = match self.enter_writer(pass) {
             Ok(writer) => (writer.root.clone(), writer.home_version),
@@ -152,9 +187,9 @@ impl Home {
         {
             let base = writer.root.clone();
             let decided = self.prepare(&base, lanes, &mut decide);
-            return self.publish_prepared(writer, decided, observations, lease_deadline);
+            return self.publish_prepared(writer, decided, observations, lease_deadline, wakes);
         }
-        self.publish_prepared(writer, decided, observations, lease_deadline)
+        self.publish_prepared(writer, decided, observations, lease_deadline, wakes)
     }
 
     /// Decides a delta once, under the home lane, and publishes it: for
@@ -176,7 +211,11 @@ impl Home {
             Some(decide) => decide(&base),
             None => Err(Error::Poisoned.into()),
         });
-        self.publish_prepared(writer, decided, &Observations::default(), None)
+        let mut wakes = PostureWakes::default();
+        let result =
+            self.publish_prepared(writer, decided, &Observations::default(), None, &mut wakes);
+        wakes.notify();
+        result
     }
 
     /// Judge both deadlines at one instant under the writer. With observations,
@@ -210,12 +249,13 @@ impl Home {
         decided: Decided<E>,
         observations: &Observations,
         lease_deadline: Option<Timestamp>,
+        wakes: &mut PostureWakes,
     ) -> Result<CommitOutcome, E> {
         let mut cut = Cut::new(self, &writer.root);
         let outcome = cut.accept(self, decided, observations, lease_deadline)?;
-        Ok(match cut.flush(self, writer) {
+        Ok(match cut.flush(self, writer, wakes) {
             Ok(()) => outcome,
-            Err(failed) => Self::flush_failure(failed),
+            Err(failed) => CommitOutcome::Indeterminate(failed),
         })
     }
 }

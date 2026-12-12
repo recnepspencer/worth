@@ -1,5 +1,8 @@
 //! Park an unrelated durable action at manifest replacement. Queue exact
 //! actions behind it in a known order, then let the next leader proceed.
+mod limits;
+mod wakeups;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,6 +21,11 @@ fn enqueue(home: &Home, tx: Tx) -> Running<CommitOutcome> {
     let count = home.queued_commits();
     let owner = home.clone();
     let mut worker = spawn(move || owner.commit(tx, None));
+    await_admission(home, count, &mut worker);
+    worker
+}
+
+fn await_admission<T>(home: &Home, count: usize, worker: &mut Running<T>) {
     let timer = SystemClock::default();
     let at = timer.monotonic();
     while home.queued_commits() == count {
@@ -28,7 +36,6 @@ fn enqueue(home: &Home, tx: Tx) -> Running<CommitOutcome> {
         assert!(timer.monotonic().saturating_duration_since(at) < DEADLOCK);
         std::thread::yield_now();
     }
-    worker
 }
 
 fn pause(home: &Home, gate: &Gate) -> Running<CommitOutcome> {
@@ -42,11 +49,15 @@ fn pause(home: &Home, gate: &Gate) -> Running<CommitOutcome> {
 }
 
 fn fixture(home: &Home) -> Vec<EntityId> {
+    leased_subjects(home, 8)
+}
+
+fn leased_subjects(home: &Home, count: i64) -> Vec<EntityId> {
     let actor = principal(1);
     admit(home, actor, SCOPE, &[Ability::Read, Ability::Write]);
     let mut tx = home.begin(MAIN, None).unwrap();
     let mut subjects = Vec::new();
-    for n in 0..8 {
+    for n in 0..count {
         let id = label(&mut tx, &format!("subject-{n}"), n);
         tx.set_principal(id, true).unwrap();
         subjects.push(id);
@@ -306,18 +317,27 @@ fn time_fences_include_the_wait_for_the_previous_manifest() {
 
 #[test]
 fn failed_flush_never_publishes_a_head_or_wake_and_recovery_decides_the_suffix() {
+    use worth_store::{SharedCachePool, StorageBudgetEnvelope};
+
+    let too_large = Storage::TooLarge { bytes: 2, limit: 1 };
     for (op, fault) in [
         (MediaOp::Append, Storage::WriterLocked),
         (MediaOp::Append, Storage::Crashed),
+        (MediaOp::Append, too_large.clone()),
         (MediaOp::Sync, Storage::Crashed),
         (MediaOp::AtomicReplace, Storage::Crashed),
+        (MediaOp::AtomicReplace, too_large),
     ] {
         let gate = Arc::new(Gate::default());
         let disk = RamDisk::new();
         let media = GatedMedia::new(&disk, Gated::Manifest, &gate);
-        let home = Home::open_shared(media.clone(), schema(), config(&clock()))
-            .unwrap()
-            .0;
+        let mut cfg = config(&clock());
+        if op == MediaOp::Append && matches!(fault, Storage::TooLarge { .. }) {
+            // Force the assigned batch to spill inside commit_batch itself.
+            let budget = StorageBudgetEnvelope::new(64 << 20, 16 << 20, 16 << 20, 0).unwrap();
+            cfg = cfg.cache_pool(SharedCachePool::new(budget));
+        }
+        let home = Home::open_shared(media.clone(), schema(), cfg).unwrap().0;
         let subject = fixture(&home)[0];
         let head = home.branch(MAIN).unwrap().head();
         let watch = home.subscribe(MAIN, principal(1)).unwrap();

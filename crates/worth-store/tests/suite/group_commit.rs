@@ -179,6 +179,57 @@ fn cohort_policies_need_room_for_at_least_one_record() {
 }
 
 #[test]
+fn panicking_append_fuses_the_open_and_releases_the_assigned_follower() {
+    let disk = RamDisk::new();
+    let gate = Arc::new(Barrier::new(2));
+    let parked = gate.clone();
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_payload_hook(Box::new(
+        move |op, _, at, bytes| {
+            if op == MediaOp::Append && bytes.ends_with(b"leader") && at == Landing::After {
+                parked.wait();
+                parked.wait();
+                panic!("device interrupted after append");
+            }
+            Ok(())
+        },
+    ));
+    let store = Arc::new(Store::open(media, config(1)).unwrap().0);
+    let strict = Durability::StrictFullSync;
+    let owner = store.clone();
+    let leader = std::thread::spawn(move || owner.commit(b"leader", strict, ()));
+    gate.wait();
+    let (send, receive) = std::sync::mpsc::channel();
+    let owner = store.clone();
+    let follower = std::thread::spawn(move || {
+        send.send(owner.commit(b"follower", strict, ())).unwrap();
+    });
+    while store.last_lsn().get() < 2 {
+        assert!(!follower.is_finished());
+        std::thread::yield_now();
+    }
+    gate.wait();
+    assert!(leader.join().is_err());
+    assert!(matches!(
+        receive.recv_timeout(Duration::from_secs(30)),
+        Ok(Err(Error::Poisoned))
+    ));
+    follower.join().unwrap();
+    assert!(matches!(
+        store.commit(b"later", strict, ()),
+        Err(Error::Poisoned)
+    ));
+    drop(store);
+    disk.crash();
+    let (again, recovered) = crate::open_ram(&disk, config(1));
+    assert!(recovered.records().is_empty());
+    assert!(again
+        .commit(b"fresh", strict, ())
+        .unwrap()
+        .durable()
+        .is_some());
+}
+
+#[test]
 fn a_failed_log_write_refuses_every_later_commit_and_checkpoint() {
     let disk = RamDisk::new();
     let media = ScriptedMedia::new(RamMedia::new(&disk)).stopping_at(40, None);

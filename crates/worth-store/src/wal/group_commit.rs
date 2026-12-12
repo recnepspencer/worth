@@ -91,6 +91,9 @@ pub(crate) struct WalLog {
     health: Health,
 }
 
+mod leadership;
+use leadership::Leadership;
+
 /// The settings a log is opened with.
 pub(crate) struct WalSettings {
     pub(crate) home: HomeId,
@@ -197,7 +200,6 @@ impl WalLog {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 continue;
             }
-            state.leader = true;
             let round_need = need.max(std::mem::replace(&mut state.demand, Need::Written));
             let batch = state.tail.take(
                 self.policy.max_cohort_records(),
@@ -205,10 +207,9 @@ impl WalLog {
             );
             let active = state.active;
             let active_len = state.active_len;
-            drop(state);
+            let leader = Leadership::take(self, state);
             let outcome = self.write_round(&batch, round_need, active, active_len);
-            state = self.lock();
-            state.leader = false;
+            state = leader.finish();
             match outcome {
                 Ok(round) => {
                     Self::apply(&mut state, &batch, round);
@@ -218,11 +219,9 @@ impl WalLog {
                 }
                 Err(error) => {
                     self.health.fuse(&error);
-                    self.turn.notify_all();
                     return Err(error);
                 }
             }
-            self.turn.notify_all();
         }
     }
 
@@ -327,14 +326,11 @@ impl WalLog {
             if state.durable >= state.written {
                 break;
             }
-            state.leader = true;
             let active = state.active;
             let written = state.written;
-            drop(state);
+            let leader = Leadership::take(self, state);
             let synced = sync_full(self.media.as_ref(), &active.name());
-            state = self.lock();
-            state.leader = false;
-            self.turn.notify_all();
+            state = leader.finish();
             if let Err(error) = synced {
                 self.health.fuse(&error);
                 return Err(error);
