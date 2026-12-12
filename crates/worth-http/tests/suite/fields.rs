@@ -114,6 +114,7 @@ fn database_at(
         clock,
         CursorKey::new([7; 32]),
     )
+    .recent_steps(1)
     .fresh_auth(if once { policy.single_use() } else { policy });
     let (home, _) = Home::<Files>::open(media, config)?;
     Ok((home, issuer))

@@ -134,6 +134,12 @@ pub(super) fn delete(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Br
     );
     let mut after = sim.model.clone();
     after.branches.remove(&branch);
+    after.grants.branch.remove(&branch);
+    for (id, state) in &mut after.effects {
+        if after.origins[id] == branch && *state == super::model::Effect::Pending {
+            *state = super::model::Effect::Cancelled;
+        }
+    }
     match attempt_after(
         sim.home()
             .delete_branch(branch, None, |_| Ok::<_, worth_relational::Error>(())),

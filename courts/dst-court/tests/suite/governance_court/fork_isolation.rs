@@ -2,8 +2,8 @@
 //! fork of a production home holding an uncertain effect stays inert
 //! across any sequence of crashes and clean reopens, asking no provider
 //! anything about the effect it inherited or the ones it enqueued; and
-//! what either home mints (idempotency keys, effect pins, effect claims)
-//! is refused by the other, on an effect both ledgers hold under one id.
+//! the fork cannot mint an inherited pin or honor production's pin.
+//! Even matching live ledgers reject each other's pins.
 //! A fork's own effects never take an inherited effect's id.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -225,8 +225,7 @@ fn a_merge_proposal_sealed_on_a_fork_is_refused_by_production() {
     );
 }
 
-/// What either home mints is refused by the other, judged on an effect
-/// both ledgers hold under one id: sent on production before the fork.
+/// The inherited record keeps its id and state but grants no provider authority.
 fn domain_separated(production: &Home, fork: &Home, shared: u64) {
     let (home, sandbox) = (production.store().home(), fork.store().home());
     assert_ne!(
@@ -236,24 +235,23 @@ fn domain_separated(production: &Home, fork: &Home, shared: u64) {
     );
     let held = |home: &Home| home.effect(shared).expect("an effect").state();
     let on_fork = held(fork);
-    let refused = production.report(
-        fork.effect_pin(shared, &intent(2).key(sandbox))
-            .expect("a pin"),
-        ReconcileOutcome::Confirmed,
-    );
-    assert!(
-        refused.is_err(),
-        "production honored a fork pin: {refused:?}"
-    );
-    assert!(
-        matches!(held(production), EffectState::Uncertain),
-        "a refused pin moved production's effect"
-    );
+    assert!(matches!(
+        fork.effect_pin(shared, &intent(2).key(sandbox)),
+        Err(worth_relational::Error::EffectDispatchHeld { effect }) if effect == shared
+    ));
+    assert!(matches!(
+        production.effect_pin(shared, &intent(2).key(sandbox)),
+        Err(worth_relational::Error::EffectPinMismatch { effect }) if effect == shared
+    ));
+    assert_eq!(held(production), EffectState::Uncertain);
     let pin = production
         .effect_pin(shared, &intent(2).key(home))
         .expect("a pin");
     assert!(
-        fork.report(pin, ReconcileOutcome::Confirmed).is_err(),
+        matches!(
+            fork.report(pin, ReconcileOutcome::Confirmed),
+            Err(worth_relational::Error::EffectPinMismatch { effect }) if effect == shared
+        ),
         "the fork honored a production pin"
     );
     assert_eq!(
@@ -261,4 +259,37 @@ fn domain_separated(production: &Home, fork: &Home, shared: u64) {
         on_fork,
         "nothing production minted moved the fork's effect"
     );
+}
+
+/// Only locally originated work can supply a pin. Give two Homes identical
+/// live histories so even the effect id, operation and claim count agree.
+#[test]
+fn a_valid_foreign_pin_cannot_complete_an_identical_live_effect() {
+    let sent = |id| {
+        let home = Home::open(RamMedia::new(&RamDisk::new()), schema(), config(id))
+            .expect("opens")
+            .0;
+        let effect = enqueue(&home, 2);
+        home.drive_effects(&Asked::default(), 1).expect("sends");
+        let pin = home
+            .effect_pin(effect, &intent(2).key(id))
+            .expect("local pin");
+        (home, pin)
+    };
+    let (production, live) = sent(PRODUCTION);
+    let (sandbox, other) = sent(SANDBOX);
+    assert_eq!(live.effect(), other.effect());
+    for (home, pin, local) in [(&production, other, live), (&sandbox, live, other)] {
+        let held = home.effect(pin.effect()).expect("held effect");
+        assert_eq!(held.state(), EffectState::Uncertain);
+        assert!(matches!(
+            home.report(pin, ReconcileOutcome::Confirmed),
+            Err(worth_relational::Error::EffectPinMismatch { effect }) if effect == pin.effect()
+        ));
+        assert_eq!(home.effect(pin.effect()).expect("unchanged"), held);
+        assert!(matches!(
+            home.report(local, ReconcileOutcome::Confirmed),
+            Ok(worth_relational::Inbound::Recorded(_))
+        ));
+    }
 }

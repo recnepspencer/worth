@@ -86,21 +86,58 @@ impl Write for Window {
     }
 }
 
-#[test]
-fn a_partial_download_owns_the_last_gc_pin_through_its_final_byte() -> Test {
-    let w = world()?;
-    let owner = w.home.session(w.owner)?;
-    let branch = owner.branches().create("work")?;
-    let fork = make(
+fn work_branch(w: &World) -> Test<World> {
+    let branch = w.home.session(w.owner)?.branches().create("work")?;
+    make(
         w.home.clone(),
         w.owner,
         w.viewer,
         w.vault,
         FreshAuthIssuer::new(Auth),
         branch,
-    )?;
+    )
+}
+
+#[test]
+fn a_preview_refuses_multipart_uploads_before_staging() -> Test {
+    let w = world()?;
+    let fork = work_branch(&w)?;
+    let upload = request(
+        "POST",
+        "/file",
+        "owner",
+        FORM,
+        &[PART, b"blocked", END].concat(),
+    );
+    exchange(&fork, &upload, 422)?;
+    assert_eq!(w.home.census()?.blob_staging_leases, 0);
+    get(&fork, "", 404)?;
+    get(&w, "", 404)?;
+    Ok(())
+}
+
+#[test]
+fn a_partial_download_owns_the_last_gc_pin_through_its_final_byte() -> Test {
+    let w = world()?;
+    let owner = w.home.session(w.owner)?;
     let data: Vec<_> = (0..=255u8).cycle().take(196_611).collect();
-    post(&fork, &data)?;
+    post(&w, &data)?;
+    let fork = work_branch(&w)?;
+    // Leave the named branch as the sole durable owner. Undo the upload
+    // and displace its redo history with an unrelated one-step line.
+    owner.history().undo()?;
+    owner
+        .act::<Edit, _>(Run::Fresh, w.owner, None, |d| {
+            d.insert(Vault {
+                number: 2,
+                file: None,
+                other: None,
+                pin: None,
+            })
+        })?
+        .executed()?;
+    owner.history().undo()?;
+    get(&w, "", 404)?;
     let mut r = fork.server.reactor()?;
     let id = r.connect(None)?;
     let mut window = Window {

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use dst_court::{Rng, Trace};
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{BranchRef, Home};
+use worth_relational::{BranchRef, Home, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp, RamDisk, RamMedia, SharedCachePool};
 use worth_value::ManualClock;
 
@@ -260,6 +260,8 @@ fn effects(sim: &Sim, chosen: &mut Model, crash: &Crash) -> Result<(), Crash> {
     for (placeholder, id) in placeholders.iter().zip(&fresh) {
         let state = chosen.effects.remove(placeholder).expect("a placeholder");
         chosen.effects.insert(*id, state);
+        let origin = chosen.origins.remove(placeholder).expect("effect origin");
+        chosen.origins.insert(*id, origin);
         for node in chosen.commits.values_mut() {
             node.effects
                 .iter_mut()
@@ -283,7 +285,8 @@ fn effects(sim: &Sim, chosen: &mut Model, crash: &Crash) -> Result<(), Crash> {
                 .afters
                 .iter()
                 .any(|model| model.effects.get(&id) == Some(&state));
-        let admitted = state == after || (crash.loose && (reached || claimed || reserved));
+        let admitted = state == after
+            || (crash.loose && chosen.origins[&id] == MAIN && (reached || claimed || reserved));
         assert!(admitted, "effect {id} recovered {state:?}; acknowledged {before:?}, candidate {after:?}, loose={}", crash.loose);
         chosen.effects.insert(id, state);
     }

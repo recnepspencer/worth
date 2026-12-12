@@ -259,13 +259,8 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) -> Tally {
     sim.tally
 }
 
-/// The branch ids a run allocates stay below this; the admin may enter and
-/// commit to each of them from the start.
-const ADMIN_BRANCHES: u64 = 512;
-
-/// Activates both principals and gives the admin every right it uses: the
-/// data rights on both scopes, and entering and committing to every branch
-/// the run can create, whatever ceiling a fork clamps its grants to.
+/// Grant only on existing targets. A fork's ceiling can strip the admin's
+/// branch rights, so keyed operations provision them on demand from MAIN.
 fn setup(sim: &mut Sim) {
     let (_, receipt) = sim
         .home()
@@ -281,15 +276,7 @@ fn setup(sim: &mut Sim) {
                     GrantTarget::Scope(scope),
                 ))?;
             }
-            for branch in 0..ADMIN_BRANCHES {
-                tx.grant(&Grant::allow(
-                    EntityId::new(GRANT, 1 << 32 | branch, 0),
-                    ADMIN,
-                    Rights::of(&[Ability::Enter, Ability::Commit]),
-                    GrantTarget::Branch(BranchId::new(branch)),
-                ))?;
-            }
-            Ok(())
+            tx.grant(&plane::admin_grant(MAIN))
         })
         .expect("the setup commits");
     sim.model.land(
@@ -312,7 +299,10 @@ fn act(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash>
         1 => race::race(sim, step, trace),
         2 => history::fork(sim, step, trace),
         3 => history::merge(sim, step, trace),
-        4 => history::undo(sim, step, trace),
+        4 => {
+            let branch = sim.branch();
+            history::undo(sim, branch, step, trace)
+        }
         5 => history::redo(sim, step, trace),
         6 => history::replay(sim, step, trace, false),
         7 => history::replay(sim, step, trace, true),

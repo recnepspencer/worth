@@ -6,7 +6,9 @@
 use dst_court::Trace;
 use worth_authz::{Ability, BranchProtection, Rights};
 use worth_id::{BranchId, CommitId};
-use worth_relational::{no_note, DurabilityPolicy, Error, ForkGrantCeiling, MergeOptions, Sharing};
+use worth_relational::{
+    no_note, DurabilityPolicy, Error, ForkGrantCeiling, MergeOptions, Sharing, MAIN,
+};
 
 use super::classes::OWNER;
 use super::model::{changed, three_way, Branch, Effect, DIR, READ};
@@ -92,6 +94,8 @@ pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
     };
     let (into, from) = (sim.model.head(target), sim.model.head(source));
     let (bases, merged) = sim.model.plan_merge(into, from);
+    let blocked =
+        source != MAIN && super::schedule::transfers_definition(sim, target, &merged.rows);
     let (refs, src) = (&sim.model.branches[&target], &sim.model.branches[&source]);
     let refused = src.protection.forbids_merge_as_source()
         || refs.protection != BranchProtection::open()
@@ -102,10 +106,10 @@ pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
         format_args!("merge {source:?} into {target:?} bases={} ff={fast_forward} utd={up_to_date} conflicts={} orphans={} refused={refused}", bases.len(), merged.conflicts.len(), merged.orphans),
     );
     let mut after = sim.model.clone();
-    if fast_forward && !up_to_date {
+    if !blocked && fast_forward && !up_to_date {
         let reference = after.branches.get_mut(&target).expect("known");
         (reference.head, reference.redo) = (from, None);
-    } else if !up_to_date {
+    } else if !blocked && !up_to_date {
         after.advance(
             target,
             UNSEEN,
@@ -120,6 +124,12 @@ pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
             .merge_branch(target, source, &MergeOptions::default(), None),
         &after,
     )? {
+        Err(Error::EffectPosture { branch })
+            if blocked
+                && branch == target
+                && merged.conflicts.is_empty()
+                && merged.orphans == 0 => {}
+        Ok(_) if blocked => panic!("merge transferred a schedule from a preview"),
         Ok(receipt) if !refused && up_to_date => {
             sim.tally.note("up-to-date merge");
             assert_eq!(
@@ -197,14 +207,17 @@ pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
     Ok(target)
 }
 
-pub(super) fn undo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash> {
-    let branch = sim.branch();
+pub(super) fn undo(
+    sim: &mut Sim,
+    branch: BranchId,
+    step: usize,
+    trace: &mut Trace,
+) -> Result<BranchId, Crash> {
     let span = sim.model.undo_span(branch);
     let sent = span.as_ref().is_some_and(|(undone, _)| {
-        undone
-            .iter()
-            .flat_map(|commit| &sim.model.commits[commit].effects)
-            .any(|effect| sim.model.effects[effect].was_sent())
+        sim.model
+            .owned_effects(branch, undone)
+            .any(|id| sim.model.effects[&id].was_sent())
     });
     trace.op(
         step,
@@ -217,10 +230,7 @@ pub(super) fn undo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
     if let Some((undone, to)) = span.as_ref().filter(|_| !sent) {
         let reference = after.branches.get_mut(&branch).expect("known");
         (reference.redo, reference.head) = (Some(reference.redo.unwrap_or(reference.head)), *to);
-        for effect in undone
-            .iter()
-            .flat_map(|commit| sim.model.commits[commit].effects.clone())
-        {
+        for effect in sim.model.owned_effects(branch, undone) {
             after.effects.insert(effect, Effect::Cancelled);
         }
     }
@@ -253,10 +263,7 @@ pub(super) fn redo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
         let reference = after.branches.get_mut(&branch).expect("known");
         let tip = reference.redo.expect("a redo span has a tip");
         (reference.head, reference.redo) = (*to, (*to != tip).then_some(tip));
-        for effect in chain
-            .iter()
-            .flat_map(|commit| sim.model.commits[commit].effects.clone())
-        {
+        for effect in sim.model.owned_effects(branch, chain) {
             if after.effects[&effect] == Effect::Cancelled {
                 after.effects.insert(effect, Effect::Pending);
             }
@@ -315,6 +322,9 @@ pub(super) fn replay(
         (before, after_rows)
     };
     let merged = three_way(&[base], sim.model.rows(branch), source, &keys);
+    let blocked = branch != MAIN
+        && (reverse || node.branch != MAIN)
+        && super::schedule::transfers_definition(sim, branch, &merged.rows);
     let name = if reverse {
         "revert_commit"
     } else {
@@ -330,7 +340,7 @@ pub(super) fn replay(
         ),
     );
     let mut after = sim.model.clone();
-    if !unrewindable {
+    if !unrewindable && !blocked {
         after.advance(branch, UNSEEN, merged.rows.clone(), Vec::new(), None, None);
     }
     let result = if reverse {
@@ -349,6 +359,12 @@ pub(super) fn replay(
             panic!("{name} rewound a sent effect in {:?}", commit_of(&receipt))
         }
         Err(error) if unrewindable => panic!("{name} of a sent effect answered {error:?}"),
+        Err(Error::EffectPosture { branch: refused })
+            if blocked
+                && branch == refused
+                && merged.conflicts.is_empty()
+                && merged.orphans == 0 => {}
+        Ok(_) if blocked => panic!("{name} changed a schedule on a preview"),
         Ok(receipt) if merged.conflicts.is_empty() && merged.orphans == 0 => {
             sim.tally
                 .note(if reverse { "revert" } else { "cherry-pick" });
