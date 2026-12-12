@@ -42,14 +42,10 @@ pub enum HomeOperation {
     WriteRecords,
     /// `Home::record_approval`.
     RecordApproval,
-    /// `Home::claim_effect`.
-    ClaimEffect,
-    /// `Home::settle_effect`.
-    SettleEffect,
-    /// `Home::reconcile_effect`.
-    ReconcileEffect,
-    /// `Home::complete_effect`.
-    CompleteEffect,
+    /// `Home::resume_probe`.
+    ResumeProbe,
+    /// `Home::report`.
+    ReportEffect,
     /// `Home::drive_effects`, before each claim and provider question.
     DriveEffects,
     /// `Home::retire_keyed_runs`.
@@ -82,10 +78,8 @@ impl HomeOperation {
         Self::MemoPut,
         Self::WriteRecords,
         Self::RecordApproval,
-        Self::ClaimEffect,
-        Self::SettleEffect,
-        Self::ReconcileEffect,
-        Self::CompleteEffect,
+        Self::ResumeProbe,
+        Self::ReportEffect,
         Self::DriveEffects,
         Self::RetireKeyedRuns,
         Self::SetEffectPosture,
@@ -173,7 +167,7 @@ impl HomeOperation {
             },
             Self::TagFrontier
             | Self::WriteRecords
-            | Self::ClaimEffect
+            | Self::ResumeProbe
             | Self::RetireKeyedRuns
             | Self::SetEffectPosture => HomeStageSpec {
                 fence: F::Publication,
@@ -202,7 +196,7 @@ impl HomeOperation {
                 publishes: U::HomeRows,
                 conflict: C::None,
             },
-            Self::SettleEffect | Self::ReconcileEffect | Self::CompleteEffect => HomeStageSpec {
+            Self::ReportEffect => HomeStageSpec {
                 fence: F::Drain,
                 principal: P::Trusted,
                 protection: X::None,

@@ -5,8 +5,8 @@
 //! the home rather than a principal.
 
 use worth_relational::{
-    DriveReport, DriverOutcome, EffectClaim, EffectDriver, EffectPosture, EffectRecord, Inbound,
-    Receipt, ReconcileOutcome,
+    DriveReport, EffectDriver, EffectPin, EffectPosture, EffectRecord, Inbound, Receipt,
+    ReconcileOutcome,
 };
 
 use crate::home::{Core, Home};
@@ -27,32 +27,24 @@ impl<P> Home<P> {
 
 impl HomeEffectLedger<'_> {
     /// Sends pending effects under durable claims and reconciles uncertain
-    /// and orphaned claims by key, at most `limit` of each per pass.
+    /// and orphaned claims by key, at most `limit` total per pass.
     pub fn drive_effects(
         &self,
         driver: &dyn EffectDriver,
         limit: usize,
     ) -> Result<DriveReport, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
-        Ok(self.core.rel.drive_effects(driver, limit)?)
+        let report = self.core.rel.drive_effects(driver, limit)?;
+        if report.dispatched != 0 || report.reconciled != 0 {
+            self.core.due.notify();
+        }
+        Ok(report)
     }
 
-    /// Up to `limit` pending effects this home may dispatch, oldest first.
+    /// Up to `limit` pending effects this home may dispatch, in lane order.
     pub fn due_effects(&self, limit: usize) -> Result<Vec<EffectRecord>, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
         Ok(self.core.rel.due_effects(limit)?)
-    }
-
-    /// Dispatch or reconcile a bounded ledger slice. Return the next scan
-    /// position, or None at the end. Never resend an ambiguous operation.
-    pub fn drive(
-        &self,
-        driver: &dyn EffectDriver,
-        start: u64,
-        limit: usize,
-    ) -> Result<Option<u64>, Error> {
-        self.core.admit(FrontDoorOp::Effects)?;
-        Ok(self.core.rel.drive_effect_batch(driver, start, limit)?)
     }
 
     /// Effect `id` as the ledger records it.
@@ -61,42 +53,37 @@ impl HomeEffectLedger<'_> {
         Ok(self.core.rel.effect(id)?)
     }
 
-    /// Claims effect `id` for this process; returns once the claim is
-    /// durable, so sending it may begin.
-    pub fn claim_effect(&self, id: u64) -> Result<EffectClaim, Error> {
+    /// Earliest authority-clock deadline across enabled lanes.
+    pub fn next_due(&self) -> Result<Option<crate::Timestamp>, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
-        Ok(self.core.rel.claim_effect(id)?)
+        Ok(self.core.rel.next_due()?)
     }
-
-    /// Records that the effect `claim` sent completed.
-    pub fn complete_effect(&self, claim: EffectClaim) -> Result<Receipt, Error> {
-        self.settle_effect(claim, DriverOutcome::Completed)
-    }
-
-    /// Records the provider's `outcome` for the effect `claim` sent.
-    pub fn settle_effect(
-        &self,
-        claim: EffectClaim,
-        outcome: DriverOutcome,
-    ) -> Result<Receipt, Error> {
+    pub fn dead_letters(&self, after: Option<u64>, limit: u16) -> Result<Vec<EffectRecord>, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
-        Ok(self.core.rel.settle_effect(claim, outcome)?)
+        Ok(self.core.rel.dead_letters(after, limit)?)
+    }
+    pub fn resume_probe(&self, id: u64, expected_generation: u64) -> Result<Receipt, Error> {
+        self.core.admit(FrontDoorOp::Effects)?;
+        let receipt = self.core.rel.resume_probe(id, expected_generation)?;
+        self.core.due.notify();
+        Ok(receipt)
+    }
+    /// Correlate a completion only. A lookup pin accepts only Confirmed.
+    /// Capture Dispatch::pin or Probe::pin before I/O for negative evidence.
+    pub fn effect_pin(&self, id: u64, key: &crate::IdempotencyKey) -> Result<EffectPin, Error> {
+        self.core.admit(FrontDoorOp::Effects)?;
+        Ok(self.core.rel.effect_pin(id, key)?)
     }
 
-    /// Records what the provider answered when asked, by the effect's
-    /// stable idempotency key, what became of effect `id`: `Confirmed`
-    /// completes it, `ProvenNotExecuted` returns it to pending so it may be
-    /// sent again, and `StillUncertain` keeps (or puts) it in `Uncertain`,
-    /// so an ambiguous answer never resends it. A report contradicting a
-    /// settled state is answered, never written.
-    pub fn reconcile_effect(
+    /// Authenticate the provider reply before submitting the pin
+    /// captured from Dispatch or Probe before I/O.
+    pub fn report(
         &self,
-        id: u64,
+        pin: EffectPin,
         outcome: ReconcileOutcome,
     ) -> Result<Inbound<Receipt>, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
-        let pin = self.core.rel.effect_pin(id)?;
-        let answer = self.core.rel.complete_effect(pin, outcome)?;
+        let answer = self.core.rel.report(pin, outcome)?;
         self.core.due.notify();
         Ok(answer)
     }

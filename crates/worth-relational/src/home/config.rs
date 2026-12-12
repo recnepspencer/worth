@@ -18,7 +18,7 @@ pub struct HomeConfig {
     pub(crate) workers: ExecutionRequestPolicy,
     pub(crate) cache: Option<SharedCachePool>,
     pub(crate) live_capacity: NonZeroUsize,
-    pub(crate) effect_lease_micros: u64,
+    pub(crate) effect_retry: Option<crate::EffectRetry>,
     pub(crate) rollout: RolloutPosture,
 }
 
@@ -34,7 +34,7 @@ impl HomeConfig {
             workers: ExecutionRequestPolicy::Serial,
             cache: None,
             live_capacity: DEFAULT_LIVE_CAPACITY,
-            effect_lease_micros: 30_000_000,
+            effect_retry: None,
             rollout: RolloutPosture::Ratchet,
         }
     }
@@ -60,10 +60,10 @@ impl HomeConfig {
         self
     }
 
-    /// How long an effect claim holds before another worker may take it.
+    /// Install on the next enqueue. Previous generations keep their version.
     #[must_use]
-    pub fn effect_lease_micros(mut self, micros: u64) -> Self {
-        self.effect_lease_micros = micros;
+    pub fn effect_retry(mut self, policy: crate::EffectRetry) -> Self {
+        self.effect_retry = Some(policy);
         self
     }
 

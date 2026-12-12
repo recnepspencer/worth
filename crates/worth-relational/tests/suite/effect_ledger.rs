@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use worth_id::HomeId;
 use worth_relational::{
-    CommitOutcome, ConflictReason, DriverOutcome, EffectDriver, EffectIntent, EffectPayload,
-    EffectState, Error, HomeConfig, IdempotencyKey, MAIN,
+    CommitOutcome, ConflictReason, Dispatch, DriverOutcome, EffectDriver, EffectIntent,
+    EffectPayload, EffectState, Error, HomeConfig, IdempotencyKey, Probe, ReconcileOutcome, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::InlineBytes;
@@ -30,13 +30,13 @@ pub(super) struct Provider {
 }
 
 impl EffectDriver for Provider {
-    fn dispatch(&self, key: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
-        self.sent.lock().unwrap().push(*key);
+    fn dispatch(&self, send: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+        self.sent.lock().unwrap().push(*send.key());
         self.outcome
     }
 
-    fn reconcile(&self, _: &IdempotencyKey) -> DriverOutcome {
-        DriverOutcome::Completed
+    fn reconcile(&self, _: &Probe<'_>) -> ReconcileOutcome {
+        ReconcileOutcome::Confirmed
     }
 }
 
@@ -47,7 +47,7 @@ pub(super) fn provider(outcome: DriverOutcome) -> Provider {
     }
 }
 
-fn enqueue(home: &worth_relational::Home, operation: u64) -> u64 {
+pub(super) fn enqueue(home: &worth_relational::Home, operation: u64) -> u64 {
     let receipt = home
         .act(MAIN, |tx| {
             label(tx, &format!("op{operation}"), 1);
@@ -82,51 +82,16 @@ fn the_idempotency_key_depends_only_on_home_destination_operation_and_payload() 
 }
 
 #[test]
-fn a_claim_from_a_previous_incarnation_cannot_settle() {
-    let (disk, clock) = (RamDisk::new(), clock());
-    let home = open(&disk, schema(), &clock);
-    let effect = enqueue(&home, 1);
-    let claim = home.claim_effect(effect).unwrap();
-    drop(home);
-    let reopened = open(&disk, schema(), &clock);
-    assert!(matches!(
-        reopened.settle_effect(claim, DriverOutcome::Completed),
-        Err(Error::StaleClaim { .. })
-    ));
-    assert!(matches!(
-        reopened.effect(effect).unwrap().state(),
-        EffectState::InFlight { .. }
-    ));
-    let fresh = reopened.claim_effect(effect).unwrap();
-    reopened
-        .settle_effect(fresh, DriverOutcome::Completed)
-        .unwrap();
-}
-
-#[test]
-fn a_claim_is_durable_before_it_is_returned() {
-    let (disk, clock) = (RamDisk::new(), clock());
-    let home = open(&disk, schema(), &clock);
-    let effect = enqueue(&home, 1);
-    home.claim_effect(effect).unwrap();
-    disk.crash();
-    drop(home);
-    let reopened = open(&disk, schema(), &clock);
-    assert!(matches!(
-        reopened.effect(effect).unwrap().state(),
-        EffectState::InFlight { .. }
-    ));
-}
-
-#[test]
 fn an_uncertain_effect_is_reconciled_by_its_key() {
-    let home = home();
+    let clock = clock();
+    let home = open(&RamDisk::new(), schema(), &clock);
     let effect = enqueue(&home, 1);
     let report = home
         .drive_effects(&provider(DriverOutcome::Uncertain), 10)
         .unwrap();
     assert_eq!(report.uncertain, 1);
     assert_eq!(home.effect(effect).unwrap().state(), EffectState::Uncertain);
+    clock.advance(std::time::Duration::from_secs(1)).unwrap();
     home.drive_effects(&provider(DriverOutcome::Completed), 10)
         .unwrap();
     assert_eq!(home.effect(effect).unwrap().state(), EffectState::Completed);
@@ -172,7 +137,7 @@ fn an_environment_fork_never_dispatches_inherited_effects() {
     let home = home();
     let effect = enqueue(&home, 1);
     let disk = RamDisk::new();
-    let fork_config = HomeConfig::new(HomeId::from_bytes([8; 16]), clock()).effect_lease_micros(1);
+    let fork_config = HomeConfig::new(HomeId::from_bytes([8; 16]), clock());
     let (fork, _) = home
         .environment_fork(Arc::new(RamMedia::new(&disk)), fork_config)
         .unwrap();

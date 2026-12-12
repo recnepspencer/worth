@@ -35,7 +35,7 @@ work the same way for every table, including the engine's own system rows.
 | 4 | **Constraints** | `worth-relational`, `worth-query-decl` | Pure validators run against the candidate root. They cover graph laws (cardinality, acyclicity, `no_self_edge`, uniqueness, block/cascade delete, `min_reachability`), partition isolation (an isolated aspect's entity references stay in its row's scope), `one_of` aspect groups, owned-row cascade, scoped `WorthInvariant`s (which may read along declared paths of one to four relations) and write authorization. |
 | 5 | **Derived nodes** | `worth-signal` | Each branch head's derived outputs form one reactive graph over that head's row tree. Producers (`fresh`, `history_dependent`), memoized readings (`MemoFootprint`), live queries and folds settle glitch-free with early cutoff. Async nodes are part of the same graph. `why_changed` explains any value. Each producer produces its output's row key, so a reader of an output reads its producer: chains of outputs of any depth settle in one pass, and a cycle through outputs refuses the commit. A cluster scan of one aspect reads only that aspect's producers, so a rollup may sit in the cluster it sums. An output is disclosed with its subject row, so its producer reads only rows every audience of that row sees: the row itself and its co-disclosure class (`SchemaBuilder::disclosed_with`), the owner row and the child rows pointing at it through one inherited, same-scope, same-cluster relation. Any other row, and any name it holds, reads exactly as one never written, and a cluster scan reads only a classed subject's own cluster, which commits keep to one owner's rows. The front door declares the class with `#[worth(disclosed_with = Owner)]` and places rows through the one placement door (`Tx::create_owner`, `Tx::create_child`): an owner in a cluster of its own, a child in its owner's. Unique key digests and the aspects a composite index reads (joined texts, an interval's bounds, a box's grid corners) are outputs of this graph too, spine-owned projections of their row's fields. Derived fields (`#[worth(derived = "...")]`) and `FormulaField`s are outputs of this graph: a worth-expr formula admitted against the row's class, reading exactly the field aspects it names. Memoized readings key on the versions of `(row, field aspect)` cells their `MemoFootprint` names. Forking the head forks the graph in `O(1)` time. |
 | 6 | **Time as an input** | `worth-signal`, `worth-relational` | Time enters the engine as data. There are six combinators (`After`, `AtOrAfter`, `Debounce`, `Throttle`, `StaleAfter`, `Interval`) and a durable fire frontier for schedules, all driven by an injected `Clock`. The core uses no OS timer. |
-| 7 | **Effects** | `worth-relational`, `worth-query-host` | External effects are home rows with a state machine: `Pending` → `InFlight` → `Accepted` / `Completed` / `Uncertain` / `Failed`. An `EffectDriver` dispatches them outside the writer lock, and `HomeEffectLedger` claims, settles and reconciles them. |
+| 7 | **Effects** | `worth-relational`, `worth-query-host` | External effects are home rows with a state machine: `Pending` → `InFlight` → `Accepted` / `Completed` / `Uncertain` / `Failed`. `HomeEffectLedger` reserves due sends and probes durably and invokes `EffectDriver` outside the writer lock. Uncertainty stays held until provider confirmation or proof that every issued attempt was closed without execution. |
 | 8 | **Read lens** | `worth-relational` + `worth-authz` | A `ReadView` is the only way rows leave the spine. It is one pinned root projected for one audience. The S8 disclosure rules apply per row and per field: secrets are redacted, a revocation is fenced at head time, and every filter, ordering, page and aggregate runs after disclosure. `diff_from(&earlier)` diffs two views of one principal, across branches too, disclosing each side through its own view and its own placement of each row; `disclosure_basis()` names the authority a view discloses under with its branch unnamed, so a consumer can tell when rows two branches hold alike are disclosed alike. Stored values decode only through `decode_admitted` under a `DecodeBudget` (bytes, nesting depth, variable-length collection items, with a sticky first-failure latch), invariants included; `ColumnWriter` refuses a value past the stored depth or items as it writes it. |
 | 9 | **One commit pipeline** | `worth-relational` | Every change is a typed root delta, validated against the current root under one writer fence. This covers ordinary writes, three-way `merge_branch`, `cherry_pick`, `revert_commit`, gesture adoption and program transitions. |
 | 10 | **Commit journal + cursor** | `worth-store`, `worth-relational` | One WAL with `(RecoveryEpoch, CommitSeq)` stamps and a bounded change window. It feeds live queries, exact change streams (a lagging stream resets), `on_dirty` wakes (which stay silent on edits the reader cannot see) and crash recovery. Each page frame carries a security header (key scope and version, tenant scope, authenticity class; plaintext and local today) and every digest is domain-tagged. |
@@ -249,10 +249,30 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
 ```
 
 - **Declared actions only.** `A: WorthAction`, and the program must declare
-  it (`P: Declares<A>`). Every `Draft` method (`insert`, `insert_owned`,
+  it (`P: Declares<A>`). Each row write (`insert`, `insert_owned`,
   `reparent`, `move_scope`, `put`, `set`, `clear`, `add`, `delete`, `relate`, `unrelate`) is
   bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
   impls, so an undeclared write does not compile.
+- **Staged group reads.** `Draft::group_total::<I>(owner, bucket)` uses the
+  pin's declaration and result type. It requires no write permission on
+  the member type. `Draft::query` still reads the starting head. For a total,
+  the spine checks branch entry and owner visibility against committed
+  authority, including both placements after a move. A newly placed owner
+  requires a negative base lookup and creation authority. A deleted,
+  missing or hidden owner yields `NotFound`.
+  The draft visits pending keys (including equal writes), deduplicates
+  changed subjects and applies their before and after contributions to a
+  shared copy of the measured root. The copy dies after the range read.
+  Only ordinary settlement can publish a root.
+- **Publication after a group read.** The first base pair for each
+  declaration, owner and bucket stays in the probe set across later reads
+  and rollback. On movement the fence asks the receiving root for that
+  pair. Point and range reads also protect the touched members, placement
+  and authority. A compensating transfer between untouched members can
+  rebase. Moving either member depends on its original price even when
+  the action moves it back. Home-only writes and effects use the same
+  fence, including the second check after a concurrent home change.
+  An action publishing nothing has only an attempt observation.
 - **Scope moves.** `Draft::move_scope` delegates to `Tx::move_scope`.
   The directory records the new scope under the same identity. A class
   owner and up to 512 co-disclosed children keep their shared cluster.
@@ -513,6 +533,17 @@ Inspection never publishes a revision or wakes subscribers.
   on a shared watch. Only the footprint and release fence can publish to
   each query window. Authority interrupts and poll-time posture changes
   remain independent of hits. See the [fan-out measurements](live-query-fanout.md).
+- **Callback lifetime.** Streaming queries register a dirty signal on their
+  window. A page that rebuilds from the head keeps a standalone signal
+  and counts missed changes without a window. A disclosure failure or
+  authority change can wake an unarmed subscriber
+  without publishing data or moving its cursor. A raise during a callback
+  requests another pass when it returns. The live lock protects capture,
+  replacement, retirement and the interruption fence. Notification and
+  destruction of displaced callbacks happen after unlocking. A captured
+  wake may finish after close. It cannot advance a replacement subscriber.
+  Restoring a grant leaves earlier queued output invalid. A lagged poll
+  drains the retained tail before unlocking so the next edit can wake it.
 - `session.live_impact(field)` returns session-local `LiveId` values in
   opening order. Weak references follow the current footprint through
   a fold or grouping and expire on close or drop. A separate session

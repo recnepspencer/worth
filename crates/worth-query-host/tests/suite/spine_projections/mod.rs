@@ -16,8 +16,8 @@ use worth_query_decl::{
     WorthMultikeyIndex, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, CommitId, ConflictKind, EntityId, Error, Home, HomeConfig, Probe,
-    RamDisk, RamMedia, Resolutions, Run, Session, Value, MAIN,
+    Ability, Acted, BranchId, CommitId, ConflictKind, EntityId, Error, Home, HomeConfig,
+    IndexProbe, RamDisk, RamMedia, Resolutions, Run, Session, Value, MAIN,
 };
 use worth_value::GraphBreach;
 
@@ -159,7 +159,7 @@ pub fn is_unique_refusal(refused: &Error) -> bool {
 pub fn stabbed(session: &Session<Slate>, point: i64) -> Vec<EntityId> {
     let found = session.pin().unwrap();
     let found = found
-        .probe::<Spans>(&Probe::Stab(Value::Int(point)))
+        .probe::<Spans>(&IndexProbe::Stab(Value::Int(point)))
         .unwrap();
     let mut ids: Vec<_> = found.iter().map(|row| row.entity()).collect();
     ids.sort();

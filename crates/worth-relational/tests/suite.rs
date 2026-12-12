@@ -19,6 +19,7 @@ mod suite {
     mod governed;
 
     mod access_reuse;
+    mod actuator_recovery;
     mod approval_evidence;
     mod authority_clock;
     mod authority_posture;

@@ -14,7 +14,7 @@ use worth_value::Value;
 use super::expect::{Expectation, HeadFence};
 use super::feed::feed_indexes;
 use super::governed::Governed;
-use super::probes::{spatial_answer, SpatialProbe};
+use super::probes::{spatial_answer, IndexProbe, SpatialProbe};
 use super::record::Advance;
 use super::root::DbRoot;
 use super::seal::Advancing;
@@ -54,8 +54,8 @@ pub struct Tx {
     pub(crate) stages: usize,
     /// Preconditions on the head this action read.
     pub(crate) expectations: Vec<Expectation>,
-    /// Spatial queries this action ran, re-run at the fence.
-    pub(crate) probes: RefCell<Vec<SpatialProbe>>,
+    /// Index predicates this action ran, re-run at the fence.
+    pub(super) probes: RefCell<Vec<IndexProbe>>,
     /// What settling this action's derived outputs may spend.
     pub(crate) budget: ExecutionBudget,
     /// Lineage postures its naming operations declared, checked at seal.
@@ -323,11 +323,13 @@ impl Tx {
     /// answer or not, and re-run against the head the commit lands on.
     pub fn spatial(&self, aspect: SchemaAspectId, query: &Aabb) -> Result<Vec<EntityId>, Error> {
         let seen = spatial_answer(&self.schema, &self.indexes, aspect, query)?;
-        self.probes.borrow_mut().push(SpatialProbe {
-            aspect,
-            query: *query,
-            seen,
-        });
+        self.probes
+            .borrow_mut()
+            .push(IndexProbe::Spatial(SpatialProbe {
+                aspect,
+                query: *query,
+                seen,
+            }));
         spatial_answer(&self.schema, &self.candidate(None)?.indexes, aspect, query)
     }
 

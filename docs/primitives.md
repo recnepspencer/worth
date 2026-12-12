@@ -67,7 +67,9 @@ that owner; a second implementation is a review blocker. Paths are under
 |---|---|---|
 | Unique claims | `worth-relational/src/constraints/unique.rs::move_claims` | Moves claims as a set, every release before any claim; refuses a value another row holds (in a merge preview, only where its reader sees the key on the claiming row and on any row holding it). |
 | Operation admission | `worth-relational/src/lifecycle/pass.rs::admit` | One `GatePass` per operation; refused once the home closes. |
-| Writer fence | `worth-relational/src/commit/fence.rs::admit_prepared` | Publishes a prepared commit as sealed, or rebases it when the proved kernel shows its reads still hold. |
+| Writer fence | `worth-relational/src/commit/fence.rs::admit_prepared` | Admits the sealed commit or rebases its writes after checking branch continuity, home and branch reads, index predicates and derived dependencies. Home-only effects retain their branch dependencies on both admission passes. |
+| Index predicates | `worth-relational/src/commit/probes.rs::probes_hold` | Recheck spatial matches and each measured aspect, owner and bucket against the receiving root. Compare the original count and signed sum, including empty ranges. |
+| Staged group total | `worth-relational/src/commit/group.rs::Tx::group_total` | `Draft::group_total` resolves the same installed declaration as a pin. Track owner visibility and affected member inputs, project with `schema/group.rs::contribution`, and reuse `indexes/group.rs::GroupSlot::apply_members` on a temporary root. |
 | Commit boundary | `worth-relational/src/home/session.rs::Home::commit_with` | Every commit: rechecks admission and rollout, judges the actor as of the seal, seals and publishes under its lanes. |
 | Commit seal | `worth-relational/src/commit/seal.rs::seal` | Turns a transaction into one prepared, sealed commit. |
 | Ref publication | `worth-relational/src/home/publish.rs::Home::publish` | Decides a delta under its lanes and moves heads behind the admitted operation's fence. |
@@ -225,8 +227,11 @@ Undo cannot restore the deleted records.
 | Merge replay | `worth-query-host/src/session/merges.rs::SessionBranches::reapply_undone_merge` | `Home::reapply_undone_merge` and `CommitRecord::replayed_from`. |
 | Live queries | `worth-query-host/src/live/page.rs::Session::live` | `WatchFootprint`, `changed_rows_within`, `DensityAdaptive`. |
 | Live evaluation budget | `worth-query-host/src/live/admitted.rs::Admitted::update` | One `worth-exec` `Work` per evaluation under `HomeConfig::execution_budget`, shared by candidate projection and reduction trees. |
-| Trusted effect driver | `worth-query-host/src/effects.rs::HomeEffectLedger::drive_effects` | `worth-relational/src/home/driving.rs::Home::drive_effects` claims, dispatches, settles and reconciles. |
-| Environment forks | `worth-query-host/src/home/mod.rs::Home::environment_fork` | `worth-relational/src/home/effects.rs::Home::environment_fork` seeds an inert home with inherited effects held. |
+| Trusted effect driver | `worth-query-host/src/effects.rs::HomeEffectLedger::drive_effects` | A durable reservation authorizes one scoped send or question. Expiry and ambiguity lead only to probes. A retry requires atomic provider closure through every issued generation. |
+| Provider evidence | `worth-query-host/src/effects.rs::HomeEffectLedger::report` | The trusted adapter pins the operation before I/O and authenticates the response. A stale negative cannot release a newer attempt. Contradictions quarantine delivery. |
+| Emergency hold | `worth-query-host/src/effects.rs::HomeEffectLedger::set_effect_posture` | Inert stops new sends, renewals and probes without recalling work already released. Scoped enables selected destinations. |
+| Dead letters | `worth-query-host/src/effects.rs::HomeEffectLedger::dead_letters` | Inspect exhausted or contradictory work by id. Audited `resume_probe` compares the generation and grants only new questions. An exhausted send budget requires a new business decision. |
+| Environment forks | `worth-query-host/src/home/mod.rs::Home::environment_fork` | Ordinary branches share the ledger. A media fork creates a separate inert Home. Inherited effects stay held even after enabling local work. |
 | Branch tags | `worth-query-host/src/session/tags.rs::SessionBranches::{tag, change_tag}` | `ReadView::branch_tag` and `Home::change_branch_tag` in `worth-relational/src/home/tags.rs` use branch history and the tag CAS. |
 | Persisted readings | `worth-query-host/src/read/memo/persisted.rs::Home::produce_persisted` | `Home::memo` and `Home::memo_put` in `worth-relational/src/home/git.rs`, validated with the producer footprint and `ReadView::diff_from_within`. |
 | Merges | `worth-query-host/src/session/merges.rs::SessionBranches::merge_branch` | `Home::merge_branch`: `CommitGraph::advance`, `by_law`. |
@@ -249,15 +254,16 @@ Undo cannot restore the deleted records.
 |---|---|---|
 | Typed mounts | `worth-http/src/router.rs::WorthHttpRouter` | Require program membership, map action keys to `Run`, validate disclosed heads in the draft. |
 | JSON pages | `worth-http/src/codec.rs::selected`, `Scalar` | The page, sparse patch and mounted client projection share the selected slots and scalar representations. Missing and hidden selected fields both encode as null. |
-| Typed HTTP clients | `worth-http/src/router.rs::WorthHttpRouter::client_contract`, `client/mod.rs::ClientContract::plan` | Capture a projection before erasing the query and codec. Validate all mounts and target precision before emitting TypeScript, Python or OpenAPI. |
-| Generated file ownership | `worth-http/src/client/directory.rs::ClientBundle` | Compare actual bytes and the manifest's SHA-256 digests from `worth_id::Derivation`. Verify read-only or atomically replace changed files and prune retired generated paths. |
+| Typed HTTP clients | `worth-http/src/router.rs::WorthHttpRouter::client_contract`, `client/mod.rs::ClientContract::plan` | Capture query projections and opt-in `DescribableActionCodec` input/output records before erasure. Validate every mount and target precision before emitting TypeScript, Python or OpenAPI 3.1. POST clients distinguish execution, replay, server problems and local decode failures. |
+| Generated file ownership | `worth-http/src/client/directory.rs::ClientBundle` | Compare actual bytes and the manifest's domain-separated SHA-256 digests from `worth_query_host::Derivation`. Verify read-only or atomically replace changed files and prune retired generated paths. |
+| Development contract feed | `worth-http/src/router/dev_feed.rs::WorthHttpRouter::mount_dev_client_feed` | Explicit per-target opt-in freezes application mounts. Authenticated GETs under `/_devtools/client-contract/<target>/` serve a contract digest, plain SHA-256 file hashes and only listed in-memory bytes. No feed by default. |
 | Caller identity | `worth-http/src/admission.rs::authenticate` | Verify credentials and look up an active directory key. Recheck standing at dispatch. |
 | Admission and drain | `worth-http/src/server.rs::WorthHttpServer` | Share request and connection permits across reactors. Close the home after all holders leave. |
 | Socket state machine | `worth-http/src/reactor.rs::Reactor::step` | Drive the same slab entries, TLS records and protocol transitions from readiness or a deterministic byte pipe. |
 | HTTP boundaries | `worth-http/src/framing.rs::head` | Parse and bound one unambiguous HTTP/1.1 head before allocating a body. |
 | Error disclosure | `worth-http/src/error.rs::Error::problem` | Project host refusal specs to RFC 9457 and normalize unsafe refusals. |
 | Audience subscription | `worth-query-host/src/live/controller.rs::LiveStreamController` | Share one watch for a fixed branch, principal and purpose. |
-| Query delivery windows | `worth-relational/src/home/live.rs::Home::notify_live` | Route each query through its predicate, footprint and disclosure fence before counting wakes or lag. |
+| Query delivery windows | `worth-relational/src/home/live.rs::Home::notify_live` | Streaming queries use `DeliveryWindow::publish` for data and `DeliveryWindow::wake` for disclosure failures and authority changes. `Interest::drain` consumes the retained tail on lag. Rebuild-only queries use `DirtySignal::wake` directly and retain no window. |
 | Live fan-out | `worth-http/src/live.rs::Streams` | Share a typed projection per audience, posture, mount and canonical input. Preserve sparse row and bucket changes. |
 | WorthBin and cursors | `worth-http/src/wire.rs::WorthBin`, `cursor` | Version and bound frames. Bind ETag, resume and deduplication to the same disclosed page bytes. |
 | Queued output | `worth-http/src/connection/outbound.rs::Outbound` | Bound pending frames, resynchronize lagging consumers and fence unsent bytes on revocation. |

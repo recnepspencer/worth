@@ -1,0 +1,95 @@
+error[E0277]: the trait bound `draft_group_read::ByCreditLimit: GroupIndex` is not satisfied
+  --> tests/suite/ui/draft_group_denied.rs:21:19
+   |
+21 |     let _ = draft.group_total::<ByCreditLimit>(account, 7);
+   |                   ^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `GroupIndex` is not implemented for `draft_group_read::ByCreditLimit`
+  --> tests/suite/ui/draft_group_read.rs
+   |
+   | pub struct ByCreditLimit;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+help: the trait `GroupIndex` is implemented for `draft_group_read::ByPocket`
+  --> tests/suite/ui/draft_group_read.rs
+   |
+   | #[derive(WorthManagedIndex)]
+   |          ^^^^^^^^^^^^^^^^^
+   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Other` does not declare `draft_group_read::ByPocket`
+  --> tests/suite/ui/draft_group_denied.rs:22:21
+   |
+22 |     let _ = foreign.group_total::<ByPocket>(account, 7);
+   |                     ^^^^^^^^^^^ not listed in this program
+   |
+help: the trait `Declares<draft_group_read::ByPocket>` is not implemented for `Other`
+  --> tests/suite/ui/draft_group_denied.rs:6:1
+   |
+ 6 | / worth_program! {
+ 7 | |     pub struct Other;
+   | |____________________^
+   = note: add `draft_group_read::ByPocket` to the program's worth_program! lists
+help: `Other` implements trait `Declares<D>`
+  --> tests/suite/ui/draft_group_denied.rs:6:1
+   |
+ 6 | / worth_program! {
+ 7 | |     pub struct Other;
+   | |                    ^
+   | |                    |
+   | |                    `Declares<draft_group_read::Account>`
+   | |                    `Declares<draft_group_read::Allocation>`
+   | |____________________`Declares<draft_group_read::Customer>`
+   |                      `Declares<draft_group_read::Inspect>`
+note: required by a bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::group_total`
+  --> src/write/reads.rs
+   |
+   |     pub fn group_total<I: GroupIndex>(
+   |            ----------- required by a bound in this associated function
+...
+   |         P: Declares<I> + Declares<I::On> + Declares<I::Owner>,
+   |            ^^^^^^^^^^^ required by this bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::group_total`
+   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/draft_group_denied.rs:23:43
+   |
+23 |     let _ = draft.group_total::<ByPocket>(customer, 7);
+   |                   ----------------------- ^^^^^^^^ expected `EntityRef<Account>`, found `EntityRef<Customer>`
+   |                   |
+   |                   arguments to this method are incorrect
+   |
+   = note: expected struct `EntityRef<draft_group_read::Account>`
+              found struct `EntityRef<draft_group_read::Customer>`
+note: method defined here
+  --> src/write/reads.rs
+   |
+   |     pub fn group_total<I: GroupIndex>(
+   |            ^^^^^^^^^^^
+
+error[E0277]: action `draft_group_read::Inspect` does not declare that it writes `_`
+  --> tests/suite/ui/draft_group_denied.rs:24:26
+   |
+24 |     let _ = draft.insert(hold);
+   |                   ------ ^^^^ this write is outside the action's declaration
+   |                   |
+   |                   required by a bound introduced by this call
+   |
+help: the trait `Writes<_>` is not implemented for `draft_group_read::Inspect`
+  --> tests/suite/ui/draft_group_read.rs
+   |
+   | pub struct Inspect;
+   | ^^^^^^^^^^^^^^^^^^
+   = note: add `_` to the action's `#[worth(writes(..))]`, or run the write as an action that declares it
+help: the trait `Writes<T>` is implemented for `worth_query_host::Transition`
+  --> src/write/transition.rs
+   |
+   | impl<T: ?Sized> Writes<T> for Transition {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::insert`
+  --> src/write/rows.rs
+   |
+   |     pub fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
+   |            ------ required by a bound in this associated function
+...
+   |         A: Writes<E>,
+   |            ^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::insert`

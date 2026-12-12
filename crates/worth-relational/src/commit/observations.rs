@@ -91,7 +91,7 @@ impl Tx {
 
 impl Observations {
     pub(crate) fn is_empty(&self) -> bool {
-        self.slots.is_empty()
+        self.slots.is_empty() && self.valid_until.is_none()
     }
 
     /// Lock once per slot in channel/subject order. Sample the authority
@@ -113,7 +113,11 @@ impl Observations {
         if let Some(deadline) = earliest
             && now()? >= deadline
         {
-            return Err(unavailable());
+            return Err(if self.slots.is_empty() {
+                Error::Conflict(ConflictReason::ReadSetChanged)
+            } else {
+                unavailable()
+            });
         }
         Ok(())
     }

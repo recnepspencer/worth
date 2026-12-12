@@ -23,6 +23,7 @@ use worth_value::Value;
 
 pub use arena::Arena;
 pub(crate) use corpus::corpus_error;
+pub(crate) use group::{Contribution, GroupEdit};
 pub(crate) use inverse::InversePredicates;
 pub(crate) use ordered::KeyRange;
 pub use probes::KeyProbe;

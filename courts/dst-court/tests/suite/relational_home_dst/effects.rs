@@ -6,37 +6,40 @@ use std::sync::Mutex;
 use dst_court::Trace;
 use worth_id::BranchId;
 use worth_relational::{
-    DriverOutcome, EffectDriver, EffectIntent, IdempotencyKey, Inbound, ReconcileOutcome, MAIN,
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, Inbound, Probe, ReconcileOutcome, MAIN,
 };
 
 use super::checks::effect_state;
 use super::model::Effect;
 use super::{attempt_after, must, Crash, Sim};
 
-/// Answers dispatches and reconciliations from seeded scripts.
+/// The scheduler chooses a lane. Check each observed provider call
+/// against the pre-turn model and apply only its scripted answer.
 struct Driver {
-    dispatch: Mutex<Vec<DriverOutcome>>,
-    reconcile: Mutex<Vec<DriverOutcome>>,
+    send: DriverOutcome,
+    question: ReconcileOutcome,
+    called: Mutex<Option<(u64, bool)>>,
 }
-
 impl EffectDriver for Driver {
-    fn dispatch(&self, _: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
-        self.dispatch
+    fn dispatch(&self, s: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+        assert!(self
+            .called
             .lock()
-            .expect("script")
-            .pop()
-            .expect("a scripted dispatch")
+            .expect("provider call recording")
+            .replace((s.pin().effect(), true))
+            .is_none());
+        self.send
     }
-
-    fn reconcile(&self, _: &IdempotencyKey) -> DriverOutcome {
-        self.reconcile
+    fn reconcile(&self, q: &Probe<'_>) -> ReconcileOutcome {
+        assert!(self
+            .called
             .lock()
-            .expect("script")
-            .pop()
-            .expect("a scripted reconciliation")
+            .expect("provider call recording")
+            .replace((q.pin().effect(), false))
+            .is_none());
+        self.question
     }
 }
-
 fn state_of(outcome: DriverOutcome) -> Effect {
     match outcome {
         DriverOutcome::Accepted => Effect::Accepted,
@@ -46,76 +49,79 @@ fn state_of(outcome: DriverOutcome) -> Effect {
     }
 }
 
-/// Drives the ledger: every pending effect dispatched, then every
-/// uncertain or orphaned claim (as the ledger stood before) reconciled.
 pub(super) fn drive(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash> {
-    let limit = sim.rng.range(1, 4) as usize;
-    let outcomes = [
-        DriverOutcome::Accepted,
-        DriverOutcome::Completed,
-        DriverOutcome::Uncertain,
-        DriverOutcome::Failed,
-    ];
-    let script = |sim: &mut Sim| -> Vec<DriverOutcome> {
-        (0..limit)
-            .map(|_| {
-                *sim.rng
-                    .pick(&outcomes)
-                    .expect("a pick from a non-empty pool")
-            })
-            .collect()
-    };
-    let (dispatched, reconciled) = (script(sim), script(sim));
-    let before = sim.model.effects.clone();
-    let mut after = sim.model.clone();
-    let pending: Vec<u64> = before
-        .iter()
-        .filter(|(_, state)| **state == Effect::Pending)
-        .map(|(id, _)| *id)
-        .take(limit)
-        .collect();
-    let uncertain: Vec<u64> = before
-        .iter()
-        .filter(|(_, state)| matches!(state, Effect::Uncertain | Effect::InFlight))
-        .map(|(id, _)| *id)
-        .take(limit)
-        .collect();
-    for (id, outcome) in pending.iter().zip(&dispatched) {
-        after.effects.insert(*id, state_of(*outcome));
+    let limit = sim.rng.range(1, 4);
+    for _ in 0..limit {
+        let send = *sim
+            .rng
+            .pick(&[
+                DriverOutcome::Accepted,
+                DriverOutcome::Completed,
+                DriverOutcome::Uncertain,
+                DriverOutcome::Failed,
+            ])
+            .expect("dispatch outcomes are nonempty");
+        let question = *sim
+            .rng
+            .pick(&[
+                ReconcileOutcome::StillUncertain,
+                ReconcileOutcome::Confirmed,
+                ReconcileOutcome::ProvenNotExecuted,
+            ])
+            .expect("question outcomes are nonempty");
+        let driver = Driver {
+            send,
+            question,
+            called: Mutex::new(None),
+        };
+        let result = sim.home().drive_effects(&driver, 1);
+        let call = driver.called.into_inner().expect("provider call recording");
+        trace.op(
+            step,
+            format_args!("drive {call:?} dispatch={send:?} question={question:?}"),
+        );
+        let mut after = sim.model.clone();
+        if let Some((id, sending)) = call {
+            let before = after.effects[&id];
+            let next = if sending {
+                assert_eq!(before, Effect::Pending);
+                state_of(send)
+            } else {
+                assert!(matches!(
+                    before,
+                    Effect::Accepted | Effect::Uncertain | Effect::InFlight
+                ));
+                match question {
+                    ReconcileOutcome::Confirmed => Effect::Completed,
+                    ReconcileOutcome::StillUncertain => Effect::Uncertain,
+                    ReconcileOutcome::ProvenNotExecuted => Effect::Pending,
+                }
+            };
+            after.effects.insert(id, next);
+        }
+        let report = attempt_after(result, &after)
+            .map_err(|crash| Crash {
+                loose: true,
+                ..crash
+            })?
+            .expect("drive");
+        assert_eq!(
+            report.dispatched,
+            usize::from(matches!(call, Some((_, true))))
+        );
+        assert_eq!(
+            report.reconciled,
+            usize::from(matches!(call, Some((_, false))))
+        );
+        assert_eq!(
+            report.uncertain,
+            usize::from(send == DriverOutcome::Uncertain) * report.dispatched
+        );
+        sim.model = after;
+        if call.is_none() {
+            break;
+        }
     }
-    for (id, outcome) in uncertain.iter().zip(&reconciled) {
-        after.effects.insert(*id, state_of(*outcome));
-    }
-    trace.op(step, format_args!("drive_effects limit={limit} dispatch {pending:?} as {dispatched:?}; reconcile {uncertain:?} as {reconciled:?}"));
-    let reversed = |mut script: Vec<DriverOutcome>| {
-        script.reverse();
-        Mutex::new(script)
-    };
-    let driver = Driver {
-        dispatch: reversed(dispatched.clone()),
-        reconcile: reversed(reconciled),
-    };
-    let report =
-        attempt_after(sim.home().drive_effects(&driver, limit), &after).map_err(|crash| Crash {
-            loose: true,
-            ..crash
-        })?;
-    let report = report.unwrap_or_else(|error| panic!("drive_effects refused: {error:?}"));
-    assert_eq!(
-        (report.dispatched, report.reconciled),
-        (pending.len(), uncertain.len()),
-        "what the drive touched"
-    );
-    let uncertain_dispatches = dispatched
-        .iter()
-        .take(pending.len())
-        .filter(|outcome| **outcome == DriverOutcome::Uncertain)
-        .count();
-    assert_eq!(
-        report.uncertain, uncertain_dispatches,
-        "uncertain dispatches"
-    );
-    sim.model = after;
     Ok(MAIN)
 }
 
@@ -133,31 +139,45 @@ pub(super) fn complete(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<
             ReconcileOutcome::ProvenNotExecuted,
             ReconcileOutcome::StillUncertain,
         ])
-        .expect("a pick from a non-empty pool");
+        .expect("callback outcomes are nonempty");
+    let observed = must(sim.home().effect(id), "effect")?;
+    if !observed.is_dispatchable() {
+        return Ok(MAIN);
+    }
+    let key = observed.intent().key(sim.home().store().home());
+    let pin = must(sim.home().effect_pin(id, &key), "pin")?;
+    if outcome != ReconcileOutcome::Confirmed {
+        trace.op(
+            step,
+            format_args!("lookup pin refuses {outcome:?} for {id}"),
+        );
+        let result = attempt_after(sim.home().report(pin, outcome), &sim.model)?;
+        assert!(matches!(
+            result,
+            Err(worth_relational::Error::EffectPinMismatch { .. })
+        ));
+        assert_eq!(must(sim.home().effect(id), "unchanged")?, observed);
+        return Ok(MAIN);
+    }
     let state = sim.model.effects[&id];
     use Effect as S;
-    use ReconcileOutcome as O;
-    let expected = match (state, outcome) {
-        (S::Pending, _) => Err("retry"),
-        (S::Uncertain, O::StillUncertain)
-        | (S::Completed, O::Confirmed | O::StillUncertain)
-        | (S::Failed | S::Cancelled, O::ProvenNotExecuted | O::StillUncertain) => Err("already"),
-        (S::Completed | S::Failed | S::Cancelled, _) => Err("conflicting"),
-        (S::InFlight | S::Accepted | S::Uncertain, O::Confirmed) => Ok(S::Completed),
-        (S::InFlight | S::Accepted | S::Uncertain, O::ProvenNotExecuted) => Ok(S::Pending),
-        (S::InFlight | S::Accepted, O::StillUncertain) => Ok(S::Uncertain),
+    let expected = match state {
+        S::Pending if observed.generation() > 0 => Err("conflicting"),
+        S::Pending => Err("retry"),
+        S::Completed => Err("already"),
+        S::Failed | S::Cancelled => Err("conflicting"),
+        S::InFlight | S::Accepted | S::Uncertain => Ok(S::Completed),
     };
     trace.op(
         step,
-        format_args!("complete_effect {id} ({state:?}) with {outcome:?}: expect {expected:?}"),
+        format_args!("report {id} ({state:?}) with {outcome:?}: expect {expected:?}"),
     );
-    let pin = must(sim.home().effect_pin(id), "effect_pin")?;
     let mut after = sim.model.clone();
     if let Ok(next) = expected {
         after.effects.insert(id, next);
     }
-    let answer = attempt_after(sim.home().complete_effect(pin, outcome), &after)?
-        .unwrap_or_else(|error| panic!("complete_effect refused: {error:?}"));
+    let answer = attempt_after(sim.home().report(pin, outcome), &after)?
+        .unwrap_or_else(|error| panic!("report refused: {error:?}"));
     match (answer, expected) {
         (Inbound::Recorded(_), Ok(_)) => sim.model = after,
         (Inbound::RetryBeforeAcceptance, Err("retry"))
@@ -168,7 +188,7 @@ pub(super) fn complete(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<
             "the conflicting report names the ledger"
         ),
         (answer, expected) => panic!(
-            "complete_effect answered {} where the model expects {expected:?}",
+            "report answered {} where the model expects {expected:?}",
             inbound_name(&answer)
         ),
     }

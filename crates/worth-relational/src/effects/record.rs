@@ -142,6 +142,8 @@ impl EffectIntent {
     }
 }
 
+use crate::EffectDisposition;
+
 /// One ledger row, decoded.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EffectRecord {
@@ -154,10 +156,39 @@ pub struct EffectRecord {
     pub(crate) origin_incarnation: HomeIncarnation,
     pub(crate) state: EffectState,
     pub(crate) claims: u64,
+    pub(crate) progress: crate::rows::EffectProgress,
     pub(crate) dispatchable: bool,
 }
 
 impl EffectRecord {
+    pub fn generation(&self) -> u64 {
+        self.claims
+    }
+    pub fn sends(&self) -> u32 {
+        self.progress.sends
+    }
+    pub fn probes(&self) -> u32 {
+        self.progress.probes
+    }
+    pub fn revision(&self) -> u64 {
+        self.progress.revision
+    }
+    pub fn policy_revision(&self) -> u64 {
+        self.progress.policy
+    }
+    pub fn disposition(&self) -> EffectDisposition {
+        self.progress.disposition
+    }
+    pub fn next_due(&self) -> Option<worth_value::Timestamp> {
+        (self.is_dispatchable() && !self.state.is_terminal() && !self.progress.disposition.parked())
+            .then(|| {
+                i64::try_from(self.progress.due)
+                    .ok()
+                    .map(worth_value::Timestamp::from_unix_micros)
+            })
+            .flatten()
+    }
+
     pub fn id(&self) -> u64 {
         self.id
     }
@@ -174,10 +205,10 @@ impl EffectRecord {
         self.origin
     }
 
-    /// Whether a worker of this home may claim it (false for effects an
-    /// environment fork inherited).
+    /// Whether the ledger permits driving this row. Inherited effects and
+    /// duplicate operations owned by another ledger row stay inactive.
     pub fn is_dispatchable(&self) -> bool {
-        self.dispatchable
+        self.dispatchable && self.progress.waiting_on.is_none()
     }
 
     pub(crate) fn cell(&self) -> Cell {
@@ -194,6 +225,7 @@ impl EffectRecord {
             origin_incarnation,
             state,
             claims,
+            progress,
             dispatchable,
         } = self;
         EffectRow {
@@ -204,6 +236,7 @@ impl EffectRecord {
             origin: origin.get(),
             origin_clock: *origin_clock,
             claims: *claims,
+            progress: *progress,
             dispatchable: *dispatchable,
             state: state.fields(),
             origin_incarnation: origin_incarnation.get(),
@@ -220,6 +253,7 @@ impl EffectRecord {
             origin,
             origin_clock,
             claims,
+            progress,
             dispatchable,
             state,
             origin_incarnation,
@@ -235,6 +269,7 @@ impl EffectRecord {
             origin_clock,
             origin_incarnation: HomeIncarnation::new(origin_incarnation),
             claims,
+            progress,
             dispatchable,
             state: EffectState::from_fields(state)?,
         })

@@ -158,7 +158,15 @@ fn a_spawned_child_dies_where_its_scenario_says() {
                 .unwrap()
                 .1
                 .effects()[0];
-            home.claim_effect(effect).unwrap();
+            assert_eq!(home.due_effects(1).unwrap()[0].id(), effect);
+            home.drive_effects(
+                &Provider {
+                    kill: true,
+                    ..Provider::default()
+                },
+                1,
+            )
+            .unwrap();
         }
         "four" => {
             home.act(MAIN, reader).unwrap();
@@ -251,19 +259,23 @@ fn a_truncated_acknowledged_wal_tail_refuses_without_mutating_the_log() {
 /// Records every key it is asked to send or to reconcile.
 #[derive(Default)]
 struct Provider {
+    kill: bool,
     sent: Mutex<Vec<IdempotencyKey>>,
     reconciled: Mutex<Vec<IdempotencyKey>>,
 }
 
 impl EffectDriver for Provider {
-    fn dispatch(&self, key: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
-        self.sent.lock().unwrap().push(*key);
+    fn dispatch(&self, send: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+        self.sent.lock().unwrap().push(*send.key());
+        if self.kill {
+            std::process::abort()
+        }
         DriverOutcome::Completed
     }
 
-    fn reconcile(&self, key: &IdempotencyKey) -> DriverOutcome {
-        self.reconciled.lock().unwrap().push(*key);
-        DriverOutcome::Completed
+    fn reconcile(&self, send: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
+        self.reconciled.lock().unwrap().push(*send.key());
+        worth_relational::ReconcileOutcome::Confirmed
     }
 }
 

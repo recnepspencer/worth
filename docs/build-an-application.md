@@ -869,7 +869,7 @@ keeps its bytes available after the pin drops, so drop it when done.
 For maintenance, pass only the deletion limits to
 `home.storage().reclaim_within_budget(limits)?`.
 
-### Keep HTTP clients in sync with mounted queries
+### Keep HTTP clients in sync with mounted queries and actions
 
 Generate from the same router you pass to `WorthHttpServer::new`. For a
 parameterless query, opt its codec into the built-in JSON page format.
@@ -911,17 +911,60 @@ Handle a server `Problem` separately from a local `decode` failure.
 Generated TypeScript uses extensionless imports for CommonJS or bundlers.
 NodeNext in ESM mode requires explicit file extensions.
 
+For an action, describe the serde records beside the codec that uses them.
+For example, suppose `Flag` deserializes an `enabled: bool` field and
+`Receipt` serializes an `applied: bool` field. Mount the action before
+calling `client_contract()`:
+
+```rust
+use worth_http::{ActionCodec, DescribableActionCodec, JsonAction, JsonRecord};
+
+struct SetFlag;
+impl ActionCodec<Update> for SetFlag {
+    type Input = Flag;
+    type Output = Receipt;
+    const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
+}
+impl DescribableActionCodec<Update> for SetFlag {
+    fn input() -> JsonRecord<Flag> {
+        JsonRecord::<Flag>::default().boolean("enabled", |flag| &flag.enabled)
+    }
+    fn output() -> JsonRecord<Receipt> {
+        JsonRecord::<Receipt>::default().boolean("applied", |receipt| &receipt.applied)
+    }
+}
+routes.action::<Update, SetFlag>("/flags", set_flag)?;
+```
+
+Use the exact wire keys, including serde renames. The selectors check
+Rust field types without reflection. The supported shape is a flat record
+of required `boolean`, `text` (`String`), `i32`, `u32`, `i64` or `u64`
+fields. The router checks incoming JSON before decoding and the serialized
+result before commit. Each `routes/post_flags` module owns both types and
+their validators, so changing this shape leaves other route modules alone.
+
+An `ActionAdapter` receives method, path, JSON body text and headers. Add
+authentication and forward the supplied headers unchanged. Call
+`await post_flags(send, {enabled: true}, {idempotencyKey: 'edit-1'})` in
+TypeScript or `post_flags(send, post_flags_input(True), idempotency_key="edit-1")`
+in Python. For `conditional_action`, pass the quoted ETag as `ifMatch` or
+`if_match`. Unconditional actions reject that header. An `Executed` result
+has a typed value; `Replayed` confirms the route and commit without returning
+the value again. Handle `problem` (including a 409 key conflict or 412 stale
+ETag) separately from `decode` (invalid input or malformed response).
+
 Use `ClientTarget::Python` for exact 64-bit integers or
 `ClientTarget::OpenApi` for an OpenAPI 3.1 document. TypeScript refuses
-selected signed and unsigned 64-bit integers and microsecond timestamps
-with `LossyNumber`. Every mount must be describable. Custom codecs without
-`PAGE`, parameterized queries, grouped streams, actions, media mounts and
+signed and unsigned 64-bit integers in action inputs, outputs and selected
+query fields, and microsecond timestamps, with `LossyNumber`. Every mount
+must be describable. Custom codecs without `PAGE` or `JSON`, parameterized
+queries, grouped streams, media mounts and
 unsupported scalars fail generation with the method, path and reason.
 Names that collide after normalization also fail. These checks run before
 any output is written.
 
 Commit `.worth-client-manifest.json` alongside generated files. It records
-a domain-separated SHA-256 digest from `worth_id::Derivation` for each file.
+a domain-separated SHA-256 digest from `worth_query_host::Derivation` for each file.
 Verification compares actual bytes and reports missing, changed and retired paths.
 Sync preserves unchanged mtimes, replaces each changed file by a sibling
 rename, removes only retired manifest entries and publishes the manifest
@@ -930,6 +973,29 @@ and new files, so rerun sync after resolving the failure. Keep handwritten
 files at distinct paths. Symlinks and parent traversal are refused.
 On macOS, canonicalize `/tmp` before joining the output path because
 `sync_dir` rejects symlinked ancestors.
+
+### Serve a development contract feed
+
+Only in a trusted development server, after mounting the application, call
+`routes.mount_dev_client_feed(ClientTarget::Python)?;`. Repeat for other
+targets as needed. The first successful plan freezes the application routes;
+rebuild the router to publish changes. The feed uses normal authentication,
+reads only the planned bundle in memory and is absent by default (404).
+
+For a mounted target (`python`, `typescript` or `openapi`), use:
+
+- `GET /_devtools/client-contract/<target>/manifest` for JSON with a hex
+  `contract_digest` and a `files` map from relative path to hex SHA-256 of
+  the exact UTF-8 bytes. Unlike the local sync manifest, these file hashes
+  are plain SHA-256 so a downloader can use `hashlib.sha256` directly.
+- `GET /_devtools/client-contract/<target>/file?path=routes%2Fpost_flags.py`
+  for one listed file. Unknown targets and files are refused.
+
+Compare each digest with local bytes, fetch only missing or changed files,
+and verify each download before replacement. Keep a separate list of paths
+owned by the downloader. Prune only retired entries from that list, never
+unlisted siblings, then publish the new list last. If a rebuild changes a
+file during transfer, restart from the manifest.
 
 ### Serve files and protected fields over HTTP
 
@@ -1255,6 +1321,61 @@ a fast-forward or an arbitrary historical selection can yield
 `SnapshotStale`. Acquire a new head pin if the current balance is acceptable.
 Never substitute today's balance for an unavailable historical one.
 
+### Guard a withdrawal with the staged balance
+
+Use the same index in an ordinary action. Declare `Teller` with
+`writes(Allocation)` for the insert. An action can read the total without
+that declaration. Supply the original request digest covering the account,
+pocket and amount with the key.
+
+```rust
+use worth_query_host::{Acted, Error, Run, RunKey};
+
+#[derive(Debug)]
+enum Withdrawal {
+    InsufficientFunds,
+    Platform(Error),
+}
+
+impl From<Error> for Withdrawal {
+    fn from(error: Error) -> Self { Self::Platform(error) }
+}
+
+fn withdraw(
+    teller: &Session<Bank>, account: EntityRef<Account>,
+    key: RunKey, request: [u8; 32],
+) -> Result<Acted<i128>, Withdrawal> {
+    teller.try_act::<Teller, _, Withdrawal>(
+        Run::Keyed { key, request }, account.id(), None, |w| {
+            if w.group_total::<ByPocket>(account, 7)?.sum() < 60 {
+                return Err(Withdrawal::InsufficientFunds);
+            }
+            w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
+            Ok(w.group_total::<ByPocket>(account, 7)?.sum())
+        },
+    )
+}
+```
+
+With 100 cents available the first successful call returns
+`Acted::Executed(40, committed)`. The second read includes the hold. A
+propagated domain refusal rolls back every write in this attempt. The
+guard protects this decision only. An action that omits it can overdraw.
+
+Keep external calls out of the closure. A fresh action can retry proven
+no-effect races up to eight attempts before `Contended`. Keyed actions use
+the keyed runner. After `Indeterminate`, recover and repeat the **same key
+and request** within its retention window. `InFlight` means the request is
+still running. `Conflict` signals different inputs. An expired key can give
+`IdempotencyUnknown`. A replay returns the receipt only. Read a new pin for
+today's balance, which may have changed since the withdrawal.
+
+A draft total visits pending keys and projects affected members. Reading
+after each insert can revisit every earlier insert. A declared query still
+reads the starting head. Group reads are unavailable inside speculative
+ordered field evaluations. A read with no publication gives no guarantee
+for a later transaction.
+
 ## 7. Keep it live with `Session::live`
 
 ```rust
@@ -1305,7 +1426,11 @@ match live.poll()? {
   moment the view opens. It stays silent for edits this reader cannot see,
   and for any field the query neither selects, compares, filters nor
   orders by: declare `select(title, number)` on the query to show and
-  watch only those.
+  watch only those. Use the callback to schedule a poll. The publishing
+  thread can still own the branch lane, so avoid a synchronous write back
+  to it. A disclosure failure or authority change can wake a page with
+  unread data. Overlapping wakes for one registration coalesce into a
+  later pass. A callback already captured can finish after close.
 - **Equality parameters.** A query with one bound integer equality on
   the leading field of an ordered index can skip unrelated wakes when
   that field is open. For example, a rank edit wakes a page for code 1
@@ -1457,15 +1582,59 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Sending.** An `effect = external` action calls `draft.send_effect(intent)`.
   The effect becomes a pending row of the home effect ledger in the same
   commit, and is dispatched only once that commit is durable.
-- **Dispatching.** Implement `EffectDriver` and call
-  `home.effects().drive_effects(&driver, n)?` for up to `n` dispatches and
-  `n` reconciliations. For manual delivery, use `due_effects`, `claim_effect`
-  and `settle_effect`. Report `ReconcileOutcome::ProvenNotExecuted` through
-  `reconcile_effect` to retry an uncertain send. `Failed` is terminal.
-- **Environments.** Call `home.environment_fork(media, config)?` with fresh
-  media, a different home id and the same program transition policy.
-  A fork starts inert. Calling `fork.effects().set_effect_posture(...)`
-  can enable delivery of effects created in the fork alone.
+- **Driving delivery.** Implement `EffectDriver` and call
+  `home.effects().drive_effects(&driver, 8)?` from a trusted worker. Eight
+  is the total turn budget across sends and probes. Use `next_due()?`
+  and the Home's due-work notification to wake the worker. Register the
+  driver with `WorthNetDaemon::set_effect_driver` when serving over Net.
+  Keep keys, provider evidence and diagnostics off session projections.
+  The first claim binds the provider key to one ledger row. Duplicate
+  requests wait while that row owns the operation. If the provider closes
+  every attempt without execution and the origin withdraws the request,
+  a standing duplicate can take over after the retry deadline only if
+  the owner had send budget left. It starts above the closed generation
+  and uses its own send budget. Undo preserves an exhausted dead letter.
+  Use a distinct operation for each new business decision.
+- **Sending once.** Authenticate the destination, stable key and
+  `send.attempt().generation()` together on the provider channel. Start
+  work once inside `dispatch`. Poll with a bounded timeout and call
+  `send.renew()` between polls. If renewal fails, stop and return
+  `DriverOutcome::Uncertain`. Use that outcome for timeouts, disconnects,
+  cancellation and unknown errors after release. Use `Failed` only for a
+  definitive terminal rejection and `Accepted` for incomplete work owned
+  by the provider. This driver supports standalone Homes only.
+- **Resolving uncertainty.** In `reconcile`, ask about the same key
+  through `probe.through_generation()`. Return `Confirmed` for completion.
+  Return `ProvenNotExecuted` only when the provider atomically seals every
+  covered generation against delayed sends and queued work and proves
+  none executed. An empty lookup or lost answer means `StillUncertain`.
+  The next turn can only ask again. For callbacks, save `send.pin()` or
+  `probe.pin()` before I/O, authenticate the reply and call
+  `home.effects().report(pin, outcome)?`. A pin obtained by looking up
+  an id and key with `effect_pin` can only confirm completion. A negative
+  covering an older, already closed generation is redundant. Deleting
+  the origin branch stops sends and renewals while preserving questions
+  and completion for outstanding operations. Conflicting evidence parks
+  delivery and preserves the recorded terminal fact.
+- **Operating the ledger.** Set `HomeConfig::effect_retry` to change the
+  policy for future enqueues. Each row keeps its original policy and
+  absolute deadlines through restart. Defaults allow five claims and 32
+  questions per claim, with jittered backoff from a 250 ms base to a 60 s
+  cap, a 30 s lease and a 30 minute runtime limit. Page through
+  `dead_letters(after_id, limit)?`. For an exhausted unknown, inspect the
+  provider and use `resume_probe(id, expected_generation)?` to audit a
+  fresh question budget. An exhausted known-unsent operation needs a new
+  authorized business decision.
+- **Emergency hold and forks.** Call
+  `home.effects().set_effect_posture(EffectPosture::Inert)?` to stop new
+  releases, renewals and probes. A hold cannot recall an earlier send.
+  Restore up to 256 selected destinations with `Scoped`. With `Live`,
+  the driver rotates through bounded pages across all destinations.
+  Neither setting limits how many destinations sessions can enqueue.
+  Ordinary branches share the Home ledger. To create a separate Home,
+  call `home.environment_fork(media, config)?` with fresh media, a
+  different Home id and the same program transition policy. A media
+  fork starts inert. Enabling it can release only its own new effects.
 - **Schedules.** `draft.schedule::<A>(name, Temporal::..)` defines a
   schedule on the branch. `HomeBuilder::on_schedule::<A>(..)` registers what
   it does. `home.tick_schedules(branch)` fires everything due by the home's

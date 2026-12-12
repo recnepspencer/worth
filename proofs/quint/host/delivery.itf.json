@@ -1,0 +1,18 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "open", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "1" } },
+    { "#meta": { "index": 2 }, "op": "publish", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "1" }, "v2": { "#bigint": "1" } },
+    { "#meta": { "index": 3 }, "op": "publish", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "1" }, "v2": { "#bigint": "1" } },
+    { "#meta": { "index": 4 }, "op": "drain", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "3" }, "outcome": "ok", "v1": { "#bigint": "1" }, "v2": { "#bigint": "1" } },
+    { "#meta": { "index": 5 }, "op": "begin", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "2" }, "v2": { "#bigint": "1" } },
+    { "#meta": { "index": 6 }, "op": "revoke", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "2" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 7 }, "op": "return", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "3" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 8 }, "op": "drain", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "3" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 9 }, "op": "grant", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "4" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 10 }, "op": "drain", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "4" }, "outcome": "ok", "v1": { "#bigint": "4" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 11 }, "op": "close", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "4" }, "v2": { "#bigint": "0" } }
+  ]
+}

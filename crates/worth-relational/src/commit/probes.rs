@@ -11,12 +11,23 @@ use crate::indexes::IndexSet;
 use crate::schema::Schema;
 use crate::{ConflictReason, Error};
 
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum IndexProbe {
+    Spatial(SpatialProbe),
+    Group {
+        aspect: SchemaAspectId,
+        owner: EntityId,
+        bucket: i64,
+        seen: (u64, i128),
+    },
+}
+
 /// One spatial query and what the head the action began on answered.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct SpatialProbe {
-    pub(crate) aspect: SchemaAspectId,
-    pub(crate) query: Aabb,
-    pub(crate) seen: Vec<EntityId>,
+pub(super) struct SpatialProbe {
+    pub(super) aspect: SchemaAspectId,
+    pub(super) query: Aabb,
+    pub(super) seen: Vec<EntityId>,
 }
 
 /// The entities of the spatial `aspect` meeting `query` in `indexes`, in
@@ -36,11 +47,20 @@ pub(super) fn spatial_answer(
 /// Refuses when any probe answers differently on `now`.
 pub(super) fn probes_hold(
     schema: &Schema,
-    probes: &[SpatialProbe],
+    probes: &[IndexProbe],
     now: &IndexSet,
 ) -> Result<(), Error> {
     for probe in probes {
-        if spatial_answer(schema, now, probe.aspect, &probe.query)? != probe.seen {
+        let changed = match probe {
+            IndexProbe::Spatial(p) => spatial_answer(schema, now, p.aspect, &p.query)? != p.seen,
+            IndexProbe::Group {
+                aspect,
+                owner,
+                bucket,
+                seen,
+            } => now.group_total(schema, schema.group_slot(*aspect)?, (*owner, *bucket))? != *seen,
+        };
+        if changed {
             return Err(Error::Conflict(ConflictReason::ReadSetChanged));
         }
     }

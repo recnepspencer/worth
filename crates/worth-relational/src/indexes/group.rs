@@ -78,7 +78,8 @@ pub(super) struct GroupSlot {
     pub(super) tree: MeasuredTree,
 }
 
-type Contribution = (Member, i64);
+pub(crate) type Contribution = (Member, i64);
+pub(crate) type GroupEdit = (Option<Contribution>, Option<Contribution>);
 
 fn collect_side(
     side: &mut Option<Contribution>,
@@ -127,8 +128,13 @@ impl GroupSlot {
             collect_side(old, entity, change.before)?;
             collect_side(new, entity, change.after)?;
         }
+        self.apply_members(members.into_values())
+    }
+
+    /// Both settlement and the draft supply one normalized pair per subject.
+    fn apply_members(&mut self, members: impl Iterator<Item = GroupEdit>) -> Result<(), Error> {
         let (mut edits, mut puts) = (Vec::new(), Vec::new());
-        for (old, new) in members.into_values() {
+        for (old, new) in members {
             if old == new {
                 continue;
             }
@@ -149,6 +155,13 @@ impl GroupSlot {
         }
         Ok(())
     }
+
+    fn total(&self, (owner, bucket): Group) -> Result<(u64, i128), Error> {
+        let (first, last) = entity_bounds();
+        self.tree
+            .range_summary((owner, bucket, first)..=(owner, bucket, last))?
+            .pair()
+    }
 }
 
 impl IndexSet {
@@ -156,16 +169,28 @@ impl IndexSet {
         &self,
         schema: &Schema,
         position: usize,
-        (owner, bucket): Group,
+        group: Group,
     ) -> Result<(u64, i128), Error> {
+        self.measured_slot(schema, position)?.total(group)
+    }
+
+    pub(crate) fn prefix_total(
+        &self,
+        schema: &Schema,
+        position: usize,
+        group: Group,
+        changes: Vec<GroupEdit>,
+    ) -> Result<(u64, i128), Error> {
+        let mut scratch = self.measured_slot(schema, position)?.clone();
+        scratch.apply_members(changes.into_iter())?;
+        scratch.total(group)
+    }
+
+    fn measured_slot(&self, schema: &Schema, position: usize) -> Result<&GroupSlot, Error> {
         self.check_slots(schema)?;
         let Some(IndexSlot::GroupSum(index)) = self.slots.get(position) else {
             return Err(Error::Schema("expected measured index"));
         };
-        let (first, last) = entity_bounds();
-        index
-            .tree
-            .range_summary((owner, bucket, first)..=(owner, bucket, last))?
-            .pair()
+        Ok(index)
     }
 }

@@ -5,7 +5,9 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, ProgramParts, RebacPolicy, WorthManagedIndex,
     WorthMultikeyIndex, WorthProgram,
 };
-use worth_query_host::{Acted, CursorKey, Error, Home, HomeConfig, Probe, RamDisk, RamMedia, Run};
+use worth_query_host::{
+    Acted, CursorKey, Error, Home, HomeConfig, IndexProbe, RamDisk, RamMedia, Run,
+};
 
 use super::{
     clock, edit, found, insert, is_unique_refusal, principal, slate_on, slot, stabbed, Badge,
@@ -175,7 +177,7 @@ fn check_spatial_axes(checkpoint: bool) {
         .and_then(Acted::executed)
         .unwrap();
     drop(editor);
-    let probe = Probe::overlapping(SpatialBox::new([-1.0; 2], [2.0; 2]).unwrap()).unwrap();
+    let probe = IndexProbe::overlapping(SpatialBox::new([-1.0; 2], [2.0; 2]).unwrap()).unwrap();
     let check_hit = |home: &Home<plane::Regions>| {
         let pin = home.session(who).unwrap().pin().unwrap();
         let hits = pin.probe::<plane::Area>(&probe).unwrap();

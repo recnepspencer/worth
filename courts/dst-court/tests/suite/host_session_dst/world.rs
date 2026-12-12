@@ -178,7 +178,7 @@ impl Surfaces {
 
 /// Registers every principal and grant, the folders, the ledger line the
 /// schedule books, and a release branch.
-fn setup(home: &Home<Vault>) -> Ids {
+pub(super) fn setup(home: &Home<Vault>) -> Ids {
     let governance = home.governance();
     let register = |name: &str| {
         governance
