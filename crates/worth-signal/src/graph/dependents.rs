@@ -4,6 +4,8 @@
 //! thousand nodes read finds it in O(log n) rather than by a scan. Both are
 //! shared by a fork and copied a page or a path at a time.
 
+use std::ops::Range;
+
 use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 
 use crate::graph::paged::Paged;
@@ -92,10 +94,6 @@ impl Dependents {
         readers
     }
 
-    pub(crate) fn iter(&self) -> impl Iterator<Item = &Paged<usize>> {
-        self.lists.iter()
-    }
-
     /// The readers of `node`, in list order; none for a node past the end.
     pub(crate) fn of(&self, node: usize) -> impl Iterator<Item = usize> + '_ {
         self.lists
@@ -105,14 +103,32 @@ impl Dependents {
             .copied()
     }
 
-    /// Whether every reader's recorded place is its place, and every
-    /// reader has one.
-    pub(super) fn places_agree(&self) -> bool {
-        let edges: usize = self.lists.iter().map(Paged::len).sum();
-        let placed = self.at.iter().all(|entry| {
-            let Ok(((upstream, reader), place)) = entry;
-            self.lists.get(upstream).and_then(|list| list.get(place)) == Some(&reader)
-        });
-        edges == self.at.len() && placed
+    /// The place index visits (upstream, reader) in key order. For
+    /// each reader this must consume its sorted, distinct upstreams
+    /// exactly once. Matching places and lengths also rules out stray
+    /// or duplicate entries in the dependent lists.
+    pub(super) fn assert_edges(&self, upstreams: &[usize], mut by_reader: Vec<Range<usize>>) {
+        let listed: usize = self.lists.iter().map(Paged::len).sum();
+        assert_eq!(listed, self.at.len(), "dependent places drifted");
+        assert_eq!(upstreams.len(), listed, "unindexed node read");
+        let Ok(_) = self.at.visit(
+            ..,
+            |_| true,
+            |edge @ &(upstream, reader), &place| {
+                assert_eq!(
+                    by_reader
+                        .get_mut(reader)
+                        .and_then(Iterator::next)
+                        .and_then(|at| upstreams.get(at)),
+                    Some(&upstream),
+                    "dependent edge {edge:?} drifted"
+                );
+                assert_eq!(
+                    self.lists.get(upstream).and_then(|list| list.get(place)),
+                    Some(&reader),
+                    "wrong dependent place for {edge:?}"
+                );
+            },
+        );
     }
 }
