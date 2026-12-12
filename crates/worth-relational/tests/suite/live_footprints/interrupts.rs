@@ -4,13 +4,30 @@ use super::super::gates::Gate;
 use super::*;
 use worth_relational::{no_note, DurabilityPolicy};
 
+fn listener(home: &Home, branch: worth_id::BranchId, rebuild: bool) -> Subscription {
+    if rebuild {
+        home.subscribe_invalidations(branch, principal(READER).into(), || {
+            panic!("the original callback was replaced")
+        })
+        .unwrap()
+    } else {
+        home.subscribe(branch, principal(READER)).unwrap()
+    }
+}
+
 #[test]
 fn failed_disclosure_during_a_posture_callback_owes_a_second_pass() {
+    for rebuild in [false, true] {
+        check_interrupt_overlap(rebuild);
+    }
+}
+
+fn check_interrupt_overlap(rebuild: bool) {
     let (home, node) = indexed(RebacPolicy::new().with_traversal_budget(0));
     let fork = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
         .unwrap();
-    let page = home.subscribe(fork, principal(READER)).unwrap();
+    let page = listener(&home, fork, rebuild);
     page.narrow(by_label(1)).unwrap();
     let gate = Arc::new(Gate::default());
     gate.arm();
@@ -46,8 +63,14 @@ fn failed_disclosure_during_a_posture_callback_owes_a_second_pass() {
 
 #[test]
 fn replacing_or_retiring_a_callback_can_drop_its_sibling() {
+    for rebuild in [false, true] {
+        check_sibling_drop(rebuild);
+    }
+}
+
+fn check_sibling_drop(rebuild: bool) {
     let (home, node) = world();
-    let owner = home.subscribe(MAIN, principal(READER)).unwrap();
+    let owner = listener(&home, MAIN, rebuild);
     let sibling = owner.share().unwrap();
     let seen = woken(&sibling);
     assert_eq!(Arc::strong_count(&seen), 2);
@@ -123,6 +146,21 @@ fn posture_watcher_replacement_and_drop_release_captures_after_unlocking() {
     let owner = home.watch_posture();
     for _ in 0..2 {
         let nested = home.watch_posture();
+        owner
+            .on_dirty(move || {
+                let _hold = &nested;
+            })
+            .unwrap();
+    }
+    drop(owner);
+}
+
+#[test]
+fn reconciliation_replacement_and_retirement_can_drop_another_watcher() {
+    let (home, _) = world();
+    let owner = home.watch_reconciliation().unwrap();
+    for _ in 0..2 {
+        let nested = home.watch_reconciliation().unwrap();
         owner
             .on_dirty(move || {
                 let _hold = &nested;

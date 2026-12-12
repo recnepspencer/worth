@@ -5,7 +5,7 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use worth_signal::{Delivery, DeliveryWindow, Error};
+use worth_signal::{Delivery, DeliveryWindow, DirtySignal, Error};
 
 fn window(capacity: usize) -> DeliveryWindow<u64> {
     DeliveryWindow::new(NonZeroUsize::new(capacity).expect("nonzero"))
@@ -265,4 +265,19 @@ fn concurrent_interrupts_coalesce_while_a_data_callback_is_running() {
     });
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert_eq!(items(log.poll(id).unwrap()), [1]);
+}
+
+#[test]
+fn a_captured_invalidation_can_run_after_its_registration_is_gone() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    let signal = DirtySignal::new(move || {
+        seen.fetch_add(1, Ordering::SeqCst);
+    });
+    let wake = signal.wake();
+    drop(signal);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    wake.notify();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(Arc::strong_count(&calls), 1);
 }

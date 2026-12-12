@@ -115,7 +115,9 @@ A selected interest now uses the same dirty signal for data, failed
 disclosure and posture changes. An interrupt leaves the subscriber's
 cursor and publish arm intact. A raise during a running callback requests
 another pass. The authority fence takes effect before notification and
-survives regrant. The timings above predate this change.
+survives regrant. Rebuild-only listeners keep the callback and its atomic
+state in one allocation. They count missed commits without a window,
+cursor or subscriber map. The timings above predate this change.
 
 Run the Rust overlap and resync checks with
 `cargo nextest run --locked -j 4 -p worth-query-host -p worth-signal -E 'test(host_quint_trace::delivery) | test(delivery_window) | test(one_slot_resync)'`.

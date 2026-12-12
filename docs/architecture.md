@@ -513,8 +513,10 @@ Inspection never publishes a revision or wakes subscribers.
   on a shared watch. Only the footprint and release fence can publish to
   each query window. Authority interrupts and poll-time posture changes
   remain independent of hits. See the [fan-out measurements](live-query-fanout.md).
-- **Callback lifetime.** Each interest registers one dirty signal. A
-  disclosure failure or authority change can wake an unarmed subscriber
+- **Callback lifetime.** Streaming queries register a dirty signal on their
+  window. A page that rebuilds from the head keeps a standalone signal
+  and counts missed changes without a window. A disclosure failure or
+  authority change can wake an unarmed subscriber
   without publishing data or moving its cursor. A raise during a callback
   requests another pass when it returns. The live lock protects capture,
   replacement, retirement and the interruption fence. Notification and

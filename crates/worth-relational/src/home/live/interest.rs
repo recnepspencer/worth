@@ -1,20 +1,29 @@
-//! Each query on one audience watch owns its predicate, footprint and delivery window.
+//! Each query on one audience watch owns its predicate, footprint and listener.
 use super::{
-    Destination, Error, FieldRange, Interest, Live, Polled, Posting, RangeKey, Subscription, Watch,
+    Destination, Error, FieldRange, Interest, Listener, Live, Polled, Posting, RangeKey,
+    Subscription, Watch,
 };
 use std::num::NonZeroUsize;
-use worth_signal::{Delivery, DeliveryWindow, Wakes};
+use worth_signal::{Delivery, DeliveryWindow, DirtySignal, Wakes};
 
 impl Interest {
-    pub(super) fn new(capacity: NonZeroUsize, range: Option<FieldRange>) -> Self {
-        let mut window = DeliveryWindow::new(capacity);
-        let subscriber = window.subscribe();
+    pub(super) fn new(
+        capacity: NonZeroUsize,
+        range: Option<FieldRange>,
+        signal: Option<DirtySignal>,
+    ) -> Self {
+        let listener = match signal {
+            Some(signal) => Listener::Invalidations(signal),
+            None => {
+                let mut window = DeliveryWindow::new(capacity);
+                let subscriber = window.subscribe();
+                Listener::Changes(Box::new((window, subscriber)))
+            }
+        };
         Self {
             range,
             footprint: None,
-            window,
-            subscriber,
-            invalidations_only: false,
+            listener,
             lagged: 0,
             readopted: false,
             interrupted: false,
@@ -25,10 +34,10 @@ impl Interest {
     // The sole subscriber lives as long as its window. An interrupt must
     // reach it even if a data publish has already consumed the dirty edge.
     pub(super) fn wake(&self) -> Option<Wakes> {
-        self.window
-            .wake(self.subscriber)
-            .ok()
-            .filter(|w| !w.is_empty())
+        match &self.listener {
+            Listener::Changes(stream) => stream.0.wake(stream.1).ok().filter(|w| !w.is_empty()),
+            Listener::Invalidations(signal) => Some(signal.wake()),
+        }
     }
 
     fn drain(&mut self, posture: super::AuthorityPosture) -> Result<Polled, Error> {
@@ -38,7 +47,15 @@ impl Interest {
         let readopted = std::mem::take(&mut self.readopted)
             .then_some(posture)
             .filter(|_| lagged == 0);
-        match self.window.poll(self.subscriber)? {
+        let Listener::Changes(stream) = &mut self.listener else {
+            return Ok(Polled {
+                lagged,
+                readopted,
+                ..Polled::default()
+            });
+        };
+        let (window, subscriber) = stream.as_mut();
+        match window.poll(*subscriber)? {
             Delivery::Items(changes) if lagged == 0 => {
                 return Ok(Polled {
                     changes,
@@ -50,7 +67,7 @@ impl Interest {
             Delivery::Lagged { missed } => {
                 // Resync reads the current head. Discard the retained tail
                 // and rearm the next wake while publication is still locked.
-                drop(self.window.poll(self.subscriber)?);
+                drop(window.poll(*subscriber)?);
                 lagged += missed;
             }
         }
@@ -133,7 +150,7 @@ impl Subscription {
                 None,
                 Some(Posting::of(range, watch.posture)),
             );
-        let mut delivery = Interest::new(self.home.shared.config.live_capacity, range);
+        let mut delivery = Interest::new(self.home.shared.config.live_capacity, range, None);
         delivery.footprint = Some(Box::default());
         watch.shared.insert(interest, Box::new(delivery));
         live.next = next;
@@ -151,9 +168,19 @@ impl Subscription {
     pub fn on_dirty(&self, callback: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
         let displaced = self.with(|watch| {
             let interest = watch.interest(self.interest)?;
-            let held = interest.window.wake(interest.subscriber)?;
-            interest.window.on_dirty(interest.subscriber, callback)?;
-            Ok(held)
+            match &mut interest.listener {
+                Listener::Changes(stream) => {
+                    let (window, subscriber) = stream.as_mut();
+                    let held = window.wake(*subscriber)?;
+                    window.on_dirty(*subscriber, callback)?;
+                    Ok(held)
+                }
+                Listener::Invalidations(signal) => {
+                    let held = signal.wake();
+                    *signal = DirtySignal::new(callback);
+                    Ok(held)
+                }
+            }
         })?;
         // A captured subscription can take the live lock in its destructor.
         drop(displaced);

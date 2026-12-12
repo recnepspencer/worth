@@ -896,20 +896,25 @@ module HostSessionLifecycle {
 // Assumptions & Code-Path Map (Watch delivery configuration)
 // One arbitrary fresh registration. Home::watch or Subscription::share
 // followed by on_dirty opens it. Other interests, quiet lookups and silent
-// adoption stutter. A closed id is never reused (home/live/registration.rs).
+// adoption stutter. A closed id is never reused (Home::watch in
+// worth-relational/src/home/live.rs and Subscription::share in
+// home/live/interest.rs reserve sequential ids under the live lock).
 // Capacity one exposes overflow with two visible changes. Predicate routing
 // and visibility are inputs (Lean LiveFootprint). The surrounding host model
 // checks the paced page rebuilt on resync. This projection checks that no
 // old window item escapes and no grant-era delivery becomes current again.
 // Home::notify_live and Home::live_postures_moved capture wakes under lock.
-// Wakes::notify raises them later, even after close. DirtySignal::run returns
+// Wakes::notify raises them later, even after close. DirtySignal uses
+// Signal::raise and Signal::run (worth-signal/src/delivery/signal.rs) for
+// both window subscribers and invalidation-only listeners. The latter
+// stutter on retained data and use the same callback projection. A run returns
 // normally (progress assumption). Ignore callback panic, thread fairness,
 // allocation, clock failures before admission and subscriber replacement.
 // DeliveryWindow::publish/poll (worth-signal/src/delivery/window.rs) own the
 // cursor. Interest::drain (worth-relational/src/home/live/interest.rs) must
 // consume the retained tail on lag (WatchLeavesTail). Watch::repost in
 // home/live/posture.rs invalidates continuous_posture independently of poll
-// (WatchRestoresAuthority). Bypassing DirtySignal::raise on interrupt
+// (WatchRestoresAuthority). Bypassing Signal::raise on interrupt
 // (WatchDirectInterrupt) nests callbacks. Ghost counters observe entry,
 // the last publication epoch, overflow resync and the next wake. Rust
 // host_quint_trace/delivery.rs checks the concrete registration projection.
@@ -921,14 +926,14 @@ module WatchDelivery {
   type Registration = {
     opened: bool, closed: bool, cursor: int, published: int, armed: bool,
     lag: bool, interrupted: bool, epoch: int, itemEpoch: int, stale: bool,
-    captured: int, running: bool, owed: bool, nested: bool, calls: int,
+    captured: int, running: bool, owed: bool, nested: bool, calls: int, lateWake: bool,
     drained: bool, overflow: bool, reawakened: bool, repeated: bool
   }
 
   pure val empty: Registration = {
     opened: false, closed: false, cursor: 0, published: 0, armed: false,
     lag: false, interrupted: false, epoch: 0, itemEpoch: 0, stale: false,
-    captured: 0, running: false, owed: false, nested: false, calls: 0,
+    captured: 0, running: false, owed: false, nested: false, calls: 0, lateWake: false,
     drained: false, overflow: false, reawakened: false, repeated: false
   }
 
@@ -940,7 +945,8 @@ module WatchDelivery {
 
   pure def advance(r: Registration, op: str): Registration =
     if (op == "open" and not(r.opened)) { ...r, opened: true, armed: true }
-    else if (op == "notify" and r.captured > 0) raise({ ...r, captured: r.captured - 1 })
+    else if (op == "notify" and r.captured > 0)
+      raise({ ...r, captured: r.captured - 1, lateWake: r.closed and not(r.running) })
     else if (op == "finish" and r.running)
       { ...r, running: r.owed, owed: false, repeated: r.repeated or r.owed,
         calls: r.calls + (if (r.owed) 1 else 0) }
@@ -981,5 +987,5 @@ module WatchDelivery {
   val safety = valid(reg)
   val witnessOverflowRearm = reg.reawakened
   val witnessRunningRaise = reg.repeated
-  val witnessClosedWake = reg.closed and reg.running
+  val witnessClosedWake = reg.lateWake and reg.running
 }

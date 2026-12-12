@@ -21,9 +21,14 @@ const AGAIN: u8 = 2;
 /// run is ordered in its single modification order: a raise either starts a
 /// run, or moves a run in progress to `AGAIN`, which that run observes when
 /// it tries to finish. No wake can fall between the two.
-pub(crate) struct DirtySignal {
-    callback: Box<Callback>,
+#[derive(Clone)]
+pub struct DirtySignal(Arc<Signal<Callback>>);
+
+// Keep the callback and the atomic in one allocation, including for
+// rebuild-only subscribers with no retained data or delivery cursor.
+struct Signal<F: ?Sized> {
     state: AtomicU8,
+    callback: F,
 }
 
 /// Returns the signal to `IDLE` if the callback unwinds, so a later wake
@@ -39,13 +44,25 @@ impl Drop for Unwinding<'_> {
 }
 
 impl DirtySignal {
-    pub(crate) fn new(callback: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
-        Arc::new(Self {
-            callback: Box::new(callback),
+    /// A callback for consumers that rebuild on invalidation alone.
+    pub fn new(callback: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(Signal {
             state: AtomicU8::new(IDLE),
-        })
+            callback,
+        }))
     }
 
+    /// Capture a wake now and notify after releasing the caller's locks.
+    pub fn wake(&self) -> Wakes {
+        Wakes(vec![self.clone()])
+    }
+
+    pub(super) fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Signal<Callback> {
     fn raise(&self) {
         // AcqRel: the run that takes this wake acquires every write the
         // publisher made before raising it.
@@ -90,7 +107,7 @@ impl DirtySignal {
 /// once nothing the callbacks may need is held: a callback may read the
 /// window, or publish into it.
 #[must_use = "a dirty callback runs only when its wake is delivered"]
-pub struct Wakes(pub(crate) Vec<Arc<DirtySignal>>);
+pub struct Wakes(pub(crate) Vec<DirtySignal>);
 
 impl Wakes {
     pub fn len(&self) -> usize {
@@ -104,7 +121,7 @@ impl Wakes {
     /// Runs each owed callback.
     pub fn notify(self) {
         for signal in self.0 {
-            signal.raise();
+            signal.0.raise();
         }
     }
 }

@@ -1,5 +1,6 @@
 //! Live subscriptions. Each subscription is one audience on one branch with
-//! one delivery window per query; a commit wakes it only when the release fence
+//! one dirty signal per listener. Streaming queries also retain a delivery
+//! window. A commit wakes a listener only when the release fence
 //! says the audience can observe at least one of its changes, so a commit
 //! that touches only hidden rows costs the subscriber nothing. Callbacks run
 //! outside the registry and writer locks, possibly still on the branch lane.
@@ -13,7 +14,7 @@ use std::collections::BTreeMap;
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_ptree::Interval;
-use worth_signal::{DeliveryWindow, SubscriberId, Wakes};
+use worth_signal::{DeliveryWindow, DirtySignal, SubscriberId, Wakes};
 
 use super::Home;
 use crate::commit::DbRoot;
@@ -46,14 +47,16 @@ pub struct LiveChange {
     pub rows: Vec<RowRef>,
 }
 
+enum Listener {
+    Changes(Box<(DeliveryWindow<LiveChange>, SubscriberId)>),
+    Invalidations(DirtySignal),
+}
+
 struct Interest {
     range: Option<FieldRange>,
     // A whole-audience watch never narrows to a query footprint.
     footprint: Option<Box<WatchFootprint>>,
-    window: DeliveryWindow<LiveChange>,
-    subscriber: SubscriberId,
-    // Immediate pages rebuild on a dirty edge without retaining changes.
-    invalidations_only: bool,
+    listener: Listener,
     lagged: u64,
     readopted: bool,
     /// A real authority change permanently invalidates queued output from
@@ -111,12 +114,7 @@ impl Home {
         branch: BranchId,
         reader: impl Into<Reader>,
     ) -> Result<Subscription, Error> {
-        self.watch(
-            branch,
-            reader.into(),
-            None,
-            Interest::new(self.shared.config.live_capacity, None),
-        )
+        self.watch(branch, reader.into(), None, None)
     }
 
     /// Invalidate a page rebuilt from the head on every wake. Each visible
@@ -127,10 +125,7 @@ impl Home {
         reader: Reader,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Subscription, Error> {
-        let mut first = Interest::new(self.shared.config.live_capacity, None);
-        first.invalidations_only = true;
-        first.window.on_dirty(first.subscriber, wake)?;
-        self.watch(branch, reader, None, first)
+        self.watch(branch, reader, None, Some(DirtySignal::new(wake)))
     }
 
     /// Only changes to rows whose `Int` `field` of `aspect` is, before or
@@ -148,7 +143,7 @@ impl Home {
             branch,
             reader.into(),
             Some((RangeKey::Aspect(aspect, field), range)),
-            Interest::new(self.shared.config.live_capacity, None),
+            None,
         )
     }
 
@@ -170,7 +165,7 @@ impl Home {
         branch: BranchId,
         reader: Reader,
         range: Option<(RangeKey, (i64, i64))>,
-        mut first: Interest,
+        signal: Option<DirtySignal>,
     ) -> Result<Subscription, Error> {
         // Checked under the lock the close's census reads, so a watch is
         // either counted or refused.
@@ -184,9 +179,10 @@ impl Home {
             }),
             None => None,
         };
-        first.range = range;
+
         let id = live.next;
         live.next = id.checked_add(1).ok_or(Error::Poisoned)?;
+        let first = Interest::new(self.shared.config.live_capacity, range, signal);
         live.ranges.entry(branch).or_default().replace(
             Destination {
                 watch: id,
@@ -255,15 +251,15 @@ impl Home {
                     self.disclosed_change(audience, interest.range, (before, after), relevant)
                 });
                 match observed {
-                    Ok(Some(change)) if !interest.invalidations_only => {
-                        wakes.push(interest.window.publish(change));
-                    }
-                    Ok(Some(_)) => {
-                        if interest.lagged == 0 {
-                            lagged.extend(interest.wake());
+                    Ok(Some(change)) => match &mut interest.listener {
+                        Listener::Changes(stream) => wakes.push(stream.0.publish(change)),
+                        Listener::Invalidations(signal) => {
+                            if interest.lagged == 0 {
+                                lagged.push(signal.wake());
+                            }
+                            interest.lagged += 1;
                         }
-                        interest.lagged += 1;
-                    }
+                    },
                     Ok(None) => {}
                     Err(_) => {
                         interest.lagged += 1;
