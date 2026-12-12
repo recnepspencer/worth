@@ -307,19 +307,35 @@ data with the current schema. No compatibility decoder or parallel writer.
 | Archive and replica progress | Archive status, operator pump and peer polling | Verified cut, transfer credit and tracked remaining work |
 
 Run `python3 -B tools/v2_guard.py` and `python3 -B tools/v2_guard_selftest.py --ownership`.
-The guard checks Rust under `crates/*/src` and `packages/*/src`. Each entry
-in `tools/v2_guard_ownership.txt` binds a path, item and matched names.
-Owner definitions, direct calls and structural matches include a token
-digest. Other uses count individually so a shared declaration can drop
-one reference. A `reference` entry is outside an extracted item. Delete
-stale lines when removing a dependency. The working tree is checked against
-HEAD and CI checks the change against its base. Never refresh an exception
-or use one occurrence to excuse a second.
+The guard checks Rust under `crates/*/src` and `packages/*/src`. Each
+matched item in `tools/v2_guard_ownership.txt` binds the file, qualified
+item, matched names and a digest of all its tokens. This includes condition
+operators, literals and repeated calls. A `reference` outside an extracted
+item counts once per occurrence. Remove stale entries in the same change.
 
-The guard checks retained phase enums, timer and flag transitions across
-files, timed loops, callback collections and system cluster registrations.
-A genuinely new cluster needs its own reviewed rule in the guard with
-the owning change. The frozen list may only shrink. Source checks do not
-resolve arbitrary Rust names or expand macros. Trace the remaining cases
-in review. Compiler privacy and the choke audit protect the publication
-and dispatch evidence that application code receives.
+When a shared item loses a dependency, the guard prints the old and new
+entries. Replace the old line with the reported smaller entry, then rerun
+the guard. For example, removing the `retry` field from `Live` leaves
+`Pacer`. The comparison requires fewer names at the same file and item.
+It accepts an unchanged token stream when a structural match disappears,
+or one complete deletion such as a field, statement, match arm, method
+call or publication wrapper. The remaining tokens must match exactly.
+An entry can be spent once. The guard conservatively refuses combined
+rewrites and edits that keep the same dependencies. Remove a whole owner
+and its entries together when a cutover needs to replace its logic.
+
+The local comparison uses HEAD. Pass `--ownership-base <revision>` to check
+the complete change against another base. CI uses the PR base or previous
+push head. If the inventory is new, the guard derives the initial set from
+that revision's production sources. A failed base fetch stops the job.
+
+The guard connects direct calls, retained enum updates, flags, clock checks
+and timed waits using the source extractor. It recognizes the relational
+two-argument subscription separately from a graph subscription. A deadline
+that only wakes an executor or returns a timeout or expiry is lawful.
+Source checks can confuse same-named types, fields and methods. They do
+not resolve arbitrary aliases, trace indirect calls, expand macros or prove
+which code runs on a branch. Review those cases and any changes to the
+frozen names and matching rules. A genuinely new cluster needs a reviewed
+guard rule with the owning change. Compiler privacy and the choke audit
+protect publication and dispatch evidence at the application boundary.

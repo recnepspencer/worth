@@ -345,7 +345,8 @@ def main() -> int:
     check_rows_and_capabilities(guard)
     check_host_shadow_state(guard)
     v2_guard_doors.check_doors(guard, ROOT, sanitize, line_of)
-    v2_guard_ownership.check(guard, ROOT)
+    base = sys.argv[sys.argv.index("--ownership-base") + 1] if "--ownership-base" in sys.argv else None
+    v2_guard_ownership.check(guard, ROOT, base)
     status = guard.run()
     if "--table" in sys.argv[1:]:
         guard.table()

@@ -8,9 +8,13 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from hashlib import sha256
 from pathlib import Path
+import io
 import re
 import subprocess
+import tarfile
 import sys
+
+from v2_guard_ownership_sites import retained_machines, transition_sites
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "choke_audit"))
 from lexer import matching  # noqa: E402
@@ -39,7 +43,8 @@ run_with_key retire_keyed_runs idempotency_retention_watermark expect_head expec
 act_expected claim_effect drive_effects due_effects dead_letters resume_probe
 tick_schedules set_schedule_posture set_effect_posture next_lease_expiry
 acquire_lease renew_lease release_lease archive_step archive_status on_due_work next_due
-on_dirty watch_posture watch_postures subscribe_invalidations
+on_dirty watch_posture watch_postures subscribe_invalidations publish_group
+effect_pin set_effect_driver observe_watch
 """.split())
 # Unqualified names like Worker cannot be banned across all crates.
 LOCAL = {
@@ -58,7 +63,8 @@ LOCAL = {
     "worth-query-host/src/home/observed.rs": {"Slot", "Entry", "BranchSlots", "Channel", "Channels"},
     "worth-query-host/src/write/outcome.rs": {"Run", "Committed"},
     "worth-query-host/src/write/act.rs": {"landed"},
-    "worth-relational/src/home/publish/cut.rs": {"publish_group"},
+    "worth-relational/src/time/frontier.rs": {"Occurrence"},
+    "worth-relational/src/home/schedules.rs": {"next_wake", "frontier"},
     "worth-relational/src/home/reconcile.rs": {"Watchers"},
     "worth-relational/src/home/posture.rs": {"Watchers"},
     "worth-query-host/src/live/pacer.rs": {"Schedule"},
@@ -66,121 +72,33 @@ LOCAL = {
     "worth-relational/src/home/keyed.rs": {"Claim"},
     "worth-relational/src/home/live.rs": {"Listener", "Watch"},
 }
-# A stored time or several flags plus the code deciding when to work.
-# A transport offset, a clock sample or a wire enum alone is not a scheduler.
-TIMER = re.compile(r"(?:due|deadline|until|retry_at|retry_after|backoff|next_(?:retry|poll|wake|attempt)"
-                   r"|(?:poll|wake|attempt|run|dispatch)_at)(?:_\w+)?")
-CLOCK = {"now", "clock", "elapsed", "tick", "advance_clock", "time", "unix_micros"}
-WORK = {"poll", "pump", "retry", "tick", "step", "schedule", "reschedule", "dispatch",
-        "run_due", "send", "start", "launch", "enqueue", "evaluate", "refresh", "rearm"}
-WAIT = {"sleep", "sleep_until", "wait_timeout", "recv_timeout", "poll_status", "park_timeout"}
-PENDING = {"Pending", "Waiting", "InFlight", "Running", "Claimed", "Queued", "Retrying",
-           "Scheduled", "Armed", "Active", "Busy", "Sending", "Working"}
-TERMINAL = {"Ready", "Done", "Failed", "Retry", "Backoff", "Complete", "Completed",
-            "Succeeded", "Cancelled", "Settled", "Superseded", "Delivered", "Idle", "Finished"}
 
 
-def retained_machines(ws):
-    """Find phase enums retained by another type, including inside a map."""
-    fields = defaultdict(set)
-    for u in ws.units:
-        # TypeDef.fields can stop at an inner generic comma. Keep the whole
-        # declaration so the value in BTreeMap<Key, State> is visible too.
-        lines = defaultdict(set)
-        for kind, value, line in u.src.tokens:
-            if kind == "id":
-                lines[line].add(value)
-        for t in u.src.types:
-            if t.kind == "struct":
-                for line in range(t.line, t.end_line + 1):
-                    fields[u.crate].update(lines[line])
-    for u, t in ws.types():
-        if t.kind == "enum" and t.name in fields[u.crate]:
-            variants = {name for name, _, _ in t.fields}
-            if variants & PENDING and variants & TERMINAL:
-                yield u.crate, t.name
+def entrances(item):
+    """Narrow common method names by the call shapes at their owners."""
+    for c in getattr(item, "calls", ()):
+        if c.name == "subscribe" and (len(c.args) == 2 or c.receiver == "rel" or "Home" in c.path):
+            yield "subscribe"
+        if c.name == "landed" and c.kind == "fn" and len(c.args) == 4:
+            yield "landed"
+        if c.name == "report" and c.args:
+            yield "report"
+        if c.name == "observed" and c.kind == "method" and len(c.args) == 1:
+            yield "observed"
+        if c.name == "next_wake" and c.args:
+            yield "next_wake"
+        if c.name == "acquire" and c.kind == "fn" and len(c.args) == 2:
+            yield "acquire"
 
 
-def transition_sites(ws):
-    """Join state to transitions across files, methods and typed helpers."""
-    enums = defaultdict(set)
-    for u, t in ws.types():
-        if t.kind == "enum":
-            enums[u.crate].add(t.name)
-    shapes = defaultdict(list)
-    for u, t in ws.types():
-        if t.kind != "struct":
-            continue
-        flags, times, numbers, phases = set(), set(), set(), set()
-        for name, _, ty in t.fields:
-            if enums[u.crate].intersection(re.findall(r"\w+", ty)):
-                phases.add(name)
-            if re.search(r"\b(bool|AtomicBool)\b", ty):
-                flags.add(name)
-            if TIMER.fullmatch(name) or re.search(r"\b(Instant|Timestamp|Tick)\b", ty):
-                times.add(name)
-            if re.search(r"\b([iu]64|[iu]32)\b", ty):
-                numbers.add(name)
-        if times or numbers or phases or len(flags) >= 2:
-            shapes[u.crate, t.name].append((flags, times, numbers, phases))
-    uses = defaultdict(list)
-    for u, f in ws.fns():
-        keys = [(u.crate, ty) for ty in f.sig | {f.owner} if (u.crate, ty) in shapes]
-        if not keys or f.span[1] >= len(u.src.tokens):
-            continue
-        start, end = f.span
-        tokens = u.src.tokens
-        access = [i for i in range(start + 1, end)
-                  if tokens[i - 1][1] == "." and tokens[i + 1][1] != "("]
-        fields = {tokens[i][1] for i in access}
-        reads = {tokens[i][1] for i in access if tokens[i + 1][1] != "="}
-        calls = {c.name for c in f.calls}
-        clock = bool(f.idents & CLOCK)
-        writes = {tokens[i][1] for i in access if tokens[i + 1][1] in ("=", "+=", "-=")}
-        # Look for a clock comparison rather than any use of a numeric field.
-        order = {"<", ">", "<=", ">="}
-        compared = {tokens[i][1] for i in access
-                    if tokens[i + 1][1] in order or (i >= start + 3 and tokens[i - 3][1] in order)}
-        for key in keys:
-            for flags, times, numbers, phases in shapes[key]:
-                # A renamed phase matters when it controls work and is
-                # advanced by that code. A parsed wire tag alone is lawful.
-                if (reads & writes & phases and f.idents & {"if", "match"} and
-                        (calls | {f.name}) & {"pump", "poll", "retry", "dispatch", "enqueue", "tick"}):
-                    yield u.rel, f.line
-                if (clock and any(TIMER.fullmatch(n) for n in compared & times - {"until"}) and
-                        calls - {"Some", "Ok", "Err"}):
-                    yield u.rel, f.line
-                seen = fields & flags
-                timed = bool(fields & times or (clock and compared & numbers))
-                if clock and compared & writes & (times | numbers):
-                    yield u.rel, f.line
-                if seen or timed or (f.owner == key[1] and f.name in WORK):
-                    uses[key].append((u, f, seen, timed, calls))
-    for methods in uses.values():
-        pump = any(m.name in {"poll", "retry", "pump", "tick"} for _, m, _, _, _ in methods)
-        flags = set().union(*(seen for _, _, seen, _, _ in methods))
-        for u, f, seen, timed, calls in methods:
-            if u.rel == "crates/worth-signal/src/graph/obligation/record.rs" and f.owner == "Record":
-                continue  # canonical obligation transitions
-            drives = (calls | {f.name}) & (WORK | WAIT)
-            if timed and drives and (calls & (WORK | WAIT) or f.idents & CLOCK or
-                                     f.name in {"pump", "tick", "retry"}):
-                yield u.rel, f.line
-            elif timed and f.idents & CLOCK and pump:
-                yield u.rel, f.line
-            elif len(flags) >= 2 and seen and (
-                    calls & {"poll", "retry", "pump", "schedule", "send", "enqueue"} or
-                    f.name in {"poll", "pump", "tick", "retry"}):
-                yield u.rel, f.line
-
-
-def entries(ws):
+def entries(ws, bodies=None):
     machines = set(retained_machines(ws))
     sites = set(transition_sites(ws))
     for u in ws.units:
         local = LOCAL.get(u.rel.removeprefix("crates/"), set())
         watched = FROZEN | local
+        if u.crate in {"worth-query-host", "worth-net"}:
+            watched |= {"take_request"}
         if u.crate == "worth-relational":
             watched |= {"InFlight", "Interest", "WatchState"}
         watched |= {name for crate, name in machines if crate == u.crate and
@@ -198,7 +116,7 @@ def entries(ws):
             block = [t for line in span for t in lines.get(line, ())]
             ids = {v for k, v, _ in block if k == "id"}
             owner = getattr(item, "owner", None)
-            names = ids & watched
+            names = (ids & watched) | set(entrances(item))
             # Record placement has an unrelated variant named Keyed.
             if "Keyed" in names and (item.name == "RecordPlacement" or
                     all(i >= 2 and block[i - 2][1] == "RecordPlacement"
@@ -214,10 +132,9 @@ def entries(ws):
                 names.add("frozen-call")
             if re.search(r"\b(?:CommitOutcome :: Committed|Committed :: new|Dispatch \{)", text):
                 names.add("release")
-            if re.search(r"(?:\.|::) pump\b|\. next_wake \( [^)]", text):
+            if re.search(r"(?:\.|::) pump\b", text):
                 names.add("frozen-pump")
-            if ((u.rel, item.line) in sites or
-                    (ids & {"loop", "while", "for"} and ids & WAIT)):
+            if (u.rel, item.line) in sites:
                 names.add("work-timer")
             if ({"receipt", "claim", "progress", "generation"} & ids and
                     {"expires_at", "retry_at", "watermark"} & ids and
@@ -227,15 +144,10 @@ def entries(ws):
             if not names:
                 continue
             qual = "::".join((*item.module, getattr(item, "qual", item.name)))
-            calls = {c.name for c in getattr(item, "calls", ())}
-            if owner in watched or item.name in watched or names - watched or names & (calls | local):
-                yield mark(u, item.line, qual, names, block)
-            else:
-                # A shared declaration or caller may shed one dependency
-                # without rewriting the exception for every remaining name.
-                for token in block:
-                    if token[0] == "id" and token[1] in names:
-                        yield mark(u, token[2], qual, {token[1]}, [token])
+            key, where = mark(u, item.line, qual, names, block)
+            if bodies is not None:
+                bodies[key] = block
+            yield key, where
         for line, block in lines.items():
             if line in covered:
                 continue
@@ -264,28 +176,114 @@ def mark(unit, line, qual, names, block):
     return key, unit.where(line)
 
 
-def audit(guard, ws, baseline):
+def excisions(block, dropped):
+    """Remove one complete field, arm, statement, call or constructor wrapper.
+
+    Compare the whole remaining token stream. In particular, losing a name
+    cannot pay for even a one-token edit to a neighbouring condition.
+    """
+    values = [v for _, v, _ in block]
+    if "release" in dropped:
+        dropped = dropped | {"Committed", "Dispatch"}
+    for i, (kind, name, _) in enumerate(block):
+        if kind != "id" or name not in dropped:
+            continue
+        if values[i + 1:i + 2] == ["("]:
+            end = matching(block, i + 1)
+            if values[i - 1] == ".":
+                yield values[:i - 1] + values[end + 1:]
+                # x.work(...).and_then(|_| x.next()) -> x.next()
+                if values[end + 1:end + 7] == [".", "and_then", "(", "|", "_", "|"]:
+                    close = matching(block, end + 3)
+                    yield values[:i - 2] + values[end + 7:close] + values[close + 1:]
+            if values[i - 2:i] == ["CommitOutcome", "::"]:
+                yield values[:i - 2] + values[i + 2:end] + values[end + 1:]
+        # Only a complete comma/semicolon-delimited member at this depth.
+        start = i
+        while start and values[start - 1] not in {"{", "}", ",", ";"}:
+            start -= 1
+        end = start
+        while end < len(block) and values[end] not in {",", ";", "}", ")", "]"}:
+            if values[end] in {"(", "[", "{"}:
+                end = matching(block, end)
+            end += 1
+        if i < end < len(block) and values[end] in {",", ";"}:
+            yield values[:start] + values[end + 1:]
+
+
+def reductions(before, after, old_bodies, new_bodies):
+    """Yield unlicensed entries. Spend exact copies before partial removals."""
+    unused = Counter(before) - Counter(after)
+    by_item = defaultdict(list)
+    for key in unused:
+        if key in old_bodies:
+            by_item[tuple(key.split()[:2])].append(key)
+    for key in (Counter(after) - Counter(before)).elements():
+        if key not in new_bodies:
+            yield key
+            continue
+        path, qual, names, _ = key.split()
+        kept = set(names.split(","))
+        values = [v for _, v, _ in new_bodies[key]]
+        for old in by_item[path, qual]:
+            prior = set(old.split()[2].split(","))
+            # Removing a field can also retire a structural match on
+            # an otherwise byte-identical method of that type.
+            if unused[old] and kept < prior and (
+                    key.split()[3] == old.split()[3] or values in excisions(old_bodies[old], prior - kept)):
+                unused[old] -= 1
+                break
+        else:
+            yield key
+
+
+def git(root, *args):
+    return subprocess.check_output(["git", *args], cwd=root)
+
+
+def previous_source(root, rev):
+    archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
+        return load(root, {m.name: tree.extractfile(m).read().decode("utf-8")
+                           for m in tree if m.isfile()})
+
+
+def compare(guard, root, rev, inventory, bodies):
+    # Missing revisions, unreadable blobs and failed fetches must fail CI.
+    if git(root, "ls-tree", rev, "--", BASE):
+        before = git(root, "show", f"{rev}:{BASE}").decode().splitlines()
+        if not Counter(inventory) - Counter(before):
+            return
+    else:
+        before = None
+    old_bodies = {}
+    original = [key for key, _ in entries(previous_source(root, rev), old_bodies)]
+    if before is None:
+        # The first inventory is derived exclusively from the target branch.
+        before = original
+    for key in reductions(before, inventory, old_bodies, bodies):
+        guard.error(BASE, f"ownership inventory may only shrink: {key}")
+
+
+def audit(guard, ws, baseline, bodies=None):
     allowed = Counter(baseline)
-    for key, where in entries(ws):
+    for key, where in entries(ws, bodies):
         if allowed[key]:
             allowed[key] -= 1
         else:
-            guard.error(where, "structural ownership: new or changed " + " ".join(key.split()[1:3]))
+            guard.error(where, f"structural ownership: new or changed {key}")
     for key in sorted(allowed):
         if allowed[key]:
             guard.error(BASE, f"remove stale ownership fingerprint: {key}")
 
 
-def check(guard, root):
+def check(guard, root, rev=None):
     ws = load(root)
     packages = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
                 for p in (root / "packages").glob("*/src/**/*.rs")}
     ws.units.extend(load(root, packages).units)
     baseline = (root / BASE).read_text().splitlines()
-    if (root / ".git").exists():
-        before = subprocess.run(["git", "show", f"HEAD:{BASE}"], cwd=root,
-                                capture_output=True, text=True)
-        if before.returncode == 0:
-            for added in Counter(baseline) - Counter(before.stdout.splitlines()):
-                guard.error(BASE, f"ownership inventory may only shrink: {added}")
-    audit(guard, ws, baseline)
+    bodies = {}
+    audit(guard, ws, baseline, bodies)
+    if rev or (root / ".git").exists():
+        compare(guard, root, rev or "HEAD", baseline, bodies)

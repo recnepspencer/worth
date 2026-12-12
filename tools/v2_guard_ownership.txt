@@ -1,7 +1,7 @@
 crates/worth-devtools/src/audit.rs audit::AuditVerifier::admit audit_publications 8faee42be17442a6b7da2b71
 crates/worth-devtools/src/audit.rs audit::VerifiedHistory::replay inspect_audit 97d03d3ae6402b03d694da34
-crates/worth-devtools/src/dock/html.rs dock::html::DevToolsDock::render_live LiveReport
-crates/worth-devtools/src/dock/html.rs dock::html::live_measures LiveReport
+crates/worth-devtools/src/dock/html.rs dock::html::DevToolsDock::render_live LiveReport 9a38c53e52f6974511e79503
+crates/worth-devtools/src/dock/html.rs dock::html::live_measures LiveReport ab770ec112291ab3ee721f39
 crates/worth-devtools/src/dock/html.rs reference LiveReport
 crates/worth-devtools/src/dock/mod.rs dock::DevToolsDock::follow on_dirty 399204d5c436be03676518b5
 crates/worth-devtools/src/lib.rs reference LiveReport
@@ -10,10 +10,14 @@ crates/worth-devtools/src/live.rs live::LiveReport::from_frame LiveReport d80f15
 crates/worth-devtools/src/live.rs live::LiveReport::from_groups LiveReport 92d29285be517264a9633a7d
 crates/worth-devtools/src/live.rs live::LiveReport::measure LiveReport 5e180372c50476dab431f28f
 crates/worth-devtools/src/live.rs reference LiveReport
-crates/worth-devtools/src/refusal.rs refusal::refusal_code ArchivePressure
-crates/worth-devtools/src/refusal.rs refusal::refusal_code ArchiveState
-crates/worth-devtools/src/refusal.rs refusal::refusal_code BackupIndeterminate
+crates/worth-devtools/src/refusal.rs refusal::refusal_code ArchivePressure,ArchiveState,BackupIndeterminate 2f2a7cfdc32677ed3636eb6e
+crates/worth-http/src/connection/http.rs connection::http::ParkedConn::dispatch work-timer e65b6d88ddc3b14996830cb5
+crates/worth-http/src/connection/http.rs connection::http::ParkedConn::json work-timer d0e3dd03099b615e0e8abdd0
 crates/worth-http/src/connection/mod.rs connection::ParkedConn::consume work-timer 8b543c26814fc9e2db762aeb
+crates/worth-http/src/connection/mod.rs connection::ParkedConn::finish work-timer 8b3f7f3cc50233a26b706ef7
+crates/worth-http/src/connection/mod.rs connection::ParkedConn::heartbeat work-timer 99f27273231388df1fa62855
+crates/worth-http/src/connection/mod.rs connection::ParkedConn::revoke work-timer c52fc11ddf295f32b5d9e118
+crates/worth-http/src/connection/outbound.rs connection::outbound::ParkedConn::flush work-timer d4ab32511cebbe82e7ac51dd
 crates/worth-http/src/lib.rs reference LiveStreamController
 crates/worth-http/src/live.rs live::Peer Peer 03f0566fedde246282e17de6
 crates/worth-http/src/live.rs live::Peer::authorized Peer ff5223c01e077674472adb5b
@@ -26,39 +30,41 @@ crates/worth-http/src/live.rs live::Signal::wake Signal 9f4d756e5af2bb89437262a1
 crates/worth-http/src/live.rs live::Slot Signal,State 434e12f45be230973b909c9e
 crates/worth-http/src/live.rs live::State State c46a341a1f02ae08392f7e89
 crates/worth-http/src/live.rs live::State::refresh State,work-timer 8bdcb8fe75edd31d2bfeceae
-crates/worth-http/src/live.rs live::Streams LiveStreamController
+crates/worth-http/src/live.rs live::Streams LiveStreamController 7c094b6fffd77b6c74005ed3
 crates/worth-http/src/live.rs live::Streams::join LiveStreamController,Peer,Signal,State,live_streams 70c684a7db9fb068745a14fd
 crates/worth-http/src/live.rs reference LiveStreamController
 crates/worth-http/src/live.rs reference Peer
 crates/worth-http/src/live.rs reference Signal
 crates/worth-http/src/live.rs reference State
+crates/worth-http/src/reactor.rs reactor::Reactor::advance work-timer 68687d10a1bd4a621b954abb
 crates/worth-http/src/router.rs reference RunKey
-crates/worth-http/src/router.rs router::Action::run Keyed
-crates/worth-http/src/router.rs router::Action::run RunKey
-crates/worth-http/src/router.rs router::Query::page LiveStreamController
-crates/worth-http/src/router.rs router::Subscribe LiveStreamController
+crates/worth-http/src/router.rs router::Action::run Keyed,RunKey 74420f59d6ec1da7e7261d5b
+crates/worth-http/src/router.rs router::Query::page LiveStreamController 45b25d43c784101a0694a2a7
+crates/worth-http/src/router.rs router::Subscribe LiveStreamController 0cc68f2e0a8b206bf642580d
 crates/worth-http/src/source.rs reference LiveStreamController
 crates/worth-http/src/source.rs source::LiveSource::new LiveStreamController,next_posture_boundary,on_dirty 5ce5538d0ef6559667a0c7ff
 crates/worth-id/src/derive.rs reference KeyedRun
-crates/worth-net/src/client.rs client::WorthNetClient ReportStatus
-crates/worth-net/src/client.rs client::WorthNetClient::take_report_status ReportStatus
+crates/worth-macros/src/program.rs program::expand observed 5949a20b67d8fc5e1abdb3d6
+crates/worth-net/src/client.rs client::WorthNetClient ReportStatus 66ffed7760b3cdad9b1e8565
+crates/worth-net/src/client.rs client::WorthNetClient::report report fa7e3617cd90369c64a8e86e
+crates/worth-net/src/client.rs client::WorthNetClient::take_report_status ReportStatus b0677214d9cfa1a6f6a57f78
 crates/worth-net/src/client.rs reference ReportStatus
 crates/worth-net/src/daemon.rs daemon::Deadlines Deadlines 9af38520ac204316b7846c7d
-crates/worth-net/src/daemon.rs daemon::Deadlines::step Deadlines,frozen-pump,retry,tick_schedules,work-timer 4106ad27df297653e5dd8c3f
+crates/worth-net/src/daemon.rs daemon::Deadlines::step Deadlines,next_wake,retry,tick_schedules,work-timer 4106ad27df297653e5dd8c3f
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon Deadlines,DueWork,Worker,WorthNetDaemon 57f1f215d99e58e85cc19074
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::dispatch WorthNetDaemon 91756dbda95506c50a14e7e8
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::drain Worker,WorthNetDaemon bf50279d414c15587e75638d
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::new Deadlines,WorthNetDaemon f0177270809286c1a1a9da90
+crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::dispatch WorthNetDaemon,work-timer 91756dbda95506c50a14e7e8
+crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::drain Worker,WorthNetDaemon,work-timer bf50279d414c15587e75638d
+crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::new Deadlines,WorthNetDaemon,subscribe f0177270809286c1a1a9da90
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::on_error WorthNetDaemon 30593b292c0205ca714bdad8
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::pump WorthNetDaemon bd925a105fd4e6aed722d975
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::serve Worker,WorthNetDaemon,frozen-pump,work-timer 61c0be58adfc5f2bbd65d5a0
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::server WorthNetDaemon f6741ca9ff0878a0fed2332b
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::service WorthNetDaemon 15c7c317784b3e71839363fd
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::set_effect_driver WorthNetDaemon 33c7c8601dc7ceb037f3c673
+crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::service WorthNetDaemon,work-timer 15c7c317784b3e71839363fd
+crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::set_effect_driver WorthNetDaemon,set_effect_driver 33c7c8601dc7ceb037f3c673
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::shutdown WorthNetDaemon d41aedbab1bce8f50b9dc04d
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::timeout WorthNetDaemon eae730b404bb3a096976105c
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::work Worker,WorthNetDaemon,drive_effects,frozen-pump,next_due,retry,work-timer 526f4b2c11ce960ba0245c73
-crates/worth-net/src/daemon.rs daemon::retry retry 6f9eb105f5c4d724f9b7410e
+crates/worth-net/src/daemon.rs daemon::retry report,retry 6f9eb105f5c4d724f9b7410e
 crates/worth-net/src/daemon.rs daemon::subscribe DueWork,on_due_work b24e5433f456e063965b3488
 crates/worth-net/src/daemon.rs reference Deadlines
 crates/worth-net/src/daemon.rs reference DueWork
@@ -71,94 +77,71 @@ crates/worth-net/src/daemon/worker.rs daemon::worker::Worker::pump Worker,work-t
 crates/worth-net/src/daemon/worker.rs reference Worker
 crates/worth-net/src/lib.rs reference ReportStatus
 crates/worth-net/src/lib.rs reference WorthNetDaemon
-crates/worth-net/src/projection.rs projection::Open ImmediatePages
-crates/worth-net/src/projection.rs projection::Routes ImmediatePages
+crates/worth-net/src/projection.rs projection::Open ImmediatePages 40b5b80b4ab2fbeca94cec23
+crates/worth-net/src/projection.rs projection::Routes ImmediatePages bd91532e68e22bf068092820
 crates/worth-net/src/projection.rs projection::Routes::join Slot,immediate_pages,live_streams,next_posture_boundary,pending ced8daedd5084cf2fdc42bab
 crates/worth-net/src/projection.rs projection::Slot Slot,pending 9e1e4aa221d90b030fe95b5e
 crates/worth-net/src/projection.rs projection::Slot::authorized Slot c28e15b1ef67a97ec3c46e2c
-crates/worth-net/src/projection.rs projection::Slot::evaluate Slot,pending 9b52a7315b12ee7cb178f5c1
+crates/worth-net/src/projection.rs projection::Slot::evaluate Slot,pending,work-timer 9b52a7315b12ee7cb178f5c1
 crates/worth-net/src/projection.rs projection::Slot::withdrawn Slot,assignment_withdrawn 024c01b7404729c781db90af
 crates/worth-net/src/projection.rs reference ImmediatePages
 crates/worth-net/src/projection.rs reference Slot
 crates/worth-net/src/server.rs reference ReportConnection
-crates/worth-net/src/server.rs server::Enroll ReportConnection
-crates/worth-net/src/server.rs server::WorthNetServer::register_report enroll_reporter
-crates/worth-net/src/server/peer.rs server::peer::Peer Subscription
+crates/worth-net/src/server.rs server::Enroll ReportConnection b99c99d33b28a0fccba2deb9
+crates/worth-net/src/server.rs server::WorthNetServer::register_report enroll_reporter 33853debaec519d59015e3df
+crates/worth-net/src/server/peer.rs server::peer::Peer Subscription b311860dd0f0f7b8f234d539
+crates/worth-net/src/server/peer.rs server::peer::Peer::command report,work-timer 12b81501eb659fe21131d0ab
+crates/worth-net/src/server/peer.rs server::peer::Peer::drive work-timer c653031d9e70c15b751bf4e9
+crates/worth-net/src/server/peer.rs server::peer::Peer::finish work-timer 538a37683ab571e34e360d38
+crates/worth-net/src/server/peer.rs server::peer::Peer::prepare work-timer 6a702aa9e25cee384e862f1e
 crates/worth-net/src/server/peer.rs server::peer::Peer::publish work-timer b6408d6dd2b4a929fdebf50b
 crates/worth-net/src/server/peer.rs server::peer::Peer::subscribe Subscription,work-timer 7b0beacc19e2a5107e10da7a
 crates/worth-net/src/server/peer.rs server::peer::Subscription Subscription 887ab8802acd839e4e5b01a3
 crates/worth-net/src/server/peer/replica.rs reference ReplicaConnection
-crates/worth-net/src/server/peer/replica.rs server::peer::replica::Peer::replica_command ping_outstanding,poll 123e6166a6e758b253bd92aa
+crates/worth-net/src/server/peer/replica.rs server::peer::replica::Peer::replica_command ping_outstanding,poll,work-timer 123e6166a6e758b253bd92aa
 crates/worth-net/src/server/peer/replica.rs server::peer::replica::Peer::ship poll,work-timer f262c73daeb4b357594c496c
 crates/worth-net/src/server/peer/replica.rs server::peer::replica::Shipping ReplicaConnection,ping_outstanding,poll 5ab219cb4505e25727576d21
 crates/worth-net/src/server/peer/replica.rs server::peer::replica::Shipping::receive ping_outstanding 35a081ec6dd8ed4bbfecc549
-crates/worth-net/src/server/peer/replica.rs server::peer::replica::Shipping::send ping_outstanding,work-timer 1dba9e2a09b5f6baa4329e58
+crates/worth-net/src/server/peer/replica.rs server::peer::replica::Shipping::send ping_outstanding,take_request,work-timer 1dba9e2a09b5f6baa4329e58
 crates/worth-net/src/server/peer/reports.rs reference ReportConnection
-crates/worth-net/src/server/peer/reports.rs server::peer::reports::Reporter ReportConnection
+crates/worth-net/src/server/peer/reports.rs server::peer::reports::Peer::report report a82f8317bdb67f6f881d3aff
+crates/worth-net/src/server/peer/reports.rs server::peer::reports::Reporter ReportConnection b74171af094218fd24c922d6
 crates/worth-net/src/wire/report.rs reference ReportStatus
-crates/worth-net/src/wire/report.rs wire::report::Packet ReportStatus
-crates/worth-net/src/wire/report.rs wire::report::Packet::decode ReportStatus
-crates/worth-net/src/wire/report.rs wire::report::Packet::decode ReportStatus
-crates/worth-net/src/wire/report.rs wire::report::Packet::decode ReportStatus
-crates/worth-net/src/wire/report.rs wire::report::receipt ReportStatus
-crates/worth-net/src/wire/report.rs wire::report::receipt ReportStatus
-crates/worth-net/src/wire/report.rs wire::report::receipt ReportStatus
-crates/worth-net/src/wire/report.rs wire::report::receipt ReportStatus
-crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl EffectPosture
-crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::effect EffectPosture
-crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::external_effect EffectPosture
-crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::new EffectPosture
+crates/worth-net/src/wire/report.rs wire::report::Packet ReportStatus 231c5c0ec422feb1801dae69
+crates/worth-net/src/wire/report.rs wire::report::Packet::decode ReportStatus 02d37343214b7b76874825ad
+crates/worth-net/src/wire/report.rs wire::report::receipt ReportStatus f8491e9e0c19227777f3facb
+crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl EffectPosture 2f553bed16fdcdad8510b36c
+crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::effect EffectPosture c0a026414f013557e01b5cae
+crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::external_effect EffectPosture 4174742ec5f24b59acb0e46f
+crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::new EffectPosture 4be3feed217a2509655fe533
 crates/worth-query-decl/src/decl/action.rs decl::action::EffectPosture EffectPosture b2ed9f21911cb712421a6228
 crates/worth-query-decl/src/decl/action.rs decl::action::EffectPosture::admits_speculative EffectPosture b537e184b09c03093c60ff84
 crates/worth-query-decl/src/decl/action.rs reference EffectPosture
 crates/worth-query-decl/src/decl/mod.rs reference EffectPosture
 crates/worth-query-decl/src/lib.rs reference EffectPosture
-crates/worth-query-host/src/config/mod.rs config::HomeConfig EffectRetry
-crates/worth-query-host/src/config/mod.rs config::HomeConfig::effect_retry EffectRetry
+crates/worth-query-host/src/config/mod.rs config::HomeConfig EffectRetry 7e6d5d7db4ab157b301cb008
+crates/worth-query-host/src/config/mod.rs config::HomeConfig::effect_retry EffectRetry c316843d0d71ca28186a9c40
 crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::dead_letters EffectRecord,dead_letters e0f32293737e35c22fb9b981
 crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::drive_effects drive_effects 84c6eb5712d73c9bbafee28e
 crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::due_effects EffectRecord,due_effects 95f11755a130eee70e033b4c
-crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::effect EffectRecord
+crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::effect EffectRecord d8abd30c7e39cf0326443d27
+crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::effect_pin effect_pin 2056759a31ce117bc4e68445
 crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::effect_posture EffectPosture,effect_posture 25a07b5086b12ae5cd98c0db
 crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::next_due next_due ce563cfbb8e1ea7a309d9630
+crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::report report 6204519c3d09f5cab083cb18
 crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::resume_probe resume_probe 3af45f26ed00ce85771959e0
 crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::set_effect_posture EffectPosture,set_effect_posture dcc9c2089abce02905707767
 crates/worth-query-host/src/effects.rs reference EffectPosture
 crates/worth-query-host/src/effects.rs reference EffectRecord
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from ArchivePressure
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from ArchivePressure
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from ArchivePressure
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from ArchiveState
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from ArchiveState
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from ArchiveState
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from BackupIndeterminate
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from BackupIndeterminate
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from BackupIndeterminate
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from EffectPosture
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from EffectState
-crates/worth-query-host/src/error/mod.rs error::Error ArchivePressure
-crates/worth-query-host/src/error/mod.rs error::Error ArchiveState
-crates/worth-query-host/src/error/mod.rs error::Error BackupIndeterminate
-crates/worth-query-host/src/error/mod.rs error::Error::fmt ArchivePressure
-crates/worth-query-host/src/error/mod.rs error::Error::fmt ArchivePressure
-crates/worth-query-host/src/error/mod.rs error::Error::fmt ArchiveState
-crates/worth-query-host/src/error/mod.rs error::Error::fmt ArchiveState
-crates/worth-query-host/src/error/mod.rs error::Error::fmt BackupIndeterminate
-crates/worth-query-host/src/error/mod.rs error::Error::fmt BackupIndeterminate
-crates/worth-query-host/src/error/mod.rs error::Error::foreign_home ArchivePressure
-crates/worth-query-host/src/error/mod.rs error::Error::foreign_home ArchiveState
-crates/worth-query-host/src/error/mod.rs error::Error::foreign_home BackupIndeterminate
-crates/worth-query-host/src/error/mod.rs error::Error::stop ArchivePressure
-crates/worth-query-host/src/error/mod.rs error::Error::stop ArchiveState
-crates/worth-query-host/src/error/mod.rs error::Error::stop BackupIndeterminate
-crates/worth-query-host/src/error/spec.rs error::spec::Error::spec ArchivePressure
-crates/worth-query-host/src/error/spec.rs error::spec::Error::spec ArchivePressure
-crates/worth-query-host/src/error/spec.rs error::spec::Error::spec ArchiveState
-crates/worth-query-host/src/error/spec.rs error::spec::Error::spec ArchiveState
-crates/worth-query-host/src/error/spec.rs error::spec::Error::spec BackupIndeterminate
-crates/worth-query-host/src/error/spec.rs error::spec::Error::spec BackupIndeterminate
+crates/worth-query-host/src/error/convert.rs error::convert::Error::from ArchivePressure,ArchiveState,BackupIndeterminate fa271dc8734eb3c3aa5e936a
+crates/worth-query-host/src/error/convert.rs error::convert::Error::from ArchivePressure,ArchiveState,BackupIndeterminate,EffectPosture,EffectState d22ab168a993a8a66d56c9a4
+crates/worth-query-host/src/error/mod.rs error::Error ArchivePressure,ArchiveState,BackupIndeterminate e7d046585539c1cb78a6aa68
+crates/worth-query-host/src/error/mod.rs error::Error::fmt ArchivePressure,ArchiveState,BackupIndeterminate 18aa12de5f818d078c6f0b27
+crates/worth-query-host/src/error/mod.rs error::Error::foreign_home ArchivePressure,ArchiveState,BackupIndeterminate ab3318d206ccfc68e9ce63f1
+crates/worth-query-host/src/error/mod.rs error::Error::stop ArchivePressure,ArchiveState,BackupIndeterminate 7063f42790080a64e8cefe93
+crates/worth-query-host/src/error/spec.rs error::spec::Error::spec ArchivePressure,ArchiveState,BackupIndeterminate 952ce3e827aad94a377142b7
 crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::confirm_completion confirm_completion d7c30f85689e2983905c088b
-crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::coverage RangeReceipt
+crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::coverage RangeReceipt f80b6f0dd9db253dc160d03d
 crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::discover discover a8fd9e7e50fd1bf472a6bfec
 crates/worth-query-host/src/home/backup.rs home::backup::Coverage::anchor_request anchor_request ce75c76d17c157185330e622
 crates/worth-query-host/src/home/backup.rs home::backup::Coverage::export_audit export_audit 022f54c3b46c2698fca4453a
@@ -173,7 +156,7 @@ crates/worth-query-host/src/home/due.rs reference Listeners
 crates/worth-query-host/src/home/governance.rs home::governance::Governance::watch_postures PostureWatch,watch_posture,watch_postures a96503143648658e171fd55c
 crates/worth-query-host/src/home/governance.rs reference PostureWatch
 crates/worth-query-host/src/home/mod.rs home::Core Listeners e24930f3fcc52556f09ea9e7
-crates/worth-query-host/src/home/mod.rs home::Core::require_live EffectPosture
+crates/worth-query-host/src/home/mod.rs home::Core::require_live EffectPosture dc444d5b98108068007dae15
 crates/worth-query-host/src/home/mod.rs reference DueWork
 crates/worth-query-host/src/home/mod.rs reference ObservedValue
 crates/worth-query-host/src/home/mod.rs reference ReplicaConnection
@@ -202,12 +185,13 @@ crates/worth-query-host/src/home/observed.rs reference Entry
 crates/worth-query-host/src/home/observed.rs reference ObservationRevision
 crates/worth-query-host/src/home/observed.rs reference ReportConnection
 crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::Core::enroll_reporter ReportConnection,enroll_reporter,watch_entry a4c85ac5f4e4899a5c9b65dd
-crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::Enrollment EntryWatch
+crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::Enrollment EntryWatch 8cb6f61e896843606497b998
+crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::Enrollment::valid work-timer 7cc32a73d7f26c0d7aa7d959
 crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::ReportConnection ReportConnection 37242d0eddc7124df3aac3ff
 crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::ReportConnection::drop ReportConnection e7e0795253cd76a5cd1cb93c
 crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::ReportConnection::is_current ReportConnection d8fb00f7a0a8a6d6c6a855c1
 crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::ReportConnection::owns ReportConnection 7e7bdcd6f00586379f6759fa
-crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::ReportConnection::report ReportConnection,ReportStatus 5799de3e05d453311573567d
+crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::ReportConnection::report ReportConnection,ReportStatus,report 5799de3e05d453311573567d
 crates/worth-query-host/src/home/observed/connection.rs reference EntryWatch
 crates/worth-query-host/src/home/observed/connection.rs reference ReportConnection
 crates/worth-query-host/src/home/observed/connection.rs reference ReportConnection
@@ -220,11 +204,11 @@ crates/worth-query-host/src/home/replica/read.rs home::replica::read::ReplicaCon
 crates/worth-query-host/src/home/replica/read.rs home::replica::read::ReplicaConnection::answer ReplicaConnection b2363964f895fd8fa075673d
 crates/worth-query-host/src/home/replica/read.rs home::replica::read::ReplicaConnection::current ReplicaConnection 37ab6321f84b30179e19d86a
 crates/worth-query-host/src/home/replica/read.rs home::replica::read::ReplicaConnection::drop ReplicaConnection a10aa9c52c1564c84e799020
-crates/worth-query-host/src/home/replica/read.rs home::replica::read::ReplicaConnection::take_request ReplicaConnection 8662fc073c9dea86bab67c86
+crates/worth-query-host/src/home/replica/read.rs home::replica::read::ReplicaConnection::take_request ReplicaConnection,take_request 8662fc073c9dea86bab67c86
 crates/worth-query-host/src/home/replica/read.rs home::replica::read::ReplicaSource::connect ReplicaConnection,Route 2aebcd5b79cf2b88dcc99efe
 crates/worth-query-host/src/home/replica/read.rs home::replica::read::Route Lane,Route d74b45ce8858ba2f682613b4
 crates/worth-query-host/src/home/replica/read.rs home::replica::read::Route::current Route fa13edf342ec4c402f5b9b4c
-crates/worth-query-host/src/home/replica/read.rs home::replica::read::Route::request Pending,ReplicaGrant,Route 2d91cb9ea376b94c86a2561c
+crates/worth-query-host/src/home/replica/read.rs home::replica::read::Route::request Pending,ReplicaGrant,Route,work-timer 2d91cb9ea376b94c86a2561c
 crates/worth-query-host/src/home/replica/read.rs reference ReplicaConnection
 crates/worth-query-host/src/home/replica/read.rs reference ReplicaConnection
 crates/worth-query-host/src/home/replica/read.rs reference ReplicaGrant
@@ -259,16 +243,16 @@ crates/worth-query-host/src/lib.rs reference RunKey
 crates/worth-query-host/src/lib.rs reference SchedulePosture
 crates/worth-query-host/src/lib.rs reference audit_publications
 crates/worth-query-host/src/lib.rs reference inspect_audit
-crates/worth-query-host/src/lifecycle/mod.rs lifecycle::ALL KeyedRun
-crates/worth-query-host/src/lifecycle/mod.rs lifecycle::FrontDoorOp KeyedRun
-crates/worth-query-host/src/lifecycle/mod.rs lifecycle::FrontDoorOp::spec KeyedRun
-crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted SharedPage
-crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted::page_rows SharedPage
+crates/worth-query-host/src/lifecycle/mod.rs lifecycle::ALL KeyedRun a93370132ea0218f7594847e
+crates/worth-query-host/src/lifecycle/mod.rs lifecycle::FrontDoorOp KeyedRun 9d1ef1282dab2cef63226743
+crates/worth-query-host/src/lifecycle/mod.rs lifecycle::FrontDoorOp::spec KeyedRun 986e75673156f149b6f0af5a
+crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted SharedPage 6c6b287bdd3c31f956bb69c7
+crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted::page_rows SharedPage 171b5f523f221f2d68956374
 crates/worth-query-host/src/live/admitted.rs reference SharedPage
-crates/worth-query-host/src/live/changes.rs live::changes::Changes LiveCursor
+crates/worth-query-host/src/live/changes.rs live::changes::Changes LiveCursor b29e15d77417fb1aacd8899c
 crates/worth-query-host/src/live/changes.rs live::changes::Changes::next_posture_boundary next_posture_boundary e8a45280de9eb7fed8abaac2
 crates/worth-query-host/src/live/changes.rs live::changes::Changes::on_dirty on_dirty 6a65447b6353165e3309d4a1
-crates/worth-query-host/src/live/changes.rs live::changes::Session::changes LiveCursor
+crates/worth-query-host/src/live/changes.rs live::changes::Session::changes LiveCursor 095edd3f39b3a4f430357a35
 crates/worth-query-host/src/live/changes.rs reference LiveCursor
 crates/worth-query-host/src/live/controller.rs live::controller::ImmediatePages ImmediatePages,Subscription ebec1945c72bbeef8d98a288
 crates/worth-query-host/src/live/controller.rs live::controller::ImmediatePages::delivery ImmediatePages f9a638dfd0e73f436d06932f
@@ -276,7 +260,7 @@ crates/worth-query-host/src/live/controller.rs live::controller::ImmediatePages:
 crates/worth-query-host/src/live/controller.rs live::controller::ImmediatePages::next_posture_boundary ImmediatePages,next_posture_boundary 6fcb08646c96023cae89bd28
 crates/worth-query-host/src/live/controller.rs live::controller::ImmediatePages::page ImmediatePages 64a263edc6c391f3e8815e27
 crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController LiveStreamController,Subscription,Watches 60f1bcd168470d36cada80c9
-crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController::cursor LiveCursor,LiveStreamController b64db9cace1e39f4326ab87d
+crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController::cursor LiveCursor,LiveStreamController,subscribe b64db9cace1e39f4326ab87d
 crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController::immediate_pages ImmediatePages,LiveStreamController,immediate_pages,subscribe_invalidations 37b87bbe35f44b341af54ff6
 crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController::live LiveStreamController d9acac686288c748db837e63
 crates/worth-query-host/src/live/controller.rs live::controller::Session::live_streams LiveStreamController,live_streams b4cbf1c21fe867bf7252d924
@@ -296,16 +280,16 @@ crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::follow Live
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::narrow LiveCursor 133cbb3212e99f1bcf493ac9
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::next_posture_boundary LiveCursor,next_posture_boundary 37edacb7a7e1d77d45e4e706
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::on_dirty LiveCursor,on_dirty 27a75d41c6fe2b52f3cabe17
-crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::open LiveCursor af6bd955fed860ebc85ed5ca
+crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::open LiveCursor,subscribe af6bd955fed860ebc85ed5ca
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::poll LiveCursor 3a4890912cfc6063f3fbc2f6
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::reader LiveCursor 903884b46cb87705605870db
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::subscription LiveCursor,Subscription 8ce74cbf827e43deec8c4423
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::wakes LiveCursor 0f0e6368160dc86344262a61
-crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery Subscription
+crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery Subscription 34c57275e6b67e845dfeb9b1
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery::assignment_withdrawn assignment_withdrawn f599462513a38115a9ee8f1b
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery::posture continuous_posture a68e9241b206cb3e8ddf47a5
 crates/worth-query-host/src/live/cursor.rs live::cursor::arm Subscription,on_dirty f3b40efbba0265508cf7672c
-crates/worth-query-host/src/live/cursor.rs live::cursor::subscribe Subscription
+crates/worth-query-host/src/live/cursor.rs live::cursor::subscribe Subscription,subscribe 1c4bdcd3596ecf4ce0c3c5dc
 crates/worth-query-host/src/live/cursor.rs reference LiveCursor
 crates/worth-query-host/src/live/cursor.rs reference Subscription
 crates/worth-query-host/src/live/delta.rs live::delta::evaluate_page retry f6d217fb6b8da1f8c6a78746
@@ -333,13 +317,13 @@ crates/worth-query-host/src/live/pacer.rs reference LiveCursor
 crates/worth-query-host/src/live/pacer.rs reference Pacer
 crates/worth-query-host/src/live/pacer.rs reference Schedule
 crates/worth-query-host/src/live/page.rs live::page::Live Pacer,retry 04d14d1637ed10adfd25f7da
-crates/worth-query-host/src/live/page.rs live::page::Live::drive plan_poll,retry 0e94b2f5c353313932899a4a
+crates/worth-query-host/src/live/page.rs live::page::Live::drive plan_poll,retry,work-timer 0e94b2f5c353313932899a4a
 crates/worth-query-host/src/live/page.rs live::page::Live::next_posture_boundary next_posture_boundary 2f0a65f7d3aeda34c5633544
 crates/worth-query-host/src/live/page.rs live::page::Live::on_dirty on_dirty 4efe3513040897b0548e3925
 crates/worth-query-host/src/live/page.rs live::page::Live::open LiveCursor,Pacer,Watches,retry,shared_page f4d3d53f6c449db94bc8d045
 crates/worth-query-host/src/live/page.rs live::page::Live::refold retry d6640d57cc97910afc4e6269
 crates/worth-query-host/src/live/page.rs live::page::Live::split Pacer,retry 9ee610b864efdf40e0248116
-crates/worth-query-host/src/live/page.rs live::page::Session::live LiveCursor
+crates/worth-query-host/src/live/page.rs live::page::Session::live LiveCursor 58697beb73dde0090f791be1
 crates/worth-query-host/src/live/page.rs live::page::State retry 6e9c2c721365ace70681cde4
 crates/worth-query-host/src/live/page.rs live::page::advance retry 256611e960cc82956d53033f
 crates/worth-query-host/src/live/page.rs reference LiveCursor
@@ -356,21 +340,21 @@ crates/worth-query-host/src/memo/store.rs memo::store::Leader::publish Leader 5a
 crates/worth-query-host/src/memo/store.rs memo::store::Lookup Leader 8c29e16c8db2a4a3c74cbc27
 crates/worth-query-host/src/memo/store.rs memo::store::MemoStore Flight,FlightKey c1e5803b67548d48817f3d10
 crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire Flight,FlightKey,FlightState,Leader 90be22a83bf4a4a54b43a69d
-crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::before_wait FlightKey
+crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::before_wait FlightKey 45ec1248925a9eaf09e459ac
 crates/worth-query-host/src/memo/store.rs reference Leader
 crates/worth-query-host/src/memo/store.rs reference Leader
-crates/worth-query-host/src/read/access.rs read::access::PinnedSnapshot::lease LeaseState
+crates/worth-query-host/src/read/access.rs read::access::PinnedSnapshot::lease LeaseState 939484d9a67a73dfb54dea81
 crates/worth-query-host/src/read/access.rs reference LeaseState
-crates/worth-query-host/src/read/memo/mod.rs read::memo::PinnedSnapshot::produce_memo FlightKey,frozen-call 67c945dbb438850b83de5582
+crates/worth-query-host/src/read/memo/mod.rs read::memo::PinnedSnapshot::produce_memo FlightKey,acquire,frozen-call 67c945dbb438850b83de5582
 crates/worth-query-host/src/read/memo/mod.rs reference FlightKey
-crates/worth-query-host/src/read/memo/persisted.rs read::memo::persisted::Slot::save FlightKey,frozen-call 2056f41d60a5cf278bdcbae7
+crates/worth-query-host/src/read/memo/persisted.rs read::memo::persisted::Slot::save FlightKey,acquire,frozen-call 2056f41d60a5cf278bdcbae7
 crates/worth-query-host/src/read/memo/persisted.rs reference FlightKey
 crates/worth-query-host/src/reconcile.rs reconcile::Home::reconciliation_status ReconciliationStatus,reconciliation_status 2f2b519f51929b79f9ad2fca
 crates/worth-query-host/src/reconcile.rs reconcile::Home::watch_reconciliation ReconciliationWatch,watch_reconciliation 0a55a75ab140e038324e82d1
 crates/worth-query-host/src/reconcile.rs reference ReconciliationStatus
 crates/worth-query-host/src/reconcile.rs reference ReconciliationWatch
 crates/worth-query-host/src/schedule.rs reference SchedulePosture
-crates/worth-query-host/src/schedule.rs schedule::Home::next_wake frozen-pump c6caf9486989aa4ff283e157
+crates/worth-query-host/src/schedule.rs schedule::Home::next_wake next_wake c6caf9486989aa4ff283e157
 crates/worth-query-host/src/schedule.rs schedule::Home::schedule_posture SchedulePosture,schedule_posture f0eb1b7c602c0f1ebe4ef8f2
 crates/worth-query-host/src/schedule.rs schedule::Home::set_schedule_posture SchedulePosture,set_schedule_posture 9d96759127ef2ef88f91bc61
 crates/worth-query-host/src/schedule.rs schedule::Home::tick_schedules fire_due,tick_schedules 31f84812d03814b61121280d
@@ -379,30 +363,30 @@ crates/worth-query-host/src/session/branches.rs session::branches::SessionBranch
 crates/worth-query-host/src/session/mod.rs reference LeaseState
 crates/worth-query-host/src/session/mod.rs reference SharedPage
 crates/worth-query-host/src/session/mod.rs reference Watches
-crates/worth-query-host/src/session/mod.rs session::Session Watches
+crates/worth-query-host/src/session/mod.rs session::Session Watches 98379a75c49c6d628dbf06f8
 crates/worth-query-host/src/session/mod.rs session::Session::act_expected act_expected ec0adf2b4b947db9ce41794c
 crates/worth-query-host/src/session/mod.rs session::Session::expected_head expected_head b87272c39e0094a581a343b4
-crates/worth-query-host/src/session/mod.rs session::Session::lease LeaseState
+crates/worth-query-host/src/session/mod.rs session::Session::lease LeaseState 6cf836ef9a89bc97436d15b3
 crates/worth-query-host/src/session/mod.rs session::Session::try_act_expected expect_head a1ce2c39606acc23b791dbf8
 crates/worth-query-host/src/session/observed.rs reference ObservedValue
 crates/worth-query-host/src/session/observed.rs reference ReportConnection
 crates/worth-query-host/src/session/observed.rs reference ReportStatus
 crates/worth-query-host/src/session/observed.rs session::observed::Session::enroll_reporter ReportConnection,enroll_reporter 11d3e1d179b523163d8c9dfa
-crates/worth-query-host/src/session/observed.rs session::observed::Session::observed ObservedValue
-crates/worth-query-host/src/session/observed.rs session::observed::Session::report ReportStatus
+crates/worth-query-host/src/session/observed.rs session::observed::Session::observed ObservedValue 22c9c975835b0835effa6a33
+crates/worth-query-host/src/session/observed.rs session::observed::Session::report ReportStatus,report adf933de67da81c6c7aacd62
 crates/worth-query-host/src/session/shared.rs session::shared::SharedPage SharedPage ed665b591827a5bbc40d1851
-crates/worth-query-host/src/session/shared.rs session::shared::Transition SharedPage
-crates/worth-query-host/src/session/shared.rs session::shared::Transition::new SharedPage
+crates/worth-query-host/src/session/shared.rs session::shared::Transition SharedPage 082a13c20746e4f69cbf65ca
+crates/worth-query-host/src/session/shared.rs session::shared::Transition::new SharedPage a8d717f6444b40f07956ec50
 crates/worth-query-host/src/session/watches.rs reference Watches
 crates/worth-query-host/src/session/watches.rs session::watches::Watches SharedPage,Watches 40e563437cb2742d66e66159
 crates/worth-query-host/src/session/watches.rs session::watches::Watches::shared_page SharedPage,Watches,shared_page b4dfddb6f9a3f39397b3549e
 crates/worth-query-host/src/session/watches.rs session::watches::Watches::track Watches 680aa6e0cc4a13bcc792eba2
-crates/worth-query-host/src/write/act.rs write::act::act Keyed
+crates/worth-query-host/src/write/act.rs write::act::act Keyed fee4e649d1411cd9d6f45f56
 crates/worth-query-host/src/write/act.rs write::act::fresh landed,release 8e7075f2599d1cbf5f0d5d3d
 crates/worth-query-host/src/write/act.rs write::act::landed landed,release bb5f2ba7d746b7e7e856e73d
 crates/worth-query-host/src/write/action.rs reference EffectPosture
-crates/worth-query-host/src/write/action.rs write::action::ActionRun::admit Keyed
-crates/worth-query-host/src/write/action.rs write::action::sends_effects EffectPosture
+crates/worth-query-host/src/write/action.rs write::action::ActionRun::admit Keyed 21ef28d06ecd5284d219e08b
+crates/worth-query-host/src/write/action.rs write::action::sends_effects EffectPosture dcdf6fa9e0014c03eee7c141
 crates/worth-query-host/src/write/keyed.rs reference EffectRecord
 crates/worth-query-host/src/write/keyed.rs reference KeyedOutcome
 crates/worth-query-host/src/write/keyed.rs reference KeyedRun
@@ -414,17 +398,15 @@ crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::raw RunKey aa88
 crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::unbounded RunKey ce66c4de6ee4444a063962c7
 crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::uuid_v7 RunKey cb1fd5324844ba0f7d8fff32
 crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::windowed RunKey be0a312d57b001a5281e901b
-crates/worth-query-host/src/write/keyed.rs write::keyed::replayed_effects EffectRecord
-crates/worth-query-host/src/write/keyed.rs write::keyed::run KeyedOutcome,KeyedRun,RunKey,frozen-call,run_with_key 02656cb69d3ea172822317f0
+crates/worth-query-host/src/write/keyed.rs write::keyed::replayed_effects EffectRecord ffe36a7a096fcb15baccb258
+crates/worth-query-host/src/write/keyed.rs write::keyed::run KeyedOutcome,KeyedRun,RunKey,frozen-call,landed,run_with_key 02656cb69d3ea172822317f0
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::acquire_lease acquire_lease 8487b5b4e6da69fbe17316d7
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::release_lease release_lease 800f30eff6067302e66652c1
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::renew_lease renew_lease 6cfddd1d70dfb0f3900aa377
 crates/worth-query-host/src/write/leases.rs write::leases::Home::next_lease_expiry next_lease_expiry a4a12ca3e685273cf9e5b97d
 crates/worth-query-host/src/write/mod.rs reference RunKey
 crates/worth-query-host/src/write/observed.rs reference ObservedValue
-crates/worth-query-host/src/write/observed.rs write::observed::Draft::require_fresh ObservedValue
-crates/worth-query-host/src/write/observed.rs write::observed::Draft::require_fresh ObservedValue
-crates/worth-query-host/src/write/observed.rs write::observed::Draft::require_fresh ObservedValue
+crates/worth-query-host/src/write/observed.rs write::observed::Draft::require_fresh ObservedValue bc5c9c50be0a98821791c20d
 crates/worth-query-host/src/write/outcome.rs reference Committed
 crates/worth-query-host/src/write/outcome.rs reference EffectRecord
 crates/worth-query-host/src/write/outcome.rs reference RunKey
@@ -441,6 +423,7 @@ crates/worth-query-host/src/write/outcome.rs write::outcome::Committed::new Comm
 crates/worth-query-host/src/write/outcome.rs write::outcome::Committed::stamp Committed ee2bf9720a4458393f313648
 crates/worth-query-host/src/write/outcome.rs write::outcome::Run Keyed,Run,RunKey 3f467d701f294a0036f5c49e
 crates/worth-query-host/src/write/preconditions.rs write::preconditions::Draft::expect_head expect_head d22fb8ce27faddafcaf224d8
+crates/worth-relational/src/commit/blobs.rs commit::blobs::StagedBlobId::held work-timer 44f2d190bc0a47bee1e63a36
 crates/worth-relational/src/commit/expect.rs commit::expect::Tx::expect_head expect_head bd4b8b0f4b3712359fa9aba7
 crates/worth-relational/src/commit/mod.rs reference ObservationRevision
 crates/worth-relational/src/commit/mod.rs reference Observations
@@ -451,40 +434,32 @@ crates/worth-relational/src/commit/observations.rs commit::observations::Observa
 crates/worth-relational/src/commit/observations.rs commit::observations::Observations Observations fa3012f2252ddab92cd062f0
 crates/worth-relational/src/commit/observations.rs commit::observations::Observations::check_fresh Observations 1404ad79b721e27d25d65629
 crates/worth-relational/src/commit/observations.rs commit::observations::Observations::is_empty Observations aeaa43e4eb50512f8d55b2ce
-crates/worth-relational/src/commit/observations.rs commit::observations::Required ObservationRevision
+crates/worth-relational/src/commit/observations.rs commit::observations::Required ObservationRevision 72005b44f9e506a161c2dc1c
 crates/worth-relational/src/commit/observations.rs commit::observations::Tx::require_observation ObservationRevision,require_observation 9cb4da47e9d4826cde75d17f
 crates/worth-relational/src/commit/observations.rs reference ObservationRevision
 crates/worth-relational/src/commit/observations.rs reference Observations
-crates/worth-relational/src/commit/seal.rs commit::seal::Prepared Observations
-crates/worth-relational/src/commit/seal.rs commit::seal::seal EffectPosture
-crates/worth-relational/src/commit/splice.rs commit::splice::apply_home EffectRecord
-crates/worth-relational/src/commit/splice.rs commit::splice::apply_home EffectState
-crates/worth-relational/src/commit/splice.rs commit::splice::apply_home EffectState
-crates/worth-relational/src/commit/splice.rs commit::splice::apply_home KeyedReceiptRow
+crates/worth-relational/src/commit/seal.rs commit::seal::Prepared Observations 2f995ba8640bf941be4251c2
+crates/worth-relational/src/commit/seal.rs commit::seal::seal EffectPosture,work-timer 6dbec7c06815825621edec08
+crates/worth-relational/src/commit/splice.rs commit::splice::apply_home EffectRecord,EffectState,KeyedReceiptRow 51a401ee204a5dc2c7668d41
 crates/worth-relational/src/commit/splice.rs reference EffectRecord
 crates/worth-relational/src/commit/splice.rs reference EffectState
 crates/worth-relational/src/commit/splice.rs reference KeyedReceiptRow
 crates/worth-relational/src/commit/stage.rs commit::stage::retire_reviews retire_reviews 7e58e1d7a143377fd5cefc69
 crates/worth-relational/src/commit/stage.rs commit::stage::stage retire_reviews 09ad0a040b65bc3a1c8a8e8b
 crates/worth-relational/src/commit/stage.rs commit::stage::stage_commit EffectPosture,retire_reviews 2959ba135d23fbfffc060eaa
-crates/worth-relational/src/commit/stages.rs commit::stages::check_effect_posture EffectPosture
-crates/worth-relational/src/commit/stages.rs commit::stages::check_effect_posture EffectPosture
-crates/worth-relational/src/commit/stages.rs commit::stages::check_preview_changes EffectPosture
-crates/worth-relational/src/commit/tx.rs commit::tx::Tx Observations
-crates/worth-relational/src/commit/tx_home.rs commit::tx_home::local_write KeyedRuns
-crates/worth-relational/src/effects/inbound.rs effects::inbound::EffectPin::new EffectRecord
-crates/worth-relational/src/effects/inbound.rs effects::inbound::Inbound EffectState
-crates/worth-relational/src/effects/inbound.rs effects::inbound::check_pin EffectRecord
-crates/worth-relational/src/effects/inbound.rs effects::inbound::report EffectRecord
-crates/worth-relational/src/effects/inbound.rs effects::inbound::report EffectRecord
-crates/worth-relational/src/effects/inbound.rs effects::inbound::report EffectState
-crates/worth-relational/src/effects/inbound.rs effects::inbound::report InFlight
+crates/worth-relational/src/commit/stages.rs commit::stages::check_effect_posture EffectPosture 6e2a9576b87d5aa6e078ff4e
+crates/worth-relational/src/commit/stages.rs commit::stages::check_preview_changes EffectPosture 16f2103db8be0579c55f18de
+crates/worth-relational/src/commit/tx.rs commit::tx::Tx Observations 6eeb27f1d4d7feb316c847f9
+crates/worth-relational/src/commit/tx_home.rs commit::tx_home::local_write KeyedRuns 59b0e7a0847413aafe53e37f
+crates/worth-relational/src/effects/inbound.rs effects::inbound::EffectPin::new EffectRecord 5163bc750698eb88db552678
+crates/worth-relational/src/effects/inbound.rs effects::inbound::Inbound EffectState 693607fdc3083bb52563dbca
+crates/worth-relational/src/effects/inbound.rs effects::inbound::check_pin EffectRecord dc6c22b1b407bfe44878450b
+crates/worth-relational/src/effects/inbound.rs effects::inbound::report EffectRecord,EffectState,InFlight 38284322762e17234e32f991
 crates/worth-relational/src/effects/inbound.rs reference EffectRecord
 crates/worth-relational/src/effects/inbound.rs reference EffectState
 crates/worth-relational/src/effects/mod.rs effects::EffectRecord EffectRecord,EffectState 00488e73e3f54cf1da56cd05
 crates/worth-relational/src/effects/mod.rs effects::EffectRecord::cell EffectRecord 3115bbbfe29dba00839e5dcd
-crates/worth-relational/src/effects/mod.rs effects::dispose EffectRecord
-crates/worth-relational/src/effects/mod.rs effects::dispose EffectState
+crates/worth-relational/src/effects/mod.rs effects::dispose EffectRecord,EffectState 6cf456b0827468b557c5297b
 crates/worth-relational/src/effects/mod.rs reference EffectRecord
 crates/worth-relational/src/effects/mod.rs reference EffectRetry
 crates/worth-relational/src/effects/mod.rs reference EffectState
@@ -520,164 +495,93 @@ crates/worth-relational/src/effects/retry.rs effects::retry::EffectRetry::new Ef
 crates/worth-relational/src/effects/retry.rs effects::retry::EffectRetry::validate_at EffectRetry edd921dfaec40b2c05fa0060
 crates/worth-relational/src/effects/retry.rs reference EffectRetry
 crates/worth-relational/src/effects/retry.rs reference EffectRetry
-crates/worth-relational/src/effects/transition.rs effects::transition::DriverOutcome::state EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::DriverOutcome::state EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::DriverOutcome::state EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::DriverOutcome::state EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::DriverOutcome::state EffectState
+crates/worth-relational/src/effects/transition.rs effects::transition::DriverOutcome::state EffectState 72b4e37196845a867f961d2e
 crates/worth-relational/src/effects/transition.rs effects::transition::EffectRecord::bump EffectRecord,EffectState 038ed8f3ab4ad6dc7593fbae
 crates/worth-relational/src/effects/transition.rs effects::transition::EffectRecord::reserve EffectRecord,EffectRetry,EffectState,InFlight,work-timer ed0f03b161cb98ca8bca9959
-crates/worth-relational/src/effects/transition.rs effects::transition::EffectRecord::schedule EffectRecord,EffectRetry,EffectState,work-timer 26806b249f01f34d661429f2
-crates/worth-relational/src/effects/transition.rs effects::transition::cancel EffectRecord
-crates/worth-relational/src/effects/transition.rs effects::transition::cancel EffectRecord
-crates/worth-relational/src/effects/transition.rs effects::transition::cancel EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::cancel EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::cancel EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::cancel EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::cancel EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::cancel EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::cancel EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::cancel EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::cancel InFlight
-crates/worth-relational/src/effects/transition.rs effects::transition::inherit EffectRecord
-crates/worth-relational/src/effects/transition.rs effects::transition::inherit EffectRecord
-crates/worth-relational/src/effects/transition.rs effects::transition::reinstate EffectRecord
-crates/worth-relational/src/effects/transition.rs effects::transition::reinstate EffectRecord
-crates/worth-relational/src/effects/transition.rs effects::transition::reinstate EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::reinstate EffectState
+crates/worth-relational/src/effects/transition.rs effects::transition::EffectRecord::schedule EffectRecord,EffectRetry,EffectState 26806b249f01f34d661429f2
+crates/worth-relational/src/effects/transition.rs effects::transition::cancel EffectRecord,EffectState,InFlight 96e2940339c9a25e8d87bc29
+crates/worth-relational/src/effects/transition.rs effects::transition::inherit EffectRecord 33ee881ccf72acd96fced587
+crates/worth-relational/src/effects/transition.rs effects::transition::reinstate EffectRecord,EffectState b8439ac79120c45bebad5ff0
 crates/worth-relational/src/effects/transition.rs reference EffectRecord
 crates/worth-relational/src/effects/transition.rs reference EffectRecord
 crates/worth-relational/src/effects/transition.rs reference EffectRetry
 crates/worth-relational/src/effects/transition.rs reference EffectState
-crates/worth-relational/src/error/mod.rs error::Error EffectPosture
-crates/worth-relational/src/error/mod.rs error::Error EffectState
-crates/worth-relational/src/error/mod.rs error::Error::fmt EffectPosture
-crates/worth-relational/src/error/mod.rs error::Error::fmt EffectState
-crates/worth-relational/src/error/spec.rs error::spec::Error::spec EffectPosture
-crates/worth-relational/src/error/spec.rs error::spec::Error::spec EffectState
-crates/worth-relational/src/git/counter/events.rs git::counter::events::History::collect discover
-crates/worth-relational/src/git/counter/events.rs git::counter::events::History::collect discover
-crates/worth-relational/src/git/counter/events.rs git::counter::events::History::record discover
-crates/worth-relational/src/git/counter/events.rs git::counter::events::History::record discover
-crates/worth-relational/src/git/counter/events.rs git::counter::events::History::record discover
+crates/worth-relational/src/error/mod.rs error::Error EffectPosture,EffectState 972f38d0f0672ea936e6f80f
+crates/worth-relational/src/error/mod.rs error::Error::fmt EffectPosture,EffectState ffb15a516c8333d9285a42d5
+crates/worth-relational/src/error/spec.rs error::spec::Error::spec EffectPosture,EffectState 3f6d1f7344f70ed42bbbf7c9
+crates/worth-relational/src/git/counter/events.rs git::counter::events::History::collect discover b9c6c3068938bac59a37f0e2
+crates/worth-relational/src/git/counter/events.rs git::counter::events::History::record discover 088025b64ed34b1f98549e04
 crates/worth-relational/src/home/archive.rs home::archive::Home::archive_step ArchiveStatus,archive_step 3504ffde83cad42a9e254397
 crates/worth-relational/src/home/archive.rs home::archive::Home::end_archive ArchiveStatus,end_archive 114b45d14a1c357597ac0375
-crates/worth-relational/src/home/archive.rs home::archive::home_facts EffectRecord
-crates/worth-relational/src/home/archive.rs home::archive::home_facts EffectState
-crates/worth-relational/src/home/archive.rs home::archive::home_facts EffectState
-crates/worth-relational/src/home/archive.rs home::archive::home_facts EffectState
-crates/worth-relational/src/home/archive.rs home::archive::home_facts EffectState
-crates/worth-relational/src/home/archive.rs home::archive::home_facts EffectState
-crates/worth-relational/src/home/archive.rs home::archive::home_facts EffectState
-crates/worth-relational/src/home/archive.rs home::archive::home_facts EffectState
-crates/worth-relational/src/home/archive.rs home::archive::home_facts InFlight
-crates/worth-relational/src/home/archive.rs home::archive::home_facts KeyedRuns
-crates/worth-relational/src/home/archive.rs home::archive::home_facts KeyedRuns
-crates/worth-relational/src/home/archive.rs home::archive::home_facts RetentionRow
+crates/worth-relational/src/home/archive.rs home::archive::home_facts EffectRecord,EffectState,InFlight,KeyedRuns,RetentionRow 8fa1cb1f2a19e7f5035fdf05
 crates/worth-relational/src/home/archive.rs reference ArchiveStatus
 crates/worth-relational/src/home/archive.rs reference EffectState
 crates/worth-relational/src/home/audit.rs home::audit::audit_publications audit_publications 6ce8010987d925e6c1006009
 crates/worth-relational/src/home/backup.rs home::backup::Home::start_archive start_archive 9303702eb9860d39cb3a2c7d
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell EffectDead
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell EffectDead
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell EffectDue
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell EffectFlight
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell EffectPosture
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell EffectRecord
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell EffectRetry
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell EffectRetry
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell EffectWait
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell KeyedReceiptRow
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell KeyedRuns
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell LeaseExpiries
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell LeaseState
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell RetentionRow
-crates/worth-relational/src/home/break_glass.rs home::break_glass::BreakGlassAudit::of EffectRecord
+crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell EffectDead,EffectDue,EffectFlight,EffectPosture,EffectRecord,EffectRetry,EffectWait,KeyedReceiptRow,KeyedRuns,LeaseExpiries,LeaseState,RetentionRow 4a46d06fd48011fe2c1853a6
+crates/worth-relational/src/home/break_glass.rs home::break_glass::BreakGlassAudit::of EffectRecord bf8b18b0533d36c2fbfe18df
 crates/worth-relational/src/home/break_glass.rs reference EffectRecord
-crates/worth-relational/src/home/checkpoint.rs home::checkpoint::Home::checkpoint_locked EffectPosture
-crates/worth-relational/src/home/close.rs home::close::Home::enter_writer EffectPosture
-crates/worth-relational/src/home/config.rs home::config::HomeConfig EffectRetry
-crates/worth-relational/src/home/config.rs home::config::HomeConfig::effect_retry EffectRetry
+crates/worth-relational/src/home/checkpoint.rs home::checkpoint::Home::checkpoint_locked EffectPosture afc67699d34a1175c7caf7d2
+crates/worth-relational/src/home/close.rs home::close::Home::enter_writer EffectPosture ae2adc435de127532ef68d9a
+crates/worth-relational/src/home/config.rs home::config::HomeConfig EffectRetry 072a78631410ce8feeb873b8
+crates/worth-relational/src/home/config.rs home::config::HomeConfig::effect_retry EffectRetry b0838b24819c98f0520bff69
 crates/worth-relational/src/home/driving.rs home::driving::AdmittedDriver AdmittedDriver c0949a97559b595964687a38
 crates/worth-relational/src/home/driving.rs home::driving::AdmittedDriver::run AdmittedDriver,release e60bec9d29589a161165eb31
-crates/worth-relational/src/home/driving.rs home::driving::Dispatch::renew EffectRetry
-crates/worth-relational/src/home/driving.rs home::driving::Dispatch::renew EffectState
-crates/worth-relational/src/home/driving.rs home::driving::Dispatch::renew InFlight
+crates/worth-relational/src/home/driving.rs home::driving::Dispatch::renew EffectRetry,EffectState,InFlight 3afbaa27c2dfdbe4c8379454
 crates/worth-relational/src/home/driving.rs home::driving::Home::drive_effects AdmittedDriver,drive_effects 0bbfc9e03dd3a7d66af1c62c
-crates/worth-relational/src/home/driving.rs home::driving::Home::finish_probe EffectRetry
-crates/worth-relational/src/home/driving.rs home::driving::Home::finish_probe EffectState
-crates/worth-relational/src/home/driving.rs home::driving::Home::finish_send EffectRetry
-crates/worth-relational/src/home/driving.rs home::driving::Home::finish_send EffectState
-crates/worth-relational/src/home/driving.rs home::driving::Home::finish_send EffectState
-crates/worth-relational/src/home/driving.rs home::driving::Home::finish_send EffectState
-crates/worth-relational/src/home/driving.rs home::driving::Home::finish_send InFlight
-crates/worth-relational/src/home/driving.rs home::driving::Home::may_dispatch EffectPosture
-crates/worth-relational/src/home/driving.rs home::driving::Reservation EffectRecord
-crates/worth-relational/src/home/driving.rs home::driving::current EffectPosture
-crates/worth-relational/src/home/driving.rs home::driving::current EffectRecord
-crates/worth-relational/src/home/driving.rs home::driving::current EffectState
-crates/worth-relational/src/home/driving.rs home::driving::current EffectState
-crates/worth-relational/src/home/driving.rs home::driving::current InFlight
-crates/worth-relational/src/home/driving.rs home::driving::eligible EffectRecord
-crates/worth-relational/src/home/driving.rs home::driving::reserve EffectRecord
-crates/worth-relational/src/home/driving.rs home::driving::reserve EffectRetry
-crates/worth-relational/src/home/driving.rs home::driving::reserve EffectState
-crates/worth-relational/src/home/driving.rs home::driving::reserve EffectState
-crates/worth-relational/src/home/driving.rs home::driving::reserve InFlight
+crates/worth-relational/src/home/driving.rs home::driving::Home::finish_probe EffectRetry,EffectState,report ae15a28def53262dbacb3234
+crates/worth-relational/src/home/driving.rs home::driving::Home::finish_send EffectRetry,EffectState,InFlight 5bc9b232eeb785ac622f8ae4
+crates/worth-relational/src/home/driving.rs home::driving::Home::may_dispatch EffectPosture 0a662c4b4e447265d19364fe
+crates/worth-relational/src/home/driving.rs home::driving::Reservation EffectRecord dfe2b526ae1ea98a346c0393
+crates/worth-relational/src/home/driving.rs home::driving::current EffectPosture,EffectRecord,EffectState,InFlight db944817280020ddbd3889d5
+crates/worth-relational/src/home/driving.rs home::driving::eligible EffectRecord 827b0187522ecaf560b71053
+crates/worth-relational/src/home/driving.rs home::driving::reserve EffectRecord,EffectRetry,EffectState,InFlight 47514ad2fbcdaf67e18f2f52
 crates/worth-relational/src/home/driving.rs reference AdmittedDriver
 crates/worth-relational/src/home/driving.rs reference EffectPosture
 crates/worth-relational/src/home/driving.rs reference EffectRecord
 crates/worth-relational/src/home/driving.rs reference EffectRetry
 crates/worth-relational/src/home/driving.rs reference EffectState
-crates/worth-relational/src/home/due.rs home::due::Home::bind_effect_policy EffectRetry
+crates/worth-relational/src/home/due.rs home::due::Home::bind_effect_policy EffectRetry 398dfca3bce334d1b03d27ad
 crates/worth-relational/src/home/due.rs home::due::Home::dead_letters EffectRecord,dead_key,dead_letters 6aa610812baf42036d6bcbf3
 crates/worth-relational/src/home/due.rs home::due::Home::due_effects EffectRecord,due_effects,due_key ebef58da01eea4db47974fe3
 crates/worth-relational/src/home/due.rs home::due::Home::next_due EffectPosture,next_due 6439bad908ef6fb41f03a303
 crates/worth-relational/src/home/due.rs home::due::first due_key,flight_key 7d347d9689bc49c673ec78a7
-crates/worth-relational/src/home/due.rs home::due::lanes EffectPosture
-crates/worth-relational/src/home/due.rs home::due::lanes EffectPosture
-crates/worth-relational/src/home/due.rs home::due::lanes EffectPosture
-crates/worth-relational/src/home/due.rs home::due::lanes EffectPosture
+crates/worth-relational/src/home/due.rs home::due::lanes EffectPosture 377727750c4f9d9516e13e07
 crates/worth-relational/src/home/due.rs reference EffectPosture
 crates/worth-relational/src/home/due.rs reference EffectRecord
 crates/worth-relational/src/home/due.rs reference EffectRetry
 crates/worth-relational/src/home/due.rs reference dead_key
 crates/worth-relational/src/home/due.rs reference due_key
 crates/worth-relational/src/home/due.rs reference flight_key
-crates/worth-relational/src/home/effects.rs home::effects::Home::effect EffectRecord
+crates/worth-relational/src/home/effects.rs home::effects::Home::effect EffectRecord a74ae54738d684e107a51cee
+crates/worth-relational/src/home/effects.rs home::effects::Home::effect_pin effect_pin a0ac04e4614381b4821a696f
 crates/worth-relational/src/home/effects.rs home::effects::Home::effect_posture EffectPosture,effect_posture 3d495b24ddf98c4f91e4a3ca
-crates/worth-relational/src/home/effects.rs home::effects::Home::effects EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::Home::forked EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::Home::report EffectRetry
+crates/worth-relational/src/home/effects.rs home::effects::Home::effects EffectRecord 04cf50fb0912314cb918c2e7
+crates/worth-relational/src/home/effects.rs home::effects::Home::forked EffectRecord d27607e0458993597fcca04b
+crates/worth-relational/src/home/effects.rs home::effects::Home::report EffectRetry 2d7284ef611f74e516fa109d
 crates/worth-relational/src/home/effects.rs home::effects::Home::resume_probe EffectState,resume_probe 575329cf61b9f1c37bebedf6
 crates/worth-relational/src/home/effects.rs home::effects::Home::schedule_posture SchedulePosture,schedule_posture 02350362797bb0586c4eee7c
 crates/worth-relational/src/home/effects.rs home::effects::Home::set_effect_posture EffectPosture,set_effect_posture 2b3b51c9da225554162c322e
 crates/worth-relational/src/home/effects.rs home::effects::Home::set_schedule_posture SchedulePosture,set_schedule_posture a0f388394da9bd0e20481d45
-crates/worth-relational/src/home/effects.rs home::effects::Home::update_posture EffectPosture
-crates/worth-relational/src/home/effects.rs home::effects::adjudicate EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::adjudicate EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::adjudicate EffectState
-crates/worth-relational/src/home/effects.rs home::effects::adjudicate EffectState
-crates/worth-relational/src/home/effects.rs home::effects::effects_in EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::effects_in EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::record EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::record EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::rewrite EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::rewrite_with EffectRecord
+crates/worth-relational/src/home/effects.rs home::effects::Home::update_posture EffectPosture 4448ba63fe02b2cddaa9ccb4
+crates/worth-relational/src/home/effects.rs home::effects::adjudicate EffectRecord,EffectState,report dd8fe2f2e9fdbbc935e6472f
+crates/worth-relational/src/home/effects.rs home::effects::effects_in EffectRecord e658af7111c2ed155b5a4d01
+crates/worth-relational/src/home/effects.rs home::effects::record EffectRecord e79159c1c5802680350d1bb8
+crates/worth-relational/src/home/effects.rs home::effects::rewrite EffectRecord 170cc260b346dbf7b5797228
+crates/worth-relational/src/home/effects.rs home::effects::rewrite_with EffectRecord fdb1514cdfb0a886ec8e321c
 crates/worth-relational/src/home/effects.rs reference EffectPosture
 crates/worth-relational/src/home/effects.rs reference EffectRecord
 crates/worth-relational/src/home/effects.rs reference EffectRetry
 crates/worth-relational/src/home/effects.rs reference EffectState
 crates/worth-relational/src/home/effects.rs reference SchedulePosture
 crates/worth-relational/src/home/git.rs home::git::Home::commit_at expect_head 9ea91f414b14db1608b09cce
-crates/worth-relational/src/home/git.rs home::git::Home::redo EffectRecord
-crates/worth-relational/src/home/git.rs home::git::Home::redo EffectState
-crates/worth-relational/src/home/git.rs home::git::cancel_effects EffectRecord
+crates/worth-relational/src/home/git.rs home::git::Home::redo EffectRecord,EffectState a1012449698a8ca7cab95280
+crates/worth-relational/src/home/git.rs home::git::cancel_effects EffectRecord 3e307dc9c67cbc06a8d0912e
 crates/worth-relational/src/home/git.rs reference EffectRecord
 crates/worth-relational/src/home/git.rs reference EffectState
-crates/worth-relational/src/home/group.rs home::group::Home::admit_group PostureWakes
-crates/worth-relational/src/home/group.rs home::group::Home::submit PostureWakes
-crates/worth-relational/src/home/group.rs home::group::Submission Observations
+crates/worth-relational/src/home/group.rs home::group::Home::admit_group PostureWakes,publish_group d604e9a621e655cd5eacb8f0
+crates/worth-relational/src/home/group.rs home::group::Home::submit PostureWakes 8cc07dd1bfcf258e1c2c69ea
+crates/worth-relational/src/home/group.rs home::group::Submission Observations 205e8532d71dd7156c76fce4
 crates/worth-relational/src/home/group.rs reference Observations
 crates/worth-relational/src/home/group.rs reference PostureWakes
 crates/worth-relational/src/home/keyed.rs home::keyed::Claim Claim,InFlight d40132943561ba08957dde57
@@ -694,14 +598,11 @@ crates/worth-relational/src/home/keyed.rs home::keyed::KeyedRun KeyedRun 4db2e61
 crates/worth-relational/src/home/keyed.rs home::keyed::KeyedRun::expect_cell KeyedRun abecdf6e3fe1599fa9dea4c5
 crates/worth-relational/src/home/keyed.rs home::keyed::KeyedRun::expect_stamp KeyedRun 44a59d45fb1a5ffda69bc151
 crates/worth-relational/src/home/keyed.rs home::keyed::KeyedRun::new KeyedRun a6a0089848dd39735e6956ae
-crates/worth-relational/src/home/keyed.rs home::keyed::bound KeyedRun
-crates/worth-relational/src/home/keyed.rs home::keyed::issued_before KeyedReceiptRow
-crates/worth-relational/src/home/keyed.rs home::keyed::issued_before KeyedReceiptRow
-crates/worth-relational/src/home/keyed.rs home::keyed::run_key KeyedRun
-crates/worth-relational/src/home/keyed.rs home::keyed::run_key KeyedRuns
-crates/worth-relational/src/home/keyed.rs home::keyed::watermark_key KeyedRuns
-crates/worth-relational/src/home/keyed.rs home::keyed::watermark_of RetentionRow
-crates/worth-relational/src/home/keyed.rs home::keyed::watermark_of RetentionRow
+crates/worth-relational/src/home/keyed.rs home::keyed::bound KeyedRun abd02a12e354b34333a18eb3
+crates/worth-relational/src/home/keyed.rs home::keyed::issued_before KeyedReceiptRow e7c735eca8abd912b4ba8572
+crates/worth-relational/src/home/keyed.rs home::keyed::run_key KeyedRun,KeyedRuns 3e332b281412668ec6f9157f
+crates/worth-relational/src/home/keyed.rs home::keyed::watermark_key KeyedRuns 8169d0826e5e52e10d7c43fc
+crates/worth-relational/src/home/keyed.rs home::keyed::watermark_of RetentionRow e6a210d13882b6627741eea4
 crates/worth-relational/src/home/keyed.rs reference Claim
 crates/worth-relational/src/home/keyed.rs reference InFlight
 crates/worth-relational/src/home/keyed.rs reference KeyedOutcome
@@ -711,27 +612,22 @@ crates/worth-relational/src/home/keyed.rs reference RetentionRow
 crates/worth-relational/src/home/leases.rs home::leases::Home::acquire_lease acquire_lease d841d40c0782f7bfcaaced98
 crates/worth-relational/src/home/leases.rs home::leases::Home::next_lease_expiry next_lease_expiry 379fb28bf1c8b79d194a6f97
 crates/worth-relational/src/home/leases.rs home::leases::Home::renew_lease LeaseState,renew_lease 9b1c56f1ccb1f575493f9c84
-crates/worth-relational/src/home/leases.rs home::leases::ReadView::lease LeaseState
-crates/worth-relational/src/home/leases.rs home::leases::ReadView::lease LeaseState
-crates/worth-relational/src/home/leases.rs home::leases::Tx::check_lease_standing LeaseState
-crates/worth-relational/src/home/leases.rs home::leases::Tx::held_lease LeaseState
-crates/worth-relational/src/home/leases.rs home::leases::Tx::lease_for_change EffectPosture
-crates/worth-relational/src/home/leases.rs home::leases::Tx::lease_for_change LeaseState
-crates/worth-relational/src/home/leases.rs home::leases::Tx::lease_for_change LeaseState
+crates/worth-relational/src/home/leases.rs home::leases::ReadView::lease LeaseState 922d69cf8a5294279a0e8a7f
+crates/worth-relational/src/home/leases.rs home::leases::Tx::check_lease_standing LeaseState cef5eb9ad78fc66e2f426595
+crates/worth-relational/src/home/leases.rs home::leases::Tx::held_lease LeaseState 7827ef192c97d62aca3cf986
+crates/worth-relational/src/home/leases.rs home::leases::Tx::lease_for_change EffectPosture,LeaseState d98ba88564ae1b8f071b74fd
 crates/worth-relational/src/home/leases.rs home::leases::Tx::release_lease LeaseState,release_lease 74188bf3680aa2bcd5d226e9
-crates/worth-relational/src/home/leases.rs home::leases::Tx::write_lease LeaseState
-crates/worth-relational/src/home/leases.rs home::leases::Tx::write_lease LeaseState
-crates/worth-relational/src/home/leases.rs home::leases::single_subject LeaseExpiries
+crates/worth-relational/src/home/leases.rs home::leases::Tx::write_lease LeaseState b2bca88fc27a6664a227ea96
+crates/worth-relational/src/home/leases.rs home::leases::single_subject LeaseExpiries 6b69516861acd6474e4e70d3
 crates/worth-relational/src/home/leases.rs reference LeaseState
-crates/worth-relational/src/home/leases/transition.rs home::leases::transition::acquire LeaseState
-crates/worth-relational/src/home/leases/transition.rs home::leases::transition::acquire LeaseState
-crates/worth-relational/src/home/leases/transition.rs home::leases::transition::acquire LeaseState
+crates/worth-relational/src/home/leases/transition.rs home::leases::transition::acquire LeaseState,work-timer 26cdba6d2450920332969328
 crates/worth-relational/src/home/leases/transition.rs reference LeaseState
 crates/worth-relational/src/home/live.rs home::live::Home::notify_live Listener 0022745cc904016923cf3a71
+crates/worth-relational/src/home/live.rs home::live::Home::observe_watch observe_watch 827a562a55b17ca4dc77dfb8
 crates/worth-relational/src/home/live.rs home::live::Home::subscribe Listener,Subscription 287ac9839bcaa0c6fc05cd3c
 crates/worth-relational/src/home/live.rs home::live::Home::subscribe_invalidations DirtySignal,Listener,Subscription,subscribe_invalidations 7d9f0df4c05e95a8ff0b7157
 crates/worth-relational/src/home/live.rs home::live::Home::subscribe_range Listener,Subscription,subscribe_range 7e75658c618ff2bf5cd0c30b
-crates/worth-relational/src/home/live.rs home::live::Home::watch Interest,Listener,Subscription,Watch 4f8cebf9ee0f083b3675d0d2
+crates/worth-relational/src/home/live.rs home::live::Home::watch Interest,Listener,Subscription,Watch,observe_watch 4f8cebf9ee0f083b3675d0d2
 crates/worth-relational/src/home/live.rs home::live::Interest Interest,Listener 638a79b34513027186878e2a
 crates/worth-relational/src/home/live.rs home::live::Listener DirtySignal,Listener fbea713d6319da9a5fac6cb5
 crates/worth-relational/src/home/live.rs home::live::Live Watch,WatchIndex 74e9f931168882107fecbe97
@@ -754,7 +650,7 @@ crates/worth-relational/src/home/live/entry.rs reference EntryWatch
 crates/worth-relational/src/home/live/entry.rs reference Subscription
 crates/worth-relational/src/home/live/entry.rs reference WatchIndex
 crates/worth-relational/src/home/live/footprint.rs home::live::footprint::Subscription::narrow Subscription 0d5732a9ecc1e89ae2a5717e
-crates/worth-relational/src/home/live/footprint.rs home::live::footprint::WatchFootprint::predicate Subscription
+crates/worth-relational/src/home/live/footprint.rs home::live::footprint::WatchFootprint::predicate Subscription dc79d4e75811a27469161eb8
 crates/worth-relational/src/home/live/footprint.rs reference Subscription
 crates/worth-relational/src/home/live/footprint.rs reference Subscription
 crates/worth-relational/src/home/live/interest.rs home::live::interest::Interest::drain Interest 0e62a42656dc9475829b2493
@@ -763,12 +659,12 @@ crates/worth-relational/src/home/live/interest.rs home::live::interest::Interest
 crates/worth-relational/src/home/live/interest.rs home::live::interest::Subscription::audience Subscription b82ca833cfcb721a2b1b7138
 crates/worth-relational/src/home/live/interest.rs home::live::interest::Subscription::drop Subscription d710a216b9e85b53084db8c8
 crates/worth-relational/src/home/live/interest.rs home::live::interest::Subscription::on_dirty DirtySignal,Subscription,on_dirty 8be60b2030c29c8fe88dec30
-crates/worth-relational/src/home/live/interest.rs home::live::interest::Subscription::poll Subscription 1561ec8ecd16d3c3284c8f0d
+crates/worth-relational/src/home/live/interest.rs home::live::interest::Subscription::poll Subscription,observe_watch 1561ec8ecd16d3c3284c8f0d
 crates/worth-relational/src/home/live/interest.rs home::live::interest::Subscription::share Interest,Subscription 1ce8e9fe9d0ba929c64bff83
 crates/worth-relational/src/home/live/interest.rs home::live::interest::Subscription::with Subscription 0a247e20bba498c5ab2f3da0
-crates/worth-relational/src/home/live/interest.rs home::live::interest::Watch::interest Interest
-crates/worth-relational/src/home/live/interest.rs home::live::interest::Watch::interests Interest
-crates/worth-relational/src/home/live/interest.rs home::live::interest::Watch::interests_mut Interest
+crates/worth-relational/src/home/live/interest.rs home::live::interest::Watch::interest Interest 5253942ae2162d544aa46917
+crates/worth-relational/src/home/live/interest.rs home::live::interest::Watch::interests Interest a4102ac8988c7869355d489b
+crates/worth-relational/src/home/live/interest.rs home::live::interest::Watch::interests_mut Interest f7ede9536b10d7534383bf7a
 crates/worth-relational/src/home/live/interest.rs reference DirtySignal
 crates/worth-relational/src/home/live/interest.rs reference Interest
 crates/worth-relational/src/home/live/interest.rs reference Interest
@@ -784,7 +680,7 @@ crates/worth-relational/src/home/live/registration.rs home::live::registration::
 crates/worth-relational/src/home/live/registration.rs reference Subscription
 crates/worth-relational/src/home/live/registration.rs reference Subscription
 crates/worth-relational/src/home/mod.rs home::Home::expected_head expected_head c6cc3db8c3b5ca4e7616ea58
-crates/worth-relational/src/home/mod.rs home::Shared InFlight
+crates/worth-relational/src/home/mod.rs home::Shared InFlight 3735f18bcec311fb668ec77a
 crates/worth-relational/src/home/mod.rs reference EntryWatch
 crates/worth-relational/src/home/mod.rs reference KeyedOutcome
 crates/worth-relational/src/home/mod.rs reference KeyedRun
@@ -794,21 +690,17 @@ crates/worth-relational/src/home/mod.rs reference ReconciliationWatch
 crates/worth-relational/src/home/mod.rs reference ReplicaGrant
 crates/worth-relational/src/home/mod.rs reference Subscription
 crates/worth-relational/src/home/mod.rs reference audit_publications
-crates/worth-relational/src/home/operation.rs home::operation::Owner::transfer EffectRecord
-crates/worth-relational/src/home/operation.rs home::operation::admit EffectRecord
-crates/worth-relational/src/home/operation.rs home::operation::admit EffectState
-crates/worth-relational/src/home/operation.rs home::operation::admit EffectState
-crates/worth-relational/src/home/operation.rs home::operation::can_handoff EffectRecord
-crates/worth-relational/src/home/operation.rs home::operation::can_handoff EffectState
-crates/worth-relational/src/home/operation.rs home::operation::operation_key EffectRecord
-crates/worth-relational/src/home/operation.rs home::operation::owns_key EffectRecord
-crates/worth-relational/src/home/operation.rs home::operation::quarantine EffectRecord
-crates/worth-relational/src/home/operation.rs home::operation::quarantine EffectRecord
+crates/worth-relational/src/home/operation.rs home::operation::Owner::transfer EffectRecord 8307b384df1a0fecafec9ed9
+crates/worth-relational/src/home/operation.rs home::operation::admit EffectRecord,EffectState 906db6b1286b1223efa86282
+crates/worth-relational/src/home/operation.rs home::operation::can_handoff EffectRecord,EffectState 544ce5c0ec42650a5d98fbd9
+crates/worth-relational/src/home/operation.rs home::operation::operation_key EffectRecord e1f869fe9923110673e1f11f
+crates/worth-relational/src/home/operation.rs home::operation::owns_key EffectRecord 98bf514264da9953b39043b3
+crates/worth-relational/src/home/operation.rs home::operation::quarantine EffectRecord 1380708e512dc69d139e5c45
 crates/worth-relational/src/home/operation.rs home::operation::release EffectRecord,wait_key e9f0f907f43109e4c57ecd10
 crates/worth-relational/src/home/operation.rs reference EffectRecord
 crates/worth-relational/src/home/operation.rs reference EffectState
 crates/worth-relational/src/home/operation.rs reference wait_key
-crates/worth-relational/src/home/posture.rs home::posture::Home::install PostureWakes
+crates/worth-relational/src/home/posture.rs home::posture::Home::install PostureWakes 9f689d0efe99dbd2b8263a60
 crates/worth-relational/src/home/posture.rs home::posture::Home::next_posture_boundary next_posture_boundary 16f2f97288a93a157ab9a313
 crates/worth-relational/src/home/posture.rs home::posture::Home::watch_posture PostureWatch,watch_posture b1b0ea23414fb1a485c8a828
 crates/worth-relational/src/home/posture.rs home::posture::PostureWakes PostureWakes 96ceba34e6ce21b9ae24691c
@@ -826,29 +718,23 @@ crates/worth-relational/src/home/posture.rs reference PostureWatch
 crates/worth-relational/src/home/posture.rs reference PostureWatch
 crates/worth-relational/src/home/posture.rs reference Watchers
 crates/worth-relational/src/home/posture.rs reference Watchers
-crates/worth-relational/src/home/publish.rs home::publish::Home::check_publication_time Observations
-crates/worth-relational/src/home/publish.rs home::publish::Home::publish Observations
-crates/worth-relational/src/home/publish.rs home::publish::Home::publish PostureWakes
-crates/worth-relational/src/home/publish.rs home::publish::Home::publish_decided Observations
-crates/worth-relational/src/home/publish.rs home::publish::Home::publish_decided PostureWakes
-crates/worth-relational/src/home/publish.rs home::publish::Home::publish_home Observations
-crates/worth-relational/src/home/publish.rs home::publish::Home::publish_home PostureWakes
-crates/worth-relational/src/home/publish.rs home::publish::Home::publish_one PostureWakes
-crates/worth-relational/src/home/publish.rs home::publish::Home::publish_prepared Observations
-crates/worth-relational/src/home/publish.rs home::publish::Home::publish_prepared PostureWakes
+crates/worth-relational/src/home/publish.rs home::publish::Home::check_publication_time Observations a0f2085bf902a15c770efe40
+crates/worth-relational/src/home/publish.rs home::publish::Home::publish Observations,PostureWakes 3cae50e94d56472283e2c3b5
+crates/worth-relational/src/home/publish.rs home::publish::Home::publish_decided Observations,PostureWakes 0ad278940b33903088d1246c
+crates/worth-relational/src/home/publish.rs home::publish::Home::publish_home Observations,PostureWakes 72c15ee16a894dff8e16076d
+crates/worth-relational/src/home/publish.rs home::publish::Home::publish_one PostureWakes ee43320fad81e45e3a7c85f4
+crates/worth-relational/src/home/publish.rs home::publish::Home::publish_prepared Observations,PostureWakes fade9b7856cb7b6e1c6c6afe
 crates/worth-relational/src/home/publish.rs reference Observations
 crates/worth-relational/src/home/publish.rs reference PostureWakes
 crates/worth-relational/src/home/publish/cut.rs home::publish::cut::Cut::accept Observations,release b905f5bfebcd35aed52ce493
-crates/worth-relational/src/home/publish/cut.rs home::publish::cut::Cut::add Observations
-crates/worth-relational/src/home/publish/cut.rs home::publish::cut::Cut::flush PostureWakes
-crates/worth-relational/src/home/publish/cut.rs home::publish::cut::Cut::flush_inner ArchivePressure
-crates/worth-relational/src/home/publish/cut.rs home::publish::cut::Cut::flush_inner ArchivePressure
-crates/worth-relational/src/home/publish/cut.rs home::publish::cut::Cut::flush_inner PostureWakes
+crates/worth-relational/src/home/publish/cut.rs home::publish::cut::Cut::add Observations 3a79dacad195bcb98b511c57
+crates/worth-relational/src/home/publish/cut.rs home::publish::cut::Cut::flush PostureWakes 2aa340078d03bc7b15f85dd1
+crates/worth-relational/src/home/publish/cut.rs home::publish::cut::Cut::flush_inner ArchivePressure,PostureWakes af0b49b0512d718d687b972b
 crates/worth-relational/src/home/publish/cut.rs home::publish::cut::Home::publish_group PostureWakes,publish_group 0bf21acf42001e893356c3c6
-crates/worth-relational/src/home/publish/cut.rs home::publish::cut::changes LeaseExpiries
+crates/worth-relational/src/home/publish/cut.rs home::publish::cut::changes LeaseExpiries bf0ca51f3c0aa55297a391f3
 crates/worth-relational/src/home/publish/cut.rs reference Observations
 crates/worth-relational/src/home/publish/cut.rs reference PostureWakes
-crates/worth-relational/src/home/receipt.rs home::receipt::CommitOutcome::append_failure ArchivePressure
+crates/worth-relational/src/home/receipt.rs home::receipt::CommitOutcome::append_failure ArchivePressure b5e173e9f0cc23fec6c98687
 crates/worth-relational/src/home/reconcile.rs home::reconcile::Home::reconciliation_moved PostureWakes,reconciliation_status e6fb2cc38aa285fe501ec5c5
 crates/worth-relational/src/home/reconcile.rs home::reconcile::Home::reconciliation_status ReconciliationStatus,reconciliation_status f2c291197043b04d1d2860b0
 crates/worth-relational/src/home/reconcile.rs home::reconcile::Home::watch_reconciliation ReconciliationWatch,reconciliation_status,watch_reconciliation 8ad5416da2b106fd73e69080
@@ -861,30 +747,30 @@ crates/worth-relational/src/home/reconcile.rs home::reconcile::WatchState Reconc
 crates/worth-relational/src/home/reconcile.rs home::reconcile::Watchers WatchState,Watchers 8be6bf76a7bbdbc832d345f3
 crates/worth-relational/src/home/reconcile.rs home::reconcile::Watchers::default WatchState,Watchers a6f08134ff0df07a08203b96
 crates/worth-relational/src/home/reconcile.rs home::reconcile::Watchers::state WatchState,Watchers 42a0eeddc32d76f89c67cc9f
-crates/worth-relational/src/home/reconcile.rs home::reconcile::status_of ReconciliationStatus
-crates/worth-relational/src/home/reconcile.rs home::reconcile::status_of ReconciliationStatus
+crates/worth-relational/src/home/reconcile.rs home::reconcile::status_of ReconciliationStatus d2a98fb66d3b86c6a39347b7
 crates/worth-relational/src/home/reconcile.rs reference ReconciliationWatch
 crates/worth-relational/src/home/reconcile.rs reference ReconciliationWatch
 crates/worth-relational/src/home/reconcile.rs reference Watchers
 crates/worth-relational/src/home/reconcile.rs reference Watchers
-crates/worth-relational/src/home/record_edit.rs home::record_edit::RecordEdit::check_lifecycle EffectPosture
-crates/worth-relational/src/home/replay.rs home::replay::custody_admits EffectRecord
+crates/worth-relational/src/home/record_edit.rs home::record_edit::RecordEdit::check_lifecycle EffectPosture 645a308a6e7f3a7efe707406
+crates/worth-relational/src/home/replay.rs home::replay::custody_admits EffectRecord 6f323ff701d10c419a45b6c6
 crates/worth-relational/src/home/replay.rs reference EffectRecord
 crates/worth-relational/src/home/replica.rs reference ReplicaGrant
-crates/worth-relational/src/home/replica/grant.rs home::replica::grant::Replica::admit ReplicaGrant
-crates/worth-relational/src/home/replica/grant.rs home::replica::grant::Replica::admit ReplicaGrant
+crates/worth-relational/src/home/replica/grant.rs home::replica::grant::Replica::admit ReplicaGrant df262bde6f4d2da1c911f106
 crates/worth-relational/src/home/replica/grant.rs home::replica::grant::ReplicaGrant ReplicaGrant 3424f15b9eaedf9bd406c74c
 crates/worth-relational/src/home/replica/grant.rs home::replica::grant::ReplicaGrant::encode ReplicaGrant 23237edd1f520ac5575bf75a
 crates/worth-relational/src/home/replica/grant.rs home::replica::grant::ReplicaGrant::fields ReplicaGrant a3a8d1cd3645d8e31818d5b1
 crates/worth-relational/src/home/replica/grant.rs home::replica::grant::ReplicaGrant::row ReplicaGrant 9ea8afe0c8b94cdd15231dd7
 crates/worth-relational/src/home/replica/grant.rs reference ReplicaGrant
-crates/worth-relational/src/home/schedules.rs home::schedules::Home::definitions SchedulePosture
-crates/worth-relational/src/home/schedules.rs home::schedules::Home::fire_due SchedulePosture,fire_due,release 99b4d6a71a35b3e1691abe9c
+crates/worth-relational/src/home/schedules.rs home::schedules::Home::definitions SchedulePosture 71b3ab3887cbe6cb538be09a
+crates/worth-relational/src/home/schedules.rs home::schedules::Home::fire_due SchedulePosture,fire_due,frontier,release 99b4d6a71a35b3e1691abe9c
+crates/worth-relational/src/home/schedules.rs home::schedules::Home::next_wake frontier,next_wake b78e0afb45b962bd37d5ee24
+crates/worth-relational/src/home/schedules.rs home::schedules::frontier frontier 1d72ef5c35d67c8e1c8608ad
 crates/worth-relational/src/home/schedules.rs reference SchedulePosture
 crates/worth-relational/src/home/session.rs home::session::Home::commit_with release adada358648717784887af6d
-crates/worth-relational/src/home/visible.rs home::visible::Home::release_lanes PostureWakes
-crates/worth-relational/src/home/visible.rs home::visible::Home::show PostureWakes
-crates/worth-relational/src/home/visible.rs home::visible::Home::synced_through PostureWakes
+crates/worth-relational/src/home/visible.rs home::visible::Home::release_lanes PostureWakes 3eb3cace3735d918334f5f41
+crates/worth-relational/src/home/visible.rs home::visible::Home::show PostureWakes ed3a563ddcee3b33b418ce77
+crates/worth-relational/src/home/visible.rs home::visible::Home::synced_through PostureWakes 999c5f55ff666375a64539ec
 crates/worth-relational/src/home/visible.rs reference PostureWakes
 crates/worth-relational/src/lib.rs reference EffectPosture
 crates/worth-relational/src/lib.rs reference EffectRecord
@@ -903,11 +789,11 @@ crates/worth-relational/src/lib.rs reference ReplicaGrant
 crates/worth-relational/src/lib.rs reference SchedulePosture
 crates/worth-relational/src/lib.rs reference Subscription
 crates/worth-relational/src/lib.rs reference audit_publications
-crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::ALL KeyedRun
-crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::CommitLifecycle KeyedRun
-crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::CommitLifecycle::spec KeyedRun
+crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::ALL KeyedRun 91a27f9852b35ff9df22d1e9
+crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::CommitLifecycle KeyedRun 5a1ac6eb744777c01061e28a
+crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::CommitLifecycle::spec KeyedRun d9d3a4ac5c0381da7cf6e1ae
 crates/worth-relational/src/lifecycle/pass.rs reference KeyedRun
-crates/worth-relational/src/lifecycle/transition.rs lifecycle::transition::CommitLifecycle::transition KeyedRun
+crates/worth-relational/src/lifecycle/transition.rs lifecycle::transition::CommitLifecycle::transition KeyedRun 1c27d3ea8b580100fedf265a
 crates/worth-relational/src/rows/codec/keyed.rs reference KeyedReceiptRow
 crates/worth-relational/src/rows/codec/keyed.rs reference RetentionRow
 crates/worth-relational/src/rows/codec/keyed.rs rows::codec::keyed::KeyedReceiptRow KeyedReceiptRow cf79657cb716be87185888c5
@@ -936,23 +822,12 @@ crates/worth-relational/src/rows/effect_posture.rs reference EffectPosture
 crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::EffectPosture EffectPosture cd2d8228b36076dc0c8b27b2
 crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::EffectPosture::admits EffectPosture ffe5f309d414fdd2da0aae9a
 crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::EffectPosture::of EffectPosture 24d7c7a974be645ffc958c5f
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::FORK EffectPosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::FORK SchedulePosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture EffectPosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture SchedulePosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture::cell EffectPosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture::cell EffectPosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture::cell EffectPosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture::cell EffectPosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture::cell SchedulePosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture::cell SchedulePosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture::decode EffectPosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture::decode EffectPosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture::decode EffectPosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture::decode SchedulePosture
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture::decode SchedulePosture
+crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::FORK EffectPosture,SchedulePosture 1313858c97e0cde08e80a950
+crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture EffectPosture,SchedulePosture 6216442cf752ac170f74cf9a
+crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture::cell EffectPosture,SchedulePosture c8c51de802892b1d7e3b0813
+crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::HomePosture::decode EffectPosture,SchedulePosture 31d431fb50e262734502e8f4
 crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::SchedulePosture SchedulePosture da1c147ef79e052cb94a7912
-crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::posture_key EffectPosture
+crates/worth-relational/src/rows/effect_posture.rs rows::effect_posture::posture_key EffectPosture a69f30c3a0be4fd6b82e8466
 crates/worth-relational/src/rows/key.rs reference EffectDead
 crates/worth-relational/src/rows/key.rs reference EffectDue
 crates/worth-relational/src/rows/key.rs reference EffectFlight
@@ -991,9 +866,9 @@ crates/worth-relational/src/rows/key.rs system_clusters durable-registration ced
 crates/worth-relational/src/rows/key.rs system_clusters durable-registration d193a2a6a26fd2fa4b930988
 crates/worth-relational/src/rows/key.rs system_clusters durable-registration e0b60248bbb7af5e9cd166e7
 crates/worth-relational/src/rows/key.rs system_clusters durable-registration f87838e0ef3386872f27addd
-crates/worth-relational/src/rows/lease_expiry.rs rows::lease_expiry::LeaseWake::apply LeaseExpiries
-crates/worth-relational/src/rows/lease_expiry.rs rows::lease_expiry::RowSpace::lease_expiry LeaseExpiries
-crates/worth-relational/src/rows/lease_expiry.rs rows::lease_expiry::expiry_key LeaseExpiries
+crates/worth-relational/src/rows/lease_expiry.rs rows::lease_expiry::LeaseWake::apply LeaseExpiries e2b4692060d4825b018d0f51
+crates/worth-relational/src/rows/lease_expiry.rs rows::lease_expiry::RowSpace::lease_expiry LeaseExpiries b4c5da85a75aa19385f6dd88
+crates/worth-relational/src/rows/lease_expiry.rs rows::lease_expiry::expiry_key LeaseExpiries b237d458d78a95a71707b5b7
 crates/worth-relational/src/rows/mod.rs reference EffectPosture
 crates/worth-relational/src/rows/mod.rs reference KeyedReceiptRow
 crates/worth-relational/src/rows/mod.rs reference LeaseState
@@ -1007,93 +882,79 @@ crates/worth-relational/src/rows/mod.rs reference effect_posture
 crates/worth-relational/src/rows/mod.rs reference flight_key
 crates/worth-relational/src/rows/mod.rs reference wait_key
 crates/worth-relational/src/rows/write.rs rows::write::RowSpace::apply project_effects 8636be0fda540f0c0f261b1c
-crates/worth-relational/src/rows/write.rs rows::write::RowSpace::write EffectPosture
-crates/worth-relational/src/time/frontier.rs time::frontier::Occurrence::tick work-timer 9cda8f6a9428e0b691bcf8ae
-crates/worth-relational/src/view/landing.rs view::landing::ReadView::landing_onto EffectPosture
-crates/worth-relational/src/view/reveal.rs view::reveal::ReadView::reveal_field EffectPosture
+crates/worth-relational/src/rows/write.rs rows::write::RowSpace::write EffectPosture bb07d56d3ba1737797407227
+crates/worth-relational/src/time/frontier.rs reference Occurrence
+crates/worth-relational/src/time/frontier.rs time::frontier::Due Occurrence 6b2586c30470cfc609cab454
+crates/worth-relational/src/time/frontier.rs time::frontier::Occurrence Occurrence 87da1790e2ac3ba5b58b6bfc
+crates/worth-relational/src/time/frontier.rs time::frontier::Occurrence::generation Occurrence e50028f1673d84a2dbcff2be
+crates/worth-relational/src/time/frontier.rs time::frontier::Occurrence::ordinal Occurrence e23eee6802b6fc51c60653b4
+crates/worth-relational/src/time/frontier.rs time::frontier::Occurrence::schedule Occurrence 8964e463d247e713c2827a62
+crates/worth-relational/src/time/frontier.rs time::frontier::Occurrence::tick Occurrence 9cda8f6a9428e0b691bcf8ae
+crates/worth-relational/src/time/frontier.rs time::frontier::due Occurrence 67618233c4e9a738cdafa67f
+crates/worth-relational/src/view/landing.rs view::landing::ReadView::landing_onto EffectPosture 43fb5da3f883b788fccb04db
+crates/worth-relational/src/view/reveal.rs view::reveal::ReadView::reveal_field EffectPosture 9b587cb77c38a95123e17653
 crates/worth-signal/src/delivery/mod.rs reference DirtySignal
 crates/worth-signal/src/delivery/signal.rs delivery::signal::DirtySignal DirtySignal 6508e59f9cc551700afe255c
 crates/worth-signal/src/delivery/signal.rs delivery::signal::DirtySignal::new DirtySignal 026ed5ffab13ca677c95a9dc
 crates/worth-signal/src/delivery/signal.rs delivery::signal::DirtySignal::same DirtySignal c58dda8944eeb3a34a4291b2
 crates/worth-signal/src/delivery/signal.rs delivery::signal::DirtySignal::wake DirtySignal 22faafb0ce6ec59ba1f0383c
-crates/worth-signal/src/delivery/signal.rs delivery::signal::Wakes DirtySignal
+crates/worth-signal/src/delivery/signal.rs delivery::signal::Wakes DirtySignal dd76ca39f5420ef2a62217a1
 crates/worth-signal/src/delivery/signal.rs reference DirtySignal
-crates/worth-signal/src/delivery/window.rs delivery::window::DeliveryWindow DirtySignal
-crates/worth-signal/src/delivery/window.rs delivery::window::DeliveryWindow::disarm DirtySignal
+crates/worth-signal/src/delivery/window.rs delivery::window::DeliveryWindow DirtySignal cd7b65e283e62d56e1088002
+crates/worth-signal/src/delivery/window.rs delivery::window::DeliveryWindow::disarm DirtySignal fa027b4689b64b2b7ddbe813
 crates/worth-signal/src/delivery/window.rs delivery::window::DeliveryWindow::on_dirty DirtySignal,on_dirty 742bd5f34bfeb52eba6b7b93
-crates/worth-signal/src/delivery/window.rs delivery::window::Subscriber DirtySignal
+crates/worth-signal/src/delivery/window.rs delivery::window::Subscriber DirtySignal 93b5c53f1e9dbc2bc4da7a47
 crates/worth-signal/src/delivery/window.rs reference DirtySignal
 crates/worth-signal/src/lib.rs reference DirtySignal
 crates/worth-store/src/archive/anchor.rs archive::anchor::VerifiedChain::anchor_request anchor_request 9a27294e94b31f72414de208
 crates/worth-store/src/archive/anchor.rs archive::anchor::VerifiedChain::compare anchor_request 153a455bb9387c09e59a1526
-crates/worth-store/src/archive/chain.rs archive::chain::BackupArchive::check_chain RangeReceipt
-crates/worth-store/src/archive/chain.rs archive::chain::BackupArchive::verify_chain RangeReceipt
-crates/worth-store/src/archive/chain.rs archive::chain::VerifiedChain RangeReceipt
-crates/worth-store/src/archive/chain.rs archive::chain::VerifiedChain::extend RangeReceipt
+crates/worth-store/src/archive/chain.rs archive::chain::BackupArchive::check_chain RangeReceipt cc85c87bddd99a64015bebf7
+crates/worth-store/src/archive/chain.rs archive::chain::BackupArchive::verify_chain RangeReceipt c2b42cbd67c0e1fbbf8f06ba
+crates/worth-store/src/archive/chain.rs archive::chain::VerifiedChain RangeReceipt c5aad16c809f88db56c56baa
+crates/worth-store/src/archive/chain.rs archive::chain::VerifiedChain::extend RangeReceipt b3761e8fc0291700581d77df
 crates/worth-store/src/archive/chain.rs reference RangeReceipt
 crates/worth-store/src/archive/exam.rs archive::exam::BackupArchive::export_audit export_audit 5148ba9805e05ea74f3dcda4
-crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::BackupReceipt::initial RangeReceipt
-crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::BackupReceipt::initial RangeReceipt
-crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::acknowledge ArchiveStatus
-crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::acknowledge RangeReceipt
+crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::BackupReceipt::initial RangeReceipt 94ff27a38cfc6cb05035f4d2
+crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::acknowledge ArchiveStatus,RangeReceipt de0908a954e8a59d0111e764
 crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::activate_archive ArchiveState,ArchiveStatus,activate_archive 4910a0eccc7bed6489b31001
 crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::archive_status ArchiveStatus,archive_status c0e21a00fe606e7a0b64794f
 crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::end_archive ArchiveState,ArchiveStatus,end_archive 0120926aa595702968f685c0
-crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::prepare_archive ArchiveState
-crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::publish_archive RangeReceipt
-crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::recover_archive_blobs RangeReceipt
+crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::prepare_archive ArchiveState e073376cafd541be3ca98e83
+crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::publish_archive RangeReceipt 32859c6caa68a5ed4b1b4656
+crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::recover_archive_blobs RangeReceipt b2fc12b57b825f9631d751cf
 crates/worth-store/src/archive/lifecycle.rs reference ArchiveState
 crates/worth-store/src/archive/lifecycle.rs reference ArchiveStatus
 crates/worth-store/src/archive/lifecycle.rs reference RangeReceipt
 crates/worth-store/src/archive/mod.rs archive::BackupArchive::confirm_completion confirm_completion 1ebac0ef0ec77ea4ccc90f4e
 crates/worth-store/src/archive/mod.rs archive::BackupArchive::discover discover c54f4adf8967cc90efd6bd1e
-crates/worth-store/src/archive/mod.rs archive::BackupArchive::install BackupIndeterminate
+crates/worth-store/src/archive/mod.rs archive::BackupArchive::install BackupIndeterminate 971fa6878c50659e0ea83454
 crates/worth-store/src/archive/range.rs archive::range::BackupArchive::archive_step ArchiveState,ArchiveStatus,archive_status,archive_step dd31fc61045aa3d1322fe854
-crates/worth-store/src/archive/range.rs archive::range::BackupArchive::finish_range ArchiveStatus
-crates/worth-store/src/archive/range.rs archive::range::BackupArchive::prepare ArchiveState
-crates/worth-store/src/archive/range.rs archive::range::BackupArchive::prepare ArchiveState
-crates/worth-store/src/archive/range.rs archive::range::BackupArchive::prepare ArchiveState
-crates/worth-store/src/archive/range.rs archive::range::BackupArchive::publish_range RangeReceipt
-crates/worth-store/src/archive/range.rs archive::range::BackupArchive::successor RangeReceipt
-crates/worth-store/src/archive/range.rs archive::range::Interval::decode RangeReceipt
-crates/worth-store/src/archive/range.rs archive::range::Interval::encode RangeReceipt
-crates/worth-store/src/archive/range.rs archive::range::Interval::hash RangeReceipt
-crates/worth-store/src/archive/range.rs archive::range::Interval::header RangeReceipt
-crates/worth-store/src/archive/range.rs archive::range::Interval::receipt RangeReceipt
-crates/worth-store/src/archive/range.rs archive::range::Interval::receipt RangeReceipt
-crates/worth-store/src/archive/range.rs archive::range::Interval::receipt RangeReceipt
-crates/worth-store/src/archive/range.rs archive::range::Pending RangeReceipt
-crates/worth-store/src/archive/range.rs archive::range::key RangeReceipt
-crates/worth-store/src/archive/range.rs archive::range::namespace RangeReceipt
+crates/worth-store/src/archive/range.rs archive::range::BackupArchive::finish_range ArchiveStatus 8acf9af34e80aa44fa433962
+crates/worth-store/src/archive/range.rs archive::range::BackupArchive::prepare ArchiveState d5a9a27e7a1aa03c1824ba1d
+crates/worth-store/src/archive/range.rs archive::range::BackupArchive::publish_range RangeReceipt 5d81f5b98d4beb76dcfb2132
+crates/worth-store/src/archive/range.rs archive::range::BackupArchive::successor RangeReceipt bfbf549f293dcd0d19b4ea66
+crates/worth-store/src/archive/range.rs archive::range::Interval::decode RangeReceipt 1bf207349284d5c5f6d952c8
+crates/worth-store/src/archive/range.rs archive::range::Interval::encode RangeReceipt 9bc9eaa1d2d3c3fc12335a96
+crates/worth-store/src/archive/range.rs archive::range::Interval::hash RangeReceipt 6b84db61ae1c45707682047a
+crates/worth-store/src/archive/range.rs archive::range::Interval::header RangeReceipt a604303e0b61b1c8aba45761
+crates/worth-store/src/archive/range.rs archive::range::Interval::receipt RangeReceipt c7adb41a3c75cbdd937de4f6
+crates/worth-store/src/archive/range.rs archive::range::Pending RangeReceipt cdce0a1c4b775f1822505e6b
+crates/worth-store/src/archive/range.rs archive::range::key RangeReceipt 6a308d6b7755b4a18581ac50
+crates/worth-store/src/archive/range.rs archive::range::namespace RangeReceipt 356ed825a2f29a2ee63d0706
 crates/worth-store/src/archive/range.rs reference ArchiveState
 crates/worth-store/src/archive/range.rs reference ArchiveStatus
 crates/worth-store/src/archive/range.rs reference RangeReceipt
-crates/worth-store/src/checkpoint.rs checkpoint::ArchiveStart::publish_held ArchiveState
-crates/worth-store/src/checkpoint.rs checkpoint::Store::reserve_start ArchiveState
-crates/worth-store/src/cluster/snapshot.rs cluster::snapshot::ClusterStore::acknowledge_archive ArchiveState
-crates/worth-store/src/cluster/snapshot.rs cluster::snapshot::ClusterStore::enroll_archive ArchivePressure
-crates/worth-store/src/cluster/snapshot.rs cluster::snapshot::ClusterStore::enroll_archive ArchiveState
+crates/worth-store/src/checkpoint.rs checkpoint::ArchiveStart::publish_held ArchiveState 7d2db8ade2ace9fbffde64ea
+crates/worth-store/src/checkpoint.rs checkpoint::Store::reserve_start ArchiveState 83f0ea687ab8894bf7fc5e9c
+crates/worth-store/src/cluster/snapshot.rs cluster::snapshot::ClusterStore::acknowledge_archive ArchiveState d61ca3393bdcfbca919abe22
+crates/worth-store/src/cluster/snapshot.rs cluster::snapshot::ClusterStore::enroll_archive ArchivePressure,ArchiveState 2e969f9a5eca42827e70757c
 crates/worth-store/src/enrollment.rs enrollment::ArchiveState ArchiveState 1f3df06574767bb99099e117
 crates/worth-store/src/enrollment.rs enrollment::ArchiveStatus ArchiveState,ArchiveStatus,RangeReceipt bcbb4efe5b6a26e22b488598
-crates/worth-store/src/enrollment.rs enrollment::Enrollment ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment RangeReceipt
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::decode ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::decode ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::decode ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::decode ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::decode ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::decode ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::decode ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::decode RangeReceipt
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::decode RangeReceipt
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::encode ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::encode ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::encode ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::encode ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::live ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::live ArchiveState
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::status ArchiveStatus
-crates/worth-store/src/enrollment.rs enrollment::Enrollment::status ArchiveStatus
+crates/worth-store/src/enrollment.rs enrollment::Enrollment ArchiveState,RangeReceipt fa17e1bab4542e9c442ee5aa
+crates/worth-store/src/enrollment.rs enrollment::Enrollment::decode ArchiveState,RangeReceipt 33f5506301872ad774724edb
+crates/worth-store/src/enrollment.rs enrollment::Enrollment::encode ArchiveState e76fa6d73fe859c424359b77
+crates/worth-store/src/enrollment.rs enrollment::Enrollment::live ArchiveState bf269b94e65ff67c47b5be5e
+crates/worth-store/src/enrollment.rs enrollment::Enrollment::status ArchiveStatus fc8e0f903acafc560bfd3649
 crates/worth-store/src/enrollment.rs enrollment::RangeReceipt RangeReceipt e8614df5cd117578d9fce3c1
 crates/worth-store/src/enrollment.rs enrollment::RangeReceipt::archive_id RangeReceipt 17548b0c2b5f3112667237c4
 crates/worth-store/src/enrollment.rs enrollment::RangeReceipt::base RangeReceipt 1b393b1cd244d14f7fff411e
@@ -1102,25 +963,15 @@ crates/worth-store/src/enrollment.rs enrollment::RangeReceipt::prefix_digest Ran
 crates/worth-store/src/enrollment.rs enrollment::RangeReceipt::through RangeReceipt 7ddf2de59f95bc24f3e0dc61
 crates/worth-store/src/enrollment.rs enrollment::RangeReceipt::to_bytes RangeReceipt fcd0efb77c6947955096535c
 crates/worth-store/src/enrollment.rs reference RangeReceipt
-crates/worth-store/src/error.rs error::Error ArchivePressure
-crates/worth-store/src/error.rs error::Error ArchiveState
-crates/worth-store/src/error.rs error::Error BackupIndeterminate
-crates/worth-store/src/error.rs error::Error::fmt ArchivePressure
-crates/worth-store/src/error.rs error::Error::fmt ArchiveState
-crates/worth-store/src/error.rs error::Error::fmt BackupIndeterminate
-crates/worth-store/src/error.rs error::Error::from ArchivePressure
-crates/worth-store/src/error.rs error::Error::from ArchiveState
-crates/worth-store/src/error.rs error::Error::from BackupIndeterminate
-crates/worth-store/src/error.rs error::Error::spec ArchivePressure
-crates/worth-store/src/error.rs error::Error::spec ArchiveState
-crates/worth-store/src/error.rs error::Error::spec BackupIndeterminate
+crates/worth-store/src/error.rs error::Error ArchivePressure,ArchiveState,BackupIndeterminate d2594e2289f82982037021a6
+crates/worth-store/src/error.rs error::Error::fmt ArchivePressure,ArchiveState,BackupIndeterminate 4f6027f7c06012d7402808cc
+crates/worth-store/src/error.rs error::Error::from ArchivePressure,ArchiveState,BackupIndeterminate c0fbe0a5ca2645b30ca68c07
+crates/worth-store/src/error.rs error::Error::spec ArchivePressure,ArchiveState,BackupIndeterminate 1f4e1a15d40c3e33d2ffc067
 crates/worth-store/src/lib.rs reference ArchiveState
 crates/worth-store/src/lib.rs reference ArchiveStatus
 crates/worth-store/src/lib.rs reference RangeReceipt
-crates/worth-store/src/recovery/reader.rs recovery::reader::RecoveryReader::new RangeReceipt
-crates/worth-store/src/store.rs store::Store::commit_with_blobs ArchiveState
-crates/worth-store/src/wal/group_commit/hold.rs wal::group_commit::hold::Hold::reserve ArchivePressure
-crates/worth-store/src/wal/group_commit/hold.rs wal::group_commit::hold::Hold::reserve ArchiveState
-crates/worth-store/src/wal/group_commit/hold.rs wal::group_commit::hold::WalLog::begin_hold ArchivePressure
-crates/worth-store/src/wal/group_commit/hold.rs wal::group_commit::hold::WalLog::begin_hold ArchiveState
-crates/worth-store/src/wal/group_commit/hold.rs wal::group_commit::hold::WalLog::restore_charges ArchiveState
+crates/worth-store/src/recovery/reader.rs recovery::reader::RecoveryReader::new RangeReceipt ae8f3a20c609ab9db3ddc355
+crates/worth-store/src/store.rs store::Store::commit_with_blobs ArchiveState 1331b05b1aad6ddff8af78f5
+crates/worth-store/src/wal/group_commit/hold.rs wal::group_commit::hold::Hold::reserve ArchivePressure,ArchiveState f05976dbea8fcec15eb01deb
+crates/worth-store/src/wal/group_commit/hold.rs wal::group_commit::hold::WalLog::begin_hold ArchivePressure,ArchiveState 3ba69a3ebcfb947e06d98231
+crates/worth-store/src/wal/group_commit/hold.rs wal::group_commit::hold::WalLog::restore_charges ArchiveState 1cbdafdef6dc8269e4f13ff6
