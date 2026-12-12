@@ -10,6 +10,10 @@ publish = false
 [lib]
 test = false
 
+[[example]]
+name = "sync_clients"
+required-features = ["http"]
+
 [features]
 default = ["http"]
 http = ["dep:base64","dep:http","dep:httparse","dep:serde_json","dep:sha1"]

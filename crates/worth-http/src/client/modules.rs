@@ -35,11 +35,11 @@ pub(super) const PYTHON: Language = Language {
     ext: "py",
     index: "__init__.py",
     runtime: include_str!("runtime.py"),
-    header: "from .runtime import ActionAdapter, ActionResult, ClientResult, Problem, RequestAdapter, Response\n",
+    header: "from .runtime import ActionAdapter, ActionResult, ClientResult, Problem, RequestAdapter, Response, Result, Failure, Refused, Decode, Page, Success, Executed, Replayed, Omitted\n",
     page: python::emit,
     action: python::action,
     live: include_str!("live.py"),
-    live_exports: "from .live import Reset, Delta, UpToDate, Revoked, KeepAlive, Enter, Leave, Update, Omitted, Bucket, Upsert, Remove\n",
+    live_exports: "from .live import Subscription, LiveRoute, Reset, Delta, UpToDate, Revoked, KeepAlive, Enter, Leave, Update, Bucket, Upsert, Remove\n",
     subscription: python::subscription,
     group: python::group,
     media: include_str!("media.py"),
@@ -101,6 +101,18 @@ impl Language {
                     )
                 },
             );
+        }
+        if ext == "py" {
+            let names = exports
+                .lines()
+                .filter_map(|line| line.split_once(" import "))
+                .flat_map(|(_, names)| names.split(", "))
+                .map(quote)
+                .collect::<Vec<_>>();
+            exports.push_str(&format!(
+                "\n__all__ = [\n    {},\n]\n",
+                names.join(",\n    ")
+            ));
         }
         files.insert(self.index.to_owned(), exports);
         files

@@ -4,16 +4,32 @@ use worth_http::{ClientTarget, WorthHttpRouter};
 use worth_query_decl::*;
 
 const KEY: &str = "x\"\\\n]; raise Exception() #";
-struct Label(bool);
+struct Label(bool, bool, bool, bool);
 impl WorthRow for Label {
     const ROW_NAME: &'static str = Customer::ROW_NAME;
     const VERSION: u16 = Customer::VERSION;
-    const FIELDS: &'static [FieldDecl] = &[FieldDecl::of::<bool>(KEY)];
+    const FIELDS: &'static [FieldDecl] = &[
+        FieldDecl::of::<bool>(KEY),
+        FieldDecl::of::<bool>("mro"),
+        FieldDecl::of::<bool>("__init__"),
+        FieldDecl::of::<bool>("bool"),
+    ];
     fn into_slots(self) -> Result<Vec<Option<Value>>, Error> {
-        Ok(vec![self.0.write_slot()?])
+        Ok(vec![
+            self.0.write_slot()?,
+            self.1.write_slot()?,
+            self.2.write_slot()?,
+            self.3.write_slot()?,
+        ])
     }
     fn from_slots(slots: &[Option<Value>]) -> Result<Self, Error> {
-        Ok(Self(RowSlots::admit::<Self>(slots)?.field(0)?))
+        let row = RowSlots::admit::<Self>(slots)?;
+        Ok(Self(
+            row.field(0)?,
+            row.field(1)?,
+            row.field(2)?,
+            row.field(3)?,
+        ))
     }
 }
 impl WorthEntity for Label {
@@ -41,20 +57,15 @@ worth_program! {
     authorization:BranchAuthorization::all_from(RebacPolicy::new())
 }
 
-#[test]
-fn hostile_wire_keys_remain_data_in_every_target() -> Test {
+pub(super) fn generate(dir: &super::Output, target: ClientTarget) -> Test {
     let mut routes = WorthHttpRouter::<Directory>::new();
     routes.query::<Labels, Page>("/labels")?;
     let contract = routes.client_contract()?;
-    let literal = serde_json::to_string(KEY)?;
-    for target in [
-        ClientTarget::TypeScript,
-        ClientTarget::Python,
-        ClientTarget::OpenApi,
-    ] {
-        let plan = contract.plan(target)?;
-        assert!(plan.files().values().any(|body| body.contains(&literal)));
-        assert!(plan.files().values().all(|body| !body.contains(KEY)));
-    }
+    contract.plan(target)?.sync_dir(dir.0.join("awkward"))?;
+    let spec = contract.plan(ClientTarget::OpenApi)?;
+    let doc: serde_json::Value =
+        serde_json::from_str(spec.files().get("openapi.json").ok_or("spec")?)?;
+    let fields=doc.pointer("/paths/~1labels/get/responses/200/content/application~1json/schema/items/properties/fields/properties").ok_or("fields")?;
+    assert!(fields.get(KEY).is_some());
     Ok(())
 }

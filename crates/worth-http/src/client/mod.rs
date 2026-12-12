@@ -5,7 +5,7 @@ mod openapi;
 mod python;
 mod typescript;
 
-use crate::codec::{ActionShape, PageShape, Projection, Scalar, Unsupported};
+use crate::codec::{ActionShape, FieldKind, JsonField, PageShape, Projection, Scalar, Unsupported};
 use crate::ClientContractError;
 pub use directory::SyncReport;
 use serde_json::Value;
@@ -116,21 +116,26 @@ fn validate<'a>(
             reason,
         },
     })?;
-    if path.starts_with("//")
-        || path.contains(['\\', '{', '}'])
-        || !path.bytes().all(|b| b.is_ascii_graphic())
-        || path.split('/').any(|s| matches!(s, "." | ".."))
-    {
-        return Err(ClientContractError::UnsupportedShape {
-            method,
-            path,
-            reason: "expected a literal HTTP path",
-        });
+    fn validate_fields(
+        fields: &[JsonField],
+        path: &'static str,
+    ) -> Result<(), ClientContractError> {
+        unique(fields.iter().map(|f| f.name), "POST", path)?;
+        for f in fields {
+            if let FieldKind::Record(children) = &f.kind {
+                validate_fields(children, path)?;
+            }
+        }
+        Ok(())
     }
-    let unique = |fields: &[(&'static str, Scalar)]| {
-        let mut names = BTreeSet::new();
-        for &(name, _) in fields {
-            if !names.insert(name) {
+    fn unique(
+        names: impl Iterator<Item = &'static str>,
+        method: &'static str,
+        path: &'static str,
+    ) -> Result<(), ClientContractError> {
+        let mut seen = BTreeSet::new();
+        for name in names {
+            if !seen.insert(name) {
                 return Err(ClientContractError::NameCollision {
                     method,
                     path,
@@ -139,13 +144,13 @@ fn validate<'a>(
             }
         }
         Ok(())
-    };
+    }
     match mount {
         Mounted::Group(_) | Mounted::Blob(_) => {}
-        Mounted::Get(projection) => unique(&projection.fields)?,
+        Mounted::Get(projection) => unique(projection.fields.iter().map(|f| f.0), method, path)?,
         Mounted::Post(shape) => {
-            unique(&shape.input)?;
-            unique(&shape.output)?;
+            validate_fields(&shape.input, path)?;
+            validate_fields(&shape.output, path)?;
         }
     }
     Ok(mount)
@@ -289,23 +294,27 @@ impl<'a> ClientContract<'a> {
                     .iter()
                     .map(|&(field, kind)| ("GET", route.path, field, kind))
             });
-            let actions = self.actions.iter().flat_map(|route| {
-                route
+            for route in &self.actions {
+                if let Some(reason) = route
                     .shape
                     .input
                     .iter()
                     .chain(&route.shape.output)
-                    .map(|&(field, kind)| ("POST", route.path, field, kind))
-            });
+                    .find_map(JsonField::wide)
+                {
+                    return Err(ClientContractError::LossyNumber {
+                        method: "POST",
+                        path: route.path,
+                        reason,
+                    });
+                }
+            }
             let keys = self
                 .groups
                 .iter()
                 .map(|group| ("WS", group.path, "key", group.key));
-            for (method, path, field, scalar) in queries.chain(actions).chain(keys) {
-                if matches!(
-                    scalar,
-                    Scalar::Signed | Scalar::Unsigned | Scalar::Timestamp
-                ) {
+            for (method, path, field, scalar) in queries.chain(keys) {
+                if scalar.wide() {
                     return Err(ClientContractError::LossyNumber {
                         method,
                         path,

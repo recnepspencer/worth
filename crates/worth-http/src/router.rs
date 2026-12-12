@@ -1,4 +1,3 @@
-mod dev_feed;
 pub(crate) mod media;
 pub use self::media::BlobTarget;
 use self::media::Route;
@@ -21,6 +20,7 @@ type Read<P> = dyn Fn(&Session<P>, &Value) -> Result<Value, Error> + Send + Sync
 type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Signal>) -> Result<Source, Error>
     + Send
     + Sync;
+type Validator<P, A, I> = dyn Fn(&mut Draft<'_, P, A>, &I) -> Result<String, Error> + Send + Sync;
 type Write<P> =
     dyn Fn(&Session<P>, Action, Option<&ActionShape>) -> Result<Value, Error> + Send + Sync;
 
@@ -75,7 +75,6 @@ struct MountedAction<P> {
 }
 
 pub struct WorthHttpRouter<P> {
-    feeds: BTreeMap<&'static str, dev_feed::Feed>,
     queries: BTreeMap<&'static str, Query<P>>,
     actions: BTreeMap<&'static str, MountedAction<P>>,
     streams: Mutex<Streams<P>>,
@@ -85,7 +84,6 @@ pub struct WorthHttpRouter<P> {
 impl<P> Default for WorthHttpRouter<P> {
     fn default() -> Self {
         Self {
-            feeds: BTreeMap::new(),
             queries: BTreeMap::new(),
             actions: BTreeMap::new(),
             streams: Mutex::default(),
@@ -97,7 +95,7 @@ impl<P> Default for WorthHttpRouter<P> {
 impl<P: WorthProgram> WorthHttpRouter<P> {
     pub(crate) fn mount_field(&mut self, path: &'static str, route: Route<P>) -> Result<(), Error> {
         self.check_path(path)?;
-        if self.actions.contains_key(path) || self.queries.contains_key(path) || path == "/ws" {
+        if self.actions.contains_key(path) || self.queries.contains_key(path) {
             return Err(Error::Configuration);
         }
         insert(&mut self.fields, path, route)
@@ -190,7 +188,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     where
         P: Declares<A>,
     {
-        self.mount::<A, C>(path, handler, |_, _| Err(Error::Precondition))
+        self.mount::<A, C>(path, handler, None)
     }
 
     /// Recompute the disclosed query inside *each* attempt. Draft::query
@@ -208,10 +206,14 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     where
         P: Declares<A> + Declares<Q>,
     {
-        self.mount::<A, C>(path, handler, move |draft, input| {
-            let page = draft.query(query(input))?;
-            wire::cursor(&codec::page::<Q, D>(page.rows())?)
-        })
+        self.mount::<A, C>(
+            path,
+            handler,
+            Some(Box::new(move |draft, input| {
+                let page = draft.query(query(input))?;
+                wire::cursor(&codec::page::<Q, D>(page.rows())?)
+            })),
+        )
     }
 
     fn mount<A: WorthAction, C: ActionCodec<A>>(
@@ -221,32 +223,41 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             + Send
             + Sync
             + 'static,
-        validator: impl Fn(&mut Draft<'_, P, A>, &C::Input) -> Result<String, Error>
-            + Send
-            + Sync
-            + 'static,
+        validator: Option<Box<Validator<P, A, C::Input>>>,
     ) -> Result<(), Error>
     where
         P: Declares<A>,
     {
         self.check_path(path)?;
-        let shape = ActionShape::of::<A, C>();
+        let shape = ActionShape::of::<A, C>(validator.is_some());
         let write: Box<Write<P>> = Box::new(move |session, action, shape| {
-            if shape.is_some_and(|shape| !ActionShape::accepts(&shape.input, &action.input)) {
+            // Reject an unsupported precondition even if a prior mount
+            // executed the same keyed request and the handler would not run.
+            let expected = action
+                .expected
+                .as_ref()
+                .map(|tag| {
+                    validator
+                        .as_ref()
+                        .map(|check| (tag, check))
+                        .ok_or(Error::Precondition)
+                })
+                .transpose()?;
+            if shape.is_some_and(|shape| !ActionShape::accepts(&shape.input, &action.input, true)) {
                 return Err(Error::Invalid);
             }
             let input = serde_json::from_value(action.input.clone()).map_err(|_| Error::Invalid)?;
             let subject = C::subject(&input, session.principal());
             let run = action.run(session.principal(), subject, A::ACTION.name())?;
             let acted = session.try_act::<A, _, Error>(run, subject, None, |draft| {
-                if let Some(expected) = &action.expected
-                    && expected != &validator(draft, &input)?
+                if let Some((tag, check)) = expected
+                    && tag != &check(draft, &input)?
                 {
                     return Err(Error::Precondition);
                 }
                 let output = handler(draft, &input)?;
                 let value = serde_json::to_value(output).map_err(|_| Error::Encoding)?;
-                if shape.is_some_and(|shape| !ActionShape::accepts(&shape.output, &value)) {
+                if shape.is_some_and(|shape| !ActionShape::accepts(&shape.output, &value, false)) {
                     return Err(Error::Encoding);
                 }
                 Ok(value)
@@ -265,7 +276,15 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     }
 
     fn check_path(&self, path: &str) -> Result<(), Error> {
-        if !self.feeds.is_empty() || self.fields.contains_key(path) {
+        if self.fields.contains_key(path)
+            || !path.starts_with('/')
+            || path.starts_with("//")
+            || path == "/ws"
+            || path.split('/').any(|s| matches!(s, "." | ".."))
+            || !path
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"/-._~!$&'()*+,;=:@".contains(&b))
+        {
             return Err(Error::Configuration);
         }
         Ok(())
@@ -314,7 +333,7 @@ fn insert<T>(
     path: &'static str,
     route: T,
 ) -> Result<(), Error> {
-    if !path.starts_with('/') || path.contains(['?', '#']) || routes.contains_key(path) {
+    if routes.contains_key(path) {
         return Err(Error::Configuration);
     }
     routes.insert(path, route);

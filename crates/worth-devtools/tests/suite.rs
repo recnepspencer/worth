@@ -8,6 +8,7 @@
 mod suite {
     mod audit;
     mod causal_inspection;
+    mod client_contract;
     mod fixture;
     mod governed_dock;
     mod inspection;

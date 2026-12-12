@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 import json
+import re
+from enum import Enum
 from typing import Callable, Generic, Literal, Protocol, TypeVar
 
 
@@ -34,22 +36,59 @@ class Problem:
 T = TypeVar("T")
 
 
-@dataclass(frozen=True, slots=True)
-class ClientResult(Generic[T]):
-    value: T | None = None
-    etag: str | None = None
-    problem: Problem | None = None
-    error: Literal["problem", "decode"] | None = None
+class Omitted(Enum):
+    FIELD = 0
 
 
 @dataclass(frozen=True, slots=True)
-class ActionResult(Generic[T]):
-    outcome: Literal["Executed", "Replayed"] | None = None
-    value: T | None = None
-    route: str | None = None
-    committed: bool | None = None
-    problem: Problem | None = None
-    error: Literal["problem", "decode"] | None = None
+class Success(Generic[T]):
+    value: T
+    ok: Literal[True] = True
+
+
+@dataclass(frozen=True, slots=True)
+class Page(Generic[T]):
+    page: T
+    etag: str
+    ok: Literal[True] = True
+
+
+@dataclass(frozen=True, slots=True)
+class Refused:
+    problem: Problem
+    ok: Literal[False] = False
+    kind: Literal["problem"] = "problem"
+
+
+@dataclass(frozen=True, slots=True)
+class Decode:
+    ok: Literal[False] = False
+    kind: Literal["decode"] = "decode"
+
+
+@dataclass(frozen=True, slots=True)
+class Executed(Generic[T]):
+    value: T
+    ok: Literal[True] = True
+    outcome: Literal["Executed"] = "Executed"
+
+
+@dataclass(frozen=True, slots=True)
+class Replayed:
+    route: str
+    ok: Literal[True] = True
+    committed: Literal[True] = True
+    outcome: Literal["Replayed"] = "Replayed"
+
+
+Failure = Refused | Decode
+ClientResult = Page[T] | Failure
+ActionResult = Executed[T] | Replayed | Failure
+Result = Success[T] | Failure
+
+
+def strong_tag(tag: object) -> bool:
+    return isinstance(tag, str) and re.fullmatch(r'"[!#-~]+"', tag) is not None
 
 
 def record(v: object, keys: tuple[str, ...]) -> dict[str, object]:
@@ -90,12 +129,12 @@ def get(request: RequestAdapter, path: str, row: Callable[[object], T]) -> Clien
     try:
         v: object = json.loads(response.body)
         if response.status == 200:
-            if not isinstance(v, list):
+            if not isinstance(v, list) or not strong_tag(response.etag):
                 raise ValueError
-            return ClientResult(value=[row(item) for item in v], etag=text(response.etag))
-        return ClientResult(problem=problem(v, response.status), error="problem")
+            return Page([row(item) for item in v], text(response.etag))
+        return Refused(problem(v, response.status))
     except (KeyError, ValueError, RecursionError):
-        return ClientResult(error="decode")
+        return Decode()
 
 
 def post(request: ActionAdapter, path: str, data: dict[str, object], output: Callable[[object], T],
@@ -104,19 +143,21 @@ def post(request: ActionAdapter, path: str, data: dict[str, object], output: Cal
     if idempotency_key is not None:
         headers["Idempotency-Key"] = idempotency_key
     if if_match is not None:
+        if not strong_tag(if_match):
+            return Decode()
         headers["If-Match"] = if_match
     response = request("POST", path, json.dumps(data), headers)
     try:
         value: object = json.loads(response.body)
         if response.status != 200:
-            return ActionResult(problem=problem(value, response.status), error="problem")
+            return Refused(problem(value, response.status))
         if not isinstance(value, dict):
             raise ValueError
         if value["outcome"] == "Executed" and len(value) == 2:
-            return ActionResult(outcome="Executed", value=output(value["result"]))
+            return Executed(output(value["result"]))
         if (value["outcome"] == "Replayed" and len(value) == 3 and
                 value["committed"] is True and value["route"] == path):
-            return ActionResult(outcome="Replayed", committed=True, route=path)
+            return Replayed(path)
         raise ValueError
     except (KeyError, ValueError, RecursionError):
-        return ActionResult(error="decode")
+        return Decode()

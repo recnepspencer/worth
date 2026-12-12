@@ -1,18 +1,13 @@
 from dataclasses import dataclass
-from enum import Enum
 import json
 from typing import Callable, ClassVar, Generic, TypeVar
 
-from .runtime import ClientResult, integer, problem, record, text
+from .runtime import Decode, Refused, Result, Success, integer, problem, record, text
 
 T = TypeVar("T")
 D = TypeVar("D")
 K = TypeVar("K")
 P = TypeVar("P")
-
-
-class Omitted(Enum):
-    FIELD = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,14 +79,59 @@ def _tag(v: object) -> tuple[str, object]:
     return next(iter(v.items()))
 
 
+Event = Reset[T] | Delta[D] | UpToDate | Revoked | KeepAlive
+
+
+class Subscription(Generic[T, D]):
+    def __init__(self, route: "LiveRoute[T, D]", notify: Callable[[Result[Event[T, D]]], None]):
+        self._route = route
+        self._notify = notify
+        self._closed = False
+        self.page: tuple[T, ...] = ()
+        self.cursor: str | None = None
+
+    def close(self) -> None:
+        self.page, self.cursor = (), None
+        self._closed = True
+
+    def receive(self, raw: str) -> None:
+        if self._closed:
+            return
+        result = self._route.decode(raw)
+        if result.ok is False or isinstance(result.value, Revoked):
+            self.close()
+        else:
+            event = result.value
+            try:
+                if isinstance(event, Reset):
+                    self.page, self.cursor = event.page, event.cursor
+                elif isinstance(event, Delta):
+                    if self.cursor is None:
+                        raise ValueError
+                    rows = list(self.page)
+                    for change in event.changes:
+                        self._route.apply(rows, change)
+                    self.page, self.cursor = tuple(rows), event.cursor
+                elif isinstance(event, UpToDate) and event.cursor != self.cursor:
+                    raise ValueError
+            except ValueError:
+                self.close()
+                result = Decode()
+        self._notify(result)
+
+
 @dataclass(frozen=True, slots=True)
 class LiveRoute(Generic[T, D]):
     path: str
     _item: Callable[[object], T]
     _change: Callable[[object], D]
+    apply: Callable[[list[T], D], None]
     endpoint: ClassVar[str] = "/ws"
     unsubscribe: ClassVar[str] = '"Unsubscribe"'
     keep_alive: ClassVar[str] = '"KeepAlive"'
+
+    def hold(self, notify: Callable[[Result[Event[T, D]]], None]) -> Subscription[T, D]:
+        return Subscription(self, notify)
 
     def subscribe(self, cursor: str | None = None) -> str:
         params = {"path": self.path, "params": None}
@@ -99,37 +139,38 @@ class LiveRoute(Generic[T, D]):
             return json.dumps({"Subscribe": params})
         return json.dumps({"Resume": {**params, "cursor": text(cursor)}})
 
-    def decode(self, raw: str) -> ClientResult[Reset[T] | Delta[D] | UpToDate | Revoked | KeepAlive]:
+    def decode(self, raw: str) -> Result[Event[T, D]]:
         try:
             v = json.loads(text(raw))
             if v == "Revoked":
-                return ClientResult(value=Revoked())
+                return Success(Revoked())
             if v == "KeepAlive":
-                return ClientResult(value=KeepAlive())
+                return Success(KeepAlive())
             tag, body = _tag(v)
             if tag == "Answer" and isinstance(body, dict):
                 status = integer(body["status"])
                 if 400 <= status <= 599:
-                    return ClientResult(problem=problem(body, status), error="problem")
+                    return Refused(problem(body, status))
             if tag == "UpToDate":
-                return ClientResult(value=UpToDate(text(record(body, ("cursor",))["cursor"])))
+                return Success(UpToDate(text(record(body, ("cursor",))["cursor"])))
             if tag == "Reset":
                 data = record(body, ("page", "cursor"))
                 page = data["page"]
                 if isinstance(page, list):
-                    return ClientResult(value=Reset(tuple(self._item(x) for x in page), text(data["cursor"])))
+                    return Success(Reset(tuple(self._item(x) for x in page), text(data["cursor"])))
             if tag == "Delta":
                 data = record(body, ("changes", "cursor"))
                 changes = data["changes"]
                 if isinstance(changes, list):
-                    return ClientResult(value=Delta(tuple(self._change(x) for x in changes), text(data["cursor"])))
+                    return Success(Delta(tuple(self._change(x) for x in changes), text(data["cursor"])))
             raise ValueError
         except (KeyError, ValueError, RecursionError):
-            return ClientResult(error="decode")
+            return Decode()
 
 
 def page_route(path: str, row: Callable[[object], T],
-               patch: Callable[[object], P]) -> LiveRoute[T, Enter[T] | Leave | Update[P]]:
+               patch: Callable[[object], P], identity: Callable[[T], str],
+               update: Callable[[T, P], T]) -> LiveRoute[T, Enter[T] | Leave | Update[P]]:
     def change(v: object) -> Enter[T] | Leave | Update[P]:
         tag, body = _tag(v)
         if tag == "Enter":
@@ -142,7 +183,22 @@ def page_route(path: str, row: Callable[[object], T],
             return Update(text(data["id"]), patch(data["patch"]))
         raise ValueError
 
-    return LiveRoute(path, row, change)
+    def apply(page: list[T], delta: Enter[T] | Leave | Update[P]) -> None:
+        if isinstance(delta, Enter):
+            if delta.at > len(page):
+                raise ValueError
+            page.insert(delta.at, delta.row)
+            return
+        for index, held in enumerate(page):
+            if identity(held) == delta.id:
+                if isinstance(delta, Leave):
+                    del page[index]
+                else:
+                    page[index] = update(held, delta.patch)
+                return
+        raise ValueError
+
+    return LiveRoute(path, row, change, apply)
 
 
 def group_route(path: str, key: Callable[[object], K]) -> LiveRoute[Bucket[K], Upsert[K] | Remove[K]]:
@@ -160,4 +216,17 @@ def group_route(path: str, key: Callable[[object], K]) -> LiveRoute[Bucket[K], U
             return Remove(key(record(body, ("key",))["key"]))
         raise ValueError
 
-    return LiveRoute(path, bucket, change)
+    def apply(page: list[Bucket[K]], delta: Upsert[K] | Remove[K]) -> None:
+        identity = delta.key if isinstance(delta, Remove) else delta.bucket.key
+        for index, held in enumerate(page):
+            if held.key == identity:
+                if isinstance(delta, Remove):
+                    del page[index]
+                else:
+                    page[index] = delta.bucket
+                return
+        if isinstance(delta, Remove):
+            raise ValueError
+        page.append(delta.bucket)
+
+    return LiveRoute(path, bucket, change, apply)

@@ -54,6 +54,23 @@ function chunk(op: string, upload: Upload) {
           'Upload-Offset': upload.offset, 'Content-Type': binary};
 }
 
+const limit = 1n << 64n;
+
+function interval(range: string, length: bigint): string | undefined {
+  const match = /^bytes=\s*(\d*)-(\d*)\s*$/i.exec(range);
+  if (!match || !length || (!match[1] && !match[2])) return;
+  const last = length - 1n;
+  const start = match[1] ? BigInt(match[1]) : length - BigInt(match[2]);
+  const end = match[1] && match[2] ? BigInt(match[2]) : last;
+  if (start > end || start > last) return;
+  return 'bytes ' + (start < 0n ? 0n : start) + '-' + (end > last ? last : end) + '/' + length;
+}
+
+function matches(tags: string | undefined, etag: string, weak = false): boolean {
+  return tags === '*' || !!tags?.split(',').some(t =>
+    (weak ? t.trim().replace(/^W\//, '') : t.trim()) === etag);
+}
+
 export class MediaRoute {
   constructor(readonly path: string, readonly field: string) {}
 
@@ -68,7 +85,12 @@ export class MediaRoute {
   }
 
   async append(send: MediaAdapter, upload: Upload, bytes: Uint8Array): Promise<Result<Upload>> {
-    return offset(await send('POST', this.path, bytes, chunk('append', upload)), upload.token, 204);
+    if (!/^[0-9]{1,20}$/.test(upload.offset) || BigInt(upload.offset) >= limit) return invalid;
+    const start = BigInt(upload.offset);
+    const end = start + BigInt(bytes.length);
+    const result = offset(await send('POST', this.path, bytes, chunk('append', upload)), upload.token, 204);
+    if (result.ok && (BigInt(result.value.offset) < start || BigInt(result.value.offset) > end)) return invalid;
+    return result;
   }
 
   async finish(send: MediaAdapter, upload: Upload, bytes: Uint8Array): Promise<Result<204>> {
@@ -89,6 +111,7 @@ export class MediaRoute {
     if (options.ifNoneMatch !== undefined) request['If-None-Match'] = options.ifNoneMatch;
     if (options.range !== undefined) request.Range = options.range;
     if (options.ifRange !== undefined) request['If-Range'] = options.ifRange;
+    const {range, ifRange, ifMatch, ifNoneMatch} = options;
     const reply = await send('GET', this.path, undefined, request);
     const {status, headers, body: bytes} = reply;
     if (!(bytes instanceof Uint8Array)) return invalid;
@@ -96,18 +119,23 @@ export class MediaRoute {
     if (headers.get('Accept-Ranges') !== 'bytes') return invalid;
     const contentRange = headers.get('Content-Range');
     if (status === 416) {
-      return !bytes.length && contentRange && /^bytes [*]\/\d+$/.test(contentRange)
+      const length = /^bytes [*]\/(\d{1,20})$/.exec(contentRange ?? '');
+      return !bytes.length && range !== undefined && contentRange && length &&
+        BigInt(length[1]) < limit && !interval(range, BigInt(length[1])) && ifNoneMatch !== '*'
         ? {ok: true, value: {status, contentRange}} : invalid;
     }
     const etag = headers.get('ETag');
-    if (!etag || !/^"[A-Za-z0-9_-]{43}"$/.test(etag)) return invalid;
-    if (status === 304) return bytes.length ? invalid : {ok: true, value: {status, etag}};
+    if (!etag || !/^"[A-Za-z0-9_-]{43}"$/.test(etag) ||
+        (ifMatch !== undefined && !matches(ifMatch, etag))) return invalid;
+    if (matches(ifNoneMatch, etag, true) !== (status === 304)) return invalid;
+    if (status === 304) return bytes.length || contentRange !== null ? invalid : {ok: true, value: {status, etag}};
     const contentType = headers.get('Content-Type');
     if (contentType !== binary || headers.get('Content-Length') !== String(bytes.length)) return invalid;
-    if (status === 200) return {ok: true, value: {status, bytes, etag, contentType}};
-    if (!contentRange) return invalid;
+    const partial = range !== undefined && (ifRange === undefined || ifRange === etag);
+    if (status === 200) return partial || contentRange !== null ? invalid : {ok: true, value: {status, bytes, etag, contentType}};
+    if (!partial || !contentRange) return invalid;
     const span = /^bytes (\d{1,20})-(\d{1,20})\/(\d{1,20})$/.exec(contentRange);
-    if (!span || !bytes.length || BigInt(span[2]) >= BigInt(span[3]) ||
+    if (!span || !bytes.length || BigInt(span[3]) >= limit || interval(range, BigInt(span[3])) !== contentRange ||
         BigInt(span[2]) - BigInt(span[1]) + 1n !== BigInt(bytes.length)) return invalid;
     return {ok: true, value: {status, bytes, etag, contentType, contentRange}};
   }

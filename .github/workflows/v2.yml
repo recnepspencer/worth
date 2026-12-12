@@ -98,8 +98,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install TypeScript for the HTTP client round trip
-        run: npm install -g typescript@7.0.2
+      - name: Install TypeScript and mypy for the HTTP client round trip
+        run: |
+          npm install -g typescript@7.0.2
+          python3 -B -m pip install mypy==2.4.1
       - name: Tier-1 suites
         # The DST court runs once, optimized, in the release courts job.
         run: cargo nextest run --workspace --exclude dst-court

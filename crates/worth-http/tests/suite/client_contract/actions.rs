@@ -1,17 +1,6 @@
 use super::*;
-use serde::{Deserialize, Serialize};
-
-#[derive(Deserialize)]
-struct Flag {
-    enabled: bool,
-    revision: u32,
-}
-
-#[derive(Serialize)]
-struct Receipt {
-    applied: bool,
-    revision: u32,
-}
+json_record! { struct Flag { enabled: bool, revision: u32 } }
+json_record! { struct Receipt { applied: bool, revision: u32 } }
 
 struct SetFlag;
 impl ActionCodec<Update> for SetFlag {
@@ -19,19 +8,6 @@ impl ActionCodec<Update> for SetFlag {
     type Output = Receipt;
     const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
 }
-impl DescribableActionCodec<Update> for SetFlag {
-    fn input() -> JsonRecord<Flag> {
-        JsonRecord::<Flag>::default()
-            .boolean("enabled", |flag| &flag.enabled)
-            .u32("revision", |flag| &flag.revision)
-    }
-    fn output() -> JsonRecord<Receipt> {
-        JsonRecord::<Receipt>::default()
-            .boolean("applied", |receipt| &receipt.applied)
-            .u32("revision", |receipt| &receipt.revision)
-    }
-}
-
 fn flags(routes: &mut WorthHttpRouter<Bank>, world: &World) -> Test {
     let account = world.account;
     routes.conditional_action::<Update, SetFlag, Flags, Page>(
@@ -54,27 +30,12 @@ pub(super) fn bank(world: &World) -> Test<WorthHttpRouter<Bank>> {
     Ok(routes)
 }
 
-#[derive(Deserialize, Serialize)]
-struct Wide {
-    signed: i64,
-    unsigned: u64,
-}
+json_record! { struct Wide { signed: i64, unsigned: u64 } }
 impl ActionCodec<Update> for Wide {
     type Input = Self;
     type Output = Self;
     const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
 }
-impl DescribableActionCodec<Update> for Wide {
-    fn input() -> JsonRecord<Self> {
-        JsonRecord::<Self>::default()
-            .i64("signed", |value| &value.signed)
-            .u64("unsigned", |value| &value.unsigned)
-    }
-    fn output() -> JsonRecord<Self> {
-        Self::input()
-    }
-}
-
 pub(super) fn wide(routes: &mut WorthHttpRouter<Bank>, world: &World) -> Test {
     let account = world.account;
     routes.action::<Update, Wide>("/wide", move |draft, value| {
@@ -143,50 +104,22 @@ fn post_and_get_share_a_path_without_order_or_failed_mount_drift() -> Test {
 }
 
 #[test]
-fn undeclared_input_and_mismatched_output_cannot_commit() -> Test {
-    struct WrongKey;
-    impl ActionCodec<Update> for WrongKey {
-        type Input = Flag;
-        type Output = Receipt;
-        const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
-    }
-    impl DescribableActionCodec<Update> for WrongKey {
-        fn input() -> JsonRecord<Flag> {
-            SetFlag::input()
-        }
-        fn output() -> JsonRecord<Receipt> {
-            JsonRecord::<Receipt>::default()
-                .boolean("wrong", |receipt| &receipt.applied)
-                .u32("revision", |receipt| &receipt.revision)
-        }
-    }
+fn undeclared_input_cannot_commit() -> Test {
     let world = open()?;
-    let account = world.account;
-    let mut routes = bank(&world)?;
-    routes.action::<Update, WrongKey>("/wrong-key", move |draft, flag| {
-        draft.set(account, Account::CLASS, Some(flag.enabled))?;
-        Ok(Receipt {
-            applied: flag.enabled,
-            revision: flag.revision,
-        })
-    })?;
+    let routes = bank(&world)?;
     let server = WorthHttpServer::new(world.home, routes, Auth, HttpLimits::default())?;
     let mut reactor = server.reactor()?;
     let id = reactor.connect(None)?;
     let read = request("GET", "/flags", "", "");
     let before = step(&mut reactor, id, &read)?;
     assert!(before.starts_with(b"HTTP/1.1 200 "));
-    for (path, input, expected) in [
-        (
-            "/flags",
-            r#"{"enabled":true,"revision":1,"extra":0}"#,
-            "400",
-        ),
-        ("/wrong-key", r#"{"enabled":true,"revision":1}"#, "500"),
+    for input in [
+        r#"{"enabled":true,"revision":1,"extra":0}"#,
+        r#"{"enabled":true}"#,
     ] {
         let writer = reactor.connect(None)?;
-        let reply = step(&mut reactor, writer, &request("POST", path, "", input))?;
-        assert!(reply.starts_with(format!("HTTP/1.1 {expected} ").as_bytes()));
+        let reply = step(&mut reactor, writer, &request("POST", "/flags", "", input))?;
+        assert!(reply.starts_with(b"HTTP/1.1 400 "));
         assert_eq!(step(&mut reactor, id, &read)?, before);
     }
     Ok(())
@@ -194,22 +127,11 @@ fn undeclared_input_and_mismatched_output_cannot_commit() -> Test {
 
 #[test]
 fn unsigned_output_alone_blocks_typescript_but_not_python() -> Test {
-    #[derive(Serialize)]
-    struct Sequence {
-        next: u64,
-    }
+    json_record! { struct Sequence { next: u64 } }
     impl ActionCodec<Update> for Sequence {
         type Input = Flag;
         type Output = Self;
         const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
-    }
-    impl DescribableActionCodec<Update> for Sequence {
-        fn input() -> JsonRecord<Flag> {
-            SetFlag::input()
-        }
-        fn output() -> JsonRecord<Self> {
-            JsonRecord::<Self>::default().u64("next", |value| &value.next)
-        }
     }
     let mut routes = WorthHttpRouter::<Bank>::new();
     routes.action::<Update, Sequence>("/advance", |_, _| Ok(Sequence { next: u64::MAX }))?;
@@ -227,9 +149,6 @@ fn unsigned_output_alone_blocks_typescript_but_not_python() -> Test {
     ));
     assert_eq!(fs::read_dir(&dir.0)?.count(), 0);
     contract.plan(ClientTarget::Python)?;
-    assert!(routes
-        .mount_dev_client_feed(ClientTarget::TypeScript)
-        .is_err());
     routes.query::<Owners, Page>("/after-refusal")?;
     Ok(())
 }
@@ -299,6 +218,97 @@ fn changing_one_action_preserves_all_other_module_mtimes() -> Test {
             assert_eq!(dir.0.join(path).metadata()?.modified()?, old);
         }
         edited.verify_dir(&dir.0)?;
+    }
+    Ok(())
+}
+
+json_record! { struct Detail {
+    #[serde(rename = "mro")] title: String,
+    #[serde(default)] count: u32,
+    note: Option<String>,
+} }
+json_record! { struct Edit { enabled: bool, revision: u32, detail: Detail } }
+impl ActionCodec<Update> for Edit {
+    type Input = Self;
+    type Output = Self;
+    const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
+}
+
+pub(super) fn edit(routes: &mut WorthHttpRouter<Bank>) -> Test {
+    routes.action::<Update, Edit>("/edit", |_, v| {
+        Ok(Edit {
+            enabled: v.enabled,
+            revision: v.revision,
+            detail: Detail {
+                title: v.detail.title.clone(),
+                count: v.detail.count,
+                note: v.detail.note.clone(),
+            },
+        })
+    })?;
+    Ok(())
+}
+
+#[test]
+fn changed_rust_record_and_mount_capability_reach_every_target() -> Test {
+    let world = open()?;
+    let mut original = WorthHttpRouter::<Bank>::new();
+    extra(&mut original, "/flags")?;
+    let mut conditional = WorthHttpRouter::new();
+    flags(&mut conditional, &world)?;
+    let mut before = WorthHttpRouter::<Bank>::new();
+    extra(&mut before, "/edit")?;
+    let mut after = WorthHttpRouter::<Bank>::new();
+    edit(&mut after)?;
+    for (a, b, slug) in [
+        (&original, &conditional, "flags"),
+        (&before, &after, "edit"),
+    ] {
+        let a = a.client_contract()?;
+        let b = b.client_contract()?;
+        assert_ne!(a.contract_digest(), b.contract_digest());
+        for (target, ext) in [
+            (ClientTarget::Python, "py"),
+            (ClientTarget::TypeScript, "ts"),
+        ] {
+            let name = format!("routes/post_{slug}.{ext}");
+            assert_ne!(
+                a.plan(target)?.files().get(&name),
+                b.plan(target)?.files().get(&name)
+            );
+        }
+    }
+    let api = after.client_contract()?.plan(ClientTarget::OpenApi)?;
+    let doc: Value = serde_json::from_str(api.files().get("openapi.json").ok_or("spec")?)?;
+    let post = doc.pointer("/paths/~1edit/post").ok_or("edit")?;
+    assert_eq!(post.pointer("/parameters/1"), None);
+    let input = post
+        .pointer("/requestBody/content/application~1json/schema")
+        .ok_or("input")?;
+    assert_eq!(
+        input.pointer("/required"),
+        Some(&json!(["enabled", "revision", "detail"]))
+    );
+    assert_eq!(
+        input.pointer("/properties/detail/required"),
+        Some(&json!(["mro"]))
+    );
+    assert_eq!(post.pointer("/responses/200/content/application~1json/schema/oneOf/0/properties/result/properties/detail/required"),Some(&json!(["mro","count","note"])));
+    let server = WorthHttpServer::new(world.home, after, Auth, HttpLimits::default())?;
+    let mut reactor = server.reactor()?;
+    let body = r#"{"enabled":true,"revision":1,"detail":{"mro":"a"}}"#;
+    for (headers, data, expected) in [
+        ("", body, 200),
+        ("If-Match: \"x\"\r\n", body, 412),
+        ("", r#"{"enabled":true,"revision":1}"#, 400),
+    ] {
+        let id = reactor.connect(None)?;
+        let reply = step(&mut reactor, id, &request("POST", "/edit", headers, data))?;
+        assert!(
+            reply.starts_with(format!("HTTP/1.1 {expected} ").as_bytes()),
+            "{}",
+            String::from_utf8_lossy(&reply)
+        );
     }
     Ok(())
 }

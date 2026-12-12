@@ -23,6 +23,9 @@ export type ActionAdapter = (method: 'POST', path: string, body: string,
 
 export interface ActionOptions {
   idempotencyKey?: string;
+}
+
+export interface ConditionalOptions extends ActionOptions {
   ifMatch?: string;
 }
 
@@ -30,6 +33,10 @@ export type ActionResult<T> =
   | {ok: true; outcome: 'Executed'; value: T}
   | {ok: true; outcome: 'Replayed'; committed: true; route: string}
   | Failure;
+
+export function strongTag(tag: unknown): tag is string {
+  return typeof tag === 'string' && /^"[!#-~]+"$/.test(tag);
+}
 
 export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -41,10 +48,13 @@ export function integer(value: unknown, unsigned: boolean): value is number {
 }
 
 export async function post<T>(request: ActionAdapter, path: string, input: object,
-    output: (value: unknown) => value is T, options: ActionOptions): Promise<ActionResult<T>> {
+    output: (value: unknown) => value is T, options: ConditionalOptions, conditional: boolean): Promise<ActionResult<T>> {
   const headers: Record<string, string> = {'Content-Type': 'application/json'};
   if (options.idempotencyKey !== undefined) headers['Idempotency-Key'] = options.idempotencyKey;
-  if (options.ifMatch !== undefined) headers['If-Match'] = options.ifMatch;
+  if (options.ifMatch !== undefined) {
+    if (!conditional || !strongTag(options.ifMatch)) return {ok: false, error: 'decode'};
+    headers['If-Match'] = options.ifMatch;
+  }
   const {status, body} = await request('POST', path, JSON.stringify(input), headers);
   let value: unknown;
   try { value = JSON.parse(body); }
@@ -76,7 +86,7 @@ export async function get<T>(request: RequestAdapter, path: string,
   try { value = JSON.parse(body); }
   catch { return {ok: false, error: 'decode'}; }
   if (status === 200) {
-    if (typeof etag === 'string' && Array.isArray(value) && value.every(row))
+    if (strongTag(etag) && Array.isArray(value) && value.every(row))
       return {ok: true, value, etag};
   } else if (problem(value, status)) {
     return {ok: false, error: 'problem', problem: value};

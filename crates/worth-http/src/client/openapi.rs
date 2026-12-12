@@ -1,4 +1,4 @@
-use super::{ClientContract, Media, Scalar};
+use super::{ClientContract, FieldKind, JsonField, Media, Scalar};
 use serde_json::{json, Map, Value};
 
 fn schema(kind: Scalar) -> Value {
@@ -23,16 +23,35 @@ fn object(properties: Value) -> Value {
     json!({"type":"object","additionalProperties":false,"properties":properties,"required":required})
 }
 
-fn properties(fields: &[(&str, Scalar)], nullable: bool) -> Value {
+fn page_fields(fields: &[(&str, Scalar)]) -> Value {
     let mut properties = Map::new();
     for &(name, kind) in fields {
         let mut field = schema(kind);
-        if nullable && let Some(ty) = field.get_mut("type") {
+        if let Some(ty) = field.get_mut("type") {
             *ty = json!([ty.take(), "null"]);
         }
         properties.insert(name.to_owned(), field);
     }
     Value::Object(properties)
+}
+
+fn action_record(fields: &[JsonField], input: bool) -> Value {
+    let mut properties = Map::new();
+    let mut required = Vec::new();
+    for field in fields {
+        let mut ty = match &field.kind {
+            FieldKind::Scalar(kind) => schema(*kind),
+            FieldKind::Record(children) => action_record(children, input),
+        };
+        if field.nullable {
+            ty = json!({"anyOf":[ty,{"type":"null"}]});
+        }
+        if !input || !field.optional() {
+            required.push(field.name);
+        }
+        properties.insert(field.name.to_owned(), ty);
+    }
+    json!({"type":"object","additionalProperties":false,"properties":properties,"required":required})
 }
 
 fn subscription(path: &str, item: &Value, change: Value) -> Value {
@@ -121,7 +140,7 @@ pub(super) fn document(contract: &ClientContract<'_>) -> String {
     let mut live = Map::new();
     let refusal = json!({"description":"Request refused","content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}});
     for route in &contract.routes {
-        let fields = properties(&route.projection.fields, true);
+        let fields = page_fields(&route.projection.fields);
         let row = object(json!({"id":{"type":"string"},"fields":object(fields.clone())}));
         live.insert(route.live.clone(), page(route.path, &row, &fields));
         paths.insert(route.path.to_owned(),json!({"get":{"operationId":route.slug,"responses":{
@@ -138,15 +157,19 @@ pub(super) fn document(contract: &ClientContract<'_>) -> String {
     }
     for route in &contract.actions {
         let executed = object(
-            json!({"outcome":{"const":"Executed"},"result":object(properties(&route.shape.output,false))}),
+            json!({"outcome":{"const":"Executed"},"result":action_record(&route.shape.output,false)}),
         );
         let replayed = object(
             json!({"outcome":{"const":"Replayed"},"committed":{"const":true},"route":{"const":route.path}}),
         );
-        let operation = json!({"operationId":route.slug,"parameters":[
-            {"name":"Idempotency-Key","in":"header","schema":{"type":"string","minLength":1,"maxLength":256}},
-            {"name":"If-Match","in":"header","schema":{"type":"string"}}],
-            "requestBody":{"required":true,"content":{"application/json":{"schema":object(properties(&route.shape.input,false))}}},
+        let mut parameters = vec![
+            json!({"name":"Idempotency-Key","in":"header","schema":{"type":"string","minLength":1,"maxLength":256}}),
+        ];
+        if route.shape.conditional {
+            parameters.push(json!({"name":"If-Match","in":"header","schema":{"type":"string","pattern":"^\"[!#-~]+\"$"}}));
+        }
+        let operation = json!({"operationId":route.slug,"parameters":parameters,
+            "requestBody":{"required":true,"content":{"application/json":{"schema":action_record(&route.shape.input,true)}}},
             "responses":{"200":{"description":"Action outcome","content":{"application/json":{"schema":{"oneOf":[executed,replayed]}}}},
                 "409":refusal,"412":refusal,"default":refusal}});
         if let Value::Object(item) = paths.entry(route.path).or_insert_with(|| json!({})) {

@@ -905,7 +905,10 @@ if check_only {
 ```
 
 Run sync on startup or rebuild and use the check-only branch in CI. Give
-each target its own output directory and a single writer. The generated
+each target its own output directory. Mount literal ASCII paths with a
+single leading slash. Use URI path characters such as letters, digits,
+slashes and hyphens. Escapes, dot segments, quotes and the reserved
+`/ws` endpoint are refused before registration. The generated
 `get_owners` takes a request adapter that supplies the service URL and
 credentials and returns status, body text and ETag. In TypeScript it
 returns a promise. In Python 3.10+ the adapter returns `Response` and
@@ -916,13 +919,40 @@ Handle a server `Problem` separately from a local `decode` failure.
 Generated TypeScript uses extensionless imports for CommonJS or bundlers.
 NodeNext in ESM mode requires explicit file extensions.
 
-For an action, describe the serde records beside the codec that uses them.
-For example, suppose `Flag` deserializes an `enabled: bool` field and
-`Receipt` serializes an `applied: bool` field. Mount the action before
-calling `client_contract()`:
+In Python 3.10+, the result tag tells the type checker which payload exists.
+Mypy accepts `if res.ok`. With Pyright use the explicit comparison below.
+
+```python
+from client import get_owners
+
+res = get_owners(request)
+if res.ok is True:
+    for row in res.page:
+        show_owner(row.id, row.fields.owner)
+elif res.kind == "problem":
+    show_problem(res.problem)
+else:
+    show_decode_failure()
+```
+
+For a typed action use `json_record!` to declare the Rust records once.
+Enable the `derive` feature of `serde` in the service. The macro generates
+both serde directions and the client fields. Mount the action on the same
+router before planning.
 
 ```rust
-use worth_http::{ActionCodec, DescribableActionCodec, JsonAction, JsonRecord};
+use worth_http::{json_record, ActionCodec, JsonAction};
+
+json_record! { struct Details {
+    #[serde(rename = "label")] title: String,
+    note: Option<String>,
+} }
+json_record! { struct Flag {
+    enabled: bool,
+    details: Details,
+    #[serde(default)] revision: u32,
+} }
+json_record! { struct Receipt { applied: bool } }
 
 struct SetFlag;
 impl ActionCodec<Update> for SetFlag {
@@ -930,30 +960,25 @@ impl ActionCodec<Update> for SetFlag {
     type Output = Receipt;
     const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
 }
-impl DescribableActionCodec<Update> for SetFlag {
-    fn input() -> JsonRecord<Flag> {
-        JsonRecord::<Flag>::default().boolean("enabled", |flag| &flag.enabled)
-    }
-    fn output() -> JsonRecord<Receipt> {
-        JsonRecord::<Receipt>::default().boolean("applied", |receipt| &receipt.applied)
-    }
-}
 routes.action::<Update, SetFlag>("/flags", set_flag)?;
 ```
 
-Use the exact wire keys, including serde renames. The selectors check
-Rust field types without reflection. The supported shape is a flat record
-of required `boolean`, `text` (`String`), `i32`, `u32`, `i64` or `u64`
-fields. The router checks incoming JSON before decoding and the serialized
-result before commit. Each `routes/post_flags` module owns both types and
-their validators, so changing this shape leaves other route modules alone.
+Fields can be `bool`, `String`, `i32`, `u32`, `i64`, `u64` or nested
+records. Inputs may omit `Option` and defaulted fields. Only `Option`
+accepts null. Outputs contain every field, including nulls. Other serde
+transforms and unsupported types fail compilation. The router rejects
+unexpected fields before execution and checks results before commit.
+Python gives each nested record a constructor named after its enclosing
+type and zero-based field position. Optional arguments are keyword-only.
+Reserved or non-identifier field names use `_key_` plus UTF-8 hex.
 
 An `ActionAdapter` receives method, path, JSON body text and headers. Add
 authentication and forward the supplied headers unchanged. Call
-`await post_flags(send, {enabled: true}, {idempotencyKey: 'edit-1'})` in
-TypeScript or `post_flags(send, post_flags_input(True), idempotency_key="edit-1")`
+`await post_flags(send, {enabled: true, details: {label: "A"}}, {idempotencyKey: "edit-1"})` in
+TypeScript or `post_flags(send, post_flags_input(True, nested_post_flags_input_1("A")), idempotency_key="edit-1")`
 in Python. For `conditional_action`, pass the quoted ETag as `ifMatch` or
-`if_match`. Unconditional actions reject that header. An `Executed` result
+`if_match`. The generated clients refuse weak and malformed tags locally.
+Only conditional mounts expose that option and the OpenAPI header. An `Executed` result
 has a typed value; `Replayed` confirms the route and commit without returning
 the value again. Handle `problem` (including a 409 key conflict or 412 stale
 ETag) separately from `decode` (invalid input or malformed response).
@@ -969,13 +994,20 @@ Names that collide after normalization also fail. These checks run before
 any output is written.
 
 Commit `.worth-client-manifest.json` alongside generated files. It records
-a domain-separated SHA-256 digest from `worth_query_host::Derivation` for each file.
-Verification compares actual bytes and reports missing, changed and retired paths.
-Sync preserves unchanged mtimes, replaces each changed file by a sibling
-rename, removes only retired manifest entries and publishes the manifest
-last. Each replacement is atomic. An I/O failure can leave a mix of old
-and new files, so rerun sync after resolving the failure. Keep handwritten
-files at distinct paths. Symlinks and parent traversal are refused.
+the contract digest and each file's domain-separated SHA-256 digest.
+`verify_dir` reports drift without writing. Sync preflights the full tree.
+If you edited a tracked file, sync names it and refuses the entire change,
+including retirement. Save your work elsewhere and restore the generated
+bytes or remove that file before retrying. Keep handwritten files at
+distinct paths. Symlinks and parent traversal are refused.
+
+Sync preserves unchanged mtimes, replaces changed files by sibling rename,
+removes only retired entries and publishes the manifest last. Each rename
+is atomic. A failed I/O operation can leave a partially applied bundle.
+Restore the last clean bundle before retrying. The watcher and startup
+sync share a `.worth-client-sync` directory lock. Startup fails if busy,
+and the watcher waits up to 30 seconds per attempt. After an abrupt process
+exit, remove an abandoned lock only after checking that all writers stopped.
 On macOS, canonicalize `/tmp` before joining the output path because
 `sync_dir` rejects symlinked ancestors.
 
@@ -1011,41 +1043,41 @@ OpenAPI 3.1 lists JSON text commands and replies by route under
 `x-worth-live.subscriptions`.
 
 Use an authenticated WebSocket to `/ws` with one subscription per socket.
-Your adapter owns the connection. Send the generated command as text and
-pass each raw message to the decoder, including its outer frame tag.
+Your adapter owns the connection. Create a fresh subscription with `hold`.
+It decodes each JSON text message and updates its page and cursor before
+calling the observer. Close it when the socket closes.
 
 ```ts
 import {live_by_owner} from './generated';
 
+const totals = live_by_owner.hold(event => {
+  render(totals.page);
+  if (!event.ok) handleFailure(event);
+});
 socket.send(live_by_owner.subscribe());
-socket.onmessage = ({data}) => {
-  const result = live_by_owner.decode(data);
-  if (!result.ok) return handleFailure(result);
-  const frame = result.value;
-  if (frame === 'Revoked') return clearBeforeNotify();
-  if (typeof frame === 'string') return; // KeepAlive
-  if ('Reset' in frame) replaceAll(frame.Reset.page, frame.Reset.cursor);
-  if ('Delta' in frame) applyInOrder(frame.Delta.changes, frame.Delta.cursor);
-};
-socket.onclose = clearBeforeNotify;
+socket.onmessage = ({data}) => totals.receive(data);
+socket.onclose = () => { totals.close(); render(totals.page); };
 ```
 
 ```python
-from client import live_owners, Reset, Delta, Revoked
+from client import live_owners
 
+def changed(event):
+    render(owners.page)
+    if not event.ok:
+        handle_failure(event)
+
+owners = live_owners.hold(changed)
 socket.send(live_owners.subscribe())
-result = live_owners.decode(socket.recv())
-if result.error:
-    handle_failure(result)
-elif isinstance(result.value, Revoked):
-    clear_before_notify()
-elif isinstance(result.value, Reset):
-    replace_all(result.value.page, result.value.cursor)
-elif isinstance(result.value, Delta):
-    apply_in_order(result.value.changes, result.value.cursor)
+try:
+    for message in socket:
+        owners.receive(message)
+finally:
+    owners.close()
+    render(owners.page)
 ```
 
-Apply row `Enter` at its index, `Leave` by ID and `Update` only to fields in
+The subscription applies row `Enter` at its index, `Leave` by ID and `Update` only to fields in
 the patch. An omitted key (Python `Omitted.FIELD`) leaves the previous
 value intact. An explicit null clears it. Groups replace a bucket on
 `Upsert` and discard the key on `Remove`. Aggregate count, sum and non-null
@@ -1056,34 +1088,42 @@ on engines that cannot recover the original integer token.
 A quiet or pending poll sends nothing. To resume a retained page, pass its
 cursor to `subscribe(cursor)`. A matching cursor yields `UpToDate`.
 A `Reset` always replaces the complete page, including after lag. A slow
-connection may close with 1013. Clear held data and cursors before
-notifying observers on revocation or loss of the authenticated connection.
+connection may close with 1013. Revocation clears the held page and
+cursor before notification. A closed subscription ignores subsequent frames.
 Send the route's `unsubscribe` string to stop. A problem in `Answer` yields
 `problem` and a malformed message yields `decode`. Never apply a partial
 delta after a decode failure. Subscribe afresh for a reset.
 
 ### Serve a development contract feed
 
-Only in a trusted development server, after mounting the application, call
-`routes.mount_dev_client_feed(ClientTarget::Python)?;`. Repeat for other
-targets as needed. The first successful plan freezes the application routes;
-rebuild the router to publish changes. The feed uses normal authentication,
-reads only the planned bundle in memory and is absent by default (404).
+For local development, call `sync_dir` just before `WorthHttpServer::new`
+on each rebuild. Run this example twice to see the second startup preserve
+every module. It creates a bank service without opening a listening socket.
 
-For a mounted target (`python`, `typescript` or `openapi`), use:
+```sh
+cargo run -p worth-http --example sync_clients -- target/bank-clients
+```
 
-- `GET /_devtools/client-contract/<target>/manifest` for JSON with a hex
-  `contract_digest` and a `files` map from relative path to hex SHA-256 of
-  the exact UTF-8 bytes. Unlike the local sync manifest, these file hashes
-  are plain SHA-256 so a downloader can use `hashlib.sha256` directly.
-- `GET /_devtools/client-contract/<target>/file?path=routes%2Fpost_flags.py`
-  for one listed file. Unknown targets and files are refused.
+For a separate frontend, `worth-devtools` ships a Python 3.10+ standard
+library feed and watcher. Set `WORTH_CLIENT_TOKEN` to the same private
+development token in both terminals. Serve a directory containing the
+`python`, `typescript` or `openapi` outputs of startup sync. Run the watcher
+in the frontend checkout, pointing it at its own output directory.
 
-Compare each digest with local bytes, fetch only missing or changed files,
-and verify each download before replacement. Keep a separate list of paths
-owned by the downloader. Prune only retired entries from that list, never
-unlisted siblings, then publish the new list last. If a rebuild changes a
-file during transfer, restart from the manifest.
+```sh
+python3 -B crates/worth-devtools/client_contract.py serve target/bank-clients
+python3 -B crates/worth-devtools/client_contract.py watch typescript web/src/bank
+```
+
+The feed binds only to loopback on port 8765. Use a trusted tunnel for a
+remote machine and pass `--url` to the watcher if the origin changes.
+Use `--once` for a single sync. The production server has no feed.
+Authenticated GETs under `/_devtools/client-contract/<target>/` expose
+`manifest` and `file?path=routes%2Fget_accounts.py`. The watcher polls
+the manifest once per second, compares the digest and module hashes,
+fetches only changed or missing modules and checks every download before
+publishing. A concurrent rebuild or temporary connection loss retries
+on the next poll.
 
 ### Serve files and protected fields over HTTP
 
@@ -1124,16 +1164,20 @@ if (read.ok && read.value.status === 206) display(read.value.bytes, read.value.e
 
 ```python
 saved = media_drawing.upload(send, data)
-if saved.error is None:
+if saved.ok is True:
     read = media_drawing.download(send, if_none_match=previous_etag)
-    if read.value and read.value.status == 200:
-        display(read.value.data, read.etag)
+    if read.ok is True and read.value.status == 200:
+        display(read.value.data, read.value.etag)
 ```
 
 `upload` creates a ticket and finishes it with the supplied bytes. For
 resumable transfers use `create`, `append`, `inspect` and `finish` separately.
 Keep the returned token private. Offsets are decimal strings in TypeScript
-and integers in Python. Download options are `ifMatch`, `ifNoneMatch`,
+and integers in Python. An append acknowledges only durable bytes. A
+short tail can leave the offset unchanged. Resume from the returned offset
+and include any unacknowledged tail when finishing. The client rejects
+offsets outside the submitted span and ranges inconsistent with the request.
+Download options are `ifMatch`, `ifNoneMatch`,
 `ifRange` and `range` (Python `if_match`, `if_none_match`, `if_range`,
 `byte_range`). Check the returned status before consuming bytes. A 304
 or 416 carries no file data. A normalized refusal such as 404 or 412

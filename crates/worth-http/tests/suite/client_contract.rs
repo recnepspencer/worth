@@ -217,6 +217,10 @@ fn sync_changes_only_affected_modules_and_verify_observes_real_bytes() -> Test {
         assert!(drift.contains(cause), "{drift}");
     }
     assert_eq!(fs::read(&owner)?, damaged);
+    fs::write(
+        &owner,
+        edited.files().get("routes/get_owners.ts").ok_or("owner")?,
+    )?;
     let diff = last.sync_dir(root)?;
     assert_eq!(
         diff.removed,
@@ -233,20 +237,31 @@ fn manifest_cannot_escape_or_clobber_handwritten_paths() -> Test {
     let dir = Output::new("escape")?;
     let root = dir.0.join("client");
     fs::create_dir(&root)?;
-    fs::write(dir.0.join("keep.ts"), "mine")?;
     let bundle = router("/flags")?
         .client_contract()?
         .plan(ClientTarget::TypeScript)?;
-    let manifest = root.join(".worth-client-manifest.json");
-    fs::write(&manifest, json!({"../keep.ts":"0".repeat(64)}).to_string())?;
-    assert!(bundle.sync_dir(&root).is_err());
-    assert!(bundle.verify_dir(&root).is_err());
-    assert_eq!(fs::read_to_string(dir.0.join("keep.ts"))?, "mine");
-    fs::remove_file(&manifest)?;
     fs::write(root.join("runtime.ts"), "mine")?;
     assert!(bundle.sync_dir(&root).is_err());
     assert_eq!(fs::read_to_string(root.join("runtime.ts"))?, "mine");
-    assert_eq!(fs::read_dir(root)?.count(), 1);
+    assert_eq!(fs::read_dir(&root)?.count(), 1);
+
+    // A valid previous digest must not authorize a relative escape.
+    fs::remove_file(root.join("runtime.ts"))?;
+    bundle.sync_dir(&root)?;
+    let manifest = root.join(".worth-client-manifest.json");
+    let mut record: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    let files = record
+        .get_mut("files")
+        .and_then(Value::as_object_mut)
+        .ok_or("files")?;
+    let hash = files.get("runtime.ts").ok_or("runtime")?.clone();
+    files.insert("../keep.ts".into(), hash);
+    let original = fs::read(root.join("runtime.ts"))?;
+    fs::write(dir.0.join("keep.ts"), &original)?;
+    fs::write(&manifest, serde_json::to_vec(&record)?)?;
+    assert!(bundle.sync_dir(&root).is_err());
+    assert!(bundle.verify_dir(&root).is_err());
+    assert_eq!(fs::read(dir.0.join("keep.ts"))?, original);
     Ok(())
 }
 
@@ -275,5 +290,52 @@ fn symlinks_in_current_and_retired_paths_abort_the_entire_sync() -> Test {
     assert!(owner.is_symlink());
     assert!(root.join("routes/get_flags.py").is_file());
     assert!(bundle.verify_dir(&root).is_err());
+    Ok(())
+}
+
+#[test]
+fn changed_owned_bytes_abort_replacement_and_retirement_before_any_write() -> Test {
+    let dir = Output::new("handwritten")?;
+    let root = &dir.0;
+    let old = router("/all-flags")?
+        .client_contract()?
+        .plan(ClientTarget::Python)?;
+    old.sync_dir(root)?;
+    let name = "routes/get_all_flags.py";
+    let manifest = root.join(".worth-client-manifest.json");
+    let before = fs::read(&manifest)?;
+    fs::write(root.join(name), "handwritten")?;
+    fs::remove_file(root.join("__init__.py"))?;
+    for path in ["/all_flags", "/other"] {
+        let next = router(path)?
+            .client_contract()?
+            .plan(ClientTarget::Python)?;
+        let err = next.sync_dir(root).err().ok_or("clobbered file")?;
+        assert!(err.to_string().replace('\\', "/").contains(name), "{err}");
+        assert_eq!(fs::read(&manifest)?, before);
+        assert_eq!(fs::read(root.join(name))?, b"handwritten");
+        assert!(!root.join("__init__.py").exists());
+        assert!(!root.join("routes/get_other.py").exists());
+        assert!(root.join("routes/live_all_flags.py").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn only_literal_round_trippable_paths_mount() -> Test {
+    for path in [
+        "/sales\"report",
+        "/a b",
+        "/a/../b",
+        "/%2e/foo",
+        "//host",
+        "/a`b",
+        "/a\\b",
+        "/a<b",
+        "/ws",
+    ] {
+        assert!(router(path).is_err(), "{path}");
+    }
+    router("/sales-report/2026")?;
     Ok(())
 }

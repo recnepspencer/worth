@@ -9,7 +9,7 @@ use std::{
 // Let the language's HTTP library make the request. Feed its actual bytes
 // through the public plaintext reactor and return the actual HTTP reply.
 pub(super) fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>, world: World) -> Test {
-    let server = WorthHttpServer::new(world.home, routes, Auth, HttpLimits::default())?;
+    let server = WorthHttpServer::new(world.home.clone(), routes, Auth, HttpLimits::default())?;
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     let addr = listener.local_addr()?;
     let mut reactor = server.reactor()?;
@@ -26,6 +26,7 @@ pub(super) fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>, worl
             })
         });
         let mut count = 0;
+        let mut delivered = false;
         let mut live: Vec<(ConnectionId, TcpStream)> = Vec::new();
         loop {
             let (mut stream, _) = listener.accept()?;
@@ -62,13 +63,23 @@ pub(super) fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>, worl
                 live.push((id, stream));
             } else {
                 reactor.disconnect(id);
+                // The next HTTP request after the write is the consumer's
+                // barrier: it has received the deltas and is listening again.
+                if delivered {
+                    world.home.governance().deactivate_principal(world.clerk)?;
+                }
                 for (peer, socket) in &mut live {
                     let update = step(&mut reactor, *peer, &[])?;
                     if !update.is_empty() {
                         socket.write_all(&update)?;
-                        socket.shutdown(std::net::Shutdown::Write)?;
+                        if delivered {
+                            socket.shutdown(std::net::Shutdown::Write)?;
+                        }
                     }
                 }
+            }
+            if !upgraded && !live.is_empty() {
+                delivered = true;
             }
             count += 1;
         }
@@ -97,6 +108,24 @@ fn python_reads_pages_writes_and_preserves_full_width_integers() -> Test {
         .client_contract()?
         .plan(ClientTarget::Python)?
         .sync_dir(dir.0.join("client"))?;
+    wire_keys::generate(&dir, ClientTarget::Python)?;
+    fs::write(dir.0.join("usage.py"), include_str!("usage.py"))?;
+    assert!(python()
+        .current_dir(&dir.0)
+        .args([
+            "-B",
+            "-m",
+            "mypy",
+            "--strict",
+            "--explicit-package-bases",
+            "--python-version",
+            "3.10",
+            "usage.py",
+            "client",
+            "awkward"
+        ])
+        .status()?
+        .success());
     let mut python = python();
     python
         .current_dir(&dir.0)
@@ -114,6 +143,7 @@ fn strict_typescript_reads_selected_fields_and_checks_write_outcomes() -> Test {
         .client_contract()?
         .plan(ClientTarget::TypeScript)?
         .sync_dir(dir.0.join("client"))?;
+    wire_keys::generate(&dir, ClientTarget::TypeScript)?;
     fs::write(dir.0.join("consumer.ts"), include_str!("consumer.ts"))?;
     fs::write(
         dir.0.join("tsconfig.json"),

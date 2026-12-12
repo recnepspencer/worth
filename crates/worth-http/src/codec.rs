@@ -1,7 +1,7 @@
 mod action;
 use crate::{wire::id, Error};
-pub(crate) use action::ActionShape;
-pub use action::{DescribableActionCodec, JsonAction, JsonRecord};
+pub(crate) use action::{ActionShape, FieldKind};
+pub use action::{JsonAction, JsonField, JsonRecord, JsonValue};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value as Json};
 use std::collections::BTreeMap;
@@ -73,6 +73,10 @@ pub(crate) enum Scalar {
 }
 
 impl Scalar {
+    pub(crate) fn wide(self) -> bool {
+        matches!(self, Self::Signed | Self::Unsigned | Self::Timestamp)
+    }
+
     fn of(kind: ValueKind) -> Option<Self> {
         use ValueKind as K;
         Some(match kind {

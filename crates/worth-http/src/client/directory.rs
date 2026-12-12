@@ -9,7 +9,21 @@ use std::{
 use worth_query_host::{Derivation, Domain};
 
 const MANIFEST: &str = ".worth-client-manifest.json";
-type Manifest = BTreeMap<String, String>;
+type Files = BTreeMap<String, String>;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    contract_digest: String,
+    files: Files,
+}
+
+struct Writer(std::path::PathBuf);
+impl Drop for Writer {
+    fn drop(&mut self) {
+        drop(fs::remove_dir(&self.0));
+    }
+}
 
 #[derive(Debug, Eq, PartialEq)]
 // v2-guard: plain-data
@@ -93,7 +107,28 @@ fn file_digest(data: &[u8]) -> String {
     super::digest_hex(&digest)
 }
 
-fn ownership(dir: &Path) -> io::Result<(Option<Vec<u8>>, Manifest)> {
+fn inspect_file(
+    root: &Path,
+    name: &str,
+    previous: Option<&String>,
+    writing: bool,
+) -> io::Result<Option<Vec<u8>>> {
+    let actual = read(root, name)?;
+    if writing && let Some(current) = &actual {
+        let Some(previous) = previous else {
+            return Err(invalid(
+                &root.join(name),
+                "untracked file would be overwritten",
+            ));
+        };
+        if file_digest(current) != *previous {
+            return Err(invalid(&root.join(name), "modified generated file"));
+        }
+    }
+    Ok(actual)
+}
+
+fn ownership(dir: &Path) -> io::Result<(Option<Vec<u8>>, Files)> {
     let root = dir.components().collect::<std::path::PathBuf>();
     let root = root.as_path();
     if root.as_os_str().is_empty() || root.components().any(|c| c == Component::ParentDir) {
@@ -106,10 +141,13 @@ fn ownership(dir: &Path) -> io::Result<(Option<Vec<u8>>, Manifest)> {
         check(ancestor, true)?;
     }
     let prior = read(root, MANIFEST)?;
-    let owned: Manifest = match &prior {
-        Some(bytes) => serde_json::from_slice(bytes)
-            .map_err(|_| invalid(&root.join(MANIFEST), "invalid manifest"))?,
-        None => Manifest::new(),
+    let owned = match &prior {
+        Some(bytes) => {
+            serde_json::from_slice::<Manifest>(bytes)
+                .map_err(|_| invalid(&root.join(MANIFEST), "invalid manifest"))?
+                .files
+        }
+        None => Files::new(),
     };
     for (name, hash) in &owned {
         if !generated(name) || hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -120,7 +158,7 @@ fn ownership(dir: &Path) -> io::Result<(Option<Vec<u8>>, Manifest)> {
 }
 
 impl ClientBundle {
-    fn inspect(&self, root: &Path) -> io::Result<Inspection> {
+    fn inspect(&self, root: &Path, writing: bool) -> io::Result<Inspection> {
         let (prior, mut owned) = ownership(root)?;
         let mut report = SyncReport {
             written: vec![],
@@ -129,7 +167,7 @@ impl ClientBundle {
             contract_digest: self.digest,
         };
         let mut drift = Vec::new();
-        let mut manifest = Manifest::new();
+        let mut manifest = Files::new();
         for (name, content) in &self.files {
             let tracked = owned.remove(name);
             let bytes = content.as_bytes();
@@ -138,16 +176,10 @@ impl ClientBundle {
                 drift.push(format!("manifest entry {name}"));
             }
             manifest.insert(name.clone(), digest);
-            let actual = read(root, name)?;
+            let actual = inspect_file(root, name, tracked.as_ref(), writing)?;
             if actual.as_deref() == Some(bytes) {
                 report.unchanged.push(name.clone());
                 continue;
-            }
-            if actual.is_some() && tracked.is_none() {
-                return Err(invalid(
-                    &root.join(name),
-                    "untracked file would be overwritten",
-                ));
             }
             let reason = if actual.is_some() {
                 "changed"
@@ -157,13 +189,16 @@ impl ClientBundle {
             drift.push(format!("{reason} {name}"));
             report.written.push(name.clone());
         }
-        for name in owned.into_keys() {
+        for (name, previous) in owned {
             drift.push(format!("extra {name}"));
-            if read(root, &name)?.is_some() {
+            if inspect_file(root, &name, Some(&previous), writing)?.is_some() {
                 report.removed.push(name);
             }
         }
-        let bytes = serde_json::to_vec_pretty(&manifest)?;
+        let bytes = serde_json::to_vec_pretty(&Manifest {
+            contract_digest: super::digest_hex(&self.digest),
+            files: manifest,
+        })?;
         let manifest = (prior.as_ref() != Some(&bytes)).then(|| {
             drift.push(format!(
                 "{} {MANIFEST}",
@@ -184,7 +219,7 @@ impl ClientBundle {
 
     /// Check actual bytes and manifest membership without modifying the directory.
     pub fn verify_dir(&self, dir: impl AsRef<Path>) -> io::Result<()> {
-        let inspection = self.inspect(dir.as_ref())?;
+        let inspection = self.inspect(dir.as_ref(), false)?;
         if inspection.drift.is_empty() {
             Ok(())
         } else {
@@ -195,10 +230,23 @@ impl ClientBundle {
     /// Single writer. Preflight all destinations, replace each changed file
     /// atomically and publish the manifest last. Reports exclude the manifest.
     pub fn sync_dir(&self, dir: impl AsRef<Path>) -> io::Result<SyncReport> {
-        let root = dir.as_ref();
+        self.sync(dir.as_ref())
+    }
+
+    fn sync(&self, root: &Path) -> io::Result<SyncReport> {
+        let initial = self.inspect(root, true)?;
+        if initial.drift.is_empty() {
+            return Ok(initial.report);
+        }
+        // The devtools watcher takes this same directory lease. Check again
+        // under the lease in case another writer finished after preflight.
+        fs::create_dir_all(root)?;
+        let lock = root.join(".worth-client-sync");
+        fs::create_dir(&lock).map_err(|e| invalid(&lock, &e.to_string()))?;
+        let _writer = Writer(lock);
         let Inspection {
             report, manifest, ..
-        } = self.inspect(root)?;
+        } = self.inspect(root, true)?;
         for name in &report.written {
             let body = self
                 .files

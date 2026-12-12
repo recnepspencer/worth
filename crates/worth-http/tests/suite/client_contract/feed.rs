@@ -1,61 +1,21 @@
 use super::*;
 
 #[test]
-fn feed_is_absent_by_default_and_never_serves_unlisted_paths() -> Test {
-    for enabled in [false, true] {
-        let world = open()?;
-        let mut routes = subscriptions::bank(&world, "/by-owner", "/file")?;
-        if enabled {
-            routes.mount_dev_client_feed(ClientTarget::Python)?;
-            routes.mount_dev_client_feed(ClientTarget::OpenApi)?;
-            assert!(routes.query::<Owners, Page>("/late").is_err());
-            assert!(routes.mount_dev_client_feed(ClientTarget::Python).is_err());
-        }
-        let server = WorthHttpServer::new(world.home, routes, Auth, HttpLimits::default())?;
-        let mut reactor = server.reactor()?;
-        let anonymous = reactor.connect(None)?;
-        let reply = step(
-            &mut reactor,
-            anonymous,
-            b"GET /_devtools/client-contract/python/manifest HTTP/1.1\r\nHost: bank\r\n\r\n",
-        )?;
-        assert!(reply.starts_with(b"HTTP/1.1 401 "));
-        reactor.disconnect(anonymous);
-        for (suffix, status) in [
-            ("python/manifest", 200),
-            ("openapi/file?path=openapi.json", 200),
-            ("python/file?path=routes%2Fpost_flags.py", 200),
-            ("python/file?path=routes%2Flive_by_owner.py", 200),
-            ("python/file?path=routes%2Fmedia_file.py", 200),
-            ("typescript/manifest", 404),
-            ("python/file?path=missing.py", 404),
-            ("python/file?path=../runtime.py", 400),
-            ("python/file?path=/runtime.py", 400),
-            ("python/file?path=%2Fruntime.py", 400),
-            ("python/file?path=routes\\post_flags.py", 400),
-            ("python/file?path=%2e%2e%2fruntime.py", 400),
-            ("python/file?path=.worth-client-manifest.json", 404),
-        ] {
-            let id = reactor.connect(None)?;
-            let path = format!("/_devtools/client-contract/{suffix}");
-            let reply = step(&mut reactor, id, &request("GET", &path, "", ""))?;
-            let expected = if enabled { status } else { 404 };
-            assert!(
-                reply.starts_with(format!("HTTP/1.1 {expected} ").as_bytes()),
-                "{path}: {}",
-                String::from_utf8_lossy(&reply)
-            );
-            reactor.disconnect(id);
-        }
+fn production_router_has_no_contract_feed() -> Test {
+    let world = open()?;
+    let routes = subscriptions::bank(&world, "/by-owner", "/file")?;
+    let server = WorthHttpServer::new(world.home, routes, Auth, HttpLimits::default())?;
+    let mut reactor = server.reactor()?;
+    for method in ["GET", "POST"] {
         let id = reactor.connect(None)?;
         let reply = step(
             &mut reactor,
             id,
             &request(
-                "POST",
+                method,
                 "/_devtools/client-contract/python/manifest",
                 "",
-                "{}",
+                if method == "GET" { "" } else { "{}" },
             ),
         )?;
         assert!(reply.starts_with(b"HTTP/1.1 404 "));
@@ -64,10 +24,10 @@ fn feed_is_absent_by_default_and_never_serves_unlisted_paths() -> Test {
 }
 
 #[test]
-fn python_syncs_only_changed_feed_bytes_and_prunes_retired_routes() -> Test {
+fn watcher_follows_real_manifests_and_downloads_only_edited_modules() -> Test {
     let dir = Output::new("feed")?;
+    let world = open()?;
     for revision in ["first", "edited"] {
-        let world = open()?;
         let mut routes = subscriptions::bank(&world, "/by-owner", "/file")?;
         if revision == "first" {
             actions::extra(&mut routes, "/set-flag")?;
@@ -75,23 +35,22 @@ fn python_syncs_only_changed_feed_bytes_and_prunes_retired_routes() -> Test {
         } else {
             actions::extra(&mut routes, "/set_flag")?;
         }
-        let contract = routes.client_contract()?;
-        let expected = contract.plan(ClientTarget::Python)?;
-        let digest = contract
-            .contract_digest()
-            .map(|byte| format!("{byte:02x}"))
-            .concat();
-        routes.mount_dev_client_feed(ClientTarget::Python)?;
-        let mut python = consumers::python();
-        python
+        let bundle = routes.client_contract()?.plan(ClientTarget::Python)?;
+        bundle.sync_dir(dir.0.join("server/python"))?;
+        assert!(consumers::python()
             .current_dir(&dir.0)
+            .env(
+                "PYTHONPATH",
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .parent()
+                    .ok_or("workspace")?
+                    .join("worth-devtools")
+            )
             .env("REVISION", revision)
-            .env("DIGEST", digest)
-            .args(["-B", "-c", include_str!("feed.py")]);
-        consumers::exercise(python, routes, world)?;
-        for (path, body) in expected.files() {
-            assert_eq!(fs::read(dir.0.join(path))?, body.as_bytes(), "{path}");
-        }
+            .args(["-B", "-c", include_str!("feed.py")])
+            .status()?
+            .success());
+        bundle.verify_dir(dir.0.join("output"))?;
     }
     Ok(())
 }

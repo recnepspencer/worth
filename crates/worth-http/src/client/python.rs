@@ -1,4 +1,4 @@
-use super::{quote, Group, Operation, Post, Scalar};
+use super::{quote, FieldKind, Group, JsonField, Operation, Post, Scalar};
 
 fn keyword(name: &str) -> bool {
     matches!(
@@ -50,7 +50,9 @@ pub(super) fn module_name(name: String) -> String {
 
 // Reserve the escape prefix as well, so a literal name cannot shadow an escaped name.
 fn attribute(name: &str) -> String {
-    if !keyword(name)
+    if !matches!(name, "bool" | "int" | "str" | "Omitted")
+        && !name.starts_with("nested_")
+        && !keyword(name)
         && name.starts_with(|c: char| c.is_ascii_alphabetic())
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
     {
@@ -83,7 +85,7 @@ pub(super) fn emit(route: &Operation<'_>, types: &mut String, exports: &mut Stri
         ..
     } = route;
     if types.is_empty() {
-        types.push_str("from dataclasses import dataclass\nfrom ..runtime import boolean, integer, record, text\n");
+        types.push_str("from dataclasses import dataclass, field as _field\nfrom ..runtime import boolean, integer, record, text\n");
     }
     let mut fields = String::new();
     let mut keys = String::new();
@@ -92,7 +94,10 @@ pub(super) fn emit(route: &Operation<'_>, types: &mut String, exports: &mut Stri
         let key = quote(name);
         let (ty, decoder, bounds) = scalar(kind);
         keys.push_str(&format!("{key},"));
-        fields.push_str(&format!("    {}: {ty} | None\n", attribute(name)));
+        fields.push_str(&format!(
+            "    {}: {ty} | None = _field()\n",
+            attribute(name)
+        ));
         values.push_str(&format!(
             "        None if f[{key}] is None else {decoder}(f[{key}]{bounds}),\n"
         ));
@@ -121,7 +126,7 @@ def decode_{slug}(value: object) -> {slug}_row:
 "#
     ));
     exports.push_str(&format!(
-        "from .routes.{slug} import {slug}, {slug}_path, {slug}_row\n"
+        "from .routes.{slug} import {slug}, {slug}_path\nfrom .types.{entity} import {slug}_row\n"
     ));
     let path = quote(path);
     format!(
@@ -137,69 +142,102 @@ def {slug}(request: RequestAdapter) -> ClientResult[list[{slug}_row]]:
     )
 }
 
-fn record(name: &str, fields: &[(&str, Scalar)]) -> String {
-    let mut body = format!("@dataclass(frozen=True, slots=True)\nclass {name}:\n");
+fn record(name: &str, fields: &[JsonField], input: bool, exports: &mut String) -> String {
+    let mut nested = String::new();
+    let mut members = String::new();
+    let mut values = String::new();
+    let mut keys = String::new();
+    for (index, field) in fields.iter().enumerate() {
+        let key = quote(field.name);
+        let attr = attribute(field.name);
+        let source = if input {
+            format!("value.{attr}")
+        } else {
+            format!("fields[{key}]")
+        };
+        let (mut ty, mut decode) = match &field.kind {
+            FieldKind::Scalar(kind) => {
+                let (ty, decoder, bounds) = scalar(*kind);
+                (ty.to_owned(), format!("{decoder}({source}{bounds})"))
+            }
+            FieldKind::Record(children) => {
+                let child = format!("nested_{name}_{index}");
+                exports.push_str(&format!(", {child}"));
+                nested.push_str(&record(&child, children, input, exports));
+                (child.clone(), format!("_{child}({source})"))
+            }
+        };
+        if field.nullable {
+            ty.push_str(" | None");
+            decode = format!("None if {source} is None else {decode}");
+        }
+        if input {
+            let line = format!("data[{key}] = {decode}\n");
+            if field.optional() {
+                ty.push_str(" | Omitted = _field(default=Omitted.FIELD, kw_only=True)");
+                values.push_str(&format!(
+                    "    if {source} is not Omitted.FIELD:\n        {line}"
+                ));
+            } else {
+                values.push_str(&format!("    {line}"));
+            }
+        } else {
+            keys.push_str(&format!("{key},"));
+            values.push_str(&format!("        {decode},\n"));
+        }
+        // Explicit fields prevent inherited class attributes (e.g. type.mro)
+        // from becoming implicit defaults before a required field.
+        if !input || !field.optional() {
+            ty.push_str(" = _field()");
+        }
+        members.push_str(&format!("    {attr}: {ty}\n"));
+    }
     if fields.is_empty() {
-        body.push_str("    pass\n");
+        members.push_str("    pass\n");
     }
-    for &(key, kind) in fields {
-        body.push_str(&format!("    {}: {}\n", attribute(key), scalar(kind).0));
-    }
-    body
+    let function = if input {
+        format!("def _{name}(value: {name}) -> dict[str, object]:\n    if not isinstance(value, {name}):\n        raise ValueError\n    data: dict[str, object] = {{}}\n{values}    return data")
+    } else {
+        format!("def _{name}(value: object) -> {name}:\n    fields = record(value, ({keys}))\n    return {name}(\n{values}    )")
+    };
+    format!(
+        "{nested}@dataclass(frozen=True, slots=True)\nclass {name}:\n{members}\n\n{function}\n\n\n"
+    )
 }
 
 pub(super) fn action(route: &Post<'_>, exports: &mut String) -> String {
     let slug = &route.slug;
     let path = quote(route.path);
     exports.push_str(&format!(
-        "from .routes.{slug} import {slug}, {slug}_path, {slug}_input, {slug}_output\n"
+        "from .routes.{slug} import {slug}, {slug}_path, {slug}_input, {slug}_output"
     ));
-    let input = record(&format!("{slug}_input"), &route.shape.input);
-    let output = record(&format!("{slug}_output"), &route.shape.output);
-    let mut data = String::new();
-    let mut keys = String::new();
-    let mut values = String::new();
-    for &(field, kind) in &route.shape.input {
-        let (_, decoder, bounds) = scalar(kind);
-        data.push_str(&format!(
-            "            {}: {decoder}(value.{}{bounds}),\n",
-            quote(field),
-            attribute(field)
-        ));
-    }
-    for &(field, kind) in &route.shape.output {
-        let (_, decoder, bounds) = scalar(kind);
-        let key = quote(field);
-        keys.push_str(&format!("{key},"));
-        values.push_str(&format!("        {decoder}(fields[{key}]{bounds}),\n"));
-    }
+    let input = record(&format!("{slug}_input"), &route.shape.input, true, exports);
+    let output = record(
+        &format!("{slug}_output"),
+        &route.shape.output,
+        false,
+        exports,
+    );
+    exports.push('\n');
+    let (option, tag) = if route.shape.conditional {
+        (", if_match: str | None = None", "if_match")
+    } else {
+        ("", "None")
+    };
     format!(
-        r#"from dataclasses import dataclass
-from ..runtime import ActionAdapter, ActionResult, boolean, integer, post, record, text
+        r#"from __future__ import annotations
+from dataclasses import dataclass, field as _field
+from ..runtime import ActionAdapter, ActionResult, Decode, Omitted, boolean, integer, post, record, text
 
 {slug}_path = {path}
 
 
-{input}
-
-{output}
-
-def _decode(value: object) -> {slug}_output:
-    fields = record(value, ({keys}))
-    return {slug}_output(
-{values}    )
-
-
-def {slug}(request: ActionAdapter, value: {slug}_input, *, idempotency_key: str | None = None,
-           if_match: str | None = None) -> ActionResult[{slug}_output]:
-    if not isinstance(value, {slug}_input):
-        return ActionResult(error="decode")
+{input}{output}def {slug}(request: ActionAdapter, value: {slug}_input, *, idempotency_key: str | None = None{option}) -> ActionResult[{slug}_output]:
     try:
-        data: dict[str, object] = {{
-{data}        }}
+        data = _{slug}_input(value)
     except ValueError:
-        return ActionResult(error="decode")
-    return post(request, {slug}_path, data, _decode, idempotency_key, if_match)
+        return Decode()
+    return post(request, {slug}_path, data, _{slug}_output, idempotency_key, {tag})
 "#
     )
 }
@@ -213,23 +251,31 @@ pub(super) fn subscription(route: &Operation<'_>) -> String {
         ..
     } = route;
     let mut fields = String::new();
+    let mut merged = String::new();
     let mut keys = String::new();
     let mut values = String::new();
     for &(name, kind) in &projection.fields {
+        let attr = attribute(name);
+        merged.push_str(&format!(
+            "        row.fields.{attr} if isinstance(patch.{attr}, Omitted) else patch.{attr},\n"
+        ));
         let key = quote(name);
         let (ty, decoder, bounds) = scalar(kind);
         keys.push_str(&format!("{key},"));
-        fields.push_str(&format!("    {}: {ty} | None | Omitted\n", attribute(name)));
+        fields.push_str(&format!(
+            "    {}: {ty} | None | Omitted = _field()\n",
+            attribute(name)
+        ));
         values.push_str(&format!("        Omitted.FIELD if {key} not in f else None if f[{key}] is None else {decoder}(f[{key}]{bounds}),\n"));
     }
     if fields.is_empty() {
         fields.push_str("    pass\n");
     }
     format!(
-        r#"from dataclasses import dataclass
-from ..live import Omitted, page_route
-from ..runtime import boolean, integer, text
-from ..types.{entity} import decode_{slug}
+        r#"from dataclasses import dataclass, field as _field
+from ..live import page_route
+from ..runtime import Omitted, boolean, integer, text
+from ..types.{entity} import decode_{slug}, {slug}_row, {slug}_fields
 from .{slug} import {slug}_path
 
 
@@ -244,7 +290,12 @@ def _patch(f: object) -> Patch:
 {values}    )
 
 
-{live} = page_route({slug}_path, decode_{slug}, _patch)
+def _update(row: {slug}_row, patch: Patch) -> {slug}_row:
+    return {slug}_row(row.id, {slug}_fields(
+{merged}    ))
+
+
+{live} = page_route({slug}_path, decode_{slug}, _patch, lambda row: row.id, _update)
 "#
     )
 }

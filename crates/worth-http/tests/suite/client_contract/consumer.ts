@@ -1,4 +1,5 @@
-import {live_flags, live_by_owner, media_file, post_change, type MediaAdapter} from './client';
+import {get_labels} from './awkward';
+import {post_edit, live_flags, live_by_owner, media_file, post_change, type MediaAdapter} from './client';
 import {get_flags, get_owners, post_flags, type ActionAdapter, type RequestAdapter} from './client';
 
 declare const process: {env: {BANK: string}};
@@ -42,6 +43,23 @@ async function run() {
   }
   const write = writer('verified');
   const flag = {enabled: true, revision: 4294967295};
+  const key = 'x"\\\n]; raise Exception() #';
+  const labels = await get_labels(async () => ({status: 200, etag: page.etag,
+    body: JSON.stringify([{id: 'a', fields: {[key]: true, mro: true, __init__: false, bool: true}}])}));
+  if (!labels.ok || !labels.value[0].fields[key]) throw Error('awkward key');
+  const edit = {...flag, detail: {mro: 'hello'}};
+  const edited = await post_edit(write, edit);
+  if (!edited.ok || edited.outcome !== 'Executed' || edited.value.detail.mro !== 'hello' ||
+      edited.value.detail.count !== 0 || edited.value.detail.note !== null) throw Error('nested');
+  const never = async (): Promise<never> => { throw Error('unexpected request'); };
+  // @ts-expect-error the new required field cannot be omitted
+  if ((await post_edit(never, flag)).ok) throw Error('missing detail');
+  // @ts-expect-error unconditional mount rejects If-Match
+  if ((await post_edit(never, edit, {ifMatch: page.etag})).ok) throw Error('unconditional');
+  for (const ifMatch of ['W/"weak"', 'bare', '"a"b"', '"line\n"', '*']) {
+    if ((await post_flags(never, flag, {ifMatch})).ok) throw Error('invalid etag');
+    if ((await get_flags(async () => ({status: 200, body: '[]', etag: ifMatch}))).ok) throw Error('weak tag');
+  }
   const options = {idempotencyKey: 'flag', ifMatch: hidden.etag};
   const result = await post_flags(write, flag, options);
   if (!result.ok || result.outcome !== 'Executed' || !result.value.applied ||
@@ -103,10 +121,34 @@ async function media() {
   if (stale.ok || stale.error !== 'problem' || stale.problem.status !== 412) throw Error('if-match');
   const bad = await media_file.download(async () => ({status: 200, body: bytes, headers: new Headers()}));
   if (bad.ok || bad.error !== 'decode') throw Error('missing metadata');
+  for (const range of ['bytes=-2', 'bytes=2-30']) {
+    const part = await media_file.download(send, {range});
+    if (!part.ok || part.value.status !== 206) throw Error('clipped range');
+  }
+  const fallback = await media_file.download(send, {range: 'bytes=2-', ifRange: '"old"'});
+  if (!fallback.ok || fallback.value.status !== 200) throw Error('if-range');
+  const wrong: MediaAdapter = async () => ({status: 206, body: bytes.slice(2,4), headers: new Headers({
+    'Accept-Ranges': 'bytes', 'Content-Length': '2', 'Content-Type': 'application/octet-stream',
+    'Content-Range': 'bytes 2-3/5', ETag: etag})});
+  if ((await media_file.download(wrong, {range:'bytes=1-2'})).ok ||
+      (await media_file.download(wrong)).ok) throw Error('wrong range');
+  for (const length of ['5','18446744073709551616']) {
+    const reply: MediaAdapter = async () => ({status: 416, body: new Uint8Array(), headers: new Headers({
+      'Accept-Ranges':'bytes', 'Content-Range':'bytes */' + length})});
+    if ((await media_file.download(reply, {range:'bytes=1-2'})).ok ||
+        (await media_file.download(reply, {range:'bytes=18446744073709551615-'})).ok !== (length === '5'))
+      throw Error('invalid 416');
+  }
   const ticket = await media_file.create(send);
   if (!ticket.ok) throw Error('create');
   const appended = await media_file.append(send, ticket.value, new Uint8Array(65536));
   if (!appended.ok || appended.value.offset !== '65536') throw Error('append');
+  for (const offset of ['0','65542']) {
+    const ack: MediaAdapter = async () => ({status:204, body:new Uint8Array(),
+      headers:new Headers({'Upload-Offset':offset})});
+    if ((await media_file.append(ack, appended.value, bytes)).ok) throw Error('bad advance');
+  }
+  if (!(await media_file.append(send, appended.value, bytes)).ok) throw Error('partial chunk');
   const probe = await media_file.inspect(send, ticket.value.token);
   if (!probe.ok || probe.value.offset !== appended.value.offset) throw Error('offset');
   const conflict = await media_file.finish(send, ticket.value, bytes);
@@ -128,7 +170,16 @@ function listen(route: typeof live_flags | typeof live_by_owner, cursor?: string
 
 async function subscriptions(owner: string) {
   const flags = listen(live_flags);
-  const reset = live_flags.decode(await flags());
+  let purged = 0;
+  const held = live_flags.hold(event => {
+    if (event.ok && event.value === 'Revoked' && !held.page.length && held.cursor === undefined) purged++;
+  });
+  const buckets = live_by_owner.hold(event => {
+    if (event.ok && event.value === 'Revoked' && !buckets.page.length && buckets.cursor === undefined) purged++;
+  });
+  const first = await flags();
+  held.receive(first);
+  const reset = live_flags.decode(first);
   if (!reset.ok || typeof reset.value === 'string' || !('Reset' in reset.value)) throw Error('no reset');
   const row = reset.value.Reset.page[0];
   if (row.fields.class !== true || row.fields.type !== null) throw Error('reset');
@@ -137,7 +188,9 @@ async function subscriptions(owner: string) {
   if (!current.ok || typeof current.value === 'string' || !('UpToDate' in current.value) ||
       current.value.UpToDate.cursor !== reset.value.Reset.cursor) throw Error('resume');
   const groups = listen(live_by_owner);
-  const initial = live_by_owner.decode(await groups());
+  const grouped = await groups();
+  buckets.receive(grouped);
+  const initial = live_by_owner.decode(grouped);
   if (!initial.ok || typeof initial.value === 'string' || !('Reset' in initial.value)) throw Error('group reset');
   const bucket = initial.value.Reset.page[0];
   if (bucket.key !== owner || bucket.count !== 1n || bucket.sum !== 9223372036854775807n) throw Error('bucket');
@@ -158,6 +211,26 @@ async function subscriptions(owner: string) {
   const up = delta.value.Delta.changes[0];
   if (!('Upsert' in up) || up.Upsert.key !== owner || up.Upsert.sum !== 9223372036854775806n ||
       up.Upsert.min !== up.Upsert.sum || up.Upsert.max !== up.Upsert.sum) throw Error('upsert');
+  held.receive(await next);
+  buckets.receive(await totals);
+  if (held.cursor !== update.value.Delta.cursor || held.page[0].fields.class !== null ||
+      buckets.page[0].sum !== up.Upsert.sum) throw Error('held delta');
+  const revoked = flags(), removed = groups(), ended = resume();
+  await get_owners(adapter('verified'));
+  held.receive(await revoked);
+  buckets.receive(await removed);
+  await ended;
+  if (purged !== 2) throw Error('retained data');
+  const local = live_flags.hold(() => {});
+  local.receive(JSON.stringify({Reset: {page: [{id:'a', fields:{type:true,class:true}}], cursor:'a'}}));
+  local.receive(JSON.stringify({Delta: {changes:[{Update:{id:'a',patch:{class:null}}}],cursor:'b'}}));
+  if (local.page[0].fields.type !== true || local.page[0].fields.class !== null) throw Error('merge');
+  local.receive(JSON.stringify({Delta: {changes:[{Leave:{id:'a'}},
+    {Enter:{at:0,row:{id:'a',fields:{type:false,class:true}}}}], cursor:'d'}}));
+  const [moved] = local.page;
+  if (local.page.length !== 1 || moved.fields.type !== false) throw Error('order');
+  local.receive(JSON.stringify({Reset: {page: [], cursor:'c'}}));
+  if (local.page.length || local.cursor !== 'c') throw Error('replace');
   for (const raw of ['"KeepAlive"', '"Revoked"', JSON.stringify({Delta: {cursor: 'c',
       changes: [{Leave: {id: row.id}}, {Enter: {at: 0, row}}]}})]) {
     if (!live_flags.decode(raw).ok) throw Error('live variant');

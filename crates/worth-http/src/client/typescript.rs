@@ -1,4 +1,4 @@
-use super::{quote, Group, Operation, Post, Scalar};
+use super::{quote, FieldKind, Group, JsonField, Operation, Post, Scalar};
 
 fn scalar(kind: Scalar) -> &'static str {
     match kind {
@@ -70,30 +70,65 @@ export function {slug}(request: RequestAdapter): Promise<ClientResult<{row}[]>> 
     )
 }
 
-fn record(name: &str, fields: &[(&str, Scalar)]) -> String {
+fn record(name: &str, fields: &[JsonField], input: bool, integer: &mut bool) -> String {
+    let mut nested = String::new();
     let mut members = String::new();
     let mut guard = String::new();
-    for &(field, kind) in fields {
-        let key = quote(field);
-        let ty = scalar(kind);
-        members.push_str(&format!("  {key}: {ty};\n"));
-        let check = if ty == "number" {
-            format!("integer(value[{key}], {})", kind == Scalar::U32)
-        } else {
-            format!("typeof value[{key}] === '{ty}'")
+    let mut keys = Vec::new();
+    for (index, field) in fields.iter().enumerate() {
+        let key = quote(field.name);
+        let (mut ty, mut check) = match &field.kind {
+            FieldKind::Scalar(kind) => {
+                let ty = scalar(*kind);
+                let check = if ty == "number" {
+                    *integer = true;
+                    format!("integer(value[{key}], {})", *kind == Scalar::U32)
+                } else {
+                    format!("typeof value[{key}] === '{ty}'")
+                };
+                (ty.to_owned(), check)
+            }
+            FieldKind::Record(children) => {
+                let child = format!("{name}_{index}");
+                nested.push_str(&record(&child, children, input, integer));
+                (child.clone(), format!("is_{child}(value[{key}])"))
+            }
         };
-        guard.push_str(&format!(
-            " &&\n    Object.prototype.hasOwnProperty.call(value, {key}) && {check}"
-        ));
+        if field.nullable {
+            ty.push_str(" | null");
+            check = format!("(value[{key}] === null || {check})");
+        }
+        let has = format!("Object.prototype.hasOwnProperty.call(value, {key})");
+        let optional = if input && field.optional() {
+            guard.push_str(&format!(" &&\n    (!{has} || {check})"));
+            "?"
+        } else {
+            guard.push_str(&format!(" &&\n    {has} && {check}"));
+            ""
+        };
+        members.push_str(&format!("  {key}{optional}: {ty};\n"));
+        keys.push(key);
     }
-    let count = fields.len();
+    let allowed = if keys.is_empty() {
+        "Object.keys(value).length === 0".to_owned()
+    } else {
+        format!(
+            "Object.keys(value).every(k => [{}].includes(k))",
+            keys.join(", ")
+        )
+    };
+    let export = if name.ends_with("_input") || name.ends_with("_output") {
+        "export "
+    } else {
+        ""
+    };
     format!(
-        r#"
-export interface {name} {{
+        r#"{nested}
+{export}interface {name} {{
 {members}}}
 
 function is_{name}(value: unknown): value is {name} {{
-  return record(value) && Object.keys(value).length === {count}{guard};
+  return record(value) && {allowed}{guard};
 }}
 "#
     )
@@ -103,27 +138,33 @@ pub(super) fn action(route: &Post<'_>, exports: &mut String) -> String {
     let slug = &route.slug;
     let path = quote(route.path);
     exports.push_str(&format!("export * from './routes/{slug}';\n"));
-    let input = record(&format!("{slug}_input"), &route.shape.input);
-    let output = record(&format!("{slug}_output"), &route.shape.output);
-    let integer = if route
-        .shape
-        .input
-        .iter()
-        .chain(&route.shape.output)
-        .any(|(_, kind)| scalar(*kind) == "number")
-    {
-        "integer, "
+    let mut numbers = false;
+    let input = record(
+        &format!("{slug}_input"),
+        &route.shape.input,
+        true,
+        &mut numbers,
+    );
+    let output = record(
+        &format!("{slug}_output"),
+        &route.shape.output,
+        false,
+        &mut numbers,
+    );
+    let integer = if numbers { "integer, " } else { "" };
+    let (options, conditional) = if route.shape.conditional {
+        ("ConditionalOptions", "true")
     } else {
-        ""
+        ("ActionOptions", "false")
     };
     format!(
-        r#"import {{ {integer}post, record, type ActionAdapter, type ActionOptions, type ActionResult }} from '../runtime';
+        r#"import {{ {integer}post, record, type ActionAdapter, type {options}, type ActionResult }} from '../runtime';
 export const {slug}_path = {path};
 {input}{output}
 export async function {slug}(request: ActionAdapter, input: {slug}_input,
-    options: ActionOptions = {{}}): Promise<ActionResult<{slug}_output>> {{
+    options: {options} = {{}}): Promise<ActionResult<{slug}_output>> {{
   if (!is_{slug}_input(input)) return {{ok: false, error: 'decode'}};
-  return post(request, {slug}_path, input, is_{slug}_output, options);
+  return post(request, {slug}_path, input, is_{slug}_output, options, {conditional});
 }}
 "#
     )
