@@ -47,14 +47,14 @@ pub(super) fn observe(
     };
     let mut subjects = Vec::new();
     let mut parents = Vec::new();
-    for lane in reached {
+    for lane in reached.lanes {
         // Reach always visits both the subject and its lane on this branch.
         if let Lane::Subject(subject) = lane
             && subject != audience.principal()
         {
             subjects.push(subject);
         }
-        for (_, row) in lanes.lane(lane) {
+        for (_, row) in lanes.for_lane(&reached.local, lane).lane(lane) {
             if let Reach::Parent(id) = row.reach {
                 // Even a missing parent may be restored on a later commit.
                 parents.push(id);
@@ -78,7 +78,7 @@ pub(super) struct WatchIndex {
     // One entry serves both lanes. A subject change spans all its branches,
     // a branch grant spans only the exact (subject, branch) prefix.
     subjects: BTreeSet<(EntityId, BranchId, u64)>,
-    parents: BTreeMap<EntityId, BTreeSet<u64>>,
+    parents: BTreeMap<EntityId, BTreeSet<(BranchId, u64)>>,
     deadlines: BTreeSet<(Timestamp, u64)>,
     retry: BTreeSet<u64>,
 }
@@ -92,7 +92,10 @@ impl WatchIndex {
                 self.subjects.insert((subject, watch.branch, id));
             }
             for &parent in &inputs.parents {
-                self.parents.entry(parent).or_default().insert(id);
+                self.parents
+                    .entry(parent)
+                    .or_default()
+                    .insert((watch.branch, id));
             }
             if let Some(at) = inputs.next {
                 self.deadlines.insert((at, id));
@@ -110,7 +113,7 @@ impl WatchIndex {
             }
             for parent in &inputs.parents {
                 if let Some(ids) = self.parents.get_mut(parent) {
-                    ids.remove(&id);
+                    ids.remove(&(watch.branch, id));
                     if ids.is_empty() {
                         self.parents.remove(parent);
                     }
@@ -186,10 +189,23 @@ impl WatchIndex {
                             return None;
                         }
                         // Include the former holder on revocation or reassignment.
-                        for lane in [old.placement(key), new.placement(key)]
-                            .into_iter()
-                            .flatten()
+                        let previous = old.placement(&before.home_rows, key).ok()?;
+                        let current = new.placement(&after.home_rows, key).ok()?;
+                        if previous != current
+                            && let Some(Lane::SubjectOn(_, branch)) = previous.or(current)
+                            && let Some(watches) = self.parents.get(&key.item())
                         {
+                            if branch == crate::commit::MAIN {
+                                ids.extend(watches.iter().map(|(_, id)| id));
+                            } else {
+                                ids.extend(
+                                    watches
+                                        .range((branch, 0)..=(branch, u64::MAX))
+                                        .map(|(_, id)| id),
+                                );
+                            }
+                        }
+                        for lane in [previous, current].into_iter().flatten() {
                             ids.extend(self.watching(lane));
                         }
                         if key.cluster() == SystemCluster::HomeGrants.id()
@@ -217,7 +233,7 @@ impl WatchIndex {
             let before = old.holders_of(grant).collect::<BTreeSet<_>>();
             let after = new.holders_of(grant).collect::<BTreeSet<_>>();
             if before != after {
-                ids.extend(watches);
+                ids.extend(watches.iter().map(|(_, id)| id));
             }
         }
         Some(ids)

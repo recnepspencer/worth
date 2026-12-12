@@ -100,14 +100,15 @@ impl ReadView {
         let Ok(lanes) = root.authority.of(&root.home_rows) else {
             return Ok(facts);
         };
-        let until = if lanes.has_windows() {
-            let Ok(boundary) = next_boundary(root, self.audience) else {
-                return Ok(facts);
+        let until =
+            if lanes.has_windows() || root.home_rows.branch_windows(self.audience.branch())? {
+                let Ok(boundary) = next_boundary(root, self.audience) else {
+                    return Ok(facts);
+                };
+                boundary
+            } else {
+                None
             };
-            boundary
-        } else {
-            None
-        };
         let principal = self.audience.principal();
         let status = facts.principal_status(principal);
         facts.settle()?;

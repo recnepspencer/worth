@@ -182,6 +182,23 @@ impl Home {
                 (conflicts, shown, merged.map(|tx| (RefMove::Merge, tx.rows)))
             }
         };
+        if conflicts.is_empty()
+            && !up_to_date
+            && let Some((_, candidate)) = &draft
+        {
+            let production = root.reference(source)?.is_live().then_some(source_rows);
+            if fast_forward {
+                if production.is_none() {
+                    crate::commit::check_preview_changes(
+                        target,
+                        &crate::commit::diff_rows(head, source_rows)?,
+                        None,
+                    )?;
+                }
+            } else {
+                crate::commit::check_preview_changes(target, &candidate.changes()?, production)?;
+            }
+        }
         for conflict in &mut conflicts {
             conflict.identify([head, source_rows])?;
         }

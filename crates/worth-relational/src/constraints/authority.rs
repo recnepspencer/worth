@@ -258,6 +258,30 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
         row.get(index).cloned()
     }
 
+    fn branch_vote(
+        &self,
+        branch: BranchId,
+        subjects: &BTreeSet<EntityId>,
+        ability: worth_authz::Ability,
+        effect: worth_authz::GrantEffect,
+        accept: &mut dyn FnMut(&Grant) -> bool,
+    ) -> Option<bool> {
+        let home = self.home.indexed()?;
+        let masks = super::grant_rows::rights_masks(worth_authz::Rights::NONE.with(ability));
+        Some(self.noted(home.branch_vote(
+            branch,
+            subjects,
+            masks,
+            effect == worth_authz::GrantEffect::Allow,
+            |row| {
+                Ok(accept(&decode_grant(
+                    GrantTarget::Branch(branch),
+                    row.cell(),
+                )?))
+            },
+        )))
+    }
+
     fn grants_for(
         &self,
         target: GrantTarget,

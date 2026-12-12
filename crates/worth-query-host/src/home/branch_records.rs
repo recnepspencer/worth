@@ -204,7 +204,9 @@ pub(super) fn forget_discarded(edit: &mut RecordEdit<'_>, branch: BranchId) -> R
     if let Some(label) = records.get::<BranchLabel>(&line_key(branch))? {
         label.0.forget(&mut records)?;
     }
-    records.remove::<HistoryLine>(&line_key(branch))?;
+    if records.get::<HistoryLine>(&line_key(branch))?.is_some() {
+        records.remove::<HistoryLine>(&line_key(branch))?;
+    }
     for key in records.keys::<Bookmark>()? {
         if records
             .get::<Bookmark>(key.as_bytes())?

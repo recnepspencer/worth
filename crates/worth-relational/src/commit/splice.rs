@@ -185,7 +185,9 @@ pub(crate) fn resplice(
             } => ids = apply_home(root, writes, effects, *origin, at)?,
             Step::DropPlane(branch) => {
                 let mut plane = drop_plane(&root.home_rows, *branch)?;
-                crate::effects::dispose(&root.home_rows, *branch, &mut plane)?;
+                if root.reference(*branch)?.gesture_of.is_none() {
+                    crate::effects::dispose(&root.home_rows, *branch, &mut plane)?;
+                }
                 apply_home(root, &plane, &[], (*branch, 0), at)?;
             }
             Step::Graph(Node::Built(node)) => {
@@ -200,14 +202,17 @@ pub(crate) fn resplice(
             Step::Ref(branch, None) => {
                 root.branches.remove(branch);
                 root.home_rows.drop_grants(*branch);
-                root.authority = Default::default();
             }
-            Step::Derived(branch, entry) => root.derived.put(*branch, entry.clone()),
+            Step::Derived(branch, Some(entry)) => {
+                let mut slot = crate::derived::DerivedHeads::default();
+                slot.put(*branch, Some(entry.clone()));
+                root.derived.insert(*branch, slot);
+            }
+            Step::Derived(branch, None) => root.derived.remove(branch),
             Step::Fork(from, branch, ceiling) => {
                 root.next_branch = root.next_branch.max(branch.get() + 1);
                 root.home_rows
                     .fork_grants(*from, *branch, *ceiling, at.stamp)?;
-                root.authority = Default::default();
             }
             Step::Incarnation(incarnation) => root.incarnation = *incarnation,
         }

@@ -3,6 +3,8 @@
 
 mod bundle;
 mod candidate;
+mod catalog;
+pub(crate) use catalog::BranchCatalog;
 mod cell;
 mod codec;
 mod draft;
@@ -31,7 +33,7 @@ pub(crate) use codec::{
 pub use codec::{EffectDisposition, LeaseState};
 pub(crate) use draft::{Draft, ReadCheck, ReadSet};
 pub(crate) use effect_index::{
-    dead_key, due_key, flight_key, ordered_time, policy_key, turn_key, wait_key, ALL_DESTINATIONS,
+    dead_key, due_key, flight_key, held, ordered_time, policy_key, turn_key, wait_key, ALL_DESTINATIONS,
     MAX_DESTINATIONS,
 };
 pub(crate) use graph::{

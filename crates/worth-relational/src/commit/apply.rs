@@ -54,7 +54,7 @@ pub(crate) fn apply(
 /// The branch rows whose fields differ between two heads, found by
 /// diffing their row trees: a row restamped with its fields unchanged is
 /// no change.
-pub(super) fn diff_rows(before: &RowSpace, after: &RowSpace) -> Result<Vec<RowChange>, Error> {
+pub(crate) fn diff_rows(before: &RowSpace, after: &RowSpace) -> Result<Vec<RowChange>, Error> {
     Ok(before
         .diff(after)?
         .0

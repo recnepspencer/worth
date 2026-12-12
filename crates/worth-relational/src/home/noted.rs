@@ -77,7 +77,8 @@ impl Home {
     /// A plan made [`by`](ForkPlan::by) a principal is refused unless it
     /// holds fork on the source as the root the fork publishes onto holds
     /// it, so no revocation slips between a front door's check and the
-    /// fork.
+    /// fork. On an inert source the note can only name this new branch
+    /// or register its history entry.
     pub fn fork<E: From<Error>>(
         &self,
         from: BranchId,
@@ -147,6 +148,13 @@ impl Home {
             }
             let mut records = RecordEdit::over(&root.home_rows);
             note(&mut records, branch, root.head(from)?.id)?;
+            if !root.reference(from)?.is_live() {
+                records.check_lifecycle(
+                    branch,
+                    true,
+                    plan.protection == ForkProtection::HistoryLine && plan.by.is_none(),
+                )?;
+            }
             forked = Some(branch);
             Ok::<_, E>(RootDelta::Fork {
                 branch,
@@ -164,7 +172,8 @@ impl Home {
     /// Deletes `branch`, writing the records `note` edits in the same
     /// delta. Bound to a principal by `by`, it is refused unless that
     /// principal holds delete on the branch as the root the deletion
-    /// publishes onto holds it.
+    /// publishes onto holds it. Notes may only retire this branch's name
+    /// or its history entry and the matching index.
     pub fn delete_branch<E: From<Error>>(
         &self,
         branch: BranchId,
@@ -180,6 +189,7 @@ impl Home {
             self.require_right(root, (branch, by), Ability::Delete)?;
             let mut records = RecordEdit::over(&root.home_rows);
             note(&mut records)?;
+            records.check_lifecycle(branch, false, by.is_none())?;
             Ok::<_, E>(RootDelta::Delete {
                 branch,
                 home: records.settled(Vec::new())?,

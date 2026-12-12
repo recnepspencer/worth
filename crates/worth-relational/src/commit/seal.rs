@@ -148,7 +148,11 @@ pub(crate) fn seal(
                 branch: tx.branch,
                 kind: tx.kind,
                 advance: tx.advancing.advance,
-                merge_source: tx.advancing.merge_source,
+                source: if tx.kind == crate::git::CommitKind::CherryPick {
+                    tx.governed.replayed_from
+                } else {
+                    tx.advancing.merge_source
+                },
                 undo_group: tx.undo_group,
                 meta: tx.account(&candidate.rows, &writes)?,
                 writes,

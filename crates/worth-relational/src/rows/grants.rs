@@ -3,19 +3,22 @@
 //! Both trees index a grant by id and by (subject, id). An empty id cell
 //! shadows a revoked basis grant, including after a change of subject.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::collections::BTreeSet;
 use worth_id::{BranchId, EntityId, SchemaAspectId, Stamp, SystemTable};
 
-use super::{cell, Atom, GrantRow, RowChange, RowKey, RowSpace, SystemCluster, AUTHORED, NO_ITEM};
+use super::{
+    cell, Atom, BranchCatalog, GrantRow, RowChange, RowKey, RowSpace, SystemCluster, AUTHORED,
+    NO_ITEM,
+};
 use crate::pages::{put_tree, take_tree, Incoming, Outgoing, Pages, TreeWire};
 use crate::Error;
 
+mod votes;
 type Masks = (u64, u64);
 type Cut = (Stamp, Masks);
 type Wire = TreeWire<(u64, Option<Stamp>)>;
 pub(crate) type GrantWire = (((u64, u64), (Stamp, Vec<Cut>)), (Wire, Wire));
-pub(super) type Partitions = Arc<BTreeMap<BranchId, Arc<Grants>>>;
+pub(super) type Partitions = BranchCatalog<Grants>;
 
 #[derive(Clone)]
 pub(super) struct Grants {
@@ -129,6 +132,7 @@ impl Grants {
 
     fn write(&mut self, change: &RowChange, at: Stamp) -> Result<(), Error> {
         let id = change.key.item();
+        self.index_votes(change, at)?;
         let index = if self.fork == Stamp::ZERO {
             &mut self.basis
         } else {
@@ -172,15 +176,15 @@ impl Grants {
 impl RowSpace {
     pub(crate) fn home(pages: &Pages, main: BranchId) -> Self {
         let mut home = Self::new(pages);
-        Arc::make_mut(&mut home.2).insert(
+        home.2.insert(
             main,
-            Arc::new(Grants {
+            Grants {
                 source: main,
                 fork: Stamp::ZERO,
                 cuts: Vec::new(),
                 basis: Self::new(pages),
                 local: Self::new(pages),
-            }),
+            },
         );
         home
     }
@@ -192,19 +196,14 @@ impl RowSpace {
         ceiling: Masks,
         at: Stamp,
     ) -> Result<(), Error> {
-        let mut grants = self
-            .2
-            .get(&from)
-            .ok_or(Error::UnknownBranch(from))?
-            .as_ref()
-            .clone();
+        let mut grants = self.2.get(&from).ok_or(Error::UnknownBranch(from))?.clone();
         grants.narrow(ceiling, at);
-        Arc::make_mut(&mut self.2).insert(to, Arc::new(grants));
+        self.2.insert(to, grants);
         Ok(())
     }
 
     pub(crate) fn drop_grants(&mut self, branch: BranchId) {
-        Arc::make_mut(&mut self.2).remove(&branch);
+        self.2.remove(&branch);
     }
 
     pub(super) fn write_grant(
@@ -213,10 +212,14 @@ impl RowSpace {
         change: &RowChange,
         stamp: Stamp,
     ) -> Result<(), Error> {
-        let grants = Arc::make_mut(&mut self.2)
-            .get_mut(&branch)
+        let mut grants = self
+            .2
+            .get(&branch)
+            .cloned()
             .ok_or(Error::UnknownBranch(branch))?;
-        Arc::make_mut(grants).write(change, stamp)
+        grants.write(change, stamp)?;
+        self.2.insert(branch, grants);
+        Ok(())
     }
 
     pub(crate) fn branch_grants(
@@ -293,12 +296,10 @@ impl RowSpace {
                 basis: Self::from_tree(take_tree(basis, input)?),
                 local: Self::from_tree(take_tree(local, input)?),
             };
-            if Arc::make_mut(&mut self.2)
-                .insert(BranchId::new(id), Arc::new(grants))
-                .is_some()
-            {
+            if self.2.contains_key(&BranchId::new(id)) {
                 return Err(Error::Corrupt("duplicate grant basis"));
             }
+            self.2.insert(BranchId::new(id), grants);
         }
         Ok(())
     }

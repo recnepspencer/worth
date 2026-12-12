@@ -33,7 +33,7 @@ mod tx_laws;
 mod tx_naming;
 mod tx_scope;
 
-pub(crate) use apply::{apply, LogPosition};
+pub(crate) use apply::{apply, diff_rows, LogPosition};
 pub(crate) use authorized::committed_facts;
 pub(crate) use blobs::unavailable;
 pub use blobs::StagedBlobId;
@@ -53,6 +53,7 @@ pub(crate) use seal::{seal, Advancing};
 pub(crate) use settle::settle_unsealed;
 pub(crate) use splice::{resplice, splice, Staged, Step};
 pub(crate) use stage::{lanes_of, moves_relation, stage};
+pub(crate) use stages::check_preview_changes;
 pub use stages::CommitStage;
 pub use tx::Tx;
 pub use tx_delegated::DelegatedChange;

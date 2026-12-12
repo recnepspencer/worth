@@ -26,7 +26,9 @@ pub(crate) struct CommitRecord {
     pub(crate) branch: BranchId,
     pub(crate) kind: CommitKind,
     pub(crate) advance: Advance,
-    pub(crate) merge_source: Option<CommitId>,
+    /// The immutable input to a merge or pick. Only a merge extends
+    /// the graph and Lamport clock with this second parent.
+    pub(crate) source: Option<CommitId>,
     pub(crate) undo_group: u64,
     pub(crate) writes: Vec<LoggedWrite>,
     pub(crate) home: Vec<LoggedWrite>,
@@ -185,6 +187,12 @@ fn get_effects(input: &mut ColumnReader<'_>) -> Result<Vec<EffectIntent>, Error>
     Ok(effects)
 }
 
+impl CommitRecord {
+    pub(crate) fn merge_source(&self) -> Option<CommitId> {
+        self.source.filter(|_| self.advance == Advance::Merge)
+    }
+}
+
 impl WorthBinaryValue for CommitRecord {
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_record", 5)
         .field("attribution", Attribution::FINGERPRINT);
@@ -194,7 +202,7 @@ impl WorthBinaryValue for CommitRecord {
         put_branch(out, self.branch)?;
         out.write(&kind_tag(self.kind))?;
         out.write(&advance_tag(self.advance))?;
-        out.write(&self.merge_source.map(CommitId::to_bytes))?;
+        out.write(&self.source.map(CommitId::to_bytes))?;
         out.write(&self.undo_group)?;
         out.write(&self.writes)?;
         out.write(&self.home)?;
@@ -216,7 +224,7 @@ impl WorthBinaryValue for CommitRecord {
             branch,
             kind,
             advance,
-            merge_source: input.read::<Option<[u8; 32]>>()?.map(CommitId::from_bytes),
+            source: input.read::<Option<[u8; 32]>>()?.map(CommitId::from_bytes),
             undo_group: input.read()?,
             writes: input.read()?,
             home: input.read()?,

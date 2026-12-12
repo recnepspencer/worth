@@ -66,6 +66,21 @@ pub trait FactReader {
         self.grants_on(target, grants);
     }
 
+    /// Indexed existence of one branch vote for these subjects. An
+    /// unconditional grant needs no evaluation. Conditional candidates
+    /// must pass the caller's window, purpose and delegation checks.
+    /// Return None when the read must track the entire grant range.
+    fn branch_vote(
+        &self,
+        _branch: worth_id::BranchId,
+        _subjects: &BTreeSet<EntityId>,
+        _ability: super::Ability,
+        _effect: super::GrantEffect,
+        _accept: &mut dyn FnMut(&Grant) -> bool,
+    ) -> Option<bool> {
+        None
+    }
+
     /// The grant row `id` on `target`, so a delegated grant's parent chain
     /// can be followed: a parent stands on its child's own target, so the
     /// lookup is exact even when copies of one grant share its id on other

@@ -57,7 +57,7 @@ fn corrupt(what: &'static str) -> ValueError {
 }
 
 impl WorthBinaryValue for Manifest {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 9)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 10)
         .field("grants", Vec::<GrantWire>::FINGERPRINT)
         .field("declarations", DeclarationBinding::FINGERPRINT)
         .field("incarnation", u64::FINGERPRINT)
@@ -132,7 +132,7 @@ fn flush(
             grants: root.home_rows.put_grants(&mut out)?,
             commit_ids: put_tree(&root.graph.by_id, &mut out)?,
             commits: put_tree(&root.graph.by_ordinal, &mut out)?,
-            derived: put_heads(&root.derived, &mut out)?,
+            derived: put_heads(&root.derived.checkpoint_heads(), &mut out)?,
         };
         Ok((encode_column(&manifest)?.into_vec(), out.into_links()))
     })
@@ -215,7 +215,7 @@ pub(super) fn load(
         graph: opened.graph,
         incarnation: HomeIncarnation::new(opened.manifest.incarnation),
         next_branch: opened.manifest.next_branch,
-        derived: opened.derived,
+        derived: opened.derived.into(),
         pages: pages.clone(),
         _pin: Some(opened.pin),
     };
@@ -327,7 +327,7 @@ impl Home {
         let receipt = store.checkpoint(&[top], lsn)?;
         let opened = open_manifest(&base.pages, top, self.shared.declarations)?;
         let rows_of = |head| Ok(opened.graph.get(head)?.snapshot.rows.clone());
-        let derived = repointed(&base.derived, rows_of, &opened.derived)?;
+        let derived = repointed(&base.derived.checkpoint_heads(), rows_of, &opened.derived)?.into();
         let cold = DbRoot {
             home_rows: opened.home_rows,
             graph: opened.graph,

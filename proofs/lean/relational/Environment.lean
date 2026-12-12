@@ -12,18 +12,46 @@ expiry, media, derived cache handles and provider operations.
 -/
 namespace Environment
 
+-- Empty trees have no checkpoint link. A row root belongs to the
+-- retained commit, and both grant roots belong to its branch partition.
 structure Snapshot where
-  head : Nat
-  basis : Nat
-  overlay : Nat
+  rows : Option Nat
+  basis : Option Nat
+  overlay : Option Nat
 
-def refs (s : Snapshot) : List Nat := [s.head, s.basis, s.overlay]
+def link : Option Nat → List Nat
+  | none => []
+  | some page => [page]
 
-def fork (s : Snapshot) : Snapshot := ⟨s.head, s.basis, s.overlay⟩
+def refs (s : Snapshot) := link s.rows ++ link s.basis ++ link s.overlay
 
-theorem fork_bound (s : Snapshot) :
-    refs (fork s) = [s.head, s.basis, s.overlay] ∧ (refs (fork s)).length ≤ 3 := by
-  exact ⟨rfl, Nat.le_refl 3⟩
+def fork (s : Snapshot) : Snapshot := ⟨s.rows, s.basis, s.overlay⟩
+
+def descend (s : Snapshot) : Nat → Snapshot
+  | 0 => s
+  | n + 1 => fork (descend s n)
+
+theorem fork_bound (s : Snapshot) (depth : Nat) :
+    descend s depth = s ∧ (refs (descend s depth)).length ≤ 3 := by
+  have shared : descend s depth = s := by
+    induction depth with
+    | zero => rfl
+    | succ n ih => rw [descend, ih]; rfl
+  rw [shared]
+  cases s with
+  | mk rows basis overlay =>
+    cases rows <;> cases basis <;> cases overlay <;> simp [refs, link]
+
+-- Normalize page identities by first occurrence. Only the local grant
+-- edit replaces a root. Two further forks share that replacement.
+def rootVector : List Nat := [0, 1, 2, 0, 1, 3, 0, 1, 3, 0, 1, 3]
+
+def trace (s : Snapshot) (changed : Nat) : List Nat :=
+  let child := { fork s with overlay := some changed }
+  refs s ++ refs child ++ refs (descend child 1) ++ refs (descend child 2)
+
+theorem shared_trace :
+    trace ⟨some 0, some 1, some 2⟩ 3 = rootVector := by decide
 
 -- One ability, independently for each bit of each allow mask.
 def narrow (cut now : Nat) (keep : Bool) := if keep then cut else now

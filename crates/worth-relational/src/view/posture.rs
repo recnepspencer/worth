@@ -25,10 +25,10 @@ use worth_value::Timestamp;
 
 use super::ReadView;
 use crate::commit::DbRoot;
-use crate::constraints::{Lane, Lanes, Reach};
+use crate::constraints::{grant_key, Lane, Lanes, Reach};
 use crate::git::CommitNode;
 use crate::kernel::{reach_step, window, Window};
-use crate::rows::{BranchSharingRow, RowKey};
+use crate::rows::{BranchSharingRow, GrantRow, RowKey, RowSpace};
 use crate::Error;
 
 /// The 32-byte digest of one principal's authority posture on one branch.
@@ -76,7 +76,7 @@ pub(crate) fn posture_lanes(
     policy: &RebacPolicy,
     audience: Audience,
     head: &CommitNode,
-) -> Result<(AuthorityPosture, BTreeSet<Lane>), Error> {
+) -> Result<(AuthorityPosture, Reached), Error> {
     let epoch = relation_bound(policy).then(|| head.relation_epoch.to_bytes());
     let hash = Derivation::new(Domain::Posture);
     authority(hash, root, audience, (true, epoch))
@@ -104,7 +104,7 @@ fn authority(
     root: &DbRoot,
     audience: Audience,
     (named, epoch): (bool, Option<[u8; 32]>),
-) -> Result<([u8; 32], BTreeSet<Lane>), Error> {
+) -> Result<([u8; 32], Reached), Error> {
     let (principal, branch) = (audience.principal(), audience.branch());
     let lanes = root.authority.of(&root.home_rows)?;
     let protection = BranchSharingRow::of(root.protection(branch)?).bits();
@@ -130,9 +130,14 @@ fn authority(
     } else {
         Fold::Basis(branch)
     };
-    let reached = reach(lanes, principal, branch);
-    for &lane in &reached {
-        hash = fold_lane(hash, lanes, (lane, fold), audience.at());
+    let reached = reach(lanes, &root.home_rows, principal, branch)?;
+    for &lane in &reached.lanes {
+        hash = fold_lane(
+            hash,
+            lanes.for_lane(&reached.local, lane),
+            (lane, fold),
+            audience.at(),
+        );
     }
     Ok((hash.finish(), reached))
 }
@@ -143,44 +148,78 @@ fn authority(
 /// that decides it has a boundary still ahead.
 pub(crate) fn next_boundary(root: &DbRoot, audience: Audience) -> Result<Option<Timestamp>, Error> {
     let lanes = root.authority.of(&root.home_rows)?;
-    let reached = reach(lanes, audience.principal(), audience.branch());
+    let reached = reach(
+        lanes,
+        &root.home_rows,
+        audience.principal(),
+        audience.branch(),
+    )?;
     Ok(upcoming(lanes, &reached, audience.at()))
 }
 
 /// The first future boundary in the same lanes that decided a posture.
-pub(crate) fn upcoming(
-    lanes: &Lanes,
-    reached: &BTreeSet<Lane>,
-    at: Timestamp,
-) -> Option<Timestamp> {
-    if !lanes.has_windows() {
+pub(crate) fn upcoming(lanes: &Lanes, reached: &Reached, at: Timestamp) -> Option<Timestamp> {
+    if !lanes.has_windows() && !reached.local.has_windows() {
         return None;
     }
     reached
+        .lanes
         .iter()
-        .flat_map(|&lane| lanes.lane(lane))
+        .flat_map(|&lane| lanes.for_lane(&reached.local, lane).lane(lane))
         .flat_map(|(_, row)| row.window)
         .flatten()
         .filter(|bound| *bound > at)
         .min()
 }
 
+pub(crate) struct Reached {
+    pub(crate) lanes: BTreeSet<Lane>,
+    pub(crate) local: Lanes,
+}
+
 /// Every lane that can decide what `principal` sees on `branch`, in order:
 /// those of every subject the principal reaches, by the verified fixed
 /// point of [`reach_step`] over the edges out of each subject's rows (a
 /// membership to its group, a delegated grant to its parent's holders).
-fn reach(lanes: &Lanes, principal: EntityId, branch: BranchId) -> BTreeSet<Lane> {
+fn reach(
+    lanes: &Lanes,
+    home: &RowSpace,
+    principal: EntityId,
+    branch: BranchId,
+) -> Result<Reached, Error> {
+    let mut local = Lanes::default();
     let mut subjects = vec![principal];
     let mut index = BTreeMap::from([(principal, 0)]);
     let (mut reached, mut edges, mut expanded) = (vec![true], Vec::new(), 0);
     loop {
         while let Some(&subject) = subjects.get(expanded) {
+            local.load_subject(home, branch, subject)?;
             for lane in [Lane::Subject(subject), Lane::SubjectOn(subject, branch)] {
-                for (_, row) in lanes.lane(lane) {
+                for (_, row) in lanes.for_lane(&local, lane).lane(lane) {
                     let targets: Vec<EntityId> = match row.reach {
                         Reach::Nothing => Vec::new(),
                         Reach::Group(group) => vec![group],
-                        Reach::Parent(grant) => lanes.holders_of(grant).collect(),
+                        Reach::Parent(grant) => match lane {
+                            Lane::Subject(_) => lanes.holders_of(grant).collect(),
+                            Lane::SubjectOn(_, on) => {
+                                let key = grant_key(worth_authz::GrantTarget::Branch(on), grant);
+                                let mut parent = home.get(&key)?;
+                                // Retain the source holder as a dependency while the
+                                // local link is missing. Only the target grants rights.
+                                if parent.is_none() {
+                                    let (origin, _) = home.grant_origin(on)?;
+                                    parent = home.get(&grant_key(
+                                        worth_authz::GrantTarget::Branch(origin),
+                                        grant,
+                                    ))?;
+                                }
+                                parent
+                                    .map(|a| GrantRow::decode(a.cell()).map(|g| g.subject))
+                                    .transpose()?
+                                    .into_iter()
+                                    .collect()
+                            }
+                        },
                     };
                     for target in targets {
                         let to = *index.entry(target).or_insert_with(|| {
@@ -200,10 +239,11 @@ fn reach(lanes: &Lanes, principal: EntityId, branch: BranchId) -> BTreeSet<Lane>
             break;
         }
     }
-    (subjects.into_iter().zip(reached))
+    let lanes = (subjects.into_iter().zip(reached))
         .filter_map(|(subject, reached)| reached.then_some(subject))
         .flat_map(|subject| [Lane::Subject(subject), Lane::SubjectOn(subject, branch)])
-        .collect()
+        .collect();
+    Ok(Reached { lanes, local })
 }
 
 /// How a lane is folded: for a posture, naming the branch it is read on;

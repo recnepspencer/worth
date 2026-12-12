@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use worth_id::{BranchId, CommitId, HomeIncarnation, SchemaAspectId};
 
-use super::apply::{changes_of, diff_rows};
+use super::apply::changes_of;
 use super::feed::feed_indexes;
 use super::record::{Advance, CommitRecord, Move, RootDelta};
 use super::root::{DbRoot, MAIN};
@@ -82,11 +82,8 @@ pub(crate) fn stage(
             });
             staged.steps.push(Step::Ref(*branch, Some(moved)));
             staged.changes = before.move_changes(&after.snapshot.rows)?;
-            if matches!(movement, Move::FastForward { .. }) {
-                super::stages::check_preview_changes(*branch, &staged.changes)?;
-            }
             if moved.head != reference.head {
-                let mut scratch = base.derived.only(*branch);
+                let mut scratch = base.derived.scratch(*branch);
                 match after.snapshot.derived.as_ref() {
                     Some(kept) => scratch.set(*branch, moved.head, kept.clone()),
                     None if schema.derived().is_empty() => scratch.forget(*branch),
@@ -107,6 +104,11 @@ pub(crate) fn stage(
             staged
                 .changes
                 .retain(|row| row.before.as_ref().map(|row| row.cell()) != row.after.as_ref());
+            if let Move::FastForward { source, .. } = movement
+                && *source != MAIN
+            {
+                super::stages::check_preview_changes(*branch, &staged.changes, None)?;
+            }
             staged.branch = Some(*branch);
             staged.commit = Some(moved.head);
             staged.footprint = vec![*branch];
@@ -221,9 +223,9 @@ pub(crate) fn stage(
 }
 
 fn retire_branch(staged: &mut Staged, branch: BranchId) {
+    staged.steps.push(Step::DropPlane(branch));
     staged.steps.push(Step::Ref(branch, None));
     staged.steps.push(Step::Derived(branch, None));
-    staged.steps.push(Step::DropPlane(branch));
 }
 
 /// Resolve the pair against the publication root, outside the hashed
@@ -258,14 +260,14 @@ fn stage_commit(
             branch: commit.branch,
         });
     }
-    let clock = base.next_clock(&reference, commit.merge_source)?;
+    let clock = base.next_clock(&reference, commit.merge_source())?;
     let head = base.graph.get(reference.head)?;
     let mut parents = vec![reference.head];
-    parents.extend(commit.merge_source);
+    parents.extend(commit.merge_source());
     let id = commit_id(&parents, clock, encode_column(commit)?.as_bytes());
     let changes = changes_of(&head.snapshot.rows, &commit.writes)?;
     if !reference.is_live() || source.is_some() {
-        super::stages::check_preview_changes(commit.branch, &changes)?;
+        super::stages::check_transfer(base, commit, source, &changes)?;
     }
     let mut snapshot = match sealed {
         Some(snapshot) => snapshot,
@@ -286,7 +288,7 @@ fn stage_commit(
         }
     };
     if !schema.derived().is_empty() {
-        let mut scratch = base.derived.only(commit.branch);
+        let mut scratch = base.derived.scratch(commit.branch);
         match &snapshot.derived {
             Some(settled) => scratch.set(commit.branch, id, settled.clone()),
             None => {
