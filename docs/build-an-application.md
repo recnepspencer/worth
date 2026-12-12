@@ -738,9 +738,14 @@ offset, including any short tail. The offset may have advanced since the
 inspection.
 Completion leaves the ticket available to its principal until attachment,
 `session.blobs().abort_staged(id)?` or expiry. Retry a keyed action with
-the same key and request digest. Open the attached content with
-`session.blobs().open(vault, Vault::DRAWING)?` and drop the reader
-when done. For maintenance, pass only the deletion limits to
+the same key and request digest.
+
+If you selected the row with `pin.view(vault)?`, use
+`pin.open_blob(vault, Vault::DRAWING)?` to read that revision even after
+another edit. For the current head, use `session.blobs().open(vault, Vault::DRAWING)?`.
+Both check disclosure at open time. An empty slot returns `None`. A reader
+keeps its bytes available after the pin drops, so drop it when done.
+For maintenance, pass only the deletion limits to
 `home.storage().reclaim_within_budget(limits)?`.
 
 ### Serve files and protected fields over HTTP
