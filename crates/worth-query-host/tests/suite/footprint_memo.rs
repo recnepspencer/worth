@@ -226,3 +226,5 @@ fn a_reading_through_an_older_commits_edges_is_never_reused_at_the_head() {
     );
     assert_eq!(seen_through(&home, &older, doc), (-1, Memo::Reused));
 }
+
+mod sharing;

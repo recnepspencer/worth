@@ -7,15 +7,14 @@
 use std::sync::Arc;
 
 use worth_id::{CommitId, Derivation, EntityId, SchemaAspectId, SystemTable};
-use worth_query_decl::{
-    decode_atomic, encode_atomic, Declares, Evaluation, ProducerDecl, WorthProducer,
-};
+use worth_query_decl::{decode_atomic, Declares, Evaluation, ProducerDecl, WorthProducer};
 use worth_value::{InlineBytes, Value};
 
 use super::{changed_since, footprint, recipe, Confined, PinnedSnapshot, Reading, Versions};
 use crate::disclose::Pinned;
 use crate::home::Home;
 use crate::lifecycle::FrontDoorOp;
+use crate::memo::{FlightKey, Lookup, MemoStore};
 use crate::schema::{digest_u32_after_u64, digest_u64};
 use crate::Error;
 
@@ -46,13 +45,11 @@ impl<P> Home<P> {
         if let Some(output) = slot.lookup(pinned, W::PRODUCER, &reading)? {
             return Ok(decode_atomic(&output)?);
         }
-        let output = snapshot.produce::<W>(reading, produce)?;
-        slot.save(pinned, encode_atomic(&output)?)?;
-        Ok(output)
+        snapshot.produce_memo::<W>(reading, produce, Some(&slot))
     }
 }
 
-struct Slot {
+pub(super) struct Slot {
     id: EntityId,
     binding: [u8; 32],
     recipe: Derivation,
@@ -99,7 +96,7 @@ impl Slot {
         let Some(row) = pinned.core.rel.memo(self.id, OUTPUT)? else {
             return Ok(None);
         };
-        let [Value::Bytes(binding), Value::Bytes(at), output] = row.as_slice() else {
+        let Ok([Value::Bytes(binding), Value::Bytes(at), output]) = <[_; 3]>::try_from(row) else {
             return Ok(None);
         };
         if binding.as_bytes() != self.binding {
@@ -124,16 +121,35 @@ impl Slot {
                 return Ok(None);
             }
         }
-        Ok((pinned.posture()? == self.posture).then(|| output.clone()))
+        Ok((pinned.posture()? == self.posture).then_some(output))
     }
 
-    fn save(&self, pinned: &Pinned, output: Value) -> Result<(), Error> {
-        if pinned.posture()? == self.posture {
+    pub(super) fn save(
+        &self,
+        pinned: &Pinned,
+        decl: ProducerDecl,
+        reading: &Reading<'_>,
+        posture: crate::DisclosureFingerprint,
+        output: &Value,
+    ) -> Result<(), Error> {
+        if posture != self.posture {
+            return Ok(());
+        }
+        // A plain snapshot may have led the computation. Elect the writer
+        // separately, then validate any intervening save at our own commit.
+        loop {
+            let claim = MemoStore::acquire(&pinned.core.memo, FlightKey::Save(self.binding))?;
+            if self.lookup(pinned, decl, reading)?.is_some() || pinned.posture()? != posture {
+                return Ok(());
+            }
+            let Lookup::Lead(_writer) = claim else {
+                continue;
+            };
             let binding = InlineBytes::try_new(self.binding.to_vec())?;
             let at = InlineBytes::try_new(pinned.commit().to_bytes().to_vec())?;
-            let row = vec![Value::Bytes(binding), Value::Bytes(at), output];
+            let row = vec![Value::Bytes(binding), Value::Bytes(at), output.clone()];
             pinned.core.rel.memo_put(self.id, OUTPUT, Some(row))?;
+            return Ok(());
         }
-        Ok(())
     }
 }

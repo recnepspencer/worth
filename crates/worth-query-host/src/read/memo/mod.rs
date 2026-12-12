@@ -13,6 +13,7 @@ mod footprint;
 mod persisted;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
@@ -20,14 +21,13 @@ use worth_query_decl::{
     WorthProducer,
 };
 use worth_relational::ReadView;
-use worth_value::Value;
 
 pub use footprint::{Confined, Reading};
 
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
-use crate::memo::{Cell, Versions};
+use crate::memo::{Cell, FlightKey, Lookup, MemoStore, Versions};
 use crate::Error;
 
 /// How many written rows a footprint advance diffs before restarting.
@@ -38,7 +38,9 @@ impl<P> PinnedSnapshot<P> {
     /// `produce` over this snapshot, confined to the reading's footprint,
     /// and records its output. Whether it reused an output is the home
     /// operator's to learn ([`Home::memo_stats`](crate::Home::memo_stats)),
-    /// never the reader's: reuse is no side channel.
+    /// never the reader's: reuse is no side channel. Concurrent equivalent
+    /// readings share a successful output. A captured snapshot must not
+    /// introduce cyclic producer dependencies.
     pub fn produce<W: WorthProducer>(
         &self,
         reading: Reading<'_>,
@@ -47,58 +49,68 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<W>,
     {
+        self.produce_memo::<W>(reading, produce, None)
+    }
+
+    fn produce_memo<W: WorthProducer>(
+        &self,
+        reading: Reading<'_>,
+        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
+        slot: Option<&persisted::Slot>,
+    ) -> Result<W::Output, Error>
+    where
+        P: Declares<W>,
+    {
         let decl = W::PRODUCER;
-        let (key, found) = lookup(self.pinned(), decl, &reading)?;
-        if let Some(output) = found {
-            return Ok(decode_atomic(&output)?);
+        if decl.evaluation() != Evaluation::Fresh {
+            return Err(Error::unsupported(
+                decl.name(),
+                "only a fresh producer reaches the tier-two memo",
+            ));
         }
-        let confined = Confined {
-            snapshot: self,
-            reading: decl.name(),
-            reads: decl.read_set(),
-            rows: reading.rows,
-            fields: decl.memo_footprint().map(|footprint| footprint.fields()),
+        let pinned = self.pinned();
+        let memo = &pinned.core.memo;
+        let (output, encoded, posture) = loop {
+            let (key, posture) = memo_key(pinned, decl, &reading)?;
+            let lookup = (!decl.requires_fresh_occurrence())
+                .then(|| MemoStore::acquire(memo, FlightKey::Produce(key)))
+                .transpose()?;
+            let leader = match lookup {
+                Some(Lookup::Resident(value)) => break (decode_atomic(&value)?, value, posture),
+                Some(Lookup::Retry) => continue,
+                Some(Lookup::Shared(value)) => {
+                    // Authority can move independently while this caller waits.
+                    if pinned.posture()? != posture {
+                        continue;
+                    }
+                    memo.lock()?.shared_hit();
+                    break (decode_atomic(&value)?, value, posture);
+                }
+                Some(Lookup::Lead(leader)) => Some(leader),
+                None => None,
+            };
+            let output = produce(&Confined {
+                snapshot: self,
+                reading: decl.name(),
+                reads: decl.read_set(),
+                rows: reading.rows,
+                fields: decl.memo_footprint().map(|footprint| footprint.fields()),
+            })?;
+            let encoded = Arc::new(encode_atomic(&output)?);
+            if pinned.posture()? != posture {
+                return Ok(output);
+            }
+            match leader {
+                Some(leader) => leader.publish(Arc::clone(&encoded)),
+                None => memo.lock()?.record(key, Arc::clone(&encoded)),
+            }
+            break (output, encoded, posture);
         };
-        let output = produce(&confined)?;
-        remember(self.pinned(), key, encode_atomic(&output)?)?;
+        if let Some(slot) = slot {
+            slot.save(pinned, decl, &reading, posture, &encoded)?;
+        }
         Ok(output)
     }
-}
-
-/// The memo key of `reading` of `decl` over `pinned`, with the posture it
-/// binds, and the output recorded under it, unless `decl` must run afresh.
-fn lookup(
-    pinned: &Pinned,
-    decl: ProducerDecl,
-    reading: &Reading<'_>,
-) -> Result<(([u8; 32], DisclosureFingerprint), Option<Value>), Error> {
-    if decl.evaluation() != Evaluation::Fresh {
-        return Err(Error::unsupported(
-            decl.name(),
-            "only a fresh producer reaches the tier-two memo",
-        ));
-    }
-    let key = memo_key(pinned, decl, reading)?;
-    let found = match decl.requires_fresh_occurrence() {
-        true => None,
-        false => pinned.core.memo.lock()?.hit(&key.0),
-    };
-    Ok((key, found))
-}
-
-/// Records `output` under `key` only while the posture it binds still
-/// stands: the memo lock is held across the re-check, so an output
-/// produced under a posture that moved meanwhile is never recorded.
-fn remember(
-    pinned: &Pinned,
-    (key, posture): ([u8; 32], DisclosureFingerprint),
-    output: Value,
-) -> Result<(), Error> {
-    let mut memo = pinned.core.memo.lock()?;
-    if pinned.posture()? == posture {
-        memo.record(key, output);
-    }
-    Ok(())
 }
 
 /// The memo key of `reading` of `decl` over `pinned`, with the posture it
