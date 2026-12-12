@@ -60,7 +60,8 @@ roots cover a shorter prefix. Only the checkpoint cut permits retirement.
 
 Recovery verifies a gap-free sequence from the checkpoint through the
 greatest of checkpoint, recovery cut and durable end before changing bytes.
-It syncs the accepted prefix and publishes its cut and floor together with
+It syncs the accepted prefix and retained WAL directory entries, then
+publishes its cut and floor together with
 a new epoch before repairing any torn suffix. A crash can interrupt this
 sequence again. Loss of protected bytes is corruption and prevents open.
 The guarantee assumes surviving media that honor sync and atomic replace.

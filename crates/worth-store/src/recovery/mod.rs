@@ -19,7 +19,7 @@ use crate::manifest::{Manifest, MANIFEST_NAME};
 use crate::media::{read_all, sync_full};
 use crate::pages::{index_name, PageTable};
 use crate::recovery::scan::{TailRepair, WalScan};
-use crate::wal::{create_segment, Segment, WalTip, SEGMENT_HEADER_BYTES};
+use crate::wal::{create_segment, Segment, WalTip, SEGMENT_HEADER_BYTES, WAL_DIR};
 use crate::{DirectoryMode, Error, Lsn, Media, PageRef};
 
 /// One record the WAL held beyond the last checkpoint.
@@ -191,6 +191,9 @@ pub(crate) fn reserve(media: &dyn Media, pending: PendingRecovery) -> Result<Rec
     } = pending;
     if let Some(segment) = scan.chain.last() {
         sync_full(media, &segment.name())?;
+        // A process may have exited after syncing the header but before
+        // persisting its name. Even an empty retained tip will serve appends.
+        media.sync_namespace(WAL_DIR)?;
     }
     let manifest = Manifest {
         epoch: epoch.get(),

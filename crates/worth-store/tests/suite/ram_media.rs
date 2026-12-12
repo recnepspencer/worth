@@ -5,7 +5,7 @@ use worth_store::{
     SyncStrength,
 };
 
-use crate::config;
+use crate::{config, ScriptedMedia};
 
 #[test]
 fn unsynced_bytes_vanish_on_power_loss_and_synced_bytes_survive() {
@@ -33,6 +33,43 @@ fn a_new_name_needs_its_directory_synced_to_survive_power_loss() {
     disk.crash();
     assert_eq!(disk.contents("d/unpublished"), None);
     assert_eq!(disk.contents("e/published").unwrap(), b"bytes");
+}
+
+#[test]
+fn recovery_preserves_a_visible_segment_name_across_subsequent_power_loss() {
+    let disk = RamDisk::new();
+    let interrupted = || {
+        ScriptedMedia::new(RamMedia::new(&disk)).stopping_at_named(
+            MediaOp::SyncNamespace,
+            |dir| dir == "wal",
+            1,
+            None,
+        )
+    };
+    // Process exit after syncing the header leaves the new name visible.
+    assert!(matches!(
+        Store::open(interrupted(), config(1)),
+        Err(Error::Crashed)
+    ));
+    assert!(disk.contents("wal/0000000000000001.wal").is_some());
+    let before = disk.contents("manifest").unwrap();
+    // The same interruption during recovery must precede epoch reservation.
+    assert!(matches!(
+        Store::open(interrupted(), config(1)),
+        Err(Error::Crashed)
+    ));
+    assert_eq!(disk.contents("manifest").unwrap(), before);
+    let (store, _) = Store::open(RamMedia::new(&disk), config(1)).unwrap();
+    let proof = store
+        .commit(b"saved", worth_store::Durability::StrictFullSync, ())
+        .unwrap()
+        .durable()
+        .unwrap();
+    drop(store);
+    disk.crash();
+    let (_, recovery) = Store::open(RamMedia::new(&disk), config(1)).unwrap();
+    assert_eq!(recovery.records()[0].stamp(), proof.stamp());
+    assert_eq!(recovery.records()[0].payload(), b"saved");
 }
 
 #[test]
