@@ -113,7 +113,7 @@ fn only_the_first_writer_after_repeated_reads_advances_the_epoch_and_incarnation
 }
 
 #[test]
-fn interrupted_activation_never_issues_the_user_write_or_reuses_a_reserved_epoch() {
+fn interrupted_activation_never_issues_a_lease_or_reuses_a_reserved_epoch() {
     use MediaOp::*;
     for (op, nth, edge, epoch, replayed) in [
         (Sync, 1, CrashBefore, 1, 0),
@@ -133,12 +133,7 @@ fn interrupted_activation_never_issues_the_user_write_or_reuses_a_reserved_epoch
         )
         .unwrap();
         assert!(!report.writer_active);
-        let mut tx = home.begin(MAIN, None).unwrap();
-        tx.put_record(principal(7), vec![Value::UInt(1)]).unwrap();
-        assert!(
-            matches!(home.commit(tx), CommitOutcome::ProvenNoEffect(_)),
-            "{plan:?}"
-        );
+        assert!(home.stage_blob().is_err(), "{plan:?}");
         assert_eq!(disk.crashes(), 1, "{plan:?}");
         drop(home);
         let (home, report) = reopen(&disk);
@@ -275,7 +270,15 @@ fn a_checkpointed_flight_is_abandoned_immediately_and_probed_only_after_activati
     .0;
     assert!(home.drive_effects(&LostReply(&home, &disk), 1).is_err());
     drop(home);
-    let (home, _) = reopen(&disk);
+    // The lost manifest reply followed the shared full sync. The probe
+    // reservation survived too. Honor its deadline before trying again.
+    let time = clock();
+    let home = open(&disk, schema(), &time);
+    assert_eq!(home.effect(id).unwrap().state(), EffectState::Uncertain);
+    let due = home.next_due().unwrap().unwrap();
+    let wait = due.unix_micros() - home.clock().unwrap().unix_micros();
+    time.advance(Duration::from_micros(u64::try_from(wait).unwrap()))
+        .unwrap();
     let driver = provider(DriverOutcome::Completed);
     let result = home.drive_effects(&driver, 1).unwrap();
     assert_eq!((result.dispatched, result.reconciled), (0, 1));
@@ -340,7 +343,7 @@ fn simultaneous_first_writers_publish_a_single_incarnation() {
 }
 
 #[test]
-fn a_lease_grant_cannot_escape_a_failed_incarnation_publication() {
+fn a_draft_lease_cannot_fence_a_holder_when_reservation_fails() {
     use super::fixture::{admit, labelled, SCOPE};
     use worth_authz::Ability;
     let disk = RamDisk::new();
@@ -352,7 +355,7 @@ fn a_lease_grant_cannot_escape_a_failed_incarnation_publication() {
         .unwrap();
     home.close(no_record).unwrap();
     drop(home);
-    let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, CrashBefore);
+    let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 1, CrashBefore);
     let home = Home::open(
         RamMedia::with_faults(&disk, plan),
         schema(),
@@ -361,8 +364,17 @@ fn a_lease_grant_cannot_escape_a_failed_incarnation_publication() {
     .unwrap()
     .0;
     let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    home.acquire_lease(&mut tx, subject, actor, None, Duration::from_secs(5))
+        .unwrap();
+    unchanged(&home);
+    assert!(matches!(home.commit(tx), CommitOutcome::ProvenNoEffect(_)));
+    drop(home);
+    let (home, _) = reopen(&disk);
     assert!(home
-        .acquire_lease(&mut tx, subject, actor, None, Duration::from_secs(5))
-        .is_err());
+        .view(MAIN, actor, None)
+        .unwrap()
+        .lease(subject)
+        .unwrap()
+        .is_none());
     assert_eq!(disk.crashes(), 1);
 }

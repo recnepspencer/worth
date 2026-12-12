@@ -17,8 +17,8 @@ use super::{Home, Writer};
 use crate::commit::{DbRoot, RootDelta};
 use crate::git::DurabilityPolicy;
 use crate::lifecycle::{
-    admit, CloseOp, GatePass, GatedOp, HoldSessionOp, Holder, HolderCensus, HomeLifecycle, OpenOp,
-    Role, StageBlobOp,
+    admit, CloseOp, GatePass, GatedOp, HoldSessionOp, Holder, HolderCensus, HomeLifecycle, Role,
+    StageBlobOp,
 };
 use crate::Error;
 
@@ -39,18 +39,12 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
     ) -> Result<WriterGuard<'_>, Error> {
-        if Op::LIFECYCLE != OpenOp::LIFECYCLE {
-            self.activate_writer()?;
-        }
         let writer = self.writer()?;
         pass.recheck(&self.shared.admission)?;
         if !writer.root.reference(crate::MAIN)?.is_live() {
             return Err(Error::EffectPosture {
                 branch: crate::MAIN,
             });
-        }
-        if Op::LIFECYCLE == OpenOp::LIFECYCLE {
-            self.store().reserve_epoch()?;
         }
         Ok(WriterGuard { writer })
     }
@@ -217,15 +211,11 @@ impl Home {
     /// Counts an active upload until commit, abort or drop. A parked log
     /// survives independently of the close census.
     pub fn stage_blob(&self) -> Result<BlobWriter, Error> {
-        // The lease exists before the fence is checked, as a holder is
-        // counted first: a close either counts it or this aborts it.
-        self.activate_writer()?;
-        let writer = self.shared.store.blobs().writer()?;
-        if let Err(closed) = admit::<StageBlobOp>(&self.shared.admission) {
-            writer.abort()?;
-            return Err(closed);
-        }
-        Ok(writer)
+        // Bridge admission to the active upload counted by the store.
+        let pass = admit::<StageBlobOp>(&self.shared.admission)?;
+        let _held = self.hold(&pass, Role::PinnedSnapshot)?;
+        self.activate_writer(&pass)?;
+        Ok(self.shared.store.blobs().writer()?)
     }
 }
 

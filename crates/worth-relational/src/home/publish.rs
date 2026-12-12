@@ -2,8 +2,9 @@
 //!
 //! A lone caller stages and encodes under its branch lanes. A queued group
 //! decides each sealed action under the home lane against the preceding
-//! successful splice. Both paths append under the home lane. Outside
-//! the home lane the record is synced if its branch asks for it — the store's
+//! successful splice. Both paths append under the home lane. A deferred
+//! incarnation and its first delta sync together before releasing that
+//! lane. Later records sync outside it if the branch asks for it — the store's
 //! group commit lets syncs of several branches share one flush — and the
 //! delta is shown to readers (see [`super::shown`]). Readers never see a
 //! change a power loss could take back from a durable branch, and no branch
@@ -15,6 +16,7 @@
 //! state cannot have moved: the lanes held it.
 
 mod cut;
+mod flush;
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -33,6 +35,14 @@ use crate::git::{DurabilityPolicy, Snapshot};
 use crate::lifecycle::{CloseOp, GatePass, GatedOp, OpenOp};
 use crate::Error;
 use cut::Cut;
+
+/// Everything that must travel with a sealed decision through a retry.
+#[derive(Default)]
+pub(crate) struct Requirements {
+    pub(super) observations: Observations,
+    pub(super) lease_deadline: Option<Timestamp>,
+    pub(super) produced: std::collections::BTreeMap<worth_store::BlobId, Vec<u8>>,
+}
 
 /// Whether `delta` must survive a power loss before it is shown.
 fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
@@ -78,19 +88,11 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         lanes: LaneSet,
-        observations: &Observations,
-        lease_deadline: Option<Timestamp>,
+        checks: Requirements,
         decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
     ) -> CommitOutcome {
         let mut wakes = PostureWakes::default();
-        let result = self.publish_decided(
-            pass,
-            &lanes,
-            decide,
-            observations,
-            lease_deadline,
-            &mut wakes,
-        );
+        let result = self.publish_decided(pass, &lanes, decide, checks, &mut wakes);
         self.release_lanes(lanes, wakes);
         result.unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
@@ -107,15 +109,8 @@ impl Home {
             Ok(lanes) => lanes,
             Err(error) => return CommitOutcome::ProvenNoEffect(error),
         };
-        self.publish_decided(
-            pass,
-            &lanes,
-            action.decide,
-            &action.observations,
-            action.lease_deadline,
-            wakes,
-        )
-        .unwrap_or_else(CommitOutcome::ProvenNoEffect)
+        self.publish_decided(pass, &lanes, action.decide, action.checks, wakes)
+            .unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
 
     fn prepare<E: From<Error>>(
@@ -168,35 +163,35 @@ impl Home {
         pass: &GatePass<Op>,
         lanes: &LaneSet,
         mut decide: impl FnMut(&DbRoot) -> Result<Decision, E>,
-        observations: &Observations,
-        lease_deadline: Option<Timestamp>,
+        checks: Requirements,
         wakes: &mut PostureWakes,
     ) -> Result<CommitOutcome, E> {
-        let (base, version) = match self.enter_writer(pass) {
-            Ok(writer) => (writer.root.clone(), writer.home_version),
+        let writer = match self.enter_writer(pass) {
+            Ok(writer) => writer,
             Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
-        let decided = self.prepare(&base, lanes, &mut decide);
+        // The first decision sees the proposed incarnation only inside the
+        // writer. Subsequent decisions can prepare optimistically as usual.
+        if !self.owns_flights(&writer.root) {
+            let cut = Cut::new(self, &writer.root, false)?;
+            let decided = self.prepare(&cut.root, lanes, &mut decide);
+            return self.publish_prepared(writer, cut, decided, checks, wakes);
+        }
+        let (base, version) = (writer.root.clone(), writer.home_version);
+        drop(writer);
+        let mut decided = self.prepare(&base, lanes, &mut decide);
         let writer = match self.enter_writer(pass) {
             Ok(writer) => writer,
             Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
         if writer.home_version != version
             && (matches!(decided, Decided::Ready(_))
-                || matches!(decided, Decided::Nothing) && !observations.is_empty())
+                || matches!(decided, Decided::Nothing) && !checks.observations.is_empty())
         {
-            let base = writer.root.clone();
-            let decided = self.prepare(&base, lanes, &mut decide);
-            return self.publish_prepared(
-                writer,
-                decided,
-                observations,
-                lease_deadline,
-                wakes,
-                false,
-            );
+            decided = self.prepare(&writer.root, lanes, &mut decide);
         }
-        self.publish_prepared(writer, decided, observations, lease_deadline, wakes, false)
+        let cut = Cut::new(self, &writer.root, false)?;
+        self.publish_prepared(writer, cut, decided, checks, wakes)
     }
 
     /// Decides a delta once, under the home lane, and publishes it: for
@@ -212,23 +207,17 @@ impl Home {
             Ok(writer) => writer,
             Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
-        let base = writer.root.clone();
+        let maintenance = matches!(Op::LIFECYCLE, OpenOp::LIFECYCLE | CloseOp::LIFECYCLE);
+        let cut = Cut::new(self, &writer.root, maintenance)?;
+        let base = &cut.root;
         let mut once = Some(decide);
-        let decided = self.prepare(&base, &lanes, &mut |_| match once.take() {
-            Some(decide) => decide(&base),
+        let decided = self.prepare(base, &lanes, &mut |_| match once.take() {
+            Some(decide) => decide(base),
             None => Err(Error::Poisoned.into()),
         });
         let mut wakes = PostureWakes::default();
-        // A concurrent close cannot give a normal write maintenance capacity.
-        let maintenance = matches!(Op::LIFECYCLE, OpenOp::LIFECYCLE | CloseOp::LIFECYCLE);
-        let result = self.publish_prepared(
-            writer,
-            decided,
-            &Observations::default(),
-            None,
-            &mut wakes,
-            maintenance,
-        );
+        let result =
+            self.publish_prepared(writer, cut, decided, Requirements::default(), &mut wakes);
         self.release_lanes(lanes, wakes);
         result
     }
@@ -256,22 +245,34 @@ impl Home {
         }
     }
 
-    /// Splices and appends a decided delta under the home lane `writer`,
-    /// then syncs and shows it outside the home lane.
     fn publish_prepared<E>(
         &self,
         writer: WriterGuard<'_>,
+        mut cut: Cut,
         decided: Decided<E>,
-        observations: &Observations,
-        lease_deadline: Option<Timestamp>,
+        checks: Requirements,
         wakes: &mut PostureWakes,
-        maintenance: bool,
     ) -> Result<CommitOutcome, E> {
-        let mut cut = Cut::new(self, &writer.root, maintenance);
-        let outcome = cut.accept(self, decided, observations, lease_deadline)?;
+        let outcome = cut.accept(self, decided, checks)?;
         Ok(match cut.flush(self, writer, wakes) {
             Ok(()) => outcome,
-            Err(failed) => CommitOutcome::append_failure(failed),
+            Err(failed) => failed.outcome(),
         })
+    }
+
+    /// A backup or staging lease needs its own durable identity even
+    /// without a row delta. Serialize with the first accepted action.
+    pub(super) fn activate_writer<Op: GatedOp>(&self, pass: &GatePass<Op>) -> Result<(), Error> {
+        let writer = self.enter_writer(pass)?;
+        if self.owns_flights(&writer.root) {
+            return Ok(());
+        }
+        let cut = Cut::new(self, &writer.root, true)?;
+        let mut wakes = PostureWakes::default();
+        let result = cut
+            .flush(self, writer, &mut wakes)
+            .map_err(|failure| failure.error);
+        wakes.notify();
+        result
     }
 }

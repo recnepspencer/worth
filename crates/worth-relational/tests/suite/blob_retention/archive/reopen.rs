@@ -146,3 +146,35 @@ fn archive_close_can_discard_a_speculative_branch_above_the_cap() {
     drain(&home, &mut dst);
     home.close(no_record).unwrap();
 }
+
+#[test]
+fn a_refused_archive_start_or_full_hold_cannot_activate_a_clean_writer() {
+    let disk = RamDisk::new();
+    open(&disk, schema(), &clock()).close(no_record).unwrap();
+    let mut dst = archive(&RamDisk::new());
+    let home = open(&disk, schema(), &clock());
+    for invalid in [
+        plan(1),
+        ArchivePlan {
+            max_frames_per_range: 0,
+            ..plan(8192)
+        },
+    ] {
+        assert!(home.start_archive(&mut dst, invalid, [3; 32]).is_err());
+        assert!(!home.store().epoch_reserved());
+    }
+    // Enough capacity for a frame header, too little for this first batch.
+    let base = home.start_archive(&mut dst, plan(4300), [3; 32]).unwrap();
+    home.store().activate_archive(&base).unwrap();
+    home.close(no_record).unwrap();
+    drop(home);
+    let home = open(&disk, schema(), &clock());
+    assert!(!home.store().epoch_reserved());
+    assert!(matches!(
+        write(&home, 1),
+        CommitOutcome::ProvenNoEffect(Error::Store(Storage::ArchivePressure))
+    ));
+    assert!(!home.store().epoch_reserved());
+    let m = home.store().media_counters();
+    assert_eq!((m.writes, m.syncs(), m.atomic_replaces), (0, 0, 0));
+}

@@ -116,11 +116,16 @@ with `writer_active` false. These values describe the image and may repeat
 across processes. Reporter connections belong to one in-memory Core and
 one enrollment allocation.
 
-The first writer syncs the retained WAL and its directory, atomically
-reserves the next epoch and cut, then publishes the new incarnation with
-full durability before admitting work. The WAL and blob lease allocator
-share the reservation, including through a cloned blob handle. Backups
-activate before pinning the cut. Pre-activation flights count as abandoned
+The writer decides the first action against a private root with the next
+incarnation. Refusals and empty actions discard that prefix without I/O.
+Sealing names producer blobs by digest and retains their bytes in memory.
+After admission the writer syncs the retained WAL and its directory, reserves
+the epoch and cut by atomic replacement, then stores any producer blobs.
+The incarnation precedes the action in the WAL. Both share a full sync
+under the writer lock before publication or dispatch. Recovery can see
+the incarnation alone if the following frame tore. The WAL and blob lease
+allocator share the reservation, including through a cloned blob handle.
+Backups and staging leases publish the incarnation on their own. Pre-activation flights count as abandoned
 for scheduling and the close census, even through an older pinned root.
 An unchanged close can skip its checkpoint unless a read advanced the
 authority clock. In that case close checkpoints the higher floor.

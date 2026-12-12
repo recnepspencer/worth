@@ -118,10 +118,6 @@ impl Home {
         if let Err(refused) = self.rollout_admits(&mut tx) {
             return CommitOutcome::ProvenNoEffect(refused);
         }
-        // Sealing may stage derived blob outputs before writer entry.
-        if let Err(error) = self.activate_writer() {
-            return CommitOutcome::ProvenNoEffect(error);
-        }
         // The actor, and the principal a program transition was authorized
         // for, are judged at the instant the commit seals, not when it
         // began: a grant or elevation that lapsed meanwhile admits nothing,
@@ -154,6 +150,11 @@ impl Home {
                 let strict = prepared.seen.durability == DurabilityPolicy::PowerLossDurable;
                 let lease = super::leases::single_subject(prepared.delta.as_ref());
                 let observed = !observations.is_empty();
+                let checks = super::publish::Requirements {
+                    observations,
+                    lease_deadline,
+                    produced: std::mem::take(&mut prepared.produced),
+                };
                 let admitted = move |root: &DbRoot| {
                     let branch = prepared.branch;
                     if let Some(expected) = expected
@@ -170,8 +171,7 @@ impl Home {
                         Submission {
                             branch: tx_branch,
                             lease,
-                            observations,
-                            lease_deadline,
+                            checks,
                             fence: pass.fence(),
                             decide: Box::new(admitted),
                         },
@@ -181,7 +181,7 @@ impl Home {
                         Ok(lanes) => lanes,
                         Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
                     };
-                    self.publish(pass, lanes, &observations, lease_deadline, admitted)
+                    self.publish(pass, lanes, checks, admitted)
                 };
                 match outcome {
                     CommitOutcome::Committed(mut receipt) => {

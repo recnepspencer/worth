@@ -182,7 +182,7 @@ pub(super) fn replay_prefix(
 pub(super) struct Deferred {
     pub(super) clock: i64,
     prior: u64,
-    activation: std::sync::OnceLock<Result<(), Error>>,
+    pub(super) epoch: worth_id::RecoveryEpoch,
 }
 
 impl Home {
@@ -313,24 +313,6 @@ impl Home {
             .is_none_or(|d| d.prior != root.incarnation.get())
     }
 
-    /// The latch covers the whole durable publication, including the
-    /// interval when group commit releases the home writer for the sync.
-    pub(super) fn activate_writer(&self) -> Result<(), Error> {
-        if let Some(deferred) = &self.shared.deferred {
-            deferred
-                .activation
-                .get_or_init(|| {
-                    let next = deferred
-                        .prior
-                        .checked_add(1)
-                        .ok_or(Error::Corrupt("incarnation exhausted"))?;
-                    self.publish_incarnation(next, None)
-                })
-                .clone()?;
-        }
-        Ok(())
-    }
-
     pub(super) fn assemble(
         store: Store,
         schema: Schema,
@@ -342,11 +324,15 @@ impl Home {
         let pages = root.pages.clone();
         pages.activate(&store)?;
         let shared = Shared {
-            deferred: (!store.epoch_reserved()).then(|| Deferred {
-                prior: root.incarnation.get(),
-                clock,
-                activation: Default::default(),
-            }),
+            deferred: if store.epoch_reserved() {
+                None
+            } else {
+                Some(Deferred {
+                    prior: root.incarnation.get(),
+                    clock,
+                    epoch: store.epoch().next().map_err(worth_store::Error::from)?,
+                })
+            },
             declarations,
             schema,
             config,

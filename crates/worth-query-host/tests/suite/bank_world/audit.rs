@@ -134,17 +134,11 @@ fn audit_bank_window_preserves_every_durable_move() {
                 tip = next;
             }
         };
-        drain(&home, &mut dst);
-        home.checkpoint().unwrap();
-        let who = teller.principal();
-        drop((teller, clerk));
-        home.close().unwrap();
-        drop(home);
+        // Leave a suffix for recovery. The signed interval ends with
+        // recovery's durable incarnation and no further business delta.
+        let reader_tip = drain(&home, &mut dst);
+        drop((teller, clerk, home));
         let reopened = open();
-        // The signed interval ends with a new writer incarnation. Enter
-        // the writer without adding a business delta to the audited log.
-        let reader_tip = drain(&reopened, &mut dst);
-        super::program::act::<Teller, _>(&reopened.session(who).unwrap(), |_| Ok(())).unwrap();
         let tip = drain(&reopened, &mut dst);
         assert_eq!(tip.through(), reader_tip.through() + 1);
         let coverage = dst.coverage(tip, limits).unwrap();

@@ -103,6 +103,7 @@ mod suite {
     mod readiness_twins;
     mod recovery_scaling;
     mod refusal_specs;
+    mod refused_reopen;
     mod relation_target_abilities;
     mod reopen_recovery;
     mod replay_fencing;

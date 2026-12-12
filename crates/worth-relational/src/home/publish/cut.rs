@@ -2,16 +2,13 @@
 //! successful splice. Nothing enters the writer or the checkpoint suffix
 //! until the WAL has assigned the whole consecutive range.
 
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use worth_id::{CommitSeq, Stamp};
-use worth_store::{Commit, Durability, Error as StoreError, Store};
-use worth_value::Timestamp;
+use worth_store::{Error as StoreError, Store};
 
-use super::{Decided, Prepared};
-use crate::commit::{splice, DbRoot, LogPosition, Observations, Staged};
+use super::{Decided, Prepared, Requirements};
+use crate::commit::{splice, DbRoot, LogPosition, RootDelta, Staged};
 use crate::home::blob_gc::Reachability;
-use crate::home::close::WriterGuard;
 use crate::home::group::Waiting;
 use crate::home::lanes::LaneSet;
 use crate::home::posture::PostureWakes;
@@ -54,38 +51,30 @@ fn changes(staged: &Staged) -> usize {
     (branch + home).max(1)
 }
 
-struct Step {
-    bytes: Vec<u8>,
-    staged: Arc<Staged>,
-    at: LogPosition,
-    showing: Showing,
-}
-
-/// A device panic leaves the assigned prefix to recovery. Wake readers
-/// and close even if a pending publication will never become visible.
-struct Publishing<'a>(Option<&'a Home>);
-
-impl Drop for Publishing<'_> {
-    fn drop(&mut self) {
-        if let Some(home) = self.0 {
-            home.poisoned_by(Error::Poisoned);
-        }
-    }
+pub(super) struct Step {
+    pub(super) bytes: Vec<u8>,
+    pub(super) staged: Arc<Staged>,
+    pub(super) at: LogPosition,
+    pub(super) showing: Showing,
 }
 
 pub(super) struct Cut {
-    root: Arc<DbRoot>,
-    last: u64,
-    bytes: usize,
-    steps: Vec<Step>,
-    reconcile: bool,
-    charges: Option<Vec<worth_store::BlobCharges>>,
-    maintenance: bool,
+    pub(super) root: Arc<DbRoot>,
+    pub(super) last: u64,
+    pub(super) bytes: usize,
+    pub(super) steps: Vec<Step>,
+    pub(super) reconcile: bool,
+    pub(super) charges: Option<Vec<worth_store::BlobCharges>>,
+    pub(super) maintenance: bool,
+    pub(super) opening: bool,
+    pub(super) produced: std::collections::BTreeMap<worth_store::BlobId, Vec<u8>>,
 }
 
 impl Cut {
-    pub(super) fn new(home: &Home, root: &Arc<DbRoot>, maintenance: bool) -> Self {
-        Self {
+    pub(super) fn new(home: &Home, root: &Arc<DbRoot>, maintenance: bool) -> Result<Self, Error> {
+        let mut cut = Self {
+            opening: !home.owns_flights(root),
+            produced: Default::default(),
             root: root.clone(),
             last: home.store().last_lsn().get(),
             bytes: 0,
@@ -95,20 +84,43 @@ impl Cut {
             // disappear, but a cut must charge every record or none.
             charges: home.store().archive_holding().then(Vec::new),
             maintenance,
+        };
+        if cut.opening {
+            let number = root
+                .incarnation
+                .get()
+                .checked_add(1)
+                .ok_or(Error::Corrupt("incarnation exhausted"))?;
+            let prefix = home.prepare(&cut.root, &LaneSet::none(), &mut |_| {
+                Ok::<_, Error>(Some((
+                    RootDelta::Incarnation {
+                        number,
+                        declarations: home.shared.declarations.binding,
+                        bootstrap: None,
+                    },
+                    None,
+                )))
+            });
+            cut.accept(home, prefix, Requirements::default())?
+                .into_result()?;
         }
+        Ok(cut)
+    }
+
+    pub(super) fn empty(&self) -> bool {
+        self.steps.len() == usize::from(self.opening)
     }
 
     pub(super) fn accept<E>(
         &mut self,
         home: &Home,
         decided: Decided<E>,
-        observations: &Observations,
-        lease_deadline: Option<Timestamp>,
+        checks: Requirements,
     ) -> Result<CommitOutcome, E> {
         let result = match decided {
-            Decided::Ready(prepared) => self.add(home, prepared, observations, lease_deadline),
+            Decided::Ready(prepared) => self.add(home, prepared, checks),
             Decided::Nothing => home
-                .check_publication_time(observations, lease_deadline)
+                .check_publication_time(&checks.observations, checks.lease_deadline)
                 .map(|()| Receipt::unchanged()),
             Decided::Refused(error) => return Err(error),
             Decided::NoEffect(error) => Err(error),
@@ -123,8 +135,7 @@ impl Cut {
         &mut self,
         home: &Home,
         mut prepared: Prepared,
-        observations: &Observations,
-        lease_deadline: Option<Timestamp>,
+        checks: Requirements,
     ) -> Result<Receipt, Error> {
         // This is the last size refusal with proof of no effect. The same
         // error from media during append or receipt publication is ambiguous.
@@ -132,20 +143,27 @@ impl Cut {
         let lsn = self.last.checked_add(1).ok_or(StoreError::Exhausted)?;
         let at = LogPosition {
             lsn,
-            stamp: Stamp::new(home.store().epoch(), CommitSeq::new(lsn)),
+            stamp: Stamp::new(
+                home.shared
+                    .deferred
+                    .as_ref()
+                    .map_or_else(|| home.store().epoch(), |d| d.epoch),
+                CommitSeq::new(lsn),
+            ),
         };
         let mut next = (*self.root).clone();
         let effects = splice(&mut next, &mut prepared.staged, at)?;
         // The decision point. Release all revision locks before any I/O.
-        home.check_publication_time(observations, lease_deadline)?;
+        home.check_publication_time(&checks.observations, checks.lease_deadline)?;
         if let Some(charges) = &mut self.charges {
             let logged = Reachability::logged(&prepared.bytes)?;
             charges.push(Reachability::suffix(&next, &logged.delta)?);
         }
+        self.produced.extend(checks.produced);
         let staged = Arc::new(prepared.staged);
         let showing = Showing {
             posture: home.posture_change(lsn, &staged, (&self.root, &next)),
-            ready: !prepared.sync,
+            ready: !self.opening && !prepared.sync,
             ordered: staged.touches_home() || staged.moves_branch_set(),
         };
         let receipt = Receipt {
@@ -167,84 +185,6 @@ impl Cut {
         });
         Ok(receipt)
     }
-
-    pub(super) fn flush(
-        self,
-        home: &Home,
-        writer: WriterGuard<'_>,
-        wakes: &mut PostureWakes,
-    ) -> Result<(), Error> {
-        if self.steps.is_empty() {
-            return Ok(());
-        }
-        // A gesture can be cancelled during an unrelated unwind. Disarm
-        // on every ordinary return, including a handled storage error.
-        let mut publishing = Publishing(Some(home));
-        let result = self.flush_inner(home, writer, wakes);
-        publishing.0 = None;
-        result
-    }
-
-    // Own the writer here so it unlocks before the guard reacquires it.
-    fn flush_inner(
-        self,
-        home: &Home,
-        mut writer: WriterGuard<'_>,
-        wakes: &mut PostureWakes,
-    ) -> Result<(), Error> {
-        let store = home.store();
-        let records: Vec<_> = self.steps.iter().map(|s| s.bytes.as_slice()).collect();
-        let appended = match store.commit_with_blobs(
-            &records,
-            Durability::MemoryOnly,
-            self.charges.as_deref().unwrap_or_default(),
-            self.maintenance,
-        ) {
-            Err(StoreError::ArchivePressure) => return Err(StoreError::ArchivePressure.into()),
-            Ok(appended) if appended.lsn().get() == self.last => appended,
-            other => {
-                let failed = other
-                    .err()
-                    .map(Error::from)
-                    .unwrap_or(Error::Corrupt("the WAL assigned an unexpected position"));
-                writer.poisoned = true;
-                home.shared.shown.notify_all();
-                return Err(failed);
-            }
-        };
-        let sync = self.steps.iter().any(|step| !step.showing.ready);
-        for step in &self.steps {
-            if step.showing.ordered {
-                writer.home_version += 1;
-            }
-            if let Some(log) = writer.since_checkpoint.as_mut() {
-                log.push((step.staged.clone(), step.at));
-            }
-        }
-        writer.root = self.root;
-        let shown = home.show(&mut writer, wakes, |shown, roots| {
-            let mut publication = None;
-            for step in self.steps {
-                publication = shown.admit(roots, step.staged, step.at, step.showing)?;
-            }
-            Ok(publication)
-        });
-        drop(writer);
-        let fail = |error| home.poisoned_by(error);
-        shown.map_err(fail)?;
-        if sync {
-            if let Commit::Pending(pending) = appended {
-                store.make_durable(pending).map_err(|e| fail(e.into()))?;
-            }
-            home.shared.synced.fetch_max(self.last, Ordering::AcqRel);
-            home.synced_through(self.last, wakes)?;
-        }
-        home.await_shown(self.last)?;
-        if self.reconcile {
-            home.reconciliation_moved(wakes);
-        }
-        Ok(())
-    }
 }
 
 impl Home {
@@ -257,8 +197,11 @@ impl Home {
     ) {
         let mut waiting = group.into_iter();
         while !waiting.as_slice().is_empty() {
-            let writer = match self.enter_writer(pass) {
-                Ok(writer) => writer,
+            let (writer, mut cut) = match self.enter_writer(pass).and_then(|writer| {
+                let cut = Cut::new(self, &writer.root, false)?;
+                Ok((writer, cut))
+            }) {
+                Ok(pair) => pair,
                 Err(error) => {
                     for mut caller in waiting {
                         caller.outcome = Some(CommitOutcome::ProvenNoEffect(error.clone()));
@@ -267,7 +210,6 @@ impl Home {
                     return;
                 }
             };
-            let mut cut = Cut::new(self, &writer.root, false);
             let mut count = 0;
             let mut used = 0;
             for caller in waiting.as_mut_slice() {
@@ -281,7 +223,7 @@ impl Home {
                 // Re-decide the boundary action after the preceding sync.
                 let cost = if let Decided::Ready(prepared) = &decided {
                     let cost = changes(&prepared.staged);
-                    if !cut.steps.is_empty()
+                    if !cut.empty()
                         && (cut.bytes + prepared.bytes.len() > Store::MAX_BATCH_BYTES
                             || used + cost > Store::MAX_BATCH_RECORDS)
                     {
@@ -292,7 +234,7 @@ impl Home {
                     0
                 };
                 caller.outcome = Some(
-                    cut.accept(self, decided, &action.observations, action.lease_deadline)
+                    cut.accept(self, decided, std::mem::take(&mut action.checks))
                         .unwrap_or_else(CommitOutcome::ProvenNoEffect),
                 );
                 if caller
@@ -303,6 +245,9 @@ impl Home {
                     used += cost;
                 }
                 count += 1;
+                if cut.opening && !cut.empty() {
+                    break;
+                }
             }
             let result = cut.flush(self, writer, wakes);
             // Consuming the completed prefix sends its replies now. An
@@ -314,7 +259,7 @@ impl Home {
                         .as_ref()
                         .is_some_and(CommitOutcome::is_committed)
                 {
-                    caller.outcome = Some(CommitOutcome::append_failure(failed.clone()));
+                    caller.outcome = Some(failed.outcome());
                 }
                 caller.finish();
             }

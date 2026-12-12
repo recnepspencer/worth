@@ -90,6 +90,7 @@ type Target = (EntityId, SchemaAspectId);
 pub(super) struct Attachments {
     pub(super) pending: Vec<(Target, StagedBlobId, BlobRef)>,
     pub(super) outputs: Vec<BlobPin>,
+    pub(super) produced: std::collections::BTreeMap<BlobId, Vec<u8>>,
 }
 
 impl Tx {
@@ -225,7 +226,13 @@ impl Attachments {
         if blob.content_digest() != blob.chunk_root() {
             return Err(unavailable());
         }
-        let reader = store.reader(BlobId::from_bytes(blob.chunk_root()))?;
+        let id = BlobId::from_bytes(blob.chunk_root());
+        if let Some(bytes) = self.produced.get(&id) {
+            return (worth_id::usize_to_u64(bytes.len()) == blob.length())
+                .then_some(())
+                .ok_or_else(unavailable);
+        }
+        let reader = store.reader(id)?;
         if reader.len() != blob.length() {
             return Err(unavailable());
         }

@@ -226,10 +226,25 @@ impl Home {
     ) -> Result<R, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
         let _held = self.hold(&pass, Role::PinnedSnapshot)?;
-        if backup {
-            self.activate_writer()?;
-        }
         let guard = self.checkpoint_guard()?;
+        if backup {
+            let writer = self.writer()?;
+            durable_main(&writer.root)?;
+            if let Some((plan, _, _)) = archive {
+                self.store().check_archive_start(plan)?;
+            } else if !self.owns_flights(&writer.root) {
+                // The backup needs a new incarnation beyond the current cut.
+                let next = self
+                    .store()
+                    .last_lsn()
+                    .get()
+                    .checked_add(1)
+                    .ok_or(worth_store::Error::Exhausted)?;
+                self.store().check_checkpoint(worth_store::Lsn::new(next))?;
+            }
+            drop(writer);
+            self.activate_writer(&pass)?;
+        }
         let writer = self.writer()?;
         pass.recheck(&self.shared.admission)?;
         let main = backup.then(|| durable_main(&writer.root)).transpose()?;
