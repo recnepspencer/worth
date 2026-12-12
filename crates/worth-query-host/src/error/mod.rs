@@ -1,6 +1,7 @@
 //! The one refusal type of the front door. Every dependency's refusal is
 //! boxed, so a `Result<_, Error>` stays small on every hot path.
 
+mod convert;
 mod kind;
 mod spec;
 mod unknown;
@@ -28,6 +29,10 @@ pub enum CursorRefusal {
 /// Why a front-door operation refused.
 #[derive(Debug)]
 pub enum Error {
+    /// A disclosed group exceeds the exact measure representation.
+    AggregateOverflow {
+        index: &'static str,
+    },
     /// The program's declarations refused, or a typed value did not decode.
     Declaration(Box<worth_query_decl::Error>),
     /// The relational spine refused.
@@ -98,9 +103,8 @@ pub enum Error {
         action: &'static str,
         wrote: &'static str,
     },
-    /// The principal's authority changed since the snapshot was pinned,
-    /// and its commit can no longer be disclosed under the authority now
-    /// standing (rewound out of its branch, or its branch deleted).
+    /// The selected commit can no longer be fenced under current authority,
+    /// or the operation requires class continuity the pin cannot establish.
     SnapshotStale {
         commit: CommitId,
     },
@@ -184,7 +188,8 @@ impl fmt::Display for Error {
             Self::GestureOpen(branch) => write!(f, "branch {} is an open gesture; adopt or cancel it first", branch.get()),
             Self::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
             Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` exceeded its declared writes on `{wrote}`"),
-            Self::SnapshotStale { commit } => write!(f, "authority changed since commit {commit} was pinned, and it can no longer be disclosed; pin the branch again"),
+            Self::AggregateOverflow{index}=>write!(f,"group total overflow for {index}"),
+            Self::SnapshotStale { commit } => write!(f, "commit {commit} can no longer be disclosed on this basis; pin the branch again"),
             Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
             Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
@@ -228,6 +233,7 @@ impl Error {
             | Self::GestureOpen(_)
             | Self::SpeculativeEffect { .. }
             | Self::UndeclaredWrite { .. }
+            | Self::AggregateOverflow { .. }
             | Self::SnapshotStale { .. }
             | Self::ProducerUnregistered { .. }
             | Self::ProducerRefused { .. }
@@ -244,155 +250,5 @@ impl Error {
 
     pub(crate) fn unsupported(item: &'static str, why: &'static str) -> Self {
         Self::Unsupported { item, why }
-    }
-}
-
-impl From<worth_relational::Error> for Error {
-    fn from(error: worth_relational::Error) -> Self {
-        use worth_relational::Error as Rel;
-        match error {
-            Rel::Store(error @ worth_store::Error::LeaseMissing { .. }) => Self::from(error),
-            Rel::Conflict(worth_relational::ConflictReason::ObservationUnavailable) => {
-                Self::ObservationUnavailable
-            }
-            Rel::HeadMoved { branch } => Self::HeadMoved { branch },
-            Rel::InvalidInitialOwner(why) => Self::unsupported("initial_owner", why),
-            Rel::LeaseChanged => Self::LeaseChanged,
-            Rel::ForeignView => Self::ForeignView,
-            Rel::UnknownEntity(entity) => Self::NotFound(entity),
-            Rel::Producer(reason) => Self::ProducerRefused {
-                reason: reason.into(),
-            },
-            // One refusal shape for every authority decision, whichever
-            // layer made it.
-            Rel::Authz(refusal) => Self::Authz(Box::new(refusal)),
-            Rel::RuleViolated { rule, message } => Self::Invariant {
-                rule,
-                message: message.into(),
-            },
-            other @ (Rel::Id(_)
-            | Rel::Value(_)
-            | Rel::Ptree(_)
-            | Rel::Exec(_)
-            | Rel::Merge(_)
-            | Rel::Signal(_)
-            | Rel::Store(_)
-            | Rel::UnknownBranch(_)
-            | Rel::UnknownCommit(_)
-            | Rel::UnknownTable(_)
-            | Rel::UnknownAspect(_)
-            | Rel::UnknownRelation(_)
-            | Rel::UnknownAction(_)
-            | Rel::UnknownEffect(_)
-            | Rel::WrongTable { .. }
-            | Rel::Shape { .. }
-            | Rel::ReservedCluster(_)
-            | Rel::Schema(_)
-            | Rel::Law { .. }
-            | Rel::OneOf { .. }
-            | Rel::Invariant { .. }
-            | Rel::FollowBudget { .. }
-            | Rel::StillReferencedByBranches { .. }
-            | Rel::Conflict(_)
-            | Rel::TagMoved
-            | Rel::NothingToUndo
-            | Rel::NothingToRedo
-            | Rel::EffectAlreadySent { .. }
-            | Rel::StaleClaim { .. }
-            | Rel::EffectState { .. }
-            | Rel::EffectPinMismatch { .. }
-            | Rel::GestureActive(_)
-            | Rel::NotAGesture(_)
-            | Rel::MainBranch
-            | Rel::MergeConflicts { .. }
-            | Rel::StalePlan
-            | Rel::ActionPlanSpent
-            | Rel::MergePlanChanged
-            | Rel::Stage { .. }
-            | Rel::DerivedCycle { .. }
-            | Rel::CoDisclosedGrant { .. }
-            | Rel::Naming(_)
-            | Rel::DuplicateBirth { .. }
-            | Rel::LineagePostureMismatch { .. }
-            | Rel::InvalidMergeKeeper { .. }
-            | Rel::UnknownName(_)
-            | Rel::DanglingReference { .. }
-            | Rel::IdentifiedEdge { .. }
-            | Rel::Corrupt(_)
-            | Rel::ExpectationFailed { .. }
-            | Rel::EffectPosture { .. }
-            | Rel::HomeClosed
-            | Rel::HoldersRemain(_)
-            | Rel::BranchNeedsReconciliation { .. }
-            | Rel::UploadFinished
-            | Rel::CorruptBlob { .. }
-            | Rel::ExternalEffectCannotRewind { .. }
-            | Rel::EffectDispatchHeld { .. }
-            | Rel::BreakGlass(_)
-            | Rel::EnvironmentForkSharesHome { .. }
-            | Rel::UnknownBranchPolicy(_)
-            | Rel::GateRefused { .. }
-            | Rel::Poisoned) => Self::Relational(Box::new(other)),
-        }
-    }
-}
-
-impl From<worth_query_decl::Error> for Error {
-    fn from(error: worth_query_decl::Error) -> Self {
-        match error {
-            worth_query_decl::Error::RuleViolated { rule, message } => Self::Invariant {
-                rule,
-                message: message.into(),
-            },
-            worth_query_decl::Error::Withheld { field } => Self::Withheld { field },
-            other @ (worth_query_decl::Error::Value(_)
-            | worth_query_decl::Error::InvalidPlanDigest
-            | worth_query_decl::Error::InvalidName { .. }
-            | worth_query_decl::Error::DuplicateName { .. }
-            | worth_query_decl::Error::Undeclared { .. }
-            | worth_query_decl::Error::TableCollision { .. }
-            | worth_query_decl::Error::InvalidDeclaration { .. }
-            | worth_query_decl::Error::FieldKind { .. }
-            | worth_query_decl::Error::MissingField { .. }
-            | worth_query_decl::Error::WrongTable { .. }
-            | worth_query_decl::Error::QueryRequiresIndex { .. }
-            | worth_query_decl::Error::Filter { .. }) => Self::Declaration(Box::new(other)),
-        }
-    }
-}
-
-impl From<worth_value::Error> for Error {
-    fn from(error: worth_value::Error) -> Self {
-        Self::Declaration(Box::new(worth_query_decl::Error::Value(error)))
-    }
-}
-
-impl From<worth_merge::Error> for Error {
-    fn from(error: worth_merge::Error) -> Self {
-        worth_relational::Error::Merge(error).into()
-    }
-}
-
-impl From<worth_store::Error> for Error {
-    fn from(error: worth_store::Error) -> Self {
-        Self::Store(Box::new(error))
-    }
-}
-
-impl From<worth_authz::Error> for Error {
-    fn from(error: worth_authz::Error) -> Self {
-        Self::Authz(Box::new(error))
-    }
-}
-
-impl From<worth_exec::Error> for Error {
-    fn from(error: worth_exec::Error) -> Self {
-        Self::Exec(error)
-    }
-}
-
-impl<T> From<std::sync::PoisonError<T>> for Error {
-    fn from(_: std::sync::PoisonError<T>) -> Self {
-        worth_relational::Error::Poisoned.into()
     }
 }

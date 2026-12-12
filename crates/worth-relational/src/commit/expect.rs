@@ -99,6 +99,9 @@ impl Tx {
                     aspect,
                     expected,
                 } => {
+                    if self.schema.measured(aspect) {
+                        return Err(Error::UnknownAspect(aspect));
+                    }
                     let found = match self.committed_placement(entity)? {
                         Some(placement) => self
                             .rows

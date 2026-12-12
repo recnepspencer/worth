@@ -23,18 +23,15 @@ impl Declarations {
     pub(super) fn installed(schema: &Schema) -> Result<Self, Error> {
         let mut hash =
             Derivation::new(Domain::Declarations).u64(usize_to_u64(schema.indexes().len()));
-        for index in schema.indexes() {
+        for (position, index) in schema.indexes().iter().enumerate() {
             let aspect = index.aspect();
             let source = schema.aspect(aspect)?;
             let extracted = schema.extractor(aspect).is_some();
-            hash = hash
-                .fixed(&source.table().get().to_le_bytes())
-                .fixed(&aspect.get().to_le_bytes())
-                .u64(usize_to_u64(source.index_sources.len()));
-            for input in &source.index_sources {
-                hash = hash.fixed(&input.get().to_le_bytes());
-            }
+            hash = schema.index_binding(hash, aspect)?;
             hash = match *index {
+                IndexDecl::GroupSum { unit, .. } => {
+                    schema.group_binding(hash, position, aspect, unit)?
+                }
                 IndexDecl::Ordered { field, .. } => hash.fixed(&[0]).u64(usize_to_u64(field)),
                 // A direct grid consumes six Int corners. A projected grid
                 // also depends on how many axes its source box encodes.

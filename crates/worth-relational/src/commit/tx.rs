@@ -270,6 +270,7 @@ impl Tx {
         aspect: SchemaAspectId,
         fields: Vec<Value>,
     ) -> Result<(), Error> {
+        self.schema.authored(aspect)?;
         check_shape(&self.schema, entity, aspect, &fields)?;
         let placement = require(&mut self.rows, entity)?;
         let key = aspect_key(placement, entity, aspect);
@@ -293,11 +294,15 @@ impl Tx {
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Result<Option<Vec<Value>>, Error> {
+        if self.schema.measured(aspect) {
+            return Err(Error::UnknownAspect(aspect));
+        }
         self.rows.aspect_cell(entity, aspect)
     }
 
     /// Removes `aspect` from `entity`.
     pub fn remove(&mut self, entity: EntityId, aspect: SchemaAspectId) -> Result<(), Error> {
+        self.schema.authored(aspect)?;
         let placement = require(&mut self.rows, entity)?;
         let key = aspect_key(placement, entity, aspect);
         let before = self.rows.get(&key)?;

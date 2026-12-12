@@ -148,7 +148,8 @@ impl Lowered {
         for declared in policies {
             builder = builder.branch_policy(policy::lower_policy(declared, entities, &layouts)?);
         }
-        let (mut builder, indexes) = index::lower_indexes(program.indexes(), &layouts, builder)?;
+        let (mut builder, mut indexes) =
+            index::lower_indexes(program.indexes(), &layouts, builder)?;
         let mut produced = BTreeMap::new();
         for output in outputs(&layouts)? {
             produced.insert(output.producer, (output.table, output.aspect.id()));
@@ -161,8 +162,24 @@ impl Lowered {
             schemes.insert(name, (lowered.id(), *scheme));
             builder = builder.naming(lowered);
         }
+        let schema = builder.build()?;
+        for (&name, index) in &mut indexes {
+            if let IndexPlan::GroupSum { slot, aspect, .. } = &mut index.plan {
+                let mut slots = schema
+                    .indexes()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, decl)| decl.aspect() == *aspect);
+                let (Some((position, worth_relational::IndexDecl::GroupSum { .. })), None) =
+                    (slots.next(), slots.next())
+                else {
+                    return Err(Error::unsupported(name, "a group needs one physical index"));
+                };
+                *slot = position;
+            }
+        }
         Ok(Self {
-            schema: builder.build()?,
+            schema,
             layouts,
             aspects: rows.aspects,
             homes,

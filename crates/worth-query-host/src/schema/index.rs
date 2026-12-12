@@ -23,6 +23,13 @@ use crate::Error;
 /// How the host answers through one declared index.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum IndexPlan {
+    /// Logical declaration and final physical position remain distinct.
+    GroupSum {
+        owner: TableId,
+        aspect: SchemaAspectId,
+        logical: usize,
+        slot: usize,
+    },
     /// Probes the first key field's ordered index.
     Ordered { leading: Option<usize> },
     /// Stabs the derived interval aspect.
@@ -78,6 +85,52 @@ pub(super) fn lower_indexes(
                 )),
             };
         let plan = match index.kind() {
+            IndexKind::GroupSum {
+                owner,
+                bucket,
+                amount,
+                unit,
+            } => {
+                let Some(super::ClassSide::Child { via, owner: class }) = layout.class else {
+                    return Err(Error::unsupported(
+                        index.name(),
+                        "a group requires a co-disclosed child",
+                    ));
+                };
+                let mut sources = [SchemaAspectId::new(0); 3];
+                for (target, field) in sources.iter_mut().zip([owner, bucket, amount]) {
+                    let at = usize::from(field);
+                    let slot = layout.slot(at)?;
+                    let valid = layout.fields.get(at).is_some_and(|f| {
+                        f.shape().policy() == FieldPolicy::Open
+                            && !f.shape().is_optional()
+                            && !f.shape().is_multikey()
+                            && f.derivation().is_none()
+                            && f.formula().is_none()
+                            && if field == owner {
+                                via == at && f.shape().target().map(TableId::derive) == Some(class)
+                            } else {
+                                f.identity() == <i64 as worth_query_decl::FieldType>::IDENTITY
+                            }
+                    });
+                    if slot.members.is_some() || !valid {
+                        return Err(Error::unsupported(index.name(), "invalid group source"));
+                    }
+                    *target = slot.aspect;
+                }
+                let aspect = aspect_id(index.name(), "group_sum", position);
+                builder = builder.index(IndexDecl::GroupSum {
+                    aspect,
+                    sources,
+                    unit,
+                });
+                IndexPlan::GroupSum {
+                    owner: class,
+                    aspect,
+                    logical: position,
+                    slot: 0,
+                }
+            }
             IndexKind::Ordered { fields } => {
                 let Some(&first) = fields.first() else {
                     return Err(Error::unsupported(

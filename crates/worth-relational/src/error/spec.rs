@@ -42,6 +42,8 @@ impl Error {
             Self::UnknownTable(_) => ErrorSpec::new("REL_UNKNOWN_TABLE", Validation, FINAL, SAFE, 404, "Declare the table in the schema before using it."),
             Self::UnknownAspect(_) => ErrorSpec::new("REL_UNKNOWN_ASPECT", Validation, FINAL, SAFE, 404, "Declare the aspect in the schema before using it."),
             Self::UnknownRelation(_) => ErrorSpec::new("REL_UNKNOWN_RELATION", Validation, FINAL, SAFE, 404, "Declare the relation in the schema before using it."),
+            Self::AggregateOverflow => ErrorSpec::new("REL_AGGREGATE_OVERFLOW", Internal, FINAL, ORACLE, 500, "The group exceeded its exact range."),
+            Self::SnapshotStale(_) => ErrorSpec::new("REL_SNAPSHOT_STALE", Stale, FINAL, SAFE, 409, "Pin the branch again."),
             Self::UnknownEntity(_) => ErrorSpec::new("REL_UNKNOWN_ENTITY", NotFound, FINAL, ORACLE, 404, "Name an entity that exists on the branch head."),
             Self::UnknownAction(_) => ErrorSpec::new("REL_UNKNOWN_ACTION", Validation, FINAL, SAFE, 404, "Register the action with the home before running it."),
             Self::UnknownEffect(_) => ErrorSpec::new("REL_UNKNOWN_EFFECT", NotFound, FINAL, SAFE, 404, "Name an effect recorded in the home's ledger."),

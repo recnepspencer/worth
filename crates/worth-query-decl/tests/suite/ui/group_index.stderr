@@ -1,0 +1,103 @@
+error[E0308]: mismatched types
+  --> tests/suite/ui/group_index.rs:24:10
+   |
+24 | #[derive(WorthManagedIndex)]
+   |          ^^^^^^^^^^^^^^^^^
+   |          |
+   |          expected `FieldRef<Allocation, i64, 2>`, found `FieldRef<Allocation, Option<i64>, 2>`
+   |          expected because of the type of the constant
+   |
+   = note: expected struct `FieldRef<Allocation, i64, 2>`
+              found struct `FieldRef<Allocation, Option<i64>, 2>`
+   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/group_index.rs:24:10
+   |
+24 | #[derive(WorthManagedIndex)]
+   |          ^^^^^^^^^^^^^^^^^
+   |          |
+   |          expected `FieldRef<Allocation, i64, 3>`, found `FieldRef<Allocation, u64, 3>`
+   |          expected because of the type of the constant
+   |
+   = note: expected struct `FieldRef<Allocation, i64, 3>`
+              found struct `FieldRef<Allocation, u64, 3>`
+   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/group_index.rs:29:10
+   |
+29 | #[derive(WorthManagedIndex)]
+   |          ^^^^^^^^^^^^^^^^^
+   |          |
+   |          expected `FieldRef<Allocation, EntityRef<_>, 0>`, found `FieldRef<Allocation, _, 1>`
+   |          expected because of the type of the constant
+   |
+   = note: expected struct `FieldRef<Allocation, EntityRef<Account>, 0>`
+              found struct `FieldRef<Allocation, EntityRef<Other>, 1>`
+   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/group_index.rs:29:10
+   |
+29 | #[derive(WorthManagedIndex)]
+   |          ^^^^^^^^^^^^^^^^^
+   |          |
+   |          expected `FieldRef<Allocation, i64, 2>`, found `FieldRef<Allocation, Option<i64>, 2>`
+   |          expected because of the type of the constant
+   |
+   = note: expected struct `FieldRef<Allocation, i64, 2>`
+              found struct `FieldRef<Allocation, Option<i64>, 2>`
+   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/group_index.rs:29:10
+   |
+29 | #[derive(WorthManagedIndex)]
+   |          ^^^^^^^^^^^^^^^^^
+   |          |
+   |          expected `FieldRef<Allocation, i64, 3>`, found `FieldRef<Allocation, u64, 3>`
+   |          expected because of the type of the constant
+   |
+   = note: expected struct `FieldRef<Allocation, i64, 3>`
+              found struct `FieldRef<Allocation, u64, 3>`
+   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/group_index.rs:34:10
+   |
+34 | #[derive(WorthManagedIndex)]
+   |          ^^^^^^^^^^^^^^^^^
+   |          |
+   |          expected `FieldRef<Allocation, EntityRef<_>, 0>`, found `FieldRef<Allocation, u64, 3>`
+   |          expected because of the type of the constant
+   |
+   = note: expected struct `FieldRef<Allocation, EntityRef<Account>, 0>`
+              found struct `FieldRef<Allocation, u64, 3>`
+   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/group_index.rs:34:10
+   |
+34 | #[derive(WorthManagedIndex)]
+   |          ^^^^^^^^^^^^^^^^^
+   |          |
+   |          expected `FieldRef<Allocation, i64, 2>`, found `FieldRef<Allocation, Option<i64>, 2>`
+   |          expected because of the type of the constant
+   |
+   = note: expected struct `FieldRef<Allocation, i64, 2>`
+              found struct `FieldRef<Allocation, Option<i64>, 2>`
+   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/group_index.rs:34:10
+   |
+34 | #[derive(WorthManagedIndex)]
+   |          ^^^^^^^^^^^^^^^^^
+   |          |
+   |          expected `FieldRef<Allocation, i64, 3>`, found `FieldRef<Allocation, u64, 3>`
+   |          expected because of the type of the constant
+   |
+   = note: expected struct `FieldRef<Allocation, i64, 3>`
+              found struct `FieldRef<Allocation, u64, 3>`
+   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)

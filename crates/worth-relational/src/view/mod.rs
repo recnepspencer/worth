@@ -11,6 +11,7 @@ mod commit_meta;
 mod fields;
 mod footprint;
 mod fresh_auth;
+mod group;
 mod history;
 mod landing;
 mod lookup;
@@ -264,6 +265,9 @@ impl ReadView {
     pub(crate) fn shape(&self, aspect: SchemaAspectId) -> Result<RowShape, Error> {
         if aspect == crate::rows::PRESENCE {
             return Ok(RowShape::new([]));
+        }
+        if self.schema.measured(aspect) {
+            return Err(Error::UnknownAspect(aspect));
         }
         Ok(self.schema.aspect(aspect)?.shape())
     }

@@ -152,8 +152,7 @@ fn admit_decoded<E: WorthEntity>(id: EntityId) -> Result<EntityRef<E>, worth_val
 }
 
 impl<E: WorthEntity> WorthBinaryValue for EntityRef<E> {
-    const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::new("worth.entity_ref", 1).field(E::ROW_NAME, EntityId::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint = crate::field::reference_identity(E::ROW_NAME);
     const MIN_WIRE_BYTES: usize = EntityId::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {

@@ -59,6 +59,10 @@ pub(crate) fn disclosed_with(
         )
     };
     let check = quote! {
+        impl ::worth_query_decl::ClassChild for #ident {
+            type Owner = #owner;
+            const VIA: u16 = #index;
+        }
         const _: ::worth_query_decl::FieldRef<#ident, ::worth_query_decl::EntityRef<#owner>, #index> =
             #ident::#field;
     };

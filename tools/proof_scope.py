@@ -77,6 +77,8 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
     "store": ("proofs/quint/store/",),
     "relational": (
         "proofs/quint/relational/",
+        "proofs/quint/conformance/group_sum.itf.json",
+        "proofs/quint/conformance/group_pin.itf.json",
         "proofs/quint/conformance/semantic_git.itf.json",
         "proofs/quint/conformance/workspace_undo.itf.json",
     ),

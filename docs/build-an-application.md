@@ -1194,6 +1194,46 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   Read current state separately. Branch policy determines durability.
   A fresh action that wrote nothing returns `Stamp::ZERO`.
 
+### Read an account's pocket in cents
+
+For a bank program with an `Account` owner, put `Allocation` in the program's
+entities and `ByPocket` in its indexes. The owner reference is immutable.
+All three fields must be open, single-valued and authored. Bucket and
+amount are exactly `i64`. Pick one fixed unit for the amount field.
+
+```rust
+#[derive(WorthSchema)]
+#[worth(entity = "bank.allocation", disclosed_with = Account)]
+pub struct Allocation {
+    pub account: EntityRef<Account>,
+    pub pocket: i64,
+    pub usd_cents: i64,
+}
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "bank.by_pocket", on = Allocation,
+        group_sum(account, pocket, usd_cents), unit = "bank.usd_cent")]
+pub struct ByPocket;
+
+fn balance(session: &Session<Bank>, account: EntityRef<Account>)
+    -> Result<(u64, i128), worth_query_host::Error>
+{
+    let total = session.pin()?.group_total::<ByPocket>(account, 7)?;
+    Ok((total.count(), total.sum()))
+}
+```
+
+A zero-cent allocation counts as a member. An empty pocket of a visible
+account returns `(0, 0)`. A missing or hidden account gives `NotFound`.
+The class must disclose every allocation with its account. For a selection
+that can hide individual members, use a disclosed query instead.
+
+A pin acquired at the head retains its original cents across a price or
+pocket edit. Membership changes, a rewind (even undo followed by redo),
+a fast-forward or an arbitrary historical selection can yield
+`SnapshotStale`. Acquire a new head pin if the current balance is acceptable.
+Never substitute today's balance for an unavailable historical one.
+
 ## 7. Keep it live with `Session::live`
 
 ```rust

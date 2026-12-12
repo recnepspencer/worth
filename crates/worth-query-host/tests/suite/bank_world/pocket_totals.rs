@@ -1,0 +1,368 @@
+//! The account is the authority boundary. Allocations alone supply the amounts.
+mod subjects;
+
+use super::program::{
+    act, diverge, home, member, merge, open_account, open_hub, Account, Allocation, Bank, ByPocket,
+    Teller, NORTH, TELLER,
+};
+use super::sub_accounts::reader_of;
+use worth_query_decl::{Declares, EntityRef, GroupIndex, IndexDecl, IndexKind, WorthIndex};
+use worth_query_host::{Error, GrantTarget, Home, PinnedSnapshot, Resolutions, Session};
+
+fn opened() -> (Home<Bank>, Session<Bank>, EntityRef<Account>) {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let owner = open_account(&teller, NORTH, open_hub(&teller), "ada").account;
+    (home, teller, owner)
+}
+
+fn allocation(account: EntityRef<Account>, pocket: i64, usd_cents: i64) -> Allocation {
+    Allocation {
+        account,
+        pocket,
+        usd_cents,
+        memo_code: 0,
+    }
+}
+fn add(teller: &Session<Bank>, owner: EntityRef<Account>, amount: i64) -> EntityRef<Allocation> {
+    act::<Teller, _>(teller, |w| w.insert(allocation(owner, 7, amount))).unwrap()
+}
+
+fn pair(pin: &PinnedSnapshot<Bank>, owner: EntityRef<Account>, bucket: i64) -> (u64, i128) {
+    let result = pin.group_total::<ByPocket>(owner, bucket).unwrap();
+    (result.count(), result.sum())
+}
+fn stale(pin: &PinnedSnapshot<Bank>, owner: EntityRef<Account>) {
+    assert!(
+        matches!(pin.group_total::<ByPocket>(owner,7),Err(Error::SnapshotStale{commit}) if commit==pin.commit())
+    );
+}
+
+#[test]
+fn exact_signed_extremes_and_empty_groups() {
+    let (_home, teller, owner) = opened();
+    assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (0, 0));
+    let zero = add(&teller, owner, 0);
+    let min = add(&teller, owner, i64::MIN);
+    add(&teller, owner, i64::MAX);
+    add(&teller, owner, 1);
+    let before = teller.pin().unwrap();
+    // Two logical aliases share the physical ordered slot before both measures.
+    let by_memo = before
+        .group_total::<super::program::ByMemo>(owner, 0)
+        .unwrap();
+    assert_eq!((by_memo.count(), by_memo.sum()), (4, 0));
+    assert_eq!(pair(&before, owner, 0), (0, 0));
+    assert_eq!(pair(&before, owner, 7), (4, 0));
+    act::<Teller, _>(&teller, |w| w.delete(min)).unwrap();
+    stale(&before, owner);
+    assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (3, 1_i128 << 63));
+    act::<Teller, _>(&teller, |w| w.delete(zero)).unwrap();
+    assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (2, 1_i128 << 63));
+}
+
+#[test]
+fn moving_and_repricing_preserve_the_old_price_only_on_a_retained_head() {
+    let (_home, teller, owner) = opened();
+    let row = add(&teller, owner, 100);
+    let before = teller.pin().unwrap();
+    act::<Teller, _>(&teller, |w| w.set(row, Allocation::POCKET, 8)).unwrap();
+    let moved = teller.pin().unwrap();
+    assert_eq!(pair(&moved, owner, 7), (0, 0));
+    assert_eq!(pair(&moved, owner, 8), (1, 100));
+    assert_eq!(pair(&before, owner, 7), (1, 100));
+    stale(&teller.pin_at(before.commit()).unwrap(), owner);
+    act::<Teller, _>(&teller, |w| {
+        w.set(row, Allocation::POCKET, i64::MIN)?;
+        w.set(row, Allocation::POCKET, i64::MAX)?;
+        w.set(row, Allocation::USD_CENTS, -60)
+    })
+    .unwrap();
+    let after = teller.pin().unwrap();
+    assert_eq!(pair(&after, owner, 8), (0, 0));
+    assert_eq!(pair(&after, owner, i64::MAX), (1, -60));
+    assert_eq!(pair(&moved, owner, 8), (1, 100));
+    act::<Teller, _>(&teller, |w| {
+        let cancelled = w.insert(allocation(owner, 7, 55))?;
+        w.delete(cancelled)?;
+        w.delete(row)
+    })
+    .unwrap();
+    let pin = teller.pin().unwrap();
+    assert_eq!(pair(&pin, owner, i64::MAX), (0, 0));
+    assert_eq!(pair(&pin, owner, 7), (0, 0));
+}
+
+#[test]
+fn equal_totals_do_not_cancel_a_swap_of_member_values() {
+    let (_home, teller, owner) = opened();
+    let a = add(&teller, owner, 100);
+    let b = add(&teller, owner, 0);
+    act::<Teller, _>(&teller, |w| {
+        w.set(a, Allocation::USD_CENTS, 0)?;
+        w.set(b, Allocation::USD_CENTS, 100)
+    })
+    .unwrap();
+    let before = teller.pin().unwrap();
+    assert_eq!(pair(&before, owner, 7), (2, 100));
+    act::<Teller, _>(&teller, |w| w.delete(b)).unwrap();
+    assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (1, 0));
+}
+
+#[test]
+fn same_scope_is_not_the_same_owner_and_revocation_reaches_cached_pins() {
+    let (home, teller, owner) = opened();
+    let hub = open_hub(&teller);
+    let other = open_account(&teller, NORTH, hub, "bea").account;
+    let absent = open_account(&teller, NORTH, hub, "gone").account;
+    act::<Teller, _>(&teller, |w| w.delete(absent)).unwrap();
+    add(&teller, owner, 4);
+    for _ in 0..10 {
+        add(&teller, other, -3);
+    }
+    assert_eq!(pair(&teller.pin().unwrap(), other, 7), (10, -30));
+    let reader = reader_of(&home, "reader", owner);
+    let pin = reader.pin().unwrap();
+    assert_eq!(pair(&pin, owner, 7), (1, 4));
+    let unavailable = |id: EntityRef<Account>| {
+        assert!(matches!(pin.group_total::<ByPocket>(id,7),Err(Error::NotFound(e)) if e==id.id()))
+    };
+    unavailable(other);
+    unavailable(absent);
+    let governance = home.governance();
+    governance
+        .revoke(
+            GrantTarget::Entity(owner.id()),
+            governance.grant_id(b"reader@account"),
+        )
+        .unwrap();
+    unavailable(owner);
+    super::super::fixture::grant(
+        &home,
+        ("restored", reader.principal()),
+        &[worth_query_host::Ability::Read],
+        GrantTarget::Entity(owner.id()),
+    );
+    stale(&pin, owner);
+    assert_eq!(pair(&reader.pin().unwrap(), owner, 7), (1, 4));
+}
+
+#[test]
+fn merge_uses_both_field_winners_and_rewinds_invalidate_even_identical_heads() {
+    let (_home, teller, owner) = opened();
+    let row = add(&teller, owner, 100);
+    add(&teller, owner, 11);
+    let (fork, review) = diverge(
+        &teller,
+        |w| w.set(row, Allocation::USD_CENTS, 70),
+        |w| w.set(row, Allocation::POCKET, 8),
+    );
+    assert!(review.conflicts().is_empty());
+    merge(&teller, fork, &Resolutions::new());
+    let check = |price: i64| {
+        let pin = teller.pin().unwrap();
+        let actual = pin.row(row).unwrap();
+        assert_eq!((actual.pocket, actual.usd_cents), (8, price));
+        assert_eq!(pair(&pin, owner, 7), (1, 11));
+        assert_eq!(pair(&pin, owner, 8), (1, i128::from(price)));
+        pin
+    };
+    let merged = check(70);
+    teller.history().undo().unwrap();
+    check(100);
+    stale(&merged, owner);
+    let tip = teller.pin_at(merged.commit()).unwrap();
+    teller.history().redo().unwrap();
+    assert_eq!(check(70).commit(), merged.commit());
+    stale(&tip, owner);
+    stale(&merged, owner);
+}
+
+#[test]
+fn fast_forward_branch_removal_and_second_parent_selection_need_new_pins() {
+    use worth_query_host::{Ability, MAIN};
+    let (home, teller, owner) = opened();
+    let row = add(&teller, owner, 100);
+    let branches = teller.branches();
+    let side = branches.create("side").unwrap();
+    super::super::fixture::grant(
+        &home,
+        ("delete-side", teller.principal()),
+        &[Ability::Delete],
+        GrantTarget::Branch(side),
+    );
+    let before = teller.pin().unwrap();
+    branches.switch(side).unwrap();
+    act::<Teller, _>(&teller, |w| w.set(row, Allocation::USD_CENTS, 70)).unwrap();
+    let retained = teller.pin().unwrap();
+    branches.switch(MAIN).unwrap();
+    merge(&teller, side, &Resolutions::new());
+    stale(&before, owner);
+    assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (1, 70));
+    branches.delete("side").unwrap();
+    stale(&retained, owner);
+    let fork = branches.create("sibling").unwrap();
+    branches.switch(fork).unwrap();
+    add(&teller, owner, 21);
+    let second = teller.pin().unwrap().commit();
+    branches.switch(MAIN).unwrap();
+    add(&teller, owner, 23);
+    merge(&teller, fork, &Resolutions::new());
+    stale(&teller.pin_at(second).unwrap(), owner);
+    assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (3, 114));
+}
+
+#[test]
+fn replacing_a_member_with_the_same_price_changes_the_membership_stamp() {
+    let (_home, teller, owner) = opened();
+    let old = add(&teller, owner, 1);
+    let before = teller.pin().unwrap();
+    act::<Teller, _>(&teller, |w| {
+        w.delete(old)?;
+        w.insert(allocation(owner, 7, 1))
+    })
+    .unwrap();
+    assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (1, 1));
+    stale(&before, owner);
+}
+
+#[test]
+fn release_discards_a_computed_total_on_rewind_or_revocation() {
+    use super::super::bookmark_races::race_clock;
+    use super::super::fixture::HOME;
+    use worth_query_host::{CursorKey, HomeConfig, RamDisk, RamMedia};
+    let clock = race_clock();
+    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]));
+    let (home, _) = Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let teller = member(&home, "teller", TELLER);
+    let owner = open_account(&teller, NORTH, open_hub(&teller), "ada").account;
+    let row = add(&teller, owner, 5);
+    act::<Teller, _>(&teller, |w| w.set(row, Allocation::USD_CENTS, 6)).unwrap();
+    let reader = reader_of(&home, "observer", owner);
+    let pin = reader.pin().unwrap();
+    assert_eq!(pair(&pin, owner, 7), (1, 6));
+    // First clock sample admits the read. The second acquires its release root.
+    clock.arm(1, move || {
+        teller.history().undo().unwrap();
+        teller.history().redo().unwrap();
+    });
+    stale(&pin, owner);
+    assert!(clock.ran());
+    let pin = reader.pin().unwrap();
+    assert_eq!(pair(&pin, owner, 7), (1, 6));
+    clock.arm(1, move || {
+        let governance = home.governance();
+        governance
+            .revoke(
+                GrantTarget::Entity(owner.id()),
+                governance.grant_id(b"observer@account"),
+            )
+            .unwrap();
+    });
+    assert!(
+        matches!(pin.group_total::<ByPocket>(owner,7),Err(Error::NotFound(id)) if id==owner.id())
+    );
+    assert!(clock.ran());
+}
+
+struct Forged;
+impl WorthIndex for Forged {
+    type On = Allocation;
+    const INDEX: IndexDecl = IndexDecl::new(
+        "bank.by_pocket",
+        "bank.allocation",
+        IndexKind::GroupSum {
+            owner: 0,
+            bucket: 1,
+            amount: 2,
+            unit: "bank.euro_cent",
+        },
+    );
+}
+impl GroupIndex for Forged {
+    type Owner = Account;
+}
+impl Declares<Forged> for Bank {}
+
+#[test]
+fn matching_name_cannot_reinterpret_an_installed_unit() {
+    let (_home, teller, owner) = opened();
+    assert!(matches!(
+        teller.pin().unwrap().group_total::<Forged>(owner, 7),
+        Err(Error::Unsupported { .. })
+    ));
+}
+
+#[test]
+fn group_access_requires_a_declared_measured_index() {
+    trybuild::TestCases::new().compile_fail("tests/suite/ui/group_access.rs");
+}
+
+#[test]
+fn checkpoint_and_uncheckpointed_tail_reopen_in_fresh_processes() {
+    use super::super::directory_open::in_directory;
+    use super::super::fixture::{clock, HOME};
+    use std::{
+        fs,
+        path::Path,
+        process::{self, Command},
+    };
+    use worth_query_host::{CursorKey, DirectoryMode, EntityId, HomeConfig};
+    const WRITER: &str = "WORTH_POCKET_WRITER";
+    const EDITOR: &str = "WORTH_POCKET_EDITOR";
+    let open = |path: &Path, mode| {
+        let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
+        Home::<Bank>::directory(path, mode, config).open().unwrap()
+    };
+    if let Some(path) = std::env::var_os(WRITER) {
+        let path = Path::new(&path);
+        let (home, _) = open(path, DirectoryMode::CreateOnly);
+        let teller = member(&home, "teller", TELLER);
+        let owner = open_account(&teller, NORTH, open_hub(&teller), "ada").account;
+        let row = add(&teller, owner, 100);
+        fs::write(path.with_extension("row"), row.id().to_le_bytes()).unwrap();
+        home.checkpoint().unwrap();
+        process::exit(41);
+    }
+    let reopen = |path: &Path, edit: bool| {
+        let row = EntityRef::<Allocation>::new(EntityId::from_le_bytes(
+            fs::read(path.with_extension("row"))
+                .unwrap()
+                .try_into()
+                .unwrap(),
+        ))
+        .unwrap();
+        let (home, report) = open(path, DirectoryMode::ExistingOnly);
+        assert!(report.from_checkpoint);
+        if !edit {
+            assert!(report.replayed > 0);
+        }
+        let who = home.governance().find_principal(b"teller").unwrap().0;
+        let teller = home.session(who).unwrap();
+        let pin = teller.pin().unwrap();
+        let loaded = pin.row(row).unwrap();
+        assert_eq!(loaded.usd_cents, if edit { 100 } else { 70 });
+        assert_eq!(
+            pair(&pin, loaded.account, 7),
+            (1, i128::from(loaded.usd_cents))
+        );
+        if edit {
+            act::<Teller, _>(&teller, |w| w.set(row, Allocation::USD_CENTS, 70)).unwrap();
+            assert_eq!(pair(&teller.pin().unwrap(), loaded.account, 7), (1, 70));
+            assert_eq!(pair(&pin, loaded.account, 7), (1, 100));
+        }
+    };
+    if let Some(path) = std::env::var_os(EDITOR) {
+        reopen(Path::new(&path), true);
+        process::exit(42);
+    }
+    in_directory("pocket-reopen", |path| {
+        for (stage, code) in [(WRITER, 41), (EDITOR, 42)] {
+            let status=Command::new(std::env::current_exe().unwrap())
+                .args(["--exact","suite::bank_world::pocket_totals::checkpoint_and_uncheckpointed_tail_reopen_in_fresh_processes"])
+                .env(stage,path).status().unwrap();
+            assert_eq!(status.code(), Some(code));
+        }
+        reopen(path, false);
+    });
+}

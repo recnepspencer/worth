@@ -22,6 +22,7 @@ mod suite {
     mod follow_paths;
     mod formula_assembly;
     mod governance_declarations;
+    mod group_index;
     mod invariant_scopes;
     mod ledger_program;
     mod naming_schemes;

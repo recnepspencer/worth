@@ -10,6 +10,12 @@ use crate::Error;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IndexDecl {
+    /// One measured contribution per live child. The schema owns the output.
+    GroupSum {
+        aspect: SchemaAspectId,
+        sources: [SchemaAspectId; 3],
+        unit: &'static str,
+    },
     /// Entities ordered by one field of an aspect.
     Ordered {
         aspect: SchemaAspectId,
@@ -41,7 +47,8 @@ pub enum IndexDecl {
 impl IndexDecl {
     pub fn aspect(&self) -> SchemaAspectId {
         match *self {
-            Self::Ordered { aspect, .. }
+            Self::GroupSum { aspect, .. }
+            | Self::Ordered { aspect, .. }
             | Self::Spatial { aspect }
             | Self::Text { aspect, .. }
             | Self::Arena { aspect }
@@ -92,4 +99,26 @@ impl Extractor {
     pub(crate) fn extract(&self, input: &ExtractInput<'_>) -> Result<Vec<Value>, Error> {
         (self.0)(input)
     }
+}
+
+pub(super) fn validate(catalog: &super::Catalog) -> Result<(), Error> {
+    let aspect = |id: &SchemaAspectId| catalog.aspects.get(id).ok_or(Error::UnknownAspect(*id));
+    for index in &catalog.indexes {
+        let decl = aspect(&index.aspect())?;
+        let fits = match *index {
+            IndexDecl::Ordered { field, .. } | IndexDecl::Text { field, .. } => {
+                field < decl.width()
+            }
+            IndexDecl::GroupSum { .. } => decl.width() == 3,
+            IndexDecl::Spatial { .. } => decl.width() >= 6,
+            IndexDecl::Arena { .. } | IndexDecl::Multikey { .. } => decl.width() >= 1,
+            IndexDecl::Interval { low, high, .. } => low < decl.width() && high < decl.width(),
+        };
+        if !fits {
+            return Err(Error::Schema(
+                "an index names fields its aspect does not have",
+            ));
+        }
+    }
+    Ok(())
 }

@@ -44,6 +44,8 @@ every_variant! {
     Error::Authz(_) => Error::Authz(worth_authz::Error::SecretFieldNotIndexable),
     Error::Store(_) => Error::Store(worth_store::Error::WriterLocked),
     Error::UnknownBranch(_) => Error::UnknownBranch(BranchId::new(9)),
+    Error::AggregateOverflow => Error::AggregateOverflow,
+    Error::SnapshotStale(_) => Error::SnapshotStale(CommitId::from_bytes([4;32])),
     Error::UnknownCommit(_) => Error::UnknownCommit(CommitId::from_bytes([3; 32])),
     Error::UnknownTable(_) => Error::UnknownTable(TableId::new(9)),
     Error::UnknownAspect(_) => Error::UnknownAspect(SchemaAspectId::new(9)),

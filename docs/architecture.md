@@ -360,6 +360,16 @@ live views at once.
 - `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one
   principal, immutable and shareable. `pin_at(commit)` and
   `diff_commits(from, to)` read history under the authority that holds today.
+- `pin.group_total::<I>(owner, bucket)` reads a whole co-disclosed class
+  bucket from the pin's measured tree. The relational view checks branch
+  entry and the owner under current authority at both placements before
+  probing. Missing and hidden owners both yield `NotFound`. A retained
+  head can survive repricing and bucket edits on its forward line.
+  The branch, original head selection, rewind generation, owner placement,
+  grant basis and incoming via range (count and newest write) must still
+  support disclosure. A failed continuity check yields `SnapshotStale`.
+  A concurrent change of head, movement generation or disclosure posture
+  during the read forces fresh admission before releasing a value or error.
 - `pin.diff_from(&earlier)` compares two disclosed projections. The views
   must share a home, principal and purpose. Each update carries the exact
   `FieldId`s in declaration order. Commit diffs, previews and change streams

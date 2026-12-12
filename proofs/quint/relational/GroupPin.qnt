@@ -1,7 +1,7 @@
 // Assumptions & Code-Path Map
 // GroupReads.Safe: only a head-issued pin on a continuous branch can
 // disclose the selected snapshot's pair. No denied probe. Discard even
-// errors on a release race. Proposed group check, no Rust binding yet.
+// errors on a release race. Rust replay in tests/suite/quint_traces/groups.rs.
 // crates/worth-query-host/src/disclose/pinned.rs Pinned::disclosed/refenced
 // and worth-relational/src/commit/root.rs branch_commit: reachability is
 // weaker than origin (RetroactivePin, witnessSecond, witnessTip).

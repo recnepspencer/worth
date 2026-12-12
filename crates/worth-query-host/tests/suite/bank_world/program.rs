@@ -83,6 +83,19 @@ pub struct SubAccount {
     pub interest: Decimal,
 }
 
+#[derive(WorthSchema)]
+#[worth(entity="bank.allocation", disclosed_with=Account)]
+pub struct Allocation {
+    pub account: EntityRef<Account>,
+    pub pocket: i64,
+    pub usd_cents: i64,
+    pub memo_code: i64,
+}
+
+#[derive(WorthManagedIndex)]
+#[worth(index="bank.by_pocket", on=Allocation, group_sum(account,pocket,usd_cents),unit="bank.usd_cent")]
+pub struct ByPocket;
+
 /// A regulator every branch shares.
 #[derive(WorthSchema)]
 #[worth(entity = "bank.regulator", scope = home)]
@@ -123,6 +136,14 @@ pub struct Guarantees {
 #[derive(WorthManagedIndex)]
 #[worth(index = "bank.by_credit_limit", on = Account, ordered(credit_limit))]
 pub struct ByCreditLimit;
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "bank.credit_alias", on = Account, ordered(credit_limit))]
+pub struct CreditAlias;
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "bank.by_memo", on = Allocation, group_sum(account, memo_code, usd_cents), unit = "bank.usd_cent")]
+pub struct ByMemo;
 
 /// No account's credit limit is negative; a refusal names the field.
 pub struct CreditFloor;
@@ -175,12 +196,25 @@ pub struct Accounts;
         ClearingHub,
         Account,
         SubAccount,
+        Allocation,
         Regulator,
         Assessment,
         Guarantees
     )
 )]
 pub struct Teller {}
+
+const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
+    count: std::num::NonZeroU8::MIN,
+    ability: Ability::Merge,
+    distinct_from_authors: true,
+};
+
+#[derive(WorthAction, Clone, Copy)]
+#[worth(action = "bank.reprice", writes(Allocation::USD_CENTS), quorum = REVIEW)]
+pub struct Reprice {
+    pub cents: i64,
+}
 
 /// Renames an account and annotates it, and writes nothing else.
 #[derive(WorthAction)]
@@ -209,12 +243,12 @@ worth_program! {
     pub struct Bank;
     name: "bank",
     version: 1,
-    entities: [Customer, ClearingHub, Account, SubAccount, Regulator, Assessment],
+    entities: [Customer, ClearingHub, Account, SubAccount, Allocation, Regulator, Assessment],
     relations: [Guarantees],
-    indexes: [ByCreditLimit],
+    indexes: [ByCreditLimit, CreditAlias, ByPocket, ByMemo],
     queries: [Dashboard, Accounts],
     rules: [CreditFloor],
-    actions: [Teller, Relabel, Draw],
+    actions: [Teller, Relabel, Draw, Reprice],
     producers: [Headroom, HeadroomAnyField],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

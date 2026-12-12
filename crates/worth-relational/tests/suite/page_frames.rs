@@ -42,15 +42,13 @@ fn long_label() -> (RamDisk, EntityId, EntityId) {
 type Forge<'a> = &'a dyn Fn(&PagedNodeStore, &mut Vec<u8>, &mut Vec<PageRef>);
 
 /// `page` and everything it reaches written again, with `forge` applied
-/// to each overflow chunk.
-fn rewritten(pages: &PagedNodeStore, page: PageRef, forge: Forge<'_>) -> PageRef {
+/// to each page.
+pub(super) fn rewritten(pages: &PagedNodeStore, page: PageRef, forge: Forge<'_>) -> PageRef {
     let mut links: Vec<PageRef> = (pages.children(page).unwrap().into_iter())
         .map(|link| rewritten(pages, link, forge))
         .collect();
     let mut bytes = pages.read(page).unwrap().to_vec();
-    if bytes.first() == Some(&CHUNK) {
-        forge(pages, &mut bytes, &mut links);
-    }
+    forge(pages, &mut bytes, &mut links);
     pages.write(&bytes, &links).unwrap()
 }
 
@@ -63,8 +61,10 @@ fn reopened_with(disk: &RamDisk, forge: Forge<'_>) -> (Home, usize) {
         let (store, recovery) = Store::open(RamMedia::new(disk), config).unwrap();
         let pages = store.pages();
         let top = rewritten(pages, recovery.roots()[0], &|pages, bytes, links| {
-            forged.set(forged.get() + 1);
-            forge(pages, bytes, links);
+            if bytes.first() == Some(&CHUNK) {
+                forged.set(forged.get() + 1);
+                forge(pages, bytes, links);
+            }
         });
         store.checkpoint(&[top], store.last_lsn()).unwrap();
     }
