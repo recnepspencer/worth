@@ -12,7 +12,7 @@ export interface Problem {
 export type RequestAdapter = (method: 'GET', path: string) =>
   Promise<{status: number; body: string; etag?: string | null}>;
 
-type Failure =
+export type Failure =
   | {ok: false; error: 'problem'; problem: Problem}
   | {ok: false; error: 'decode'};
 
@@ -61,7 +61,7 @@ export async function post<T>(request: ActionAdapter, path: string, input: objec
   return {ok: false, error: 'decode'};
 }
 
-function problem(v: unknown, status: number): v is Problem {
+export function problem(v: unknown, status: number): v is Problem {
   return record(v) && v.status === status && typeof v.type === 'string' &&
     typeof v.title === 'string' && typeof v.code === 'string' &&
     typeof v.kind === 'string' && typeof v.retryable === 'boolean' &&

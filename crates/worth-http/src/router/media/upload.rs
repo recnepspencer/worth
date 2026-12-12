@@ -15,6 +15,25 @@ use worth_query_decl::{
 use worth_query_host::{BlobUpload, BranchId, Derivation, Domain, Run, Session, StagedBlobId};
 use zeroize::Zeroizing;
 
+type Resolve<E> = dyn Fn(&Value) -> Result<(BranchId, EntityRef<E>), Error> + Send + Sync;
+
+/// Fixed destinations take null params. An application-defined resolver
+/// can serve arbitrary params but is opaque to client generation.
+pub enum BlobTarget<E> {
+    Fixed(BranchId, EntityRef<E>),
+    Custom(Box<Resolve<E>>),
+}
+
+impl<E> BlobTarget<E> {
+    fn resolve(&self, params: &Value) -> Result<(BranchId, EntityRef<E>), Error> {
+        match self {
+            Self::Fixed(branch, id) if params.is_null() => Ok((*branch, *id)),
+            Self::Fixed(..) => Err(Error::Invalid),
+            Self::Custom(resolve) => resolve(params),
+        }
+    }
+}
+
 impl<P: WorthProgram> WorthHttpRouter<P> {
     /// GET a disclosed file, POST one multipart file, or create, inspect
     /// and append to a resumable upload. Keep the route signing key
@@ -22,7 +41,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     pub fn blob<A, E, F, const I: u16>(
         &mut self,
         path: &'static str,
-        target: impl Fn(&Value) -> Result<(BranchId, EntityRef<E>), Error> + Send + Sync + 'static,
+        target: BlobTarget<E>,
         field: FieldRef<E, F, I>,
         key: [u8; 32],
     ) -> Result<(), Error>
@@ -45,9 +64,13 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         };
         self.mount_field(
             path,
-            Route::Blob(Box::new(move |session, head, params, limits| {
-                route.begin::<P, A, E, F, I>(session, target(params)?, field, head, limits)
-            })),
+            Route::Blob(
+                matches!(target, BlobTarget::Fixed(..)).then_some(field.name()),
+                Box::new(move |session, head, params, limits| {
+                    let destination = target.resolve(params)?;
+                    route.begin::<P, A, E, F, I>(session, destination, field, head, limits)
+                }),
+            ),
         )
     }
 }

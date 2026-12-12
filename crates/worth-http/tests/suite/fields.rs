@@ -177,10 +177,15 @@ fn make(
 ) -> Test<World> {
     let mut routes = WorthHttpRouter::<Files>::new();
     routes.query::<List, Auth>("/list")?;
-    routes.blob::<Edit, _, _, _>("/file", move |_| Ok((branch, vault)), Vault::FILE, [6; 32])?;
+    routes.blob::<Edit, _, _, _>(
+        "/file",
+        BlobTarget::Fixed(branch, vault),
+        Vault::FILE,
+        [6; 32],
+    )?;
     routes.blob::<Edit, _, _, _>(
         "/other",
-        move |_| Ok((branch, vault)),
+        BlobTarget::Fixed(branch, vault),
         Vault::OTHER,
         [6; 32],
     )?;

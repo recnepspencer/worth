@@ -124,7 +124,36 @@ pub trait ActionCodec<A: WorthAction>: 'static {
 pub trait GroupCodec<Q: WorthQuery>: QueryCodec<Q> {
     type Key: FieldType + Ord + Send + 'static;
     fn group<P>(live: Live<P, Q>) -> Live<P, Q, Grouped<Self::Key>>;
-    fn key(key: &Self::Key) -> Json;
+    const KEY: JsonGroupKey<Self::Key>;
+}
+
+/// The key encoder and its wire shape travel together. Custom encodings
+/// serve normally but cannot be projected into a generated contract.
+pub struct JsonGroupKey<K> {
+    encode: fn(&K) -> Result<Json, Error>,
+    canonical: bool,
+}
+
+impl<K> JsonGroupKey<K> {
+    pub const fn custom(encode: fn(&K) -> Result<Json, Error>) -> Self {
+        Self {
+            encode,
+            canonical: false,
+        }
+    }
+}
+
+impl<K: FieldType + Clone> JsonGroupKey<K> {
+    pub const fn scalar() -> Self {
+        Self {
+            encode: |k| {
+                Scalar::of(K::SHAPE.kind())
+                    .ok_or(Error::Encoding)?
+                    .encode(&k.clone().to_value().map_err(|_| Error::Encoding)?)
+            },
+            canonical: true,
+        }
+    }
 }
 
 fn selected<Q: WorthQuery, T>(
@@ -137,7 +166,13 @@ fn selected<Q: WorthQuery, T>(
 }
 
 #[derive(Debug, serde::Serialize)]
-pub(crate) struct Projection {
+pub(crate) enum Projection {
+    Page(PageShape),
+    Group(Scalar),
+}
+
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct PageShape {
     pub(crate) entity: &'static str,
     pub(crate) fields: Vec<(&'static str, Scalar)>,
 }
@@ -148,13 +183,29 @@ pub(crate) enum Unsupported {
     Shape(&'static str),
 }
 
-pub(crate) fn projection<Q: WorthQuery, C: QueryCodec<Q>>() -> Result<Projection, Unsupported> {
+fn parameters<Q: WorthQuery, C: QueryCodec<Q>>() -> Result<(), Unsupported> {
     if C::PAGE.is_none() {
         return Err(Unsupported::Codec);
     }
     if !Q::QUERY.param_decls().is_empty() {
         return Err(Unsupported::Shape("query parameters"));
     }
+    Ok(())
+}
+
+pub(crate) fn group_projection<Q: WorthQuery, C: GroupCodec<Q>>() -> Result<Projection, Unsupported>
+{
+    parameters::<Q, C>()?;
+    if !C::KEY.canonical {
+        return Err(Unsupported::Codec);
+    }
+    Scalar::of(C::Key::SHAPE.kind())
+        .map(Projection::Group)
+        .ok_or(Unsupported::Shape("group key"))
+}
+
+pub(crate) fn projection<Q: WorthQuery, C: QueryCodec<Q>>() -> Result<Projection, Unsupported> {
+    parameters::<Q, C>()?;
     let fields = selected::<Q, _>(Q::From::FIELDS.iter().enumerate())
         .map(|item| {
             let (field, _) = item.map_err(|_| Unsupported::Shape("field index"))?;
@@ -164,10 +215,10 @@ pub(crate) fn projection<Q: WorthQuery, C: QueryCodec<Q>>() -> Result<Projection
             ))
         })
         .collect::<Result<_, Unsupported>>()?;
-    Ok(Projection {
+    Ok(Projection::Page(PageShape {
         entity: Q::From::ROW_NAME,
         fields,
-    })
+    }))
 }
 
 fn fields<'a, Q: WorthQuery, C: QueryCodec<Q>>(
@@ -250,7 +301,9 @@ pub(crate) fn groups<Q: WorthQuery, C: GroupCodec<Q>>(
     held: &mut BTreeMap<C::Key, Aggregate>,
     frame: GroupFrame<C::Key>,
 ) -> Result<Change, Error> {
-    let bucket = |key: &C::Key, a: &Aggregate| json!({"key":C::key(key),"count":a.count,"sum":a.sum,"min":a.min,"max":a.max});
+    let bucket = |key: &C::Key, a: &Aggregate| -> Result<Json, Error> {
+        Ok(json!({"key":(C::KEY.encode)(key)?,"count":a.count,"sum":a.sum,"min":a.min,"max":a.max}))
+    };
     let changes = match frame {
         Frame::Reset(all) => {
             *held = all;
@@ -263,11 +316,11 @@ pub(crate) fn groups<Q: WorthQuery, C: GroupCodec<Q>>(
             for delta in deltas {
                 match delta {
                     GroupDelta::Upsert { key, aggregate } => {
-                        changes.push(json!({"Upsert":bucket(&key,&aggregate)}));
+                        changes.push(json!({"Upsert":bucket(&key,&aggregate)?}));
                         held.insert(key, aggregate);
                     }
                     GroupDelta::Remove { key } => {
-                        changes.push(json!({"Remove":{"key":C::key(&key)}}));
+                        changes.push(json!({"Remove":{"key":(C::KEY.encode)(&key)?}}));
                         held.remove(&key);
                     }
                 }
@@ -276,7 +329,11 @@ pub(crate) fn groups<Q: WorthQuery, C: GroupCodec<Q>>(
         }
     };
     Ok(Change::Page(
-        Json::Array(held.iter().map(|(k, a)| bucket(k, a)).collect()),
+        Json::Array(
+            held.iter()
+                .map(|(k, a)| bucket(k, a))
+                .collect::<Result<_, _>>()?,
+        ),
         changes,
     ))
 }

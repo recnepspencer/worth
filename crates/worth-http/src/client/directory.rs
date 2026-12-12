@@ -37,7 +37,15 @@ fn invalid(path: &Path, reason: &str) -> io::Error {
 fn generated(name: &str) -> bool {
     if matches!(
         name,
-        "index.ts" | "__init__.py" | "runtime.ts" | "runtime.py" | "openapi.json"
+        "index.ts"
+            | "__init__.py"
+            | "runtime.ts"
+            | "runtime.py"
+            | "live.ts"
+            | "live.py"
+            | "media.ts"
+            | "media.py"
+            | "openapi.json"
     ) {
         return true;
     }

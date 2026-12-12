@@ -869,7 +869,7 @@ keeps its bytes available after the pin drops, so drop it when done.
 For maintenance, pass only the deletion limits to
 `home.storage().reclaim_within_budget(limits)?`.
 
-### Keep HTTP clients in sync with mounted queries and actions
+### Keep HTTP clients in sync with the mounted router
 
 Generate from the same router you pass to `WorthHttpServer::new`. For a
 parameterless query, opt its codec into the built-in JSON page format.
@@ -955,10 +955,10 @@ ETag) separately from `decode` (invalid input or malformed response).
 
 Use `ClientTarget::Python` for exact 64-bit integers or
 `ClientTarget::OpenApi` for an OpenAPI 3.1 document. TypeScript refuses
-signed and unsigned 64-bit integers in action inputs, outputs and selected
-query fields, and microsecond timestamps, with `LossyNumber`. Every mount
-must be describable. Custom codecs without `PAGE` or `JSON`, parameterized
-queries, grouped streams, media mounts and
+signed and unsigned 64-bit action fields, selected query fields, group keys
+and microsecond timestamps with `LossyNumber`. Every mount must be
+describable. Custom codecs without `PAGE` or `JSON`, parameterized queries,
+custom group key encoders, custom blob resolvers, secret mounts and
 unsupported scalars fail generation with the method, path and reason.
 Names that collide after normalization also fail. These checks run before
 any output is written.
@@ -973,6 +973,89 @@ and new files, so rerun sync after resolving the failure. Keep handwritten
 files at distinct paths. Symlinks and parent traversal are refused.
 On macOS, canonicalize `/tmp` before joining the output path because
 `sync_dir` rejects symlinked ancestors.
+
+### Subscribe to pages and grouped totals
+
+A describable `query` or `paced_query` also emits a `routes/live_<slug>`
+module. To expose a live-only group, use the same parameterless page
+codec and choose the built-in scalar key encoder. For example, for a
+`Board` query on accounts with a customer reference and an integer balance,
+implement `DescribableCodec<Board>` and `QueryCodec<Board>` on `Page` as
+above, then add the group before planning.
+
+```rust
+use worth_http::{GroupCodec, JsonGroupKey};
+use worth_query_decl::EntityRef;
+use worth_query_host::{Grouped, Live, Pace};
+
+impl GroupCodec<Board> for Page {
+    type Key = EntityRef<Customer>;
+    const KEY: JsonGroupKey<Self::Key> = JsonGroupKey::scalar();
+
+    fn group<P>(live: Live<P, Board>) -> Live<P, Board, Grouped<Self::Key>> {
+        live.group_by(Account::OWNER).fold(Account::BALANCE)
+    }
+}
+routes.grouped::<Board, Page>("/by-owner", Pace::immediate())?;
+```
+
+A `grouped` mount emits only the key and aggregate. The selected row
+fields of the underlying query do not enter its contract.
+`JsonGroupKey::custom` accepts a fallible key encoder for server-only use.
+OpenAPI 3.1 lists JSON text commands and replies by route under
+`x-worth-live.subscriptions`.
+
+Use an authenticated WebSocket to `/ws` with one subscription per socket.
+Your adapter owns the connection. Send the generated command as text and
+pass each raw message to the decoder, including its outer frame tag.
+
+```ts
+import {live_by_owner} from './generated';
+
+socket.send(live_by_owner.subscribe());
+socket.onmessage = ({data}) => {
+  const result = live_by_owner.decode(data);
+  if (!result.ok) return handleFailure(result);
+  const frame = result.value;
+  if (frame === 'Revoked') return clearBeforeNotify();
+  if (typeof frame === 'string') return; // KeepAlive
+  if ('Reset' in frame) replaceAll(frame.Reset.page, frame.Reset.cursor);
+  if ('Delta' in frame) applyInOrder(frame.Delta.changes, frame.Delta.cursor);
+};
+socket.onclose = clearBeforeNotify;
+```
+
+```python
+from client import live_owners, Reset, Delta, Revoked
+
+socket.send(live_owners.subscribe())
+result = live_owners.decode(socket.recv())
+if result.error:
+    handle_failure(result)
+elif isinstance(result.value, Revoked):
+    clear_before_notify()
+elif isinstance(result.value, Reset):
+    replace_all(result.value.page, result.value.cursor)
+elif isinstance(result.value, Delta):
+    apply_in_order(result.value.changes, result.value.cursor)
+```
+
+Apply row `Enter` at its index, `Leave` by ID and `Update` only to fields in
+the patch. An omitted key (Python `Omitted.FIELD`) leaves the previous
+value intact. An explicit null clears it. Groups replace a bucket on
+`Upsert` and discard the key on `Remove`. Aggregate count, sum and non-null
+bounds decode to Python `int` or TypeScript `bigint`. The latter requires
+a JSON.parse reviver with source access, such as Node 24. Decoding fails
+on engines that cannot recover the original integer token.
+
+A quiet or pending poll sends nothing. To resume a retained page, pass its
+cursor to `subscribe(cursor)`. A matching cursor yields `UpToDate`.
+A `Reset` always replaces the complete page, including after lag. A slow
+connection may close with 1013. Clear held data and cursors before
+notifying observers on revocation or loss of the authenticated connection.
+Send the route's `unsubscribe` string to stop. A problem in `Answer` yields
+`problem` and a malformed message yields `decode`. Never apply a partial
+delta after a decode failure. Subscribe afresh for a reset.
 
 ### Serve a development contract feed
 
@@ -1005,7 +1088,7 @@ For a fixed vault, the mounts can look like this.
 
 ```rust
 routes.blob::<Edit, _, _, _>(
-    "/drawing", move |_| Ok((MAIN, vault)), Vault::DRAWING, upload_key,
+    "/drawing", worth_http::BlobTarget::Fixed(MAIN, vault), Vault::DRAWING, upload_key,
 )?;
 routes.secret::<Edit, _, _, _>(
     "/pin", move |_| Ok(vault), Vault::PIN, (keys, kms),
@@ -1014,6 +1097,42 @@ routes.secret::<Edit, _, _, _>(
     },
 )?;
 ```
+
+For generated clients mount the fixed blob before planning and keep
+secret routes on a separate router. `BlobTarget::Fixed` accepts null
+parameters. Use `BlobTarget::Custom(Box::new(resolve))` for an application
+resolver of arbitrary JSON parameters on a server-only router.
+
+The generated `media_drawing` takes a `MediaAdapter` that adds credentials,
+forwards method, path, optional raw body and headers, and returns status,
+raw response bytes and headers. TypeScript uses a `Uint8Array` and
+case-insensitive `headers.get(name)`. Python uses `MediaResponse(status,
+body, headers)` with `bytes` and a header mapping. Preserve Content-Length,
+Content-Type, ETag, Accept-Ranges, Content-Range and upload headers.
+
+```ts
+const saved = await media_drawing.upload(send, bytes);
+if (!saved.ok) return handleFailure(saved);
+const read = await media_drawing.download(send, {range: 'bytes=0-99'});
+if (read.ok && read.value.status === 206) display(read.value.bytes, read.value.etag);
+```
+
+```python
+saved = media_drawing.upload(send, data)
+if saved.error is None:
+    read = media_drawing.download(send, if_none_match=previous_etag)
+    if read.value and read.value.status == 200:
+        display(read.value.data, read.etag)
+```
+
+`upload` creates a ticket and finishes it with the supplied bytes. For
+resumable transfers use `create`, `append`, `inspect` and `finish` separately.
+Keep the returned token private. Offsets are decimal strings in TypeScript
+and integers in Python. Download options are `ifMatch`, `ifNoneMatch`,
+`ifRange` and `range` (Python `if_match`, `if_none_match`, `if_range`,
+`byte_range`). Check the returned status before consuming bytes. A 304
+or 416 carries no file data. A normalized refusal such as 404 or 412
+returns `problem`. Malformed metadata or a malformed body returns `decode`.
 
 Keep the service's 32-byte upload signing key secret and stable across
 restarts. Send the same application credentials on every request. Field

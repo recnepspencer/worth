@@ -4,7 +4,7 @@ use super::*;
 fn feed_is_absent_by_default_and_never_serves_unlisted_paths() -> Test {
     for enabled in [false, true] {
         let world = open()?;
-        let mut routes = actions::bank(&world)?;
+        let mut routes = subscriptions::bank(&world, "/by-owner", "/file")?;
         if enabled {
             routes.mount_dev_client_feed(ClientTarget::Python)?;
             routes.mount_dev_client_feed(ClientTarget::OpenApi)?;
@@ -25,9 +25,13 @@ fn feed_is_absent_by_default_and_never_serves_unlisted_paths() -> Test {
             ("python/manifest", 200),
             ("openapi/file?path=openapi.json", 200),
             ("python/file?path=routes%2Fpost_flags.py", 200),
+            ("python/file?path=routes%2Flive_by_owner.py", 200),
+            ("python/file?path=routes%2Fmedia_file.py", 200),
             ("typescript/manifest", 404),
             ("python/file?path=missing.py", 404),
             ("python/file?path=../runtime.py", 400),
+            ("python/file?path=/runtime.py", 400),
+            ("python/file?path=%2Fruntime.py", 400),
             ("python/file?path=routes\\post_flags.py", 400),
             ("python/file?path=%2e%2e%2fruntime.py", 400),
             ("python/file?path=.worth-client-manifest.json", 404),
@@ -64,7 +68,7 @@ fn python_syncs_only_changed_feed_bytes_and_prunes_retired_routes() -> Test {
     let dir = Output::new("feed")?;
     for revision in ["first", "edited"] {
         let world = open()?;
-        let mut routes = actions::bank(&world)?;
+        let mut routes = subscriptions::bank(&world, "/by-owner", "/file")?;
         if revision == "first" {
             actions::extra(&mut routes, "/set-flag")?;
             actions::extra(&mut routes, "/retired")?;

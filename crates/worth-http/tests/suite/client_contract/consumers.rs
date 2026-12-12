@@ -26,6 +26,7 @@ pub(super) fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>, worl
             })
         });
         let mut count = 0;
+        let mut live: Vec<(ConnectionId, TcpStream)> = Vec::new();
         loop {
             let (mut stream, _) = listener.accept()?;
             stream.set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -35,6 +36,7 @@ pub(super) fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>, worl
                 break;
             }
             let id = reactor.connect(None)?;
+            let mut upgraded = false;
             loop {
                 let mut response = Vec::new();
                 let input = buffer.get(..n).ok_or("oversize")?;
@@ -42,12 +44,32 @@ pub(super) fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>, worl
                 assert!(progress.consumed == n || progress.closed);
                 if !response.is_empty() {
                     stream.write_all(&response)?;
-                    break;
+                    if response.starts_with(b"HTTP/1.1 101 ") {
+                        upgraded = true;
+                    } else if !progress.needs_step && !progress.wants_write {
+                        break;
+                    }
+                }
+                if progress.needs_step || progress.wants_write {
+                    n = 0;
+                    continue;
                 }
                 n = stream.read(&mut buffer)?;
                 assert_ne!(n, 0, "incomplete request");
             }
-            reactor.disconnect(id);
+            if upgraded {
+                // Keep subscriptions open while the consumer posts a real write.
+                live.push((id, stream));
+            } else {
+                reactor.disconnect(id);
+                for (peer, socket) in &mut live {
+                    let update = step(&mut reactor, *peer, &[])?;
+                    if !update.is_empty() {
+                        socket.write_all(&update)?;
+                        socket.shutdown(std::net::Shutdown::Write)?;
+                    }
+                }
+            }
             count += 1;
         }
         assert!(child
@@ -68,7 +90,7 @@ fn python_reads_pages_writes_and_preserves_full_width_integers() -> Test {
     let dir = Output::new("python")?;
     let world = open()?;
     world.balance(i64::MAX)?;
-    let mut routes = actions::bank(&world)?;
+    let mut routes = subscriptions::bank(&world, "/by-owner", "/file")?;
     actions::wide(&mut routes, &world)?;
     routes.query::<Board, Page>("/board")?;
     routes
@@ -86,7 +108,8 @@ fn python_reads_pages_writes_and_preserves_full_width_integers() -> Test {
 fn strict_typescript_reads_selected_fields_and_checks_write_outcomes() -> Test {
     let dir = Output::new("ts")?;
     let world = open()?;
-    let routes = actions::bank(&world)?;
+    world.balance(i64::MAX)?;
+    let routes = subscriptions::bank(&world, "/by-owner", "/file")?;
     routes
         .client_contract()?
         .plan(ClientTarget::TypeScript)?
@@ -98,7 +121,7 @@ fn strict_typescript_reads_selected_fields_and_checks_write_outcomes() -> Test {
     )?;
     assert!(Command::new(if cfg!(windows) { "tsc.cmd" } else { "tsc" })
         .current_dir(&dir.0)
-        .args(["--strict", "--incremental"])
+        .args(["--strict", "--noUnusedLocals", "--incremental"])
         .status()
         .map_err(|e| format!("failed to run tsc: {e}"))?
         .success());

@@ -1,4 +1,4 @@
-use super::{quote, Operation, Post, Scalar};
+use super::{quote, Group, Operation, Post, Scalar};
 
 fn scalar(kind: Scalar) -> &'static str {
     match kind {
@@ -16,6 +16,7 @@ pub(super) fn emit(route: &Operation<'_>, types: &mut String, exports: &mut Stri
         entity,
         path,
         projection,
+        ..
     } = route;
     let row = format!("{slug}_row");
     if types.is_empty() {
@@ -27,7 +28,9 @@ pub(super) fn emit(route: &Operation<'_>, types: &mut String, exports: &mut Stri
         let key = quote(name);
         let ty = scalar(kind);
         fields.push_str(&format!("    {key}: {ty} | null;\n"));
-        guard.push_str(&format!(" &&\n    Object.prototype.hasOwnProperty.call(f, {key}) && (f[{key}] === null || typeof f[{key}] === '{ty}')"));
+        guard.push_str(&format!(
+            "\n      case {key}: return value === null || typeof value === '{ty}';"
+        ));
     }
     let count = projection.fields.len();
     types.push_str(&format!(
@@ -40,8 +43,15 @@ export interface {row} {{
 
 export function is_{row}(v: unknown): v is {row} {{
   if (!record(v) || Object.keys(v).length !== 2 || typeof v.id !== 'string') return false;
-  const f = v.fields;
-  return record(f) && Object.keys(f).length === {count}{guard};
+  return is_{slug}_patch(v.fields) && Object.keys(v.fields).length === {count};
+}}
+
+export function is_{slug}_patch(f: unknown): f is Partial<{row}['fields']> {{
+  return record(f) && Object.entries(f).every(([key, value]) => {{
+    switch (key) {{{guard}
+      default: return false;
+    }}
+  }});
 }}
 "#
     ));
@@ -95,8 +105,19 @@ pub(super) fn action(route: &Post<'_>, exports: &mut String) -> String {
     exports.push_str(&format!("export * from './routes/{slug}';\n"));
     let input = record(&format!("{slug}_input"), &route.shape.input);
     let output = record(&format!("{slug}_output"), &route.shape.output);
+    let integer = if route
+        .shape
+        .input
+        .iter()
+        .chain(&route.shape.output)
+        .any(|(_, kind)| scalar(*kind) == "number")
+    {
+        "integer, "
+    } else {
+        ""
+    };
     format!(
-        r#"import {{ integer, post, record, type ActionAdapter, type ActionOptions, type ActionResult }} from '../runtime';
+        r#"import {{ {integer}post, record, type ActionAdapter, type ActionOptions, type ActionResult }} from '../runtime';
 export const {slug}_path = {path};
 {input}{output}
 export async function {slug}(request: ActionAdapter, input: {slug}_input,
@@ -104,6 +125,30 @@ export async function {slug}(request: ActionAdapter, input: {slug}_input,
   if (!is_{slug}_input(input)) return {{ok: false, error: 'decode'}};
   return post(request, {slug}_path, input, is_{slug}_output, options);
 }}
+"#
+    )
+}
+
+pub(super) fn subscription(route: &Operation<'_>) -> String {
+    let Operation {
+        live, slug, entity, ..
+    } = route;
+    format!(
+        r#"import {{ pageRoute }} from '../live';
+import {{ is_{slug}_row, is_{slug}_patch }} from '../types/{entity}';
+import {{ {slug}_path }} from './{slug}';
+export const {live} = pageRoute({slug}_path, is_{slug}_row, is_{slug}_patch);
+"#
+    )
+}
+
+pub(super) fn group(route: &Group) -> String {
+    let slug = &route.slug;
+    let path = quote(route.path);
+    let ty = scalar(route.key);
+    format!(
+        r#"import {{ groupRoute }} from '../live';
+export const {slug} = groupRoute({path}, (key): key is {ty} => typeof key === '{ty}');
 "#
     )
 }
