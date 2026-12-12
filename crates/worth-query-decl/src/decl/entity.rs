@@ -344,7 +344,7 @@ pub struct Openness<const ALL_OPEN: bool>;
 /// capability or secret field is read as its [`WorthEntity::View`], which
 /// says per field what the reader may see.
 // v2-guard: law-trait
-pub trait AllOpen: WorthEntity {}
+pub trait AllOpen: WorthEntity<Openness = Openness<true>> {}
 
 impl<E: WorthEntity<Openness = Openness<true>>> AllOpen for E {}
 
