@@ -88,31 +88,32 @@ impl ReadView {
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Result<bool, Error> {
-        let Some(at) = commit.snapshot.rows.placement(entity)? else {
-            return Ok(false);
-        };
         self.disclose_commit(commit, |d| {
-            self.observes_aspect(d, RowRef::new(entity, at.scope), aspect)
+            self.observes_aspect((&commit.snapshot.rows, d), entity, aspect, false)
         })
     }
 
-    /// Would a row of this shape be observable here if present? This
-    /// judges the audience's rights without probing whether the row exists.
+    /// Could this audience observe the aspect at this snapshot's placement?
+    /// An absent or hidden entity provides no evidence of a visible clear.
+    /// Never infer a placement from a row disclosed on another side.
     pub(super) fn observes_aspect(
         &self,
-        disclosure: &Disclosure<'_>,
-        at: RowRef,
+        (rows, disclosure): (&RowSpace, &Disclosure<'_>),
+        entity: EntityId,
         aspect: SchemaAspectId,
+        secrets_only: bool,
     ) -> Result<bool, Error> {
+        let Some(at) = rows.placement(entity)? else {
+            return Ok(false);
+        };
         let shape = self.shape(aspect)?;
-        let row = disclosure.row(at, &shape)?;
+        let row = disclosure.row(RowRef::new(entity, at.scope), &shape)?;
         Ok(row.is_visible()
-            && (shape.is_empty()
-                || (0..shape.len()).any(|i| {
-                    matches!(
-                        row.field_access(i),
-                        FieldAccess::Observed | FieldAccess::Revealable
-                    )
+            && ((!secrets_only && shape.is_empty())
+                || (0..shape.len()).any(|i| match row.field_access(i) {
+                    FieldAccess::Revealable => true,
+                    FieldAccess::Observed => !secrets_only,
+                    FieldAccess::Withheld | FieldAccess::Sealed => false,
                 })))
     }
 

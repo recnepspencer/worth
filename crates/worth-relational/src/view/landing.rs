@@ -58,8 +58,8 @@ impl LandedRow {
     fn differs_from(
         &self,
         view: &ReadView,
-        (prior, disclosure): (Option<&DisclosedRow>, &Disclosure<'_>),
-        after: &Disclosure<'_>,
+        (prior, rows, before): (Option<&DisclosedRow>, &RowSpace, &Disclosure<'_>),
+        after: (&RowSpace, &Disclosure<'_>),
         secrets_only: bool,
     ) -> Result<bool, Error> {
         use DisclosedField::{Revealable, Value};
@@ -76,16 +76,16 @@ impl LandedRow {
                     _ => false,
                 }));
             }
-            (None, Some(row)) => (row, disclosure),
+            (None, Some(row)) => (row, (rows, before)),
             (Some(row), None) => (row, after),
             (None, None) => return Ok(false),
         };
-        // A missing projection can also mean a hidden row or a sealed
-        // aspect. Test the known placement under the other side's edges.
+        // Missing only proves insertion or removal if the other side
+        // would have disclosed the field at its own placement.
         if secrets_only && !shown.fields().iter().any(|f| matches!(f, Revealable(_))) {
             return Ok(false);
         }
-        view.observes_aspect(missing, shown.row(), self.aspect)
+        view.observes_aspect(missing, self.entity, self.aspect, secrets_only)
     }
 }
 
@@ -124,10 +124,11 @@ impl ReadView {
                         // MAIN may supply a protected value unchanged. A
                         // disclosed refusal also needs visible evidence
                         // that the proposed row differs from that source.
-                        let target_side = (row.before.as_ref(), before);
-                        let source_side = (row.source.as_ref(), from);
-                        if row.differs_from(self, target_side, after, true)?
-                            && (!production || row.differs_from(self, source_side, after, false)?)
+                        let target = (row.before.as_ref(), self.rows(), before);
+                        let origin = (row.source.as_ref(), source.rows(), from);
+                        let proposed = (merged, after);
+                        if row.differs_from(self, target, proposed, true)?
+                            && (!production || row.differs_from(source, origin, proposed, false)?)
                         {
                             return Err(Error::EffectPosture {
                                 branch: self.branch,

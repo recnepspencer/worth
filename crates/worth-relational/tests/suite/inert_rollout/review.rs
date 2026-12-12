@@ -1,5 +1,6 @@
 //! A disclosed review has the same answer in worlds that differ only in
 //! hidden protected data. The actual movement still checks all changes.
+mod placement;
 use super::super::{
     fixture::{PRIVATE, SCOPE},
     schedule_firing::spec,

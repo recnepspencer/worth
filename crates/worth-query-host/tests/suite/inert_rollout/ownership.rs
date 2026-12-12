@@ -3,24 +3,34 @@
 use super::super::fixture::{grant, text, Folder, Vault, HOME};
 use super::*;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthRelation, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField,
+    WorthAction, WorthRelation, WorthSchema,
 };
 use worth_query_host::{
-    CursorKey, Home, HomeConfig, KmsScope, LandingOutcome, LandingRequest, LocalKmsProvider, Seal,
+    CursorKey, Home, HomeConfig, KmsScope, LandingOutcome, LandingRequest, LocalKmsProvider,
+    ScopeKey, Seal,
 };
 
 #[derive(WorthSchema)]
-#[worth(relation = "vault.owner", from = Vault, to = Folder)]
+#[worth(entity = "vault.locker", disclosed_with = Vault)]
+pub struct Locker {
+    pub parent: EntityRef<Vault>,
+    pub label: BoundedString<32>,
+    pub pin: Option<SecretField<BoundedString<32>>>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "vault.owner", from = Vault, to = Folder, cross_context)]
 pub struct Owner;
 
 #[derive(WorthAction)]
-#[worth(action = "vault.edit", writes(Vault, Folder, Owner))]
+#[worth(action = "vault.edit", writes(Vault, Locker, Folder, Owner))]
 pub struct EditVault {}
 
 worth_program! {
     pub struct Vaults;
     name: "vaults",
-    entities: [Vault, Folder],
+    entities: [Vault, Locker, Folder],
     relations: [Owner],
     actions: [EditVault],
     authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(Owner::RELATION.kind())),
@@ -33,38 +43,62 @@ fn home() -> Home<Vaults> {
         .0
 }
 
-fn land(gain: bool, diverge: bool, production: bool) {
+#[derive(Clone, Copy)]
+enum Change {
+    AddOwner,
+    RemoveOwner,
+    Move,
+}
+
+fn land(change: Change, diverge: bool, production: bool) {
+    let gain = !matches!(change, Change::RemoveOwner);
     let home = home();
     let who = principal(&home, "editor", OWNER);
     let session = home.session(who).unwrap();
-    let ((vault, folder), _) = session
+    let ((locker, parent, folder), _) = session
         .act::<EditVault, _>(Run::Fresh, who, None, |w| {
             let folder = w.insert(Folder {
                 label: text("owner"),
             })?;
-            let vault = w.insert(Vault {
-                label: text("before"),
+            let parent = w.insert(Vault {
+                label: text("container"),
                 pin: None,
                 drawing: None,
             })?;
-            if !gain {
-                w.relate::<Owner>(vault, folder)?;
+            let locker = w.insert(Locker {
+                parent,
+                label: text("before"),
+                pin: None,
+            })?;
+            if matches!(change, Change::RemoveOwner) {
+                w.relate::<Owner>(parent, folder)?;
             }
-            Ok((vault, folder))
+            Ok((locker, parent, folder))
         })
         .and_then(Acted::executed)
         .unwrap();
+    let destination = ScopeKey::new(1);
+    grant(
+        &home,
+        ("destination", who),
+        OWNER,
+        GrantTarget::Scope(destination),
+    );
     grant(
         &home,
         ("reveal", who),
         &[Ability::Reveal],
-        GrantTarget::Entity(folder.id()),
+        if matches!(change, Change::Move) {
+            GrantTarget::Scope(destination)
+        } else {
+            GrantTarget::Entity(folder.id())
+        },
     );
     let keys = LocalKmsProvider::from_master_key([5; 32]);
     let scope = KmsScope::new("vault").unwrap();
     session
-        .act::<EditVault, _>(Run::Fresh, vault.id(), None, |w| {
-            w.seal(vault, Vault::PIN, &text("1234"), (&keys, &scope))
+        .act::<EditVault, _>(Run::Fresh, locker.id(), None, |w| {
+            w.seal(locker, Locker::PIN, &text("1234"), (&keys, &scope))
         })
         .and_then(Acted::executed)
         .unwrap();
@@ -78,13 +112,20 @@ fn land(gain: bool, diverge: bool, production: bool) {
     };
     branches.switch(source).unwrap();
     session
-        .act::<EditVault, _>(Run::Fresh, vault.id(), None, |w| {
-            if gain {
-                w.relate::<Owner>(vault, folder)?;
-            } else {
-                w.unrelate::<Owner>(vault, folder)?;
+        .act::<EditVault, _>(Run::Fresh, locker.id(), None, |w| {
+            // The directory move reprojects the PIN aspect even though
+            // the typed label write occupies a separate aspect.
+            w.move_scope(parent, destination)?;
+            match change {
+                Change::AddOwner => {
+                    w.relate::<Owner>(parent, folder)?;
+                }
+                Change::RemoveOwner => {
+                    w.unrelate::<Owner>(parent, folder)?;
+                }
+                Change::Move => {}
             }
-            w.set(vault, Vault::LABEL, text("after"))
+            w.set(locker, Locker::LABEL, text("after"))
         })
         .and_then(Acted::executed)
         .unwrap();
@@ -99,7 +140,7 @@ fn land(gain: bool, diverge: bool, production: bool) {
     }
     let revealable = || {
         matches!(
-            session.pin().unwrap().view(vault).unwrap().pin.seal(),
+            session.pin().unwrap().view(locker).unwrap().pin.seal(),
             Seal::Revealable(_)
         )
     };
@@ -112,6 +153,14 @@ fn land(gain: bool, diverge: bool, production: bool) {
         .preview_merge(source, &request.resolutions)
         .unwrap();
     assert_eq!(review.fast_forward(), !diverge);
+    let pin = review
+        .landed_values()
+        .unwrap()
+        .iter()
+        .find(|row| row.entity == locker.id() && row.field == "pin")
+        .unwrap();
+    assert_eq!(pin.before.is_some(), !gain);
+    assert_eq!(pin.after.is_some(), gain);
     assert_eq!(
         branches
             .readiness_for(source, &request.resolutions, who)
@@ -125,12 +174,19 @@ fn land(gain: bool, diverge: bool, production: bool) {
 
 #[test]
 fn reviews_and_landing_follow_inherited_reveal_across_ownership_edits() {
-    for gain in [false, true] {
+    for change in [Change::AddOwner, Change::RemoveOwner] {
         for diverge in [false, true] {
             for production in [false, true] {
-                land(gain, diverge, production);
+                land(change, diverge, production);
             }
         }
+    }
+}
+
+#[test]
+fn moving_a_co_disclosed_locker_can_reveal_its_unchanged_pin() {
+    for diverge in [false, true] {
+        land(Change::Move, diverge, false);
     }
 }
 
