@@ -16,6 +16,7 @@
 
 mod coverage;
 mod crash;
+mod delivery;
 mod hidden;
 mod history_targets;
 mod keyed;

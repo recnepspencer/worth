@@ -101,16 +101,23 @@ impl ReconciliationWatch {
     /// Calls `callback` when a delivery arrives after the watch caught up.
     pub fn on_dirty(&self, callback: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
         let mut state = self.home.shared.reconciliation.state();
-        Ok(state.window.on_dirty(self.subscriber, callback)?)
+        let displaced = state.window.wake(self.subscriber)?;
+        state.window.on_dirty(self.subscriber, callback)?;
+        drop(state);
+        drop(displaced);
+        Ok(())
     }
 }
 
 impl Drop for ReconciliationWatch {
     fn drop(&mut self) {
         let mut state = self.home.shared.reconciliation.state();
+        let retired = state.window.wake(self.subscriber);
         if state.window.unsubscribe(self.subscriber).is_ok() {
             state.watching = state.watching.saturating_sub(1);
         }
+        drop(state);
+        drop(retired);
     }
 }
 

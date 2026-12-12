@@ -10,5 +10,5 @@
 mod signal;
 mod window;
 
-pub use signal::Wakes;
+pub use signal::{DirtySignal, Wakes};
 pub use window::{Delivery, DeliveryWindow, SubscriberId};

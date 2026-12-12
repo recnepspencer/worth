@@ -7,7 +7,7 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_id::BranchId;
-use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
+use worth_signal::{Delivery, DeliveryWindow, SubscriberId, Wakes};
 
 use super::live::Touched;
 use super::shown::Publication;
@@ -81,16 +81,23 @@ impl PostureWatch {
     /// Calls `callback` when a delivery arrives after the watch caught up.
     pub fn on_dirty(&self, callback: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
         let mut state = self.home.shared.posture.state();
-        Ok(state.window.on_dirty(self.subscriber, callback)?)
+        let displaced = state.window.wake(self.subscriber)?;
+        state.window.on_dirty(self.subscriber, callback)?;
+        drop(state);
+        drop(displaced);
+        Ok(())
     }
 }
 
 impl Drop for PostureWatch {
     fn drop(&mut self) {
         let mut state = self.home.shared.posture.state();
+        let retired = state.window.wake(self.subscriber);
         if state.window.unsubscribe(self.subscriber).is_ok() {
             state.watching = state.watching.saturating_sub(1);
         }
+        drop(state);
+        drop(retired);
     }
 }
 
@@ -169,7 +176,7 @@ impl Home {
         if let Some(live) = live.as_mut() {
             for transition in &next.transitions {
                 let touched = Touched::of(&self.shared.schema, &transition.staged);
-                self.live_postures_moved(live, transition, &touched, &mut wakes.live);
+                self.live_postures_moved(live, transition, &touched, &mut wakes.0);
             }
         }
         {
@@ -184,7 +191,7 @@ impl Home {
             let mut state = self.shared.posture.state();
             if state.watching != 0 {
                 for transition in next.transitions {
-                    wakes.global.push(state.window.publish(transition.change));
+                    wakes.0.push(state.window.publish(transition.change));
                 }
             }
         }
@@ -193,17 +200,11 @@ impl Home {
 }
 
 #[derive(Default)]
-pub(super) struct PostureWakes {
-    live: Vec<Arc<dyn Fn() + Send + Sync>>,
-    global: Vec<worth_signal::Wakes>,
-}
+pub(super) struct PostureWakes(Vec<Wakes>);
 
 impl PostureWakes {
     pub(super) fn notify(self) {
-        for wake in self.live {
-            wake();
-        }
-        for wakes in self.global {
+        for wakes in self.0 {
             wakes.notify();
         }
     }

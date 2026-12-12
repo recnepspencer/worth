@@ -26,6 +26,10 @@
 //
 // Assumptions & Code-Path Map
 //
+// The WatchDelivery configuration below checks the window between the
+// release fence and poll independently of the scheduling policy. See its
+// Assumptions & Code-Path Map for the second projection and trace.
+//
 // System guarantee: `safety`, the conjunction of
 //   NoStaleRevocationAcrossAllHostSurfaces
 //       no memo answer, live-aggregate refresh, watch delivery or pinned
@@ -152,7 +156,7 @@
 //   proofs/lean/HostSoundness/PostureSoundness.lean); memo budget eviction
 //   (crates/worth-query-host/src/memo/store.rs `MemoStore::evict`, which
 //   only drops entries); footprint diffing past `DIFF_LIMIT`
-//   (read/memo/mod.rs); subscription lag and resynchronization; field-level
+//   (read/memo/mod.rs); window delivery (separate WatchDelivery projection below); field-level
 //   withholding and secrets; tier-one producers (proved in Tier1Exposure.lean);
 //   merges beyond a preview of Alice's own draft; effect leases, retries and
 //   the driver's own crash (worth-relational effects/transition.rs); interval
@@ -887,4 +891,101 @@ module HostSessionLifecycle {
     ws.last.op == "tick" and ws.last.v2 >= 1 and ws.last.v1 > ws.last.v2
   val witnessStillUncertainKept = ws.last.op == "reconcile" and ws.last.outcome == "already" and ws.last.v1 == UNCERTAIN
   val witnessBobDiverges = s.w2.bob.present and s.w2.sideCommits > 0 and not(s.w1.bob.present)
+}
+
+// Assumptions & Code-Path Map (Watch delivery configuration)
+// One arbitrary fresh registration. Home::watch or Subscription::share
+// followed by on_dirty opens it. Other interests, quiet lookups and silent
+// adoption stutter. A closed id is never reused (Home::watch in
+// worth-relational/src/home/live.rs and Subscription::share in
+// home/live/interest.rs reserve sequential ids under the live lock).
+// Capacity one exposes overflow with two visible changes. Predicate routing
+// and visibility are inputs (Lean LiveFootprint). The surrounding host model
+// checks the paced page rebuilt on resync. This projection checks that no
+// old window item escapes and no grant-era delivery becomes current again.
+// Home::notify_live and Home::live_postures_moved capture wakes under lock.
+// Wakes::notify raises them later, even after close. DirtySignal uses
+// Signal::raise and Signal::run (worth-signal/src/delivery/signal.rs) for
+// both window subscribers and invalidation-only listeners. The latter
+// stutter on retained data and use the same callback projection. A run returns
+// normally (progress assumption). Ignore callback panic, thread fairness,
+// allocation, clock failures before admission and subscriber replacement.
+// DeliveryWindow::publish/poll (worth-signal/src/delivery/window.rs) own the
+// cursor. Interest::drain (worth-relational/src/home/live/interest.rs) must
+// consume the retained tail on lag (WatchLeavesTail). Watch::repost in
+// home/live/posture.rs invalidates continuous_posture independently of poll
+// (WatchRestoresAuthority). Bypassing Signal::raise on interrupt
+// (WatchDirectInterrupt) nests callbacks. Ghost counters observe entry,
+// the last publication epoch, overflow resync and the next wake. Rust
+// host_quint_trace/delivery.rs checks the concrete registration projection.
+module WatchDelivery {
+  const DRAIN_TAIL: bool
+  const SERIALIZE: bool
+  const INTERRUPT: bool
+
+  type Registration = {
+    opened: bool, closed: bool, cursor: int, published: int, armed: bool,
+    lag: bool, interrupted: bool, epoch: int, itemEpoch: int, stale: bool,
+    captured: int, running: bool, owed: bool, nested: bool, calls: int, lateWake: bool,
+    drained: bool, overflow: bool, reawakened: bool, repeated: bool
+  }
+
+  pure val empty: Registration = {
+    opened: false, closed: false, cursor: 0, published: 0, armed: false,
+    lag: false, interrupted: false, epoch: 0, itemEpoch: 0, stale: false,
+    captured: 0, running: false, owed: false, nested: false, calls: 0, lateWake: false,
+    drained: false, overflow: false, reawakened: false, repeated: false
+  }
+
+  pure def active(r: Registration): bool = r.opened and not(r.closed)
+  pure def continuous(r: Registration): bool = active(r) and not(r.interrupted)
+  pure def raise(r: Registration): Registration =
+    if (r.running) { ...r, owed: true }
+    else { ...r, running: true, calls: r.calls + 1 }
+
+  pure def advance(r: Registration, op: str): Registration =
+    if (op == "open" and not(r.opened)) { ...r, opened: true, armed: true }
+    else if (op == "notify" and r.captured > 0)
+      raise({ ...r, captured: r.captured - 1, lateWake: r.closed and not(r.running) })
+    else if (op == "finish" and r.running)
+      { ...r, running: r.owed, owed: false, repeated: r.repeated or r.owed,
+        calls: r.calls + (if (r.owed) 1 else 0) }
+    else if (not(active(r))) r
+    else if (op == "close") { ...r, closed: true, armed: false }
+    else if (op == "publish")
+      { ...r, published: r.published + 1, itemEpoch: r.epoch, armed: false, drained: false,
+        captured: r.captured + (if (r.armed) 1 else 0),
+        reawakened: r.reawakened or (r.overflow and r.drained and r.armed) }
+    else if (op == "move" or op == "failure") {
+      val changed = op == "move"
+      val after = { ...r, lag: true, epoch: r.epoch + (if (changed) 1 else 0),
+        interrupted: r.interrupted or (INTERRUPT and changed) }
+      if (SERIALIZE) { ...after, captured: r.captured + 1 }
+      else { ...after, calls: r.calls + 1, running: true, nested: r.running }
+    }
+    else if (op == "drain") {
+      val missed = r.published > r.cursor + 1
+      val leaveTail = missed and not(DRAIN_TAIL)
+      val release = r.cursor < r.published and not(missed or r.lag)
+      { ...r, cursor: r.published - (if (leaveTail) 1 else 0), armed: not(leaveTail), lag: false,
+        stale: release and r.itemEpoch != r.epoch, drained: true, overflow: missed }
+    }
+    else r
+
+  pure def valid(r: Registration): bool = and {
+    not(r.stale), not(continuous(r)) or r.epoch == 0,
+    not(active(r) and r.drained) or (r.armed and r.cursor == r.published),
+    not(r.nested), not(r.owed) or r.running
+  }
+
+  var reg: Registration
+  action init = reg' = empty
+  action step = {
+    nondet op = oneOf(Set("open","publish","move","failure","drain","notify","finish","close"))
+    reg' = advance(reg, op)
+  }
+  val safety = valid(reg)
+  val witnessOverflowRearm = reg.reawakened
+  val witnessRunningRaise = reg.repeated
+  val witnessClosedWake = reg.lateWake and reg.running
 }

@@ -142,6 +142,13 @@ pub fn builder(
         clock.clone(),
         worth_query_host::CursorKey::new([9; 32]),
     );
+    configured(media, config)
+}
+
+pub(super) fn configured(
+    media: impl worth_query_host::Media + 'static,
+    config: HomeConfig,
+) -> HomeBuilder<Vault> {
     Home::<Vault>::builder(media, config)
         .produce::<Weight, Doc>(|reads, id| {
             Ok(weight(

@@ -267,3 +267,67 @@ fn an_edit_to_a_withheld_field_of_a_visible_row_is_as_if_it_never_happened() {
         Some(Disclosed::Present(90))
     );
 }
+
+#[test]
+fn one_slot_resync_rearms_both_the_page_and_the_exact_change_stream() {
+    for initial_poll in [false, true] {
+        let World { editor, viewer, .. } =
+            super::configured(|c| c.live_capacity(std::num::NonZeroUsize::MIN));
+        let row = insert(&editor, "bolt", 1);
+        let (mut page, calls) = held(
+            viewer
+                .live(OpenByCode { code: 1 }, Pace::immediate())
+                .unwrap(),
+        );
+        if initial_poll {
+            assert_eq!(page.poll(), Seen::Rows(1));
+        }
+        let mut stream = viewer.changes().unwrap();
+        let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let wake = count.clone();
+        stream
+            .on_dirty(move || {
+                wake.fetch_add(1, Ordering::SeqCst);
+            })
+            .unwrap();
+        for rank in [2, 3] {
+            set(&editor, row, Account::RANK, rank);
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        assert_eq!(stream.poll().unwrap(), Frame::Reset(1));
+        assert_eq!(page.poll(), Seen::Rows(1));
+        assert_eq!(
+            page.rows()[0].value(Account::RANK).unwrap(),
+            Disclosed::Present(3)
+        );
+        set(&editor, row, Account::RANK, 4);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+        let Frame::Delta(edits) = stream.poll().unwrap() else {
+            panic!("stream stayed lagged")
+        };
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].entity, row.id());
+        assert_eq!(page.poll(), Seen::Rows(1));
+        assert_eq!(
+            page.rows()[0].value(Account::RANK).unwrap(),
+            Disclosed::Present(4)
+        );
+    }
+}
+
+#[test]
+fn closing_a_live_handle_releases_the_callback_even_if_the_handle_is_kept() {
+    let World { home, viewer, .. } = world();
+    let mut page = viewer.live(TopAccounts, Pace::immediate()).unwrap();
+    let sibling = viewer.changes().unwrap();
+    page.on_dirty(move || {
+        let _hold = &sibling;
+    })
+    .unwrap();
+    assert_eq!(home.census().unwrap().live_subscriptions, 2);
+    page.close();
+    assert_eq!(home.census().unwrap().live_subscriptions, 0);
+    assert!(page.poll().is_err());
+}
