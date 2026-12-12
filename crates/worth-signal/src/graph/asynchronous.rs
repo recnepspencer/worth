@@ -37,11 +37,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         };
         let value = slot.value.as_ref();
         let view = if let Some(obligation) = self.branch.obligations.get(node) {
-            // Unread subjects have no expiry wake. Recheck on the first read
-            // before demand reconciliation can reinstall a timer.
-            if obligation.view == View::Stale
-                && obligation.view_at(self.branch.clock) != View::Stale
-            {
+            // A commit may already have installed the next result. Until
+            // settlement, the displayed value retains its own expiry.
+            if matches!(obligation.view, View::Stale(until) if self.branch.clock >= until) {
                 View::Loading
             } else {
                 obligation.view
@@ -53,7 +51,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         };
         match (view, value) {
             (View::Ready, Some(value)) => Serving::Ready(value),
-            (View::Stale, Some(value)) => Serving::StaleWhileRevalidating(value),
+            (View::Stale(_), Some(value)) => Serving::StaleWhileRevalidating(value),
             (View::Failed, _) => Serving::Failed,
             _ => Serving::Loading,
         }
@@ -146,12 +144,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
         for part in batch_async.restores {
             let node = part.node.index();
-            // The restored request is checked against the reads again; each
-            // restored waiter is checked against its reads by the end of the
-            // next settlement.
-            if let Some(slot) = self.branch.slots.get_mut(node) {
-                slot.evaluated = false;
-            }
             seeds.push(node);
             let restored: Result<_, Error> = obligations.restored(&part);
             if let Ok(record) = restored {
@@ -188,6 +180,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let branch = &mut self.branch;
         let obligations = Arc::make_mut(&mut branch.obligations);
         obligations.track(node);
+        if before.needs_validation {
+            obligations.update(node, |o| o.needs_validation = false);
+        }
         if before.request.is_none() {
             for &waiter in &before.record.waiters {
                 obligations.detach(node, waiter);
@@ -229,7 +224,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             View::Loading
         };
         let served = match view {
-            View::Ready | View::Stale => obligation.result.clone(),
+            View::Ready | View::Stale(_) => obligation.result.clone(),
             View::Loading | View::Failed => None,
         };
         let view_changed = obligation.view != view;

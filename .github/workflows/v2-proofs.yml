@@ -287,6 +287,7 @@ jobs:
         run: |
           python3 tools/quint/run_batch.py <<'EOF'
           check proofs/quint/AsyncAndTemporalLifecycle.qnt Production safety --samples 20000 --steps 32 --verify 16 --invariants-after
+          witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessDeferredStart --samples 20000 --steps 32 --verify 8
           witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessFinite --samples 20000 --steps 32 --verify 8
           witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessReopen --samples 20000 --steps 32 --verify 8
           witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessCombined --samples 20000 --steps 32 --verify 8
@@ -294,6 +295,7 @@ jobs:
           witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessUnbounded --samples 20000 --steps 32 --verify 8
           witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessRetryRejectsStale --samples 20000 --steps 32 --verify 8
           witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessDebounceResetThenFire --samples 20000 --steps 32 --verify 8
+          refute proofs/quint/AsyncAndTemporalLifecycle.qnt StrandIdle safety --verify 8
           refute proofs/quint/AsyncAndTemporalLifecycle.qnt KeepEdges safety --verify 8
           refute proofs/quint/AsyncAndTemporalLifecycle.qnt OverwritePredicate safety --verify 8
           refute proofs/quint/AsyncAndTemporalLifecycle.qnt FirstDeparture safety --verify 8

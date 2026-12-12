@@ -14,48 +14,16 @@ const OBLIGATION_TRACE: &str =
 const DEBOUNCE_TRACE: &str =
     include_str!("../../../../proofs/quint/conformance/debounce_burst.itf.json");
 
-fn int(value: i64) -> String {
-    format!("{{ \"#bigint\": \"{value}\" }}")
-}
-
-/// An ITF trace of flat record states, one line per state.
-fn itf(states: &[Vec<(&str, String)>]) -> String {
-    let lines: Vec<String> = states
-        .iter()
-        .enumerate()
-        .map(|(index, fields)| {
-            let fields: Vec<String> = fields
-                .iter()
-                .map(|(name, value)| format!("\"{name}\": {value}"))
-                .collect();
-            format!(
-                "    {{ \"#meta\": {{ \"index\": {index} }}, {} }}",
-                fields.join(", ")
-            )
-        })
-        .collect();
-    format!("{{\n  \"#meta\": {{ \"format\": \"ITF\" }},\n  \"vars\": [\"trace\"],\n  \"states\": [\n{}\n  ]\n}}\n", lines.join(",\n"))
-}
-
-fn same_as_committed(name: &str, committed: &str, produced: &str) {
-    if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
-        let path = format!(
-            "{}/../../proofs/quint/conformance/{name}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        std::fs::write(path, produced).expect("bless trace");
-        return;
-    }
-    assert_eq!(
-        produced, committed,
-        "{name} no longer matches production; replay it through the model and bless"
-    );
-}
+mod itf;
+use itf::{int, itf, record, same_as_committed};
 
 /// The model's view of `fetch`'s record after `event`, its waiters
 /// numbered from 1 in reader order.
 fn obligation_state(event: &str, arg: i64, ok: bool, fetch: &Fetch) -> Vec<(&'static str, String)> {
     let part = fetch.obligation();
+    // This restart-only trace prepares the query verbatim. A deferred
+    // candidate is the only reason the stored request can lag that input.
+    let deferred = part.request.as_ref() != fetch.graph.peek(fetch.query).expect("query");
     let (phase, running, tries) = match part.phase {
         Phase::Idle => ("Idle", -1, 0),
         Phase::Running {
@@ -92,6 +60,7 @@ fn obligation_state(event: &str, arg: i64, ok: bool, fetch: &Fetch) -> Vec<(&'st
         ("published", part.result.is_some().to_string()),
         ("stale", part.stale_since.is_some().to_string()),
         ("rerun", part.rerun.to_string()),
+        ("deferred", deferred.to_string()),
         ("staleAccepted", "false".to_string()),
     ]
 }
@@ -119,26 +88,31 @@ fn obligation_lifecycle_trace_matches_the_committed_model_trace() {
         timeout: TickSpan::new(5),
         ..AsyncPolicy::once()
     };
-    let mut fetch = Fetch::declare(policy, 2);
+    let throttle = Temporal::Throttle {
+        window: TickSpan::ONE,
+        leading: true,
+    };
+    let mut fetch = Fetch::with_pace(policy, 2, Some(throttle));
     let mut idle = Batch::new();
     idle.set(fetch.flags[0], 0).set(fetch.flags[1], 0);
     fetch.commit(idle).expect("no reader reads yet");
     let script: Vec<(Step, &str, i64, bool, u64)> = vec![
-        (Step::Request(2), "invalidate", 0, true, 0),
+        (Step::Request(2), "defer", 0, true, 0),
         (Step::Reader(0, true), "await", 1, true, 0),
-        (Step::Reader(1, true), "await", 2, true, 0),
-        (Step::Request(3), "invalidate", 0, true, 1),
-        (Step::Complete(0, true), "settle", 0, true, 2),
-        (Step::Clock, "timeout", 0, true, 6),
-        (Step::Clock, "retry", 0, true, 7),
-        (Step::Complete(2, false), "settle", 2, false, 8),
-        (Step::Clock, "retry", 0, true, 9),
-        (Step::Complete(3, false), "settle", 3, false, 10),
-        (Step::Request(4), "invalidate", 0, true, 11),
-        (Step::Reader(0, false), "release", 1, true, 12),
-        (Step::Reader(1, false), "release", 2, true, 12),
-        (Step::Reader(0, true), "await", 1, true, 13),
-        (Step::Complete(5, true), "settle", 5, true, 14),
+        (Step::Clock, "invalidate", 0, true, 1),
+        (Step::Reader(1, true), "await", 2, true, 1),
+        (Step::Request(3), "invalidate", 0, true, 2),
+        (Step::Complete(0, true), "settle", 0, true, 3),
+        (Step::Clock, "timeout", 0, true, 7),
+        (Step::Clock, "retry", 0, true, 8),
+        (Step::Complete(2, false), "settle", 2, false, 9),
+        (Step::Clock, "retry", 0, true, 10),
+        (Step::Complete(3, false), "settle", 3, false, 11),
+        (Step::Request(4), "invalidate", 0, true, 12),
+        (Step::Reader(0, false), "release", 1, true, 13),
+        (Step::Reader(1, false), "release", 2, true, 13),
+        (Step::Reader(0, true), "await", 1, true, 14),
+        (Step::Complete(5, true), "settle", 5, true, 15),
     ];
     let mut states = vec![obligation_state("start", 0, true, &fetch)];
     for (step, name, arg, ok, now) in script {
@@ -163,7 +137,12 @@ fn obligation_lifecycle_trace_matches_the_committed_model_trace() {
         }
         // A refused completion leaves the record as it was, as in the model.
         let before = fetch.phase();
-        if fetch.commit(batch).is_err() {
+        if let Err(error) = fetch.commit(batch) {
+            assert!(
+                matches!(error, worth_signal::Error::StaleAttempt { .. }),
+                "{error:?}"
+            );
+            assert_eq!(name, "settle");
             assert_eq!(fetch.phase(), before, "a refused commit changed the record");
         }
         states.push(obligation_state(name, arg, ok, &fetch));
@@ -235,14 +214,6 @@ fn debounce_burst_trace_matches_the_committed_model_trace() {
         ]);
     }
     same_as_committed("debounce_burst.itf.json", DEBOUNCE_TRACE, &itf(&combined));
-}
-
-fn record(fields: &[(&str, String)]) -> String {
-    let pairs: Vec<_> = fields
-        .iter()
-        .map(|(name, value)| format!("\"{name}\": {value}"))
-        .collect();
-    format!("{{ {} }}", pairs.join(", "))
 }
 
 /// The joint projection records the actual read edges, command stream,

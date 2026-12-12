@@ -89,6 +89,7 @@ impl<V: Clone> ObligationTable<V> {
         let Some(old) = self.update(node, |obligation| {
             obligation.issued = part.issued;
             obligation.pending_refresh = false;
+            obligation.needs_validation = true;
             obligation.request = part.request;
             obligation.result = part.result;
             std::mem::replace(&mut obligation.record, record)

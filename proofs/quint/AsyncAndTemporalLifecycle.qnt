@@ -22,6 +22,13 @@
 // DebounceTrace also replays this projection. Durable demand, crash recovery,
 // transport and disclosure outside the graph are excluded.
 //
+// Defer parks an existing candidate until invalidate makes it eligible.
+// An idle subject can gain readers while parked. witnessDeferredStart
+// reaches the first start on that edge, StrandIdle omits it. The trace
+// uses a leading throttle. Obligation steps abstract the gate wake and
+// treat each emitted start as handed off before the next model step.
+// Same-batch outbox retraction is checked by Rust lifecycle tests.
+//
 // System guarantee: no settlement of a superseded, aborted or timed-out
 // attempt is ever accepted; attempts run only while someone waits; tries
 // stay within the retry policy; nobody waits on a record owed a start; a
@@ -79,7 +86,7 @@ module AsyncAndTemporalLifecycle {
   type Ob = {
     event: str, arg: int, ok: bool, restart: bool,
     phase: str, running: int, tries: int, next: int, waiters: Set[int],
-    published: bool, stale: bool, rerun: bool, staleAccepted: bool,
+    published: bool, stale: bool, rerun: bool, deferred: bool, staleAccepted: bool,
   }
 
   pure def startTry(o: Ob, t: int): Ob =
@@ -87,10 +94,12 @@ module AsyncAndTemporalLifecycle {
 
   // A failure is the current request's: only a new request restarts it.
   pure def needsStart(o: Ob): bool =
-    o.phase == "Idle" or o.phase == "Cancelled" or (o.phase == "Ready" and o.stale)
+    not(o.deferred) and
+      (o.phase == "Idle" or o.phase == "Cancelled" or (o.phase == "Ready" and o.stale))
 
   pure def failTry(o: Ob): Ob =
-    if (o.rerun) startTry({ ...o, rerun: false }, 1)
+    if (o.deferred) { ...o, phase: "Cancelled", running: -1, tries: 0 }
+    else if (o.rerun) startTry({ ...o, rerun: false }, 1)
     else if (o.tries < MAX_TRIES) { ...o, phase: "Backoff", running: -1 }
     else { ...o, phase: "Failed", running: -1 }
 
@@ -104,10 +113,16 @@ module AsyncAndTemporalLifecycle {
     else if (o.phase == "Running" or o.phase == "Backoff") { ...left, phase: "Cancelled", running: -1, tries: 0, rerun: false }
     else { ...left, rerun: false }
 
-  // An idle obligation has nothing computed or published to go stale.
+  pure def defer(o: Ob): Ob =
+    val parked = { ...o, deferred: true, rerun: false, stale: o.phase != "Idle" }
+    if (o.phase == "Idle" or (o.phase == "Running" and not(o.restart))) parked
+    else { ...parked, phase: "Cancelled", running: -1, tries: 0 }
+
   pure def invalidate(o: Ob): Ob =
-    val stale = { ...o, stale: true }
-    if (o.phase == "Idle") o
+    val eligible = { ...o, deferred: false }
+    val stale = { ...eligible, stale: true }
+    if (o.phase == "Idle")
+      if (o.waiters.size() > 0 and BUG != "strand") startTry(eligible, 1) else eligible
     else if (o.phase == "Running" and o.restart) startTry(stale, 1)
     else if (o.phase == "Running") { ...stale, rerun: true }
     else if (o.phase == "Backoff") startTry(stale, 1)
@@ -125,7 +140,7 @@ module AsyncAndTemporalLifecycle {
       val checked = { ...o, staleAccepted: o.staleAccepted or a != o.running }
       if (not(ok)) failTry(checked)
       else if (o.rerun) startTry({ ...checked, published: true, rerun: false }, 1)
-      else { ...checked, published: true, stale: false, phase: "Ready", running: -1, tries: 0 }
+      else { ...checked, published: true, stale: o.deferred, phase: "Ready", running: -1, tries: 0 }
 
   pure def timeout(o: Ob): Ob = if (o.phase == "Running") failTry(o) else o
 
@@ -136,6 +151,7 @@ module AsyncAndTemporalLifecycle {
     val after =
       if (event == "await") await(o, arg)
       else if (event == "release") release(o, arg)
+      else if (event == "defer") defer(o)
       else if (event == "invalidate") invalidate(o)
       else if (event == "settle") settle(o, arg, ok)
       else if (event == "timeout") timeout(o)
@@ -146,7 +162,7 @@ module AsyncAndTemporalLifecycle {
   pure def fresh(restart: bool): Ob = {
     event: "start", arg: 0, ok: true, restart: restart,
     phase: "Idle", running: -1, tries: 0, next: 0, waiters: Set(),
-    published: false, stale: false, rerun: false, staleAccepted: false,
+    published: false, stale: false, rerun: false, deferred: false, staleAccepted: false,
   }
 
   // ---------------------------------------------------------------- debounce
@@ -247,7 +263,7 @@ module AsyncAndTemporalLifecycle {
   }
 
   action obligationStep = {
-    nondet event = Set("await", "release", "invalidate", "settle", "timeout", "retry").oneOf()
+    nondet event = Set("await", "release", "defer", "invalidate", "settle", "timeout", "retry").oneOf()
     nondet waiter = WAITERS.oneOf()
     nondet attempt = 0.to(6).oneOf()
     nondet ok = Set(true, false).oneOf()
@@ -276,7 +292,7 @@ module AsyncAndTemporalLifecycle {
   /// Only something started can go stale (production `Record::is_consistent`).
   val staleOnlyAfterStart = ob.stale implies ob.next > 0
   /// Nobody waits on a record owed a start: every waiter is served by an
-  /// attempt, a result or a failure of the current request.
+  /// attempt, a result, a failure or the pending temporal gate.
   val noStrandedWaiters = needsStart(ob) implies ob.waiters.size() == 0
   /// A result is current only while the record is ready.
   val currentOnlyWhenReady = (ob.published and not(ob.stale)) implies ob.phase == "Ready"
@@ -285,6 +301,13 @@ module AsyncAndTemporalLifecycle {
   val safety = combinedSafe(joint) and noStaleAcceptance and aliveOnlyWithWaiters and triesBounded and staleOnlyAfterStart
     and noStrandedWaiters and currentOnlyWhenReady and debounceNeverEarly
 
+  /// Only an idle waiter that joined during deferral can start attempt
+  /// zero on invalidate. Immediate demand starts on await instead, and
+  /// invalidating a running AfterCurrent attempt marks it stale.
+  val witnessDeferredStart = and {
+    ob.event == "invalidate", ob.phase == "Running", ob.running == 0,
+    ob.waiters.size() > 0, not(ob.deferred), not(ob.stale),
+  }
   /// Witness: a retry (try two or later) is running and a settlement of an
   /// older, already started attempt has just been ignored.
   val witnessRetryRejectsStale = and {
@@ -313,7 +336,7 @@ module ObligationTrace {
   type State = {
     event: str, arg: int, ok: bool, restart: bool,
     phase: str, running: int, tries: int, next: int, waiters: Set[int],
-    published: bool, stale: bool, rerun: bool, staleAccepted: bool,
+    published: bool, stale: bool, rerun: bool, deferred: bool, staleAccepted: bool,
   }
   var trace: State
   action start = trace' = Model::fresh(true)
@@ -340,6 +363,10 @@ module DebounceTrace {
       { ...trace, db: Model::ask(trace.db, s.db.now, s.db.changed) }
     else { ...trace, joint: Model::advance(trace.joint, s.joint.op) }
   def matches(s: State): bool = trace == s and Model::combinedSafe(trace.joint) and not(trace.db.early)
+}
+
+module StrandIdle {
+  import AsyncAndTemporalLifecycle(BUG = "strand", CHECK_ATTEMPT = true, RESET_ON_CHANGE = true).*
 }
 
 module KeepEdges {

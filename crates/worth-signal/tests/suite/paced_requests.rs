@@ -1,4 +1,6 @@
 //! Request pacing must compose with demand, freshness and publication.
+mod lifecycle;
+
 use crate::{issued, serial, shown, stamp, Fetch};
 use worth_signal::{
     AsyncPolicy, Backoff, Batch, Command, Completion, Error, Graph, NodeId, Phase, RetryLimit,

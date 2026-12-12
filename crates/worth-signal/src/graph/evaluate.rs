@@ -121,11 +121,17 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             });
         }
 
+        let restored = derived.asynchronous.is_some()
+            && self
+                .branch
+                .obligations
+                .get(node)
+                .is_some_and(|o| o.needs_validation);
         let Verification {
             changed,
             predicate_changed,
             range_checks,
-        } = if !slot.evaluated || slot.recompute {
+        } = if restored || !slot.evaluated || slot.recompute {
             Verification {
                 changed: true,
                 ..Verification::default()
@@ -181,7 +187,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let verdict = if deferred {
             Verdict::Held {
                 deps: Some(deps),
-                hold: if !slot.evaluated || value.is_none() {
+                hold: if restored || value.is_none() {
                     Hold::Withdraw
                 } else {
                     Hold::Defer

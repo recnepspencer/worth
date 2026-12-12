@@ -22,7 +22,7 @@ use super::command::{Command, Completion, CompletionToken};
 pub(crate) enum View {
     Loading,
     Ready,
-    Stale,
+    Stale(Tick),
     Failed,
 }
 
@@ -37,6 +37,8 @@ pub(crate) struct Obligation<V> {
     pub(crate) view: View,
     pub(crate) gate_wake: Option<Tick>,
     pub(crate) pending_refresh: bool,
+    /// Restored work must be checked against the local request and gate.
+    pub(crate) needs_validation: bool,
 }
 
 impl<V> Obligation<V> {
@@ -45,7 +47,7 @@ impl<V> Obligation<V> {
     pub(in crate::graph) fn view_at(&self, now: Tick) -> View {
         match self.record.freshness(now) {
             Freshness::Fresh => View::Ready,
-            Freshness::Stale => View::Stale,
+            Freshness::Stale(until) => View::Stale(until),
             Freshness::Nothing if matches!(self.record.phase, Phase::Failed { .. }) => View::Failed,
             Freshness::Nothing => View::Loading,
         }
@@ -84,6 +86,7 @@ impl<V: Clone> ObligationTable<V> {
             view: View::Loading,
             gate_wake: None,
             pending_refresh: false,
+            needs_validation: false,
         };
         self.put(id.index(), obligation);
     }
@@ -99,14 +102,8 @@ impl<V: Clone> ObligationTable<V> {
             self.forget(*waiter, node);
         }
         let id = obligation.id;
-        let unsent = |attempt: AttemptId| {
-            move |command: &Command<V>| {
-                matches!(command, Command::Start { node, attempt: started, .. }
-                    if *node == id && *started == attempt)
-            }
-        };
         let cancel = match obligation.record.phase {
-            Phase::Running { attempt, .. } if !self.outbox.iter().any(unsent(attempt)) => {
+            Phase::Running { attempt, .. } if self.queued_start(id, attempt).is_none() => {
                 Some(attempt)
             }
             Phase::Idle
@@ -177,12 +174,28 @@ impl<V: Clone> ObligationTable<V> {
             .unwrap_or_default()
     }
 
+    fn queued_start(&self, id: NodeId, attempt: AttemptId) -> Option<usize> {
+        self.outbox.iter().position(|command| {
+            matches!(command, Command::Start { node, attempt: started, .. }
+                if *node == id && *started == attempt)
+        })
+    }
+
     /// Applies `event` to the obligation of `node` at `now`.
     pub(crate) fn step<E>(&mut self, node: usize, event: Event, now: Tick) -> Result<(), Error<E>> {
         let Some(obligation) = self.get(node) else {
             return Ok(());
         };
-        let (record, effects) = obligation.record.step(event, now)?;
+        // A completion may have queued a rerun before this revision's
+        // input edits were evaluated. Only handed-off work is in flight.
+        let unsent = match event {
+            Event::Invalidate | Event::Defer => obligation
+                .record
+                .running()
+                .filter(|&attempt| self.queued_start(obligation.id, attempt).is_some()),
+            Event::Await { .. } | Event::Elapse => None,
+        };
+        let (record, effects) = obligation.record.step(event, now, unsent)?;
         match event {
             Event::Await { waiter } => self.await_on(waiter, node),
             Event::Invalidate | Event::Defer | Event::Elapse => {}
@@ -235,11 +248,9 @@ impl<V: Clone> ObligationTable<V> {
         let succeeded = matches!(completion, Completion::Succeeded(_));
         let (record, effects) = obligation.record.complete(attempt, succeeded, now)?;
         // An attempt that ended needs no start, reported or not.
-        let id = obligation.id;
-        self.outbox.retain(|command| {
-            !matches!(command, Command::Start { node, attempt: started, .. }
-                if *node == id && *started == attempt)
-        });
+        if let Some(at) = self.queued_start(obligation.id, attempt) {
+            self.outbox.remove(at);
+        }
         if let Completion::Succeeded(result) = completion {
             self.update(node.index(), |obligation| obligation.result = Some(result));
         }
@@ -297,18 +308,12 @@ impl<V: Clone> ObligationTable<V> {
                     }
                 }
                 // An attempt the host was never told to start needs no cancel.
-                Effect::Abort(attempt) => {
-                    let unsent = self.outbox.iter().position(|command| {
-                        matches!(command, Command::Start { node, attempt: started, .. }
-                            if *node == id && *started == attempt)
-                    });
-                    match unsent {
-                        Some(at) => {
-                            self.outbox.remove(at);
-                        }
-                        None => self.outbox.push(Command::Cancel { node: id, attempt }),
+                Effect::Abort(attempt) => match self.queued_start(id, attempt) {
+                    Some(at) => {
+                        self.outbox.remove(at);
                     }
-                }
+                    None => self.outbox.push(Command::Cancel { node: id, attempt }),
+                },
             }
         }
     }

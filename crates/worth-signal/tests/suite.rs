@@ -53,7 +53,7 @@ use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, NodeStore, PTree, Stamped};
 use worth_signal::{
     AsyncPolicy, AttemptId, Batch, Command, Completion, Error, Graph, NodeId, ObligationParts,
-    Pending, Phase, Reads, RowChange, Serving, Signal, SourceId, Tick,
+    Pending, Phase, Reads, RowChange, Serving, Signal, SourceId, Temporal, Tick,
 };
 
 pub fn stamp(seq: u64) -> Stamp {
@@ -253,11 +253,17 @@ impl Fetch {
 
     /// Declared but never settled, as a graph is rebuilt after a restart.
     pub fn declare(policy: AsyncPolicy, readers: usize) -> Self {
+        Self::with_pace(policy, readers, None)
+    }
+
+    fn with_pace(policy: AsyncPolicy, readers: usize, pace: Option<Temporal>) -> Self {
         let mut graph = Graph::new();
         let query = graph.add_input(1).expect("query");
-        let fetch = graph
-            .add(Signal::request(policy, move |reads| Ok(*reads.get(query)?)))
-            .expect("fetch");
+        let mut spec = Signal::request(policy, move |reads| Ok(*reads.get(query)?));
+        if let Some(pace) = pace {
+            spec = spec.pace(pace);
+        }
+        let fetch = graph.add(spec).expect("fetch");
         let (mut flags, mut nodes) = (Vec::new(), Vec::new());
         for _ in 0..readers {
             let flag = graph.add_input(1).expect("flag");

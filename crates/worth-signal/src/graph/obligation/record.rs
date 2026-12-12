@@ -56,7 +56,7 @@ pub(super) enum Freshness {
     /// Current.
     Fresh,
     /// Stale but within its revalidation window.
-    Stale,
+    Stale(Tick),
     Nothing,
 }
 
@@ -92,9 +92,21 @@ impl Record {
     }
 
     /// The record after `event` at `now`, and what the host owes it.
-    pub(crate) fn step<E>(&self, event: Event, now: Tick) -> Result<(Self, Vec<Effect>), Error<E>> {
+    pub(crate) fn step<E>(
+        &self,
+        event: Event,
+        now: Tick,
+        unsent: Option<AttemptId>,
+    ) -> Result<(Self, Vec<Effect>), Error<E>> {
         let mut next = self.clone();
         let mut effects = Vec::new();
+        if let Some(attempt) = unsent {
+            // Retire the queued identity. Abort retracts its unreported
+            // command without sending the host a cancellation.
+            effects.push(Effect::Abort(attempt));
+            next.phase = Phase::Cancelled;
+            next.rerun = false;
+        }
         match event {
             Event::Await { waiter } => {
                 next.waiters.insert(waiter);
@@ -210,6 +222,9 @@ impl Record {
     ) -> Result<(), Error<E>> {
         self.deferred = deferred;
         if self.phase == Phase::Idle {
+            if !deferred && !self.waiters.is_empty() {
+                self.start(1, now, effects)?;
+            }
             return Ok(());
         }
         let since = *self.stale_since.get_or_insert(now);
@@ -347,10 +362,11 @@ impl Record {
         }
         match (self.stale_since, self.policy.stale_while_revalidate) {
             (None, _) => Freshness::Fresh,
-            (Some(since), Some(window)) if since.after(window).is_some_and(|end| now < end) => {
-                Freshness::Stale
-            }
-            _ => Freshness::Nothing,
+            (Some(since), Some(window)) => since
+                .after(window)
+                .filter(|end| now < *end)
+                .map_or(Freshness::Nothing, Freshness::Stale),
+            (Some(_), None) => Freshness::Nothing,
         }
     }
 
@@ -362,13 +378,9 @@ impl Record {
             Phase::Backoff { retry_at, .. } => Some(retry_at),
             Phase::Idle | Phase::Ready | Phase::Failed { .. } | Phase::Cancelled => None,
         };
-        let expiry = match (
-            self.freshness(now),
-            self.stale_since,
-            self.policy.stale_while_revalidate,
-        ) {
-            (Freshness::Stale, Some(since), Some(window)) => since.after(window),
-            _ => None,
+        let expiry = match self.freshness(now) {
+            Freshness::Stale(end) => Some(end),
+            Freshness::Fresh | Freshness::Nothing => None,
         };
         elapse.into_iter().chain(expiry).min()
     }
