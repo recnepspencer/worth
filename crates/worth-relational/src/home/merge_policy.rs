@@ -184,7 +184,7 @@ fn triggers(
 ) -> Result<bool, Error> {
     Ok(match touch {
         ApprovalTouch::Always => !keys.is_empty(),
-        ApprovalTouch::Table(table) => keys.iter().any(|key| key.entity().table() == table),
+        ApprovalTouch::Table(table) => touched.iter().any(|row| row.entity().table() == table),
         ApprovalTouch::Scope(scope) => touched.iter().any(|row| row.scope() == scope),
         ApprovalTouch::Aspect(aspect) => {
             // The whole cell: an additive set's members, every field.
@@ -192,7 +192,10 @@ fn triggers(
                 Ok(rows.get(key)?.map(|row| row.cell().clone()))
             };
             let mut changed = false;
-            for key in keys.iter().filter(|key| key.aspect() == aspect) {
+            for key in keys
+                .iter()
+                .filter(|key| key.bundled() && key.aspect() == aspect)
+            {
                 if value(head, key)? != value(source, key)? {
                     changed = true;
                     break;
@@ -238,7 +241,7 @@ impl Home {
             return Ok(false);
         };
         let sides = [head, &inputs.source];
-        let touched = touched_rows(schema, keys, sides)?;
+        let touched = inputs.touched(schema, keys, head, None)?;
         Ok(!triggered(policy, keys, &touched, sides)?.is_empty())
     }
 }
@@ -251,7 +254,7 @@ pub(crate) fn resolving(tx: &Tx, source: &RowSpace) -> Result<Vec<(RowRef, Abili
     let mut rows = Vec::new();
     for &(key, ability) in &tx.governed.resolved {
         let keys = BTreeSet::from([key]);
-        for row in touched_rows(&tx.schema, &keys, [tx.rows.base(), source])? {
+        for row in touched_rows(&keys, [tx.rows.base(), source])? {
             rows.push((row, ability));
         }
     }

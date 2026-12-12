@@ -12,7 +12,7 @@ use std::sync::Arc;
 use worth_authz::{Ability, Audience, BranchAuthorization, WriteRequest};
 use worth_id::{BranchId, CommitId, EntityId};
 
-use super::merge_gate::Writes;
+use super::merge_gate::{Changes, Writes};
 use super::Home;
 use crate::commit::DbRoot;
 use crate::constraints::{require_gates, Facts};
@@ -59,7 +59,8 @@ fn rewind_touches(
             Direction::Undo => [after, before],
             Direction::Redo => [before, after],
         };
-        writes.include(schema, &keys, sides, None)?;
+        let judged = Changes::between(sides).authority_keys(schema, &keys)?;
+        writes.include(schema, &judged, sides)?;
     }
     Ok(writes)
 }

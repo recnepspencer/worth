@@ -2,23 +2,104 @@
 //! cover all of them. Target writes retain each endpoint's role, even
 //! when the same row is also edited or linked by a different relation.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::{Ability, Rights, RowRef};
 
-use crate::commit::Destination;
+use super::super::merge_inputs::MergeInputs;
+use crate::commit::{Destination, Tx};
 use crate::naming::{is_lineage_row, NameHolder, Record};
-use crate::rows::{ClusterSpec, Draft, Edge, RowKey, RowSpace};
+use crate::rows::{ClusterSpec, Draft, Edge, RowKey, RowRead, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
+/// Cleanup is established on the source's own change. The target may
+/// already have dropped the edge, but a resolution that restores it or
+/// transfers the name must still pass normal authorization.
+pub(in crate::home) struct Changes<'a> {
+    bases: &'a [RowSpace],
+    source: &'a RowSpace,
+    landing: Option<&'a Draft>,
+}
+
+impl<'a> Changes<'a> {
+    pub(in crate::home) fn between([before, after]: [&'a RowSpace; 2]) -> Self {
+        Self {
+            bases: std::slice::from_ref(before),
+            source: after,
+            landing: None,
+        }
+    }
+
+    pub(in crate::home) fn merging(inputs: &'a MergeInputs, landing: Option<&'a Draft>) -> Self {
+        Self {
+            bases: &inputs.bases,
+            source: &inputs.source,
+            landing,
+        }
+    }
+
+    fn cleanup(&self, schema: &Schema, key: &RowKey) -> Result<bool, Error> {
+        if !is_lineage_row(key) && Edge::from_row_or_name(key).is_none() {
+            return Ok(false);
+        }
+        let mut removed = false;
+        for base in self.bases {
+            // A criss-cross merge takes the union of diffs from all bases.
+            // Each changed version must independently qualify as cleanup.
+            if self.bases.len() > 1 && base.row(key)? == self.source.row(key)? {
+                continue;
+            }
+            let Some(edge) = Destination::Snapshot(self.source).detached(schema, base, key)? else {
+                return Ok(false);
+            };
+            if let Some(rows) = self.landing
+                && Destination::Candidate(rows).detached(schema, base, key)? != Some(edge)
+            {
+                return Ok(false);
+            }
+            removed = true;
+        }
+        Ok(removed)
+    }
+
+    /// Only authorization omits automatic cleanup. The merge still
+    /// applies the full delta and checks its referential integrity.
+    pub(in crate::home) fn authority_keys<'k>(
+        &self,
+        schema: &Schema,
+        keys: &'k BTreeSet<RowKey>,
+    ) -> Result<Cow<'k, BTreeSet<RowKey>>, Error> {
+        let mut judged = Cow::Borrowed(keys);
+        for key in keys {
+            if self.cleanup(schema, key)? {
+                judged.to_mut().remove(key);
+            }
+        }
+        Ok(judged)
+    }
+}
+
+impl MergeInputs {
+    pub(in crate::home) fn touched(
+        &self,
+        schema: &Schema,
+        keys: &BTreeSet<RowKey>,
+        head: &RowSpace,
+        landing: Option<&Draft>,
+    ) -> Result<Vec<RowRef>, Error> {
+        let judged = Changes::merging(self, landing).authority_keys(schema, keys)?;
+        touched_rows(&judged, [head, &self.source])
+    }
+}
+
 pub(in crate::home) fn touched_rows<const N: usize>(
-    schema: &Schema,
     keys: &BTreeSet<RowKey>,
     sides: [&RowSpace; N],
 ) -> Result<Vec<RowRef>, Error> {
     let mut rows = BTreeSet::new();
-    visit(schema, keys, (sides, None), |row, _, _| {
+    visit(keys, sides, |row, _, _| {
         rows.insert(row);
     })?;
     Ok(rows.into_iter().collect())
@@ -30,14 +111,23 @@ pub(in crate::home) struct Writes {
 }
 
 impl Writes {
-    pub(in crate::home) fn merging(
+    pub(in crate::home) fn landing(
+        tx: &Tx,
+        inputs: &MergeInputs,
+        keys: &BTreeSet<RowKey>,
+    ) -> Result<Self, Error> {
+        let changes = Changes::merging(inputs, Some(&tx.rows));
+        let judged = changes.authority_keys(&tx.schema, keys)?;
+        Self::merging(&tx.schema, &judged, [tx.rows.base(), &inputs.source])
+    }
+
+    pub(super) fn merging(
         schema: &Schema,
         keys: &BTreeSet<RowKey>,
         sides: [&RowSpace; 2],
-        candidate: Option<&Draft>,
     ) -> Result<Self, Error> {
         let mut writes = Self::default();
-        writes.include(schema, keys, sides, candidate)?;
+        writes.include(schema, keys, sides)?;
         // Source admission alone does not disclose the target balance.
         for (row, rights) in &mut writes.required {
             if schema.protects_group(row.entity().table()) {
@@ -52,9 +142,8 @@ impl Writes {
         schema: &Schema,
         keys: &BTreeSet<RowKey>,
         sides: [&RowSpace; 2],
-        candidate: Option<&Draft>,
     ) -> Result<(), Error> {
-        visit(schema, keys, (sides, candidate), |row, target, holder| {
+        visit(keys, sides, |row, target, holder| {
             let ability = target.and_then(|kind| schema.relation(kind).ok()?.target_ability);
             let needed = self.required.entry(row).or_insert(Rights::NONE);
             *needed = needed.with(ability.unwrap_or(Ability::Write));
@@ -73,25 +162,11 @@ impl Writes {
 /// including last known placements of retired names. Each half alone
 /// identifies both endpoints, in opposite key order.
 fn visit<const N: usize>(
-    schema: &Schema,
     keys: &BTreeSet<RowKey>,
-    (sides, candidate): ([&RowSpace; N], Option<&Draft>),
+    sides: [&RowSpace; N],
     mut touch: impl FnMut(RowRef, Option<u32>, bool),
 ) -> Result<(), Error> {
     for key in keys {
-        // A resolved merge may keep the endpoint or transfer the name.
-        // Exempt only cleanup shared by the source and the actual landing.
-        if let [before, after] = sides.as_slice()
-            && let Some(edge) = Destination::Snapshot(after).detached(schema, before, key)?
-            && match candidate {
-                Some(rows) => {
-                    Destination::Candidate(rows).detached(schema, before, key)? == Some(edge)
-                }
-                None => true,
-            }
-        {
-            continue;
-        }
         if is_lineage_row(key) {
             for side in sides {
                 if let Some(row) = side.get(key)? {

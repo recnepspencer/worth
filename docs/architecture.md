@@ -339,6 +339,12 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   cleanup rule in the direction of travel. Undoing a deletion restores links
   and requires permission on both ends, so a hidden endpoint can block undo.
   Policies cannot inherit grants through such a relation.
+- **Approvals for automatic detach.** Deleting a shared target can detach
+  hidden links. This cleanup triggers neither `TouchedScope` nor
+  `TouchedTable` on the surviving orders, even when another branch has
+  already removed the links. Govern the deletion on the target's own scope
+  or table. Aspect rules cover application fields and set members only.
+  A relation kind sharing an aspect's number cannot trigger its rule.
 - **Persisted grants.** Both declarations use the existing 12 built-in
   abilities and 64 custom slots. Unknown mask bits make an allow or deny
   corrupt. Dropping even one deny bit could otherwise grant access.

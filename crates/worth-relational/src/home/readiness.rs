@@ -24,7 +24,6 @@ use worth_authz::{
 use worth_id::{BranchId, EntityId};
 
 use super::blind::{readable, readable_over};
-use super::merge_gate::touched_rows;
 use super::merge_policy::{authors_of, triggered};
 use super::merge_preview::{MergeLanding, Reviewed};
 use super::Home;
@@ -150,7 +149,8 @@ impl Home {
         }
         let sides = [head, &reviewed.inputs.source];
         let visible = &reviewed.visible;
-        let touched = touched_rows(schema, visible, sides)?;
+        let landing = reviewed.draft.as_ref().map(|(_, draft)| draft);
+        let touched = reviewed.inputs.touched(schema, visible, head, landing)?;
         let rules = triggered(policy, visible, &touched, sides)?;
         let (approvers, stale) = approvals_of(&root.home_rows, (target, source), digest)?;
         let authors = authors_of(root, from, &bases)?;

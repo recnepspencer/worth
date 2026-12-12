@@ -341,7 +341,7 @@ impl Home {
             self.admit_before_conflicts(
                 &mut tx,
                 (&reference, &source_ref),
-                source_rows,
+                &inputs,
                 &judged,
                 options.actor,
             )?;
@@ -353,9 +353,8 @@ impl Home {
         let source_ref = *tx.base.reference(source)?;
         let mut written = keys.clone();
         written.extend(tx.rows.written());
-        let sides = [&head, source_rows];
         let evidence = MergeEvidence {
-            writes: Writes::merging(&tx.schema, &written, sides, Some(&tx.rows))?,
+            writes: Writes::landing(&tx, &inputs, &written)?,
             digest,
             authors: authors_of(&root, from, &bases)?,
             resolving: resolving(&tx, source_rows)?,

@@ -23,7 +23,7 @@ pub(super) const PRICE: SchemaAspectId = SchemaAspectId::new(12);
 const MEMO: SchemaAspectId = SchemaAspectId::new(13);
 pub(super) const SUM: SchemaAspectId = SchemaAspectId::new(14);
 
-fn builder() -> SchemaBuilder {
+pub(super) fn builder() -> SchemaBuilder {
     let mut b = CELLS
         .declare(Schema::builder().table(SHEET).table(CELL))
         .policy(CELLS.inherited(RebacPolicy::new()));
@@ -33,7 +33,7 @@ fn builder() -> SchemaBuilder {
     b
 }
 
-fn measure(unit: &'static str) -> IndexDecl {
+pub(super) fn measure(unit: &'static str) -> IndexDecl {
     IndexDecl::GroupSum {
         aspect: SUM,
         sources: [OWNER, BUCKET, PRICE],

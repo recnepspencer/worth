@@ -2,6 +2,8 @@
 //! when the delete arrives through a branch movement. Restoring that
 //! link is an authoring operation and must be admitted separately.
 
+mod merge_detach;
+
 use worth_authz::{
     Ability, AbilityId, Error as AuthzError, FieldPolicy, Grant, GrantTarget, Rights,
 };

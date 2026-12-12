@@ -44,7 +44,7 @@ impl MergeGovernance {
 }
 
 mod touches;
-pub(super) use touches::{touched_rows, Writes};
+pub(super) use touches::{touched_rows, Changes, Writes};
 
 impl Home {
     /// Admits a merge into `target` through the merge gate, reading grants,
@@ -101,7 +101,9 @@ impl Home {
         let writes = if let Some(evidence) = evidence {
             &evidence.writes
         } else {
-            direct = Writes::merging(schema, keys, [rows.0, rows.1], None)?;
+            let sides = [rows.0, rows.1];
+            let judged = Changes::between(sides).authority_keys(schema, keys)?;
+            direct = Writes::merging(schema, &judged, sides)?;
             &direct
         };
         let touched = writes.touched();
@@ -169,12 +171,11 @@ impl Home {
         &self,
         tx: &mut Tx,
         (target, source): (&BranchRef, &BranchRef),
-        source_rows: &RowSpace,
+        inputs: &super::merge_inputs::MergeInputs,
         keys: &BTreeSet<RowKey>,
         actor: Option<worth_id::EntityId>,
     ) -> Result<(), Error> {
-        let head = tx.rows.base().clone();
-        let writes = Writes::merging(&tx.schema, keys, [&head, source_rows], Some(&tx.rows))?;
+        let writes = Writes::landing(tx, inputs, keys)?;
         let touched = writes.touched();
         let now = self.now()?;
         let policy = self.shared.schema.policy().clone();
@@ -197,7 +198,7 @@ impl Home {
                 true => BranchProtection::open().forbid_merge_into(),
                 false => BranchProtection::open(),
             };
-            let at_source = facts.with_branch(source_rows);
+            let at_source = facts.with_branch(&inputs.source);
             let audience = Audience::new(actor, target.id, now);
             let request = MergeRequest::new(audience, source.id, &touched)
                 .target_rights(&writes.required)

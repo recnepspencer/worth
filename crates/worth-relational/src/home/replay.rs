@@ -13,7 +13,7 @@ use worth_authz::{Audience, BranchAuthorization};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::{check_effect_rewind, CustodyVerdict};
 
-use super::merge_gate::touched_rows;
+use super::merge_gate::{touched_rows, Changes};
 use super::merge_inputs::merge_inputs;
 use super::receipt::Receipt;
 use super::Home;
@@ -159,12 +159,13 @@ impl Home {
             } else {
                 [before, after]
             };
-            let rows = touched_rows(&tx.schema, &keys, sides)?;
+            let judged = Changes::between(sides).authority_keys(&tx.schema, &keys)?;
+            let rows = touched_rows(&judged, sides)?;
             let reader = Audience::new(by.actor, by.source, self.now()?);
             read_source(&mut tx, reader, &root.head(by.source)?.snapshot.rows, &rows)?;
             if tx.schema.has_floors() {
                 for side in [before, after] {
-                    read_protected(&mut tx, reader, side, &keys)?;
+                    read_protected(&mut tx, reader, side, &judged)?;
                 }
             }
         }
@@ -283,11 +284,13 @@ impl Home {
         if let Some(actor) = by
             && tx.schema.has_floors()
         {
+            let judged =
+                Changes::merging(&inputs, None).authority_keys(&tx.schema, &inputs.source_keys)?;
             read_protected(
                 &mut tx,
                 Audience::new(actor, gesture, self.now()?),
                 &inputs.source,
-                &inputs.source_keys,
+                &judged,
             )?;
         }
         (tx.kind, tx.advancing) = (
@@ -324,7 +327,7 @@ fn read_protected(
 ) -> Result<(), Error> {
     // Retired names retain their last holder even after its owner edge is gone.
     let mut rows = Vec::new();
-    for row in touched_rows(&tx.schema, keys, [side])? {
+    for row in touched_rows(keys, [side])? {
         if tx.schema.protects_group(row.entity().table())
             && side.get(&directory_key(row.entity()))?.is_some()
         {
