@@ -13,7 +13,8 @@ use std::ops::Bound;
 use std::sync::Arc;
 
 use worth_authz::{RowFilter, RowRef};
-use worth_id::EntityId;
+use worth_exec::{ChargedBytes, Work};
+use worth_id::{usize_to_u64, EntityId};
 use worth_query_decl::{CompareOp, QueryAuthority, QueryDecl, QueryParam};
 use worth_relational::{ReadView, WatchFootprint};
 use worth_value::Value;
@@ -225,8 +226,24 @@ impl<'p> Matcher<'p> {
             })
     }
 
-    /// The visible rows in a changed set, in entity order.
-    pub(crate) fn changed_rows(&self, ids: &[EntityId]) -> Result<Vec<(RowRef, Slots)>, Error> {
+    /// Each candidate uses one slot per declared field, including empty slots.
+    fn projection_bytes(&self, rows: usize) -> ChargedBytes {
+        let bytes = self
+            .layout
+            .slots
+            .len()
+            .saturating_mul(size_of::<Option<worth_authz::DisclosedField>>());
+        ChargedBytes::new(usize_to_u64(rows.saturating_mul(bytes)))
+    }
+
+    /// The disclosed diff already excludes hidden changes. Charge it once,
+    /// including removals, before projecting the surviving rows in a batch.
+    pub(crate) fn changed_rows(
+        &self,
+        ids: &[EntityId],
+        work: &Work,
+    ) -> Result<Vec<(RowRef, Slots)>, Error> {
+        work.charge(usize_to_u64(ids.len()), self.projection_bytes(ids.len()))?;
         disclose_fields(&self.view, (self.layout, &self.reads), ids)
     }
 
@@ -247,7 +264,11 @@ impl<'p> Matcher<'p> {
 
     /// The rows the query reads before its conditions: an ordered index's
     /// candidates when one is driven by the parameters, else every row.
-    pub(crate) fn candidates(&self) -> Result<(Vec<(RowRef, Slots)>, QueryPlan), Error> {
+    pub(crate) fn candidates(
+        &self,
+        work: Option<&Work>,
+    ) -> Result<(Vec<(RowRef, Slots)>, QueryPlan), Error> {
+        let charge = work.map(|work| (work, self.projection_bytes(1)));
         let view = &self.view;
         let layout = self.layout;
         let reads = self.reads.as_slice();
@@ -261,9 +282,13 @@ impl<'p> Matcher<'p> {
             let Some(ranges) = ranges_on(first, &self.conditions) else {
                 continue;
             };
-            if let Some(rows) =
-                disclose_ordered(view, (layout, reads), layout.aspect_of(first)?, &ranges)?
-            {
+            if let Some(rows) = disclose_ordered(
+                view,
+                (layout, reads),
+                layout.aspect_of(first)?,
+                &ranges,
+                charge,
+            )? {
                 return Ok((rows, QueryPlan::Ordered { index: name }));
             }
         }
@@ -273,7 +298,10 @@ impl<'p> Matcher<'p> {
             }
             .into());
         }
-        Ok((disclose_scan(view, (layout, reads), None)?, QueryPlan::Scan))
+        Ok((
+            disclose_scan(view, (layout, reads), None, charge)?,
+            QueryPlan::Scan,
+        ))
     }
 }
 

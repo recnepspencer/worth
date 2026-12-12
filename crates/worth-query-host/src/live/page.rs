@@ -342,7 +342,11 @@ pub(super) fn advance<P, Q: WorthQuery, T>(
     let serves = state.admitted.serves(&folding);
     let matcher = Matcher::reading(pinned, &Q::QUERY, state.params, serves)?;
     let then = then(pinned, &matcher, state.params)?;
-    state.admitted.update(pinned, &matcher, posture)?;
+    // Refusal consumed the wake. Retry even without another commit.
+    if let Err(error) = state.admitted.update(pinned, &matcher, posture) {
+        *state.retry = true;
+        return Err(error);
+    }
     Ok((snapshot, posture, then))
 }
 

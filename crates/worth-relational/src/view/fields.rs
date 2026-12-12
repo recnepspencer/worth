@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use worth_authz::{DisclosedOptional, DisclosedRow, Disclosure, FieldAccess, RowRef, RowShape};
+use worth_exec::{ChargedBytes, Work};
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId, Stamp, TableId};
 use worth_value::Value;
 
@@ -42,17 +43,24 @@ impl ReadView {
         entities: &[EntityId],
         aspects: &[SchemaAspectId],
     ) -> Result<Vec<DisclosedFields>, Error> {
-        self.batch_fields(entities.to_vec(), None, aspects)
+        self.batch_fields(entities.to_vec(), None, aspects, None)
     }
 
     /// Project a table or one cluster in a single disclosure pass.
+    /// When metered, charge one unit and the supplied bytes per visible row.
     pub fn scan_fields(
         &self,
         table: TableId,
         cluster: Option<u64>,
         aspects: &[SchemaAspectId],
+        charge: Option<(&Work, ChargedBytes)>,
     ) -> Result<Vec<DisclosedFields>, Error> {
-        self.batch_fields(self.table_candidates(table, cluster)?, cluster, aspects)
+        self.batch_fields(
+            self.table_candidates(table, cluster)?,
+            cluster,
+            aspects,
+            charge,
+        )
     }
 
     fn batch_fields(
@@ -60,6 +68,7 @@ impl ReadView {
         mut ids: Vec<EntityId>,
         cluster: Option<u64>,
         aspects: &[SchemaAspectId],
+        charge: Option<(&Work, ChargedBytes)>,
     ) -> Result<Vec<DisclosedFields>, Error> {
         let selection = self.selection(aspects)?;
         ids.sort_unstable();
@@ -72,6 +81,11 @@ impl ReadView {
                 };
                 if cluster.is_some_and(|id| at.cluster() != id) {
                     continue;
+                }
+                // Refusal is observable. Only a visible candidate may
+                // spend the caller's budget, before reading its fields.
+                if let Some((work, bytes)) = charge {
+                    work.charge(1, bytes)?;
                 }
                 let bundle = self.rows().bundle(&at.key(PRESENCE))?;
                 rows.push(selection.read(disclosure, at.row(), bundle.as_deref(), None)?);
@@ -100,11 +114,13 @@ impl ReadView {
     /// Project the union of ordered ranges on a single-field aspect once.
     /// Raw candidates stay inside the view. The caller tests its predicates
     /// on the disclosed cells. None means the index could not narrow.
+    /// Overlapping ranges charge each visible row only once.
     pub fn ordered_fields(
         &self,
         aspect: SchemaAspectId,
         ranges: &[(Bound<Value>, Bound<Value>)],
         aspects: &[SchemaAspectId],
+        charge: Option<(&Work, ChargedBytes)>,
     ) -> Result<Option<Vec<DisclosedFields>>, Error> {
         if !Self::narrows(&self.shape(aspect)?, &(0..1)) {
             return Ok(None);
@@ -124,7 +140,7 @@ impl ReadView {
                 ids.extend(found);
             }
         }
-        self.batch_fields(ids, None, aspects).map(Some)
+        self.batch_fields(ids, None, aspects, charge).map(Some)
     }
 
     /// How many aspects field reads on this view (and its clones) have

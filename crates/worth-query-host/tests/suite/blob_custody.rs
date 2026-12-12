@@ -1,5 +1,9 @@
 //! Only a staged attachment can introduce blob content into a field.
 
+use super::fixture::{
+    clock, config, config_at, editor_home, entrant, open_on, principal, text, Cad, Drawing, Edit,
+    Vault, EDITOR, OWNER, VIEWER,
+};
 use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
 use worth_query_decl::{BlobField, EntityRef, FieldType};
@@ -8,11 +12,7 @@ use worth_query_host::{
     StagedBlobId, Value, MAIN,
 };
 
-use super::fixture::{
-    clock, config, config_at, editor_home, entrant, open_on, principal, text, Cad, Drawing, Edit,
-    Vault, EDITOR, OWNER, VIEWER,
-};
-
+mod forks;
 mod replacements;
 
 const CHUNK: usize = 64 * 1024;

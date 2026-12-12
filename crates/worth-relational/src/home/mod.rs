@@ -40,6 +40,7 @@ mod rewind;
 mod schedules;
 mod session;
 mod shown;
+mod tags;
 mod transition;
 mod uploads;
 mod visible;

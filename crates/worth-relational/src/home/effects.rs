@@ -24,7 +24,7 @@ use crate::lifecycle::{
 use crate::rows::LoggedWrite;
 use crate::Error;
 
-fn record(root: &DbRoot, id: u64) -> Result<EffectRecord, Error> {
+pub(super) fn record(root: &DbRoot, id: u64) -> Result<EffectRecord, Error> {
     let row = root
         .home_rows
         .get(&effect_key(id))?
@@ -64,13 +64,17 @@ impl Home {
         record(&*self.root()?, id)
     }
 
+    fn effect_time(&self) -> Result<u64, Error> {
+        // A clock reading before the epoch counts as time zero.
+        Ok(u64::try_from(self.now()?.unix_micros()).unwrap_or(0))
+    }
+
     /// Claims effect `id` for this process. Returns only once the claim is
     /// power-loss durable. Refused with [`Error::EffectDispatchHeld`] while
     /// the home's effect posture holds the effect back.
     pub fn claim_effect(&self, id: u64) -> Result<EffectClaim, Error> {
         let pass = admit::<ClaimEffectOp>(&self.shared.admission)?;
-        // A clock reading before the epoch claims at time zero.
-        let now = u64::try_from(self.now()?.unix_micros()).unwrap_or(0);
+        let now = self.effect_time()?;
         let lease = now.saturating_add(self.shared.config.effect_lease_micros);
         let mut claimed = None;
         self.publish_home(&pass, &LaneSet::none(), |root| {
@@ -78,12 +82,24 @@ impl Home {
             if !EffectPosture::of(&root.home_rows)?.admits(found.intent.destination) {
                 return Err(Error::EffectDispatchHeld { effect: id });
             }
-            let (next, granted) = claim(found, root.incarnation, now, lease)?;
+            let (next, granted) = claim(found, (root.home, root.incarnation), now, lease)?;
             claimed = Some(granted);
             Ok::<_, Error>(Some((rewrite(&next), None)))
         })?
         .into_result()?;
         claimed.ok_or(Error::Poisoned)
+    }
+
+    /// Sync can outlast the lease. Check the attempt and posture together
+    /// at the root published after sampling the authority clock.
+    pub(super) fn may_dispatch(&self, claim: EffectClaim) -> Result<bool, Error> {
+        let now = self.effect_time()?;
+        let root = self.root()?;
+        let current = record(&root, claim.effect)?;
+        Ok(claim
+            .lease_until(current.state)
+            .is_some_and(|end| now < end)
+            && EffectPosture::of(&root.home_rows)?.admits(current.intent.destination))
     }
 
     /// Records the provider's outcome under `claim`.
@@ -92,13 +108,22 @@ impl Home {
         claim: EffectClaim,
         outcome: DriverOutcome,
     ) -> Result<Receipt, Error> {
+        self.finish_claim(claim, Some(outcome))
+    }
+
+    /// A held dispatch can withdraw only its own still-unsent claim.
+    pub(super) fn finish_claim(
+        &self,
+        claim: EffectClaim,
+        outcome: Option<DriverOutcome>,
+    ) -> Result<Receipt, Error> {
         let pass = admit::<SettleEffectOp>(&self.shared.admission)?;
         self.publish_home(&pass, &LaneSet::none(), |root| {
             Ok::<_, Error>(Some((
                 rewrite(&settle(
                     record(root, claim.effect)?,
                     claim,
-                    root.incarnation,
+                    (root.home, root.incarnation),
                     outcome,
                 )?),
                 None,
@@ -109,11 +134,23 @@ impl Home {
 
     pub fn reconcile_effect(&self, id: u64, outcome: DriverOutcome) -> Result<Receipt, Error> {
         let pass = admit::<ReconcileEffectOp>(&self.shared.admission)?;
-        self.publish_home(&pass, &LaneSet::none(), |root| {
-            Ok::<_, Error>(Some((
-                rewrite(&reconcile(record(root, id)?, outcome)?),
-                None,
-            )))
+        self.apply_reconciliation(&pass, &self.effect(id)?, outcome)
+    }
+
+    /// A poll answers only the state and generation it observed. A new
+    /// claim may even have returned to Uncertain while the call ran.
+    pub(super) fn apply_reconciliation(
+        &self,
+        pass: &crate::lifecycle::GatePass<ReconcileEffectOp>,
+        observed: &EffectRecord,
+        outcome: DriverOutcome,
+    ) -> Result<Receipt, Error> {
+        self.publish_home(pass, &LaneSet::none(), |root| {
+            let current = record(root, observed.id)?;
+            if &current != observed {
+                return Ok(None);
+            }
+            Ok::<_, Error>(Some((rewrite(&reconcile(current, outcome)?), None)))
         })?
         .into_result()
     }

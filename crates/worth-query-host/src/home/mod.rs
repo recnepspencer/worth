@@ -9,14 +9,15 @@ mod records;
 mod standing;
 mod storage;
 
+use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use worth_authz::BranchOperation;
 use worth_id::BranchId;
-use worth_query_decl::{ProgramDecl, WorthProgram};
-use worth_relational::{HolderCensus, OpenReport, Reader, Sharing, MAIN};
+use worth_query_decl::{ActionDecl, ProgramDecl, WorthProgram};
+use worth_relational::{HolderCensus, Occurrence, OpenReport, Reader, Sharing, Tx, MAIN};
 use worth_store::{Media, MediaCounterSnapshot};
 use worth_value::Timestamp;
 
@@ -42,7 +43,7 @@ use crate::Error;
 pub(crate) struct Core {
     pub(crate) rel: worth_relational::Home,
     pub(crate) program: ProgramDecl,
-    pub(crate) lowered: Lowered,
+    pub(crate) lowered: Arc<Lowered>,
     pub(crate) config: HomeConfig,
     /// How many volatile entities this process has minted.
     pub(crate) volatile: AtomicU64,
@@ -156,25 +157,71 @@ impl Core {
     }
 }
 
+/// A schedule handler, its program erased.
+pub(crate) type Handler =
+    Arc<dyn Fn(&Arc<Core>, &mut Tx, &Occurrence) -> Result<(), Error> + Send + Sync>;
+
+/// The schedule handlers a home is opened with, by spine action id.
+#[derive(Default)]
+pub(crate) struct ScheduleRegistry {
+    pub(crate) handlers: BTreeMap<u64, (ActionDecl, Handler)>,
+}
+
 /// One open home of program `P`. Cheap to clone; every clone shares the
 /// same store, root and holders.
 pub struct Home<P> {
     pub(crate) core: Arc<Core>,
+    schedules: Arc<ScheduleRegistry>,
     program: PhantomData<fn() -> P>,
 }
 
 impl<P> Clone for Home<P> {
     fn clone(&self) -> Self {
-        Self::from_core(self.core.clone())
+        Self {
+            core: self.core.clone(),
+            schedules: self.schedules.clone(),
+            program: PhantomData,
+        }
     }
 }
 
 impl<P> Home<P> {
-    fn from_core(core: Arc<Core>) -> Self {
-        Self {
+    fn from_core(core: Arc<Core>, schedules: Arc<ScheduleRegistry>) -> Result<Self, Error> {
+        schedules.install(&core)?;
+        Ok(Self {
             core,
+            schedules,
             program: PhantomData,
+        })
+    }
+
+    /// Seeds fresh media with this home's published state under a distinct
+    /// home id. Reuses the program and rebinds schedule handlers to the new
+    /// home. Inherited effects cannot dispatch and new effects start held.
+    pub fn environment_fork(
+        &self,
+        media: impl Media + 'static,
+        config: HomeConfig,
+    ) -> Result<(Self, OpenReport), Error> {
+        self.core.admit(FrontDoorOp::Effects)?;
+        config.check(&self.core.program)?;
+        if config.transitions != self.core.config.transitions {
+            return Err(Error::unsupported(
+                "environment_fork",
+                "the fork shares the program's transition policy",
+            ));
         }
+        let (rel, report) = self
+            .core
+            .rel
+            .environment_fork(Arc::new(media), config.relational())?;
+        let core = Core::attach(
+            rel,
+            self.core.program.clone(),
+            self.core.lowered.clone(),
+            config,
+        )?;
+        Ok((Self::from_core(core, self.schedules.clone())?, report))
     }
 }
 
@@ -185,10 +232,11 @@ impl<P: WorthProgram> Home<P> {
         media: Arc<dyn Media>,
         config: HomeConfig,
         producers: &ProducerRegistry,
+        schedules: ScheduleRegistry,
     ) -> Result<(Self, OpenReport), Error> {
         let program = P::declaration()?;
-        Core::open(media, program, P::authorization(), config, producers)
-            .map(|(core, report)| (Self::from_core(core), report))
+        let (core, report) = Core::open(media, program, P::authorization(), config, producers)?;
+        Ok((Self::from_core(core, Arc::new(schedules))?, report))
     }
 }
 
@@ -213,6 +261,18 @@ impl Core {
             lowered.schema.clone(),
             config.relational(),
         )?;
+        Ok((
+            Self::attach(rel, program, Arc::new(lowered), config)?,
+            report,
+        ))
+    }
+
+    fn attach(
+        rel: worth_relational::Home,
+        program: ProgramDecl,
+        lowered: Arc<Lowered>,
+        config: HomeConfig,
+    ) -> Result<Arc<Self>, Error> {
         let core = Self {
             memo: Mutex::new(MemoStore::new(config.memo_budget)),
             footprints: Mutex::new(FootprintClock::default()),
@@ -231,7 +291,7 @@ impl Core {
         if core.rel.branch(MAIN)?.sharing() == Sharing::Private {
             core.protect_as(MAIN, "main")?;
         }
-        Ok((Arc::new(core), report))
+        Ok(Arc::new(core))
     }
 }
 

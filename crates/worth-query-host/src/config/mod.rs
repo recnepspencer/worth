@@ -8,7 +8,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use worth_authz::{Ability, AuthChallengePolicy, FreshAuthIssuer};
-use worth_exec::ExecutionRequestPolicy;
+use worth_exec::{ExecutionBudget, ExecutionRequestPolicy};
 use worth_id::HomeId;
 use worth_query_decl::WorthAction;
 use worth_relational::RolloutPosture;
@@ -48,6 +48,7 @@ impl std::fmt::Debug for CursorKey {
 pub struct HomeConfig {
     pub(crate) home: HomeId,
     pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) execution_budget: ExecutionBudget,
     pub(crate) workers: ExecutionRequestPolicy,
     pub(crate) budget: StorageBudgetEnvelope,
     pub(crate) cache_pool: Option<SharedCachePool>,
@@ -77,6 +78,7 @@ impl HomeConfig {
             home,
             clock,
             workers: ExecutionRequestPolicy::Serial,
+            execution_budget: ExecutionBudget::new(None, None),
             budget: StorageBudgetEnvelope::default(),
             cache_pool: None,
             live_capacity: LIVE_CAPACITY,
@@ -149,6 +151,14 @@ impl HomeConfig {
     #[must_use]
     pub fn workers(mut self, policy: ExecutionRequestPolicy) -> Self {
         self.workers = policy;
+        self
+    }
+
+    /// Work units and charged bytes per live evaluation, unlimited by
+    /// default. Projection, ranking and folding share this allowance.
+    #[must_use]
+    pub fn execution_budget(mut self, budget: ExecutionBudget) -> Self {
+        self.execution_budget = budget;
         self
     }
 

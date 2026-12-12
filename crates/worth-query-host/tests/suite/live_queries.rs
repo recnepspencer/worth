@@ -252,3 +252,87 @@ fn a_fold_reduces_only_the_fields_its_principal_observes() {
         "a revocation withdraws every withheld field at once"
     );
 }
+
+#[test]
+fn a_live_page_and_fold_share_one_ceiling_and_retry_without_serving_partial_results() {
+    use worth_query_host::{ExecutionBudget, ExecutionStop};
+    for count in 1..=3 {
+        let budget = ExecutionBudget::new(Some(3 * count), None);
+        let config = super::fixture::config().execution_budget(budget);
+        let home = open_on(RamMedia::new(&RamDisk::new()), config);
+        let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+        for n in 0..count {
+            insert(&editor, &format!("part{n}"), 1);
+        }
+        let mut page = Held::new(
+            editor
+                .live(PartsByName, Pace::immediate())
+                .unwrap()
+                .fold(Part::X),
+        );
+        page.poll();
+        let old = page.folded().unwrap();
+        assert_eq!(old.count, count);
+        let extra = insert(&editor, "extra", 9);
+        for _ in 0..2 {
+            let refused = page.try_poll().unwrap_err();
+            assert_eq!(refused.stop(), Some(ExecutionStop::BudgetExceeded));
+            assert_eq!(page.folded(), Some(old));
+        }
+        // A fresh handle over the same oversized head must also refuse.
+        let mut fresh = Held::new(
+            editor
+                .live(PartsByName, Pace::immediate())
+                .unwrap()
+                .fold(Part::X),
+        );
+        assert_eq!(
+            fresh.try_poll().unwrap_err().stop(),
+            Some(ExecutionStop::BudgetExceeded)
+        );
+        assert!(fresh.folded().is_none());
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(extra))
+            .and_then(Acted::executed)
+            .unwrap();
+        assert_eq!(page.poll(), Seen::Quiet);
+        fresh.poll();
+        assert_eq!(fresh.folded(), Some(old));
+        assert!(page
+            .rows()
+            .iter()
+            .map(|r| r.entity())
+            .eq(fresh.rows().iter().map(|r| r.entity())));
+    }
+}
+
+#[test]
+fn the_projection_byte_budget_charges_visible_candidates_only() {
+    use worth_query_host::{ChargedBytes, ExecutionBudget, ExecutionStop};
+    let budget = ExecutionBudget::new(None, Some(ChargedBytes::ZERO));
+    let home = open_on(
+        RamMedia::new(&RamDisk::new()),
+        super::fixture::config().execution_budget(budget),
+    );
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let outsider = home
+        .session(super::fixture::entrant(&home, "outsider"))
+        .unwrap();
+    insert(&editor, "visible", 1);
+    let mut page = live(&editor, Pace::immediate());
+    assert_eq!(
+        page.try_poll().unwrap_err().stop(),
+        Some(ExecutionStop::BudgetExceeded)
+    );
+    assert_eq!(live(&outsider, Pace::immediate()).poll(), Seen::Rows(0));
+    assert_eq!(
+        editor
+            .pin()
+            .unwrap()
+            .query(PartsByName)
+            .unwrap()
+            .rows()
+            .len(),
+        1
+    );
+}

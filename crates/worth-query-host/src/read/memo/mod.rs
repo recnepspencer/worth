@@ -10,6 +10,7 @@
 //! `require_fresh_occurrence`, runs afresh and records its output.
 
 mod footprint;
+mod persisted;
 
 use std::collections::BTreeSet;
 
@@ -117,12 +118,20 @@ fn memo_key(
         .at(audience, pinned.commit(), &mut |from| {
             changed_since(pinned, &view, from)
         })?;
+    let key = recipe(decl, reading, posture);
+    Ok((
+        footprint(pinned, decl, reading, &versions, key)?.finish(),
+        posture,
+    ))
+}
+
+fn recipe(decl: ProducerDecl, reading: &Reading<'_>, posture: DisclosureFingerprint) -> Derivation {
     let output = decl.output();
     let seed = match decl.reproducibility_posture() {
         Reproducibility::Exact | Reproducibility::Observational => 0,
         Reproducibility::Seeded => reading.seed,
     };
-    let key = Derivation::new(Domain::Memo)
+    Derivation::new(Domain::Memo)
         .framed(decl.name().as_bytes())
         .u64(u64::from(decl.version()))
         .framed(output.namespace().as_bytes())
@@ -130,11 +139,7 @@ fn memo_key(
         .u64(output.schema_digest())
         .framed(reading.inputs)
         .u64(seed)
-        .fixed(&posture.bytes());
-    Ok((
-        footprint(pinned, decl, reading, &versions, key)?.finish(),
-        posture,
-    ))
+        .fixed(&posture.bytes())
 }
 
 /// `key` extended with the versions of the reading's footprint: each row
