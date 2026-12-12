@@ -81,7 +81,7 @@ fn an_undo_past_a_checkpoint_then_one_edit_evaluates_only_the_formula_it_touches
 }
 
 /// `count` cells valued `1..=count`, each with a formula pointing at it.
-fn formulas(home: &Home, count: usize) -> Vec<(EntityId, EntityId)> {
+pub(super) fn formulas(home: &Home, count: usize) -> Vec<(EntityId, EntityId)> {
     home.act(MAIN, |tx| {
         reader(tx)?;
         let mut cells = Vec::with_capacity(count);

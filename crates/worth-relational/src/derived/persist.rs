@@ -5,7 +5,7 @@
 //! so a healthy head comes back with no producer run; parts the rows
 //! contradict are refused by the graph and its nodes simply settle again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::Stamp;
 use worth_signal::{EvaluationMode, NodeId};
@@ -71,32 +71,32 @@ pub(crate) enum Read {
 pub(super) type Base = Option<(PartsTree, Dirty)>;
 
 impl DerivedState {
-    /// The settled state of every node the graph can export.
-    pub(super) fn settled_by_node(&self) -> BTreeMap<NodeId, Settled> {
-        self.by_node(self.graph.export_settled())
-    }
-
     /// The settled state of each of `nodes` the graph can export, judged
     /// by walking up only their own node reads: what a checkpoint that
     /// rewrites `k` dirty targets pays, whatever the graph's size.
-    pub(super) fn settled_of(&self, nodes: Vec<NodeId>) -> BTreeMap<NodeId, Settled> {
+    pub(super) fn settled_of(
+        &self,
+        nodes: impl Iterator<Item = NodeId>,
+    ) -> BTreeMap<NodeId, Settled> {
         self.by_node(self.graph.export_settled_nodes(nodes))
     }
 
     /// Every target, with the settled state of each the graph can export.
     pub(super) fn export(&self) -> DerivedParts {
-        let settled = self.settled_by_node();
+        let mut settled = self.by_node(self.graph.export_settled());
         let mut nodes: Vec<_> = self
             .all_targets()
             .into_iter()
-            .map(|(target, node)| (target, settled.get(&node).cloned()))
+            .map(|(target, node)| (target, settled.remove(&node)))
             .collect();
         nodes.extend(
             self.deferred
                 .iter()
                 .map(|(target, held)| (*target, Some(held.settled.clone()))),
         );
-        nodes.sort_unstable_by_key(|(target, _)| *target);
+        if !self.deferred.is_empty() {
+            nodes.sort_unstable_by_key(|(target, _)| *target);
+        }
         DerivedParts {
             revision: self.revision(),
             nodes,
@@ -132,7 +132,7 @@ impl DerivedState {
         check: impl Fn(&Settled) -> Result<(), Error>,
     ) -> Result<Self, Error> {
         let mut state = Self::fresh(rows)?;
-        let mut kept = BTreeMap::new();
+        let mut kept = Vec::with_capacity(parts.nodes.len());
         let mut unsettled = Vec::new();
         for (target, settled) in &parts.nodes {
             match settled {
@@ -151,8 +151,8 @@ impl DerivedState {
                         }
                         Err(error) => return Err(error),
                     }
-                    state.declare(schema, rows, *target)?;
-                    kept.insert(*target, settled);
+                    let node = state.declare(schema, rows, *target)?;
+                    kept.push((*target, node, settled));
                 }
                 None => {
                     state.declare(schema, rows, *target)?;
@@ -160,36 +160,15 @@ impl DerivedState {
                 }
             }
         }
-        // A settled target stands only on outputs that stand too; the rest
-        // settle again. Each output's kept readers are indexed once, and
-        // every target that falls takes its readers with it: O(K + reads).
-        let mut readers: BTreeMap<Target, Vec<Target>> = BTreeMap::new();
-        let mut fallen = Vec::new();
-        for (target, settled) in &kept {
-            for read in &settled.reads {
-                if let Read::Output {
-                    target: upstream, ..
-                } = read
-                {
-                    match kept.contains_key(upstream) {
-                        true => readers.entry(*upstream).or_default().push(*target),
-                        false => fallen.push(*target),
-                    }
-                }
-            }
-        }
-        while let Some(target) = fallen.pop() {
-            if kept.remove(&target).is_some() {
-                unsettled.push(target);
-                fallen.extend(readers.remove(&target).unwrap_or_default());
-            }
-        }
+        let fallen = fallen_readers(&kept);
         let mut nodes = Vec::with_capacity(kept.len());
-        for (target, settled) in &kept {
-            let node = state.node_of(*target);
-            nodes.extend(node.and_then(|node| state.settled_parts(node, settled)));
+        for (target, node, settled) in kept {
+            if fallen.contains(&target) {
+                unsettled.push(target);
+            } else {
+                nodes.extend(state.settled_parts(node, settled));
+            }
         }
-        nodes.sort_unstable_by_key(|node| node.node);
         let settled = SettledParts {
             revision: parts.revision,
             nodes,
@@ -207,14 +186,14 @@ impl DerivedState {
     fn by_node(&self, parts: SettledParts<RowKey, Produced>) -> BTreeMap<NodeId, Settled> {
         parts
             .nodes
-            .iter()
+            .into_iter()
             .filter_map(|node| Some((node.node, self.of_settled(node)?)))
             .collect()
     }
 
     /// A node's settled state, if every read is one this crate records: an
     /// output it read is kept by that output's target.
-    fn of_settled(&self, node: &SettledNode<RowKey, Produced>) -> Option<Settled> {
+    fn of_settled(&self, node: SettledNode<RowKey, Produced>) -> Option<Settled> {
         let reads = node
             .reads
             .iter()
@@ -250,10 +229,10 @@ impl DerivedState {
             })
             .collect::<Option<Vec<_>>>()?;
         Some(Settled {
-            value: node.value.clone()?,
+            value: node.value?,
             changed: node.changed,
             tolerant: node.changed_beyond_tolerance,
-            anchor: node.anchor.clone(),
+            anchor: node.anchor,
             reads,
         })
     }
@@ -309,6 +288,35 @@ impl DerivedState {
             reads,
         })
     }
+}
+
+/// A settled target stands only on outputs that stand too. Both the
+/// parts tree and rewind supply targets in sorted order. Use that order
+/// for upstream lookups instead of rebuilding a map of every target.
+fn fallen_readers(kept: &[(Target, NodeId, &Settled)]) -> BTreeSet<Target> {
+    let mut readers: BTreeMap<Target, Vec<Target>> = BTreeMap::new();
+    let mut pending = Vec::new();
+    for (target, _, settled) in kept {
+        for read in &settled.reads {
+            if let Read::Output {
+                target: upstream, ..
+            } = read
+            {
+                if kept.binary_search_by_key(upstream, |entry| entry.0).is_ok() {
+                    readers.entry(*upstream).or_default().push(*target);
+                } else {
+                    pending.push(*target);
+                }
+            }
+        }
+    }
+    let mut fallen = BTreeSet::new();
+    while let Some(target) = pending.pop() {
+        if fallen.insert(target) {
+            pending.extend(readers.remove(&target).unwrap_or_default());
+        }
+    }
+    fallen
 }
 
 /// Check each retained input, preserving the page fault for inspection.

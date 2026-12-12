@@ -21,6 +21,7 @@
 mod advance;
 mod checkpoint;
 mod fault;
+mod footprint;
 mod heads;
 mod naming;
 mod parts;

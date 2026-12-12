@@ -186,11 +186,13 @@ impl DerivedState {
         }
     }
 
-    pub(super) fn dirty_targets(&self) -> Vec<Target> {
+    pub(super) fn dirty_targets(&self) -> Vec<(Target, Option<NodeId>)> {
         let mut dirty = Vec::with_capacity(self.dirty.len());
-        let Ok(_) = self
-            .dirty
-            .visit(.., |_| true, |target, ()| dirty.push(*target));
+        let Ok(_) = self.dirty.visit(
+            ..,
+            |_| true,
+            |target, ()| dirty.push((*target, self.node_of(*target))),
+        );
         dirty
     }
 
