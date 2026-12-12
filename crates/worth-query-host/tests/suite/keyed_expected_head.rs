@@ -68,12 +68,25 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
         disk.crash();
         let (home, opened) = Home::<Cad>::open(RamMedia::new(&disk), config()).unwrap();
         assert_eq!(opened.from_checkpoint, checkpoint);
-        assert!(opened.epoch > original.stamp().epoch().get());
+        assert_eq!(opened.writer_active, !checkpoint);
+        assert_eq!(
+            opened.epoch,
+            original.stamp().epoch().get() + u32::from(!checkpoint)
+        );
         let session = home.session(who).unwrap();
         replay(&session, &basis, original.stamp());
         let view = session.pin().unwrap();
         assert!(!view.exists(row).unwrap());
         assert!(view.exists(divergent).unwrap());
+        let (_, receipt) = session
+            .act::<Edit, _>(Run::Fresh, who, None, |w| w.insert(part("after", 5, 6)))
+            .and_then(Acted::executed)
+            .unwrap();
+        assert_eq!(
+            receipt.stamp().epoch().get(),
+            original.stamp().epoch().get() + 1
+        );
+        replay(&session, &basis, original.stamp());
     }
 }
 

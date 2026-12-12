@@ -1,6 +1,7 @@
 //! The open store: one home's WAL, pages and blobs on one media.
 
 mod cursor;
+mod epoch;
 pub use cursor::DurableRange;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -33,11 +34,11 @@ pub enum StoreSource {
 pub struct Store {
     pub(crate) media: Arc<dyn Media>,
     pub(crate) home: HomeId,
-    pub(crate) epoch: RecoveryEpoch,
+    writer_epoch: RecoveryEpoch,
     pub(crate) wal: WalLog,
     pub(crate) pages: PagedNodeStore,
     pub(crate) blobs: BlobStore,
-    pub(crate) manifest: OpenManifest,
+    pub(crate) manifest: Arc<OpenManifest>,
     pub(crate) checkpoints: Mutex<()>,
 }
 
@@ -75,18 +76,19 @@ impl Store {
 
     /// Opens the requested target under the store's writer lock.
     pub fn open_from(source: StoreSource, config: StoreConfig) -> Result<(Self, Recovery), Error> {
-        Self::writer(source, config, None, |_, _, _| Ok(()))
+        Self::writer(source, config, None, false, |_, _, _| Ok(()))
             .map(|(store, recovery, ())| (store, recovery))
     }
 
     /// Rebuild the upper layer once, under the writer lock, before the
-    /// first recovery write. A refusal drops the scan and all repair work.
+    /// first recovery write. An admitted clean checkpoint can defer
+    /// reservation. A refusal drops the scan and all repair work.
     ///
     /// Scan access grants no independent permission to reserve or repair.
     /// ```compile_fail,E0603
     /// use worth_store::{Media, RecoveryReader};
     /// fn repair(media: &dyn Media, scan: RecoveryReader) {
-    ///     worth_store::recovery::reserve(media, scan);
+    ///     worth_store::manifest::reserve(media, scan);
     /// }
     /// ```
     pub fn open_admitted<T, E: From<Error>>(
@@ -94,7 +96,7 @@ impl Store {
         config: StoreConfig,
         admit: impl FnOnce(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
     ) -> Result<(Self, T), E> {
-        Self::writer(source, config, None, admit).map(|(store, _, value)| (store, value))
+        Self::writer(source, config, None, true, admit).map(|(store, _, value)| (store, value))
     }
 
     /// Starts a store on empty `media` whose log resumes strictly above
@@ -108,7 +110,7 @@ impl Store {
         config: StoreConfig,
         floor: Stamp,
     ) -> Result<(Self, Recovery), Error> {
-        Self::writer(source, config, Some(floor), |_, _, _| Ok(()))
+        Self::writer(source, config, Some(floor), false, |_, _, _| Ok(()))
             .map(|(store, recovery, ())| (store, recovery))
     }
 
@@ -177,6 +179,7 @@ impl Store {
         source: StoreSource,
         config: StoreConfig,
         floor: Option<Stamp>,
+        may_defer: bool,
         admit: impl FnOnce(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
     ) -> Result<(Self, Recovery, T), E> {
         let Opening {
@@ -193,24 +196,35 @@ impl Store {
         })?;
         let health = media.health();
         let reader = pending.reader(&pages, &blobs);
-        let (recovered, value) = pending.admit(media.as_ref(), reader, admit)?;
+        let epoch = pending.epoch;
+        let clean = may_defer && crate::blob::recover::BlobRepair::clean(&repairs);
+        let (recovered, value) = pending.admit(media.as_ref(), reader, clean, admit)?;
         let Recovered {
             manifest,
             tip,
             recovery,
         } = recovered;
-        for repair in repairs {
-            repair.apply(media.as_ref())?;
+        let deferred = (manifest.epoch != epoch.get()).then_some((tip.active, epoch));
+        if deferred.is_none() {
+            for repair in repairs {
+                repair.apply(media.as_ref())?;
+            }
+        }
+        let manifest = Arc::new(OpenManifest::new(manifest, health, deferred));
+        let mut blobs = blobs;
+        if deferred.is_some() {
+            let gate = manifest.clone();
+            blobs.reservation = Some(Arc::new(move |media| gate.reserve(media)));
         }
         let wal = open_wal(tip);
         let store = Self {
             media,
             home: config.home,
-            epoch: RecoveryEpoch::new(manifest.epoch),
+            writer_epoch: epoch,
             wal,
             pages,
             blobs,
-            manifest: OpenManifest::new(manifest, health),
+            manifest,
             checkpoints: Mutex::new(()),
         };
         if let Some(enrollment) = store.manifest.lock()?.archive.filter(|a| a.live()) {
@@ -311,6 +325,7 @@ impl Store {
         blobs: &[crate::BlobCharges],
         maintenance: bool,
     ) -> Result<Commit<T>, Error> {
+        self.reserve_epoch()?;
         let need = match durability {
             Durability::StrictFullSync => Some(Need::Durable),
             Durability::BarrierSync => Some(Need::Ordered),
@@ -322,7 +337,7 @@ impl Store {
             .map(|row| self.blobs.pin_charges(row))
             .collect::<Result<_, _>>()?;
         let lsn = Lsn::new(self.wal.append(records, need, pins, maintenance)?);
-        let stamp = Stamp::new(self.epoch, CommitSeq::new(lsn.get()));
+        let stamp = Stamp::new(self.writer_epoch, CommitSeq::new(lsn.get()));
         let pending = PendingCommit::new(value, lsn, stamp, self.manifest.issuer());
         if durability != Durability::StrictFullSync && self.wal.synced_through() < lsn.get() {
             return Ok(Commit::Pending(pending));
@@ -356,11 +371,6 @@ impl Store {
 
     pub fn home(&self) -> HomeId {
         self.home
-    }
-
-    /// The recovery epoch this open reserved.
-    pub fn epoch(&self) -> RecoveryEpoch {
-        self.epoch
     }
 
     /// Read a newly seeded checkpoint without releasing the writer lock.

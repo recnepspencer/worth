@@ -56,7 +56,7 @@ impl DurableRange<'_> {
                 .map_err(|_| Error::Exhausted)?;
             let bytes = self.store.media.read_range(name, offset, len)?;
             let record: RecoveredRecord =
-                strict_frame(&bytes, expected, epoch, self.store.epoch.get())?.into();
+                strict_frame(&bytes, expected, epoch, self.store.epoch().get())?.into();
             epoch = record.stamp().epoch().get();
             frames.push((bytes, record));
             offset = end;

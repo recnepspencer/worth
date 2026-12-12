@@ -222,6 +222,7 @@ impl Home {
         if !tx.held.1.belongs_to(&self.shared.pins) {
             return Err(Error::ForeignView);
         }
+        // This grant is a draft. Only its admitted publication can fence a holder.
         self.now()
     }
 

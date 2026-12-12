@@ -14,6 +14,27 @@ fn request(attempt: u8) -> BackupRequest {
 }
 
 #[test]
+fn backup_before_the_first_edit_captures_the_new_durable_incarnation() {
+    let disk = RamDisk::new();
+    open(&disk, schema(), &clock()).close(no_record).unwrap();
+    let (home, report) = Home::open(RamMedia::new(&disk), schema(), config(&clock())).unwrap();
+    assert!(!report.writer_active);
+    let through = home.store().durable_lsn();
+    let mut archive = BackupArchive::on_media(
+        Arc::new(RamMedia::new(&RamDisk::new())),
+        DirectoryMode::CreateOnly,
+    )
+    .unwrap();
+    let receipt = home.backup(&mut archive, request(1), [3; 32]).unwrap();
+    assert_eq!(receipt.cut.incarnation, report.incarnation + 1);
+    assert_eq!(receipt.cut.epoch, report.epoch + 1);
+    assert_eq!(receipt.cut.through, through + 1);
+    let limits = request(1).limits;
+    let base = archive.verify(receipt.id, limits).unwrap();
+    inspect_checkpoint(&base, receipt.cut.home, [2; 32], [3; 32], &schema(), limits).unwrap();
+}
+
+#[test]
 fn inspection_requires_tagged_content_but_not_collected_history() {
     fn copy(pages: &PagedNodeStore, page: PageRef, parts: &mut BackupParts<'_>) -> [u8; 32] {
         let links = pages

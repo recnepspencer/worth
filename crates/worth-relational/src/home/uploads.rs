@@ -82,8 +82,14 @@ impl BlobUpload {
     }
 }
 
+fn custody_delta(key: RowKey, after: Option<crate::rows::Cell>) -> RootDelta {
+    RootDelta::Home {
+        writes: vec![LoggedWrite::authored(key, after)],
+        effects: Vec::new(),
+    }
+}
+
 enum Change {
-    Start,
     Finish(BlobRef),
     Abort,
 }
@@ -91,16 +97,22 @@ enum Change {
 impl Home {
     pub fn begin_upload(&self, owner: EntityId) -> Result<BlobUpload, Error> {
         let now = self.now()?.unix_micros();
-        let writer = self.stage_blob()?;
-        let id = StagedBlobId {
+        let ticket = |lease| StagedBlobId {
             home: self.store().home(),
-            lease: writer.lease(),
+            lease,
             expires: Timestamp::from_unix_micros(now.saturating_add(DAY_MICROS)),
         };
-        if let Err(error) = self.change_upload(id, owner, Change::Start) {
-            writer.abort()?;
-            return Err(error);
-        }
+        let staging = admit::<StageBlobOp>(&self.shared.admission)?;
+        let _held = self.hold(&staging, crate::lifecycle::Role::PinnedSnapshot)?;
+        let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
+        let writer = self.publish_upload(&pass, |lease| {
+            let key = ticket(lease).key();
+            (
+                key,
+                custody_delta(key, Some(CustodyRow::Uploading(owner).cell())),
+            )
+        })?;
+        let id = ticket(writer.lease());
         Ok(BlobUpload {
             home: self.clone(),
             owner,
@@ -170,8 +182,6 @@ impl Home {
             let row = root.home_rows.get(&key)?;
             let fields = row.as_ref().map(|r| r.cell().as_ref());
             let after = match change {
-                Change::Start if row.is_none() => Some(CustodyRow::Uploading(owner).cell()),
-                Change::Start => return Err(unavailable()),
                 Change::Finish(blob) => {
                     let CustodyRow::Uploading(_) =
                         id.held(root.home, owner, self.now()?, fields)?
@@ -189,10 +199,7 @@ impl Home {
                     None
                 }
             };
-            Ok::<_, Error>(RootDelta::Home {
-                writes: vec![LoggedWrite::authored(key, after)],
-                effects: Vec::new(),
-            })
+            Ok::<_, Error>(custody_delta(key, after))
         })?;
         Ok(())
     }

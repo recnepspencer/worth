@@ -12,7 +12,6 @@ use std::collections::BTreeSet;
 
 use worth_authz::{Ability, Audience, BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::Work;
-use worth_store::BlobStore;
 
 use super::settle::{settle_derived, Settlement};
 use super::tx::Tx;
@@ -84,12 +83,11 @@ impl AuthorizedDraft<'_> {
         edited: &[RowChange],
         settled: Option<Settlement>,
         work: &Work,
-        blobs: &BlobStore,
     ) -> Result<(Option<Settlement>, CheckedDraft), Error> {
         let tx = self.tx;
         let mut settled = settled;
         if tx.rows.changes()? != edited {
-            settled = settle_derived(tx, work, Some(blobs))?.or(settled);
+            settled = settle_derived(tx, work)?.or(settled);
             tx.check()?;
         }
         Ok((settled, CheckedDraft::check(tx)?))

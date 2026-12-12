@@ -10,9 +10,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
-use worth_id::{usize_to_u64, BranchId, CommitId};
+use worth_id::{BranchId, CommitId};
 use worth_store::BlobStore;
-use worth_value::BlobRef;
 
 use super::authorized::authorize;
 use super::identified::follow_identified_edges;
@@ -34,6 +33,7 @@ pub(crate) struct Prepared {
     /// Keep the session and its snapshot through the publication decision.
     _held: (Holder, Arc<super::SnapshotPin>),
     _outputs: Vec<worth_store::BlobPin>,
+    pub(crate) produced: std::collections::BTreeMap<worth_store::BlobId, Vec<u8>>,
     /// Include authority first observed by a blind write during sealing.
     pub(crate) observations: super::Observations,
     pub(crate) branch: BranchId,
@@ -82,7 +82,7 @@ pub(crate) fn seal(
     follow_identified_edges(&mut tx)?;
     let refreshed = tx.refresh_scopes(&tx.rows.changes()?)?;
     stages.push(CommitStage::UpdateIndirectIndexKeysAndDerivedViews);
-    let settled = settle_derived(&mut tx, &work, Some(blobs))?;
+    let settled = settle_derived(&mut tx, &work)?;
     stages.push(CommitStage::DiscoverUnopenedAffectedScopes);
     let affected = discover_affected_scopes(&mut tx)?;
     stages.push(CommitStage::RunConstraintsAndInvariants);
@@ -91,7 +91,7 @@ pub(crate) fn seal(
     settle_postures(&tx.postures, &mut tx.rows)?;
     let authorized = authorize(&mut tx, &refreshed)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
-    let (settled, checked) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
+    let (settled, checked) = authorized.settle_remaining(&edited, settled, &work)?;
     let (writes, home) = checked.into_writes();
     if !tx.reference.is_live()
         && home
@@ -174,6 +174,7 @@ pub(crate) fn seal(
         _held: tx.held,
         observations: tx.observations,
         _outputs: tx.blobs.outputs,
+        produced: tx.blobs.produced,
         branch: tx.branch,
         seen: tx.reference,
         delta,
@@ -187,23 +188,4 @@ pub(crate) fn seal(
         probes: (tx.probes.take(), tx.schema.clone()),
         settled,
     })
-}
-
-/// Stores `bytes` and answers the reference a row holds for them.
-pub(super) fn store_blob(
-    blobs: &BlobStore,
-    bytes: &[u8],
-    pins: &mut Vec<worth_store::BlobPin>,
-) -> Result<BlobRef, Error> {
-    let mut writer = blobs.writer()?;
-    writer.push(bytes)?;
-    let pin = writer.commit_pinned()?;
-    let id = pin.id();
-    pins.push(pin);
-    let content = id.to_bytes();
-    Ok(BlobRef::new(
-        content,
-        id.to_bytes(),
-        usize_to_u64(bytes.len()),
-    ))
 }

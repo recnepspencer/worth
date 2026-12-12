@@ -76,6 +76,11 @@ impl Gate {
 #[derive(Clone, Copy)]
 pub(crate) enum Gated {
     ArchiveSync,
+    AdoptSegments,
+    AdoptWal,
+    PanicAtReservation,
+    PanicAtBlobSync,
+    BlobSync,
     /// A sync of the write-ahead log.
     WalSync,
     Manifest,
@@ -199,6 +204,14 @@ impl Media for GatedMedia {
     }
 
     fn sync(&self, name: &str, strength: SyncStrength) -> Result<AchievedDurability, Error> {
+        if name.starts_with("blobs/segments/") {
+            if matches!(self.gated, Gated::PanicAtBlobSync) {
+                panic!("interrupted producer sync");
+            }
+            if matches!(self.gated, Gated::BlobSync) {
+                self.gate.pass();
+            }
+        }
         if matches!(self.gated, Gated::ArchiveSync) && name.contains("-1-") {
             self.gate.pass();
         }
@@ -212,12 +225,20 @@ impl Media for GatedMedia {
 
     fn sync_namespace(&self, dir: &str) -> Result<(), Error> {
         self.alive()?;
+        if matches!(self.gated, Gated::AdoptSegments) && dir == "blobs/segments"
+            || matches!(self.gated, Gated::AdoptWal) && dir == "wal"
+        {
+            self.check_fault(MediaOp::SyncNamespace)?;
+        }
         self.inner.sync_namespace(dir)
     }
 
     fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
         self.page_write(name)?;
         if name == "manifest" {
+            if matches!(self.gated, Gated::PanicAtReservation) {
+                panic!("interrupted reservation");
+            }
             self.check_fault(MediaOp::AtomicReplace)?;
             if matches!(self.gated, Gated::Manifest) {
                 self.gate.pass();

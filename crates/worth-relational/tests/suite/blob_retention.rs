@@ -1,9 +1,9 @@
 //! References remain readable through every retained root and across handoff.
-
 mod archive;
 mod backup;
 mod interrupted_recovery;
 mod replica;
+mod segment_adoption;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use worth_authz::{Ability, DisclosedOptional, FieldPolicy};

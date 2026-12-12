@@ -16,6 +16,12 @@ pub(super) struct Hold {
     by_lsn: BTreeMap<u64, Vec<BlobId>>,
 }
 
+struct Projection<P> {
+    total: u64,
+    rolls: Vec<(u64, u64)>,
+    touched: BTreeMap<BlobId, (u64, u64, P)>,
+}
+
 impl Hold {
     pub(super) fn reserve(
         &mut self,
@@ -25,6 +31,30 @@ impl Hold {
         charges: Vec<PinnedBlobs>,
         maintenance: bool,
     ) -> Result<(), Error> {
+        let Projection {
+            total,
+            rolls,
+            touched,
+        } = self.project(first, records, limit, charges, maintenance)?;
+        self.segments.extend(rolls);
+        self.bytes = total;
+        for (id, (lsn, length, pin)) in touched {
+            self.blobs.insert(id, (lsn, length, pin));
+            self.by_lsn.entry(lsn).or_default().push(id);
+        }
+        Ok(())
+    }
+
+    // Admission can price the exact batch before reserving an epoch or
+    // staging producer bytes. Assignment repeats it with the actual pins.
+    fn project<P>(
+        &self,
+        first: u64,
+        records: &[RecordPayload<'_>],
+        limit: u64,
+        charges: impl IntoIterator<Item = BTreeMap<BlobId, (u64, P)>>,
+        maintenance: bool,
+    ) -> Result<Projection<P>, Error> {
         let (mut index, mut len) = self
             .segments
             .last_key_value()
@@ -65,14 +95,12 @@ impl Hold {
         if !maintenance && total > self.cap.saturating_sub(MAINTENANCE) {
             return Err(Error::ArchivePressure);
         }
-        self.segments.extend(rolls);
-        self.segments.insert(index, len);
-        self.bytes = total;
-        for (id, (lsn, length, pin)) in touched {
-            self.blobs.insert(id, (lsn, length, pin));
-            self.by_lsn.entry(lsn).or_default().push(id);
-        }
-        Ok(())
+        rolls.push((index, len));
+        Ok(Projection {
+            total,
+            rolls,
+            touched,
+        })
     }
 
     pub(super) fn roll(&mut self, index: u64) {
@@ -88,10 +116,34 @@ impl Hold {
 }
 
 impl WalLog {
-    pub(crate) fn begin_hold(&self, cut: u64, cap: u64) -> Result<(), Error> {
+    pub(crate) fn check_cap(&self, cap: u64) -> Result<(), Error> {
         if cap < MAINTENANCE + HEADER + usize_to_u64(crate::kernel::FRAME_HEADER_BYTES) {
             return Err(Error::ArchivePressure);
         }
+        Ok(())
+    }
+
+    pub(crate) fn check_hold(
+        &self,
+        records: &[&[u8]],
+        charges: &[crate::BlobCharges],
+    ) -> Result<(), Error> {
+        let state = self.lock();
+        if let Some(hold) = &state.hold {
+            let records = records
+                .iter()
+                .map(|r| RecordPayload::new(r))
+                .collect::<Result<Vec<_>, _>>()?;
+            let rows = charges
+                .iter()
+                .map(|row| row.iter().map(|(&id, &len)| (id, (len, ()))).collect());
+            hold.project(state.next_lsn, &records, self.segment_bytes, rows, false)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn begin_hold(&self, cut: u64, cap: u64) -> Result<(), Error> {
+        self.check_cap(cap)?;
         self.seal()?;
         let mut s = self.lock();
         if s.hold.is_some()

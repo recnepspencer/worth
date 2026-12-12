@@ -82,7 +82,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Volatile observations | `worth-query-host/src/home/observed.rs`, `worth-relational/src/commit/observations.rs` | Each branch bounds worker reports per channel. A decision checks its authority window, revisions and deadlines under the writer before appending any durable result. |
 | Declared actions | `worth-query-host/src/session/mod.rs::Session::act` | Typed, idempotent writes bounded by `Writes<E>` and `WritesField<E, F>`. `write::action::confine` checks ordinary and staged writes against `ActionDecl::written()`. |
 | Blob attachment | `worth-relational/src/commit/blobs.rs::Tx::consume_blobs` | Checks the settled target and spends the principal's ticket in the row's own commit. |
-| Upload custody | `worth-relational/src/home/uploads.rs` | Owns non-rewinding deadlines, finish, abort and bounded expiry. |
+| Upload custody | `worth-relational/src/home/uploads.rs` | Prices activation and custody together in `Home::publish_upload` before lease issue. Owns non-rewinding deadlines, finish, abort and bounded expiry. |
 | Blob reachability | `worth-relational/src/home/blob_gc.rs::Reachability::trace` | Walks branch heads, redo tips, tags and home rows for `Home::with_checkpoint_inventory` and environment copies. GC extends the same visited set with snapshots, pending publications and the WAL suffix. |
 | Streaming and reclamation | `worth-store/src/blob/` | Verifies one chunk at a time on resume and protects leases, young objects and reader pins during collection. |
 
@@ -210,6 +210,7 @@ Undo cannot restore the deleted records.
 | Incident selection | `BackupArchive::coverage`, `Coverage::{at_lsn, at_high_water, select}`, `VerifiedPrefix::inspect` | Verify the trusted tip and replay one exact prefix offline, including preview forks, grant partitions and held effects. Time selection returns the recorded high-water tie span. |
 | Offline inspection | `BackupArchive::verify`, `VerifiedBase::inspect` | Checks the immutable closure, then the installed release and structural invariants in private scratch. Returns a `CheckpointReport`, not a live Home. |
 | Fixed three-voter consensus | `worth-store/src/cluster/mod.rs::ClusterStore` | Owns term, vote, current-term barrier, durable match, commit and read rounds. The same manifest and WAL own crash repair, prefix commitments and snapshot retirement. |
+| Standalone writer admission | `worth-store/src/manifest.rs::OpenManifest::reserve`, `worth-relational/src/home/publish/flush.rs::Cut::flush` | A clean checkpoint can serve reads under the exclusive lock. A refused action discards its private prefix. The first accepted action reserves its epoch and syncs its incarnation and delta together before publication. |
 | Write-ahead log | `worth-store/src/wal/group_commit.rs::WalLog` | Group commit, sealing and recovery order of the journal. |
 | Directory storage | `worth-store/src/media/fs_media.rs::FsMedia` | Confined artifact names, writer lock, staged replacement and file and namespace sync through the platform's `os_synchronization` module. |
 | Shared media ownership | `worth-store/src/media/seam.rs::WriterLease` | `Media::lock` grants one open per locked device handle. Wrappers forward its lease to `FusedMedia`. |
@@ -233,7 +234,7 @@ Undo cannot restore the deleted records.
 | Snapshot differences | `worth-query-host/src/session/changes.rs::PinnedSnapshot::diff_from` | `ReadView::diff_from` and the field registry. |
 | Merge decisions | `worth-query-host/src/read/history.rs::PinnedSnapshot::why_merged` | `ReadView::why_merged` and `git/decision.rs::MergeSides::resolve` over all merge bases. |
 | Conditional actions | `worth-query-host/src/write/preconditions.rs::Draft::expect_head` | `Session::expected_head` obtains the token from `Home::expected_head`. Both fresh and keyed drafts use `Tx::expect_head` on their opening reference and `Home::commit_with` at publication. The fresh shortcuts `act_expected` and `try_act_expected` use the same draft check. |
-| Action publication stamp | `worth-query-host/src/write/outcome.rs::Committed::stamp` | The publishing store's fixed recovery epoch and the relational receipt's WAL position identify the same publication as the keyed row stamp read by `Home::run_with_key`. |
+| Action publication stamp | `worth-query-host/src/write/outcome.rs::Committed::stamp` | The writer's durably reserved recovery epoch and the relational receipt's WAL position identify the same publication as the keyed row stamp read by `Home::run_with_key`. |
 | Merge replay | `worth-query-host/src/session/merges.rs::SessionBranches::reapply_undone_merge` | `Home::reapply_undone_merge` and `CommitRecord::replayed_from`. |
 | Live queries | `worth-query-host/src/live/page.rs::Session::live` | `WatchFootprint`, `changed_rows_within`, `DensityAdaptive`. |
 | Live evaluation budget | `worth-query-host/src/live/admitted.rs::Admitted::update` | One `worth-exec` `Work` per evaluation under `HomeConfig::execution_budget`, shared by candidate projection and reduction trees. |

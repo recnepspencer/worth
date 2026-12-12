@@ -65,6 +65,29 @@ impl Drop for ArchiveStart<'_> {
 }
 
 impl Store {
+    pub(crate) fn start_generation(
+        &self,
+        archive: crate::ArchiveId,
+        max_frames: u64,
+        cap: u64,
+    ) -> Result<u64, Error> {
+        let manifest = self.manifest.lock()?;
+        if manifest
+            .archive
+            .is_some_and(|a| a.live() || a.archive == archive)
+            || max_frames == 0
+        {
+            return Err(Error::ArchiveState);
+        }
+        let generation = manifest
+            .checkpoint_generation
+            .checked_add(1)
+            .ok_or(Error::Exhausted)?;
+        drop(manifest);
+        self.wal.check_cap(cap)?;
+        Ok(generation)
+    }
+
     pub(crate) fn reserve_start(
         &self,
         mut enrollment: Enrollment,
@@ -73,19 +96,8 @@ impl Store {
             .checkpoints
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let manifest = self.manifest.lock()?;
-        if manifest
-            .archive
-            .is_some_and(|a| a.live() || a.archive == enrollment.archive)
-            || enrollment.max_frames == 0
-        {
-            return Err(Error::ArchiveState);
-        }
-        enrollment.generation = manifest
-            .checkpoint_generation
-            .checked_add(1)
-            .ok_or(Error::Exhausted)?;
-        drop(manifest);
+        enrollment.generation =
+            self.start_generation(enrollment.archive, enrollment.max_frames, enrollment.cap)?;
         self.wal.begin_hold(enrollment.cut, enrollment.cap)?;
         Ok(ArchiveStart {
             store: self,

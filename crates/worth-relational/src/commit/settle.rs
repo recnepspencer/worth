@@ -22,10 +22,9 @@ use sha2::{Digest, Sha256};
 use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
 use worth_id::{u32_to_usize, usize_to_u64};
 use worth_signal::{NodeId, SettledRead};
-use worth_store::BlobStore;
-use worth_value::{BlobRef, Value};
+use worth_store::BlobId;
+use worth_value::Value;
 
-use super::seal::store_blob;
 use super::tx::Tx;
 use crate::constraints::{check_shape, move_claims, Held};
 use crate::derived::{blob_ref, commit_phase, signal, DerivedReport, DerivedState, Target};
@@ -44,13 +43,8 @@ pub(super) struct Settlement {
 
 /// The settlement of a transaction's derived outputs; `None` when the
 /// schema declares no output, the action wrote nothing or the cold
-/// head proves its outputs still hold. `blobs` is
-/// `None` for a merge preview, which stores nothing.
-pub(super) fn settle_derived(
-    tx: &mut Tx,
-    work: &Work,
-    blobs: Option<&BlobStore>,
-) -> Result<Option<Settlement>, Error> {
+/// head proves its outputs still hold.
+pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settlement>, Error> {
     let schema = tx.schema.clone();
     if schema.derived().is_empty() {
         return Ok(None);
@@ -94,7 +88,7 @@ pub(super) fn settle_derived(
         .collect();
     targets.iter().for_each(|target| state.touch(*target));
     tx.rows.enter_phase(OUTPUTS);
-    let wrote = materialize(tx, &state, &reconciled, blobs);
+    let wrote = materialize(tx, &state, &reconciled);
     tx.rows.enter_phase(AUTHORED);
     let materialized = if wrote? {
         let changes = tx.rows.changes()?;
@@ -127,7 +121,7 @@ pub(super) fn settle_derived(
 /// and the unique claims they move.
 pub(crate) fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> Result<(), Error> {
     let work = Work::new(workers, tx.budget, CancellationToken::never());
-    settle_derived(tx, &work, None).map(drop)
+    settle_derived(tx, &work).map(drop)
 }
 
 /// Settles every node waiting on the head, in one pass unless a reader the
@@ -233,15 +227,8 @@ fn fence_reads(tx: &mut Tx, state: &DerivedState, touched: &[NodeId]) -> Result<
 /// unique claims the outputs move are moved together, every release before
 /// any claim ([`move_claims`]), so outputs exchanging values in one commit
 /// never collide. A producer refusal refuses the commit (a preview, only
-/// where its reader observes the output). `blobs` is `None`
-/// for a preview, which stores nothing: a blob output names the reference
-/// the store would answer.
-fn materialize(
-    tx: &mut Tx,
-    state: &DerivedState,
-    settled: &[NodeId],
-    blobs: Option<&BlobStore>,
-) -> Result<bool, Error> {
+/// where its reader observes the output). Name blob content now and keep it private until admission.
+fn materialize(tx: &mut Tx, state: &DerivedState, settled: &[NodeId]) -> Result<bool, Error> {
     let (mut released, mut taken): (Vec<Held>, Vec<Held>) = (Vec::new(), Vec::new());
     let mut rows = Vec::with_capacity(settled.len());
     for node in settled {
@@ -281,11 +268,16 @@ fn materialize(
             }
             DerivedOutput::Inline(fields) => Some(Cell::from(fields.as_slice())),
             DerivedOutput::Blob(bytes) if holds_blob(current.as_deref(), bytes) => continue,
-            DerivedOutput::Blob(bytes) => Some(Cell::from([Value::blob(stored(
-                blobs,
-                bytes,
-                &mut tx.blobs.outputs,
-            )?)])),
+            DerivedOutput::Blob(bytes) => {
+                let blob = blob_ref(bytes);
+                if tx.previewer.is_none() {
+                    tx.blobs
+                        .produced
+                        .entry(BlobId::from_bytes(blob.chunk_root()))
+                        .or_insert_with(|| bytes.clone());
+                }
+                Some(Cell::from([Value::blob(blob)]))
+            }
             DerivedOutput::Absent if current.is_none() => continue,
             DerivedOutput::Absent => None,
         };
@@ -309,19 +301,6 @@ fn materialize(
         }
     }
     Ok(wrote)
-}
-
-/// The reference `bytes` are stored under: stored in `blobs`, or only
-/// named, as the store would name them, when there is none.
-fn stored(
-    blobs: Option<&BlobStore>,
-    bytes: &[u8],
-    pins: &mut Vec<worth_store::BlobPin>,
-) -> Result<BlobRef, Error> {
-    match blobs {
-        Some(blobs) => store_blob(blobs, bytes, pins),
-        None => Ok(blob_ref(bytes)),
-    }
 }
 
 /// Whether `fields` already reference exactly `bytes`.

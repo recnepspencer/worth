@@ -150,7 +150,12 @@ impl Home {
                 let strict = prepared.seen.durability == DurabilityPolicy::PowerLossDurable;
                 let lease = super::leases::single_subject(prepared.delta.as_ref());
                 let observed = !observations.is_empty();
-                let admitted = move |root: &DbRoot| {
+                let checks = super::publish::Requirements {
+                    observations,
+                    lease_deadline,
+                };
+                let produced = std::mem::take(&mut prepared.produced);
+                let mut admitted = move |root: &DbRoot| {
                     let branch = prepared.branch;
                     if let Some(expected) = expected
                         && root.reference(branch)?.token(root.home) != expected
@@ -160,14 +165,18 @@ impl Home {
                     check(root)?;
                     admit_prepared(root, &prepared, observed)
                 };
+                let _pins =
+                    match self.stage_outputs(pass, &branches, &mut admitted, &checks, produced) {
+                        Ok(pins) => pins,
+                        Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
+                    };
                 let outcome = if strict && branches.len() == 1 {
                     self.submit(
                         pass,
                         Submission {
                             branch: tx_branch,
                             lease,
-                            observations,
-                            lease_deadline,
+                            checks,
                             fence: pass.fence(),
                             decide: Box::new(admitted),
                         },
@@ -177,7 +186,7 @@ impl Home {
                         Ok(lanes) => lanes,
                         Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
                     };
-                    self.publish(pass, lanes, &observations, lease_deadline, admitted)
+                    self.publish(pass, lanes, checks, admitted)
                 };
                 match outcome {
                     CommitOutcome::Committed(mut receipt) => {

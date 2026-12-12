@@ -234,11 +234,25 @@ fn archive_refuses_roll_forward_before_an_incarnation_or_replay() {
         .start_archive(&mut dst, plan(1 << 20), release)
         .unwrap();
     home.store().activate_archive(&base).unwrap();
+    home.close(no_record).unwrap();
     drop(home);
     let before = disk.contents("manifest").unwrap();
     assert!(matches!(start(2), Err(Error::Schema(_))));
     assert_eq!(disk.contents("manifest").unwrap(), before);
-    let (home, _) = start(1).unwrap();
+    let (home, report) = start(1).unwrap();
+    assert!(!report.writer_active);
+    assert_eq!(home.store().media_counters().write_bytes, 0);
+    assert_eq!(home.store().durable_lsn(), base.cut.through);
+    home.act(MAIN, |tx| {
+        tx.put_record(principal(33), vec![Value::UInt(2)])
+    })
+    .unwrap();
+    let tip = home
+        .archive_step(&mut dst, 2)
+        .unwrap()
+        .acknowledged
+        .unwrap();
+    assert_eq!(tip.through(), base.cut.through + 2);
     home.end_archive([4; 32], ArchiveEnd::BreakCoverage)
         .unwrap();
     drop(home);

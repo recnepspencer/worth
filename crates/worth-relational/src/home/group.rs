@@ -7,20 +7,18 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use worth_id::{BranchId, EntityId};
 use worth_store::Store;
-use worth_value::Timestamp;
 
 use super::posture::PostureWakes;
 use super::publish::Decision;
 use super::{CommitOutcome, Home};
-use crate::commit::{DbRoot, Observations};
+use crate::commit::DbRoot;
 use crate::lifecycle::{Fence, GatePass, GatedOp};
 use crate::Error;
 
 pub(super) struct Submission {
     pub branch: BranchId,
     pub lease: Option<EntityId>,
-    pub observations: Observations,
-    pub lease_deadline: Option<Timestamp>,
+    pub checks: super::publish::Requirements,
     pub fence: Fence,
     pub decide: Box<dyn Fn(&DbRoot) -> Result<Decision, Error> + Send>,
 }

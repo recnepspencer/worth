@@ -1,8 +1,8 @@
 //! Under the store lock, open the checkpoint manifest on
 //! cold tree roots, replay only the WAL records after it through the same
 //! apply the writer used, resume the authority clock from the latest
-//! reading the checkpoint or a replayed record carries, then move to a new
-//! incarnation so claims of the previous process are fenced off. Replay
+//! reading the checkpoint or a replayed record carries, and fence old claims.
+//! A clean checkpoint may defer publication until writer admission. Replay
 //! runs no producer and no action: derived outputs are rows.
 
 use std::collections::BTreeMap;
@@ -40,10 +40,13 @@ pub struct OpenReport {
     pub checkpoint_loads: u64,
     /// WAL records replayed after it.
     pub replayed: usize,
-    /// The incarnation this open runs as.
+    /// Durable incarnation at admission. Until writer activation this
+    /// describes the recovered checkpoint, shared by successive readers.
     pub incarnation: u64,
-    /// The store's recovery epoch for this open.
+    /// Latest durably reserved epoch at admission.
     pub epoch: u32,
+    /// Whether admission published a fresh incarnation and reserved its epoch.
+    pub writer_active: bool,
 }
 
 /// Bound the suffix added by repeated lost open replies. Checkpoint
@@ -55,7 +58,6 @@ const MAX_CONSECUTIVE_INCARNATIONS: usize = 128;
 struct Rebuilt {
     root: DbRoot,
     clock: i64,
-    last: u64,
     from_checkpoint: bool,
     checkpoint_loads: u64,
     replayed: usize,
@@ -99,7 +101,6 @@ fn rebuild(
         from_checkpoint,
         archive_after,
     )?;
-    let last = records.last().map_or(0, |record| record.lsn().get());
     let incarnation = root
         .incarnation
         .get()
@@ -108,7 +109,6 @@ fn rebuild(
     Ok(Rebuilt {
         root,
         clock,
-        last,
         from_checkpoint,
         checkpoint_loads,
         replayed: records.len(),
@@ -179,6 +179,12 @@ pub(super) fn replay_prefix(
     })
 }
 
+pub(super) struct Deferred {
+    pub(super) clock: i64,
+    prior: u64,
+    pub(super) epoch: worth_id::RecoveryEpoch,
+}
+
 impl Home {
     pub fn open(
         media: impl Media + 'static,
@@ -230,7 +236,6 @@ impl Home {
         let Rebuilt {
             root,
             clock,
-            last,
             from_checkpoint,
             checkpoint_loads,
             replayed,
@@ -241,6 +246,23 @@ impl Home {
         for (lsn, refs) in charges {
             store.recover_archive_blobs(lsn, refs)?;
         }
+        // The eager OpenOp checks this under the writer. A clean reader
+        // must pass the same check before returning its first root.
+        if !root.reference(MAIN)?.is_live() {
+            return Err(Error::EffectPosture { branch: MAIN });
+        }
+        // Incarnation publication also retires abandoned gestures. Never
+        // expose one. A speculative branch may also need a close-time delete.
+        if !store.epoch_reserved()
+            && root.branches.values().any(|r| {
+                r.gesture.is_some()
+                    || r.gesture_of.is_some()
+                    || r.durability == crate::git::DurabilityPolicy::MemoryOnly
+            })
+        {
+            store.reserve_epoch()?;
+        }
+        let last = store.last_lsn().get();
         let home = Self::assemble(store, schema, config, declarations, root, (last, clock))?;
         if checkpoint_before_open {
             // The checkpoint fence already compares this exact writer tip
@@ -250,27 +272,45 @@ impl Home {
                 Err(error) => return Err(error),
             }
         }
-        let pass = admit::<OpenOp>(&home.shared.admission)?;
-        home.publish_home(&pass, LaneSet::none(), |_| {
-            Ok::<_, Error>(Some((
-                RootDelta::Incarnation {
-                    number: incarnation,
-                    declarations: declarations.binding,
-                    bootstrap,
-                },
-                None,
-            )))
-        })?
-        .into_result()?;
+        let writer_active = home.store().epoch_reserved();
+        if writer_active {
+            home.publish_incarnation(incarnation, bootstrap)?;
+        }
         let report = OpenReport {
             created: !from_checkpoint && replayed == 0,
             from_checkpoint,
             checkpoint_loads,
             replayed,
-            incarnation,
+            incarnation: home.root()?.incarnation.get(),
+            writer_active,
             epoch: home.shared.store.epoch().get(),
         };
         Ok((home, report))
+    }
+
+    fn publish_incarnation(&self, number: u64, bootstrap: Option<Genesis>) -> Result<(), Error> {
+        let pass = admit::<OpenOp>(&self.shared.admission)?;
+        self.publish_home(&pass, LaneSet::none(), |_| {
+            Ok::<_, Error>(Some((
+                RootDelta::Incarnation {
+                    number,
+                    declarations: self.shared.declarations.binding,
+                    bootstrap,
+                },
+                None,
+            )))
+        })?
+        .into_result()
+        .map(drop)
+    }
+
+    /// No flight in a root pinned before activation belongs to this
+    /// process. Judge the root itself, even if a writer has since started.
+    pub(super) fn owns_flights(&self, root: &DbRoot) -> bool {
+        self.shared
+            .deferred
+            .as_ref()
+            .is_none_or(|d| d.prior != root.incarnation.get())
     }
 
     pub(super) fn assemble(
@@ -284,6 +324,15 @@ impl Home {
         let pages = root.pages.clone();
         pages.activate(&store)?;
         let shared = Shared {
+            deferred: if store.epoch_reserved() {
+                None
+            } else {
+                Some(Deferred {
+                    prior: root.incarnation.get(),
+                    clock,
+                    epoch: store.epoch().next().map_err(worth_store::Error::from)?,
+                })
+            },
             declarations,
             schema,
             config,

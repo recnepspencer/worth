@@ -86,6 +86,7 @@ impl Home {
             .config
             .check_release(request.deployment, release)?;
         let lineage = recovery_lineage(self.store().home(), request.deployment);
+        let mut parts = dst.begin(request)?;
         self.pinned_inventory(
             true,
             start.map(|plan| (plan, lineage, release)),
@@ -103,7 +104,6 @@ impl Home {
                     authority_floor: published.authority_floor,
                     main: main.ok_or(Error::UnknownBranch(MAIN))?,
                 };
-                let mut parts = dst.begin(request)?;
                 let top = transplant(
                     store.pages(),
                     published.pin.root(),

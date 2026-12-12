@@ -26,16 +26,24 @@ pub(crate) enum BlobRepair {
     Remove(String),
     Truncate(String, u64),
     Sync(String),
-    SyncNamespace(&'static str),
+    SyncSegments { indexed: bool },
+    SyncLeases,
 }
 
 impl BlobRepair {
+    /// The standalone clean path can omit the directory flush only
+    /// when the tip has an index and no segment or lease needs repair.
+    pub(crate) fn clean(repairs: &[Self]) -> bool {
+        matches!(repairs, [] | [Self::SyncSegments { indexed: true }])
+    }
+
     pub(crate) fn apply(self, media: &dyn Media) -> Result<(), Error> {
         match self {
             Self::Remove(name) => media.remove(&name),
             Self::Truncate(name, end) => media.truncate(&name, end),
             Self::Sync(name) => sync_full(media, &name),
-            Self::SyncNamespace(dir) => media.sync_namespace(dir),
+            Self::SyncSegments { .. } => media.sync_namespace(super::segment::SEGMENTS_DIR),
+            Self::SyncLeases => media.sync_namespace(LEASES_DIR),
         }
     }
 }
@@ -73,7 +81,7 @@ impl BlobStore {
             leases.insert(lease, OpenLease::new(log.record, false, LeaseLog::Current));
         }
         if !leases.is_empty() {
-            repairs.push(BlobRepair::SyncNamespace(LEASES_DIR));
+            repairs.push(BlobRepair::SyncLeases);
         }
         // Import-only restart reuses the source epoch. Do not reuse an
         // outstanding local lease number when no writer epoch was issued.

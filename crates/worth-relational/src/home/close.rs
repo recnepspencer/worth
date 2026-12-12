@@ -85,7 +85,7 @@ impl Home {
             .count();
         let subscriptions = self.shared.live.lock().map_err(|_| Error::Poisoned)?.len();
         // An archived claim is evidence, never a holder of this process.
-        let in_flight = if root.reference(crate::MAIN)?.is_live() {
+        let in_flight = if root.reference(crate::MAIN)?.is_live() && self.owns_flights(root) {
             root.home_rows.current_flights(root.incarnation.get())?
         } else {
             0
@@ -124,7 +124,13 @@ impl Home {
         if self.drained(true)? {
             return Ok(());
         }
-        if self.branch(crate::MAIN)?.is_live() {
+        // A read may have observed a later authority boundary. A clean
+        // close must carry that latch even when there was no publication.
+        let unchanged = self.shared.deferred.as_ref().is_some_and(|opening| {
+            !self.store().epoch_reserved()
+                && self.shared.latest.load(std::sync::atomic::Ordering::SeqCst) == opening.clock
+        });
+        if !unchanged && self.branch(crate::MAIN)?.is_live() {
             self.checkpoint_unlocked()?;
         }
         self.shared.admission.advance(HomeLifecycle::Closed);
@@ -205,14 +211,11 @@ impl Home {
     /// Counts an active upload until commit, abort or drop. A parked log
     /// survives independently of the close census.
     pub fn stage_blob(&self) -> Result<BlobWriter, Error> {
-        // The lease exists before the fence is checked, as a holder is
-        // counted first: a close either counts it or this aborts it.
-        let writer = self.shared.store.blobs().writer()?;
-        if let Err(closed) = admit::<StageBlobOp>(&self.shared.admission) {
-            writer.abort()?;
-            return Err(closed);
-        }
-        Ok(writer)
+        // Bridge admission to the active upload counted by the store.
+        let pass = admit::<StageBlobOp>(&self.shared.admission)?;
+        let _held = self.hold(&pass, Role::PinnedSnapshot)?;
+        self.activate_writer(&pass)?;
+        Ok(self.shared.store.blobs().writer()?)
     }
 }
 

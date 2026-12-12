@@ -34,6 +34,7 @@ mod suite {
     mod branch_policies;
     mod branch_scoped_history;
     mod bulk_index_load;
+    mod clean_reopen;
     mod co_disclosure_fields;
     mod co_disclosure_laws;
     mod co_disclosure_placement;
@@ -102,6 +103,7 @@ mod suite {
     mod readiness_twins;
     mod recovery_scaling;
     mod refusal_specs;
+    mod refused_reopen;
     mod relation_target_abilities;
     mod reopen_recovery;
     mod replay_fencing;

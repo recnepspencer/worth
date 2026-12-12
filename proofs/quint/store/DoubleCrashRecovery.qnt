@@ -2,7 +2,7 @@
 // Safe: never reissue a stamp, roll back a published prefix, issue outside
 // reservation, or answer beyond synced and manifest-covered ends. Permanent
 // damage below coverage must refuse without changing the evidence.
-// crates/worth-store/src/recovery/mod.rs::reserve syncs the retained WAL
+// crates/worth-store/src/manifest.rs::reserve syncs the retained WAL
 // and its namespace (modeled as one stable prefix) before publishing
 // (RecordsAnUnsyncedCut), reserves durably before repair (ReservesInMemory,
 // ReusesTheEpoch), completes repair before serving (SkipsTailRepair).
@@ -14,6 +14,8 @@
 // Atomic replacement and prefix-preserving
 // crashes are media assumptions. Damage is a separate offline loss of
 // readability within protected WAL, with the original log as ghost evidence.
+// Only clean admitted checkpoints can enter reading. Store::reserve_epoch
+// guards the first append and blob lease (IssuesBeforeReservation).
 // Witnesses cover interrupted recovery, repeated crashes and damage refusal.
 // DoubleCrashRecoveryTrace replays tests/suite/formal_vectors.rs. Abstracts
 // from byte checksums, concurrency, tiers, pages and retirement (see
@@ -96,6 +98,14 @@ module DoubleCrashRecovery {
       recoveryCrashes: st.recoveryCrashes + (if (interrupted) 1 else 0) }
   }
 
+  pure def clean(st: State): bool = and {
+    st.phase == "down", st.checkpoint > 0, st.checkpoint == length(st.log),
+    st.synced == st.checkpoint, not(st.torn), st.damage < 0,
+  }
+  pure def deferred(st: State): State = {
+    ...st, phase: "reading", epoch: st.manifest, seen: st.log
+  }
+
   pure def settled(st: State): State = { ...st, phase: "settled", synced: length(st.log) }
 
   pure def reserved(st: State): State = {
@@ -132,7 +142,9 @@ module DoubleCrashRecovery {
             s' = { ...crashed(s, k), torn: true } },
       all { s.phase == "down", readable(s) < s.covered, s' = refused(s) },
       all { s.synced <= k, s.damage < 0 or k == length(s.log), s' = crashed(s, k) },
-      all { s.phase == "down", readable(s) >= s.covered, s' = settled(s) },
+      all { clean(s), s' = deferred(s) },
+      all { s.phase == "reading", DEFECT == "early", s' = appended({ ...s, epoch: s.manifest + 1 }) },
+      all { s.phase == "down" or s.phase == "reading", readable(s) >= s.covered, s' = settled(s) },
       all { s.phase == reserveFrom, readable(s) >= s.covered, s' = reserved(s) },
       all { s.phase == "reserved", s' = served(s) },
     }
@@ -155,7 +167,10 @@ module DoubleCrashRecovery {
   val EvidenceKept = s.damage < 0 or (length(s.log) == s.evidence and
     (s.phase == "down" or s.phase == "refused"))
   val RepairedBeforeServing = s.phase != "serving" or not(s.torn)
-  val Safe = RepairedBeforeServing and ReceiptsCovered and EvidenceKept and s.cut <= s.covered and ReceiptsDurable and StampsNeverReissued and ReplayedPrefixKept and FramesWithinReservation
+  val ReadersStable = s.phase != "reading" or
+    (s.epoch == s.manifest and length(s.log) == s.checkpoint and not(s.torn))
+  val witnessDeferred = s.phase == "reading" and s.checkpoint > 0
+  val Safe = ReadersStable and RepairedBeforeServing and ReceiptsCovered and EvidenceKept and s.cut <= s.covered and ReceiptsDurable and StampsNeverReissued and ReplayedPrefixKept and FramesWithinReservation
 
   val witnessDamageRefusal = s.phase == "refused" and s.receipts.exists(r => r.lsn > readable(s) and r.lsn <= s.cohort)
   val witnessRepeatedRecovery = s.phase == "serving" and s.receipts.exists(r => r.epoch == s.epoch)

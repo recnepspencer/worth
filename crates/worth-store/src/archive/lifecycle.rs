@@ -38,6 +38,16 @@ impl BackupReceipt {
 }
 
 impl Store {
+    /// Check an archive plan before publishing an incarnation for its cut.
+    pub fn check_archive_start(&self, plan: ArchivePlan) -> Result<(), Error> {
+        self.start_generation(
+            plan.archive_id,
+            plan.max_frames_per_range,
+            plan.hold_bytes_cap,
+        )
+        .map(drop)
+    }
+
     pub fn prepare_archive(
         &self,
         plan: ArchivePlan,
@@ -65,6 +75,16 @@ impl Store {
             .lock()?
             .archive
             .map(|a| a.status(self.wal.held().unwrap_or_default())))
+    }
+
+    /// Price a pending cut without assigning LSNs or requiring blob pins.
+    /// The WAL rechecks the hold under its assignment lock.
+    pub fn check_archive_batch(
+        &self,
+        records: &[&[u8]],
+        charges: &[BlobCharges],
+    ) -> Result<(), Error> {
+        self.wal.check_hold(records, charges)
     }
 
     pub fn archive_holding(&self) -> bool {

@@ -10,10 +10,15 @@ use crate::blob::{BlobId, BlobWriter, ChunkId, LeaseId};
 use crate::media::Health;
 use crate::{Error, Media};
 
+// A standalone writer supplies the same reservation as the WAL. The
+// callback takes the handle's own fused media, keeping its lock alive.
+pub(crate) type Reservation = Arc<dyn Fn(&dyn Media) -> Result<(), Error> + Send + Sync>;
+
 /// Content-addressed blob storage sharing the store's media.
 #[derive(Clone)]
 pub struct BlobStore {
     pub(crate) inner: Arc<BlobsInner>,
+    pub(crate) reservation: Option<Reservation>,
 }
 
 /// How uploads batch and segments roll.
@@ -163,6 +168,7 @@ impl BlobStore {
         state: BlobsState,
     ) -> Self {
         Self {
+            reservation: None,
             inner: Arc::new(BlobsInner {
                 media,
                 epoch,
@@ -173,9 +179,17 @@ impl BlobStore {
         }
     }
 
-    /// Starts a resumable upload under a fresh staging lease. Nothing
-    /// reaches the media until the first batch flushes.
+    pub(super) fn reserve(&self) -> Result<(), Error> {
+        if let Some(reservation) = &self.reservation {
+            reservation(self.inner.media.as_ref())?;
+        }
+        Ok(())
+    }
+
+    /// Reserve before handing out even an unflushed lease. A resumed
+    /// writer always had a lease repair, hence an eager reservation.
     pub fn writer(&self) -> Result<BlobWriter, Error> {
+        self.reserve()?;
         let mut state = self.inner.state()?;
         let lease = state.issue_lease(self.inner.epoch)?;
         state.writers += 1;

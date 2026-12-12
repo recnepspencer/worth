@@ -31,8 +31,9 @@ Assumptions:
      rounds (crates/worth-store/src/wal/group_commit.rs), the receipt type
      (crates/worth-store/src/durability.rs).
   A2 Recovery syncs the prefix, reserves the epoch and cut durably, then
-     repairs the tail: `recover`, `repair_tail`
-     (crates/worth-store/src/recovery/mod.rs).
+     repairs the tail (`manifest.rs::reserve`, `recovery/mod.rs::repair_tail`
+     under crates/worth-store/src). A stable checkpoint permits reads
+     before this sequence. Reading alone cannot append or mint.
   A3 Environment: a crash keeps at least the synced prefix.
   Reachability: `trace_is_reachable` proves the conformance run is a run of
   the relation the theorems quantify over.
@@ -54,6 +55,7 @@ structure Stamp where
 
 inductive Phase where
   | down
+  | reading
   | reserved
   | serving (epoch : Nat)
   deriving DecidableEq
@@ -92,9 +94,13 @@ inductive Step : State → State → Prop where
       Step s { s with phase := .down, log := s.log.take k }
   /-- Recovery syncs the prefix it found. -/
   | settle {s : State} (down : s.phase = .down) : Step s { s with synced := s.log.length }
+  /-- An admitted checkpoint may serve reads without issuing. The model
+      abstracts away pages and repairs, retaining the stable-prefix condition. -/
+  | deferRead {s : State} (down : s.phase = .down) (stable : s.synced = s.log.length) :
+      Step s { s with phase := .reading }
   /-- Recovery reserves the next epoch and records the cut, durably, before
   it touches the tail. -/
-  | reserve {s : State} (down : s.phase = .down) (settled : s.synced = s.log.length) :
+  | reserve {s : State} (ready : s.phase = .down ∨ s.phase = .reading) (settled : s.synced = s.log.length) :
       Step s { s with manifest := s.manifest + 1, cut := s.log.length, phase := .reserved }
   /-- The torn tail is truncated and commits are served in the reserved epoch. -/
   | serve {s : State} (reserved : s.phase = .reserved) :
@@ -111,7 +117,7 @@ def DurableReceipts (s : State) : Prop :=
 def FreshEpochs (s : State) : Prop :=
   (∀ x ∈ s.issued, x.epoch ≤ s.manifest) ∧
     match s.phase with
-    | .down => True
+    | .down | .reading => True
     | .reserved => ∀ x ∈ s.issued, x.epoch < s.manifest
     | .serving e => e = s.manifest ∧ ∀ x ∈ s.issued, x.epoch = e → x.lsn ≤ s.log.length
 
@@ -180,7 +186,8 @@ theorem inv_step {s t : State} (inv : Inv s) (step : Step s t) : Inv t := by
     intro r mem
     obtain ⟨i, h, _, eq⟩ := hr r mem
     exact ⟨i, h, h, eq⟩
-  | reserve down settled =>
+  | deferRead _ _ => exact ⟨hs, hc, hr, ⟨hle, trivial⟩, hu⟩
+  | reserve ready settled =>
     refine ⟨hs, by simp; omega, hr, ⟨fun x mem => Nat.le_succ_of_le (hle x mem), ?_⟩, hu⟩
     simp only
     exact fun x mem => Nat.lt_succ_of_le (hle x mem)
@@ -301,5 +308,42 @@ theorem trace_vector_conforms : (run opened traceOps).2 = traceVector.toList := 
 
 theorem trace_is_reachable : Reachable (run opened traceOps).1 :=
   run_is_reachable opened_is_reachable rfl traceOps
+
+/-- Two clean readers, a lost memory append, then a strict write at the
+same LSN. Only activation may advance the durable manifest. -/
+def readAgain (s : State) : State :=
+  { s with phase := .reading, log := s.log.take s.synced }
+
+def activate (s : State) : State :=
+  { s with phase := .serving (s.manifest + 1), manifest := s.manifest + 1, cut := s.log.length }
+
+theorem readAgain_reachable {s : State} (reach : Reachable s) : Reachable (readAgain s) := by
+  have le := (reachable_inv reach).synced_le
+  have lost := Reachable.step reach (Step.crash (k := s.synced) (by omega) le)
+  exact Reachable.step lost (Step.deferRead rfl (by simp [Nat.min_eq_left le]))
+
+theorem activate_reachable {s : State} (reach : Reachable s) :
+    Reachable (activate (readAgain s)) := by
+  have le := (reachable_inv reach).synced_le
+  have reserved := Reachable.step (readAgain_reachable reach)
+    (Step.reserve (Or.inr rfl) (by simp [readAgain, Nat.min_eq_left le]))
+  exact Reachable.step reserved (Step.serve rfl)
+
+def checkpoint := strict opened
+def reader := readAgain checkpoint
+def lostAppend := append (activate (readAgain reader))
+def rewritten := strict (activate (readAgain lostAppend))
+
+theorem deferred_reachable : Reachable rewritten := by
+  have base : Reachable checkpoint := (exec_is_reachable opened_is_reachable rfl 1).1
+  have first := activate_reachable (readAgain_reachable base)
+  have lost : Reachable lostAppend := Reachable.step first (Step.append rfl)
+  exact (exec_is_reachable (activate_reachable lost) rfl 1).1
+
+def deferredVector : Array Nat := #[1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 3, 2]
+
+theorem deferred_conforms :
+    [checkpoint, reader, readAgain reader, lostAppend, readAgain lostAppend, rewritten].flatMap
+      (fun s => [s.manifest, s.log.length]) = deferredVector.toList := by decide
 
 end SealedWalReceipt

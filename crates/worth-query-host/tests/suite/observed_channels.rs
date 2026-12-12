@@ -3,6 +3,7 @@
 mod authority;
 mod branches;
 mod publication;
+mod reopen;
 
 use std::sync::Arc;
 use std::time::Duration;

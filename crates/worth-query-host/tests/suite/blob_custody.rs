@@ -348,3 +348,29 @@ fn expiry_reports_remaining_work_until_the_last_batch_retires() {
     assert!(!last.more_remaining);
     assert_eq!(last.objects_removed, 1);
 }
+
+#[test]
+fn a_checkpointed_attachment_can_be_read_without_activating_the_writer() {
+    let disk = RamDisk::new();
+    let home = Home::<Cad>::open(RamMedia::new(&disk), config()).unwrap().0;
+    let who = principal(&home, "editor", EDITOR);
+    let editor = home.session(who).unwrap();
+    let vault = vault_with(&editor, upload(&editor, b"drawing"));
+    drop(editor);
+    home.close().unwrap();
+    drop(home);
+    disk.crash();
+    let (home, r) = Home::<Cad>::open(RamMedia::new(&disk), config()).unwrap();
+    let editor = home.session(who).unwrap();
+    assert_eq!(read_all(&editor, vault), b"drawing");
+    drop(editor);
+    home.close().unwrap();
+    let m = home.media_counters();
+    assert_eq!(
+        (m.writes, m.syncs(), m.atomic_replaces),
+        (0, 0, 0),
+        "active={} replayed={}",
+        r.writer_active,
+        r.replayed
+    );
+}

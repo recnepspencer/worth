@@ -1,6 +1,6 @@
 // Replays what the real store reported through the recovery model.
 //
-// `recovery.itf.json` is the trace the worth-store suite records from
+// `recovery.itf.json` and `deferred.itf.json` are the traces the worth-store suite records from
 // `worth_store::Store` on a crashing `RamDisk` (tests/suite/formal_vectors.rs
 // fails if the store's behaviour no longer produces it). Each state is one
 // public operation and what it returned: a commit's stamp and the number of
@@ -16,7 +16,7 @@
 // "strict" commit is an append, a full sync, manifest publication and a receipt (a
 // `Durability::StrictFullSync` commit); a "memory" commit is an append only.
 // Modeled Rust paths: crates/worth-store/src/store.rs (Store::open,
-// Store::commit, Store::make_durable), recovery/mod.rs (reserve), scan.rs,
+// Store::commit, Store::make_durable), manifest.rs (reserve), scan.rs,
 // wal/group_commit.rs, checkpoint.rs. The trace ends by damaging the
 // penultimate fixed-size frame. Only memory records can be unwritten.
 // Unmodeled Rust paths: crashes in the middle of recovery (covered by the
@@ -32,6 +32,9 @@ module DoubleCrashRecoveryTrace {
   // A power loss and the whole recovery sequence.
   pure def reopened(st: State): State = served(reserved(settled(crashed(st, st.synced))))
 
+  pure def writer(st: State): State =
+    if (st.phase == "reading") served(reserved(settled(st))) else st
+
   pure def strict(st: State): State = {
     val written = synced(appended(st))
     minted(published(written), length(written.log) - 1)
@@ -40,8 +43,12 @@ module DoubleCrashRecoveryTrace {
   action start = s' = reopened(initial)
 
   action replay(o: Observation): bool =
-    if (o.op == "memory") s' = appended(s)
-    else if (o.op == "strict" or o.op == "upgrade") s' = strict(s)
+    if (o.op == "read") all {
+      clean(crashed(s, s.synced)), s' = deferred(crashed(s, s.synced))
+    }
+    else if (o.op == "seal") s' = checkpointed(s, length(s.log))
+    else if (o.op == "memory") s' = appended(writer(s))
+    else if (o.op == "strict" or o.op == "upgrade") s' = strict(writer(s))
     else if (o.op == "checkpoint") s' = checkpointed(s, 0)
     else if (o.op == "damage") all {
       length(s.log) >= 2, length(s.log) - 2 < s.covered,
@@ -57,7 +64,7 @@ module DoubleCrashRecoveryTrace {
     (if (s.damage < 0) s.synced else readable(s)) == o.readable,
     (s.phase == "refused") == o.refused,
     s.receipts.size() == o.receipts,
-    if (o.op == "reopen") length(s.log) == o.lsn
+    if (o.op == "reopen" or o.op == "read") length(s.log) == o.lsn
     else s.log[length(s.log) - 1] == { epoch: o.epoch, lsn: o.lsn },
     Safe,
   }

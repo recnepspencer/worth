@@ -101,12 +101,14 @@ fn archive_reopen_bounds_an_acknowledged_incarnation_run() {
         .start_archive(&mut dst, plan(1 << 20), [3; 32])
         .unwrap();
     home.store().activate_archive(&base).unwrap();
+    // An unarchived user record requires recovery on every restart.
+    assert!(write(&home, 1).is_committed());
     for i in 1..=129 {
         home = reopen(home, &disk, i);
     }
     // A lagging archive still fences the automatic checkpoint at open.
     let last = home.store().last_lsn().get();
-    assert_eq!(last, base.cut.through + 129);
+    assert_eq!(last, base.cut.through + 130);
     drain(&home, &mut dst);
     home = reopen(home, &disk, 130);
     assert_eq!(home.store().last_lsn().get(), last + 1);
@@ -143,4 +145,69 @@ fn archive_close_can_discard_a_speculative_branch_above_the_cap() {
     assert!(home.store().archive_status().unwrap().unwrap().held_bytes > before);
     drain(&home, &mut dst);
     home.close(no_record).unwrap();
+}
+
+#[test]
+fn a_refused_archive_start_or_full_hold_cannot_activate_a_clean_writer() {
+    let disk = RamDisk::new();
+    open(&disk, schema(), &clock()).close(no_record).unwrap();
+    let mut dst = archive(&RamDisk::new());
+    let home = open(&disk, schema(), &clock());
+    for invalid in [
+        plan(1),
+        ArchivePlan {
+            max_frames_per_range: 0,
+            ..plan(8192)
+        },
+    ] {
+        assert!(home.start_archive(&mut dst, invalid, [3; 32]).is_err());
+        assert!(!home.store().epoch_reserved());
+    }
+    // Enough capacity for a frame header, too little for this first batch.
+    let base = home.start_archive(&mut dst, plan(4300), [3; 32]).unwrap();
+    home.store().activate_archive(&base).unwrap();
+    home.close(no_record).unwrap();
+    drop(home);
+    let home = open(&disk, schema(), &clock());
+    assert!(!home.store().epoch_reserved());
+    assert!(matches!(
+        write(&home, 1),
+        CommitOutcome::ProvenNoEffect(Error::Store(Storage::ArchivePressure))
+    ));
+    assert!(!home.store().epoch_reserved());
+    let m = home.store().media_counters();
+    assert_eq!((m.writes, m.syncs(), m.atomic_replaces), (0, 0, 0));
+}
+
+#[test]
+fn an_archive_must_fit_both_activation_and_upload_custody_before_issuing_a_lease() {
+    for cap in [4300, 8192] {
+        let disk = RamDisk::new();
+        let home = open(&disk, schema(), &clock());
+        let mut dst = archive(&RamDisk::new());
+        let base = home.start_archive(&mut dst, plan(cap), [3; 32]).unwrap();
+        home.store().activate_archive(&base).unwrap();
+        home.close(no_record).unwrap();
+        drop(home);
+        let home = open(&disk, schema(), &clock());
+        let before = home.store().last_lsn();
+        let upload = home.begin_upload(principal(8));
+        if cap == 4300 {
+            assert!(matches!(
+                upload,
+                Err(Error::Store(Storage::ArchivePressure))
+            ));
+            assert_eq!(home.store().last_lsn(), before);
+            assert!(!home.store().epoch_reserved());
+            assert_eq!(home.store().blobs().open_leases(), 0);
+            home.close(no_record).unwrap();
+            let m = home.store().media_counters();
+            assert_eq!((m.writes, m.syncs(), m.atomic_replaces), (0, 0, 0));
+        } else {
+            let mut upload = upload.unwrap();
+            assert_eq!(home.store().durable_lsn(), before.get() + 2);
+            upload.push(b"data").unwrap();
+            upload.commit().unwrap();
+        }
+    }
 }

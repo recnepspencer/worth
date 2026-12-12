@@ -108,10 +108,49 @@ latest receipt floor. Only the checkpoint cut permits retirement.
 
 Recovery verifies a gap-free sequence from the checkpoint through the
 greatest of checkpoint, recovery cut and durable end before changing bytes.
-It syncs the accepted prefix and retained WAL directory entries, then
-publishes its cut and floor together with
-a new epoch before repairing any torn suffix. A crash can interrupt this
-sequence again. Loss of protected bytes is corruption and prevents open.
+For standalone Homes, the exclusive lock and the checkpoint, declaration
+and release checks run on every open. A single empty WAL segment at an
+admitted checkpoint with no outstanding repairs allows reads immediately.
+OpenReport then gives the durable epoch and incarnation already on disk
+with `writer_active` false. These values describe the image and may repeat
+across processes. Reporter connections belong to one in-memory Core and
+one enrollment allocation.
+
+The writer decides the first action against a private root with the next
+incarnation. Refusals and empty actions discard that prefix without I/O.
+Sealing names producer blobs by digest and retains their bytes in memory.
+When the checkpoint advanced past the recovery cut, its seal already synced the
+sole empty WAL successor and its name. Repair must first record a cut at
+least as high as that checkpoint, so a recreated tip never borrows the
+old seal. Without this evidence the writer syncs the WAL and its directory.
+It then reserves the epoch and cut by atomic replacement. The root directory
+flush also covers top-level directories already listed during recovery.
+Producer commits release their branch lanes and the writer before staging
+and pinning blobs. They rejoin normal publication with fresh lanes and
+recheck branch heads, Home rows and deadlines before publication. If a fence moved, dropping
+the pins leaves unreferenced bytes eligible for normal reclamation.
+The incarnation precedes the action in the WAL. Both share a full sync
+under the writer lock before publication or dispatch. Recovery can see
+the incarnation alone if the following frame tore. The WAL and blob lease
+allocator share the reservation, including through a cloned blob handle.
+Backups and raw staging leases publish the incarnation on their own. A first
+upload prices and publishes the incarnation with its custody record under
+the same writer lock. Pre-activation flights count as abandoned
+for scheduling and the close census, even through an older pinned root.
+An unchanged close can skip its checkpoint unless a read advanced the
+authority clock. In that case close checkpoints the higher floor.
+
+Creation, suffix replay, abandoned gestures, speculative branches and
+outstanding repairs keep eager recovery. A surviving staging lease needs
+repair on every open, so its expiry still counts each reservation.
+A fully indexed blob tip proves that rollover or a previous recovery
+already synced its directory before indexing. A process that exits
+between renaming the header and syncing its name leaves an unindexed
+tip. Recovery syncs that file and directory before admitting appends.
+Recovery of a dirty image syncs the accepted prefix and retained WAL
+directory entries, then publishes its cut and floor together with a new
+epoch before repairing any torn suffix. A crash can interrupt this sequence
+again. Loss of protected bytes is corruption and prevents open.
 The guarantee assumes surviving media that honor sync and atomic replace.
 It does not authenticate history or certify unread lazy pages.
 

@@ -39,8 +39,8 @@ impl Committed {
         branch: BranchId,
         attempts: u8,
     ) -> Self {
-        // The issuing Store reserves one immutable epoch for its entire
-        // open. Pair it with this receipt's LSN once, before returning.
+        // The issuing Store reserves one immutable epoch before its first
+        // publication. Pair it with this receipt's LSN once, before returning.
         let stamp = if receipt.changed() {
             Stamp::new(epoch, CommitSeq::new(receipt.lsn()))
         } else {

@@ -265,9 +265,9 @@ impl Home {
 
             self.publish_home(&admitted.pass, LaneSet::none(), |root| {
                 let now = self.effect_time()?;
-                let page = due::lanes(root)?;
+                let page = self.effect_lanes(root)?;
                 for (index, &(dest, lane)) in page.lanes.iter().enumerate() {
-                    let Some((_, id)) = due::first(root, dest, lane, now)? else {
+                    let Some((_, id)) = self.first_due(root, dest, lane, now)? else {
                         continue;
                     };
                     candidate = true;

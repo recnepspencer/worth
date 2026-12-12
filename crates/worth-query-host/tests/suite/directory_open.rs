@@ -119,7 +119,7 @@ fn ordinary_and_explicit_opens_share_the_lock_and_checkpoint() {
         refused(path, CreateOnly, HOME, "STORE_DIRECTORY_OCCUPIED");
         let (home, report) = open(path, ExistingOnly, HOME).unwrap();
         assert!(!report.created && report.from_checkpoint);
-        assert_eq!(report.epoch, 2);
+        assert_eq!((report.epoch, report.writer_active), (1, false));
         assert_eq!(
             home.governance().find_principal(b"owner").unwrap().1,
             PrincipalStatus::Active
