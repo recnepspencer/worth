@@ -3,7 +3,7 @@
 mod archive;
 mod backup;
 mod interrupted_recovery;
-
+mod replica;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use worth_authz::{Ability, DisclosedOptional, FieldPolicy};

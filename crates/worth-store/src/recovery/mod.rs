@@ -9,7 +9,7 @@
 //! no `(epoch, LSN)` stamp is ever issued for two different records.
 
 mod reader;
-mod scan;
+pub(crate) mod scan;
 pub(crate) use scan::scan as scan_log;
 
 pub use reader::RecoveryReader;
@@ -131,6 +131,9 @@ fn admitted_manifest(
         return Err(Error::InvalidConfig {
             reason: "a cluster voter requires a voter open",
         });
+    }
+    if previous.replica.is_some() {
+        return Err(Error::ReplicaRole);
     }
     if previous.home != home {
         return Err(Error::ForeignHome {
@@ -313,7 +316,7 @@ pub(crate) fn repair_tail(
 
 /// Decode the published index before reserving the epoch. A broken
 /// index must not advance the manifest or discard other indexes.
-fn load_pages(media: &dyn Media, manifest: &Manifest) -> Result<PageTable, Error> {
+pub(crate) fn load_pages(media: &dyn Media, manifest: &Manifest) -> Result<PageTable, Error> {
     if manifest.page_index == 0 {
         return Ok(PageTable::default());
     }

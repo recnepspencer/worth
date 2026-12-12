@@ -12,7 +12,7 @@ pub use snapshot::ClusterSnapshot;
 
 use crate::manifest::{Manifest, VoterState, MANIFEST_NAME};
 use crate::media::{read_all, Health};
-use crate::store::Opened;
+use crate::store::{OpenEpoch, Opening};
 use crate::wal::WalLog;
 use crate::{BlobId, BlobStore, ClusterConfig, Error, LogCoord, Media, MemberKey, StoreConfig};
 use crate::{Store, StoreSource};
@@ -88,43 +88,44 @@ impl ClusterStore {
         if config.home != member.genesis.home {
             return Err(refused("cluster home mismatch"));
         }
-        let Opened {
+        let Opening {
             media,
-            health,
-            manifest,
+            pending: mut manifest,
             blobs,
-            wal,
-            value: coords,
+            repairs,
+            open_wal,
             ..
-        } = Store::recovered(
-            StoreSource::Shared(raw),
-            &config,
-            |media, _| {
-                let mut manifest = if create {
-                    if !media.list("")?.is_empty() {
-                        return Err(Error::DirectoryOccupied);
-                    }
-                    let mut m = Manifest::fresh(config.home);
-                    m.voter = Some(Box::new(VoterState::new(member)));
-                    m.epoch = member.genesis.epoch_floor;
-                    media.atomic_replace(MANIFEST_NAME, &m.encode()?)?;
-                    m
-                } else {
-                    Manifest::decode(&read_all(media, MANIFEST_NAME)?)?
-                };
-                if manifest.voter.as_ref().map(|v| v.config) != Some(member) {
-                    return Err(refused("voter identity or configuration mismatch"));
+        } = Store::recovered(StoreSource::Shared(raw), &config, |media, _| {
+            let mut manifest = if create {
+                if !media.list("")?.is_empty() {
+                    return Err(Error::DirectoryOccupied);
                 }
-                let local = manifest.voter.as_deref_mut().ok_or(Error::ForeignCommit)?;
-                local.lease_epoch = local.lease_epoch.checked_add(1).ok_or(Error::Exhausted)?;
-                Ok((local.lease_epoch, Default::default(), manifest))
-            },
-            |mut manifest, media, _, blobs| {
-                let (tip, coords) = log::recover(media, &mut manifest, blobs)?;
-                media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
-                Ok((manifest, tip, coords))
-            },
-        )?;
+                let mut m = Manifest::fresh(config.home);
+                m.voter = Some(Box::new(VoterState::new(member)));
+                m.epoch = member.genesis.epoch_floor;
+                media.atomic_replace(MANIFEST_NAME, &m.encode()?)?;
+                m
+            } else {
+                Manifest::decode(&read_all(media, MANIFEST_NAME)?)?
+            };
+            if manifest.voter.as_ref().map(|v| v.config) != Some(member) {
+                return Err(refused("voter identity or configuration mismatch"));
+            }
+            let local = manifest.voter.as_deref_mut().ok_or(Error::ForeignCommit)?;
+            local.lease_epoch = local.lease_epoch.checked_add(1).ok_or(Error::Exhausted)?;
+            let epochs = OpenEpoch::Voter {
+                term: manifest.epoch,
+                lease: local.lease_epoch,
+            };
+            Ok((manifest, Default::default(), epochs))
+        })?;
+        let health = media.health();
+        let (tip, coords) = log::recover(media.as_ref(), &mut manifest, &blobs)?;
+        media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
+        for repair in repairs {
+            repair.apply(media.as_ref())?;
+        }
+        let wal = open_wal(tip);
         let durable = *manifest.voter.ok_or(Error::ForeignCommit)?;
         let store = Self {
             media,

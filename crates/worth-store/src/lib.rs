@@ -51,6 +51,9 @@ mod manifest;
 mod media;
 mod pages;
 mod recovery;
+mod replica;
+pub use enrollment::replica::{ReplicaBinding, ReplicaPoint};
+pub use replica::{ReplicaStore, ReplicaTransfer, ReseedReason};
 mod store;
 mod wal;
 

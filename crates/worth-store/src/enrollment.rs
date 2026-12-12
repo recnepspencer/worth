@@ -1,3 +1,4 @@
+pub(crate) mod replica;
 use crate::little_endian::{LeReader, LeWriter};
 use crate::{BackupId, Error};
 

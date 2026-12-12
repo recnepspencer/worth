@@ -143,6 +143,21 @@ impl Core {
         Ok(Fenced { posture, view })
     }
 
+    /// A follower response is still private. Re-open with this reader's
+    /// current authority before the source lets a typed row escape.
+    pub(crate) fn releases(&self, admitted: &Fenced, actor: Reader, expiry: i64) -> bool {
+        let branch = admitted.view.branch();
+        self.admit(crate::FrontDoorOp::Read).is_ok()
+            && matches!(
+                self.rel.principal_status(actor.principal()),
+                Ok(crate::PrincipalStatus::Active)
+            )
+            && self
+                .open_view(branch, actor, None)
+                .is_ok_and(|now| now.mark() == admitted.mark())
+            && self.now().is_ok_and(|now| now.unix_micros() < expiry)
+    }
+
     /// Refuses unless `actor` holds `ability` on `branch` itself, through
     /// a grant on the branch rather than on one of its rows; decided on
     /// one root, and a branch that does not exist refuses alike.

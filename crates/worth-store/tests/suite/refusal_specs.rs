@@ -69,6 +69,7 @@ every_variant! {
     Error::ArchiveDiverged=>Error::ArchiveDiverged,
     Error::ArchiveLimit{..}=>Error::ArchiveLimit{required:7},
     Error::OutsideCoverage=>Error::OutsideCoverage,
+    Error::ReplicaRole => Error::ReplicaRole,
     Error::Exhausted => Error::Exhausted,
 }
 

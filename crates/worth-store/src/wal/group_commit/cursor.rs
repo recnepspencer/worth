@@ -85,6 +85,21 @@ impl WalLog {
             .ok_or(Error::Exhausted)
     }
 
+    /// Only the replica receiver owns this log. Preserve the source frame
+    /// verbatim, including its epoch. The ordinary cohort owns sync and rolls.
+    pub(crate) fn import(&self, lsn: u64, bytes: &[u8]) -> Result<(), Error> {
+        {
+            let mut state = self.lock();
+            self.health.check()?;
+            if state.next_lsn != lsn {
+                return Err(Error::ArchiveDiverged);
+            }
+            state.next_lsn = lsn.checked_add(1).ok_or(Error::Exhausted)?;
+            state.tail.push(lsn, |out| out.extend_from_slice(bytes));
+        }
+        self.drive(lsn, super::Need::Durable)
+    }
+
     pub(crate) fn loan(&self, after: u64, through: u64) -> Result<WalLoan<'_>, Error> {
         let mut s = self.lock();
         self.health.check()?;

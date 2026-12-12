@@ -18,6 +18,7 @@ mod log;
 mod merges;
 mod observed;
 mod records;
+mod replica;
 mod review;
 mod secrets;
 mod shared;

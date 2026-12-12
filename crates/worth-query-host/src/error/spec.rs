@@ -29,6 +29,7 @@ impl Error {
             Self::ArchiveBehind => worth_store::Error::ArchiveBehind.spec(),
             Self::ArchivePressure => worth_store::Error::ArchivePressure.spec(),
             Self::ArchiveDiverged => worth_store::Error::ArchiveDiverged.spec(),
+            Self::ReplicaRole => worth_store::Error::ReplicaRole.spec(),
             Self::ArchiveState => worth_store::Error::ArchiveState.spec(),
             Self::ArchiveLimit { required } => worth_store::Error::ArchiveLimit { required: *required }.spec(),
             Self::OutsideCoverage => worth_store::Error::OutsideCoverage.spec(),

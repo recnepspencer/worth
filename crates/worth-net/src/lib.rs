@@ -29,6 +29,7 @@ mod error;
 mod lease;
 mod projection;
 mod queue;
+mod replica;
 mod server;
 mod tls;
 mod wire;
