@@ -1,0 +1,36 @@
+"""Live ownership guard plants, each run in the self-test's scratch tree."""
+
+SRC = "crates/worth-query-host/src/"
+HOME = "crates/worth-relational/src/home/"
+ISSUE = "structural ownership: new dependency"
+
+
+def plant(name, code):
+    return name, None, {SRC + "ownership_probe.rs": code}, None, ISSUE
+
+
+OWNERSHIP_CASES = [
+    plant("new relational subscription",
+          "fn open(core: &Core) { core.rel.subscribe(branch, reader)?; }"),
+    ("duplicate cursor subscription", SRC + "live/cursor.rs",
+     "let subscription = Arc::new(core.rel.subscribe(branch, reader)?);",
+     "core.rel.subscribe(branch, reader)?; let subscription = Arc::new(core.rel.subscribe(branch, reader)?);", ISSUE),
+    ("sibling group publisher", None, {HOME + "ownership_probe.rs":
+     "impl Home { fn extra(&self) { self.publish_group(pass, &lanes, group, wakes); } }"}, None, ISSUE),
+    ("imported landing", None, {SRC + "write/ownership_probe.rs":
+     "use super::act::landed;\nfn reply() { landed(core, (branch, actor), receipt, attempts)?; }"}, None, ISSUE),
+    ("application report", None, {"packages/bank-program/src/ownership_probe.rs":
+     "fn submit(session: &Session<P>) { session.report(1, sample)?; }"}, None, ISSUE),
+    plant("schedule wake", "fn alarm(home: &Home) { home.next_wake(branch)?; }"),
+    plant("new caller", "fn extend(h: &Home) { h.drive_effects(); }"),
+    plant("memo flight caller", "fn join(store: &MemoStore, k: Key) { MemoStore::acquire(store, k); }"),
+    plant("new daemon caller", "fn service(d: &mut Daemon) { d.pump(); }"),
+    plant("bypass installed publication", "fn reply(r: Receipt) { CommitOutcome::Committed(r); }"),
+    ("stale inventory entry", "tools/v2_guard_ownership.txt", "crates/", "gone/", "remove stale ownership"),
+]
+
+OWNERSHIP_CONTROLS = [
+    plant("graph subscription", "fn observe(graph: &mut Graph) { graph.subscribe(node)?; }"),
+    plant("generic graph wake", "fn arm(g: &Graph, w: &Waker) { w.arm(g.next_wake()); }"),
+    plant("comments and labels", 'fn label() { /* drive_effects */ let _ = "EffectState"; }'),
+]

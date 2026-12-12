@@ -282,3 +282,44 @@ Undo cannot restore the deleted records.
 | Live fan-out | `worth-http/src/live.rs::Streams` | Share a typed projection per audience, posture, mount and canonical input. Preserve sparse row and bucket changes. |
 | WorthBin and cursors | `worth-http/src/wire.rs::WorthBin`, `cursor` | Version and bound frames. Bind ETag, resume and deduplication to the same disclosed page bytes. |
 | Queued output | `worth-http/src/connection/outbound.rs::Outbound` | Bound pending frames, resynchronize lagging consumers and fence unsent bytes on revocation. |
+
+## Ownership and removal
+
+Start with the fact a feature needs. Use a tracked read for existing facts,
+the graph's time gates for eligibility, and its obligation transitions for
+outstanding work. A driver may perform one issued operation and return
+evidence. A socket may retain credit and a write offset. Votes, durable
+prefixes and provider acknowledgements have independent physical owners.
+Only the publication or disclosure boundary can release an answer. A cached
+readiness flag grants no permission.
+
+Freeze the current exceptions until removal. Do not introduce a replacement
+status enum, claim row, retry queue, polling controller or callback registry.
+If the graph lacks a guarantee, extend its owner before building consumers.
+Delete the displaced path in the cutover. Recreate disposable development
+data with the current schema. No compatibility decoder or parallel writer.
+
+| Existing responsibility | Stop extending | Destination |
+|---|---|---|
+| Re-evaluation and delivery | Relational `Interest` and `WatchIndex`, host `Watches`, `LiveCursor`, page retry, `Pacer` and HTTP live `Signal` and `State`, Net projection `Slot.pending` | Tracked demand, earliest wake, existing bounded delivery window |
+| Shared reads | Host `SharedPage`, memo `FlightState`, replica read `Lane` | Demand shared only across equivalent authorized readers |
+| Keyed decisions and publication | Relational `InFlight`, `KeyedReceiptRow` and retention watermark, caller head checks and provisional `CommitOutcome` | Writer admission and installed root evidence |
+| Effects, schedules, leases and reports | Net daemon and `Worker` pump, posture switches, due indexes, `ReportConnection`, `Observations` and lease expiry polling | Graph demand and temporal inputs subject to dispatch and grant fences |
+| Archive and replica progress | Archive status, operator pump and peer polling | Verified cut, transfer credit and tracked remaining work |
+
+Run `python3 -B tools/v2_guard.py` and `python3 -B tools/v2_guard_selftest.py --ownership`.
+The guard counts known direct references in `crates/*/src` and
+`packages/*/src`. Each row of `tools/v2_guard_ownership.txt` names a
+file, a qualified item and its dependencies. Repeated names count separately.
+A `reference` row covers uses outside extracted items. Delete one occurrence
+for each removed dependency and delete empty rows. A new caller or extra
+occurrence cannot spend a removal elsewhere.
+
+Local checks compare against HEAD. Use `--ownership-base <revision>` to
+check the complete change. CI uses the PR base or previous push head.
+For the first inventory, counts come from the base production sources.
+
+The counts do not freeze function bodies or identify new schedulers.
+[Review](../REVIEW.md#necessity-and-scope) covers changed decisions, aliases,
+macros and indirect calls. Compiler privacy and the choke audit protect
+publication and dispatch evidence at the application boundary.
