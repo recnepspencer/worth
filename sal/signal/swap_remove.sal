@@ -1,0 +1,58 @@
+-- ── swap_remove.rs ──────────────────────────────────────────────────────────
+
+record SwapRemove
+  last: UInt64
+  moves: Bool
+end
+
+function swapRemovePlan(place: UInt64, len: UInt64) returns SwapRemove
+  requires place < len
+  ensures result.last + 1 == len
+  ensures result.moves == (place != result.last)
+  let last = len - 1
+  return SwapRemove(last: last, moves: place != last)
+end
+
+-- A list of readers and the index from each reader to its place (`-1` when
+-- absent): the executable form of `placed`.
+function readersPlaced(list: Slice<Int>, places: Slice<Int>, count: Int) returns Bool
+  requires 0 <= count and count <= sliceLength(list)
+  ensures result == ((forall p in 0..count => sliceGet(list, p) >= 0 and
+    sliceGet(list, p) < sliceLength(places) and sliceGet(places, sliceGet(list, p)) == p) and
+    (forall r in 0..sliceLength(places) => sliceGet(places, r) < 0 or
+      (sliceGet(places, r) < count and sliceGet(list, sliceGet(places, r)) == r)))
+  for place in 0..count
+    let reader = sliceGet(list, place)
+    if reader < 0 or reader >= sliceLength(places) or sliceGet(places, reader) != place
+      return false
+    end
+  end
+  for reader in 0..sliceLength(places)
+    let place = sliceGet(places, reader)
+    if place >= 0 and (place >= count or sliceGet(list, place) != reader)
+      return false
+    end
+  end
+  return true
+end
+
+function unlinkReader(edit list: Slice<Int>, edit places: Slice<Int>, count: Int, place: Int) returns Int
+  requires place >= 0 and place < count
+  requires readersPlaced(list, places, count)
+  ensures result == count - 1
+  ensures readersPlaced(list, places, result)
+  let plan = swapRemovePlan(place as UInt64, count as UInt64)
+  let reader = sliceGet(list, place)
+  let last = plan.last as Int
+  let moved = sliceGet(list, last)
+  sliceSet(edit places, reader, -1)
+  if plan.moves
+    sliceSet(edit list, place, moved)
+    sliceSet(edit places, moved, place)
+  end
+  sliceSet(edit list, last, -1)
+  return last
+end
+
+-- ════ PORT END ══════════════════════════════════════════════════════════════
+

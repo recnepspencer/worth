@@ -1,0 +1,65 @@
+-- ── paged.rs ────────────────────────────────────────────────────────────────
+-- Entry `at` lives at `tables[at / TABLE][at % TABLE / PAGE][at % PAGE]`.
+-- Worth's `Arc` pointers become ids into one shared store, so forks share
+-- pages the same way; each step of a read checks its level, as `.get` does.
+
+function pageSize() returns UInt64
+  return 32
+end
+
+function tableSize() returns UInt64
+  return 1024
+end
+
+record PagedPlace
+  table: UInt64
+  page: UInt64
+  slot: UInt64
+end
+
+function pagedPlace(at: UInt64) returns PagedPlace
+  ensures result.page < 32 and result.slot < 32
+  ensures result.table * tableSize() + result.page * pageSize() + result.slot == at
+  return PagedPlace(table: at / tableSize(), page: at % tableSize() / pageSize(), slot: at % pageSize())
+end
+
+-- A vector at offset v contains its length followed by table offsets.
+-- Each table stores page offsets, each page stores up to 32 entries.
+-- The outer vector starts at 0 and its entries point to reader vectors.
+function nodeCount(graph: Slice<Int>) returns Int
+  requires sliceLength(graph) > 0
+  return sliceGet(graph, 0)
+end
+
+function pagedEntry(graph: Slice<Int>, vector: Int, at: UInt64) returns Int
+  requires vector >= 0 and vector < sliceLength(graph)
+  requires sliceGet(graph, vector) >= 0
+  requires at < (sliceGet(graph, vector) as UInt64)
+  requires (pagedPlace(at).table as Int) < sliceLength(graph) - vector - 1
+  let p = pagedPlace(at)
+  let table = sliceGet(graph, vector + 1 + (p.table as Int))
+  let page = sliceGet(graph, table + (p.page as Int))
+  return sliceGet(graph, page + (p.slot as Int))
+end
+
+function pagedFind(graph: Slice<Int>, vector: Int, at: UInt64) returns Option<Int>
+  requires vector >= 0 and vector < sliceLength(graph)
+  requires sliceGet(graph, vector) >= 0
+  if at >= (sliceGet(graph, vector) as UInt64) or (pagedPlace(at).table as Int) >= sliceLength(graph) - vector - 1
+    return None
+  end
+  return Some(pagedEntry(graph, vector, at))
+end
+
+function dependentsOf(graph: Slice<Int>, node: Int) returns Int
+  requires sliceLength(graph) > 0
+  requires node >= 0 and node < nodeCount(graph)
+  requires (pagedPlace(node as UInt64).table as Int) < sliceLength(graph) - 1
+  return pagedEntry(graph, 0, node as UInt64)
+end
+
+function pagedLength(graph: Slice<Int>, vector: Int) returns Int
+  requires vector >= 0 and vector < sliceLength(graph)
+  return sliceGet(graph, vector)
+end
+

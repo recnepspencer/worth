@@ -1,0 +1,117 @@
+-- ── marks.rs ────────────────────────────────────────────────────────────────
+
+-- The most nodes a graph holds, and the most dependents one node has.
+function maxNodes() returns UInt64
+  return 0xFFFFFFFF
+end
+
+record Mark
+  marked: Bool
+  eager: Bool
+end
+
+record MarkCounts
+  marked: UInt64
+  lazy: UInt64
+end
+
+record MarkStep
+  mark: Mark
+  counts: MarkCounts
+  logs: Bool
+  rebound: Bool
+end
+
+choice LogBound
+  Empty
+  Compact
+  Keep
+end
+
+-- A marked lazy node: the dirty listing reports it from the log.
+function isLazy(mark: Mark) returns Bool
+  return mark.marked and not mark.eager
+end
+
+function one(flag: Bool) returns UInt64
+  return if flag
+    1
+  else
+    0
+  end
+end
+
+-- The five requires are `counted`: the counts cover `mark` and have room
+-- for one more mark.
+function markStep(mark: Mark, marked: Bool, counts: MarkCounts) returns MarkStep
+  requires counts.lazy <= counts.marked
+  requires counts.marked <= maxNodes()
+  requires (not mark.marked) or 1 <= counts.marked
+  requires (not isLazy(mark)) or 1 <= counts.lazy
+  requires mark.marked or counts.marked < maxNodes()
+  ensures result.mark == Mark(marked: marked, eager: mark.eager)
+  ensures result.logs == (isLazy(result.mark) and not isLazy(mark))
+  ensures result.rebound == (isLazy(result.mark) != isLazy(mark))
+  ensures result.counts.marked + one(mark.marked) == counts.marked + one(marked)
+  ensures result.counts.lazy + one(isLazy(mark)) == counts.lazy + one(isLazy(result.mark))
+  let lazy = not mark.eager
+  var next = counts
+  if marked and not mark.marked
+    next = MarkCounts(marked: counts.marked + 1, lazy: counts.lazy + one(lazy))
+  else if mark.marked and not marked
+    next = MarkCounts(marked: counts.marked - 1, lazy: counts.lazy - one(lazy))
+  end
+  let changed = mark.marked != marked
+  return MarkStep(
+    mark: Mark(marked: marked, eager: mark.eager),
+    counts: next,
+    logs: lazy and marked and changed,
+    rebound: lazy and changed
+  )
+end
+
+-- Declares the unmarked `mark` anew as `eager` or not: the counts stand.
+function declareMark(mark: Mark, eager: Bool) returns Mark
+  requires not mark.marked
+  ensures (not result.marked) and result.eager == eager
+  return Mark(marked: mark.marked, eager: eager)
+end
+
+function anyMarked(counts: MarkCounts) returns Bool
+  return counts.marked > 0
+end
+
+function lazyListed(mark: Mark) returns Bool
+  ensures result == (mark.marked and not mark.eager)
+  return mark.marked and not mark.eager
+end
+
+function logBoundCode(bound: LogBound) returns Int
+  return match bound
+    case Empty
+      0
+    case Compact
+      1
+    case Keep
+      2
+  end
+end
+
+-- What the lazy log needs once `lazy` lazy marks are raised and it holds
+-- `logged` entries. `32` is `PAGE` (`pageSize()`), written out because the
+-- Lean extraction of a constant call inside checked arithmetic overflows the
+-- kernel's recursion limit.
+function logBound(logged: UInt64, lazy: UInt64) returns LogBound
+  requires lazy <= maxNodes()
+  ensures (result == Empty) == (lazy == 0)
+  ensures (result == Compact) == (lazy > 0 and logged > 2 * lazy + 32)
+  ensures result != Keep or logged <= 2 * lazy + 32
+  if lazy == 0
+    return Empty
+  else if logged > 2 * lazy + 32
+    return Compact
+  else
+    return Keep
+  end
+end
+

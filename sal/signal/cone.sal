@@ -1,0 +1,178 @@
+-- ── cone.rs ─────────────────────────────────────────────────────────────────
+
+record ConeFuel
+  index: UInt64
+  nodes: UInt64
+  edges: UInt64
+  callbacks: UInt64
+end
+
+-- The nodes that newly entered the cone, in walk order, and the cost.
+-- `ends` (inspection only) holds the exclusive ends of completed layers.
+record ConeResult
+  enteredCount: Int
+  endsCount: Int
+  fuel: ConeFuel
+  truncated: Bool
+end
+
+-- A bounded prefix for inspection: `depth` layers, `nodes` nodes.
+record Inspection
+  depth: UInt64
+  nodes: UInt64
+end
+
+function seedsWithin(seeds: Slice<Int>, count: Int) returns Bool
+  ensures result == (forall i in 0..sliceLength(seeds) => sliceGet(seeds, i) >= 0 and sliceGet(seeds, i) < count)
+  for i in 0..sliceLength(seeds)
+    let seed = sliceGet(seeds, i)
+    if seed < 0 or seed >= count
+      return false
+    end
+  end
+  return true
+end
+
+function admitsNodes(inspection: Option<Inspection>, entered: Int) returns Bool
+  requires entered >= 0
+  return match inspection
+    case Some(limit)
+      (entered as UInt64) <= limit.nodes
+    case None
+      true
+  end
+end
+
+function seedLimited(inspection: Option<Inspection>, entered: Int) returns Bool
+  requires entered >= 0
+  return match inspection
+    case Some(limit)
+      limit.depth == 0 or (entered as UInt64) >= limit.nodes
+    case None
+      false
+  end
+end
+
+function waveLimited(inspection: Option<Inspection>, layers: Int, entered: Int) returns Bool
+  requires layers >= 0
+  requires entered >= 0
+  return match inspection
+    case Some(limit)
+      (layers as UInt64) >= limit.depth or (entered as UInt64) >= limit.nodes
+    case None
+      false
+  end
+end
+
+-- Marks the unmarked `node` and appends it to the cone.
+function enterCone(subscribed: Slice<UInt64>, node: Int, edit marks: Slice<UInt64>,
+                   edit entered: Slice<Int>, edit cone: ConeResult)
+  requires not flagAt(marks, node)
+  ensures flagAt(marks, node) and cone.enteredCount == old(cone.enteredCount) + 1
+  raiseFlag(edit marks, node)
+  sliceSet(edit entered, cone.enteredCount, node)
+  cone.enteredCount = cone.enteredCount + 1
+  if flagAt(subscribed, node)
+    cone.fuel.callbacks = cone.fuel.callbacks + 1
+  end
+end
+
+function stopCone(edit cone: ConeResult, next: Int, truncated: Bool)
+  requires next >= 0 and cone.enteredCount >= 0
+  cone.fuel.index = next as UInt64
+  cone.fuel.nodes = cone.enteredCount as UInt64
+  cone.truncated = truncated
+end
+
+-- Extends the cone `marks` describes by `seeds` and everything downstream of
+-- them, seeds first, then breadth-first. `marks` must already be closed, so
+-- the walk stops at the old cone's edge. Inspection takes a bounded prefix,
+-- direct readers at depth one; only seeing a further new node certifies
+-- truncation.
+function extendCone(
+  dependents: Slice<Int>, subscribed: Slice<UInt64>, seeds: Slice<Int>,
+  edit marks: Slice<UInt64>, edit entered: Slice<Int>, edit ends: Slice<Int>,
+  edit prior: Slice<UInt64>, inspection: Option<Inspection>
+) returns ConeResult
+  requires sliceLength(entered) >= nodeCount(dependents)
+  requires sliceLength(ends) >= nodeCount(dependents)
+  requires sliceLength(prior) == sliceLength(marks)
+  requires flagsWithin(marks, nodeCount(dependents))
+  requires flagsWithin(subscribed, nodeCount(dependents))
+  requires seedsWithin(seeds, nodeCount(dependents))
+  ensures (not result.truncated) or isSome(inspection)
+  ensures admitsNodes(inspection, result.enteredCount)
+  ensures result.truncated or result.fuel.index == (sliceLength(seeds) as UInt64)
+  ensures result.fuel.nodes == (result.enteredCount as UInt64)
+  ensures result.fuel.nodes <= (nodeCount(dependents) as UInt64)
+  ensures result.fuel.callbacks <= result.fuel.nodes
+  ensures forall w in 0..sliceLength(marks) => (sliceGet(prior, w) & ~sliceGet(marks, w)) == 0
+  ensures flagCount(marks) == old(flagCount(marks)) + result.enteredCount
+  -- An old slice descriptor would alias the new words. Snapshot their values.
+  for w in 0..sliceLength(marks)
+    sliceSet(edit prior, w, sliceGet(marks, w))
+  end
+  var cone = emptyCone()
+  let seedCount = sliceLength(seeds)
+  for next in 0..seedCount
+    let seed = sliceGet(seeds, next)
+    if not flagAt(marks, seed)
+      if seedLimited(inspection, cone.enteredCount)
+        stopCone(edit cone, next, true)
+        return cone
+      end
+      enterCone(subscribed, seed, edit marks, edit entered, edit cone)
+    end
+  end
+  -- Breadth-first: each entered node's dependents, read through its page
+  -- once per node, every wave's end recorded before the wave expands.
+  var head = 0
+  while head < cone.enteredCount
+    invariant 0 <= head and head <= cone.enteredCount
+    invariant cone.enteredCount <= nodeCount(dependents)
+    decreases nodeCount(dependents) - head
+    let lastEnd = if cone.endsCount == 0
+      0
+    else
+      sliceGet(ends, cone.endsCount - 1)
+    end
+    if isSome(inspection) and head == lastEnd
+      sliceSet(edit ends, cone.endsCount, cone.enteredCount)
+      cone.endsCount = cone.endsCount + 1
+    end
+    let out = dependentsOf(dependents, sliceGet(entered, head))
+    for edge in 0..pagedLength(dependents, out)
+      let target = pagedEntry(dependents, out, edge as UInt64)
+      if not flagAt(marks, target)
+        if waveLimited(inspection, cone.endsCount, cone.enteredCount)
+          stopCone(edit cone, seedCount, true)
+          return cone
+        end
+        enterCone(subscribed, target, edit marks, edit entered, edit cone)
+      end
+      cone.fuel.edges = cone.fuel.edges + 1
+    end
+    head = head + 1
+  end
+  stopCone(edit cone, seedCount, false)
+  return cone
+end
+
+-- `closed`: a marked node's dependents are all marked.
+function coneClosed(dependents: Slice<Int>, marks: Slice<UInt64>) returns Bool
+  ensures result == (forall v in 0..nodeCount(dependents) => not flagAt(marks, v) or
+    (forall e in 0..pagedLength(dependents, dependentsOf(dependents, v)) =>
+      flagAt(marks, pagedEntry(dependents, dependentsOf(dependents, v), e as UInt64))))
+  for node in 0..nodeCount(dependents)
+    if flagAt(marks, node)
+      let out = dependentsOf(dependents, node)
+      for edge in 0..pagedLength(dependents, out)
+        if not flagAt(marks, pagedEntry(dependents, out, edge as UInt64))
+          return false
+        end
+      end
+    end
+  end
+  return true
+end
+

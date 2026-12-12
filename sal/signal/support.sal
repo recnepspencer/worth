@@ -1,0 +1,131 @@
+-- ════ SUPPORT BEGIN ═════════════════════════════════════════════════════════
+
+function emptyCone() returns ConeResult
+  return ConeResult(
+    enteredCount: 0,
+    endsCount: 0,
+    fuel: ConeFuel(index: 0, nodes: 0, edges: 0, callbacks: 0),
+    truncated: false
+  )
+end
+
+-- Reserve one packed vector in the small fixture arena. Only the fixtures
+-- know their capacity. The kernel follows offsets supplied by its caller.
+function reserveVector(edit graph: Slice<Int>, base: Int, capacity: Int) returns Int
+  let pages = (capacity + 31) / 32
+  let tables = (pages + 31) / 32
+  let directory = base + 1
+  let firstTable = directory + tables
+  let firstPage = firstTable + pages
+  sliceSet(edit graph, base, 0)
+  for t in 0..tables
+    sliceSet(edit graph, directory + t, firstTable + t * 32)
+  end
+  for p in 0..pages
+    sliceSet(edit graph, firstTable + p, firstPage + p * 32)
+  end
+  return firstPage + capacity
+end
+
+function pagedPush(edit graph: Slice<Int>, base: Int, capacity: Int, value: Int)
+  requires sliceGet(graph, base) >= 0 and sliceGet(graph, base) < capacity
+  ensures sliceGet(graph, base) == old(sliceGet(graph, base)) + 1
+  let len = sliceGet(graph, base)
+  let p = pagedPlace(len as UInt64)
+  let table = sliceGet(graph, base + 1 + (p.table as Int))
+  let page = sliceGet(graph, table + (p.page as Int))
+  sliceSet(edit graph, page + (p.slot as Int), value)
+  sliceSet(edit graph, base, len + 1)
+end
+
+-- The legacy random test generator draws at most eight edges per node,
+-- then appends up to 1,100 more to the first vector.
+function fixtureCapacity(node: Int) returns Int
+  return if node == 0
+    1108
+  else
+    8
+  end
+end
+
+function dependentsNew(count: Int) returns Array<Int, 2048>
+  requires count >= 0 and count <= 64
+  ensures nodeCount(asSlice(result)) == count
+  var graph = [0; 2048]
+  var next = reserveVector(asEditSlice(edit graph), 0, count)
+  for node in 0..count
+    pagedPush(asEditSlice(edit graph), 0, count, next)
+    next = reserveVector(asEditSlice(edit graph), next, fixtureCapacity(node))
+  end
+  return graph
+end
+
+function linkDependent(edit graph: Array<Int, 2048>, node: Int, target: Int)
+  requires node >= 0 and node < nodeCount(asSlice(graph))
+  requires target >= 0 and target < nodeCount(asSlice(graph))
+  let base = dependentsOf(asSlice(graph), node)
+  pagedPush(asEditSlice(edit graph), base, fixtureCapacity(node), target)
+end
+
+-- xorshift64: shifts and xors only, so it never traps.
+function xorshift(state: UInt64) returns UInt64
+  var mixed = state ^ (state << 13)
+  mixed = mixed ^ (mixed >> 7)
+  return mixed ^ (mixed << 17)
+end
+
+function digestStep(digest: UInt64, value: UInt64) returns UInt64
+  return xorshift(digest ^ value)
+end
+
+function digestStart() returns UInt64
+  return 0x9E3779B97F4A7C15
+end
+
+record Prng
+  state: UInt64
+end
+
+function prngNew(seed: UInt64) returns Prng
+  let state = seed ^ digestStart()
+  return Prng(state: if state == 0
+    1
+  else
+    state
+  end)
+end
+
+function nextRandom(edit prng: Prng) returns UInt64
+  prng.state = xorshift(prng.state)
+  return prng.state
+end
+
+function lowMask(count: Int) returns UInt64
+  requires count >= 0
+  return if count >= 64
+    0xFFFFFFFFFFFFFFFF
+  else
+    ((1 as UInt64) << (count as UInt64)) - 1
+  end
+end
+
+-- A random graph: up to `maxDegree` dependents per node, then `extra` more
+-- on node 0 so one list crosses page and table boundaries.
+function randomDependents(edit prng: Prng, count: Int, maxDegree: UInt64, extra: Int) returns Array<Int, 2048>
+  requires count >= 1 and count <= 64
+  var dependents = dependentsNew(count)
+  let span = count as UInt64
+  for node in 0..count
+    let degree = nextRandom(edit prng) % (maxDegree + 1)
+    for k in 0..degree
+      linkDependent(edit dependents, node, (nextRandom(edit prng) % span) as Int)
+    end
+  end
+  for k in 0..extra
+    linkDependent(edit dependents, 0, (nextRandom(edit prng) % span) as Int)
+  end
+  return dependents
+end
+
+-- ════ SUPPORT END ═══════════════════════════════════════════════════════════
+

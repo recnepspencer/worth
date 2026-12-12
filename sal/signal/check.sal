@@ -1,0 +1,56 @@
+-- ── check.rs ────────────────────────────────────────────────────────────────
+-- A `u128` stamp as two words; `0` means "no stamp".
+
+record Stamp
+  high: UInt64
+  low: UInt64
+end
+
+function stampAtMost(left: Stamp, right: Stamp) returns Bool
+  return left.high < right.high or (left.high == right.high and left.low <= right.low)
+end
+
+choice Check
+  Row(seen: Stamp, now: Stamp)
+  Range(seenCount: UInt64, seenNewest: Stamp, count: UInt64, newest: Stamp)
+  Node(seen: Stamp, now: Stamp)
+end
+
+-- When the output last changed at all, and when it last moved beyond its
+-- tolerance.
+record Stamps
+  exact: Stamp
+  tolerant: Stamp
+end
+
+function ordered(stamps: Stamps, now: Stamp) returns Bool
+  return stampAtMost(stamps.tolerant, stamps.exact) and stampAtMost(stamps.exact, now)
+end
+
+function stillHolds(check: Check) returns Bool
+  return match check
+    case Row(seen, now)
+      now == seen
+    case Range(seenCount, seenNewest, count, newest)
+      seenCount == count and seenNewest == newest
+    case Node(seen, now)
+      seen == now
+  end
+end
+
+function settleStamps(previous: Stamps, equal: Bool, withinTolerance: Bool, now: Stamp) returns Stamps
+  requires ordered(previous, now)
+  ensures ordered(result, now)
+  ensures (not equal) or result == previous
+  ensures equal or result.exact == now
+  ensures equal or (not withinTolerance) or result.tolerant == previous.tolerant
+  ensures equal or withinTolerance or result.tolerant == now
+  if equal
+    return previous
+  else if withinTolerance
+    return Stamps(exact: now, tolerant: previous.tolerant)
+  else
+    return Stamps(exact: now, tolerant: now)
+  end
+end
+

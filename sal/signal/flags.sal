@@ -1,0 +1,83 @@
+-- Native SAL port of Worth v2 `crates/worth-signal/src/kernel/`
+-- (flags.rs, check.rs, marks.rs, cone.rs, window.rs, paged.rs, swap_remove.rs).
+-- Pure `effects none` throughout, with checked arithmetic. The Verus
+-- `requires` / `ensures` that are quantifier-free are runtime contracts here;
+-- the quantified ones (`agrees`, `closed`, `placed`) are executable checkers
+-- used by the tests and the differential oracle.
+--
+-- Layout of this file (line counts in the report are taken between markers):
+--   PORT     the kernel itself, one section per Rust module
+--   SUPPORT  graph building (Worth keeps it in the graph, not the kernel),
+--            empty-array literals and the shared xorshift generator
+--   ADAPTERS C-ABI integer adapters for the oracle and the hot-loop bench
+--   TESTS    native `test` blocks
+
+-- ════ PORT BEGIN ════════════════════════════════════════════════════════════
+
+-- ── flags.rs ────────────────────────────────────────────────────────────────
+-- One word per 64 nodes. Padding in the last word must be clear.
+function flagWord(bits: UInt64, at: Int) returns Bool
+  requires at >= 0
+  requires at < 64
+  let shift = at as UInt64
+  return ((bits >> (shift & 63)) & 1) == 1
+end
+
+function flagAt(bits: Slice<UInt64>, at: Int) returns Bool
+  requires at >= 0
+  requires (at >> 6) < sliceLength(bits)
+  return flagWord(sliceGet(bits, at >> 6), at & 63)
+end
+
+function raiseWord(bits: UInt64, bit: UInt64) returns UInt64
+  requires bit < 64
+  ensures ((result >> bit) & 1) == 1
+  ensures (bits & ~result) == 0
+  return bits | ((1 as UInt64) << bit)
+end
+
+function raiseFlag(edit bits: Slice<UInt64>, at: Int)
+  requires at >= 0
+  requires (at >> 6) < sliceLength(bits)
+  ensures flagAt(bits, at)
+  ensures (old(sliceGet(bits, at >> 6)) & ~sliceGet(bits, at >> 6)) == 0
+  let word = at >> 6
+  let bit = (at & 63) as UInt64
+  sliceSet(edit bits, word, raiseWord(sliceGet(bits, word), bit))
+end
+
+function coveredBits(count: Int) returns Int
+  requires count >= 0
+  requires count <= 4294967295
+  ensures result >= count
+  ensures result < count + 64
+  var covered = 0
+  while covered < count
+    invariant 0 <= covered and covered < count + 64
+    decreases count - covered
+    covered = covered + 64
+  end
+  return covered
+end
+
+function flagsWithin(bits: Slice<UInt64>, count: Int) returns Bool
+  requires count >= 0 and count <= 4294967295
+  requires sliceLength(bits) == (coveredBits(count) >> 6)
+  ensures result == (forall i in count..(sliceLength(bits) * 64) => not flagAt(bits, i))
+  let tail = count & 63
+  return tail == 0 or (sliceGet(bits, count >> 6) >> (tail as UInt64)) == 0
+end
+
+function flagCount(bits: Slice<UInt64>) returns Int
+  var total = 0
+  var w = 0
+  while w < sliceLength(bits)
+    invariant 0 <= w and w <= sliceLength(bits)
+    invariant 0 <= total and total <= w * 64
+    decreases sliceLength(bits) - w
+    total = total + popCount(sliceGet(bits, w))
+    w = w + 1
+  end
+  return total
+end
+
