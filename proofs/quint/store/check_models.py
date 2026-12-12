@@ -34,7 +34,7 @@ import run_batch  # noqa: E402  (the shared Quint scheduler, beside run_quint.py
 
 MODELS = HERE / "StoreModels.qnt"
 DIRECTORY = "11"  # two five-phase creates separated by a close
-RECOVERY, CHECKPOINT, BLOBS = "10", "10", "6"
+RECOVERY, CHECKPOINT, BLOBS = "13", "10", "6"  # repeated recovery needs 13 steps
 SAMPLES, STEPS = "5000", "14"
 
 # (module, invariant, must hold, Apalache step bound)
@@ -76,7 +76,7 @@ WITNESSES: list[tuple[str, str, str]] = [
     ("OpensDirectory", "witnessUpper", DIRECTORY),
     ("Recovers", "witnessDoubleCrashReplay", RECOVERY),
     ("Recovers", "witnessDamageRefusal", RECOVERY),
-    ("Recovers", "witnessRepeatedRecovery", "13"),
+    ("Recovers", "witnessRepeatedRecovery", RECOVERY),
     ("Checkpoints", "witnessPublishedAndRetired", CHECKPOINT),
     ("Collects", "witnessReaderAlone", BLOBS),
     ("Collects", "witnessLeaseSurvivesSweep", BLOBS),
