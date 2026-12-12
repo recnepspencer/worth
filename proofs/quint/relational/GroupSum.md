@@ -14,7 +14,8 @@ The normal relational runner includes these rows. Each clean module runs 5,000
 simulations of 16 steps. Apalache checks safety, finds positive witnesses and
 must produce a violation of `Safe` for each defect. Bounds are 10 for
 `GroupPublication` (including crash) and 6 for `GroupReads` (including
-birth, pin, undo, redo, read, release). Only common witnesses also require
+both the undo/redo round trip and the older-edge deletion below).
+Only common witnesses also require
 random discovery. A longer simulation cannot extend a solver bound.
 
 ## What the checks mean
@@ -38,11 +39,10 @@ random discovery. A longer simulation cannot extend a solver bound.
   not global commit numbers. The pin remembers head origin and rewind basis.
   Selection includes one retained undo/redo pair, a second parent and a redo
   tip. Only head pinning establishes continuity. A history oracle invalidates
-  it at ref replacements and compares actual endpoint members and placement.
-  Count and newest stamp are tested independently against that oracle. For
-  example an empty class can gain and lose A between reads. Replacing A by
-  B at equal count changes newest. A sibling can have the same newest and
-  count with B instead of A. Reachability alone would disclose that sibling.
+  it at ref replacements and compares A and B membership separately at the
+  two endpoints, along with placement. An empty class can gain and lose A
+  between reads. A sibling can have the same newest stamp and count with B
+  instead of A. Reachability alone would disclose that sibling.
   The class can move to a scope still visible or outside a local grant.
   Denial and staleness must precede any measured probe. A release race
   discards even an error. A new `read` rechecks the original pin.
@@ -54,6 +54,23 @@ random discovery. A longer simulation cannot extend a solver bound.
   pocket of the target and price of the sibling from the common (7,100)
   base. Conflict resolution, history graph construction and arbitrary
   schedules of multiple writers are outside this abstraction.
+
+### Why the incoming range needs both fields
+
+The range covers the owner's incoming class edges across **all** pockets.
+Moving A from 7 to 8 preserves its edge and the pin still returns (1,100).
+Replacing A with B keeps the count at one but advances the newest stamp.
+`witnessReplacement` reaches the stale refusal and `CheckCountOnly` misses it.
+
+For the other direction, `witnessOlderDeletion` takes six steps on one
+visible branch. `birth` inserts A at stamp 1 and `addB` inserts B at stamp 2.
+`pin` selects shape 11 with both in pocket 7, worth 100 and −60 respectively.
+`deleteA` leaves B unchanged in shape 12. The range changes from (2,2) to
+(1,2). Origin, rewind basis, placement and grant still pass. Both `read` and
+the race-free `release` must give `stale` with zero placeholders and no probe.
+`CheckNewestOnly` drops just the count comparison and would probe the old
+(2,40) result. The oracle detects the missing A directly, without consulting
+either stamp field.
 
 ## Assumptions and code paths
 
@@ -67,7 +84,7 @@ in this table are **proposed**.
 | `constraints/disclosure.rs::check_classes`, `check_entity`, `owner_of` check the via and placement. Include owner-field-only writes in the work set and compare the final reference with that via. | Field, Edge | TrustsField, TrustsEdge |
 | `home/checkpoint.rs::open_manifest`, `home/open.rs::rebuild` must restore matching rows and index after a durable suffix. Assume authenticated storage, correct declaration admission and atomic checkpoint replacement. | Recovery, Wal, Rollback | DropsTail, TornRoot |
 | Host `src/home/fenced.rs::Core::open_view`, `src/disclose/pinned.rs::Pinned::disclosed` and `refenced` must retain acquisition evidence. `commit/root.rs::branch_commit` establishes reachability only. `git/transition.rs::transition` and `commit/stage.rs::stage` advance rewind counters. | Second, Tip, ABA | RetroactivePin, AllowsABA |
-| `view/mod.rs::ReadView::disclose_commit`, `rows/space.rs::RowSpace::range_stamp`, `commit/tx_scope.rs::Tx::move_scope` must jointly establish whole-class visibility before a selected-root probe. | Empty, Retained, Replacement, Scope, Hidden, MovedOut | CheckCountOnly, OldPlacement, ProbeHidden, SelectedOnly, LatestValue |
+| `view/mod.rs::ReadView::disclose_commit`, `rows/space.rs::RowSpace::range_stamp`, `commit/tx_scope.rs::Tx::move_scope` must jointly establish whole-class visibility before a selected-root probe. | Empty, Retained, Replacement, OlderDeletion, Scope, Hidden, MovedOut | CheckCountOnly, CheckNewestOnly, OldPlacement, ProbeHidden, SelectedOnly, LatestValue |
 | Recheck ref and movement generation with `view/posture.rs::ReadView::posture` at release even on a cached pin. | Race, Revoked | MissesGeneration, MissesRevocation |
 
 The checks assume valid fixed scalar layouts and exact small integers. They

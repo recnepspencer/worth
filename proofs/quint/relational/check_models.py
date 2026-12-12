@@ -99,9 +99,9 @@ for model, clean, defects, scenarios in (
       "TrustsEdge", "UsesParent", "DropsTail", "TornRoot"),
      ("Swap", "Merge", "Field", "Edge", "Recovery", "Wal", "Waiting", "Abort", "Rollback")),
     (GROUP_PIN, "GroupReads",
-     ("RetroactivePin", "AllowsABA", "CheckCountOnly", "OldPlacement", "ProbeHidden",
+     ("RetroactivePin", "AllowsABA", "CheckCountOnly", "CheckNewestOnly", "OldPlacement", "ProbeHidden",
       "LatestValue", "MissesGeneration", "MissesRevocation", "SelectedOnly"),
-     ("Empty", "Retained", "Second", "Tip", "ABA", "Replacement", "Scope",
+     ("Empty", "Retained", "Second", "Tip", "ABA", "Replacement", "OlderDeletion", "Scope",
       "Hidden", "Race", "Revoked", "MovedOut")),
 ):
     RUNS.append((model, clean, True))

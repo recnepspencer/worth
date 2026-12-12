@@ -7,8 +7,9 @@
 // weaker than origin (RetroactivePin, witnessSecond, witnessTip).
 // git/transition.rs transition and commit/stage.rs stage: rewinds include
 // fast-forward (AllowsABA, witnessABA). rows/space.rs range_stamp and
-// view/mod.rs ReadView::disclose_commit: CheckCountOnly, OldPlacement,
-// ProbeHidden, SelectedOnly, LatestValue (witnessReplacement, witnessScope, witnessHidden, witnessMovedOut,
+// view/mod.rs ReadView::disclose_commit: CheckCountOnly (witnessReplacement),
+// CheckNewestOnly (witnessOlderDeletion), OldPlacement, ProbeHidden,
+// SelectedOnly, LatestValue (witnessScope, witnessHidden, witnessMovedOut,
 // witnessRetained). view/posture.rs ReadView::posture is only part of the
 // required release check (MissesGeneration, MissesRevocation, witnessRace,
 // witnessRevoked). See GroupSum.md for assumptions, paths and omissions.
@@ -20,19 +21,27 @@ module GroupPin {
   const defect: str
   // Finite personal history. 0 empty, 1 A7, 2 A8, 3 merged A8 at 70,
   // 4 deleted A, 5 class moved, 6 B7 on sibling, 7 merge retaining A7,
-  // 8 owner removed, 9 same-count replacement B7, 10 repriced A7.
+  // 8 owner removed, 9 same-count replacement B7, 10 repriced A7,
+  // 11 A7 then B7, 12 only B7 after deleting older A.
   // 6 and 7 have equal local range stamps but different member identities.
-  pure def member(h: int): int =
-    if (h == 0 or h == 4 or h == 8) 0 else if (h == 6 or h == 9) 2 else 1
-  pure def newest(h: int): int = if (h == 9) 2 else if (member(h) == 0) 0 else 1
-  pure def present(h: int): bool = member(h) != 0
-  pure def inSeven(h: int): bool = present(h) and h != 2 and h != 3
-  pure def value(h: int): int =
-    if (not(inSeven(h))) 0 else if (member(h) == 2) -60 else if (h == 10) 70 else 100
+  pure def members(h: int): { a: bool, b: bool } = {
+    a: h == 1 or h == 2 or h == 3 or h == 5 or h == 7 or h == 10 or h == 11,
+    b: h == 6 or h == 9 or h == 11 or h == 12
+  }
+  pure def one(live: bool): int = if (live) 1 else 0
+  // Incoming via covers both pockets. A's edge has stamp 1. Only the
+  // sibling created B at stamp 1. Deleting A leaves B's stamp untouched.
+  pure def edgeCount(h: int): int = one(members(h).a) + one(members(h).b)
+  pure def newest(h: int): int =
+    if (members(h).b and h != 6) 2 else one(members(h).a or members(h).b)
   type Answer = { status: str, count: int, sum: int, probe: bool }
   pure def denied(reason: str): Answer = { status: reason, count: 0, sum: 0, probe: false }
-  pure def answer(h: int): Answer =
-    { status: "ok", count: if (inSeven(h)) 1 else 0, sum: value(h), probe: true }
+  pure def answer(h: int): Answer = {
+    val a = members(h).a and h != 2 and h != 3
+    val b = members(h).b
+    { status: "ok", count: one(a) + one(b), probe: true,
+      sum: one(a) * (if (h == 10) 70 else 100) - one(b) * 60 }
+  }
 
   type St = { head: int, prior: int, redo: bool, branch: bool, generation: int,
     rewinds: int, granted: bool, local: bool, posture: int, selected: int, origin: bool, basis: int,
@@ -45,8 +54,9 @@ module GroupPin {
 
   pure def changes(h: int): Set[str] =
     if (h == 0) Set("birth", "remove")
-    else if (h == 1) Set("move", "delete", "scope", "replace", "combine", "forward", "price")
+    else if (h == 1) Set("move", "delete", "scope", "replace", "combine", "forward", "price", "addB")
     else if (h == 2) Set("merge")
+    else if (h == 11) Set("deleteA")
     else Set()
   pure def choices(s: St): Set[str] =
     if (not(s.branch)) (if (s.reading) Set("release") else if (s.selected >= 0) Set("read") else Set("idle"))
@@ -61,7 +71,8 @@ module GroupPin {
   pure def destination(op: str): int =
     if (op == "birth") 1 else if (op == "move") 2 else if (op == "merge") 3
     else if (op == "delete") 4 else if (op == "scope") 5 else if (op == "combine") 7
-    else if (op == "remove") 8 else if (op == "replace") 9 else 10
+    else if (op == "remove") 8 else if (op == "replace") 9
+    else if (op == "addB") 11 else if (op == "deleteA") 12 else 10
 
   pure def inspect(s: St): Answer = {
     val p = s.selected
@@ -74,7 +85,7 @@ module GroupPin {
       s.origin or defect == "origin",
       s.basis == s.rewinds or (defect == "aba" and p == h),
       (p == 5) == (h == 5) or defect == "scope",
-      present(p) == present(h),
+      edgeCount(p) == edgeCount(h) or defect == "newest",
       newest(p) == newest(h) or defect == "count"
     }) answer(if (defect == "latest") h else p)
     else denied("stale")
@@ -121,7 +132,7 @@ module GroupPin {
     if (not(s.branch)) denied("stale")
     else if (not(s.granted) or s.selected == 8 or s.head == 8 or
       (s.local and (s.selected == 5 or s.head == 5))) denied("missing")
-    else if (not(s.continuous) or member(s.selected) != member(s.head) or
+    else if (not(s.continuous) or members(s.selected) != members(s.head) or
       (s.selected == 5) != (s.head == 5)) denied("stale")
     else answer(s.selected)
   pure def safe(s: St): bool = and {
@@ -142,6 +153,13 @@ module GroupPin {
   val witnessABA = s.origin and s.selected == s.head and s.rewinds == s.basis + 2 and
     s.out.status == "stale" and s.branch
   val witnessReplacement = s.branch and s.selected == 1 and s.head == 9 and s.out.status == "stale"
+  val witnessOlderDeletion = and {
+    s.selected == 11, s.head == 12, edgeCount(s.selected) == 2, edgeCount(s.head) == 1,
+    newest(s.selected) == 2, newest(s.head) == 2,
+    s.branch, s.origin, s.continuous, s.basis == s.rewinds,
+    s.granted, not(s.local), s.posture == 0,
+    s.last == "release", not(s.raced), s.held == denied("stale"), s.out == denied("stale")
+  }
   val witnessScope = s.branch and s.selected == 1 and s.head == 5 and s.out.status == "stale"
   val witnessMovedOut = s.selected == 1 and s.head == 5 and s.granted and s.local and
     s.out == denied("missing")
@@ -154,6 +172,7 @@ module GroupReads { import GroupPin(defect = "").* }
 module RetroactivePin { import GroupPin(defect = "origin").* }
 module AllowsABA { import GroupPin(defect = "aba").* }
 module CheckCountOnly { import GroupPin(defect = "count").* }
+module CheckNewestOnly { import GroupPin(defect = "newest").* }
 module OldPlacement { import GroupPin(defect = "scope").* }
 module SelectedOnly { import GroupPin(defect = "selected").* }
 module ProbeHidden { import GroupPin(defect = "probe").* }
