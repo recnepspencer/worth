@@ -1,10 +1,14 @@
 /- Assumptions & Code-Path Map
 System guarantee: the host history tree loses no undone future and records
 every undo's landing exactly, however the moves of any number of sessions
-interleave. For every state reachable from a fresh home:
+interleave, provided retention passes do not overlap and no session steps
+onto a line while one deletes it. Production does not enforce that proviso
+(A5). For every state reachable from a fresh home:
 * `undo_preserves_future`: every commit an undo rewound past is still held by
   a live line, or lies on a line that retention evicted while the home held
   more lines than it retains; with no eviction, nothing is lost.
+  `overlapping_retain_deletes_below_retention` is the loss when two
+  retention passes overlap, as production lets them.
 * `forked_at_exact`: the keeper line an undo forked records, as its fork
   point, exactly the commit that undo landed on.
 * `receipt_settles_forked_at`: the same holds when fork, undo publication and
@@ -15,7 +19,8 @@ interleave. For every state reachable from a fresh home:
   be atomic with the fork that keeps its future: without that, a commit
   racing in between is lost even when settlement uses the receipt.
 * `truncation_spares_kept`: retention deletes no line it is told to spare,
-  never main, and nothing while the home is within its retention.
+  never main, and nothing while the home is within its retention. It speaks
+  of one whole pass as one event, which production does not make it (A5).
 * `bookmark_survives_origin_truncation`: a bookmark outlives its origin line;
   its pin then governs it, and a principal who may move the pin can go to the
   bookmark and remove it. `origin_only_authority_strands_bookmark` refutes a
@@ -46,14 +51,33 @@ Assumptions:
   A4 A commit ends in-place redo and an undo keeps the furthest tip
      (crates/worth-relational/src/git/transition.rs). Killed by the mutants
      that keep the tip on commit and that replace it on a second undo.
-  A5 Retention deletes a line only while more lines are recorded than
-     `recent_steps`, oldest first, never a line in `keep`, one a session
-     stands on or one a gesture is open over (`retain` and `forget` in
+  A5 One retention pass is one atomic step: it deletes a line only while more
+     lines are recorded than `recent_steps`, oldest first, never a line in
+     `keep`, one a session stands on or one a gesture is open over. PARTLY an
+     environment assumption, not yet enforced by production.
+     Enforced: the order and `keep` by `retain` in
      crates/worth-query-host/src/history/mod.rs, run after an undo that
-     answers a keeper and after `fork_line`); main is not a recorded line
-     and is never deleted. The model takes the spared lines as an
-     arbitrary list per truncation, so every such choice is covered. Killed
-     by the mutants that ignore the limit, the spared list, and main.
+     answers a keeper and after `fork_line`; main and a line under a gesture
+     by `deletable`, inside the deletion's delta, in
+     crates/worth-home/src/noted.rs.
+     NOT enforced, so assumed of the environment:
+     (a) passes do not overlap. `retain` counts the excess once, from the
+     lines it read first, and deletes each line in a publication of its own
+     (`forget`), and `Home::delete_branch` in crates/worth-home/src/noted.rs
+     counts nothing again. Two overlapping passes each delete the other's
+     keeper: `overlapping_retain_deletes_below_retention`, over the split
+     pass below (`Pass`).
+     (b) no session steps onto a line between the occupancy check in `retain`
+     (`Occupancy::is_occupied` in
+     crates/worth-query-host/src/home/standing.rs) and that line's deletion.
+     `delete_branch` does not know who stands where. No theorem models this
+     race; the spared lines of a pass are fixed here when it begins.
+     Closing (a) needs the recorded lines counted again inside the deletion's
+     delta: the same theorem shows this recount saving the line in the same
+     schedule, not in every one. It does not close (b).
+     The model takes the spared lines as an arbitrary list per truncation, so
+     every such choice is covered. Killed by the mutants that ignore the
+     limit, the spared list, and main, and the one whose recount is skipped.
   A6 Branch and commit ids are allocated once and never reused, and a commit
      keeps its first parent for ever. Environment assumption on the home's id
      allocation; garbage collection of commits that no branch holds is
@@ -74,8 +98,8 @@ Assumptions:
      skip the check.
   Reachability: `history_interleaving_vector` evaluates the machine by
   `decide` on one concrete interleaving of a writer, a viewer and a
-  stranger over several lines that reaches every rule above, truncated origin included;
-  every counterexample is a concrete run from the initial home.
+  stranger over several lines that reaches every rule above, truncated
+  origin included; every counterexample is a concrete run from the initial home.
 
 Modeled Rust paths: crates/worth-home/src/keeping.rs (`undo_keeping`,
   `kept`), crates/worth-home/src/git.rs (`undo_span`, `undone`, `redo`),
@@ -91,16 +115,23 @@ Unmodeled Rust paths: `redo_choices` (which future is offered), truncation
   unknown), the rewind policy (`rewind_admits` in
   crates/worth-home/src/rewind.rs) and effect cancellation inside undo,
   undo-group selection (an undo rewinds any span here), merge and gesture
-  commits (one commit each here, with the first parent only), crash recovery
-  of an unknown outcome, commit garbage collection, branch grants and how a
-  pin inherits them.
+  commits (one commit each here, with the first parent only), a sharing
+  change, which clears the redo tip (`Movement::SetSharing` in
+  crates/worth-relational/src/git/transition.rs), a fast-forward, which moves
+  the head without a commit of the branch (`Move::FastForward` in
+  crates/worth-relational/src/commit/stage.rs), a named branch deleted by a
+  principal (`delete` in crates/worth-query-host/src/session/branches.rs),
+  memory-only lines discarded by a close (`discard_speculative` in
+  crates/worth-home/src/close.rs), crash recovery of an unknown outcome,
+  commit garbage collection, branch grants and how a pin inherits them.
 
 Conformance: `historyVector` lists events with the refusal, main's head and
   redo tip, the number of recorded lines and three recorded lines after each.
   crates/worth-query-host/tests/suite/history_vectors.rs takes every step in
   sessions of a live home and compares the tree. Each undo there spans exactly
   one undo group. Production truncates within the step that opened a line, so
-  a step the model follows with a truncation is compared after both. A redo
+  a step the model follows with a truncation is compared after both; its one
+  thread never overlaps two passes. A redo
   tip is compared by its presence, and by its commit where a redo reaches it.
 -/
 
@@ -1623,6 +1654,121 @@ theorem late_undo_loses_raced_commit :
   have none : ∀ l ∈ (runSplit fromReceipt 9 commitBeforeUndo).state.lines,
       isAnc (runSplit fromReceipt 9 commitBeforeUndo).state.parentOf 2 l.head = false := by decide
   exact absurd (isAnc_complete ordered h) (by rw [none l hl]; decide)
+
+/-! Retention as production runs it: read the lines and count the excess once,
+then delete line by line, each in a publication of its own. Any events, other
+passes included, may fall between. -/
+
+/-- A retention pass under way: the lines it spares, how many it still means
+to delete, and the lines it read and has not visited yet, oldest first. -/
+structure Pass where
+  spared : List Nat
+  excess : Nat
+  queue : List Nat
+  deriving DecidableEq, Repr
+
+structure Retaining where
+  state : State
+  passes : List Pass
+
+/-- `whole` is any atomic event; `read` begins a pass, and `visit` takes the
+pass begun at that position to its next line. -/
+inductive RetainOp where
+  | whole (e : Event)
+  | read (spared : List Nat)
+  | visit (pass : Nat)
+
+/-- Whether a deletion may still go ahead, asked as it is published. -/
+abbrev Recount := State → Bool
+
+/-- Production: the excess counted when the pass began decides alone. -/
+def countedOnce : Recount := fun _ => true
+
+/-- The recorded lines are counted again inside the deletion. -/
+def recounted : Recount := fun s => decide (s.retention < (recorded s).length)
+
+/-- Deletes the line `b`, noting how many lines were recorded as it went. -/
+def deleteLine (s : State) (b : Nat) : State :=
+  match lineOf s b with
+  | none => s
+  | some l =>
+    { s with
+      lines := s.lines.filter (·.id != b)
+      evicted := ⟨b, l.head, (recorded s).length⟩ :: s.evicted }
+
+/-- A line that is already gone counts as deleted, as production counts it. -/
+def visitLine (rule : Recount) (s : State) (p : Pass) : State × Pass :=
+  match p.queue with
+  | [] => (s, p)
+  | b :: queue =>
+    if p.excess = 0 || p.spared.contains b then (s, { p with queue := queue })
+    else if (lineOf s b).isNone || rule s then
+      (deleteLine s b, { p with queue := queue, excess := p.excess - 1 })
+    else (s, { p with queue := queue })
+
+def retainStep (rule : Recount) (r : Retaining) : RetainOp → Retaining
+  | .whole e => { r with state := step r.state e }
+  | .read spared => { r with passes := r.passes ++
+      [⟨spared, (recorded r.state).length - r.state.retention, (recorded r.state).map (·.id)⟩] }
+  | .visit pass =>
+    match r.passes[pass]? with
+    | none => r
+    | some p =>
+      let (s, p) := visitLine rule r.state p
+      ⟨s, r.passes.set pass p⟩
+
+def runRetaining (rule : Recount) (retention : Nat) (ops : List RetainOp) : Retaining :=
+  ops.foldl (retainStep rule) ⟨init retention, []⟩
+
+/-- Two undos on main, each of a commit of its own: keeper line 1 holds
+commit 1 and keeper line 2 holds commit 2. -/
+def twoKeepers : List RetainOp :=
+  [.commit 0, .undo 0 0, .commit 0, .undo 0 0].map (fun op => .whole ⟨writer, op⟩)
+
+/-- Each undo then runs its own pass, sparing its own keeper. The second pass
+reads the lines before the first one deletes. -/
+def overlappingPasses : List RetainOp :=
+  twoKeepers ++ [.read [1, 0], .read [2, 0], .visit 0, .visit 0, .visit 1, .visit 1]
+
+/-- The same two passes, the second begun when the first has ended. -/
+def passesInTurn : List RetainOp :=
+  twoKeepers ++ [.read [1, 0], .visit 0, .visit 0, .read [2, 0], .visit 1]
+
+/-- **Retention passes must not overlap.** The home retains one line. Both
+passes read lines 1 and 2 and count one too many; each deletes the keeper the
+other spares. No recorded line is left, and line 1 went while it was the only
+one, so commit 1, which an undo rewound past, is neither recoverable nor past
+retention: `undo_preserves_future` fails, and so does the sparing that
+`truncation_spares_kept` promises the first pass. In turn, the two passes
+keep line 1 and leave what `truncate` leaves. Counting again inside each
+deletion keeps it in this same overlapping schedule. -/
+theorem overlapping_retain_deletes_below_retention :
+    let r := (runRetaining countedOnce 1 overlappingPasses).state
+    let turns := (runRetaining countedOnce 1 passesInTurn).state
+    let whole := truncate (truncate (runRetaining countedOnce 1 twoKeepers).state [1, 0]) [2, 0]
+    let again := (runRetaining recounted 1 overlappingPasses).state
+    r.retention = 1 ∧ r.undone = [⟨2, 0, some 2⟩, ⟨1, 0, some 1⟩] ∧
+      recorded r = [] ∧ r.evicted = [⟨1, 1, 1⟩, ⟨2, 2, 2⟩] ∧
+      ¬Recoverable r 1 ∧ ¬PastRetention r 1 ∧
+      recorded turns = [⟨1, 0, 1, none, 0⟩] ∧
+      turns.lines = whole.lines ∧ turns.evicted = whole.evicted ∧
+      recorded again = [⟨1, 0, 1, none, 0⟩] ∧ again.evicted = [⟨2, 2, 2⟩] := by
+  have ordered : Ordered (runRetaining countedOnce 1 overlappingPasses).state.parentOf :=
+    ordered_upd (i := 2) (v := 0) (ordered_upd (i := 1) (v := 0)
+      (good_init 1).ordered (by decide)) (by decide)
+  have lines : ∀ l ∈ (runRetaining countedOnce 1 overlappingPasses).state.lines,
+      isAnc (runRetaining countedOnce 1 overlappingPasses).state.parentOf 1 l.head = false := by
+    decide
+  have evicted : ∀ e ∈ (runRetaining countedOnce 1 overlappingPasses).state.evicted,
+      isAnc (runRetaining countedOnce 1 overlappingPasses).state.parentOf 1 e.head = false ∨
+        ¬(runRetaining countedOnce 1 overlappingPasses).state.retention < e.live := by
+    decide
+  refine ⟨by decide, by decide, by decide, by decide, fun ⟨l, hl, h⟩ => ?_,
+    fun ⟨e, he, h, live⟩ => ?_, by decide, by decide, by decide, by decide, by decide⟩
+  · exact absurd (isAnc_complete ordered h) (by rw [lines l hl]; decide)
+  · rcases evicted e he with none | within
+    · exact absurd (isAnc_complete ordered h) (by rw [none]; decide)
+    · exact within live
 
 /-! The vector: a writer, a viewer and a stranger over several lines, retaining two. -/
 

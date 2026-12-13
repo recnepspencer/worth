@@ -96,7 +96,11 @@ Conformance: `gestureVector` and `workVector` list operations with the state
   crates/worth-query-host/tests/suite/gesture_vectors.rs replays dispatch
   beside gestures through sessions, where the host refuses it, and
   crates/worth-query-host/tests/suite/worker_vectors.rs replays `workVector`
-  through `HomeWork`.
+  through `HomeWork`. Two of its columns are partly the test's own reading:
+  once the worker has stopped its `retry` answers zero without asking the
+  home, and its `marks` counts each report it observes but infers the anchor
+  or fatal return from the attempt having failed. The order of the two is
+  seen only in the retry's deadline, which the observer's clock would move.
 -/
 
 /-!

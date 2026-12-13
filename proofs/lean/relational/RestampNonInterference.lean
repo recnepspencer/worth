@@ -80,14 +80,16 @@ Modeled Rust paths: crates/worth-home/src/merge_touches.rs (`landing_keys`,
   crates/worth-home/src/merge_inputs.rs (base, sides and `source_keys`),
   crates/worth-relational/src/commit/seal.rs (`unchanged_keys`).
 
-Unmodeled Rust paths: which grants give an audience its keys, protections,
-  approvals and merge evidence, automatic cleanup keys (`authority_keys`),
-  derived rows beyond the ones a note stands for, relation and name rows' own
-  merge laws with the split choices `Tx::decided` charges (TypedSplit.lean,
-  PersistentNaming.lean), the replay of an undone merge (`restamp_again` in
-  crates/worth-home/src/merge_touches.rs), the retirement of an adopted
-  gesture's branch (see GestureAndWorkIsolation in proofs/lean/HostSoundness),
-  and the clock value itself as a channel.
+Unmodeled Rust paths: merges that land no commit of their own, up to date or by
+  fast-forward (`merge_branch` in crates/worth-home/src/merging.rs, which
+  admits the author before either), which grants give an audience its keys,
+  protections, approvals and merge evidence, automatic cleanup keys
+  (`authority_keys`), derived rows beyond the ones a note stands for, relation
+  and name rows' own merge laws with the split choices `Tx::decided` charges
+  (TypedSplit.lean, PersistentNaming.lean), the replay of an undone merge
+  (`restamp_again` in crates/worth-home/src/merge_touches.rs), the retirement
+  of an adopted gesture's branch (see GestureAndWorkIsolation in
+  proofs/lean/HostSoundness), and the clock value itself as a channel.
 
 Conformance: `restampVector` lists single-key landings with what each must
   charge, store and answer. crates/worth-home/tests/suite/restamp_vectors.rs
