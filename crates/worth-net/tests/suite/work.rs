@@ -77,7 +77,7 @@ fn earlier_schedule_wakes_listener_without_network_activity() -> Test {
 }
 
 #[test]
-fn contention_retries_next_turn_and_handler_failure_backs_off_without_losing_subscriber() -> Test {
+fn schedule_conflict_and_handler_failure_back_off_without_losing_subscriber() -> Test {
     let count = Arc::new(AtomicUsize::new(0));
     let called = count.clone();
     let target = Arc::new(std::sync::OnceLock::new());
@@ -129,7 +129,11 @@ fn contention_retries_next_turn_and_handler_failure_backs_off_without_losing_sub
     for _ in 0..3 {
         assert!(!d.pump()?);
     }
-    assert_eq!(rx.try_iter().collect::<Vec<_>>(), [true, false]);
+    assert_eq!(rx.try_iter().collect::<Vec<_>>(), [true]);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    w.clock.advance(Duration::from_millis(250))?;
+    assert!(!d.pump()?);
+    assert_eq!(rx.try_iter().collect::<Vec<_>>(), [false]);
     assert_eq!(count.load(Ordering::SeqCst), 2);
     c.credit(LIVE, 1)?;
     send(&mut c, d.server(), id)?;

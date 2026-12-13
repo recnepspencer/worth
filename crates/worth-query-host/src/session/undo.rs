@@ -125,8 +125,10 @@ impl<'s, P> SessionUndo<'s, P> {
         let reference = core.rel.branch(line)?;
         if reference.head() == head && reference.redo_tip().is_some() {
             self.may_move(line)?;
-            self.session.move_to(line)?;
+            // Keep both lines occupied until the redo has landed.
+            let _target = crate::home::Standing::on(core, line);
             let receipt = core.rel.redo(line, Some(self.session.principal()))?;
+            self.session.move_to(line)?;
             self.moved(TransactionKind::Redo, line, &receipt);
         } else {
             self.may_read(line)?;
@@ -193,10 +195,12 @@ impl<'s, P> SessionUndo<'s, P> {
 
     /// Returns to bookmark `name` in O(1): a new line forks from the
     /// bookmark's pin and the session continues there, so neither the
-    /// bookmark nor any line's head moves.
+    /// bookmark nor any line's head moves. Forking requires write access
+    /// on the origin because the new line counts toward history retention.
     pub fn goto_bookmark(&self, name: &str) -> Result<HistoryStep, Error> {
         let core = &self.session.core;
         let mark = self.visible_bookmark(name)?;
+        self.may_move(mark.origin())?;
         let durability = core.rel.branch(mark.pin())?.durability();
         let line = history::fork_line(core, mark.pin(), mark.origin(), durability)?;
         self.session.move_to(line)?;

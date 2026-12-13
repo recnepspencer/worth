@@ -79,6 +79,7 @@ impl CommitRecord {
         self.replayed_from
     }
 
+    /// Branch readers see this text regardless of access to individual rows.
     pub fn summary(&self) -> &str {
         &self.summary
     }

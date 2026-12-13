@@ -24,6 +24,8 @@ impl WorthEffect for Notice {
 }
 impl Declares<Notice> for Ops {}
 
+mod isolation;
+
 fn opened(time: &Arc<ManualClock>) -> (Home<Ops>, Session<Ops>) {
     let config = HomeConfig::new(HOME, time.clone(), CursorKey::new([7; 32]));
     let (home, _) = Home::<Ops>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
@@ -142,7 +144,8 @@ fn threaded_worker_wakes_for_publication_retries_on_the_clock_and_joins() {
         })
         .on_error(move |error| {
             errors
-                .send(matches!(error, Error::ObservationUnavailable))
+                .send(matches!(error, Error::ScheduleFailures(failures)
+                    if matches!(failures.as_slice(), [(_, Error::ObservationUnavailable)])))
                 .unwrap()
         })
         .spawn()

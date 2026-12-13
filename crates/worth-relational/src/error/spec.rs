@@ -20,6 +20,19 @@ const SAFE: bool = true;
 const ORACLE: bool = false;
 
 impl Error {
+    /// A failure that stops Home work across all definitions.
+    pub fn is_fatal(&self) -> bool {
+        use worth_store::Error as Store;
+        matches!(
+            self,
+            Self::HomeClosed
+                | Self::Poisoned
+                | Self::Corrupt(_)
+                | Self::Store(Store::Crashed | Store::Poisoned)
+                | Self::OutcomeUnknown(_)
+        ) || matches!(self, Self::Stage { cause, .. } if cause.is_fatal())
+    }
+
     /// The stable facts of this refusal: its code, whether a retry can
     /// succeed, its S8 posture, its HTTP status and a fix hint.
     #[rustfmt::skip]

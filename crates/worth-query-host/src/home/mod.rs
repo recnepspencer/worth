@@ -168,6 +168,11 @@ impl Core {
         if let Error::Relational(error) = error {
             return *error;
         }
+        if error.is_fatal()
+            && let Error::Store(error) = error
+        {
+            return worth_relational::Error::Store(*error);
+        }
         if let Error::NotFound(entity) = error {
             return worth_relational::Error::UnknownEntity(entity);
         }

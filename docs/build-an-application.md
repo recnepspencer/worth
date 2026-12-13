@@ -1907,8 +1907,9 @@ typed payloads report an error and leave the operation uncertain.
 Use `.build()?` for manual control. Call `step()?` for one turn or
 `drain_due()?` to reach the next future deadline, then check `next_wake()`.
 The spawned thread wakes on publication and deadlines. Call `worker.wake()`
-after advancing a manual clock. Give provider I/O a timeout because
-`worker.stop()?` and dropping the handle both wait for it before returning.
+after advancing a manual clock. Use `worker.is_running()` to check whether
+the thread is still alive. Give provider I/O a timeout because both
+`worker.stop()?` and dropping the handle wait for the current operation.
 Stop the worker before closing the Home. One worker at a time can supply
 additional schedule handlers. Its registrations expire when it stops.
 
@@ -2032,6 +2033,12 @@ durable ledger below for provider operations that must survive restart.
   commit. In that case the host reports a `ReadSetChanged` conflict.
   On conflict, `tick_schedules` leaves the occurrence due so the next tick
   can retry with current authority. A fresh `Session::act` retries internally.
+  Recoverable failures leave other schedules free to fire. A bare branch
+  returns all landed receipts, or the first failure if nothing fired.
+  Pass `ScheduleTick { branch, on_error: Some(&mut callback) }` to collect
+  every failed schedule ID and cause separately. Workers report each through
+  `on_error` as `Error::ScheduleFailures` and retry the lane after 250 ms.
+  A handler panic follows the same path. A fatal Home error ends the turn.
 
 ### Host a binary projection
 

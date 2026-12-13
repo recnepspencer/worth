@@ -84,7 +84,7 @@ pub(crate) fn undo(core: &Core, branch: BranchId, by: EntityId) -> Result<Receip
                 forked_at: at,
             })?;
         }
-        retain(core, &[line, branch])?;
+        drop(retain(core, &[line, branch]));
     }
     Ok(receipt)
 }
@@ -92,7 +92,11 @@ pub(crate) fn undo(core: &Core, branch: BranchId, by: EntityId) -> Result<Receip
 /// Whether a live line forked from `branch` already holds `head`.
 fn keeps(core: &Core, branch: BranchId, head: CommitId) -> Result<bool, Error> {
     for line in lines::lines(core)? {
-        if line.parent() == branch && core.rel.branch(line.line())?.head() == head {
+        if line.parent() == branch
+            && let Some(reference) =
+                Unknown::Branch.absent(core.rel.branch(line.line()).map_err(Error::from))?
+            && reference.head() == head
+        {
             return Ok(true);
         }
     }
@@ -108,7 +112,7 @@ pub(crate) fn fork_line(
     durability: DurabilityPolicy,
 ) -> Result<BranchId, Error> {
     let line = record_line(core, source, (parent, None), durability)?;
-    retain(core, &[line, parent])?;
+    drop(retain(core, &[line, parent]));
     Ok(line)
 }
 
@@ -134,7 +138,7 @@ fn forget(core: &Core, line: BranchId, truncating: bool) -> Result<bool, Error> 
         .rel
         .delete_branch(line, None, DeleteNote::HistoryLine { truncating })
         .map_err(Error::from);
-    use worth_relational::Error::StillReferencedByBranches;
+    use worth_relational::Error::{GestureActive, StillReferencedByBranches};
     match deleted {
         Ok(_) => Ok(true),
         Err(refused) if Unknown::Branch.says(&refused) => {
@@ -142,7 +146,12 @@ fn forget(core: &Core, line: BranchId, truncating: bool) -> Result<bool, Error> 
                 .change_records(RecordChange::ForgetMissingLine { line, truncating })?;
             Ok(true)
         }
-        Err(Error::Relational(refused)) if matches!(*refused, StillReferencedByBranches { .. }) => {
+        Err(Error::Relational(refused))
+            if matches!(
+                *refused,
+                StillReferencedByBranches { .. } | GestureActive(_)
+            ) =>
+        {
             Ok(false)
         }
         Err(Error::Authz(_)) => Ok(false),
@@ -150,6 +159,7 @@ fn forget(core: &Core, line: BranchId, truncating: bool) -> Result<bool, Error> 
     }
 }
 
+/// Best effort after publication. Cleanup cannot undo a landed move.
 /// Truncates the oldest lines past `RecentSteps(n)`: never one in `keep`,
 /// one a live session stands on, or one a gesture is open over.
 fn retain(core: &Core, keep: &[BranchId]) -> Result<(), Error> {
@@ -160,11 +170,6 @@ fn retain(core: &Core, keep: &[BranchId]) -> Result<(), Error> {
             break;
         }
         if keep.contains(&line.line()) || core.occupied.is_occupied(line.line()) {
-            continue;
-        }
-        if let Ok(reference) = core.rel.branch(line.line())
-            && reference.gesture().is_some()
-        {
             continue;
         }
         if forget(core, line.line(), true)? {

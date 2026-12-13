@@ -204,7 +204,7 @@ impl Home {
         // counted first: a close either counts it or this aborts it.
         let writer = self.shared.store.blobs().writer()?;
         if let Err(closed) = admit::<StageBlobOp>(&self.shared.admission) {
-            writer.abort()?;
+            drop(writer.abort());
             return Err(closed);
         }
         Ok(writer)

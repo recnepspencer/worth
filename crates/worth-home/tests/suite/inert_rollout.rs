@@ -214,7 +214,14 @@ fn production_timers_and_secrets_follow_head_merge_and_pick_but_stay_inert() {
     let time = clock();
     let home = open(&disk, schema(), &time);
     let (entity, _) = home.act(MAIN, |tx| Ok(label(tx, "keeper", 1))).unwrap();
-    let [fast, diverged, pick] = [(); 3].map(|_| {
+    let diverged = home
+        .fork(
+            MAIN,
+            DurabilityPolicy::PowerLossDurable,
+            ForkNote::Name("review".into()),
+        )
+        .unwrap();
+    let [fast, pick] = [(); 2].map(|_| {
         home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap()
     });
@@ -247,6 +254,14 @@ fn production_timers_and_secrets_follow_head_merge_and_pick_but_stay_inert() {
         home.merge_branch(target, MAIN, &Default::default(), None)
             .unwrap();
     }
+    let merge = home.branch(diverged).unwrap().head();
+    home.undo(diverged, None).unwrap();
+    assert_eq!(
+        home.act(diverged, |tx| tx.get(entity, PRIVATE)).unwrap().0,
+        None
+    );
+    home.reapply_undone_merge(diverged, merge, None, None)
+        .unwrap();
     let mut tamper = |tx: &mut worth_relational::Tx| {
         let mut altered = fields.clone();
         altered[0] = Value::Int(99);

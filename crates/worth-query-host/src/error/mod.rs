@@ -169,6 +169,9 @@ pub enum Error {
     InvalidReport,
     /// This channel has reached its declared subject capacity.
     ObservationCapacity,
+    /// Failures in firing order, ending at the first fatal failure.
+    /// Worker callbacks receive one entry at a time.
+    ScheduleFailures(Vec<(EntityId, Error)>),
     /// The live handle was closed; open a new one.
     LiveClosed,
 }
@@ -231,6 +234,15 @@ impl fmt::Display for Error {
             Self::ObservationUnavailable => f.write_str("a required observation is unavailable"),
             Self::InvalidReport => f.write_str("invalid observation sequence or deadline"),
             Self::ObservationCapacity => f.write_str("observation channel at capacity"),
+            Self::ScheduleFailures(failures) => {
+                for (index, (id, cause)) in failures.iter().enumerate() {
+                    if index != 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "schedule {id} failed: {cause}")?;
+                }
+                Ok(())
+            }
             Self::LiveClosed => f.write_str("the live handle is closed; open another with Session::live or Session::changes"),
         }
     }
@@ -286,6 +298,7 @@ impl Error {
             | Self::ObservationUnavailable
             | Self::InvalidReport
             | Self::ObservationCapacity
+            | Self::ScheduleFailures(_)
             | Self::LiveClosed => None,
         }
     }
@@ -354,6 +367,7 @@ impl Error {
             | Self::ObservationUnavailable
             | Self::InvalidReport
             | Self::ObservationCapacity
+            | Self::ScheduleFailures(_)
             | Self::LiveClosed => None,
         }
     }

@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use worth_home::{Fired, Receipt};
+use worth_home::{Fired, Receipt, ScheduleTick};
 use worth_id::BranchId;
 use worth_query_decl::WorthAction;
 use worth_relational::{Occurrence, SchedulePosture};
@@ -53,10 +53,34 @@ impl ScheduleRegistry {
                 let handler = handler
                     .upgrade()
                     .ok_or(worth_relational::Error::UnknownAction(id))?;
-                handler(&core, tx, occurrence).map_err(|error| core.schedule_fault(id, error))
+                let run = || handler(&core, tx, occurrence);
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+                    .unwrap_or_else(|_| Err(worth_exec::Error::WorkerPanicked { index: 0 }.into()))
+                    .map_err(|error| core.schedule_fault(id, error))
             })?;
         }
         Ok(())
+    }
+}
+
+impl Core {
+    fn begin_tick(&self) -> Result<std::sync::MutexGuard<'_, ()>, Error> {
+        use std::sync::TryLockError;
+        let guard = match self.ticking.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(poison)) => poison.into_inner(),
+            Err(TryLockError::WouldBlock) => return Err(Error::Contended { attempts: 1 }),
+        };
+        self.fault.lock()?.take();
+        Ok(guard)
+    }
+
+    fn handler_error(&self, error: worth_relational::Error) -> Error {
+        self.fault
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+            .unwrap_or_else(|| error.into())
     }
 }
 
@@ -78,24 +102,42 @@ impl<P> Home<P> {
     /// principal may no longer see a row its handler reads, or write what
     /// it writes, is refused terminally and recorded as such, and the
     /// branch's other schedules still fire.
-    pub fn tick_schedules(&self, branch: BranchId) -> Result<Vec<Fired>, Error> {
+    ///
+    /// A bare branch returns the first recoverable error only when no firing
+    /// landed. Supply a [`ScheduleTick`] to receive each failed schedule and
+    /// its cause separately from the receipts. Fatal errors stop the turn.
+    pub fn tick_schedules<'a>(
+        &self,
+        tick: impl Into<ScheduleTick<'a, Error>>,
+    ) -> Result<Vec<Fired>, Error> {
         self.core.admit(FrontDoorOp::Schedules)?;
-        // A publication wake can re-enter while the outer turn still
-        // owns its handler fault slot. A second turn must retry, not wait.
-        let _ticking = self.core.ticking.try_lock().map_err(|error| match error {
-            std::sync::TryLockError::Poisoned(poison) => Error::from(poison),
-            std::sync::TryLockError::WouldBlock => Error::Contended { attempts: 1 },
+        // A publication wake can re-enter. Only the outer turn may consume
+        // handler faults. The mutex protects no data that a panic can spoil.
+        let _ticking = self.core.begin_tick()?;
+        let ScheduleTick {
+            branch,
+            mut on_error,
+        } = tick.into();
+        let mut first = None;
+        let fired = self.core.rel.fire_due(ScheduleTick {
+            branch,
+            on_error: Some(&mut |schedule, error: worth_relational::Error| {
+                // Consume the handler's original refusal before the next
+                // definition, even when both use the same action.
+                let cause = self.core.handler_error(error);
+                if let Some(on_error) = &mut on_error {
+                    on_error(schedule, cause);
+                } else {
+                    first.get_or_insert(cause);
+                }
+            }),
         })?;
-        self.core.fault.lock()?.take();
-        match self.core.rel.fire_due(branch) {
-            Ok(fired) => Ok(fired),
-            Err(error) => Err(self
-                .core
-                .fault
-                .lock()?
-                .take()
-                .unwrap_or_else(|| error.into())),
+        if fired.is_empty()
+            && let Some(error) = first
+        {
+            return Err(error);
         }
+        Ok(fired)
     }
 
     /// A new schedule needs an immediate tick to persist its origin.
@@ -108,18 +150,17 @@ impl<P> Home<P> {
 
 impl Error {
     /// Both transactional conflicts and contention are retryable.
-    /// `HomeWork` retries a transaction conflict on the next turn and
-    /// applies fixed backoff to `Contended`.
+    /// Schedule failures back off even when the cause is a conflict.
     pub fn is_conflict(&self) -> bool {
-        matches!(self, Self::Relational(e) if matches!(**e, worth_relational::Error::Conflict(_)))
+        matches!(self, Self::ScheduleFailures(failures) if matches!(failures.as_slice(), [(_, cause)] if cause.is_conflict()))
+            || matches!(self, Self::Relational(e) if matches!(**e, worth_relational::Error::Conflict(_)))
             || matches!(self, Self::Contended { .. })
     }
     /// The home can no longer serve requests.
     pub fn is_fatal(&self) -> bool {
-        use worth_relational::Error as Rel;
         use worth_store::Error as Store;
         matches!(self, Self::Store(e) if matches!(**e, Store::Crashed | Store::Poisoned))
-            || matches!(self, Self::Relational(e) if matches!(**e,
-                Rel::HomeClosed | Rel::Poisoned | Rel::Corrupt(_) | Rel::Store(Store::Crashed | Store::Poisoned) | Rel::OutcomeUnknown(_)))
+            || matches!(self, Self::Relational(e) if e.is_fatal())
+            || matches!(self, Self::ScheduleFailures(failures) if failures.iter().any(|(_, cause)| cause.is_fatal()))
     }
 }

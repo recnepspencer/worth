@@ -286,3 +286,89 @@ fn a_principal_without_read_on_a_line_neither_checks_it_out_nor_follows_its_book
         "a refusal moves no session"
     );
 }
+
+#[test]
+fn a_visible_bookmark_cannot_cost_an_editor_their_last_future() {
+    let home = open_on(RamMedia::new(&RamDisk::new()), config().recent_steps(1));
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
+    let part = bolt(&editor);
+    editor.history().bookmark("start").unwrap();
+    set_y(&editor, part, 1);
+    editor.history().undo().unwrap();
+    let future = editor.history().lines().unwrap()[0].line();
+    set_y(&editor, part, 2);
+    assert_eq!(viewer.history().bookmarks().unwrap().len(), 1);
+    assert!(matches!(
+        viewer.history().goto_bookmark("start"),
+        Err(Error::Authz(_))
+    ));
+    assert_eq!(viewer.branch().unwrap(), MAIN);
+    assert_eq!(editor.history().lines().unwrap()[0].line(), future);
+    editor.history().checkout_history(future).unwrap();
+    assert_eq!(head_y(&editor, part), 1);
+}
+
+#[test]
+fn refused_redo_keeps_the_original_standing() {
+    use super::fixture::grant;
+    use worth_query_host::GrantTarget;
+    let (home, editor) = editor_home();
+    let who = principal(&home, "limited", VIEWER);
+    grant(
+        &home,
+        ("may commit", who),
+        EDITOR,
+        GrantTarget::Branch(MAIN),
+    );
+    let limited = home.session(who).unwrap();
+    let part = bolt(&editor);
+    let original = editor.branches().create("other").unwrap();
+    limited.branches().switch(original).unwrap();
+    set_y(&editor, part, 1);
+    editor.history().undo().unwrap();
+    assert_eq!(
+        limited.pin().unwrap().commit(),
+        editor.pin().unwrap().commit()
+    );
+    assert!(matches!(
+        limited.history().redo_to(MAIN),
+        Err(Error::Authz(_))
+    ));
+    assert_eq!(limited.branch().unwrap(), original);
+    assert_eq!(head_y(&editor, part), 0);
+}
+
+#[test]
+fn retention_skips_a_line_under_a_gesture_and_prunes_the_next_one() {
+    let home = open_on(RamMedia::new(&RamDisk::new()), config().recent_steps(2));
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let part = bolt(&editor);
+    let history = editor.history();
+    set_y(&editor, part, 1);
+    history.undo().unwrap();
+    let first = history.lines().unwrap()[0].line();
+    history.checkout_history(first).unwrap();
+    let gesture = editor.begin_gesture().unwrap();
+    history.checkout_history(MAIN).unwrap();
+    set_y(&editor, part, 2);
+    history.undo().unwrap();
+    let second = history.lines().unwrap()[1].line();
+    set_y(&editor, part, 3);
+    let step = history.undo().unwrap();
+    assert_eq!(
+        step,
+        HistoryStep::At {
+            line: MAIN,
+            head: editor.pin().unwrap().commit()
+        }
+    );
+    assert_eq!(head_y(&editor, part), 0);
+    assert_eq!(
+        history.checkout_history(second).unwrap(),
+        HistoryStep::TruncatedBoundary
+    );
+    history.checkout_history(first).unwrap();
+    assert_eq!(head_y(&editor, part), 1);
+    drop(gesture);
+}

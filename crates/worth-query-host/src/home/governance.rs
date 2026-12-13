@@ -127,8 +127,8 @@ impl<'h> Governance<'h> {
         Ok(self.core.rel.watch_posture())
     }
 
-    /// Elevates `request.principal` in an emergency: refused unless it
-    /// holds break-glass on the branch, gives a reason and asks for a
+    /// Emergency elevation is available only on `MAIN`. The principal
+    /// must hold break-glass there, give a reason and request a
     /// positive time of at most a day. The emergency grant and its audit
     /// record land in one commit on the branch; no undo or revert passes
     /// that commit, and the grant lapses on the home clock with no commit,

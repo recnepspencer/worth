@@ -118,7 +118,7 @@ pub use worth_home::{
     Receipt, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_home::{
-    Dispatch, DriveReport, EffectDriver, Fired, Probe, ProviderAttempt, ProviderFence,
+    Dispatch, DriveReport, EffectDriver, Fired, Probe, ProviderAttempt, ProviderFence, ScheduleTick,
 };
 pub use worth_home::{PostureChange, Reconciled, ReconciliationStatus};
 pub use worth_id::{

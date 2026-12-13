@@ -55,6 +55,16 @@ fn needs_backoff(result: Result<(), Error>, on_error: &dyn Fn(&Error)) -> Result
     let Err(error) = result else {
         return Ok(false);
     };
+    if let Error::ScheduleFailures(failures) = error {
+        for failure in failures {
+            let event = Error::ScheduleFailures(vec![failure]);
+            if event.is_fatal() {
+                return Err(event);
+            }
+            on_error(&event);
+        }
+        return Ok(true);
+    }
     if error.is_fatal() {
         return Err(error);
     }
@@ -131,12 +141,9 @@ impl<P> Home<P> {
     pub fn home_work(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<HomeWork<P>, Error> {
         self.core.admit(FrontDoorOp::Schedules)?;
         let roots = self.core.rel.work_revisions();
+        use std::panic::{catch_unwind, AssertUnwindSafe};
         roots
-            .listen(move || {
-                drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                    &wake,
-                )));
-            })
+            .listen(move || drop(catch_unwind(AssertUnwindSafe(&wake))))
             .map_err(signal)?;
         HomeWork::new(self.clone(), roots)
     }
@@ -146,22 +153,18 @@ impl<P> HomeWork<P> {
     fn new(home: Home<P>, roots: DeliveryCursor<()>) -> Result<Self, Error> {
         let now = tick_of(home.clock()?);
         let mut graph = Graph::new();
+        let at = Some(Tick::new(now.get() + MINUTE));
         let lanes = [
             (HomeTask::Schedules, Lane::declare(&mut graph, None)?),
             (HomeTask::Effect, Lane::declare(&mut graph, None)?),
-            (
-                HomeTask::Maintenance,
-                Lane::declare(&mut graph, Some(Tick::new(now.get() + MINUTE)))?,
-            ),
+            (HomeTask::Maintenance, Lane::declare(&mut graph, at)?),
         ];
-        let lease = Deadline::declare(&mut graph)?;
-        let retry = Deadline::declare(&mut graph)?;
         Ok(HomeWork {
             roots,
+            lease: Deadline::declare(&mut graph)?,
+            retry: Deadline::declare(&mut graph)?,
             graph,
             lanes,
-            lease,
-            retry,
             home,
             refresh: true,
             work: Work::new(
@@ -214,7 +217,18 @@ impl<P: 'static> HomeWork<P> {
             let driver = driver.clone();
             let task = job.task;
             let run = move || match task {
-                HomeTask::Schedules => home.tick_schedules(MAIN).map(drop),
+                HomeTask::Schedules => {
+                    let mut failures = Vec::new();
+                    let result = home.tick_schedules(worth_home::ScheduleTick {
+                        branch: MAIN,
+                        on_error: Some(&mut |id, error| failures.push((id, error))),
+                    });
+                    if failures.is_empty() {
+                        result.map(drop)
+                    } else {
+                        Err(Error::ScheduleFailures(failures))
+                    }
+                }
                 HomeTask::Effect => home
                     .effects()
                     .drive_effects(driver.as_deref().ok_or(Error::LiveClosed)?, 1)
@@ -233,11 +247,8 @@ impl<P: 'static> HomeWork<P> {
         self.home.core.admit(FrontDoorOp::Schedules)?;
         let changed = self.roots.changed().map_err(signal)?;
         let mut batch = Batch::new();
-        let retry = self
-            .graph
-            .peek(self.retry.input)
-            .map_err(signal)?
-            .and_then(|v| v.0);
+        let saved = self.graph.peek(self.retry.input).map_err(signal)?;
+        let retry = saved.and_then(|v| v.0);
         if let Some(at) = retry {
             if !self.retry_ready(at)? {
                 return self.issue();
@@ -261,11 +272,8 @@ impl<P: 'static> HomeWork<P> {
         let mut batch = Batch::new();
         batch.advance_clock(tick_of(self.home.clock()?));
         self.commit(batch)?;
-        let ready = self
-            .graph
-            .get(self.retry.ready, &self.work)
-            .map_err(signal)?;
-        Ok(ready == Some(&(Some(at), 0)))
+        let ready = self.graph.get(self.retry.ready, &self.work);
+        Ok(ready.map_err(signal)? == Some(&(Some(at), 0)))
     }
 
     fn failed_plan(
@@ -358,8 +366,7 @@ impl<P: 'static> HomeWork<P> {
         Ok(jobs)
     }
 
-    /// A transactional conflict retries on the next turn. Contention and
-    /// other recoverable failures use the graph's fixed backoff.
+    /// Schedule failures and contention use the graph's fixed backoff.
     pub fn complete(
         &mut self,
         job: IssuedWork,

@@ -89,9 +89,28 @@ impl<P> DevToolsDock<P> {
     /// A new principal or branch drops everything disclosed to the old one.
     pub fn refresh(&mut self, session: &Session<P>) -> Result<bool, Error> {
         let result = self.refresh_view(session);
-        if result.is_err() {
-            self.detach();
+        if let Err(error) = &result {
             self.clear();
+            use worth_query_host::Error as Host;
+            if let Error::Host(host) = error {
+                if host.is_fatal()
+                    || matches!(
+                        **host,
+                        Host::Authz(_) | Host::ForeignView | Host::LiveClosed
+                    )
+                {
+                    self.detach();
+                } else {
+                    self.invalidate();
+                    if matches!(**host, Host::SnapshotStale { .. }) {
+                        // The reload flag owns the retry. Rearm before notifying
+                        // so the next visible commit can also wake the UI.
+                        let wake = self.input.publish(());
+                        self.refreshes.changed().map_err(|_| Error::Poisoned)?;
+                        wake.notify();
+                    }
+                }
+            }
         }
         result
     }
