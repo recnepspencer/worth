@@ -11,7 +11,7 @@
 
 mod reads;
 mod rows;
-pub use rows::{Emit, RowSet, Slot};
+pub use rows::{Emit, Endpoint, NamePlan, RowSet, Slot};
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -211,6 +211,7 @@ impl ProducerRegistry {
         }
         let emitted = decl
             .emitted()
+            .filter_map(|target| program.entity(target))
             .map(|entity| {
                 let layout = layouts
                     .get(&entity.table())
@@ -240,6 +241,7 @@ impl ProducerRegistry {
         let read = reads::Inputs {
             layouts: read,
             emitted,
+            naming: program.parts().naming,
             relations: program.parts().relations,
             outputs: self
                 .registered
@@ -252,8 +254,17 @@ impl ProducerRegistry {
             let mut reads = ProducerReads::new(reads, &read, (name, entity));
             run(&mut reads, entity)
         });
-        for entity in decl.emitted() {
-            derived = derived.emits(entity.table());
+        for target in decl.emitted() {
+            if let Some(entity) = program.entity(target) {
+                derived = derived.emits(entity.table()).disclose_emissions();
+            } else if let Some(link) = program
+                .parts()
+                .relations
+                .iter()
+                .find(|r| r.name() == target)
+            {
+                derived = derived.emits_link(link.kind().get());
+            }
         }
         Ok(ProducedOutput {
             producer: name,
@@ -283,9 +294,21 @@ impl ProducerRegistry {
             ));
         }
         let class = |entity: &'static str| {
-            (program.entity(entity))
+            let mut root = entity;
+            for _ in 0..self.registered.len() {
+                let Some(parent) = self
+                    .registered
+                    .values()
+                    .find(|reg| reg.decl.emitted().any(|e| e == root))
+                else {
+                    break;
+                };
+                root = parent.subject.0;
+            }
+            program
+                .entity(root)
                 .and_then(EntityDecl::disclosure_owner)
-                .map_or(entity, |owner| owner.owner())
+                .map_or(root, |owner| owner.owner())
         };
         if (decl.read_set().iter()).any(|read| class(read) != class(subject.0)) {
             return Err(Error::unsupported(

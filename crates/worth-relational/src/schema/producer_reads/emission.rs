@@ -2,11 +2,131 @@
 //! Numeric table and aspect ids are stored in their canonical wire widths.
 
 use super::{DerivedReads, Unproduced};
-use std::collections::BTreeMap;
-use worth_id::{SchemaAspectId, TableId};
-use worth_value::{InlineBytes, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_value::{
+    ColumnReader, ColumnWriter, Error, InlineBytes, TypeFingerprint, Value, WorthBinaryValue,
+};
 
-pub(crate) type Emissions = BTreeMap<(u32, InlineBytes), BTreeMap<u32, Vec<Value>>>;
+pub(crate) type Local = (u32, InlineBytes);
+
+/// A live id or an exact local key in the relation's endpoint table.
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum EmittedEndpoint {
+    Local(InlineBytes),
+    Live(EntityId),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum PlannedName {
+    Birth(u32, InlineBytes),
+    Split(InlineBytes, crate::SplitLabel),
+    Merge(BTreeSet<InlineBytes>),
+    Retire,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Emissions {
+    pub(crate) rows: BTreeMap<Local, BTreeMap<u32, Vec<Value>>>,
+    pub(crate) links: BTreeSet<(u32, (EmittedEndpoint, EmittedEndpoint))>,
+    pub(crate) names: BTreeMap<Local, PlannedName>,
+}
+
+impl Emissions {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.rows.is_empty() && self.links.is_empty() && self.names.is_empty()
+    }
+}
+
+impl WorthBinaryValue for Emissions {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.emissions", 1);
+    const MIN_WIRE_BYTES: usize = 12;
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.write(&self.rows)?;
+        out.write(&self.links)?;
+        out.write(&self.names)
+    }
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        Ok(Self {
+            rows: input.read()?,
+            links: input.read()?,
+            names: input.read()?,
+        })
+    }
+}
+
+impl WorthBinaryValue for EmittedEndpoint {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.emitted_endpoint", 1);
+    const MIN_WIRE_BYTES: usize = 5;
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        match self {
+            Self::Local(key) => {
+                out.write_tag_u8(0);
+                out.write(key)
+            }
+            Self::Live(id) => {
+                out.write_tag_u8(1);
+                out.write(id)
+            }
+        }
+    }
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        match input.read_tag_u8()? {
+            0 => Ok(Self::Local(input.read()?)),
+            1 => Ok(Self::Live(input.read()?)),
+            _ => Err(Error::NonCanonical {
+                reason: "unknown emitted endpoint",
+            }),
+        }
+    }
+}
+
+impl WorthBinaryValue for PlannedName {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.emitted_name", 1);
+    const MIN_WIRE_BYTES: usize = 1;
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        match self {
+            Self::Birth(scheme, key) => {
+                out.write_tag_u8(0);
+                out.write(scheme)?;
+                out.write(key)
+            }
+            Self::Split(key, label) => {
+                out.write_tag_u8(1);
+                out.write(key)?;
+                out.write(&label.scheme)?;
+                out.write(&label.context)?;
+                out.write(&label.column)
+            }
+            Self::Retire => {
+                out.write_tag_u8(3);
+                Ok(())
+            }
+            Self::Merge(keys) => {
+                out.write_tag_u8(2);
+                out.write(keys)
+            }
+        }
+    }
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        match input.read_tag_u8()? {
+            0 => Ok(Self::Birth(input.read()?, input.read()?)),
+            1 => Ok(Self::Split(
+                input.read()?,
+                crate::SplitLabel {
+                    scheme: input.read()?,
+                    context: input.read()?,
+                    column: input.read()?,
+                },
+            )),
+            2 => Ok(Self::Merge(input.read()?)),
+            3 => Ok(Self::Retire),
+            _ => Err(Error::NonCanonical {
+                reason: "unknown emitted name plan",
+            }),
+        }
+    }
+}
 
 impl DerivedReads<'_, '_> {
     /// Adds a complete field image to this evaluation. Only the declared
@@ -21,8 +141,8 @@ impl DerivedReads<'_, '_> {
             return Err(Unproduced::refused("a previous emission failed"));
         }
         self.emission_failed = true;
-        if self.schema.0.emitted.get(&table) != Some(&self.output)
-            || self.emitted.contains_key(&(table.get(), key.clone()))
+        if self.schema.emitter(table) != Some(self.output)
+            || self.emitted.rows.contains_key(&(table.get(), key.clone()))
         {
             return Err(Unproduced::refused("undeclared or duplicate emitted row"));
         }
@@ -34,8 +154,108 @@ impl DerivedReads<'_, '_> {
                 return Err(Unproduced::refused("duplicate or derived emitted field"));
             }
         }
-        self.emitted.insert((table.get(), key), row);
+        self.emitted.rows.insert((table.get(), key), row);
         self.emission_failed = false;
         Ok(())
+    }
+
+    pub fn shares_class(&self, table: TableId) -> bool {
+        self.schema.in_disclosure_class(table)
+    }
+
+    pub fn emit_link(
+        &mut self,
+        kind: u32,
+        from: EmittedEndpoint,
+        to: EmittedEndpoint,
+    ) -> Result<(), Unproduced> {
+        if self.emission_failed {
+            return Err(Unproduced::refused("invalid emission"));
+        }
+        self.emission_failed = true;
+        let relation = self
+            .schema
+            .relation(kind)
+            .map_err(|_| Unproduced::refused("unknown link"))?;
+        let (a, b) = (relation.from, relation.to);
+        if !self
+            .schema
+            .derived()
+            .iter()
+            .any(|d| d.output == self.output && d.links.contains(&kind))
+        {
+            return Err(Unproduced::refused("undeclared emitted link"));
+        }
+        for (table, endpoint) in [(a, &from), (b, &to)] {
+            let valid = match endpoint {
+                EmittedEndpoint::Local(k) => {
+                    self.emitted.rows.contains_key(&(table.get(), k.clone()))
+                }
+                EmittedEndpoint::Live(id) => id.table() == table && self.exists(*id)?,
+            };
+            if !valid {
+                return Err(Unproduced::refused("unavailable emitted endpoint"));
+            }
+        }
+        if !self.emitted.links.insert((kind, (from, to))) {
+            return Err(Unproduced::refused("duplicate emitted link"));
+        }
+        self.emission_failed = false;
+        Ok(())
+    }
+
+    fn plan(
+        &mut self,
+        table: TableId,
+        key: InlineBytes,
+        plan: PlannedName,
+    ) -> Result<(), Unproduced> {
+        let row = (table.get(), key);
+        if self.emission_failed
+            || !self.emitted.rows.contains_key(&row)
+            || self.emitted.names.insert(row, plan).is_some()
+        {
+            self.emission_failed = true;
+            return Err(Unproduced::refused("unknown or multiply named slot"));
+        }
+        Ok(())
+    }
+
+    pub fn emit_birth(
+        &mut self,
+        table: TableId,
+        key: InlineBytes,
+        scheme: u32,
+        occurrence: InlineBytes,
+    ) -> Result<(), Unproduced> {
+        self.plan(table, key, PlannedName::Birth(scheme, occurrence))
+    }
+
+    pub fn emit_split<D: WorthBinaryValue + Eq>(
+        &mut self,
+        table: TableId,
+        key: InlineBytes,
+        parent: InlineBytes,
+        rule: (u32, u16),
+        side: &D,
+    ) -> Result<(), Unproduced> {
+        let label = self.schema.split_label(rule.0, rule.1, side).map_err(|_| {
+            self.emission_failed = true;
+            Unproduced::refused("invalid split label")
+        })?;
+        self.plan(table, key, PlannedName::Split(parent, label))
+    }
+
+    pub fn emit_retirement(&mut self, table: TableId, key: InlineBytes) -> Result<(), Unproduced> {
+        self.plan(table, key, PlannedName::Retire)
+    }
+
+    pub fn emit_merge(
+        &mut self,
+        table: TableId,
+        key: InlineBytes,
+        parents: BTreeSet<InlineBytes>,
+    ) -> Result<(), Unproduced> {
+        self.plan(table, key, PlannedName::Merge(parents))
     }
 }

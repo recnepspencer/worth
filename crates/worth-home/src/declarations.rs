@@ -72,14 +72,17 @@ impl Declarations {
                 .fixed(&ordinal.to_le_bytes())
                 .fixed(&decl.output().get().to_le_bytes());
         }
-        for (ordinal, decl) in
-            decl_numbers(outputs).filter(|(_, d)| !d.emission_tables().is_empty())
-        {
+        for (ordinal, decl) in decl_numbers(outputs).filter(|(_, d)| d.keyed()) {
             hash = hash
-                .fixed(b"emits-v2")
+                .fixed(b"emits-v3")
+                .fixed(&[u8::from(decl.discloses_emissions())])
                 .fixed(&schema.derived_table(decl)?.get().to_le_bytes())
                 .fixed(&ordinal.to_le_bytes())
                 .u64(usize_to_u64(decl.emission_tables().len()));
+            hash = hash.u64(usize_to_u64(decl.emission_links().len()));
+            for kind in decl.emission_links() {
+                hash = hash.fixed(&kind.to_le_bytes());
+            }
             for table in decl.emission_tables() {
                 hash = hash.fixed(&table.get().to_le_bytes());
             }

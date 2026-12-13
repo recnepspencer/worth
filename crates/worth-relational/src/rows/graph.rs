@@ -73,7 +73,7 @@ impl Draft {
     }
 
     /// Write the placement and establish presence only on entry to a cluster.
-    pub(crate) fn place(
+    pub fn place(
         &mut self,
         entity: EntityId,
         old: Option<DirectoryRow>,

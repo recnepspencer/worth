@@ -174,7 +174,7 @@ fn half_edge(draft: &mut Draft, edge: Edge, present: bool) -> Result<(), Error> 
 fn lineage(draft: &mut Draft, cell: &Cell) -> Result<(), Error> {
     let record = Record::decode(cell)?;
     if let NameState::Live { holder } = record.state
-        && !stands(draft, holder)?
+        && !stands(draft, holder, |_| false)?
     {
         return Err(dangling(
             first(holder),
@@ -187,7 +187,7 @@ fn lineage(draft: &mut Draft, cell: &Cell) -> Result<(), Error> {
 /// A holder-index row that resolves to a live name sits on a holder that
 /// stands.
 fn indexed(draft: &mut Draft, holder: NameHolder) -> Result<(), Error> {
-    if held_by(draft, holder)?.is_some() && !stands(draft, holder)? {
+    if held_by(draft, holder)?.is_some() && !stands(draft, holder, |_| false)? {
         return Err(dangling(
             first(holder),
             "a holder index row on a holder that is gone",
@@ -206,14 +206,19 @@ fn first(holder: NameHolder) -> EntityId {
 }
 
 /// Whether `holder` stands on `draft`: a placed entity, or an edge whose
-/// forward row and both endpoints remain.
-pub fn stands(draft: &mut Draft, holder: NameHolder) -> Result<bool, Error> {
+/// forward row and both endpoints remain. During merge alone an emitted
+/// endpoint may still be awaiting placement by its producer.
+pub fn stands(
+    draft: &mut Draft,
+    holder: NameHolder,
+    pending: impl Fn(EntityId) -> bool,
+) -> Result<bool, Error> {
     Ok(match holder {
         NameHolder::Entity(entity) => locate(draft, entity)?.is_some(),
         NameHolder::Relation(edge) => {
             draft.contains(&out_key(edge.from(), edge.relation(), edge.to()))?
-                && locate(draft, edge.from())?.is_some()
-                && locate(draft, edge.to())?.is_some()
+                && (pending(edge.from()) || locate(draft, edge.from())?.is_some())
+                && (pending(edge.to()) || locate(draft, edge.to())?.is_some())
         }
         NameHolder::Group => true,
     })

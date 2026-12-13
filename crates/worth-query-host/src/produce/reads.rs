@@ -21,6 +21,7 @@ use worth_relational::{DerivedOutput, DerivedReads, Unproduced, WalkDirection};
 use crate::schema::EntityLayout;
 
 pub(super) struct Inputs {
+    pub(super) naming: &'static [worth_query_decl::NamingSchemeDecl],
     pub(super) emitted: BTreeMap<TableId, EntityLayout>,
     pub(super) layouts: BTreeMap<TableId, EntityLayout>,
     pub(super) relations: &'static [RelationDecl],
@@ -59,7 +60,12 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
                 E::ROW_NAME
             ))
         })?;
-        if id.id() != self.subject && layout.class.is_none() {
+        if layout.name != E::ROW_NAME || layout.fields != E::ENTITY.field_decls() {
+            return Err(Unproduced::refused(
+                "producer read a different row declaration",
+            ));
+        }
+        if id.id() != self.subject && !self.reads.shares_class(id.id().table()) {
             return Err(Unproduced::refused(format!(
                 "producer `{}` read a `{}` row other than its subject; its output is disclosed with the subject row, so it reads only rows disclosed with it",
                 self.producer,

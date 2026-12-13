@@ -1,38 +1,33 @@
-//! Entities a merge deletes. A merge writes rows, never an entity's delete,
-//! so whatever that delete would have taken with it is settled here, on
-//! the merged draft, whichever keys the caller merged: a derived output or
-//! presence row of the dead entity goes; an authored row, an edge (owned
-//! by both its endpoints) or a live name that one side still gives it is a
-//! [`ConflictKind::ModifyDelete`] on that row. Choosing the side that
-//! lacks it removes it (an edge's two halves together, and the row an
-//! identified edge follows); choosing the side
-//! that modified it keeps the entity: its placement and every row that
-//! side gives it come back, so the delete is undone rather than the edit
-//! lost. Every name record the merge touched is held by a live holder
-//! after it, so a name never outlives its entity or edge, however it died.
+//! A merge writes individual rows. Settle the rest of each delete on
+//! the merged draft. Presence and derived outputs go, but surviving
+//! authored rows, edges and names raise [`ConflictKind::ModifyDelete`].
+//! Keeping a modified application row restores its entity. Removing an
+//! edge takes both halves and its identified row. No name outlives its holder.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId};
 
 use crate::Error;
-use worth_relational::stands;
 use worth_relational::{
-    all_edges, directory_key, locate, Cell, ClusterSpec, DirectoryRow, Draft, Edge, RowKey,
-    RowSpace, Scope, PRESENCE, RESERVED_CLUSTERS,
+    all_edges, directory_key, locate, Cell, ClusterSpec, Draft, Edge, RowKey, RowSpace, Scope,
+    PRESENCE, RESERVED_CLUSTERS,
 };
 use worth_relational::{held_by, is_lineage_row, NameHolder, NameState, Record, RelationEdge};
 use worth_relational::{
     settle_dead_name, ConflictKind, MergeConflict, MergeSides, Resolutions, Side,
 };
+use worth_relational::{stands, Remap, Schema};
 use worth_value::PersistentNameId;
 
 /// What settling a merge's deleted entities reads.
 pub(super) struct Deletions<'a> {
+    pub(super) schema: &'a Schema,
     pub(super) sides: &'a MergeSides<'a>,
     pub(super) derived: &'a BTreeSet<SchemaAspectId>,
     pub(super) resolutions: &'a Resolutions,
     pub(super) clock: u64,
+    pub(super) remap: &'a Remap,
 }
 
 /// A restored entity takes every authored row from its keeper, even
@@ -83,22 +78,19 @@ impl Deletions<'_> {
             reported: conflicted.clone(),
         };
         for (entity, mut clusters) in named {
-            if locate(rows, entity)?.is_some() {
+            if self.schema.emitted(entity.table()) || locate(rows, entity)?.is_some() {
                 continue;
             }
             if let Some((side, keeper)) = self.kept_by(entity, keys)? {
-                writes.extend(restore(rows, (keeper, self.derived), entity)?);
+                let remap = (side == Side::Source).then_some(self.remap);
+                writes.extend(restore(rows, keeper, entity, self, remap)?);
                 restored.insert(entity, side);
                 continue;
             }
-            for side in self
-                .sides
-                .bases
-                .iter()
-                .chain([self.sides.target, self.sides.source])
-            {
-                if let Some(row) = side.get(&directory_key(entity))? {
-                    clusters.insert(DirectoryRow::decode(row.cell())?.cluster);
+            let sides = self.sides;
+            for side in sides.bases.iter().chain([sides.target, sides.source]) {
+                if let Some(at) = side.placement(entity)? {
+                    clusters.insert(at.cluster);
                 }
             }
             let mut left = Vec::new();
@@ -110,8 +102,10 @@ impl Deletions<'_> {
                 rows.scan(&range, |key, _| left.push(*key))?;
             }
             for key in left {
-                let edge = Edge::from_row(&key);
-                if let Some(edge) = edge {
+                if self.schema.emitted_row(&key) {
+                    continue;
+                }
+                if let Some(edge) = Edge::from_row(&key) {
                     if !edges.insert(edge) {
                         continue;
                     }
@@ -139,6 +133,7 @@ impl Deletions<'_> {
             }
             self.holder(rows, NameHolder::Entity(entity), &mut found)?;
         }
+        let pending = |id: EntityId| self.schema.emitted(id.table());
         // A name record either side wrote names a holder that must still
         // live: an unplaced entity, or an edge removed or on a dead
         // endpoint, cannot hold it.
@@ -148,7 +143,7 @@ impl Deletions<'_> {
             };
             let record = Record::decode(&cell)?;
             if let NameState::Live { holder } = record.state
-                && !stands(rows, holder)?
+                && !stands(rows, holder, pending)?
             {
                 self.name(rows, record.name, &mut found)?;
             }
@@ -156,12 +151,10 @@ impl Deletions<'_> {
         // An edge either side wrote that no longer stands takes the name it
         // holds, found through its holder index: a replayed removal carries
         // no lineage row of the name the branch gave the edge since.
-        for key in keys {
-            let Some(edge) = Edge::from_row(key) else {
-                continue;
-            };
+        for edge in keys.iter().filter_map(Edge::from_row) {
+            let edge = self.remap.edge(edge);
             let holder = NameHolder::Relation(RelationEdge::new(edge.kind, edge.from, edge.to));
-            if !stands(rows, holder)? {
+            if !stands(rows, holder, pending)? {
                 self.holder(rows, holder, &mut found)?;
             }
         }
@@ -227,7 +220,7 @@ impl Deletions<'_> {
         }
         let absent = match self.resolutions.choice(key) {
             Some(Side::Target) => self.sides.target.get(key)?.is_none(),
-            Some(Side::Source) => self.sides.source.get(key)?.is_none(),
+            Some(Side::Source) => self.remap.source_absent(self.sides.source, key)?,
             None => false,
         };
         if !absent {
@@ -252,7 +245,8 @@ impl Deletions<'_> {
     ) -> Result<(), Error> {
         let sides = (self.sides.target, self.sides.source);
         let at = (self.clock, &found.reported);
-        if let Some(conflict) = settle_dead_name(rows, sides, name, self.resolutions, at)? {
+        let map = &|cell: &mut Cell| self.remap.fields(cell);
+        if let Some(conflict) = settle_dead_name(rows, sides, map, name, self.resolutions, at)? {
             found.push(conflict);
         }
         Ok(())
@@ -274,46 +268,40 @@ fn endpoints(key: &RowKey) -> [Option<EntityId>; 2] {
 /// rows restored, moving their unique claims with every other output's.
 fn restore(
     rows: &mut Draft,
-    (keeper, derived): (&RowSpace, &BTreeSet<SchemaAspectId>),
+    keeper: &RowSpace,
     entity: EntityId,
+    merge: &Deletions<'_>,
+    remap: Option<&Remap>,
 ) -> Result<Vec<(RowKey, Option<Cell>)>, Error> {
-    let mut kept: Vec<(RowKey, Cell)> = Vec::new();
-    let Some(directory) = keeper.get(&directory_key(entity))? else {
+    let Some(at) = keeper.placement(entity)? else {
         return Ok(Vec::new());
     };
-    let cluster = DirectoryRow::decode(directory.cell())?.cluster;
-    kept.push((directory_key(entity), directory.cell().clone()));
-    keeper.scan(
-        &RowKey::entity_range(Scope::Branch, cluster, entity),
-        |key, atom| {
-            if !derived.contains(&key.aspect()) {
-                kept.push((*key, atom.cell().clone()));
+    let mut kept = vec![(directory_key(entity), Some(at.cell()))];
+    rows.place(entity, None, at)?;
+    let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);
+    keeper.scan_while(&range, |key, atom| {
+        if !merge.derived.contains(&key.aspect()) {
+            let mut cell = atom.cell().clone();
+            if let Some(map) = remap {
+                map.fields(&mut cell);
             }
-        },
-    )?;
-    // An edge comes back as the keeper holds it: an identified edge still
-    // naming the row it follows.
-    let mut edges = Vec::new();
+            rows.put(*key, cell.clone())?;
+            kept.push((*key, Some(cell)));
+        }
+        Ok(true)
+    })?;
     for range in all_edges(entity) {
-        keeper.scan(&range, |key, atom| {
-            edges.extend(Edge::from_row(key).map(|edge| (edge, atom.cell().clone())));
+        keeper.scan_while(&range, |key, atom| {
+            if let Some(edge) = Edge::from_row(key)
+                && !merge.schema.emitted_link(edge.kind)
+                && !merge.remap.is_hidden(key.item())
+                && (merge.schema.emitted(key.item().table()) || locate(rows, key.item())?.is_some())
+            {
+                let local = remap.map_or(edge, |m| m.edge(edge));
+                local.put_cell(rows, atom.cell().clone())?;
+            }
+            Ok(true)
         })?;
     }
-    for (key, cell) in &kept {
-        rows.put(*key, cell.clone())?;
-    }
-    for (edge, fields) in edges {
-        let other = if edge.from == entity {
-            edge.to
-        } else {
-            edge.from
-        };
-        if locate(rows, other)?.is_some() {
-            edge.put_cell(rows, fields)?;
-        }
-    }
-    Ok(kept
-        .into_iter()
-        .map(|(key, cell)| (key, Some(cell)))
-        .collect())
+    Ok(kept)
 }

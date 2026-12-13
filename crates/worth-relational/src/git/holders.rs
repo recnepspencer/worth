@@ -1,9 +1,6 @@
-//! The holder index of a merge. Holder-index rows are never merged as
-//! rows: each follows from the lineage records the merge decided, so the
-//! index can never disagree with the records, keep a holder pointing at a
-//! name that moved away, or lose a holder a merged name now has. Two live
-//! names claiming one holder is a conflict the caller resolves by side:
-//! the holder keeps the name that side gave it, and the other retires.
+//! Rebuild the holder index from merged lineage records. When two live
+//! names claim one holder, keep the chosen side's name and retire the
+//! other. Compare both sides after translating source identities.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,10 +8,10 @@ use worth_value::PersistentNameId;
 
 use super::merge::{ConflictKind, MergeConflict, Resolutions, Side};
 use crate::naming::{
-    holder_key, is_lineage_row, lineage_key, lineage_record, live_on, LineageOp, NameHolder,
+    held_by, holder_key, is_lineage_row, lineage_key, lineage_record, LineageOp, NameHolder,
     NameState, Record,
 };
-use crate::rows::{Cell, Draft, NameHolderRow, RowKey, RowSpace};
+use crate::rows::{Cell, Draft, NameHolderRow, RowKey, RowRead, RowSpace};
 use crate::Error;
 
 /// Brings `rows`' holder index in line with the lineage records in
@@ -23,14 +20,14 @@ use crate::Error;
 pub fn reconcile_holders(
     rows: &mut Draft,
     sides: (&RowSpace, &RowSpace),
+    remap: &dyn Fn(&mut Cell),
     written: &[(RowKey, Option<Cell>)],
     resolutions: &Resolutions,
     clock: u64,
 ) -> Result<Vec<MergeConflict>, Error> {
-    let (target, source) = sides;
     let mut claims: BTreeMap<RowKey, (NameHolder, BTreeSet<PersistentNameId>)> = BTreeMap::new();
     for (key, after) in written.iter().filter(|(key, _)| is_lineage_row(key)) {
-        if let Some(row) = target.get(key)? {
+        if let Some(row) = sides.0.get(key)? {
             let old = Record::decode(row.cell())?;
             if let NameState::Live { holder } = old.state
                 && let Some(index) = holder_key(holder)
@@ -50,25 +47,10 @@ pub fn reconcile_holders(
     }
     let mut conflicts = Vec::new();
     for (index, (holder, mut names)) in claims {
-        if let Some(cell) = rows.get(&index)? {
-            let staying = NameHolderRow::decode(&cell)?.name;
-            if live_on(rows, staying, holder)? {
-                names.insert(staying);
-            }
-        }
+        names.extend(held_by(rows, holder)?);
         let kept = match (names.len(), resolutions.choice(&index)) {
             (1, _) => names.first().copied(),
-            (_, Some(side)) => {
-                let chosen = match side {
-                    Side::Target => target.get(&index)?,
-                    Side::Source => source.get(&index)?,
-                };
-                match chosen {
-                    Some(row) => Some(NameHolderRow::decode(row.cell())?.name)
-                        .filter(|name| names.contains(name)),
-                    None => None,
-                }
-            }
+            (_, Some(side)) => chosen(sides, side, remap, holder, &names)?,
             (_, None) => None,
         };
         let Some(kept) = kept else {
@@ -83,6 +65,28 @@ pub fn reconcile_holders(
     Ok(conflicts)
 }
 
+/// Compare both sides' claims in the target holder's coordinates.
+fn chosen<'a>(
+    (target, source): (&RowSpace, &RowSpace),
+    side: Side,
+    remap: &dyn Fn(&mut Cell),
+    holder: NameHolder,
+    names: impl IntoIterator<Item = &'a PersistentNameId>,
+) -> Result<Option<PersistentNameId>, Error> {
+    let head = if side == Side::Target { target } else { source };
+    for &name in names {
+        if let Some(mut cell) = head.row(&lineage_key(name))? {
+            if side == Side::Source {
+                remap(&mut cell);
+            }
+            if Record::decode(&cell)?.state == (NameState::Live { holder }) {
+                return Ok(Some(name));
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// Clears index row `index` if it still points at `name`.
 fn release(rows: &mut Draft, index: RowKey, name: PersistentNameId) -> Result<(), Error> {
     match rows.get(&index)? {
@@ -93,53 +97,37 @@ fn release(rows: &mut Draft, index: RowKey, name: PersistentNameId) -> Result<()
 
 /// Retires `name`, which lost its holder to another live name.
 fn retire(rows: &mut Draft, name: PersistentNameId, clock: u64) -> Result<(), Error> {
-    let Some(mut record) = lineage_record(rows, name)? else {
-        return Err(Error::UnknownName(name));
-    };
+    let mut record = lineage_record(rows, name)?.ok_or(Error::UnknownName(name))?;
     record.retire(LineageOp::Retire, clock);
     rows.put(lineage_key(name), record.cell())
 }
 
-/// Settles live `name`, whose holder the merge left dead: the side that
-/// removed the holder never gave it this name, so keeping it is a
-/// [`ConflictKind::ModifyDelete`] on its lineage row, resolved only by the
-/// side whose lineage row has no such name, which retires it at `clock`
-/// and drops its index row. A lineage row in `reported` is already a
-/// conflict and is not reported again.
+/// Only choosing a side that lacks this claim resolves a dead holder's
+/// [`ConflictKind::ModifyDelete`]. Retire the name and release its index together.
 pub fn settle_dead_name(
     rows: &mut Draft,
     sides: (&RowSpace, &RowSpace),
+    remap: &dyn Fn(&mut Cell),
     name: PersistentNameId,
     resolutions: &Resolutions,
     (clock, reported): (u64, &BTreeSet<RowKey>),
 ) -> Result<Option<MergeConflict>, Error> {
     let key = lineage_key(name);
-    let Some(record) = lineage_record(rows, name)? else {
-        return Ok(None);
-    };
-    let NameState::Live { holder } = record.state else {
+    let Some(NameState::Live { holder }) = lineage_record(rows, name)?.map(|r| r.state) else {
         return Ok(None);
     };
     if reported.contains(&key) {
         return Ok(None);
     }
-    let named = |side: &RowSpace| -> Result<bool, Error> {
-        Ok(match side.get(&key)? {
-            Some(row) => Record::decode(row.cell())?.state == NameState::Live { holder },
-            None => false,
-        })
-    };
-    let kept = match resolutions.choice(&key) {
-        Some(Side::Target) => named(sides.0)?,
-        Some(Side::Source) => named(sides.1)?,
-        None => true,
-    };
-    if kept {
-        return Ok(Some(MergeConflict::new(key, ConflictKind::ModifyDelete)));
-    }
-    retire(rows, name, clock)?;
-    match holder_key(holder) {
-        Some(index) => release(rows, index, name).map(|()| None),
-        None => Ok(None),
+    if let Some(side) = resolutions.choice(&key)
+        && chosen(sides, side, remap, holder, &[name])?.is_none()
+    {
+        retire(rows, name, clock)?;
+        if let Some(index) = holder_key(holder) {
+            release(rows, index, name)?;
+        }
+        Ok(None)
+    } else {
+        Ok(Some(MergeConflict::new(key, ConflictKind::ModifyDelete)))
     }
 }

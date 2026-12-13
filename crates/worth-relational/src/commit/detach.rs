@@ -74,6 +74,36 @@ impl Destination<'_> {
 }
 
 impl Tx {
+    /// A merged edge may precede its emitted endpoint. Only the settled
+    /// image decides absence. Re-evaluate readers if cleanup changed it.
+    pub(super) fn detach_unplaced(&mut self) -> Result<bool, Error> {
+        if self.imported.source.is_none() {
+            return Ok(false);
+        }
+        let mut dropped = false;
+        for key in self.rows.written() {
+            let Some(edge) = Edge::from_out_row(&key) else {
+                continue;
+            };
+            if self.schema.emitted_link(edge.kind) || !self.rows.contains(&key)? {
+                continue;
+            }
+            for id in [edge.from, edge.to] {
+                if self.schema.emitted(id.table())
+                    && !self.rows.contains(&directory_key(id))?
+                    && let Ok(decl) = self.schema.relation(edge.kind)
+                    && decl.identified.is_none()
+                    && decl.on_delete == DeleteRule::Detach
+                {
+                    self.drop_edge(edge)?;
+                    dropped = true;
+                    break;
+                }
+            }
+        }
+        Ok(dropped)
+    }
+
     /// A replay has no erase call. Recover cleanup from the settled net
     /// change, before any caller note can author a link or transfer a name.
     pub fn note_detachments(&mut self, writes: &[(RowKey, Option<Cell>)]) -> Result<(), Error> {

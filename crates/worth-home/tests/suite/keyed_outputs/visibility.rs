@@ -164,6 +164,76 @@ fn an_order_deny_hides_refusals_on_a_standing_receipt() {
 }
 
 #[test]
+fn a_hidden_identified_row_cannot_block_a_visible_line_retraction_in_review() {
+    let endpoints = SchemaAspectId::new(9);
+    let producer = DerivedDecl::tracked(OUTPUT, |r, order| {
+        if let Some(amount) = r.get(order, SECOND)? {
+            r.emit(LINE, InlineBytes::default(), vec![(FIELD, amount.to_vec())])?;
+        }
+        Ok(DerivedOutput::Absent)
+    })
+    .emits(LINE);
+    let schema = builder()
+        .aspect(AspectDecl::fields(
+            endpoints,
+            RECEIPT,
+            &[FieldPolicy::Open; 2],
+        ))
+        .relation(RelationDecl::new(1, LINE, ORDER).identified_by(endpoints))
+        .derived(producer)
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    let reader = principal(1);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let order = home
+        .act(MAIN, |tx| {
+            let order = tx.create(ORDER, 4, SCOPE)?;
+            tx.put(order, SECOND, vec![Value::UInt(1)])?;
+            Ok(order)
+        })
+        .unwrap()
+        .0;
+    let line = home
+        .view(MAIN, reader, None)
+        .unwrap()
+        .entities(LINE, None)
+        .unwrap()[0];
+    let b = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
+        .unwrap();
+    home.act(b, |tx| tx.remove(order, SECOND)).unwrap();
+    home.act(MAIN, |tx| {
+        lifecycle(tx, reader, b)?;
+        let row = tx.create(RECEIPT, 4, SCOPE)?;
+        tx.put(
+            row,
+            endpoints,
+            vec![Value::Entity(line), Value::Entity(order)],
+        )?;
+        tx.grant(&Grant::deny(
+            EntityId::new(TableId::new(97), 1, 0),
+            reader,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(row),
+        ))
+    })
+    .unwrap();
+    let choices = Resolutions::new();
+    assert!(matches!(
+        home.preview_merge(MAIN, b, &choices),
+        Err(Error::Schema(
+            "retraction would erase an identified relation"
+        ))
+    ));
+    let (review, _) = home
+        .review_merge((MAIN, b), &choices, (reader.into(), reader))
+        .unwrap();
+    assert!(review.preview.conflicts.is_empty());
+    assert!(review.landed.is_some());
+}
+
+#[test]
 fn a_reader_sees_competing_names_for_a_standing_line() {
     let schema = builder()
         .derived(writer(OUTPUT, LINE))

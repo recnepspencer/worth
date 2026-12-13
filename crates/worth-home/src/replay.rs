@@ -193,8 +193,8 @@ impl Home {
         // included) stamps every row it writes, the merged ones too.
         tx.record_movement(kind);
         tx.set_advance(advancing);
-        let (mut tx, conflicts) = self.three_way_on(
-            tx,
+        let conflicts = self.three_way_on(
+            &mut tx,
             rows,
             &keys,
             (&Resolutions::new(), &BTreeSet::new()),
@@ -322,8 +322,12 @@ impl Home {
         });
         let unjudged = BTreeSet::new();
         let decided = (&Resolutions::new(), &unjudged);
-        let (mut tx, conflicts) =
-            self.merge_on(tx, &inputs, decided, super::merge_inputs::Planning::Compute)?;
+        let conflicts = self.merge_on(
+            &mut tx,
+            &inputs,
+            decided,
+            super::merge_inputs::Planning::Compute,
+        )?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),

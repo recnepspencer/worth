@@ -40,7 +40,7 @@ impl LineageSource for Tracked<'_, '_, '_> {
         if holder == NameHolder::Group {
             return Ok(false);
         }
-        for entity in holder.entities() {
+        for entity in record.disclosers() {
             if !self.0.disclosed_with_subject(entity)? {
                 return Ok(false);
             }

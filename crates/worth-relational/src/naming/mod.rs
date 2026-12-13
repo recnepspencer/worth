@@ -16,6 +16,7 @@ mod precedence;
 mod record;
 mod resolve;
 mod split;
+mod visibility;
 
 pub use batch::{MergePosture, NameInput, NamingBatch};
 pub use groups::GroupPart;
@@ -30,9 +31,10 @@ pub use record::LineageOp;
 pub use resolve::{NameSelection, ResolvedName};
 
 pub(crate) use batch::{birth, grammar_of};
+pub(crate) use name::Discriminator;
 pub(crate) use ops::Naming;
 pub(crate) use posture::{settle_postures, PostureCheck};
 pub(crate) use precedence::{resolve_lineage, NameResolution};
-pub use record::{held_by, is_lineage_row, NameState, Record};
-pub(crate) use record::{holder_key, lineage_key, lineage_record, live_on};
+pub use record::{held_by, is_lineage_row, lineage_key, NameState, Record};
+pub(crate) use record::{holder_key, lineage_record};
 pub(crate) use resolve::{resolve_raw, typed, LineageSource};

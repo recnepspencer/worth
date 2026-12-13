@@ -12,8 +12,9 @@ use worth_value::PersistentNameId;
 use super::name::{Discriminator, Grammar, NameHolder, NameKind, NameSpec, PersistentName};
 use super::ops::Naming;
 use super::posture::SplitPosture;
-use crate::kernel::{check_order, kahn, MAX_BATCH};
+mod order;
 use crate::Error;
+use order::mint_order;
 
 /// A name an operation consumes: already on the branch, or minted earlier
 /// in the batch by operation `op` (its `part`-th output).
@@ -75,7 +76,7 @@ enum Step {
     Split {
         name: Input,
         posture: SplitPosture,
-        parts: Vec<(u64, NameHolder)>,
+        parts: Vec<(Discriminator, NameHolder)>,
     },
     Merge {
         names: Vec<Input>,
@@ -152,8 +153,26 @@ impl<K: NameKind> NamingBatch<K> {
         self.push(Step::Split {
             name: name.into(),
             posture,
-            parts: parts.iter().map(|(d, h)| (*d, K::holder(*h))).collect(),
+            parts: parts
+                .iter()
+                .map(|(d, h)| (Discriminator::Finite(*d), K::holder(*h)))
+                .collect(),
         })
+    }
+
+    pub(crate) fn split_emitted(
+        &mut self,
+        name: NameInput<K>,
+        parts: Vec<(crate::SplitLabel, K::Target)>,
+    ) {
+        self.push(Step::Split {
+            name: name.into(),
+            posture: SplitPosture::MintNew,
+            parts: parts
+                .into_iter()
+                .map(|(d, h)| (Discriminator::Typed(d), K::holder(h)))
+                .collect(),
+        });
     }
 
     /// Merges live names into one held by `holder`.
@@ -183,61 +202,26 @@ impl<K: NameKind> NamingBatch<K> {
         &self,
         naming: &mut Naming<'_>,
     ) -> Result<Vec<Vec<PersistentNameId>>, Error> {
-        run_batch(&self.steps, K::TAG, naming)
+        run_batch(&self.steps, K::TAG, naming, false)
     }
-}
 
-/// The order operations run in: Kahn's order over minted inputs, accepted
-/// only after the verified order check.
-fn mint_order(steps: &[Step]) -> Result<Vec<usize>, Error> {
-    let n = steps.len();
-    if n > MAX_BATCH {
-        return Err(Error::Naming("a naming batch holds at most 16M operations"));
+    pub(crate) fn apply_emitted(&self, naming: &mut Naming<'_>) -> Result<(), Error> {
+        run_batch(&self.steps, K::TAG, naming, true).map(drop)
     }
-    let mut consumers: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for (op, step) in steps.iter().enumerate() {
-        for input in step.inputs() {
-            if let Input::Minted { op: source, .. } = input {
-                let Some(consumer) = consumers.get_mut(source) else {
-                    return Err(Error::Naming(
-                        "a minted input names an operation outside the batch",
-                    ));
-                };
-                consumer.push(op);
-            }
-        }
-    }
-    let mut offsets = Vec::with_capacity(n + 1);
-    let mut targets = Vec::new();
-    offsets.push(0);
-    for consumer in &consumers {
-        targets.extend_from_slice(consumer);
-        offsets.push(targets.len());
-    }
-    if targets.len() > MAX_BATCH {
-        return Err(Error::Naming(
-            "a naming batch holds at most 16M minted inputs",
-        ));
-    }
-    let (order, _) =
-        kahn(&offsets, &targets, n).ok_or(Error::Naming("minted inputs form a cycle"))?;
-    if !check_order(&offsets, &targets, n, &order) {
-        return Err(Error::Naming("the mint order failed its check"));
-    }
-    Ok(order)
 }
 
 fn run_batch(
     steps: &[Step],
     kind: u8,
     naming: &mut Naming<'_>,
+    emitted: bool,
 ) -> Result<Vec<Vec<PersistentNameId>>, Error> {
     let mut outputs: Vec<Vec<PersistentNameId>> = vec![Vec::new(); steps.len()];
     // The checked mint order is a permutation of the batch's operations.
     let outside = || Error::Naming("the mint order names an operation outside the batch");
     for op in mint_order(steps)? {
         let step = steps.get(op).ok_or_else(outside)?;
-        let produced = run(step, kind, &outputs, naming)?;
+        let produced = run(step, kind, &outputs, naming, emitted)?;
         *outputs.get_mut(op).ok_or_else(outside)? = produced;
     }
     Ok(outputs)
@@ -248,6 +232,7 @@ fn run(
     kind: u8,
     outputs: &[Vec<PersistentNameId>],
     naming: &mut Naming<'_>,
+    emitted: bool,
 ) -> Result<Vec<PersistentNameId>, Error> {
     let resolve = |input: &Input| -> Result<PersistentNameId, Error> {
         match *input {
@@ -262,19 +247,40 @@ fn run(
     let check_kind = |naming: &mut Naming<'_>, name| -> Result<PersistentNameId, Error> {
         let record = naming.record(name)?;
         match record.kind == kind
-            && naming
-                .schema
-                .scheme(record.scheme)?
-                .entity_table()
-                .is_none()
+            && (emitted
+                || naming
+                    .schema
+                    .scheme(record.scheme)?
+                    .entity_table()
+                    .is_none())
+            && (emitted || record.owner.is_none())
         {
             true => Ok(name),
             false => Err(Error::UnknownName(name)),
         }
     };
+    if !emitted {
+        let check = |holder: &NameHolder| match holder {
+            NameHolder::Entity(id) if naming.schema.disclosed_output(id.table()) => {
+                Err(Error::Naming("producer-owned name"))
+            }
+            NameHolder::Entity(_) => Ok(()),
+            NameHolder::Relation(edge) if naming.schema.emitted_link(edge.relation()) => {
+                Err(Error::Naming("producer-owned link"))
+            }
+            NameHolder::Relation(_) | NameHolder::Group => Ok(()),
+        };
+        match step {
+            Step::Birth { holder, .. }
+            | Step::Preserve { holder, .. }
+            | Step::Merge { holder, .. } => check(holder)?,
+            Step::Split { parts, .. } => parts.iter().try_for_each(|(_, holder)| check(holder))?,
+            Step::Retire { .. } => {}
+        }
+    }
     Ok(match step {
         Step::Birth { holder, spec } => {
-            if naming.schema.scheme(spec.scheme)?.entity_table().is_some() {
+            if !emitted && naming.schema.scheme(spec.scheme)?.entity_table().is_some() {
                 return Err(Error::Naming("use the declared entity naming operations"));
             }
             vec![birth(naming, kind, spec, *holder)?.0]
@@ -292,12 +298,14 @@ fn run(
             let name = check_kind(naming, resolve(name)?)?;
             let (parent, _) = naming.live(name)?;
             let scheme = naming.schema.scheme(parent.scheme)?;
-            let mut inputs = Vec::with_capacity(parts.len());
-            for &(word, holder) in parts {
-                scheme.admits_split(word)?;
-                inputs.push((Discriminator::Finite(word), holder));
+            for (label, _) in parts {
+                match label {
+                    Discriminator::Finite(word) => scheme.admits_split(*word)?,
+                    Discriminator::Typed(side) if emitted && side.scheme == parent.scheme => {}
+                    Discriminator::Typed(_) => return Err(Error::Naming("wrong split scheme")),
+                }
             }
-            naming.split(parent, *posture, &inputs)?
+            naming.split(parent, *posture, parts)?
         }
         Step::Merge {
             names,

@@ -10,6 +10,7 @@ mod detach;
 pub use detach::Destination;
 mod adjacency;
 mod emissions;
+pub use emissions::Remap;
 mod expect;
 mod feed;
 mod fence;

@@ -114,9 +114,15 @@ pub struct Record {
     /// source, then its target), by which an audience's sight of a name
     /// is decided once its holder is gone.
     pub(crate) scopes: Vec<ScopeKey>,
+    /// An emitted holder loses its inheritance edge at retirement.
+    pub(crate) owner: Option<EntityId>,
 }
 
 impl Record {
+    pub fn owner(&self) -> Option<EntityId> {
+        self.owner
+    }
+
     /// Whether the persisted birth inputs mint exactly this name.
     pub(crate) fn is_born(&self) -> bool {
         Grammar {
@@ -187,6 +193,7 @@ impl Record {
         out.push(self.anchor.map_or(Value::Bool(false), Value::name));
         out.push(Value::UInt(usize_to_u64(self.scopes.len())));
         out.extend(self.scopes.iter().map(|scope| Value::UInt(scope.get())));
+        out.extend(self.owner.map(Value::Entity));
         cell(out)
     }
 
@@ -258,6 +265,7 @@ impl Record {
             members,
             anchor,
             scopes,
+            owner: (at.at < cell.len()).then(|| at.entity()).transpose()?,
         })
     }
 }
@@ -323,7 +331,7 @@ impl Reader<'_> {
 }
 
 /// The row holding `name`'s lineage: all 256 bits of the name are key bits.
-pub(crate) fn lineage_key(name: PersistentNameId) -> RowKey {
+pub fn lineage_key(name: PersistentNameId) -> RowKey {
     let (high, low) = key_entities(name.to_bytes());
     RowKey::system(SystemCluster::Names, high, SchemaAspectId::new(0)).with_item(low)
 }
@@ -364,18 +372,6 @@ pub(crate) fn lineage_record(
         .transpose()
 }
 
-/// Whether `name` is live and held by `holder`.
-pub(crate) fn live_on(
-    rows: &mut Draft,
-    name: PersistentNameId,
-    holder: NameHolder,
-) -> Result<bool, Error> {
-    Ok(
-        lineage_record(rows, name)?
-            .is_some_and(|record| record.state == NameState::Live { holder }),
-    )
-}
-
 /// The live name `holder` holds, by its index row.
 pub fn held_by(rows: &mut Draft, holder: NameHolder) -> Result<Option<PersistentNameId>, Error> {
     let Some(index) = holder_key(holder) else {
@@ -385,5 +381,7 @@ pub fn held_by(rows: &mut Draft, holder: NameHolder) -> Result<Option<Persistent
         return Ok(None);
     };
     let name = NameHolderRow::decode(&cell)?.name;
-    Ok(live_on(rows, name, holder)?.then_some(name))
+    Ok(lineage_record(rows, name)?
+        .filter(|record| record.state == NameState::Live { holder })
+        .map(|_| name))
 }

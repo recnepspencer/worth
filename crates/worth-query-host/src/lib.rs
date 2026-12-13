@@ -83,7 +83,7 @@ pub use live::{
     Paged, RowDelta, Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats};
-pub use produce::{Emit, ProducerReads, RowSet, Slot};
+pub use produce::{Emit, Endpoint, NamePlan, ProducerReads, RowSet, Slot};
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{Confined, GroupTotal, NeighborBatch, PinnedSnapshot, Reading, Walk, WalkRelation};
 pub use session::{

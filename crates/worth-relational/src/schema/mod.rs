@@ -41,8 +41,10 @@ pub use policy::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateReads, GateRefusal,
     IndexQuery, RefMove,
 };
-pub(crate) use producer_reads::{row_layout, Emissions, Produced, ProducerFailure, RowStore};
-pub use producer_reads::{DerivedReads, Unproduced};
+pub(crate) use producer_reads::{
+    row_layout, Emissions, Local, PlannedName, Produced, ProducerFailure, RowStore,
+};
+pub use producer_reads::{DerivedReads, EmittedEndpoint, Unproduced};
 pub use relation::{RelationDecl, WalkDirection};
 pub use rollout::{InvariantSetDigest, RolloutPosture};
 pub use rules::UniqueDecl;
@@ -65,6 +67,7 @@ struct Catalog {
     invariants: Vec<InvariantDecl>,
     derived: Vec<DerivedDecl>,
     emitted: BTreeMap<TableId, SchemaAspectId>,
+    emitted_links: BTreeMap<u32, SchemaAspectId>,
     stages: BTreeMap<SchemaAspectId, u16>,
     indexes: Vec<IndexDecl>,
     index_owners: BTreeMap<SchemaAspectId, SchemaAspectId>,

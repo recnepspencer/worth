@@ -14,14 +14,14 @@
 //! A producer reads its subject entity and the entities disclosed with it
 //! alone, and of them only the aspects whose fields its output may carry;
 //! see [`disclosure`].
-//!
 //! A derived output is a key its producer produces: reading it, by point
 //! or by scan, reads the producer's settled output, never the row an
 //! earlier settlement left, so a chain of outputs settles in one pass.
 
 mod disclosure;
 mod emission;
-pub(crate) use emission::Emissions;
+pub use emission::EmittedEndpoint;
+pub(crate) use emission::{Emissions, Local, PlannedName};
 mod logical;
 mod rank;
 
@@ -155,7 +155,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             discloser_of_subject: None,
             subject_placement: None,
             position: None,
-            emitted: Emissions::new(),
+            emitted: Emissions::default(),
             emission_failed: false,
             forward_read: false,
             pending: None,

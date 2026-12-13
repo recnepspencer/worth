@@ -43,6 +43,44 @@ impl Tx {
             audience,
             authored_edge: &mut |edge| super::tx_graph::authored_edge(&mut self.edges, edge.into()),
             visible: &mut visible,
+            observes_retired: &|id, name| match &self.previewer {
+                Some(sees) => sees(id, crate::constraints::Observation::Retired(name)),
+                None => Ok(true),
+            },
+        })
+    }
+
+    fn collect_names(
+        &mut self,
+        entity: EntityId,
+        names: &mut BTreeSet<worth_value::PersistentNameId>,
+    ) -> Result<(), Error> {
+        let edges = incident(&mut self.rows, entity)?;
+        let holders = edges
+            .into_iter()
+            .map(|edge| NameHolder::Relation(RelationEdge::new(edge.kind, edge.from, edge.to)));
+        for holder in std::iter::once(NameHolder::Entity(entity)).chain(holders) {
+            names.extend(held_by(&mut self.rows, holder)?);
+        }
+        Ok(())
+    }
+
+    pub(super) fn refresh_holder_scopes(&mut self, entity: EntityId) -> Result<(), Error> {
+        let mut names = BTreeSet::new();
+        self.collect_names(entity, &mut names)?;
+        self.refresh_names(names)
+    }
+
+    fn refresh_names(
+        &mut self,
+        names: BTreeSet<worth_value::PersistentNameId>,
+    ) -> Result<(), Error> {
+        self.with_naming(|naming| {
+            for name in names {
+                let record = naming.record(name)?;
+                naming.write(&record)?;
+            }
+            Ok(())
         })
     }
 
@@ -68,13 +106,7 @@ impl Tx {
                 && old.scope != new.scope
             {
                 let entity = change.key.entity();
-                let edges = incident(&mut self.rows, entity)?;
-                let holders = edges.into_iter().map(|edge| {
-                    NameHolder::Relation(RelationEdge::new(edge.kind, edge.from, edge.to))
-                });
-                for holder in std::iter::once(NameHolder::Entity(entity)).chain(holders) {
-                    names.extend(held_by(&mut self.rows, holder)?);
-                }
+                self.collect_names(entity, &mut names)?;
             }
         }
         // An attempted preserve can leave the record unchanged. It still
@@ -86,13 +118,8 @@ impl Tx {
                 refreshed.remove(&key);
             }
         }
-        self.with_naming(|naming| {
-            for name in names {
-                let record = naming.record(name)?;
-                naming.write(&record)?;
-            }
-            Ok(refreshed)
-        })
+        self.refresh_names(names)?;
+        Ok(refreshed)
     }
 
     /// Applies a naming batch in its verified mint order; answers each
@@ -125,7 +152,8 @@ impl Tx {
         else {
             return Err(unknown);
         };
-        if record.kind != OfEntity::TAG
+        if self.schema.disclosed_output(owner.table())
+            || record.kind != OfEntity::TAG
             || record.scheme != scheme
             || self.schema.scheme(scheme)?.entity_table() != Some(owner.table())
             || !self.naming_writer(owner)?
@@ -194,6 +222,9 @@ impl Tx {
         entity: EntityId,
         spec: &NameSpec,
     ) -> Result<(EntityName, Birth), Error> {
+        if self.schema.disclosed_output(entity.table()) {
+            return Err(Error::Naming("producer-owned name"));
+        }
         if self.schema.scheme(spec.scheme)?.entity_table().is_some()
             && !self.naming_writer(entity)?
         {
@@ -206,32 +237,26 @@ impl Tx {
 
     /// The entity a name `spec` mints recorded, when an earlier commit
     /// retired it: the id a re-creation restores.
-    fn retired_holder(&mut self, spec: &NameSpec) -> Result<Option<EntityId>, Error> {
-        let name = Naming::born(
-            &crate::naming::grammar_of(OfEntity::TAG, spec),
-            NameHolder::Group,
-        )
-        .name;
-        let committed = self.rows.get_committed(&crate::naming::lineage_key(name))?;
-        Ok(match committed {
-            Some(cell) => {
-                let record = crate::naming::Record::decode(&cell)?;
-                let current = self.with_naming(|naming| {
-                    let current = naming.record(name)?;
-                    naming.require_disclosed(&current)?;
-                    Ok(current)
-                })?;
-                match (record.state, current.state.is_live()) {
-                    (
-                        NameState::Retired {
-                            last_holder: NameHolder::Entity(entity),
-                        },
-                        false,
-                    ) => Some(entity),
-                    _ => None,
-                }
-            }
-            None => None,
+    pub(super) fn retired_holder(&mut self, spec: &NameSpec) -> Result<Option<EntityId>, Error> {
+        self.retired_entity(crate::naming::grammar_of(OfEntity::TAG, spec).mint())
+    }
+
+    pub(super) fn retired_entity(
+        &mut self,
+        name: worth_value::PersistentNameId,
+    ) -> Result<Option<EntityId>, Error> {
+        let Some(cell) = self.rows.get_committed(&crate::naming::lineage_key(name))? else {
+            return Ok(None);
+        };
+        self.with_naming(|n| {
+            let current = n.record(name)?;
+            n.require_disclosed(&current)?;
+            Ok(match Record::decode(&cell)?.state {
+                NameState::Retired {
+                    last_holder: NameHolder::Entity(id),
+                } if !current.state.is_live() && (n.observes_retired)(id, name)? => Some(id),
+                NameState::Live { .. } | NameState::Retired { .. } => None,
+            })
         })
     }
 

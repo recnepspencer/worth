@@ -35,11 +35,11 @@ pub(super) struct Merge<'m> {
 
 use super::Home;
 use crate::Error;
-use worth_relational::is_lineage_row;
 use worth_relational::{
     directory_key, source_record, ClusterSpec, DirectoryRow, Draft, EmissionSource, RowKey,
     RowMergeMode, RowSpace, Scope, PRESENCE, RESERVED_CLUSTERS,
 };
+use worth_relational::{is_lineage_row, lineage_key, preview_sees};
 use worth_relational::{ConflictKind, MergeConflict, Resolutions, Side};
 use worth_relational::{DbRoot, Tx};
 use worth_relational::{Observation, Observes};
@@ -58,13 +58,16 @@ impl Home {
         let (mut seen, mut unseen) = (Vec::new(), Resolutions::new());
         for conflict in conflicts {
             let visible = if is_lineage_row(&conflict.row_key()) {
-                ReadView::lineage_visible(&conflict.row_key(), [into, from], true)?
+                ReadView::lineage_visible(&conflict.row_key(), &[into, from], true)?
             } else if conflict.kind() == ConflictKind::Law
                 && into.schema().emitted(conflict.entity().table())
             {
                 disclosed == Some(conflict.entity())
-            } else {
+            } else if conflict.kind() == ConflictKind::Manual {
+                // Blind manual changes escalate unconditionally, without comparing values.
                 into.exists(conflict.entity())? || from.exists(conflict.entity())?
+            } else {
+                preview_sees(merge.observes.as_ref(), conflict.entity())?
             };
             match visible {
                 true => seen.push(conflict),
@@ -121,7 +124,7 @@ impl Home {
                 continue;
             }
             if is_lineage_row(key) {
-                if ReadView::lineage_visible(key, [into, from], false)? {
+                if ReadView::lineage_visible(key, &[into, from], false)? {
                     visible.insert(*key);
                 }
                 continue;
@@ -183,15 +186,18 @@ pub(super) fn observing(
 ) -> Observes {
     let sides = [(into.clone(), head.clone()), (from.clone(), source.clone())];
     Arc::new(move |entity, input| {
+        let [(target, _), _] = &sides;
         let (aspect, draft) = match input {
             Observation::Field(aspect, draft) => (aspect, draft),
+            Observation::Retired(name) => {
+                return ReadView::lineage_visible(&lineage_key(name), &[target], false)
+            }
             Observation::Class(candidate) => {
                 for (view, rows) in &sides {
                     if !readable(view, rows, entity)? {
                         return Ok(false);
                     }
                 }
-                let [(target, _), _] = &sides;
                 return readable_over(target, candidate, entity);
             }
         };
@@ -215,7 +221,6 @@ pub(super) fn observing(
                 _ => return Ok(false),
             }
         }
-        let [(target, _), _] = &sides;
         let Some(candidate) = draft else {
             return Ok(stands);
         };

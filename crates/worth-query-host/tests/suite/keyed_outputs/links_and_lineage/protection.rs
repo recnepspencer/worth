@@ -1,0 +1,75 @@
+//! Even an ancestor target must settle a merge commit under this policy.
+use super::*;
+use crate::suite::fixture::grant;
+use worth_query_decl::{
+    Ability, ApprovalRule, ApprovalTrigger, BranchPolicyDecl, QuorumExpr, WorthBranch,
+    WorthBranchPolicy,
+};
+use worth_query_host::Resolutions;
+
+pub struct Review;
+impl WorthBranchPolicy for Review {
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
+        "shipping.review",
+        &[],
+        &[ApprovalRule::new(
+            "shipping.signoff",
+            ApprovalTrigger::Always,
+            QuorumExpr::AtLeast {
+                count: std::num::NonZeroU8::MIN,
+                ability: Ability::Approve,
+                distinct_from_authors: true,
+            },
+        )],
+    );
+}
+#[derive(WorthBranch)]
+#[worth(branch="release", policy=Review)]
+pub struct Release;
+
+#[test]
+fn an_approved_merge_carries_a_birth_followed_by_a_split() {
+    let w = setup_empty();
+    let approver = principal(&w.home, "checker", &[Ability::Read, Ability::Approve]);
+    let release = w.s.branches().create("release").unwrap();
+    grant(
+        &w.home,
+        ("signoff", approver),
+        &[Ability::Read, Ability::Approve],
+        GrantTarget::Branch(release),
+    );
+    grant(
+        &w.home,
+        ("merge", w.s.principal()),
+        OWNER,
+        GrantTarget::Branch(release),
+    );
+    w.mode(1).unwrap();
+    let whole = packages(&w.s)[0];
+    let parent = w.s.pin().unwrap().name_of(whole.id()).unwrap().unwrap();
+    w.mode(2).unwrap();
+    let split = packages(&w.s);
+    w.s.branches().switch(release).unwrap();
+    let choices = Resolutions::new();
+    let review = w.s.branches().preview_merge(MAIN, &choices).unwrap();
+    assert!(!review.fast_forward());
+    assert!(review.landed().is_some());
+    w.home
+        .session(approver)
+        .unwrap()
+        .branches()
+        .approve(release, MAIN, review.digest())
+        .unwrap();
+    w.s.branches()
+        .merge_branch(MAIN, &choices, Some(review.digest()), None)
+        .unwrap();
+    assert_eq!(packages(&w.s), split);
+    let now = w.s.pin().unwrap();
+    for (index, id) in [1, 2].into_iter().zip(split) {
+        assert_eq!(
+            now.resolve_side::<Names, _>(parent, Role::Side, &Side { index })
+                .unwrap(),
+            ResolvedName::Exact(id.id())
+        );
+    }
+}

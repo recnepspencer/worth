@@ -1,11 +1,15 @@
 //! Typed complete sets, local to one callback invocation.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use worth_id::TableId;
-use worth_query_decl::{Emits, WorthEntity, WorthProducer};
-use worth_relational::Unproduced;
+use worth_query_decl::{
+    Emits, EntityRef, NamedKind, NamingSchemeDecl, SplitsWith, WorthEntity, WorthNameDiscriminator,
+    WorthNameRole, WorthNamingScheme, WorthProducer, WorthRelation,
+};
+use worth_relational::{DerivedReads, EmittedEndpoint, Unproduced};
 use worth_value::{InlineBytes, Value};
 
 use super::{refusal, ProducerReads};
@@ -13,6 +17,7 @@ use super::{refusal, ProducerReads};
 /// A local row handle. The permanent entity id is assigned at settlement.
 pub struct Slot<E: WorthEntity> {
     key: InlineBytes,
+    batch: Arc<()>,
     entity: PhantomData<fn() -> E>,
 }
 
@@ -23,17 +28,147 @@ impl<E: WorthEntity> Slot<E> {
     }
 }
 
+impl<E: WorthEntity> Clone for Slot<E> {
+    fn clone(&self) -> Self {
+        Self {
+            key: self.key.clone(),
+            batch: self.batch.clone(),
+            entity: PhantomData,
+        }
+    }
+}
+
+/// Endpoints are local to this evaluation or tracked live rows.
+pub enum Endpoint<E: WorthEntity> {
+    Local(Slot<E>),
+    Live(EntityRef<E>),
+}
+
+impl<E: WorthEntity> From<Slot<E>> for Endpoint<E> {
+    fn from(slot: Slot<E>) -> Self {
+        Self::Local(slot)
+    }
+}
+
+impl<E: WorthEntity> From<EntityRef<E>> for Endpoint<E> {
+    fn from(id: EntityRef<E>) -> Self {
+        Self::Live(id)
+    }
+}
+
+type ApplyName = Box<dyn FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Result<(), Unproduced>>;
+
+/// Births use an authored occurrence. Split and merge inputs are exact
+/// keys in this writer's previous set, confined to the same entity table.
+pub struct NamePlan<E: WorthEntity> {
+    scheme: Option<NamingSchemeDecl>,
+    apply: ApplyName,
+    entity: PhantomData<fn() -> E>,
+}
+
+impl<E: WorthEntity> NamePlan<E> {
+    pub fn birth<S: WorthNamingScheme<Target = E>>(occurrence: &[u8]) -> Self {
+        let occurrence = occurrence.to_vec();
+        Self {
+            scheme: Some(S::SCHEME),
+            apply: Box::new(move |reads, key| {
+                reads.emit_birth(
+                    E::ENTITY.table(),
+                    key,
+                    worth_id::name_id("scheme", S::SCHEME.name()),
+                    InlineBytes::try_new(occurrence).map_err(refusal)?,
+                )
+            }),
+            entity: PhantomData,
+        }
+    }
+
+    /// Give every part its own typed discriminator under the same prior key.
+    pub fn split<S, D>(parent: &[u8], role: S::Role, side: D) -> Self
+    where
+        S: SplitsWith<D, Target = E>,
+        D: WorthNameDiscriminator<Role = S::Role> + 'static,
+    {
+        let parent = parent.to_vec();
+        let rule = (worth_id::name_id("scheme", S::SCHEME.name()), role.tag());
+        Self {
+            scheme: Some(S::SCHEME),
+            apply: Box::new(move |reads, key| {
+                reads.emit_split(
+                    E::ENTITY.table(),
+                    key,
+                    InlineBytes::try_new(parent).map_err(refusal)?,
+                    rule,
+                    &side,
+                )
+            }),
+            entity: PhantomData,
+        }
+    }
+
+    /// Retire the current name while keeping the row and its links.
+    /// Omitting a row retires its name automatically.
+    pub fn retire() -> Self {
+        Self {
+            scheme: None,
+            apply: Box::new(|reads, key| reads.emit_retirement(E::ENTITY.table(), key)),
+            entity: PhantomData,
+        }
+    }
+
+    pub fn merge(parents: &[&[u8]]) -> Self {
+        let keys = parents
+            .iter()
+            .map(|k| InlineBytes::try_new(*k))
+            .collect::<Result<BTreeSet<_>, _>>();
+        let count = parents.len();
+        Self {
+            scheme: None,
+            apply: Box::new(move |reads, key| {
+                let keys = keys.map_err(refusal)?;
+                if keys.len() != count || count < 2 {
+                    return Err(Unproduced::refused("a merge needs distinct prior keys"));
+                }
+                reads.emit_merge(E::ENTITY.table(), key, keys)
+            }),
+            entity: PhantomData,
+        }
+    }
+}
+
 /// A producer supplies the entire set each time. Omissions retract rows.
 // v2-guard: law-trait
 pub trait Emit<W: WorthProducer> {
     fn put<E: WorthEntity>(&mut self, key: &[u8], row: E) -> Result<Slot<E>, Unproduced>
     where
         W: Emits<E>;
+    fn link<R: WorthRelation>(
+        &mut self,
+        a: Endpoint<R::From>,
+        b: Endpoint<R::To>,
+    ) -> Result<(), Unproduced>
+    where
+        W: Emits<R>;
+    fn name<E: WorthEntity>(&mut self, row: Slot<E>, plan: NamePlan<E>) -> Result<(), Unproduced>
+    where
+        W: Emits<E>;
+}
+
+struct Image {
+    entity: &'static worth_query_decl::EntityDecl,
+    slots: Vec<Option<Value>>,
 }
 
 /// The current subject's rows, ordered by table and exact key.
 pub struct RowSet<W: WorthProducer> {
-    rows: BTreeMap<(TableId, InlineBytes), Vec<Option<Value>>>,
+    rows: BTreeMap<(TableId, InlineBytes), Image>,
+    batch: Option<Arc<()>>,
+    links: Vec<(
+        worth_query_decl::RelationDecl,
+        EmittedEndpoint,
+        EmittedEndpoint,
+    )>,
+    names: BTreeMap<(TableId, InlineBytes), (Option<NamingSchemeDecl>, ApplyName)>,
     failed: bool,
     writer: PhantomData<fn() -> W>,
 }
@@ -47,7 +182,7 @@ impl<W: WorthProducer> Emit<W> for RowSet<W> {
             return Err(Unproduced::refused("a previous emission failed"));
         }
         self.failed = true;
-        if !W::PRODUCER.emitted().any(|decl| decl == &E::ENTITY) {
+        if !W::PRODUCER.emitted().any(|decl| decl == E::ROW_NAME) {
             return Err(Unproduced::refused("undeclared emitted table"));
         }
         let key = InlineBytes::try_new(key).map_err(refusal)?;
@@ -55,19 +190,88 @@ impl<W: WorthProducer> Emit<W> for RowSet<W> {
         let std::collections::btree_map::Entry::Vacant(entry) = entry else {
             return Err(Unproduced::refused("duplicate emitted row key"));
         };
-        entry.insert(row.into_slots().map_err(refusal)?);
+        entry.insert(Image {
+            entity: &E::ENTITY,
+            slots: row.into_slots().map_err(refusal)?,
+        });
         self.failed = false;
         Ok(Slot {
             key,
+            batch: self.batch.get_or_insert_with(|| Arc::new(())).clone(),
             entity: PhantomData,
         })
+    }
+
+    fn link<R: WorthRelation>(
+        &mut self,
+        a: Endpoint<R::From>,
+        b: Endpoint<R::To>,
+    ) -> Result<(), Unproduced>
+    where
+        W: Emits<R>,
+    {
+        if self.failed {
+            return Err(Unproduced::refused("a previous emission failed"));
+        }
+        self.failed = true;
+        if !W::PRODUCER
+            .emitted()
+            .any(|target| target == R::RELATION.name())
+        {
+            return Err(Unproduced::refused("undeclared emitted relation"));
+        }
+        let from = self.endpoint(a)?;
+        let to = self.endpoint(b)?;
+        self.links.push((R::RELATION, from, to));
+        self.failed = false;
+        Ok(())
+    }
+
+    fn name<E: WorthEntity>(&mut self, row: Slot<E>, plan: NamePlan<E>) -> Result<(), Unproduced>
+    where
+        W: Emits<E>,
+    {
+        if self.failed
+            || !self.owns(&row)
+            || plan
+                .scheme
+                .is_some_and(|s| s.kind() != NamedKind::Entity(E::ROW_NAME))
+            || self
+                .names
+                .insert((E::ENTITY.table(), row.key), (plan.scheme, plan.apply))
+                .is_some()
+        {
+            self.failed = true;
+            return Err(Unproduced::refused("invalid or duplicate emitted name"));
+        }
+        Ok(())
     }
 }
 
 impl<W: WorthProducer> RowSet<W> {
+    fn owns<E: WorthEntity>(&self, slot: &Slot<E>) -> bool {
+        self.batch
+            .as_ref()
+            .is_some_and(|b| Arc::ptr_eq(b, &slot.batch))
+    }
+
+    fn endpoint<E: WorthEntity>(&self, e: Endpoint<E>) -> Result<EmittedEndpoint, Unproduced> {
+        match e {
+            Endpoint::Local(s) if self.owns(&s) => Ok(EmittedEndpoint::Local(s.key)),
+            Endpoint::Live(id) if W::PRODUCER.read_set().contains(&E::ROW_NAME) => {
+                Ok(EmittedEndpoint::Live(id.id()))
+            }
+            Endpoint::Local(_) | Endpoint::Live(_) => Err(Unproduced::refused(
+                "foreign slot or undeclared live endpoint",
+            )),
+        }
+    }
     pub(super) fn new() -> Self {
         Self {
             rows: BTreeMap::new(),
+            links: Vec::new(),
+            names: BTreeMap::new(),
+            batch: None,
             failed: false,
             writer: PhantomData,
         }
@@ -77,14 +281,17 @@ impl<W: WorthProducer> RowSet<W> {
         if self.failed {
             return Err(Unproduced::refused("invalid emitted row set"));
         }
-        for ((table, key), slots) in self.rows {
+        for ((table, key), Image { entity, slots }) in self.rows {
             let layout = reads
                 .inputs
                 .emitted
                 .get(&table)
                 .ok_or_else(|| Unproduced::refused("unknown emitted table"))?;
-            if slots.len() != layout.slots.len() {
-                return Err(Unproduced::refused("wrong emitted row width"));
+            if slots.len() != layout.slots.len()
+                || layout.name != entity.name()
+                || layout.fields != entity.field_decls()
+            {
+                return Err(Unproduced::refused("wrong emitted row layout"));
             }
             let mut fields = Vec::new();
             for ((slot, field), value) in layout.slots.iter().zip(layout.fields).zip(slots) {
@@ -99,6 +306,18 @@ impl<W: WorthProducer> RowSet<W> {
                 }
             }
             reads.reads.emit(table, key, fields)?;
+        }
+        for (link, from, to) in self.links {
+            if !reads.inputs.relations.contains(&link) {
+                return Err(Unproduced::refused("unknown emitted relation"));
+            }
+            reads.reads.emit_link(link.kind().get(), from, to)?;
+        }
+        for ((_, key), (scheme, apply)) in self.names {
+            if scheme.is_some_and(|s| !reads.inputs.naming.contains(&s)) {
+                return Err(Unproduced::refused("unknown naming scheme"));
+            }
+            apply(reads.reads, key)?;
         }
         Ok(())
     }

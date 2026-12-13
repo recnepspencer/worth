@@ -87,7 +87,7 @@ impl DerivedReads<'_, '_> {
             let rank = authored_rank(self.get(self.subject, field)?.as_deref())?;
             self.position = Some(Position { field, rank, stage });
         }
-        if !decl.emits.is_empty() {
+        if decl.keyed() {
             // Even a constant writer must move its children with its scope
             // and pass root reorders on to its descendants.
             self.placement(self.subject)?;
