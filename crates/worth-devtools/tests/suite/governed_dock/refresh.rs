@@ -150,3 +150,25 @@ fn a_same_branch_commit_during_refresh_preserves_the_model_and_subscription() ->
     assert_eq!(wakes.load(Ordering::SeqCst), 2);
     Ok(())
 }
+
+#[test]
+fn a_hidden_commit_during_refresh_leaves_the_dock_idle() -> Test {
+    let edit = Edit::default();
+    let home =
+        super::super::fixture::open_on(DuringRefresh(RamMedia::new(&RamDisk::new()), edit.clone()));
+    let editor = owner(&home);
+    let viewer = super::contractor(&home);
+    let (mut dock, wakes) = counted_dock(&home);
+    dock.refresh(&viewer)?;
+    let before = disclosed(&dock);
+    *edit.lock().expect("edit lock") = Some(Box::new(move || {
+        insert_in(&editor, super::HIDDEN, "hidden", task("hidden", 2));
+    }));
+    dock.invalidate();
+    assert!(dock.refresh(&viewer)?);
+    assert!(edit.lock().expect("edit lock").is_none());
+    assert_eq!(wakes.load(Ordering::SeqCst), 0);
+    assert!(!dock.refresh(&viewer)?);
+    assert_eq!(disclosed(&dock), before);
+    Ok(())
+}
