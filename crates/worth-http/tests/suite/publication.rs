@@ -143,3 +143,33 @@ fn silent_adoption_preserves_the_debounce_and_trailing_throttle_transcripts() ->
     }
     Ok(())
 }
+
+#[test]
+fn settling_a_shared_debounce_notifies_the_other_reactor_after_its_timer_disappears() -> Test {
+    let delay = Duration::from_micros(5_000);
+    let w = world(
+        HttpLimits::default(),
+        Pace::debounce(TickSpan::new(5_000).ok_or("span")?),
+        || {},
+    )?;
+    let mut a = w.server.reactor()?;
+    let mut b = w.server.reactor()?;
+    let (first, initial) = sse(&mut a)?;
+    let (other, same) = sse(&mut b)?;
+    assert_eq!(same, initial);
+    w.balance(123)?;
+    assert!(b.wait(Some(Duration::ZERO))?);
+    assert!(step(&mut a, first, &[])?.is_empty());
+    assert!(step(&mut b, other, &[])?.is_empty());
+    assert_eq!(b.next_timeout()?, Some(delay));
+    assert!(!b.wait(Some(Duration::ZERO))?);
+    w.clock.advance(delay)?;
+    let delta = step(&mut a, first, &[])?;
+    assert!(delta.starts_with(b"data: {\"Delta\":"));
+    assert_eq!(b.next_timeout()?, Some(Duration::ZERO));
+    assert!(b.wait(Some(Duration::ZERO))?);
+    assert_eq!(step(&mut b, other, &[])?, delta);
+    assert_ne!(b.next_timeout()?, Some(Duration::ZERO));
+    assert!(step(&mut b, other, &[])?.is_empty());
+    Ok(())
+}

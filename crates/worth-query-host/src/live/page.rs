@@ -68,8 +68,6 @@ pub struct Live<P, Q: WorthQuery, F = Unfolded> {
     params: Vec<QueryParam>,
     held: Option<Held>,
     admitted: Admitted,
-    /// Whether no poll has delivered the first page yet.
-    fresh: bool,
     program: PhantomData<fn() -> (P, Q, F)>,
 }
 
@@ -117,7 +115,6 @@ impl<P, Q: WorthQuery> Live<P, Q> {
             params,
             held: None,
             admitted: Admitted::page_rows(shared),
-            fresh: true,
             program: PhantomData,
         })
     }
@@ -135,6 +132,7 @@ impl<P, Q: WorthQuery> Live<P, Q> {
     /// The live query, its page kept when `ranked`, folding by `fold` and
     /// watching what it reads from now on; it starts afresh.
     pub(super) fn refold<G>(self, ranked: bool, fold: FoldTree) -> Live<P, Q, G> {
+        self.demand.clear();
         let mut live = Live {
             id: self.id,
             changes: Changes {
@@ -146,7 +144,6 @@ impl<P, Q: WorthQuery> Live<P, Q> {
             params: self.params,
             held: None,
             admitted: Admitted::new(ranked, Some(fold)),
-            fresh: true,
             program: PhantomData,
         };
         // A footprint that cannot be lowered now is refused by the first
@@ -186,15 +183,16 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
         &mut self,
         evaluate: Evaluate<Frame<R, D>>,
     ) -> Result<Frame<R, D>, Error> {
-        if self.fresh && self.admitted.fold().is_some() {
+        let awaiting = self.changes.seen.is_none() && self.demand.awaiting_authority()?;
+        let first = self.held.is_none() && !awaiting;
+        if first && self.admitted.fold().is_some() {
             self.watch()?;
         }
         let cursor = &mut self.changes.cursor;
         cursor.core().admit(FrontDoorOp::Live)?;
         let moved = cursor.poll()?;
         self.admitted.adopt(moved);
-        let first = std::mem::take(&mut self.fresh);
-        let plan = plan_poll(first, false, moved.any(), moved.posture());
+        let plan = plan_poll(first, awaiting && moved.any(), moved.any(), moved.posture());
         let audience = (cursor.core().clone(), cursor.branch(), cursor.reader());
         self.demand.poll(&audience.0, plan, || {
             self.evaluations += 1;

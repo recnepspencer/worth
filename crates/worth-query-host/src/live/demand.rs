@@ -5,8 +5,8 @@
 use std::sync::{Arc, Mutex};
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
 use worth_signal::{
-    AsyncPolicy, Backoff, Batch, Command, Completion, Graph, NodeId, RetryLimit, RetryPolicy,
-    Serving, Signal, Tick, TickSpan,
+    AsyncPolicy, Backoff, Batch, Command, Completion, Graph, NodeId, Phase, RetryLimit,
+    RetryPolicy, Serving, Signal, Tick, TickSpan,
 };
 
 use super::{Frame, Pace};
@@ -17,9 +17,14 @@ pub(super) struct Demand {
     active: Mutex<Option<Box<Refresh>>>,
 }
 
+// The authority input pairs its generation with the paced change it has
+// disclosed. None keeps the same forced request live through backoff.
+type Version = (u64, Option<u64>);
+
 struct Refresh {
     core: Arc<Core>,
-    graph: Graph<u64, (u64, u64)>,
+    graph: Graph<u64, Version>,
+    eligible: NodeId,
     authority: NodeId,
     changes: NodeId,
 }
@@ -36,6 +41,13 @@ impl Demand {
         if let Ok(mut active) = self.active.lock() {
             *active = None;
         }
+    }
+
+    pub(super) fn awaiting_authority(&self) -> Result<bool, Error> {
+        self.active
+            .lock()?
+            .as_ref()
+            .map_or(Ok(false), |r| r.awaiting_authority())
     }
 
     pub(super) fn next_wake(&self) -> Option<Tick> {
@@ -80,7 +92,15 @@ impl Demand {
             Ok(None) => refresh.settle(PollPlan::Now, evaluate),
             result => result,
         };
-        let wake = refresh.graph.next_wake();
+        let wake = refresh.checked_wake()?;
+        if !matches!(result, Ok(Some(_))) {
+            // An earlier, reachable gate can mask an unreachable backoff.
+            for obligation in refresh.graph.export_obligations() {
+                if let Phase::Backoff { retry_at, .. } = obligation.phase {
+                    check_native(retry_at)?;
+                }
+            }
+        }
         // Immediate pages have no temporal history. Retain their graph only
         // during backoff, never per idle socket.
         if self.pace.0.is_some() || wake.is_some() {
@@ -97,10 +117,10 @@ impl Demand {
 impl Refresh {
     fn new(core: &Arc<Core>, pace: Pace) -> Result<Self, worth_signal::Error> {
         let mut graph = Graph::new();
-        let authority = graph.add_input((0, 0))?;
-        let changes = graph.add_input((0, 0))?;
-        let changed = Signal::<u64, (u64, u64)>::derive(move |r| r.get(changes).copied())
-            .when(changes, |n| n.1 != 0);
+        let authority = graph.add_input((0, Some(0)))?;
+        let changes = graph.add_input((0, None))?;
+        let changed = Signal::<u64, Version>::derive(move |r| r.get(changes).copied())
+            .when(changes, |n| n.0 != 0);
         let eligible = graph.add(match pace.0 {
             Some(time) => changed.pace(time),
             None => changed,
@@ -115,29 +135,65 @@ impl Refresh {
             },
             ..AsyncPolicy::once()
         };
-        // Keep the two generations distinct. An authority move refreshes
-        // immediately without consuming an outstanding trailing edge. A
-        // newer paced input withdraws any retry of the previous generation.
-        let request = graph.add(Signal::request(policy, move |r| {
-            let &(force, _) = r.get(authority)?;
-            let &(_, current) = r.get(changes)?;
-            if force >= current && !matches!(r.serving(eligible)?, Serving::Ready(_)) {
-                return Ok((force, 0));
+        // A gate opening during a failed forced read cannot supersede
+        // its backoff. Once disclosed, only a later edge starts new work.
+        let request = graph.add(Signal::<u64, Version>::request(policy, move |r| {
+            let &(force, covered) = r.get(authority)?;
+            let Some(covered) = covered else {
+                return Ok((force, None));
+            };
+            let current = r.get(changes)?.0;
+            if current <= covered
+                || (current <= force && !matches!(r.serving(eligible)?, Serving::Ready(_)))
+            {
+                return Ok((force, None));
             }
-            Ok((force, r.get(eligible)?.1))
+            Ok((force, Some(r.get(eligible)?.0)))
         }))?;
         graph.add(Signal::derive(move |r| r.get(request).copied()))?;
         Ok(Self {
             graph,
+            eligible,
             authority,
             changes,
             core: core.clone(),
         })
     }
 
+    fn awaiting_authority(&self) -> Result<bool, Error> {
+        Ok(matches!(
+            self.graph.peek(self.authority).map_err(signal)?,
+            Some((_, None))
+        ))
+    }
+
+    fn checked_wake(&self) -> Result<Option<Tick>, Error> {
+        let wake = self.graph.next_wake();
+        if let Some(tick) = wake {
+            check_native(tick)?;
+        }
+        Ok(wake)
+    }
+
     fn now(&self) -> Result<Tick, Error> {
         Tick::from_nanos(u128::from(self.core.config.clock.monotonic().nanos()))
             .ok_or_else(|| signal(worth_signal::Error::TimeOverflow))
+    }
+
+    fn observations(&self, plan: PollPlan, generation: u64) -> Result<Batch<u64, Version>, Error> {
+        let mut batch = Batch::new();
+        let changed = match plan {
+            PollPlan::Now => {
+                batch.set(self.authority, (generation, None));
+                self.awaiting_authority()?
+            }
+            PollPlan::Paced { changed } => changed,
+        };
+        if generation == 1 || changed {
+            batch.set(self.changes, (generation, None));
+        }
+        batch.advance_clock(self.now()?);
+        Ok(batch)
     }
 
     fn settle<R, D>(
@@ -150,20 +206,13 @@ impl Refresh {
             ExecutionBudget::new(None, None),
             CancellationSource::new().token(),
         );
-        let mut batch = Batch::new();
         let id = worth_relational::Error::Id;
         let stamp = self.graph.revision().next_commit().map_err(id)?;
-        let generation = stamp.seq().get();
-        if matches!(plan, PollPlan::Now) {
-            batch.set(self.authority, (generation, 0));
-        }
-        // Registration is the first input to every temporal policy.
-        if generation == 1 || matches!(plan, PollPlan::Paced { changed: true }) {
-            batch.set(self.changes, (0, generation));
-        }
-        batch.advance_clock(self.now()?);
+        let batch = self.observations(plan, stamp.seq().get())?;
         self.graph.commit(stamp, batch).map_err(signal)?;
         let settled = self.graph.settle_eager(&work).map_err(signal)?;
+        // Validate native reachability before the evaluator publishes rows.
+        self.checked_wake()?;
         let [Command::Start {
             node,
             token,
@@ -177,13 +226,21 @@ impl Refresh {
         // A suppressed, equal frame succeeded. A discarded disclosure did not.
         let mut done = Batch::new();
         let outcome = match &result {
-            Ok(Some(_)) => Completion::Succeeded(*request),
-            Ok(None) | Err(_) => {
-                // Start backoff at failure unless the next poll must first
-                // dispatch a gate that could have opened during the read.
-                if self.graph.next_wake().is_none() {
-                    done.advance_clock(self.now()?);
+            Ok(Some(_)) => {
+                if request.1.is_none() {
+                    let covered = if let Serving::Ready(value) =
+                        self.graph.serving(self.eligible).map_err(signal)?
+                    {
+                        value.0
+                    } else {
+                        0
+                    };
+                    done.set(self.authority, (request.0, Some(covered)));
                 }
+                Completion::Succeeded(*request)
+            }
+            Ok(None) | Err(_) => {
+                done.advance_clock(self.now()?);
                 Completion::Failed
             }
         };
@@ -194,6 +251,12 @@ impl Refresh {
         self.graph.settle_eager(&work).map_err(signal)?;
         result
     }
+}
+
+fn check_native(tick: Tick) -> Result<(), Error> {
+    tick.wake_nanos(0)
+        .map(drop)
+        .ok_or_else(|| signal(worth_signal::Error::TimeOverflow))
 }
 
 fn signal(error: worth_signal::Error) -> Error {

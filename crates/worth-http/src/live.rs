@@ -178,6 +178,29 @@ impl State {
         }
         Ok(())
     }
+
+    fn delivery(&self, seen: &mut u64, resume: Option<&str>) -> Result<Option<Delivery>, Error> {
+        if *seen == self.rev {
+            return Ok(None);
+        }
+        let current = &self.latest;
+        let frame = if resume == Some(&current.cursor) {
+            Encoded::new(&WorthFrame::UpToDate {
+                cursor: current.cursor.clone(),
+            })?
+        } else if *seen + 1 == self.rev
+            && let Some(delta) = &current.delta
+        {
+            delta.clone()
+        } else {
+            current.reset.clone()
+        };
+        *seen = self.rev;
+        Ok(Some(Delivery {
+            frame,
+            reset: current.reset.clone(),
+        }))
+    }
 }
 
 #[derive(Clone)]
@@ -193,9 +216,12 @@ pub(crate) struct Delivery {
 
 impl Peer {
     pub fn until(&self) -> Option<i64> {
-        let state = self.slot.state.lock().ok()?;
+        let held = self.slot.state.lock().ok()?;
+        let state = held.as_ref()?;
+        if self.seen < state.rev {
+            return Some(i64::MIN);
+        }
         state
-            .as_ref()?
             .source
             .wake_deadline()
             .into_iter()
@@ -217,6 +243,7 @@ impl Peer {
         if self.boundary().is_some_and(|at| now >= at) {
             return Err(Error::Unauthorized);
         }
+        let previous = state.rev;
         if let Err(e) = state.refresh() {
             let retired = held.take();
             drop(held);
@@ -224,25 +251,12 @@ impl Peer {
             self.slot.signal.wake();
             return Err(e);
         }
-        if self.seen == state.rev {
-            return Ok(None);
+        let delivery = state.delivery(&mut self.seen, resume);
+        let advanced = state.rev != previous;
+        drop(held);
+        if advanced {
+            self.slot.signal.wake();
         }
-        let current = &state.latest;
-        let frame = if resume == Some(&current.cursor) {
-            Encoded::new(&WorthFrame::UpToDate {
-                cursor: current.cursor.clone(),
-            })?
-        } else if self.seen + 1 == state.rev
-            && let Some(delta) = &current.delta
-        {
-            delta.clone()
-        } else {
-            current.reset.clone()
-        };
-        self.seen = state.rev;
-        Ok(Some(Delivery {
-            frame,
-            reset: current.reset.clone(),
-        }))
+        delivery
     }
 }
