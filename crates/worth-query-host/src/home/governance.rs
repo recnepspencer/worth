@@ -17,7 +17,7 @@
 
 use worth_authz::{BranchProtection, Grant, GrantTarget, PrincipalStatus};
 use worth_id::{BranchId, EntityId};
-use worth_relational::{BreakGlassAudit, BreakGlassRequest, Elevation, PostureWatch, Sharing, Tx};
+use worth_relational::{BreakGlassAudit, BreakGlassRequest, Elevation, PostureChange, Sharing, Tx};
 
 use super::Core;
 use crate::lifecycle::FrontDoorOp;
@@ -121,7 +121,7 @@ impl<'h> Governance<'h> {
     /// a front door pushes a revocation from it instead of waiting for its
     /// next read. A grant window opening or lapsing moves postures with no
     /// change at all, which `PinnedSnapshot::disclosure_fingerprint` shows.
-    pub fn watch_postures(&self) -> Result<PostureWatch, Error> {
+    pub fn watch_postures(&self) -> Result<worth_signal::DeliveryCursor<PostureChange>, Error> {
         self.core.admit(FrontDoorOp::Governance)?;
         Ok(self.core.rel.watch_posture())
     }

@@ -5,7 +5,7 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
-type Callback = dyn Fn() + Send + Sync;
+pub(super) type Callback = dyn Fn() + Send + Sync;
 
 /// No run in progress.
 const IDLE: u8 = 0;
@@ -27,7 +27,7 @@ pub struct DirtySignal(Arc<Signal<Callback>>);
 
 // Keep the callback and the atomic in one allocation, including for
 // rebuild-only subscribers with no retained data or delivery cursor.
-struct Signal<F: ?Sized> {
+pub(super) struct Signal<F: ?Sized> {
     state: AtomicU8,
     callback: F,
 }
@@ -47,23 +47,23 @@ impl Drop for Unwinding<'_> {
 impl DirtySignal {
     /// A callback for consumers that rebuild on invalidation alone.
     pub fn new(callback: impl Fn() + Send + Sync + 'static) -> Self {
-        Self(Arc::new(Signal {
-            state: AtomicU8::new(IDLE),
-            callback,
-        }))
+        Self(Signal::new(callback))
     }
 
     /// Capture a wake now and notify after releasing the caller's locks.
     pub fn wake(&self) -> Wakes {
-        Wakes(vec![self.clone()])
-    }
-
-    pub(super) fn same(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Wakes(vec![self.0.clone()])
     }
 }
 
 impl Signal<Callback> {
+    pub(super) fn new(callback: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Signal {
+            state: AtomicU8::new(IDLE),
+            callback,
+        })
+    }
+
     fn raise(&self) {
         // AcqRel: the run that takes this wake acquires every write the
         // publisher made before raising it.
@@ -108,7 +108,7 @@ impl Signal<Callback> {
 /// once nothing the callbacks may need is held: a callback may read the
 /// window, or publish into it.
 #[must_use = "a dirty callback runs only when its wake is delivered"]
-pub struct Wakes(pub(crate) Vec<DirtySignal>);
+pub struct Wakes(pub(super) Vec<Arc<Signal<Callback>>>);
 
 impl Wakes {
     pub fn len(&self) -> usize {
@@ -123,7 +123,7 @@ impl Wakes {
     pub fn notify(self) {
         let mut result = Ok(());
         for signal in self.0 {
-            result = result.and(catch_unwind(AssertUnwindSafe(|| signal.0.raise())));
+            result = result.and(catch_unwind(AssertUnwindSafe(|| signal.raise())));
         }
         if let Err(failure) = result {
             resume_unwind(failure);

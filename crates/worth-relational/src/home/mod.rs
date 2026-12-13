@@ -97,11 +97,11 @@ pub use merge_preview::MergeLanding;
 pub use merging::{MergeOptions, MergePreview};
 pub use noted::{DeleteNote, ForkNote, ForkPlan, ForkProtection};
 pub use open::OpenReport;
-pub use posture::{PostureChange, PostureWatch};
+pub use posture::PostureChange;
 pub use publish::{Dispatch, Probe, ProviderAttempt};
 pub use readiness::{ApprovalProgress, GateReadiness, MergeReadiness};
 pub use receipt::{CommitOutcome, Receipt};
-pub use reconcile::{ReconciliationStatus, ReconciliationWatch};
+pub use reconcile::{Reconciled, ReconciliationStatus};
 pub use record_edit::{Bookmark, HistoryLine, RecordChange};
 pub use replay::{CommitNote, ReplayAs};
 pub use schedules::Fired;
@@ -142,10 +142,9 @@ pub(crate) struct Shared {
     pub(crate) lanes: lanes::Lanes,
     /// One checkpoint (or environment seed) flushes at a time.
     pub(crate) checkpointing: Mutex<()>,
-    /// Watchers of the fleet's reconciliation.
-    pub(crate) reconciliation: reconcile::Watchers,
-    /// Watchers of the home's authority postures.
-    pub(crate) posture: posture::Watchers,
+    pub(crate) reconciliation: worth_signal::SharedWindow<Reconciled>,
+    pub(crate) posture: worth_signal::SharedWindow<PostureChange>,
+    pub(crate) revisions: worth_signal::SharedWindow<()>,
     /// Transactions begun, the nonce of the next.
     pub(crate) begun: AtomicU64,
     pub(crate) actions: RwLock<BTreeMap<u64, Action>>,

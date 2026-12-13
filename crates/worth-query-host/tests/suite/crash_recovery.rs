@@ -243,6 +243,7 @@ fn a_failed_checkpoint_write_rejects_one_unassigned_commit_then_stops_the_driver
     assert!(home.checkpoint().is_err());
     assert_eq!(disk.crashes(), 1);
     let first = commit();
+    assert!(first.is_fatal(), "{first:?}");
     assert!(
         matches!(&first, worth_query_host::Error::Relational(e)
         if matches!(**e, Rel::Store(worth_store::Error::Crashed))),

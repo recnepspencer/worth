@@ -22,9 +22,11 @@ fn due_schedules_run_and_shutdown_drains_before_close() -> Test {
             )
         })?
         .executed()?;
-    let due = w.home.next_wake(MAIN)?.ok_or("missing schedule")?;
+    let activation = w.home.next_wake(MAIN)?.ok_or("missing activation")?;
+    assert_eq!(activation.get(), 100);
     assert!(!d.pump()?);
-    assert_eq!(w.home.next_wake(MAIN)?, Some(due));
+    let due = w.home.next_wake(MAIN)?.ok_or("missing schedule")?;
+    assert_eq!(due.get(), activation.get() + period.get());
     w.clock.advance(Duration::from_secs(1))?;
     assert!(!d.pump()?);
     assert!(w.home.next_wake(MAIN)?.is_some_and(|t| t > due));

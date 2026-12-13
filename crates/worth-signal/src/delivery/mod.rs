@@ -7,7 +7,9 @@
 //! behind what the window retains is told exactly how many items it missed
 //! and resumes at the oldest item retained.
 
+mod shared;
 mod signal;
+pub use shared::{DeliveryCursor, SharedWindow};
 mod window;
 
 pub use signal::{DirtySignal, Wakes};

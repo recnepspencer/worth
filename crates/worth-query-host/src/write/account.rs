@@ -59,15 +59,11 @@ impl Core {
             actor: Some(actor),
             lsn: receipt.lsn(),
         };
-        // Neither a poisoned diagnostics lock nor a subscriber unwind
-        // can revoke a receipt. Give each feed its own delivery attempt.
+        // Diagnostics cannot revoke a published receipt.
         drop(catch_unwind(AssertUnwindSafe(|| {
             if let Ok(mut log) = self.transactions.lock() {
                 log.publish(event);
             }
         })));
-        if receipt.changed() {
-            drop(catch_unwind(AssertUnwindSafe(|| self.due.notify())));
-        }
     }
 }

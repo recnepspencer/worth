@@ -308,7 +308,7 @@ data with the current schema. No compatibility decoder or parallel writer.
 | Re-evaluation and delivery | Relational `Interest` and `WatchIndex`, host `Watches` and `LiveCursor` | Tracked demand, earliest wake, existing bounded delivery window |
 | Shared reads | Host `SharedPage`, replica read `Lane` | Demand shared only across equivalent authorized readers |
 | Keyed decisions and publication | Relational `InFlight`, `KeyedReceiptRow` and retention watermark, caller head checks and provisional `CommitOutcome` | Writer admission and installed root evidence |
-| Effects, schedules, leases and reports | Net daemon and `Worker` pump, posture switches, due indexes, `ReportConnection`, `Observations` and lease expiry polling | Graph demand and temporal inputs subject to dispatch and grant fences |
+| Effects, schedules, leases and reports | Posture switches, due indexes, `ReportConnection` and `Observations` | `HomeWork` binds durable facts and lease expiry to graph demand and temporal gates. Net executes issued turns under the dispatch and grant fences. |
 | Archive and replica progress | Archive status, operator pump and peer polling | Verified cut, transfer credit and tracked remaining work |
 
 Run `python3 -B tools/v2_guard.py` and `python3 -B tools/v2_guard_selftest.py --ownership`.

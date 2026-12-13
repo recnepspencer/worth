@@ -314,7 +314,7 @@ fn a_watch_is_delivered_the_status_once_the_last_pending_branch_reconciles() {
     let dirty = Arc::new(AtomicUsize::new(0));
     let seen = Arc::clone(&dirty);
     watch
-        .on_dirty(move || {
+        .listen(move || {
             seen.fetch_add(1, Ordering::SeqCst);
         })
         .unwrap();
@@ -325,9 +325,18 @@ fn a_watch_is_delivered_the_status_once_the_last_pending_branch_reconciles() {
     assert!(watch.poll().unwrap().0.is_empty());
     assert_eq!(dirty.load(Ordering::SeqCst), 0);
     home.reconcile_branch(*last).unwrap();
+    let cleared = home.reconciliation_status().unwrap();
+    home.undo(*last, None).unwrap();
+    assert_eq!(pending(&home), vec![*last]);
+    let joined = home.watch_reconciliation().unwrap();
+    home.redo(*last, None).unwrap();
+    assert_eq!(joined.poll().unwrap().0.len(), 1);
     let (delivered, missed) = watch.poll().unwrap();
-    assert_eq!((delivered.len(), missed), (1, 0));
-    assert!(delivered[0].all_reconciled && delivered[0].pending.is_empty());
+    assert_eq!((delivered.len(), missed), (2, 0));
+    for edge in delivered {
+        assert_eq!(edge.target, cleared.target);
+        assert_eq!(edge.branches, cleared.reconciled);
+    }
     assert_eq!(dirty.load(Ordering::SeqCst), 1);
 }
 

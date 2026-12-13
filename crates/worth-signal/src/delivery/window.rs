@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use worth_exec::ChargedBytes;
 
-use crate::delivery::signal::{DirtySignal, Wakes};
+use crate::delivery::signal::{Callback, Signal, Wakes};
 use crate::kernel::{ring_catchup, ring_new, ring_push, ring_slot, Ring};
 use crate::Error;
 
@@ -28,7 +28,7 @@ pub enum Delivery<T> {
 
 struct Subscriber {
     cursor: u64,
-    signal: Option<DirtySignal>,
+    signal: Option<Arc<Signal<Callback>>>,
     /// The publish count at which it caught up and asked to be woken.
     armed_at: Option<u64>,
 }
@@ -58,7 +58,7 @@ pub struct DeliveryWindow<T> {
     retained_bytes: u128,
     subscribers: BTreeMap<u64, Subscriber>,
     next_subscriber: u64,
-    armed: Vec<DirtySignal>,
+    armed: Vec<Arc<Signal<Callback>>>,
 }
 
 impl<T> DeliveryWindow<T> {
@@ -113,6 +113,10 @@ impl<T> DeliveryWindow<T> {
         self.ring.next
     }
 
+    pub(super) fn observed(&self) -> bool {
+        !self.subscribers.is_empty()
+    }
+
     /// A subscriber that receives every item published from now on.
     pub fn subscribe(&mut self) -> SubscriberId {
         let id = self.next_subscriber;
@@ -161,9 +165,17 @@ impl<T> DeliveryWindow<T> {
         subscriber: SubscriberId,
         callback: impl Fn() + Send + Sync + 'static,
     ) -> Result<(), Error> {
+        self.replace(subscriber, callback)
+    }
+
+    pub(super) fn replace(
+        &mut self,
+        subscriber: SubscriberId,
+        callback: impl Fn() + Send + Sync + 'static,
+    ) -> Result<(), Error> {
         let next = self.ring.next;
         let state = self.subscriber(subscriber)?;
-        let old = state.signal.replace(DirtySignal::new(callback));
+        let old = state.signal.replace(Signal::new(callback));
         state.armed_at = None;
         let caught_up = state.cursor == next;
         self.disarm(old.as_ref());
@@ -295,9 +307,9 @@ impl<T> DeliveryWindow<T> {
     }
 
     /// Drops a wake owed through `signal`.
-    fn disarm(&mut self, signal: Option<&DirtySignal>) {
+    fn disarm(&mut self, signal: Option<&Arc<Signal<Callback>>>) {
         if let Some(signal) = signal {
-            self.armed.retain(|armed| !armed.same(signal));
+            self.armed.retain(|armed| !Arc::ptr_eq(armed, signal));
         }
     }
 

@@ -77,7 +77,7 @@ fn reenter(movement: Movement) {
     let (owner, parked, result) = (home.clone(), callback.clone(), created.clone());
     callback.arm();
     watch
-        .on_dirty(move || {
+        .listen(move || {
             parked.pass();
             let id = on(&owner, fork, "callback");
             *result.lock().unwrap() = Some(id);

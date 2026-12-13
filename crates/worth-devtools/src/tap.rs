@@ -10,7 +10,6 @@
 
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use worth_query_host::{
@@ -139,8 +138,7 @@ struct Started {
 /// that principal meets there, which no commit wake would announce.
 pub(crate) struct Watcher {
     pub(crate) viewer: (EntityId, BranchId),
-    pub(crate) dirty: Arc<AtomicBool>,
-    pub(crate) wake: Arc<dyn Fn() + Send + Sync>,
+    pub(crate) changes: std::sync::Weak<worth_query_host::SharedWindow<()>>,
 }
 
 struct TapState {
@@ -275,11 +273,10 @@ impl<P> TransactionTap<P> {
         });
         let notify = (state.watcher.as_ref())
             .filter(|watcher| watcher.viewer == (started.principal, branch))
-            .map(|watcher| (watcher.dirty.clone(), watcher.wake.clone()));
+            .and_then(|watcher| watcher.changes.upgrade());
         drop(state);
-        if let Some((dirty, wake)) = notify {
-            dirty.store(true, Ordering::SeqCst);
-            wake();
+        if let Some(changes) = notify {
+            changes.publish(()).notify();
         }
     }
 

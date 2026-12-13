@@ -38,7 +38,6 @@ pub(super) struct Batch {
     pub(super) last: u64,
     bytes: usize,
     steps: Vec<Step>,
-    reconcile: bool,
     charges: Option<Vec<worth_store::BlobCharges>>,
     pub(super) maintenance: bool,
     pub(super) reply: super::provider::ReplyExpiry,
@@ -53,7 +52,6 @@ impl Batch {
             last: start,
             bytes: 0,
             steps: Vec::new(),
-            reconcile: false,
             // Enrollment starts under the writer. A provisional hold can
             // disappear, but a cut must charge every record or none.
             charges: home.store().archive_holding().then(Vec::new),
@@ -115,6 +113,7 @@ impl Batch {
         }
         let staged = Arc::new(prepared.staged);
         let showing = Showing {
+            reconcile: staged.moves_reconciliation(&self.root),
             posture: home.posture_change(lsn, &staged, (&self.root, &next)),
             need: if prepared.sync {
                 Need::Covered
@@ -130,7 +129,6 @@ impl Batch {
             effects,
             need: showing.need,
         };
-        self.reconcile |= staged.moves_reconciliation(&self.root);
         self.last = lsn;
         self.root = Arc::new(next);
         self.bytes += bytes.len();
@@ -236,9 +234,6 @@ impl Batch {
         }
         home.await_shown(|shown| shown.shows(self.last))
             .map_err(Failure::Uncertain)?;
-        if self.reconcile {
-            home.reconciliation_moved(wakes);
-        }
         Ok(())
     }
 }

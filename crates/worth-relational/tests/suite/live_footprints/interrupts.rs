@@ -147,7 +147,7 @@ fn posture_watcher_replacement_and_drop_release_captures_after_unlocking() {
     for _ in 0..2 {
         let nested = home.watch_posture();
         owner
-            .on_dirty(move || {
+            .listen(move || {
                 let _hold = &nested;
             })
             .unwrap();
@@ -162,7 +162,7 @@ fn reconciliation_replacement_and_retirement_can_drop_another_watcher() {
     for _ in 0..2 {
         let nested = home.watch_reconciliation().unwrap();
         owner
-            .on_dirty(move || {
+            .listen(move || {
                 let _hold = &nested;
             })
             .unwrap();
