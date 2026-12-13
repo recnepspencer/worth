@@ -203,7 +203,9 @@ impl DerivedState {
                     .loaded
                     .iter()
                     .filter(|&(t, _)| {
-                        self.node_of(*t).is_none() && !self.changed_targets.contains(t)
+                        self.node_of(*t).is_none()
+                            && !self.deferred.contains_key(t)
+                            && !self.changed_targets.contains(t)
                     })
                     .map(|(t, s)| (*t, Some(s.clone()))),
             );

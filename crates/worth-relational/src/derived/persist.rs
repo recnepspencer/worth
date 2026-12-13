@@ -5,8 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_signal::{EvaluationMode, NodeId};
-use worth_signal::{SettledNode, SettledParts, SettledRead, SettledShape};
+use worth_signal::{EvaluationMode, NodeId, SettledNode, SettledParts, SettledRead, SettledShape};
 
 use super::state::{DerivedState, Target};
 use crate::rows::{RowKey, RowSpace};
@@ -33,7 +32,7 @@ pub(crate) struct Settled {
 /// Only the settled part is persisted. A later reopen retries the read.
 #[derive(Clone)]
 pub(super) struct Deferred {
-    pub(super) output: RowKey,
+    pub(super) output: Option<RowKey>,
     pub(super) settled: Settled,
     pub(super) fault: worth_store::Error,
 }
@@ -128,14 +127,18 @@ impl DerivedState {
         if !faults.is_empty() {
             let deferred = Arc::make_mut(&mut state.deferred);
             for (target, part) in &parts.nodes {
-                if let Some(fault) = faults.remove(target)
-                    && let Some(settled) = part
-                {
+                if let (Some(fault), Some(settled)) = (faults.remove(target), part) {
+                    let output = match super::subset::output(schema, rows, *target) {
+                        Ok(key) => Some(key),
+                        Err(Error::Store(_)) => None,
+                        Err(err) => return Err(err),
+                    };
+                    let settled = settled.clone();
                     deferred.insert(
                         *target,
                         Deferred {
-                            output: super::subset::output(schema, rows, *target)?,
-                            settled: settled.clone(),
+                            output,
+                            settled,
                             fault,
                         },
                     );

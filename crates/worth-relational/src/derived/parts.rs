@@ -59,11 +59,16 @@ impl DerivedState {
     pub(crate) fn persisted(&self, pages: &Pages) -> Result<ColdParts, Error> {
         let mut entries = Vec::new();
         for (target, settled) in self.export().nodes {
-            let key = self
-                .node_of(target)
-                .and_then(|node| self.output_of(node))
-                .or_else(|| self.deferred.get(&target).map(|held| held.output))
-                .ok_or(Error::Corrupt("missing output key"))?;
+            let key = match self.node_of(target).and_then(|node| self.output_of(node)) {
+                Some(key) => key,
+                None => match self.deferred.get(&target) {
+                    Some(held) => match held.output {
+                        Some(key) => key,
+                        None => return Err(Error::Store(held.fault.clone())),
+                    },
+                    None => return Err(Error::Corrupt("missing output key")),
+                },
+            };
             let part = settled.ok_or(Error::Corrupt("unsettled derived head"))?;
             entries.push((target, (None, Some((key, part)))));
         }
