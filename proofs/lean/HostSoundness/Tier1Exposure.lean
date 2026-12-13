@@ -4,8 +4,8 @@
 Models the registration of a required (tier-one) producer: the policy fold
 and its refusal when the program is assembled
 (`crates/worth-query-decl/src/program/storage.rs`, `fed`), its admission in
-`crates/worth-query-host/src/produce/mod.rs` (`Producers::output`,
-`Producers::admit`), and the reads it is confined to
+`crates/worth-query-host/src/produce/mod.rs` (`ProducerRegistry::output`,
+`ProducerRegistry::admit`), and the reads it is confined to
 (`crates/worth-query-host/src/produce/reads.rs`, `ProducerReads::layout`).
 A produced output is an aspect of its subject row, disclosed with it under
 the policy folded from every field the producer may read with `stricter`
@@ -13,7 +13,7 @@ the policy folded from every field the producer may read with `stricter`
 folding with the Verus kernel `strictest` over `stricter` in
 `crates/worth-authz/src/kernel/policy_fold.rs`); a fold
 reaching `Secret` refuses the program's declaration (so no home registers
-it), and a read of any row but the subject refuses the commit.
+it), and a read of a row not disclosed with the subject refuses the commit.
 
 `tier1_exposure`: whoever observes a produced output observes every field
 it was computed from, so a tier-one producer never discloses more than
@@ -27,17 +27,21 @@ System guarantee: `tier1_exposure`, `output_observed_implies_inputs`.
 
 Assumptions:
   A1 The output's policy is the `stricter` fold of every field the
-     producer's read set may read, from `Open` (`fed`, worth-query-decl
-     program/storage.rs, read back by `Producers::output` through
-     `ProgramDecl::produced_policy`; `FieldPolicy::fed`, worth-authz disclosure/derived.rs;
-     `strictest` and `stricter`, worth-authz kernel/policy_fold.rs). Mutant: the fold starts
-     from the strictest-but-one policy it meets (keeps `left`).
+     producer's read set may read, from `Open` (`fed`,
+     crates/worth-query-decl/src/program/storage.rs, read back by
+     `ProducerRegistry::output` through `ProgramDecl::produced_policy`;
+     `FieldPolicy::fed`, crates/worth-authz/src/disclosure/derived.rs; `strictest`
+     and `stricter`, crates/worth-authz/src/kernel/policy_fold.rs). Mutant: the
+     fold starts from the strictest-but-one policy it meets (keeps `left`).
   A2 A fold reaching `Secret` refuses the registration: the program's
-     declaration refuses (`fed`, program/storage.rs). Mutant: the refusal is dropped
-     (`secret_downgrade_leaks` shows the leak).
-  A3 A producer reads only its subject row (`ProducerReads::layout`,
-     produce/reads.rs, refusing "a row other than its subject"). Mutant:
-     the confinement is dropped (`cross_row_read_leaks`).
+     declaration refuses (`fed`, crates/worth-query-decl/src/program/storage.rs).
+     Mutant: the refusal is dropped (`secret_downgrade_leaks` shows the leak).
+  A3 A producer reads only its subject row and rows disclosed with the same
+     owner (`ProducerReads::layout`,
+     crates/worth-query-host/src/produce/reads.rs, refusing "a row other than its
+     subject"). Every viewer of the subject sees those rows too, so the model's
+     one subject row stands for its whole co-disclosure class. Mutant: the
+     confinement is dropped (`cross_row_read_leaks`).
   A4 Field disclosure is worth-authz's: an open field shows with `Read`, a
      sensitive one also needs `ReadSensitive`, a secret's plaintext needs
      `Reveal` (`FieldPolicy`, crates/worth-authz/src/kernel/field.rs;
@@ -46,7 +50,8 @@ Assumptions:
 
 Modeled Rust paths:
   crates/worth-query-decl/src/program/storage.rs: check_storage, fed
-  crates/worth-query-host/src/produce/mod.rs: Producers::output, Producers::admit
+  crates/worth-query-host/src/produce/mod.rs: ProducerRegistry::output,
+    ProducerRegistry::admit
   crates/worth-query-host/src/produce/reads.rs: ProducerReads::layout
   crates/worth-authz/src/disclosure/derived.rs: FieldPolicy::fed, FieldPolicy::strictest
   crates/worth-authz/src/kernel/policy_fold.rs: stricter, strictest, feed
@@ -56,13 +61,13 @@ Unmodeled Rust paths: tier-two memoized producers (CacheRefinement.lean),
   (crates/worth-relational/src/derived/), and how a row's visibility is
   decided (PostureSoundness.lean).
 
-Conformance: `tests/suite/tier_one_producers.rs` in worth-query-host runs
+Conformance: `crates/worth-query-host/tests/suite/tier_one_producers.rs` runs
 the three registrations of `exposure_vector` through production
 (`a_produced_output_is_disclosed_like_the_fields_it_reads`,
 `a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read`,
 `a_producer_reading_a_secret_field_never_registers`), and
-`tests/suite/lean_vectors.rs` reads `exposureCases` and `exposure_vector`
-from this file and replays each case through those registrations.
+`crates/worth-query-host/tests/suite/lean_vectors.rs` reads `exposureCases` and
+`exposure_vector` from this file and replays each case through those registrations.
 -/
 
 namespace Tier1Exposure
@@ -78,7 +83,7 @@ def rank : Policy → Nat
   | .sensitive => 1
   | .secret => 2
 
-/-- `stricter` (worth-authz kernel/policy_fold.rs). -/
+/-- `stricter` (crates/worth-authz/src/kernel/policy_fold.rs). -/
 def stricter (left right : Policy) : Policy :=
   if rank right > rank left then right else left
 
@@ -188,10 +193,11 @@ theorem secret_downgrade_leaks :
     observes sensitiveReader .sensitive = true ∧ observes sensitiveReader .secret = false := by
   decide
 
-/-- The three registrations `tier_one_producers.rs` runs: reading a
-sensitive field of the subject (admitted, output sensitive), reading
-another row (refused), reading a secret field (refused). Each entry is
-`(admitted, rank of the output policy)`. -/
+/-- The three registrations
+`crates/worth-query-host/tests/suite/tier_one_producers.rs` runs: reading a
+sensitive field of the subject (admitted, output sensitive), reading another row
+(refused), reading a secret field (refused). Each entry is `(admitted, rank of the
+output policy)`. -/
 def exposureCases : List (Nat × List Read) :=
   [(1, [⟨1, .open⟩, ⟨1, .sensitive⟩]), (1, [⟨1, .open⟩, ⟨2, .open⟩]), (1, [⟨1, .open⟩, ⟨1, .secret⟩])]
 

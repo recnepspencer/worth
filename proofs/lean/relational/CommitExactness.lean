@@ -18,9 +18,10 @@ summary, or reusing a stamp, makes it false (see `mutants.py`).
 
 Conformance: `fenceVector` lists, from one fixed initial state, a range the
 transaction read, one intervening commit and whether the summary still
-matches. The worth-relational suite (`tests/suite/formal_vectors.rs`)
-replays every row through `Home::begin`/`Tx::cluster_rows`/`Home::commit`
-and requires the production fence to admit or refuse exactly as listed.
+matches. The worth-relational suite
+(`crates/worth-home/tests/suite/formal_vectors.rs`) replays every row through
+`Home::begin`/`Tx::cluster_rows`/`Home::commit` and requires the production fence
+to admit or refuse exactly as listed.
 -/
 
 /- Assumptions & Code-Path Map
@@ -29,28 +30,31 @@ transaction read implies the range holds exactly the rows and versions it
 held when read (`summary_exact`), so the writer fence admits only commits a
 re-run would also produce.
 
-Measured reads: commit/group.rs::Projection::changes and commit/fence.rs
-preserve each read's before images, including after rollback. probes_hold
-compares the base pair. The two list partitions below express these source
-and write fences. No membership equality follows from a pair alone.
-GroupFloor composes the lemma with publication. Authorization and branch
-continuity are separate admission conditions, abstracted here.
+Measured reads: crates/worth-relational/src/commit/group.rs::Projection::changes
+and crates/worth-relational/src/commit/fence.rs preserve each read's before images,
+including after rollback. probes_hold compares the base pair. The two list
+partitions below express these source and write fences. No membership equality
+follows from a pair alone. GroupFloor composes the lemma with publication.
+Authorization and branch continuity are separate admission conditions, abstracted
+here.
 Assumptions:
   A1 Every write stamps its row newer than every stamp present: commit
      stamping in crates/worth-relational/src/commit/apply.rs and
-     commit/root.rs (killed as "reusing a stamp" by `mutants.py`).
+     crates/worth-relational/src/commit/root.rs (killed as "reusing a stamp" by
+     `mutants.py`).
   A2 The fence compares count and newest stamp per read range: the verified
      kernel `admit_commit` (crates/worth-relational/src/kernel/admission.rs)
-     called through commit/fence.rs.
+     called through crates/worth-relational/src/commit/fence.rs.
   A3 Environment: the clock never runs backwards within a home (stamps come
      from the commit sequence).
   Reachability: `fenceVector` has both admitted and refused rows, replayed
   through `Home::begin`/`Tx::cluster_rows`/`Home::commit` by
-  crates/worth-relational/tests/suite/formal_vectors.rs.
+  crates/worth-home/tests/suite/formal_vectors.rs.
 
 Modeled Rust paths: crates/worth-relational/src/kernel/admission.rs
-  (admit_commit), commit/fence.rs, commit/tx.rs (read ranges),
-  home/mod.rs (Home::commit).
+  (admit_commit), crates/worth-relational/src/commit/fence.rs,
+  crates/worth-relational/src/commit/tx.rs (read ranges),
+  crates/worth-home/src/session.rs (Home::commit).
 
 Unmodeled Rust paths: rewind fencing after undo/redo (Quint
   relational/SemanticGitVerify.qnt), derived and index maintenance on commit,

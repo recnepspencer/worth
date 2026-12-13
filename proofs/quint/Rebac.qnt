@@ -14,12 +14,13 @@
 //      (crates/worth-authz/src/closure/maintain.rs).
 //   A2 A removed edge rederives every source that reached its tail, walking
 //      the remaining edges afresh: `ClosureIndex::sources_through` and
-//      `ClosureIndex::rederive` (closure/maintain.rs).
+//      `ClosureIndex::rederive` (crates/worth-authz/src/closure/maintain.rs).
 //   A3 A principal's subjects are itself plus every group its membership
 //      closure reaches: `Authorizer::groups_of` with a membership closure
 //      (crates/worth-authz/src/rebac/authorizer.rs).
 //   A4 Deny, else allow, else not granted: `Tally::decide` reached from
-//      `Access::check` (crates/worth-authz/src/rebac/access.rs, tally.rs).
+//      `Access::check` (crates/worth-authz/src/rebac/access.rs,
+//      crates/worth-authz/src/rebac/tally.rs).
 //   A5 Environment: every grant here is live, on one target, for one
 //      ability, for an active principal; the expiry window, ability sets,
 //      inheritance and partition targets are outside this model.
@@ -40,16 +41,23 @@
 //   crates/worth-authz/src/rebac/access.rs: Access::check, Access::decide
 //
 // Unmodeled Rust paths (outside this model's boundary):
-//   closure/maintain.rs + index.rs: the rebuild branch taken when the
+//   crates/worth-authz/src/closure/maintain.rs +
+//     crates/worth-authz/src/closure/index.rs: the rebuild branch taken when the
 //     affected sources exceed `with_rederive_budget` (ClosureIndex::rebuild);
-//     parallel-edge multiplicity and `EdgePlan::of` refusing an unknown
-//     removal (closure/delta.rs) — covered by tests/suite/closure_*.rs and
-//     the Lean model proofs/lean/authz/RebacReachability.lean
-//   rebac/traversal.rs: budgeted traversal when no closure is given
-//   rebac/early_exit.rs: Access::decide_deny_free (Lean RebacEarlyExit.lean)
-//   rebac/inherited.rs, the inheritance closure, scope and branch targets,
-//     grant expiry windows, conflict-of-interest rules, PrincipalStatus,
-//     delegation and governance (rebac/delegation.rs, governance/**)
+//     parallel-edge multiplicity and `EdgePlan::of` refusing an unknown removal
+//     (crates/worth-authz/src/closure/delta.rs) — covered by
+//     crates/worth-authz/tests/suite/closure_maintenance.rs,
+//     crates/worth-authz/tests/suite/closure_stress.rs and the Lean model
+//     proofs/lean/authz/RebacReachability.lean
+//   crates/worth-authz/src/rebac/traversal.rs: budgeted traversal when no
+//     closure is given
+//   crates/worth-authz/src/rebac/early_exit.rs: Access::decide_deny_free
+//     (proved in proofs/lean/authz/RebacEarlyExit.lean)
+//   crates/worth-authz/src/rebac/inherited.rs: the inheritance closure
+//   scope and branch targets, grant expiry windows, conflict-of-interest
+//     rules, principal status, delegation
+//     (crates/worth-authz/src/rebac/delegation.rs) and governance
+//     (crates/worth-authz/src/governance)
 //
 // `RebacStaleRevocation` drops the rederivation (only the removed pair is
 // forgotten, as a naive index would do); `quint verify` must refute it.

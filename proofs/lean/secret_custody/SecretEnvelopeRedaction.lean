@@ -4,8 +4,8 @@ sealed at one binding never opens at another.
 
 Conformance: `associatedDataVector` is the exact byte list that
 `worth_value::SecretBinding::associated_data` must produce for `fixture`.
-The worth-value suite (`tests/suite/secrets.rs`) parses the list from this
-file and compares it with the production bytes, and the theorem
+The worth-value suite (`crates/worth-value/tests/suite/secrets.rs`) parses the list
+from this file and compares it with the production bytes, and the theorem
 `associated_data_wire_vector` proves the model produces the same list.
 -/
 

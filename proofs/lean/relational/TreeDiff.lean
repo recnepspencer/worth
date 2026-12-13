@@ -19,9 +19,10 @@ the entries `c i` (content addressing, what a node store guarantees). `diff`
 is the walk, parameterized by any choice of which differing subtree to open.
 
 Conformance: `diffVector` lists edits of one fixed 32-entry tree with the
-change the model's walk reports for each. `crates/worth-ptree/tests/suite/
-tree_diff.rs` replays every row through `PTree::edit_batch` and `PTree::diff`
-and requires production to report exactly the listed change.
+change the model's walk reports for each.
+`crates/worth-ptree/tests/suite/tree_diff.rs` replays every row through
+`PTree::edit_batch` and `PTree::diff` and requires production to report exactly the
+listed change.
 -/
 
 /- Assumptions & Code-Path Map

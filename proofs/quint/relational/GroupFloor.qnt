@@ -1,8 +1,10 @@
 // Assumptions & Code-Path Map
 // Safe: a covered ref never overdraws, and acknowledged rows and roots agree.
-// commit/group.rs and constraints/scoped.rs check the changed source groups
-// (DestinationOnly), commit/probes.rs probes_hold fences blind writes (Blind).
-// home/merging.rs merge_branch and merge_preview.rs merged consume resolved
+// crates/worth-relational/src/commit/group.rs and
+// crates/worth-relational/src/constraints/scoped.rs check the changed source
+// groups (DestinationOnly), crates/worth-relational/src/commit/probes.rs
+// probes_hold fences blind writes (Blind). crates/worth-home/src/merging.rs
+// merge_branch and crates/worth-home/src/merge_preview.rs merged consume resolved
 // members (AddParents). Local ref movement preserves coverage (StampHistory).
 // A durable record publishes rows and index together (SplitRoot, GroupSum).
 // One class, admitted actor, fixed amounts. The two independent holds start

@@ -61,7 +61,7 @@ Assumptions:
   Reachability: `refinementVector` is measured on real trees by
   courts/cad-graph-court/tests/suite/paged_checkpoints.rs.
 
-Modeled Rust paths: crates/worth-ptree/src/{flush,tree}.rs,
+Modeled Rust paths: crates/worth-ptree/src/flush.rs, crates/worth-ptree/src/tree.rs,
   crates/worth-relational/src/pages/mod.rs.
 
 Unmodeled Rust paths: balancing and node splitting, frame cache eviction

@@ -43,85 +43,108 @@
 // Assumptions:
 //   A1 A holder is counted before the fence is checked, and the close takes
 //      its census under the writer lock after raising the fence:
-//      `Holder::admit` and `Home::close` (crates/worth-relational/src/home/
-//      close.rs), reached from `Home::begin` / `Home::begin_as`
-//      (home/mod.rs). Mutant `CloseFenceBypass` checks the fence first and
-//      counts after, so a close can seal between the two.
-//   A2 Every publication passes `Home::enter_writer` with `Fence::Normal`
-//      (refused once closing) except effect settlement and gesture
-//      cancellation, which use `Fence::Drain` (refused once sealed):
-//      `Home::publish` / `Home::publish_drain` (home/publish.rs),
-//      `Home::cancel_gesture` (home/git.rs), `Home::settle_effect`
-//      (home/effects.rs). Mutant `ClosingAdmitsPublications` refuses a
-//      `Fence::Normal` publication only once sealed, as a drain.
+//      `Holder::admit` (crates/worth-relational/src/lifecycle/state.rs) and
+//      `Home::close` (crates/worth-home/src/close.rs), reached from
+//      `Home::begin` (crates/worth-home/src/session.rs). Mutant
+//      `CloseFenceBypass` checks the fence first and counts after, so a close can
+//      seal between the two.
+//   A2 Every publication passes `Home::enter_writer`
+//      (crates/worth-home/src/close.rs), which rechecks the fence its operation
+//      declares (`HomeStageSpec` in
+//      crates/worth-relational/src/lifecycle/home_table.rs). Every publishing
+//      fence is refused once closing (here the normal fence) except
+//      `Fence::Drain` (crates/worth-relational/src/lifecycle/stage.rs), refused
+//      once sealed, which only effect reports and gesture cancellation declare:
+//      `Home::report` (crates/worth-home/src/effects.rs) and
+//      `Home::cancel_gesture` (crates/worth-home/src/git.rs). The close's own
+//      discards pass as the close (A10). Mutant
+//      `ClosingAdmitsPublications` refuses a normal publication only once
+//      sealed, as a drain. Not modeled: an archived home refuses every
+//      publication at the same door.
 //   A3 A live change wakes a watch only when the audience may observe a
-//      changed row across the two heads: `Home::notify_live`,
-//      `Home::disclosed_change`, `Home::observed_rows` (home/live.rs).
-//      Mutant `HiddenCommitWakes` wakes on any change on the branch.
+//      changed row across the two heads: `Home::notify_live` and
+//      `Home::disclosed_change` (crates/worth-home/src/live.rs) over
+//      `Home::observed_rows` (crates/worth-home/src/live/release.rs). Mutant
+//      `HiddenCommitWakes` wakes on any change on the branch.
 //   A4 A step-up spend writes the nonce row in the spending transaction and
 //      the commit fence re-checks that read, so two commits racing on one
-//      proof conflict: `Tx::spend_fresh_auth` (crates/worth-relational/src/
-//      commit/tx_home.rs) and `ReadView::step_up` (view/fresh_auth.rs).
-//      Mutant `NonceDoubleSpend` publishes the spend without the re-check.
+//      proof conflict: `Tx::spend_fresh_auth`
+//      (crates/worth-relational/src/commit/tx_home.rs) and `ReadView::step_up`
+//      (crates/worth-relational/src/view/fresh_auth.rs). Mutant `NonceDoubleSpend`
+//      publishes the spend without the re-check.
 //   A5 The spending commit is power-loss durable before it is shown: every
-//      publication appends with `Durability::MemoryOnly` (`Home::publish_under`
-//      calling `Store::commit`, home/publish.rs), and `needs_sync`
-//      (home/publish.rs) marks a commit that writes home rows, as the
-//      spent-nonce row is, for `Store::make_durable` (crates/worth-store/src/
-//      store.rs) before publication returns, whatever the branch's
-//      durability. Mutant `SpendNotDurable` drops that home-rows clause, so
-//      the spend stays in the WAL tail and a crash loses it.
+//      publication reserves its WAL positions unsynced (`Batch::flush`,
+//      crates/worth-home/src/publish/cut/batch.rs, calling
+//      `Store::assign_with_blobs`, crates/worth-store/src/store.rs), and
+//      `needs_sync` (crates/worth-home/src/publish.rs) marks a commit that writes
+//      home rows, as the spent-nonce row is, for `Store::make_durable`
+//      (crates/worth-store/src/store.rs) before publication returns, whatever the
+//      branch's durability. Mutant `SpendNotDurable` drops that home-rows clause,
+//      so the spend stays in the WAL tail and a crash loses it.
 //      Caller assumption, not enforced in worth-relational: the secret is
-//      revealed (`ReadView::reveal_field`, view/reveal.rs) only after the
-//      spending commit returned. `reveal_field` itself does not check the
-//      nonce; the caller sequencing step-up, spend and reveal (the
-//      worth-query-host layer) owns that order. The model reveals in the
-//      same step as the durable spend.
+//      revealed (`ReadView::reveal_field`,
+//      crates/worth-relational/src/view/reveal.rs) only after the spending commit
+//      returned. `reveal_field` itself does not check the nonce; the caller
+//      sequencing step-up, spend and reveal (the worth-query-host layer) owns that
+//      order. The model reveals in the same step as the durable spend.
 //   A6 A fork receives its source's protection in the fork's own delta:
-//      `Home::fork_under` (home/git.rs) calling `fork_plane`
-//      (crates/worth-relational/src/constraints/branch_plane.rs). A protected
+//      `Home::fork` (crates/worth-home/src/noted.rs) with
+//      `ForkProtection::Inherit` (crates/worth-home/src/noted.rs), through
+//      `fork_plane` (crates/worth-relational/src/constraints/branch_plane.rs). A
+//      protected
 //      branch here carries the profile
 //      `BranchProtection::require_distinct_approver` plus `forbid_delete`
 //      (crates/worth-authz/src/governance/protection.rs), enforced by
-//      `RebacMergeGate::approval` (governance/merge.rs) and
+//      `RebacMergeGate::approval` (crates/worth-authz/src/governance/merge.rs) and
 //      `Home::delete_branch`. Mutant `ForkProtectionLags` forks unprotected
 //      and copies the protection in a second publication, so the fork can be
 //      deleted (or merged into unapproved) in between.
 //   A7 The merge gate is skipped only for an open, private target:
-//      `Home::admit_merge` (home/merging.rs) and `RebacMergeGate::admit`
-//      (crates/worth-authz/src/governance/merge.rs: read on the source and
-//      write at the target on every touched row). Mutant
+//      `Home::admit_merge` (crates/worth-home/src/merge_gate.rs, deciding by
+//      `MergeGovernance::of`) and `RebacMergeGate::admit`
+//      (crates/worth-authz/src/governance/merge.rs: read on the source and write
+//      at the target on every touched row). Production skips it there only for
+//      a merge that names no actor; the model lets any merge into such a target
+//      pass, which admits more behaviours, and
+//      noUnauthorizedLanding claims nothing about that target. Mutant
 //      `MergeGateSkipsUnprotected` skips it for any unprotected target,
 //      shared or not.
 //   A7b A protected target admits a merge only with an approver:
-//      `RebacMergeGate::approval` (governance/merge.rs), reached from
-//      `RebacMergeGate::admit`. Mutant `MergeSkipsApproval` admits it
+//      `RebacMergeGate::approval` (crates/worth-authz/src/governance/merge.rs),
+//      reached from `RebacMergeGate::admit`. Mutant `MergeSkipsApproval` admits it
 //      without one.
-//   A8 A tier-two memo entry is keyed by the view's disclosure fingerprint as
-//      well as its inputs: `Home::memoized` / `memo_entry` (home/memo.rs).
-//      Mutant `MemoIgnoresDisclosure` keys by inputs alone.
+//   A8 A tier-two memo entry is keyed by the view's disclosure posture as
+//      well as its inputs and the versions of what it read: `memo_key` and
+//      `recipe` (crates/worth-query-host/src/read/memo/mod.rs), reached from
+//      `PinnedSnapshot::produce`
+//      (crates/worth-query-host/src/read/memo/mod.rs). Mutant
+//      `MemoIgnoresDisclosure` keys by inputs alone, so one audience is answered
+//      from another's entry. A query here is one step, so the rechecks around a
+//      posture that moves during one (`MemoDisclosure::current`,
+//      crates/worth-query-host/src/read/memo/mod.rs) are not modeled here: A4 of
+//      proofs/lean/HostSoundness/CacheRefinement.lean states them.
 //   A9 Environment: a crash may strike between any two steps. Reopen
-//      (`Home::open_shared`, home/open.rs) replays the WAL records on media
-//      and moves to a new incarnation, so the dead process's sessions, views,
-//      subscriptions and in-flight claims are gone and the memo is cold. A
-//      memory-only frame (`Durability::MemoryOnly`, worth-store
-//      src/wal/tail.rs) reaches media only when a later syncing frame flushes
-//      the tail in LSN order, so a sync here persists the whole in-memory
-//      root. A checkpoint persists the same root. In commit/stage.rs,
-//      stage of the new incarnation retires any gesture still present after
-//      replay, including its parent link and grants. The model represents
-//      these by one live slot. Mutant RestoresGestures skips retirement.
-//      Effect claims are kept out of the replayed root: the census counts
-//      only claims of the current incarnation, so a reopen zeroes them
-//      either way. Row values cycle modulo 3.
+//      (`Home::open_shared`, crates/worth-home/src/open.rs) replays the WAL
+//      records on media and moves to a new incarnation, so the dead process's
+//      sessions, views, subscriptions and in-flight claims are gone and the memo
+//      is cold. The frame of a memory-only branch, unsynced in the
+//      `UnflushedWalTail` (crates/worth-store/src/wal/tail.rs), reaches media only
+//      when a later syncing frame flushes the tail in LSN order, so a sync here persists the whole
+//      in-memory root. A checkpoint persists the same root. In
+//      crates/worth-relational/src/commit/stage.rs, stage of the new incarnation
+//      retires any gesture still present after replay, including its parent link
+//      and grants. The model represents these by one live slot. Mutant
+//      RestoresGestures skips retirement. Effect claims are kept out of the
+//      replayed root: the census counts only claims of the current incarnation, so
+//      a reopen zeroes them either way. Row values cycle modulo 3.
 //   A10 A clean close discards every memory-only branch whose protection
 //      does not forbid deleting it, once the census is empty and before it
 //      seals and checkpoints, so the checkpoint keeps none of them; a
 //      protected one is kept as a delete of it would be refused:
-//      `Home::discard_speculative` (crates/worth-relational/src/home/
-//      close.rs), reading the branches from the writer's root and the
-//      protection from the root each discard is decided on. The discards
-//      and the seal are one step here: no holder is left to publish in
+//      `Home::discard_speculative`
+//      (crates/worth-home/src/close.rs), reading the branches from the writer's
+//      root and the protection from the root each discard is decided on. The
+//      discards and the seal are one step here: no holder is left to publish in
 //      between, and production decides each discard under the home lane.
 //      Mutant `CloseKeepsSpeculative` discards nothing, so a closed home
 //      keeps a speculative fork; mutant `CloseDiscardsProtected` ignores
@@ -132,9 +155,9 @@
 //      either way, and a commit on a memory-only fork does not; a merge
 //      into a memory-only fork is modeled syncing, as one into main is,
 //      which only makes more of it durable. Main starts shared, as a
-//      `Home::set_sharing` (home/git.rs) before the run would leave it; the
-//      fork starts private. Grant and protection changes are publications
-//      on main and sync.
+//      `Home::set_sharing` (crates/worth-home/src/git.rs) before the run would
+//      leave it; the fork starts private. Grant and protection changes are
+//      publications on main and sync.
 //   Reachability (`run_quint.py witness`, unmutated `Production`):
 //     witnessCloseRefusedThenClosed  a close refused with a holder live,
 //                                    then closed after its release;
@@ -163,31 +186,39 @@
 //   reads them.
 //
 // Modeled Rust paths:
-//   crates/worth-relational/src/home/close.rs: Holder::admit, Home::admit,
-//     Home::enter_writer, Home::census_of, Home::close, HolderCensus
-//   crates/worth-relational/src/home/mod.rs: Home::begin, Home::begin_as,
-//     Home::view, Home::commit / commit_checked
-//   crates/worth-relational/src/home/publish.rs: Home::publish,
-//     Home::publish_drain, Home::publish_under, needs_sync
-//   crates/worth-relational/src/home/git.rs: Home::fork, Home::fork_under,
-//     Home::begin_gesture, Home::cancel_gesture, Home::delete_branch
+//   crates/worth-relational/src/lifecycle/state.rs: Holder::admit, HolderCensus
+//   crates/worth-relational/src/lifecycle/checks.rs: Fence::admits
+//   crates/worth-home/src/close.rs: Home::hold, Home::enter_writer,
+//     Home::census_of, Home::close, Home::discard_speculative
+//   crates/worth-home/src/session.rs: Home::begin, Home::commit,
+//     Home::commit_checked
+//   crates/worth-home/src/lib.rs: Home::view
+//   crates/worth-home/src/publish.rs: needs_sync
+//   crates/worth-home/src/publish/cut/decide.rs: Home::publish
+//   crates/worth-home/src/publish/cut/batch.rs: Batch::flush
+//   crates/worth-home/src/noted.rs: Home::fork, Home::delete_branch
+//   crates/worth-home/src/git.rs: Home::begin_gesture, Home::cancel_gesture
 //   crates/worth-relational/src/constraints/branch_plane.rs: fork_plane
-//   crates/worth-relational/src/home/replay.rs: Home::adopt_gesture
-//   crates/worth-relational/src/home/merging.rs: Home::merge_branch,
-//     Home::admit_merge
+//   crates/worth-home/src/replay.rs: Home::adopt_gesture
+//   crates/worth-home/src/merging.rs: Home::merge_branch
+//   crates/worth-home/src/merge_gate.rs: MergeGovernance::of, Home::admit_merge
 //   crates/worth-authz/src/governance/merge.rs: RebacMergeGate::admit,
 //     RebacMergeGate::approval
-//   crates/worth-relational/src/home/live.rs: Home::subscribe,
-//     Home::notify_live, Home::disclosed_change, Home::observed_rows
+//   crates/worth-home/src/live.rs: Home::subscribe,
+//     Home::notify_live, Home::disclosed_change
+//   crates/worth-home/src/live/release.rs: Home::observed_rows
 //   crates/worth-relational/src/view/fresh_auth.rs: ReadView::step_up
 //   crates/worth-relational/src/commit/tx_home.rs: Tx::spend_fresh_auth
-//   crates/worth-relational/src/home/memo.rs: Home::memoized, memo_entry
-//   crates/worth-relational/src/home/effects.rs: Home::claim_effect,
-//     Home::settle_effect
-//   crates/worth-relational/src/home/open.rs: Home::open_shared
+//   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce,
+//     memo_key, recipe
+//   crates/worth-query-host/src/memo/store.rs: MemoStore::acquire,
+//     MemoStore::record
+//   crates/worth-home/src/publish/driving.rs: reserve, Home::finish_send
+//   crates/worth-home/src/effects.rs: Home::report
+//   crates/worth-home/src/open.rs: Home::open_shared
 //   crates/worth-relational/src/commit/stage.rs: stage, retire_branch
 //   crates/worth-relational/src/commit/splice.rs: resplice
-//   crates/worth-store/src/store.rs: Store::commit, Store::append,
+//   crates/worth-store/src/store.rs: Store::assign_with_blobs,
 //     Store::make_durable
 //   crates/worth-store/src/wal/tail.rs: UnflushedWalTail (LSN-order flush)
 //
@@ -196,25 +227,39 @@
 //     beyond one fork pair (relational/SemanticGitVerify.qnt); undo, redo and
 //     effect cancellation (relational/WorkspaceUndo.qnt);
 //   `Home::cherry_pick`, `Home::revert_commit` and
-//     `Home::reapply_undone_merge` (home/replay.rs): they commit through
-//     `Home::commit` without `admit_merge`, so no source-read gate is modeled
-//     for them;
+//     `Home::reapply_undone_merge` (crates/worth-home/src/replay.rs). They are
+//     gated differently from a merge, not ungated. Bound to a principal
+//     (`ReplayAs`, crates/worth-home/src/replay.rs), `Home::replay`
+//     (crates/worth-home/src/replay.rs) clears the actor's read of the source
+//     branch before it looks the commit up, takes the commit from that branch's
+//     history only, and refuses unless the actor may read every row the replay
+//     carries out of the source (`read_source`,
+//     crates/worth-home/src/source_read.rs); under group floors `read_protected`
+//     (crates/worth-home/src/source_read.rs) asks the same on both sides of the
+//     replayed change. Its writes are then admitted on
+//     the target as the actor's own. Called with no principal it is trusted;
+//   forks that do not inherit their source's protection
+//     (`ForkProtection::Set`, `ForkProtection::HistoryLine` and
+//     `ForkProtection::Environment`, crates/worth-home/src/noted.rs);
 //   ReBAC closure maintenance and deny dominance (Rebac.qnt), grant expiry,
 //     inheritance and the fork grant ceiling (`ForkGrantCeiling`);
 //   blob staging leases (`Home::stage_blob`, counted like a session here in
 //     spirit but not modeled), pinned-snapshot admission races (views are
 //     admitted atomically; the count-then-check order is modeled on
 //     sessions, which share `Holder::admit`), checkpoint failure inside
-//     `close`, WAL torn frames and double crashes (store/
-//     DoubleCrashRecovery.qnt), blob GC (store/BlobStagingGc.qnt);
-//   the worth-signal Tier-2 graph memo (crates/worth-signal/src/graph/
-//     memo.rs), obligations and debounce (AsyncAndTemporalLifecycle.qnt);
+//     `close`, WAL torn frames and double crashes
+//     (store/DoubleCrashRecovery.qnt), blob GC (store/BlobStagingGc.qnt);
+//   the rest of the tier-two memo: shared flights
+//     (crates/worth-query-host/src/memo/store.rs), outputs persisted across a
+//     reopen (crates/worth-query-host/src/read/memo/persisted.rs), and footprint
+//     versions and their restarts (crates/worth-query-host/src/memo/versions.rs);
+//   worth-signal obligations and debounce (AsyncAndTemporalLifecycle.qnt);
 //   step-up freshness windows, intent binding and proof principal checks
 //     (`AuthChallengePolicy::decide` in worth-authz): every proof here is
 //     fresh, bound and the owner's; the reveal's ordering after the spend
 //     (caller assumption, A5).
 //
-// Conformance: crates/worth-relational/tests/suite/quint_traces.rs records
+// Conformance: crates/worth-home/tests/suite/quint_traces.rs records
 // the gesture slot, parent and fork through both flush paths. The remaining
 // composed protocols (including reveal ordering) are outside this trace.
 module WholeSystemLifecycle {
@@ -329,8 +374,8 @@ module WholeSystemLifecycle {
 
   pure def open(s: St): bool = s.phase == "open"
 
-  /// `Home::enter_writer(Fence::Normal)`: refused once closing (the mutant
-  /// refuses only once sealed, as `Fence::Drain` does).
+  /// `Home::enter_writer` under a normal publication fence (A2): refused once
+  /// closing (the mutant refuses only once sealed, as `Fence::Drain` does).
   pure def writable(s: St): bool = if (NORMAL_FENCE_CHECKS_CLOSING) open(s) else s.phase != "closed"
 
   /// Records a publication or holder admitted after the fence was raised.
@@ -421,7 +466,7 @@ module WholeSystemLifecycle {
   }
 
   /// `Home::commit` of a session's writes on main or the fork through
-  /// `Fence::Normal`: a syncing publication, save on a memory-only fork,
+  /// the normal fence: a syncing publication, save on a memory-only fork,
   /// whose frame stays in the WAL tail; the session ends.
   action sessionCommit(c: int, b: int, wv: bool, wh: bool): bool = {
     val br = s.mem.br.get(b)
@@ -517,7 +562,7 @@ module WholeSystemLifecycle {
     s' = late(s, { ...s, inFlight: 1, lastOp: "claimEffect" }),
   }
 
-  /// `Home::settle_effect` through `Fence::Drain`.
+  /// `Home::report` or `Home::finish_send`, through `Fence::Drain`.
   action settleEffect: bool = all {
     s.inFlight == 1, s.phase != "closed",
     s' = { ...s, inFlight: 0, lastOp: "settleEffect" },
@@ -589,7 +634,7 @@ module WholeSystemLifecycle {
 
   // ------------------------------------------------------------ fork, protection, merge (A6, A7)
 
-  /// `Home::fork_under` from main, power-loss durable or memory-only:
+  /// `Home::fork` from main, inheriting its protection, power-loss durable or memory-only:
   /// grants and protection in the fork's own delta, which syncs as it
   /// writes home rows (the mutant leaves the protection owed to a second
   /// publication).
@@ -696,7 +741,9 @@ module WholeSystemLifecycle {
 
   // ------------------------------------------------------------ tier-two memo (A8)
 
-  /// `Home::memoized` over a view of main for `aud`.
+  /// `PinnedSnapshot::produce` over a view of main for `aud`. The key holds the
+  /// values the producer read where production holds their footprint versions,
+  /// which move whenever a disclosed value does.
   action query(aud: int): bool = {
     val main = s.mem.br.get(MAIN)
     val want = project(s.mem, aud)
@@ -903,7 +950,7 @@ module MergeGateSkipsUnprotected {
   ).*
 }
 
-/// A8 negated: memo entries are keyed by inputs alone.
+/// A8 negated: memo entries are keyed by inputs alone, without the posture.
 module MemoIgnoresDisclosure {
   import WholeSystemLifecycle(
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
@@ -913,7 +960,7 @@ module MemoIgnoresDisclosure {
   ).*
 }
 
-/// A2 negated: `Fence::Normal` refuses only once sealed, like a drain.
+/// A2 negated: the normal fence refuses only once sealed, like a drain.
 module ClosingAdmitsPublications {
   import WholeSystemLifecycle(
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,

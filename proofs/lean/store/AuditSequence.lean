@@ -3,10 +3,10 @@ System guarantee: witnessed_sequence binds the exact ordered publication
 sequence and count, independent of archive segmentation (compose).
 Assumptions: injective is a model assumption on the combined record/link
 commitment, not a cryptographic theorem. Independent endpoint and count
-comparison: worth-devtools/src/audit.rs AuditVerifier.verify. Original bytes
-and gap-free positions: worth-store/src/archive/chain.rs VerifiedChain.extend
-and worth-relational/src/home/blob_gc.rs Reachability.logged.
-Modeled paths: worth-id/src/audit.rs AuditStream.link, framing length modeled
+comparison: crates/worth-devtools/src/audit.rs AuditVerifier.verify. Original bytes
+and gap-free positions: crates/worth-store/src/archive/chain.rs VerifiedChain.extend
+and crates/worth-home/src/blob_gc.rs Reachability.logged.
+Modeled paths: crates/worth-id/src/audit.rs AuditStream.link, framing length modeled
 as a Nat denoting its u64 LE field. Omitted previous and dropped length are
 mutated. The Bank conformance test binds both optional account suffixes and
 the linked digests of the complete original payloads at 29 and 30.

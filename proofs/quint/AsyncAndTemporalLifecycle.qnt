@@ -10,17 +10,18 @@
 // Assumptions & Code-Path Map
 //
 // Joint safety: combinedSafe checks the tracked branch, gate, deadline,
-// demand and retry together. graph/evaluate.rs Graph::evaluate replaces
-// equal-output reads (KeepEdges) and checks the predicate before dispatch
-// (OverwritePredicate). graph/demand.rs Graph::settle_waits commits net
-// demand (FirstDeparture). graph/obligation/record.rs Record::complete and
-// fail_try enforce expiry (UnsafeRelease), wake (NoRearm) and limit (ExtraTry).
-// witnessSwitch, witnessCombined and witnessUnbounded exercise these paths.
-// Two equal-valued inputs, two readers, predicate as volatile authority,
-// unit debounce/backoff and two-tick timeout. Events jump to a boundary
-// or completion at deadline +/- 1. 'late' records an expired publication.
-// DebounceTrace also replays this projection. Durable demand, crash recovery,
-// transport and disclosure outside the graph are excluded.
+// demand and retry together. crates/worth-signal/src/graph/evaluate.rs
+// Graph::evaluate replaces equal-output reads (KeepEdges) and checks the predicate
+// before dispatch (OverwritePredicate). crates/worth-signal/src/graph/demand.rs
+// Graph::settle_waits commits net demand (FirstDeparture).
+// crates/worth-signal/src/graph/obligation/record.rs Record::complete and fail_try
+// enforce expiry (UnsafeRelease), wake (NoRearm) and limit (ExtraTry).
+// witnessSwitch, witnessCombined and witnessUnbounded exercise these paths. Two
+// equal-valued inputs, two readers, predicate as volatile authority, unit
+// debounce/backoff and two-tick timeout. Events jump to a boundary or completion
+// at deadline +/- 1. 'late' records an expired publication. DebounceTrace also
+// replays this projection. Durable demand, crash recovery, transport and
+// disclosure outside the graph are excluded.
 //
 // Defer parks an existing candidate until invalidate makes it eligible.
 // An idle subject can gain readers while parked. witnessDeferredStart
@@ -38,11 +39,12 @@
 //
 // Assumptions:
 //   A1 A settlement is matched against the running attempt id before it is
-//      applied: `Record::complete` (crates/worth-signal/src/graph/obligation/
-//      record.rs), mutant `StaleAttemptAccepted`.
+//      applied: `Record::complete`
+//      (crates/worth-signal/src/graph/obligation/record.rs), mutant
+//      `StaleAttemptAccepted`.
 //   A2 A change while pending pushes the debounce deadline:
-//      `Temporal::decide` for `Temporal::Debounce` (crates/worth-signal/src/
-//      time/temporal.rs), mutant `DebounceWithoutReset`.
+//      `Temporal::decide` for `Temporal::Debounce`
+//      (crates/worth-signal/src/time/temporal.rs), mutant `DebounceWithoutReset`.
 //   A3 Environment: settlements arrive for any attempt ever started, in any
 //      order, any number of times; the clock only moves forward; at most two
 //      waiters, three tries and seven attempts are explored.
@@ -57,8 +59,9 @@
 //   crates/worth-signal/src/graph/demand.rs: Graph::settle_waits confirms
 //     readers before dispatch. Pulls confirm but cannot issue an identity.
 //   crates/worth-signal/src/graph/obligation/table.rs: the table's `step`, as
-//     driven through graph commits by crates/worth-signal/tests/suite/
-//     quint_traces.rs (traces replayed by `ObligationTrace`)
+//     driven through graph commits by
+//     crates/worth-signal/tests/suite/quint_traces.rs, whose traces
+//     `ObligationTrace` replays
 //   crates/worth-signal/src/time/temporal.rs: Temporal::decide (Debounce),
 //     replayed by `DebounceTrace`
 //
@@ -68,8 +71,8 @@
 //   variants, cancellation propagation beyond one node, and persistence of
 //   obligation state across a store reopen.
 //
-// Conformance: `tests/suite/quint_traces.rs` drives production through
-// fixed scenarios and requires its ITF traces to equal the files under
+// Conformance: `crates/worth-signal/tests/suite/quint_traces.rs` drives production
+// through fixed scenarios and requires its ITF traces to equal the files under
 // `conformance/`; `run_quint.py trace` replays those files through
 // `ObligationTrace`, `SerializedTrace` and `DebounceTrace`. The obligation scenario runs on a
 // graph: one async node read by two nodes, each model event carried out

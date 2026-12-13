@@ -5,16 +5,17 @@
 // serializes them and recovers a whole WAL prefix (environment assumption,
 // DirectoryOpen.qnt). reserve cuts before the incarnation; lost cuts after
 // its sync before the caller can use the result. reopen includes a crash.
-// worth-query-host/src/builder.rs HomeBuilder::initial_owner -> open and
-// worth-relational/src/home/open.rs Home::open_from publish one incarnation
+// crates/worth-query-host/src/builder.rs HomeBuilder::initial_owner -> open and
+// crates/worth-home/src/open.rs Home::open_from publish one incarnation
 // (HalfEnrollment, ReelectOwner, witnessLostReply, witnessReserved).
-// home/open.rs rebuild rejects a later bootstrap (RepeatBootstrap); the
-// same commit/stage.rs stage installs the grant rows on replay. Governance
-// revoke/deactivate_principal in worth-query-host/src/home/governance.rs
-// survive checkpoint and WAL recovery (RestoreGrant, ReactivateOwner,
-// witnessRevoked, witnessSuspended). winner, revoked and suspended are
-// ghost history. Excludes wire corruption inside a frame, hidden rows,
-// branch policies, action execution, clocks and financial operations.
+// crates/worth-home/src/open.rs rebuild rejects a later bootstrap
+// (RepeatBootstrap); the same crates/worth-relational/src/commit/stage.rs stage
+// installs the grant rows on replay. Governance revoke/deactivate_principal in
+// crates/worth-query-host/src/home/governance.rs survive checkpoint and WAL
+// recovery (RestoreGrant, ReactivateOwner, witnessRevoked, witnessSuspended).
+// winner, revoked and suspended are ghost history. Excludes wire corruption inside
+// a frame, hidden rows, branch policies, action execution, clocks and financial
+// operations.
 module InitialOwner {
   const defect: str
   type St = { reserved: bool, winner: int, owner: int, active: bool,

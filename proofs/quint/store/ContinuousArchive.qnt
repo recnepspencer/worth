@@ -10,12 +10,12 @@
 //   publication. Assume synced media survives.
 // * crates/worth-store/src/checkpoint.rs Store::checkpoint requires coverage
 //   before retirement (RetireBeforeAck). Suffix references are collected
-//   by crates/worth-relational/src/home/blob_gc.rs before reclamation
+//   by crates/worth-home/src/blob_gc.rs before reclamation
 //   (FinalRootOnlyRetention); sweep abstracts checkpoint and GC together.
-// * crates/worth-relational/src/home/open.rs replay_prefix applies every
+// * crates/worth-home/src/open.rs replay_prefix applies every
 //   selected record (SkipOneFrame). Witness crash count is ghost state.
 // Trace observes relative acknowledgment and inspected frame count through
-// crates/worth-relational/tests/suite/blob_retention/archive.rs via Home,
+// crates/worth-home/tests/suite/blob_retention/archive.rs via Home,
 // ignoring later incarnation frames. Fold publication and acknowledgment
 // on successful step.
 // Unmodeled Rust paths: WAL byte checks, source epoch repair, cap accounting,

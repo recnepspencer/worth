@@ -1,22 +1,23 @@
 /- Assumptions & Code-Path Map
-Fixed authenticated identities. cluster/witness.rs bind/verify/publish
-require independent exclusive non-rollback custody for a live voter.
-The verified inputs represent those checks. election.rs begin_pre_vote,
-pre_vote and campaign require an inactive window, distinct fresh support
-and both witnesses (campaign_requires_support, decisions_conform).
-Pre-votes leave no grant. Reachable overapproximates real grants by
-admitting any verified ballot, even without a prior probe. Its term is
-the last winning term. Individual terms and expiry are inputs to pre-vote.
-peer adopts the durable reply term on pre-vote and append refusals.
+Fixed authenticated identities. crates/worth-store/src/cluster/witness.rs
+bind/verify/publish require independent exclusive non-rollback custody for a live
+voter. The verified inputs represent those checks.
+crates/worth-store/src/cluster/election.rs begin_pre_vote, pre_vote and campaign
+require an inactive window, distinct fresh support and both witnesses
+(campaign_requires_support, decisions_conform). Pre-votes leave no grant. Reachable
+overapproximates real grants by admitting any verified ballot, even without a prior
+probe. Its term is the last winning term. Individual terms and expiry are inputs to
+pre-vote. peer adopts the durable reply term on pre-vote and append refusals.
 Quint and Rust cover transport and crash cuts outside this abstraction.
-cluster/election.rs campaign/vote/win: preserve the grant history across
-crashes. Failed campaigns may leave grants in skipped terms. Recheck
+crates/worth-store/src/cluster/election.rs campaign/vote/win: preserve the grant
+history across crashes. Failed campaigns may leave grants in skipped terms. Recheck
 eligibility at the election cut. A win includes the local barrier write.
-cluster/replication.rs publish/append/commit: model one position at a time.
+crates/worth-store/src/cluster/replication.rs publish/append/commit: model one
+position at a time.
 A successful follower catch-up copies a continuous prefix through the
 leader tip, coalescing intermediate transfers. A lost reply stutters.
-cluster/snapshot.rs install: keep the logical entries ending at the
-snapshot boundary as ghost data. Archive progress is an external input.
+crates/worth-store/src/cluster/snapshot.rs install: keep the logical entries ending
+at the snapshot boundary as ghost data. Archive progress is an external input.
 Prefix equality abstracts the digest under collision freedom. Unique term
 and index identify a single leader's payload. Standalone and replica opens
 cannot vote. Excludes byte corruption, interleaved transfer fragments,

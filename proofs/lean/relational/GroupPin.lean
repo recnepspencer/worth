@@ -4,19 +4,23 @@ included row is disclosed. deleted_edge_counterexample keeps the newer edge
 but loses the older child's current right.
 
 Modeled Rust paths and premises (crates/worth-relational/src):
-* constraints/disclosure.rs::check_entity and owner_of enforce classLaw on
-  the selected head, including reference equality and placement. The edge
-  state projects the incoming range of this owner incarnation and via, across
-  ALL buckets. Keys are the same full child identities as in GroupTree.
-* view/mod.rs::ReadView::disclose_commit intersects selected and head rights.
-  schema/group.rs::install requires open sources. Class inheritance therefore
-  needs an owner grant and the child's actual edge on each side. The two
-  grant functions are inputs after owner lookup, including branch entry.
-* view/group.rs::ReadView::group_total has checked head origin, same branch,
-  rewind generation, cluster and posture. Only on that forward line may we
-  model intervening edge changes as CommitExactness.run. WF and fresh stamps
-  are the premises of CommitExactness.summary_exact. rows/space.rs::range_stamp
-  compares count AND newest. The pin mutant skips this comparison.
+* crates/worth-relational/src/constraints/disclosure.rs::check_entity and owner_of
+  enforce classLaw on the selected head, including reference equality and
+  placement. The edge state projects the incoming range of this owner incarnation
+  and via, across ALL buckets. Keys are the same full child identities as in
+  GroupTree.
+* crates/worth-relational/src/view/mod.rs::ReadView::disclose_commit intersects
+  selected and head rights.
+  crates/worth-relational/src/schema/group.rs::install requires open sources. Class
+  inheritance therefore needs an owner grant and the child's actual edge on each
+  side. The two grant functions are inputs after owner lookup, including branch
+  entry.
+* crates/worth-relational/src/view/group.rs::ReadView::group_total has checked head
+  origin, same branch, rewind generation, cluster and posture. Only on that forward
+  line may we model intervening edge changes as CommitExactness.run. WF and fresh
+  stamps are the premises of CommitExactness.summary_exact.
+  crates/worth-relational/src/rows/space.rs::range_stamp compares count AND newest.
+  The pin mutant skips this comparison.
 Unmodeled Rust paths: deriving grants, clock persistence, branch movement
 and races at release (GroupPin.qnt). The proof is per successful fence.
 GroupVectors binds both outcomes to production reads.

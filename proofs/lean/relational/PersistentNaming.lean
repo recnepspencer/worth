@@ -11,15 +11,16 @@ a name is a function of the operation and the names it consumes, and those
 are fixed before the operation runs and never rewritten after.
 
 The model keeps names symbolic — the free term of their derivation, which
-the production 256-bit `mint_name` digest stands for — so the theorem holds
+the production 256-bit digest of `Grammar::mint` stands for — so the theorem holds
 for the derivation structure, not for a hash.
 
 Conformance: `lineageVector` is, for the batch `sample` in its written
 order, every minted name as `[first output equal to it, parent count,
 parents as output indices]` (outputs numbered op by op; merge parents in
-ascending order). The worth-relational suite (`tests/suite/formal_vectors.rs`)
-runs the same batch through `Tx::name`, written forwards and permuted,
-reads each name's `Lineage`, and requires the same numbers.
+ascending order). The worth-relational suite
+(`crates/worth-home/tests/suite/formal_vectors.rs`) runs the same batch through
+`Tx::name`, written forwards and permuted, reads each name's `Lineage`, and
+requires the same numbers.
 -/
 
 /- Assumptions & Code-Path Map
@@ -31,20 +32,28 @@ Assumptions:
      its consumer: the verified kernel `kahn` and `check_order`
      (crates/worth-relational/src/kernel/mint_order.rs).
   A2 A name is a function of its operation and the names it consumes, never
-     rewritten later: `NamingBatch` (crates/worth-relational/src/naming/
-     batch.rs) and name derivation (naming/name.rs, naming/lineage.rs).
+     rewritten later: `NamingBatch`
+     (crates/worth-relational/src/naming/batch.rs) and name derivation
+     (crates/worth-relational/src/naming/name.rs,
+     crates/worth-relational/src/naming/lineage.rs).
   A3 Environment: the production 256-bit digest is collision-free for
      distinct derivations; the model keeps names symbolic.
   Reachability: `lineageVector` is a concrete batch run forwards and
-  permuted by crates/worth-relational/tests/suite/formal_vectors.rs.
+  permuted by crates/worth-home/tests/suite/formal_vectors.rs.
 
-Modeled Rust paths: crates/worth-relational/src/naming/{batch,name,lineage,
-  ops}.rs, kernel/mint_order.rs, `Tx::name`.
+Modeled Rust paths:
+  crates/worth-relational/src/naming/batch.rs,
+  crates/worth-relational/src/naming/name.rs,
+  crates/worth-relational/src/naming/lineage.rs,
+  crates/worth-relational/src/naming/ops.rs,
+  crates/worth-relational/src/kernel/mint_order.rs, `Tx::name`.
 
-Unmodeled Rust paths: name resolution and precedence (naming/resolve.rs,
-  naming/precedence.rs), naming groups and posture (naming/groups.rs,
-  naming/posture.rs), persistence of naming records (naming/record.rs), the
-  digest function itself.
+Unmodeled Rust paths: name resolution and precedence
+  (crates/worth-relational/src/naming/resolve.rs,
+  crates/worth-relational/src/naming/precedence.rs), naming groups and posture
+  (crates/worth-relational/src/naming/groups.rs,
+  crates/worth-relational/src/naming/posture.rs), persistence of naming records
+  (crates/worth-relational/src/naming/record.rs), the digest function itself.
 -/
 
 namespace PersistentNaming

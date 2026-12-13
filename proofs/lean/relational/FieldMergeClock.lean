@@ -36,7 +36,7 @@ sequence of commits, forks and merges, with any per-key merge law:
 
 Conformance: `clockVector` lists commits, forks and merges on branches 0
 (main), 1 and 2 with each target branch's clock after the step.
-`crates/worth-relational/tests/suite/field_merge_vectors.rs` replays the
+`crates/worth-home/tests/suite/field_merge_vectors.rs` replays the
 steps through real commits, forks and merges and requires the listed
 clocks.
 -/
@@ -49,22 +49,25 @@ sound), built on `ancestor_clock_below`, `branch_clock_covers_head` and
 Assumptions:
   A1 A merge commit's clock is one past the target branch's, the source
      branch's and the merge base's clocks (the Lamport merge clock):
-     crates/worth-relational/src/home/merging.rs and
-     crates/worth-relational/src/commit/stage.rs (`next_clock`). Killed by
-     the mutant that reverts it to the target's clock plus one.
+     `DbRoot::next_clock` (crates/worth-relational/src/commit/root.rs).
+     Production takes the source commit's clock and leaves the base out: with
+     no undo in this model a branch's clock is its head's, and the base, an
+     ancestor of both heads, is never above them. Killed by the mutant that
+     reverts it to the target's clock plus one.
   A2 A fast-forward raises the target branch's clock to at least the
-     source's (crates/worth-relational/src/home/merging.rs takes the
-     maximum). Killed by the mutant that keeps the target's own clock.
+     source's (`Move::FastForward` in
+     crates/worth-relational/src/commit/stage.rs takes the maximum). Killed by
+     the mutant that keeps the target's own clock.
   A3 A merge commit writes every merged key at its own clock except where
      `FieldMerge.keepTarget` keeps the target's atom: the merged cell is the
      target's and the source holds the same atom or kept the base's stamp.
-     crates/worth-relational/src/git/merge.rs (`keeps_target`) follows
+     crates/worth-relational/src/git/decision.rs (`keeps_target`) follows
      that rule; `naive_keep_breaks_lamport` shows the naive rule (keep
      whenever the merged cell is the target's) breaks the guarantee, and
      the mutants that restore it, compare the target's and the source's
      stamps, or count two absent atoms as unchanged are killed.
   A4 The stamp skip is taken only between a base and a side it descends
-     from (`kept` in crates/worth-relational/src/git/merge.rs); target and
+     from (`kept` in crates/worth-relational/src/git/laws.rs); target and
      source are compared by value, because concurrent commits share stamps
      (`concurrent_commits_share_stamps`).
   A5 The merge base is a common ancestor of both heads. The model takes
@@ -77,16 +80,17 @@ Assumptions:
   merges where the Lamport maximum matters, fast-forwards, up-to-date
   merges and a merge back; the two witnesses above are reachable runs.
 
-Modeled Rust paths: crates/worth-relational/src/home/merging.rs (merge
-  commit clock, fast-forward clock), crates/worth-relational/src/commit/stage.rs
-  (commit clock, rows stamped with it), crates/worth-relational/src/git/merge.rs
-  (which merged keys are written), crates/worth-relational/src/rows/bundle.rs
-  (atoms carry their stamp).
+Modeled Rust paths: crates/worth-relational/src/commit/root.rs (`next_clock`:
+  commit and merge commit clock), crates/worth-relational/src/commit/stage.rs
+  (fast-forward clock, rows stamped with the commit's),
+  crates/worth-relational/src/git/decision.rs (`keeps_target`: which merged keys
+  are written), crates/worth-relational/src/git/laws.rs (`kept`),
+  crates/worth-relational/src/rows/bundle.rs (atoms carry their stamp).
 
 Unmodeled Rust paths: phases within a commit (one commit is one stamp
   here), several merge bases and criss-cross base agreement, derived
   outputs, counter and CRDT kernels (Verus-proved in worth-merge; here any
-  law), disclosure, branch deletion and refs.
+  law), disclosure, undo and redo, branch deletion and refs.
 -/
 
 namespace FieldMergeClock

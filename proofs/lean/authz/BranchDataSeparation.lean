@@ -2,9 +2,10 @@
 # Branch and data separation, and path-rule deny dominance
 
 Models how `crates/worth-authz/src/rebac/access.rs` (`Access::row_tally`,
-`partition_tally`, `branch_row_share`) and `rebac/path_walk.rs`
-(`path_tally`, `path_reaches`) fold the grants that decide one row, and how
-`rebac/tally.rs` (`Tally::decide`) decides it.
+`partition_tally`, `branch_row_share`) and
+`crates/worth-authz/src/rebac/path_walk.rs` (`path_tally`, `path_reaches`) fold the
+grants that decide one row, and how `crates/worth-authz/src/rebac/tally.rs`
+(`Tally::decide`) decides it.
 
 A branch grant opens operations on the branch itself (entering, committing,
 merging). A row's data rights come only from its own grants (its entity,
@@ -41,7 +42,8 @@ Assumptions:
   A3 The traversal budget fails a walk closed (an error, never a partial
      answer), so the modelled walk is the complete one.
 
-Modeled Rust paths: crates/worth-authz/src/rebac/{access,path_walk,tally}.rs,
+Modeled Rust paths: crates/worth-authz/src/rebac/access.rs,
+  crates/worth-authz/src/rebac/path_walk.rs, crates/worth-authz/src/rebac/tally.rs,
   crates/worth-authz/src/kernel/tally.rs (`branch_row_share`, also Verus).
 
 Unmodeled Rust paths: the partition fast path (`partition_access`), which

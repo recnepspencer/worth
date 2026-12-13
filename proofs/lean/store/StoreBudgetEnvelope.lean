@@ -9,8 +9,8 @@ the frames that cannot be evicted (pinned or dirty) inside the cache, and
 that the overflow guard never refuses an admission that fits.
 
 Conformance: `admitsVector` and `validVector` are rows the worth-store suite
-(`tests/suite/formal_vectors.rs`) parses from this file and replays against
-`StorageBudgetEnvelope::new` and `StorageBudgetEnvelope::admits`;
+(`crates/worth-store/tests/suite/formal_vectors.rs`) parses from this file and
+replays against `StorageBudgetEnvelope::new` and `StorageBudgetEnvelope::admits`;
 `admits_vector_conforms` and `valid_vector_conforms` prove the model
 produces the recorded answers.
 -/
@@ -25,7 +25,7 @@ Assumptions:
   A1 Admission is the four `checked_add` comparisons:
      `StorageBudgetEnvelope::admits` (crates/worth-store/src/cache/budget.rs).
   A2 Validity is decided once at construction: `StorageBudgetEnvelope::new`
-     (cache/budget.rs).
+     (crates/worth-store/src/cache/budget.rs).
   A3 Environment: `u64` overflow is refused by `checked_add`; the model
      works over `Nat`.
   Reachability: `admitsVector` and `validVector` contain admitted and refused

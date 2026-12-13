@@ -12,18 +12,23 @@
 // Assumptions: each mutant below negates one assumption the models list in
 // their own headers, each tied there to the Rust symbol enforcing it:
 //   Directory mutants                 -> DirectoryOpen.qnt header
-//   ReusesTheEpoch, ReservesInMemory   -> recovery/mod.rs `reserve` (A2)
-//   RecordsAnUnsyncedCut               -> recovery/mod.rs `reserve` (A1)
-//   MintsBeforeSync                    -> wal/group_commit.rs durable rounds
-//   DeletesBeforePublishing, PublishesBeforeTheIndex, PublishesUnsealed
-//                                      -> checkpoint.rs `Store::checkpoint`
-//   RetiresPastTheCutoff               -> wal/segments.rs `retirable`
-//   AbortDeletesChunks                 -> blob/store.rs `abort_staged`
-//   IgnoresLeases, CollectsYoungBlobs  -> blob/gc.rs `reclaim_within_budget`
-//   RetireBeforeAck                    -> checkpoint.rs `Store::check_checkpoint`
-//   SkipOneFrame                       -> worth-relational/src/home/open.rs `replay_prefix`
-//   FinalRootOnlyRetention             -> worth-relational/src/home/blob_gc.rs `Reachability::suffix`
-//   TrustsPackage                      -> worth-devtools/src/audit.rs `TrustedAuditPolicy::endorsements`
+//   ReusesTheEpoch, ReservesInMemory   -> crates/worth-store/src/recovery/mod.rs
+//   `reserve` (A2) RecordsAnUnsyncedCut               ->
+//   crates/worth-store/src/recovery/mod.rs `reserve` (A1) MintsBeforeSync
+//   -> crates/worth-store/src/wal/group_commit.rs durable rounds
+//                                      DeletesBeforePublishing,
+//                                      PublishesBeforeTheIndex, PublishesUnsealed
+//                                      -> crates/worth-store/src/checkpoint.rs
+//                                      `Store::checkpoint`
+//   RetiresPastTheCutoff               -> crates/worth-store/src/wal/segments.rs
+//   `retirable` AbortDeletesChunks                 ->
+//   crates/worth-store/src/blob/store.rs `abort_staged` IgnoresLeases,
+//   CollectsYoungBlobs  -> crates/worth-store/src/blob/gc.rs
+//   `reclaim_within_budget` RetireBeforeAck                    ->
+//   crates/worth-store/src/checkpoint.rs `Store::check_checkpoint` SkipOneFrame
+//   -> crates/worth-home/src/open.rs `replay_prefix` FinalRootOnlyRetention
+//   -> crates/worth-home/src/blob_gc.rs `Reachability::suffix` TrustsPackage
+//   -> crates/worth-devtools/src/audit.rs `TrustedAuditPolicy::endorsements`
 // Reachability: check_models.py witnesses `witnessDoubleCrashReplay`,
 // `witnessPublishedAndRetired`, `witnessLeaseSurvivesSweep` and
 // `witnessPartialDoubleCrash` on the production modules. It also witnesses

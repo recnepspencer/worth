@@ -1,12 +1,14 @@
 /- Assumptions & Code-Path Map
 System guarantee: fork_bound, nested_narrowing, and effective_intersection.
-Modeled Rust paths: commit/stage.rs stage shares the source CommitId,
-rows/grants.rs RowSpace::fork_grants shares two PTree handles. Grants::narrow
-retains the last exclusion of each bit. Grants::effective checks the stamp.
-Assumptions: increasing publication stamps (commit/splice.rs resplice),
-a grant written before the fork (otherwise a new local grant may add rights),
-persistent handle sharing (worth-ptree). Mutants duplicate a root, forget a
-cut and ignore a cut. The vector is replayed in inert_rollout.rs.
+Modeled Rust paths: crates/worth-relational/src/commit/stage.rs stage shares the
+source CommitId, crates/worth-relational/src/rows/grants.rs RowSpace::fork_grants
+shares two PTree handles. Grants::narrow retains the last exclusion of each bit.
+Grants::effective checks the stamp.
+Assumptions: increasing publication stamps
+(crates/worth-relational/src/commit/splice.rs resplice), a grant written before the
+fork (otherwise a new local grant may add rights), persistent handle sharing
+(worth-ptree). Mutants duplicate a root, forget a cut and ignore a cut. The vector
+is replayed in crates/worth-home/tests/suite/inert_rollout.rs.
 Unmodeled Rust paths: catalog indexing, authorizer membership, denial,
 expiry, media, derived cache handles and provider operations.
 -/

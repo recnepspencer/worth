@@ -4,10 +4,10 @@
 Models keyed runs as the host offers them (`RunKey`,
 `crates/worth-query-host/src/write/keyed.rs`) over the spine's keyed
 receipts (`Home::run_with_key`, `Home::retire_keyed_runs`,
-`crates/worth-relational/src/home/keyed.rs`) and the effect ledger's
+`crates/worth-home/src/keyed.rs`) and the effect ledger's
 claims, settlements and reconciliation reports
 (`crates/worth-relational/src/effects/inbound.rs` `report`,
-`effects/transition.rs`), over unbounded timestamps.
+`crates/worth-relational/src/effects/transition.rs`), over unbounded timestamps.
 
 A receipt row per `(branch, raw key)` binds the principal and request and
 records the ledger ids of the effects its run's commit sent. Retiring
@@ -34,7 +34,7 @@ Assumptions:
   A1 A run whose key has a receipt replays (same principal and request) or
      conflicts, without running; with no receipt, a key issued before the
      durable watermark is unknown (`Home::run_keyed`,
-     crates/worth-relational/src/home/keyed.rs). Mutant: the watermark
+     crates/worth-home/src/keyed.rs). Mutant: the watermark
      check is dropped.
   A2 Retirement deletes the receipts issued strictly before the raised
      watermark, with the effect ids they record, and the watermark never
@@ -44,25 +44,29 @@ Assumptions:
      (`RunKey::issued`, crates/worth-query-host/src/write/keyed.rs).
      Mutant: unbounded keys issued at the epoch.
   A4 A claim takes only a pending effect; a settlement only an in-flight
-     one; a report follows `report` (effects/inbound.rs): `Confirmed`
-     completes, `ProvenNotExecuted` returns to pending, `StillUncertain`
-     keeps or makes it uncertain, a settled state answers or conflicts and
-     is never rewritten. Mutant: `StillUncertain` returns it to pending.
+     one; a report follows `report`
+     (crates/worth-relational/src/effects/inbound.rs): `Confirmed` completes,
+     `ProvenNotExecuted` returns to pending, `StillUncertain` keeps or makes it
+     uncertain, a settled state answers or conflicts and is never rewritten.
+     Mutant: `StillUncertain` returns it to pending.
   A5 Environment: one branch, sequential calls (the in-flight claim set
      `InFlight` serializes runs of one key), timestamps within `i64`
      (clamped to `MAXT`), an indeterminate commit either landed or not, as
      recovery decides (`lands`).
   Reachability: `keyed_vector` replays the scripts of
-  tests/suite/keyed_idempotency.rs in the model.
+  crates/worth-query-host/tests/suite/keyed_idempotency.rs in the model.
 
 Modeled Rust paths:
   crates/worth-query-host/src/write/keyed.rs: RunKey, run (a keyed
     `Session::act`, `Run::Keyed`)
   crates/worth-query-host/src/home/storage.rs: HomeStorage::retire_keyed_runs
-  crates/worth-query-host/src/effects.rs: HomeEffectLedger::claim_effect,
-    settle_effect, reconcile_effect
-  crates/worth-relational/src/home/keyed.rs: Home::run_keyed,
-    Home::retire_keyed_runs, issued_before, watermark_of
+  crates/worth-query-host/src/effects.rs: HomeEffectLedger::drive_effects,
+    HomeEffectLedger::report
+  crates/worth-home/src/publish/driving.rs: reserve, Home::finish_send,
+    Home::finish_probe
+  crates/worth-home/src/keyed.rs: Home::run_keyed, Home::retire_keyed_runs
+  crates/worth-relational/src/keyed.rs: Tx::decide_key, issued_before,
+    watermark_of
   crates/worth-relational/src/effects/inbound.rs: report
 
 Unmodeled Rust paths: read-set conflicts re-running an action
@@ -71,12 +75,12 @@ Unmodeled Rust paths: read-set conflicts re-running an action
   state, and crash recovery of in-flight claims (reconciled by key in
   `Home::drive_effects`).
 
-Conformance: `tests/suite/lean_vectors.rs` in worth-query-host reads
+Conformance: `crates/worth-query-host/tests/suite/lean_vectors.rs` reads
 `keyedScript`, `reuseScript`, `keyed_vector` and `reuse_vector` from this
-file and replays the scripts through `Session::run_action_with_key` and
-`retire_keyed_runs` on a real home; `tests/suite/keyed_idempotency.rs`
-drives the same behaviours by hand, and HostSessionLifecycle.qnt's trace
-replays them too.
+file and replays the scripts through a keyed `Session::act` and
+`retire_keyed_runs` on a real home;
+`crates/worth-query-host/tests/suite/keyed_idempotency.rs` drives the same
+behaviours by hand, and HostSessionLifecycle.qnt's trace replays them too.
 -/
 
 namespace WatermarkIdempotency
@@ -214,7 +218,7 @@ inductive Report where
   | stillUncertain
   deriving DecidableEq, Repr
 
-/-- `report` (effects/inbound.rs). -/
+/-- `report` (crates/worth-relational/src/effects/inbound.rs). -/
 def reconcile (L : Ledger) (id : Nat) (o : Report) : Ledger × Outcome :=
   match L.effects id, o with
   | some .pending, _ => (L, .retry)
@@ -593,7 +597,8 @@ theorem uncertain_stays (L : Ledger) (x : Nat) (u : L.effects x = some .uncertai
     (claim L x).2 = .refused ∧ (reconcile L x .stillUncertain).1.effects x = some .uncertain := by
   simp [claim, reconcile, u]
 
-/-! ## Conformance scripts (tests/suite/keyed_idempotency.rs) -/
+/-! ## Conformance scripts
+(crates/worth-query-host/tests/suite/keyed_idempotency.rs) -/
 
 def outcomes (L : Ledger) : List Op → List Outcome
   | [] => []

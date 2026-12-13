@@ -18,28 +18,31 @@
 //      `PublishesUnsealed`.
 //   A2 Only segments wholly at or below the cutoff retire:
 //      `retirement` / `retirable` over the verified `retirable_segments`
-//      kernel (crates/worth-store/src/wal/group_commit.rs, wal/segments.rs);
-//      mutant `RetiresPastTheCutoff`.
+//      kernel (crates/worth-store/src/wal/group_commit/cursor.rs,
+//      crates/worth-store/src/wal/segments.rs); mutant `RetiresPastTheCutoff`.
 //   A3 A segment is created durably before any frame lands in it:
-//      `create_segment` (wal/segments.rs), called by `write_round` and
-//      `seal` (wal/group_commit.rs). On reopen, recovery/mod.rs::reserve
-//      syncs retained segment names before publishing the recovered cut.
+//      `create_segment` (crates/worth-store/src/wal/segments.rs), called by
+//      `write_round` and `seal` (crates/worth-store/src/wal/group_commit.rs). On
+//      reopen, crates/worth-store/src/recovery/mod.rs::reserve syncs retained
+//      segment names before publishing the recovered cut.
 //   A4 Environment: a crash loses exactly what was not durable
 //      (`committed` falls back to `durable`); `atomic_replace` is atomic.
 //   Reachability: `witnessPublishedAndRetired` (a published checkpoint past
 //   LSN 0 whose retired segments are deleted) is witnessed by
 //   `run_quint.py witness`. Conformance: `UnifiedCheckpointTrace` replays
-//   `checkpoint.itf.json`, recorded by crates/worth-store/tests/suite/
-//   quint_traces.rs from a real store, including crashes injected just
-//   before the manifest publication and just after it.
+//   `checkpoint.itf.json`, recorded by
+//   crates/worth-store/tests/suite/quint_traces.rs from a real store, including
+//   crashes injected just before the manifest publication and just after it.
 //
 // Modeled Rust paths:
 //   crates/worth-store/src/checkpoint.rs: Store::checkpoint
 //   crates/worth-store/src/wal/group_commit.rs: write_round (segment rolls),
-//     seal, retirement, forget
+//     seal
+//   crates/worth-store/src/wal/group_commit/cursor.rs: retirement, forget
 //   crates/worth-store/src/wal/segments.rs: create_segment, retirable
-//   crates/worth-store/src/recovery/mod.rs: recover's removal of stale
-//     segments and unpublished page indexes (`UnifiedCheckpointTrace` only)
+//   crates/worth-store/src/recovery/mod.rs: reserve,
+//     remove_unpublished_indexes (stale segments and unpublished page indexes
+//     go; `UnifiedCheckpointTrace` only)
 //
 // Unmodeled Rust paths (outside this model's boundary):
 //   the page table itself (roots, page write-back, slot retirement and

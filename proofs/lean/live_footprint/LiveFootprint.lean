@@ -11,7 +11,7 @@ release fence judges only changes to them, and tells only those the
 audience observes. An evaluation reads only rows whose read fields'
 disclosure changed (`ReadView::changed_rows_within`), sets each in the
 fold (`FoldTree::set`) and the page, and delivers a frame comparing
-disclosures (`delta::frame`, `FieldPatch::between`); a moved posture
+disclosures (`delta::frame`, `shared::changed_fields`); a moved posture
 rebuilds.
 
 The model is one entity of `width` fields, each stored as an optional
@@ -54,20 +54,22 @@ between two evaluations; the mutant negating it):
      crates/worth-query-host/src/query/matcher.rs). Paths: `Session::live`
      narrows on open; `Live::refold` (`fold`, `group_by`) re-narrows, and a
      fresh view narrows again at its first poll (`Live::watch`, `drive` in
-     live/page.rs) through `LiveCursor::narrow` and `Subscription::narrow`.
-     Mutants: a page's / a grouped view's footprint omits its filter field.
+     crates/worth-query-host/src/live/page.rs) through `LiveCursor::narrow` and
+     `Subscription::narrow`. Mutants: a page's / a grouped view's footprint omits
+     its filter field.
   A3 The fence tells a change only when a watched field of a program row
      changed and the audience observes it change: `WatchFootprint::covers`
      (crates/worth-relational/src/view/footprint.rs),
-     `WatchFootprint::judged` (home/live/footprint.rs), then
-     `Home::notify_live` and its disclosed comparison (home/live.rs).
-     Paths: every commit on the branch (`Home::notify_live` per landing).
+     `footprint::judged` (crates/worth-home/src/live/footprint.rs), then
+     `Home::notify_live` and its disclosed comparison
+     (crates/worth-home/src/live.rs). Paths: every commit on the branch
+     (`Home::notify_live` per landing).
      A row born or removed on a watched table is judged in every aspect;
      the model wakes on it unconditionally, which only adds wakes.
      Mutant: the fence tells a raw storage change of a withheld field.
   A4 A move of the audience's posture wakes and rebuilds, whatever the
      footprint: the posture path (`live_postures_moved`,
-     crates/worth-relational/src/home/live/posture.rs), which no footprint
+     crates/worth-home/src/live/posture.rs), which no footprint
      narrows, and `Admitted::update` rebuilding when the reopened posture
      differs (crates/worth-query-host/src/live/admitted.rs). One move is
      readopted instead: a commit moving only its branch's relation epoch
@@ -89,19 +91,20 @@ between two evaluations; the mutant negating it):
      of `delta_rebuilds_page` and established for pages by `page_width` and
      `page_unique`.
   A7 A frame compares disclosures field by field and resets on reordered
-     rows: `delta::frame`, `FieldPatch::between`, `RowDelta::apply`
-     (crates/worth-query-host/src/live/delta.rs). Mutants: a patch carries
+     rows: `delta::frame`, `RowDelta::apply`
+     (crates/worth-query-host/src/live/delta.rs) over `changed_fields`
+     (crates/worth-query-host/src/session/shared.rs). Mutants: a patch carries
      unchanged fields; a frame skips the order check.
-  A8 A set mirrors `FoldTree::set` (live/fold.rs): an unchanged row returns
-     at once; a row leaving its bucket leaves it; the bucket it joins is
-     upserted; each is touched. Mutants: a moved row stays in its old
+  A8 A set mirrors `FoldTree::set` (crates/worth-query-host/src/live/fold.rs): an
+     unchanged row returns at once; a row leaving its bucket leaves it; the bucket
+     it joins is upserted; each is touched. Mutants: a moved row stays in its old
      bucket; an unchanged row touches its bucket; a set touches a bucket it
      neither left nor joined.
-  A9 `Tx::move_scope` (commit/tx_scope.rs) replaces the directory while
-     leaving a same-cluster bundle intact. `WatchFootprint::judged`
-     (home/live/footprint.rs) retains the directory change and
-     `Home::observed_rows` (home/live/release.rs) discloses the departure
-     and arrival at their respective scopes.
+  A9 `Tx::move_scope` (crates/worth-relational/src/commit/tx_scope.rs) replaces the
+     directory while leaving a same-cluster bundle intact. `footprint::judged`
+     (crates/worth-home/src/live/footprint.rs) retains the directory change and
+     `Home::observed_rows` (crates/worth-home/src/live/release.rs) discloses the
+     departure and arrival at their respective scopes.
      The environment supplies visibility at each scope. The directory
      mutant drops both halves. `directory_vector_conforms` reaches enter,
      leave and silence in the Rust footprint vector suite.
@@ -109,10 +112,10 @@ between two evaluations; the mutant negating it):
      scope that discloses it: `SortKey` holds no scope and
      `RowOrder::compare_keys` ends in the entity
      (crates/worth-authz/src/disclosed/order.rs), as do the cursors made of
-     it (disclosed/page.rs). The model's rows carry the scope they stand in
-     so an order reading it is expressible. Mutants: tied rows, and so the
-     cursors after them, are placed by scope before entity; a page repeats
-     the row its cursor follows; the final page offers another cursor.
+     it (crates/worth-authz/src/disclosed/page.rs). The model's rows carry the
+     scope they stand in so an order reading it is expressible. Mutants: tied rows,
+     and so the cursors after them, are placed by scope before entity; a page
+     repeats the row its cursor follows; the final page offers another cursor.
   A11 The modelled rows are those the audience reads: a move to or from a
      scope it may not read is a row removed or born (A9), and a move to one
      disclosing other fields changes a disclosure, which the fence tells at
@@ -128,19 +131,19 @@ between two evaluations; the mutant negating it):
   exactly these vectors.
 
 Modeled Rust paths: worth-relational `WatchFootprint::covers`,
-  `WatchFootprint::judged`, `Home::notify_live`,
+  `footprint::judged`, `Home::notify_live`,
   `ReadView::changed_rows_within`; worth-query-host `query::footprint`,
   `Matcher::reading`, `Admitted::update` (`apply`, `rebuild`),
   `FoldTree::set`, `FoldTree::rebuild`, `delta::frame`,
-  `FieldPatch::between`, `RowDelta::apply`, `Live::poll`; worth-authz
+  `shared::changed_fields`, `RowDelta::apply`, `Live::poll`; worth-authz
   `RowOrder::compare_keys`, `RowOrder::page_keyed`.
 
 Unmodeled Rust paths: a cursor's encoding and authentication
-  (query/cursor.rs); the order among withheld and absent keys (the model
-  ranks both below every value, then by id); pacing (`Pacer`, `plan_poll`, and
-  `admit_page`, whose kernel is verified by Verus); `DensityAdaptive`'s
-  choice to rebuild a dense batch (either path equals a fresh evaluation
-  here); the reduction trees (`ReductionTree`, `Partial`): an `Aggregate`
+  (crates/worth-query-host/src/query/cursor.rs); the order among withheld and
+  absent keys (the model ranks both below every value, then by id); pacing
+  (`Demand::poll`, `plan_poll`, and `admit_page`, whose kernel is verified by Verus);
+  `DensityAdaptive`'s choice to rebuild a dense batch (either path equals a fresh
+  evaluation here); the reduction trees (`ReductionTree`, `Partial`): an `Aggregate`
   is taken as a function of its bucket's rows; row-level policy evaluation and
   branch moves, undo and redo (all reach the posture or reopen path, which
   rebuilds); incremental handling of born and removed rows (the model
@@ -364,7 +367,7 @@ def changes : List Row → List Row → List Nat
   | r :: rs, r' :: rs' => changedFields r r' ++ changes rs rs'
   | _, _ => []
 
-/-- `WatchFootprint::judged`, then the release fence (`Home::notify_live`):
+/-- `footprint::judged`, then the release fence (`Home::notify_live`):
 a changed field of a row is told when the footprint `fp` watches it and
 the audience observes it change. -/
 def seen (fp h : List Nat) : List Row → List Row → Bool
@@ -521,7 +524,7 @@ theorem withheld_edit_never_wakes (fp h : List Nat) (w w' : List Row) (twins : T
 
 /-! ## Sparse patches and frames -/
 
-/-- `FieldPatch::between` from field `k` on: each field whose disclosure
+/-- `shared::changed_fields` from field `k` on: each field whose disclosure
 differs, as disclosed now. -/
 def betweenFrom : Nat → List Slot → List Slot → List (Nat × Slot)
   | k, b :: bs, a :: as => (if b = a then [] else [(k, a)]) ++ betweenFrom (k + 1) bs as
@@ -1262,9 +1265,9 @@ def triples : List Nat → List (Nat × Nat × Nat)
 /-- The viewer: every field but the sensitive desk and exposure. -/
 def viewer : List Nat := [6, 7]
 
-/-- `desk.open_labels`: open accounts' labels, by label. -/
+/-- Open accounts' labels, by label. -/
 def openLabels : Query := ⟨5, 0, [0]⟩
-/-- `desk.open_accounts`: every field of open accounts, by label. -/
+/-- Every field of open accounts, by label. -/
 def openAccounts : Query := ⟨5, 0, List.range 8⟩
 /-- The open accounts' balances by region. -/
 def regions : Grouping := ⟨5, 1, 2⟩
@@ -1411,31 +1414,33 @@ Assumptions & Code-Path Map
   of candidates across any number of entity changes.
 * At fixed authority, on an open single-field ordered aspect, the code of
   a visible row is its stored Int. Equality is necessary for admission
-  (worth-query-host/src/query/matcher.rs, footprint and Matcher::admits).
+  (crates/worth-query-host/src/query/matcher.rs, footprint and Matcher::admits).
   The payload represents all other disclosed reads, including order,
   filter and fold inputs. Absent and invisible rows both contribute none.
-* worth-relational/src/home/live/range.rs, Live::matched: an inverse tree
+* crates/worth-home/src/live/range.rs, Live::matched: an inverse tree
   point stab returns every registration for that value (assumed index law).
   Matches::route and probes read both immutable heads for each changed
   entity, guarded by Disclosure::row and Home::with_live_disclosures.
   Mutants drop either head or require the predicate field itself to change.
-* Home::notify_live (home/live.rs) retains footprint judgment and the
-  release fence (A3). The model compares the disclosed read tuple, at
+* Home::notify_live (crates/worth-home/src/live.rs) retains footprint judgment and
+  the release fence (A3). The model compares the disclosed read tuple, at
   fixed authority. Uncertain reads and rewinds bypass suppression (mutant
   drops fallback). A4 handles posture independently. Hidden relation
   moves readopted by live_postures_moved preserve the reader's disclosed
-  inputs (Home::sees_any in home/live/posture.rs, environment assumption).
+  inputs (Home::sees_any in crates/worth-home/src/live/posture.rs, environment
+  assumption).
 * predicate_vector_conforms reaches insert, rank-only edit, move, delete,
   an unrelated code and ordinary delivery for an unindexed query (fourth
-  column). live_footprints/predicates.rs replays those observations.
+  column). crates/worth-query-host/tests/suite/live_footprints/predicates.rs
+  replays those observations.
 * scope_move_disclosure covers the uncertain placement case: a directory
   move reaches the footprint even without a physical presence change
-  (Matches::route, WatchFootprint::judged), and Home::observed_rows
-  in home/live/release.rs checks presence at each head's own scope.
+  (Matches::route, footprint::judged), and Home::observed_rows
+  in crates/worth-home/src/live/release.rs checks presence at each head's own scope.
   scope_vector_conforms reaches exit, entry, exit and a hidden move,
-  replayed by live_footprints/placements.rs in both cluster layouts.
-  Mutants confuse scopes, omit directory moves or disclose a hidden move.
-  The visibility decision at each scope, tree representation, grouping
+  replayed by crates/worth-query-host/tests/suite/live_footprints/placements.rs in
+  both cluster layouts. Mutants confuse scopes, omit directory moves or disclose a
+  hidden move. The visibility decision at each scope, tree representation, grouping
   changes into entities, callback scheduling and races are assumptions.
 -/
 
@@ -1541,33 +1546,38 @@ theorem directory_vector_conforms : directoryTrace = directoryVector := by decid
 
 Assumptions & Code-Path Map
 * registration_exact starts empty. A step is one accepted posting change
-  under shared.live (home/live/registration.rs, BranchRoutes::replace).
-  Open/share install, narrow/refold replace, drop retires. Repost and
-  silent adoption apply one step per row sibling before unlocking. Failed
+  under shared.live (crates/worth-home/src/live/registration.rs,
+  BranchRoutes::replace). Open/share install, narrow/refold replace, drop retires.
+  Repost and silent adoption apply one step per row sibling before unlocking. Failed
   validation, unchanged postings and failed posture reads leave postings
   alone. posted is the projection of the ordinary set and interval trees
   at one destination, not another map. Mutants alias siblings and keep a
   stale posting. Destination order is watch then interest as in notify_live.
-* dispatch_equivalent compares release inputs after WatchFootprint::judged
-  (home/live/footprint.rs), including the distinction between skipping
-  release and settling authority on an empty slice in Home::notify_live.
+* dispatch_equivalent compares release inputs after footprint::judged
+  (crates/worth-home/src/live/footprint.rs), including the distinction between
+  skipping release and settling authority on an empty slice in Home::notify_live.
   Row predicates require a footprint on their sole table. Full fallback
   is projected to that table before judgment. Other system rows cannot
   pass the footprint. The two sides receive the same release decision,
-  including failure. clockVector in tests/suite/live_and_naming.rs binds
-  the empty aspect miss to a failed wall clock, wake and poll lag. The
-  first_disclosure law applies to observed references after scope choice
-  (home/live/release.rs, Home::observed_rows). interleavedVector in
-  tests/suite/live_footprints/shared.rs covers a same-scope cluster change.
+  including failure. clockVector in
+  crates/worth-home/tests/suite/live_and_naming.rs binds the empty aspect miss to a
+  failed wall clock, wake and poll lag. The first_disclosure law applies to
+  observed references after scope choice (crates/worth-home/src/live/release.rs,
+  Home::observed_rows). interleavedVector in
+  crates/worth-home/tests/suite/live_footprints/shared.rs covers a same-scope
+  cluster change.
 * Live::matched, Matches::route, probes and with_live_disclosures supply
-  the per-entity probes for one branch (home/live/range.rs). Table,
+  the per-entity probes for one branch (crates/worth-home/src/live/range.rs). Table,
   reader including purpose, aspect and held digest partition the trees.
   Unsettled groups supply no stable digest. A missing key on a present
   row is uncertain, an absent row supplies no key. Lawful assumes exact
   IntervalIndex::stab and tree iteration at the posted keys. fixture_lawful
   instantiates it from arbitrary registration histories. predicateVector,
   scopeVector (including downward returns) and dispatchVector exercise
-  these premises in live_footprints/{predicates,placements,sharing}.rs.
+  these premises in
+  crates/worth-query-host/tests/suite/live_footprints/predicates.rs,
+  crates/worth-query-host/tests/suite/live_footprints/placements.rs,
+  crates/worth-query-host/tests/suite/live_footprints/sharing.rs.
 * dispatch_steps charges the very schedule used to visit destinations.
   A read returns groups of actual node visits and their emitted IDs.
   Costs count abstract tree visits and posting/lookup operations, with
