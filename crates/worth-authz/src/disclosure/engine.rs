@@ -178,6 +178,18 @@ enum Requirement {
 pub struct DisclosureReads(Mutex<BTreeMap<(BranchId, Requirement), Rights>>);
 
 impl DisclosureReads {
+    /// Adopt an accepted proposal's decisions without holding both locks.
+    pub fn include(&self, proposal: &Self) {
+        let reads = proposal
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        for ((branch, requirement), needed) in reads {
+            self.note(branch, requirement, needed);
+        }
+    }
+
     /// Include an explicit requirement such as an action's subject ability.
     pub fn require(&self, branch: BranchId, row: RowRef, needed: Rights) {
         self.note(branch, Requirement::Row(row), needed);

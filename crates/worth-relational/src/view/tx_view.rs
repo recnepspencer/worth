@@ -43,6 +43,9 @@ impl Tx {
             Some(self.reference.head),
         )?;
         view.held = Some((session.snapshot(), pin.clone()));
+        if let Some(observed) = view.observed {
+            view.observed = Some(self.rows.reads().release.get_or_init(|| observed).clone());
+        }
         Ok(view)
     }
 
@@ -254,7 +257,14 @@ impl FieldReader<'_> {
         if !self.exists(entity)? {
             return Ok(None);
         }
-        self.opening_aspects(entity, aspects)
+        let release = super::relation_bound(self.schema.policy()).then(|| {
+            self.rows
+                .reads()
+                .release
+                .get_or_init(Default::default)
+                .clone()
+        });
+        self.opening_aspects(entity, aspects, release.as_deref())
     }
 
     // Candidate selection uses isolated evidence. Publication re-discloses
@@ -263,6 +273,7 @@ impl FieldReader<'_> {
         &mut self,
         entity: EntityId,
         aspects: &[worth_id::SchemaAspectId],
+        release: Option<&worth_authz::DisclosureReads>,
     ) -> Result<Option<Vec<bool>>, Error> {
         self.rows.note_disclosure();
         let Some(at) = self.rows.get_committed(&directory_key(entity))? else {
@@ -273,6 +284,10 @@ impl FieldReader<'_> {
         crate::commit::committed_facts(self.home, self.rows, |facts| {
             let disclosure =
                 Disclosure::at_head(Authorizer::new(facts, schema.policy()).access(audience)?);
+            let disclosure = match release {
+                Some(reads) => disclosure.recording(reads),
+                None => disclosure,
+            };
             if !disclosure.row(row, &RowShape::new([]))?.is_visible() {
                 return Ok(None);
             }
