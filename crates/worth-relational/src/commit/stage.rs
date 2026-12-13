@@ -310,6 +310,7 @@ fn stage_commit(
                 clock,
             )?
         };
+        let settled_deferred = snapshot.derived.as_ref().map(|state| state.has_deferred());
         let entry = match snapshot.derived.take() {
             Some(state) if !matches!(previous, Some(BranchDerived::Cold { .. })) => {
                 Some(BranchDerived::Live { head: id, state })
@@ -321,14 +322,20 @@ fn stage_commit(
                     .map(|change| change.phase)
                     .max()
                     .unwrap_or_default();
-                Some(BranchDerived::advanced(
+                let mut entry = BranchDerived::advanced(
                     previous,
                     schema,
                     before,
                     &base.pages,
                     &delta,
                     (id, crate::rows::phase_stamp(clock, phase)),
-                )?)
+                )?;
+                if let Some(deferred) = settled_deferred
+                    && let BranchDerived::Cold { parts, .. } = &mut entry
+                {
+                    parts.deferred = deferred;
+                }
+                Some(entry)
             }
         };
         derived_delta = delta.retain(before, &commit.writes)?;

@@ -28,6 +28,7 @@ pub(crate) type PartsTree =
 #[derive(Clone)]
 pub(crate) struct ColdParts {
     pub(crate) revision: Stamp,
+    pub(crate) deferred: bool,
     pub(crate) tree: PartsTree,
     pub(super) postings: Option<super::postings::Postings>,
 }
@@ -61,11 +62,13 @@ impl DerivedState {
             let key = self
                 .node_of(target)
                 .and_then(|node| self.output_of(node))
+                .or_else(|| self.deferred.get(&target).map(|held| held.output))
                 .ok_or(Error::Corrupt("missing output key"))?;
             let part = settled.ok_or(Error::Corrupt("unsettled derived head"))?;
             entries.push((target, (None, Some((key, part)))));
         }
         let mut parts = ColdParts::empty(pages);
+        parts.deferred = !self.deferred.is_empty();
         parts.apply(&entries, true, self.revision())?;
         Ok(parts)
     }
@@ -75,6 +78,7 @@ impl ColdParts {
     pub(super) fn empty(pages: &Pages) -> Self {
         Self {
             revision: Stamp::ZERO,
+            deferred: false,
             tree: PTree::new(PagedTreeStore::over(pages)),
             postings: Some(super::postings::Postings::new(pages)),
         }

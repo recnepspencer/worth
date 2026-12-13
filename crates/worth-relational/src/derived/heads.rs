@@ -85,7 +85,7 @@ impl DerivedHeads {
         changes: &[RowChange],
     ) -> Result<bool, Error> {
         match self.entry(branch) {
-            Some(BranchDerived::Cold { head: at, parts }) if *at == head => {
+            Some(BranchDerived::Cold { head: at, parts }) if *at == head && !parts.deferred => {
                 parts.tree.summary().unaffected(schema, changes)
             }
             _ => Ok(false),
@@ -102,7 +102,7 @@ impl DerivedHeads {
         pages: &crate::pages::Pages,
     ) -> Result<DerivedState, Error> {
         match self.entry(branch) {
-            Some(BranchDerived::Cold { head: at, parts }) if *at == head => {
+            Some(BranchDerived::Cold { head: at, parts }) if *at == head && !parts.deferred => {
                 parts.subset(schema, rows, changes, pages)
             }
             _ => self.state_at(schema, branch, head, rows.0),

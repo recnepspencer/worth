@@ -42,7 +42,8 @@ fn unrelated_undo_and_redo_keep_the_graph_cold_until_one_cell_changes() {
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 
     edit(&cold, |tx| tx.put(cell, VALUE, int(-5)));
-    assert_eq!(loads.load(Ordering::SeqCst), pages.slots.len());
+    let loaded = loads.load(Ordering::SeqCst);
+    assert!(loaded > 0 && loaded < pages.slots.len());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(shown(&cold, formula, RESULT), -5);
     cold.undo(MAIN, None).unwrap();
@@ -83,12 +84,7 @@ fn fast_forward_admits_newer_rows_and_hydrates_only_for_watched_changes() {
             .merge_branch(MAIN, fork, &MergeOptions::default(), None)
             .unwrap();
         assert_eq!(moved.commit(), Some(cold.branch(fork).unwrap().head()));
-        let expected = if values.is_empty() {
-            0
-        } else {
-            pages.slots.len()
-        };
-        assert_eq!(loads.load(Ordering::SeqCst), expected, "{values:?}");
+        assert_eq!(loads.load(Ordering::SeqCst), 0, "{values:?}");
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         assert_eq!(shown(&cold, formula, FLAG), 3);
         assert_eq!(
@@ -96,14 +92,14 @@ fn fast_forward_admits_newer_rows_and_hydrates_only_for_watched_changes() {
             values.last().copied().unwrap_or(1)
         );
         if let Some(&value) = values.last() {
-            // The move left just the watched target for the next settlement.
+            // Fast-forward adopts the source branch's already-settled cold parts.
             edit(&cold, |tx| tx.put(formula, FLAG, int(4)));
+            assert_eq!(calls.load(Ordering::SeqCst), 0);
             assert_eq!(shown(&cold, formula, RESULT), value);
-        } else {
-            // Hydrating at the old revision would rebuild all four targets.
-            edit(&cold, |tx| tx.put(cell, VALUE, int(9)));
-            assert_eq!(shown(&cold, formula, RESULT), 9);
         }
+        // A watched write still recomputes only the one affected target.
+        edit(&cold, |tx| tx.put(cell, VALUE, int(9)));
+        assert_eq!(shown(&cold, formula, RESULT), 9);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 }

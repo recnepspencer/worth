@@ -222,7 +222,7 @@ fn settle_passes(
         if state.expand(schema, changes, &unsettled, clock, observes)? {
             continue;
         }
-        let woken = state.wake_readers_of(unsettled.iter().chain(settled.changed()).copied());
+        let woken = state.wake_readers_of(settled.changed().iter().copied());
         touched.extend(unsettled);
         changed.extend_from_slice(settled.changed());
         if woken.is_empty() {

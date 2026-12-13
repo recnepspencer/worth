@@ -90,6 +90,10 @@ impl DerivedState {
         self.graph.revision()
     }
 
+    pub(crate) fn has_deferred(&self) -> bool {
+        !self.deferred.is_empty()
+    }
+
     pub(crate) fn node_of(&self, target: Target) -> Option<NodeId> {
         let Ok(found) = self.nodes.get(&target);
         found.map(|node| *node)

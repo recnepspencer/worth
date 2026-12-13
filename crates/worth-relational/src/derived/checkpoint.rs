@@ -11,11 +11,11 @@ use worth_value::{
 };
 
 type TargetWire = TreeWire<<Footprint as PageCodec>::Wire>;
-pub(crate) struct HeadWire(u64, [u8; 32], Stamp, Option<PostingWire>, TargetWire);
+pub(crate) struct HeadWire(u64, [u8; 32], Stamp, bool, Option<PostingWire>, TargetWire);
 
 impl WorthBinaryValue for HeadWire {
-    // The single-leaf encoding has no separate index. The following tag
-    // occupies the original deferred flag's byte (settled = 0).
+    // Tags 0/1 match the pre-B3 settled byte (0 = inline, 1 = postings);
+    // tags 2/3 carry the deferred flag alongside the same two layouts.
     const FINGERPRINT: TypeFingerprint =
         <(u64, ([u8; 32], ((Stamp, bool), TargetWire)))>::FINGERPRINT;
     const MIN_WIRE_BYTES: usize = 8 + 32 + Stamp::MIN_WIRE_BYTES + 2;
@@ -23,15 +23,35 @@ impl WorthBinaryValue for HeadWire {
         out.write(&self.0)?;
         out.write(&self.1)?;
         out.write(&self.2)?;
-        out.write(&self.3)?;
-        out.write(&self.4)
+        let tag = (u8::from(self.3) << 1) | u8::from(self.4.is_some());
+        out.write_tag_u8(tag);
+        if let Some(postings) = &self.4 {
+            out.write(postings)?;
+        }
+        out.write(&self.5)
     }
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
+        let branch = input.read()?;
+        let head = input.read()?;
+        let revision = input.read()?;
+        let tag = input.read_tag_u8()?;
+        if tag > 3 {
+            return Err(ValueError::OutOfRange {
+                what: "derived head flags",
+            });
+        }
+        let deferred = (tag & 2) != 0;
+        let postings = if (tag & 1) != 0 {
+            Some(input.read()?)
+        } else {
+            None
+        };
         Ok(Self(
-            input.read()?,
-            input.read()?,
-            input.read()?,
-            input.read()?,
+            branch,
+            head,
+            revision,
+            deferred,
+            postings,
             input.read()?,
         ))
     }
@@ -64,6 +84,7 @@ pub(crate) fn put_heads(
             branch.get(),
             entry.head().to_bytes(),
             parts.revision,
+            parts.deferred,
             postings,
             tree,
         ));
@@ -78,12 +99,13 @@ pub(crate) fn take_heads(
 ) -> Result<DerivedHeads, Error> {
     let mut entries = Vec::with_capacity(wires.len());
     let mut previous = None;
-    for HeadWire(branch, head, revision, postings, tree) in wires {
+    for HeadWire(branch, head, revision, deferred, postings, tree) in wires {
         if previous.replace(branch).is_some_and(|last| last >= branch) {
             return Err(Error::Corrupt("derived head order"));
         }
         let parts = ColdParts {
             revision,
+            deferred,
             postings: postings
                 .map(|wire| Postings::take(wire, incoming))
                 .transpose()?,

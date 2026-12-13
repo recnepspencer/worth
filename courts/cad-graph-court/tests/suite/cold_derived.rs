@@ -141,7 +141,8 @@ fn unrelated_commits_keep_the_checkpointed_parts_cold_through_replay() {
     {
         let cold = reopen(&disk, &calls, &pages, &loads);
         edit(&cold, |tx| tx.put(cell, VALUE, int(-5)));
-        assert_eq!(loads.load(Ordering::SeqCst), pages.slots.len());
+        let loaded = loads.load(Ordering::SeqCst);
+        assert!(loaded > 0 && loaded < pages.slots.len());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(shown(&cold, formula, RESULT), -5);
         cold.undo(MAIN, None).unwrap();
@@ -315,7 +316,7 @@ fn a_constant_producer_still_tracks_target_birth_death_and_output_overwrite() {
 }
 
 #[test]
-fn a_replayed_input_checkpointed_unsettled_runs_on_the_next_unrelated_edit() {
+fn a_replayed_input_checkpointed_stays_settled_across_unrelated_edits() {
     let disk = RamDisk::new();
     let calls = Calls::default();
     let open = || home(sheet((&calls, chase), None), &disk);
@@ -331,6 +332,9 @@ fn a_replayed_input_checkpointed_unsettled_runs_on_the_next_unrelated_edit() {
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     let cold = open();
     edit(&cold, |tx| tx.put(formula, FLAG, int(1)));
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
     assert_eq!(shown(&cold, formula, RESULT), 33);
+    edit(&cold, |tx| tx.put(cell, VALUE, int(44)));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(shown(&cold, formula, RESULT), 44);
 }

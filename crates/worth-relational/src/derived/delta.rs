@@ -114,12 +114,27 @@ impl DerivedDelta {
             }
         }
         // Compact only on equality with the decoder, including every
-        // read stamp and the order and multiplicity of edges.
+        // read stamp and the order and multiplicity of edges. Check the
+        // read-shape match first so implicit never re-reads a dropped key.
+        let row_key = |r: &Read| match r {
+            Read::Row { key, .. } => Some(*key),
+            Read::Output { .. } | Read::Range { .. } => None,
+        };
         let compact = changes.iter().all(|(_, (old, new))| {
-            old.is_some() && new.is_some()
-                || new
-                    .as_ref()
-                    .is_some_and(|(k, _)| schema.measured(k.aspect()))
+            let Some((k, new)) = new else {
+                return false;
+            };
+            if !new.reads.iter().all(|r| matches!(r, Read::Row { .. })) {
+                return false;
+            }
+            match old {
+                Some((_, prev)) => prev
+                    .reads
+                    .iter()
+                    .filter_map(row_key)
+                    .eq(new.reads.iter().filter_map(row_key)),
+                None => schema.measured(k.aspect()),
+            }
         }) && changes == implicit(base, schema, rows, writes, clock)?;
         Ok(Self {
             changes: Arc::new(changes),

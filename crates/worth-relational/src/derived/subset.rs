@@ -153,7 +153,7 @@ impl Subset {
                 .map(|(t, s)| (*t, Some(s.clone())))
                 .collect(),
         };
-        let mut state = DerivedState::hydrate(schema, &self.rows, &parts, BTreeMap::new())?;
+        let mut state = DerivedState::hydrated(schema, &self.rows, &parts)?;
         state.graph.track_unbound_producers();
         state.subset = Some(self);
         Ok(state)
@@ -208,7 +208,7 @@ impl DerivedState {
                     .map(|(t, s)| (*t, Some(s.clone()))),
             );
             parts.nodes.sort_unstable_by_key(|(t, _)| *t);
-            let mut expanded = Self::hydrate(schema, before, &parts, BTreeMap::new())?;
+            let mut expanded = Self::hydrated(schema, before, &parts)?;
             expanded.changed_targets = std::mem::take(&mut self.changed_targets);
             *self = expanded;
         }

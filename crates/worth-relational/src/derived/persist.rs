@@ -33,6 +33,7 @@ pub(crate) struct Settled {
 /// Only the settled part is persisted. A later reopen retries the read.
 #[derive(Clone)]
 pub(super) struct Deferred {
+    pub(super) output: RowKey,
     pub(super) settled: Settled,
     pub(super) fault: worth_store::Error,
 }
@@ -133,6 +134,7 @@ impl DerivedState {
                     deferred.insert(
                         *target,
                         Deferred {
+                            output: super::subset::output(schema, rows, *target)?,
                             settled: settled.clone(),
                             fault,
                         },
