@@ -134,6 +134,8 @@ impl Tx {
                 .map(|at| RowRef::new(owner, at.scope))
                 .collect();
             let mut reader = super::FieldReader {
+                committed: false,
+                prefix: None,
                 audience: actor,
                 schema: &self.schema,
                 rows: &mut self.rows,

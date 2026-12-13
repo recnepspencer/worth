@@ -189,13 +189,18 @@ impl<'a, E: WorthEntity> Row<'a, E> {
                 format!("a rule reads relation {} without following it; list the path in `WorthInvariant::FOLLOWS`", hops.join(", then ")),
             )
         })?;
-        Ok(ScopeRows { rows, follows: &[] })
+        Ok(ScopeRows {
+            rows,
+            follows: &[],
+            reads: None,
+        })
     }
 }
 
 /// The rows of `E` in one rule scope, each read once; or the rows one row
 /// reaches at the end of a followed path, read as following nothing.
 pub struct ScopeRows<'a, E> {
+    pub(super) reads: Option<super::GateReads<'a>>,
     rows: &'a [StoredRow],
     follows: &'a [Follow<E>],
 }
@@ -254,7 +259,11 @@ impl<'a, E: WorthEntity> ScopeRows<'a, E> {
                 }
             }
         }
-        Ok(Self { rows, follows })
+        Ok(Self {
+            rows,
+            follows,
+            reads: None,
+        })
     }
 
     pub fn len(&self) -> usize {

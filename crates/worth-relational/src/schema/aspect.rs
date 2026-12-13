@@ -58,6 +58,8 @@ pub(crate) enum PartitionRule {
     Isolated,
 }
 
+type BoxDecoder = fn(&worth_value::Value, u8) -> Option<([f64; 3], [f64; 3])>;
+
 /// One aspect: a group of fields stored and merged as one row.
 #[derive(Clone, Debug)]
 pub struct AspectDecl {
@@ -67,6 +69,7 @@ pub struct AspectDecl {
     pub(super) group_slot: Option<usize>,
     pub(crate) index_sources: Box<[SchemaAspectId]>,
     pub(crate) spatial_axes: Option<u8>,
+    pub(crate) spatial_bounds: Option<BoxDecoder>,
     merge: AspectMerge,
     manual: Option<ManualField>,
     partition: PartitionRule,
@@ -83,6 +86,7 @@ impl AspectDecl {
             group_slot: None,
             index_sources: Box::default(),
             spatial_axes: None,
+            spatial_bounds: None,
             merge: AspectMerge::ThreeWay,
             manual: None,
             partition: PartitionRule::Free,
@@ -96,10 +100,11 @@ impl AspectDecl {
     pub fn projected_from(
         mut self,
         sources: Box<[SchemaAspectId]>,
-        spatial_axes: Option<u8>,
+        spatial: Option<(u8, BoxDecoder)>,
     ) -> Self {
         self.index_sources = sources;
-        self.spatial_axes = spatial_axes;
+        self.spatial_axes = spatial.map(|(axes, _)| axes);
+        self.spatial_bounds = spatial.map(|(_, decode)| decode);
         self
     }
 

@@ -85,22 +85,43 @@ impl RowCandidate {
         range: &RangeInclusive<RowKey>,
         mut each: impl FnMut(&RowKey, &Cell),
     ) -> Result<(), Error> {
+        self.scan_while(range, |key, cell| {
+            each(key, cell);
+            Ok(true)
+        })
+    }
+
+    /// Merge in key order until the reader has enough visible rows.
+    pub(crate) fn scan_while(
+        &self,
+        range: &RangeInclusive<RowKey>,
+        mut each: impl FnMut(&RowKey, &Cell) -> Result<bool, Error>,
+    ) -> Result<(), Error> {
         let mut written = self.overlay(range).peekable();
-        self.base.scan(range, |key, row| {
+        let mut more = true;
+        self.base.scan_while(range, |key, row| {
             while let Some((pending, cell)) = written.next_if(|(pending, _)| *pending < key) {
-                if let Some(cell) = cell {
-                    each(pending, cell);
+                if let Some(cell) = cell
+                    && !each(pending, cell)?
+                {
+                    more = false;
+                    return Ok(false);
                 }
             }
-            match written.next_if(|(pending, _)| *pending == key) {
-                Some((_, Some(cell))) => each(key, cell),
-                Some((_, None)) => {}
-                None => each(key, row.cell()),
-            }
+            more = match written.next_if(|(pending, _)| *pending == key) {
+                Some((_, Some(cell))) => each(key, cell)?,
+                Some((_, None)) => true,
+                None => each(key, row.cell())?,
+            };
+            Ok(more)
         })?;
-        for (pending, cell) in written {
-            if let Some(cell) = cell {
-                each(pending, cell);
+        if more {
+            for (pending, cell) in written {
+                if let Some(cell) = cell
+                    && !each(pending, cell)?
+                {
+                    break;
+                }
             }
         }
         Ok(())

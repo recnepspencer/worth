@@ -73,7 +73,7 @@ impl Walked {
 
     /// Takes `entity` at `distance` if the row bound has room; otherwise
     /// marks the walk truncated. Answers whether it was taken.
-    fn take(&mut self, (distance, entity): (usize, EntityId), limit: WalkLimit) -> bool {
+    pub(crate) fn take(&mut self, (distance, entity): (usize, EntityId), limit: WalkLimit) -> bool {
         if self.steps.len() >= limit.rows {
             self.truncated = true;
             return false;

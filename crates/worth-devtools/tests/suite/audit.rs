@@ -31,6 +31,8 @@ fn pins() -> TrustedAuditPolicy {
     let mut pins = TrustedAuditPolicy::default();
     pins.pin(A, PUBLIC_A).expect("pin");
     pins.pin(B, PUBLIC_B).expect("pin");
+    pins.pin(RETRY_A, ROLLOVER_A).expect("pin");
+    pins.pin(RETRY_B, ROLLOVER_B).expect("pin");
     pins
 }
 
@@ -150,19 +152,19 @@ fn audit_retry_and_rollover() {
     let limits = RecoveryLimits::default();
     let coverage = dst.coverage(tip, limits).expect("coverage");
     let start = coverage
-        .anchor_request(None, base.cut.through, A, None)
+        .anchor_request(None, base.cut.through, RETRY_A, None)
         .expect("start");
     let end = coverage
-        .anchor_request(Some(&start), tip.through(), A, None)
+        .anchor_request(Some(&start), tip.through(), RETRY_A, None)
         .expect("end");
     let other = coverage
-        .anchor_request(Some(&start), tip.through(), B, None)
+        .anchor_request(Some(&start), tip.through(), RETRY_B, None)
         .expect("other");
     let rotate = coverage
-        .anchor_request(Some(&end), tip.through(), B, None)
+        .anchor_request(Some(&end), tip.through(), RETRY_B, None)
         .expect("rotate");
     assert!(coverage
-        .anchor_request(Some(&end), tip.through(), A, None)
+        .anchor_request(Some(&end), tip.through(), RETRY_A, None)
         .is_err());
     let finish = SignedAnchor {
         request: end.clone(),
@@ -210,11 +212,11 @@ fn audit_retry_and_rollover() {
     observe("rollover", retired, pending, -1);
     let coverage = dst.coverage(tip, limits).expect("coverage");
     let retry = coverage
-        .anchor_request(Some(&start), tip.through(), A, None)
+        .anchor_request(Some(&start), tip.through(), RETRY_A, None)
         .expect("retry");
     observe("issue", retired, retry == end, -1);
     let rollover = coverage
-        .anchor_request(Some(&rotate), tip.through(), B, Some(later.id))
+        .anchor_request(Some(&rotate), tip.through(), RETRY_B, Some(later.id))
         .expect("roll");
     for (r, id) in [&start, &end, &other, &rotate, &rollover]
         .into_iter()
@@ -257,7 +259,7 @@ fn audit_retry_and_rollover() {
             0
         },
     );
-    // Same signer, different Home. Substitute the entire signed successor
+    // Both signers are trusted. Substitute the entire signed successor
     // without changing any length, then splice a foreign range descriptor.
     let mut splice = export(vec![first.clone(), finish.clone()], vec![]);
     let mut foreign = BANK.to_vec();
@@ -270,7 +272,10 @@ fn audit_retry_and_rollover() {
         verify(&splice, expected),
         Err(Error::Audit("broken predecessor", 1))
     ));
-    assert!(verify(&foreign, bank_expected()).is_err());
+    assert!(matches!(
+        verify(&foreign, bank_expected()),
+        Err(Error::Audit("broken predecessor", 1))
+    ));
     splice
         .get_mut(763..1193)
         .expect("restore")
@@ -354,7 +359,7 @@ fn audit_retry_and_rollover() {
         let result = verify(&bytes, window);
         if valid {
             let mut history = result.expect("dual signature");
-            assert_eq!(history.summary().signer_transitions(), &[(2, B)]);
+            assert_eq!(history.summary().signer_transitions(), &[(2, RETRY_B)]);
             let release = worth_query_host::Home::<super::fixture::Desk>::directory(
                 dir.0.join("absent"),
                 worth_query_host::DirectoryMode::ExistingOnly,

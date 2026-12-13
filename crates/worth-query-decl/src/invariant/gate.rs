@@ -83,7 +83,14 @@ enum Prepare {
 
 #[derive(Clone, Copy, Debug)]
 enum Decide {
-    Typed(fn(&Landing, ScopeSelect, &[StoredRow]) -> Result<(), Violation>),
+    Typed(
+        fn(
+            &Landing,
+            ScopeSelect,
+            &[StoredRow],
+            Option<super::GateReads<'_>>,
+        ) -> Result<(), Violation>,
+    ),
     /// Every row of the scope standing after the movement satisfies the
     /// boolean expression over the entity's fields.
     Expression(&'static str),
@@ -204,9 +211,10 @@ impl LoweredGate {
         landing: &Landing,
         scope: ScopeSelect,
         rows: &[StoredRow],
+        reads: Option<super::GateReads<'_>>,
     ) -> Result<(), Violation> {
         match (self.decl.decide, &self.filter) {
-            (Decide::Typed(check), _) => check(landing, scope, rows),
+            (Decide::Typed(check), _) => check(landing, scope, rows, reads),
             (Decide::Expression(_), Some(filter)) => {
                 // A row the movement deleted stands nowhere to hold it.
                 for row in rows.iter().filter(|row| !row.is_deleted()) {
@@ -238,10 +246,13 @@ fn check<G: WorthGate>(
     landing: &Landing,
     select: ScopeSelect,
     rows: &[StoredRow],
+    reads: Option<super::GateReads<'_>>,
 ) -> Result<(), Violation> {
     let scope = Scope::admit(select)?;
-    // A gate reads its scope's own rows and follows no relation.
-    let rows = ScopeRows::admit(rows, &[])?;
+    let mut rows = ScopeRows::admit(rows, &[])?;
+    if select == ScopeSelect::Changed {
+        rows.reads = reads;
+    }
     // The public lowered check also keeps messages and witnesses private.
     G::check(landing, &scope, rows).map_err(|violation| {
         let refused = Violation::new("gate refused");

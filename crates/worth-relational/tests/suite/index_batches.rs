@@ -272,3 +272,68 @@ fn changing_only_the_upper_bounds_replaces_both_values_at_the_same_keys() {
     let edge = Aabb::new([8, 0, 0], [8, 1, 1]).unwrap();
     assert_eq!(view.spatial(BOUNDS, &edge).unwrap(), [id(0), id(2)]);
 }
+
+#[test]
+fn reparenting_a_shared_index_field_retires_one_document_without_allocating_another() {
+    use worth_id::HomeId;
+    use worth_store::{PageRef, PagedNodeStore, RamMedia, Store, StoreConfig};
+    let disk = RamDisk::new();
+    let schema = Schema::builder()
+        .table(NODE)
+        .aspect(AspectDecl::field(LABEL, NODE, FieldPolicy::Open))
+        .aspect(AspectDecl::field(NOTE, NODE, FieldPolicy::Open))
+        .index(IndexDecl::Ordered {
+            aspect: NOTE,
+            field: 0,
+        })
+        .index(IndexDecl::Multikey { aspect: NOTE })
+        .extract(
+            NOTE,
+            worth_relational::Extractor::new(|input| Ok(input.fields().to_vec())),
+        )
+        .partition_index(NOTE, LABEL)
+        .build()
+        .unwrap();
+    let home = open(&disk, schema, &clock());
+    home.act(MAIN, |tx| {
+        for slot in 1..=4 {
+            tx.insert(id(slot), cluster_of(SCOPE), SCOPE)?;
+        }
+        for slot in [3, 4] {
+            tx.put(id(slot), LABEL, vec![Value::Entity(id(1))])?;
+            tx.put(id(slot), NOTE, vec![Value::text("word")])?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    home.act(MAIN, |tx| tx.put(id(3), LABEL, vec![Value::Entity(id(2))]))
+        .unwrap();
+    home.checkpoint().unwrap();
+    drop(home);
+    // With one row left under the old owner, its number tree must retain
+    // NEXT = 2. The new owner assigns document zero to the moved row.
+    fn numbers(pages: &PagedNodeStore, page: PageRef, leaves: &mut Vec<(EntityId, u64, u64)>) {
+        let bytes = pages.read(page).unwrap();
+        // Inline frame + column tag + leaf tag + count, then two (id,u64) entries.
+        if bytes.len() == 21 + 48 && bytes[16] == 0 && bytes[45..61] == [255; 16] {
+            for entity in [id(3), id(4)] {
+                if bytes[21..37] == entity.to_le_bytes() {
+                    let read = |at| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+                    leaves.push((entity, read(37), read(61)));
+                }
+            }
+        }
+        for child in pages.children(page).unwrap() {
+            numbers(pages, child, leaves);
+        }
+    }
+    let (store, recovery) = Store::open(
+        RamMedia::new(&disk),
+        StoreConfig::new(HomeId::from_bytes([9; 16])),
+    )
+    .unwrap();
+    let mut leaves = Vec::new();
+    numbers(store.pages(), recovery.roots()[0], &mut leaves);
+    leaves.sort_unstable();
+    assert_eq!(leaves, [(id(3), 0, 1), (id(4), 1, 2)]);
+}

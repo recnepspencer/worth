@@ -712,7 +712,7 @@ An action can retry when a competing commit changes a row it read or the
 scope of an invariant it touched. A grant window opening or closing before
 seal can also invalidate the disclosure of an input field.
 
-**Ordered field edits.** Inside one `act` or `try_act`, pass authored inputs
+**Ordered edits.** Inside one `act` or `try_act`, pass authored inputs
 in order. For example, this action sets each account's label from another
 account, including a label assigned earlier in the same batch.
 
@@ -727,16 +727,74 @@ draft.edit_ordered(
 )?;
 ```
 
-The home worker policy bounds the batch. Ordinary actions supply no caller
-budget or cancellation token. Use `view.work()` for nested calculations. Evaluations must be deterministic and may repeat. Read only
-through `view.field`, which sees the attempt's own writes with its opening
-authority. The serial stage exposes only `set` on fields the action declares.
-Keep both callbacks free of external effects. Earlier changes invalidate
-speculative answers that read those fields, including a missing value or
-a refusal. A failure rolls back the entire batch. If the action handles it,
-the reads that led to that result still fence publication. The enclosing
-action commits once and may itself retry. Graph and index queries, creation,
-attachments and effects are outside the batch.
+The home worker policy bounds the batch. Use `view.work()` for nested
+calculations. Ordinary actions have no caller budget or cancellation token.
+Evaluations must be deterministic and may repeat. Read through the supplied
+view under the action's opening authority. Keep both callbacks free of
+external effects. Only the serial stage can write. It supports `set`,
+`insert`, `insert_owned`, `relate`, `unrelate` and `delete` within the
+action's declared writes. Attachments and effects stay outside the batch.
+
+For example, a book owns entries with a spatial index on their areas. A
+reader can discover just the entries affected by moving a record. Supply
+the old and new regions, deduplicate their hits and pass that list to
+another ordered edit in the same action.
+
+```rust
+let mut affected = Vec::new();
+draft.edit_ordered(
+    &[old_area, new_area],
+    |view, area| {
+        let query = IndexProbe::overlapping(*area)?;
+        view.probe_owned::<ByArea>(book, &query)
+    },
+    |_, hits| {
+        for hit in hits {
+            let id = hit.id()?;
+            if !affected.contains(&id) {
+                affected.push(id);
+            }
+        }
+        Ok(())
+    },
+)?;
+```
+
+Use `probe` for the whole index, or `probe_owned` for one parent.
+Postings support `Exact`, `Any`, `All` and inclusive `Range`. Intervals use
+`Stab`. A box query refines grid candidates against the stored bounds.
+An incompatible probe refuses, even on an empty index. Supply the declared
+type of each key, including both bounds. Results contain disclosed entities.
+
+For an index declared with `ordered(group, position, sequence)`, pass every
+component in declaration order. For example, with three `i64` fields,
+`IndexProbe::pred([Value::Int(1), Value::Int(20), Value::Int(0)])` finds
+the greatest visible key strictly below that tuple. `IndexProbe::succ`
+searches strictly above it. To stay within group 1, use
+`IndexProbe::Successor { key, inclusive: false, upper: Some(vec![Value::Int(1), Value::Int(i64::MAX), Value::Int(i64::MAX)]) }`.
+`Predecessor` takes a corresponding `lower` endpoint. Endpoints are inclusive.
+Set `inclusive: true` to admit the query key itself. All visible ties at
+the nearest key return in entity order. An edit tracks through that key,
+or through the endpoint when empty. A change beyond it leaves the read valid.
+Use `neighbors::<Link>(id, limit)` for outgoing edges or `neighbors_in`
+for incoming edges. Inspect `truncated()` even at limit zero. The
+`neighbors_before` and `neighbors_in_before` variants use the opening
+head, so they can recover links lost by a deletion.
+
+An accepted change can invalidate a speculative answer, including an empty
+probe, an omitted neighbor or a refusal. The executor reevaluates it on the
+accepted prefix. A failed batch rolls back its writes. Even when the action
+handles the failure, deciding reads still fence publication. The action
+commits once and may itself retry.
+
+A trusted `WorthGate` with `Scope::changed()` can enforce a rule on a
+governed branch. Iterate `rows.iter()` and use `row.before()?` even when
+`row.exists()` is false. Call `rows.sources_before::<Link>(row.id())?`
+or `targets_before` to recover prior endpoints. A metered
+`rows.probe::<ByArea>(&query)?` or `rows.probe_owned::<ByArea>(book, &query)?`
+returns pairs of typed IDs and surviving candidate records. A deleted
+record never counts as its own replacement. Other scopes refuse these
+lookups. Gate rows are trusted inputs. Keep reasons safe for every reader.
 
 **Ordered computation.** For a private candidate that you can clone in
 isolation, `Work::speculate_ordered_waves` evaluates proposals on a shared

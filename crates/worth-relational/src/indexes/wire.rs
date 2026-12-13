@@ -131,107 +131,114 @@ impl WorthBinaryValue for SlotWire {
     }
 }
 
-impl IndexSet {
-    /// Persists every slot's resident nodes and records its root.
-    pub(crate) fn wire(&self, out: &mut Outgoing<'_>) -> Result<Vec<SlotWire>, Error> {
-        self.slots
-            .iter()
-            .map(|slot| {
-                Ok(match slot {
-                    IndexSlot::GroupSum(index) => {
-                        SlotWire::GroupSum(index.binding, put_tree(&index.tree, out)?)
-                    }
-                    IndexSlot::Ordered(index) => SlotWire::Ordered(put_tree(&index.0, out)?),
-                    IndexSlot::Spatial(index) => SlotWire::Spatial(put_tree(index.0.tree(), out)?),
-                    IndexSlot::Text(index) => {
-                        let (_, pages) = index.flushed()?;
-                        let mut roots = 0;
-                        for (bit, page) in pages.iter().enumerate() {
-                            if let Some(page) = page {
-                                roots |= 1 << bit;
-                                out.link(*page);
-                            }
-                        }
-                        SlotWire::Text {
-                            field: usize_to_u64(index.field),
-                            sensitive: index.policy == FieldPolicy::Sensitive,
-                            roots,
-                        }
-                    }
-                    IndexSlot::Arena(index) => SlotWire::Arena(put_tree(&index.0, out)?),
-                    IndexSlot::Interval(index) => {
-                        SlotWire::Interval(put_tree(index.0.tree(), out)?)
-                    }
-                    IndexSlot::Multikey(index) => SlotWire::Multikey {
-                        postings: put_tree(index.postings.tree(), out)?,
-                        numbers: put_tree(&index.numbers, out)?,
-                        entities: put_tree(&index.entities, out)?,
-                    },
-                })
-            })
-            .collect()
-    }
+use crate::pages::PageCodec;
 
-    /// The indexes [`IndexSet::wire`] recorded, opened on their cold roots.
-    pub(crate) fn unwire(wire: Vec<SlotWire>, incoming: &mut Incoming<'_>) -> Result<Self, Error> {
+impl PageCodec for IndexSlot {
+    type Wire = SlotWire;
+    fn wire(&self, out: &mut Outgoing<'_>) -> Result<SlotWire, Error> {
+        Ok(match self {
+            IndexSlot::GroupSum(index) => {
+                SlotWire::GroupSum(index.binding, put_tree(&index.tree, out)?)
+            }
+            IndexSlot::Ordered(index) => SlotWire::Ordered(put_tree(&index.0, out)?),
+            IndexSlot::Spatial(index) => SlotWire::Spatial(put_tree(index.0.tree(), out)?),
+            IndexSlot::Text(index) => {
+                let (_, pages) = index.flushed()?;
+                let mut roots = 0;
+                for (bit, page) in pages.iter().enumerate() {
+                    if let Some(page) = page {
+                        roots |= 1 << bit;
+                        out.link(*page);
+                    }
+                }
+                SlotWire::Text {
+                    field: usize_to_u64(index.field),
+                    sensitive: index.policy == FieldPolicy::Sensitive,
+                    roots,
+                }
+            }
+            IndexSlot::Arena(index) => SlotWire::Arena(put_tree(&index.0, out)?),
+            IndexSlot::Interval(index) => SlotWire::Interval(put_tree(index.0.tree(), out)?),
+            IndexSlot::Multikey(index) => SlotWire::Multikey {
+                postings: put_tree(index.postings.tree(), out)?,
+                numbers: put_tree(&index.numbers, out)?,
+                entities: put_tree(&index.entities, out)?,
+            },
+        })
+    }
+    fn unwire(slot: SlotWire, incoming: &mut Incoming<'_>) -> Result<Self, Error> {
+        Ok(match slot {
+            SlotWire::GroupSum(binding, root) => IndexSlot::GroupSum(GroupSlot {
+                binding,
+                tree: take_tree(root, incoming)?,
+            }),
+            SlotWire::Ordered(root) => IndexSlot::Ordered(OrderedIndex(take_tree(root, incoming)?)),
+            SlotWire::Spatial(root) => IndexSlot::Spatial(GridIndex(SpatialIndex::from_tree(
+                take_tree(root, incoming)?,
+            ))),
+            SlotWire::Text {
+                field,
+                sensitive,
+                roots,
+            } => {
+                let field = usize::try_from(field).map_err(|_| Error::Corrupt("text field"))?;
+                let policy = if sensitive {
+                    FieldPolicy::Sensitive
+                } else {
+                    FieldPolicy::Open
+                };
+                if roots & !0x0f != 0 {
+                    return Err(Error::Corrupt("text root mask"));
+                }
+                let mut pages = [None; 4];
+                for (bit, page) in pages.iter_mut().enumerate() {
+                    if roots & (1 << bit) != 0 {
+                        *page = Some(incoming.link()?);
+                    }
+                }
+                let home = incoming.pages();
+                IndexSlot::Text(TextIndex::reopened(field, policy, home, pages)?)
+            }
+            SlotWire::Arena(root) => IndexSlot::Arena(DenseArena(take_tree(root, incoming)?)),
+            SlotWire::Interval(root) => IndexSlot::Interval(IntervalSlot(
+                worth_ptree::IntervalIndex::from_tree(take_tree(root, incoming)?),
+            )),
+            SlotWire::Multikey {
+                postings,
+                numbers,
+                entities,
+            } => IndexSlot::Multikey(MultikeySlot {
+                postings: worth_ptree::Postings::from_tree(take_tree(postings, incoming)?),
+                numbers: take_tree(numbers, incoming)?,
+                entities: take_tree(entities, incoming)?,
+            }),
+        })
+    }
+}
+
+impl IndexSet {
+    pub(crate) fn wire(
+        &self,
+        out: &mut Outgoing<'_>,
+    ) -> Result<(Vec<SlotWire>, TreeWire<u64>), Error> {
+        let slots = self
+            .slots
+            .iter()
+            .map(|slot| slot.wire(out))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((slots, put_tree(&self.partitions, out)?))
+    }
+    pub(crate) fn unwire(
+        (wire, partitions): (Vec<SlotWire>, TreeWire<u64>),
+        incoming: &mut Incoming<'_>,
+    ) -> Result<Self, Error> {
         let slots = wire
             .into_iter()
-            .map(|slot| {
-                Ok(match slot {
-                    SlotWire::GroupSum(binding, root) => IndexSlot::GroupSum(GroupSlot {
-                        binding,
-                        tree: take_tree(root, incoming)?,
-                    }),
-                    SlotWire::Ordered(root) => {
-                        IndexSlot::Ordered(OrderedIndex(take_tree(root, incoming)?))
-                    }
-                    SlotWire::Spatial(root) => IndexSlot::Spatial(GridIndex(
-                        SpatialIndex::from_tree(take_tree(root, incoming)?),
-                    )),
-                    SlotWire::Text {
-                        field,
-                        sensitive,
-                        roots,
-                    } => {
-                        let field =
-                            usize::try_from(field).map_err(|_| Error::Corrupt("text field"))?;
-                        let policy = if sensitive {
-                            FieldPolicy::Sensitive
-                        } else {
-                            FieldPolicy::Open
-                        };
-                        if roots & !0x0f != 0 {
-                            return Err(Error::Corrupt("text root mask"));
-                        }
-                        let mut pages = [None; 4];
-                        for (bit, page) in pages.iter_mut().enumerate() {
-                            if roots & (1 << bit) != 0 {
-                                *page = Some(incoming.link()?);
-                            }
-                        }
-                        let home = incoming.pages();
-                        IndexSlot::Text(TextIndex::reopened(field, policy, home, pages)?)
-                    }
-                    SlotWire::Arena(root) => {
-                        IndexSlot::Arena(DenseArena(take_tree(root, incoming)?))
-                    }
-                    SlotWire::Interval(root) => IndexSlot::Interval(IntervalSlot(
-                        worth_ptree::IntervalIndex::from_tree(take_tree(root, incoming)?),
-                    )),
-                    SlotWire::Multikey {
-                        postings,
-                        numbers,
-                        entities,
-                    } => IndexSlot::Multikey(MultikeySlot {
-                        postings: worth_ptree::Postings::from_tree(take_tree(postings, incoming)?),
-                        numbers: take_tree(numbers, incoming)?,
-                        entities: take_tree(entities, incoming)?,
-                    }),
-                })
-            })
-            .collect::<Result<_, Error>>()?;
+            .map(|slot| IndexSlot::unwire(slot, incoming))
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
             slots: Arc::new(slots),
+            partitions: take_tree(partitions, incoming)?,
             pages: incoming.pages().clone(),
         })
     }

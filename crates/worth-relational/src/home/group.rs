@@ -17,6 +17,7 @@ use crate::lifecycle::{Fence, GatePass, GatedOp};
 use crate::Error;
 
 pub(super) struct Submission {
+    pub home: Home,
     pub branch: BranchId,
     pub lease: Option<EntityId>,
     pub prepared: Box<Prepared>,

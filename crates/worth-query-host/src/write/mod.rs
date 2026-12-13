@@ -8,10 +8,12 @@ mod account;
 mod act;
 mod action;
 mod draft;
+mod edges;
 mod effect;
 mod keyed;
 mod leases;
 mod naming;
+mod neighborhood;
 mod observed;
 mod ordered;
 mod outcome;
@@ -56,7 +58,6 @@ pub(crate) fn writer(actor: Reader) -> Reader {
 /// What one attempt of an action wrote, for its confinement and account.
 #[derive(Default)]
 pub(crate) struct WriteLog {
-    created: BTreeSet<EntityId>,
     fields: FieldLog,
     /// How many home rows the attempt wrote, minting each new one apart.
     homes: usize,
@@ -69,6 +70,7 @@ pub(crate) struct WriteLog {
 /// just its additions and hands them to the action after success.
 #[derive(Default)]
 struct FieldLog {
+    created: BTreeSet<EntityId>,
     /// Each formula field the attempt wrote: its writer knows its source,
     /// whatever it may read of the row.
     formulas: BTreeSet<(EntityId, usize)>,

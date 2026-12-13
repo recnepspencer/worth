@@ -30,6 +30,9 @@ pub type Producer = Arc<
     dyn Fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<DerivedOutput, Unproduced> + Send + Sync,
 >;
 
+type Fixed =
+    Arc<dyn Fn(EntityId, &[Option<&[Value]>]) -> Result<DerivedOutput, String> + Send + Sync>;
+
 /// Ordering is schema data, shared by evaluation and checkpoint admission.
 #[derive(Clone, Copy)]
 pub(crate) enum Order {
@@ -47,6 +50,7 @@ pub(crate) enum Order {
 pub struct DerivedDecl {
     pub(crate) output: SchemaAspectId,
     pub(crate) producer: Producer,
+    pub(crate) fixed: Option<Fixed>,
     pub(crate) order: Order,
 }
 
@@ -62,14 +66,18 @@ impl DerivedDecl {
             + 'static,
     ) -> Self {
         let inputs = inputs.to_vec();
-        Self::tracked(output, move |reads, entity| {
+        let fixed: Fixed = Arc::new(producer);
+        let producer = fixed.clone();
+        let mut decl = Self::tracked(output, move |reads, entity| {
             let fields = inputs
                 .iter()
                 .map(|aspect| reads.get(entity, *aspect))
                 .collect::<Result<Vec<_>, _>>()?;
             let views: Vec<Option<&[Value]>> = fields.iter().map(|cell| cell.as_deref()).collect();
             producer(entity, &views).map_err(Unproduced::refused)
-        })
+        });
+        decl.fixed = Some(fixed);
+        decl
     }
 
     /// An output of `output`'s table computed by `producer`, which reads
@@ -86,6 +94,7 @@ impl DerivedDecl {
         Self {
             output,
             producer: Arc::new(producer),
+            fixed: None,
             order: Order::Unranked,
         }
     }

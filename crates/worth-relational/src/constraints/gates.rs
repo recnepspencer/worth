@@ -25,8 +25,8 @@ use crate::Error;
 /// What a gated movement changed: the rows its target held before it, and
 /// every entity whose own rows it created, edited, moved or deleted.
 pub(crate) struct Moved {
-    before: RowSpace,
-    changed: BTreeSet<EntityId>,
+    pub(super) before: RowSpace,
+    pub(super) changed: BTreeSet<EntityId>,
 }
 
 impl Moved {
@@ -76,9 +76,9 @@ impl Moved {
         (table, reads): (worth_id::TableId, &[SchemaAspectId]),
         standing: &[ScopedRow],
     ) -> Result<Vec<ScopedRow>, Error> {
-        let stands = |entity: &EntityId| standing.iter().any(|row| row.entity == *entity);
+        let stands: BTreeSet<_> = standing.iter().map(|r| r.entity).collect();
         let mut deleted = Vec::new();
-        for entity in (self.changed.iter()).filter(|e| e.table() == table && !stands(e)) {
+        for entity in (self.changed.iter()).filter(|e| e.table() == table && !stands.contains(e)) {
             let before = self.before(*entity, reads)?;
             if let RowBefore::Stood { scope, .. } = &before {
                 deleted.push(ScopedRow {
@@ -108,12 +108,17 @@ fn changed_entities<'k>(keys: impl Iterator<Item = &'k RowKey>) -> BTreeSet<Enti
 fn gate_holds(
     gate: &GateDecl,
     landing: &GateLanding,
-    reading: (&mut Draft, &Moved),
+    (draft, moved): (&mut Draft, &Moved),
+    indexes: &mut super::GateIndexes<'_>,
 ) -> Result<Result<(), GateRefusal>, Error> {
-    let Some((scope, rows)) = gate_scope(gate, landing, reading)? else {
+    let Some((scope, rows)) = gate_scope(gate, landing, (draft, moved))? else {
         return Ok(Err(GateRefusal(None)));
     };
-    Ok(gate.check(landing, scope, &rows))
+    if scope == InvariantScope::Changed {
+        indexes.decide(gate, landing, &rows, draft, moved)
+    } else {
+        Ok(gate.check(landing, scope, &rows, None))
+    }
 }
 
 /// The scope `gate` reads for `landing` and its rows standing after the
@@ -172,6 +177,7 @@ pub(crate) fn refused_gates(
     landing: &GateLanding,
     draft: &mut Draft,
     moved: impl FnOnce(&Draft) -> Result<Moved, Error>,
+    mut indexes: super::GateIndexes<'_>,
 ) -> Result<Vec<(GateId, Bypass, GateRefusal)>, Error> {
     if policy.gates.is_empty() {
         return Ok(Vec::new());
@@ -179,7 +185,7 @@ pub(crate) fn refused_gates(
     let moved = moved(draft)?;
     let mut refused = Vec::new();
     for gate in &policy.gates {
-        if let Err(refusal) = gate_holds(gate, landing, (draft, &moved))? {
+        if let Err(refusal) = gate_holds(gate, landing, (draft, &moved), &mut indexes)? {
             refused.push((gate.id, gate.bypass, refusal));
         }
     }
@@ -193,10 +199,23 @@ pub(crate) fn require_gates(
     policy: &BranchPolicyDecl,
     landing: &GateLanding,
     (before, after): (&RowSpace, &RowSpace),
+    schema: &crate::schema::Schema,
+    candidate: &crate::indexes::IndexSet,
 ) -> Result<(), Error> {
     let draft = &mut Draft::new(after.clone());
     let moved = |_: &Draft| Moved::between(before, after);
-    match refused_gates(policy, landing, draft, moved)?.first() {
+    let work = worth_exec::Work::new(
+        worth_exec::ExecutionRequestPolicy::Serial,
+        worth_exec::ExecutionBudget::UNLIMITED,
+        worth_exec::CancellationToken::never(),
+    );
+    let indexes = super::GateIndexes {
+        schema,
+        candidate,
+        work: &work,
+        fence: None,
+    };
+    match refused_gates(policy, landing, draft, moved, indexes)?.first() {
         None => Ok(()),
         Some(&(gate, _, GateRefusal(reason))) => Err(Error::GateRefused { gate, reason }),
     }

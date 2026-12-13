@@ -82,7 +82,11 @@ impl Tx {
     /// through the tracked drafts. Refused at the first gate neither held
     /// nor bypassable by the commit's principal; a protection naming a
     /// policy the program does not declare refuses outright.
-    pub(super) fn check_policy(&mut self) -> Result<(), Error> {
+    pub(super) fn check_policy(
+        &mut self,
+        candidate: &crate::indexes::IndexSet,
+        work: &worth_exec::Work,
+    ) -> Result<(), Error> {
         let (branch, sharing) = (self.branch, self.reference.sharing);
         let protection = self.with_facts(|facts| facts.protection(branch, sharing.protection()))?;
         let schema = self.schema.clone();
@@ -90,7 +94,13 @@ impl Tx {
             return Ok(());
         };
         let landing = self.landing();
-        let refused = refused_gates(policy, &landing, &mut self.rows, Moved::of_draft)?;
+        let indexes = crate::constraints::GateIndexes {
+            schema: &schema,
+            candidate,
+            work,
+            fence: Some((&self.indexes, self.probes.get_mut())),
+        };
+        let refused = refused_gates(policy, &landing, &mut self.rows, Moved::of_draft, indexes)?;
         let mut bypassed = Vec::with_capacity(refused.len());
         for (gate, bypass, refusal) in refused {
             match bypass {

@@ -1,9 +1,8 @@
-//! A field-only ordered batch inside the enclosing action attempt.
-use std::collections::BTreeSet;
+//! An ordered batch inside the enclosing action attempt.
 use std::marker::PhantomData;
 
 use worth_exec::{CancellationToken, ExecutionBudget, Work};
-use worth_id::EntityId;
+use worth_id::ScopeKey;
 use worth_query_decl::{
     Declares, EntityRef, FieldRef, FieldType, WorthEntity, WritableField, WritesField,
 };
@@ -16,29 +15,26 @@ use crate::Error;
 
 /// Read-only evaluation at a candidate prefix, under the action's opening authority.
 pub struct EditView<'a, P, A> {
-    fields: Fields<'a>,
+    pub(super) fields: Fields<'a>,
     work: &'a Work,
     program: PhantomData<fn() -> (P, A)>,
 }
 
 impl<'a, P, A> EditView<'a, P, A> {
-    fn new(
-        work: &'a Work,
-        tx: FieldReader<'a>,
-        core: &'a Core,
-        view: &'a ReadView,
-        created: &'a BTreeSet<EntityId>,
-    ) -> Self {
+    fn new(work: &'a Work, tx: FieldReader<'a>, core: &'a Core) -> Self {
         Self {
-            fields: Fields {
-                tx,
-                core,
-                view,
-                created,
-            },
+            fields: Fields { tx, core },
             work,
             program: PhantomData,
         }
+    }
+
+    pub(super) fn before(&mut self) -> Result<EditView<'_, P, A>, Error> {
+        Ok(EditView::new(
+            self.work,
+            self.fields.tx.before()?,
+            self.fields.core,
+        ))
     }
 
     /// The child request for nested calculations and charges.
@@ -59,13 +55,13 @@ impl<'a, P, A> EditView<'a, P, A> {
     }
 }
 
-/// Serial field storage only. No creation, attachments, effects or changes
+/// Serial row, field and relation storage. No attachments, effects or changes
 /// to the enclosing draft's scope, preconditions or transaction controls.
 pub struct EditStage<'a, P, A> {
     pub(super) tx: FieldWrites<'a>,
     pub(super) core: &'a Core,
     pub(super) view: &'a ReadView,
-    pub(super) created: &'a BTreeSet<EntityId>,
+    pub(super) scope: ScopeKey,
     pub(super) log: &'a mut FieldLog,
     pub(super) prior: Option<&'a FieldLog>,
     program: PhantomData<fn() -> (P, A)>,
@@ -76,7 +72,7 @@ impl<'a, P, A> EditStage<'a, P, A> {
         tx: FieldWrites<'a>,
         core: &'a Core,
         view: &'a ReadView,
-        created: &'a BTreeSet<EntityId>,
+        scope: ScopeKey,
         log: &'a mut FieldLog,
         prior: Option<&'a FieldLog>,
     ) -> Self {
@@ -84,7 +80,7 @@ impl<'a, P, A> EditStage<'a, P, A> {
             tx,
             core,
             view,
-            created,
+            scope,
             log,
             prior,
             program: PhantomData,
@@ -140,12 +136,12 @@ impl<P, A> Draft<'_, P, A> {
         &mut self,
         items: &[T],
         evaluate: impl Fn(&mut EditView<'_, P, A>, &T) -> Result<D, E> + Sync,
-        stage: impl Fn(&mut EditStage<'_, P, A>, D) -> Result<(), E>,
+        mut stage: impl FnMut(&mut EditStage<'_, P, A>, D) -> Result<(), E>,
     ) -> Result<(), E> {
         if items.is_empty() {
             return Ok(());
         }
-        let (core, view, created) = (self.core, self.view, &self.log.created);
+        let (core, view, scope) = (self.core, self.view, self.scope);
         let mut added = FieldLog::default();
         let prior = &self.log.fields;
         self.tx
@@ -153,16 +149,16 @@ impl<P, A> Draft<'_, P, A> {
                 &action_work(core),
                 items,
                 |child, tx, item| {
-                    let mut reader = EditView::new(child, tx, core, view, created);
+                    let mut reader = EditView::new(child, tx, core);
                     evaluate(&mut reader, item).map_err(Refused)
                 },
                 |tx, delta| {
-                    let mut fields =
-                        EditStage::new(tx, core, view, created, &mut added, Some(prior));
+                    let mut fields = EditStage::new(tx, core, view, scope, &mut added, Some(prior));
                     stage(&mut fields, delta).map_err(Refused)
                 },
             )
             .map_err(|Refused(error)| error)?;
+        self.log.fields.created.extend(added.created);
         self.log.fields.formulas.extend(added.formulas);
         self.log.fields.wrote.extend(added.wrote);
         Ok(())

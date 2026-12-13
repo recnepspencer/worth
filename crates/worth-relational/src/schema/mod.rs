@@ -38,7 +38,8 @@ pub use invariant::{
 pub use manual::{ManualField, ManualSides};
 pub use naming::{NamingScheme, SplitLabel};
 pub use policy::{
-    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateRefusal, RefMove,
+    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateReads, GateRefusal,
+    IndexQuery, RefMove,
 };
 pub(crate) use producer_reads::{row_layout, Produced, ProducerFailure, RowStore};
 pub use producer_reads::{DerivedReads, Unproduced};
@@ -65,6 +66,7 @@ struct Catalog {
     derived: Vec<DerivedDecl>,
     stages: BTreeMap<SchemaAspectId, u16>,
     indexes: Vec<IndexDecl>,
+    index_owners: BTreeMap<SchemaAspectId, SchemaAspectId>,
     extractors: BTreeMap<SchemaAspectId, Extractor>,
     policy: RebacPolicy,
     /// The co-disclosure classes, shared with every derived producer.
@@ -136,15 +138,6 @@ impl Schema {
     /// The table every entity of which `derived` gives an output.
     pub(crate) fn derived_table(&self, derived: &DerivedDecl) -> Result<TableId, Error> {
         Ok(self.aspect(derived.output)?.table())
-    }
-
-    pub fn indexes(&self) -> &[IndexDecl] {
-        &self.0.indexes
-    }
-
-    /// The extractor feeding `aspect`'s multikey and text indexes, if any.
-    pub(crate) fn extractor(&self, aspect: SchemaAspectId) -> Option<&Extractor> {
-        self.0.extractors.get(&aspect)
     }
 
     pub(crate) fn classes(&self) -> &Arc<CoDisclosure> {
@@ -233,18 +226,6 @@ impl SchemaBuilder {
             self.0.stages.insert(derived.output(), stage);
         }
         self.0.derived.push(derived);
-        self
-    }
-
-    pub fn index(mut self, index: IndexDecl) -> Self {
-        self.0.indexes.push(index);
-        self
-    }
-
-    /// Feeds `aspect`'s multikey and text indexes through `extractor`
-    /// instead of its fields as stored.
-    pub fn extract(mut self, aspect: SchemaAspectId, extractor: Extractor) -> Self {
-        self.0.extractors.insert(aspect, extractor);
         self
     }
 

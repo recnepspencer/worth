@@ -193,6 +193,19 @@ impl FieldShape {
         self.target
     }
 
+    /// Whether two fields use the same key type. Orderability and disclosure
+    /// are checked separately for each index.
+    pub fn same_key_type(self, other: Self) -> bool {
+        self.kind == other.kind && self.target == other.target
+    }
+
+    /// A probe compares ordered values of one kind, including the target of a reference.
+    pub fn accepts_key(self, value: &Value) -> bool {
+        self.kind == value.kind() && self.kind.is_ordered() && self.target.is_none_or(|name| {
+            matches!(value, Value::Entity(id) if id.table() == worth_id::TableId::derive(name))
+        })
+    }
+
     pub const fn is_key(self) -> bool {
         self.caps & KEY != 0
     }

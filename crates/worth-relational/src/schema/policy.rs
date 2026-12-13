@@ -56,9 +56,42 @@ pub(crate) type GatePrepare =
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct GateRefusal(pub Option<&'static str>);
 
+/// A physical predicate over one installed index aspect.
+#[derive(Clone, Debug, PartialEq)]
+pub enum IndexQuery {
+    Exact(worth_value::Value),
+    All(Vec<worth_value::Value>),
+    Any(Vec<worth_value::Value>),
+    Range(worth_value::Value, worth_value::Value),
+    /// The endpoint is inclusive. A successful seek contracts it to the first visible key.
+    Neighbor {
+        key: Vec<u8>,
+        end: Option<Vec<u8>>,
+        predecessor: bool,
+        inclusive: bool,
+    },
+    Stab(worth_value::Value),
+    Spatial(worth_ptree::Aabb),
+    Overlap(worth_ptree::Aabb, ([f64; 3], [f64; 3])),
+}
+
+/// Reads beyond the changed rows. Other scopes cannot leave their boundary.
+// v2-guard: plain-data
+pub struct GateReads<'a> {
+    pub probe: &'a dyn Fn(SchemaAspectId, Option<EntityId>, IndexQuery) -> Option<Vec<ScopedRow>>,
+    pub before: &'a dyn Fn(u32, EntityId, super::WalkDirection) -> Option<Vec<EntityId>>,
+}
+
 /// Decides a gate over the rows of its scope, in id order.
 pub(crate) type GateCheck = Arc<
-    dyn Fn(&GateLanding, InvariantScope, &[ScopedRow]) -> Result<(), GateRefusal> + Send + Sync,
+    dyn Fn(
+            &GateLanding,
+            InvariantScope,
+            &[ScopedRow],
+            Option<GateReads<'_>>,
+        ) -> Result<(), GateRefusal>
+        + Send
+        + Sync,
 >;
 
 /// One quality gate: a predicate over one scope of one table's rows.
@@ -85,7 +118,12 @@ impl GateDecl {
             + Send
             + Sync
             + 'static,
-        check: impl Fn(&GateLanding, InvariantScope, &[ScopedRow]) -> Result<(), GateRefusal>
+        check: impl Fn(
+                &GateLanding,
+                InvariantScope,
+                &[ScopedRow],
+                Option<GateReads<'_>>,
+            ) -> Result<(), GateRefusal>
             + Send
             + Sync
             + 'static,
@@ -116,8 +154,9 @@ impl GateDecl {
         landing: &GateLanding,
         scope: InvariantScope,
         rows: &[ScopedRow],
+        reads: Option<GateReads<'_>>,
     ) -> Result<(), GateRefusal> {
-        (self.check)(landing, scope, rows).map_err(|GateRefusal(reason)| {
+        (self.check)(landing, scope, rows, reads).map_err(|GateRefusal(reason)| {
             let tag = self
                 .reasons
                 .iter()

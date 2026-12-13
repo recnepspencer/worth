@@ -24,7 +24,10 @@ const FEATURE: BranchId = BranchId::new(1);
 /// Refuses a row of the suite's partition labelled `bad` before the
 /// movement, wherever it stood.
 fn none_was_bad() -> GateDecl {
-    let check = |_: &GateLanding, _: InvariantScope, rows: &[ScopedRow]| {
+    let check = |_: &GateLanding,
+                 _: InvariantScope,
+                 rows: &[ScopedRow],
+                 _: Option<worth_relational::GateReads<'_>>| {
         let was_bad = |row: &ScopedRow| match &row.before {
             Some(RowBefore::Stood { aspects, .. }) => {
                 matches!(aspects[0].as_deref(), Some([Value::Text(name)]) if &**name == "bad")

@@ -8,8 +8,11 @@ mod group;
 mod interval;
 mod inverse;
 mod multikey;
+mod neighbor;
 mod ordered;
+mod partitions;
 mod probe;
+pub(crate) use probe::meets;
 mod probes;
 mod spatial;
 mod text;
@@ -22,12 +25,13 @@ use worth_authz::FieldPolicy;
 use worth_id::ScopeKey;
 use worth_value::Value;
 
+pub use crate::schema::IndexQuery;
 pub use arena::Arena;
 pub(crate) use corpus::corpus_error;
 pub(crate) use group::{Contribution, GroupEdit};
 pub(crate) use inverse::InversePredicates;
 pub(crate) use ordered::KeyRange;
-pub(crate) use probe::{IndexProbe, SpatialProbe};
+pub(crate) use probe::{IndexImpact, IndexProbe, Wanted};
 pub use probes::KeyProbe;
 pub(crate) use spatial::aabb_of;
 pub(crate) use wire::SlotWire;
@@ -56,7 +60,9 @@ enum IndexSlot {
 }
 
 /// One row change as an index sees it.
+#[derive(Clone, Copy)]
 pub(crate) struct IndexedChange<'a> {
+    pub(crate) owners: [Option<worth_id::EntityId>; 2],
     pub(crate) key: &'a RowKey,
     pub(crate) before: Option<&'a [Value]>,
     pub(crate) after: Option<&'a [Value]>,
@@ -67,6 +73,7 @@ pub(crate) struct IndexedChange<'a> {
 #[derive(Clone)]
 pub(crate) struct IndexSet {
     slots: Arc<Vec<IndexSlot>>,
+    partitions: partitions::Partitions,
     pages: Pages,
 }
 
@@ -76,25 +83,11 @@ impl IndexSet {
             .indexes()
             .iter()
             .enumerate()
-            .map(|(position, decl)| {
-                Ok(match *decl {
-                    IndexDecl::GroupSum { aspect, unit, .. } => IndexSlot::GroupSum(
-                        GroupSlot::new(GroupSlot::binding(schema, position, aspect, unit)?, pages),
-                    ),
-                    IndexDecl::Ordered { .. } => IndexSlot::Ordered(OrderedIndex::new(pages)),
-                    IndexDecl::Spatial { .. } => IndexSlot::Spatial(GridIndex::new(pages)),
-                    IndexDecl::Text { aspect, field } => {
-                        let policy = text_policy(schema, aspect, field)?;
-                        IndexSlot::Text(TextIndex::new(field, policy, pages)?)
-                    }
-                    IndexDecl::Arena { .. } => IndexSlot::Arena(DenseArena::new(pages)),
-                    IndexDecl::Interval { .. } => IndexSlot::Interval(IntervalSlot::new(pages)),
-                    IndexDecl::Multikey { .. } => IndexSlot::Multikey(MultikeySlot::new(pages)),
-                })
-            })
+            .map(|(position, decl)| Self::empty_slot(schema, pages, position, decl))
             .collect::<Result<_, Error>>()?;
         Ok(Self {
             slots: Arc::new(slots),
+            partitions: worth_ptree::PTree::new(crate::pages::PagedTreeStore::over(pages)),
             pages: pages.clone(),
         })
     }
@@ -166,68 +159,105 @@ impl IndexSet {
         &mut self,
         schema: &Schema,
         changes: &[IndexedChange<'_>],
+        include: impl Fn(&IndexDecl) -> bool,
     ) -> Result<(), Error> {
         self.check_slots(schema)?;
         if changes.is_empty() {
             return Ok(());
         }
-        let pages = self.pages.clone();
-        let keys = |fields: Option<&[Value]>, decl: &IndexDecl| {
-            fields
-                .map(|fields| Self::row_keys(schema, decl, fields, &pages))
-                .transpose()
-        };
         let slots = Arc::make_mut(&mut self.slots);
         for (decl, slot) in schema.indexes().iter().zip(slots.iter_mut()) {
-            let mine = || {
-                changes
-                    .iter()
-                    .filter(|change| change.key.aspect() == decl.aspect())
-            };
-            match (decl, slot) {
-                (IndexDecl::GroupSum { .. }, IndexSlot::GroupSum(index)) => index.update(mine())?,
-                (IndexDecl::Ordered { field, .. }, IndexSlot::Ordered(index)) => {
-                    index.update(mine().map(|change| {
-                        (
-                            change.key.entity(),
-                            change.before.and_then(|fields| fields.get(*field)),
-                            change.after.and_then(|fields| fields.get(*field)),
-                        )
-                    }))?
-                }
-                (IndexDecl::Spatial { .. }, IndexSlot::Spatial(index)) => index.update(
-                    mine().map(|change| (change.key.entity(), change.before, change.after)),
-                )?,
-                (IndexDecl::Text { .. }, IndexSlot::Text(index)) => {
-                    index.update(mine(), |fields| keys(fields, decl))?;
-                }
-                (IndexDecl::Interval { low, high, .. }, IndexSlot::Interval(index)) => {
-                    let of = |fields: &[Value]| interval_of(fields, *low, *high);
-                    index.update(mine().map(|change| {
-                        (
-                            change.key.entity(),
-                            change.before.and_then(of),
-                            change.after.and_then(of),
-                        )
-                    }))?;
-                }
-                (IndexDecl::Multikey { .. }, IndexSlot::Multikey(index)) => {
-                    let of = |fields| -> Result<BTreeSet<Vec<u8>>, Error> {
-                        Ok(keys(fields, decl)?
-                            .map(|values| keys_of(&values))
-                            .unwrap_or_default())
-                    };
-                    let mut postings = Vec::new();
-                    for change in mine() {
-                        postings.push((change.key.entity(), of(change.before)?, of(change.after)?));
-                    }
-                    index.update(postings)?;
-                }
-                (IndexDecl::Arena { .. }, IndexSlot::Arena(index)) => index.update(
-                    mine().map(|change| (change.key.cluster(), change.key.entity(), change.after)),
-                )?,
-                _ => return Err(Error::Schema("index slot does not match its declaration")),
+            // A text index may share an ordered field. Its disclosure
+            // scopes are fed only from complete committed row images.
+            if include(decl) {
+                Self::feed_slot(&self.pages, schema, changes, decl, slot)?;
             }
+        }
+        self.apply_partitions(schema, changes)
+    }
+
+    fn empty_slot(
+        schema: &Schema,
+        pages: &Pages,
+        position: usize,
+        decl: &IndexDecl,
+    ) -> Result<IndexSlot, Error> {
+        Ok(match *decl {
+            IndexDecl::GroupSum { aspect, unit, .. } => IndexSlot::GroupSum(GroupSlot::new(
+                GroupSlot::binding(schema, position, aspect, unit)?,
+                pages,
+            )),
+            IndexDecl::Ordered { .. } => IndexSlot::Ordered(OrderedIndex::new(pages)),
+            IndexDecl::Spatial { .. } => IndexSlot::Spatial(GridIndex::new(pages)),
+            IndexDecl::Text { aspect, field } => {
+                let policy = text_policy(schema, aspect, field)?;
+                IndexSlot::Text(TextIndex::new(field, policy, pages)?)
+            }
+            IndexDecl::Arena { .. } => IndexSlot::Arena(DenseArena::new(pages)),
+            IndexDecl::Interval { .. } => IndexSlot::Interval(IntervalSlot::new(pages)),
+            IndexDecl::Multikey { .. } => IndexSlot::Multikey(MultikeySlot::new(pages)),
+        })
+    }
+
+    fn feed_slot(
+        pages: &Pages,
+        schema: &Schema,
+        changes: &[IndexedChange<'_>],
+        decl: &IndexDecl,
+        slot: &mut IndexSlot,
+    ) -> Result<(), Error> {
+        let keys = |fields: Option<&[Value]>, decl: &IndexDecl| {
+            fields
+                .map(|fields| Self::row_keys(schema, decl, fields, pages))
+                .transpose()
+        };
+        let mine = || {
+            changes
+                .iter()
+                .filter(|change| change.key.aspect() == decl.aspect())
+        };
+        match (decl, slot) {
+            (IndexDecl::GroupSum { .. }, IndexSlot::GroupSum(index)) => index.update(mine())?,
+            (IndexDecl::Ordered { field, .. }, IndexSlot::Ordered(index)) => {
+                index.update(mine().map(|change| {
+                    (
+                        change.key.entity(),
+                        change.before.and_then(|fields| fields.get(*field)),
+                        change.after.and_then(|fields| fields.get(*field)),
+                    )
+                }))?
+            }
+            (IndexDecl::Spatial { .. }, IndexSlot::Spatial(index)) => index
+                .update(mine().map(|change| (change.key.entity(), change.before, change.after)))?,
+            (IndexDecl::Text { .. }, IndexSlot::Text(index)) => {
+                index.update(mine(), |fields| keys(fields, decl))?;
+            }
+            (IndexDecl::Interval { low, high, .. }, IndexSlot::Interval(index)) => {
+                let of = |fields: &[Value]| interval_of(fields, *low, *high);
+                index.update(mine().map(|change| {
+                    (
+                        change.key.entity(),
+                        change.before.and_then(of),
+                        change.after.and_then(of),
+                    )
+                }))?;
+            }
+            (IndexDecl::Multikey { .. }, IndexSlot::Multikey(index)) => {
+                let of = |fields| -> Result<BTreeSet<Vec<u8>>, Error> {
+                    Ok(keys(fields, decl)?
+                        .map(|values| keys_of(&values))
+                        .unwrap_or_default())
+                };
+                let mut postings = Vec::new();
+                for change in mine() {
+                    postings.push((change.key.entity(), of(change.before)?, of(change.after)?));
+                }
+                index.update(postings)?;
+            }
+            (IndexDecl::Arena { .. }, IndexSlot::Arena(index)) => index.update(
+                mine().map(|change| (change.key.cluster(), change.key.entity(), change.after)),
+            )?,
+            _ => return Err(Error::Schema("index slot does not match its declaration")),
         }
         Ok(())
     }

@@ -57,8 +57,9 @@ fn corrupt(what: &'static str) -> ValueError {
 }
 
 impl WorthBinaryValue for Manifest {
-    // v11 orders expiring branch votes by deadline in each grant overlay.
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 11)
+    // Bind the cold commit tree's index format at the admission boundary.
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 12)
+        .field("commit_node", CommitGraph::PAGE_FORMAT)
         .field("grants", Vec::<GrantWire>::FINGERPRINT)
         .field("declarations", DeclarationBinding::FINGERPRINT)
         .field("incarnation", u64::FINGERPRINT)

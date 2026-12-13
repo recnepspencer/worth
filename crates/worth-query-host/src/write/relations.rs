@@ -37,7 +37,9 @@ impl<P, A> Draft<'_, P, A> {
         self.visible(from.id())?;
         self.visible(to.id())?;
         let layout = self.core.lowered.layout(R::RELATION.table())?;
-        let edge = self.create(layout, payload.into_slots()?, None)?;
+        let edge = self
+            .field_stage()
+            .create(layout, payload.into_slots()?, None)?;
         self.place::<R>(edge, (from.id(), to.id()))?;
         Ok(RelationId::new(edge)?)
     }
