@@ -27,6 +27,7 @@ mod suite {
     mod audit_vectors;
     mod authority_clock;
     mod authority_posture;
+    mod blob_live_set;
     mod blob_reachability;
     mod blob_retention;
     mod branch_admin_rights;

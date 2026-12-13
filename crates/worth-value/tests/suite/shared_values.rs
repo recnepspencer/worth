@@ -2,11 +2,11 @@
 //! copying it, without changing equality, ordering or canonical bytes.
 use std::sync::Arc;
 
-use worth_id::{EntityId, HomeId, TableId};
+use worth_id::{CommitSeq, EntityId, HomeId, RecoveryEpoch, Stamp, TableId};
 use worth_value::{
-    decode_admitted, encode_column, encode_key, seal_secret, BigInt, BlobRef, Decimal,
-    DecodeBudget, InlineBytes, KmsScope, LocalKmsProvider, PersistentNameId, SecretBinding,
-    SecretInput, Value,
+    decode_admitted, encode_column, encode_key, seal_secret, BigInt, BlobRef, CanonicalF64,
+    CivilDate, Decimal, DecodeBudget, InlineBytes, KmsScope, LocalKmsProvider, PersistentNameId,
+    SecretBinding, SecretInput, Timestamp, Value,
 };
 
 fn sealed() -> Value {
@@ -36,6 +36,23 @@ fn shared_kinds() -> Vec<Value> {
     ]
 }
 
+/// One value of every kind, in the order of its wire tag.
+fn every_kind() -> Vec<Value> {
+    let mut kinds = shared_kinds();
+    kinds.extend([
+        Value::Bool(true),
+        Value::Int(1),
+        Value::UInt(1),
+        Value::Float(CanonicalF64::from_bits(1)),
+        Value::Date(CivilDate::from_days_since_unix_epoch(1)),
+        Value::Timestamp(Timestamp::from_unix_micros(1)),
+        Value::Entity(EntityId::new(TableId::new(6), 7, 1)),
+        Value::Stamp(Stamp::new(RecoveryEpoch::new(1), CommitSeq::new(1))),
+    ]);
+    kinds.sort_by_key(|value| value.kind().wire_tag());
+    kinds
+}
+
 fn shares_payload(original: &Value, copy: &Value) -> bool {
     match (original, copy) {
         (Value::Text(a), Value::Text(b)) => Arc::ptr_eq(a, b),
@@ -55,6 +72,26 @@ fn a_value_is_twenty_four_bytes() {
     assert_eq!(std::mem::size_of::<Value>(), 24);
     assert_eq!(std::mem::size_of::<Option<Value>>(), 24);
     assert_eq!(std::mem::size_of::<InlineBytes>(), 16);
+}
+
+/// `BlobLiveSet.lean` traces blobs through this answer.
+#[test]
+fn only_a_blob_value_keeps_a_blob_alive() {
+    let lean = include_str!("../../../../proofs/lean/store/BlobLiveSet.lean");
+    let (_, rest) = lean.split_once("def kindVector ").unwrap();
+    let (_, rest) = rest.split_once(":= [").unwrap();
+    let (flags, _) = rest.split_once(']').unwrap();
+    let modeled: Vec<bool> = flags.split(',').map(|flag| flag.trim() == "1").collect();
+    let kinds = every_kind();
+    assert!(kinds
+        .iter()
+        .map(|value| usize::from(value.kind().wire_tag()))
+        .eq(0..modeled.len()));
+    let held: Vec<bool> = kinds
+        .iter()
+        .map(|value| value.held_blob().is_some())
+        .collect();
+    assert_eq!(held, modeled);
 }
 
 #[test]

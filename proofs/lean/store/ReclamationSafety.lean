@@ -33,7 +33,9 @@ Assumptions:
   A2 Young blobs are those committed since the last checkpoint:
      `BlobWriter::commit` (crates/worth-store/src/blob/writer.rs) and
      `Store::checkpoint` (crates/worth-store/src/checkpoint.rs).
-  A3 Environment: the caller's live set names every blob it still needs.
+  A3 The caller's live set names every blob it still needs. Proved of the
+  set a home traces: `the_live_set_covers_every_version`
+  (proofs/lean/store/BlobLiveSet.lean).
   Reachability: `scenarioVector` includes passes that delete and passes
   stopped by the budget; across crashes and leases the Quint model
   proofs/quint/store/BlobStagingGc.qnt witnesses a sweep a lease survives.
