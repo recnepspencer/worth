@@ -187,7 +187,11 @@ impl ProducerDecl {
     }
 
     /// Order a required output by a stored unsigned field within the
-    /// subject's disclosure owner. Stages at one rank are ordered by number.
+    /// subject's disclosure owner. An emitted subject can name its root's
+    /// fields directly. Its stage must follow its writer. Without an explicit
+    /// stage a keyed writer inherits the next stage by default. Register
+    /// it with `HomeBuilder::produce_terminal_rows` to see all settled ranks
+    /// instead. Unordered scalar reductions can read the terminal rows.
     pub const fn ranked<E, O, const R: u16, const P: u16>(
         self,
         rank: FieldRef<E, u64, R>,

@@ -35,11 +35,18 @@ type Run = Arc<
         + Sync,
 >;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Production {
+    Scalar,
+    Rows,
+    TerminalRows,
+}
+
 struct Registration {
     decl: ProducerDecl,
     subject: (&'static str, TableId),
     run: Run,
-    keyed: bool,
+    production: Production,
 }
 
 /// One shared order per subject table. Its owner is the table's
@@ -66,12 +73,12 @@ impl ProducerRegistry {
             + Sync
             + 'static,
     ) {
-        self.register_rows::<W, E>(false, move |reads, id, _| produce(reads, id));
+        self.register_rows::<W, E>(Production::Scalar, move |reads, id, _| produce(reads, id));
     }
 
     pub(crate) fn register_rows<W: WorthProducer, E: WorthEntity>(
         &mut self,
-        keyed: bool,
+        production: Production,
         produce: impl Fn(
                 &mut ProducerReads<'_, '_, '_>,
                 EntityRef<E>,
@@ -98,7 +105,7 @@ impl ProducerRegistry {
             decl: W::PRODUCER,
             subject,
             run,
-            keyed,
+            production,
         };
         self.registered.insert(W::NAME, registration);
     }
@@ -118,13 +125,15 @@ impl ProducerRegistry {
                 });
             }
         }
-        let orders = self.orders(layouts)?;
+        let orders = self.orders(program, layouts)?;
         let mut outputs = Vec::new();
         for registration in self.registered.values() {
             let mut output = self.output(program, layouts, indexes, registration)?;
-            if let Some(order) = orders.get(&output.table)
-                && let Some((_, _, stage)) = registration.decl.rank()
-            {
+            if let Some((rank, _, stage)) = registration.decl.rank() {
+                let order = program
+                    .entity(rank.row())
+                    .and_then(|row| orders.get(&row.table()))
+                    .ok_or(Error::Undeclared { name: rank.row() })?;
                 output.derived = output.derived.ranked(order.field, order.owner, stage);
             }
             outputs.push(output);
@@ -135,6 +144,7 @@ impl ProducerRegistry {
 
     fn orders(
         &self,
+        program: &ProgramDecl,
         layouts: &BTreeMap<TableId, EntityLayout>,
     ) -> Result<BTreeMap<TableId, Order>, Error> {
         let mut orders = BTreeMap::new();
@@ -142,7 +152,11 @@ impl ProducerRegistry {
             let Some((rank, owner, _)) = registration.decl.rank() else {
                 continue;
             };
-            let (subject, table) = registration.subject;
+            let subject = rank.row();
+            let table = program
+                .entity(subject)
+                .ok_or(Error::Undeclared { name: subject })?
+                .table();
             let name = registration.decl.name();
             let layout = layouts
                 .get(&table)
@@ -150,8 +164,7 @@ impl ProducerRegistry {
             let Some(source) = layout.fields.get(rank.index()) else {
                 return Err(Error::unsupported(name, "unknown rank field"));
             };
-            if rank.row() != subject
-                || owner.row() != subject
+            if owner.row() != subject
                 || !matches!(layout.class, Some(ClassSide::Child { via, .. }) if via == owner.index())
                 || source.derivation().is_some()
                 || source.formula().is_some()
@@ -201,11 +214,13 @@ impl ProducerRegistry {
             decl,
             subject,
             run,
-            keyed,
+            production,
         } = registration;
         let name = decl.name();
         self.admit(program, decl, *subject)?;
-        if !program.parts().producers.contains(decl) || *keyed != decl.emitted().next().is_some() {
+        if !program.parts().producers.contains(decl)
+            || (*production == Production::Scalar) != decl.emitted().next().is_none()
+        {
             return Err(Error::unsupported(
                 name,
                 "use produce_rows for a declared row writer and produce for a scalar producer",
@@ -284,6 +299,9 @@ impl ProducerRegistry {
             let mut reads = ProducerReads::new(reads, &read, (name, entity));
             run(&mut reads, entity)
         });
+        if *production == Production::TerminalRows {
+            derived = derived.terminal_rows();
+        }
         if dynamic_index {
             derived = derived.reads_indexes();
         } else if authored_index {

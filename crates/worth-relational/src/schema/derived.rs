@@ -9,7 +9,7 @@ use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
-use super::{AspectDecl, Catalog, DerivedOutput, DerivedReads, Order, Schema, Unproduced};
+use super::{DerivedOutput, DerivedReads, Order, RelationDecl, Schema, Unproduced};
 use crate::Error;
 
 /// A pure producer: what it reads through [`DerivedReads`] is exactly what
@@ -28,6 +28,7 @@ pub struct DerivedDecl {
     pub(crate) producer: Producer,
     pub(crate) fixed: Option<Fixed>,
     pub(crate) order: Order,
+    pub(crate) terminal: bool,
     pub(crate) emits: Vec<TableId>,
     pub(crate) links: Vec<u32>,
     pub(crate) disclose: bool,
@@ -44,6 +45,10 @@ impl DerivedDecl {
     }
     pub fn discloses_emissions(&self) -> bool {
         self.disclose
+    }
+    /// Terminal writers and ordinary writers can both have unranked order.
+    pub fn is_terminal(&self) -> bool {
+        self.terminal
     }
     pub fn order(&self) -> Order {
         self.order
@@ -90,6 +95,7 @@ impl DerivedDecl {
             producer: Arc::new(producer),
             fixed: None,
             order: Order::Unranked,
+            terminal: false,
             emits: Vec::new(),
             links: Vec::new(),
             disclose: false,
@@ -102,6 +108,14 @@ impl DerivedDecl {
     #[must_use]
     pub fn emits(mut self, table: TableId) -> Self {
         self.emits.push(table);
+        self
+    }
+
+    /// Keep this keyed writer unranked even on a ranked emitted subject.
+    /// It runs after ranked settlement and before terminal reductions.
+    #[must_use]
+    pub fn terminal_rows(mut self) -> Self {
+        self.terminal = true;
         self
     }
 
@@ -149,67 +163,13 @@ impl DerivedDecl {
     }
 }
 
-/// Validate the entire order before a home can declare even its first row.
-pub(super) fn validate_orders<'c>(
-    catalog: &'c Catalog,
-    aspect: &impl Fn(&SchemaAspectId) -> Result<&'c AspectDecl, Error>,
-) -> Result<(), Error> {
-    let mut indexes = std::collections::BTreeMap::new();
-    let authored = |field, table| {
-        catalog
-            .aspects
-            .get(&field)
-            .is_some_and(|a| a.table() == table && a.width() == 1)
-            && !catalog.derived.iter().any(|d| d.output == field)
-    };
-    for decl in &catalog.derived {
-        if let Order::Index(field) = decl.order {
-            let aspect = aspect(&decl.output)?;
-            let table = aspect.table();
-            if catalog.classes.child(table).is_none()
-                || !authored(field, table)
-                || aspect.index_sources() != [field]
-            {
-                return Err(Error::Schema(
-                    "rank requires an authored field on an owned table",
-                ));
-            }
-            if indexes.insert(table, field).is_some() {
-                return Err(Error::Schema("one rank index per subject table"));
-            }
-        }
-    }
-    let mut owners = std::collections::BTreeMap::new();
-    for decl in &catalog.derived {
-        if let Order::Ranked { field, owner, .. } = decl.order {
-            let table = aspect(&decl.output)?.table();
-            if indexes.get(&table) != Some(&field)
-                || !authored(owner, table)
-                || owners
-                    .insert(table, owner)
-                    .is_some_and(|prior| prior != owner)
-            {
-                return Err(Error::Schema(
-                    "ranked outputs require one shared index and owner",
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
 impl Schema {
     pub(super) fn stage(&self, output: SchemaAspectId) -> Option<u16> {
         self.0.stages.get(&output).copied()
     }
-}
 
-impl Schema {
     pub(crate) fn rank_field(&self, table: TableId) -> Option<SchemaAspectId> {
-        self.derived()
-            .iter()
-            .filter_map(DerivedDecl::rank_input)
-            .find(|field| self.aspect(*field).is_ok_and(|a| a.table() == table))
+        self.0.ranks.get(&table).copied()
     }
 
     /// Whether rows use their disclosure owner's cluster, including emitted children.
@@ -222,7 +182,9 @@ impl Schema {
     }
 
     pub(crate) fn staged_indexes(&self) -> bool {
-        self.derived().iter().any(|d| d.indexed > 0)
+        self.derived().iter().any(|d| {
+            d.terminal || d.indexed > 0 || (d.keyed() && matches!(d.order, Order::Ranked { .. }))
+        })
     }
 
     pub fn disclosure_owner_table(&self, table: TableId) -> bool {
@@ -234,7 +196,24 @@ impl Schema {
     }
 
     pub fn emitted_link(&self, kind: u32) -> bool {
-        self.0.emitted_links.contains_key(&kind)
+        self.link_emitter(kind).is_some()
+    }
+
+    pub(super) fn link_emitter(&self, kind: u32) -> Option<SchemaAspectId> {
+        self.0.emitted_links.get(&kind).copied()
+    }
+
+    /// The adjacency owned by one writer invocation. A local endpoint
+    /// takes precedence over the subject, with the source breaking ties.
+    pub(crate) fn link_anchor(
+        &self,
+        relation: &RelationDecl,
+        writer: SchemaAspectId,
+    ) -> Result<(TableId, bool), Error> {
+        let (from, to) = (relation.from(), relation.to());
+        let out = self.emitter(from) == Some(writer)
+            || (self.emitter(to) != Some(writer) && self.aspect(writer)?.table() == from);
+        Ok((if out { from } else { to }, out))
     }
 
     pub fn emitted(&self, table: TableId) -> bool {

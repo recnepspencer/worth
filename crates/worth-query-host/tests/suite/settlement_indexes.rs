@@ -91,8 +91,11 @@ worth_program! {
 }
 
 mod dependencies;
+mod linked_spans;
 mod ownership;
+mod sibling_stages;
 mod subscriptions;
+mod terminal_rows;
 type Calls = Arc<Mutex<Vec<u64>>>;
 fn open(disk: &RamDisk, workers: usize, calls: Calls) -> Home<Timetable> {
     open_with_events(disk, workers, calls, Calls::default())

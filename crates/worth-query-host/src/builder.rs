@@ -17,7 +17,7 @@ use worth_store::{DirectoryMode, Media, StoreSource};
 
 use crate::config::HomeConfig;
 use crate::home::{backup, Core, Home, ScheduleRegistry};
-use crate::produce::{ProducerReads, ProducerRegistry};
+use crate::produce::{ProducerReads, ProducerRegistry, Production};
 use crate::write::Draft;
 use crate::Error;
 use crate::{HomeId, IsolatedHome, RestoreReport, VerifiedBase, VerifiedPrefix};
@@ -159,7 +159,35 @@ impl<P: WorthProgram> HomeBuilder<P> {
         E: WorthEntity,
         P: Declares<W> + Declares<E>,
     {
-        self.producers.register_rows::<W, E>(true, produce);
+        self.producers
+            .register_rows::<W, E>(Production::Rows, produce);
+        self
+    }
+
+    /// Register an unstaged keyed writer after all ranked stages, even when
+    /// its subjects are emitted by a ranked writer. Unlike [`Self::produce_rows`],
+    /// it sees the entire settled rank range within its disclosure partition.
+    /// It may read authored and ranked inputs only. Unstaged scalar reductions
+    /// may then read its complete rows, links and scalar output.
+    #[must_use]
+    pub fn produce_terminal_rows<W, E>(
+        mut self,
+        produce: impl Fn(
+                &mut ProducerReads<'_, '_, '_>,
+                EntityRef<E>,
+                &mut crate::RowSet<W>,
+            ) -> Result<W::Output, Unproduced>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self
+    where
+        W: WorthProducer,
+        E: WorthEntity,
+        P: Declares<W> + Declares<E>,
+    {
+        self.producers
+            .register_rows::<W, E>(Production::TerminalRows, produce);
         self
     }
 
