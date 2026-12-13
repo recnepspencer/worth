@@ -5,7 +5,7 @@
 //! own answer was empty and a racing commit put an entity in the box.
 
 use super::FieldReader;
-use crate::indexes::{Extent, IndexSet, Watch};
+use crate::indexes::{IndexSet, Watch};
 use crate::rows::{Draft, RowSpace};
 use crate::schema::Schema;
 use crate::{ConflictReason, Error};
@@ -54,14 +54,10 @@ pub(super) fn selection(
         .collect()
 }
 
-/// A local rank change can expose a concurrent key move even when both
-/// unedited heads agree on the first row or both see an empty gap.
-pub(super) fn first_watches(probes: &[IndexProbe]) -> impl Iterator<Item = &Watch> {
-    probes.iter().filter_map(|probe| {
-        let IndexProbe::Producer { watch, .. } = probe else {
-            return None;
-        };
-        matches!(watch.extent, Extent::First(..)).then_some(watch)
+pub(super) fn producer_watches(probes: &[IndexProbe]) -> impl Iterator<Item = &Watch> {
+    probes.iter().filter_map(|probe| match probe {
+        IndexProbe::Producer { watch, .. } => Some(watch),
+        IndexProbe::Gap { .. } | IndexProbe::Selection { .. } | IndexProbe::Group { .. } => None,
     })
 }
 

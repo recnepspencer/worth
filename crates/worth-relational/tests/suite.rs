@@ -16,8 +16,8 @@ mod suite {
     mod refusal_specs;
 
     mod co_disclosure_schemas;
-    mod first_neighbor;
     mod followed_schema;
     mod hop_predicate_policies;
     mod multikey_numbers;
+    mod producer_fences;
 }

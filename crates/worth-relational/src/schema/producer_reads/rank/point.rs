@@ -1,7 +1,7 @@
 //! Point dependencies have a schema-known writer, but their rank is
 //! readable only after the row passes disclosure.
 
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use super::{authored_rank, DerivedReads, Position, Unproduced};
 use crate::rows::{aspect_key, DirectoryRow};
@@ -14,6 +14,21 @@ impl DerivedReads<'_, '_> {
         self.schema.stage(writer).ok_or_else(|| self.out_of_order())
     }
 
+    /// What ordering a read of `table` needs from the schema: its writer's
+    /// stage, and for a ranked reader the field its rows are ranked by.
+    fn admit_order(&mut self, table: TableId) -> Result<Option<u16>, Unproduced> {
+        match (self.position, self.schema.emitter(table)) {
+            (Some(_), Some(writer)) => return self.point_stage(writer).map(Some),
+            (Some(Position::Ranked { .. }), None) => {
+                if let Some(field) = self.schema.rank_field(table) {
+                    self.admit_fields(field)?;
+                }
+            }
+            (Some(Position::Terminal), None) | (None, _) => {}
+        }
+        Ok(None)
+    }
+
     /// A missing row and a withheld one must give the same answer,
     /// including any refusal determined by the schema alone.
     pub(in super::super) fn read_placement(
@@ -21,12 +36,9 @@ impl DerivedReads<'_, '_> {
         entity: EntityId,
         output: Option<SchemaAspectId>,
     ) -> Result<Option<DirectoryRow>, Unproduced> {
-        let mut stage = None;
-        if self.position.is_some() {
-            let emitter = self.schema.emitter(entity.table());
-            for writer in emitter.into_iter().chain(output) {
-                stage = Some(self.point_stage(writer)?);
-            }
+        let mut stage = self.admit_order(entity.table())?;
+        if let (Some(_), Some(writer)) = (self.position, output) {
+            stage = Some(self.point_stage(writer)?);
         }
         if !self.disclosed_with_subject(entity)? {
             return Ok(None);
@@ -52,7 +64,6 @@ impl DerivedReads<'_, '_> {
             self.inherited_rank(id)?
                 .ok_or_else(|| self.out_of_order())?
         } else if let Some(field) = self.schema.rank_field(id.table()) {
-            self.admit_fields(field)?;
             if id == self.subject {
                 current
             } else {
@@ -83,9 +94,7 @@ impl DerivedReads<'_, '_> {
         };
         if anchor.is_none() {
             for table in [link.from(), link.to()] {
-                if let Some(writer) = self.schema.emitter(table) {
-                    self.point_stage(writer)?;
-                }
+                self.admit_order(table)?;
             }
         }
         let Some(writer) = self.schema.link_emitter(kind) else {
@@ -100,10 +109,11 @@ impl DerivedReads<'_, '_> {
             (WalkDirection::Out, true) | (WalkDirection::In, false)
         ) {
             let stage = self.point_stage(writer)?;
-            let Some(id) = anchor else { return Ok(()) };
-            if id.table() == table
-                && let Some(place) = self.placement(id)?
-            {
+            // The schema gives no such link to an endpoint of another table.
+            let Some(id) = anchor.filter(|id| id.table() == table) else {
+                return Ok(());
+            };
+            if let Some(place) = self.placement(id)? {
                 return self.check_rank(id, place, Some(stage));
             }
         }

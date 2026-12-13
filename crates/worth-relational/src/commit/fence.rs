@@ -252,7 +252,8 @@ fn restamped(
 
 /// Refuses a commit rebased onto a moved head when the head's derived
 /// graph would leave a target to settle that the commit did not settle
-/// itself, or when no state of the head was kept to tell.
+/// itself, or when no state of the head was kept to tell. A producer's
+/// index read holds only if it answers the same over both applied states.
 fn derived_holds(
     now: &DbRoot,
     prepared: &Prepared,
@@ -266,8 +267,8 @@ fn derived_holds(
         return Ok(());
     }
     let changes = changes_of(rows, &record.writes)?;
-    let mut first_watches = super::probes::first_watches(probes).peekable();
-    if first_watches.peek().is_none()
+    let mut watches = super::probes::producer_watches(probes).peekable();
+    if watches.peek().is_none()
         && now
             .derived
             .stays_cold(schema, record.branch, current.head, &changes)?
@@ -277,11 +278,18 @@ fn derived_holds(
     let clock = now.next_clock(current, record.merge_source())?;
     let mut after = rows.clone();
     after.apply_phased(&changes, clock)?;
-    if first_watches.peek().is_some() {
+    if watches.peek().is_some() {
+        // A local rank change can expose a move hidden on both opening heads.
+        let sealed = prepared
+            .snapshot
+            .as_ref()
+            .ok_or(Error::Corrupt("missing sealed snapshot"))?;
         let indexes =
             super::feed::feed_indexes(schema, head.indexes.clone(), (rows, &after), &changes)?;
-        for watch in first_watches {
-            if watch.first_changed(&watch.observe(schema, &indexes, &after)?) {
+        for watch in watches {
+            if watch.observe(schema, &sealed.indexes, &sealed.rows)?
+                != watch.observe(schema, &indexes, &after)?
+            {
                 return Err(Error::Conflict(ConflictReason::ReadSetChanged));
             }
         }

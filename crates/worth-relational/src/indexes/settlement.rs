@@ -185,14 +185,6 @@ impl Watch {
         Ok(Observation::All(found))
     }
 
-    pub(crate) fn first_changed(&self, observed: &Observation) -> bool {
-        let Extent::First(_, _, hit) = &self.extent else {
-            return false;
-        };
-        let first = observed.entries().first().map(|(_, id, key)| (key, id));
-        first != hit.as_ref().map(|(key, id)| (key, id))
-    }
-
     pub(crate) fn fence(
         &self,
         schema: &Schema,
