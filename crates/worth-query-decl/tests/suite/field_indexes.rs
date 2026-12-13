@@ -336,3 +336,33 @@ fn postings_refuse_extractor_output_outside_the_declared_key_type() {
         Err(Error::InvalidDeclaration { .. })
     ));
 }
+
+#[derive(WorthSchema)]
+#[worth(entity = "bounds.first")]
+pub struct First {
+    pub n: i64,
+}
+#[derive(WorthSchema)]
+#[worth(entity = "bounds.last")]
+pub struct Last {
+    pub n: i64,
+}
+#[derive(WorthSchema)]
+#[worth(entity = "bounds.span")]
+pub struct Span {
+    #[worth(index(interval = end))]
+    pub start: worth_query_decl::EntityRef<First>,
+    pub end: worth_query_decl::EntityRef<Last>,
+}
+
+worth_program! {
+    pub struct Bounds;
+    name: "bounds", entities: [First,Last,Span],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn interval_endpoints_must_reference_the_same_table() {
+    let error = Bounds::declaration().expect_err("different target tables");
+    assert!(error.to_string().contains("same type"), "{error}");
+}

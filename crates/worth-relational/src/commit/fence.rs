@@ -8,7 +8,7 @@
 //! prepared commit and never consumes it.
 
 use worth_id::{CommitId, Derivation, Domain, Stamp};
-use worth_value::encode_column;
+use worth_value::{encode_column, Timestamp};
 
 use super::apply::changes_of;
 use super::probes::probes_hold;
@@ -96,7 +96,11 @@ fn overlaps(
 }
 
 /// Whether the branch reads of a home-only delta still hold on `now`.
-fn branch_reads_hold(now: &DbRoot, prepared: &Prepared) -> Result<(), Error> {
+fn branch_reads_hold(
+    now: &DbRoot,
+    prepared: &Prepared,
+    at: Option<Timestamp>,
+) -> Result<(), Error> {
     let seen = &prepared.seen;
     let current = now
         .branches
@@ -116,6 +120,7 @@ fn branch_reads_hold(now: &DbRoot, prepared: &Prepared) -> Result<(), Error> {
         &head.snapshot.indexes,
         &head.snapshot.rows,
         &now.home_rows,
+        at,
     )
 }
 
@@ -125,6 +130,7 @@ pub(crate) fn admit_prepared(
     now: &DbRoot,
     prepared: &Prepared,
     observed: bool,
+    at: Option<Timestamp>,
 ) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error> {
     if prepared.delta.is_none() && !observed {
         return Ok(None);
@@ -147,7 +153,7 @@ pub(crate) fn admit_prepared(
     // when the action produced no writes.
     let Some(delta @ RootDelta::Commit(record, _)) = &prepared.delta else {
         if observed || !prepared.reads.is_empty() || !prepared.probes.0.is_empty() {
-            branch_reads_hold(now, prepared)?;
+            branch_reads_hold(now, prepared, at)?;
         }
         return Ok(prepared.delta.clone().map(|delta| (delta, None)));
     };
@@ -157,18 +163,9 @@ pub(crate) fn admit_prepared(
         .get(&prepared.branch)
         .ok_or(Error::Conflict(ConflictReason::BranchGone))?;
     if current.movement_generation == prepared.seen.movement_generation {
-        // A home grant can reveal a previously hidden neighbor even
-        // without a branch advance. Re-disclose under the receiving root.
-        if prepared.probes.0.iter().any(|p| {
-            matches!(
-                p,
-                super::probes::IndexProbe::Gap {
-                    audience: Some(_),
-                    ..
-                }
-            )
-        }) {
-            branch_reads_hold(now, prepared)?;
+        // A grant can reveal a previously hidden hit without a branch advance.
+        if at.is_some() {
+            branch_reads_hold(now, prepared, at)?;
         }
         return Ok(Some((delta, prepared.snapshot.clone())));
     }
@@ -200,6 +197,7 @@ pub(crate) fn admit_prepared(
                 &head.snapshot.indexes,
                 &head.snapshot.rows,
                 &now.home_rows,
+                at,
             )?;
             derived_holds(
                 now,

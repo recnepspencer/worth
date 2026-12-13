@@ -37,16 +37,16 @@ impl FieldReader<'_> {
                 "ordered probes require authored index sources",
             ));
         }
+        self.rows.note_disclosure();
+        let audience = Some(self.audience);
+        let mut visible = super::probes::visibility(
+            self.schema,
+            audience,
+            self.rows.base(),
+            self.home.base(),
+            aspect,
+        );
         if matches!(query, IndexQuery::Neighbor { .. }) {
-            self.rows.note_disclosure();
-            let audience = Some(self.audience);
-            let mut visible = super::probes::visibility(
-                self.schema,
-                audience,
-                self.rows.base(),
-                self.home.base(),
-                aspect,
-            );
             let (found, range) =
                 prefix
                     .current
@@ -61,14 +61,21 @@ impl FieldReader<'_> {
             )?);
             return Ok(found);
         }
-        let seen = query.answer(self.schema, prefix.base, aspect, owner)?;
+        let seen = super::probes::selection(
+            query.answer(self.schema, prefix.base, aspect, owner)?,
+            &mut visible,
+        )?;
         prefix.probes.push(IndexProbe::Selection {
+            audience,
             owner,
             aspect,
             query: query.clone(),
             seen,
         });
-        let found = query.answer(self.schema, prefix.current, aspect, owner)?;
+        let found = super::probes::selection(
+            query.answer(self.schema, prefix.current, aspect, owner)?,
+            visible,
+        )?;
         let IndexQuery::Overlap(_, area) = query else {
             return Ok(found);
         };
@@ -188,7 +195,10 @@ impl IndexSet {
                 if prior != &now || owners[0] != owners[1] {
                     for (owner, image) in owners.into_iter().zip([prior, &now]) {
                         if let Some(area) = box_of(decl, image.as_deref())? {
-                            exact.push((owner, IndexImpact::Bounds(key.aspect(), area)));
+                            exact.push((
+                                owner,
+                                IndexImpact::Bounds(key.aspect(), key.entity(), area),
+                            ));
                         }
                     }
                 }

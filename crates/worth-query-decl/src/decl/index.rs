@@ -167,7 +167,7 @@ impl IndexDecl {
                 let (start, end) = (field(start)?, field(end)?);
                 self.orderable(start)?;
                 self.orderable(end)?;
-                if start.shape().kind() != end.shape().kind() {
+                if start.shape() != end.shape() {
                     return Err(Error::invalid(
                         self.name,
                         "interval start and end fields must have the same type",

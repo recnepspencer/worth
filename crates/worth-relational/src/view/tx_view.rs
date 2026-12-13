@@ -211,6 +211,7 @@ impl Tx {
         // Waiting for another writer can cross a boundary even if the
         // action made no volatile observation and sealed immediately.
         self.retain_boundary(boundary);
+        self.refresh_probe_authority(now);
         self.actor = self.actor.map(|actor| actor.as_of(now));
         self.observer = self.observer.map(|observer| observer.as_of(now));
         Ok(())
@@ -246,8 +247,8 @@ impl FieldReader<'_> {
         self.opening_aspects(entity, aspects)
     }
 
-    // Candidate selection uses isolated evidence. Visible hits are read
-    // through disclosed_aspects again and the gap is re-disclosed at publication.
+    // Candidate selection uses isolated evidence. Publication re-discloses
+    // the predicate. Only visible hits reach the caller's tracked row reads.
     pub(crate) fn opening_aspects(
         &mut self,
         entity: EntityId,

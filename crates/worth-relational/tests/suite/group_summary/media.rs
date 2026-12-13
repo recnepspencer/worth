@@ -166,19 +166,14 @@ fn backup_recomputes_child_sums_even_when_the_parent_total_and_counts_match() {
 
 #[test]
 fn an_incompatible_index_page_format_reports_the_fingerprint_mismatch() {
-    let (disk, owner, _) = damaged("format");
-    let result =
-        Home::open(RamMedia::new(&disk), schema(), config(&clock())).and_then(|(home, _)| {
-            let pin = home.view(MAIN, principal(1), None)?;
-            pin.group_total(&pin, 0, owner, 7)
-        });
-    assert!(
-        matches!(
-            result,
-            Err(Error::Value(worth_value::Error::FingerprintMismatch { .. }))
-        ),
-        "{result:?}"
-    );
+    let (disk, _, _) = damaged("format");
+    let before = image(&disk, "");
+    let result = Home::open(RamMedia::new(&disk), schema(), config(&clock()));
+    assert!(matches!(
+        result,
+        Err(Error::Value(worth_value::Error::FingerprintMismatch { .. }))
+    ));
+    assert!(before == image(&disk, ""));
 }
 
 #[test]

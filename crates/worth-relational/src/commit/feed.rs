@@ -37,7 +37,8 @@ pub(crate) fn feed_indexes(
     };
     let mut moved = crate::rows::scope_updates(rows.0, changes, text)?;
     // Reparenting changes a partition even if the index key itself is unchanged.
-    let mut changed_keys = None;
+    let mut keys: std::collections::BTreeSet<_> =
+        changes.iter().chain(&moved).map(|c| c.key).collect();
     for change in changes
         .iter()
         .filter(|c| c.key.bundled() && c.before.is_some() && c.after.is_some())
@@ -53,13 +54,7 @@ pub(crate) fn feed_indexes(
                 change.key.entity(),
                 aspect,
             );
-            let keys = changed_keys.get_or_insert_with(|| {
-                changes
-                    .iter()
-                    .map(|c| c.key)
-                    .collect::<std::collections::BTreeSet<_>>()
-            });
-            if !keys.contains(&key)
+            if keys.insert(key)
                 && let Some(before) = rows.0.get(&key)?
             {
                 moved.push(RowChange {

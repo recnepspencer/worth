@@ -5,6 +5,7 @@ use worth_ptree::Aabb;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum IndexProbe {
     Selection {
+        audience: Option<worth_authz::Audience>,
         owner: Option<EntityId>,
         aspect: SchemaAspectId,
         query: IndexQuery,
@@ -66,10 +67,10 @@ use worth_value::Value;
 /// acceptance, never by rerunning an extractor for each later reader.
 pub(crate) enum IndexImpact {
     Ordered(SchemaAspectId, EntityId, Vec<u8>),
-    Keys(SchemaAspectId, BTreeSet<Vec<u8>>),
-    Interval(SchemaAspectId, Vec<u8>, Vec<u8>),
-    Spatial(SchemaAspectId, Aabb),
-    Bounds(SchemaAspectId, ([f64; 3], [f64; 3])),
+    Keys(SchemaAspectId, EntityId, BTreeSet<Vec<u8>>),
+    Interval(SchemaAspectId, EntityId, Vec<u8>, Vec<u8>),
+    Spatial(SchemaAspectId, EntityId, Aabb),
+    Bounds(SchemaAspectId, EntityId, ([f64; 3], [f64; 3])),
 }
 
 impl IndexSet {
@@ -81,6 +82,7 @@ impl IndexSet {
         let mut impacts = Vec::new();
         for change in changes {
             let aspect = change.key.aspect();
+            let entity = change.key.entity();
             for decl in schema
                 .indexes()
                 .iter()
@@ -91,21 +93,23 @@ impl IndexSet {
                     match *decl {
                         IndexDecl::Multikey { .. } => {
                             let keys = Self::row_keys(schema, decl, fields, &self.pages)?;
-                            impacts.push((owner, IndexImpact::Keys(aspect, super::keys_of(&keys))));
+                            impacts.push((
+                                owner,
+                                IndexImpact::Keys(aspect, entity, super::keys_of(&keys)),
+                            ));
                         }
                         IndexDecl::Interval { low, high, .. } => {
                             if let Some((a, b)) = super::interval_of(fields, low, high) {
-                                impacts.push((owner, IndexImpact::Interval(aspect, a, b)));
+                                impacts.push((owner, IndexImpact::Interval(aspect, entity, a, b)));
                             }
                         }
-                        IndexDecl::Spatial { .. } => impacts
-                            .push((owner, IndexImpact::Spatial(aspect, super::aabb_of(fields)?))),
+                        IndexDecl::Spatial { .. } => impacts.push((
+                            owner,
+                            IndexImpact::Spatial(aspect, entity, super::aabb_of(fields)?),
+                        )),
                         IndexDecl::Ordered { field, .. } => {
                             if let Some(key) = fields.get(field).and_then(Value::ordered_key) {
-                                impacts.push((
-                                    owner,
-                                    IndexImpact::Ordered(aspect, change.key.entity(), key),
-                                ));
+                                impacts.push((owner, IndexImpact::Ordered(aspect, entity, key)));
                             }
                         }
                         IndexDecl::Text { .. }
@@ -144,7 +148,7 @@ impl IndexProbe {
             return false;
         }
         match impact {
-            IndexImpact::Keys(id, keys) if id == aspect => {
+            IndexImpact::Keys(id, _, keys) if id == aspect => {
                 let probe = match query {
                     IndexQuery::Exact(k) => KeyProbe::Exact(k),
                     IndexQuery::Any(k) => KeyProbe::Any(k),
@@ -157,14 +161,14 @@ impl IndexProbe {
                 };
                 Wanted::of(probe).matches(keys)
             }
-            IndexImpact::Interval(id, lo, hi) => {
+            IndexImpact::Interval(id, _, lo, hi) => {
                 id == aspect
                     && matches!(query,IndexQuery::Stab(p) if Value::ordered_key(p).is_some_and(|v|lo<=&v && &v<=hi))
             }
-            IndexImpact::Spatial(id, area) => {
+            IndexImpact::Spatial(id, _, area) => {
                 id == aspect && matches!(query,IndexQuery::Spatial(p) if p.intersects(area))
             }
-            IndexImpact::Bounds(id, area) => {
+            IndexImpact::Bounds(id, _, area) => {
                 id == aspect && matches!(query,IndexQuery::Overlap(_,p) if meets(p,area))
             }
             IndexImpact::Ordered(..) | IndexImpact::Keys(..) => false,

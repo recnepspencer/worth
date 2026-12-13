@@ -159,7 +159,27 @@ fn a_withheld_ordered_field_neither_wins_nor_wakes_a_speculative_reader() {
 
 #[test]
 fn a_grant_revealing_the_successor_invalidates_an_empty_gap_without_a_branch_write() {
-    let home = ledger(&RamDisk::new());
+    reveal(false, false);
+}
+
+#[test]
+fn a_new_grant_active_at_seal_reveals_the_successor() {
+    reveal(false, true);
+}
+
+#[test]
+fn a_grant_revealing_a_posting_invalidates_an_empty_selection_without_a_branch_write() {
+    reveal(true, false);
+    reveal(true, true);
+}
+
+fn reveal(posting: bool, timed: bool) {
+    use worth_query_host::{Grant, ManualClock, Rights, Timestamp};
+    let time = std::sync::Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
+    let config = HomeConfig::new(HOME, time.clone(), CursorKey::new([7; 32]));
+    let home = Home::<Ledger>::open(RamMedia::new(&RamDisk::new()), config)
+        .unwrap()
+        .0;
     let author = principal(&home, "author", EDITOR);
     let scope = EDITED_ELSEWHERE[0];
     grant(
@@ -187,19 +207,31 @@ fn a_grant_revealing_the_successor_invalidates_an_empty_gap_without_a_branch_wri
         .act::<Change, _>(Run::Fresh, reader, None, |d| {
             d.edit_ordered(
                 &[()],
-                |v, _| Ok::<_, Error>(v.probe::<Position>(&IndexProbe::succ(key(0, 0)))?.len()),
+                |v, _| {
+                    Ok::<_, Error>(if posting {
+                        v.probe::<ByTag>(&IndexProbe::Exact(Value::Int(1)))?.len()
+                    } else {
+                        v.probe::<Position>(&IndexProbe::succ(key(0, 0)))?.len()
+                    })
+                },
                 |_, n| {
                     seen.push(n);
                     Ok(())
                 },
             )?;
             if seen.len() == 1 {
-                grant(
-                    &home,
-                    ("reveal", reader),
-                    &[Ability::Read],
+                let governance = home.governance();
+                let mut reveal = Grant::allow(
+                    governance.grant_id(b"reveal"),
+                    reader,
+                    Rights::of(&[Ability::Read]),
                     GrantTarget::Scope(scope),
                 );
+                if timed {
+                    reveal = reveal.starting_at(Timestamp::from_unix_micros(105));
+                    time.advance(std::time::Duration::from_micros(10)).unwrap();
+                }
+                governance.grant(&reveal).unwrap();
             }
             d.set(book, Book::LABEL, 2)
         })

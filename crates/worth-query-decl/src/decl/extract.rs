@@ -4,7 +4,9 @@
 
 use std::fmt;
 
-use worth_value::Value;
+use worth_authz::FieldPolicy;
+use worth_id::{Derivation, Domain};
+use worth_value::{MergeLaw, Value};
 
 use crate::{Error, FieldShape, ValueKind};
 
@@ -44,6 +46,15 @@ impl ExtractorDecl {
         self.version
     }
 
+    /// Stable declaration identity for checkpoint and log admission.
+    pub fn binding(self) -> [u8; 32] {
+        let hash = Derivation::new(Domain::Declarations)
+            .framed(b"extractor")
+            .framed(self.name.as_bytes())
+            .fixed(&self.version.to_le_bytes());
+        key_binding(hash, self.key)
+    }
+
     /// The keys or terms of one field's content: the UTF-8 bytes of text,
     /// inline bytes as stored, or the bytes a blob field refers to.
     pub fn extract(&self, content: &[u8]) -> Result<Vec<Value>, Error> {
@@ -56,6 +67,54 @@ impl ExtractorDecl {
         }
         Ok(keys)
     }
+}
+
+impl crate::ElementKeys {
+    /// Collection decoding and the ordered type of each extracted key.
+    pub fn binding(self) -> [u8; 32] {
+        let hash = Derivation::new(Domain::Declarations)
+            .framed(b"each")
+            .u64(self.identity().wire_tag());
+        key_binding(hash, self.shape())
+    }
+}
+
+// Keep every axis of FieldShape equality in the binding. Optional strings
+// use a presence tag to distinguish an absent value from an empty one.
+fn key_binding(hash: Derivation, key: FieldShape) -> [u8; 32] {
+    let merge = match key.merge() {
+        MergeLaw::ThreeWay => 0,
+        MergeLaw::DeltaSum => 1,
+        MergeLaw::Manual => 2,
+        MergeLaw::LastWriterWins => 3,
+        MergeLaw::AdditiveSet => 4,
+        MergeLaw::PreferRicher => 5,
+    };
+    let mut hash = hash.fixed(&[
+        key.kind().wire_tag(),
+        merge,
+        u8::from(key.is_optional()),
+        u8::from(key.is_key()),
+        u8::from(key.is_text()),
+        u8::from(key.is_multikey()),
+        key.spatial_dimensions().unwrap_or(0),
+    ]);
+    hash = match key.policy() {
+        FieldPolicy::Open => hash.fixed(&[0]),
+        FieldPolicy::Sensitive => hash.fixed(&[1]),
+        FieldPolicy::Secret => hash.fixed(&[2]),
+        FieldPolicy::Capability(id) => hash.fixed(&[3]).fixed(&id.get().to_le_bytes()),
+    };
+    for text in [key.target(), key.manual_condition()] {
+        hash = match text {
+            Some(text) => hash.fixed(&[1]).framed(text.as_bytes()),
+            None => hash.fixed(&[0]),
+        };
+    }
+    if let Some(id) = key.resolution_ability() {
+        hash = hash.fixed(&id.get().to_le_bytes());
+    }
+    hash.finish()
 }
 
 impl PartialEq for ExtractorDecl {

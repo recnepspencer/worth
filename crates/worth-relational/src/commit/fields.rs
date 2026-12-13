@@ -72,8 +72,12 @@ impl FieldReads {
 
 impl FieldSnapshot {
     fn observable(&self, impact: &IndexImpact) -> bool {
-        let IndexImpact::Ordered(aspect, id, _) = *impact else {
-            return true;
+        let (aspect, id) = match *impact {
+            IndexImpact::Ordered(aspect, id, _)
+            | IndexImpact::Keys(aspect, id, _)
+            | IndexImpact::Interval(aspect, id, ..)
+            | IndexImpact::Spatial(aspect, id, _)
+            | IndexImpact::Bounds(aspect, id, _) => (aspect, id),
         };
         // A failed disclosure must not certify speculative reuse.
         let mut visible = super::probes::visibility(
@@ -202,6 +206,7 @@ impl Tx {
     }
 
     fn field_checkpoint(&mut self) -> Result<(Rollback<'_>, FieldSnapshot), Error> {
+        self.follow_written_edges()?;
         let mut current = self.indexes.clone();
         let original = self
             .rows
@@ -242,10 +247,7 @@ impl Tx {
     where
         E: From<Error> + From<worth_exec::Error> + Send,
     {
-        self.follow_written_edges()?;
         let (mut rollback, base) = self.field_checkpoint()?;
-        // Workers have no handle to this borrow. A domain refusal is data
-        // until its dependencies have been validated against prior stages.
         let serial = RefCell::new((rollback.tx.field_writes(), &mut stage, 0usize));
         work.speculate_ordered_waves(
             &base,
@@ -255,16 +257,12 @@ impl Tx {
             |prior, reads| reads.conflicts(prior, &base),
             |state, proposal, reads| {
                 let (writer, apply, index) = &mut *serial.borrow_mut();
-                // Release the last reference to the prior prefix before
-                // staging. Only the first change copies the opening overlay.
-                state.rows = base.rows.fork();
-                state.home = base.home.fork();
-                writer.apply(state, reads, |tx| {
-                    let value =
-                        proposal.ok_or(worth_exec::Error::WorkerPanicked { index: *index })??;
-                    *index += 1;
-                    apply(tx, value)
-                })
+                writer.begin_stage(state, &base, reads);
+                let value =
+                    proposal.ok_or(worth_exec::Error::WorkerPanicked { index: *index })??;
+                *index += 1;
+                apply(writer.tx.field_writes(), value)?;
+                writer.finish_stage(state).map_err(E::from)
             },
         )?;
         rollback.saved = None;
@@ -273,19 +271,19 @@ impl Tx {
 }
 
 impl FieldWrites<'_> {
-    /// Called only in serial order, after validation.
-    fn apply<E: From<Error>>(
-        &mut self,
-        state: &mut FieldSnapshot,
-        reads: FieldReads,
-        stage: impl FnOnce(FieldWrites<'_>) -> Result<(), E>,
-    ) -> Result<FieldChanges, E> {
+    fn begin_stage(&mut self, state: &mut FieldSnapshot, base: &FieldSnapshot, reads: FieldReads) {
+        // Release the last reference to the prior prefix before staging.
+        // Only the first change copies the opening overlay.
+        state.rows = base.rows.fork();
+        state.home = base.home.fork();
         self.tx.probes.get_mut().extend(reads.probes);
         self.tx.rows.adopt(reads.rows);
         self.tx.rows.adopt(reads.basis);
         self.tx.home.adopt(reads.home);
         self.tx.rows.begin_stage();
-        stage(self.tx.field_writes())?;
+    }
+
+    fn finish_stage(&mut self, state: &mut FieldSnapshot) -> Result<FieldChanges, Error> {
         self.tx.follow_written_edges()?;
         let originals = self.tx.rows.end_stage();
         let indexes = state

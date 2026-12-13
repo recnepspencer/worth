@@ -98,17 +98,29 @@ type Extract = dyn Fn(&ExtractInput<'_>) -> Result<Vec<Value>, Error> + Send + S
 /// the same fields and blob bytes, so an index fed incrementally equals
 /// one built afresh.
 #[derive(Clone)]
-pub struct Extractor(Arc<Extract>);
+pub struct Extractor {
+    extract: Arc<Extract>,
+    pub(crate) binding: Option<[u8; 32]>,
+}
 
 impl Extractor {
     pub fn new(
         extract: impl Fn(&ExtractInput<'_>) -> Result<Vec<Value>, Error> + Send + Sync + 'static,
     ) -> Self {
-        Self(Arc::new(extract))
+        Self {
+            extract: Arc::new(extract),
+            binding: None,
+        }
+    }
+
+    /// Bind the front door's declared extractor and output type to stored keys.
+    pub fn with_binding(mut self, binding: [u8; 32]) -> Self {
+        self.binding = Some(binding);
+        self
     }
 
     pub(crate) fn extract(&self, input: &ExtractInput<'_>) -> Result<Vec<Value>, Error> {
-        (self.0)(input)
+        (self.extract)(input)
     }
 }
 

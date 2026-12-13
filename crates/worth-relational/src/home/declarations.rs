@@ -26,8 +26,14 @@ impl Declarations {
         for (position, index) in schema.indexes().iter().enumerate() {
             let aspect = index.aspect();
             let source = schema.aspect(aspect)?;
-            let extracted = schema.extractor(aspect).is_some();
             hash = schema.index_binding(hash, aspect)?;
+            let extracted = |hash: Derivation| match schema.extractor(aspect) {
+                None => hash.fixed(&[0]),
+                Some(extractor) => match extractor.binding {
+                    None => hash.fixed(&[1]),
+                    Some(binding) => hash.fixed(&[2]).fixed(&binding),
+                },
+            };
             hash = match *index {
                 IndexDecl::GroupSum { unit, .. } => {
                     schema.group_binding(hash, position, aspect, unit)?
@@ -41,7 +47,8 @@ impl Declarations {
                 },
                 IndexDecl::Text { field, .. } => {
                     let sensitive = text_policy(schema, aspect, field)? == FieldPolicy::Sensitive;
-                    hash.fixed(&[2, u8::from(extracted), u8::from(sensitive)])
+                    extracted(hash.fixed(&[2]))
+                        .fixed(&[u8::from(sensitive)])
                         .u64(usize_to_u64(field))
                 }
                 IndexDecl::Arena { .. } => hash.fixed(&[3]).u64(usize_to_u64(source.width())),
@@ -49,9 +56,9 @@ impl Declarations {
                     .fixed(&[4])
                     .u64(usize_to_u64(low))
                     .u64(usize_to_u64(high)),
-                IndexDecl::Multikey { .. } => hash
-                    .fixed(&[5, u8::from(extracted)])
-                    .u64(usize_to_u64(source.width())),
+                IndexDecl::Multikey { .. } => {
+                    extracted(hash.fixed(&[5])).u64(usize_to_u64(source.width()))
+                }
             };
         }
         let outputs = schema.derived();

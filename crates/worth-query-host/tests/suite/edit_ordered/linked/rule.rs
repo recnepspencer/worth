@@ -27,6 +27,11 @@ impl WorthGate for KeepCoverage {
                     let _ = rows.probe::<ByEnd>(&IndexProbe::pred([Value::UInt(40)]));
                     continue;
                 }
+                36 => {
+                    let _ = rows
+                        .probe::<super::neighbors::Position>(&IndexProbe::pred([Value::Int(40)]));
+                    continue;
+                }
                 35 => {
                     let hits = rows.probe::<ByEnd>(&IndexProbe::succ([Value::Int(34)]))?;
                     if hits.len() != 1 || hits[0].0 != row.id() {
@@ -129,7 +134,7 @@ fn a_mistyped_gate_probe_cannot_authorize_a_write() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    for end in 31..=34 {
+    for end in [31, 32, 33, 34, 36] {
         let refused = editor
             .act::<Change, _>(Run::Fresh, who, None, |d| d.set(id, Entry::END, end))
             .and_then(Acted::executed);

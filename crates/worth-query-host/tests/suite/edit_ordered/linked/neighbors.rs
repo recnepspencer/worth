@@ -14,7 +14,7 @@ worth_program! {
     name: "ledger",
     entities: [Book,Entry],
     relations: [Link],
-    indexes: [Position,ByNote],
+    indexes: [Position,ByNote,ByTag],
     actions: [Change],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

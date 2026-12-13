@@ -16,9 +16,7 @@ where
     S: Summary<K, V>,
     N: NodeStore<K, V, S>,
 {
-    /// The summary of the entries whose keys lie in `range`, in O(log N):
-    /// every subtree wholly inside the range answers with its cached summary,
-    /// so only the two boundary paths are loaded.
+    /// Summarize `range` in O(log N), loading only the two boundary paths.
     pub fn range_summary<R: RangeBounds<K>>(&self, range: R) -> Result<S, N::Error> {
         match &self.root {
             Some(root) if !inverted(&range) => summarize(&range, &root.link(), false, &self.store),
@@ -62,6 +60,9 @@ where
         reverse: bool,
         mut each: impl FnMut(&K, &V) -> bool,
     ) -> Result<(), N::Error> {
+        if inverted(&range) {
+            return Ok(());
+        }
         if let Some(root) = &self.root {
             Visit {
                 range: &range,

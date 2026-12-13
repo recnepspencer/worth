@@ -58,14 +58,6 @@ impl<P, A> EditView<'_, P, A> {
             .probe(aspect, predicate.query.clone(), owner)?;
         let mut hits = Vec::new();
         for id in ids {
-            if !self
-                .fields
-                .tx
-                .disclosed_aspects(id, &[aspect])?
-                .is_some_and(|a| a == [true])
-            {
-                continue;
-            }
             if let Some(row) = self.disclosed(id)?
                 && row.matches(&predicate)
             {

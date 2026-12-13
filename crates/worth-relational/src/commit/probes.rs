@@ -11,8 +11,48 @@ use crate::schema::Schema;
 use crate::{ConflictReason, Error};
 use worth_authz::Audience;
 use worth_id::{EntityId, SchemaAspectId};
+use worth_value::Timestamp;
 
 pub(super) use crate::indexes::{IndexProbe, IndexQuery};
+
+impl super::Tx {
+    pub(crate) fn refresh_probe_authority(&mut self, now: Timestamp) {
+        for probe in self.probes.get_mut() {
+            if let IndexProbe::Gap {
+                audience: Some(actor),
+                ..
+            }
+            | IndexProbe::Selection {
+                audience: Some(actor),
+                ..
+            } = probe
+            {
+                *actor = actor.as_of(now);
+            }
+        }
+    }
+}
+
+impl super::Prepared {
+    /// Scoped probes share the transaction's audience. Gate probes and
+    /// raw spatial reads have no disclosure predicate.
+    pub(crate) fn probe_audience(&self) -> Option<Audience> {
+        self.probes.0.iter().find_map(|probe| match probe {
+            IndexProbe::Gap { audience, .. } | IndexProbe::Selection { audience, .. } => *audience,
+            IndexProbe::Group { .. } => None,
+        })
+    }
+}
+
+/// Preserve entity order and propagate disclosure failures.
+pub(super) fn selection(
+    ids: Vec<EntityId>,
+    mut visible: impl FnMut(EntityId) -> Result<bool, Error>,
+) -> Result<Vec<EntityId>, Error> {
+    ids.into_iter()
+        .filter_map(|id| visible(id).map(|allowed| allowed.then_some(id)).transpose())
+        .collect()
+}
 
 /// Refuses when any probe answers differently on `now`.
 pub(super) fn probes_hold(
@@ -21,7 +61,12 @@ pub(super) fn probes_hold(
     now: &IndexSet,
     rows: &RowSpace,
     home: &RowSpace,
+    at: Option<Timestamp>,
 ) -> Result<(), Error> {
+    let disclosed = |audience: Option<Audience>, aspect| {
+        let effective = audience.map(|actor| actor.as_of(at.unwrap_or(actor.at())));
+        visibility(schema, effective, rows, home, aspect)
+    };
     for probe in probes {
         let changed = match probe {
             IndexProbe::Gap {
@@ -31,7 +76,7 @@ pub(super) fn probes_hold(
                 range,
                 ..
             } => {
-                let visible = visibility(schema, *audience, rows, home, *aspect);
+                let visible = disclosed(*audience, *aspect);
                 &now.gap(schema, *aspect, *owner, range.clone(), *audience, visible)? != probe
             }
             IndexProbe::Selection {
@@ -39,7 +84,15 @@ pub(super) fn probes_hold(
                 owner,
                 query,
                 seen,
-            } => query.answer(schema, now, *aspect, *owner)? != *seen,
+                audience,
+            } => {
+                let ids = query.answer(schema, now, *aspect, *owner)?;
+                if audience.is_some() {
+                    selection(ids, disclosed(*audience, *aspect))? != *seen
+                } else {
+                    ids != *seen
+                }
+            }
             IndexProbe::Group {
                 aspect,
                 owner,

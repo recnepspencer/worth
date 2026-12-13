@@ -56,6 +56,7 @@ impl GateIndexes<'_> {
                     if let Some((base, log)) = fence.borrow_mut().as_mut() {
                         let seen = query.answer(self.schema, base, aspect, owner)?;
                         log.push(IndexProbe::Selection {
+                            audience: None,
                             owner,
                             aspect,
                             query: query.clone(),

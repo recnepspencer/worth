@@ -5,8 +5,8 @@
 //! cold roots of its home rows and commit graph in its links. Each retained
 //! commit's page links its write log and its snapshot's row and index
 //! roots, so the store's reclamation sees exactly what a checkpoint
-//! reaches. Opening reads the manifest page and nothing else; commits the
-//! checkpoint covers are never replayed.
+//! reaches. Opening checks the manifest and commit tree header without
+//! loading any tree nodes or replaying checkpointed commits.
 
 mod reference;
 use reference::{get_reference, put_reference};
@@ -57,8 +57,9 @@ fn corrupt(what: &'static str) -> ValueError {
 }
 
 impl WorthBinaryValue for Manifest {
-    // v11 orders expiring branch votes by deadline in each grant overlay.
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 11)
+    // Bind the cold commit tree's index format at the admission boundary.
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 12)
+        .field("commit_node", CommitGraph::PAGE_FORMAT)
         .field("grants", Vec::<GrantWire>::FINGERPRINT)
         .field("declarations", DeclarationBinding::FINGERPRINT)
         .field("incarnation", u64::FINGERPRINT)
@@ -227,6 +228,7 @@ pub(super) fn load(
         return Ok(None);
     };
     let opened = open_manifest(pages, *top, declarations, isolation)?;
+    opened.graph.check_format()?;
     let clock = opened.manifest.authority_clock;
     let root = DbRoot {
         home,

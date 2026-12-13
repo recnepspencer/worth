@@ -139,15 +139,16 @@ fn check(
     let invalid_probe = std::cell::Cell::new(false);
     let probe = |name: &'static str, owner, query: &worth_query_decl::IndexProbe| {
         let read = reads.as_ref().ok_or_else(|| unsupported(name))?;
+        let invalid = || {
+            invalid_probe.set(true);
+            unsupported(name)
+        };
         let index = lookups
             .indexes
             .get(name)
             .filter(|i| i.table == layout.table)
-            .ok_or_else(|| unsupported(name))?;
-        let predicate = super::Predicate::new(name, index.plan, query).map_err(|_| {
-            invalid_probe.set(true);
-            unsupported(name)
-        })?;
+            .ok_or_else(invalid)?;
+        let predicate = super::Predicate::new(name, index.plan, query).map_err(|_| invalid())?;
         let found = (read.probe)(predicate.aspect, owner, predicate.query.clone())
             .ok_or_else(|| unsupported(name))?;
         let mut hits = Vec::new();

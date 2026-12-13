@@ -159,3 +159,15 @@ fn a_directional_seek_stops_at_the_first_hit_on_a_cold_tree() {
         assert_eq!(store.since(before).loads, height);
     }
 }
+
+#[test]
+fn inverted_directional_seeks_load_no_pages() {
+    let (tree, store, _) = opened();
+    let before = store.counts();
+    let bounds = (std::ops::Bound::Included(20), std::ops::Bound::Included(10));
+    for reverse in [true, false] {
+        tree.visit_while(bounds, reverse, |_, _| panic!("empty range"))
+            .unwrap();
+    }
+    assert_eq!(store.since(before).loads, 0);
+}

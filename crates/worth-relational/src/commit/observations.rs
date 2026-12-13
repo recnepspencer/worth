@@ -55,6 +55,8 @@ struct Required {
 pub(crate) struct Observations {
     slots: BTreeMap<Key, Required>,
     pub(crate) valid_until: Option<Timestamp>,
+    /// Replaced on each decision against a new receiving root.
+    pub(crate) probe_boundary: std::cell::Cell<Option<Timestamp>>,
 }
 
 impl Tx {
@@ -91,7 +93,7 @@ impl Tx {
 
 impl Observations {
     pub(crate) fn is_empty(&self) -> bool {
-        self.slots.is_empty() && self.valid_until.is_none()
+        self.slots.is_empty() && self.valid_until.is_none() && self.probe_boundary.get().is_none()
     }
 
     /// Lock once per slot in channel/subject order. Sample the authority
@@ -101,7 +103,11 @@ impl Observations {
         now: impl FnOnce() -> Result<Timestamp, Error>,
     ) -> Result<(), Error> {
         let mut held = Vec::with_capacity(self.slots.len());
-        let mut earliest = self.valid_until;
+        let mut earliest = self
+            .valid_until
+            .into_iter()
+            .chain(self.probe_boundary.get())
+            .min();
         for required in self.slots.values() {
             let revision = required.slot.sequence.lock().map_err(|_| Error::Poisoned)?;
             if *revision != required.sequence {

@@ -325,6 +325,7 @@ impl Tx {
         let query = IndexQuery::Spatial(*query);
         let seen = query.answer(&self.schema, &self.indexes, aspect, None)?;
         self.probes.borrow_mut().push(IndexProbe::Selection {
+            audience: None,
             owner: None,
             aspect,
             query: query.clone(),

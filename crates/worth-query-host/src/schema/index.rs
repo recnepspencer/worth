@@ -200,6 +200,16 @@ pub(super) fn lower_indexes(
                     .get(start)
                     .ok_or(Error::Undeclared { name: index.name() })?
                     .shape();
+                if !layout
+                    .fields
+                    .get(end)
+                    .is_some_and(|field| field.shape() == key)
+                {
+                    return Err(Error::unsupported(
+                        index.name(),
+                        "interval start and end fields must have the same type",
+                    ));
+                }
                 IndexPlan::Interval { aspect, key }
             }
             IndexKind::Bm25 {
@@ -276,7 +286,7 @@ pub(super) fn lower_indexes(
                     None => elements(keys),
                 };
                 builder = builder.index(IndexDecl::Multikey { aspect });
-                builder = extract(aspect, posted, builder)?;
+                builder = extract(aspect, posted.with_binding(keys.binding()), builder)?;
                 IndexPlan::Postings {
                     aspect,
                     key: keys.shape(),
@@ -344,4 +354,5 @@ fn extracting(extractor: ExtractorDecl) -> Extractor {
             .extract(&content)
             .map_err(|refused| worth_relational::Error::Producer(refused.to_string()))
     })
+    .with_binding(extractor.binding())
 }
