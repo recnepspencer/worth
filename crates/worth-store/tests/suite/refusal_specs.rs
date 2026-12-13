@@ -103,11 +103,27 @@ fn spec_rows_carry_an_http_error_status_and_a_fix_hint() {
     }
 }
 
+const RULINGS: &str =
+    include_str!("../../../../proofs/lean/HostSoundness/RefusalNonInterference.lean");
+
+/// The codes of this crate that the refusal model rules safe to tell.
+fn adjudicated() -> BTreeSet<&'static str> {
+    let table = RULINGS.split_once("def adjudicated ").unwrap().1;
+    let table = table.split_once(")]").unwrap().0;
+    let codes = table.split('"').skip(1).step_by(2);
+    codes.filter(|code| code.starts_with("STORE_")).collect()
+}
+
 #[test]
-fn every_storage_refusal_is_s8_safe() {
+fn every_storage_refusal_is_s8_safe_and_ruled_on() {
     for (pattern, error) in every_variant() {
         assert!(error.spec().s8_oracle_safe, "{pattern}");
     }
+    let codes: BTreeSet<&str> = every_variant()
+        .iter()
+        .map(|(_, error)| error.spec().code)
+        .collect();
+    assert_eq!(codes, adjudicated());
 }
 
 #[test]

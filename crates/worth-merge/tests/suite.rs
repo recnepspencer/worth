@@ -17,4 +17,5 @@ mod suite {
     mod merge_plan;
     mod naming;
     mod prefer_richer;
+    mod refusal_rulings;
 }

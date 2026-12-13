@@ -67,6 +67,24 @@ fn every_answer_is_alike_whatever_stands_in_rows_the_caller_may_not_read() -> Te
     Ok(())
 }
 
+/// Every owned code the server told a principal is one the refusal model
+/// rules a principal may be told, not one only the operating process meets.
+#[test]
+fn a_code_told_over_http_is_ruled_a_principals() {
+    let rulings = include_str!("../../../../proofs/lean/HostSoundness/RefusalNonInterference.lean");
+    let mut owned = 0;
+    for (what, told) in EDITS.iter().chain(ROUTES) {
+        let Told::Alike(code) = told else { continue };
+        if !code.starts_with("REL_") && !code.starts_with("HOST_") {
+            continue;
+        }
+        let (_, ruling) = rulings.split_once(&format!("(\"{code}\", .")).expect(what);
+        assert!(!ruling.starts_with("operator"), "{what}: {code}");
+        owned += 1;
+    }
+    assert!(owned > 0);
+}
+
 /// The refusal that says only that something was not found.
 fn answer_of_an_absent_route() -> Test<Vec<u8>> {
     let world = world(Sealed::Plain)?;

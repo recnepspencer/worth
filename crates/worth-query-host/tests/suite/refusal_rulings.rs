@@ -1,0 +1,103 @@
+//! Every refusal the front door raises itself and marks safe is told to any
+//! caller, so each is ruled on in the refusal model by the facts its check
+//! reads. A refusal wrapped from another crate is ruled on with that crate.
+
+use std::collections::BTreeSet;
+
+use worth_query_host::{CursorRefusal, Error, IdempotencyUnknownReason, MAIN};
+use worth_relational::Error as Spine;
+
+const SUBJECT: worth_query_host::EntityId =
+    worth_query_host::EntityId::new(worth_id::TableId::new(1), 2, 0);
+
+const RULINGS: &str =
+    include_str!("../../../../proofs/lean/HostSoundness/RefusalNonInterference.lean");
+
+/// The codes of this crate that the refusal model rules safe to tell.
+fn adjudicated() -> BTreeSet<&'static str> {
+    let table = RULINGS.split_once("def adjudicated ").unwrap().1;
+    let table = table.split_once(")]").unwrap().0;
+    let codes = table.split('"').skip(1).step_by(2);
+    codes.filter(|code| code.starts_with("HOST_")).collect()
+}
+
+/// One sample of every variant, from the arms of an exhaustive match, so a
+/// new variant does not compile here until it has a sample. The `unsampled`
+/// carry a recovery point, which only a real archive mints; restoring a home
+/// raises both before any principal can call it.
+macro_rules! every_variant {
+    (unsampled: $unsampled:pat, $($pattern:pat => $sample:expr,)*) => {
+        fn every_variant() -> Vec<Error> {
+            let samples = vec![$($sample),*];
+            for sample in &samples {
+                match sample {
+                    $($pattern => (),)*
+                    $unsampled => (),
+                }
+            }
+            samples
+        }
+    };
+}
+
+every_variant! {
+    unsampled: Error::SpeculativeCut { .. } | Error::RevokedLater(_),
+    Error::AggregateOverflow { .. } => Error::AggregateOverflow { index: "i" },
+    Error::Declaration(_) => Error::Declaration(Box::new(worth_query_decl::Error::InvalidPlanDigest)),
+    Error::Relational(_) => Error::Relational(Box::new(Spine::NameTaken)),
+    Error::Store(_) => Error::Store(Box::new(worth_store::Error::WriterLocked)),
+    Error::ArchiveBehind => Error::ArchiveBehind,
+    Error::ArchivePressure => Error::ArchivePressure,
+    Error::ArchiveDiverged => Error::ArchiveDiverged,
+    Error::ReplicaRole => Error::ReplicaRole,
+    Error::ArchiveState => Error::ArchiveState,
+    Error::ArchiveLimit { .. } => Error::ArchiveLimit { required: 7 },
+    Error::OutsideCoverage => Error::OutsideCoverage,
+    Error::BackupIndeterminate { .. } => Error::BackupIndeterminate { id: Box::new(worth_store::BackupId::from_bytes([0; 64])) },
+    Error::SpeculativeBranches => Error::SpeculativeBranches,
+    Error::Authz(_) => Error::Authz(Box::new(worth_authz::Error::ZeroLimit)),
+    Error::Exec(_) => Error::Exec(worth_exec::Error::Cancelled),
+    Error::Unsupported { .. } => Error::Unsupported { item: "i", why: "w" },
+    Error::Undeclared { .. } => Error::Undeclared { name: "n" },
+    Error::NotFound(_) => Error::NotFound(SUBJECT),
+    Error::Cursor(_) => Error::Cursor(CursorRefusal::Forged),
+    Error::Invariant { .. } => Error::Invariant { rule: "r", message: "m".into() },
+    Error::HeadMoved { .. } => Error::HeadMoved { branch: MAIN },
+    Error::LeaseChanged => Error::LeaseChanged,
+    Error::ForeignView => Error::ForeignView,
+    Error::Contended { .. } => Error::Contended { attempts: 3 },
+    Error::ReleaseUnavailable => Error::ReleaseUnavailable,
+    Error::NotExecuted { .. } => Error::NotExecuted { outcome: "replayed" },
+    Error::UnknownBookmark => Error::UnknownBookmark,
+    Error::BranchName { exists: true } => Error::BranchName { exists: true },
+    Error::BranchName { exists: false } => Error::BranchName { exists: false },
+    Error::StepUpRequired(_) => Error::StepUpRequired(SUBJECT),
+    Error::Withheld { .. } => Error::Withheld { field: "f" },
+    Error::GestureOpen(_) => Error::GestureOpen(MAIN),
+    Error::SpeculativeEffect { .. } => Error::SpeculativeEffect { action: "a" },
+    Error::UndeclaredWrite { .. } => Error::UndeclaredWrite { action: "a", wrote: "w" },
+    Error::SnapshotStale { .. } => Error::SnapshotStale { commit: worth_id::CommitId::from_bytes([4; 32]) },
+    Error::ProducerUnregistered { .. } => Error::ProducerUnregistered { producer: "p" },
+    Error::ProducerRefused { .. } => Error::ProducerRefused { reason: "r".into() },
+    Error::IdempotencyUnknown { .. } => Error::IdempotencyUnknown { reason: IdempotencyUnknownReason::RetentionExpired },
+    Error::Formula { .. } => Error::Formula { entity: "e", field: "f", span: None, reason: "r".into() },
+    Error::OutsideFootprint { .. } => Error::OutsideFootprint { reading: "r", row: "w" },
+    Error::UndeclaredEffect => Error::UndeclaredEffect,
+    Error::ObservationUnavailable => Error::ObservationUnavailable,
+    Error::InvalidReport => Error::InvalidReport,
+    Error::ObservationCapacity => Error::ObservationCapacity,
+    Error::ScheduleFailures(_) => Error::ScheduleFailures(Vec::new()),
+    Error::LiveClosed => Error::LiveClosed,
+}
+
+#[test]
+fn every_safe_code_of_the_front_door_is_ruled_on() {
+    let samples = every_variant();
+    let safe: BTreeSet<&str> = samples
+        .iter()
+        .map(Error::spec)
+        .filter(|spec| spec.s8_oracle_safe && spec.code.starts_with("HOST_"))
+        .map(|spec| spec.code)
+        .collect();
+    assert_eq!(safe, adjudicated());
+}

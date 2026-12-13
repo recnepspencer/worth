@@ -28,6 +28,7 @@ T = "Tier1Exposure.lean"
 W = "WatermarkIdempotency.lean"
 H = "HistoryInterleaving.lean"
 G = "GestureAndWorkIsolation.lean"
+R = "RefusalNonInterference.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
     ("posture: the reach walks memberships from group to member", P,
      "  | group {m g : Nat} : Reach A P m → A.groups m g = true → Reach A P g",
@@ -210,6 +211,25 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "      | .anchorFirst => settle (report obs w fault) fault.needsBackoff"),
     ("work: a fatal fault fixes a retry", G,
      "    if fault.isFatal then report obs w fault", "    if fault.isFatal then report obs (settle w true) fault"),
+    ("refusal: the edge tells an unsafe refusal", R,
+     "  if s.safe then ⟨s.code, s.status, s.tag⟩ else absentRoute", "  ⟨s.code, s.status, s.tag⟩"),
+    ("refusal: custody is asked before the rows are read", R,
+     "  [enter allowed, readsCommit c k, custody k]", "  [enter allowed, custody k, readsCommit c k]"),
+    ("refusal: a commit is shown to a reader of one of its rows", R,
+     "x.wrote.all fun r => (shownRow c w r).isSome", "x.wrote.any fun r => (shownRow c w r).isSome"),
+    ("refusal: a name is looked up past the caller's view", R,
+     "  match shownName c w n with\n  | some _ => none\n", "  match (w.name n).join with\n  | some _ => none\n"),
+    ("refusal: a row is named past the caller's view", R,
+     "def birth (c : Caller) (r : Nat) : List Check := [shownHolder c r, unnamed r]",
+     "def birth (_ : Caller) (r : Nat) : List Check := [unnamed r]"),
+    ("refusal: a gate is told without a published tag", R,
+     "some ⟨.gateRefused, 409, tag.isSome, tag⟩", "some ⟨.gateRefused, 409, true, tag⟩"),
+    ("refusal: a rule over hidden rows is told", R,
+     "some ⟨.ruleViolated, 409, false, none⟩", "some ⟨.ruleViolated, 409, true, none⟩"),
+    ("refusal: a stage drops its cause's posture", R,
+     "{ s with code := .stage }", "{ s with code := .stage, safe := true }"),
+    ("refusal: a branch ruling leaves nothing of the branch", R,
+     "some fun v => { blank with branch := v.branch }", "some fun _ => blank"),
 ]
 
 

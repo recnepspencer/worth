@@ -11,7 +11,11 @@ use worth_relational::{
 };
 
 use super::effect_ledger::{intent, provider};
+use super::field_merge_vectors::lean_vector;
 use super::fixture::{admit, home, principal, text, NAMES, NODE, NOTE, SCOPE};
+
+const LEAN: &str =
+    include_str!("../../../../proofs/lean/HostSoundness/RefusalNonInterference.lean");
 
 /// The partition no test grants the actor anything in.
 const SEALED: ScopeKey = ScopeKey::new(2);
@@ -41,15 +45,17 @@ enum Emitted {
     Sent,
 }
 
-/// What reverting a commit on rows of `scope` tells the actor when the
+/// What reverting a commit on a row of each of `scopes` tells the actor when the
 /// commit `emitted` an effect.
-fn reverting(scope: ScopeKey, emitted: Emitted) -> &'static str {
+fn reverting(scopes: &[ScopeKey], emitted: Emitted) -> &'static str {
     let home = home();
     let actor = actor(&home);
     let written = home
         .act(MAIN, |tx| {
-            let node = tx.create(NODE, 0, scope)?;
-            tx.put(node, NOTE, vec![text("written")])?;
+            for &scope in scopes {
+                let node = tx.create(NODE, 0, scope)?;
+                tx.put(node, NOTE, vec![text("written")])?;
+            }
             if !matches!(emitted, Emitted::Nothing) {
                 tx.enqueue_effect(intent(1));
             }
@@ -74,10 +80,34 @@ fn reverting(scope: ScopeKey, emitted: Emitted) -> &'static str {
 #[test]
 fn reverting_a_commit_on_unread_rows_never_says_whether_its_effect_was_sent() {
     for emitted in [Emitted::Nothing, Emitted::Pending, Emitted::Sent] {
-        assert_eq!(reverting(SEALED, emitted), "withheld", "{emitted:?}");
+        assert_eq!(reverting(&[SEALED], emitted), "withheld", "{emitted:?}");
     }
-    assert_eq!(reverting(SCOPE, Emitted::Pending), "reverted");
-    assert_eq!(reverting(SCOPE, Emitted::Sent), "REL_EFFECT_CANNOT_REWIND");
+}
+
+/// The refusal model's code for what a request told: 0 landed, 1 withheld,
+/// 2 told.
+fn told(revealed: &str) -> u64 {
+    match revealed {
+        "reverted" | "executed" => 0,
+        "withheld" => 1,
+        _ => 2,
+    }
+}
+
+#[test]
+fn a_revert_answers_as_the_refusal_model_says() {
+    let answers: Vec<u64> = [&[SEALED][..], &[SEALED, SCOPE], &[SCOPE]]
+        .iter()
+        .flat_map(|scopes| {
+            [Emitted::Nothing, Emitted::Pending, Emitted::Sent]
+                .map(|emitted| told(reverting(scopes, emitted)))
+        })
+        .collect();
+    assert_eq!(answers, lean_vector(LEAN, "revertVector"));
+    assert_eq!(
+        reverting(&[SCOPE], Emitted::Sent),
+        "REL_EFFECT_CANNOT_REWIND"
+    );
 }
 
 /// What stands behind the name and the row a batch reaches for.
@@ -111,8 +141,10 @@ fn born(home: &Home, scope: ScopeKey, occurrence: &[u8]) -> (EntityId, EntityNam
     .0
 }
 
-/// What applying the batch `asks` builds tells the actor.
+/// What applying the batch `asks` builds tells the actor, the row and its
+/// name standing in `scope`.
 fn naming(
+    scope: ScopeKey,
     sealed: Sealed,
     asks: fn(&mut NamingBatch<worth_relational::OfEntity>, &Reach),
 ) -> &'static str {
@@ -126,7 +158,7 @@ fn naming(
     };
     // A name is minted from its scheme and occurrence, whatever home.
     let name = born(&super::fixture::home(), SCOPE, b"sealed").1;
-    let (row, held) = born(&home, SEALED, occurrence);
+    let (row, held) = born(&home, scope, occurrence);
     match sealed {
         Sealed::Named | Sealed::Renamed => {}
         Sealed::Retired => {
@@ -150,7 +182,10 @@ fn naming(
         Ok(_) => home.commit(tx).into_result().map(drop),
         Err(refused) => Err(refused),
     };
-    revealed(outcome)
+    match outcome {
+        Ok(()) => "executed",
+        refused => revealed(refused),
+    }
 }
 
 fn told_alike(asks: fn(&mut NamingBatch<worth_relational::OfEntity>, &Reach), code: &str) {
@@ -160,7 +195,7 @@ fn told_alike(asks: fn(&mut NamingBatch<worth_relational::OfEntity>, &Reach), co
         Sealed::Retired,
         Sealed::Deleted,
     ] {
-        assert_eq!(naming(sealed, asks), code, "{sealed:?}");
+        assert_eq!(naming(SEALED, sealed, asks), code, "{sealed:?}");
     }
 }
 
@@ -204,6 +239,21 @@ fn a_batch_over_an_unread_name_never_says_whether_it_lives() {
         },
         unknown,
     );
+}
+
+#[test]
+fn retiring_a_name_answers_as_the_refusal_model_says() {
+    let answers: Vec<u64> = [SEALED, SCOPE]
+        .iter()
+        .flat_map(|&scope| {
+            [Sealed::Named, Sealed::Renamed, Sealed::Retired].map(|held| {
+                told(naming(scope, held, |b, r| {
+                    b.retire(NameInput::Existing(r.name));
+                }))
+            })
+        })
+        .collect();
+    assert_eq!(answers, lean_vector(LEAN, "nameVector"));
 }
 
 #[test]
