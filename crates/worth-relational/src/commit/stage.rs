@@ -23,7 +23,7 @@ use worth_value::encode_column;
 
 /// Stages `delta` against `base`, with `sealed` as the commit's head when
 /// sealing already built it.
-pub(crate) fn stage(
+pub fn stage(
     base: &DbRoot,
     schema: &Schema,
     delta: &RootDelta,
@@ -390,7 +390,7 @@ fn stage_commit(
 }
 
 /// The branches `footprint` names, ascending and once each.
-pub(crate) fn lanes_of(footprint: &[BranchId]) -> Vec<BranchId> {
+pub fn lanes_of(footprint: &[BranchId]) -> Vec<BranchId> {
     let lanes: BTreeSet<BranchId> = footprint.iter().copied().collect();
     lanes.into_iter().collect()
 }

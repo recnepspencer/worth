@@ -119,7 +119,7 @@ impl ReadView {
     /// `principals` recorded on the view's branch, each disclosed as an
     /// account's actor is (a sensitive field); none unless the audience
     /// may enter the branch.
-    pub(crate) fn disclosed_principals(
+    pub fn disclosed_principals(
         &self,
         principals: &[EntityId],
     ) -> Result<Vec<DisclosedField>, Error> {

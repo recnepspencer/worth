@@ -3,8 +3,9 @@
 //! checkpoint and reopen: it never keeps a value read from a dead entity.
 
 use cad_graph_court::reader;
+use worth_home::Home;
 use worth_id::EntityId;
-use worth_relational::{Home, MAIN};
+use worth_relational::MAIN;
 use worth_store::RamDisk;
 use worth_value::Value;
 

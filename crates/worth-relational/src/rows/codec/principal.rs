@@ -7,7 +7,7 @@ use crate::Error;
 
 /// A principal's status row.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct PrincipalRow {
+pub struct PrincipalRow {
     pub(crate) active: bool,
 }
 
@@ -17,7 +17,7 @@ impl PrincipalRow {
         cell(vec![Value::Bool(active)])
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         match *fields {
             [Value::Bool(active)] => Ok(Self { active }),
             _ => Err(Error::Corrupt("principal row")),

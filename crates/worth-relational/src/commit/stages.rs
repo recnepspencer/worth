@@ -106,7 +106,7 @@ pub(super) fn discover_affected_scopes(tx: &mut Tx) -> Result<BTreeSet<ScopeKey>
 /// Only unchanged protected values from the admitted production snapshot
 /// may cross into an inert branch. A pick has one parent, so record its
 /// source separately even for trusted replays without an actor account.
-pub(crate) fn check_preview_changes(
+pub fn check_preview_changes(
     branch: worth_id::BranchId,
     changes: &[crate::rows::RowChange],
     production: Option<&crate::rows::RowSpace>,

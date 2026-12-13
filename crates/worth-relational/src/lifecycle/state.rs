@@ -80,14 +80,14 @@ impl HolderCensus {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Role {
+pub enum Role {
     Session,
     PinnedSnapshot,
 }
 
 /// The home's lifecycle state and the refcounted holder counts.
 #[derive(Default)]
-pub(crate) struct Admission {
+pub struct Admission {
     /// The rank of the home's [`HomeLifecycle`]; only ever raised.
     state: AtomicU8,
     sessions: AtomicU64,
@@ -103,23 +103,23 @@ impl Admission {
     }
 
     /// How many holders of `role` are live.
-    pub(crate) fn holders(&self, role: Role) -> u64 {
+    pub fn holders(&self, role: Role) -> u64 {
         self.count(role).load(Ordering::SeqCst)
     }
 
     /// Where the home stands now.
-    pub(crate) fn state(&self) -> HomeLifecycle {
+    pub fn state(&self) -> HomeLifecycle {
         HomeLifecycle::of_rank(self.state.load(Ordering::SeqCst))
     }
 
     /// Advances the home to `to`; a state it already passed stays passed.
-    pub(crate) fn advance(&self, to: HomeLifecycle) {
+    pub fn advance(&self, to: HomeLifecycle) {
         self.state.fetch_max(to.rank(), Ordering::SeqCst);
     }
 }
 
 /// One counted holder; dropping it returns the count.
-pub(crate) struct Holder {
+pub struct Holder {
     admission: Arc<Admission>,
     role: Role,
 }
@@ -138,11 +138,7 @@ impl Holder {
     /// Counts a new holder first, then checks `fence` against the state,
     /// so a close that raised its fence and found no holder can never race
     /// one in.
-    pub(crate) fn admit(
-        admission: &Arc<Admission>,
-        role: Role,
-        fence: Fence,
-    ) -> Result<Self, Error> {
+    pub fn admit(admission: &Arc<Admission>, role: Role, fence: Fence) -> Result<Self, Error> {
         admission.count(role).fetch_add(1, Ordering::SeqCst);
         let holder = Self {
             admission: admission.clone(),

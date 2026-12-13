@@ -13,7 +13,7 @@ impl ReadView {
         }
     }
 
-    pub(crate) fn answer_on(&self, branch: BranchId) -> Result<Self, Error> {
+    pub fn answer_on(&self, branch: BranchId) -> Result<Self, Error> {
         let mut other = Self::at(
             self.schema.clone(),
             self.root.clone(),
@@ -36,7 +36,7 @@ impl ReadView {
         })
     }
 
-    pub(crate) fn still_disclosed(&self, root: &Arc<DbRoot>) -> Result<bool, Error> {
+    pub fn still_disclosed(&self, root: &Arc<DbRoot>) -> Result<bool, Error> {
         let Some(observed) = &self.observed else {
             return Ok(false);
         };

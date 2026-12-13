@@ -49,7 +49,7 @@ impl Core {
         &self,
         (kind, actor): (crate::diagnostics::TransactionKind, EntityId),
         branch: BranchId,
-        receipt: &worth_relational::Receipt,
+        receipt: &worth_home::Receipt,
     ) {
         use std::panic::{catch_unwind, AssertUnwindSafe};
         let event = crate::diagnostics::TransactionEvent {

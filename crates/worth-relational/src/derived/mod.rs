@@ -27,9 +27,11 @@ mod subset;
 pub use report::DerivedReport;
 
 pub(crate) use advance::commit_phase;
-pub(crate) use checkpoint::{put_heads, take_heads, HeadWire};
+pub use checkpoint::{put_heads, take_heads, HeadWire};
 pub(crate) use delta::DerivedDelta;
 pub(crate) use fault::signal;
-pub(crate) use heads::{BranchDerived, DerivedHeads};
+pub(crate) use heads::BranchDerived;
+pub use heads::DerivedHeads;
 pub(crate) use rewind::rebase_holds;
-pub(crate) use state::{blob_ref, decl_numbers, DerivedState, Target};
+pub use state::decl_numbers;
+pub(crate) use state::{blob_ref, DerivedState, Target};

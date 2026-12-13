@@ -12,9 +12,10 @@ use crate::rows::{Cell, FrontierRow, RowKey, SystemCluster};
 use crate::Error;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Frontier {
+// v2-guard: plain-data
+pub struct Frontier {
     pub(crate) activation: u64,
-    pub(crate) generation: u64,
+    pub generation: u64,
     pub(crate) fired: u64,
     pub(crate) last_fired: Option<u64>,
 }
@@ -48,13 +49,13 @@ impl Occurrence {
     }
 }
 
-pub(crate) fn frontier_key(schedule: EntityId, branch: BranchId) -> RowKey {
+pub fn frontier_key(schedule: EntityId, branch: BranchId) -> RowKey {
     RowKey::system(SystemCluster::Frontiers, schedule, SchemaAspectId::new(0))
         .with_item(EntityId::new(TableId::new(0), branch.get(), 0))
 }
 
 impl Frontier {
-    pub(crate) fn activated(definition: &Definition, now: Tick) -> Self {
+    pub fn activated(definition: &Definition, now: Tick) -> Self {
         Self {
             activation: now.get(),
             generation: definition.generation,
@@ -63,7 +64,7 @@ impl Frontier {
         }
     }
 
-    pub(crate) fn cell(&self) -> Cell {
+    pub fn cell(&self) -> Cell {
         let Self {
             activation,
             generation,
@@ -79,7 +80,7 @@ impl Frontier {
         .cell()
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         let FrontierRow {
             activation,
             generation,
@@ -137,7 +138,7 @@ fn replay_fire(temporal: Temporal, state: TemporalState, at: Tick) -> Result<Tem
 }
 
 /// What a schedule owes at `now`.
-pub(crate) enum Due {
+pub enum Due {
     Fire {
         occurrence: Occurrence,
         frontier: Frontier,
@@ -145,7 +146,7 @@ pub(crate) enum Due {
     Wait(Option<Tick>),
 }
 
-pub(crate) fn due(definition: &Definition, frontier: &Frontier, now: Tick) -> Result<Due, Error> {
+pub fn due(definition: &Definition, frontier: &Frontier, now: Tick) -> Result<Due, Error> {
     let state = frontier.hydrate(definition.spec.temporal)?;
     let decision = definition.spec.temporal.decide(state, false, now);
     Ok(match decision.gate() {

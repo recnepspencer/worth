@@ -7,7 +7,7 @@ use super::super::cell::{cell, Cell};
 /// One entity's claim of `value` under `scope`, borrowed from the row it
 /// was read from.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct UniqueClaimRow<'a> {
+pub struct UniqueClaimRow<'a> {
     pub(crate) scope: u64,
     pub(crate) value: &'a Value,
 }
@@ -19,7 +19,7 @@ impl<'a> UniqueClaimRow<'a> {
     }
 
     /// The claim `fields` hold, or `None` when they are not a claim row.
-    pub(crate) fn decode(fields: &'a [Value]) -> Option<Self> {
+    pub fn decode(fields: &'a [Value]) -> Option<Self> {
         match fields {
             [Value::UInt(scope), value] => Some(Self {
                 scope: *scope,

@@ -15,6 +15,7 @@ worth-id.workspace = true
 worth-value.workspace = true
 worth-query-decl.workspace = true
 worth-relational.workspace = true
+worth-home.workspace = true
 worth-signal.workspace = true
 worth-store.workspace = true
 worth-exec.workspace = true

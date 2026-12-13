@@ -28,7 +28,7 @@ impl Default for EffectRetry {
         }
     }
 }
-pub(crate) fn deadline(now: u64, delta: u64) -> Result<u64, Error> {
+pub fn deadline(now: u64, delta: u64) -> Result<u64, Error> {
     now.checked_add(delta)
         .filter(|v| i64::try_from(*v).is_ok())
         .ok_or(Error::Schema("effect deadline overflow"))
@@ -60,6 +60,16 @@ impl EffectRetry {
             max_runtime: micros(max_runtime)?,
         })
     }
+    /// Length of one dispatch lease, in microseconds.
+    pub fn lease(self) -> u64 {
+        self.lease
+    }
+
+    /// Maximum duration of a claim, including renewals, in microseconds.
+    pub fn max_runtime(self) -> u64 {
+        self.max_runtime
+    }
+
     /// Check both possible scheduling horizons against the authority clock.
     pub fn validate_at(self, now: worth_value::Timestamp) -> Result<(), Error> {
         let micros = u64::try_from(now.unix_micros()).unwrap_or(0);
@@ -84,7 +94,7 @@ impl EffectRetry {
             u64::from_le_bytes([a, b, c, d, e, f, g, h]),
         )
     }
-    pub(crate) fn load(rows: &RowSpace, revision: u64) -> Result<Self, Error> {
+    pub fn load(rows: &RowSpace, revision: u64) -> Result<Self, Error> {
         let row = rows
             .get(&policy_key(revision))?
             .ok_or(Error::Corrupt("missing effect policy version"))?;
@@ -102,7 +112,7 @@ impl EffectRetry {
             Duration::from_micros(*runtime),
         )
     }
-    pub(crate) fn install(
+    pub fn install(
         rows: &RowSpace,
         requested: Option<Self>,
         writes: &mut Vec<LoggedWrite>,

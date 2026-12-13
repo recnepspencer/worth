@@ -92,7 +92,7 @@ impl LandedRow {
 impl ReadView {
     /// Disclose the logical difference to the proposed target, then
     /// look up each changed field through the source branch's own view.
-    pub(crate) fn landing_onto(
+    pub fn landing_onto(
         &self,
         merged: &RowSpace,
         source: &ReadView,

@@ -9,7 +9,8 @@ use std::thread;
 use std::time::Duration;
 
 use cad_graph_court::{clock, config, reader, schema, SCOPE};
-use worth_relational::{EffectIntent, EffectPayload, EffectState, Error, Home, MAIN};
+use worth_home::Home;
+use worth_relational::{EffectIntent, EffectPayload, EffectState, Error, MAIN};
 use worth_store::{
     AchievedDurability, Error as StoreError, Media, MediaCounterObserver, RamDisk, RamMedia,
     SyncStrength,

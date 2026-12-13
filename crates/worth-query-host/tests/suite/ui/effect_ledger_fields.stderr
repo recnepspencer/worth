@@ -1,0 +1,88 @@
+error[E0616]: field `lease` of struct `EffectRetry` is private
+ --> tests/suite/ui/effect_ledger_fields.rs:4:12
+  |
+4 |     policy.lease = 0;
+  |            ^^^^^ private field
+
+error[E0616]: field `max_runtime` of struct `EffectRetry` is private
+ --> tests/suite/ui/effect_ledger_fields.rs:5:12
+  |
+5 |     policy.max_runtime = 0;
+  |            ^^^^^^^^^^^ private field
+
+error[E0616]: field `id` of struct `EffectRecord` is private
+ --> tests/suite/ui/effect_ledger_fields.rs:9:12
+  |
+9 |     record.id = 0;
+  |            ^^ private field
+
+error[E0616]: field `intent` of struct `EffectRecord` is private
+  --> tests/suite/ui/effect_ledger_fields.rs:10:12
+   |
+10 |     record.intent.operation = 0;
+   |            ^^^^^^ private field
+
+error[E0616]: field `origin` of struct `EffectRecord` is private
+  --> tests/suite/ui/effect_ledger_fields.rs:11:12
+   |
+11 |     record.origin = record.origin();
+   |            ^^^^^^ private field
+
+error[E0616]: field `state` of struct `EffectRecord` is private
+  --> tests/suite/ui/effect_ledger_fields.rs:12:12
+   |
+12 |     record.state = EffectState::Completed;
+   |            ^^^^^ private field
+
+error[E0616]: field `claims` of struct `EffectRecord` is private
+  --> tests/suite/ui/effect_ledger_fields.rs:13:12
+   |
+13 |     record.claims = 0;
+   |            ^^^^^^ private field
+
+error[E0616]: field `progress` of struct `EffectRecord` is private
+  --> tests/suite/ui/effect_ledger_fields.rs:14:12
+   |
+14 |     record.progress.due = 0;
+   |            ^^^^^^^^ private field
+
+error[E0616]: field `dispatchable` of struct `EffectRecord` is private
+  --> tests/suite/ui/effect_ledger_fields.rs:15:12
+   |
+15 |     record.dispatchable = true;
+   |            ^^^^^^^^^^^^ private field
+
+error[E0624]: method `bump` is private
+  --> tests/suite/ui/effect_ledger_fields.rs:16:20
+   |
+16 |     let _ = record.bump();
+   |                    ^^^^ private method
+   |
+  ::: $WORKSPACE/crates/worth-relational/src/effects/record.rs
+   |
+   |     pub(super) fn bump(&mut self) -> Result<(), Error> {
+   |     -------------------------------------------------- private method defined here
+
+error[E0599]: no associated function or constant named `reserve` found for struct `EffectRecord` in the current scope
+  --> tests/suite/ui/effect_ledger_fields.rs:17:27
+   |
+17 |     let _ = EffectRecord::reserve;
+   |                           ^^^^^^^ associated function or constant not found in `EffectRecord`
+
+error[E0599]: no associated function or constant named `schedule` found for struct `EffectRecord` in the current scope
+  --> tests/suite/ui/effect_ledger_fields.rs:18:27
+   |
+18 |     let _ = EffectRecord::schedule;
+   |                           ^^^^^^^^ associated function or constant not found in `EffectRecord`
+
+error[E0599]: no associated function or constant named `decode` found for struct `EffectRecord` in the current scope
+  --> tests/suite/ui/effect_ledger_fields.rs:19:27
+   |
+19 |     let _ = EffectRecord::decode;
+   |                           ^^^^^^ associated function or constant not found in `EffectRecord`
+
+error[E0599]: no associated function or constant named `cell` found for struct `EffectRecord` in the current scope
+  --> tests/suite/ui/effect_ledger_fields.rs:20:27
+   |
+20 |     let _ = EffectRecord::cell;
+   |                           ^^^^ associated function or constant not found in `EffectRecord`

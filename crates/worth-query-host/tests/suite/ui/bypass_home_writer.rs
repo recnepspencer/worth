@@ -1,4 +1,4 @@
-use worth_relational::Home;
+use worth_home::Home;
 use worth_store::Durability;
 
 fn bypass(home: &Home) {

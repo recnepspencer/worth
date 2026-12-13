@@ -1,6 +1,6 @@
 //! The home effect ledger: effects enqueued atomically with the commit that
 //! asks for them, claimed under an incarnation fence, sent through an
-//! [`crate::EffectDriver`], and settled, reconciled or cancelled as home rows.
+//! `worth_home::EffectDriver`, and settled, reconciled or cancelled as home rows.
 
 mod inbound;
 pub(crate) mod record;
@@ -9,14 +9,16 @@ mod transition;
 
 use crate::rows::{held, LoggedWrite, RowKey, RowSpace};
 use crate::Error;
-pub(crate) use inbound::{check_pin, report};
-pub use inbound::{EffectPin, Inbound, ReconcileOutcome};
-pub(crate) use record::effect_key;
+pub use inbound::report;
+pub use inbound::{Inbound, ReconcileOutcome};
+pub use record::effect_key;
 pub use record::{EffectIntent, EffectPayload, EffectState, IdempotencyKey, AUDIT_DESTINATION};
-pub(crate) use retry::deadline;
+pub use retry::deadline;
 pub use retry::EffectRetry;
-pub use transition::DriverOutcome;
-pub(crate) use transition::{cancel, inherit, reinstate};
+pub use transition::{cancel, inherit, reinstate};
+pub use transition::{
+    reserve_effect, revise_effect, schedule_effect, DriverOutcome, EffectRevision, EffectSchedule,
+};
 use worth_id::{BranchId, HomeIncarnation};
 
 /// Retire only unsent evidence owned by the discarded reference. The
@@ -31,18 +33,21 @@ pub(crate) fn dispose(
         let row = home
             .get(&key)?
             .ok_or(Error::Corrupt("missing held effect"))?;
-        let record = record::EffectRecord::decode(row.cell())?;
+        let record = record::decode_effect(row.cell())?;
         if record.origin != branch || record.state != EffectState::Pending || record.dispatchable {
             return Err(Error::Corrupt("held effect owner"));
         }
-        writes.push(LoggedWrite::authored(key, Some(cancel(record)?.cell())));
+        writes.push(LoggedWrite::authored(
+            key,
+            Some(record::encode_effect(&cancel(record)?)),
+        ));
         Ok(true)
     })?;
     writes.sort_by_key(|w| w.key);
     Ok(())
 }
 
-pub(crate) fn ledger_range() -> std::ops::RangeInclusive<RowKey> {
+pub fn ledger_range() -> std::ops::RangeInclusive<RowKey> {
     effect_key(0)..=effect_key(u64::MAX)
 }
 
@@ -64,7 +69,7 @@ pub(crate) struct EffectRecord {
 
 impl EffectRecord {
     pub(crate) fn cell(self) -> crate::rows::Cell {
-        record::EffectRecord {
+        record::encode_effect(&record::EffectRecord {
             id: self.id,
             intent: self.intent,
             origin: self.origin,
@@ -74,7 +79,6 @@ impl EffectRecord {
             claims: self.claims,
             dispatchable: self.dispatchable,
             progress: crate::rows::EffectProgress::default(),
-        }
-        .cell()
+        })
     }
 }

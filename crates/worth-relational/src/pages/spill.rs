@@ -14,7 +14,7 @@ use crate::Error;
 
 /// A value built in memory, or persisted behind a page and loaded on each
 /// read without being kept.
-pub(crate) enum Spilled<T> {
+pub enum Spilled<T> {
     Resident(Arc<T>),
     Cold { pages: Pages, page: PageRef },
 }
@@ -36,7 +36,7 @@ impl<T: PageCodec> Spilled<T> {
         Self::Resident(Arc::new(value))
     }
 
-    pub(crate) fn load(&self) -> Result<Arc<T>, Error> {
+    pub fn load(&self) -> Result<Arc<T>, Error> {
         match self {
             Self::Resident(value) => Ok(Arc::clone(value)),
             Self::Cold { pages, page } => {

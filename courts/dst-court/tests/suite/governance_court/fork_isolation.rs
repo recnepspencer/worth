@@ -11,11 +11,11 @@ use std::sync::Arc;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_authz::FieldPolicy;
+use worth_home::{EffectDriver, ForkNote, Home, HomeConfig, MergeOptions};
 use worth_id::{HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    AspectDecl, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPayload,
-    EffectPosture, EffectState, ForkNote, Home, HomeConfig, MergeOptions, ReconcileOutcome,
-    Resolutions, Schema, MAIN,
+    AspectDecl, DriverOutcome, DurabilityPolicy, EffectIntent, EffectPayload, EffectPosture,
+    EffectState, ReconcileOutcome, Resolutions, Schema, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{InlineBytes, ManualClock, Timestamp, Value};
@@ -79,12 +79,12 @@ fn enqueue(home: &Home, operation: u64) -> u64 {
 struct Asked(AtomicUsize);
 
 impl EffectDriver for Asked {
-    fn dispatch(&self, _: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, _: &worth_home::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         self.0.fetch_add(1, Ordering::SeqCst);
         DriverOutcome::Uncertain
     }
 
-    fn reconcile(&self, _: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
+    fn reconcile(&self, _: &worth_home::Probe<'_>) -> worth_relational::ReconcileOutcome {
         self.0.fetch_add(1, Ordering::SeqCst);
         worth_relational::ReconcileOutcome::StillUncertain
     }

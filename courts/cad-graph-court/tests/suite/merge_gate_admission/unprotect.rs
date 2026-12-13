@@ -5,7 +5,8 @@
 //! WAL replay or a checkpoint and reopen.
 
 use worth_authz::BranchProtection;
-use worth_relational::{DurabilityPolicy, Error, ForkNote, Home, Sharing, MAIN};
+use worth_home::{ForkNote, Home};
+use worth_relational::{DurabilityPolicy, Error, Sharing, MAIN};
 use worth_store::RamDisk;
 
 use super::{gate_home, merge_along, open, MERGER, PATHS, STRANGER};

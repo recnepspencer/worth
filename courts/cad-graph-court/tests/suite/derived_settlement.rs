@@ -16,10 +16,11 @@ use cad_graph_court::{
     SCOPE,
 };
 use worth_authz::{FieldPolicy, RebacPolicy};
+use worth_home::{CommitOutcome, ForkNote, Home};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, CommitOutcome, ConflictReason, DerivedDecl, DerivedOutput, DurabilityPolicy, Error,
-    ForkNote, Home, Schema, Tx, MAIN,
+    AspectDecl, ConflictReason, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, Schema, Tx,
+    MAIN,
 };
 use worth_store::{Error as StoreError, FsMedia, RamDisk, RamMedia};
 use worth_value::Value;
@@ -253,7 +254,8 @@ fn a_fork_burst_shares_every_page_and_settles_each_branch_alone() {
     const BURST: usize = 16;
     // On files: an in-memory disk reallocates its whole log on append.
     let fork_cost = |bodies| {
-        let directory = directory(&format!("fork-cost-{bodies}"));
+        // Filesystem path allocations must cost the same for both samples.
+        let directory = directory(&format!("fork-cost-{bodies:02}"));
         let (home, _) = Home::open(
             FsMedia::open(&directory).unwrap(),
             schema(Arc::new(AtomicUsize::new(0))),
@@ -261,9 +263,15 @@ fn a_fork_burst_shares_every_page_and_settles_each_branch_alone() {
         )
         .unwrap();
         home.act(MAIN, reader).unwrap();
-        for cluster in 0..bodies {
-            home.act(MAIN, |tx| body(tx, cluster, 40)).unwrap();
-        }
+        // Vary only the row count. Extra commits also change the length
+        // of the staging filenames allocated by FsMedia.
+        home.act(MAIN, |tx| {
+            for cluster in 0..bodies {
+                body(tx, cluster, 40)?;
+            }
+            Ok(())
+        })
+        .unwrap();
         home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap();
         allocations_during(|| {

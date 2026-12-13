@@ -13,7 +13,7 @@ use super::spec::{
 
 /// Which lifecycle a row follows.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub(crate) enum Scope {
+pub enum Scope {
     /// Forks and rewinds with its branch.
     Branch,
     /// Never forks or rewinds; copied whole by an environment fork.
@@ -61,7 +61,7 @@ macro_rules! system_clusters {
         $delete:ident, $referential:ident, $endpoints:ident, $disclosure:ident, $inert:ident;)*) => {
         /// The reserved clusters, one per kind of row relational keeps itself.
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-        pub(crate) enum SystemCluster {
+        pub enum SystemCluster {
             $($(#[$doc])* $name,)*
         }
 
@@ -69,7 +69,7 @@ macro_rules! system_clusters {
             /// Every reserved cluster, in id order.
             pub(crate) const ALL: &'static [SystemCluster] = &[$(Self::$name,)*];
 
-            pub(crate) const fn id(self) -> u64 {
+            pub const fn id(self) -> u64 {
                 RESERVED_CLUSTERS + 1 + match self {
                     $(Self::$name => $at,)*
                 }
@@ -192,7 +192,7 @@ system_clusters! {
 
 impl SystemCluster {
     /// The reserved cluster `cluster` names, if any.
-    pub(crate) fn of(cluster: u64) -> Option<Self> {
+    pub fn of(cluster: u64) -> Option<Self> {
         Self::ALL
             .iter()
             .copied()
@@ -200,13 +200,13 @@ impl SystemCluster {
     }
 }
 
-pub(crate) const NO_ITEM: EntityId = EntityId::new(TableId::new(0), 0, 0);
+pub const NO_ITEM: EntityId = EntityId::new(TableId::new(0), 0, 0);
 const LAST_ENTITY: EntityId = EntityId::new(TableId::new(u32::MAX), u64::MAX, u32::MAX);
 
 /// The two entities a 32-byte digest splits into, so a row keyed by them
 /// is keyed by every bit of it: each half as [`EntityId::from_le_bytes`]
 /// reads it.
-pub(crate) fn key_entities(key: [u8; 32]) -> (EntityId, EntityId) {
+pub fn key_entities(key: [u8; 32]) -> (EntityId, EntityId) {
     let mut halves = [[0; EntityId::WIRE_BYTES]; 2];
     for (to, from) in halves.iter_mut().flatten().zip(key) {
         *to = from;
@@ -219,7 +219,7 @@ pub const PRESENCE: SchemaAspectId = SchemaAspectId::new(0);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 // Field order is the persisted key order. Scope variants follow their tags.
-pub(crate) struct RowKey {
+pub struct RowKey {
     scope: Scope,
     cluster: u64,
     entity: EntityId,
@@ -228,12 +228,7 @@ pub(crate) struct RowKey {
 }
 
 impl RowKey {
-    pub(crate) const fn new(
-        scope: Scope,
-        cluster: u64,
-        entity: EntityId,
-        aspect: SchemaAspectId,
-    ) -> Self {
+    pub const fn new(scope: Scope, cluster: u64, entity: EntityId, aspect: SchemaAspectId) -> Self {
         Self {
             scope,
             cluster,
@@ -243,49 +238,45 @@ impl RowKey {
         }
     }
 
-    pub(crate) const fn with_item(self, item: EntityId) -> Self {
+    pub const fn with_item(self, item: EntityId) -> Self {
         Self { item, ..self }
     }
 
     /// A row of a reserved cluster, in the scope its storage tier declares.
-    pub(crate) const fn system(
-        cluster: SystemCluster,
-        entity: EntityId,
-        aspect: SchemaAspectId,
-    ) -> Self {
+    pub const fn system(cluster: SystemCluster, entity: EntityId, aspect: SchemaAspectId) -> Self {
         Self::new(cluster.spec().tier.scope(), cluster.id(), entity, aspect)
     }
 
-    pub(crate) const fn scope(&self) -> Scope {
+    pub const fn scope(&self) -> Scope {
         self.scope
     }
 
-    pub(crate) const fn cluster(&self) -> u64 {
+    pub const fn cluster(&self) -> u64 {
         self.cluster
     }
 
-    pub(crate) const fn entity(&self) -> EntityId {
+    pub const fn entity(&self) -> EntityId {
         self.entity
     }
 
-    pub(crate) const fn aspect(&self) -> SchemaAspectId {
+    pub const fn aspect(&self) -> SchemaAspectId {
         self.aspect
     }
 
-    pub(crate) const fn item(&self) -> EntityId {
+    pub const fn item(&self) -> EntityId {
         self.item
     }
 
     /// Whether this row lives in its entity's [`EntityBundle`](super::bundle::EntityBundle):
     /// an application aspect of a branch entity. Application aspects never
     /// use `item`.
-    pub(crate) const fn bundled(&self) -> bool {
+    pub const fn bundled(&self) -> bool {
         matches!(self.scope, Scope::Branch) && self.cluster < RESERVED_CLUSTERS
     }
 
     /// The key of the tree entry holding this row: its entity's presence
     /// key when bundled, else itself.
-    pub(crate) const fn physical(&self) -> RowKey {
+    pub const fn physical(&self) -> RowKey {
         match self.bundled() {
             true => Self::new(self.scope, self.cluster, self.entity, PRESENCE),
             false => *self,
@@ -293,7 +284,7 @@ impl RowKey {
     }
 
     /// Every row of one cluster.
-    pub(crate) fn cluster_range(scope: Scope, cluster: u64) -> RangeInclusive<RowKey> {
+    pub fn cluster_range(scope: Scope, cluster: u64) -> RangeInclusive<RowKey> {
         let low = Self::new(scope, cluster, NO_ITEM, SchemaAspectId::new(0));
         let high = Self::new(scope, cluster, LAST_ENTITY, SchemaAspectId::new(u32::MAX))
             .with_item(LAST_ENTITY);
@@ -320,11 +311,7 @@ impl RowKey {
     }
 
     /// Every aspect and item of one entity.
-    pub(crate) fn entity_range(
-        scope: Scope,
-        cluster: u64,
-        entity: EntityId,
-    ) -> RangeInclusive<RowKey> {
+    pub fn entity_range(scope: Scope, cluster: u64, entity: EntityId) -> RangeInclusive<RowKey> {
         let low = Self::new(scope, cluster, entity, SchemaAspectId::new(0));
         let high =
             Self::new(scope, cluster, entity, SchemaAspectId::new(u32::MAX)).with_item(LAST_ENTITY);

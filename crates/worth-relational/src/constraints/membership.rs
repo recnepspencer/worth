@@ -13,7 +13,7 @@ use crate::rows::{RowChange, RowKey, RowSpace, Scope, SystemCluster};
 use crate::Error;
 
 #[derive(Clone, Default)]
-pub(crate) struct MembershipClosure(Arc<OnceLock<ClosureIndex>>);
+pub struct MembershipClosure(Arc<OnceLock<ClosureIndex>>);
 
 fn memberships() -> std::ops::RangeInclusive<RowKey> {
     RowKey::cluster_range(Scope::Home, SystemCluster::Memberships.id())

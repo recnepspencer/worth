@@ -101,13 +101,13 @@ impl WorthBinaryValue for CommitMeta {
 /// Counter contributions persist independently of the optional principal
 /// account, including on trusted picks and reverts.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Attribution {
+pub struct Attribution {
     account: Option<CommitMeta>,
     pub(super) counters: Vec<Contribution>,
 }
 
 impl Attribution {
-    pub(crate) fn account(&self) -> Option<&CommitMeta> {
+    pub fn account(&self) -> Option<&CommitMeta> {
         self.account.as_ref()
     }
 

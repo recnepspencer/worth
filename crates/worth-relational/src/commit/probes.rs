@@ -36,7 +36,7 @@ impl super::Tx {
 impl super::Prepared {
     /// Scoped probes share the transaction's audience. Gate probes and
     /// raw spatial reads have no disclosure predicate.
-    pub(crate) fn probe_audience(&self) -> Option<Audience> {
+    pub fn probe_audience(&self) -> Option<Audience> {
         self.probes.0.iter().find_map(|probe| match probe {
             IndexProbe::Gap { audience, .. } | IndexProbe::Selection { audience, .. } => *audience,
             IndexProbe::Group { .. } => None,

@@ -18,11 +18,13 @@ use crate::Error;
 
 mod sealed {
     /// Only this module's markers are gated operations.
-    pub(crate) trait Sealed {}
+    // v2-guard: law-trait
+    pub trait Sealed {}
 }
 
 /// A zero-sized marker naming one row of the lifecycle tables.
-pub(crate) trait GatedOp: sealed::Sealed {
+// v2-guard: law-trait
+pub trait GatedOp: sealed::Sealed {
     const LIFECYCLE: Gated;
 }
 
@@ -30,7 +32,8 @@ pub(crate) trait GatedOp: sealed::Sealed {
 /// rows through a transaction, and so makes a [`Transition`] that checks
 /// them. Only such an operation begins a transaction: a rewind moves the
 /// ref to a head its branch already held, and begins none.
-pub(crate) trait CommitOp: GatedOp {
+// v2-guard: law-trait
+pub trait CommitOp: GatedOp {
     const ROW: CommitLifecycle;
 }
 
@@ -41,7 +44,7 @@ macro_rules! gated_ops {
         home { $($home:ident => $operation:ident;)* }
     ) => {
         $(
-            pub(crate) struct $commit;
+            pub struct $commit;
             impl sealed::Sealed for $commit {}
             impl GatedOp for $commit {
                 const LIFECYCLE: Gated = Gated::Commit(CommitLifecycle::$row);
@@ -51,14 +54,14 @@ macro_rules! gated_ops {
             }
         )*
         $(
-            pub(crate) struct $rewind;
+            pub struct $rewind;
             impl sealed::Sealed for $rewind {}
             impl GatedOp for $rewind {
                 const LIFECYCLE: Gated = Gated::Commit(CommitLifecycle::$moved);
             }
         )*
         $(
-            pub(crate) struct $home;
+            pub struct $home;
             impl sealed::Sealed for $home {}
             impl GatedOp for $home {
                 const LIFECYCLE: Gated = Gated::Home(HomeOperation::$operation);
@@ -115,19 +118,19 @@ gated_ops! {
 
 /// Proof that `Op` was admitted by [`admit`]; it cannot be built
 /// anywhere else.
-pub(crate) struct GatePass<Op: GatedOp> {
+pub struct GatePass<Op: GatedOp> {
     op: PhantomData<fn() -> Op>,
 }
 
 impl<Op: GatedOp> GatePass<Op> {
     /// The fence the operation's table row names.
-    pub(crate) const fn fence(&self) -> Fence {
+    pub const fn fence(&self) -> Fence {
         Op::LIFECYCLE.fence()
     }
 
     /// Re-checks the fence against the state now: where a door decides,
     /// under the lock the close's census also takes.
-    pub(crate) fn recheck(&self, admission: &Admission) -> Result<(), Error> {
+    pub fn recheck(&self, admission: &Admission) -> Result<(), Error> {
         match self.fence().admits(admission.state()) {
             true => Ok(()),
             false => Err(Error::HomeClosed),
@@ -136,11 +139,7 @@ impl<Op: GatedOp> GatePass<Op> {
 
     /// Refuses when `branch`'s `protection`, read where the operation is
     /// decided, forbids the protection operation its table row owns.
-    pub(crate) fn clear(
-        &self,
-        branch: BranchId,
-        protection: BranchProtection,
-    ) -> Result<(), Error> {
+    pub fn clear(&self, branch: BranchId, protection: BranchProtection) -> Result<(), Error> {
         Op::LIFECYCLE.protection().clear(branch, protection)
     }
 
@@ -148,7 +147,7 @@ impl<Op: GatedOp> GatePass<Op> {
     /// `reader` to read the source branch it names, and `reader`, decided
     /// under `policy` from `facts` read where the operation is decided,
     /// may not.
-    pub(crate) fn clear_source_read(
+    pub fn clear_source_read(
         &self,
         facts: &dyn FactReader,
         policy: &RebacPolicy,
@@ -167,7 +166,7 @@ impl<Op: CommitOp> GatePass<Op> {
 
 /// Admits `Op` into a home whose lifecycle `admission` holds, or refuses
 /// with [`Error::HomeClosed`] when the state no longer admits its fence.
-pub(crate) fn admit<Op: GatedOp>(admission: &Admission) -> Result<GatePass<Op>, Error> {
+pub fn admit<Op: GatedOp>(admission: &Admission) -> Result<GatePass<Op>, Error> {
     let pass = GatePass { op: PhantomData };
     pass.recheck(admission)?;
     Ok(pass)

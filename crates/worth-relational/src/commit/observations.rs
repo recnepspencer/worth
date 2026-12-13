@@ -96,17 +96,18 @@ impl Tx {
 /// vote is indexed by time, so retain its exact question instead of
 /// walking unrelated grant history to discover a scalar deadline.
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Validity {
+// v2-guard: plain-data
+pub struct Validity {
     until: Option<Timestamp>,
-    pub(crate) branch: Option<(worth_authz::Audience, worth_authz::Ability)>,
+    pub branch: Option<(worth_authz::Audience, worth_authz::Ability)>,
 }
 
 impl Validity {
-    pub(crate) fn retain(&mut self, until: Option<Timestamp>) {
+    pub fn retain(&mut self, until: Option<Timestamp>) {
         self.until = self.until.into_iter().chain(until).min();
     }
 
-    pub(crate) fn check(self, at: Timestamp) -> Result<Timestamp, Error> {
+    pub fn check(self, at: Timestamp) -> Result<Timestamp, Error> {
         if self.until.is_some_and(|end| at >= end) {
             return Err(Error::Conflict(ConflictReason::ReadSetChanged));
         }

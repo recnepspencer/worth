@@ -144,13 +144,13 @@ pub(crate) fn contribution(
 }
 
 impl Schema {
-    pub(crate) fn protects_group(&self, table: TableId) -> bool {
+    pub fn protects_group(&self, table: TableId) -> bool {
         self.invariants().iter().any(|rule| {
             rule.table == table && matches!(rule.input, super::InvariantInput::Nonnegative(_))
         })
     }
 
-    pub(crate) fn has_floors(&self) -> bool {
+    pub fn has_floors(&self) -> bool {
         self.invariants()
             .iter()
             .any(|rule| matches!(rule.input, super::InvariantInput::Nonnegative(_)))
@@ -178,7 +178,7 @@ impl Schema {
     }
 
     /// Common framing for the ordered deployment identity and a cold slot.
-    pub(crate) fn index_binding(
+    pub fn index_binding(
         &self,
         hash: Derivation,
         aspect: SchemaAspectId,
@@ -197,7 +197,7 @@ impl Schema {
         Ok(hash)
     }
 
-    pub(crate) fn group_binding(
+    pub fn group_binding(
         &self,
         hash: Derivation,
         position: usize,

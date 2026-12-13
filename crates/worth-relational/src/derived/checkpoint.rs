@@ -11,7 +11,7 @@ use worth_value::{
 };
 
 type TargetWire = TreeWire<<Footprint as PageCodec>::Wire>;
-pub(crate) struct HeadWire(u64, [u8; 32], Stamp, bool, Option<PostingWire>, TargetWire);
+pub struct HeadWire(u64, [u8; 32], Stamp, bool, Option<PostingWire>, TargetWire);
 
 impl WorthBinaryValue for HeadWire {
     // Tags 0/1 match the pre-B3 settled byte (0 = inline, 1 = postings);
@@ -58,10 +58,7 @@ impl WorthBinaryValue for HeadWire {
 }
 
 /// Persists every head's parts and records where they are.
-pub(crate) fn put_heads(
-    heads: &DerivedHeads,
-    out: &mut Outgoing<'_>,
-) -> Result<Vec<HeadWire>, Error> {
+pub fn put_heads(heads: &DerivedHeads, out: &mut Outgoing<'_>) -> Result<Vec<HeadWire>, Error> {
     let mut wires = Vec::new();
     for (branch, entry) in heads.entries() {
         let parts = match entry {
@@ -93,7 +90,7 @@ pub(crate) fn put_heads(
 }
 
 /// The heads a manifest recorded, every one cold.
-pub(crate) fn take_heads(
+pub fn take_heads(
     wires: Vec<HeadWire>,
     incoming: &mut Incoming<'_>,
 ) -> Result<DerivedHeads, Error> {

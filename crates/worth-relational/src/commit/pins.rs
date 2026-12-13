@@ -10,9 +10,10 @@ use super::DbRoot;
 use crate::Error;
 
 #[derive(Clone)]
-pub(crate) struct Retained {
-    pub(crate) commit: Option<CommitId>,
-    pub(crate) records: Option<Arc<DbRoot>>,
+// v2-guard: plain-data
+pub struct Retained {
+    pub commit: Option<CommitId>,
+    pub records: Option<Arc<DbRoot>>,
 }
 
 #[derive(Default)]
@@ -22,20 +23,20 @@ struct Registry {
 }
 
 #[derive(Default)]
-pub(crate) struct SnapshotPins(Mutex<Registry>);
+pub struct SnapshotPins(Mutex<Registry>);
 
-pub(crate) struct SnapshotPin {
+pub struct SnapshotPin {
     pins: Arc<SnapshotPins>,
     id: u64,
 }
 
 impl SnapshotPins {
-    pub(crate) fn retained(&self) -> Result<Vec<Retained>, Error> {
+    pub fn retained(&self) -> Result<Vec<Retained>, Error> {
         let registry = self.0.lock().map_err(|_| Error::Poisoned)?;
         Ok(registry.roots.values().cloned().collect())
     }
 
-    pub(crate) fn retain(
+    pub fn retain(
         self: &Arc<Self>,
         commit: Option<CommitId>,
         records: Option<Arc<DbRoot>>,
@@ -52,7 +53,7 @@ impl SnapshotPins {
 }
 
 impl SnapshotPin {
-    pub(crate) fn belongs_to(&self, pins: &Arc<SnapshotPins>) -> bool {
+    pub fn belongs_to(&self, pins: &Arc<SnapshotPins>) -> bool {
         Arc::ptr_eq(&self.pins, pins)
     }
 }

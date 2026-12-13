@@ -47,7 +47,12 @@ class SourceChecks:
         error_enums = 0
         for path in src_files:
             error_enums += self.check_source(name, crate, path)
-        if name != PROC_MACRO and error_enums != 1:
+        if name == "worth-home":
+            root = sanitize((crate / "src/lib.rs").read_text())
+            exports = re.finditer(r"\bpub\s+use\s+worth_relational\s*::\s*Error\s*;", root)
+            if sum(root[:m.start()].count("{") == root[:m.start()].count("}") for m in exports) != 1:
+                self.error(self.rel(crate / "src/lib.rs"), "must re-export the spine Error at the crate root")
+        elif name != PROC_MACRO and error_enums != 1:
             self.error(f"crates/{name}/src", f"{error_enums} public `Error` enums; exactly one is required")
         self.check_lib(name, crate)
         self.check_tests(crate)
@@ -66,6 +71,8 @@ class SourceChecks:
                 if not allow(m.start()):
                     self.error(f"{rel}:{line_of(code, m.start())}", msg)
 
+        if name == "worth-home":
+            each(r"\b(?:enum|struct|type)\s+\w*Error\b", "worth-home must share the spine Error")
         local = path.relative_to(crate).as_posix()
         unsafe_exempt = (name, local) == UNSAFE_EXEMPT_FILE
         if not unsafe_exempt:
@@ -90,7 +97,7 @@ class SourceChecks:
         each(r"\b(?:HashMap|HashSet|hash_map|hash_set|hashbrown|RandomState)\b",
              "hash collections leak iteration order; use BTreeMap/BTreeSet or a sorted Vec")
         if name in DETERMINISTIC:
-            each(r"\bserde\b|\b(?:Serialize|Deserialize)\b", "serde is banned in packages 1-13")
+            each(r"\bserde\b|\b(?:Serialize|Deserialize)\b", "serde is banned in deterministic packages")
         check_global_state(self, rel, code)
         check_lint_attributes(self, rel, code)
         if name == PROC_MACRO:
@@ -222,7 +229,7 @@ class SourceChecks:
                     self.error(f"{rel}:{line_of(code, m.start(1))}", f"test `{test}` is not named for a behaviour")
 
     def check_verus_shim(self) -> None:
-        """The shim lives outside crates/ but compiles into packages 1-13, so it
+        """The shim lives outside crates/ but compiles into deterministic packages, so it
         keeps their per-file rules."""
         shim = ROOT / VERUS_SHIM
         lines = shim.read_text().count("\n")

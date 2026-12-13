@@ -8,9 +8,14 @@ use worth_relational::{
     Schema, WalkDirection, MAX_FOLLOW_HOPS,
 };
 
-use super::followed_invariants::{
-    schema, Decided, AFFECTS, BLOCKED_BY, CHANGE, MEMO, NOTE, OPEN, STATE, TASK,
-};
+const TASK: TableId = TableId::new(31);
+const NOTE: TableId = TableId::new(32);
+const CHANGE: TableId = TableId::new(33);
+const STATE: SchemaAspectId = SchemaAspectId::new(1);
+const MEMO: SchemaAspectId = SchemaAspectId::new(2);
+const OPEN: SchemaAspectId = SchemaAspectId::new(3);
+const BLOCKED_BY: u32 = 1;
+const AFFECTS: u32 = 3;
 
 /// The tables, aspects and relations of the followed-invariant suite, and
 /// one rule over tasks following `follow`.
@@ -106,7 +111,9 @@ fn a_follow_the_spine_could_not_decide_is_refused() {
 
 #[test]
 fn the_rule_digest_names_what_each_rule_follows() {
-    let followed = schema(&Decided::default()).invariant_digest();
+    let followed = with_follow(path(&[(BLOCKED_BY, TASK); 2]))
+        .unwrap()
+        .invariant_digest();
     let out = with_follow(follow(BLOCKED_BY, WalkDirection::Out)).unwrap();
     let incoming = with_follow(follow(AFFECTS, WalkDirection::In)).unwrap();
     assert_ne!(out.invariant_digest(), incoming.invariant_digest());

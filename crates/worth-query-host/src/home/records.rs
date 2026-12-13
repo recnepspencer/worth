@@ -1,8 +1,8 @@
 //! Program records and home entities use keyed global rows. Branch
 //! registries and compute checkpoints have closed relational operations.
 
+use worth_home::HomeRecords as Snapshot;
 use worth_id::{EntityId, SchemaAspectId};
-use worth_relational::HomeRecords as Snapshot;
 use worth_value::{InlineBytes, Value};
 
 use super::Core;

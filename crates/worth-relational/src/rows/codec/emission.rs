@@ -11,7 +11,7 @@ pub(crate) fn ownership(subject: EntityId, output: SchemaAspectId) -> RowKey {
     RowKey::system(SystemCluster::Emissions, subject, output)
 }
 
-pub(crate) fn source_record(child: EntityId) -> RowKey {
+pub fn source_record(child: EntityId) -> RowKey {
     ownership(child, PRESENCE)
 }
 
@@ -32,8 +32,9 @@ impl OwnershipRow {
 
 /// The reverse of the subject's ownership entry. A preview can follow
 /// one point per ancestor even when a surviving parent did not reevaluate.
-pub(crate) struct EmissionSource {
-    pub(crate) subject: EntityId,
+// v2-guard: plain-data
+pub struct EmissionSource {
+    pub subject: EntityId,
     pub(crate) rank: Option<RootRank>,
 }
 
@@ -44,7 +45,7 @@ pub(crate) struct RootRank {
 }
 
 impl EmissionSource {
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         match fields {
             [Value::Entity(subject)] => Ok(Self {
                 subject: *subject,
@@ -75,7 +76,7 @@ impl EmissionSource {
     }
 }
 
-pub(crate) fn validate_emission(key: &RowKey, fields: &[Value]) -> Result<(), Error> {
+pub fn validate_emission(key: &RowKey, fields: &[Value]) -> Result<(), Error> {
     if *key == source_record(key.entity()) {
         EmissionSource::decode(fields).map(drop)
     } else if key.aspect() != PRESENCE && key.item() != NO_ITEM {

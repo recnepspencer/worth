@@ -169,12 +169,21 @@ pub struct ReplayEffects {
 }
 
 impl EffectRecord {
+    pub(super) fn bump(&mut self) -> Result<(), Error> {
+        self.progress.revision = self
+            .progress
+            .revision
+            .checked_add(1)
+            .ok_or(Error::EffectState { effect: self.id })?;
+        Ok(())
+    }
+
     pub fn replayed(effects: ReplayEffects) -> Result<Vec<Self>, Error> {
         effects
             .rows
             .into_iter()
             .map(|(id, cell)| {
-                let record = Self::decode(&cell)?;
+                let record = decode_effect(&cell)?;
                 if record.id != id || record.origin != effects.branch {
                     return Err(Error::Corrupt("foreign receipt effect"));
                 }
@@ -223,8 +232,32 @@ impl EffectRecord {
         self.state
     }
 
+    pub fn origin_incarnation(&self) -> HomeIncarnation {
+        self.origin_incarnation
+    }
     pub fn origin(&self) -> BranchId {
         self.origin
+    }
+
+    /// Whether this ledger owns the effect, including queued duplicates.
+    pub fn dispatch_enabled(&self) -> bool {
+        self.dispatchable
+    }
+
+    pub fn waiting_on(&self) -> Option<u64> {
+        self.progress.waiting_on
+    }
+
+    pub fn due_micros(&self) -> u64 {
+        self.progress.due
+    }
+
+    pub fn claim_start_micros(&self) -> u64 {
+        self.progress.start
+    }
+
+    pub fn reserved_until_micros(&self) -> u64 {
+        self.progress.reserved
     }
 
     /// Whether the ledger permits driving this row. Inherited effects and
@@ -233,79 +266,79 @@ impl EffectRecord {
         self.dispatchable && self.origin.get() == 0 && self.progress.waiting_on.is_none()
     }
 
-    pub(crate) fn require_dispatchable(&self) -> Result<(), Error> {
+    pub fn require_dispatchable(&self) -> Result<(), Error> {
         if !self.is_dispatchable() {
             return Err(Error::EffectDispatchHeld { effect: self.id });
         }
         Ok(())
     }
-
-    pub(crate) fn cell(&self) -> Cell {
-        let Self {
-            id,
-            intent:
-                EffectIntent {
-                    destination,
-                    operation,
-                    payload,
-                },
-            origin,
-            origin_clock,
-            origin_incarnation,
-            state,
-            claims,
-            progress,
-            dispatchable,
-        } = self;
-        EffectRow {
-            id: *id,
-            destination: *destination,
-            operation: *operation,
-            payload: payload.cell(),
-            origin: origin.get(),
-            origin_clock: *origin_clock,
-            claims: *claims,
-            progress: *progress,
-            dispatchable: *dispatchable,
-            state: state.fields(),
-            origin_incarnation: origin_incarnation.get(),
-        }
-        .cell()
-    }
-
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
-        let EffectRow {
-            id,
-            destination,
-            operation,
-            payload,
-            origin,
-            origin_clock,
-            claims,
-            progress,
-            dispatchable,
-            state,
-            origin_incarnation,
-        } = EffectRow::decode(fields)?;
-        Ok(Self {
-            id,
-            intent: EffectIntent {
-                destination,
-                operation,
-                payload: EffectPayload::of_cell(payload),
-            },
-            origin: BranchId::new(origin),
-            origin_clock,
-            origin_incarnation: HomeIncarnation::new(origin_incarnation),
-            claims,
-            progress,
-            dispatchable,
-            state: EffectState::from_fields(state)?,
-        })
-    }
 }
 
-pub(crate) fn effect_key(id: u64) -> RowKey {
+pub fn encode_effect(record: &EffectRecord) -> Cell {
+    let EffectRecord {
+        id,
+        intent:
+            EffectIntent {
+                destination,
+                operation,
+                payload,
+            },
+        origin,
+        origin_clock,
+        origin_incarnation,
+        state,
+        claims,
+        progress,
+        dispatchable,
+    } = record;
+    EffectRow {
+        id: *id,
+        destination: *destination,
+        operation: *operation,
+        payload: payload.cell(),
+        origin: origin.get(),
+        origin_clock: *origin_clock,
+        claims: *claims,
+        progress: *progress,
+        dispatchable: *dispatchable,
+        state: state.fields(),
+        origin_incarnation: origin_incarnation.get(),
+    }
+    .cell()
+}
+
+pub fn decode_effect(fields: &[Value]) -> Result<EffectRecord, Error> {
+    let EffectRow {
+        id,
+        destination,
+        operation,
+        payload,
+        origin,
+        origin_clock,
+        claims,
+        progress,
+        dispatchable,
+        state,
+        origin_incarnation,
+    } = EffectRow::decode(fields)?;
+    Ok(EffectRecord {
+        id,
+        intent: EffectIntent {
+            destination,
+            operation,
+            payload: EffectPayload::of_cell(payload),
+        },
+        origin: BranchId::new(origin),
+        origin_clock,
+        origin_incarnation: HomeIncarnation::new(origin_incarnation),
+        claims,
+        progress,
+        dispatchable,
+        state: EffectState::from_fields(state)?,
+    })
+}
+
+pub fn effect_key(id: u64) -> RowKey {
     RowKey::system(
         SystemCluster::Effects,
         EntityId::new(TableId::new(0), id, 0),

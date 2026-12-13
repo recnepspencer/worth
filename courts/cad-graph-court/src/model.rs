@@ -7,9 +7,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_authz::{Ability, FieldPolicy, Grant, GrantTarget, Rights};
+use worth_home::HomeConfig;
 use worth_id::{EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, Error, HomeConfig, IndexDecl, RelationDecl, Schema, Tx,
+    AspectDecl, DerivedDecl, DerivedOutput, Error, IndexDecl, RelationDecl, Schema, Tx,
 };
 use worth_value::{DeleteRule, GraphLaw};
 use worth_value::{ManualClock, Timestamp, Value};

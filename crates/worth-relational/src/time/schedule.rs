@@ -42,17 +42,18 @@ impl ScheduleSpec {
 /// the schedule is redefined, and the principal that defined it, whose
 /// rights every firing is re-authorized under.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Definition {
-    pub(crate) spec: ScheduleSpec,
-    pub(crate) generation: u64,
-    pub(crate) actor: Option<EntityId>,
+// v2-guard: plain-data
+pub struct Definition {
+    pub spec: ScheduleSpec,
+    pub generation: u64,
+    pub actor: Option<EntityId>,
 }
 
-pub(crate) fn schedule_key(id: EntityId) -> RowKey {
+pub fn schedule_key(id: EntityId) -> RowKey {
     RowKey::system(SystemCluster::Schedules, id, SchemaAspectId::new(0))
 }
 
-pub(crate) fn schedules_range() -> std::ops::RangeInclusive<RowKey> {
+pub fn schedules_range() -> std::ops::RangeInclusive<RowKey> {
     RowKey::cluster_range(Scope::Branch, SystemCluster::Schedules.id())
 }
 
@@ -117,7 +118,7 @@ impl Definition {
         .cell()
     }
 
-    pub(crate) fn decode(id: EntityId, fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(id: EntityId, fields: &[Value]) -> Result<Self, Error> {
         let ScheduleRow {
             action,
             generation,

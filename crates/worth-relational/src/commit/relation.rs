@@ -31,7 +31,7 @@ pub(super) fn relation_epoch(
 /// Whether `change` moves a row authorization reads from the branch: an
 /// existing entity's placement, a relation edge, or a field a path rule's
 /// hop predicate compares (one of `compared`, ascending).
-pub(crate) fn moves_relation(compared: &[SchemaAspectId], change: &RowChange) -> bool {
+pub fn moves_relation(compared: &[SchemaAspectId], change: &RowChange) -> bool {
     let decides = ClusterSpec::of(&change.key)
         .is_ok_and(|spec| spec.disclosure == DisclosureInput::DecidesOnBranch);
     match change.key.cluster() == SystemCluster::Directory.id() {

@@ -30,7 +30,7 @@ use crate::schema::Schema;
 use crate::Error;
 
 /// A sealed commit waiting for the fence.
-pub(crate) struct Prepared {
+pub struct Prepared {
     /// Keep the session and its snapshot through the publication decision.
     _held: (Holder, Arc<super::SnapshotPin>),
     _outputs: Vec<worth_store::BlobPin>,
@@ -61,20 +61,22 @@ pub(crate) struct Prepared {
 /// How a merge or adoption advances the branch, set by the operation that
 /// built the transaction.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Advancing {
-    pub(crate) advance: Advance,
-    pub(crate) merge_source: Option<CommitId>,
+// v2-guard: plain-data
+pub struct Advancing {
+    pub advance: Advance,
+    pub merge_source: Option<CommitId>,
     /// For a gesture adoption: the gesture and the head it adopts, which
     /// the fence requires to be still open and unmoved.
-    pub(crate) adopts: Option<(BranchId, CommitId)>,
+    pub adopts: Option<(BranchId, CommitId)>,
 }
 
 /// Admission of the complete merge, including any cleanup discovered
 /// only when the merged inputs settle. The gate reads tracked facts.
-pub(crate) struct MergeSeal<'a> {
-    pub(crate) source: BranchId,
-    pub(crate) restamped: Vec<(RowKey, Option<Cell>)>,
-    pub(crate) readmit: &'a mut dyn FnMut(&mut Tx, &BTreeSet<RowKey>) -> Result<(), Error>,
+// v2-guard: plain-data
+pub struct MergeSeal<'a> {
+    pub source: BranchId,
+    pub restamped: Vec<(RowKey, Option<Cell>)>,
+    pub readmit: &'a mut dyn FnMut(&mut Tx, &BTreeSet<RowKey>) -> Result<(), Error>,
 }
 
 /// Following an identified edge can change a restamped row, and settlement

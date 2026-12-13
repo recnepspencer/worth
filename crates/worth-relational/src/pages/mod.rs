@@ -29,15 +29,15 @@ use worth_value::BlobRef;
 use crate::Error;
 use cache::{Ledger, NodeCache};
 
-pub(crate) use body::{read_body, transplant, write_body};
-pub(crate) use codec::{put_tree, take_tree, TreeWire};
+pub use body::{read_body, transplant, write_body};
+pub use codec::{put_tree, take_tree, TreeWire};
 pub use codec::{Incoming, Outgoing, PageCodec};
 pub(crate) use spill::Spilled;
 
 /// The paged trees of one home share this: the store's pages, load and
 /// persist counters, and the flush memo of the checkpoint in progress.
 #[derive(Clone)]
-pub(crate) struct Pages {
+pub struct Pages {
     shared: Arc<PagesShared>,
     audit: Option<Arc<inspect::Audit>>,
 }
@@ -89,7 +89,7 @@ impl Pages {
         Self::build(Backing::Standalone(store), bytes)
     }
 
-    pub(crate) fn recovering(reader: RecoveryReader) -> Self {
+    pub fn recovering(reader: RecoveryReader) -> Self {
         let bytes = reader.cache_bytes();
         Self::build(
             Backing::Home {
@@ -115,7 +115,7 @@ impl Pages {
         }
     }
 
-    pub(crate) fn activate(&self, store: &Store) -> Result<(), Error> {
+    pub fn activate(&self, store: &Store) -> Result<(), Error> {
         let Backing::Home { writers, .. } = &self.shared.backing else {
             return Err(Error::Schema("standalone tree has no home"));
         };
@@ -124,7 +124,7 @@ impl Pages {
             .map_err(|_| Error::Schema("home pages already active"))
     }
 
-    pub(crate) fn writer(&self) -> Result<&PagedNodeStore, Error> {
+    pub fn writer(&self) -> Result<&PagedNodeStore, Error> {
         match &self.shared.backing {
             Backing::Standalone(store) => Ok(store),
             Backing::Home { writers, .. } => writers
@@ -159,7 +159,7 @@ impl Pages {
     /// shared by all pre-checkpoint snapshots, keeps the same reach alive
     /// even after the new live root moves on. Acquire both before switching
     /// any reader. A checkpoint paused in writeback still serves hot reads.
-    pub(crate) fn pin_root(&self, page: PageRef) -> Result<RootPin, Error> {
+    pub fn pin_root(&self, page: PageRef) -> Result<RootPin, Error> {
         let manifest = self.pin(page)?;
         let readers = std::mem::take(&mut *self.readers());
         if !readers.is_empty() {
@@ -180,7 +180,7 @@ impl Pages {
 
     /// Node loads through every tree of this home so far, whether decoded
     /// afresh or served by a decoded-node cache.
-    pub(crate) fn loads(&self) -> u64 {
+    pub fn loads(&self) -> u64 {
         self.shared.loads.load(Ordering::Relaxed)
     }
 
@@ -207,7 +207,7 @@ impl Pages {
     }
 
     /// Nodes persisted (memo hits excluded) so far.
-    pub(crate) fn persists(&self) -> u64 {
+    pub fn persists(&self) -> u64 {
         self.shared.persists.load(Ordering::Relaxed)
     }
 
@@ -216,7 +216,7 @@ impl Pages {
     /// pass builds and drops (a branch's derived parts) may free nodes
     /// whose addresses a later tree reuses without a wrong hit.
     /// The memo is cleared however the pass ends, a panic included.
-    pub(crate) fn flushing<R>(&self, pass: impl FnOnce() -> Result<R, Error>) -> Result<R, Error> {
+    pub fn flushing<R>(&self, pass: impl FnOnce() -> Result<R, Error>) -> Result<R, Error> {
         struct Cleared<'a>(&'a Pages);
         impl Drop for Cleared<'_> {
             fn drop(&mut self) {
@@ -249,7 +249,7 @@ impl Pages {
         }
     }
 
-    pub(crate) fn decoded_rows(&self) -> u64 {
+    pub fn decoded_rows(&self) -> u64 {
         self.shared.rows.load(Ordering::Relaxed)
     }
 

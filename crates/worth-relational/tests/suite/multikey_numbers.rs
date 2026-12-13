@@ -7,7 +7,7 @@ use worth_id::EntityId;
 use worth_ptree::{Count, HeapNodeStore, PTree, Postings};
 use worth_relational::Error;
 
-use super::fixture::NODE;
+const NODE: worth_id::TableId = worth_id::TableId::new(1);
 
 #[path = "../../src/indexes/multikey/edits.rs"]
 mod edits;

@@ -21,18 +21,29 @@ pub struct StagedBlobId {
     pub(crate) expires: Timestamp,
 }
 
-pub(crate) fn unavailable() -> Error {
+pub fn unavailable() -> Error {
     // Never disclose even the number of a different principal's lease.
     worth_store::Error::LeaseMissing { lease: 0 }.into()
 }
 
 impl StagedBlobId {
+    pub fn new(home: HomeId, lease: LeaseId, expires: Timestamp) -> Self {
+        Self {
+            home,
+            lease,
+            expires,
+        }
+    }
+    pub fn lease(self) -> LeaseId {
+        self.lease
+    }
+
     pub fn expires_at(self) -> Timestamp {
         self.expires
     }
 
     /// Expiry order lets maintenance bound the number of rows it visits.
-    pub(crate) fn key(self) -> RowKey {
+    pub fn key(self) -> RowKey {
         let ordered = self.expires.unix_micros().cast_unsigned() ^ (1 << 63);
         let entity = EntityId::new(TableId::new(0), ordered, 0);
         RowKey::system(SystemCluster::BlobCustody, entity, PRESENCE).with_item(EntityId::new(
@@ -42,7 +53,7 @@ impl StagedBlobId {
         ))
     }
 
-    pub(crate) fn held(
+    pub fn held(
         self,
         home: HomeId,
         owner: EntityId,

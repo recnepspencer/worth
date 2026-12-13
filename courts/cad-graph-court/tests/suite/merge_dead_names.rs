@@ -5,10 +5,11 @@
 //! removal of an edge the branch named since included), and one preview
 //! shows every conflict a delete meets.
 
+use worth_home::{MergeOptions, Receipt};
 use worth_id::EntityId;
 use worth_relational::{
-    ConflictKind, Error, MergeOptions, NameInput, NameSelection, NameSpec, NamingBatch, OfEntity,
-    OfRelation, PersistentName, Receipt, RelationEdge, Resolutions, ResolvedName, Side, MAIN,
+    ConflictKind, Error, NameInput, NameSelection, NameSpec, NamingBatch, OfEntity, OfRelation,
+    PersistentName, RelationEdge, Resolutions, ResolvedName, Side, MAIN,
 };
 
 use super::merge_deleted_entity_ties::{delete, fork, merge_resolving, on};

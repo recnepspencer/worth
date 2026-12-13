@@ -10,33 +10,34 @@ use crate::schema::InvariantSetDigest;
 
 /// How a commit moves its branch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Advance {
+pub enum Advance {
     UserCommit,
     Merge,
     GestureAdopt,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CommitRecord {
-    pub(crate) branch: BranchId,
+// v2-guard: plain-data
+pub struct CommitRecord {
+    pub branch: BranchId,
     pub(crate) kind: CommitKind,
-    pub(crate) advance: Advance,
+    pub advance: Advance,
     /// The immutable input to a merge or pick. Only a merge extends
     /// the graph and Lamport clock with this second parent.
     pub(crate) source: Option<CommitId>,
     pub(crate) undo_group: u64,
     pub(crate) derived: crate::derived::DerivedDelta,
-    pub(crate) writes: Vec<LoggedWrite>,
-    pub(crate) home: Vec<LoggedWrite>,
-    pub(crate) effects: Vec<EffectIntent>,
+    pub writes: Vec<LoggedWrite>,
+    pub home: Vec<LoggedWrite>,
+    pub effects: Vec<EffectIntent>,
     /// The rule set the commit's rows are known to keep, decided when it
     /// was sealed, so replay under a newer program stamps what was checked.
     pub(crate) reconciled: InvariantSetDigest,
-    pub(crate) meta: Attribution,
+    pub meta: Attribution,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Move {
+pub enum Move {
     Undo {
         to: CommitId,
     },
@@ -53,10 +54,10 @@ pub(crate) enum Move {
 }
 
 /// Program identity and positional layout, in that order on both durable paths.
-pub(crate) type DeclarationBinding = ([u8; 32], [u8; 32]);
+pub type DeclarationBinding = ([u8; 32], [u8; 32]);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum RootDelta {
+pub enum RootDelta {
     /// A merge's source branch selects the private review range to retire.
     /// Only the commit record contributes to the public commit id.
     Commit(CommitRecord, Option<BranchId>),
@@ -121,14 +122,14 @@ fn bad(what: &'static str) -> Error {
 }
 
 /// A sharing as its tag and every flag of its protection, one bit each.
-pub(crate) fn sharing_fields(sharing: Sharing) -> (u8, u64) {
+pub fn sharing_fields(sharing: Sharing) -> (u8, u64) {
     match sharing {
         Sharing::Private => (0, 0),
         Sharing::Shared(protection) => (1, BranchSharingRow::of(protection).bits()),
     }
 }
 
-pub(crate) fn sharing_of(tag: u8, bits: u64) -> Result<Sharing, Error> {
+pub fn sharing_of(tag: u8, bits: u64) -> Result<Sharing, Error> {
     let row = BranchSharingRow::from_bits(bits).ok_or_else(|| bad("branch protection flags"))?;
     Ok(match (tag, bits) {
         (0, 0) => Sharing::Private,
@@ -184,7 +185,7 @@ fn get_effects(input: &mut ColumnReader<'_>) -> Result<Vec<EffectIntent>, Error>
 }
 
 impl CommitRecord {
-    pub(crate) fn merge_source(&self) -> Option<CommitId> {
+    pub fn merge_source(&self) -> Option<CommitId> {
         self.source.filter(|_| self.advance == Advance::Merge)
     }
 }

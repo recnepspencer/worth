@@ -42,15 +42,14 @@ fn claim_scope(decl: &UniqueDecl, placement: DirectoryRow) -> u64 {
 /// refusal the reader may not observe never decides its preview (S8); a
 /// commit has no reader to spare, and refuses every one.
 #[derive(Clone, Copy)]
-pub(crate) enum Observation<'a> {
+pub enum Observation<'a> {
     /// A new output has no placement on either head. Its placement
     /// and emitting subjects are in the private merge draft.
     Field(SchemaAspectId, Option<&'a Draft>),
     Class(&'a crate::rows::RowSpace),
 }
 
-pub(crate) type Observes =
-    Arc<dyn Fn(EntityId, Observation<'_>) -> Result<bool, Error> + Send + Sync>;
+pub type Observes = Arc<dyn Fn(EntityId, Observation<'_>) -> Result<bool, Error> + Send + Sync>;
 
 /// Moves `entity`'s claims on `aspect` from the `before` fields to the
 /// `after` fields, refusing a value another entity already claims.
@@ -179,7 +178,7 @@ pub(crate) fn move_claims(
 ///
 /// Every release comes before every claim ([`move_claims`]). Every row
 /// read is recorded, so the writer fence re-proves it.
-pub(crate) fn reclaim_merged(
+pub fn reclaim_merged(
     schema: &Schema,
     draft: &mut Draft,
     writes: &[(RowKey, Option<Cell>)],

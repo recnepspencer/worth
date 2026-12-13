@@ -47,13 +47,13 @@ impl WatchFootprint {
         self
     }
 
-    pub(crate) fn equality(&self) -> Option<(TableId, SchemaAspectId, i64)> {
+    pub fn equality(&self) -> Option<(TableId, SchemaAspectId, i64)> {
         let (aspect, key) = self.equality?;
         let &table = self.tables.first()?;
         (self.tables.len() == 1 && self.watches(table, aspect)).then_some((table, aspect, key))
     }
 
-    pub(crate) fn watches_table(&self, table: TableId) -> bool {
+    pub fn watches_table(&self, table: TableId) -> bool {
         self.tables.contains(&table)
     }
 
@@ -65,7 +65,7 @@ impl WatchFootprint {
     /// Whether a change to row `key` may tell the consumer a row it reads:
     /// a watched aspect of a program row, or the presence of a row of a
     /// table it watches, which a row's birth or removal changes.
-    pub(crate) fn covers(&self, key: &RowKey) -> bool {
+    pub fn covers(&self, key: &RowKey) -> bool {
         let (table, aspect) = (key.entity().table(), key.aspect());
         key.cluster() < RESERVED_CLUSTERS
             && match aspect == PRESENCE {

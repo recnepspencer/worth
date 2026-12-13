@@ -21,7 +21,7 @@ use crate::Error;
 
 /// One lane of authority.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) enum Lane {
+pub enum Lane {
     /// A subject's status, memberships and grants on entities or scopes.
     Subject(EntityId),
     /// A subject's grants on one branch.
@@ -30,7 +30,7 @@ pub(crate) enum Lane {
 
 /// What an authorization row adds to a subject's reach.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Reach {
+pub enum Reach {
     Nothing,
     /// A membership: its subject belongs to this group.
     Group(EntityId),
@@ -41,11 +41,12 @@ pub(crate) enum Reach {
 /// One authorization row as a posture reads it: the stamp naming its
 /// content, the window boundaries of a grant, and what it reaches.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct LaneRow {
+// v2-guard: plain-data
+pub struct LaneRow {
     pub(crate) stamp: Stamp,
     /// A grant's `valid_from` and `expires_at`.
     pub(crate) window: [Option<Timestamp>; 2],
-    pub(crate) reach: Reach,
+    pub reach: Reach,
     /// Whether it is an allow on a branch itself, which opens the branch
     /// and decides nothing of its rows.
     pub(crate) opens_branch: bool,
@@ -55,7 +56,7 @@ pub(crate) struct LaneRow {
 
 /// The rows of every lane, where each row lies, and who holds each grant.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Lanes {
+pub struct Lanes {
     rows: BTreeMap<Lane, BTreeMap<RowKey, LaneRow>>,
     placed: BTreeMap<RowKey, Lane>,
     entity_grants: usize,
@@ -73,7 +74,7 @@ impl Lanes {
         self.timed != 0
     }
 
-    pub(crate) fn placement(&self, home: &RowSpace, key: &RowKey) -> Result<Option<Lane>, Error> {
+    pub fn placement(&self, home: &RowSpace, key: &RowKey) -> Result<Option<Lane>, Error> {
         if granted_branch(key).is_some() && key.cluster() == SystemCluster::HomeGrants.id() {
             return home
                 .get(key)?
@@ -106,7 +107,7 @@ impl Lanes {
         result
     }
 
-    pub(crate) fn for_lane<'a>(&'a self, local: &'a Self, lane: Lane) -> &'a Self {
+    pub fn for_lane<'a>(&'a self, local: &'a Self, lane: Lane) -> &'a Self {
         match lane {
             Lane::Subject(_) => self,
             Lane::SubjectOn(..) => local,
@@ -114,12 +115,12 @@ impl Lanes {
     }
 
     /// The rows of `lane`, in key order.
-    pub(crate) fn lane(&self, lane: Lane) -> impl Iterator<Item = (&RowKey, &LaneRow)> {
+    pub fn lane(&self, lane: Lane) -> impl Iterator<Item = (&RowKey, &LaneRow)> {
         self.rows.get(&lane).into_iter().flatten()
     }
 
     /// The subjects holding grant `grant` on any target.
-    pub(crate) fn holders_of(&self, grant: EntityId) -> impl Iterator<Item = EntityId> + '_ {
+    pub fn holders_of(&self, grant: EntityId) -> impl Iterator<Item = EntityId> + '_ {
         self.holders
             .get(&grant)
             .into_iter()
@@ -223,11 +224,11 @@ fn laned_clusters() -> impl Iterator<Item = SystemCluster> {
 
 /// A root's lanes: built from its home rows on first use.
 #[derive(Clone, Default)]
-pub(crate) struct AuthorityLanes(Arc<OnceLock<Lanes>>);
+pub struct AuthorityLanes(Arc<OnceLock<Lanes>>);
 
 impl AuthorityLanes {
     /// The lanes of `home`'s rows, which these lanes were carried to.
-    pub(crate) fn of(&self, home: &RowSpace) -> Result<&Lanes, Error> {
+    pub fn of(&self, home: &RowSpace) -> Result<&Lanes, Error> {
         if let Some(built) = self.0.get() {
             return Ok(built);
         }

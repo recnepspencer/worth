@@ -23,7 +23,7 @@ pub(super) enum HeadFence {
 
 /// One stated precondition.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Expectation {
+pub enum Expectation {
     Stamp {
         entity: EntityId,
         stamp: Option<Stamp>,
@@ -36,6 +36,9 @@ pub(crate) enum Expectation {
 }
 
 impl Tx {
+    pub fn add_expectations(&mut self, expected: &[Expectation]) {
+        self.expectations.extend_from_slice(expected);
+    }
     /// Pin publication to the head this transaction actually read. The
     /// opening reference is immutable, so repeating the same token is safe
     /// and no other token can replace it.
@@ -144,7 +147,7 @@ impl Tx {
 }
 
 /// The digest of `expectations`, in order.
-pub(crate) fn expectation_digest(expectations: &[Expectation]) -> Result<[u8; 32], Error> {
+pub fn expectation_digest(expectations: &[Expectation]) -> Result<[u8; 32], Error> {
     let mut hash = Derivation::new(Domain::Expectation);
     for expectation in expectations {
         let (tag, fields) = match expectation {

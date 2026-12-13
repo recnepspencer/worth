@@ -19,11 +19,7 @@ use crate::{ConflictReason, Error};
 use worth_value::Timestamp;
 
 impl crate::commit::Validity {
-    pub(crate) fn grant(
-        &mut self,
-        root: &crate::commit::DbRoot,
-        actor: Audience,
-    ) -> Result<(), Error> {
+    pub fn grant(&mut self, root: &crate::commit::DbRoot, actor: Audience) -> Result<(), Error> {
         self.retain(next_boundary(root, actor)?);
         Ok(())
     }
@@ -50,13 +46,13 @@ impl Tx {
     }
 
     /// A history landing may depend on both source and target authority.
-    pub(crate) fn fence_group_access(&mut self, actor: Audience) -> Result<(), Error> {
+    pub fn fence_group_access(&mut self, actor: Audience) -> Result<(), Error> {
         self.rows.note_disclosure();
         self.retain_boundary(next_boundary(&self.base, actor)?);
         Ok(())
     }
 
-    pub(crate) fn retain_boundary(&mut self, until: Option<Timestamp>) {
+    pub fn retain_boundary(&mut self, until: Option<Timestamp>) {
         self.observations.validity.retain(until);
     }
 
@@ -207,7 +203,7 @@ impl Tx {
     /// An input and the output it determines can have different grants.
     /// Rechecking the output alone cannot protect a lapsed input. Use the
     /// same grant boundaries as pinned reads, on this attempt's own root.
-    pub(crate) fn refresh_authority(&mut self, now: Timestamp) -> Result<(), Error> {
+    pub fn refresh_authority(&mut self, now: Timestamp) -> Result<(), Error> {
         let opening = self.audience()?;
         // A blind write first checks authority at seal. A disclosed input
         // also depends on the window in which the transaction opened.
@@ -323,5 +319,22 @@ impl FieldReader<'_> {
                 .collect::<Result<Vec<_>, worth_authz::Error>>()
         })?;
         Ok(decided?)
+    }
+}
+
+impl crate::commit::Prepared {
+    /// Validate this submission against the preceding accepted root.
+    pub fn admit_on_root(
+        &self,
+        root: &crate::commit::DbRoot,
+        at: Option<worth_value::Timestamp>,
+    ) -> Result<Option<(crate::commit::RootDelta, Option<crate::git::Snapshot>)>, crate::Error>
+    {
+        if let (Some(actor), Some(at)) = (self.probe_audience(), at) {
+            self.observations
+                .probe_boundary
+                .set(next_boundary(root, actor.as_of(at))?);
+        }
+        crate::commit::admit_prepared(root, self, !self.observations.is_empty(), at)
     }
 }

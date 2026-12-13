@@ -10,7 +10,7 @@ use worth_id::{EntityId, SchemaAspectId};
 
 pub(crate) type FloorEdits = BTreeMap<SchemaAspectId, Vec<GroupEdit>>;
 
-pub(crate) enum FloorCheck<'a> {
+pub enum FloorCheck<'a> {
     Draft {
         base: &'a IndexSet,
         edits: FloorEdits,
@@ -24,7 +24,7 @@ pub(crate) enum FloorCheck<'a> {
 impl FloorCheck<'_> {
     /// A preview of an uncovered source must also consider unchanged
     /// visible groups. This observation cannot issue a coverage stamp.
-    pub(crate) fn review(
+    pub fn review(
         schema: &Schema,
         base: &IndexSet,
         rows: &RowSpace,

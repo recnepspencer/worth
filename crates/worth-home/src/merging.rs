@@ -1,0 +1,389 @@
+//! A merge commits the three-way result on the target under the ordinary
+//! laws and fence. The seal recomputes derived outputs from merged inputs.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use worth_id::{BranchId, CommitId};
+use worth_merge::{MergeAdvance, MergePlanDigest};
+
+use super::deleted::Deletions;
+use super::merge_inputs::{Decisions, MergeInputs, Planning};
+use super::merge_policy::{resolving, MergeEvidence};
+use super::merge_touches::Writes;
+use super::publish::Receipt;
+use super::Home;
+use super::MergeOptions;
+use crate::Error;
+use worth_relational::authors_of;
+use worth_relational::Reader;
+use worth_relational::{admit, MergeBranchOp, Transition};
+use worth_relational::{
+    merge_rows, reconcile_holders, MergeConflict, MergeSides, Resolutions, SharedCounters,
+};
+use worth_relational::{reconcile_by_law, FloorCheck};
+use worth_relational::{Advance, Advancing, MergeSeal, Move, RootDelta, Tx};
+use worth_relational::{ClusterSpec, Draft, RowKey, RowMergeMode, RowSpace, RESERVED_CLUSTERS};
+use worth_relational::{GateLanding, RefMove};
+
+/// What merging would do now.
+// v2-guard: plain-data
+#[derive(Clone, Debug)]
+pub struct MergePreview {
+    pub digest: MergePlanDigest,
+    pub conflicts: Vec<MergeConflict>,
+    pub fast_forward: bool,
+    pub up_to_date: bool,
+}
+
+impl Home {
+    /// Preview, merge and gesture adoption reconcile the same histories.
+    pub(super) fn merge_on(
+        &self,
+        tx: Tx,
+        inputs: &MergeInputs,
+        decided: (&Resolutions, &BTreeSet<RowKey>),
+        planning: Planning<'_>,
+    ) -> Result<(Tx, Vec<MergeConflict>), Error> {
+        let shared = if matches!(planning, Planning::Reuse(_)) {
+            SharedCounters::default()
+        } else {
+            SharedCounters::between(
+                &tx.opening_root().graph,
+                inputs.heads,
+                &inputs.base_ids,
+                tx.schema(),
+                &inputs.keys,
+                tx.is_merging(),
+            )?
+        };
+        let rows = (&inputs.bases[..], &inputs.source);
+        self.three_way_on(tx, rows, &inputs.keys, decided, shared, planning)
+    }
+
+    /// Track each inspected key for the commit fence. Only a replay has
+    /// no shared ancestry with its supplied base. Derived outputs and
+    /// unique claims are rebuilt from the merged rows.
+    pub(super) fn three_way_on(
+        &self,
+        mut tx: Tx,
+        rows: (&[RowSpace], &RowSpace),
+        keys: &BTreeSet<RowKey>,
+        (resolutions, blind): (&Resolutions, &BTreeSet<RowKey>),
+        mut shared: SharedCounters,
+        planning: Planning<'_>,
+    ) -> Result<(Tx, Vec<MergeConflict>), Error> {
+        let target_descends = !matches!(
+            tx.transition(),
+            Transition::CherryPick | Transition::Revert | Transition::ReapplyMerge
+        );
+        let manual = tx.transition().manual_merge(blind);
+        let schema = &self.shared.schema;
+        let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output()).collect();
+        let mut merged = BTreeSet::new();
+        for key in keys {
+            // Claims and holder indexes are rebuilt from the merged rows;
+            // derived outputs are recomputed by the seal.
+            let output = key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect());
+            if schema.emitted_row(key) {
+                continue;
+            }
+            if ClusterSpec::of(key)?.merge == RowMergeMode::Raw && !output {
+                merged.insert(*key);
+                // A replay supplies only source keys. A target placement
+                // edit can conflict with a replayed field on its own.
+                if !target_descends && key.bundled() {
+                    merged.insert(worth_relational::directory_key(key.entity()));
+                }
+            }
+        }
+        let keys = merged;
+        for key in &keys {
+            tx.edit_draft().note_read(key)?;
+        }
+        let head = tx.branch_draft().base().clone();
+        let sides = MergeSides {
+            bases: rows.0,
+            target: &head,
+            source: rows.1,
+            manual,
+            target_descends,
+            single_parent: !tx.is_merging(),
+        };
+        let mut outcome = match planning {
+            Planning::Reuse(plan) => {
+                shared = plan.counters;
+                plan.rows
+            }
+            mode @ (Planning::Compute | Planning::Capture(_)) => {
+                let rows = merge_rows(schema, &sides, &keys, resolutions, &mut shared)?;
+                if let Planning::Capture(slot) = mode
+                    && rows.conflicts.is_empty()
+                {
+                    *slot = Some(Decisions {
+                        rows: rows.clone(),
+                        counters: shared.clone(),
+                    });
+                }
+                rows
+            }
+        };
+        for key in outcome.relocated_reads {
+            tx.edit_draft().note_read(&key)?;
+        }
+        tx.record_resolutions(outcome.resolved, outcome.decided);
+        // Picks and reverts also take a fresh stamp when the set of
+        // counter events changes without changing the total.
+        let restamp = target_descends || !sides.single_parent;
+        let clock = tx.commit_clock()?;
+        for (key, after) in &mut outcome.writes {
+            if sides.single_parent
+                && worth_relational::is_lineage_row(key)
+                && let Some(cell) = after
+            {
+                let prior = tx.edit_draft().get_committed(key)?;
+                worth_relational::Record::replay_retirement(cell, prior.as_ref(), clock)?;
+            }
+            match after {
+                Some(fields) if restamp || shared.touches(key) => {
+                    tx.edit_draft().restamp(*key, fields.clone())?
+                }
+                Some(fields) => tx.edit_draft().put(*key, fields.clone())?,
+                None => tx.edit_draft().delete(*key)?,
+            }
+        }
+        let (mut writes, mut conflicts) = (outcome.writes, outcome.conflicts);
+        conflicts.extend(reconcile_holders(
+            tx.edit_draft(),
+            (&head, rows.1),
+            &writes,
+            resolutions,
+            clock,
+        )?);
+        // An entity the merge deleted takes its outputs, edges and names
+        // with it, or conflicts with the side that still gives it them.
+        let conflicted = conflicts
+            .iter()
+            .map(|conflict| conflict.row_key())
+            .collect();
+        let deletions = Deletions {
+            sides: &sides,
+            derived: &derived,
+            resolutions,
+            clock,
+        };
+        let settled = deletions.settle(tx.edit_draft(), &keys, &conflicted)?;
+        conflicts.extend(settled.conflicts);
+        writes.extend(settled.writes);
+        tx.record_transfer(shared.into_transfer(&settled.restored));
+        // Only a conflict-free merge can claim holders and unique values.
+        if conflicts.is_empty() {
+            tx.note_detachments(&writes)?;
+            tx.prepare_merged_placements(&writes)?;
+            tx.reclaim_landing(&writes)?;
+        }
+        Ok((tx, conflicts))
+    }
+
+    /// Merges `source` into `target`: up to date, a fast-forward, or a
+    /// merge commit. Refused with the conflict count when any remain, when
+    /// the plan differs from the previewed one, and when `target` moved
+    /// after the plan. Reviewed plans and measured rules also fence the
+    /// source head. The merge gate reads its facts as the fast-forward
+    /// is decided or through the merge commit's tracked drafts, so a
+    /// revocation racing the merge refuses it. `note`, when given, is
+    /// written into the merge commit (not run for a fast-forward or an
+    /// up-to-date merge, which make none).
+    ///
+    /// Both branches' lanes are held while the merge publishes, taken in
+    /// ascending order, so merges in opposite directions never wait on
+    /// each other in a cycle. A source that has not reconciled the program's rule set is
+    /// fenced: every rule is checked over what the target would hold, the
+    /// merge refused at the first broken one; a merge that passes stamps
+    /// the target reconciled.
+    pub fn merge_branch(
+        &self,
+        target: BranchId,
+        source: BranchId,
+        options: &MergeOptions,
+        note: Option<super::CommitNote<'_>>,
+    ) -> Result<Receipt, Error> {
+        let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
+        let root = self.root()?;
+        let rules = self.shared.schema.invariant_digest();
+        let carried = root.reference(source)?.reconciled;
+        let fence_source = options.expected.is_some() || self.shared.schema.has_floors();
+        let (into, from, (advance, bases), digest) =
+            self.plan(&root, target, source, &options.resolutions)?;
+        if options.expected.is_some_and(|expected| expected != digest) {
+            return Err(Error::MergePlanChanged);
+        }
+        let (inputs, cached) =
+            self.landing_inputs(&root, (target, source), (into, from), &bases, options)?;
+        let (keys, source_rows) = (&inputs.source_keys, &inputs.source);
+        if advance == MergeAdvance::UpToDate {
+            let mut limits = Default::default();
+            self.admit_on_head(
+                &root,
+                (target, source),
+                (source_rows, keys),
+                (options, None),
+                &mut limits,
+            )?;
+            return self.up_to_date(&pass, root, target, limits);
+        }
+        let landing = GateLanding {
+            target,
+            movement: RefMove::FastForward,
+            actor: options.actor,
+            source_head: Some(from),
+            bases: bases.clone(),
+        };
+        if advance == MergeAdvance::FastForward
+            && !self.lands_by_commit(&root, target, &inputs, keys)?
+        {
+            // Reconcile the selected commit's own rows and root together.
+            let drafts = (
+                &mut Draft::new(source_rows.clone()),
+                &mut Draft::new(root.home_rows.clone()),
+            );
+            let schema = &self.shared.schema;
+            if schema.has_floors() && !carried.covers(rules) {
+                self.admit_on_head(
+                    &root,
+                    (target, source),
+                    (source_rows, keys),
+                    (options, None),
+                    &mut Default::default(),
+                )?;
+            }
+            let selected = root.commit(from)?;
+            let floors = FloorCheck::Selected(&selected.snapshot.indexes);
+            let fenced =
+                reconcile_by_law(Transition::FastForward, carried, schema, drafts, floors)?;
+            let reconciled = if fenced { rules } else { carried };
+            let lanes = self.lanes(&[target, source])?;
+            return self
+                .publish(&pass, lanes, |now, limits| {
+                    // Recheck whether the latest policy needs a commit for approvals.
+                    if now.reference(target)?.head != into
+                        || self.lands_by_commit(now, target, &inputs, keys)?
+                    {
+                        return Err(Error::HeadMoved { branch: target });
+                    }
+                    if fence_source && now.reference(source)?.head != from {
+                        return Err(Error::MergePlanChanged);
+                    }
+                    let judged = (options, Some(&landing));
+                    self.admit_on_head(now, (target, source), (source_rows, keys), judged, limits)?;
+                    Ok(Some((
+                        RootDelta::Move {
+                            branch: target,
+                            movement: Move::FastForward {
+                                source,
+                                to: from,
+                                reconciled,
+                            },
+                            home: Vec::new(),
+                            effects: Vec::new(),
+                        },
+                        None,
+                    )))
+                })
+                .into_result();
+        }
+        // Unreadable manual fields escalate without evaluating their conditions.
+        let blind = match options.actor {
+            Some(actor) => {
+                let views = self.views_of(&root, (target, source), Reader::new(actor))?;
+                let head = &root.head(target)?.snapshot.rows;
+                self.blind_keys(&views, (head, source_rows), &inputs.keys)?
+            }
+            None => BTreeSet::new(),
+        };
+        let mut tx = self.begin_tx(&pass, target, None)?;
+        if fence_source && tx.opening_root().reference(source)?.head != from {
+            return Err(Error::MergePlanChanged);
+        }
+        tx.set_advance(merge_advancing(from));
+        let planning = match cached {
+            Some((seen, plan)) if seen == blind && Arc::ptr_eq(&root, tx.opening_root()) => {
+                Planning::Reuse(plan)
+            }
+            _ => Planning::Compute,
+        };
+        let (mut tx, conflicts) =
+            self.merge_on(tx, &inputs, (&options.resolutions, &blind), planning)?;
+        if tx.opening_ref().head != into {
+            return Err(Error::HeadMoved { branch: target });
+        }
+        if !conflicts.is_empty() {
+            // S8: whether conflicts remain, and how many, is told only to
+            // an actor admitted to merge every row they and the merge touch.
+            let mut judged = keys.clone();
+            judged.extend(tx.schema().admission_keys(tx.branch_draft())?);
+            judged.extend(conflicts.iter().map(|conflict| conflict.row_key()));
+            let source_ref = *tx.opening_root().reference(source)?;
+            let reference = tx.opening_ref();
+            self.admit_before_conflicts(
+                &mut tx,
+                (&reference, &source_ref),
+                &inputs,
+                &judged,
+                options.actor,
+            )?;
+            return Err(Error::MergeConflicts {
+                conflicts: conflicts.len(),
+            });
+        }
+        let (mut written, mut restamped) = inputs.landing_keys(&tx)?;
+        let mut evidence = MergeEvidence {
+            writes: Writes::landing(&tx, &inputs, &written)?,
+            digest,
+            authors: authors_of(&root, from, &bases)?,
+            resolving: resolving(&tx, source_rows)?,
+        };
+        self.admit_landing(&mut tx, source, &inputs, &written, options, &evidence)?;
+        tx.record_landing(from, bases);
+        if let Some(note) = note {
+            tx.edit_draft().begin_stage();
+            note(&mut tx)?;
+            let attempted = tx.edit_draft().end_stage();
+            restamped.retain(|(key, _)| !attempted.contains_key(key));
+        }
+        tx.reconcile(carried)?;
+        use super::publish::group::FenceCheck;
+        let check = if fence_source {
+            FenceCheck::Merge { source, head: from }
+        } else {
+            FenceCheck::Ordinary
+        };
+        // A line may survive on both heads and retract only on the landing.
+        // Judge the expanded set together so every approval still counts.
+        let merge = MergeSeal {
+            source,
+            restamped,
+            readmit: &mut |tx, refreshed| {
+                let previous = written.len();
+                let keys = tx.schema().admission_keys(tx.branch_draft())?;
+                written.extend(keys.into_iter().filter(|key| !refreshed.contains(key)));
+                if written.len() == previous {
+                    return Ok(());
+                }
+                evidence.writes = Writes::landing(tx, &inputs, &written)?;
+                self.admit_landing(tx, source, &inputs, &written, options, &evidence)
+            },
+        };
+        self.commit_with(&pass, tx, Some(merge), check)
+            .into_result()
+    }
+}
+
+/// The Lamport merge clock stamps writes newer than either parent's history.
+pub(super) fn merge_advancing(from: CommitId) -> Advancing {
+    Advancing {
+        advance: Advance::Merge,
+        merge_source: Some(from),
+        adopts: None,
+    }
+}

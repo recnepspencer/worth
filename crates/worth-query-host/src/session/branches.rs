@@ -13,14 +13,15 @@
 
 use crate::{EffectPosture, Home};
 use worth_authz::{Ability, BranchProtection};
+use worth_home::{ForkPlan, ForkProtection};
 use worth_id::BranchId;
-use worth_relational::{DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Sharing};
+use worth_relational::{DurabilityPolicy, ForkGrantCeiling, Sharing};
 
 use super::Session;
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
-use worth_relational::{DeleteNote, ForkNote};
+use worth_home::{DeleteNote, ForkNote};
 
 /// The session's branch operations.
 pub struct SessionBranches<'s, P> {

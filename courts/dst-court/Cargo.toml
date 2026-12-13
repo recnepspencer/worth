@@ -23,6 +23,7 @@ worth-merge.workspace = true
 worth-query-decl.workspace = true
 worth-query-host.workspace = true
 worth-relational.workspace = true
+worth-home.workspace = true
 worth-signal.workspace = true
 worth-store.workspace = true
 worth-value.workspace = true

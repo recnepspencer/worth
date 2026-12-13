@@ -15,7 +15,7 @@ use crate::Error;
 const APPROVAL_TARGETS: TableId = SystemTable::ApprovalTargets.table();
 
 /// The key of `approver`'s approval of merging `source` into `target`.
-pub(crate) fn approval_key(
+pub fn approval_key(
     target: BranchId,
     source: BranchId,
     approver: EntityId,
@@ -33,7 +33,7 @@ pub(crate) fn approval_key(
 /// Every principal with a recorded approval of merging `source` into
 /// `target`: those approving exactly the plan `digest`, then those
 /// approving another plan of it, each in id order.
-pub(crate) fn approvals_of<R: RowRead + ?Sized>(
+pub fn approvals_of<R: RowRead + ?Sized>(
     home: &R,
     (target, source): (BranchId, BranchId),
     digest: MergePlanDigest,
@@ -93,7 +93,7 @@ pub(crate) fn approvals_at<R: RowRead + ?Sized>(
 impl<H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'_, H, B> {
     /// Every principal whose recorded approval of `merge` (target, then
     /// source) approves exactly the plan `digest`, in id order.
-    pub(crate) fn approvers(
+    pub fn approvers(
         &self,
         merge: (BranchId, BranchId),
         digest: MergePlanDigest,

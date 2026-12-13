@@ -114,7 +114,7 @@ impl LeaseWake {
 }
 
 impl RowSpace {
-    pub(crate) fn lease_expiry(&self, now: Timestamp) -> Result<Option<Timestamp>, Error> {
+    pub fn lease_expiry(&self, now: Timestamp) -> Result<Option<Timestamp>, Error> {
         let Some(start) = ordered(now).checked_add(1) else {
             return Ok(None);
         };

@@ -24,7 +24,7 @@ pub enum EffectDisposition {
 }
 
 impl EffectDisposition {
-    pub(crate) fn parked(self) -> bool {
+    pub fn parked(self) -> bool {
         matches!(
             self,
             Self::ProbeExhausted | Self::SendsExhausted | Self::Contradictory
@@ -71,7 +71,7 @@ pub(crate) struct EffectProgress {
 /// clock, claims, dispatchability, the four state fields and the origin
 /// branch's incarnation.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct EffectRow {
+pub struct EffectRow {
     pub(crate) id: u64,
     pub(crate) destination: u64,
     pub(crate) operation: u64,
@@ -132,7 +132,7 @@ impl EffectRow {
         cell(fields)
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         let [Value::UInt(id), Value::UInt(destination), Value::UInt(operation), payload, Value::UInt(origin), Value::UInt(origin_clock), Value::UInt(claims), Value::Bool(dispatchable), Value::UInt(state), Value::UInt(incarnation), Value::UInt(claim), Value::UInt(lease_until), Value::UInt(origin_incarnation), Value::UInt(sends), Value::UInt(probes), Value::UInt(revision), Value::UInt(start), Value::UInt(due), Value::UInt(reserved), Value::UInt(policy), Value::UInt(disposition), queue @ ..] =
             fields
         else {

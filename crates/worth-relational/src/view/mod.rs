@@ -16,6 +16,7 @@ mod history;
 mod landing;
 mod lookup;
 mod merge;
+mod merge_visibility;
 mod naming;
 mod optional;
 mod posture;
@@ -41,8 +42,8 @@ use crate::rows::{RowCursor, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
-pub(crate) use access::AccessCache;
-pub(crate) use branch_rights::require_branch_right;
+pub use access::AccessCache;
+pub use branch_rights::require_branch_right;
 pub use causal::{CausalField, DerivedCauseTree, ImpactReport};
 pub use commit_meta::{CommitLog, DisclosedCommit};
 pub use fields::DisclosedFields;
@@ -54,7 +55,7 @@ pub(crate) use lookup::DisclosedLookup;
 pub use merge::FieldMerge;
 pub use naming::EntityLineage;
 pub use posture::AuthorityPosture;
-pub(crate) use posture::{next_boundary, posture_lanes, posture_of, relation_bound, upcoming};
+pub use posture::{next_boundary, posture_lanes, posture_of, relation_bound, upcoming};
 
 type ViewFacts<'a> = Facts<'a, RowCursor<'a>, RowCursor<'a>>;
 pub use query::Select;
@@ -85,7 +86,30 @@ pub struct ReadView {
 }
 
 impl ReadView {
-    pub(crate) fn at(
+    pub fn schema(&self) -> &Schema {
+        &self.schema
+    }
+    pub fn at_head(&self) -> bool {
+        self.selected.id == self.head.id
+    }
+    pub fn observes_root(&self, root: &Arc<DbRoot>) -> bool {
+        Arc::ptr_eq(&self.root, root)
+    }
+    pub fn rewinds(&self) -> Result<u64, Error> {
+        Ok(self.root.reference(self.branch)?.rewinds)
+    }
+    pub fn reporter_stamp(&self) -> Result<worth_id::Stamp, Error> {
+        Ok(self
+            .root
+            .home_rows
+            .get(&crate::constraints::principal_key(
+                self.audience.principal(),
+            ))?
+            .ok_or(Error::Corrupt("missing reporter registration"))?
+            .stamp())
+    }
+
+    pub fn at(
         schema: Schema,
         root: Arc<DbRoot>,
         audience: Audience,
@@ -114,7 +138,7 @@ impl ReadView {
         })
     }
 
-    pub(crate) fn held(
+    pub fn held(
         mut self,
         holder: Holder,
         pins: &Arc<SnapshotPins>,
@@ -195,7 +219,7 @@ impl ReadView {
 
     /// Runs `read` under this view's disclosure: the selected commit's
     /// rights, fenced by the head's when the selected commit is historical.
-    pub(crate) fn disclose<R>(
+    pub fn disclose<R>(
         &self,
         read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
@@ -229,7 +253,7 @@ impl ReadView {
     /// Runs `read` under the disclosure `rows` would give this view's
     /// audience as its branch's head: rows no commit holds yet, such as
     /// those a merge would land.
-    pub(crate) fn disclose_over<R>(
+    pub fn disclose_over<R>(
         &self,
         rows: &RowSpace,
         read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
@@ -268,7 +292,7 @@ impl ReadView {
 
     /// The disclosure shape of `aspect`; presence has no fields, so it
     /// discloses exactly whether the audience sees the entity.
-    pub(crate) fn shape(&self, aspect: SchemaAspectId) -> Result<RowShape, Error> {
+    pub fn shape(&self, aspect: SchemaAspectId) -> Result<RowShape, Error> {
         if aspect == crate::rows::PRESENCE {
             return Ok(RowShape::new([]));
         }
@@ -285,7 +309,7 @@ impl ReadView {
 
     /// Whether the audience may see `entity` placed in `scope`, whether or
     /// not it is placed there now.
-    pub(crate) fn may_see(&self, entity: EntityId, scope: ScopeKey) -> Result<bool, Error> {
+    pub fn may_see(&self, entity: EntityId, scope: ScopeKey) -> Result<bool, Error> {
         let shape = RowShape::new([]);
         self.disclose(|disclosure| {
             Ok(disclosure

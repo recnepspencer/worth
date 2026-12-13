@@ -7,26 +7,35 @@ import re
 from v2_guard_syntax import line_of, matching, sanitize
 from v2_guard_rules import ROOT
 
-EXPORTER, EXPORT_CONSUMER = "worth-relational", "worth-query-host"
+EXPORT_CONSUMERS = {
+    "worth-relational": ("worth-home", "worth-query-host"),
+    "worth-home": ("worth-query-host",),
+}
 _H2B = "H2-B: arenas, pages, history-dependent producers and inbound live changes are not yet driven by the host"
 _LIFECYCLE = "lifecycle registry: the tables the lifecycle-gates court certifies exhaustively"
 _SIGNATURE = "named by a public signature the host calls; the host uses the value without naming the type"
-DEAD_EXPORT_ALLOW: dict[str, str] = {
-    **dict.fromkeys((
-        "Arena", "ExtractInput", "Incoming",
-        "LiveChange", "Outgoing", "PageCodec", "PagedTreeStore", "Producer"), _H2B),
-    **dict.fromkeys((
-        "BranchPrecondition", "CommitLifecycle", "CommitStage", "CommitStageSpec", "ConflictSurface",
-        "EditConflict", "EntityLifecycle", "EntityStageSpec", "HomeLifecycle",
-        "HomeOperation", "HomeStageSpec", "NameStanding", "PolicyCheck", "ProtectionCheck",
-        "Publication", "Restoration", "SourceRead", "Writability"), _LIFECYCLE),
-    **dict.fromkeys((
-        "BranchRef", "CommitNote", "GroupName",
-        "GroupPart", "Lineage", "LineageOp", "MergeLanding", "MergePreview", "Movement",
-        "NameHolder", "NameKind", "OfGroup", "OfRelation", "PersistentName", "RelationEdge",
-        "RelationName"), _SIGNATURE),
-    "MAX_COMMIT_SUMMARY": "the bound Tx::note refuses past; an embedder sizes summaries by it",
-    "Select": "the paged aspect scan an embedder of the relational spine pages rows by; the host reads entities field by field",
+DEAD_EXPORT_ALLOW = {
+    "worth-home": {
+        "LiveChange": _H2B, "CommitNote": _SIGNATURE,
+        "MergeLanding": _SIGNATURE, "MergePreview": _SIGNATURE,
+    },
+    "worth-relational": {
+        **dict.fromkeys((
+            "Arena", "ExtractInput",
+            "PageCodec", "PagedTreeStore", "Producer"), _H2B),
+        **dict.fromkeys((
+            "BranchPrecondition", "CommitLifecycle", "CommitStageSpec", "ConflictSurface",
+            "EditConflict", "EntityLifecycle", "EntityStageSpec",
+            "HomeOperation", "HomeStageSpec", "NameStanding", "PolicyCheck", "ProtectionCheck",
+            "Restoration", "SourceRead", "Writability"), _LIFECYCLE),
+        **dict.fromkeys((
+            "GroupName",
+            "GroupPart", "Lineage", "LineageOp", "Movement",
+            "NameKind", "OfGroup", "OfRelation", "PersistentName",
+            "RelationName"), _SIGNATURE),
+        "MAX_COMMIT_SUMMARY": "the bound Tx::note refuses past; an embedder sizes summaries by it",
+        "Select": "the paged aspect scan an embedder of the relational spine pages rows by; the host reads entities field by field",
+    },
 }
 
 MODULE_PATH = re.compile(r"(?<![\w:$])(?:\$crate|crate)\s*::\s*|(?<![\w:])(?:self\s*::\s*)?(?:super\s*::\s*)+")
@@ -297,9 +306,16 @@ def check_module_dag(guard: Guard, crate: pathlib.Path) -> None:
 
 
 def check_dead_exports(guard: Guard) -> None:
-    lib = ROOT / "crates" / EXPORTER / "src/lib.rs"
-    consumer = ROOT / "crates" / EXPORT_CONSUMER / "src"
-    if not lib.is_file() or not consumer.is_dir():
+    for exporter, consumers in EXPORT_CONSUMERS.items():
+        check_exports(guard, exporter, consumers)
+
+
+def check_exports(guard: Guard, exporter: str, consumers: tuple[str, ...]) -> None:
+    allowed = DEAD_EXPORT_ALLOW[exporter]
+    module = exporter.replace("-", "_")
+    consumer_list = " or ".join(consumers)
+    lib = ROOT / "crates" / exporter / "src/lib.rs"
+    if not lib.is_file():
         return
     code = sanitize(lib.read_text())
     exported: dict[str, int] = {}
@@ -308,19 +324,19 @@ def check_dead_exports(guard: Guard) -> None:
             if name not in ("*", "_"):
                 exported.setdefault(name, line_of(code, m.start()))
     named = set()
-    for path in sorted(consumer.rglob("*.rs")):
+    for path in (p for c in consumers for p in (ROOT / "crates" / c / "src").rglob("*.rs")):
         # A name after `::` is a variant or item of something else, unless
         # the path is the exporter's own.
         code = sanitize(path.read_text())
         named |= set(re.findall(r"(?<!::)\b(\w+)\b", code))
-        named |= set(re.findall(r"\bworth_relational::(\w+)\b", code))
+        named |= set(re.findall(rf"\b{module}::(\w+)\b", code))
     rel = guard.rel(lib)
     for name, line in sorted(exported.items()):
-        if name not in named and name not in DEAD_EXPORT_ALLOW:
-            guard.error(f"{rel}:{line}", f"`{name}` is re-exported but {EXPORT_CONSUMER} never names it; "
+        if name not in named and name not in allowed:
+            guard.error(f"{rel}:{line}", f"`{name}` is re-exported but {consumer_list} never names it; "
                         "drop the export or list it in DEAD_EXPORT_ALLOW with its reason")
-    for name in sorted(DEAD_EXPORT_ALLOW):
+    for name in sorted(allowed):
         if name not in exported:
             guard.error(rel, f"DEAD_EXPORT_ALLOW lists `{name}`, which is not re-exported; drop it from the list")
         elif name in named:
-            guard.error(rel, f"DEAD_EXPORT_ALLOW lists `{name}`, which {EXPORT_CONSUMER} now names; drop it from the list")
+            guard.error(rel, f"DEAD_EXPORT_ALLOW lists `{name}`, which {consumer_list} now names; drop it from the list")

@@ -5,8 +5,9 @@
 
 use dst_court::Trace;
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
+use worth_home::{KeyedOutcome, KeyedRun, Receipt};
 use worth_id::{BranchId, EntityId};
-use worth_relational::{Error, KeyedOutcome, KeyedRun, ReadView, Receipt, MAIN};
+use worth_relational::{Error, ReadView, MAIN};
 use worth_value::{Clock, Value};
 
 use super::checks::rights;
@@ -129,7 +130,7 @@ impl Regrant {
             .unwrap_or_else(|error| panic!("grant commit refused: {error:?}")))
     }
 
-    fn submit(&self, sim: &Sim, on: BranchId) -> Result<worth_relational::CommitOutcome, Crash> {
+    fn submit(&self, sim: &Sim, on: BranchId) -> Result<worth_home::CommitOutcome, Crash> {
         let mut tx = must(sim.home().begin(on, None), "begin")?;
         match self.bits {
             Some(bits) => must(

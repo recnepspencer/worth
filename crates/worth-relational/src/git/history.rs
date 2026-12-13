@@ -26,10 +26,11 @@ pub(super) const WALK_BUDGET: usize = 1 << 22;
 /// Branch rows and indexes. A prepared snapshot also carries the
 /// settlement until publication transfers it into the branch catalog.
 #[derive(Clone)]
-pub(crate) struct Snapshot {
-    pub(crate) rows: RowSpace,
-    pub(crate) indexes: IndexSet,
-    pub(crate) derived: Option<DerivedState>,
+// v2-guard: plain-data
+pub struct Snapshot {
+    pub rows: RowSpace,
+    pub indexes: IndexSet,
+    pub derived: Option<DerivedState>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -80,36 +81,37 @@ pub(crate) fn kind_of(tag: u8) -> Result<CommitKind, worth_value::Error> {
 }
 
 #[derive(Clone)]
-pub(crate) struct CommitNode {
-    pub(crate) id: CommitId,
-    pub(crate) ordinal: u64,
+// v2-guard: plain-data
+pub struct CommitNode {
+    pub id: CommitId,
+    pub ordinal: u64,
     /// The mainline parent first; a merge's source second.
-    pub(crate) parents: Vec<CommitId>,
-    pub(crate) generation: u64,
-    pub(crate) branch: BranchId,
-    pub(crate) clock: u64,
-    pub(crate) kind: CommitKind,
-    pub(crate) undo_group: u64,
+    pub parents: Vec<CommitId>,
+    pub generation: u64,
+    pub branch: BranchId,
+    pub clock: u64,
+    pub kind: CommitKind,
+    pub undo_group: u64,
     /// The commit's row writes, on their own pages once checkpointed.
-    pub(crate) writes: Spilled<Vec<LoggedWrite>>,
-    pub(crate) derived_delta: Option<Spilled<crate::derived::DerivedDelta>>,
-    pub(crate) effects: Vec<u64>,
-    pub(crate) snapshot: Snapshot,
+    pub writes: Spilled<Vec<LoggedWrite>>,
+    pub derived_delta: Option<Spilled<crate::derived::DerivedDelta>>,
+    pub effects: Vec<u64>,
+    pub snapshot: Snapshot,
     /// The rule set the commit's rows are known to keep.
-    pub(crate) reconciled: InvariantSetDigest,
+    pub reconciled: InvariantSetDigest,
     /// The newest commit of this commit's history, itself included, whose
     /// rows moved a placement or a relation edge authorization follows
     /// ([`DisclosureInput::DecidesOnBranch`](crate::rows::DisclosureInput)):
     /// two commits with one epoch hold the same such rows.
-    pub(crate) relation_epoch: CommitId,
+    pub relation_epoch: CommitId,
     /// The front door's account of the commit, when it gave one.
-    pub(crate) meta: Attribution,
+    pub meta: Attribution,
 }
 
 /// A commit's identity: its parents and the digest of everything it
 /// records — branch, branch clock, kind, row writes, home writes and
 /// effects — so equal ids mean equal commits.
-pub(crate) fn commit_id(parents: &[CommitId], clock: u64, record: &[u8]) -> CommitId {
+pub fn commit_id(parents: &[CommitId], clock: u64, record: &[u8]) -> CommitId {
     let record = Derivation::new(Domain::CommitRecord)
         .fixed(&clock.to_le_bytes())
         .framed(record);
@@ -123,9 +125,10 @@ pub(crate) type CommitNodes =
 /// Every retained commit, by id and by arrival ordinal. A commit's node is
 /// loaded from its page on each lookup once checkpointed, never kept.
 #[derive(Clone)]
-pub(crate) struct CommitGraph {
-    pub(crate) by_id: CommitIds,
-    pub(crate) by_ordinal: CommitNodes,
+// v2-guard: plain-data
+pub struct CommitGraph {
+    pub by_id: CommitIds,
+    pub by_ordinal: CommitNodes,
 }
 
 impl CommitGraph {
@@ -158,7 +161,7 @@ impl CommitGraph {
 
     /// The generation a commit with `parents` takes: 0 for a root, else
     /// one past the newest parent, by worth-merge's proved successor rule.
-    pub(crate) fn generation_after(&self, parents: &[CommitId]) -> Result<u64, Error> {
+    pub fn generation_after(&self, parents: &[CommitId]) -> Result<u64, Error> {
         let generation = |parent: &CommitId| Ok::<_, Error>(self.get(*parent)?.generation);
         let next = match parents {
             [] => return Ok(0),
@@ -209,18 +212,14 @@ impl CommitGraph {
 
     /// The maximal common ancestors of two commits, by worth-merge's
     /// verified walk.
-    pub(crate) fn merge_bases(
-        &self,
-        left: CommitId,
-        right: CommitId,
-    ) -> Result<Vec<CommitId>, Error> {
+    pub fn merge_bases(&self, left: CommitId, right: CommitId) -> Result<Vec<CommitId>, Error> {
         Ok(self.advance(left, right)?.1)
     }
 
     /// How merging `source` into `target` moves the target, by
     /// worth-merge's one fast-forward rule, and their maximal common
     /// ancestors, by its verified walk.
-    pub(crate) fn advance(
+    pub fn advance(
         &self,
         target: CommitId,
         source: CommitId,
@@ -239,7 +238,7 @@ impl CommitGraph {
     }
 
     /// The commits reachable from `head` but not from `below`, oldest first.
-    pub(crate) fn exclusive(
+    pub fn exclusive(
         &self,
         head: CommitId,
         below: CommitId,

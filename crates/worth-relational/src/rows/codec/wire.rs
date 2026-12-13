@@ -51,15 +51,16 @@ impl WorthBinaryValue for RowKey {
 /// phase of its commit that wrote it, so replay stamps it exactly as the
 /// writer did.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct LoggedWrite {
-    pub(crate) key: RowKey,
-    pub(crate) after: Option<Cell>,
-    pub(crate) phase: Phase,
+// v2-guard: plain-data
+pub struct LoggedWrite {
+    pub key: RowKey,
+    pub after: Option<Cell>,
+    pub phase: Phase,
 }
 
 impl LoggedWrite {
     /// An authored (phase 0) write, as every home row write is.
-    pub(crate) fn authored(key: RowKey, after: Option<Cell>) -> Self {
+    pub fn authored(key: RowKey, after: Option<Cell>) -> Self {
         Self {
             key,
             after,
@@ -108,7 +109,7 @@ const BUNDLE: u8 = 1;
 /// A row tree entry on a page: one stamped cell, or an entity bundle's
 /// newest stamp with its aspects, compact stamps and cells as three
 /// parallel arrays.
-pub(crate) enum RowWire {
+pub enum RowWire {
     Cell(Stamp, Vec<Value>),
     Bundle(Stamp, Vec<u32>, Vec<u64>, Vec<Vec<Value>>),
 }

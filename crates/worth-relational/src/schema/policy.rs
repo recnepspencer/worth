@@ -108,6 +108,10 @@ pub struct GateDecl {
 }
 
 impl GateDecl {
+    pub fn reads(&self) -> &[SchemaAspectId] {
+        &self.reads
+    }
+
     /// Gate `id` over rows of `table`, reading `reads` of each row of the
     /// one scope `prepare` chooses for a movement, decided by `check`.
     /// It is unbypassable until [`bypassable_by`](Self::bypassable_by).
@@ -149,7 +153,7 @@ impl GateDecl {
 
     /// Only the declared spelling crosses the policy boundary, even
     /// for a callback supplied directly to the relational API.
-    pub(crate) fn check(
+    pub fn check(
         &self,
         landing: &GateLanding,
         scope: InvariantScope,

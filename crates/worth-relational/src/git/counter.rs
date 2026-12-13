@@ -26,13 +26,13 @@ pub(crate) struct Contribution {
 /// The changes to apply to the target, and those its new second parent
 /// will already contribute by ancestry. A one-parent replay inherits none.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Transfer {
+pub struct Transfer {
     applied: Changes,
     inherited: Changes,
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct SharedCounters {
+pub struct SharedCounters {
     weights: BTreeMap<(Field, usize), i128>,
     /// Target-only events to withdraw if the row decision replaces the
     /// target with the source instead of combining the two histories.
@@ -49,7 +49,7 @@ impl SharedCounters {
             .unwrap_or_default()
     }
 
-    pub(crate) fn between(
+    pub fn between(
         graph: &CommitGraph,
         (target, source): (CommitId, CommitId),
         bases: &[CommitId],
@@ -76,7 +76,7 @@ impl SharedCounters {
         Ok(shared)
     }
 
-    pub(crate) fn replay(
+    pub fn replay(
         graph: &CommitGraph,
         target: CommitId,
         change: &CommitNode,
@@ -179,7 +179,7 @@ impl SharedCounters {
     }
 
     /// Even events summing to zero change what can be replayed next.
-    pub(crate) fn touches(&self, key: &RowKey) -> bool {
+    pub fn touches(&self, key: &RowKey) -> bool {
         if !key.bundled() {
             return false;
         }
@@ -194,7 +194,7 @@ impl SharedCounters {
     /// Restoration decides every counter on the entity, including fields
     /// with no individual conflict. Taking the source accepts its incoming
     /// events and withdraws the target's exclusive events exactly once.
-    pub(crate) fn into_transfer(mut self, restored: &BTreeMap<EntityId, Side>) -> Transfer {
+    pub fn into_transfer(mut self, restored: &BTreeMap<EntityId, Side>) -> Transfer {
         if self.choices.is_empty() && restored.is_empty() {
             return self.transfer;
         }

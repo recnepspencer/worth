@@ -18,7 +18,7 @@ use crate::rows::{
 use crate::time::{schedule_key, Definition, ScheduleSpec};
 use crate::Error;
 
-pub(crate) fn record_id(space: &str, key: &[u8]) -> EntityId {
+pub fn record_id(space: &str, key: &[u8]) -> EntityId {
     use worth_id::{derive, Domain, SystemTable};
     let [a, b, c, d, e, f, g, h, i, j, k, l, ..] = derive(Domain::Record, &[space.as_bytes(), key]);
     EntityId::new(
@@ -37,7 +37,7 @@ fn require_application_record(record: EntityId) -> Result<(), Error> {
     Ok(())
 }
 
-pub(crate) fn record_key(record: EntityId) -> RowKey {
+pub fn record_key(record: EntityId) -> RowKey {
     RowKey::system(SystemCluster::Records, record, PRESENCE)
 }
 

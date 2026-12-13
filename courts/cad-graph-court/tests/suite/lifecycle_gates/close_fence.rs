@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread;
 
-use worth_relational::{Error, HomeLifecycle, KeyedOutcome, KeyedRun, MAIN};
+use worth_home::{KeyedOutcome, KeyedRun};
+use worth_relational::{Error, HomeLifecycle, MAIN};
 use worth_value::Value;
 
 use super::world::{World, GRANTED, VALUE};

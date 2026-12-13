@@ -12,7 +12,8 @@ mod cascade;
 mod changes;
 mod disclosure;
 mod floor;
-pub(crate) use floor::{FloorCheck, FloorEdits};
+pub use floor::FloorCheck;
+pub(crate) use floor::FloorEdits;
 mod followed;
 mod gate_reads;
 pub(crate) use gate_reads::GateIndexes;
@@ -29,27 +30,32 @@ mod unique;
 
 use std::collections::BTreeSet;
 
-pub(crate) use approvals::{
-    action_approval_key, action_nonce_key, approval_key, approvals_at, approvals_of,
-};
-pub(crate) use authority::{
-    membership_key, nonce_key, principal_cell, principal_key, Facts, Resolved,
-};
-pub(crate) use authority_lanes::{AuthorityLanes, Lane, Lanes, Reach};
+pub(crate) use approvals::{action_approval_key, action_nonce_key, approvals_at};
+pub use approvals::{approval_key, approvals_of};
+pub(crate) use authority::{membership_key, nonce_key, principal_cell, Resolved};
+pub use authority::{principal_key, Facts};
+pub(crate) use authority_lanes::Lanes;
+pub use authority_lanes::{AuthorityLanes, Lane, Reach};
 pub use branch_plane::ForkGrantCeiling;
-pub(crate) use branch_plane::{drop_plane, fork_plane, protection_key, stored_protection};
+pub(crate) use branch_plane::{drop_plane, stored_protection};
+pub use branch_plane::{fork_plane, protection_key};
 pub(crate) use cascade::deletion_set;
-pub(crate) use disclosure::{check_class_grants, class_grant, owner_of};
-pub(crate) use gates::{gate_scope, refused_gates, require_gates, Moved};
-pub(crate) use genesis::Genesis;
+pub(crate) use disclosure::owner_of;
+pub use disclosure::{check_class_grants, class_grant};
+pub(crate) use gates::refused_gates;
+pub use gates::{gate_scope, require_gates, Moved};
+pub use genesis::Genesis;
 pub use genesis::InitialOwner;
 pub use grant_rows::grant_named;
-pub(crate) use grant_rows::{check_grant_target, grant_cell, grant_key, rights_masks, rights_of};
-pub(crate) use integrity::{check_referential_integrity, stands};
-pub(crate) use membership::MembershipClosure;
+pub(crate) use grant_rows::{check_grant_target, grant_cell, grant_key};
+pub use grant_rows::{rights_masks, rights_of};
+pub(crate) use integrity::check_referential_integrity;
+pub use integrity::stands;
+pub use membership::MembershipClosure;
 pub(crate) use references::check_unreferenced;
-pub(crate) use rules::check_shape;
-pub(crate) use unique::{move_claims, reclaim, reclaim_merged, Held, Observation, Observes};
+pub use rules::check_shape;
+pub(crate) use unique::{move_claims, reclaim, Held};
+pub use unique::{reclaim_merged, Observation, Observes};
 
 use worth_id::EntityId;
 
@@ -177,7 +183,7 @@ pub(crate) fn check_stage(
 /// whether it ran: a transition that ran it stamps the program's rule set.
 /// It is the one door to the whole-branch check, so no transition checks
 /// or skips it except as its registry row decides.
-pub(crate) fn reconcile_by_law(
+pub fn reconcile_by_law(
     transition: Transition,
     carried: InvariantSetDigest,
     schema: &Schema,

@@ -34,8 +34,8 @@ work the same way for every table, including the engine's own system rows.
 | 3 | **Rows in three scopes** | `worth-relational`, `worth-query-decl` | `RowScope::Branch` rows fork and rewind with undo. `Home` rows (principals, grants, the effect ledger, global records) never rewind. `Volatile` rows (presence, cursors) last only for the process. All three share one row space, so all three get logging, disclosure, watches and indexes. Every branch aspect of an entity lives in one `EntityBundle` entry (structure-of-arrays, keyed at the presence row, with per-aspect stamps), so an entity costs one tree entry plus its placement; signal reads stay per aspect, each aspect its own graph key inside the bundle entry, with no cap on how many a schema declares. |
 | 4 | **Constraints** | `worth-relational`, `worth-query-decl` | Pure validators run against the candidate root. They cover graph laws (cardinality, acyclicity, `no_self_edge`, uniqueness, block/cascade delete, `min_reachability`), partition isolation (an isolated aspect's entity references stay in its row's scope), `one_of` aspect groups, owned-row cascade, scoped `WorthInvariant`s (which may read along declared paths of one to four relations) and write authorization. |
 | 5 | **Derived nodes** | `worth-signal` | Each branch head's derived outputs form one reactive graph over that head's row tree. Producers (`fresh`, `history_dependent`), memoized readings (`MemoFootprint`), live queries and folds settle glitch-free with early cutoff. Async nodes are part of the same graph. `why_changed` explains any value. Each producer produces its output's row key, so a reader of an output reads its producer: chains of outputs of any depth settle in one pass, and a cycle through outputs refuses the commit. A cluster scan of one aspect reads only that aspect's producers, so a rollup may sit in the cluster it sums. An output is disclosed with its subject row, so its producer reads only rows every audience of that row sees: the row itself and its co-disclosure class (`SchemaBuilder::disclosed_with`), the owner row and the child rows pointing at it through one inherited, same-scope, same-cluster relation. Any other row, and any name it holds, reads exactly as one never written, and a cluster scan reads only a classed subject's own cluster, which commits keep to one owner's rows. The front door declares the class with `#[worth(disclosed_with = Owner)]` and places rows through the one placement door (`Tx::create_owner`, `Tx::create_child`): an owner in a cluster of its own, a child in its owner's. Unique key digests and the aspects a composite index reads (joined texts, an interval's bounds, a box's grid corners) are outputs of this graph too, spine-owned projections of their row's fields. Derived fields (`#[worth(derived = "...")]`) and `FormulaField`s are outputs of this graph: a worth-expr formula admitted against the row's class, reading exactly the field aspects it names. Memoized readings key on the versions of `(row, field aspect)` cells their `MemoFootprint` names. Forking the head forks the graph in `O(1)` time. |
-| 6 | **Time as an input** | `worth-signal`, `worth-relational` | Time enters the engine as data. There are six combinators (`After`, `AtOrAfter`, `Debounce`, `Throttle`, `StaleAfter`, `Interval`) and a durable fire frontier for schedules, all driven by an injected `Clock`. The core uses no OS timer. |
-| 7 | **Effects** | `worth-relational`, `worth-query-host` | External effects are home rows with a state machine: `Pending` → `InFlight` → `Accepted` / `Completed` / `Uncertain` / `Failed`. `HomeEffectLedger` reserves due sends and probes durably and invokes `EffectDriver` outside the writer lock. Uncertainty stays held until provider confirmation or proof that every issued attempt was closed without execution. |
+| 6 | **Time as an input** | `worth-signal`, `worth-relational`, `worth-home` | Time enters the engine as data. There are six combinators (`After`, `AtOrAfter`, `Debounce`, `Throttle`, `StaleAfter`, `Interval`) and a durable fire frontier for schedules, all driven by an injected `Clock`. The core uses no OS timer. |
+| 7 | **Effects** | `worth-relational`, `worth-home`, `worth-query-host` | External effects are home rows with a state machine: `Pending` → `InFlight` → `Accepted` / `Completed` / `Uncertain` / `Failed`. `HomeEffectLedger` reserves due sends and probes durably and invokes `EffectDriver` outside the writer lock. Uncertainty stays held until provider confirmation or proof that every issued attempt was closed without execution. |
 | 8 | **Read lens** | `worth-relational` + `worth-authz` | A `ReadView` is the only way rows leave the spine. It is one pinned root projected for one audience. The S8 disclosure rules apply per row and per field: secrets are redacted, a revocation is fenced at head time, and every filter, ordering, page and aggregate runs after disclosure. `diff_from(&earlier)` diffs two views of one principal, across branches too, disclosing each side through its own view and its own placement of each row; `disclosure_basis()` names the authority a view discloses under with its branch unnamed, so a consumer can tell when rows two branches hold alike are disclosed alike. Stored values decode only through `decode_admitted` under a `DecodeBudget` (bytes, nesting depth, variable-length collection items, with a sticky first-failure latch), invariants included; `ColumnWriter` refuses a value past the stored depth or items as it writes it. |
 | 9 | **One commit pipeline** | `worth-relational` | Every change is a typed root delta, validated against the current root under one writer fence. This covers ordinary writes, three-way `merge_branch`, `cherry_pick`, `revert_commit`, gesture adoption and program transitions. |
 | 10 | **Commit journal + cursor** | `worth-store`, `worth-relational` | One WAL with `(RecoveryEpoch, CommitSeq)` stamps and a bounded change window. It feeds live queries, exact change streams (a lagging stream resets), `on_dirty` wakes (which stay silent on edits the reader cannot see) and crash recovery. Each page frame carries a security header (key scope and version, tenant scope, authenticity class; plaintext and local today) and every digest is domain-tagged. |
@@ -138,7 +138,7 @@ rules on every PR. The order below is the package number the guard uses.
 ```text
             worth-id (1)
    ┌──────────┬──┴───────┬───────────┐
-worth-value  worth-ptree worth-exec  worth-merge   worth-macros (11) ← worth-id
+worth-value  worth-ptree worth-exec  worth-merge   worth-macros (12) ← worth-id
    │  (2)       (4)  │     (5)  │       (6)
 worth-expr (3)       │          │
    │            worth-signal (7) ← id, ptree, exec
@@ -147,38 +147,47 @@ worth-expr (3)       │          │
    │                 │
    │            worth-relational (10) ← id, value, ptree, exec, merge, signal, store, authz
    │                 │
-worth-query-decl (12) ← id, value, expr, authz, macros
+   │            worth-home (11) ← relational, id, value, ptree, exec, merge, signal, store, authz
+worth-query-decl (13) ← id, value, expr, authz, macros
    └────────┬────────┘
-     worth-query-host (13) ← decl, relational, signal, store, exec, authz, merge, id, value
+     worth-query-host (14) ← decl, home, relational, signal, store, exec, authz, merge, id, value
             │
-     worth-http (14) ← decl, host
-     worth-net (15) ← http, host
-     worth-devtools (16) ← host, store
+     worth-http (15) ← decl, host
+     worth-net (16) ← http, host
+     worth-devtools (17) ← host, store
      packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
      courts/*                    ← tier-2 test crates; no core package may depend on one
 ```
+
+`worth-relational` owns rows, schemas, `Tx`, `ReadView` and the commit fence.
+`worth-home` owns the running Home, its writer queue, publication, recovery,
+subscriptions, effect dispatch and schedules. It re-exports the engine's
+`Error`. Only `Home::commit_with` can submit a transaction for sealing, and
+only `Submission::decide` can request admission on the preceding root.
+Applications continue to use the declaration and host facades.
 
 Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,262 | 1,500 | 133,937 |
-| `worth-value` | 4,081 | 12,000 | 102,197 |
-| `worth-expr` | 12,098 | 16,000 | 47,902 |
-| `worth-ptree` | 2,681 | 8,000 | 98,166 |
-| `worth-exec` | 3,172 | 7,000 | 81,587 |
-| `worth-merge` | 4,954 | 8,500 | 73,902 |
-| `worth-signal` | 9,467 | 20,000 | 78,415 |
-| `worth-store` | 10,130 | 42,000 | 79,078 |
-| `worth-authz` | 8,269 | 10,000 | 86,018 |
-| `worth-relational` | 41,945 | 58,000 | 68,948 |
-| `worth-macros` | 3,246 | 10,000 | 39,050 |
-| `worth-query-decl` | 8,801 | 10,000 | 35,804 |
-| `worth-query-host` | 17,241 | 24,000 | 27,003 |
-| `worth-http` | 4,734 | 8,000 | 6,805 |
-| `worth-net` | 2,071 | 4,000 | 2,071 |
-| `worth-devtools` | 2,957 | 7,000 | 2,957 |
-| **total** | **137,109** | 246,000 | |
+| `worth-id` | 1,330 | 1,500 | 168,784 |
+| `worth-value` | 4,129 | 12,000 | 128,567 |
+| `worth-expr` | 12,267 | 16,000 | 57,271 |
+| `worth-ptree` | 3,218 | 8,000 | 125,855 |
+| `worth-exec` | 3,229 | 7,000 | 107,412 |
+| `worth-merge` | 4,954 | 8,500 | 98,671 |
+| `worth-signal` | 10,466 | 20,000 | 104,183 |
+| `worth-store` | 16,822 | 42,000 | 110,539 |
+| `worth-authz` | 8,632 | 10,000 | 112,171 |
+| `worth-relational` | 43,259 | 46,000 | 93,717 |
+| `worth-home` | 15,276 | 20,000 | 50,458 |
+| `worth-macros` | 3,427 | 10,000 | 48,431 |
+| `worth-query-decl` | 9,822 | 10,000 | 45,004 |
+| `worth-query-host` | 21,946 | 24,000 | 35,182 |
+| `worth-http` | 6,495 | 8,000 | 9,471 |
+| `worth-net` | 2,976 | 4,000 | 2,976 |
+| `worth-devtools` | 3,765 | 7,000 | 3,765 |
+| **total** | **172,013** | 254,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -195,7 +204,7 @@ leaves stay small:
 
 Rules the guard enforces across the core:
 
-- **Determinism (packages 1–13):** no `serde` and no `serde_json`. There are
+- **Determinism (packages 1–14):** no `serde` and no `serde_json`. There are
   no hash collections in any package. `SystemTime::now`, `Instant::now` and
   `thread::sleep` may appear only inside the one OS clock adapter. Global
   mutable statics are banned.
@@ -207,8 +216,8 @@ Rules the guard enforces across the core:
   live in each crate's `tests/` suite and reach the real public boundary.
 - **Small, curated surface:** files are at most 400 lines. Public items take
   at most 6 generics and 6 arguments. Crate roots re-export a deliberate
-  `pub use` list. Every relational export must have a host caller or a
-  recorded reason to stay public.
+  `pub use` list. Home and the host consume relational exports. The host
+  consumes Home exports. Each unused export needs a recorded reason.
 - **Module DAG inside each crate:** a crate's top-level modules may not form
   a cycle.
 
@@ -605,7 +614,7 @@ Inspection never publishes a revision or wakes subscribers.
   `GroupDelta::Upsert`/`Remove` for the buckets whose fold changed. It
   reads only the query's filter and parameter fields, the key and the
   folded field, never what the query selects or orders by.
-- **Footprints.** A live handle narrows its worth-relational subscription
+- **Footprints.** A live handle narrows its `worth-home` subscription
   to a `WatchFootprint` of the table and the aspects its evaluation reads,
   from the moment it opens, so a row's birth or removal reaches it even when
   its entity declares no field. The release fence judges only changes to them and tells only

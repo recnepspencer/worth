@@ -4,9 +4,9 @@
 //! program's rows as a whole, so it is the one writer no action's
 //! declaration bounds: the ability it needs is its declaration.
 
+use worth_home::Receipt;
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::{Writes, WritesField};
-use worth_relational::Receipt;
 
 use super::Draft;
 use crate::diagnostics::TransactionKind;

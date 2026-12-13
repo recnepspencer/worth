@@ -12,12 +12,12 @@ use std::time::Duration;
 use cad_graph_court::READER;
 use worth_authz::{Grant, GrantTarget, Rights};
 use worth_exec::ExecutionBudget;
+use worth_home::{EffectDriver, ForkNote};
 use worth_id::{EntityId, TableId};
 use worth_ptree::Aabb;
 use worth_relational::{
-    DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPayload, EffectState, Error,
-    ForkNote, HolderCensus, Inbound, ReconcileOutcome, ScheduleSpec, Sharing, Tx, WalkDirection,
-    MAIN,
+    DriverOutcome, DurabilityPolicy, EffectIntent, EffectPayload, EffectState, Error, HolderCensus,
+    Inbound, ReconcileOutcome, ScheduleSpec, Sharing, Tx, WalkDirection, MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_value::{InlineBytes, Value};
@@ -32,11 +32,11 @@ const STAMP: u64 = 7;
 struct Unsure;
 
 impl EffectDriver for Unsure {
-    fn dispatch(&self, _: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, _: &worth_home::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         DriverOutcome::Uncertain
     }
 
-    fn reconcile(&self, _: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
+    fn reconcile(&self, _: &worth_home::Probe<'_>) -> worth_relational::ReconcileOutcome {
         worth_relational::ReconcileOutcome::StillUncertain
     }
 }
@@ -45,11 +45,11 @@ impl EffectDriver for Unsure {
 struct Untouched;
 
 impl EffectDriver for Untouched {
-    fn dispatch(&self, _: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, _: &worth_home::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         panic!("a closing home sent an effect")
     }
 
-    fn reconcile(&self, _: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
+    fn reconcile(&self, _: &worth_home::Probe<'_>) -> worth_relational::ReconcileOutcome {
         panic!("a closing home asked a provider to reconcile")
     }
 }
@@ -302,7 +302,7 @@ fn a_closed_home_publishes_nothing_of_any_kind() {
     refused(
         parts
             .home
-            .delete_branch(fork, None, worth_relational::DeleteNote::None),
+            .delete_branch(fork, None, worth_home::DeleteNote::None),
     );
     refused(parts.home.tag_frontier_expected(target, None, head));
     refused(parts.home.drive_effects(&Untouched, 1));

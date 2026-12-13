@@ -4,77 +4,64 @@
 //! writer fence over `worth-store`.
 //!
 //! ```
-//! use std::sync::Arc;
 //! use worth_authz::FieldPolicy;
-//! use worth_id::{HomeId, SchemaAspectId, ScopeKey, TableId};
-//! use worth_relational::{AspectDecl, Home, HomeConfig, Schema, MAIN};
-//! use worth_store::{RamDisk, RamMedia};
-//! use worth_value::{ManualClock, Timestamp, Value};
+//! use worth_id::{SchemaAspectId, TableId};
+//! use worth_relational::{AspectDecl, Schema};
 //!
-//! let (item, weight) = (TableId::new(1), SchemaAspectId::new(1));
-//! let schema = Schema::builder().table(item).aspect(AspectDecl::fields(weight, item, &[FieldPolicy::Open])).build()?;
-//! let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(0)));
-//! let config = HomeConfig::new(HomeId::from_bytes([1; 16]), clock);
-//! let (home, _) = Home::open(RamMedia::new(&RamDisk::new()), schema, config)?;
-//! let (parcel, receipt) = home.act(MAIN, |tx| {
-//!     let parcel = tx.create(item, 0, ScopeKey::new(1))?;
-//!     tx.put(parcel, weight, vec![Value::Int(7)])?;
-//!     Ok(parcel)
-//! })?;
-//! assert!(receipt.changed());
-//! assert_eq!(home.begin(MAIN, None)?.get(parcel, weight)?, Some(vec![Value::Int(7)]));
+//! let item = TableId::new(1);
+//! let weight = SchemaAspectId::new(1);
+//! let schema = Schema::builder()
+//!     .table(item)
+//!     .aspect(AspectDecl::fields(weight, item, &[FieldPolicy::Open]))
+//!     .build()?;
+//! let rules = schema.invariant_digest();
 //! # Ok::<(), worth_relational::Error>(())
 //! ```
 
 #![forbid(unsafe_code)]
 
+mod action_plan;
+mod authors;
 mod commit;
 mod constraints;
 mod derived;
 mod effects;
 mod error;
 mod git;
-mod home;
 mod indexes;
 mod kernel;
+mod leases;
 mod lifecycle;
 mod naming;
 mod pages;
 mod rows;
 mod schema;
+mod tags;
 mod time;
 mod view;
 mod walks;
 
+pub use action_plan::{
+    disclosed_discards, ActionPlan, ActionReadiness, ApprovalOutcome, GateReadiness,
+    ReadinessReason,
+};
+pub use authors::authors_of;
 pub use commit::{
     CommitStage, DelegatedChange, FieldReader, FieldWrites, ObservationRevision, StagedBlobId, Tx,
     MAIN,
 };
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::DerivedReport;
-pub use effects::record::{EffectRecord, ReplayEffects};
+pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
 pub use effects::{
-    DriverOutcome, EffectIntent, EffectPayload, EffectPin, EffectRetry, EffectState,
-    IdempotencyKey, Inbound, ReconcileOutcome, AUDIT_DESTINATION,
+    DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectState, IdempotencyKey, Inbound,
+    ReconcileOutcome, AUDIT_DESTINATION,
 };
 pub use error::{ConflictReason, Error};
 pub use git::{
     transition, BranchRef, CommitKind, CommitMeta, ConflictKind, DurabilityPolicy,
     ExpectedHeadToken, MergeConflict, MergeDecision, Movement, Resolutions, Sharing, Side,
     MAX_COMMIT_SUMMARY,
-};
-pub use home::{
-    audit_publications, authority_marks, inspect_checkpoint, inspect_prefix, recovery_lineage,
-    recovery_release, ActionPlan, ActionReadiness, ApprovalOutcome, ApprovalProgress, AuditEvent,
-    AuditPublication, AuditWrite, BlobUpload, Bookmark, BreakGlassAudit, BreakGlassReason,
-    BreakGlassRequest, CheckpointReport, CommitNote, CommitOutcome, DeleteNote, Dispatch,
-    Divergence, DriveReport, EffectDriver, Elevation, EntryWatch, Fired, ForkNote, ForkPlan,
-    ForkProtection, GateReadiness, HistoryLine, Home, HomeConfig, HomeRecords, KeyedOutcome,
-    KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview, MergeReadiness, OpenReport,
-    Polled, PostureChange, PrefixReport, Probe, ProviderAttempt, ProviderFence, ReadinessReason,
-    Receipt, Reconciled, ReconciliationStatus, RecordChange, RecordedAccount, ReplayAs, Replica,
-    ReplicaGrant, ReplicaStatus, RetainedEffects, SessionHold, Subscription, WorkDue,
-    MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::{Arena, IndexQuery, KeyProbe};
 pub use lifecycle::{
@@ -100,6 +87,7 @@ pub use schema::{
     RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl, Unproduced, WalkDirection,
     MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
+pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
     AuthorityPosture, CausalField, CommitLog, DerivedCauseTree, DisclosedCommit, DisclosedFields,
@@ -109,3 +97,53 @@ pub use view::{
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;
 pub use worth_signal::CausalBudget;
+
+pub use commit::{
+    apply, check_preview_changes, diff_rows, expectation_digest, follow_identified_edges, lanes_of,
+    moves_relation, record_id, record_key, resplice, settle_unsealed, sharing_fields, sharing_of,
+    splice, stage, unavailable, with_bypass, Advance, Advancing, DbRoot, DeclarationBinding,
+    Destination, Expectation, LogPosition, LoggedDelta, MergeSeal, Move, Prepared, PreparedLog,
+    RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
+};
+pub use constraints::{
+    approval_key, approvals_of, check_shape, class_grant, fork_plane, gate_scope, principal_key,
+    protection_key, reconcile_by_law, require_gates, rights_masks, rights_of, stands,
+    AuthorityLanes, Facts, FloorCheck, Genesis, Lane, MembershipClosure, Moved, Observation,
+    Observes, Reach,
+};
+pub use derived::{decl_numbers, put_heads, take_heads, DerivedHeads, HeadWire};
+pub use effects::{cancel, deadline, effect_key, inherit, ledger_range, reinstate, report};
+pub use effects::{reserve_effect, revise_effect, schedule_effect, EffectRevision, EffectSchedule};
+pub use git::{
+    commit_id, merge_rows, only_holder_scopes, reconcile_holders, settle_dead_name, CommitGraph,
+    CommitNode, Execution, MergeOutcome, MergeSides, SharedCounters, Snapshot,
+};
+pub use indexes::{text_policy, InversePredicates};
+mod keyed;
+pub use keyed::{retention_watermark, validate_keyed_row, KeyDecision, NEVER_RETIRED};
+pub use lifecycle::{
+    admit, ActAsPrincipalOp, ActOp, Admission, AdoptGestureOp, BeginGestureOp, CancelGestureOp,
+    CheckpointOp, CherryPickOp, CloseOp, CommitOp, DeleteBranchOp, DriveEffectsOp,
+    EnvironmentForkOp, FireScheduleOp, ForkHistoryLineOp, ForkOp, GatePass, GatedOp, HoldSessionOp,
+    Holder, KeyedRunOp, MemoPutOp, MergeBranchOp, OpenOp, PinSnapshotOp, PreviewMergeOp,
+    ProgramTransitionOp, ReapplyMergeOp, ReconcileBranchOp, RecordApprovalOp, RedoOp,
+    ReportEffectOp, ResumeProbeOp, RetireKeyedRunsOp, RevertCommitOp, Role, SetEffectPostureOp,
+    SetSharingOp, StageBlobOp, SubscribeOp, TagFrontierOp, Transition, UndoOp, WriteRecordsOp,
+};
+pub use naming::{held_by, is_lineage_row, NameState, Record};
+pub use pages::{put_tree, read_body, take_tree, transplant, write_body, Pages, TreeWire};
+pub use rows::{
+    all_edges, aspect_key, aspect_of, cell, dead_key, directory_key, due_key, flight_key,
+    key_entities, locate, ordered_time, policy_key, posture_key, source_record, turn_key,
+    validate_emission, wait_key, ApprovalRow, BranchSharingRow, Cell, ClusterSpec, CustodyRow,
+    DirectoryRow, DisclosureInput, Draft, Edge, EffectRow, EmissionSource, GrantRow, GrantWire,
+    HomePosture, LoggedWrite, MergeReviewRow, NameHolderRow, PrincipalRow, ReferenceMarkerRow,
+    RowChange, RowKey, RowMergeMode, RowRead, RowSpace, RowVersion, Scope, SystemCluster, TagRow,
+    UniqueClaimRow, ALL_DESTINATIONS, AUTHORED, MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS,
+};
+pub use schema::Order;
+pub use time::{due, frontier_key, schedule_key, schedules_range, Definition, Due, Frontier};
+pub use view::{
+    next_boundary, posture_lanes, posture_of, relation_bound, require_branch_right, upcoming,
+    AccessCache, Landing,
+};

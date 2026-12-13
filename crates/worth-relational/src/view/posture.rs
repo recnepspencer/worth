@@ -45,7 +45,7 @@ impl AuthorityPosture {
 /// conflict-of-interest or path rules), so a branch's edges, and the fields
 /// path rules compare, decide disclosure as well as its home's authority
 /// rows.
-pub(crate) fn relation_bound(policy: &RebacPolicy) -> bool {
+pub fn relation_bound(policy: &RebacPolicy) -> bool {
     !policy.deciding_relations().is_empty()
 }
 
@@ -60,7 +60,7 @@ pub(crate) fn relation_bound(policy: &RebacPolicy) -> bool {
 pub struct DisclosureBasis([u8; 32]);
 
 /// `audience`'s posture in `root`, whose branch head is `head`.
-pub(crate) fn posture_of(
+pub fn posture_of(
     root: &DbRoot,
     policy: &RebacPolicy,
     audience: Audience,
@@ -71,7 +71,7 @@ pub(crate) fn posture_of(
 
 /// The digest and exactly the lanes it folded, including empty lanes where
 /// inserting the first row would change this posture.
-pub(crate) fn posture_lanes(
+pub fn posture_lanes(
     root: &DbRoot,
     policy: &RebacPolicy,
     audience: Audience,
@@ -146,7 +146,7 @@ fn authority(
 /// deciding its posture on its branch opens or lapses: when, with no commit
 /// at all, [`posture_of`] next answers differently. `None` when no window
 /// that decides it has a boundary still ahead.
-pub(crate) fn next_boundary(root: &DbRoot, audience: Audience) -> Result<Option<Timestamp>, Error> {
+pub fn next_boundary(root: &DbRoot, audience: Audience) -> Result<Option<Timestamp>, Error> {
     let lanes = root.authority.of(&root.home_rows)?;
     let reached = reach(
         lanes,
@@ -158,18 +158,19 @@ pub(crate) fn next_boundary(root: &DbRoot, audience: Audience) -> Result<Option<
 }
 
 /// The first future boundary in the same lanes that decided a posture.
-pub(crate) fn upcoming(lanes: &Lanes, reached: &Reached, at: Timestamp) -> Option<Timestamp> {
+pub fn upcoming(lanes: &Lanes, reached: &Reached, at: Timestamp) -> Option<Timestamp> {
     reached.boundaries(lanes, at).min()
 }
 
-pub(crate) struct Reached {
-    pub(crate) lanes: BTreeSet<Lane>,
-    pub(crate) local: Lanes,
+// v2-guard: plain-data
+pub struct Reached {
+    pub lanes: BTreeSet<Lane>,
+    pub local: Lanes,
 }
 
 impl Reached {
     /// Both shared facts and the effective branch overlay can end entry.
-    pub(crate) fn boundaries<'a>(
+    pub fn boundaries<'a>(
         &'a self,
         lanes: &'a Lanes,
         at: Timestamp,
@@ -330,5 +331,12 @@ impl ReadView {
     /// between branches with no row of theirs differing.
     pub fn disclosure_basis(&self) -> Result<Option<DisclosureBasis>, Error> {
         basis_of(&self.root, self.schema.policy(), self.audience)
+    }
+}
+
+impl crate::ReadView {
+    /// The next time-only posture transition for this exact root and audience.
+    pub fn access_boundary(&self) -> Result<Option<Timestamp>, Error> {
+        next_boundary(&self.root, self.audience)
     }
 }

@@ -71,7 +71,7 @@ impl Record {
     /// A single-parent replay takes no history from the source. A new
     /// retirement belongs to this landing. Rewriting an already retired
     /// name leaves its historical clock alone.
-    pub(crate) fn replay_retirement(
+    pub fn replay_retirement(
         cell: &mut Cell,
         prior: Option<&Cell>,
         clock: u64,

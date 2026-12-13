@@ -1,7 +1,7 @@
 """Live ownership guard plants, each run in the self-test's scratch tree."""
 
 SRC = "crates/worth-query-host/src/"
-HOME = "crates/worth-relational/src/home/"
+HOME = "crates/worth-home/src/"
 ISSUE = "structural ownership: new dependency"
 
 

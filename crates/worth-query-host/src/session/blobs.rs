@@ -1,7 +1,8 @@
 //! Principal-bound staging and reads through disclosed blob fields.
 
+use worth_home::BlobUpload;
 use worth_query_decl::{BlobSlot, Declares, EntityRef, FieldRef, WorthEntity, WorthRow};
-use worth_relational::{BlobUpload, StagedBlobId};
+use worth_relational::StagedBlobId;
 use worth_store::{BlobId, BlobReader};
 use worth_value::Value;
 

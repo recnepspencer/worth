@@ -20,7 +20,7 @@ pub(crate) struct DerivedParts {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Settled {
+pub struct Settled {
     pub(super) value: Produced,
     pub(super) changed: Stamp,
     pub(super) tolerant: Stamp,

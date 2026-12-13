@@ -28,7 +28,7 @@ impl Pages {
         Ok(())
     }
 
-    pub(crate) fn inspection(
+    pub fn inspection(
         store: PagedNodeStore,
         entries: u64,
         blobs: Option<worth_store::BlobStore>,
@@ -48,7 +48,7 @@ impl Pages {
             .is_some_and(|audit| audit.active.load(Ordering::Relaxed))
     }
 
-    pub(crate) fn finish_inspection(&self, limit: u64) -> Result<u64, Error> {
+    pub fn finish_inspection(&self, limit: u64) -> Result<u64, Error> {
         let audit = self
             .audit
             .as_ref()

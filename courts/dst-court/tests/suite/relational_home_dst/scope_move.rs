@@ -5,10 +5,9 @@ use std::collections::BTreeSet;
 
 use dst_court::Trace;
 use worth_authz::BranchProtection;
+use worth_home::{ForkNote, MergeOptions};
 use worth_id::{BranchId, EntityId};
-use worth_relational::{
-    ConflictKind, DurabilityPolicy, Error, ForkNote, MergeOptions, Resolutions, Sharing,
-};
+use worth_relational::{ConflictKind, DurabilityPolicy, Error, Resolutions, Sharing};
 use worth_value::Value;
 
 use super::edits::{apply, apply_model, Act};

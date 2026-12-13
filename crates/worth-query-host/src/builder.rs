@@ -8,10 +8,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use worth_authz::{GrantTarget, Rights};
+use worth_home::OpenReport;
 use worth_query_decl::{
     Declares, EntityRef, WorthAction, WorthEntity, WorthProducer, WorthProgram,
 };
-use worth_relational::{InitialOwner, Occurrence, OpenReport, Unproduced};
+use worth_relational::{InitialOwner, Occurrence, Unproduced};
 use worth_store::{DirectoryMode, Media, StoreSource};
 
 use crate::config::HomeConfig;
@@ -204,7 +205,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
 struct RecoveryProgram {
     program: worth_query_decl::ProgramDecl,
     lowered: crate::schema::Lowered,
-    config: worth_relational::HomeConfig,
+    config: worth_home::HomeConfig,
     identity: (HomeId, [u8; 32], [u8; 32]),
 }
 
@@ -236,7 +237,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             config,
             identity,
         } = self.isolated_program()?;
-        let (rel, prefix) = worth_relational::Home::restore(
+        let (rel, prefix) = worth_home::Home::restore(
             self.source,
             lowered.schema.clone(),
             config,
@@ -262,12 +263,8 @@ impl<P: WorthProgram> HomeBuilder<P> {
             config,
             identity,
         } = self.isolated_program()?;
-        let rel = worth_relational::Home::open_isolated(
-            self.source,
-            lowered.schema.clone(),
-            config,
-            identity,
-        )?;
+        let rel =
+            worth_home::Home::open_isolated(self.source, lowered.schema.clone(), config, identity)?;
         Ok(IsolatedHome::new(Core::attach(
             rel,
             program,

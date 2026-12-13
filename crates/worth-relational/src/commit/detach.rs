@@ -10,7 +10,7 @@ use crate::schema::Schema;
 use crate::Error;
 use worth_value::DeleteRule;
 
-pub(crate) enum Destination<'a> {
+pub enum Destination<'a> {
     Snapshot(&'a RowSpace),
     Candidate(&'a Draft),
 }
@@ -25,7 +25,7 @@ impl Destination<'_> {
 
     /// Which removed edge, if any, accounts for the entire change to
     /// this half, its name index or the name's lineage record.
-    pub(crate) fn detached(
+    pub fn detached(
         &self,
         schema: &Schema,
         before: &RowSpace,
@@ -76,10 +76,7 @@ impl Destination<'_> {
 impl Tx {
     /// A replay has no erase call. Recover cleanup from the settled net
     /// change, before any caller note can author a link or transfer a name.
-    pub(crate) fn note_detachments(
-        &mut self,
-        writes: &[(RowKey, Option<Cell>)],
-    ) -> Result<(), Error> {
+    pub fn note_detachments(&mut self, writes: &[(RowKey, Option<Cell>)]) -> Result<(), Error> {
         if self.actor.is_none() {
             return Ok(());
         }

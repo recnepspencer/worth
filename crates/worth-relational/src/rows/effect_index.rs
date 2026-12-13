@@ -5,11 +5,11 @@ use crate::Error;
 use worth_id::{BranchId, EntityId, SchemaAspectId, SystemTable, TableId};
 use worth_value::Value;
 
-pub(crate) const MAX_DESTINATIONS: usize = 256;
+pub const MAX_DESTINATIONS: usize = 256;
 
 // The audit destination is never dispatched. Its prefixes index the
 // earliest deadline across all destinations for the Live posture.
-pub(crate) const ALL_DESTINATIONS: u64 = u64::MAX;
+pub const ALL_DESTINATIONS: u64 = u64::MAX;
 
 fn single(cluster: SystemCluster, id: u64) -> RowKey {
     RowKey::system(
@@ -18,13 +18,13 @@ fn single(cluster: SystemCluster, id: u64) -> RowKey {
         SchemaAspectId::new(0),
     )
 }
-pub(crate) fn dead_key(id: u64) -> RowKey {
+pub fn dead_key(id: u64) -> RowKey {
     single(SystemCluster::EffectDead, id)
 }
-pub(crate) fn policy_key(rev: u64) -> RowKey {
+pub fn policy_key(rev: u64) -> RowKey {
     single(SystemCluster::EffectPolicy, rev)
 }
-pub(crate) fn turn_key() -> RowKey {
+pub fn turn_key() -> RowKey {
     single(SystemCluster::EffectTurn, 0)
 }
 
@@ -43,13 +43,13 @@ fn ordered(cluster: SystemCluster, dest: u64, lane: u32, time: u64, id: u64) -> 
         0,
     ))
 }
-pub(crate) fn due_key(dest: u64, lane: u32, time: u64, id: u64) -> RowKey {
+pub fn due_key(dest: u64, lane: u32, time: u64, id: u64) -> RowKey {
     ordered(SystemCluster::EffectDue, dest, lane, time, id)
 }
-pub(crate) fn wait_key(anchor: u64, id: u64) -> RowKey {
+pub fn wait_key(anchor: u64, id: u64) -> RowKey {
     ordered(SystemCluster::EffectWait, anchor, 0, 0, id)
 }
-pub(crate) fn flight_key(dest: u64, owner: u64, id: u64) -> RowKey {
+pub fn flight_key(dest: u64, owner: u64, id: u64) -> RowKey {
     ordered(SystemCluster::EffectFlight, dest, 0, owner, id)
 }
 
@@ -64,7 +64,7 @@ pub(crate) fn held(branch: BranchId) -> RowKey {
 }
 
 impl EffectRow {
-    pub(crate) fn projections(&self) -> [Option<RowKey>; 4] {
+    pub fn projections(&self) -> [Option<RowKey>; 4] {
         let [state, owner, ..] = self.state;
         if self.origin != 0 {
             let marker = (state == 0).then(|| {
@@ -109,13 +109,13 @@ impl EffectRow {
     }
 }
 
-pub(crate) fn ordered_time(key: &RowKey) -> u64 {
+pub fn ordered_time(key: &RowKey) -> u64 {
     (u64::from(key.aspect().get()) << 32) | u64::from(key.item().table().get())
 }
 
 impl RowSpace {
     /// Count outstanding releases even if their destinations are disabled.
-    pub(crate) fn current_flights(&self, owner: u64) -> Result<u64, Error> {
+    pub fn current_flights(&self, owner: u64) -> Result<u64, Error> {
         let mut count = 0;
         let key = |id| flight_key(ALL_DESTINATIONS, owner, id);
         self.scan(&(key(0)..=key(u64::MAX)), |_, _| count += 1)?;
@@ -124,7 +124,7 @@ impl RowSpace {
 
     /// One bounded page starting at the durable cursor. Reserve two slots
     /// for the globally earliest send and question if the page overflows.
-    pub(crate) fn destinations(&self, start: u64) -> Result<Vec<u64>, Error> {
+    pub fn destinations(&self, start: u64) -> Result<Vec<u64>, Error> {
         let mut page = Vec::new();
         for (mut low, high) in [(start, ALL_DESTINATIONS), (0, start)] {
             while low < high && page.len() < MAX_DESTINATIONS - 2 {

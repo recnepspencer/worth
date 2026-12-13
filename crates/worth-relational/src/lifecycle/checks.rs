@@ -134,7 +134,7 @@ impl SourceRead {
 
 /// The table row of an operation a gate pass is minted for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Gated {
+pub enum Gated {
     Commit(CommitLifecycle),
     Home(HomeOperation),
 }

@@ -8,14 +8,15 @@ use crate::Error;
 
 /// One approver's approval of one plan.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ApprovalRow {
+// v2-guard: plain-data
+pub struct ApprovalRow {
     /// The approved plan's digest bytes.
-    pub(crate) digest: [u8; 32],
-    pub(crate) at: Timestamp,
+    pub digest: [u8; 32],
+    pub at: Timestamp,
 }
 
 impl ApprovalRow {
-    pub(crate) fn cell(self) -> Cell {
+    pub fn cell(self) -> Cell {
         let Self { digest, at } = self;
         cell(vec![
             Value::Bytes(InlineBytes::from_array(&digest)),
@@ -23,7 +24,7 @@ impl ApprovalRow {
         ])
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         let [Value::Bytes(bytes), Value::Timestamp(at)] = fields else {
             return Err(Error::Corrupt("approval row"));
         };

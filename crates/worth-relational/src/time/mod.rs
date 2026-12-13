@@ -6,9 +6,9 @@ mod frontier;
 mod schedule;
 
 pub use frontier::Occurrence;
-pub(crate) use frontier::{due, frontier_key, Due, Frontier};
+pub use frontier::{due, frontier_key, Due, Frontier};
 pub use schedule::ScheduleSpec;
-pub(crate) use schedule::{schedule_key, schedules_range, Definition};
+pub use schedule::{schedule_key, schedules_range, Definition};
 
 use worth_signal::Tick;
 use worth_value::Timestamp;

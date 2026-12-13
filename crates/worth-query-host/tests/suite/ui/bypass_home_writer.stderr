@@ -4,7 +4,7 @@ error[E0624]: method `store` is private
 5 |     let _ = home.store().commit(b"outside the writer", Durability::StrictFullSync, ());
   |                  ^^^^^ private method
   |
- ::: $WORKSPACE/crates/worth-relational/src/home/mod.rs
+ ::: $WORKSPACE/crates/worth-home/src/lib.rs
   |
   |     fn store(&self) -> &Store {
   |     ------------------------- private method defined here
@@ -15,7 +15,7 @@ error[E0599]: no method named `commit` found for struct `ArchiveControl<'a>` in 
 6 |     let _ = home.archive_control().commit(b"outside the writer", Durability::StrictFullSync, ());
   |             ----                   ^^^^^^ method not found in `ArchiveControl<'_>`
   |             |
-  |             method `commit` is available on `&worth_relational::Home`
+  |             method `commit` is available on `&worth_home::Home`
 
 error[E0616]: field `store` of struct `ArchiveControl` is private
  --> tests/suite/ui/bypass_home_writer.rs:7:36

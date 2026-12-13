@@ -8,7 +8,8 @@ use worth_relational::{NameSelection, NameSpec, ResolvedName, MAIN};
 #[test]
 fn typed_split_cost_tracks_the_parts_and_not_the_branch() {
     use cad_graph_court::{allocations_during, clock, config, reader, Allocated, SCOPE};
-    use worth_relational::{Home, NamingScheme, Schema};
+    use worth_home::Home;
+    use worth_relational::{NamingScheme, Schema};
     use worth_store::{RamDisk, RamMedia};
     use worth_value::WorthBinaryValue;
 

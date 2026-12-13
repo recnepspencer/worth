@@ -26,7 +26,7 @@ in the entry or in the inherited workspace entry), so an alias such as
 
 Rules over every crates/*/src/** file, beside the per-package ones:
   - hash collections (HashMap, HashSet, hash_map, hash_set, hashbrown,
-    RandomState) are banned in every package, not only in packages 1-13;
+    RandomState) are banned in every package, not only in deterministic packages;
   - OS time and sleep (`SystemTime::now`, `Instant::now`, `thread::sleep`,
     and `.elapsed()` on a time value, by the heuristic at TIME_TOKEN) appear
     only in the OS clock adapter, inside its SystemClock impl, at the count
@@ -45,13 +45,13 @@ Rules over every crates/*/src/** file, beside the per-package ones:
     `cfg_attr(verus_keep_ghost, allow(clippy::as_conversions))`;
   - structs named `*StageSpec`/`*GateSpec` join the sealed structs (no `..` in
     their literals or patterns) and never implement `Default`;
-  - every name the worth-relational root re-exports (`pub use`) is named
-    somewhere in worth-query-host/src, its one production consumer, or is
+  - every relational or Home re-export has a production consumer in
+    the next layer (Home or host for relational, host for Home), or is
     listed in DEAD_EXPORT_ALLOW with the reason it stays public; a listed
     name that gains a host caller or stops being exported is reported too,
     so the list cannot go stale.
 The Verus shim at VERUS_SHIM, which every Verus kernel mounts by `#[path]`,
-is checked as source of packages 1-13.
+is checked as source of deterministic packages.
 The root Cargo.toml must deny every lint in CLIPPY_DENY, and every core
 Cargo.toml must inherit them with `[lints] workspace = true`.
 """
@@ -196,7 +196,7 @@ class Guard(SourceChecks):
             if name != "worth-http" and "serde_json" in dep:
                 self.error(where, "serde_json is banned in the core")
             if name in DETERMINISTIC and ("serde" in dep or any("serde" in f for f in features)):
-                self.error(where, f"serde ({dep}) is banned in packages 1-13")
+                self.error(where, f"serde ({dep}) is banned in deterministic packages")
             if dep in ("getrandom", "rand", "rand_core") and dep in prod and not self.has_kms(crate):
                 self.error(where, f"{dep} is only allowed beside LocalKmsProvider")
         is_proc = bool(manifest.get("lib", {}).get("proc-macro"))

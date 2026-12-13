@@ -7,7 +7,7 @@ mod apply;
 mod authorized;
 mod blobs;
 mod detach;
-pub(crate) use detach::Destination;
+pub use detach::Destination;
 mod adjacency;
 mod emissions;
 mod expect;
@@ -30,6 +30,7 @@ mod settle;
 mod splice;
 mod stage;
 mod stages;
+mod submission;
 mod tx;
 mod tx_class;
 mod tx_delegated;
@@ -39,29 +40,44 @@ mod tx_laws;
 mod tx_naming;
 mod tx_scope;
 
-pub(crate) use apply::{apply, diff_rows, LogPosition};
+pub use apply::{apply, diff_rows, LogPosition};
 pub(crate) use authorized::committed_facts;
-pub(crate) use blobs::unavailable;
+pub use blobs::unavailable;
 pub use blobs::StagedBlobId;
-pub(crate) use expect::{expectation_digest, Expectation};
+pub use expect::{expectation_digest, Expectation};
 pub(crate) use fence::admit_prepared;
 pub use fields::{FieldReader, FieldWrites};
-pub(crate) use governed::{with_bypass, ActionQuorum};
-pub(crate) use identified::follow_identified_edges;
-pub(crate) use logged::{LoggedDelta, PreparedLog};
+pub use governed::with_bypass;
+pub(crate) use governed::ActionQuorum;
+pub use identified::follow_identified_edges;
+pub use logged::{LoggedDelta, PreparedLog};
 pub use observations::ObservationRevision;
-pub(crate) use observations::{Observations, Validity};
-pub(crate) use pins::{SnapshotPin, SnapshotPins};
-pub(crate) use record::{sharing_fields, sharing_of, Advance, DeclarationBinding, Move, RootDelta};
-pub(crate) use relation::moves_relation;
-pub(crate) use root::DbRoot;
+pub(crate) use observations::Observations;
+pub use observations::Validity;
+pub use pins::{SnapshotPin, SnapshotPins};
+pub use record::{sharing_fields, sharing_of, Advance, DeclarationBinding, Move, RootDelta};
+pub use relation::moves_relation;
+pub use root::DbRoot;
 pub use root::MAIN;
-pub(crate) use seal::{seal, Advancing, MergeSeal, Prepared};
-pub(crate) use settle::settle_unsealed;
-pub(crate) use splice::{resplice, splice, Staged, Step};
-pub(crate) use stage::{lanes_of, stage};
-pub(crate) use stages::check_preview_changes;
+pub(crate) use seal::seal;
+pub use seal::{Advancing, MergeSeal, Prepared};
+pub use settle::settle_unsealed;
+pub use splice::{resplice, splice, Staged, Step};
+pub use stage::{lanes_of, stage};
+pub use stages::check_preview_changes;
 pub use stages::CommitStage;
 pub use tx::Tx;
 pub use tx_delegated::DelegatedChange;
-pub(crate) use tx_home::{record_id, record_key};
+pub use tx_home::{record_id, record_key};
+
+impl Prepared {
+    /// Seal once before Home queues a submission or takes its lanes.
+    pub fn seal_tx(
+        tx: Tx,
+        merge: Option<MergeSeal<'_>>,
+        policy: worth_exec::ExecutionRequestPolicy,
+        blobs: &worth_store::BlobStore,
+    ) -> Result<Self, crate::Error> {
+        seal(tx, merge, policy, blobs)
+    }
+}

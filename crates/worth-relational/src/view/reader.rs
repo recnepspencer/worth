@@ -37,7 +37,7 @@ impl Reader {
     }
 
     /// The audience this reader forms on `branch` at `at`.
-    pub(crate) const fn on(self, branch: BranchId, at: Timestamp) -> Audience {
+    pub const fn on(self, branch: BranchId, at: Timestamp) -> Audience {
         Audience::new(self.principal, branch, at).with_purpose(self.purpose)
     }
 }

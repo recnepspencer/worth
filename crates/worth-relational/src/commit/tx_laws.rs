@@ -10,18 +10,18 @@ use crate::Error;
 
 impl Tx {
     /// The transition this transaction makes.
-    pub(crate) fn transition(&self) -> Transition {
+    pub fn transition(&self) -> Transition {
         self.transition
     }
 
     /// Whether the commit checked every row rule over the whole branch, and
     /// so stamps the program's rule set even with no writes.
-    pub(crate) fn reconciles(&self) -> bool {
+    pub fn reconciles(&self) -> bool {
         self.reconciles
     }
 
     /// Rebuild from the current authored prefix on every checked stage.
-    pub(crate) fn check(&mut self) -> Result<(), Error> {
+    pub fn check(&mut self) -> Result<(), Error> {
         self.follow_written_edges()?;
         let changes = self.rows.changes()?;
         let edits = self.floor_edits()?;
@@ -48,7 +48,7 @@ impl Tx {
     /// Runs the whole-branch check this transaction's transition demands
     /// of rows carrying the rule-set stamp `carried` (a merge's source, or
     /// the branch's own), and stamps the commit reconciled when it ran.
-    pub(crate) fn reconcile(&mut self, carried: InvariantSetDigest) -> Result<(), Error> {
+    pub fn reconcile(&mut self, carried: InvariantSetDigest) -> Result<(), Error> {
         let schema = self.schema.clone();
         if !self
             .transition

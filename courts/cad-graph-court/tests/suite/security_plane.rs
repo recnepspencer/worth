@@ -4,9 +4,10 @@
 //! flag of a branch's protection survives a checkpoint and reopen.
 
 use worth_authz::{Ability, BranchProtection, FieldPolicy, Grant, GrantTarget, Rights};
+use worth_home::{ForkNote, Home};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, DurabilityPolicy, Error, ForkGrantCeiling, ForkNote, Home, Schema, Sharing, MAIN,
+    AspectDecl, DurabilityPolicy, Error, ForkGrantCeiling, Schema, Sharing, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
@@ -114,10 +115,10 @@ fn a_fork_receives_its_sources_branch_grants_clamped_to_the_ceiling() {
     let read_only = home
         .fork(
             MAIN,
-            worth_relational::ForkPlan {
+            worth_home::ForkPlan {
                 durability: DurabilityPolicy::PowerLossDurable,
                 ceiling: ForkGrantCeiling::at_most(Rights::of(&[Ability::Enter])),
-                protection: worth_relational::ForkProtection::Inherit,
+                protection: worth_home::ForkProtection::Inherit,
                 by: None,
             },
             ForkNote::None,
@@ -160,7 +161,7 @@ fn every_flag_of_a_branch_protection_survives_a_checkpoint_and_reopen() {
     let home = open(&disk);
     assert_eq!(home.protection(branch).unwrap(), protection);
     assert!(
-        home.delete_branch(branch, None, worth_relational::DeleteNote::None)
+        home.delete_branch(branch, None, worth_home::DeleteNote::None)
             .is_err(),
         "forbid_delete was lost"
     );
@@ -187,12 +188,7 @@ fn a_sandbox_that_forbids_merging_out_never_lands_on_an_open_main() {
     .unwrap();
     home.act(sandbox, |tx| tx.put(item, VALUE, vec![Value::Int(9)]))
         .unwrap();
-    let refused = home.merge_branch(
-        MAIN,
-        sandbox,
-        &worth_relational::MergeOptions::default(),
-        None,
-    );
+    let refused = home.merge_branch(MAIN, sandbox, &worth_home::MergeOptions::default(), None);
     assert!(
         matches!(
             refused,

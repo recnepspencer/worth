@@ -61,7 +61,7 @@ impl OrderedIndex {
 /// reaches every value of the other end's kind and no further, so a range
 /// never mixes kinds; with both ends open it reaches every value.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct KeyRange {
+pub struct KeyRange {
     low: Bound<Vec<u8>>,
     high: Bound<Vec<u8>>,
 }

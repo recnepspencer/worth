@@ -15,11 +15,9 @@ use dst_court::{Matrix, Rng, Trace};
 use worth_authz::{
     Ability, FieldPolicy, Grant, GrantTarget, Hop, PathRule, RebacPolicy, RelationKind, Rights,
 };
+use worth_home::{ForkNote, Home, HomeConfig, MergeOptions};
 use worth_id::{BranchId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
-use worth_relational::{
-    AspectDecl, DurabilityPolicy, ForkNote, Home, HomeConfig, MergeOptions, RelationDecl, Schema,
-    MAIN,
-};
+use worth_relational::{AspectDecl, DurabilityPolicy, RelationDecl, Schema, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{ManualClock, Timestamp, Value};
 

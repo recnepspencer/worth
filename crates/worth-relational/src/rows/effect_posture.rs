@@ -32,7 +32,7 @@ impl EffectPosture {
         }
     }
 
-    pub(crate) fn of(rows: &RowSpace) -> Result<Self, Error> {
+    pub fn of(rows: &RowSpace) -> Result<Self, Error> {
         Ok(HomePosture::of(rows)?.effects)
     }
 }
@@ -48,23 +48,24 @@ pub enum SchedulePosture {
 }
 
 #[derive(Default, Eq, PartialEq)]
-pub(crate) struct HomePosture {
-    pub(crate) effects: EffectPosture,
-    pub(crate) schedules: SchedulePosture,
+// v2-guard: plain-data
+pub struct HomePosture {
+    pub effects: EffectPosture,
+    pub schedules: SchedulePosture,
 }
 
 impl HomePosture {
-    pub(crate) const FORK: Self = Self {
+    pub const FORK: Self = Self {
         effects: EffectPosture::Inert,
         schedules: SchedulePosture::Paused,
     };
 
-    pub(crate) fn of(rows: &RowSpace) -> Result<Self, Error> {
+    pub fn of(rows: &RowSpace) -> Result<Self, Error> {
         let row = rows.get(&posture_key())?;
         Self::from_cell(row.as_ref().map(|row| row.cell()))
     }
 
-    pub(crate) fn from_cell(row: Option<&Cell>) -> Result<Self, Error> {
+    pub fn from_cell(row: Option<&Cell>) -> Result<Self, Error> {
         row.map_or_else(|| Ok(Self::default()), |fields| Self::decode(fields))
     }
 
@@ -73,7 +74,7 @@ impl HomePosture {
     const PAUSED: u64 = 3;
     const RUNNING: u64 = 4;
 
-    pub(crate) fn cell(&self) -> Cell {
+    pub fn cell(&self) -> Cell {
         let schedules = match self.schedules {
             SchedulePosture::Paused => Self::PAUSED,
             SchedulePosture::Running => Self::RUNNING,
@@ -90,7 +91,7 @@ impl HomePosture {
         cell(fields)
     }
 
-    pub(crate) fn validate(key: &RowKey, row: Option<&Cell>) -> Result<(), Error> {
+    pub fn validate(key: &RowKey, row: Option<&Cell>) -> Result<(), Error> {
         if *key != posture_key() {
             return Err(Error::Corrupt("home posture key"));
         }
@@ -130,7 +131,7 @@ impl HomePosture {
 }
 
 /// The one row holding both of a home's operator controls.
-pub(crate) fn posture_key() -> RowKey {
+pub fn posture_key() -> RowKey {
     RowKey::system(
         SystemCluster::EffectPosture,
         EntityId::new(TableId::new(0), 0, 0),

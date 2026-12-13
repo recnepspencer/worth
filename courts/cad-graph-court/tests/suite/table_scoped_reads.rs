@@ -4,8 +4,9 @@
 //! beside them, in the very same cluster, leave it all but unchanged.
 
 use worth_authz::FieldPolicy;
+use worth_home::Home;
 use worth_id::{SchemaAspectId, TableId};
-use worth_relational::{AspectDecl, Home, IndexDecl, ReadView, Schema, Select, MAIN};
+use worth_relational::{AspectDecl, IndexDecl, ReadView, Schema, Select, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
 

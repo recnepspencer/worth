@@ -42,7 +42,7 @@ pub struct Outgoing<'a> {
 }
 
 impl<'a> Outgoing<'a> {
-    pub(crate) fn new(pages: &'a Pages) -> Self {
+    pub fn new(pages: &'a Pages) -> Self {
         Self {
             pages,
             links: Vec::new(),
@@ -57,7 +57,7 @@ impl<'a> Outgoing<'a> {
         self.links.push(page);
     }
 
-    pub(crate) fn into_links(self) -> Vec<PageRef> {
+    pub fn into_links(self) -> Vec<PageRef> {
         self.links
     }
 }
@@ -69,7 +69,7 @@ pub struct Incoming<'a> {
 }
 
 impl<'a> Incoming<'a> {
-    pub(crate) fn new(pages: &'a Pages, links: Vec<PageRef>) -> Self {
+    pub fn new(pages: &'a Pages, links: Vec<PageRef>) -> Self {
         Self {
             pages,
             links: links.into_iter(),
@@ -87,7 +87,7 @@ impl<'a> Incoming<'a> {
     }
 
     /// Refuses a page with links its body never named.
-    pub(crate) fn finish(mut self) -> Result<(), Error> {
+    pub fn finish(mut self) -> Result<(), Error> {
         match self.links.next() {
             None => Ok(()),
             Some(_) => Err(Error::Corrupt("page has more links than its body names")),
@@ -247,10 +247,10 @@ impl PageCodec for BoxSummary {
 
 /// A tree inside a value: its length and summary, with its root page in
 /// the value's links; `None` for an empty tree.
-pub(crate) type TreeWire<S> = Option<(u64, S)>;
+pub type TreeWire<S> = Option<(u64, S)>;
 
 /// Persists `tree`'s resident nodes and records its root.
-pub(crate) fn put_tree<K, V, S>(
+pub fn put_tree<K, V, S>(
     tree: &PTree<K, V, S, PagedTreeStore<K, V, S>>,
     out: &mut Outgoing<'_>,
 ) -> Result<TreeWire<S::Wire>, Error>
@@ -271,7 +271,7 @@ where
 }
 
 /// The tree a [`put_tree`] recorded, opened on its cold root without a load.
-pub(crate) fn take_tree<K, V, S>(
+pub fn take_tree<K, V, S>(
     wire: TreeWire<S::Wire>,
     incoming: &mut Incoming<'_>,
 ) -> Result<PTree<K, V, S, PagedTreeStore<K, V, S>>, Error>

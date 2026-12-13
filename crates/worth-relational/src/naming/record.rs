@@ -63,14 +63,14 @@ impl LineageOp {
 /// holder it last had: a restore returns it there, and an audience's sight
 /// of it is decided by where that holder was last placed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum NameState {
+pub enum NameState {
     Live { holder: NameHolder },
     Retired { last_holder: NameHolder },
 }
 
 impl NameState {
     /// The holder the name has now, or last had if retired.
-    pub(crate) fn holder(self) -> NameHolder {
+    pub fn holder(self) -> NameHolder {
         match self {
             Self::Live { holder }
             | Self::Retired {
@@ -89,11 +89,12 @@ impl NameState {
 
 /// One name's lineage record.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Record {
-    pub(crate) name: PersistentNameId,
+// v2-guard: plain-data
+pub struct Record {
+    pub name: PersistentNameId,
     pub(crate) kind: u8,
     pub(crate) op: LineageOp,
-    pub(crate) state: NameState,
+    pub state: NameState,
     pub(crate) scheme: u32,
     pub(crate) occurrence: [u8; 32],
     pub(crate) roles: Vec<u32>,
@@ -102,7 +103,7 @@ pub(crate) struct Record {
     pub(crate) parents: Vec<PersistentNameId>,
     /// The names it split or merged into; a live name keeps those of a
     /// split it survived, and a restored name those of its earlier life.
-    pub(crate) successors: Vec<PersistentNameId>,
+    pub successors: Vec<PersistentNameId>,
     /// The branch clock of the commit that last retired it; 0 if never. A
     /// restored live name keeps it.
     pub(crate) retired: u64,
@@ -189,7 +190,7 @@ impl Record {
         cell(out)
     }
 
-    pub(crate) fn decode(cell: &Cell) -> Result<Self, Error> {
+    pub fn decode(cell: &Cell) -> Result<Self, Error> {
         let mut at = Reader {
             fields: cell,
             at: 0,
@@ -349,7 +350,7 @@ pub(crate) fn holder_key(holder: NameHolder) -> Option<RowKey> {
 }
 
 /// Whether `key` holds a lineage record.
-pub(crate) fn is_lineage_row(key: &RowKey) -> bool {
+pub fn is_lineage_row(key: &RowKey) -> bool {
     key.scope() == Scope::Branch && key.cluster() == SystemCluster::Names.id()
 }
 
@@ -376,10 +377,7 @@ pub(crate) fn live_on(
 }
 
 /// The live name `holder` holds, by its index row.
-pub(crate) fn held_by(
-    rows: &mut Draft,
-    holder: NameHolder,
-) -> Result<Option<PersistentNameId>, Error> {
+pub fn held_by(rows: &mut Draft, holder: NameHolder) -> Result<Option<PersistentNameId>, Error> {
     let Some(index) = holder_key(holder) else {
         return Ok(None);
     };

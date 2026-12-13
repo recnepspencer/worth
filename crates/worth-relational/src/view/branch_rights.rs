@@ -105,7 +105,7 @@ impl ReadView {
 /// [`ReadView::permits`] decides a branch target, by the door exercising
 /// it on the very root it publishes onto, so a revocation landing after a
 /// front door's own check still refuses it.
-pub(crate) fn require_branch_right(
+pub fn require_branch_right(
     root: &DbRoot,
     schema: &Schema,
     actor: Option<Audience>,

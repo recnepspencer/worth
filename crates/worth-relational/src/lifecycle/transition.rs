@@ -32,7 +32,7 @@ use ReconcileLaw as R;
 
 /// One way the spine changes a branch's rows or moves its head.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Transition {
+pub enum Transition {
     /// An action's own commit: `Home::act`, `Home::commit`, a keyed run, a
     /// schedule firing.
     Commit,
@@ -63,7 +63,7 @@ pub(crate) enum Transition {
 
 /// When a transition checks every law over the whole branch it lands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ReconcileLaw {
+pub enum ReconcileLaw {
     /// Always, and it stamps the program's rule set.
     Always,
     /// When the rows it lands carry an older rule set than the program's,
@@ -78,7 +78,7 @@ pub(crate) enum ReconcileLaw {
 }
 
 impl ReconcileLaw {
-    pub(crate) fn required(self, covered: bool) -> bool {
+    pub fn required(self, covered: bool) -> bool {
         match self {
             Self::Always => true,
             Self::WhenSourceUnreconciled => !covered,
@@ -128,8 +128,9 @@ pub(crate) enum ManualLaw {
 
 /// Every spine law decision of one transition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct TransitionLaws {
-    pub(crate) reconcile: ReconcileLaw,
+// v2-guard: plain-data
+pub struct TransitionLaws {
+    pub reconcile: ReconcileLaw,
     /// Graph laws, row rules, reachability and scoped invariants.
     pub(crate) invariants: Enforcement,
     pub(crate) partition_isolation: Enforcement,
@@ -141,7 +142,7 @@ pub(crate) struct TransitionLaws {
 
 impl Transition {
     /// Manual fields follow the same transition in publication and history.
-    pub(crate) fn manual_merge(self, blind: &BTreeSet<RowKey>) -> ManualMerge<'_> {
+    pub fn manual_merge(self, blind: &BTreeSet<RowKey>) -> ManualMerge<'_> {
         match self.laws().manual_fields {
             ManualLaw::Escalate => ManualMerge::Escalate { blind },
             ManualLaw::MergeAsAnyField | ManualLaw::NotMerged => ManualMerge::Off,
@@ -149,7 +150,7 @@ impl Transition {
     }
 
     /// The spine laws this transition obeys.
-    pub(crate) const fn laws(self) -> TransitionLaws {
+    pub const fn laws(self) -> TransitionLaws {
         match self {
             Self::Commit => TransitionLaws {
                 reconcile: R::KeepsBranchStamp,

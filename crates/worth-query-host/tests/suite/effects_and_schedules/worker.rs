@@ -359,8 +359,8 @@ fn a_blob_on_a_typed_route_uses_the_raw_driver() {
         .program_name("ops.core")
         .build()
         .unwrap();
-    let config = worth_relational::HomeConfig::new(HOME, time.clone());
-    let (source, _) = worth_relational::Home::open(RamMedia::new(&disk), schema, config).unwrap();
+    let config = worth_home::HomeConfig::new(HOME, time.clone());
+    let (source, _) = worth_home::Home::open(RamMedia::new(&disk), schema, config).unwrap();
     let digest = source.blobs().put(b"page").unwrap().to_bytes();
     let raw = Raw(EffectIntent {
         payload: EffectPayload::Blob(BlobRef::new(digest, digest, 4)),

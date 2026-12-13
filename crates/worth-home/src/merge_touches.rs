@@ -1,0 +1,241 @@
+//! The placements a branch movement touches. Source reads and approvals
+//! cover all of them. Target writes retain each endpoint's role, even
+//! when the same row is also edited or linked by a different relation.
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
+
+use worth_authz::{Ability, Rights, RowRef};
+
+use super::merge_inputs::MergeInputs;
+use crate::Error;
+use worth_relational::Schema;
+use worth_relational::{is_lineage_row, NameHolder, NameState, Record};
+use worth_relational::{Cell, ClusterSpec, Draft, Edge, RowKey, RowRead, RowSpace};
+use worth_relational::{Destination, Tx};
+
+/// Cleanup is established on the source's own change. The target may
+/// already have dropped the edge, but a resolution that restores it or
+/// transfers the name must still pass normal authorization.
+pub(crate) struct Changes<'a> {
+    bases: &'a [RowSpace],
+    source: &'a RowSpace,
+    landing: Option<&'a Draft>,
+}
+
+impl<'a> Changes<'a> {
+    pub(crate) fn between([before, after]: [&'a RowSpace; 2]) -> Self {
+        Self {
+            bases: std::slice::from_ref(before),
+            source: after,
+            landing: None,
+        }
+    }
+
+    pub(crate) fn merging(inputs: &'a MergeInputs, landing: Option<&'a Draft>) -> Self {
+        Self {
+            bases: &inputs.bases,
+            source: &inputs.source,
+            landing,
+        }
+    }
+
+    fn cleanup(&self, schema: &Schema, key: &RowKey) -> Result<bool, Error> {
+        if !is_lineage_row(key) && Edge::from_row_or_name(key).is_none() {
+            return Ok(false);
+        }
+        let mut removed = false;
+        for base in self.bases {
+            // A criss-cross merge takes the union of diffs from all bases.
+            // Each changed version must independently qualify as cleanup.
+            if self.bases.len() > 1 && base.row(key)? == self.source.row(key)? {
+                continue;
+            }
+            let Some(edge) = Destination::Snapshot(self.source).detached(schema, base, key)? else {
+                return Ok(false);
+            };
+            if let Some(rows) = self.landing
+                && Destination::Candidate(rows).detached(schema, base, key)? != Some(edge)
+            {
+                return Ok(false);
+            }
+            removed = true;
+        }
+        Ok(removed)
+    }
+
+    /// Only authorization omits automatic cleanup. The merge still
+    /// applies the full delta and checks its referential integrity.
+    pub(crate) fn authority_keys<'k>(
+        &self,
+        schema: &Schema,
+        keys: &'k BTreeSet<RowKey>,
+    ) -> Result<Cow<'k, BTreeSet<RowKey>>, Error> {
+        let mut judged = Cow::Borrowed(keys);
+        for key in keys {
+            if schema.emitted_row(key) || self.cleanup(schema, key)? {
+                judged.to_mut().remove(key);
+            }
+        }
+        Ok(judged)
+    }
+}
+
+impl MergeInputs {
+    /// A target-only edge and its live name may just take the merge clock.
+    /// Choosing a split still requires admission for every selected holder.
+    pub(crate) fn landing_keys(
+        &self,
+        tx: &Tx,
+    ) -> Result<(BTreeSet<RowKey>, Vec<(RowKey, Option<Cell>)>), Error> {
+        let mut written = self.source_keys.clone();
+        let mut restamped = Vec::new();
+        for key in tx.schema().admission_keys(tx.branch_draft())? {
+            if !self.source_keys.contains(&key)
+                && self.keys.contains(&key)
+                && !tx.decided(&key)
+                && let Some(before) = tx.branch_draft().base().get(&key)?
+                && tx.branch_draft().peek(&key)?.as_ref() == Some(before.cell())
+                && (Edge::from_row_or_name(&key).is_some()
+                    || (is_lineage_row(&key)
+                        && matches!(
+                            Record::decode(before.cell())?.state,
+                            NameState::Live {
+                                holder: NameHolder::Relation(_)
+                            }
+                        )))
+            {
+                restamped.push((key, Some(before.cell().clone())));
+            } else {
+                written.insert(key);
+            }
+        }
+        Ok((written, restamped))
+    }
+
+    pub(crate) fn touched(
+        &self,
+        schema: &Schema,
+        keys: &BTreeSet<RowKey>,
+        head: &RowSpace,
+        landing: Option<&Draft>,
+    ) -> Result<Vec<RowRef>, Error> {
+        let judged = Changes::merging(self, landing).authority_keys(schema, keys)?;
+        touched_rows(&judged, [head, &self.source])
+    }
+}
+
+pub(crate) fn touched_rows<const N: usize>(
+    keys: &BTreeSet<RowKey>,
+    sides: [&RowSpace; N],
+) -> Result<Vec<RowRef>, Error> {
+    let mut rows = BTreeSet::new();
+    visit(keys, sides, |row, _, _| {
+        rows.insert(row);
+    })?;
+    Ok(rows.into_iter().collect())
+}
+
+#[derive(Default)]
+pub(crate) struct Writes {
+    pub(crate) required: BTreeMap<RowRef, Rights>,
+}
+
+impl Writes {
+    pub(crate) fn landing(
+        tx: &Tx,
+        inputs: &MergeInputs,
+        keys: &BTreeSet<RowKey>,
+    ) -> Result<Self, Error> {
+        let changes = Changes::merging(inputs, Some(tx.branch_draft()));
+        let judged = changes.authority_keys(tx.schema(), keys)?;
+        Self::merging(
+            tx.schema(),
+            &judged,
+            [tx.branch_draft().base(), &inputs.source],
+        )
+    }
+
+    pub(super) fn merging(
+        schema: &Schema,
+        keys: &BTreeSet<RowKey>,
+        sides: [&RowSpace; 2],
+    ) -> Result<Self, Error> {
+        let mut writes = Self::default();
+        writes.include(schema, keys, sides)?;
+        // Source admission alone does not disclose the target balance.
+        for (row, rights) in &mut writes.required {
+            if schema.protects_group(row.entity().table()) {
+                *rights = rights.with(Ability::Read);
+            }
+        }
+        Ok(writes)
+    }
+
+    pub(crate) fn include(
+        &mut self,
+        schema: &Schema,
+        keys: &BTreeSet<RowKey>,
+        sides: [&RowSpace; 2],
+    ) -> Result<(), Error> {
+        visit(keys, sides, |row, target, holder| {
+            let ability =
+                target.and_then(|kind| schema.relation(kind).ok()?.required_target_ability());
+            let needed = self.required.entry(row).or_insert(Rights::NONE);
+            *needed = needed.with(ability.unwrap_or(Ability::Write));
+            if holder || ability.is_some() {
+                *needed = needed.with(Ability::Read);
+            }
+        })
+    }
+
+    pub(super) fn touched(&self) -> Vec<RowRef> {
+        self.required.keys().copied().collect()
+    }
+}
+
+/// Visit each placement with its relation kind when it is the target,
+/// including last known placements of retired names. Each half alone
+/// identifies both endpoints, in opposite key order.
+fn visit<const N: usize>(
+    keys: &BTreeSet<RowKey>,
+    sides: [&RowSpace; N],
+    mut touch: impl FnMut(RowRef, Option<u32>, bool),
+) -> Result<(), Error> {
+    for key in keys {
+        if is_lineage_row(key) {
+            for side in sides {
+                if let Some(row) = side.get(key)? {
+                    let record = Record::decode(row.cell())?;
+                    for (position, row) in record.holder_rows().enumerate() {
+                        let target = match record.state.holder() {
+                            NameHolder::Relation(edge) => {
+                                (position == 1).then_some(edge.relation())
+                            }
+                            NameHolder::Entity(_) | NameHolder::Group => None,
+                        };
+                        touch(row, target, true);
+                    }
+                }
+            }
+            continue;
+        }
+        let endpoints = ClusterSpec::of(key)?.endpoints.of(key);
+        // A self-link still needs both roles, so use key order, not ID equality.
+        let incoming = key.cluster() == worth_relational::SystemCluster::RelationIn.id();
+        let target_position = if incoming { 0 } else { 1 };
+        for (position, entity) in endpoints.into_iter().flatten().enumerate() {
+            let target = if position == target_position {
+                Edge::from_row_or_name(key).map(|edge| edge.kind)
+            } else {
+                None
+            };
+            for side in sides {
+                if let Some(at) = side.placement(entity)? {
+                    touch(RowRef::new(entity, at.scope), target, false);
+                }
+            }
+        }
+    }
+    Ok(())
+}

@@ -17,7 +17,7 @@ use crate::Error;
 
 impl RowSpace {
     /// Writes `changes` in one descent, stamping every written row `stamp`.
-    pub(crate) fn apply(&mut self, changes: &[RowChange], stamp: Stamp) -> Result<(), Error> {
+    pub fn apply(&mut self, changes: &[RowChange], stamp: Stamp) -> Result<(), Error> {
         if changes
             .iter()
             .any(|c| c.key.cluster() == super::SystemCluster::Effects.id())
@@ -33,7 +33,7 @@ impl RowSpace {
 
     /// Writes one commit's branch `changes` at branch clock `clock`, each
     /// row stamped with its own phase: one descent for the whole commit.
-    pub(crate) fn apply_phased(&mut self, changes: &[RowChange], clock: u64) -> Result<(), Error> {
+    pub fn apply_phased(&mut self, changes: &[RowChange], clock: u64) -> Result<(), Error> {
         self.write(changes, |change| phase_stamp(clock, change.phase))?;
         // Commit nodes retained by pre-checkpoint views share this root.
         self.0.evict_on_flush(PagedTreeStore::when_pinned);

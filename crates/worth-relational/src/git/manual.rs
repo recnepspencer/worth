@@ -16,7 +16,7 @@ use crate::schema::Schema;
 
 /// How a merge treats manual fields.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum ManualMerge<'a> {
+pub enum ManualMerge<'a> {
     /// Manual fields merge as any other field: a replay or an adoption.
     Off,
     /// A branch merge: every source change of a manual field escalates,

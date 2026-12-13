@@ -62,7 +62,12 @@ def impl_owners(code: str) -> list[tuple[int, int, str]]:
 
 
 def check_raw_cells(guard: Guard) -> None:
-    for path in sorted(RELATIONAL_SRC.rglob("*.rs")):
+    for src in (RELATIONAL_SRC, ROOT / "crates/worth-home/src"):
+        check_raw_cells_in(guard, src)
+
+
+def check_raw_cells_in(guard: Guard, src: pathlib.Path) -> None:
+    for path in sorted(src.rglob("*.rs")):
         if ROW_CODEC in path.parents:
             continue
         code = sanitize(path.read_text())
@@ -158,7 +163,7 @@ HOST_SRC = ROOT / "crates/worth-query-host/src"
 HOST_RECORD_SPACE = re.compile(r"\b(?:const|static)\s+SPACE\b\s*:[^=;]*=\s*([^;]*);")
 # In the closed registry, each string constant names a space. INDEX is
 # a byte key within a space and is checked by the record codec instead.
-REGISTRY = RELATIONAL_SRC / "home/record_edit.rs"
+REGISTRY = ROOT / "crates/worth-home/src/record_edit.rs"
 REGISTRY_SPACE = re.compile(r"\b(?:const|static)\s+\w+\s*:\s*&\s*(?:'static\s+)?str\s*=\s*([^;]*);")
 PLAIN_LITERAL = re.compile(r'"([^"\\]*)"')
 HOST_METADATA: dict[str, str] = {

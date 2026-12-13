@@ -1,0 +1,115 @@
+//! Tier-1 behaviour suite of worth-home.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::as_conversions,
+    clippy::wildcard_enum_match_arm,
+    reason = "behaviour tests fail loudly on unexpected outcomes; a panic is the assertion"
+)]
+
+mod suite {
+    mod classes;
+    mod co_disclosure_world;
+    mod fixture;
+    mod gates;
+    mod governance_twins;
+    mod governed;
+    mod group_publication;
+    mod inert_rollout;
+
+    mod access_reuse;
+    mod actuator_recovery;
+    mod approval_evidence;
+    mod authority_clock;
+    mod authority_posture;
+    mod blob_reachability;
+    mod blob_retention;
+    mod branch_admin_rights;
+    mod branch_and_data_rights;
+    mod branch_history;
+    mod branch_lanes;
+    mod branch_policies;
+    mod branch_scoped_history;
+    mod bulk_index_load;
+    mod changed_row_rules;
+    mod co_disclosure_fields;
+    mod co_disclosure_laws;
+    mod co_disclosure_placement;
+    mod co_disclosure_reads;
+    mod co_disclosure_rollout;
+    mod cold_derived_missing_head;
+    mod cold_derived_transitions;
+    mod cold_history;
+    mod commit_accounts;
+    mod commit_fence;
+    mod conflict_refusals;
+    mod corrupt_blobs;
+    mod counter_replays;
+    mod criss_cross_laws;
+    mod criss_cross_merges;
+    mod delegated_governance;
+    mod derived_chains;
+    mod derived_moves;
+    mod derived_necessity;
+    mod derived_recovery;
+    mod derived_rollups;
+    mod disclosed_counts;
+    mod disclosed_lineage;
+    mod disclosed_reads;
+    mod durable_leases;
+    mod effect_ledger;
+    mod elevation_confinement;
+    mod emergency_elevation;
+    mod environment_forks;
+    mod field_decisions;
+    mod field_merge_vectors;
+    mod field_merges;
+    mod followed_invariants;
+    mod followed_paths;
+    mod fork_grants;
+    mod formal_vectors;
+    mod gate_readiness_twins;
+    mod gate_transitions;
+    mod gesture_adoption;
+    mod graph_laws;
+    mod group_summary;
+    mod index_batches;
+    mod inherited_rights;
+    mod keyed_outputs;
+    mod law_parity;
+    mod live_and_naming;
+    mod live_footprints;
+    mod live_postures;
+    mod manual_fields;
+    mod manual_resolution;
+    mod merge_admission;
+    mod merge_approvals;
+    mod merge_authority;
+    mod merged_uniqueness;
+    mod moved_uniqueness;
+    mod named_edge_authority;
+    mod naming_replay;
+    mod observed_publication;
+    mod ordered_key_parity;
+    mod page_frames;
+    mod page_security_headers;
+    mod partition_isolation;
+    mod partition_moves;
+    mod quint_traces;
+    mod readiness_twins;
+    mod recovery_scaling;
+    mod relation_target_abilities;
+    mod reopen_recovery;
+    mod replay_fencing;
+    mod replayed_laws;
+    mod rule_rollout;
+    mod schedule_firing;
+    mod scope_move;
+    mod speculative_discard_lanes;
+    mod strict_throughput;
+    mod unknown_grant_abilities;
+    mod withheld_changes;
+}

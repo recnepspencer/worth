@@ -29,7 +29,7 @@ pub use crate::schema::IndexQuery;
 pub use arena::Arena;
 pub(crate) use corpus::corpus_error;
 pub(crate) use group::{Contribution, GroupEdit};
-pub(crate) use inverse::InversePredicates;
+pub use inverse::InversePredicates;
 pub(crate) use ordered::KeyRange;
 pub(crate) use probe::{IndexImpact, IndexProbe, Wanted};
 pub use probes::KeyProbe;
@@ -71,7 +71,7 @@ pub(crate) struct IndexedChange<'a> {
 }
 
 #[derive(Clone)]
-pub(crate) struct IndexSet {
+pub struct IndexSet {
     slots: Arc<Vec<IndexSlot>>,
     partitions: partitions::Partitions,
     pages: Pages,
@@ -131,7 +131,7 @@ impl IndexSet {
 
     /// Cold slots are positional. A partial zip or an absent probe would
     /// silently turn a damaged snapshot into a plausible incomplete answer.
-    pub(crate) fn check_slots(&self, schema: &Schema) -> Result<(), Error> {
+    pub fn check_slots(&self, schema: &Schema) -> Result<(), Error> {
         if schema.indexes().len() != self.slots.len() {
             return Err(Error::Corrupt("index slot count"));
         }
@@ -268,7 +268,7 @@ impl IndexSet {
 /// any field. Neither a sealed secret field nor a capability field can feed
 /// a text index: a persisted text index records only whether it is
 /// sensitive, so it could not carry the capability its postings need.
-pub(crate) fn text_policy(
+pub fn text_policy(
     schema: &Schema,
     aspect: worth_id::SchemaAspectId,
     field: usize,

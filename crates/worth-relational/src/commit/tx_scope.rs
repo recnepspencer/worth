@@ -103,7 +103,7 @@ impl Tx {
 
     /// Check adopted moves before probing claims. For every merge, retire
     /// outputs at departed keys so settlement can derive them at the new ones.
-    pub(crate) fn prepare_merged_placements(
+    pub fn prepare_merged_placements(
         &mut self,
         writes: &[(RowKey, Option<Cell>)],
     ) -> Result<(), Error> {
