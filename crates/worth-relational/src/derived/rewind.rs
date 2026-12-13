@@ -31,22 +31,30 @@ pub(crate) fn rebase_holds(
 }
 
 impl DerivedDelta {
-    pub(crate) fn retain(&self, writes: &[LoggedWrite]) -> Option<Spilled<Self>> {
+    pub(crate) fn retain(
+        &self,
+        before: &RowSpace,
+        writes: &[LoggedWrite],
+    ) -> Result<Option<Spilled<Self>>, Error> {
         if !self.has_changes() {
-            return None;
+            return Ok(None);
         }
         // A pure insertion's inverse is the directory deletion itself.
         // Capture its forward records when undo first creates a redo tip.
-        let births: BTreeSet<_> = writes
+        let mut births = BTreeSet::new();
+        for w in writes
             .iter()
             .filter(|w| super::advance::is_directory(&w.key) && w.after.is_some())
-            .map(|w| w.key.entity())
-            .collect();
-        (!self
+        {
+            if before.get(&w.key)?.is_none() {
+                births.insert(w.key.entity());
+            }
+        }
+        Ok((!self
             .changes
             .iter()
             .all(|(target, (old, _))| old.is_none() && births.contains(&target.1)))
-        .then(|| Spilled::new(self.clone()))
+        .then(|| Spilled::new(self.clone())))
     }
     pub(crate) fn reverse_birth(
         parts: &ColdParts,

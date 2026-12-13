@@ -260,35 +260,34 @@ impl DbRoot {
                     return Ok(None);
                 }
                 delta.apply(&mut parts, redo, revision)?;
-            } else if !redo {
+            } else {
                 let writes = node.writes.load()?;
-                let mut deleted = Vec::new();
+                let parent_rows = &self.commit(parent)?.snapshot.rows;
                 for w in writes.iter().filter(|w| {
-                    w.key.cluster() == crate::rows::SystemCluster::Directory.id()
-                        && w.after.is_none()
+                    w.key.scope() == crate::rows::Scope::Branch
+                        && w.key.cluster() == crate::rows::SystemCluster::Directory.id()
                 }) {
-                    if schema
+                    let has_derived = schema
                         .derived()
                         .iter()
-                        .any(|d| schema.derived_table(d).ok() == Some(w.key.entity().table()))
-                    {
-                        deleted.push(w.key.entity());
+                        .any(|d| schema.derived_table(d).ok() == Some(w.key.entity().table()));
+                    if has_derived && (redo || parent_rows.get(&w.key)?.is_some()) {
+                        return Ok(None);
                     }
                 }
-                if !deleted.is_empty() {
-                    return Ok(None);
-                }
-                let delta = crate::derived::DerivedDelta::reverse_birth(
-                    &parts,
-                    schema,
-                    (&self.commit(parent)?.snapshot.rows, &node.snapshot.rows),
-                    &writes,
-                )?;
-                if delta.has_changes() {
-                    delta.apply(&mut parts, false, revision)?;
-                    let mut captured = (*node).clone();
-                    captured.derived_delta = Some(Spilled::new(delta));
-                    retain(Arc::new(captured));
+                if !redo {
+                    let delta = crate::derived::DerivedDelta::reverse_birth(
+                        &parts,
+                        schema,
+                        (parent_rows, &node.snapshot.rows),
+                        &writes,
+                    )?;
+                    if delta.has_changes() {
+                        delta.apply(&mut parts, false, revision)?;
+                        let mut captured = (*node).clone();
+                        captured.derived_delta = Some(Spilled::new(delta));
+                        retain(Arc::new(captured));
+                    }
                 }
             }
         }

@@ -41,6 +41,7 @@ mod suite {
     mod co_disclosure_reads;
     mod co_disclosure_rollout;
     mod co_disclosure_schemas;
+    mod cold_derived_missing_head;
     mod cold_derived_transitions;
     mod cold_history;
     mod commit_accounts;

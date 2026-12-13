@@ -331,7 +331,7 @@ fn stage_commit(
                 )?)
             }
         };
-        derived_delta = delta.retain(&commit.writes);
+        derived_delta = delta.retain(before, &commit.writes)?;
         staged.steps.push(Step::Derived(commit.branch, entry));
     }
     let mut writes = commit.home.clone();

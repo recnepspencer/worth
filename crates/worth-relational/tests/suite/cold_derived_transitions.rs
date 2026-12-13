@@ -371,25 +371,3 @@ fn overwriting_a_cluster_scanning_derived_field_after_slot_reuse_recomputes_clea
         Some(vec![Value::Int(10)])
     );
 }
-
-#[test]
-fn an_empty_gesture_after_history_move_never_leaves_derived_outputs_stale() {
-    let disk = RamDisk::new();
-    let clock = clock();
-    let home = open(&disk, doubled_schema(), &clock);
-    let (item, _) = home
-        .act(MAIN, |tx| {
-            let id = tx.create(PARENT, 0, SCOPE)?;
-            tx.put(id, FIELD_X, vec![Value::Int(2)])?;
-            Ok(id)
-        })
-        .unwrap();
-    let gesture = home.begin_gesture(MAIN).unwrap();
-    home.adopt_gesture(gesture, None, None).unwrap();
-    home.act(MAIN, |tx| tx.put(item, FIELD_X, vec![Value::Int(50)]))
-        .unwrap();
-    assert_eq!(
-        home.begin(MAIN, None).unwrap().get(item, OUT_A).unwrap(),
-        Some(vec![Value::Int(100)])
-    );
-}
