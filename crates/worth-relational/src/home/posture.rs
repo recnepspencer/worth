@@ -3,12 +3,10 @@
 //! time a shown delta may have moved some posture, so a front door can push
 //! a revocation instead of waiting for its next read.
 
-use std::num::NonZeroUsize;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_id::BranchId;
-use worth_signal::{Delivery, DeliveryWindow, SubscriberId, Wakes};
+use worth_signal::{DeliveryCursor, Wakes};
 
 use super::live::Touched;
 use super::shown::Publication;
@@ -34,71 +32,10 @@ pub struct PostureChange {
     pub branches: Vec<BranchId>,
 }
 
-/// How many deliveries a posture watch retains unread.
-const WATCH_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
-
-struct WatchState {
-    window: DeliveryWindow<PostureChange>,
-    watching: usize,
-}
-
-/// The watchers of one home's postures.
-pub(crate) struct Watchers(Mutex<WatchState>);
-
-impl Default for Watchers {
-    fn default() -> Self {
-        Self(Mutex::new(WatchState {
-            window: DeliveryWindow::new(WATCH_CAPACITY),
-            watching: 0,
-        }))
-    }
-}
-
-impl Watchers {
-    fn state(&self) -> MutexGuard<'_, WatchState> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// A watch delivered a [`PostureChange`] for each shown delta that may have
-/// moved a posture. Dropping it stops the deliveries.
-pub struct PostureWatch {
-    home: Home,
-    subscriber: SubscriberId,
-}
-
-impl PostureWatch {
-    /// The changes delivered since the last poll, oldest first, and how
-    /// many it missed by falling behind; a missed change may have moved
-    /// any posture.
-    pub fn poll(&self) -> Result<(Vec<Arc<PostureChange>>, u64), Error> {
-        let mut state = self.home.shared.posture.state();
-        Ok(match state.window.poll(self.subscriber)? {
-            Delivery::Items(items) => (items, 0),
-            Delivery::Lagged { missed } => (Vec::new(), missed),
-        })
-    }
-
-    /// Calls `callback` when a delivery arrives after the watch caught up.
-    pub fn on_dirty(&self, callback: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
-        let mut state = self.home.shared.posture.state();
-        let displaced = state.window.wake(self.subscriber)?;
-        state.window.on_dirty(self.subscriber, callback)?;
-        drop(state);
-        drop(displaced);
-        Ok(())
-    }
-}
-
-impl Drop for PostureWatch {
-    fn drop(&mut self) {
-        let mut state = self.home.shared.posture.state();
-        let retired = state.window.wake(self.subscriber);
-        if state.window.unsubscribe(self.subscriber).is_ok() {
-            state.watching = state.watching.saturating_sub(1);
-        }
-        drop(state);
-        drop(retired);
+impl crate::ReadView {
+    /// The next time-only posture transition for this exact root and audience.
+    pub fn access_boundary(&self) -> Result<Option<Timestamp>, Error> {
+        next_boundary(&self.root, self.audience)
     }
 }
 
@@ -139,14 +76,13 @@ impl Home {
     /// Watches every posture of this home: each shown delta that may have
     /// moved one is delivered. A grant window opening or lapsing moves
     /// postures with no delta at all; a reader compares postures for that.
-    pub fn watch_posture(&self) -> PostureWatch {
-        let mut state = self.shared.posture.state();
-        let subscriber = state.window.subscribe();
-        state.watching += 1;
-        PostureWatch {
-            home: self.clone(),
-            subscriber,
-        }
+    pub fn watch_posture(&self) -> DeliveryCursor<PostureChange> {
+        let _published = self
+            .shared
+            .published
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.shared.posture.cursor()
     }
 
     /// What to reconcile when this delta becomes visible.
@@ -176,10 +112,21 @@ impl Home {
         (change.authority || !change.branches.is_empty()).then_some(change)
     }
 
-    /// Watch creation, polling and delivery all read the published root
-    /// under the live lock. Install an authority-changing root and its
-    /// decisions in that same critical section. No callback runs here.
+    /// Install a root and enqueue its ordered transitions under the same
+    /// lock as subscription. Notify only after leaving the writer lane.
     pub(super) fn install(&self, next: Publication, wakes: &mut Vec<Wakes>) -> Result<(), Error> {
+        // Cold class-grant reads are observer work. A failed read must
+        // neither poison an appended write nor hold either reader lock.
+        let cleared: Vec<_> = next
+            .transitions
+            .iter()
+            .filter(|step| step.reconcile && self.shared.reconciliation.observed())
+            .filter_map(|step| {
+                self.reconciled_between(&step.before, &step.after)
+                    .ok()
+                    .flatten()
+            })
+            .collect();
         let mut live = if next.transitions.is_empty() {
             None
         } else {
@@ -200,16 +147,20 @@ impl Home {
                 self.shared.lanes.note_rewind(branch, lsn)?;
             }
             *published = next.root;
-        }
-        drop(live);
-        if !next.transitions.is_empty() {
-            let mut state = self.shared.posture.state();
-            if state.watching != 0 {
-                for transition in next.transitions {
-                    if let Some(change) = transition.change {
-                        wakes.push(state.window.publish(change));
-                    }
+            if !cleared.is_empty() && self.shared.reconciliation.observed() {
+                for edge in cleared {
+                    wakes.push(self.shared.reconciliation.publish(edge));
                 }
+            }
+            for transition in next.transitions {
+                if let Some(change) = transition.change
+                    && self.shared.posture.observed()
+                {
+                    wakes.push(self.shared.posture.publish(change));
+                }
+            }
+            if self.shared.revisions.observed() {
+                wakes.push(self.shared.revisions.publish(()));
             }
         }
         Ok(())

@@ -21,6 +21,9 @@ use crate::{Error, Media, PageRef};
 
 pub(crate) const MANIFEST_NAME: &str = "manifest";
 const MAGIC: &[u8; 8] = b"WRSTMAN3";
+// Tag 1 witnessed only a position. Never infer an authenticated tip from
+// that disk, or let an older reader reinterpret the new voter payload.
+const VOTER_WITH_TIP: u8 = 2;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Manifest {
@@ -108,7 +111,7 @@ impl Manifest {
                 writer.u8(0);
             }
             Some(voter) => {
-                writer.u8(1);
+                writer.u8(VOTER_WITH_TIP);
                 voter.write(&mut writer);
             }
         }
@@ -138,13 +141,12 @@ impl Manifest {
         }
         let voter = match reader.u8()? {
             0 => None,
-            1 => {
+            VOTER_WITH_TIP => {
                 let state = VoterState::read(&mut reader, home)?;
                 if u64::from(epoch) != state.term
                     || checkpoint_lsn != state.snapshot_boundary.lsn
-                    || durable_through < state.committed.lsn
+                    || durable_through != state.last.lsn
                     || durable_through == u64::MAX
-                    || state.pending_trim.is_some_and(|p| p.lsn != durable_through)
                     || wal_first_segment == 0
                     || recovery_cut != 0
                     || checkpoint_generation != 0

@@ -1,9 +1,12 @@
 {
   "imports": ["StoreBudgetEnvelope", "SealedWalReceipt", "ReclamationSafety", "AuditSequence", "ClusterQuorum"],
   "theorems": [
+    {"name":"ClusterQuorum.campaign_requires_support","type":"∀ (s : ClusterQuorum.State) (c v : ClusterQuorum.V) (t u : Nat) (a b active : Bool), ClusterQuorum.campaignDecision s c v t u a b active = true → a = true ∧ b = true ∧ active = false ∧ v ≠ c ∧ u < t + 1 ∧ ClusterQuorum.Fresh (s.atV c) (s.atV v)"},
+    {"name":"ClusterQuorum.retry_after_refusal","type":"∀ (localTerm durable : Nat), localTerm < durable → ClusterQuorum.observeTerm localTerm durable + 1 = durable + 1"},
+    {"name":"ClusterQuorum.unverified_cannot_vote","type":"∀ (s : ClusterQuorum.State) (v : ClusterQuorum.V) (t : Nat) (c : ClusterQuorum.V), ClusterQuorum.voteDecision s v t c false = false"},
     {"name":"ClusterQuorum.skipped_term_reachable","type":"ClusterQuorum.Reachable (ClusterQuorum.extend ClusterQuorum.nextVotes .third 2)"},
     {"name":"ClusterQuorum.publication_reachable","type":"ClusterQuorum.Reachable ClusterQuorum.published"},
-    {"name":"ClusterQuorum.shorter_same_term_loses","type":"ClusterQuorum.published.head ∈ ClusterQuorum.published.commits ∧ (ClusterQuorum.tip ClusterQuorum.published.head).1 = (ClusterQuorum.tip (ClusterQuorum.published.atV .third)).1 ∧ ¬ (ClusterQuorum.published.head <+: ClusterQuorum.published.atV .third) ∧ ClusterQuorum.voteDecision ClusterQuorum.published .b 2 .third = false"},
+    {"name":"ClusterQuorum.shorter_same_term_loses","type":"ClusterQuorum.published.head ∈ ClusterQuorum.published.commits ∧ (ClusterQuorum.tip ClusterQuorum.published.head).1 = (ClusterQuorum.tip (ClusterQuorum.published.atV .third)).1 ∧ ¬ (ClusterQuorum.published.head <+: ClusterQuorum.published.atV .third) ∧ ClusterQuorum.voteDecision ClusterQuorum.published .b 2 .third true = false"},
     {"name":"ClusterQuorum.older_quorum_is_insufficient","type":"(∀ v, v ≠ ClusterQuorum.V.b → (ClusterQuorum.inherited.log v).entries = ClusterQuorum.first) ∧ ClusterQuorum.Eligible ClusterQuorum.inherited .a .b ∧ ¬ (ClusterQuorum.first <+: (ClusterQuorum.inherited.log .b).entries)"},
     {"name":"ClusterQuorum.stale_vote_loses_commit","type":"ClusterQuorum.first ∈ (ClusterQuorum.compact ClusterQuorum.landed .a).commits ∧ ¬ (ClusterQuorum.first <+: ((ClusterQuorum.compact ClusterQuorum.landed .a).log .third).entries)"},
     {"name":"ClusterQuorum.landed_reachable","type":"ClusterQuorum.Reachable ClusterQuorum.landed"},

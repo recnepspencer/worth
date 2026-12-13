@@ -6,7 +6,7 @@
 //! meanwhile. All of it is the trusted fleet operator's, not a principal's.
 
 use worth_id::BranchId;
-use worth_relational::{Receipt, ReconciliationStatus, ReconciliationWatch};
+use worth_relational::{Receipt, Reconciled, ReconciliationStatus};
 
 use crate::home::Home;
 use crate::lifecycle::FrontDoorOp;
@@ -19,9 +19,9 @@ impl<P> Home<P> {
         Ok(self.core.rel.reconciliation_status()?)
     }
 
-    /// A watch delivered the fleet's status each time its last pending
+    /// A [`Reconciled`] edge each time the fleet's last pending
     /// branch is reconciled or deleted.
-    pub fn watch_reconciliation(&self) -> Result<ReconciliationWatch, Error> {
+    pub fn watch_reconciliation(&self) -> Result<worth_signal::DeliveryCursor<Reconciled>, Error> {
         self.core.admit(FrontDoorOp::Reconcile)?;
         Ok(self.core.rel.watch_reconciliation()?)
     }

@@ -34,7 +34,9 @@ mod graph;
 mod kernel;
 mod time;
 
-pub use delivery::{Delivery, DeliveryWindow, DirtySignal, SubscriberId, Wakes};
+pub use delivery::{
+    Delivery, DeliveryCursor, DeliveryWindow, DirtySignal, SharedWindow, SubscriberId, Wakes,
+};
 pub use error::Error;
 pub use graph::{
     AsyncPolicy, AttemptId, Backoff, Batch, CausalBudget, Cause, Command, Completion,

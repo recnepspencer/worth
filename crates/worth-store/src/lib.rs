@@ -72,8 +72,8 @@ pub use cache::{
 };
 pub use checkpoint::{ArchiveStart, CheckpointReceipt};
 pub use cluster::{
-    AppendRequest, ClusterLeaderToken, ClusterSnapshot, ClusterStatus, ClusterStore, DurableMatch,
-    QuorumCommitted, ReadIndex, RequestVote, Vote,
+    AppendReply, AppendRequest, ClusterLeaderToken, ClusterSnapshot, ClusterStatus, ClusterStore,
+    PreVote, PreVoteRequest, QuorumCommitted, ReadIndex, RequestVote, Vote,
 };
 pub use config::StoreConfig;
 pub use crc32c::crc32c;

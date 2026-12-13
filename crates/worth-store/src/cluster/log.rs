@@ -1,6 +1,6 @@
 use super::{epoch, refused, ClusterStore};
 use crate::little_endian::{LeReader, LeWriter};
-use crate::manifest::{Manifest, MANIFEST_NAME};
+use crate::manifest::Manifest;
 use crate::media::sync_full;
 use crate::recovery::{repair_tail, scan_log};
 use crate::wal::{segment_name, strict_kind, Need, RecordPayload, WalTip, CLUSTER_FRAME, WAL_DIR};
@@ -112,6 +112,9 @@ pub(super) fn recover(
     let mut scan = scan_log(media, m)?;
     let mut coords = VecDeque::with_capacity(scan.records.len());
     let mut last = d.snapshot_boundary;
+    // A synced tail can outlive its manifest publication. Verify the
+    // witnessed prefix before repairing or adopting any such extension.
+    let mut witnessed = last;
     let mut committed = last;
     let mut floor = d.snapshot_floor;
     let mut committed_floor = floor;
@@ -125,6 +128,9 @@ pub(super) fn recover(
         if last.lsn != record.lsn().get() || last.term != u64::from(record.stamp().epoch().get()) {
             return Err(Error::ArchiveDiverged);
         }
+        if last.lsn == m.durable_through {
+            witnessed = last;
+        }
         if last.lsn == d.committed.lsn {
             committed = last;
             committed_floor = floor;
@@ -134,7 +140,8 @@ pub(super) fn recover(
     if committed_floor != d.authority_floor
         || committed != d.committed
         || last.lsn != scan.last_lsn
-        || d.pending_trim.is_some_and(|p| p != last)
+        || witnessed != d.last
+        || (d.trimming && last != d.last)
     {
         return Err(Error::ArchiveDiverged);
     }
@@ -150,14 +157,10 @@ pub(super) fn recover(
     media.sync_namespace(WAL_DIR)?;
     // A later idempotent replay can acknowledge this entire synced prefix
     // without another manifest write. Keep the commit point independent.
-    m.durable_through = m.durable_through.max(scan.last_lsn);
-    if d.pending_trim.is_some() {
-        m.voter
-            .as_deref_mut()
-            .ok_or(Error::ForeignCommit)?
-            .pending_trim = None;
-        media.atomic_replace(MANIFEST_NAME, &m.encode()?)?;
-    }
+    m.durable_through = last.lsn;
+    let voter = m.voter.as_deref_mut().ok_or(Error::ForeignCommit)?;
+    voter.last = last;
+    voter.trimming = false;
     Ok((tip, coords))
 }
 
@@ -177,7 +180,7 @@ impl ClusterStore {
                 return Err(Error::ArchiveDiverged);
             }
             self.wal.resume_hold(self.durable.archive_cap)?;
-            for lsn in ack.lsn.saturating_add(1)..=self.last().lsn {
+            for lsn in ack.lsn.saturating_add(1)..=self.durable.last.lsn {
                 let bytes = self.frame(lsn)?;
                 self.wal.restore_charges(lsn, pins(&self.blobs, &bytes)?)?;
             }
@@ -209,7 +212,7 @@ impl ClusterStore {
             return Err(Error::ForeignCommit);
         }
         let record = RecordPayload::clustered(bytes, epoch(point.term)?)?;
-        if point.lsn <= self.last().lsn {
+        if point.lsn <= self.durable.last.lsn {
             if self.coord(point.lsn)? == point {
                 if self.frame(point.lsn)? != bytes {
                     return Err(Error::ArchiveDiverged);
@@ -221,11 +224,12 @@ impl ClusterStore {
             {
                 return Err(refused("cannot replace committed history"));
             }
-            self.durable.pending_trim = Some(prev);
+            self.durable.last = prev;
+            self.durable.trimming = true;
             self.persist()?;
             self.reload(self.manifest()?)?;
         }
-        if self.last() != prev {
+        if self.durable.last != prev {
             return Err(Error::OutsideCoverage);
         }
         let holds = if self.durable.archived.is_some() {
@@ -243,6 +247,7 @@ impl ClusterStore {
             return self.checked(Err(Error::ForeignCommit));
         }
         self.coords.push_back(point);
+        self.durable.last = point;
         // A match promises readable, exact bytes, including the object closure.
         self.checked(self.frame(point.lsn))?;
         self.persist()?;

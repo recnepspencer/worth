@@ -212,7 +212,7 @@ Undo cannot restore the deleted records.
 | Witnessed history | `Coverage::{anchor_request, export_audit}`, `AuditVerifier::verify` | Store checks original archive objects, the host interprets logged evidence and offline devtools verifies endorsements against external custody. |
 | Incident selection | `BackupArchive::coverage`, `Coverage::{at_lsn, at_high_water, select}`, `VerifiedPrefix::inspect` | Verify the trusted tip and replay one exact prefix offline, including preview forks, grant partitions and held effects. Time selection returns the recorded high-water tie span. |
 | Offline inspection | `BackupArchive::verify`, `VerifiedBase::inspect` | Checks the immutable closure, then the installed release and structural invariants in private scratch. Returns a `CheckpointReport`, not a live Home. |
-| Fixed three-voter consensus | `worth-store/src/cluster/mod.rs::ClusterStore` | Owns term, vote, current-term barrier, durable match, commit and read rounds. The same manifest and WAL own crash repair, prefix commitments and snapshot retirement. |
+| Fixed three-voter consensus | `worth-store/src/cluster/mod.rs::ClusterStore` | Requires a fresh pre-vote majority before a durable campaign. Authenticated appends renew the leader window until the driver signals expiry with `step_down`. Pre-vote replies and stale append refusals report the durable term for retry. An independently locked, non-rollback witness outside backups binds the member and manifest, including the exact log tip, across recovery. Missing or divergent custody refuses voter open. The voter owns current-term barriers, durable matches, commits, read rounds, crash repair and snapshot retirement. |
 | Write-ahead log | `worth-store/src/wal/group_commit.rs::WalLog` | Group commit, sealing and recovery order of the journal. |
 | Directory storage | `worth-store/src/media/fs_media.rs::FsMedia` | Confined artifact names, writer lock, staged replacement and file and namespace sync through the platform's `os_synchronization` module. |
 | Shared media ownership | `worth-store/src/media/seam.rs::WriterLease` | `Media::lock` grants one open per locked device handle. Wrappers forward its lease to `FusedMedia`. |
@@ -282,6 +282,7 @@ Undo cannot restore the deleted records.
 | HTTP boundaries | `worth-http/src/framing.rs::head` | Parse and bound one unambiguous HTTP/1.1 head before allocating a body. |
 | Error disclosure | `worth-http/src/error.rs::Error::problem` | Project host refusal specs to RFC 9457 and normalize unsafe refusals. |
 | Audience subscription | `worth-query-host/src/live/controller.rs::LiveStreamController` | Share one watch for a fixed branch, principal and purpose. |
+| Shared deliveries | `worth-signal/src/delivery/shared.rs` | `SharedWindow` publishes into a bounded window. Each `DeliveryCursor` can read exact transitions and gaps or acknowledge changes before rebuilding. Evicted payloads and callbacks retire outside the lock. |
 | Query delivery windows | `worth-relational/src/home/live.rs::Home::notify_live` | Streaming queries use `DeliveryWindow::publish` for data and `DeliveryWindow::wake` for disclosure failures and authority changes. `Interest::drain` consumes the retained tail on lag. Rebuild-only queries use `DirtySignal::wake` directly and retain no window. |
 | Live fan-out | `worth-http/src/live.rs::Streams` | Share a typed projection per audience, posture, mount and canonical input. Preserve sparse row and bucket changes. |
 | WorthBin and cursors | `worth-http/src/wire.rs::WorthBin`, `cursor` | Version and bound frames. Bind ETag, resume and deduplication to the same disclosed page bytes. |
@@ -305,10 +306,10 @@ data with the current schema. No compatibility decoder or parallel writer.
 
 | Existing responsibility | Stop extending | Destination |
 |---|---|---|
-| Re-evaluation and delivery | Relational `Interest` and `WatchIndex`, host `Watches`, `LiveCursor`, page retry, `Pacer` and HTTP live `Signal` and `State`, Net projection `Slot.pending` | Tracked demand, earliest wake, existing bounded delivery window |
-| Shared reads | Host `SharedPage`, memo `FlightState`, replica read `Lane` | Demand shared only across equivalent authorized readers |
+| Re-evaluation and delivery | Relational `Interest` and `WatchIndex`, host `Watches` and `LiveCursor` | Tracked demand, earliest wake, existing bounded delivery window |
+| Shared reads | Host `SharedPage`, replica read `Lane` | Demand shared only across equivalent authorized readers |
 | Keyed decisions and publication | Relational `InFlight`, `KeyedReceiptRow` and retention watermark, caller head checks and provisional `CommitOutcome` | Writer admission and installed root evidence |
-| Effects, schedules, leases and reports | Net daemon and `Worker` pump, posture switches, due indexes, `ReportConnection`, `Observations` and lease expiry polling | Graph demand and temporal inputs subject to dispatch and grant fences |
+| Effects, schedules, leases and reports | Posture switches, due indexes, `ReportConnection` and `Observations` | `HomeWork` binds durable facts and lease expiry to graph demand and temporal gates. Net executes issued turns under the dispatch and grant fences. |
 | Archive and replica progress | Archive status, operator pump and peer polling | Verified cut, transfer credit and tracked remaining work |
 
 Run `python3 -B tools/v2_guard.py` and `python3 -B tools/v2_guard_selftest.py --ownership`.

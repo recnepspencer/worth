@@ -14,8 +14,9 @@ use crate::{Error, Unknown};
 
 /// One principal's change stream over the branch its session stands on.
 pub struct Changes {
-    cursor: LiveCursor,
-    seen: Mark,
+    pub(super) cursor: LiveCursor,
+    // A page has no disclosed baseline until its first successful evaluation.
+    pub(super) seen: Option<Mark>,
 }
 
 impl<P> Session<P> {
@@ -26,7 +27,10 @@ impl<P> Session<P> {
         self.core.admit(FrontDoorOp::Subscribe)?;
         let cursor = LiveCursor::open(&self.core, (branch, reader), self.standing())?;
         let seen = self.core.open_view(branch, reader, None)?.mark();
-        Ok(Changes { cursor, seen })
+        Ok(Changes {
+            cursor,
+            seen: Some(seen),
+        })
     }
 }
 
@@ -58,11 +62,14 @@ impl Changes {
         let (core, reader) = (self.cursor.core().clone(), self.cursor.reader());
         let branch = self.cursor.branch();
         if moved.lagged > 0 {
-            self.seen = core.open_view(branch, reader, None)?.mark();
+            self.seen = Some(core.open_view(branch, reader, None)?.mark());
             return Ok(Frame::Reset(moved.lagged));
         }
+        let Some(seen) = self.seen else {
+            return self.resync(branch, moved.commits);
+        };
         let head = core.rel.branch(branch)?.head();
-        if !moved.any() || (branch, head) == (self.seen.branch, self.seen.commit) {
+        if !moved.any() || (branch, head) == (seen.branch, seen.commit) {
             return Ok(Frame::Quiet);
         }
         // Refused once the reader may no longer enter the branch.
@@ -71,7 +78,7 @@ impl Changes {
             return self.resync(branch, moved.commits);
         };
         let bytes = usize::try_from(core.config.change_bytes).unwrap_or(usize::MAX);
-        let Some(from) = core.reopen(self.seen, reader)? else {
+        let Some(from) = core.reopen(seen, reader)? else {
             return self.resync(branch, moved.commits);
         };
         if !discloses_alike(&from.view, &fenced.view)? {
@@ -81,7 +88,7 @@ impl Changes {
         let Some(changes) = Unknown::Commit.absent(changed)?.flatten() else {
             return self.resync(branch, moved.commits);
         };
-        self.seen = fenced.mark();
+        self.seen = Some(fenced.mark());
         Ok(match changes.is_empty() {
             true => Frame::Quiet,
             false => Frame::Delta(changes),
@@ -94,7 +101,7 @@ impl Changes {
         missed: usize,
     ) -> Result<Frame<u64, Vec<RowChange>>, Error> {
         let reader = self.cursor.reader();
-        self.seen = self.cursor.core().open_view(branch, reader, None)?.mark();
+        self.seen = Some(self.cursor.core().open_view(branch, reader, None)?.mark());
         Ok(Frame::Reset(worth_id::usize_to_u64(missed)))
     }
 }

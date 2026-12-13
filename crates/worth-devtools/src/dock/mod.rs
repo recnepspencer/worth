@@ -1,19 +1,18 @@
-//! The governed DevTools dock: one inspector over one [`Session`], driven
-//! purely by the session's change-stream wakes. A refresh with no wake
-//! pending reads nothing; a wake arrives only for a commit the session's
-//! principal can observe, so a commit touching only hidden rows costs the
-//! dock nothing and tells it nothing. Every row, commit, branch and
-//! refusal it shows comes through the session's own disclosure (S8).
+//! The governed dock follows one session's branch, visible changes,
+//! refusal stream and grant boundaries. A refresh with no invalidation
+//! reads no rows or history. All disclosure goes through the session.
 
 mod html;
 mod model;
 
 use std::collections::{BTreeMap, VecDeque};
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use worth_query_host::{
-    BranchId, ChangeKind, Changes, CommitId, EntityId, Frame, Home, RowChange, Session,
+    BranchId, ChangeKind, Changes, CommitId, DeliveryCursor, EntityId, Frame, Home,
+    InspectionRevision, PurposeId, RowChange, Session, SharedWindow, Timestamp,
 };
 
 pub use model::{BranchView, CommitView, DockModel, HealthView, InspectorView, LineView};
@@ -31,8 +30,12 @@ const KEPT: usize = 256;
 pub struct DevToolsDock<P> {
     home: Home<P>,
     tap: TransactionTap<P>,
-    wake: Arc<dyn Fn() + Send + Sync>,
-    dirty: Arc<AtomicBool>,
+    input: Arc<SharedWindow<()>>,
+    refreshes: DeliveryCursor<()>,
+    reload: AtomicBool,
+    moves: Option<DeliveryCursor<BranchId>>,
+    revision: Option<InspectionRevision>,
+    purpose: Option<PurposeId>,
     stream: Option<Changes>,
     /// The principal and branch the dock's state was disclosed to.
     viewer: Option<(EntityId, BranchId)>,
@@ -53,11 +56,18 @@ impl<P> DevToolsDock<P> {
         config: TransactionTapConfig,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, Error> {
+        let input = Arc::new(SharedWindow::new(NonZeroUsize::MIN));
+        let refreshes = input.cursor();
+        refreshes.listen(wake).map_err(|_| Error::Poisoned)?;
         Ok(Self {
             home: home.clone(),
             tap: TransactionTap::open(home, config)?,
-            wake: Arc::new(wake),
-            dirty: Arc::new(AtomicBool::new(true)),
+            input,
+            refreshes,
+            reload: AtomicBool::new(false),
+            moves: None,
+            revision: None,
+            purpose: None,
             stream: None,
             viewer: None,
             changes: VecDeque::new(),
@@ -78,25 +88,87 @@ impl<P> DevToolsDock<P> {
     /// (and with the same principal on the same branch) it reads nothing.
     /// A new principal or branch drops everything disclosed to the old one.
     pub fn refresh(&mut self, session: &Session<P>) -> Result<bool, Error> {
+        let result = self.refresh_view(session);
+        if result.is_err() {
+            self.detach();
+            self.clear();
+        }
+        result
+    }
+
+    /// The UI arms this deadline alongside its repaint callback.
+    pub fn next_wake(&self) -> Option<Timestamp> {
+        self.revision.as_ref().and_then(|at| at.until)
+    }
+
+    fn refresh_view(&mut self, session: &Session<P>) -> Result<bool, Error> {
         let viewer = (session.principal(), session.branch()?);
-        if self.viewer != Some(viewer) || self.stream.is_none() {
+        let switched = self.viewer != Some(viewer)
+            || self.purpose != session.purpose()
+            || !self
+                .moves
+                .as_ref()
+                .is_some_and(|moves| session.follows(moves));
+        if switched {
             self.follow(session, viewer)?;
         }
-        if !self.dirty.swap(false, Ordering::SeqCst) {
+        let reload = self.reload.swap(false, Ordering::AcqRel);
+        let changed = self.refreshes.changed().map_err(|_| Error::Poisoned)?;
+        if let Some(moves) = &self.moves {
+            moves.changed().map_err(|_| Error::Poisoned)?;
+        }
+        if !switched
+            && !changed
+            && !reload
+            && let Some(saved) = &self.revision
+            && (saved.until.is_none() || !saved.elapsed(self.home.clock()?))
+        {
             return Ok(false);
         }
-        if let Err(error) = self.drain().and_then(|()| self.read(session, viewer)) {
-            // Still out of date: the next refresh tries again.
-            self.dirty.store(true, Ordering::SeqCst);
-            return Err(error);
+        let basis = self.home.inspection_revision(session)?;
+        if basis.branch != viewer.1 {
+            return Err(worth_query_host::Error::SnapshotStale { commit: basis.head }.into());
         }
+        if self
+            .revision
+            .as_ref()
+            .is_some_and(|old| old.access != basis.access)
+        {
+            self.clear();
+        }
+        self.drain()?;
+        self.read(session, viewer, &basis)?;
+        // A grant can lapse or a different branch can be selected during
+        // the journal walk. Never leave the previous model visible on refusal.
+        let current = self.home.inspection_revision(session)?;
+        if !current.same_authority(&basis)
+            || self
+                .moves
+                .as_ref()
+                .map(|moves| moves.changed())
+                .transpose()
+                .map_err(|_| Error::Poisoned)?
+                .unwrap_or(false)
+        {
+            return Err(worth_query_host::Error::SnapshotStale { commit: basis.head }.into());
+        }
+        self.revision = Some(basis);
+        self.model.generation += 1;
         Ok(true)
     }
 
-    /// Marks the model out of date, so the next refresh reads the home: a
-    /// UI's explicit reload. Ordinary updates arrive by wake alone.
+    fn clear(&mut self) {
+        self.rows.clear();
+        self.changes.clear();
+        self.lagged = 0;
+        self.model.view = None;
+        self.model.health = None;
+        self.revision = None;
+    }
+
+    /// Explicit reload on the next refresh.
     pub fn invalidate(&self) {
-        self.dirty.store(true, Ordering::SeqCst);
+        self.reload.store(true, Ordering::Release);
     }
 
     /// Shows `row`, which the app read through the inspected session; a
@@ -125,30 +197,29 @@ impl<P> DevToolsDock<P> {
     /// can close; the next refresh subscribes again.
     pub fn detach(&mut self) {
         self.stream = None;
+        self.moves = None;
+        let _removed = self.tap.watch(None);
     }
 
     fn follow(&mut self, session: &Session<P>, viewer: (EntityId, BranchId)) -> Result<(), Error> {
-        self.stream = None;
-        if self.viewer != Some(viewer) {
-            self.rows.clear();
-            self.changes.clear();
-            self.lagged = 0;
-            self.model.view = None;
-        }
+        self.detach();
+        self.clear();
+        let moves = session.branch_moves();
+        let input = self.input.clone();
+        moves
+            .listen(move || input.publish(()).notify())
+            .map_err(|_| Error::Poisoned)?;
         let stream = session.changes()?;
-        let (dirty, wake) = (self.dirty.clone(), self.wake.clone());
-        stream.on_dirty(move || {
-            dirty.store(true, Ordering::SeqCst);
-            wake();
-        })?;
+        let input = self.input.clone();
+        stream.on_dirty(move || input.publish(()).notify())?;
         self.tap.watch(Some(Watcher {
             viewer,
-            dirty: self.dirty.clone(),
-            wake: self.wake.clone(),
+            changes: Arc::downgrade(&self.input),
         }))?;
+        self.moves = Some(moves);
         self.stream = Some(stream);
         self.viewer = Some(viewer);
-        self.dirty.store(true, Ordering::SeqCst);
+        self.purpose = session.purpose();
         Ok(())
     }
 
@@ -185,14 +256,20 @@ impl<P> DevToolsDock<P> {
         self.changes.push_back(change);
     }
 
-    fn read(&mut self, session: &Session<P>, viewer: (EntityId, BranchId)) -> Result<(), Error> {
+    fn read(
+        &mut self,
+        session: &Session<P>,
+        viewer: (EntityId, BranchId),
+        basis: &InspectionRevision,
+    ) -> Result<(), Error> {
         let (principal, branch) = viewer;
-        let head = session.pin()?.commit();
-        let branches = (session.branches().list("")?.into_iter())
+        let branches = basis
+            .catalog
+            .iter()
             .map(|(name, id)| BranchView {
-                name,
-                branch: id,
-                current: id == branch,
+                name: name.clone(),
+                branch: *id,
+                current: *id == branch,
             })
             .collect();
         let history = session.history();
@@ -215,7 +292,7 @@ impl<P> DevToolsDock<P> {
         self.model.view = Some(InspectorView {
             principal,
             branch,
-            history: walk(session, head)?,
+            history: walk(session, basis.head)?,
             branches,
             lines,
             bookmarks,
@@ -232,7 +309,6 @@ impl<P> DevToolsDock<P> {
             media: self.home.media_counters(),
             tap_missed: self.tap.missed()?,
         });
-        self.model.generation += 1;
         Ok(())
     }
 }

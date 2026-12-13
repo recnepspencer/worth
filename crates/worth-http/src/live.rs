@@ -8,10 +8,7 @@ use crate::{
 use mio::Waker;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex, Weak,
-};
+use std::sync::{Arc, Mutex, Weak};
 use worth_query_host::{BranchId, DisclosureFingerprint, EntityId, LiveStreamController, Session};
 
 type Audience = (BranchId, EntityId);
@@ -72,7 +69,6 @@ impl<P: 'static> Streams<P> {
             let state = State {
                 source,
                 rev: 1,
-                until: boundary,
                 latest: Latest::new(page, None)?,
             };
             let slot = Arc::new(Slot {
@@ -90,7 +86,6 @@ impl<P: 'static> Streams<P> {
 
 #[derive(Default)]
 pub(crate) struct Signal {
-    dirty: AtomicBool,
     reactors: Mutex<Vec<Weak<Waker>>>,
 }
 
@@ -109,7 +104,6 @@ impl Signal {
     }
 
     pub(crate) fn wake(&self) {
-        self.dirty.store(true, Ordering::Release);
         if let Ok(all) = self.reactors.lock() {
             for w in all.iter().filter_map(Weak::upgrade) {
                 drop(w.wake());
@@ -138,7 +132,6 @@ impl Slot {
 struct State {
     source: Source,
     rev: u64,
-    until: Option<i64>,
     latest: Latest,
 }
 
@@ -173,22 +166,40 @@ impl Latest {
 
 impl State {
     fn refresh(&mut self) -> Result<(), Error> {
-        let (change, boundary) = self.source.evaluate()?;
-        self.until = boundary;
-        match change {
-            Change::Quiet => {}
-            Change::Pending(until) => {
-                let at = i64::try_from(until.get()).unwrap_or(i64::MAX);
-                self.until = Some(boundary.map_or(at, |b| b.min(at)));
-            }
-            Change::Page(page, changes) => {
-                if wire::cursor(&page)? != self.latest.cursor {
-                    self.latest = Latest::new(page, changes)?;
-                    self.rev += 1;
-                }
-            }
+        let (page, changes) = match self.source.evaluate()?.0 {
+            // The reactor observes the live graph directly through the fence.
+            Change::Pending(_wake) => return Ok(()),
+            Change::Quiet => return Ok(()),
+            Change::Page(page, changes) => (page, changes),
+        };
+        if wire::cursor(&page)? != self.latest.cursor {
+            self.latest = Latest::new(page, changes)?;
+            self.rev += 1;
         }
         Ok(())
+    }
+
+    fn delivery(&self, seen: &mut u64, resume: Option<&str>) -> Result<Option<Delivery>, Error> {
+        if *seen == self.rev {
+            return Ok(None);
+        }
+        let current = &self.latest;
+        let frame = if resume == Some(&current.cursor) {
+            Encoded::new(&WorthFrame::UpToDate {
+                cursor: current.cursor.clone(),
+            })?
+        } else if *seen + 1 == self.rev
+            && let Some(delta) = &current.delta
+        {
+            delta.clone()
+        } else {
+            current.reset.clone()
+        };
+        *seen = self.rev;
+        Ok(Some(Delivery {
+            frame,
+            reset: current.reset.clone(),
+        }))
     }
 }
 
@@ -205,7 +216,17 @@ pub(crate) struct Delivery {
 
 impl Peer {
     pub fn until(&self) -> Option<i64> {
-        self.slot.state.lock().ok()?.as_ref()?.until
+        let held = self.slot.state.lock().ok()?;
+        let state = held.as_ref()?;
+        if self.seen < state.rev {
+            return Some(i64::MIN);
+        }
+        state
+            .source
+            .wake_deadline()
+            .into_iter()
+            .chain(self.boundary())
+            .min()
     }
 
     pub fn boundary(&self) -> Option<i64> {
@@ -219,33 +240,23 @@ impl Peer {
     pub fn poll(&mut self, now: i64, resume: Option<&str>) -> Result<Option<Delivery>, Error> {
         let mut held = self.slot.state.lock().map_err(|_| Error::Transport)?;
         let state = held.as_mut().ok_or(Error::Unauthorized)?;
-        if (self.slot.signal.dirty.swap(false, Ordering::AcqRel)
-            || state.until.is_some_and(|at| now >= at))
-            && let Err(e) = state.refresh()
-        {
-            *held = None;
+        if self.boundary().is_some_and(|at| now >= at) {
+            return Err(Error::Unauthorized);
+        }
+        let previous = state.rev;
+        if let Err(e) = state.refresh() {
+            let retired = held.take();
+            drop(held);
+            drop(retired);
             self.slot.signal.wake();
             return Err(e);
         }
-        if self.seen == state.rev {
-            return Ok(None);
+        let delivery = state.delivery(&mut self.seen, resume);
+        let advanced = state.rev != previous;
+        drop(held);
+        if advanced {
+            self.slot.signal.wake();
         }
-        let current = &state.latest;
-        let frame = if resume == Some(&current.cursor) {
-            Encoded::new(&WorthFrame::UpToDate {
-                cursor: current.cursor.clone(),
-            })?
-        } else if self.seen + 1 == state.rev
-            && let Some(delta) = &current.delta
-        {
-            delta.clone()
-        } else {
-            current.reset.clone()
-        };
-        self.seen = state.rev;
-        Ok(Some(Delivery {
-            frame,
-            reset: current.reset.clone(),
-        }))
+        delivery
     }
 }

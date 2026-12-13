@@ -19,8 +19,8 @@ use worth_exec::{CancellationSource, ChargedBytes, DensityAdaptive, Work};
 use worth_id::{usize_to_u64, EntityId};
 use worth_query_decl::QueryParam;
 
+use super::cursor::Moved;
 use super::fold::FoldTree;
-use super::pacer::Moves;
 use super::ranked::Rows;
 use super::reduce::Aggregate;
 use crate::disclose::Pinned;
@@ -50,16 +50,15 @@ struct Reading<'r> {
 
 /// Every row a live query admits, and the fold over them.
 pub(super) struct Admitted {
-    at: Option<Mark>,
     shared: Option<Arc<SharedPage>>,
-    /// The posture the principal moved to since `at` through nothing it
+    /// The posture the principal moved to since evaluation through nothing it
     /// observes, while no move it observes came between.
     adopted: Option<DisclosureFingerprint>,
     rows: Rows,
     point: Option<Arc<Point>>,
     plan: QueryPlan,
     fold: Option<Box<FoldTree>>,
-    touched: Touched,
+    pub(super) touched: Touched,
 }
 
 impl Admitted {
@@ -67,7 +66,6 @@ impl Admitted {
     /// by `fold`.
     pub(super) fn new(ranked: bool, fold: Option<FoldTree>) -> Self {
         Self {
-            at: None,
             shared: None,
             adopted: None,
             rows: Rows::new(ranked),
@@ -114,33 +112,18 @@ impl Admitted {
         self.fold.as_deref()
     }
 
-    pub(super) fn fold_work(&self) -> u64 {
-        self.fold.as_deref().map_or(0, FoldTree::work)
-    }
-
-    pub(super) fn touched(&self) -> Touched {
-        self.touched
-    }
-
     /// Notes what `moved` since the last poll: a move of the posture the
     /// principal observes forgets any adoption, and one through nothing it
     /// observes is taken as the posture the rows stand under, if the next
     /// update reads under it. Rows decided under the posture before it
     /// stand alike under that one, so no rebuild, and no count of it, tells
     /// the principal of a move it may not see.
-    pub(super) fn adopt(&mut self, moved: &Moves) {
-        match (moved.posture, moved.adopted) {
+    pub(super) fn adopt(&mut self, moved: Moved) {
+        match (moved.posture(), moved.readopted) {
             (true, _) => self.adopted = None,
             (false, Some(adopted)) => self.adopted = Some(adopted),
             (false, None) => {}
         }
-    }
-
-    /// Forgets where the rows stand, so the next update rebuilds: an
-    /// evaluation the posture moved under may have read some rows under
-    /// another posture than the one it recorded.
-    pub(super) fn invalidate(&mut self) {
-        self.at = None;
     }
 
     /// Brings the rows to the commit `pinned` shows under `posture`. A
@@ -150,6 +133,7 @@ impl Admitted {
         pinned: &Pinned,
         matcher: &Matcher<'_>,
         params: &[QueryParam],
+        seen: &mut Option<Mark>,
     ) -> Result<(), Error> {
         let posture = matcher.posture;
         let now = Mark {
@@ -162,7 +146,7 @@ impl Admitted {
             fold.begin();
         }
         let adopted = self.adopted.take();
-        let at = (self.at.take()).map(|at| match adopted == Some(posture) {
+        let at = seen.take().map(|at| match adopted == Some(posture) {
             true => Mark { posture, ..at },
             false => at,
         });
@@ -183,7 +167,7 @@ impl Admitted {
         });
         if let Some(point) = transition.as_ref().and_then(Transition::lookup) {
             self.install(point);
-            self.at = Some(now);
+            *seen = Some(now);
             return Ok(());
         }
         let reading = Reading {
@@ -196,21 +180,19 @@ impl Admitted {
                 CancellationSource::new().token(),
             ),
         };
-        let moved = match at {
-            Some(at) if at == now => Ok(()),
-            Some(at) => match changed(&reading, at, len) {
-                Ok(Some(rows)) if rows.is_empty() => Ok(()),
-                Ok(Some(rows)) => self.apply(&reading, &rows),
-                Ok(None) => self.rebuild(&reading, transition),
-                Err(refused) => Err(refused),
+        match at {
+            Some(at) if at == now => {}
+            Some(at) => match changed(&reading, at, len)? {
+                Some(rows) if rows.is_empty() => {}
+                Some(rows) => self.apply(&reading, &rows)?,
+                None => self.rebuild(&reading, transition)?,
             },
-            None => self.rebuild(&reading, None),
-        };
-        moved?;
+            None => self.rebuild(&reading, None)?,
+        }
         if let Some(fold) = self.fold.as_mut() {
             self.touched.buckets = fold.buckets_touched();
         }
-        self.at = Some(now);
+        *seen = Some(now);
         Ok(())
     }
 

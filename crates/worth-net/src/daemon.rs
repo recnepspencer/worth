@@ -15,13 +15,13 @@ use std::{
 use worker::Worker;
 use worth_http::WorthProgram;
 use worth_query_host::{
-    DueWork, EffectDriver, Error as HostError, ReclaimLimits, RefusalKind, MAIN,
+    EffectDriver, Error as HostError, Home, HomeTask, HomeWork, IssuedWork, ReclaimLimits,
+    RefusalKind, Timestamp, MAIN,
 };
 
-const BACKOFF: i64 = 250_000;
+type Operation = Box<dyn FnOnce() -> Result<(), HostError> + Send>;
 type Reporter = Arc<dyn Fn(&HostError) + Send + Sync>;
 
-const MAINTENANCE: i64 = 60_000_000;
 #[derive(Clone)]
 pub struct Shutdown {
     requested: Arc<AtomicBool>,
@@ -36,40 +36,31 @@ impl Shutdown {
 pub struct WorthNetDaemon<P> {
     server: WorthNetServer<P>,
     shutdown: Shutdown,
-    jobs: Option<Worker<i64>>,
+    executor: Option<Worker>,
     deadlines: Deadlines,
     draining: bool,
-    _subscription: DueWork,
-    dirty: Arc<AtomicBool>,
     driver: Option<Arc<dyn EffectDriver>>,
-    effects: Option<Worker<(Arc<dyn EffectDriver>, i64, Reporter)>>,
-    next: i64,
     report: Reporter,
     fatal: Option<Error>,
 }
 impl<P: WorthProgram> WorthNetDaemon<P> {
     pub fn new(server: WorthNetServer<P>) -> Result<Self, Error> {
-        let maintenance = server.now()?.saturating_add(MAINTENANCE);
         let shutdown = Shutdown {
             requested: Arc::default(),
             wake: server.core.waker().clone(),
         };
-        let (dirty, subscription) = subscribe(server.home(), shutdown.wake.clone())?;
+        let wake = shutdown.wake.clone();
+        let graph = server.home().home_work(move || drop(wake.wake()))?;
         Ok(Self {
             server,
             shutdown,
-            jobs: None,
+            executor: None,
             deadlines: Deadlines {
-                maintenance,
-                retry_at: i64::MIN,
-                schedule_at: i64::MAX,
+                graph,
+                serving: false,
             },
             draining: false,
-            _subscription: subscription,
-            dirty,
             driver: None,
-            effects: None,
-            next: maintenance,
             report: Arc::new(report_error),
             fatal: None,
         })
@@ -83,40 +74,57 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
     /// One worker admits one send or question only after its completion slot is free.
     pub fn set_effect_driver(&mut self, driver: impl EffectDriver + 'static) {
         self.driver = Some(Arc::new(driver));
-        self.dirty.store(true, Ordering::Release);
+        self.deadlines.graph.invalidate();
     }
     pub fn on_error(&mut self, report: impl Fn(&HostError) + Send + Sync + 'static) {
         self.report = Arc::new(report);
     }
-    fn work(&mut self, now: i64) -> Result<(), Error> {
-        let changed = self.dirty.swap(false, Ordering::AcqRel);
-        self.next = if let Some(jobs) = &mut self.jobs {
-            jobs.pump(now, changed, now)?
-        } else {
-            // Manual owners explicitly drive their own schedule turn.
-            self.deadlines
-                .step(self.server.home(), now, changed, &self.report)?
-        };
-        if let Some(driver) = &self.driver {
-            if self.effects.is_none() {
-                let home = self.server.home().clone();
-                self.effects = Some(Worker::new(
-                    self.shutdown.clone(),
-                    move |(driver, now, report): (Arc<dyn EffectDriver>, i64, Reporter)| {
-                        let ledger = home.effects();
-                        let result = ledger
-                            .drive_effects(driver.as_ref(), 1)
-                            .and_then(|_| ledger.next_due());
-                        match result {
-                            Ok(due) => Ok(due.map_or(i64::MAX, |t| t.unix_micros())),
-                            Err(err) => retry(err, now, &report),
-                        }
-                    },
-                )?);
+    fn work(&mut self) -> Result<(), Error> {
+        if let Some(executor) = &mut self.executor {
+            for (job, result) in executor.completed()? {
+                self.deadlines
+                    .graph
+                    .complete(job, result, self.report.as_ref())?;
             }
-            if let Some(worker) = &mut self.effects {
-                let at = worker.pump(now, changed, (driver.clone(), now, self.report.clone()))?;
-                self.next = self.next.min(at);
+        }
+        let home = self.server.home();
+        let driver = self.driver.clone();
+        let jobs = self.deadlines.step(
+            home,
+            self.report.as_ref(),
+            || {
+                driver
+                    .as_ref()
+                    .map(|_| home.effects().next_due())
+                    .transpose()
+                    .map(Option::flatten)
+            },
+            |home| {
+                let driver = driver.clone();
+                Box::new(move || {
+                    home.effects()
+                        .drive_effects(driver.as_deref().ok_or(HostError::LiveClosed)?, 1)
+                        .map(drop)
+                })
+            },
+        )?;
+        for (job, operation) in jobs {
+            if self.shutdown.requested.load(Ordering::Acquire) {
+                break;
+            }
+            if self.deadlines.serving || job.task() == HomeTask::Effect {
+                if self.executor.is_none() {
+                    self.executor = Some(Worker::new(self.shutdown.clone())?);
+                }
+                self.executor
+                    .as_mut()
+                    .ok_or(Error::Transport)?
+                    .submit(job, operation)?;
+            } else {
+                // Manual callers finish the timer turn before returning.
+                self.deadlines
+                    .graph
+                    .complete(job, operation(), self.report.as_ref())?;
             }
         }
         Ok(())
@@ -125,7 +133,7 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
     /// drained and close succeeded. A held home can be retried.
     pub fn pump(&mut self) -> Result<bool, Error> {
         if !self.shutdown.requested.load(Ordering::Acquire) {
-            match self.server.now().and_then(|now| self.work(now)) {
+            match self.work() {
                 Ok(()) => return Ok(false),
                 Err(err) => {
                     self.fatal = Some(err);
@@ -151,13 +159,11 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
         }
         // No active sockets remain. Bound the provider drain even if an
         // adapter ignores its timeout. Never admit another job on shutdown.
-        let effects = self.effects.as_mut().map(Worker::drain).transpose();
-        let jobs = self.jobs.as_mut().map(Worker::drain).transpose();
+        let jobs = self.executor.as_mut().map(Worker::drain).transpose();
         let closed = self.server.home().close();
         if let Some(error) = self.fatal.take() {
             return Err(error);
         }
-        effects?;
         jobs?;
         closed?;
         Ok(true)
@@ -165,12 +171,15 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
     fn timeout(&self) -> Result<Option<Duration>, Error> {
         let now = self.server.now()?;
         let peers = self.server.core.next_timeout(now, |c| c.deadline());
-        // A running worker has no timer. Its completion wakes the poller.
-        // Passing the sentinel as a duration overflows Darwin's poll timeout.
-        if self.draining || self.next == i64::MAX {
+        let Some(at) = self
+            .deadlines
+            .graph
+            .next_wake()
+            .filter(|_| !self.draining)
+            .and_then(|at| i64::try_from(at.get()).ok())
+        else {
             return Ok(peers);
-        }
-        let at = self.next;
+        };
         Ok(peers
             .into_iter()
             .chain([Duration::from_micros(
@@ -179,12 +188,7 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
             .min())
     }
     pub fn serve(mut self, mut listener: TcpListener) -> Result<(), Error> {
-        let mut deadlines = self.deadlines;
-        let home = self.server.home().clone();
-        let report = self.report.clone();
-        self.jobs = Some(Worker::new(self.shutdown.clone(), move |now| {
-            deadlines.step(&home, now, true, &report)
-        })?);
+        self.deadlines.serving = true;
         self.server.core.listen(&mut listener)?;
         let mut listener = Some(listener);
         let mut events = Events::with_capacity(256);
@@ -285,68 +289,39 @@ fn report_error(error: &HostError) {
     let _result = writeln!(std::io::stderr(), "worth-net home work failed: {error}");
 }
 
-fn subscribe<P>(
-    home: &worth_query_host::Home<P>,
-    wake: Arc<Waker>,
-) -> Result<(Arc<AtomicBool>, DueWork), Error> {
-    let dirty = Arc::new(AtomicBool::new(true));
-    let changed = dirty.clone();
-
-    let subscription = home.on_due_work(move || {
-        changed.store(true, Ordering::Release);
-        drop(wake.wake());
-    })?;
-    Ok((dirty, subscription))
-}
-
-fn retry(err: HostError, now: i64, report: &Reporter) -> Result<i64, HostError> {
-    if err.is_fatal() {
-        return Err(err);
-    }
-    report(&err);
-    Ok(if err.is_conflict() {
-        now
-    } else {
-        now.saturating_add(BACKOFF)
-    })
-}
-#[derive(Clone, Copy)]
+/// Bind graph starts to the I/O available at this edge. No timer,
+/// retries or durable claims are kept here.
 struct Deadlines {
-    maintenance: i64,
-    retry_at: i64,
-    schedule_at: i64,
+    graph: HomeWork,
+    serving: bool,
 }
+
 impl Deadlines {
     fn step<P: WorthProgram>(
         &mut self,
-        home: &worth_query_host::Home<P>,
-        now: i64,
-        changed: bool,
-        report: &Reporter,
-    ) -> Result<i64, HostError> {
-        if now >= self.retry_at && (changed || now >= self.schedule_at) {
-            let result = home.tick_schedules(MAIN).and_then(|_| home.next_wake(MAIN));
-            self.schedule_at = match result {
-                Ok(at) => {
-                    self.retry_at = i64::MIN;
-                    at.and_then(|t| i64::try_from(t.get()).ok())
-                        .unwrap_or(i64::MAX)
-                }
-                Err(error) => {
-                    self.retry_at = retry(error, now, report)?;
-                    self.retry_at
-                }
-            };
-        }
-        if now >= self.maintenance {
-            self.maintenance = match home
-                .storage()
-                .reclaim_within_budget(ReclaimLimits::new(64, 4 * 1024 * 1024))
-            {
-                Ok(_) => now.saturating_add(MAINTENANCE),
-                Err(err) => retry(err, now, report)?,
-            };
-        }
-        Ok(self.schedule_at.min(self.maintenance))
+        home: &Home<P>,
+        on_error: &dyn Fn(&HostError),
+        effects: impl FnOnce() -> Result<Option<Timestamp>, HostError>,
+        dispatch: impl Fn(Home<P>) -> Operation,
+    ) -> Result<Vec<(IssuedWork, Operation)>, HostError> {
+        let ready = self
+            .graph
+            .advance(|| home.next_wake(MAIN), effects, on_error)?;
+        Ok(ready
+            .into_iter()
+            .map(|job| {
+                let home = home.clone();
+                let run: Operation = match job.task() {
+                    HomeTask::Schedules => Box::new(move || home.tick_schedules(MAIN).map(drop)),
+                    HomeTask::Maintenance => Box::new(move || {
+                        home.storage()
+                            .reclaim_within_budget(ReclaimLimits::new(64, 4 * 1024 * 1024))
+                            .map(drop)
+                    }),
+                    HomeTask::Effect => dispatch(home),
+                };
+                (job, run)
+            })
+            .collect())
     }
 }

@@ -5,8 +5,13 @@
 
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
+use worth_signal::{
+    AsyncPolicy, Batch, Command, Completion, CompletionToken, Graph, NodeId, Serving, Signal,
+};
 use worth_value::Value;
 
 use crate::Error;
@@ -64,7 +69,7 @@ struct Entry {
 pub(crate) struct MemoStore {
     budget: MemoBudget,
     entries: BTreeMap<[u8; 32], Entry>,
-    flights: BTreeMap<FlightKey, Arc<Flight>>,
+    flights: BTreeMap<FlightKey, Box<Flight>>,
     /// Only nested calls can create a cycle between producers.
     dependencies: Vec<(std::thread::ThreadId, FlightKey)>,
     by_use: BTreeMap<u64, [u8; 32]>,
@@ -146,16 +151,23 @@ pub(crate) enum Lookup<'a> {
     Lead(Leader<'a>),
 }
 
+type Reading = Graph<u64, Option<Arc<Value>>>;
+
 struct Flight {
     owner: std::thread::ThreadId,
-    state: Mutex<FlightState>,
-    ready: Condvar,
+    graph: Reading,
+    request: NodeId,
+    // Park synchronous callers until the settled graph is available. Its
+    // serving decision is the only source of the shared value.
+    settled: Arc<OnceLock<Reading>>,
 }
 
-enum FlightState {
-    Running,
-    Shared(Arc<Value>),
-    Retry,
+fn work() -> Work {
+    Work::new(
+        ExecutionRequestPolicy::Serial,
+        ExecutionBudget::new(None, None),
+        CancellationSource::new().token(),
+    )
 }
 
 impl MemoStore {
@@ -169,32 +181,45 @@ impl MemoStore {
         // Identify the calling thread for cycle detection. All execution
         // stays on the caller, including retries after an aborted flight.
         let owner = std::thread::current().id();
-        if let Some(flight) = memo.flights.get(&key).cloned() {
-            memo.before_wait(owner, key, flight.owner)?;
-            drop(memo);
-            let mut state = flight.state.lock()?;
-            loop {
-                match &*state {
-                    FlightState::Running => state = flight.ready.wait(state)?,
-                    FlightState::Shared(value) => return Ok(Lookup::Shared(Arc::clone(value))),
-                    FlightState::Retry => return Ok(Lookup::Retry),
-                }
-            }
+        let signal = worth_relational::Error::Signal;
+        if let Some(producer) = memo.flights.get(&key).map(|f| f.owner) {
+            memo.before_wait(owner, key, producer)?;
         }
+        let flight = match memo.flights.entry(key) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let mut graph = Reading::new();
+                let once = Signal::request(AsyncPolicy::once(), |_| Ok(None));
+                let request = graph.add(once).map_err(signal)?;
+                entry.insert(Box::new(Flight {
+                    owner,
+                    graph,
+                    request,
+                    settled: Arc::default(),
+                }))
+            }
+        };
+        let request = flight.request;
+        let read = Signal::derive(move |r| r.get(request).cloned());
+        let reader = flight.graph.add(read).map_err(signal)?;
+        let report = flight.graph.settle_eager(&work()).map_err(signal)?;
+        let [Command::Start { token, .. }] = report.commands() else {
+            let settled = flight.settled.clone();
+            drop(memo);
+            let output = settled.wait().serving(reader).map_err(signal)?;
+            return Ok(if let Serving::Ready(Some(value)) = output {
+                Lookup::Shared(value.clone())
+            } else {
+                Lookup::Retry
+            });
+        };
         if matches!(key, FlightKey::Produce(_)) {
             memo.stats.misses += 1;
         }
-        memo.flights.insert(
-            key,
-            Arc::new(Flight {
-                owner,
-                state: Mutex::new(FlightState::Running),
-                ready: Condvar::new(),
-            }),
-        );
         Ok(Lookup::Lead(Leader {
             store,
             key,
+            token: token.clone(),
             output: None,
         }))
     }
@@ -232,6 +257,7 @@ impl MemoStore {
 pub(crate) struct Leader<'a> {
     store: &'a Mutex<MemoStore>,
     key: FlightKey,
+    token: CompletionToken,
     output: Option<Arc<Value>>,
 }
 
@@ -244,19 +270,27 @@ impl Leader<'_> {
 impl Drop for Leader<'_> {
     fn drop(&mut self) {
         let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(flight) = memo.flights.remove(&self.key) else {
+        let Some(mut flight) = memo.flights.remove(&self.key) else {
             return;
         };
         memo.dependencies.retain(|(_, key)| *key != self.key);
-        let finished = match (self.key, self.output.take()) {
-            (FlightKey::Produce(key), Some(output)) => {
-                memo.record(key, Arc::clone(&output));
-                FlightState::Shared(output)
-            }
-            _ => FlightState::Retry,
-        };
+        let mut batch = Batch::new();
+        let outcome = self
+            .output
+            .take()
+            .map_or(Completion::Failed, |v| Completion::Succeeded(Some(v)));
+        batch.complete(flight.request, self.token.clone(), outcome);
+        let stamp = Stamp::new(RecoveryEpoch::FIRST, CommitSeq::new(1));
+        if flight.graph.commit(stamp, batch).is_ok()
+            && flight.graph.settle_eager(&work()).is_ok()
+            && let FlightKey::Produce(key) = self.key
+            && let Ok(Serving::Ready(Some(value))) = flight.graph.serving(flight.request)
+        {
+            memo.record(key, value.clone());
+        }
         drop(memo);
-        *flight.state.lock().unwrap_or_else(PoisonError::into_inner) = finished;
-        flight.ready.notify_all();
+        // Aborted producers and durable-slot owners release every caller
+        // to recheck its own current disclosure and conditional write.
+        drop(flight.settled.set(flight.graph));
     }
 }

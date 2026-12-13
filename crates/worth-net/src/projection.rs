@@ -29,7 +29,8 @@ impl<Q: WorthQuery> ProjectionStream<Q> {
     }
 }
 
-type Poll = Box<dyn FnMut(bool) -> Result<Update, worth_http::Error> + Send>;
+type Poll =
+    Box<dyn FnMut(bool) -> Result<(Option<Snapshot>, LiveDelivery), worth_http::Error> + Send>;
 type Open<P> = dyn Fn(&[u8], &Arc<ImmediatePages<P>>) -> Result<Poll, Error> + Send + Sync;
 pub(crate) struct Routes<P> {
     open: BTreeMap<&'static str, Box<Open<P>>>,
@@ -94,7 +95,6 @@ impl<P: 'static> Routes<P> {
             fence: watch.delivery()?,
             boundary: watch.next_posture_boundary()?.map(|t| t.unix_micros()),
             poll: open(params, &watch)?,
-            pending: None,
             hash: None,
         })
     }
@@ -105,13 +105,7 @@ pub(crate) struct Slot {
     fence: LiveDelivery,
     pub boundary: Option<i64>,
     poll: Poll,
-    pub pending: Option<i64>,
     pub hash: Option<[u8; 32]>,
-}
-enum Update {
-    Quiet,
-    Pending(i64),
-    Current(Snapshot),
 }
 pub(crate) struct Snapshot {
     pub page: Data,
@@ -125,29 +119,20 @@ impl Slot {
     pub fn authorized(&self) -> bool {
         matches!(self.fence.posture(), Ok(Some(_)))
     }
-    pub fn evaluate(&mut self, now: i64, reset: bool) -> Result<Option<Snapshot>, Error> {
-        if self.pending.is_some_and(|at| now < at) {
-            return Ok(None);
-        }
-        let update = (self.poll)(reset)?;
+    pub fn wake_deadline(&self) -> Option<i64> {
+        self.fence.wake_deadline()
+    }
+    pub fn evaluate(&mut self, reset: bool) -> Result<Option<Snapshot>, Error> {
+        let (update, fence) = (self.poll)(reset)?;
+        self.fence = fence;
         if !self.authorized() {
             return Err(Error::Unauthorized);
         }
-        self.pending = None;
-        match update {
-            Update::Pending(until) => {
-                self.pending = Some(until);
-                Ok(None)
-            }
-            Update::Quiet => Ok(None),
-            Update::Current(next) => {
-                if !reset && self.hash == Some(next.hash) {
-                    return Ok(None);
-                }
-                self.hash = Some(next.hash);
-                Ok(Some(next))
-            }
-        }
+        let Some(next) = update.filter(|next| reset || self.hash != Some(next.hash)) else {
+            return Ok(None);
+        };
+        self.hash = Some(next.hash);
+        Ok(Some(next))
     }
 }
 
@@ -156,17 +141,17 @@ impl Slot {
 // renewed lease reuses the identifiers, even when the host is quiet.
 struct Page<E> {
     rows: Baseline<E>,
-    ids: Vec<u64>,
+    ids: Box<[u64]>,
     next: u64,
 }
 impl<E> Page<E> {
-    fn insert(&mut self, at: usize) -> Result<[u8; 16], worth_http::Error> {
+    fn insert(&mut self, ids: &mut Vec<u64>, at: usize) -> Result<[u8; 16], worth_http::Error> {
         use worth_http::Error::Encoding;
-        if at > self.ids.len() {
+        if at > ids.len() {
             return Err(Encoding);
         }
         self.next = self.next.checked_add(1).ok_or(Encoding)?;
-        self.ids.insert(at, self.next);
+        ids.insert(at, self.next);
         Ok(u128::from(self.next).to_be_bytes())
     }
 
@@ -175,40 +160,41 @@ impl<E> Page<E> {
         frame: PageFrame<E>,
         rows: Vec<DisclosedEntity<E>>,
         reset: bool,
-    ) -> Result<Update, worth_http::Error> {
+    ) -> Result<Option<Snapshot>, worth_http::Error> {
+        use worth_http::Error::Encoding;
+        if matches!(frame, Frame::Pending { .. }) || (!reset && matches!(frame, Frame::Quiet)) {
+            return Ok(None);
+        }
+        let mut ids = std::mem::take(&mut self.ids).into_vec();
+        if ids.is_empty() && !matches!(frame, Frame::Reset(_)) {
+            let len = self.rows.current().ok_or(Encoding)?.len();
+            let count = u64::try_from(len).map_err(|_| Encoding)?;
+            let base = self.next.checked_sub(count).ok_or(Encoding)?;
+            ids.extend((1..=count).map(|i| base + i));
+        }
         let changes = match frame {
-            Frame::Quiet if !reset => return Ok(Update::Quiet),
-            Frame::Quiet => {
-                self.expand_ids()?;
-                None
-            }
-            Frame::Pending { until } => {
-                return Ok(Update::Pending(
-                    i64::try_from(until.get()).unwrap_or(i64::MAX),
-                ))
-            }
+            Frame::Quiet | Frame::Pending { .. } => None,
             Frame::Reset(_) => {
-                self.ids.clear();
+                ids.clear();
                 for at in 0..rows.len() {
-                    self.insert(at)?;
+                    self.insert(&mut ids, at)?;
                 }
                 self.rows.replace(rows)?;
                 None
             }
             Frame::Delta(deltas) => {
-                self.expand_ids()?;
-                let changes = self.apply::<Q>(deltas)?;
+                let changes = self.apply::<Q>(deltas, &mut ids)?;
                 self.rows.replace(rows)?;
                 Some(changes)
             }
         };
-        let rows = self.rows.current().ok_or(worth_http::Error::Encoding)?;
-        if self.ids.len() != rows.len() {
-            return Err(worth_http::Error::Encoding);
+        let rows = self.rows.current().ok_or(Encoding)?;
+        if ids.len() != rows.len() {
+            return Err(Encoding);
         }
         let page = Data::Page(
             rows.iter()
-                .zip(&self.ids)
+                .zip(&ids)
                 .map(|(row, id)| {
                     Ok(ProjectedRow {
                         id: u128::from(*id).to_be_bytes(),
@@ -219,42 +205,29 @@ impl<E> Page<E> {
         );
         // A consecutive suffix is fully determined by next and page length.
         // Keep explicit IDs only for pages with gaps or reordered inserts.
-        if self
-            .ids
+        if !ids
             .iter()
             .rev()
             .copied()
             .eq((1..=self.next).rev().take(rows.len()))
         {
-            self.ids = Vec::new();
-        } else {
-            self.ids.shrink_to_fit();
+            self.ids = ids.into_boxed_slice();
         }
         let bytes = WorthBin::encode(&WorthFrame::Reset {
             page: page.clone(),
             cursor: "0".repeat(lease::CURSOR_LEN),
         })?;
-        Ok(Update::Current(Snapshot {
+        Ok(Some(Snapshot {
             page,
             changes,
             hash: lease::digest(&[&bytes]),
         }))
     }
 
-    fn expand_ids(&mut self) -> Result<(), worth_http::Error> {
-        use worth_http::Error::Encoding;
-        if self.ids.is_empty() {
-            let len = self.rows.current().ok_or(Encoding)?.len();
-            let count = u64::try_from(len).map_err(|_| Encoding)?;
-            let base = self.next.checked_sub(count).ok_or(Encoding)?;
-            self.ids.extend((1..=count).map(|i| base + i));
-        }
-        Ok(())
-    }
-
     fn apply<Q: WorthQuery<From = E>>(
         &mut self,
         deltas: Vec<RowDelta<E>>,
+        ids: &mut Vec<u64>,
     ) -> Result<Vec<Data>, worth_http::Error> {
         use worth_http::Error::Encoding;
         let prior = self.rows.current().ok_or(Encoding)?;
@@ -263,7 +236,7 @@ impl<E> Page<E> {
         for delta in deltas {
             let change = match delta {
                 RowDelta::Enter { at, row } => {
-                    let id = self.insert(at)?;
+                    let id = self.insert(ids, at)?;
                     order.insert(at, row.entity());
                     Data::Enter {
                         at: u32::try_from(at).map_err(|_| Encoding)?,
@@ -276,14 +249,14 @@ impl<E> Page<E> {
                 RowDelta::Leave(id) => {
                     let at = order.iter().position(|e| *e == id).ok_or(Encoding)?;
                     order.remove(at);
-                    Data::Leave(u128::from(self.ids.remove(at)).to_be_bytes())
+                    Data::Leave(u128::from(ids.remove(at)).to_be_bytes())
                 }
                 RowDelta::Update {
                     entity,
                     fields: patch,
                 } => {
                     let at = order.iter().position(|e| *e == entity).ok_or(Encoding)?;
-                    let id = *self.ids.get(at).ok_or(Encoding)?;
+                    let id = *ids.get(at).ok_or(Encoding)?;
                     let old = self
                         .rows
                         .current()
@@ -343,7 +316,8 @@ fn fields<'a, Q: WorthQuery>(
         .collect()
 }
 
-type Evaluation<E> = Result<(PageFrame<E>, Vec<DisclosedEntity<E>>), worth_query_host::Error>;
+type Evaluation<E> =
+    Result<(PageFrame<E>, Vec<DisclosedEntity<E>>, LiveDelivery), worth_query_host::Error>;
 
 fn projection<Q: WorthQuery>(
     mut poll: impl FnMut(Option<&[Arc<DisclosedEntity<Q::From>>]>) -> Evaluation<Q::From>
@@ -353,11 +327,11 @@ fn projection<Q: WorthQuery>(
 ) -> Poll {
     let mut page = Page {
         rows: Baseline::new(recent),
-        ids: Vec::new(),
+        ids: Box::default(),
         next: 0,
     };
     Box::new(move |reset| {
-        let (frame, rows) = poll(page.rows.current())?;
-        page.update::<Q>(frame, rows, reset)
+        let (frame, rows, fence) = poll(page.rows.current())?;
+        Ok((page.update::<Q>(frame, rows, reset)?, fence))
     })
 }

@@ -118,7 +118,7 @@ fn a_principal_who_may_not_read_the_branch_learns_nothing_of_its_commits() {
 #[test]
 fn a_failing_due_listener_cannot_mask_a_landed_action() {
     let (home, editor) = editor_home();
-    let _listener = home.on_due_work(|| panic!("subscriber failed")).unwrap();
+    let _listener = home.home_work(|| panic!("subscriber failed")).unwrap();
     let (_, committed) = editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.insert(part("bolt", 0, 0))
@@ -166,7 +166,7 @@ fn concurrent_revocation_after_install_withholds_the_reply_without_reexecution()
         let once = Arc::new(AtomicBool::new(true));
         let other = home.clone();
         let _listener = home
-            .on_due_work(move || {
+            .home_work(move || {
                 if once.swap(false, Ordering::SeqCst) {
                     let target = other.clone();
                     std::thread::spawn(move || target.governance().deactivate_principal(actor))

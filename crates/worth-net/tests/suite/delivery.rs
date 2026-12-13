@@ -77,12 +77,20 @@ fn exhausted_live_credit_coalesces_to_one_current_reset_then_resumes_deltas() ->
     let (server, client) = (Keys::new()?, Keys::new()?);
     let mut s = w.server(&server, &client, b"reader")?;
     let (id, mut c, _) = open(&mut s, &server, &client, None)?;
+    let (fast, mut other, _) = open(&mut s, &server, &client, None)?;
+    other.credit(LIVE, 1)?;
+    send(&mut other, &mut s, fast)?;
     for n in 60..80 {
         w.balance(n)?;
         let p = s.step(id, &[], None)?;
         assert_eq!(p.queued_frames, 1);
         assert!(p.queued_bytes <= MAX_FRAME_BYTES && !p.wants_write);
     }
+    assert!(matches!(
+        read(&mut other, &mut s, fast)?,
+        WorthFrame::Delta { .. }
+    ));
+    assert_eq!(c.sequence(), Some(1));
     c.credit(LIVE, 2)?;
     send(&mut c, &mut s, id)?;
     let WorthFrame::Reset {

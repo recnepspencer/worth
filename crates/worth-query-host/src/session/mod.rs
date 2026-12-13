@@ -52,7 +52,7 @@ pub use undo::SessionUndo;
 pub use watches::LiveId;
 pub(crate) use watches::Watches;
 
-use crate::home::{Core, Home, Standing};
+use crate::home::{Core, Home, InspectionRevision, Standing};
 use crate::lifecycle::FrontDoorOp;
 use crate::read::PinnedSnapshot;
 use crate::write::{Acted, Draft, Run};
@@ -64,11 +64,38 @@ pub struct Session<P> {
     _hold: SessionHold,
     actor: Reader,
     standing: Arc<Mutex<Standing>>,
+    moves: std::sync::OnceLock<worth_signal::SharedWindow<BranchId>>,
     pub(crate) watches: Arc<Mutex<Watches>>,
     program: PhantomData<fn() -> P>,
 }
 
 impl<P> Home<P> {
+    /// Read the selected journal and the earliest access boundary of
+    /// every branch name the inspector can display.
+    pub fn inspection_revision(&self, session: &Session<P>) -> Result<InspectionRevision, Error> {
+        if !std::sync::Arc::ptr_eq(&self.core, &session.core) {
+            return Err(Error::ForeignView);
+        }
+        self.core.admit(FrontDoorOp::Read)?;
+        let branch = session.branch()?;
+        let view = self.core.open_view(branch, session.reader(), None)?;
+        let mut until = view.view.access_boundary()?;
+        let catalog = session.branches().list("")?;
+        for (_, id) in &catalog {
+            if *id != branch {
+                let named = self.core.open_view(*id, session.reader(), None)?;
+                until = until.into_iter().chain(named.view.access_boundary()?).min();
+            }
+        }
+        Ok(InspectionRevision {
+            catalog,
+            branch,
+            head: view.view.commit(),
+            access: view.posture,
+            until,
+        })
+    }
+
     /// A session acting and reading as `principal` on the main branch.
     /// Every read and write it makes is authorized for `principal` alone.
     pub fn session(&self, principal: EntityId) -> Result<Session<P>, Error> {
@@ -77,6 +104,7 @@ impl<P> Home<P> {
         Ok(Session {
             watches: Arc::default(),
             standing: Arc::new(Mutex::new(Standing::on(&self.core, MAIN))),
+            moves: std::sync::OnceLock::new(),
             core: self.core.clone(),
             _hold: hold,
             actor: Reader::new(principal),
@@ -138,8 +166,29 @@ impl<P> Session<P> {
         Arc::downgrade(&self.standing)
     }
 
+    /// Follow this session's selection even when neither branch is edited.
+    pub fn branch_moves(&self) -> worth_signal::DeliveryCursor<BranchId> {
+        self.moves
+            .get_or_init(|| worth_signal::SharedWindow::new(std::num::NonZeroUsize::MIN))
+            .cursor()
+    }
+
+    /// A cursor follows a specific session, even among identical audiences.
+    pub fn follows(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool {
+        self.moves.get().is_some_and(|window| window.owns(moves))
+    }
+
     pub(crate) fn move_to(&self, branch: BranchId) -> Result<(), Error> {
-        *self.standing.lock()? = Standing::on(&self.core, branch);
+        let mut standing = self.standing.lock()?;
+        if standing.branch() == branch {
+            return Ok(());
+        }
+        *standing = Standing::on(&self.core, branch);
+        let wakes = self.moves.get().map(|window| window.publish(branch));
+        drop(standing);
+        if let Some(wakes) = wakes {
+            wakes.notify();
+        }
         Ok(())
     }
 

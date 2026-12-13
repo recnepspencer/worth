@@ -7,11 +7,8 @@
 //! it as one commit, under the branch's own lane, so branches reconcile in
 //! parallel; an undo back past that commit makes the branch pending again.
 
-use std::num::NonZeroUsize;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-
 use worth_id::BranchId;
-use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
+use worth_signal::DeliveryCursor;
 
 use super::receipt::Receipt;
 use super::Home;
@@ -51,119 +48,51 @@ fn status_of(root: &DbRoot, target: InvariantSetDigest, home_keeps: bool) -> Rec
     }
 }
 
-/// How many deliveries a reconciliation watch retains unread.
-const WATCH_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(15);
-
-struct WatchState {
-    window: DeliveryWindow<ReconciliationStatus>,
-    watching: usize,
-    /// Whether every branch was reconciled when last looked at.
-    all: bool,
-}
-
-/// The watchers of one home's reconciliation.
-pub(crate) struct Watchers(Mutex<WatchState>);
-
-impl Default for Watchers {
-    fn default() -> Self {
-        Self(Mutex::new(WatchState {
-            window: DeliveryWindow::new(WATCH_CAPACITY),
-            watching: 0,
-            all: false,
-        }))
-    }
-}
-
-impl Watchers {
-    fn state(&self) -> MutexGuard<'_, WatchState> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// A watch that is delivered the fleet's status each time its last pending
-/// branch is reconciled (or deleted). Dropping it stops the deliveries.
-pub struct ReconciliationWatch {
-    home: Home,
-    subscriber: SubscriberId,
-}
-
-impl ReconciliationWatch {
-    /// The statuses delivered since the last poll, oldest first, and how
-    /// many it missed by falling behind.
-    pub fn poll(&self) -> Result<(Vec<Arc<ReconciliationStatus>>, u64), Error> {
-        let mut state = self.home.shared.reconciliation.state();
-        Ok(match state.window.poll(self.subscriber)? {
-            Delivery::Items(items) => (items, 0),
-            Delivery::Lagged { missed } => (Vec::new(), missed),
-        })
-    }
-
-    /// Calls `callback` when a delivery arrives after the watch caught up.
-    pub fn on_dirty(&self, callback: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
-        let mut state = self.home.shared.reconciliation.state();
-        let displaced = state.window.wake(self.subscriber)?;
-        state.window.on_dirty(self.subscriber, callback)?;
-        drop(state);
-        drop(displaced);
-        Ok(())
-    }
-}
-
-impl Drop for ReconciliationWatch {
-    fn drop(&mut self) {
-        let mut state = self.home.shared.reconciliation.state();
-        let retired = state.window.wake(self.subscriber);
-        if state.window.unsubscribe(self.subscriber).is_ok() {
-            state.watching = state.watching.saturating_sub(1);
-        }
-        drop(state);
-        drop(retired);
-    }
+/// A transition to an empty pending set, including the exact fleet that
+/// crossed the boundary, even if another branch is pending by delivery.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Reconciled {
+    pub target: InvariantSetDigest,
+    pub branches: Vec<BranchId>,
 }
 
 impl Home {
-    /// Where this home's branches stand against its program's rule set, as
-    /// readers see them now.
+    /// Where this home's branches stand against its program's row rules.
     pub fn reconciliation_status(&self) -> Result<ReconciliationStatus, Error> {
-        let (root, schema) = (self.root()?, &self.shared.schema);
-        let home_keeps = class_grant(schema, &mut Draft::new(root.home_rows.clone()))?.is_none();
-        Ok(status_of(&root, schema.invariant_digest(), home_keeps))
+        let root = self.root()?;
+        Ok(status_of(
+            &root,
+            self.shared.schema.invariant_digest(),
+            self.home_keeps(&root)?,
+        ))
     }
 
-    /// Watches the fleet: a status is delivered each time the set of
-    /// pending branches empties.
-    ///
-    /// While anyone watches, only [`Home::reconciliation_moved`] tracks
-    /// whether every branch is reconciled: a joining watcher never resets
-    /// it, so it cannot swallow a delivery owed to one already watching.
-    pub fn watch_reconciliation(&self) -> Result<ReconciliationWatch, Error> {
-        let mut state = self.shared.reconciliation.state();
-        if state.watching == 0 {
-            state.all = self.reconciliation_status()?.all_reconciled;
-        }
-        let subscriber = state.window.subscribe();
-        state.watching += 1;
-        Ok(ReconciliationWatch {
-            home: self.clone(),
-            subscriber,
-        })
+    fn home_keeps(&self, root: &DbRoot) -> Result<bool, Error> {
+        Ok(class_grant(&self.shared.schema, &mut Draft::new(root.home_rows.clone()))?.is_none())
     }
 
-    /// After a shown delta moved a branch's stamp or the set of branches:
-    /// delivers the status to watchers if the pending set just emptied.
-    pub(super) fn reconciliation_moved(&self, wakes: &mut Vec<worth_signal::Wakes>) {
-        let mut state = self.shared.reconciliation.state();
-        if state.watching == 0 {
-            return;
+    /// Observe each transition from some pending branches to none.
+    pub fn watch_reconciliation(&self) -> Result<DeliveryCursor<Reconciled>, Error> {
+        // Join before the writer checks demand or after it installs the root.
+        let _writer = self.writer()?;
+        Ok(self.shared.reconciliation.cursor())
+    }
+
+    pub(super) fn reconciled_between(
+        &self,
+        before: &DbRoot,
+        after: &DbRoot,
+    ) -> Result<Option<Reconciled>, Error> {
+        let target = self.shared.schema.invariant_digest();
+        let all = |root: &DbRoot| root.branches.values().all(|r| r.reconciled.covers(target));
+        if all(after) && self.home_keeps(after)? && !(all(before) && self.home_keeps(before)?) {
+            return Ok(Some(Reconciled {
+                target,
+                branches: after.branches.keys().copied().collect(),
+            }));
         }
-        let Ok(now) = self.reconciliation_status() else {
-            return;
-        };
-        let emptied = now.all_reconciled && !state.all;
-        state.all = now.all_reconciled;
-        if emptied {
-            wakes.push(state.window.publish(now));
-        }
+        Ok(None)
     }
 
     /// Checks every row rule of the program over `branch`'s head and, when

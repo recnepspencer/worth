@@ -296,8 +296,13 @@ impl Home {
             poisoned: AtomicBool::new(false),
             lanes: Default::default(),
             checkpointing: Mutex::new(()),
-            reconciliation: Default::default(),
-            posture: Default::default(),
+            reconciliation: worth_signal::SharedWindow::new(
+                std::num::NonZeroUsize::MIN.saturating_add(15),
+            ),
+            posture: worth_signal::SharedWindow::new(
+                std::num::NonZeroUsize::MIN.saturating_add(63),
+            ),
+            revisions: worth_signal::SharedWindow::new(std::num::NonZeroUsize::MIN),
             begun: AtomicU64::new(0),
             actions: RwLock::new(BTreeMap::new()),
             live: Mutex::new(super::live::Live::default()),

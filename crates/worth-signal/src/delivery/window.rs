@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use worth_exec::ChargedBytes;
 
-use crate::delivery::signal::{DirtySignal, Wakes};
+use crate::delivery::signal::{Callback, Signal, Wakes};
 use crate::kernel::{ring_catchup, ring_new, ring_push, ring_slot, Ring};
 use crate::Error;
 
@@ -28,7 +28,7 @@ pub enum Delivery<T> {
 
 struct Subscriber {
     cursor: u64,
-    signal: Option<DirtySignal>,
+    signal: Option<Arc<Signal<Callback>>>,
     /// The publish count at which it caught up and asked to be woken.
     armed_at: Option<u64>,
 }
@@ -58,7 +58,7 @@ pub struct DeliveryWindow<T> {
     retained_bytes: u128,
     subscribers: BTreeMap<u64, Subscriber>,
     next_subscriber: u64,
-    armed: Vec<DirtySignal>,
+    armed: Vec<Arc<Signal<Callback>>>,
 }
 
 impl<T> DeliveryWindow<T> {
@@ -113,6 +113,10 @@ impl<T> DeliveryWindow<T> {
         self.ring.next
     }
 
+    pub(super) fn observed(&self) -> bool {
+        !self.subscribers.is_empty()
+    }
+
     /// A subscriber that receives every item published from now on.
     pub fn subscribe(&mut self) -> SubscriberId {
         let id = self.next_subscriber;
@@ -161,9 +165,17 @@ impl<T> DeliveryWindow<T> {
         subscriber: SubscriberId,
         callback: impl Fn() + Send + Sync + 'static,
     ) -> Result<(), Error> {
+        self.replace(subscriber, callback)
+    }
+
+    pub(super) fn replace(
+        &mut self,
+        subscriber: SubscriberId,
+        callback: impl Fn() + Send + Sync + 'static,
+    ) -> Result<(), Error> {
         let next = self.ring.next;
         let state = self.subscriber(subscriber)?;
-        let old = state.signal.replace(DirtySignal::new(callback));
+        let old = state.signal.replace(Signal::new(callback));
         state.armed_at = None;
         let caught_up = state.cursor == next;
         self.disarm(old.as_ref());
@@ -185,9 +197,19 @@ impl<T> DeliveryWindow<T> {
     /// one step per retired item, whatever the subscribers; returns the
     /// wakes owed to subscribers that were caught up.
     pub fn publish_charged(&mut self, item: T, bytes: ChargedBytes) -> Wakes {
+        self.insert(item, bytes).0
+    }
+
+    /// A count-only window evicts at most one retained payload. Return
+    /// it so a shared publisher can release it after unlocking.
+    pub(super) fn publish_deferred(&mut self, item: T) -> (Wakes, Option<Arc<T>>) {
+        self.insert(item, ChargedBytes::ZERO)
+    }
+
+    fn insert(&mut self, item: T, bytes: ChargedBytes) -> (Wakes, Option<Arc<T>>) {
         let before = self.ring;
         let (ring, _evicted) = ring_push(before, self.retired_by(bytes.get()));
-        self.release(&before, ring.oldest.min(before.next));
+        let retired = self.release(&before, ring.oldest.min(before.next));
         self.ring = ring;
         self.grow();
         if ring.oldest < ring.next {
@@ -201,7 +223,7 @@ impl<T> DeliveryWindow<T> {
                 self.retained_bytes += u128::from(bytes.get());
             }
         }
-        Wakes(std::mem::take(&mut self.armed))
+        (Wakes(std::mem::take(&mut self.armed)), retired)
     }
 
     fn grow(&mut self) {
@@ -253,14 +275,17 @@ impl<T> DeliveryWindow<T> {
             .map_or(0, |retained| retained.bytes)
     }
 
-    /// Drops the items `before` retained below `until`, and their bytes.
-    fn release(&mut self, before: &Ring, until: u64) {
+    /// Only an unshared byte-bounded window can evict several items.
+    fn release(&mut self, before: &Ring, until: u64) -> Option<Arc<T>> {
+        let mut retired = None;
         for seq in before.oldest..until {
             let slot = self.slots.get_mut(ring_slot(before, seq));
             if let Some(retained) = slot.and_then(Option::take) {
                 self.retained_bytes -= u128::from(retained.bytes);
+                retired = Some(retained.item);
             }
         }
+        retired
     }
 
     /// Everything published for `subscriber` since its last poll, or how
@@ -295,9 +320,9 @@ impl<T> DeliveryWindow<T> {
     }
 
     /// Drops a wake owed through `signal`.
-    fn disarm(&mut self, signal: Option<&DirtySignal>) {
+    fn disarm(&mut self, signal: Option<&Arc<Signal<Callback>>>) {
         if let Some(signal) = signal {
-            self.armed.retain(|armed| !armed.same(signal));
+            self.armed.retain(|armed| !Arc::ptr_eq(armed, signal));
         }
     }
 

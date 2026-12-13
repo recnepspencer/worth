@@ -14,6 +14,7 @@ use super::fixture::{clock, text, HOME};
 
 mod authority;
 mod recovery;
+mod work;
 
 const TTL: Duration = Duration::from_secs(10);
 

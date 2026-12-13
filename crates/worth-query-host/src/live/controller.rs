@@ -65,6 +65,7 @@ impl<P> LiveStreamController<P> {
 use super::{
     admitted::Admitted,
     delta::evaluate_page,
+    demand::Demand,
     page::{Held, State},
     Frame, LiveDelivery, PageFrame,
 };
@@ -106,11 +107,14 @@ impl<P> LiveStreamController<P> {
     }
 }
 type Prior<'a, E> = Option<&'a [Arc<DisclosedEntity<E>>]>;
-type Evaluated<E> = (PageFrame<E>, Vec<DisclosedEntity<E>>);
+type Evaluated<E> = (PageFrame<E>, Vec<DisclosedEntity<E>>, LiveDelivery);
 
 impl<P: 'static> ImmediatePages<P> {
     pub fn delivery(&self) -> Result<LiveDelivery, Error> {
-        Ok(LiveDelivery(Arc::downgrade(&self.subscription)))
+        Ok(LiveDelivery(
+            Arc::downgrade(&self.subscription),
+            Weak::new(),
+        ))
     }
     pub fn next_posture_boundary(&self) -> Result<Option<worth_value::Timestamp>, Error> {
         let (branch, reader) = self.subscription.audience();
@@ -122,6 +126,7 @@ impl<P: 'static> ImmediatePages<P> {
     /// first use. A Reset or Delta supplies the replacement baseline from
     /// the same evaluation. Quiet and Pending leave it untouched. Prior rows
     /// are only compared, never used to admit or populate a result.
+    /// Use the returned delivery fence for authority and graph deadlines.
     pub fn page<Q: WorthQuery>(
         self: &Arc<Self>,
         query: Q,
@@ -135,7 +140,10 @@ impl<P: 'static> ImmediatePages<P> {
         let params = query.into_params()?.into_boxed_slice();
         let pages = self.clone();
         let mut seen = 0;
-        Ok(move |prior: Prior<'_, Q::From>| pages.evaluate::<Q>(&params, &mut seen, prior))
+        let mut active = None;
+        Ok(move |prior: Prior<'_, Q::From>| {
+            pages.evaluate::<Q>(&params, &mut seen, prior, &mut active)
+        })
     }
 
     fn evaluate<Q: WorthQuery>(
@@ -143,42 +151,49 @@ impl<P: 'static> ImmediatePages<P> {
         params: &[worth_query_decl::QueryParam],
         seen: &mut u64,
         prior: Prior<'_, Q::From>,
+        active: &mut Option<Arc<Demand>>,
     ) -> Result<Evaluated<Q::From>, Error> {
         let revision = self.revision.load(Ordering::Acquire);
-        if revision == *seen && prior.is_some() {
-            return Ok((Frame::Quiet, Vec::new()));
+        let changed = revision != *seen || (prior.is_none() && active.is_none());
+        let mut fence = self.delivery()?;
+        if !changed && active.is_none() {
+            return Ok((Frame::Quiet, Vec::new(), fence));
         }
-        let (branch, reader) = self.subscription.audience();
-        self.core.open_view(branch, reader, None)?;
-        let audience = (self.core.clone(), branch, reader);
-        self.subscription.poll()?;
-        let mut held = prior.map(|rows| Held::Page {
-            rows: rows
-                .iter()
-                .map(|row| (row.entity(), row.slots().clone()))
-                .collect(),
-            folded: None,
-        });
-        let mut retry = false;
-        let mut state = State {
-            params,
-            held: &mut held,
-            admitted: &mut Admitted::new(true, None),
-            retry: &mut retry,
-        };
-        let frame = evaluate_page::<P, Q>(&audience, &mut state, false)?;
-        if retry {
-            return Ok((
-                Frame::Pending {
-                    until: worth_relational::tick_of(audience.0.now()?),
-                },
-                Vec::new(),
-            ));
-        }
+        let demand = active.get_or_insert_with(|| Arc::new(Demand::new(Pace::immediate())));
+        let mut held = None;
+        let frame = demand.poll(
+            &self.core,
+            crate::kernel::PollPlan::Paced { changed },
+            || {
+                let (branch, reader) = self.subscription.audience();
+                self.core.open_view(branch, reader, None)?;
+                self.subscription.poll()?;
+                held = prior.map(|rows| Held::Page {
+                    rows: rows
+                        .iter()
+                        .map(|row| (row.entity(), row.slots().clone()))
+                        .collect(),
+                    folded: None,
+                });
+                let mut state = State {
+                    params,
+                    held: &mut held,
+                    admitted: &mut Admitted::new(true, None),
+                    seen: &mut None,
+                };
+                evaluate_page::<P, Q>(&(self.core.clone(), branch, reader), &mut state)
+            },
+        );
         *seen = revision;
-        let Some(frame) = frame else {
-            return Ok((Frame::Quiet, Vec::new()));
-        };
+        if demand.next_wake().is_some() {
+            fence.1 = Arc::downgrade(demand);
+        } else {
+            *active = None;
+        }
+        let frame = frame?;
+        if matches!(frame, Frame::Pending { .. } | Frame::Quiet) {
+            return Ok((frame, Vec::new(), fence));
+        }
         let Some(Held::Page { rows, .. }) = held else {
             return Err(Error::LiveClosed);
         };
@@ -187,6 +202,6 @@ impl<P: 'static> ImmediatePages<P> {
             .cloned()
             .map(|(id, slots)| DisclosedEntity::new(id, slots))
             .collect();
-        Ok((frame, rows))
+        Ok((frame, rows, fence))
     }
 }

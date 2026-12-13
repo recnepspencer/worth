@@ -75,7 +75,7 @@ fn a_second_installed_edge_cannot_withhold_the_first_writers_reply() {
     let executed = Arc::new(AtomicBool::new(false));
     let second_reply = executed.clone();
     let _listener = home
-        .on_due_work(move || {
+        .home_work(move || {
             if once.swap(false, Ordering::SeqCst) {
                 let writer = other.clone();
                 std::thread::spawn(move || {

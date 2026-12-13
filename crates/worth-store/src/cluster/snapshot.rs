@@ -1,5 +1,4 @@
 use super::{ClusterStore, Role};
-use crate::manifest::MANIFEST_NAME;
 use crate::{BlobId, Error, LogCoord, MemberKey};
 
 /// Descriptor of a complete, content-addressed checkpoint image. The
@@ -127,6 +126,7 @@ impl ClusterStore {
             self.wal.after_active()?
         };
         let next = super::VoterState {
+            last: if matches { d.last } else { p },
             snapshot_boundary: p,
             image: Some(snapshot.image),
             committed: p,
@@ -138,10 +138,8 @@ impl ClusterStore {
         m.voter = Some(Box::new(next));
         m.wal_first_segment = first;
         m.checkpoint_lsn = p.lsn;
-        if !matches {
-            m.durable_through = p.lsn;
-        }
-        self.checked(self.media.atomic_replace(MANIFEST_NAME, &m.encode()?))?;
+        m.durable_through = next.last.lsn;
+        self.publish_manifest(&m)?;
         self.reload(m)
     }
 }

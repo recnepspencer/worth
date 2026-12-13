@@ -29,24 +29,21 @@ crates/worth-net/src/client.rs client::WorthNetClient::report report
 crates/worth-net/src/client.rs client::WorthNetClient::take_report_status ReportStatus
 crates/worth-net/src/client.rs reference ReportStatus
 crates/worth-net/src/daemon.rs daemon::Deadlines Deadlines
-crates/worth-net/src/daemon.rs daemon::Deadlines::step next_wake retry retry tick_schedules
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon Deadlines DueWork Worker Worker WorthNetDaemon
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::drain Worker Worker
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::new Deadlines subscribe
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::serve Worker pump
+crates/worth-net/src/daemon.rs daemon::Deadlines::step next_wake tick_schedules
+crates/worth-net/src/daemon.rs daemon::WorthNetDaemon Deadlines Worker WorthNetDaemon
+crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::drain Worker
+crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::new Deadlines
+crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::serve pump
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::set_effect_driver set_effect_driver
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::work Worker drive_effects next_due pump pump retry
-crates/worth-net/src/daemon.rs daemon::retry report retry
-crates/worth-net/src/daemon.rs daemon::subscribe DueWork on_due_work
-crates/worth-net/src/daemon.rs reference Deadlines DueWork Worker WorthNetDaemon
+crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::work Worker drive_effects next_due
+crates/worth-net/src/daemon.rs reference Deadlines Worker WorthNetDaemon
 crates/worth-net/src/daemon/worker.rs daemon::worker::Worker Worker
 crates/worth-net/src/daemon/worker.rs reference Worker
 crates/worth-net/src/lib.rs reference ReportStatus WorthNetDaemon
 crates/worth-net/src/projection.rs projection::Open ImmediatePages
 crates/worth-net/src/projection.rs projection::Routes ImmediatePages
-crates/worth-net/src/projection.rs projection::Routes::join Slot Slot immediate_pages live_streams next_posture_boundary pending
-crates/worth-net/src/projection.rs projection::Slot Slot pending
-crates/worth-net/src/projection.rs projection::Slot::evaluate pending pending pending
+crates/worth-net/src/projection.rs projection::Routes::join Slot Slot immediate_pages live_streams next_posture_boundary
+crates/worth-net/src/projection.rs projection::Slot Slot
 crates/worth-net/src/projection.rs projection::Slot::withdrawn assignment_withdrawn
 crates/worth-net/src/projection.rs reference ImmediatePages Slot
 crates/worth-net/src/server.rs reference ReportConnection
@@ -104,15 +101,9 @@ crates/worth-query-host/src/home/backup.rs home::backup::Coverage::export_audit 
 crates/worth-query-host/src/home/backup.rs home::backup::audit_publications audit_publications audit_publications
 crates/worth-query-host/src/home/backup.rs home::backup::inspect_audit inspect_audit
 crates/worth-query-host/src/home/backup.rs reference RangeReceipt
-crates/worth-query-host/src/home/due.rs home::due::DueWork DueWork
-crates/worth-query-host/src/home/due.rs home::due::Home::on_due_work DueWork DueWork on_due_work
-crates/worth-query-host/src/home/due.rs home::due::Listeners Listeners
-crates/worth-query-host/src/home/due.rs reference Listeners
-crates/worth-query-host/src/home/governance.rs home::governance::Governance::watch_postures PostureWatch watch_posture watch_postures
-crates/worth-query-host/src/home/governance.rs reference PostureWatch
-crates/worth-query-host/src/home/mod.rs home::Core Listeners
+crates/worth-query-host/src/home/governance.rs home::governance::Governance::watch_postures watch_posture watch_postures
 crates/worth-query-host/src/home/mod.rs home::Core::require_live EffectPosture
-crates/worth-query-host/src/home/mod.rs reference DueWork ObservedValue ReplicaConnection ReportConnection ReportStatus audit_publications inspect_audit
+crates/worth-query-host/src/home/mod.rs reference ObservedValue ReplicaConnection ReportConnection ReportStatus audit_publications inspect_audit
 crates/worth-query-host/src/home/observed.rs home::observed::BranchSlots BranchSlots Entry
 crates/worth-query-host/src/home/observed.rs home::observed::BranchSlots::reserve Entry Entry
 crates/worth-query-host/src/home/observed.rs home::observed::Channel BranchSlots Channel
@@ -149,7 +140,7 @@ crates/worth-query-host/src/home/storage.rs home::storage::HomeStorage::retire_k
 crates/worth-query-host/src/home/storage.rs home::storage::HomeStorage::start_archive start_archive start_archive
 crates/worth-query-host/src/kernel/mod.rs reference plan_poll
 crates/worth-query-host/src/kernel/pacer_kernel.rs reference plan_poll
-crates/worth-query-host/src/lib.rs reference ArchiveState ArchiveStatus DueWork EffectPosture EffectRecord EffectRetry EffectState ImmediatePages LeaseState LiveStreamController ObservedValue PostureWatch RangeReceipt ReconciliationStatus ReconciliationWatch ReplicaConnection ReportConnection ReportStatus RunKey SchedulePosture audit_publications inspect_audit
+crates/worth-query-host/src/lib.rs reference ArchiveState ArchiveStatus EffectPosture EffectRecord EffectRetry EffectState ImmediatePages LeaseState LiveStreamController ObservedValue RangeReceipt ReconciliationStatus ReplicaConnection ReportConnection ReportStatus RunKey SchedulePosture audit_publications inspect_audit
 crates/worth-query-host/src/lifecycle/mod.rs lifecycle::ALL KeyedRun
 crates/worth-query-host/src/lifecycle/mod.rs lifecycle::FrontDoorOp KeyedRun
 crates/worth-query-host/src/lifecycle/mod.rs lifecycle::FrontDoorOp::spec KeyedRun
@@ -162,7 +153,6 @@ crates/worth-query-host/src/live/changes.rs live::changes::Changes::on_dirty on_
 crates/worth-query-host/src/live/changes.rs live::changes::Session::changes LiveCursor
 crates/worth-query-host/src/live/changes.rs reference LiveCursor
 crates/worth-query-host/src/live/controller.rs live::controller::ImmediatePages ImmediatePages Subscription
-crates/worth-query-host/src/live/controller.rs live::controller::ImmediatePages::evaluate retry retry retry retry
 crates/worth-query-host/src/live/controller.rs live::controller::ImmediatePages::next_posture_boundary next_posture_boundary next_posture_boundary
 crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController LiveStreamController Subscription Watches
 crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController::cursor LiveCursor LiveCursor subscribe
@@ -181,36 +171,21 @@ crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery::posture c
 crates/worth-query-host/src/live/cursor.rs live::cursor::arm Subscription on_dirty
 crates/worth-query-host/src/live/cursor.rs live::cursor::subscribe Subscription subscribe
 crates/worth-query-host/src/live/cursor.rs reference LiveCursor Subscription
-crates/worth-query-host/src/live/delta.rs live::delta::evaluate_page retry
-crates/worth-query-host/src/live/grouped.rs live::grouped::evaluate_groups retry
 crates/worth-query-host/src/live/mod.rs reference ImmediatePages LiveCursor LiveStreamController
-crates/worth-query-host/src/live/pacer.rs live::pacer::Pacer LiveCursor Pacer Schedule
-crates/worth-query-host/src/live/pacer.rs live::pacer::Pacer::cursor LiveCursor
-crates/worth-query-host/src/live/pacer.rs live::pacer::Pacer::cursor_mut LiveCursor
-crates/worth-query-host/src/live/pacer.rs live::pacer::Pacer::open LiveCursor Schedule
-crates/worth-query-host/src/live/pacer.rs live::pacer::Schedule Schedule
-crates/worth-query-host/src/live/pacer.rs live::pacer::Schedule::step LiveCursor
-crates/worth-query-host/src/live/pacer.rs reference LiveCursor Pacer Schedule
-crates/worth-query-host/src/live/page.rs live::page::Live Pacer retry
-crates/worth-query-host/src/live/page.rs live::page::Live::drive plan_poll retry retry retry retry
+crates/worth-query-host/src/live/page.rs live::page::Live::drive plan_poll
 crates/worth-query-host/src/live/page.rs live::page::Live::next_posture_boundary next_posture_boundary next_posture_boundary
 crates/worth-query-host/src/live/page.rs live::page::Live::on_dirty on_dirty on_dirty
-crates/worth-query-host/src/live/page.rs live::page::Live::open LiveCursor Pacer Watches retry shared_page
-crates/worth-query-host/src/live/page.rs live::page::Live::refold retry
-crates/worth-query-host/src/live/page.rs live::page::Live::split Pacer retry retry
+crates/worth-query-host/src/live/page.rs live::page::Live::open LiveCursor Watches shared_page
 crates/worth-query-host/src/live/page.rs live::page::Session::live LiveCursor
-crates/worth-query-host/src/live/page.rs live::page::State retry
-crates/worth-query-host/src/live/page.rs live::page::advance retry
-crates/worth-query-host/src/live/page.rs reference LiveCursor Pacer Watches plan_poll
+crates/worth-query-host/src/live/page.rs reference LiveCursor Watches plan_poll
 crates/worth-query-host/src/memo/mod.rs reference FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::Flight Flight FlightState
+crates/worth-query-host/src/memo/store.rs memo::store::Flight Flight
 crates/worth-query-host/src/memo/store.rs memo::store::FlightKey FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::FlightState FlightState
 crates/worth-query-host/src/memo/store.rs memo::store::Leader FlightKey Leader
-crates/worth-query-host/src/memo/store.rs memo::store::Leader::drop FlightKey FlightState FlightState
+crates/worth-query-host/src/memo/store.rs memo::store::Leader::drop FlightKey
 crates/worth-query-host/src/memo/store.rs memo::store::Lookup Leader
 crates/worth-query-host/src/memo/store.rs memo::store::MemoStore Flight FlightKey FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire Flight FlightKey FlightKey FlightKey FlightState FlightState FlightState FlightState Leader
+crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire Flight FlightKey FlightKey FlightKey Leader
 crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::before_wait FlightKey
 crates/worth-query-host/src/memo/store.rs reference Leader Leader
 crates/worth-query-host/src/read/access.rs read::access::PinnedSnapshot::lease LeaseState
@@ -220,8 +195,8 @@ crates/worth-query-host/src/read/memo/mod.rs reference FlightKey
 crates/worth-query-host/src/read/memo/persisted.rs read::memo::persisted::Slot::save FlightKey acquire
 crates/worth-query-host/src/read/memo/persisted.rs reference FlightKey
 crates/worth-query-host/src/reconcile.rs reconcile::Home::reconciliation_status ReconciliationStatus reconciliation_status reconciliation_status
-crates/worth-query-host/src/reconcile.rs reconcile::Home::watch_reconciliation ReconciliationWatch watch_reconciliation watch_reconciliation
-crates/worth-query-host/src/reconcile.rs reference ReconciliationStatus ReconciliationWatch
+crates/worth-query-host/src/reconcile.rs reconcile::Home::watch_reconciliation watch_reconciliation watch_reconciliation
+crates/worth-query-host/src/reconcile.rs reference ReconciliationStatus
 crates/worth-query-host/src/schedule.rs reference SchedulePosture
 crates/worth-query-host/src/schedule.rs schedule::Home::next_wake next_wake
 crates/worth-query-host/src/schedule.rs schedule::Home::schedule_posture SchedulePosture schedule_posture schedule_posture
@@ -433,7 +408,7 @@ crates/worth-relational/src/home/live/posture.rs reference Subscription Subscrip
 crates/worth-relational/src/home/live/registration.rs reference Subscription Subscription
 crates/worth-relational/src/home/mod.rs home::Home::expected_head expected_head
 crates/worth-relational/src/home/mod.rs home::Shared InFlight
-crates/worth-relational/src/home/mod.rs reference EntryWatch KeyedOutcome KeyedRun PostureWatch ReconciliationStatus ReconciliationWatch ReplicaGrant Subscription audit_publications
+crates/worth-relational/src/home/mod.rs reference EntryWatch KeyedOutcome KeyedRun ReconciliationStatus ReplicaGrant Subscription audit_publications
 crates/worth-relational/src/home/operation.rs home::operation::Owner::transfer EffectRecord
 crates/worth-relational/src/home/operation.rs home::operation::admit EffectRecord EffectState EffectState
 crates/worth-relational/src/home/operation.rs home::operation::can_handoff EffectRecord EffectState
@@ -443,29 +418,13 @@ crates/worth-relational/src/home/operation.rs home::operation::quarantine Effect
 crates/worth-relational/src/home/operation.rs home::operation::release EffectRecord wait_key wait_key
 crates/worth-relational/src/home/operation.rs reference EffectRecord EffectState wait_key
 crates/worth-relational/src/home/posture.rs home::posture::Home::next_posture_boundary next_posture_boundary
-crates/worth-relational/src/home/posture.rs home::posture::Home::watch_posture PostureWatch PostureWatch watch_posture
-crates/worth-relational/src/home/posture.rs home::posture::PostureWatch PostureWatch
-crates/worth-relational/src/home/posture.rs home::posture::PostureWatch::on_dirty on_dirty on_dirty
-crates/worth-relational/src/home/posture.rs home::posture::WatchState WatchState
-crates/worth-relational/src/home/posture.rs home::posture::Watchers WatchState Watchers
-crates/worth-relational/src/home/posture.rs home::posture::Watchers::default WatchState
-crates/worth-relational/src/home/posture.rs home::posture::Watchers::state WatchState
-crates/worth-relational/src/home/posture.rs reference PostureWatch PostureWatch Watchers Watchers
+crates/worth-relational/src/home/posture.rs home::posture::Home::watch_posture watch_posture
 crates/worth-relational/src/home/publish/cut.rs home::publish::cut::Home::publish_group publish_group
 crates/worth-relational/src/home/publish/cut.rs home::publish::cut::changes LeaseExpiries
-crates/worth-relational/src/home/reconcile.rs home::reconcile::Home::reconciliation_moved reconciliation_status
 crates/worth-relational/src/home/reconcile.rs home::reconcile::Home::reconciliation_status ReconciliationStatus reconciliation_status
-crates/worth-relational/src/home/reconcile.rs home::reconcile::Home::watch_reconciliation ReconciliationWatch ReconciliationWatch reconciliation_status watch_reconciliation
+crates/worth-relational/src/home/reconcile.rs home::reconcile::Home::watch_reconciliation watch_reconciliation
 crates/worth-relational/src/home/reconcile.rs home::reconcile::ReconciliationStatus ReconciliationStatus
-crates/worth-relational/src/home/reconcile.rs home::reconcile::ReconciliationWatch ReconciliationWatch
-crates/worth-relational/src/home/reconcile.rs home::reconcile::ReconciliationWatch::on_dirty on_dirty on_dirty
-crates/worth-relational/src/home/reconcile.rs home::reconcile::ReconciliationWatch::poll ReconciliationStatus
-crates/worth-relational/src/home/reconcile.rs home::reconcile::WatchState ReconciliationStatus WatchState
-crates/worth-relational/src/home/reconcile.rs home::reconcile::Watchers WatchState Watchers
-crates/worth-relational/src/home/reconcile.rs home::reconcile::Watchers::default WatchState
-crates/worth-relational/src/home/reconcile.rs home::reconcile::Watchers::state WatchState
 crates/worth-relational/src/home/reconcile.rs home::reconcile::status_of ReconciliationStatus ReconciliationStatus
-crates/worth-relational/src/home/reconcile.rs reference ReconciliationWatch ReconciliationWatch Watchers Watchers
 crates/worth-relational/src/home/replay.rs home::replay::custody_admits EffectRecord
 crates/worth-relational/src/home/replay.rs reference EffectRecord
 crates/worth-relational/src/home/replica.rs reference ReplicaGrant
@@ -477,7 +436,7 @@ crates/worth-relational/src/home/schedules.rs home::schedules::Home::fire_due Co
 crates/worth-relational/src/home/schedules.rs home::schedules::Home::next_wake frontier frontier frontier next_wake
 crates/worth-relational/src/home/schedules.rs home::schedules::frontier frontier frontier frontier frontier
 crates/worth-relational/src/home/schedules.rs reference SchedulePosture
-crates/worth-relational/src/lib.rs reference EffectPosture EffectRecord EffectRetry EffectState EntryWatch KeyedOutcome KeyedRun LeaseState LeaseState ObservationRevision PostureWatch ReconciliationStatus ReconciliationWatch ReplicaGrant SchedulePosture Subscription audit_publications
+crates/worth-relational/src/lib.rs reference EffectPosture EffectRecord EffectRetry EffectState EntryWatch KeyedOutcome KeyedRun LeaseState LeaseState ObservationRevision ReconciliationStatus ReplicaGrant SchedulePosture Subscription audit_publications
 crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::ALL KeyedRun
 crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::CommitLifecycle KeyedRun
 crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::CommitLifecycle::spec KeyedRun
@@ -517,13 +476,8 @@ crates/worth-relational/src/view/landing.rs view::landing::ReadView::landing_ont
 crates/worth-relational/src/view/reveal.rs view::reveal::ReadView::reveal_field EffectPosture
 crates/worth-signal/src/delivery/mod.rs reference DirtySignal
 crates/worth-signal/src/delivery/signal.rs delivery::signal::DirtySignal DirtySignal
-crates/worth-signal/src/delivery/signal.rs delivery::signal::Wakes DirtySignal
 crates/worth-signal/src/delivery/signal.rs reference DirtySignal
-crates/worth-signal/src/delivery/window.rs delivery::window::DeliveryWindow DirtySignal
-crates/worth-signal/src/delivery/window.rs delivery::window::DeliveryWindow::disarm DirtySignal
-crates/worth-signal/src/delivery/window.rs delivery::window::DeliveryWindow::on_dirty DirtySignal on_dirty
-crates/worth-signal/src/delivery/window.rs delivery::window::Subscriber DirtySignal
-crates/worth-signal/src/delivery/window.rs reference DirtySignal
+crates/worth-signal/src/delivery/window.rs delivery::window::DeliveryWindow::on_dirty on_dirty
 crates/worth-signal/src/lib.rs reference DirtySignal
 crates/worth-store/src/archive/anchor.rs archive::anchor::VerifiedChain::anchor_request anchor_request
 crates/worth-store/src/archive/anchor.rs archive::anchor::VerifiedChain::compare anchor_request

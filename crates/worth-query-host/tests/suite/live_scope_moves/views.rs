@@ -228,7 +228,7 @@ pub fn immediate(streams: &LiveStreamController<Moves>) -> Result<View, Error> {
     let mut rows: Option<Vec<_>> = None;
     let turn = move |woken, session: &Session<Moves>| {
         if woken {
-            let (frame, now) = next(rows.as_deref()).unwrap();
+            let (frame, now, _) = next(rows.as_deref()).unwrap();
             if let Frame::Reset(_) | Frame::Delta(_) = frame {
                 rows = Some(now.into_iter().map(Arc::new).collect());
             }

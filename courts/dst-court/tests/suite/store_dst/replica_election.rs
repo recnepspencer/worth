@@ -31,12 +31,24 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
         keys.rotate_left(rng.index(3));
         let [ka, kb, kc] = keys;
         let [ma, mb, mc] = keys.map(|key| ClusterConfig::new(genesis, key).expect("genesis"));
-        let [da, db, dc] = keys.map(|_| RamDisk::new());
-        let create = |disk: &RamDisk, member| {
-            ClusterStore::provision(RamMedia::new(disk), config.clone(), member).expect("provision")
+        let [da, db, dc] = keys.map(|_| (RamDisk::new(), RamDisk::new()));
+        let create = |disk: &(RamDisk, RamDisk), member| {
+            ClusterStore::provision(
+                RamMedia::new(&disk.0),
+                RamMedia::new(&disk.1),
+                config.clone(),
+                member,
+            )
+            .expect("provision")
         };
-        let open = |disk: &RamDisk, member| {
-            ClusterStore::open(RamMedia::new(disk), config.clone(), member).expect("recover")
+        let open = |disk: &(RamDisk, RamDisk), member| {
+            ClusterStore::open(
+                RamMedia::new(&disk.0),
+                RamMedia::new(&disk.1),
+                config.clone(),
+                member,
+            )
+            .expect("recover")
         };
         let (mut a, mut b, mut c) = (create(&da, ma), create(&db, mb), create(&dc, mc));
         let reached = rng.chance(1, 2);
@@ -49,7 +61,9 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
                 ka[0]
             ),
         );
-        let req = a.campaign().expect("campaign");
+        let probe = a.begin_pre_vote().expect("probe");
+        let support = b.pre_vote(ka, probe).expect("pre-vote");
+        let req = a.campaign(kb, support).expect("campaign");
         let v = b.vote(ka, req).expect("vote");
         let old = a.win(kb, v).expect("leader");
         a.barrier(&old, 1, b"old", &[]).expect("local");
@@ -60,7 +74,8 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
                 let _proof = a.commit(&old, kb, reply).expect("receipt");
             }
         }
-        db.crash();
+        db.0.crash();
+        db.1.crash();
         drop(b);
         let mut b = open(&db, mb);
         assert_eq!(b.status().expect("status").committed.lsn, 0);
@@ -68,10 +83,16 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
             b.status().expect("status").last_durable.lsn,
             u64::from(reached)
         );
-        let req = b.campaign().expect("successor");
+        let probe = b.begin_pre_vote().expect("probe");
+        let support = c.pre_vote(kb, probe).expect("pre-vote");
+        let req = b.campaign(kc, support).expect("successor");
         let vote = c.vote(kb, req).expect("vote");
         let new = b.win(kc, vote).expect("win");
-        assert!(c.append(ka, &delayed).is_err());
+        let refusal = c.append(ka, &delayed).expect("stale append reply");
+        assert_eq!(refusal.point(), None);
+        assert_eq!(refusal.term(), new.term());
+        a.observe_append(kc, refusal).expect("observe higher term");
+        assert!(a.heartbeat(&old, 0).is_err());
         b.barrier(&new, 2, b"new", &[]).expect("barrier");
         let end = 1 + u64::from(reached);
         for i in 0..end {
@@ -84,7 +105,8 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
                 assert!(b.commit(&new, kc, reply).is_err());
             }
         }
-        da.crash();
+        da.0.crash();
+        da.1.crash();
         drop(a);
         let plan = if torn {
             FaultPlan::crash_at(
@@ -97,8 +119,13 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
         } else {
             FaultPlan::crash_at(MediaOp::AtomicReplace, 2, FaultEffect::CrashAfter)
         };
-        let mut a = ClusterStore::open(RamMedia::with_faults(&da, plan), config.clone(), ma)
-            .expect("return");
+        let mut a = ClusterStore::open(
+            RamMedia::with_faults(&da.0, plan),
+            RamMedia::new(&da.1),
+            config.clone(),
+            ma,
+        )
+        .expect("return");
         assert_eq!(
             a.status().expect("status").committed.lsn,
             u64::from(receipt)

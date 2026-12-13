@@ -165,6 +165,19 @@ impl Home {
     pub(super) fn effect_time(&self) -> Result<u64, Error> {
         Ok(u64::try_from(self.now()?.unix_micros()).unwrap_or(0))
     }
+    /// Observe the installation of a new durable work basis. Reading the
+    /// cursor before the indexes ensures a concurrent publication wakes us.
+    pub fn work_revisions(&self) -> worth_signal::DeliveryCursor<()> {
+        self.shared.revisions.cursor()
+    }
+
+    /// An expired grant is no longer a dispatch authority. At this
+    /// boundary the driver must read the successor from the live root.
+    pub fn work_clock(&self) -> Result<(Timestamp, Option<Timestamp>), Error> {
+        let now = self.now()?;
+        Ok((now, self.root()?.home_rows.lease_expiry(now)?))
+    }
+
     pub fn next_due(&self) -> Result<Option<Timestamp>, Error> {
         let root = self.root()?;
         let mut earliest = None;

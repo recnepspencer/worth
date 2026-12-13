@@ -3,8 +3,6 @@
 //! subsystem reaches the spine through.
 
 pub(crate) mod backup;
-mod due;
-pub use due::DueWork;
 mod fenced;
 mod governance;
 mod isolated;
@@ -15,6 +13,7 @@ mod replica;
 pub use replica::{ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource};
 mod standing;
 mod storage;
+mod work;
 
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
@@ -41,6 +40,7 @@ pub use observed::{ObservedValue, ReportConnection, ReportStatus};
 pub(crate) use records::{corrupt, program_space};
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
+pub use work::{HomeTask, HomeWork, InspectionRevision, IssuedWork};
 
 use crate::config::HomeConfig;
 use crate::diagnostics::{Diagnostics, TransactionLog};
@@ -68,7 +68,6 @@ pub(crate) struct Core {
     pub(crate) memo: Mutex<MemoStore>,
     /// The footprint versions tier-two memo keys are built from.
     pub(crate) footprints: Mutex<FootprintClock>,
-    pub(crate) due: due::Listeners,
     /// Serializes schedule ticks, so `fault` belongs to the tick running.
     pub(crate) ticking: Mutex<()>,
     /// The front-door refusal a schedule handler raised in this tick.
@@ -309,7 +308,6 @@ impl Core {
             memo: Mutex::new(MemoStore::new(config.memo_budget)),
             footprints: Mutex::new(FootprintClock::default()),
             ticking: Mutex::new(()),
-            due: Default::default(),
             fault: Mutex::new(None),
             rel,
             program,

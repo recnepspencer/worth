@@ -1,5 +1,14 @@
 /- Assumptions & Code-Path Map
-Fixed, authenticated non-cloned voters and non-rollback durable storage.
+Fixed authenticated identities. cluster/witness.rs bind/verify/publish
+require independent exclusive non-rollback custody for a live voter.
+The verified inputs represent those checks. election.rs begin_pre_vote,
+pre_vote and campaign require an inactive window, distinct fresh support
+and both witnesses (campaign_requires_support, decisions_conform).
+Pre-votes leave no grant. Reachable overapproximates real grants by
+admitting any verified ballot, even without a prior probe. Its term is
+the last winning term. Individual terms and expiry are inputs to pre-vote.
+peer adopts the durable reply term on pre-vote and append refusals.
+Quint and Rust cover transport and crash cuts outside this abstraction.
 cluster/election.rs campaign/vote/win: preserve the grant history across
 crashes. Failed campaigns may leave grants in skipped terms. Recheck
 eligibility at the election cut. A win includes the local barrier write.
@@ -62,9 +71,31 @@ def State.head (s : State) := s.atV s.leader
 def Eligible (s : State) (p c : V) :=
   ∀ v, v ≠ p → Fresh (s.atV c) (s.atV v)
 
-def voteDecision (s : State) (v : V) (t : Nat) (c : V) :=
-  decide (s.term < t) && decide (Fresh (s.atV c) (s.atV v)) &&
+def preVoteDecision (s : State) (v : V) (here next : Nat) (c : V) (verified active : Bool) :=
+  verified && !active && decide (here < next) && decide (Fresh (s.atV c) (s.atV v))
+
+def observeTerm (localTerm durable : Nat) := max localTerm durable
+
+theorem retry_after_refusal (localTerm durable : Nat) (higher : localTerm < durable) :
+    observeTerm localTerm durable + 1 = durable + 1 := by
+  simp [observeTerm, Nat.max_eq_right (Nat.le_of_lt higher)]
+
+def campaignDecision (s : State) (c v : V) (localTerm here : Nat)
+    (own peer active : Bool) :=
+  own && decide (v ≠ c) && preVoteDecision s v here (localTerm + 1) c peer active
+
+theorem campaign_requires_support (s : State) (c v : V) (t u : Nat) (a b active : Bool)
+    (ok : campaignDecision s c v t u a b active = true) :
+    a = true ∧ b = true ∧ active = false ∧ v ≠ c ∧ u < t + 1 ∧ Fresh (s.atV c) (s.atV v) := by
+  simp [campaignDecision, preVoteDecision] at ok
+  exact ⟨ok.1.1, ok.2.1.1.1, ok.2.1.1.2, ok.1.2, ok.2.1.2, ok.2.2⟩
+
+def voteDecision (s : State) (v : V) (t : Nat) (c : V) (verified : Bool) :=
+  verified && decide (s.term < t) && decide (Fresh (s.atV c) (s.atV v)) &&
   s.grants.all fun g => decide (g.1 ≠ v ∨ g.2.1 < t ∨ (g.2.1 = t ∧ g.2.2 = c))
+
+theorem unverified_cannot_vote (s : State) (v : V) (t : Nat) (c : V) :
+    voteDecision s v t c false = false := by simp [voteDecision]
 
 def appendDecision (prev localLog incoming : History) (commits : List History) :=
   decide (prev <+: localLog) && decide (prev <+: incoming) &&
@@ -91,7 +122,7 @@ def commit (s : State) : State := {s with commits := s.head :: s.commits}
 
 inductive Reachable : State → Prop
   | genesis : Reachable init
-  | vote {s v t c} (r : Reachable s) (ok : voteDecision s v t c = true) :
+  | vote {s v t c} (r : Reachable s) (ok : voteDecision s v t c true = true) :
       Reachable (grant s v t c)
   | win {s p c t} (r : Reachable s) (fresh : s.term < t) (self : c ≠ p)
       (votes : ∀ v, v ≠ p → (v,t,c) ∈ s.grants) (ok : Eligible s p c) :
@@ -309,7 +340,7 @@ theorem publication_reachable : Reachable published := by
 theorem shorter_same_term_loses : published.head ∈ published.commits ∧
     (tip published.head).1 = (tip (published.atV .third)).1 ∧
     ¬ (published.head <+: published.atV .third) ∧
-    voteDecision published .b 2 .third = false := by decide
+    voteDecision published .b 2 .third true = false := by decide
 
 -- Missing-premise counterexample. A and C have an inherited term-1
 -- entry. Term-2 B can still win a vote from C without that prefix.
@@ -326,17 +357,25 @@ theorem older_quorum_is_insufficient :
 -- history substitutes a different digest at an identical coordinate.
 def forged : History := [((1,1),1)]
 def decisions := [
-  voteDecision (grant init .a 1 .a) .b 1 .a,
-  voteDecision voted .b 1 .a,
-  voteDecision voted .b 1 .third,
+  voteDecision (grant init .a 1 .a) .b 1 .a true,
+  voteDecision voted .b 1 .a true,
+  voteDecision voted .b 1 .third true,
   appendDecision forged (landed.atV .b) forged landed.commits,
   appendDecision [] (landed.atV .b) landed.head landed.commits,
   appendDecision [] (landed.atV .b) forged landed.commits,
   snapshotDecision (landed.atV .b) landed.commits 0,
   snapshotDecision (landed.atV .b) landed.commits 1,
-  voteDecision (compact landed .b) .b 2 .third,
-  voteDecision published .b 2 .third]
-def decisionVector : List Nat := [1, 1, 0, 0, 1, 0, 0, 1, 0, 0]
+  voteDecision (compact landed .b) .b 2 .third true,
+  voteDecision published .b 2 .third true,
+  campaignDecision init .a .b 0 0 true true false,
+  preVoteDecision voted .b 1 2 .third true true,
+  preVoteDecision voted .b 1 1 .third true false,
+  preVoteDecision published .b 1 2 .third true false,
+  preVoteDecision init .b 0 1 .a false false,
+  voteDecision init .b 1 .a false,
+  campaignDecision init .a .b 0 0 false true false,
+  preVoteDecision voted .b 1 (observeTerm 0 1 + 1) .third true false]
+def decisionVector : List Nat := [1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1]
 theorem decisions_conform : decisions.map Bool.toNat = decisionVector := by decide
 #print axioms leader_completeness
 #print axioms vote_uniqueness
