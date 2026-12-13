@@ -37,13 +37,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         };
         let value = slot.value.as_ref();
         let view = if let Some(obligation) = self.branch.obligations.get(node) {
-            // A commit may already have installed the next result. Until
-            // settlement, the displayed value retains its own expiry.
-            if matches!(obligation.view, View::Stale(until) if self.branch.clock >= until) {
-                View::Loading
-            } else {
-                obligation.view
-            }
+            obligation.view.effective(self.branch.clock)
         } else if slot.withheld() {
             View::Loading
         } else {
@@ -227,9 +221,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             View::Ready | View::Stale(_) => obligation.result.clone(),
             View::Loading | View::Failed => None,
         };
-        // A new stale expiry changes the wake without changing what readers see.
-        let availability_changed =
-            std::mem::discriminant(&obligation.view) != std::mem::discriminant(&view);
+        // Extending a live window is silent. Renewing an expired one ends Loading.
+        let availability_changed = std::mem::discriminant(&obligation.view.effective(now))
+            != std::mem::discriminant(&view.effective(now));
         if obligation.view != view {
             obligations.update(node, |obligation| obligation.view = view);
         }

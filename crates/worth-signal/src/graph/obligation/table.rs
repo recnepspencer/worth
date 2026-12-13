@@ -26,6 +26,17 @@ pub(crate) enum View {
     Failed,
 }
 
+impl View {
+    /// The displayed result keeps its own expiry until settlement replaces it.
+    pub(in crate::graph) fn effective(self, now: Tick) -> Self {
+        if matches!(self, Self::Stale(until) if now >= until) {
+            Self::Loading
+        } else {
+            self
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Obligation<V> {
     pub(crate) id: NodeId,
@@ -222,7 +233,16 @@ impl<V: Clone> ObligationTable<V> {
         self.install(node, record, effects);
     }
 
-    pub(in crate::graph) fn queued_starts(&self) -> impl Iterator<Item = usize> + '_ {
+    /// Starts already queued or owed if a reader joins at settlement.
+    pub(in crate::graph) fn pending_starts(&self) -> impl Iterator<Item = usize> + '_ {
+        self.queued_starts()
+            .chain(self.unconfirmed.iter().copied().filter(|&node| {
+                self.get(node)
+                    .is_some_and(|o| o.request.is_some() && o.record.needs_start())
+            }))
+    }
+
+    fn queued_starts(&self) -> impl Iterator<Item = usize> + '_ {
         self.outbox.iter().filter_map(|command| match command {
             Command::Start { node, .. } => Some(node.index()),
             Command::Cancel { .. } => None,

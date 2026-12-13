@@ -192,10 +192,27 @@ fn a_returning_reader_does_not_see_an_expired_stale_value() {
     f.set(f.flags[0], 0);
     assert_eq!(f.graph.next_wake(), None);
     f.at(10);
-    f.set(f.flags[0], 1);
+    let returning = f.set(f.flags[0], 1);
     assert_eq!(f.shown(0), -1);
     assert_eq!(f.graph.serving(f.fetch), Ok(Serving::Loading));
     assert_eq!(f.graph.peek(f.fetch), Ok(None));
+
+    let mut edit = Batch::new();
+    edit.complete(
+        f.fetch,
+        issued(&returning, f.fetch, 2),
+        Completion::Succeeded(42),
+    )
+    .set(f.query, 3);
+    f.graph.commit(stamp(6), edit).unwrap();
+    let report = f.graph.settle_eager(&serial()).unwrap();
+    assert!(report.changed().contains(&f.fetch));
+    assert_eq!(
+        f.graph.serving(f.fetch),
+        Ok(Serving::StaleWhileRevalidating(&42))
+    );
+    assert_eq!(f.shown(0), 1042);
+    assert_eq!(f.graph.next_wake(), Some(Tick::new(13)));
 }
 
 #[test]

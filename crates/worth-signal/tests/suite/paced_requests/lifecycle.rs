@@ -2,6 +2,7 @@
 
 use super::{paced, settle, span, tick};
 use crate::{issued, serial, stamp, Cell, CellGraph, Fetch, Table};
+use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
 use worth_signal::{
     AsyncPolicy, Batch, Command, Completion, Graph, Phase, Serving, Signal, Supersede, Temporal,
     Tick,
@@ -171,6 +172,52 @@ fn removing_a_producer_relinks_to_the_snapshot_without_cancelling_serial_work() 
     ));
     assert_eq!(g.serving(n), Ok(Serving::StaleWhileRevalidating(&42)));
     assert_eq!(g.next_wake(), Some(Tick::new(10)));
+}
+
+#[test]
+fn a_lazy_request_with_unconfirmed_demand_starts_with_the_latest_input() {
+    let mut g = super::TestGraph::new();
+    let q = g.add_input(1).unwrap();
+    let eager = g.add(Signal::derive(move |r| Ok(*r.get(q)?))).unwrap();
+    let request = g
+        .add(Signal::request(AsyncPolicy::once(), move |r| Ok(*r.get(q)?)).lazy())
+        .unwrap();
+    let reader = g
+        .add(Signal::derive(move |r| Ok(*r.get(request)?)).lazy())
+        .unwrap();
+
+    let unread = g
+        .add(Signal::request(AsyncPolicy::once(), move |r| Ok(*r.get(q)?)).lazy())
+        .unwrap();
+    assert_eq!(g.get(unread, &serial()), Ok(None));
+    assert_eq!(g.get(reader, &serial()), Ok(None));
+    assert_eq!(g.is_current(eager), Ok(false));
+    let mut edit = Batch::new();
+    edit.set(q, 2);
+    g.commit(stamp(1), edit).unwrap();
+
+    // Stop before the lazy pull, before handoff, or run straight through.
+    for units in [1, 2, 3] {
+        let mut branch = g.clone();
+        let work = Work::new(
+            ExecutionRequestPolicy::Serial,
+            ExecutionBudget::new(Some(units), None),
+            CancellationSource::new().token(),
+        );
+        let result = branch.settle_eager(&work);
+        let report = if units < 3 {
+            assert!(matches!(result, Err(worth_signal::Error::Work(_))));
+            branch.settle_eager(&serial()).unwrap()
+        } else {
+            result.unwrap()
+        };
+        assert!(matches!(
+            report.commands(),
+            [Command::Start { node, request: 2, attempt, .. }] if *node == request && attempt.get() == 0
+        ));
+        assert_eq!(branch.is_current(reader), Ok(false));
+        assert_eq!(branch.is_current(unread), Ok(false));
+    }
 }
 
 #[test]

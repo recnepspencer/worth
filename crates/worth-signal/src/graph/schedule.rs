@@ -34,17 +34,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         buffers: &mut Buffers,
     ) -> Result<(), Error<N::Error>> {
         work.checkpoint()?;
-        // A completion can queue a rerun before this batch's edits settle.
-        // Handoff demands the request itself, even if its readers are lazy.
-        buffers.ready.extend(
-            self.branch
-                .obligations
-                .queued_starts()
-                .filter(|&node| self.branch.marks[node] && !self.schema.is_eager(node)),
-        );
-        for &node in &buffers.ready {
-            self.pull(node, work, report, &mut buffers.stack)?;
-        }
         let mut fed = 0;
         let result = self
             .drain_frontier(work, report, buffers, &mut fed)
@@ -84,7 +73,20 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             self.feed(levels, fed);
             ready.clear();
             if !levels.pop(ready) {
-                return Ok(());
+                // Both queued reruns and newly confirmed readers can start work.
+                // Pull just the demanded requests before reconciling waiters.
+                ready.extend(self.branch.obligations.pending_starts().filter(|&node| {
+                    self.branch.marks[node]
+                        && !self.schema.is_eager(node)
+                        && self.branch.dependents.of(node).next().is_some()
+                }));
+                if ready.is_empty() {
+                    return Ok(());
+                }
+                for &node in ready.iter() {
+                    self.pull(node, work, report, stack)?;
+                }
+                continue;
             }
             ready.retain(|node| self.visit(*node));
             // A failed evaluation fails the level before anything of it
