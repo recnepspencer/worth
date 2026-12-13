@@ -46,15 +46,21 @@ fn inspection_requires_tagged_content_but_not_collected_history() {
     let inspect =
         |base| inspect_checkpoint(base, receipt.cut.home, [2; 32], [3; 32], &schema(), limits);
     assert_eq!(inspect(&base).unwrap().blobs, 1);
-    let (scratch, _) = Store::open(
-        RamMedia::new(&RamDisk::new()),
+    let (scratch, _) = Store::open_above(
+        worth_store::StoreSource::Shared(Arc::new(RamMedia::new(&RamDisk::new()))),
         StoreConfig::new(receipt.cut.home),
+        worth_id::Stamp::new(
+            worth_id::RecoveryEpoch::new(receipt.cut.epoch - 1),
+            worth_id::CommitSeq::new(receipt.cut.through),
+        ),
     )
     .unwrap();
     let page = base.rehydrate(scratch.pages(), limits).unwrap();
     let mut parts = archive.begin(request(2)).unwrap();
     let top = copy(scratch.pages(), page, &mut parts);
-    let incomplete = parts.finish(receipt.cut, top).unwrap();
+    let incomplete = parts
+        .finish(&scratch.covered_range(u64::MAX).unwrap(), receipt.cut, top)
+        .unwrap();
     let missing = archive.verify(incomplete.id, limits).unwrap();
     assert!(matches!(
         inspect(&missing),

@@ -1,4 +1,5 @@
 mod integrity;
+mod maintenance;
 mod replica;
 use super::*;
 use worth_store::{ArchiveEnd, ArchivePlan, ArchiveState, ArchiveStatus, Durability, Store};
@@ -22,6 +23,7 @@ fn start(store: &Store, dst: &mut BackupArchive, cap: u64) -> BackupReceipt {
     let page = parts.page(b"root", &[]).unwrap();
     parts
         .finish(
+            &store.covered_range(u64::MAX).unwrap(),
             BackupCut {
                 through: published.lsn.get(),
                 epoch: store.epoch().get(),
@@ -34,7 +36,9 @@ fn start(store: &Store, dst: &mut BackupArchive, cap: u64) -> BackupReceipt {
 }
 
 fn step(dst: &mut BackupArchive, store: &Store, limit: u64) -> Result<ArchiveStatus, Error> {
-    dst.archive_step(store, limit, |_| Ok(Default::default()))
+    dst.archive_step(&store.covered_range(u64::MAX)?, limit, |_| {
+        Ok(Default::default())
+    })
 }
 
 fn archive(disk: &RamDisk) -> BackupArchive {
@@ -81,7 +85,9 @@ fn visible_successor_requires_its_original_span_after_two_uncertain_flushes() {
             ));
             assert_eq!(
                 store
-                    .read_durable_range(0, 7)
+                    .covered_range(u64::MAX)
+                    .unwrap()
+                    .read(0, 7)
                     .unwrap()
                     .records()
                     .unwrap()
@@ -164,7 +170,7 @@ fn physical_cap_includes_roll_header_and_reserves_turnover() {
         store.end_archive([8; 32], ArchiveEnd::Drain),
         Err(Error::ArchiveBehind)
     );
-    let cursor = store.read_durable_range(1, 4).unwrap();
+    let cursor = store.covered_range(u64::MAX).unwrap().read(1, 4).unwrap();
     step(&mut dst, &store, 4).unwrap();
     assert_eq!(
         store
@@ -217,11 +223,15 @@ fn conflicting_descriptor_is_never_repaired_by_overwrite() {
         .unwrap();
     let mut bytes = sink.contents(&name).unwrap();
     assert_eq!(&bytes[..8], b"WRTRNGE1");
-    *bytes.last_mut().unwrap() ^= 1;
-    assert!(sink.corrupt(&name, 0, &bytes));
-    let mut dst = reopen(&sink);
-    assert_eq!(step(&mut dst, &store, 2), Err(Error::ArchiveDiverged));
-    assert_eq!(sink.contents(&name).unwrap(), bytes);
+    // Damage the interval digest and the local predecessor trailer independently.
+    for at in [331, bytes.len() - 1] {
+        bytes[at] ^= 1;
+        assert!(sink.corrupt(&name, 0, &bytes));
+        let mut dst = reopen(&sink);
+        assert_eq!(step(&mut dst, &store, 2), Err(Error::ArchiveDiverged));
+        assert_eq!(sink.contents(&name).unwrap(), bytes);
+        bytes[at] ^= 1;
+    }
     assert_eq!(
         store
             .end_archive([8; 32], ArchiveEnd::BreakCoverage)

@@ -78,7 +78,9 @@ pub(crate) enum Gated {
     ArchiveSync,
     /// A sync of the write-ahead log.
     WalSync,
+    WalRead,
     Manifest,
+    PublishedManifest,
     /// A spill of the in-memory WAL tail.
     WalAppend,
     /// A write to the page file: what a checkpoint's flush does first.
@@ -94,6 +96,7 @@ pub(crate) struct GatedMedia {
     gated: Gated,
     gate: Arc<Gate>,
     pub(crate) pages: Gate,
+    pub(crate) retirement: Gate,
     panic_at: AtomicUsize,
     pub(crate) before_panic: Gate,
     dead: AtomicBool,
@@ -109,6 +112,7 @@ impl GatedMedia {
             gated,
             gate: Arc::clone(gate),
             pages: Gate::default(),
+            retirement: Gate::default(),
             panic_at: AtomicUsize::new(0),
             before_panic: Gate::default(),
             dead: AtomicBool::new(false),
@@ -165,6 +169,9 @@ impl Media for GatedMedia {
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
+        if matches!(self.gated, Gated::WalRead) && name.starts_with("wal/") {
+            self.gate.pass();
+        }
         let bytes = self.inner.read_range(name, offset, len)?;
         if matches!(self.gated, Gated::RecoveryReads) {
             *self
@@ -229,7 +236,11 @@ impl Media for GatedMedia {
                 self.gate.pass();
             }
         }
-        self.inner.atomic_replace(name, bytes)
+        self.inner.atomic_replace(name, bytes)?;
+        if name == "manifest" && matches!(self.gated, Gated::PublishedManifest) {
+            self.gate.pass();
+        }
+        Ok(())
     }
 
     fn truncate(&self, name: &str, len: u64) -> Result<(), Error> {
@@ -239,6 +250,7 @@ impl Media for GatedMedia {
 
     fn remove(&self, name: &str) -> Result<(), Error> {
         self.alive()?;
+        self.retirement.pass();
         self.inner.remove(name)
     }
 
@@ -288,6 +300,15 @@ impl<T> Running<T> {
         };
         self.thread.join().unwrap();
         result
+    }
+
+    /// Give a worker released from a known barrier time to expose a premature return.
+    pub(crate) fn assert_pending(&self) {
+        assert!(self.result.is_none());
+        assert!(matches!(
+            self.done.recv_timeout(Duration::from_millis(100)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ));
     }
 
     /// Whether the work finished already, without waiting.

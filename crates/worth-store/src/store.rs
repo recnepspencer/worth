@@ -1,7 +1,7 @@
 //! The open store: one home's WAL, pages and blobs on one media.
 
 mod cursor;
-pub use cursor::DurableRange;
+pub use cursor::{CoveredRange, DurableRange};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -339,12 +339,15 @@ impl Store {
         self.receipt(pending).map(Commit::Durable)
     }
 
-    // Enter publication without WAL leadership or the WAL state lock.
     fn receipt<T>(&self, pending: PendingCommit<T>) -> Result<DurablyCommitted<T>, Error> {
-        let coverage = self
-            .manifest
-            .cover(self.media.as_ref(), &self.wal, pending.lsn().get())?;
+        let coverage = self.sync_through(pending.lsn().get())?;
         pending.settle(coverage)
+    }
+
+    // Enter publication without WAL leadership or the WAL state lock.
+    fn sync_through(&self, lsn: u64) -> Result<crate::manifest::Coverage, Error> {
+        self.wal.drive(lsn, Need::Durable)?;
+        self.manifest.cover(self.media.as_ref(), &self.wal, lsn)
     }
 
     /// Waits for a full sync covering `pending` and returns the proof.
@@ -354,12 +357,18 @@ impl Store {
         if !pending.issued_by(self.manifest.issuer()) {
             return Err(Error::ForeignCommit);
         }
-        self.wal.drive(pending.lsn().get(), Need::Durable)?;
         self.receipt(pending)
     }
 
-    pub fn archive_control(&self) -> ArchiveControl<'_> {
-        ArchiveControl { store: self }
+    /// Explicit maintenance promotes a shown memory tail without advancing custody.
+    pub fn cover_archive_tail(&self, shown: u64) -> Result<(), Error> {
+        {
+            let manifest = self.manifest.lock()?;
+            if shown <= manifest.durable_through || !manifest.archive.is_some_and(|a| a.live()) {
+                return Ok(());
+            }
+        }
+        self.sync_through(shown).map(drop)
     }
 
     /// The LSN of the last record committed.
@@ -374,15 +383,6 @@ impl Store {
     /// The recovery epoch this open reserved.
     pub fn epoch(&self) -> RecoveryEpoch {
         self.epoch
-    }
-
-    /// Read a newly seeded checkpoint without releasing the writer lock.
-    pub fn checkpoint_reader(&self) -> Result<RecoveryReader, Error> {
-        Ok(RecoveryReader::new(
-            &*self.manifest.lock()?,
-            &self.pages,
-            &self.blobs,
-        ))
     }
 
     pub fn pages(&self) -> &PagedNodeStore {

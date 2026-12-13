@@ -56,6 +56,7 @@ pub struct BackupCut {
 pub struct BackupReceipt {
     // A copied receipt can expose its report without allowing edited
     // public fields to authorize a different enrollment.
+    pub(super) source: Option<u64>,
     pub(super) issued: Option<(BackupId, BackupCut)>,
     pub id: BackupId,
     pub cut: BackupCut,
@@ -124,6 +125,7 @@ impl Header {
 
     pub fn receipt(&self, id: BackupId) -> BackupReceipt {
         BackupReceipt {
+            source: None,
             issued: None,
             id,
             cut: self.cut,

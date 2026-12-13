@@ -2,10 +2,9 @@
 //! Transport fragmentation never enters WAL admission.
 use crate::little_endian::{LeReader, LeWriter};
 use crate::{
-    BackupArchive, BackupId, BlobCharges, BlobId, DirectoryMode, Error, Media, RamDisk, RamMedia,
-    RecoveredRecord, RecoveryLimits, ReplicaBinding, ReplicaPoint, Store, VerifiedChain,
+    BackupArchive, BlobCharges, CoveredRange, Error, RamDisk, RamMedia, RecoveredRecord,
+    RecoveryLimits, ReplicaBinding, ReplicaPoint, Store, StoreConfig,
 };
-use std::sync::Arc;
 use worth_id::{usize_to_u64, AuditStream};
 
 const MAX_PARTS: u64 = 32768;
@@ -34,34 +33,79 @@ impl ReplicaTransfer {
         bound(bytes.len())?;
         Ok(Self { point, bytes })
     }
-    /// Export a single-use scratch archive. No local path crosses the wire.
+}
+
+/// Source evidence is scoped to the issuing open, independent of the peer's token.
+/// An offer never pins a segment between requests.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct ExportCursor {
+    binding: ReplicaBinding,
+    open: u64,
+    acknowledged: Option<ReplicaPoint>,
+    offered: Option<ReplicaPoint>,
+}
+impl ExportCursor {
     pub fn base<E: From<Error>>(
+        binding: ReplicaBinding,
         request: crate::BackupRequest,
         export: impl FnOnce(&mut BackupArchive, crate::BackupRequest) -> Result<crate::BackupReceipt, E>,
-    ) -> Result<Self, E> {
-        let media = Arc::new(RamMedia::new(&RamDisk::new()));
-        let mut archive = BackupArchive::on_media(media.clone(), DirectoryMode::CreateOnly)?;
+    ) -> Result<(Self, ReplicaTransfer), E> {
+        let mut archive = BackupArchive::scratch()?;
         let receipt = export(&mut archive, request)?;
-        let mut out = LeWriter::default();
-        out.u8(1).bytes(&receipt.id.to_bytes());
-        let names = media.list("")?;
-        out.count(names.len())?;
-        for name in names {
-            let data = crate::media::read_all(media.as_ref(), &name)?;
-            out.count(name.len())?
-                .bytes(name.as_bytes())
-                .count(data.len())?
-                .bytes(&data);
+        if receipt.cut.lineage != binding.lineage
+            || receipt.cut.release != binding.release
+            || receipt.id.attempt != binding.channel
+        {
+            return Err(Error::ReplicaRole.into());
         }
-        let cut = receipt.cut;
-        let point = ReplicaPoint {
-            lsn: cut.through,
-            epoch: cut.epoch,
-            digest: receipt.base_prefix(),
-        };
-        Ok(Self::finish(point, out)?)
+        let mut out = LeWriter::default();
+        out.u8(1);
+        let open = archive.pack_base(receipt, &mut out, ReplicaTransfer::limits())?;
+        let point = receipt.replica_point();
+        let transfer = ReplicaTransfer::finish(point, out)?;
+        Ok((
+            Self {
+                binding,
+                open,
+                acknowledged: None,
+                offered: Some(point),
+            },
+            transfer,
+        ))
+    }
+
+    pub fn binding(&self) -> ReplicaBinding {
+        self.binding
+    }
+    pub fn acknowledged(&self) -> Option<ReplicaPoint> {
+        self.acknowledged
+    }
+    pub fn offered(&self) -> Option<ReplicaPoint> {
+        self.offered
+    }
+
+    /// An authenticated resume can confirm the one outstanding successor
+    /// or ask to retry it from the unchanged predecessor.
+    pub fn resume(&mut self, point: ReplicaPoint) -> Result<(), Error> {
+        if self.offered == Some(point) {
+            self.acknowledged = self.offered.take();
+        } else if self.acknowledged != Some(point) {
+            return Err(Error::OutsideCoverage);
+        }
+        Ok(())
     }
 }
+
+impl crate::BackupReceipt {
+    pub(super) fn replica_point(self) -> ReplicaPoint {
+        ReplicaPoint {
+            lsn: self.cut.through,
+            epoch: self.cut.epoch,
+            digest: self.base_prefix(),
+        }
+    }
+}
+
 fn bound(n: usize) -> Result<(), Error> {
     if n > ReplicaTransfer::MAX_BYTES {
         return Err(Error::TooLarge {
@@ -80,47 +124,37 @@ pub(super) fn open(bytes: &[u8]) -> Result<(u8, LeReader<'_>), Error> {
     let mut input = LeReader::checked("replica transfer", bytes)?;
     Ok((input.u8()?, input))
 }
-pub(super) fn unpack(mut input: LeReader<'_>) -> Result<VerifiedChain, Error> {
-    let id = BackupId::from_bytes(input.array()?);
-    let media = Arc::new(RamMedia::new(&RamDisk::new()));
-    let count = input.count(8)?;
-    if usize_to_u64(count) > MAX_PARTS + 3 {
-        return Err(Error::ArchiveDiverged);
-    }
-    for _ in 0..count {
-        let name = std::str::from_utf8(field(&mut input)?).map_err(|_| Error::ArchiveDiverged)?;
-        if name.len() > 140
-            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            || media.stat(name)?.is_some()
-        {
-            return Err(Error::ArchiveDiverged);
-        }
-        media.write_at(name, 0, field(&mut input)?)?;
-    }
-    input.end()?;
-    BackupArchive::on_media(media, DirectoryMode::ExistingOnly)?
-        .verify_base(id, ReplicaTransfer::limits())
-}
-impl Store {
-    pub fn durable_lsn(&self) -> u64 {
-        self.wal.synced_through()
-    }
+impl CoveredRange<'_> {
     pub fn replica_extension<E: From<Error>>(
         &self,
-        binding: ReplicaBinding,
-        after: ReplicaPoint,
+        cursor: &mut ExportCursor,
         references: impl FnOnce(&RecoveredRecord) -> Result<BlobCharges, E>,
     ) -> Result<Option<ReplicaTransfer>, E> {
-        if after.lsn == self.durable_lsn() {
+        let store = self.store();
+        let after = cursor.acknowledged.ok_or(Error::OutsideCoverage)?;
+        if cursor.open != store.manifest.issuer() || after.lsn > self.through() {
+            return Err(Error::OutsideCoverage.into());
+        }
+        if after.lsn == self.through() && cursor.offered.is_none() {
             return Ok(None);
         }
         let through = after.lsn.checked_add(1).ok_or(Error::Exhausted)?;
-        let cursor = self.read_durable_range(after.lsn, through)?;
-        let (bytes, record) = cursor.frames()?.pop().ok_or(Error::OutsideCoverage)?;
-        let point = after.next(binding.stream(self.home), &record)?;
+        let retained = self.read(after.lsn, through)?;
+        let (bytes, record) = retained
+            .original_frames()?
+            .pop()
+            .ok_or(Error::OutsideCoverage)?;
+        let point = after.next(cursor.binding.stream(store.home), &record)?;
+        if cursor.offered.is_some_and(|old| old != point) {
+            return Err(Error::OutsideCoverage.into());
+        }
         let refs = references(&record)?;
-        Ok(Some(self.pack_extension(after, point, bytes, refs)?))
+        let transfer = store.pack_extension(after, point, bytes, refs)?;
+        cursor.offered = Some(point);
+        Ok(Some(transfer))
     }
+}
+impl Store {
     fn pack_extension(
         &self,
         after: ReplicaPoint,
@@ -136,27 +170,12 @@ impl Store {
             }
             pins => pins?,
         };
-        let mut total = usize_to_u64(bytes.len());
-        for len in refs.values() {
-            total = total.checked_add(*len).ok_or(Error::Exhausted)?;
-        }
-        bound(usize::try_from(total).map_err(|_| Error::Exhausted)?)?;
-        if usize_to_u64(refs.len()) > MAX_PARTS {
-            return Err(Error::Exhausted);
-        }
         let mut out = LeWriter::default();
         out.u8(2);
         after.write(&mut out);
         point.write(&mut out);
-        out.count(bytes.len())?.bytes(&bytes).count(refs.len())?;
-        for (id, len) in refs {
-            let reader = self.blobs.reader(id)?;
-            out.bytes(&id.to_bytes()).u64(len);
-            reader.visit_chunks(|chunk| {
-                out.bytes(chunk);
-                Ok(())
-            })?;
-        }
+        out.count(bytes.len())?.bytes(&bytes);
+        BackupArchive::pack_blobs(&self.blobs, refs, &mut out, ReplicaTransfer::limits())?;
         ReplicaTransfer::finish(point, out)
     }
 }
@@ -165,11 +184,15 @@ pub(super) struct Extension<'a> {
     pub point: ReplicaPoint,
     pub frame: &'a [u8],
     pub record: RecoveredRecord,
-    pub objects: Vec<(BlobId, &'a [u8])>,
+    pub objects: Store,
     pub refs: BlobCharges,
 }
 impl<'a> Extension<'a> {
-    pub(super) fn decode(mut input: LeReader<'a>, stream: AuditStream) -> Result<Self, Error> {
+    pub(super) fn decode(
+        mut input: LeReader<'a>,
+        stream: AuditStream,
+        home: worth_id::HomeId,
+    ) -> Result<Self, Error> {
         let previous = ReplicaPoint::read(&mut input)?;
         let point = ReplicaPoint::read(&mut input)?;
         let frame = field(&mut input)?;
@@ -178,22 +201,8 @@ impl<'a> Extension<'a> {
         if previous.next(stream, &record)? != point {
             return Err(Error::ArchiveDiverged);
         }
-        let mut refs = BlobCharges::new();
-        let mut objects = Vec::new();
-        let count = input.count(40)?;
-        if usize_to_u64(count) > MAX_PARTS {
-            return Err(Error::ArchiveDiverged);
-        }
-        for _ in 0..count {
-            let id = BlobId::from_bytes(input.array()?);
-            let len = input.u64()?;
-            let bytes = input.take(usize::try_from(len).map_err(|_| Error::Exhausted)?)?;
-            if refs.insert(id, len).is_some() || crate::blob::sha256(bytes) != id.to_bytes() {
-                return Err(Error::ArchiveDiverged);
-            }
-            objects.push((id, bytes));
-        }
-        input.end()?;
+        let (objects, _) = Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home))?;
+        let refs = BackupArchive::unpack_blobs(input, objects.blobs(), ReplicaTransfer::limits())?;
         Ok(Self {
             previous,
             point,

@@ -104,6 +104,12 @@ impl Shown {
         self.waiting.keys().next_back().copied()
     }
 
+    pub(super) fn contiguous_end(&self, last: u64) -> u64 {
+        self.waiting
+            .first_key_value()
+            .map_or(last, |(&first, _)| first.saturating_sub(1))
+    }
+
     pub(super) fn shows_prefix(&self, through: u64) -> bool {
         self.waiting.range(..=through).next().is_none()
     }

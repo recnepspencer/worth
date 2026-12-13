@@ -539,16 +539,14 @@ crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::activate_
 crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::archive_status ArchiveStatus archive_status
 crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::end_archive ArchiveState ArchiveState ArchiveState ArchiveState ArchiveStatus end_archive
 crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::prepare_archive ArchiveState
-crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::publish_archive RangeReceipt
 crates/worth-store/src/archive/lifecycle.rs archive::lifecycle::Store::recover_archive_blobs RangeReceipt
 crates/worth-store/src/archive/lifecycle.rs reference ArchiveState ArchiveStatus RangeReceipt
 crates/worth-store/src/archive/mod.rs archive::BackupArchive::confirm_completion confirm_completion
 crates/worth-store/src/archive/mod.rs archive::BackupArchive::discover discover
 crates/worth-store/src/archive/mod.rs archive::BackupArchive::install BackupIndeterminate
-crates/worth-store/src/archive/range.rs archive::range::BackupArchive::archive_step ArchiveState ArchiveStatus archive_status archive_step
+crates/worth-store/src/archive/range.rs archive::range::BackupArchive::archive_step ArchiveState ArchiveStatus archive_step
 crates/worth-store/src/archive/range.rs archive::range::BackupArchive::finish_range ArchiveStatus
 crates/worth-store/src/archive/range.rs archive::range::BackupArchive::prepare ArchiveState ArchiveState ArchiveState
-crates/worth-store/src/archive/range.rs archive::range::BackupArchive::publish_range RangeReceipt
 crates/worth-store/src/archive/range.rs archive::range::BackupArchive::successor RangeReceipt
 crates/worth-store/src/archive/range.rs archive::range::Interval::decode RangeReceipt
 crates/worth-store/src/archive/range.rs archive::range::Interval::encode RangeReceipt

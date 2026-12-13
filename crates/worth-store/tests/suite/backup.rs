@@ -66,8 +66,8 @@ fn cut() -> BackupCut {
         release: [3; 32],
         declarations: [4; 32],
         generation: 5,
-        through: 6,
-        epoch: 7,
+        through: 0,
+        epoch: 1,
         incarnation: 8,
         authority_floor: -10,
         main: CommitId::from_bytes([11; 32]),
@@ -79,7 +79,8 @@ fn publish(archive: &mut BackupArchive) -> Result<BackupReceipt, Error> {
     let first = parts.page(b"a", &[])?;
     let second = parts.page(b"b", &[])?;
     let top = parts.page(b"root", &[first, second])?;
-    parts.finish(cut(), top)
+    let (store, _) = open_ram(&RamDisk::new(), config(1));
+    parts.finish(&store.covered_range(0)?, cut(), top)
 }
 
 fn uncertain(disk: &RamDisk, mode: DirectoryMode) -> BackupArchive {
@@ -217,7 +218,9 @@ fn verified_blob_chunks_are_deduplicated_and_charge_exact_limits() {
         let id = source.blobs().put(&vec![1; length]).unwrap();
         parts.blob(source.blobs().reader(id).unwrap()).unwrap();
     }
-    let receipt = parts.finish(cut(), top).unwrap();
+    let receipt = parts
+        .finish(&source.covered_range(0).unwrap(), cut(), top)
+        .unwrap();
     assert_eq!(receipt.parts, 6);
     let exact = RecoveryLimits {
         max_parts: 6,

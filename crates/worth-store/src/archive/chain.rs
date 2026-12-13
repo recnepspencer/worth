@@ -1,6 +1,6 @@
 use super::format::{check, size};
 use super::range::namespace;
-use super::{hex, BackupArchive, BackupReceipt, Digest, RecoveryLimits, VerifiedCheckpoint};
+use super::{hex, BackupArchive, Digest, RecoveryLimits, VerifiedCheckpoint};
 use crate::little_endian::LeReader;
 use crate::{
     ArchiveId, BackupId, BlobCharges, Error, RamDisk, RamMedia, RangeReceipt, RecoveredRecord,
@@ -91,17 +91,44 @@ impl VerifiedChain {
         check(usize_to_u64(self.records.len()), limits.max_entries)
     }
 
+    fn interval_limits(
+        &mut self,
+        interval: &super::range::Interval,
+    ) -> Result<RecoveryLimits, Error> {
+        let limits = self.limits;
+        check(
+            interval.through - self.base.receipt().cut.through,
+            limits.max_entries,
+        )?;
+        self.used.max_parts = self
+            .used
+            .max_parts
+            .checked_add(interval.parts)
+            .and_then(|n| n.checked_add(1))
+            .ok_or(Error::Exhausted)?;
+        self.used.max_bytes = self
+            .used
+            .max_bytes
+            .checked_add(interval.total)
+            .ok_or(Error::Exhausted)?;
+        self.admit(limits)?;
+        Ok(RecoveryLimits {
+            max_logical_bytes: limits.max_logical_bytes - self.used.max_logical_bytes,
+            ..limits
+        })
+    }
+
     fn extend(
         &mut self,
         prev: RangeReceipt,
         interval: &super::range::Interval,
         frames: &[u8],
-    ) -> Result<(), Error> {
+        mut point: RecoveryPoint,
+    ) -> Result<RecoveryPoint, Error> {
         let base = self.base.receipt();
-        if interval.hash(base, prev, frames) != interval.digest {
+        if interval.hash(base, prev).fixed(frames).finish() != interval.digest {
             return Err(Error::ArchiveDiverged);
         }
-        let mut point = *self.points.last().ok_or(Error::ArchiveDiverged)?;
         let mut input = LeReader::new("archive frames", frames);
         for _ in 0..interval.count {
             let length = size(input.u64()?)?;
@@ -125,7 +152,7 @@ impl VerifiedChain {
         if point.digest != interval.prefix || point.inclusive != interval.through {
             return Err(Error::ArchiveDiverged);
         }
-        Ok(())
+        Ok(point)
     }
 }
 
@@ -140,7 +167,7 @@ impl BackupArchive {
         self.start_chain(id, None, limits)
     }
 
-    fn start_chain(
+    pub(super) fn start_chain(
         &self,
         id: BackupId,
         archive: Option<ArchiveId>,
@@ -163,7 +190,7 @@ impl BackupArchive {
         let used = RecoveryLimits {
             max_parts: receipt.parts,
             max_bytes: receipt.bytes,
-            max_logical_bytes: base.logical,
+            max_logical_bytes: base.contents.logical,
             ..limits
         };
         Ok(VerifiedChain {
@@ -183,16 +210,18 @@ impl BackupArchive {
         tip: RangeReceipt,
         limits: RecoveryLimits,
     ) -> Result<VerifiedChain, Error> {
-        self.check_chain(tip, limits, &mut None)
+        let mut chain = self.start_chain(tip.base, Some(tip.archive), limits)?;
+        self.check_chain(tip, &mut chain, &mut None)?;
+        Ok(chain)
     }
 
     pub(super) fn check_chain(
         &self,
         tip: RangeReceipt,
-        limits: RecoveryLimits,
+        chain: &mut VerifiedChain,
         after: &mut Option<u64>,
-    ) -> Result<VerifiedChain, Error> {
-        let mut chain = self.start_chain(tip.base, Some(tip.archive), limits)?;
+    ) -> Result<(), Error> {
+        let mut point = *chain.points.last().ok_or(Error::ArchiveDiverged)?;
         let receipt = chain.base.receipt();
         let mut prev = receipt.initial(tip.archive);
         while prev.through < tip.through {
@@ -203,52 +232,31 @@ impl BackupArchive {
             if interval.through > tip.through {
                 return Err(Error::ArchiveDiverged);
             }
-            check(interval.through - receipt.cut.through, limits.max_entries)?;
-            chain.used.max_parts = chain
-                .used
-                .max_parts
-                .checked_add(interval.parts)
-                .and_then(|n| n.checked_add(1))
-                .ok_or(Error::Exhausted)?;
-            chain.used.max_bytes = chain
-                .used
-                .max_bytes
-                .checked_add(interval.total)
-                .ok_or(Error::Exhausted)?;
-            chain.admit(limits)?;
+            let limits = chain.interval_limits(&interval)?;
             let ns = namespace(prev, interval.through);
             let frames = self.read(
                 &format!("r-{}-frames", hex(&ns)),
                 size(interval.frame_bytes)?,
             )?;
             let start = chain.records.len();
-            chain.extend(prev, &interval, &frames)?;
+            point = chain.extend(prev, &interval, &frames, point)?;
             let range = self.inventory(
-                BackupReceipt {
-                    parts: interval.parts,
-                    bytes: interval.total - interval.frame_bytes,
-                    ..receipt
-                },
+                (interval.parts, interval.total - interval.frame_bytes),
                 ns,
                 None,
                 interval.inventory,
-                RecoveryLimits {
-                    max_logical_bytes: limits.max_logical_bytes - chain.used.max_logical_bytes,
-                    ..limits
-                },
+                limits,
                 Some(chain.blobs()),
             )?;
-            chain.used.max_logical_bytes += range.logical;
-            chain
-                .ranges
-                .push((start..chain.records.len(), range.blobs().clone()));
             let next = interval.receipt(prev);
+            chain.used.max_logical_bytes += range.logical;
+            chain.ranges.push((start..chain.records.len(), range.blobs));
             chain.intervals.push((prev, interval));
             prev = next;
         }
         if prev != tip {
             return Err(Error::ArchiveDiverged);
         }
-        Ok(chain)
+        Ok(())
     }
 }

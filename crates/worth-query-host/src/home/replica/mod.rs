@@ -1,13 +1,14 @@
 //! Operator handles. Public transport methods carry authenticated protocol
 //! messages only. A status report confers no authority to answer a reader.
 mod read;
+mod source;
 use super::{backup, Core, Home};
 use crate::schema::Lowered;
 use crate::{
     Ability, Error, GrantTarget, HomeId, PrincipalId, ReplicaPoint, ReplicaStatus, ScopeKey, MAIN,
 };
 pub use read::ReplicaConnection;
-pub(crate) use read::Route;
+pub(crate) use source::Routes;
 use std::{marker::PhantomData, sync::Arc};
 use worth_id::{derive, Domain};
 use worth_query_decl::{ProgramDecl, WorthProgram};
@@ -211,28 +212,6 @@ impl<P> ReplicaSource<'_, P> {
             return Err(Error::ReplicaRole);
         }
         Ok(Some(point))
-    }
-    pub fn next(
-        &self,
-        principal: PrincipalId,
-        resume: &[u8],
-    ) -> Result<Option<(ReplicaPoint, Vec<u8>)>, Error> {
-        self.authorize(principal)?;
-        let after = self.resume(resume)?;
-        let Some(transfer) =
-            self.home
-                .core
-                .rel
-                .replica_transfer(self.binding, self.site.deployment, after)?
-        else {
-            return Ok(None);
-        };
-        let point = transfer.point();
-        let bytes = transfer.into_bytes();
-        let token = self.token(point);
-        let tag = self.site.import_tag(self.channel(), token, &bytes);
-        self.authorize(principal)?;
-        Ok(Some((point, [token.as_slice(), &tag, &bytes].concat())))
     }
 }
 

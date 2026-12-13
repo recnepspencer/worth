@@ -43,20 +43,15 @@ fn no_writer(disk: &RamDisk) {
 fn replica_crashes_around_blob_and_wal_sync_never_lose_an_ack() {
     let source = open(&RamDisk::new(), schema(), &clock());
     admit(&source, principal(1), SCOPE, &[Ability::Read]);
-    let base = source
-        .replica_transfer(binding(), DEPLOYMENT, None)
-        .unwrap()
-        .unwrap();
+    let (mut cursor, base) = source.replica_base(binding(), DEPLOYMENT).unwrap();
     let cut = base.point();
     let base = base.into_bytes();
     let id = source.blobs().put(b"x").unwrap();
     source
         .act(MAIN, |tx| tx.put_record(principal(4), vec![reference(id)]))
         .unwrap();
-    let delta = source
-        .replica_transfer(binding(), DEPLOYMENT, Some(cut))
-        .unwrap()
-        .unwrap();
+    cursor.resume(cut).unwrap();
+    let delta = source.replica_extension(&mut cursor).unwrap().unwrap();
     let end = delta.point();
     let bytes = delta.into_bytes();
     let mut recovered_synced = false;
@@ -115,10 +110,7 @@ fn replica_grant_keeps_one_old_row_coherent_during_apply() {
     let old = source.blobs().put(b"a").unwrap();
     let (row, _) = insert_blob(&source, MAIN, old);
     let r = follower(&RamDisk::new(), FaultPlan::none());
-    let base = source
-        .replica_transfer(binding(), DEPLOYMENT, None)
-        .unwrap()
-        .unwrap();
+    let (mut cursor, base) = source.replica_base(binding(), DEPLOYMENT).unwrap();
     let point = r.receive(&base.into_bytes(), [0; 32]).unwrap();
     r.apply().unwrap();
     let key = [7; 32];
@@ -136,10 +128,8 @@ fn replica_grant_keeps_one_old_row_coherent_during_apply() {
     source
         .act(MAIN, |tx| tx.put(row, LABEL, vec![Value::Int(3)]))
         .unwrap();
-    let next = source
-        .replica_transfer(binding(), DEPLOYMENT, Some(point))
-        .unwrap()
-        .unwrap();
+    cursor.resume(point).unwrap();
+    let next = source.replica_extension(&mut cursor).unwrap().unwrap();
     let end = r.receive(&next.into_bytes(), [1; 32]).unwrap();
     r.apply().unwrap();
     assert_eq!(r.status().unwrap().applied, Some(end));
@@ -151,11 +141,14 @@ fn replica_grant_keeps_one_old_row_coherent_during_apply() {
 
 #[test]
 fn replica_reclaimed_branch_blob_ends_coverage_even_with_readable_wal() {
-    let home = open(&RamDisk::new(), schema(), &clock());
-    let send = |after| home.replica_transfer(binding(), DEPLOYMENT, after);
+    let gate = Arc::new(Gate::default());
+    let media = GatedMedia::new(&RamDisk::new(), Gated::WalRead, &gate);
+    let home = Home::open_shared(media, schema(), config(&clock()))
+        .unwrap()
+        .0;
+    let (mut cursor, base) = home.replica_base(binding(), DEPLOYMENT).unwrap();
     let disk = RamDisk::new();
     let r = follower(&disk, FaultPlan::none());
-    let base = send(None).unwrap().unwrap();
     let cut = r.receive(&base.into_bytes(), [0; 32]).unwrap();
     r.apply().unwrap();
     drop(r);
@@ -168,23 +161,27 @@ fn replica_reclaimed_branch_blob_ends_coverage_even_with_readable_wal() {
     home.delete_branch(branch, None, worth_relational::DeleteNote::None)
         .unwrap();
     // A concurrent WAL reader keeps the segment, without pinning objects.
-    let loan = home
-        .read_durable_range(cut.lsn(), home.last_lsn().get())
-        .unwrap();
+    cursor.resume(cut).unwrap();
+    let other = home.clone();
+    let mut retry = cursor;
+    gate.arm();
+    let read = spawn(move || other.replica_extension(&mut retry));
+    gate.await_parked();
     assert_eq!(sweep(&home), 1);
-    drop(loan);
+    gate.release();
+    let retained = read.finish("original fork frame").unwrap().unwrap();
 
     let r = follower(&disk, FaultPlan::none());
     let (resume, _) = r.resume().unwrap().unwrap();
     assert_eq!(resume, cut);
-    let fork = send(Some(resume)).unwrap().unwrap();
+    cursor.resume(resume).unwrap();
+    let fork = home.replica_extension(&mut cursor).unwrap().unwrap();
+    assert_eq!(retained.point(), fork.point());
     let before = r.receive(&fork.into_bytes(), [1; 32]).unwrap();
     r.apply().unwrap();
-    assert!(home
-        .read_durable_range(before.lsn(), before.lsn() + 1)
-        .is_ok());
+    cursor.resume(before).unwrap();
     assert!(matches!(
-        send(Some(before)),
+        home.replica_extension(&mut cursor),
         Err(Error::Store(worth_store::Error::OutsideCoverage))
     ));
     assert_eq!(r.status().unwrap().applied, Some(before));
@@ -196,21 +193,22 @@ fn replica_pruned_tag_target_only_ends_coverage_when_checkpointed() {
     // the donor frame on media without giving a live Home a second writer.
     use worth_store::Media;
     let setup = |disk: &RamDisk, content: &[u8]| {
-        let home = open(disk, schema(), &clock());
+        let gate = Arc::new(Gate::default());
+        let media = GatedMedia::new(disk, Gated::WalRead, &gate);
+        let home = Home::open_shared(media, schema(), config(&clock()))
+            .unwrap()
+            .0;
         let (_, target) = insert_blob(&home, MAIN, home.blobs().put(content).unwrap());
-        let cut = home
-            .replica_transfer(binding(), DEPLOYMENT, None)
-            .unwrap()
-            .unwrap()
-            .point();
+        let (mut cursor, base) = home.replica_base(binding(), DEPLOYMENT).unwrap();
+        cursor.resume(base.point()).unwrap();
         home.tag_frontier_expected(principal(7), None, target)
             .unwrap();
-        (home, target, cut)
+        (home, target, cursor, gate)
     };
     let donor = RamDisk::new();
-    let (_, target, _) = setup(&donor, b"x");
+    let (_, target, _, _) = setup(&donor, b"x");
     let disk = RamDisk::new();
-    let (home, own, cut) = setup(&disk, b"y");
+    let (home, own, mut cursor, gate) = setup(&disk, b"y");
     assert_ne!(own, target);
     let name = format!(
         "wal/{}",
@@ -219,15 +217,17 @@ fn replica_pruned_tag_target_only_ends_coverage_when_checkpointed() {
     let bytes = donor.contents(&name).unwrap();
     assert_eq!(bytes.len(), disk.contents(&name).unwrap().len());
     assert!(disk.corrupt(&name, 0, &bytes));
-    let send = || home.replica_transfer(binding(), DEPLOYMENT, Some(cut));
-    assert!(matches!(send(), Err(Error::UnknownCommit(id)) if id == target));
-    let loan = home
-        .read_durable_range(cut.lsn(), home.last_lsn().get())
-        .unwrap();
+    assert!(
+        matches!(home.replica_extension(&mut cursor), Err(Error::UnknownCommit(id)) if id == target)
+    );
+    let other = home.clone();
+    gate.arm();
+    let read = spawn(move || other.replica_extension(&mut cursor));
+    gate.await_parked();
     home.checkpoint().unwrap();
-    assert_eq!(loan.records().unwrap().len(), 1);
+    gate.release();
     assert!(matches!(
-        send(),
+        read.finish("retained tag frame"),
         Err(Error::Store(worth_store::Error::OutsideCoverage))
     ));
 }

@@ -110,7 +110,14 @@ fn archive_partitions_preserve_the_same_prefix_across_rolls_and_recovery() {
         let mut expected = vec![ack.prefix_digest()];
         let stream = worth_id::AuditStream::new(base.cut.home, base.cut.lineage, base.cut.release);
         append(&store, 17);
-        for record in store.read_durable_range(2, 19).unwrap().records().unwrap() {
+        for record in store
+            .covered_range(u64::MAX)
+            .unwrap()
+            .read(2, 19)
+            .unwrap()
+            .records()
+            .unwrap()
+        {
             expected.push(stream.link(
                 *expected.last().unwrap(),
                 record.stamp(),
@@ -225,7 +232,7 @@ fn surviving_successor_cannot_borrow_an_end_from_an_unflushed_tail() {
                 .unwrap();
             assert_eq!(step(&mut dst, &store, 1), Err(Error::ArchiveDiverged));
             assert!(matches!(
-                store.read_durable_range(2, 3),
+                store.covered_range(u64::MAX).unwrap().read(2, 3),
                 Err(Error::OutsideCoverage)
             ));
         }
@@ -248,7 +255,7 @@ fn archive_cursor_admits_exact_kernel_maximum_and_rejects_overflow() {
     let _ = store
         .commit(&payload, Durability::StrictFullSync, ())
         .unwrap();
-    let loan = store.read_durable_range(0, 1).unwrap();
+    let loan = store.covered_range(u64::MAX).unwrap().read(0, 1).unwrap();
     assert_eq!(loan.records().unwrap()[0].payload(), payload);
     payload.push(0);
     assert!(matches!(
@@ -256,7 +263,123 @@ fn archive_cursor_admits_exact_kernel_maximum_and_rejects_overflow() {
         Err(Error::TooLarge { .. })
     ));
     assert!(matches!(
-        store.read_durable_range(0, u64::MAX),
+        store.covered_range(u64::MAX).unwrap().read(0, u64::MAX),
         Err(Error::OutsideCoverage)
     ));
+}
+
+#[test]
+fn coverage_caps_fresh_ranges_retries_and_bases_without_releasing_holds() {
+    let (store, _) = open_ram(&RamDisk::new(), config(1));
+    let sink = RamDisk::new();
+    let base = start(&store, &mut archive(&sink), 1 << 20);
+    Store::activate_archive(store.archive_control(), &base).unwrap();
+    let frozen = store.covered_range(u64::MAX).unwrap();
+    let _ = store
+        .commit(b"pending", Durability::MemoryOnly, ())
+        .unwrap();
+    let before = store.media_counters();
+    let held = Store::archive_status(store.archive_control())
+        .unwrap()
+        .unwrap();
+    assert_eq!(step(&mut reopen(&sink), &store, 1).unwrap(), held);
+    assert_eq!(store.media_counters().since(&before).full_syncs, 0);
+    append(&store, 1);
+    let shown = store.covered_range(0).unwrap();
+    let status = Store::archive_status(store.archive_control())
+        .unwrap()
+        .unwrap();
+    for cap in [&frozen, &shown] {
+        assert_eq!(cap.through(), 0);
+        assert!(matches!(cap.read(0, 1), Err(Error::OutsideCoverage)));
+        assert_eq!(
+            reopen(&sink).archive_step(cap, 2, |_| Err(Error::Exhausted)),
+            Ok(status)
+        );
+        let mut dst = archive(&RamDisk::new());
+        let mut parts = dst.begin(request()).unwrap();
+        let root = parts.page(b"unshown", &[]).unwrap();
+        assert!(matches!(
+            parts.finish(
+                cap,
+                BackupCut {
+                    through: 1,
+                    ..cut()
+                },
+                root
+            ),
+            Err(Error::OutsideCoverage)
+        ));
+        assert_eq!(dst.discover(ATTEMPT).unwrap(), None);
+    }
+    assert!(step(
+        &mut uncertain(&sink, DirectoryMode::ExistingOnly),
+        &store,
+        2
+    )
+    .is_err());
+    let name = object(&sink, "-range");
+    let uploaded = sink.contents(&name);
+    for cap in [&frozen, &shown] {
+        assert_eq!(
+            reopen(&sink).archive_step(cap, 2, |_| Err(Error::Exhausted)),
+            Err(Error::ArchiveDiverged)
+        );
+        assert_eq!(sink.contents(&name), uploaded);
+        assert_eq!(
+            Store::archive_status(store.archive_control()).unwrap(),
+            Some(status)
+        );
+        assert!(matches!(
+            store.checkpoint(&[], store.last_lsn()),
+            Err(Error::ArchiveBehind)
+        ));
+    }
+    assert_eq!(
+        step(&mut reopen(&sink), &store, 2)
+            .unwrap()
+            .acknowledged
+            .unwrap()
+            .through(),
+        2
+    );
+}
+
+#[test]
+fn broken_predecessor_or_enrollment_change_prevents_descriptor_publication() {
+    for damaged in [true, false] {
+        let (store, _) = open_ram(&RamDisk::new(), config(1));
+        let sink = RamDisk::new();
+        let mut dst = archive(&sink);
+        let base = start(&store, &mut dst, 1 << 20);
+        Store::activate_archive(store.archive_control(), &base).unwrap();
+        append(&store, 2);
+        let before = step(&mut dst, &store, 1).unwrap();
+        if damaged {
+            assert!(sink.corrupt(&object(&sink, "-frames"), 0, &[0xff]));
+            assert!(step(&mut dst, &store, 1).is_err());
+            assert_eq!(
+                Store::archive_status(store.archive_control()).unwrap(),
+                Some(before)
+            );
+        } else {
+            let covered = store.covered_range(2).unwrap();
+            assert_eq!(
+                dst.archive_step(&covered, 1, |_| {
+                    store.end_archive([8; 32], ArchiveEnd::BreakCoverage)?;
+                    Ok(Default::default())
+                }),
+                Err(Error::ArchiveDiverged)
+            );
+        }
+        assert_eq!(
+            RamMedia::new(&sink)
+                .list("")
+                .unwrap()
+                .iter()
+                .filter(|n| n.ends_with("-range"))
+                .count(),
+            1
+        );
+    }
 }

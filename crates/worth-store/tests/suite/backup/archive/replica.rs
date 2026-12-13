@@ -1,6 +1,6 @@
 use super::*;
 use worth_store::{
-    ReplicaBinding, ReplicaPoint, ReplicaStore, ReplicaTransfer, ReseedReason, StoreSource,
+    ExportCursor, ReplicaBinding, ReplicaStore, ReplicaTransfer, ReseedReason, StoreSource,
 };
 
 fn binding() -> ReplicaBinding {
@@ -9,7 +9,7 @@ fn binding() -> ReplicaBinding {
         release: cut().release,
         member: [3; 32],
         generation: 1,
-        channel: [5; 32],
+        channel: ATTEMPT,
         authority: [6; 32],
     }
 }
@@ -22,11 +22,12 @@ fn open(disk: &RamDisk) -> ReplicaStore {
     .unwrap()
     .0
 }
-fn export(store: &Store) -> ReplicaTransfer {
-    ReplicaTransfer::base(request(), |dst, request| {
+fn export(store: &Store) -> (ExportCursor, ReplicaTransfer) {
+    ExportCursor::base(binding(), request(), |dst, request| {
         let mut parts = dst.begin(request)?;
         let page = parts.page(b"root", &[])?;
         parts.finish(
+            &store.covered_range(u64::MAX)?,
             BackupCut {
                 through: store.last_lsn().get(),
                 epoch: store.epoch().get(),
@@ -37,9 +38,11 @@ fn export(store: &Store) -> ReplicaTransfer {
     })
     .unwrap()
 }
-fn next(store: &Store, point: ReplicaPoint) -> Result<ReplicaTransfer, Error> {
+fn next(store: &Store, cursor: &mut ExportCursor) -> Result<ReplicaTransfer, Error> {
+    cursor.resume(cursor.offered().unwrap())?;
     store
-        .replica_extension(binding(), point, |_| Ok::<_, Error>(Default::default()))?
+        .covered_range(u64::MAX)?
+        .replica_extension(cursor, |_| Ok::<_, Error>(Default::default()))?
         .ok_or(Error::OutsideCoverage)
 }
 fn receive(r: &mut ReplicaStore, bytes: &[u8]) -> Result<Option<()>, Error> {
@@ -49,7 +52,7 @@ fn receive(r: &mut ReplicaStore, bytes: &[u8]) -> Result<Option<()>, Error> {
 fn replica_gap_is_retriable_but_an_incompatible_history_is_quarantined() {
     let (store, _) = open_ram(&RamDisk::new(), config(1));
     append(&store, 1);
-    let base = export(&store);
+    let (mut cursor, base) = export(&store);
     let cut = base.point();
     let disk = RamDisk::new();
     let mut replica = open(&disk);
@@ -57,8 +60,8 @@ fn replica_gap_is_retriable_but_an_incompatible_history_is_quarantined() {
         .install(&base.into_bytes(), [7; 32], |_| Ok::<_, Error>(()))
         .unwrap();
     append(&store, 2);
-    let a = next(&store, cut).unwrap();
-    let b = next(&store, a.point()).unwrap();
+    let a = next(&store, &mut cursor).unwrap();
+    let b = next(&store, &mut cursor).unwrap();
     let end = b.point();
     let (a, b) = (a.into_bytes(), b.into_bytes());
     assert!(matches!(
@@ -77,10 +80,11 @@ fn replica_gap_is_retriable_but_an_incompatible_history_is_quarantined() {
     assert_eq!(replica.point(), Some(end));
     let (fork, _) = open_ram(&RamDisk::new(), config(1));
     append(&fork, 1);
+    let (mut other, _) = export(&fork);
     let _ = fork
         .commit(b"other history", Durability::StrictFullSync, ())
         .unwrap();
-    let conflict = next(&fork, cut).unwrap().into_bytes();
+    let conflict = next(&fork, &mut other).unwrap().into_bytes();
     assert!(matches!(
         receive(&mut replica, &conflict),
         Err(Error::ArchiveDiverged)
@@ -94,9 +98,9 @@ fn replica_gap_is_retriable_but_an_incompatible_history_is_quarantined() {
 fn replica_cursor_does_not_prevent_checkpoint_retirement() {
     let (store, _) = open_ram(&RamDisk::new(), config(1).with_segment_bytes(4096));
     append(&store, 1);
-    let cut = export(&store).point();
+    let (mut cursor, _) = export(&store);
     append(&store, 12);
-    let stalled = next(&store, cut).unwrap();
+    let _stalled = next(&store, &mut cursor).unwrap();
     assert!(
         store
             .checkpoint(&[], store.last_lsn())
@@ -105,7 +109,7 @@ fn replica_cursor_does_not_prevent_checkpoint_retirement() {
             > 0
     );
     assert!(matches!(
-        next(&store, stalled.point()),
+        next(&store, &mut cursor),
         Err(Error::OutsideCoverage)
     ));
     append(&store, 2);
@@ -118,14 +122,114 @@ fn replica_cursor_does_not_prevent_checkpoint_retirement() {
 fn replica_missing_blob_is_fatal_until_its_frame_is_checkpointed() {
     let (store, _) = open_ram(&RamDisk::new(), config(1));
     append(&store, 1);
-    let cut = export(&store).point();
+    let (mut cursor, _) = export(&store);
     append(&store, 1);
     let missing = worth_store::BlobId::from_bytes([42; 32]);
-    let send =
-        || store.replica_extension(binding(), cut, |_| Ok::<_, Error>([(missing, 1)].into()));
+    cursor.resume(cursor.offered().unwrap()).unwrap();
+    let mut send = || {
+        store
+            .covered_range(u64::MAX)?
+            .replica_extension(&mut cursor, |_| Ok::<_, Error>([(missing, 1)].into()))
+    };
     assert!(matches!(send(), Err(Error::BlobMissing { .. })));
     let covered = store.last_lsn();
     append(&store, 1); // Keep the segment spanning the checkpoint.
     assert_eq!(store.checkpoint(&[], covered).unwrap().retired_segments, 0);
     assert!(matches!(send(), Err(Error::OutsideCoverage)));
+}
+
+#[test]
+fn damaged_uncovered_tail_reuses_position_but_never_the_export_cursor() {
+    // The intact twin supplies a genuine receipt for the discarded suffix.
+    let (twin, _) = open_ram(&RamDisk::new(), config(1));
+    append(&twin, 1);
+    let (mut old, base) = export(&twin);
+    let mut follower = open(&RamDisk::new());
+    follower
+        .install(&base.into_bytes(), [7; 32], |_| Ok::<_, Error>(()))
+        .unwrap();
+    append(&twin, 1);
+    let stale = next(&twin, &mut old).unwrap();
+    let point = stale.point();
+    receive(&mut follower, &stale.into_bytes()).unwrap();
+    old.resume(point).unwrap();
+
+    let disk = RamDisk::new();
+    let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 3, FaultEffect::CrashBefore);
+    let (source, _) = Store::open(RamMedia::with_faults(&disk, plan), config(1)).unwrap();
+    append(&source, 1);
+    let (mut cursor, seed) = export(&source);
+    cursor.resume(seed.point()).unwrap();
+    assert!(source
+        .commit(&[0; 1200], Durability::StrictFullSync, ())
+        .is_err());
+    drop(source);
+    let wal = "wal/0000000000000001.wal";
+    let tail = disk.contents(wal).unwrap();
+    assert!(disk.corrupt(wal, tail.len() - 1, &[tail[tail.len() - 1] ^ 1]));
+    let (source, _) = open_ram(&disk, config(1));
+    assert_eq!(source.last_lsn().get(), 1);
+    let _ = source
+        .commit(b"replacement", Durability::StrictFullSync, ())
+        .unwrap();
+    assert_eq!(source.last_lsn().get(), point.lsn());
+    assert_ne!(source.epoch().get(), point.epoch());
+    for stale in [&mut cursor, &mut old] {
+        assert!(matches!(
+            source
+                .covered_range(2)
+                .unwrap()
+                .replica_extension(stale, |_| Ok::<_, Error>(Default::default())),
+            Err(Error::OutsideCoverage)
+        ));
+    }
+    let (mut fresh, new) = export(&source);
+    fresh.resume(new.point()).unwrap();
+    assert_eq!(fresh.resume(point), Err(Error::OutsideCoverage));
+    for offset in [8, 12] {
+        let mut bytes = new.point().to_bytes();
+        bytes[offset] ^= 1;
+        let mismatch = worth_store::ReplicaPoint::from_bytes(&bytes).unwrap();
+        assert_eq!(fresh.resume(mismatch), Err(Error::OutsideCoverage));
+        assert_eq!(fresh.acknowledged(), Some(new.point()));
+    }
+    assert_eq!(follower.point(), Some(point));
+}
+
+#[test]
+fn one_inventory_rehydrates_the_same_pages_and_chunked_blobs_on_both_paths() {
+    let (source, _) = open_ram(&RamDisk::new(), config(1));
+    append(&source, 1);
+    let bytes = vec![37; 130_000];
+    let id = source.blobs().put(&bytes).unwrap();
+    let publish = |dst: &mut BackupArchive, req| {
+        let mut parts = dst.begin(req)?;
+        let child = parts.page(b"child", &[])?;
+        let top = parts.page(b"root", &[child, child])?;
+        parts.blob(source.blobs().reader(id)?)?;
+        parts.finish(
+            &source.covered_range(1)?,
+            BackupCut {
+                through: 1,
+                ..cut()
+            },
+            top,
+        )
+    };
+    let mut dst = archive(&RamDisk::new());
+    let receipt = publish(&mut dst, request()).unwrap();
+    let offline = dst.verify_base(receipt.id, request().limits).unwrap();
+    let (_, packet) = ExportCursor::base(binding(), request(), publish).unwrap();
+    let disk = RamDisk::new();
+    let mut follower = open(&disk);
+    follower
+        .install(&packet.into_bytes(), [1; 32], |chain| {
+            assert_eq!(chain.base().receipt().id, offline.base().receipt().id);
+            assert_eq!(chain.base().page_count(), 2);
+            assert_eq!(chain.base().blobs(), offline.base().blobs());
+            Ok::<_, Error>(())
+        })
+        .unwrap();
+    drop(follower);
+    assert_eq!(open(&disk).checkpoint().0.read_blob(id).unwrap(), bytes);
 }
