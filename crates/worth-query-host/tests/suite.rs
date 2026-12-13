@@ -68,6 +68,7 @@ mod suite {
     mod inherited_catalog;
     mod keyed_expected_head;
     mod keyed_idempotency;
+    mod keyed_outputs;
     mod lean_vectors;
     mod lifecycle;
     mod live_changes;

@@ -12,6 +12,10 @@ mod approval;
 mod claim;
 mod directory;
 mod effect;
+mod emission;
+pub(crate) use emission::{
+    ownership, source_record, validate_emission, EmissionSource, OwnershipRow, RootRank,
+};
 mod grant;
 mod home;
 mod keyed;

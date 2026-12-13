@@ -348,7 +348,7 @@ fn reads_touch(settled: &Settled, key: &RowKey, matches_part: impl Fn(&RowKey) -
 /// holds once materialized, or nothing while the producer refuses or
 /// produces no row.
 fn output_row(produced: &Produced, stamp: Stamp) -> Option<RowVersion> {
-    let fields = match produced.as_ref().ok()? {
+    let fields = match &produced.as_ref().ok()?.0 {
         DerivedOutput::Inline(fields) => fields.clone(),
         DerivedOutput::Blob(bytes) => vec![Value::blob(blob_ref(bytes))],
         DerivedOutput::Absent => return None,

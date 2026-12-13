@@ -43,7 +43,9 @@ fn claim_scope(decl: &UniqueDecl, placement: DirectoryRow) -> u64 {
 /// commit has no reader to spare, and refuses every one.
 #[derive(Clone, Copy)]
 pub(crate) enum Observation<'a> {
-    Field(SchemaAspectId),
+    /// A new output has no placement on either head. Its placement
+    /// and emitting subjects are in the private merge draft.
+    Field(SchemaAspectId, Option<&'a Draft>),
     Class(&'a crate::rows::RowSpace),
 }
 
@@ -103,10 +105,10 @@ fn claim(
                 _ if holders.is_empty() => false,
                 None => true,
                 Some(observes) => {
-                    observes(entity, Observation::Field(aspect))? && {
+                    observes(entity, Observation::Field(aspect, Some(draft)))? && {
                         let mut seen = false;
                         for holder in holders {
-                            if observes(holder, Observation::Field(aspect))? {
+                            if observes(holder, Observation::Field(aspect, Some(draft)))? {
                                 seen = true;
                                 break;
                             }

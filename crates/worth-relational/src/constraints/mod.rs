@@ -68,6 +68,7 @@ pub(crate) fn check_stage(
     changes: &[RowChange],
     spine: TransitionLaws,
     floors: FloorCheck<'_>,
+    previewer: Option<&Observes>,
 ) -> Result<(), Error> {
     let (invariants, isolation) = (
         spine.invariants.enforced(),
@@ -134,6 +135,16 @@ pub(crate) fn check_stage(
         }
         for entity in &entities {
             if let Some(placement) = locate(draft, *entity)? {
+                // A hidden refusal must neither block the disclosed
+                // landing nor mask a later visible breach.
+                if let Some(observe) = previewer
+                    && !observe(
+                        *entity,
+                        Observation::Field(crate::rows::PRESENCE, Some(draft)),
+                    )?
+                {
+                    continue;
+                }
                 rules::check_entity(schema, draft, *entity, placement)?;
                 laws::check_reachability(schema, draft, *entity)?;
             }

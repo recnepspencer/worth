@@ -8,7 +8,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, evaluation, output, reads(..), memo(..), required, rank, owner, stage, coupled(..), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, evaluation, output, reads(..), emits(..), memo(..), required, rank, owner, stage, coupled(..), reproducibility, require_fresh_occurrence";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -130,9 +130,16 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             quote!(.coupled(&[#(<#partners as ::worth_query_decl::WorthProducer>::NAME),*])),
         );
     }
+    let emits = attrs
+        .take("emits")?
+        .map(|entry| entry.names())
+        .transpose()?
+        .unwrap_or_default();
+    decl.extend(quote!(#(.emits::<#emits>())*));
     attrs.finish(KEYS)?;
     let ident = &input.ident;
     Ok(quote! {
+        #(impl ::worth_query_decl::Emits<#emits> for #ident {})*
         impl ::worth_query_decl::WorthProducer for #ident {
             const NAME: &'static str = #name;
             type Output = #output;

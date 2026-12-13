@@ -122,7 +122,7 @@ pub(super) fn authorize<'t>(
     // write of a row's own value must refuse exactly as any other write
     // would, or its silent success would confirm a guessed value.
     let (mut written, mut linked) = (BTreeSet::new(), BTreeSet::new());
-    for key in tx.rows.written() {
+    for key in tx.schema.admission_keys(&tx.rows)? {
         if tx.cleanup_only(&key)? {
             continue;
         }

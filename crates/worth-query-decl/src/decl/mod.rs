@@ -34,7 +34,9 @@ pub use expression::ManualCondition;
 pub use extract::{ExtractFn, ExtractorDecl, RankOrder, WorthExtractor};
 pub use formula::{Formula, FormulaRead, FormulaRefusal};
 pub use index::{ClassChild, GroupIndex, IndexDecl, IndexKind, WorthIndex};
-pub use producer::{Evaluation, MemoFootprint, ProducerDecl, Reproducibility, WorthProducer};
+pub use producer::{
+    Emits, Evaluation, MemoFootprint, ProducerDecl, Reproducibility, WorthProducer,
+};
 pub use projection::WorthProjection;
 pub(crate) use query::operand_type;
 pub use query::{

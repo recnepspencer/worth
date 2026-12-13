@@ -41,6 +41,7 @@ impl Tx {
             &changes,
             self.transition.laws(),
             floors,
+            self.previewer.as_ref(),
         )
     }
 

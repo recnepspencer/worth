@@ -234,6 +234,7 @@ impl Tx {
 
     /// Inserts an entity with a caller-chosen identity.
     pub fn insert(&mut self, entity: EntityId, cluster: u64, scope: ScopeKey) -> Result<(), Error> {
+        self.schema.require_authored(entity.table())?;
         if cluster >= RESERVED_CLUSTERS {
             return Err(Error::ReservedCluster(cluster));
         }

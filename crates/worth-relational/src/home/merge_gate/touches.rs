@@ -9,8 +9,8 @@ use worth_authz::{Ability, Rights, RowRef};
 
 use super::super::merge_inputs::MergeInputs;
 use crate::commit::{Destination, Tx};
-use crate::naming::{is_lineage_row, NameHolder, Record};
-use crate::rows::{ClusterSpec, Draft, Edge, RowKey, RowRead, RowSpace};
+use crate::naming::{is_lineage_row, NameHolder, NameState, Record};
+use crate::rows::{Cell, ClusterSpec, Draft, Edge, RowKey, RowRead, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -73,7 +73,7 @@ impl<'a> Changes<'a> {
     ) -> Result<Cow<'k, BTreeSet<RowKey>>, Error> {
         let mut judged = Cow::Borrowed(keys);
         for key in keys {
-            if self.cleanup(schema, key)? {
+            if schema.emitted_row(key) || self.cleanup(schema, key)? {
                 judged.to_mut().remove(key);
             }
         }
@@ -82,6 +82,37 @@ impl<'a> Changes<'a> {
 }
 
 impl MergeInputs {
+    /// A target-only edge and its live name may just take the merge clock.
+    /// Choosing a split still requires admission for every selected holder.
+    pub(in crate::home) fn landing_keys(
+        &self,
+        tx: &Tx,
+    ) -> Result<(BTreeSet<RowKey>, Vec<(RowKey, Option<Cell>)>), Error> {
+        let mut written = self.source_keys.clone();
+        let mut restamped = Vec::new();
+        for key in tx.schema.admission_keys(&tx.rows)? {
+            if !self.source_keys.contains(&key)
+                && self.keys.contains(&key)
+                && !tx.governed.decided.contains(&key)
+                && let Some(before) = tx.rows.base().get(&key)?
+                && tx.rows.peek(&key)?.as_ref() == Some(before.cell())
+                && (Edge::from_row_or_name(&key).is_some()
+                    || (is_lineage_row(&key)
+                        && matches!(
+                            Record::decode(before.cell())?.state,
+                            NameState::Live {
+                                holder: NameHolder::Relation(_)
+                            }
+                        )))
+            {
+                restamped.push((key, Some(before.cell().clone())));
+            } else {
+                written.insert(key);
+            }
+        }
+        Ok((written, restamped))
+    }
+
     pub(in crate::home) fn touched(
         &self,
         schema: &Schema,

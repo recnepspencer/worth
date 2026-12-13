@@ -28,7 +28,7 @@ pub enum MergeDecision {
 pub(crate) struct KeyResult {
     pub(super) key: RowKey,
     pub(super) resolution: Resolution,
-    reason: Option<MergeDecision>,
+    pub(super) reason: Option<MergeDecision>,
 }
 
 impl MergeSides<'_> {
@@ -217,9 +217,12 @@ impl MergeSides<'_> {
             // Equal outcomes can include a one-sided choice against one
             // base and a law against another. Retain the law in either order.
             match why {
-                MergeDecision::AutoLaw(_)
-                | MergeDecision::LineagePrecedence
-                | MergeDecision::ManualResolution => reason = why,
+                MergeDecision::ManualResolution => reason = why,
+                MergeDecision::AutoLaw(_) | MergeDecision::LineagePrecedence => {
+                    if reason != MergeDecision::ManualResolution {
+                        reason = why;
+                    }
+                }
                 MergeDecision::KeptTarget
                 | MergeDecision::TookSource
                 | MergeDecision::Converged => {

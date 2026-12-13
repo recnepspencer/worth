@@ -4,8 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::naming::{is_lineage_row, lineage_key, Record};
-use crate::rows::{Cell, RowKey, RowSpace};
+use crate::naming::{holder_key, is_lineage_row, lineage_key, NameHolder, NameState, Record};
+use crate::rows::{Cell, Edge, RowKey, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -22,6 +22,47 @@ fn record(rows: &RowSpace, key: &RowKey) -> Result<Option<Record>, Error> {
     rows.get(key)?
         .map(|row| Record::decode(row.cell()))
         .transpose()
+}
+
+fn mark_holder(decided: &mut BTreeSet<RowKey>, state: NameState) {
+    if let NameState::Live {
+        holder: NameHolder::Relation(edge),
+    } = state
+    {
+        decided.extend(Edge::from(edge).keys());
+        decided.extend(holder_key(NameHolder::Relation(edge)));
+    }
+}
+
+/// Relation batches use finite labels. Their parent is resolved per row,
+/// before typed splits are settled. Follow the chosen split for admission
+/// only, leaving each child's own merge result intact.
+pub(super) fn mark_relation_split(
+    target: &RowSpace,
+    keys: &BTreeSet<RowKey>,
+    root: &RowKey,
+    decided: &mut BTreeSet<RowKey>,
+) -> Result<(), Error> {
+    let Some(parent) = record(target, root)? else {
+        return Ok(());
+    };
+    if !matches!(parent.state.holder(), NameHolder::Relation(_)) || parent.successors.is_empty() {
+        return Ok(());
+    }
+    decided.insert(*root);
+    mark_holder(decided, parent.state);
+    let mut pending = parent.successors;
+    while let Some(name) = pending.pop() {
+        let key = lineage_key(name);
+        if keys.contains(&key)
+            && decided.insert(key)
+            && let Some(child) = record(target, &key)?
+        {
+            mark_holder(decided, child.state);
+            pending.extend(child.successors);
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn settle_splits(
@@ -128,6 +169,10 @@ fn choose_lineages(
             if keys.contains(&key) {
                 let after = selected.get(&key)?.map(|row| row.cell().clone());
                 if after.is_some() || sides.target.get(&key)?.is_some() {
+                    outcome.decided.insert(key);
+                    if let Some(cell) = &after {
+                        mark_holder(&mut outcome.decided, Record::decode(cell)?.state);
+                    }
                     outcome.writes.push((key, after));
                 }
             }

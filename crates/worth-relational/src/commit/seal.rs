@@ -25,7 +25,7 @@ use crate::derived::{DerivedReport, Target};
 use crate::git::{BranchRef, Snapshot};
 use crate::lifecycle::Holder;
 use crate::naming::settle_postures;
-use crate::rows::ReadSet;
+use crate::rows::{Cell, ReadSet, RowKey};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -69,9 +69,29 @@ pub(crate) struct Advancing {
     pub(crate) adopts: Option<(BranchId, CommitId)>,
 }
 
+/// Admission of the complete merge, including any cleanup discovered
+/// only when the merged inputs settle. The gate reads tracked facts.
+pub(crate) struct MergeSeal<'a> {
+    pub(crate) source: BranchId,
+    pub(crate) restamped: Vec<(RowKey, Option<Cell>)>,
+    pub(crate) readmit: &'a mut dyn FnMut(&mut Tx, &BTreeSet<RowKey>) -> Result<(), Error>,
+}
+
+/// Following an identified edge can change a restamped row, and settlement
+/// can retire a refreshed name. Either change requires fresh admission.
+fn unchanged_keys(tx: &Tx, snapshot: &[(RowKey, Option<Cell>)]) -> Result<BTreeSet<RowKey>, Error> {
+    let mut unchanged = BTreeSet::new();
+    for (key, cell) in snapshot {
+        if tx.rows.peek(key)? == *cell {
+            unchanged.insert(*key);
+        }
+    }
+    Ok(unchanged)
+}
+
 pub(crate) fn seal(
     mut tx: Tx,
-    merge_from: Option<BranchId>,
+    merge: Option<MergeSeal<'_>>,
     policy: ExecutionRequestPolicy,
     blobs: &BlobStore,
 ) -> Result<Prepared, Error> {
@@ -80,7 +100,16 @@ pub(crate) fn seal(
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
     follow_identified_edges(&mut tx)?;
-    let refreshed = tx.refresh_scopes(&tx.rows.changes()?)?;
+    let track = tx.actor.is_some() || merge.is_some();
+    let mut maintenance = match &merge {
+        Some(merge) => unchanged_keys(&tx, &merge.restamped)?,
+        None => BTreeSet::new(),
+    };
+    maintenance.extend(tx.refresh_scopes(&tx.rows.changes()?, track)?);
+    let mut refreshed = Vec::with_capacity(maintenance.len());
+    for key in maintenance {
+        refreshed.push((key, tx.rows.peek(&key)?));
+    }
     stages.push(CommitStage::UpdateIndirectIndexKeysAndDerivedViews);
     let settled = settle_derived(&mut tx, &work, Some(blobs))?;
     stages.push(CommitStage::DiscoverUnopenedAffectedScopes);
@@ -89,9 +118,17 @@ pub(crate) fn seal(
     let edited = tx.rows.changes()?;
     tx.check()?;
     settle_postures(&tx.postures, &mut tx.rows)?;
-    let authorized = authorize(&mut tx, &refreshed)?;
+    let unchanged = unchanged_keys(&tx, &refreshed)?;
+    let authorized = authorize(&mut tx, &unchanged)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     let (settled, checked) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
+    let merge_from = if let Some(merge) = merge {
+        let unchanged = unchanged_keys(&tx, &refreshed)?;
+        (merge.readmit)(&mut tx, &unchanged)?;
+        Some(merge.source)
+    } else {
+        None
+    };
     let (writes, home) = checked.into_writes();
     if !tx.reference.is_live()
         && home

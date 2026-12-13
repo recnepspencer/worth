@@ -124,11 +124,16 @@ impl Tx {
     /// the row each identified edge of a deleted entity follows; returns
     /// the deleted entities, `entity` first.
     pub fn delete(&mut self, entity: EntityId) -> Result<Vec<EntityId>, Error> {
+        self.schema.require_authored(entity.table())?;
         self.follow_written_edges()?;
         let mut doomed = deletion_set(&self.schema, &mut self.rows, entity)?;
+        for member in &doomed {
+            self.schema.require_authored(member.table())?;
+        }
         let mut at = 0;
         while let Some(member) = doomed.get(at).copied() {
             for row in self.erase(member)? {
+                self.schema.require_authored(row.table())?;
                 if !doomed.contains(&row) {
                     doomed.push(row);
                 }
@@ -139,7 +144,7 @@ impl Tx {
     }
 
     /// Erases `entity`; answers the rows its identified edges followed.
-    fn erase(&mut self, entity: EntityId) -> Result<Vec<EntityId>, Error> {
+    pub(super) fn erase(&mut self, entity: EntityId) -> Result<Vec<EntityId>, Error> {
         let Some(placement) = locate(&mut self.rows, entity)? else {
             return Ok(Vec::new());
         };
@@ -149,7 +154,8 @@ impl Tx {
         for (key, before) in self.rows.entity_rows(entity, placement)? {
             authored(&key)?;
             self.note_endpoints(key.aspect());
-            if key.aspect() != PRESENCE {
+            // Emitted claims move together from committed to final images.
+            if key.aspect() != PRESENCE && !self.schema.emitted(entity.table()) {
                 reclaim(
                     &self.schema,
                     &mut self.rows,

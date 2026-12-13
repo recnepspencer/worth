@@ -1,0 +1,58 @@
+//! Read fences for a settled phase.
+
+use crate::commit::Tx;
+use crate::derived::{signal, DerivedState};
+use crate::rows::{RowKey, Scope};
+use crate::Error;
+use worth_signal::{NodeId, SettledRead};
+
+/// Records every read the `touched` nodes rest on in the transaction's
+/// read set, empty results and absent rows included, so the writer fence
+/// re-checks them as if the action had read them itself. A read of another
+/// output is a read of that output's row.
+pub(super) fn fence_reads(
+    tx: &mut Tx,
+    state: &DerivedState,
+    touched: &[NodeId],
+) -> Result<(), Error> {
+    // Consecutive formula evaluations often read the same owner and
+    // field at the same positions. Only skip a key already fenced here.
+    let mut fenced = [None; 8];
+    let mut fence = tx.rows.settlement_reads();
+    for node in touched {
+        let reads = state.graph.recorded_reads(*node).map_err(signal)?;
+        for (at, reading) in reads.enumerate() {
+            let key = match reading {
+                SettledRead::Row { key, .. } => key,
+                SettledRead::Node { node, .. } => {
+                    let Some(key) = state.output_of(node) else {
+                        continue;
+                    };
+                    key
+                }
+                SettledRead::Range { low, high, .. } => {
+                    // Rank postings live only in the graph source. Fence the
+                    // owner's authored cluster against concurrent gap inserts.
+                    if low.scope() == Scope::Volatile {
+                        let range = RowKey::cluster_range(Scope::Branch, low.cluster());
+                        fence.range(*range.start(), *range.end())?;
+                    } else {
+                        fence.range(low, high)?;
+                    }
+                    continue;
+                }
+            };
+            // A posting is reached through its fenced prefix.
+            if key.scope() == Scope::Volatile {
+                continue;
+            }
+            if let Some(prior) = fenced.get_mut(at)
+                && prior.replace(key) == Some(key)
+            {
+                continue;
+            }
+            fence.point(key)?;
+        }
+    }
+    Ok(())
+}

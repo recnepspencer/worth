@@ -35,6 +35,7 @@ impl Tx {
     /// A class keeps its identity-derived cluster. Other rows follow
     /// the destination scope's cluster. Edges and identities survive.
     pub fn move_scope(&mut self, entity: EntityId, scope: ScopeKey) -> Result<(), Error> {
+        self.schema.require_authored(entity.table())?;
         let old = require(&mut self.rows, entity)?;
         self.admit_move(entity, old.scope, scope)?;
         let members = self.move_members(entity, old.scope != scope)?;

@@ -8,38 +8,41 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_authz::{DisclosedOptional, RowRef, RowShape};
+use worth_authz::{DisclosedOptional, FieldAccess, RowRef, RowShape};
 use worth_id::{BranchId, EntityId};
 
 use super::merge_inputs::Planning;
-use super::merge_preview::Merge;
+use super::merge_preview::{Blocked, Merge};
 use super::Home;
 use crate::commit::{DbRoot, Tx};
 use crate::constraints::{Observation, Observes};
-use crate::git::{MergeConflict, Resolutions, Side};
+use crate::git::{ConflictKind, MergeConflict, Resolutions, Side};
 use crate::naming::{is_lineage_row, LineageSource, Record};
 use crate::rows::{
-    directory_key, ClusterSpec, DirectoryRow, RowKey, RowMergeMode, RowSpace, Scope,
-    RESERVED_CLUSTERS,
+    directory_key, source_record, ClusterSpec, DirectoryRow, Draft, EmissionSource, RowKey,
+    RowMergeMode, RowSpace, Scope, PRESENCE, RESERVED_CLUSTERS,
 };
 use crate::view::{ReadView, Reader};
 use crate::Error;
 
 impl Home {
-    /// The conflicts of `conflicts` the principal may see (on an entity it
-    /// may read on the target or the source), and what the merge would land
-    /// when every other one is kept on the target and none it sees is left.
+    /// Keep unseen conflicts on the target. Only law conflicts on emitted
+    /// rows were judged with the candidate and its ancestry available.
     pub(super) fn unseen_kept(
         &self,
         merge: &Merge<'_>,
         resolutions: &Resolutions,
-        conflicts: Vec<MergeConflict>,
+        (conflicts, disclosed): Blocked,
         (into, from): &(ReadView, ReadView),
     ) -> Result<(Vec<MergeConflict>, Option<Tx>), Error> {
         let (mut seen, mut unseen) = (Vec::new(), Resolutions::new());
         for conflict in conflicts {
             let visible = if is_lineage_row(&conflict.key) {
                 lineage_visible(&conflict.key, [into, from], true)?
+            } else if conflict.kind == ConflictKind::Law
+                && into.schema.emitted(conflict.entity().table())
+            {
+                disclosed == Some(conflict.entity())
             } else {
                 into.exists(conflict.entity())? || from.exists(conflict.entity())?
             };
@@ -160,8 +163,8 @@ pub(super) fn observing(
 ) -> Observes {
     let sides = [(into.clone(), head.clone()), (from.clone(), source.clone())];
     Arc::new(move |entity, input| {
-        let aspect = match input {
-            Observation::Field(aspect) => aspect,
+        let (aspect, draft) = match input {
+            Observation::Field(aspect, draft) => (aspect, draft),
             Observation::Class(candidate) => {
                 for (view, rows) in &sides {
                     if !readable(view, rows, entity)? {
@@ -178,6 +181,12 @@ pub(super) fn observing(
                 continue;
             }
             stands = true;
+            if aspect == PRESENCE {
+                if !view.exists(entity)? {
+                    return Ok(false);
+                }
+                continue;
+            }
             match view.fields(entity, &[aspect])? {
                 Some((_, verdicts))
                     if !verdicts
@@ -186,8 +195,82 @@ pub(super) fn observing(
                 _ => return Ok(false),
             }
         }
-        Ok(stands)
+        let [(target, _), _] = &sides;
+        let Some(candidate) = draft else {
+            return Ok(stands);
+        };
+        // Even a surviving key may now depend on a hidden subject or
+        // stand in a different scope. Its head alone cannot disclose it.
+        let emitted = target.schema.emitted(entity.table());
+        if !emitted && (!stands || aspect != PRESENCE) {
+            return Ok(stands);
+        }
+        let Some(cell) = candidate.peek(&directory_key(entity))? else {
+            return Ok(false);
+        };
+        let scope = DirectoryRow::decode(&cell)?.scope;
+        if !emitted {
+            return target.may_see(entity, scope);
+        }
+        let shape = target.shape(aspect)?;
+        for (view, _) in &sides {
+            let observed = view.disclose(|disclosure| {
+                let access = disclosure.row(RowRef::new(entity, scope), &shape)?;
+                Ok(access.is_visible()
+                    && (0..shape.len()).all(|i| {
+                        !matches!(
+                            access.field_access(i),
+                            FieldAccess::Withheld | FieldAccess::Sealed
+                        )
+                    }))
+            })?;
+            if !observed {
+                return Ok(false);
+            }
+        }
+        observes_sources(&sides, candidate, entity)
     })
+}
+
+/// A child cannot disclose a hidden input. Follow one reverse
+/// ownership key per level, including parents already on a head.
+fn observes_sources(
+    sides: &[(ReadView, RowSpace); 2],
+    candidate: &Draft,
+    mut child: EntityId,
+) -> Result<bool, Error> {
+    let [(target, _), _] = sides;
+    for _ in target.schema.derived() {
+        let cell = candidate
+            .peek(&source_record(child))?
+            .ok_or(Error::Corrupt("missing emitted row source"))?;
+        let parent = EmissionSource::decode(&cell)?.subject;
+        let mut stands = false;
+        for (view, head) in sides {
+            if let Some(at) = head.placement(parent)? {
+                stands = true;
+                if !view.may_see(parent, at.scope)? {
+                    return Ok(false);
+                }
+            }
+        }
+        if !target.schema.emitted(parent.table()) {
+            return Ok(stands);
+        }
+        if !stands {
+            let Some(cell) = candidate.peek(&directory_key(parent))? else {
+                return Ok(false);
+            };
+            let at = DirectoryRow::decode(&cell)?;
+            for (view, _) in sides {
+                if !view.may_see(parent, at.scope)? {
+                    return Ok(false);
+                }
+            }
+        }
+        child = parent;
+    }
+    Err(Error::Corrupt("cyclic emitted row sources"))
 }
 
 /// Whether `view`'s audience reads `entity` where it stands on `rows`; an

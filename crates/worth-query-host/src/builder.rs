@@ -139,6 +139,29 @@ impl<P: WorthProgram> HomeBuilder<P> {
         self
     }
 
+    /// Registers a required producer returning both a scalar and the complete
+    /// keyed set of its declared tables for each subject.
+    #[must_use]
+    pub fn produce_rows<W, E>(
+        mut self,
+        produce: impl Fn(
+                &mut ProducerReads<'_, '_, '_>,
+                EntityRef<E>,
+                &mut crate::RowSet<W>,
+            ) -> Result<W::Output, Unproduced>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self
+    where
+        W: WorthProducer,
+        E: WorthEntity,
+        P: Declares<W> + Declares<E>,
+    {
+        self.producers.register_rows::<W, E>(true, produce);
+        self
+    }
+
     /// Registers `handler` as what declared action `A` does each time a
     /// schedule defined with [`Draft::schedule`] fires it: one commit, as
     /// the principal that defined the schedule, writing only the rows `A`

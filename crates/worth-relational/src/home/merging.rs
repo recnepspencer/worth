@@ -1,7 +1,5 @@
-//! Merging branches. A merge builds an ordinary transaction on the target
-//! branch from the three-way merged rows, so laws, derived outputs and the
-//! fence apply exactly as to a hand-written commit. Derived outputs are
-//! never merged: their inputs are, and the seal recomputes them.
+//! A merge commits the three-way result on the target under the ordinary
+//! laws and fence. The seal recomputes derived outputs from merged inputs.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -15,7 +13,7 @@ use super::merge_inputs::{Decisions, MergeInputs, Planning};
 use super::merge_policy::{authors_of, resolving, MergeEvidence};
 use super::receipt::Receipt;
 use super::Home;
-use crate::commit::{Advance, Advancing, Move, RootDelta, Tx};
+use crate::commit::{Advance, Advancing, MergeSeal, Move, RootDelta, Tx};
 use crate::constraints::{reclaim_merged, reconcile_by_law, FloorCheck};
 use crate::git::{
     merge_rows, reconcile_holders, CommitKind, MergeConflict, MergeSides, Resolutions,
@@ -98,6 +96,9 @@ impl Home {
             // Claims and holder indexes are rebuilt from the merged rows;
             // derived outputs are recomputed by the seal.
             let output = key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect());
+            if schema.emitted_row(key) {
+                continue;
+            }
             if ClusterSpec::of(key)?.merge == RowMergeMode::Raw && !output {
                 merged.insert(*key);
                 // A replay supplies only source keys. A target placement
@@ -142,6 +143,7 @@ impl Home {
             tx.rows.note_read(&key)?;
         }
         tx.governed.resolved = outcome.resolved;
+        tx.governed.decided = outcome.decided;
         // Picks and reverts also take a fresh stamp when the set of
         // counter events changes without changing the total.
         let restamp = target_descends || !sides.single_parent;
@@ -183,8 +185,7 @@ impl Home {
         conflicts.extend(settled.conflicts);
         writes.extend(settled.writes);
         tx.governed.counters = Some(Box::new(shared.into_transfer(&settled.restored)));
-        // Claims are decided for a complete merge only; until every conflict
-        // is resolved there is none to commit, only conflicts to report.
+        // Only a conflict-free merge can claim holders and unique values.
         if conflicts.is_empty() {
             tx.note_detachments(&writes)?;
             tx.prepare_merged_placements(&writes)?;
@@ -329,7 +330,7 @@ impl Home {
             // S8: whether conflicts remain, and how many, is told only to
             // an actor admitted to merge every row they and the merge touch.
             let mut judged = keys.clone();
-            judged.extend(tx.rows.written());
+            judged.extend(tx.schema.admission_keys(&tx.rows)?);
             judged.extend(conflicts.iter().map(|conflict| conflict.key));
             let source_ref = *tx.base.reference(source)?;
             let reference = tx.reference;
@@ -344,30 +345,21 @@ impl Home {
                 conflicts: conflicts.len(),
             });
         }
-        let (reference, head) = (tx.reference, tx.rows.base().clone());
-        let source_ref = *tx.base.reference(source)?;
-        let mut written = keys.clone();
-        written.extend(tx.rows.written());
-        let evidence = MergeEvidence {
+        let (mut written, mut restamped) = inputs.landing_keys(&tx)?;
+        let mut evidence = MergeEvidence {
             writes: Writes::landing(&tx, &inputs, &written)?,
             digest,
             authors: authors_of(&root, from, &bases)?,
             resolving: resolving(&tx, source_rows)?,
         };
-        let admitted = tx.with_facts(|facts| {
-            self.admit_merge(
-                (&reference, &source_ref),
-                (&head, source_rows),
-                &written,
-                (options, Some(&evidence)),
-                facts,
-            )
-        })??;
-        admitted.record(&mut tx, source)?;
+        self.admit_landing(&mut tx, source, &inputs, &written, options, &evidence)?;
         tx.governed.landing = Some((from, bases));
         tx.kind = CommitKind::Merge;
         if let Some(note) = note {
+            tx.rows.begin_stage();
             note(&mut tx)?;
+            let attempted = tx.rows.end_stage();
+            restamped.retain(|(key, _)| !attempted.contains_key(key));
         }
         tx.reconcile(carried)?;
         use super::session::FenceCheck;
@@ -376,14 +368,28 @@ impl Home {
         } else {
             FenceCheck::Ordinary
         };
-        self.commit_with(&pass, tx, Some(source), check)
+        // A line may survive on both heads and retract only on the landing.
+        // Judge the expanded set together so every approval still counts.
+        let merge = MergeSeal {
+            source,
+            restamped,
+            readmit: &mut |tx, refreshed| {
+                let previous = written.len();
+                let keys = tx.schema.admission_keys(&tx.rows)?;
+                written.extend(keys.into_iter().filter(|key| !refreshed.contains(key)));
+                if written.len() == previous {
+                    return Ok(());
+                }
+                evidence.writes = Writes::landing(tx, &inputs, &written)?;
+                self.admit_landing(tx, source, &inputs, &written, options, &evidence)
+            },
+        };
+        self.commit_with(&pass, tx, Some(merge), check)
             .into_result()
     }
 }
 
-/// How a merge commit of source head `from` advances its target: its clock
-/// is one past both parents' (the Lamport merge clock), so the rows it
-/// writes are stamped newer than any row either history holds.
+/// The Lamport merge clock stamps writes newer than either parent's history.
 pub(super) fn merge_advancing(from: CommitId) -> Advancing {
     Advancing {
         advance: Advance::Merge,

@@ -97,6 +97,10 @@ system_clusters! {
     /// Unique-key claims.
     Unique = 3 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert;
+    /// Writer subject + output + child id -> exact local key, and
+    /// (child, presence) -> subject and optional inherited position.
+    Emissions = 4 =>
+        AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert;
     /// Persistent naming lineage.
     Names = 5 =>
         AuthoritativeBranch, Raw, DerivedCleanup, Lineage, NoEntity, Inert;

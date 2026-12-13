@@ -12,7 +12,13 @@ use super::space::{RowChange, RowSpace};
 use crate::Error;
 
 /// One pending write: the fields (`None` deletes) and the phase it took.
-type Written = (Option<Cell>, Phase);
+#[derive(Clone)]
+struct Written {
+    after: Option<Cell>,
+    phase: Phase,
+    // A producer can replace an attempted action write before admission.
+    authored: bool,
+}
 
 #[derive(Clone)]
 pub(super) struct RowCandidate {
@@ -45,7 +51,7 @@ impl RowCandidate {
     }
 
     pub(super) fn pending(&self, key: &RowKey) -> Option<Option<Cell>> {
-        self.writes.get(key).map(|(written, _)| written.clone())
+        self.writes.get(key).map(|write| write.after.clone())
     }
 
     pub(crate) fn get(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
@@ -57,18 +63,29 @@ impl RowCandidate {
 
     pub(crate) fn contains(&self, key: &RowKey) -> Result<bool, Error> {
         match self.writes.get(key) {
-            Some((written, _)) => Ok(written.is_some()),
+            Some(write) => Ok(write.after.is_some()),
             None => Ok(self.base.get(key)?.is_some()),
         }
     }
 
     pub(crate) fn put(&mut self, key: RowKey, cell: Cell) {
-        self.writes.insert(key, (Some(cell), self.phase));
+        self.write(key, Some(cell));
     }
 
     pub(crate) fn delete(&mut self, key: RowKey) {
         self.restamped.remove(&key);
-        self.writes.insert(key, (None, self.phase));
+        self.write(key, None);
+    }
+
+    fn write(&mut self, key: RowKey, after: Option<Cell>) {
+        let write = self.writes.entry(key).or_insert(Written {
+            after: None,
+            phase: self.phase,
+            authored: false,
+        });
+        write.after = after;
+        write.phase = self.phase;
+        write.authored |= self.phase == AUTHORED;
     }
 
     /// Writes `cell` at `key` as a change even when it is the base's cell,
@@ -146,6 +163,13 @@ impl RowCandidate {
         self.writes.keys().copied().collect()
     }
 
+    /// Include attempted writes even if settlement replaced them.
+    pub(crate) fn attempts(&self) -> impl Iterator<Item = (RowKey, bool)> + '_ {
+        self.writes
+            .iter()
+            .map(|(key, write)| (*key, write.authored))
+    }
+
     /// The effective changes against the base. An authored write that
     /// leaves a row's canonical value as it was is no change at all, so it
     /// never bumps the row's stamp, unless it is a restamp. A later phase writes only what differs
@@ -154,7 +178,7 @@ impl RowCandidate {
     pub(crate) fn changes(&self) -> Result<Vec<RowChange>, Error> {
         let mut changes = Vec::with_capacity(self.writes.len());
         let mut cursor = RowCursor::new(&self.base);
-        for (key, (after, phase)) in &self.writes {
+        for (key, Written { after, phase, .. }) in &self.writes {
             let before = cursor.atom(key)?;
             let same = match (&before, after) {
                 (Some(row), Some(cell)) => row.cell() == cell,
@@ -193,6 +217,6 @@ impl RowCandidate {
                 Bound::Included(*range.start()),
                 Bound::Included(*range.end()),
             ))
-            .map(|(key, (written, _))| (key, written))
+            .map(|(key, write)| (key, &write.after))
     }
 }

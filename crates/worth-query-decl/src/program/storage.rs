@@ -1,9 +1,4 @@
-//! Program assembly, part four: the storage laws the host lowers a program
-//! under. Each is a fact of the declaration alone, so it is checked once,
-//! here, and `P::declaration()` refuses a program the host could not open:
-//! where rows are kept, how keys and indexes disclose, which rules and
-//! naming schemes the spine enforces. (Relation payloads and record
-//! indexes are declared but not lowered yet; the host still refuses them.)
+//! Storage and disclosure checks for declarations before host lowering.
 
 use std::collections::BTreeMap;
 
@@ -77,7 +72,14 @@ pub(super) fn check_storage(
     }
     let mut produced = BTreeMap::new();
     for producer in parts.producers.iter().filter(|p| p.is_required()) {
-        produced.insert(producer.name(), fed(catalog, producer)?);
+        let policy = fed(catalog, producer)?;
+        if producer.emitted().next().is_some() && policy != FieldPolicy::Open {
+            return Err(Error::invalid(
+                producer.name(),
+                "emitted row existence requires open inputs",
+            ));
+        }
+        produced.insert(producer.name(), policy);
     }
     Ok(produced)
 }
@@ -373,10 +375,7 @@ fn check_query_reads(
     Ok(())
 }
 
-/// The policy a required producer's output discloses under: the strictest
-/// field of the branch entities it may read (the only rows it settles
-/// over). It is a pure function of what it reads, and no secret, nor fields
-/// gated differently, feed it.
+/// The strictest common policy of the branch fields a producer can read.
 fn fed(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<FieldPolicy, Error> {
     if producer.evaluation() != Evaluation::Fresh {
         return Err(Error::invalid(

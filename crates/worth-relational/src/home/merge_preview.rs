@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitId};
+use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::{MergeAdvance, MergePlanDigest};
 
 use super::blind::observing;
@@ -24,11 +24,11 @@ use super::merge_inputs::{merge_inputs, written, MergeInputs, Planning};
 use super::merging::{merge_advancing, MergePreview};
 use super::Home;
 use crate::commit::{follow_identified_edges, settle_unsealed, DbRoot, Tx};
-use crate::constraints::{FloorCheck, Observes};
+use crate::constraints::{FloorCheck, Observation, Observes};
 use crate::git::{ConflictKind, MergeConflict, Resolutions};
 use crate::lifecycle::Transition;
 use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
-use crate::rows::{directory_key, Draft, RowKey, OUTPUTS};
+use crate::rows::{directory_key, Draft, RowKey, AUTHORED, PRESENCE};
 use crate::schema::RefMove;
 use crate::view::{Landing, ReadView, Reader};
 use crate::Error;
@@ -50,6 +50,10 @@ pub struct MergeLanding {
     /// them, to judge the laws, but none is listed.
     pub landed: Option<Landing>,
 }
+
+/// Only a law refusal can concern a newly emitted entity, and a law
+/// names exactly one row. Decide visibility before dropping its ancestry.
+pub(super) type Blocked = (Vec<MergeConflict>, Option<EntityId>);
 
 impl Home {
     /// What merging `source` into `target` would do now. A three-way merge
@@ -157,7 +161,7 @@ impl Home {
                     &views,
                 ) {
                     (Ok(tx), _) => (Vec::new(), Some(tx)),
-                    (Err(conflicts), None) => (conflicts, None),
+                    (Err((conflicts, _)), None) => (conflicts, None),
                     (Err(conflicts), Some(views)) => {
                         captured = None;
                         self.unseen_kept(&merge, resolutions, conflicts, views)?
@@ -258,7 +262,7 @@ impl Home {
         merge: &Merge<'_>,
         resolutions: &Resolutions,
         planning: Planning<'_>,
-    ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
+    ) -> Result<Result<Tx, Blocked>, Error> {
         let (target, from) = merge.target;
         let mut tx = self.begin_on(merge.pass, merge.root.clone(), target, None)?;
         tx.advancing = merge_advancing(from);
@@ -277,13 +281,13 @@ impl Home {
         inputs: &MergeInputs,
         decided: (&Resolutions, &BTreeSet<RowKey>),
         planning: Planning<'_>,
-    ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
+    ) -> Result<Result<Tx, Blocked>, Error> {
         let (mut tx, conflicts) = match self.merge_on(tx, inputs, decided, planning) {
             Ok(merged) => merged,
-            Err(refused) => return law_conflicts(Err(refused)).map(Err),
+            Err(refused) => return Ok(Err((law_conflicts(Err(refused))?, None))),
         };
         if !conflicts.is_empty() {
-            return Ok(Err(conflicts));
+            return Ok(Err((conflicts, None)));
         }
         // The identified edges follow the merged rows, and the derived
         // outputs (unique keys and index projections among them) settle
@@ -294,10 +298,17 @@ impl Home {
             .and_then(|()| settle_unsealed(&mut tx, workers))
             .and_then(|()| tx.check());
         let broken = law_conflicts(checked)?;
-        Ok(match broken.is_empty() {
-            true => Ok(tx),
-            false => Err(broken),
-        })
+        let Some(conflict) = broken.first() else {
+            return Ok(Ok(tx));
+        };
+        let entity = conflict.entity();
+        let disclosed = match &tx.previewer {
+            Some(observe) if tx.schema.emitted(entity.table()) => {
+                observe(entity, Observation::Field(PRESENCE, Some(&tx.rows)))?.then_some(entity)
+            }
+            _ => None,
+        };
+        Ok(Err((broken, disclosed)))
     }
 }
 
@@ -346,7 +357,7 @@ pub(super) struct Reviewed {
 fn landing(view: &ReadView, tx: &Tx, source: &ReadView) -> Result<Landing, Error> {
     let rows = tx.candidate(None)?.rows;
     let changes = tx.rows.changes()?;
-    let authored = changes.iter().filter(|change| change.phase != OUTPUTS);
+    let authored = changes.iter().filter(|change| change.phase == AUTHORED);
     let keys = authored.map(|change| change.key).collect();
     view.landing_onto(&rows, source, keys)
 }
