@@ -23,7 +23,7 @@ impl Adjacency for Tracked<'_, '_, '_> {
         range: &RangeInclusive<RowKey>,
         each: &mut dyn FnMut(EntityId),
     ) -> Result<(), Unproduced> {
-        self.0.check_link_order(range.start().aspect().get())?;
+        self.0.check_link_order(range.start())?;
         self.0
             .scan_keys(range, |key, _| each(key.item()))
             .map(|_| ())

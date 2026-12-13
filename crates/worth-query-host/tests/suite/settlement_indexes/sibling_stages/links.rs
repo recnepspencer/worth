@@ -25,6 +25,51 @@ worth_program! {
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
+#[test]
+fn earlier_inspections_supply_assignments_from_a_later_stage() {
+    let home = Home::<Assignments>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce_rows::<Split, Booking>(split)
+        .produce::<Count, Inspection>(|r, _| {
+            let mut count = 0;
+            for earlier in r.earlier::<Inspection>()? {
+                count += r.neighbors::<AssignedTo>(earlier)?.len() as u64;
+            }
+            Ok(count)
+        })
+        .produce_rows::<Allocate, Inspection>(|r, id, rows| {
+            let track = r.field(id, Inspection::TRACK)?;
+            rows.link::<AssignedTo>(id.into(), track.into())?;
+            Ok(1)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "writer", EDITOR);
+    let s = home.session(who).unwrap();
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        let track = d.insert(Track {
+            calendar: 1,
+            support: 1,
+        })?;
+        d.insert(marker(track, 1, 0.1))?;
+        d.insert(Booking {
+            start: 50,
+            ..marker(track, 2, 0.1)
+        })
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    let pin = s.pin().unwrap();
+    let counts = pin
+        .query(Checks)
+        .unwrap()
+        .rows()
+        .iter()
+        .map(|row| pin.produced::<Count, _>(row.id().unwrap()).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(counts, [Some(0), Some(0), Some(2), Some(2)]);
+}
+
 #[derive(Clone, Copy)]
 enum Dependency {
     Direct,

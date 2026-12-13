@@ -6,7 +6,7 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
 use super::{DerivedReads, Unproduced};
-use crate::rows::{aspect_key, DirectoryRow, RowKey, Scope};
+use crate::rows::{aspect_key, DirectoryRow, RowKey, Scope, SystemCluster};
 use crate::schema::{AspectDecl, DerivedDecl, DerivedOutput, Order};
 
 fn projection(field: SchemaAspectId) -> SchemaAspectId {
@@ -145,10 +145,27 @@ impl DerivedReads<'_, '_> {
             .map_err(|_| Unproduced::refused("invalid inherited rank"))
     }
 
-    /// The endpoints constrain the rank, but the link can be written
-    /// later than either endpoint. Its stage also governs an empty range.
-    pub(crate) fn check_link_order(&mut self, kind: u32) -> Result<(), Unproduced> {
-        self.check_range_writer(self.schema.link_emitter(kind))
+    /// Only the writer's half of the relation identifies a single rank.
+    /// Check before scanning so even an empty range depends on its writer.
+    pub(crate) fn check_link_order(&mut self, key: &RowKey) -> Result<(), Unproduced> {
+        let kind = key.aspect().get();
+        let (Some(_), Some(writer)) = (&self.position, self.schema.link_emitter(kind)) else {
+            return Ok(());
+        };
+        let (table, out) = self
+            .schema
+            .relation(kind)
+            .and_then(|relation| self.schema.link_anchor(relation, writer))
+            .map_err(|_| Unproduced::refused("invalid emitted link"))?;
+        let id = key.entity();
+        if id.table() == table
+            && (key.cluster() == SystemCluster::RelationOut.id()) == out
+            && self.schema.rank_field(table).is_some()
+            && let Some(place) = self.placement(id)?
+        {
+            return self.check_order(id, place, Some(writer));
+        }
+        self.check_range_writer(Some(writer))
     }
 
     fn check_range_writer(&mut self, writer: Option<SchemaAspectId>) -> Result<(), Unproduced> {

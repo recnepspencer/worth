@@ -9,7 +9,7 @@ use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
-use super::{DerivedOutput, DerivedReads, Order, Schema, Unproduced};
+use super::{DerivedOutput, DerivedReads, Order, RelationDecl, Schema, Unproduced};
 use crate::Error;
 
 /// A pure producer: what it reads through [`DerivedReads`] is exactly what
@@ -189,6 +189,19 @@ impl Schema {
 
     pub(super) fn link_emitter(&self, kind: u32) -> Option<SchemaAspectId> {
         self.0.emitted_links.get(&kind).copied()
+    }
+
+    /// The adjacency owned by one writer invocation. A local endpoint
+    /// takes precedence over the subject, with the source breaking ties.
+    pub(crate) fn link_anchor(
+        &self,
+        relation: &RelationDecl,
+        writer: SchemaAspectId,
+    ) -> Result<(TableId, bool), Error> {
+        let (from, to) = (relation.from(), relation.to());
+        let out = self.emitter(from) == Some(writer)
+            || (self.emitter(to) != Some(writer) && self.aspect(writer)?.table() == from);
+        Ok((if out { from } else { to }, out))
     }
 
     pub fn emitted(&self, table: TableId) -> bool {
