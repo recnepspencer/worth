@@ -108,11 +108,11 @@ impl DerivedReads<'_, '_> {
         if !self.schema.emitted(self.subject.table()) {
             return Ok(None);
         }
-        self.tracked(&crate::rows::rank_record(self.subject))?
+        self.tracked(&crate::rows::source_record(self.subject))?
             .as_deref()
-            .map(crate::rows::RootRank::decode)
+            .map(crate::rows::EmissionSource::decode)
             .transpose()
-            .map(|rank| rank.map(|r| r.rank))
+            .map(|rank| rank.and_then(|source| source.rank).map(|r| r.rank))
             .map_err(|_| Unproduced::refused("invalid inherited rank"))
     }
 

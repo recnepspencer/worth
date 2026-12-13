@@ -11,7 +11,7 @@ pub(crate) fn ownership(subject: EntityId, output: SchemaAspectId) -> RowKey {
     RowKey::system(SystemCluster::Emissions, subject, output)
 }
 
-pub(crate) fn rank_record(child: EntityId) -> RowKey {
+pub(crate) fn source_record(child: EntityId) -> RowKey {
     ownership(child, PRESENCE)
 }
 
@@ -30,31 +30,54 @@ impl OwnershipRow {
     }
 }
 
-/// Descendants of a ranked writer inherit its root and authored position.
+/// The reverse of the subject's ownership entry. A preview can follow
+/// one point per ancestor even when a surviving parent did not reevaluate.
+pub(crate) struct EmissionSource {
+    pub(crate) subject: EntityId,
+    pub(crate) rank: Option<RootRank>,
+}
+
+#[derive(Clone, Copy)]
 pub(crate) struct RootRank {
     pub(crate) root: EntityId,
     pub(crate) rank: u64,
 }
 
-impl RootRank {
+impl EmissionSource {
     pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
         match fields {
-            [Value::Entity(root), Value::UInt(rank)] => Ok(Self {
-                root: *root,
-                rank: *rank,
+            [Value::Entity(subject)] => Ok(Self {
+                subject: *subject,
+                rank: None,
             }),
-            _ => Err(Error::Corrupt("emitted row rank")),
+            [Value::Entity(subject), Value::Entity(root), Value::UInt(rank)] => Ok(Self {
+                subject: *subject,
+                rank: Some(RootRank {
+                    root: *root,
+                    rank: *rank,
+                }),
+            }),
+            _ => Err(Error::Corrupt("emitted row source")),
         }
     }
 
     pub(crate) fn cell(self) -> crate::rows::Cell {
-        [Value::Entity(self.root), Value::UInt(self.rank)].into()
+        let subject = Value::Entity(self.subject);
+        match self.rank {
+            Some(position) => [
+                subject,
+                Value::Entity(position.root),
+                Value::UInt(position.rank),
+            ]
+            .into(),
+            None => [subject].into(),
+        }
     }
 }
 
 pub(crate) fn validate_emission(key: &RowKey, fields: &[Value]) -> Result<(), Error> {
-    if *key == rank_record(key.entity()) {
-        RootRank::decode(fields).map(drop)
+    if *key == source_record(key.entity()) {
+        EmissionSource::decode(fields).map(drop)
     } else if key.aspect() != PRESENCE && key.item() != NO_ITEM {
         OwnershipRow::decode(fields).map(drop)
     } else {

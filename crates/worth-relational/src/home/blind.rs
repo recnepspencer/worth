@@ -19,8 +19,8 @@ use crate::constraints::{Observation, Observes};
 use crate::git::{MergeConflict, Resolutions, Side};
 use crate::naming::{is_lineage_row, LineageSource, Record};
 use crate::rows::{
-    directory_key, ClusterSpec, DirectoryRow, RowKey, RowMergeMode, RowSpace, Scope,
-    RESERVED_CLUSTERS,
+    directory_key, source_record, ClusterSpec, DirectoryRow, Draft, EmissionSource, RowKey,
+    RowMergeMode, RowSpace, Scope, PRESENCE, RESERVED_CLUSTERS,
 };
 use crate::view::{ReadView, Reader};
 use crate::Error;
@@ -33,22 +33,17 @@ impl Home {
         &self,
         merge: &Merge<'_>,
         resolutions: &Resolutions,
-        (conflicts, placement): Blocked,
+        (conflicts, disclosed): Blocked,
         (into, from): &(ReadView, ReadView),
     ) -> Result<(Vec<MergeConflict>, Option<Tx>), Error> {
         let (mut seen, mut unseen) = (Vec::new(), Resolutions::new());
         for conflict in conflicts {
             let visible = if is_lineage_row(&conflict.key) {
                 lineage_visible(&conflict.key, [into, from], true)?
-            } else if into.exists(conflict.entity())? || from.exists(conflict.entity())? {
-                true
-            } else if let (Some(at), Some(observe)) = (placement, &merge.observes) {
-                observe(
-                    conflict.entity(),
-                    Observation::Field(crate::rows::PRESENCE, Some(at)),
-                )?
             } else {
-                false
+                disclosed == Some(conflict.entity())
+                    || into.exists(conflict.entity())?
+                    || from.exists(conflict.entity())?
             };
             match visible {
                 true => seen.push(conflict),
@@ -167,8 +162,8 @@ pub(super) fn observing(
 ) -> Observes {
     let sides = [(into.clone(), head.clone()), (from.clone(), source.clone())];
     Arc::new(move |entity, input| {
-        let (aspect, placement) = match input {
-            Observation::Field(aspect, placement) => (aspect, placement),
+        let (aspect, draft) = match input {
+            Observation::Field(aspect, draft) => (aspect, draft),
             Observation::Class(candidate) => {
                 for (view, rows) in &sides {
                     if !readable(view, rows, entity)? {
@@ -185,6 +180,12 @@ pub(super) fn observing(
                 continue;
             }
             stands = true;
+            if aspect == PRESENCE {
+                if !view.exists(entity)? {
+                    return Ok(false);
+                }
+                continue;
+            }
             match view.fields(entity, &[aspect])? {
                 Some((_, verdicts))
                     if !verdicts
@@ -193,27 +194,88 @@ pub(super) fn observing(
                 _ => return Ok(false),
             }
         }
-        // Three-way settlement allocates fresh ids for new keys. Only
-        // these rows may use the landing placement instead of the heads.
         let [(target, _), _] = &sides;
-        if stands || !target.schema.emitted(entity.table()) {
-            return Ok(stands);
+        if stands {
+            // A moved row can leave the reader's scope on the landing.
+            if aspect == PRESENCE
+                && let Some(candidate) = draft
+            {
+                let Some(cell) = candidate.peek(&directory_key(entity))? else {
+                    return Ok(false);
+                };
+                return target.may_see(entity, DirectoryRow::decode(&cell)?.scope);
+            }
+            return Ok(true);
         }
-        let Some(at) = placement else {
+        if !target.schema.emitted(entity.table()) {
+            return Ok(false);
+        }
+        let Some(candidate) = draft else {
             return Ok(false);
         };
+        let Some(cell) = candidate.peek(&directory_key(entity))? else {
+            return Ok(false);
+        };
+        let scope = DirectoryRow::decode(&cell)?.scope;
         let shape = target.shape(aspect)?;
-        target.disclose(|disclosure| {
-            let access = disclosure.row(RowRef::new(entity, at.scope), &shape)?;
-            Ok(access.is_visible()
-                && (0..shape.len()).all(|i| {
-                    !matches!(
-                        access.field_access(i),
-                        FieldAccess::Withheld | FieldAccess::Sealed
-                    )
-                }))
-        })
+        for (view, _) in &sides {
+            let observed = view.disclose(|disclosure| {
+                let access = disclosure.row(RowRef::new(entity, scope), &shape)?;
+                Ok(access.is_visible()
+                    && (0..shape.len()).all(|i| {
+                        !matches!(
+                            access.field_access(i),
+                            FieldAccess::Withheld | FieldAccess::Sealed
+                        )
+                    }))
+            })?;
+            if !observed {
+                return Ok(false);
+            }
+        }
+        observes_sources(&sides, candidate, entity)
     })
+}
+
+/// A new child cannot disclose a hidden input. Follow one reverse
+/// ownership key per level, including parents already on a head.
+fn observes_sources(
+    sides: &[(ReadView, RowSpace); 2],
+    candidate: &Draft,
+    mut child: EntityId,
+) -> Result<bool, Error> {
+    let [(target, _), _] = sides;
+    for _ in target.schema.derived() {
+        let cell = candidate
+            .peek(&source_record(child))?
+            .ok_or(Error::Corrupt("missing emitted row source"))?;
+        let parent = EmissionSource::decode(&cell)?.subject;
+        let mut stands = false;
+        for (view, head) in sides {
+            if let Some(at) = head.placement(parent)? {
+                stands = true;
+                if !view.may_see(parent, at.scope)? {
+                    return Ok(false);
+                }
+            }
+        }
+        if !target.schema.emitted(parent.table()) {
+            return Ok(stands);
+        }
+        if !stands {
+            let Some(cell) = candidate.peek(&directory_key(parent))? else {
+                return Ok(false);
+            };
+            let at = DirectoryRow::decode(&cell)?;
+            for (view, _) in sides {
+                if !view.may_see(parent, at.scope)? {
+                    return Ok(false);
+                }
+            }
+        }
+        child = parent;
+    }
+    Err(Error::Corrupt("cyclic emitted row sources"))
 }
 
 /// Whether `view`'s audience reads `entity` where it stands on `rows`; an

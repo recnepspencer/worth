@@ -9,8 +9,8 @@ use worth_value::{InlineBytes, Value};
 use super::Tx;
 use crate::constraints::{check_shape, deletion_set};
 use crate::rows::{
-    aspect_key, cluster_of, directory_key, locate, ownership, rank_record, require, Cell,
-    DirectoryRow, OwnershipRow, RootRank, RowChange, RowKey, PRESENCE,
+    aspect_key, cluster_of, directory_key, locate, ownership, require, source_record, DirectoryRow,
+    EmissionSource, OwnershipRow, RootRank, RowChange, RowKey, PRESENCE,
 };
 use crate::schema::{DerivedDecl, Emissions, Order};
 use crate::Error;
@@ -66,10 +66,7 @@ fn erase(tx: &mut Tx, writer: RowKey, child: EntityId) -> Result<(), Error> {
         ));
     }
     tx.rows.delete(writer.with_item(child))?;
-    let rank = rank_record(child);
-    if tx.rows.contains(&rank)? {
-        tx.rows.delete(rank)?;
-    }
+    tx.rows.delete(source_record(child))?;
     if !tx.erase(child)?.is_empty() {
         return Err(Error::Schema(
             "retraction would erase an identified relation",
@@ -83,21 +80,22 @@ fn inherited(
     subject: EntityId,
     decl: &DerivedDecl,
     at: DirectoryRow,
-) -> Result<Option<Cell>, Error> {
+) -> Result<Option<RootRank>, Error> {
     if let Order::Ranked { field, .. } = decl.order {
         let value = tx.rows.get(&aspect_key(at, subject, field))?;
         let Some([Value::UInt(rank)]) = value.as_deref() else {
             return Err(Error::Corrupt("missing producer rank"));
         };
-        Ok(Some(
-            RootRank {
-                root: subject,
-                rank: *rank,
-            }
-            .cell(),
-        ))
+        Ok(Some(RootRank {
+            root: subject,
+            rank: *rank,
+        }))
     } else if tx.schema.emitted(subject.table()) {
-        tx.rows.get(&rank_record(subject))
+        let cell = tx
+            .rows
+            .get(&source_record(subject))?
+            .ok_or(Error::Corrupt("missing emitted row source"))?;
+        Ok(EmissionSource::decode(&cell)?.rank)
     } else {
         Ok(None)
     }
@@ -112,7 +110,11 @@ pub(super) fn materialize(
 ) -> Result<(), Error> {
     let writer = ownership(subject, decl.output());
     let mut old = previous(tx, writer)?;
-    let rank = inherited(tx, subject, decl, at)?;
+    let source = EmissionSource {
+        subject,
+        rank: inherited(tx, subject, decl, at)?,
+    }
+    .cell();
     let place = DirectoryRow {
         scope: at.scope,
         cluster: cluster_of(at.scope),
@@ -151,11 +153,9 @@ pub(super) fn materialize(
                 child
             }
         };
-        if let Some(rank) = &rank {
-            let record = rank_record(child);
-            if tx.rows.get(&record)?.as_ref() != Some(rank) {
-                tx.rows.put(record, rank.clone())?;
-            }
+        let record = source_record(child);
+        if tx.rows.get(&record)?.as_ref() != Some(&source) {
+            tx.rows.put(record, source.clone())?;
         }
         for (&aspect, fields) in fields {
             let aspect = SchemaAspectId::new(aspect);

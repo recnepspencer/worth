@@ -46,7 +46,7 @@ fn rewind_touches(
         let after = &node.snapshot.rows;
         let mut keys = BTreeSet::new();
         for write in node.writes.load()?.iter() {
-            if write.phase != crate::rows::AUTHORED {
+            if !schema.needs_admission(&write.key, write.phase == crate::rows::AUTHORED)? {
                 continue;
             }
             if is_lineage_row(&write.key)

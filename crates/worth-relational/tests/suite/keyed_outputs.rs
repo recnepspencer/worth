@@ -2,6 +2,7 @@
 
 mod authority;
 mod images;
+mod visibility;
 
 use worth_authz::{Ability, FieldPolicy};
 use worth_id::{SchemaAspectId, ScopeKey, TableId};

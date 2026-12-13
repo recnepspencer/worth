@@ -329,7 +329,7 @@ impl Home {
             // S8: whether conflicts remain, and how many, is told only to
             // an actor admitted to merge every row they and the merge touch.
             let mut judged = keys.clone();
-            judged.extend(tx.rows.authored_written());
+            judged.extend(tx.schema.admission_keys(&tx.rows)?);
             judged.extend(conflicts.iter().map(|conflict| conflict.key));
             let source_ref = *tx.base.reference(source)?;
             let reference = tx.reference;
@@ -347,7 +347,7 @@ impl Home {
         let (reference, head) = (tx.reference, tx.rows.base().clone());
         let source_ref = *tx.base.reference(source)?;
         let mut written = keys.clone();
-        written.extend(tx.rows.authored_written());
+        written.extend(tx.schema.admission_keys(&tx.rows)?);
         let evidence = MergeEvidence {
             writes: Writes::landing(&tx, &inputs, &written)?,
             digest,

@@ -295,10 +295,7 @@ fn materialize(
             // A refusal a previewing reader may not observe never decides
             // its preview: the output is left as it stands.
             (Err(_), Some(observes))
-                if !observes(
-                    entity,
-                    Observation::Field(aspect, locate(&mut tx.rows, entity)?),
-                )? =>
+                if !observes(entity, Observation::Field(aspect, Some(&tx.rows)))? =>
             {
                 continue
             }

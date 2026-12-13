@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitId};
+use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::{MergeAdvance, MergePlanDigest};
 
 use super::blind::observing;
@@ -24,11 +24,11 @@ use super::merge_inputs::{merge_inputs, written, MergeInputs, Planning};
 use super::merging::{merge_advancing, MergePreview};
 use super::Home;
 use crate::commit::{follow_identified_edges, settle_unsealed, DbRoot, Tx};
-use crate::constraints::{FloorCheck, Observes};
+use crate::constraints::{FloorCheck, Observation, Observes};
 use crate::git::{ConflictKind, MergeConflict, Resolutions};
 use crate::lifecycle::Transition;
 use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
-use crate::rows::{directory_key, locate, DirectoryRow, Draft, RowKey, AUTHORED};
+use crate::rows::{directory_key, Draft, RowKey, AUTHORED, PRESENCE};
 use crate::schema::RefMove;
 use crate::view::{Landing, ReadView, Reader};
 use crate::Error;
@@ -52,8 +52,8 @@ pub struct MergeLanding {
 }
 
 /// Only a law refusal can concern a newly emitted entity, and a law
-/// names exactly one row. Preserve its placement when dropping the draft.
-pub(super) type Blocked = (Vec<MergeConflict>, Option<DirectoryRow>);
+/// names exactly one row. Decide visibility before dropping its ancestry.
+pub(super) type Blocked = (Vec<MergeConflict>, Option<EntityId>);
 
 impl Home {
     /// What merging `source` into `target` would do now. A three-way merge
@@ -302,12 +302,13 @@ impl Home {
             return Ok(Ok(tx));
         };
         let entity = conflict.entity();
-        let placement = if tx.previewer.is_some() && tx.schema.emitted(entity.table()) {
-            locate(&mut tx.rows, entity)?
-        } else {
-            None
+        let disclosed = match &tx.previewer {
+            Some(observe) if tx.schema.emitted(entity.table()) => {
+                observe(entity, Observation::Field(PRESENCE, Some(&tx.rows)))?.then_some(entity)
+            }
+            _ => None,
         };
-        Ok(Err((broken, placement)))
+        Ok(Err((broken, disclosed)))
     }
 }
 

@@ -236,6 +236,35 @@ impl Schema {
             && self.emitted(key.entity().table())
     }
 
+    pub(crate) fn admission_keys(
+        &self,
+        rows: &crate::rows::Draft,
+    ) -> Result<Vec<crate::rows::RowKey>, Error> {
+        let mut keys = Vec::new();
+        for (key, authored) in rows.attempts() {
+            if self.needs_admission(&key, authored)? {
+                keys.push(key);
+            }
+        }
+        Ok(keys)
+    }
+
+    /// Settlement may also retire names and detach ordinary edges.
+    /// Those operations still need holder and endpoint admission.
+    pub(crate) fn needs_admission(
+        &self,
+        key: &crate::rows::RowKey,
+        authored: bool,
+    ) -> Result<bool, Error> {
+        use crate::rows::{ClusterSpec, RowMergeMode};
+        if authored {
+            return Ok(true);
+        }
+        Ok(ClusterSpec::of(key)?.merge != RowMergeMode::Rebuild
+            && !self.emitted_row(key)
+            && !(key.bundled() && self.derived().iter().any(|d| d.output == key.aspect())))
+    }
+
     /// Check action ownership before preparing even a no-op field edit.
     pub fn require_authored(&self, table: TableId) -> Result<(), Error> {
         if self.emitted(table) {

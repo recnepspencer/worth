@@ -163,12 +163,11 @@ impl RowCandidate {
         self.writes.keys().copied().collect()
     }
 
-    /// Attempted action writes, including writes of the existing value.
-    pub(crate) fn authored_written(&self) -> Vec<RowKey> {
+    /// Include attempted writes even if settlement replaced them.
+    pub(crate) fn attempts(&self) -> impl Iterator<Item = (RowKey, bool)> + '_ {
         self.writes
             .iter()
-            .filter_map(|(key, write)| write.authored.then_some(*key))
-            .collect()
+            .map(|(key, write)| (*key, write.authored))
     }
 
     /// The effective changes against the base. An authored write that

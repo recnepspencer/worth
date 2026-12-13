@@ -164,11 +164,15 @@ impl Home {
             } else {
                 [before, after]
             };
-            // Keep the complete delta for reconciliation. Only the
-            // authored inputs and shared counters need source admission.
+            // Keep the complete delta for reconciliation. A detached
+            // edge or retired name needs admission even in an output phase.
             let mut judged = Changes::between(sides).authority_keys(&tx.schema, &keys)?;
-            for write in writes.iter().filter(|w| w.phase != crate::rows::AUTHORED) {
-                if judged.contains(&write.key) {
+            for write in writes.iter() {
+                if judged.contains(&write.key)
+                    && !tx
+                        .schema
+                        .needs_admission(&write.key, write.phase == crate::rows::AUTHORED)?
+                {
                     judged.to_mut().remove(&write.key);
                 }
             }

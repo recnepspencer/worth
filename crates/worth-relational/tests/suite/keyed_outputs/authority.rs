@@ -24,6 +24,12 @@ fn orders() -> (Home, EntityId, EntityId) {
         builder()
             .aspect(AspectDecl::field(SERIAL, ORDER, FieldPolicy::Open))
             .relation(RelationDecl::new(1, ORDER, LINE))
+            .relation(RelationDecl::new(2, LINE, RECEIPT))
+            .relation(
+                RelationDecl::new(3, RECEIPT, LINE)
+                    .law(GraphLaw::OnDelete(worth_value::DeleteRule::Detach)),
+            )
+            .naming(worth_relational::NamingScheme::new(1))
             .derived(derived)
             .build()
             .unwrap(),
@@ -181,5 +187,85 @@ fn an_authored_edge_to_an_emitted_entity_still_needs_both_endpoints() {
         home.commit(tx).into_result(),
         Err(Error::Authz(_))
     ));
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+}
+
+fn linked_order(kind: u32) -> (Home, EntityId, EntityId) {
+    let (home, order, actor) = orders();
+    let reader = principal(2);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    home.act(MAIN, |tx| tx.put(order, SECOND, vec![Value::UInt(5)]))
+        .unwrap();
+    let line = home
+        .view(MAIN, reader, None)
+        .unwrap()
+        .entities(LINE, None)
+        .unwrap()[0];
+    home.act(MAIN, |tx| {
+        if kind == 0 {
+            tx.name_entity(line, &worth_relational::NameSpec::new(1, b"line"))?;
+            return Ok(());
+        }
+        let other = tx.create(RECEIPT, 4, SCOPE)?;
+        match kind {
+            2 => tx.relate(kind, line, other),
+            _ => tx.relate(kind, other, line),
+        }
+    })
+    .unwrap();
+    (home, order, actor)
+}
+
+fn denied_retraction(kind: u32) {
+    let (home, order, actor) = linked_order(kind);
+    let head = home.branch(MAIN).unwrap().head();
+    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    tx.remove(order, SECOND).unwrap();
+    assert!(matches!(
+        home.commit(tx).into_result(),
+        Err(Error::Authz(_))
+    ));
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+}
+
+#[test]
+fn retracting_a_line_cannot_retire_its_name_without_holder_rights() {
+    denied_retraction(0);
+}
+
+#[test]
+fn retracting_a_line_cannot_detach_an_edge_in_either_direction_without_rights() {
+    for kind in [2, 3] {
+        denied_retraction(kind);
+    }
+}
+
+#[test]
+fn restoring_a_retracted_line_requires_rights_to_reattach_its_edge() {
+    let (home, order, actor) = linked_order(2);
+    home.act(MAIN, |tx| tx.remove(order, SECOND)).unwrap();
+    let head = home.branch(MAIN).unwrap().head();
+    assert!(matches!(home.undo(MAIN, Some(actor)), Err(Error::Authz(_))));
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+}
+
+#[test]
+fn replaying_a_retraction_checks_source_access_to_the_detached_edge() {
+    let (home, order, actor) = linked_order(3);
+    let source = fork(&home, actor);
+    let edit = home
+        .act(source, |tx| tx.remove(order, SECOND))
+        .unwrap()
+        .1
+        .commit()
+        .unwrap();
+    let head = home.branch(MAIN).unwrap().head();
+    let result = home.cherry_pick(MAIN, edit, Some(ReplayAs { actor, source }), None);
+    assert!(
+        matches!(result, Err(Error::Authz(worth_authz::Error::RowsOutOfReach {
+        ability: Ability::Read, branch, ..
+    })) if branch == source),
+        "{result:?}"
+    );
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
 }

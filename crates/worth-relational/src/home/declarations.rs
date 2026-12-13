@@ -74,7 +74,7 @@ impl Declarations {
         }
         for (ordinal, decl) in decl_numbers(outputs).filter(|(_, d)| !d.emits.is_empty()) {
             hash = hash
-                .fixed(b"emits")
+                .fixed(b"emits-v2")
                 .fixed(&schema.derived_table(decl)?.get().to_le_bytes())
                 .fixed(&ordinal.to_le_bytes())
                 .u64(usize_to_u64(decl.emits.len()));

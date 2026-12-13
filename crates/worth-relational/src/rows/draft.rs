@@ -269,8 +269,8 @@ impl Draft {
         self.candidate.written()
     }
 
-    pub(crate) fn authored_written(&self) -> Vec<RowKey> {
-        self.candidate.authored_written()
+    pub(crate) fn attempts(&self) -> impl Iterator<Item = (RowKey, bool)> + '_ {
+        self.candidate.attempts()
     }
 
     /// Makes every later write take `phase` of the commit.

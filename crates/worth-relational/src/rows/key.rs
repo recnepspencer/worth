@@ -98,7 +98,7 @@ system_clusters! {
     Unique = 3 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert;
     /// Writer subject + output + child id -> exact local key, and
-    /// (child, presence) -> inherited root position.
+    /// (child, presence) -> subject and optional inherited position.
     Emissions = 4 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert;
     /// Persistent naming lineage.
