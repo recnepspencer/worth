@@ -10,7 +10,7 @@ use std::{
     },
     time::Duration,
 };
-use worth_relational::ReplicaGrant;
+use worth_home::ReplicaGrant;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 type Row = Option<Vec<Option<Option<Value>>>>;
 struct Pending {

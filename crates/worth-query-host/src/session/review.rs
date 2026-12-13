@@ -2,10 +2,11 @@
 //! how ready it is, worked out in memory on one root as one principal may
 //! observe it, for a lander the principal names.
 
+use worth_home::MergeReadiness;
 use worth_id::{BranchId, EntityId};
 use worth_merge::MergePlanDigest;
 use worth_query_decl::WorthEntity;
-use worth_relational::{MergeConflict, MergeReadiness, Reader, Resolutions};
+use worth_relational::{MergeConflict, Reader, Resolutions};
 
 use super::attributed::{self, FieldConflict, LandedEdge, LandedRow};
 use super::changes::{RowChange, RowChanges};

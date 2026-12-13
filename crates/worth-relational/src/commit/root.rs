@@ -25,30 +25,31 @@ use crate::Error;
 pub const MAIN: BranchId = BranchId::new(0);
 
 #[derive(Clone)]
-pub(crate) struct DbRoot {
-    pub(crate) home: HomeId,
-    pub(crate) home_rows: RowSpace,
+// v2-guard: plain-data
+pub struct DbRoot {
+    pub home: HomeId,
+    pub home_rows: RowSpace,
     /// Group membership closed transitively over `home_rows`.
-    pub(crate) membership: MembershipClosure,
+    pub membership: MembershipClosure,
     /// The authorization rows of `home_rows`, by the lane they decide.
-    pub(crate) authority: AuthorityLanes,
-    pub(crate) branches: BranchCatalog<BranchRef>,
-    pub(crate) graph: CommitGraph,
-    pub(crate) incarnation: HomeIncarnation,
-    pub(crate) next_branch: u64,
+    pub authority: AuthorityLanes,
+    pub branches: BranchCatalog<BranchRef>,
+    pub graph: CommitGraph,
+    pub incarnation: HomeIncarnation,
+    pub next_branch: u64,
     /// Each branch head's long-lived derived graph.
-    pub(crate) derived: BranchCatalog<DerivedHeads>,
+    pub derived: BranchCatalog<DerivedHeads>,
     /// Where every tree of this root keeps its nodes.
-    pub(crate) pages: Pages,
+    pub pages: Pages,
     /// Keeps the checkpoint this root's cold pages came from alive while
     /// any root derived from it is held, so a later checkpoint never
     /// reclaims a page a reader can still reach.
-    pub(crate) _pin: Option<Arc<RootPin>>,
+    pub _pin: Option<Arc<RootPin>>,
 }
 
 impl DbRoot {
     /// A home with `main` at its empty root commit.
-    pub(crate) fn genesis(schema: &Schema, home: HomeId, pages: &Pages) -> Result<Self, Error> {
+    pub fn genesis(schema: &Schema, home: HomeId, pages: &Pages) -> Result<Self, Error> {
         let root = commit_id(&[], 0, &[]);
         let mut graph = CommitGraph::new(pages);
         graph.insert(CommitNode {
@@ -104,22 +105,22 @@ impl DbRoot {
     }
 
     /// `branch`'s protection: its home row, else what its sharing says.
-    pub(crate) fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
+    pub fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
         let fallback = self.reference(branch)?.sharing.protection();
         stored_protection(&self.home_rows, branch, fallback)
     }
 
-    pub(crate) fn reference(&self, branch: BranchId) -> Result<&BranchRef, Error> {
+    pub fn reference(&self, branch: BranchId) -> Result<&BranchRef, Error> {
         self.branches
             .get(&branch)
             .ok_or(Error::UnknownBranch(branch))
     }
 
-    pub(crate) fn head(&self, branch: BranchId) -> Result<Arc<CommitNode>, Error> {
+    pub fn head(&self, branch: BranchId) -> Result<Arc<CommitNode>, Error> {
         self.graph.get(self.reference(branch)?.head)
     }
 
-    pub(crate) fn commit(&self, id: CommitId) -> Result<Arc<CommitNode>, Error> {
+    pub fn commit(&self, id: CommitId) -> Result<Arc<CommitNode>, Error> {
         self.graph.get(id)
     }
 
@@ -145,11 +146,7 @@ impl DbRoot {
     /// or from its redo tip. Any other commit, even one another branch
     /// holds, is refused exactly as an unknown one, so a reader of one
     /// branch learns nothing of another's.
-    pub(crate) fn branch_commit(
-        &self,
-        branch: BranchId,
-        id: CommitId,
-    ) -> Result<Arc<CommitNode>, Error> {
+    pub fn branch_commit(&self, branch: BranchId, id: CommitId) -> Result<Arc<CommitNode>, Error> {
         let reference = self.reference(branch)?;
         let node = self.commit(id)?;
         for tip in [Some(reference.head), reference.redo_tip]
@@ -201,7 +198,7 @@ impl BranchCatalog<DerivedHeads> {
         }
     }
 
-    pub(crate) fn checkpoint_heads(&self) -> DerivedHeads {
+    pub fn checkpoint_heads(&self) -> DerivedHeads {
         let mut heads = DerivedHeads::default();
         for (&branch, slot) in self.iter() {
             heads.put(branch, slot.entry(branch).cloned());

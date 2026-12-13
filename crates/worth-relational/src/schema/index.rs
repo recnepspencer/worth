@@ -104,6 +104,10 @@ pub struct Extractor {
 }
 
 impl Extractor {
+    pub fn binding(&self) -> Option<[u8; 32]> {
+        self.binding
+    }
+
     pub fn new(
         extract: impl Fn(&ExtractInput<'_>) -> Result<Vec<Value>, Error> + Send + Sync + 'static,
     ) -> Self {
@@ -134,7 +138,7 @@ impl super::Schema {
     }
 
     /// The extractor feeding `aspect`'s multikey and text indexes, if any.
-    pub(crate) fn extractor(&self, aspect: SchemaAspectId) -> Option<&Extractor> {
+    pub fn extractor(&self, aspect: SchemaAspectId) -> Option<&Extractor> {
         self.0.extractors.get(&aspect)
     }
 }

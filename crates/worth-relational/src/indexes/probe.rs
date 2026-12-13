@@ -3,7 +3,7 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::Aabb;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum IndexProbe {
+pub enum IndexProbe {
     Selection {
         audience: Option<worth_authz::Audience>,
         owner: Option<EntityId>,

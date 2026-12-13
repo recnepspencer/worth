@@ -23,7 +23,7 @@ use crate::Error;
 
 /// A commit node staged before its log position is known: the position
 /// gives it its arrival ordinal and its effects' ids.
-pub(crate) struct StagedNode {
+pub struct StagedNode {
     pub(crate) id: CommitId,
     pub(crate) parents: Vec<CommitId>,
     pub(crate) generation: u64,
@@ -40,14 +40,14 @@ pub(crate) struct StagedNode {
 }
 
 /// A commit node to retain: staged, or built by the first splice.
-pub(crate) enum Node {
+pub enum Node {
     Staged(Box<StagedNode>),
     Built(Arc<CommitNode>),
     Retain(Arc<CommitNode>),
 }
 
 /// One insertion a splice makes, in order.
-pub(crate) enum Step {
+pub enum Step {
     /// Writes home rows and enqueues effects, stamped with the position;
     /// a later [`Step::Graph`] records the effects' ids.
     Home {
@@ -65,23 +65,24 @@ pub(crate) enum Step {
 }
 
 /// A delta staged against the branch state it moves.
-pub(crate) struct Staged {
-    pub(crate) steps: Vec<Step>,
-    pub(crate) commit: Option<CommitId>,
-    pub(crate) branch: Option<BranchId>,
+// v2-guard: plain-data
+pub struct Staged {
+    pub steps: Vec<Step>,
+    pub commit: Option<CommitId>,
+    pub branch: Option<BranchId>,
     /// Undo/redo resets volatile state when this delta becomes visible.
-    pub(crate) rewind: Option<BranchId>,
+    pub rewind: Option<BranchId>,
     /// The branch rows the delta changes, for live subscribers.
-    pub(crate) changes: Vec<RowChange>,
+    pub changes: Vec<RowChange>,
     /// Every published branch whose lane the delta needs. Opening a new
     /// incarnation retires abandoned gestures before any lane is available.
-    pub(crate) footprint: Vec<BranchId>,
+    pub footprint: Vec<BranchId>,
 }
 
 impl Staged {
     /// Whether the delta changes home rows or the home's incarnation: such
     /// deltas are shown in log order.
-    pub(crate) fn touches_home(&self) -> bool {
+    pub fn touches_home(&self) -> bool {
         self.steps.iter().any(|step| match step {
             Step::Home {
                 writes, effects, ..
@@ -92,7 +93,7 @@ impl Staged {
     }
 
     /// Only the new reference gains authority when a grant basis is shared.
-    pub(crate) fn forked_branch(&self) -> Option<BranchId> {
+    pub fn forked_branch(&self) -> Option<BranchId> {
         self.steps.iter().find_map(|step| {
             if let Step::Fork(_, branch, _) = step {
                 Some(*branch)
@@ -104,7 +105,7 @@ impl Staged {
 
     /// Whether the delta adds or removes a branch, or allocates a branch
     /// id: a delta decided before it may have read a stale branch set.
-    pub(crate) fn moves_branch_set(&self) -> bool {
+    pub fn moves_branch_set(&self) -> bool {
         self.steps.iter().any(|step| match step {
             Step::Ref(_, None) | Step::Fork(..) => true,
             Step::Home { .. }
@@ -119,7 +120,7 @@ impl Staged {
     /// Whether the delta moves a branch's rule-set stamp, adds a branch or
     /// removes one, or writes a home grant, so the fleet's reconciliation
     /// may have changed.
-    pub(crate) fn moves_reconciliation(&self, before: &DbRoot) -> bool {
+    pub fn moves_reconciliation(&self, before: &DbRoot) -> bool {
         // A new branch inherits its source's reconciliation stamp. It
         // cannot change whether every branch is reconciled.
         if self.forked_branch().is_some() {
@@ -165,11 +166,7 @@ fn effect_ids(staged: &Staged, at: LogPosition) -> Vec<u64> {
 
 /// Splices `staged` onto `root` at `at`, building its commit node with the
 /// ordinal `root` gives it. Answers the ids of the effects it enqueued.
-pub(crate) fn splice(
-    root: &mut DbRoot,
-    staged: &mut Staged,
-    at: LogPosition,
-) -> Result<Vec<u64>, Error> {
+pub fn splice(root: &mut DbRoot, staged: &mut Staged, at: LogPosition) -> Result<Vec<u64>, Error> {
     let ids = effect_ids(staged, at);
     for step in &mut staged.steps {
         if let Step::Graph(node @ Node::Staged(_)) = step
@@ -183,11 +180,7 @@ pub(crate) fn splice(
 
 /// Splices a delta [`splice`] already built onto another root: the root
 /// readers see, or a checkpoint's cold root.
-pub(crate) fn resplice(
-    root: &mut DbRoot,
-    staged: &Staged,
-    at: LogPosition,
-) -> Result<Vec<u64>, Error> {
+pub fn resplice(root: &mut DbRoot, staged: &Staged, at: LogPosition) -> Result<Vec<u64>, Error> {
     let mut ids = Vec::new();
     for step in &staged.steps {
         match step {

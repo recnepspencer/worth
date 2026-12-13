@@ -44,7 +44,7 @@ impl LeaseState {
         ])
     }
 
-    pub(crate) fn decode(subject: EntityId, fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(subject: EntityId, fields: &[Value]) -> Result<Self, Error> {
         let [Value::Entity(holder), Value::UInt(generation), Value::UInt(term), Value::Timestamp(expires_at), Value::UInt(revision), Value::Bool(released)] =
             *fields
         else {

@@ -10,11 +10,10 @@
 //! is attempted, failing closed.
 
 use worth_authz::{Ability, BranchOperation, GrantTarget};
+use worth_home::{Divergence, MergeOptions, MergeReadiness, Receipt, ReplayAs};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
-use worth_relational::{
-    Divergence, MergeOptions, MergeReadiness, Reader, Receipt, ReplayAs, Resolutions,
-};
+use worth_relational::{Reader, Resolutions};
 
 use super::approval::MergeApproval;
 use super::branches::SessionBranches;

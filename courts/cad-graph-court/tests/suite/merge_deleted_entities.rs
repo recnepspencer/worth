@@ -3,10 +3,9 @@
 //! aspects is a conflict the merge surfaces, never an orphaned row.
 
 use cad_graph_court::reader;
+use worth_home::{ForkNote, Home, MergeOptions};
 use worth_id::{BranchId, EntityId};
-use worth_relational::{
-    ConflictKind, DurabilityPolicy, Error, ForkNote, Home, MergeOptions, Resolutions, Side, MAIN,
-};
+use worth_relational::{ConflictKind, DurabilityPolicy, Error, Resolutions, Side, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 

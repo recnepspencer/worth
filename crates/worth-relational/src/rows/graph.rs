@@ -19,7 +19,7 @@ use crate::Error;
 /// The relation kind that records a branch row's reference to a global record.
 pub(crate) const RECORD_REFERENCE: u32 = u32::MAX;
 
-pub(crate) fn directory_key(entity: EntityId) -> RowKey {
+pub fn directory_key(entity: EntityId) -> RowKey {
     RowKey::system(SystemCluster::Directory, entity, PRESENCE)
 }
 
@@ -34,25 +34,21 @@ pub(crate) fn presence_key(placement: DirectoryRow, entity: EntityId) -> RowKey 
     RowKey::new(Scope::Branch, placement.cluster, entity, PRESENCE)
 }
 
-pub(crate) fn aspect_key(
-    placement: DirectoryRow,
-    entity: EntityId,
-    aspect: SchemaAspectId,
-) -> RowKey {
+pub fn aspect_key(placement: DirectoryRow, entity: EntityId, aspect: SchemaAspectId) -> RowKey {
     RowKey::new(Scope::Branch, placement.cluster, entity, aspect)
 }
 
 impl RowSpace {
     /// The placement in this immutable root, absent on one side of a
     /// birth or deletion. Callers must disclose through that side's fence.
-    pub(crate) fn placement(&self, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
+    pub fn placement(&self, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
         self.get(&directory_key(entity))?
             .map(|row| DirectoryRow::decode(row.cell()))
             .transpose()
     }
 }
 
-pub(crate) fn locate(draft: &mut Draft, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
+pub fn locate(draft: &mut Draft, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
     draft
         .get(&directory_key(entity))?
         .map(|cell| DirectoryRow::decode(&cell))
@@ -124,7 +120,7 @@ pub(crate) fn in_range(to: EntityId, kind: u32) -> RangeInclusive<RowKey> {
 }
 
 /// Every edge row touching `entity`, out and in, of any relation.
-pub(crate) fn all_edges(entity: EntityId) -> [RangeInclusive<RowKey>; 2] {
+pub fn all_edges(entity: EntityId) -> [RangeInclusive<RowKey>; 2] {
     [
         RowKey::entity_range(Scope::Branch, SystemCluster::RelationOut.id(), entity),
         RowKey::entity_range(Scope::Branch, SystemCluster::RelationIn.id(), entity),
@@ -168,10 +164,11 @@ pub(crate) fn named(fields: &[Value]) -> Option<EntityId> {
 
 /// One decoded edge row.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) struct Edge {
-    pub(crate) kind: u32,
-    pub(crate) from: EntityId,
-    pub(crate) to: EntityId,
+// v2-guard: plain-data
+pub struct Edge {
+    pub kind: u32,
+    pub from: EntityId,
+    pub to: EntityId,
 }
 
 impl Edge {
@@ -187,13 +184,13 @@ impl Edge {
     }
 
     /// The edge an edge row of either direction stores, if `key` is one.
-    pub(crate) fn from_row(key: &RowKey) -> Option<Self> {
+    pub fn from_row(key: &RowKey) -> Option<Self> {
         Self::from_out_row(key).or_else(|| Self::from_in_row(key))
     }
 
     /// Both edge halves and the source-keyed name index follow the
     /// same endpoint authority.
-    pub(crate) fn from_row_or_name(key: &RowKey) -> Option<Self> {
+    pub fn from_row_or_name(key: &RowKey) -> Option<Self> {
         Self::from_row(key).or_else(|| {
             (key.scope() == Scope::Branch && key.cluster() == SystemCluster::EdgeNames.id()).then(
                 || Self {
@@ -230,20 +227,20 @@ impl Edge {
 
     /// Puts both halves holding `fields`: empty, or the one row an
     /// identified edge follows.
-    pub(crate) fn put_cell(self, draft: &mut Draft, fields: Cell) -> Result<(), Error> {
+    pub fn put_cell(self, draft: &mut Draft, fields: Cell) -> Result<(), Error> {
         draft.put(out_key(self.from, self.kind, self.to), fields.clone())?;
         draft.put(in_key(self.from, self.kind, self.to), fields)
     }
 
     /// The row an identified edge follows, as its forward half names it;
     /// `None` when the edge is absent or names no row.
-    pub(crate) fn row(self, draft: &mut Draft) -> Result<Option<EntityId>, Error> {
+    pub fn row(self, draft: &mut Draft) -> Result<Option<EntityId>, Error> {
         Ok(draft
             .get(&out_key(self.from, self.kind, self.to))?
             .and_then(|fields| named(&fields)))
     }
 
-    pub(crate) fn delete(self, draft: &mut Draft) -> Result<(), Error> {
+    pub fn delete(self, draft: &mut Draft) -> Result<(), Error> {
         draft.delete(out_key(self.from, self.kind, self.to))?;
         draft.delete(in_key(self.from, self.kind, self.to))
     }

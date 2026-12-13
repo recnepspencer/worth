@@ -146,18 +146,19 @@ use crate::EffectDisposition;
 
 /// One ledger row, decoded.
 #[derive(Clone, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
 pub struct EffectRecord {
-    pub(crate) id: u64,
-    pub(crate) intent: EffectIntent,
-    pub(crate) origin: BranchId,
+    pub id: u64,
+    pub intent: EffectIntent,
+    pub origin: BranchId,
     /// The branch clock of the commit that enqueued it.
     pub(crate) origin_clock: u64,
     /// The incarnation of the origin branch when the effect was enqueued.
     pub(crate) origin_incarnation: HomeIncarnation,
-    pub(crate) state: EffectState,
-    pub(crate) claims: u64,
-    pub(crate) progress: crate::rows::EffectProgress,
-    pub(crate) dispatchable: bool,
+    pub state: EffectState,
+    pub claims: u64,
+    pub progress: crate::rows::EffectProgress,
+    pub dispatchable: bool,
 }
 
 /// The ledger cells selected by a bound receipt, on the receipt's own root.
@@ -223,6 +224,9 @@ impl EffectRecord {
         self.state
     }
 
+    pub fn origin_incarnation(&self) -> HomeIncarnation {
+        self.origin_incarnation
+    }
     pub fn origin(&self) -> BranchId {
         self.origin
     }
@@ -233,14 +237,14 @@ impl EffectRecord {
         self.dispatchable && self.origin.get() == 0 && self.progress.waiting_on.is_none()
     }
 
-    pub(crate) fn require_dispatchable(&self) -> Result<(), Error> {
+    pub fn require_dispatchable(&self) -> Result<(), Error> {
         if !self.is_dispatchable() {
             return Err(Error::EffectDispatchHeld { effect: self.id });
         }
         Ok(())
     }
 
-    pub(crate) fn cell(&self) -> Cell {
+    pub fn cell(&self) -> Cell {
         let Self {
             id,
             intent:
@@ -273,7 +277,7 @@ impl EffectRecord {
         .cell()
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         let EffectRow {
             id,
             destination,
@@ -305,7 +309,7 @@ impl EffectRecord {
     }
 }
 
-pub(crate) fn effect_key(id: u64) -> RowKey {
+pub fn effect_key(id: u64) -> RowKey {
     RowKey::system(
         SystemCluster::Effects,
         EntityId::new(TableId::new(0), id, 0),

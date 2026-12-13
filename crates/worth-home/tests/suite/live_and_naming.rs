@@ -1,0 +1,282 @@
+//! Live subscriptions wake only on changes the audience can observe, and
+//! a change whose observability cannot be decided leaves the subscriber
+//! lagged rather than delivered; idempotent actions, global records and
+//! volatile channels behave as declared.
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use worth_authz::{Ability, Grant, GrantTarget, Rights};
+use worth_home::{ForkNote, Home, HomeConfig};
+use worth_id::{EntityId, HomeId, ScopeKey, TableId};
+use worth_relational::{Error, MAIN};
+use worth_store::{RamDisk, RamMedia};
+use worth_value::{Clock, ManualClock, MonotonicInstant, Timestamp, Value};
+
+use super::fixture::{admit, home, labelled, principal, schema, text, told, LABEL, NODE, SCOPE};
+
+fn woken(subscription: &worth_home::Subscription) -> Arc<AtomicUsize> {
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = count.clone();
+    subscription
+        .on_dirty(move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap();
+    count
+}
+
+#[test]
+fn a_commit_touching_only_hidden_rows_wakes_no_subscriber() {
+    let home = home();
+    let reader = principal(1);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let subscription = home.subscribe(MAIN, reader).unwrap();
+    let wakes = woken(&subscription);
+    home.act(MAIN, |tx| {
+        let node = tx.create(NODE, 0, ScopeKey::new(2))?;
+        tx.put(node, LABEL, vec![text("hidden"), Value::Int(1)])
+    })
+    .unwrap();
+    assert_eq!(wakes.load(Ordering::SeqCst), 0);
+    let node = labelled(&home, "visible", 1);
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    let (changes, missed) = told(&subscription);
+    assert_eq!(missed, 0);
+    assert!(changes[0].rows.iter().all(|row| row.entity() == node));
+}
+
+#[test]
+fn rebuilding_watch_coalesces_only_visible_changes_and_rearms_on_poll() -> Result<(), Error> {
+    let home = home();
+    let reader = principal(1);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = count.clone();
+    let watch = home.subscribe_invalidations(MAIN, reader.into(), move || {
+        seen.fetch_add(1, Ordering::SeqCst);
+    })?;
+    home.act(MAIN, |tx| tx.create(NODE, 0, ScopeKey::new(2)))?;
+    assert_eq!(count.load(Ordering::SeqCst), 0);
+    labelled(&home, "first", 1);
+    labelled(&home, "second", 2);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    assert_eq!(told(&watch), (Vec::new(), 2));
+    assert_eq!(told(&watch), (Vec::new(), 0));
+    labelled(&home, "third", 3);
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+    assert_eq!(told(&watch), (Vec::new(), 1));
+    Ok(())
+}
+
+#[test]
+fn a_range_subscription_wakes_only_for_values_in_its_range() {
+    let home = home();
+    let reader = principal(2);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let subscription = home
+        .subscribe_range(MAIN, reader, LABEL, 1, (10, 20))
+        .unwrap();
+    let wakes = woken(&subscription);
+    labelled(&home, "low", 5);
+    assert_eq!(wakes.load(Ordering::SeqCst), 0);
+    labelled(&home, "inside", 15);
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+}
+
+/// A wall clock that fails while `failing` is set.
+struct FailingClock {
+    time: ManualClock,
+    failing: AtomicBool,
+}
+
+impl Clock for FailingClock {
+    fn monotonic(&self) -> MonotonicInstant {
+        self.time.monotonic()
+    }
+
+    fn wall(&self) -> Result<Timestamp, worth_value::Error> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Err(worth_value::Error::OutOfRange { what: "wall clock" });
+        }
+        self.time.wall()
+    }
+}
+
+#[test]
+fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
+    let clock = Arc::new(FailingClock {
+        time: ManualClock::new(Timestamp::from_unix_micros(1_000_000)),
+        failing: AtomicBool::new(false),
+    });
+    let config = HomeConfig::new(HomeId::from_bytes([9; 16]), clock.clone());
+    let home = Home::open(RamMedia::new(&RamDisk::new()), schema(), config)
+        .unwrap()
+        .0;
+    let reader = principal(3);
+    let grant = Grant::allow(
+        EntityId::new(TableId::new(91), 1, 0),
+        reader,
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Scope(SCOPE),
+    )
+    .expiring_at(Timestamp::from_unix_micros(2_000_000));
+    home.act(MAIN, |tx| {
+        tx.set_principal(reader, true)?;
+        tx.grant(&grant)
+    })
+    .unwrap();
+    let subscription = home.subscribe(MAIN, reader).unwrap();
+    let wakes = woken(&subscription);
+    // Even a range miss with no footprint must settle authority. A narrowed
+    // sibling has an empty judgment and never reaches this failed release.
+    let range = home
+        .subscribe_range(MAIN, reader, LABEL, 1, (10, 20))
+        .unwrap();
+    let narrowed = range.share().unwrap();
+    narrowed
+        .narrow(worth_relational::WatchFootprint::new().with(NODE, LABEL))
+        .unwrap();
+    let range_calls = woken(&range);
+    let narrowed_calls = woken(&narrowed);
+    clock.time.advance(Duration::from_secs(5)).unwrap();
+    clock.failing.store(true, Ordering::SeqCst);
+    labelled(&home, "after expiry", 1);
+    assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken to resynchronize");
+    let observed = [
+        range_calls.load(Ordering::SeqCst) as u64,
+        narrowed_calls.load(Ordering::SeqCst) as u64,
+        range.poll().unwrap().lagged,
+        narrowed.poll().unwrap().lagged,
+    ];
+    assert_eq!(observed, [1, 0, 2, 2]);
+    assert_eq!(
+        observed.as_slice(),
+        super::formal_vectors::live_vector("clockVector")
+    );
+    let (changes, missed) = told(&subscription);
+    assert!(changes.is_empty(), "the expired reader is told nothing");
+    assert_eq!(
+        missed, 2,
+        "the undecided commit and the undecidable posture are both missed"
+    );
+    clock.failing.store(false, Ordering::SeqCst);
+    labelled(&home, "still expired", 1);
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    let (changes, missed) = told(&subscription);
+    assert!(changes.is_empty());
+    assert_eq!(missed, 1, "the lapsed posture, decided at last, moved");
+    let (changes, missed) = told(&subscription);
+    assert!(changes.is_empty() && missed == 0);
+}
+
+#[test]
+fn a_global_record_cannot_be_deleted_while_a_branch_references_it() {
+    let home = home();
+    let record = EntityId::new(TableId::new(70), 1, 0);
+    home.act(MAIN, |tx| {
+        tx.put_record(record, vec![text("shared")])?;
+        Ok(())
+    })
+    .unwrap();
+    let holder = labelled(&home, "holder", 1);
+    let fork = home
+        .fork(
+            MAIN,
+            worth_relational::DurabilityPolicy::PowerLossDurable,
+            ForkNote::Name("holder".to_owned()),
+        )
+        .unwrap();
+    for refused in [
+        home.act(fork, |tx| tx.set_principal(holder, true)),
+        home.act(fork, |tx| tx.put_record(record, vec![text("changed")])),
+    ] {
+        assert!(matches!(refused, Err(Error::EffectPosture { branch }) if branch == fork));
+    }
+    home.act(fork, |tx| tx.reference_record(holder, record))
+        .unwrap();
+    assert!(matches!(
+        home.act(MAIN, |tx| tx.delete_record(record)),
+        Err(Error::StillReferencedByBranches { branches: 1, .. })
+    ));
+    home.act(fork, |tx| {
+        tx.unreference_record(holder, record)?;
+        Ok(())
+    })
+    .unwrap();
+    home.act(MAIN, |tx| tx.delete_record(record)).unwrap();
+}
+
+#[test]
+fn deleting_a_record_conflicts_with_a_racing_repeat_reference() {
+    let home = home();
+    let record = EntityId::new(TableId::new(70), 2, 0);
+    home.act(MAIN, |tx| tx.put_record(record, vec![text("shared")]))
+        .unwrap();
+    let holder = labelled(&home, "holder", 1);
+    let fork = home
+        .fork(
+            MAIN,
+            worth_relational::DurabilityPolicy::PowerLossDurable,
+            ForkNote::None,
+        )
+        .unwrap();
+    home.act(fork, |tx| tx.reference_record(holder, record))
+        .unwrap();
+    home.act(fork, |tx| tx.unreference_record(holder, record))
+        .unwrap();
+    let mut deletion = home.begin(MAIN, None).unwrap();
+    deletion.delete_record(record).unwrap();
+    home.act(fork, |tx| tx.reference_record(holder, record))
+        .unwrap();
+    assert!(
+        matches!(
+            home.commit(deletion),
+            worth_home::CommitOutcome::ProvenNoEffect(Error::Conflict(_))
+        ),
+        "the deletion read no reference; one was taken since"
+    );
+    home.act(fork, |tx| tx.unreference_record(holder, record))
+        .unwrap();
+    home.act(MAIN, |tx| tx.delete_record(record)).unwrap();
+}
+
+#[test]
+fn volatile_observations_are_shared_but_not_durable() {
+    let disk = worth_store::RamDisk::new();
+    let clock = super::fixture::clock();
+    let home = super::fixture::open(&disk, super::fixture::schema(), &clock);
+    let channel = EntityId::new(TableId::new(80), 1, 0);
+    home.observe(channel, LABEL, Some(vec![Value::Int(3)]))
+        .unwrap();
+    assert_eq!(
+        home.observed(channel, LABEL).unwrap(),
+        Some(vec![Value::Int(3)])
+    );
+    drop(home);
+    let reopened = super::fixture::open(&disk, super::fixture::schema(), &clock);
+    assert_eq!(reopened.observed(channel, LABEL).unwrap(), None);
+}
+
+#[test]
+fn a_home_records_snapshot_reads_one_root_without_a_transaction() {
+    let home = home();
+    let record = EntityId::new(TableId::new(70), 3, 0);
+    home.act(MAIN, |tx| tx.put_record(record, vec![text("first")]))
+        .unwrap();
+    let before = home.home_records().unwrap();
+    home.act(MAIN, |tx| tx.put_record(record, vec![text("second")]))
+        .unwrap();
+    assert_eq!(
+        before.get(record).unwrap(),
+        Some(vec![text("first")]),
+        "a snapshot keeps the root it was taken on"
+    );
+    assert_eq!(
+        home.home_records().unwrap().get(record).unwrap(),
+        Some(vec![text("second")])
+    );
+    let absent = EntityId::new(TableId::new(70), 4, 0);
+    assert_eq!(home.home_records().unwrap().get(absent).unwrap(), None);
+}

@@ -7,15 +7,15 @@
 //! it stands on.
 
 use worth_authz::{Ability, BranchOperation};
+use worth_home::Receipt;
 use worth_id::BranchId;
-use worth_relational::Receipt;
 
 use super::Session;
 use crate::diagnostics::TransactionKind;
 use crate::history::{self, Bookmark, HistoryLine, HistoryStep};
 use crate::lifecycle::FrontDoorOp;
 use crate::{Error, Unknown};
-use worth_relational::ForkNote;
+use worth_home::ForkNote;
 
 /// The session's history-tree operations.
 pub struct SessionUndo<'s, P> {

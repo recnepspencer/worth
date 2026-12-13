@@ -7,7 +7,7 @@ use std::sync::Arc;
 use worth_id::BranchId;
 
 #[derive(Clone)]
-pub(crate) struct BranchCatalog<V>(Option<Arc<Node<V>>>);
+pub struct BranchCatalog<V>(Option<Arc<Node<V>>>);
 
 enum Node<V> {
     Leaf(BranchId, Arc<V>),
@@ -36,7 +36,7 @@ impl<V> FromIterator<(BranchId, V)> for BranchCatalog<V> {
 }
 
 impl<V> BranchCatalog<V> {
-    pub(crate) fn get(&self, id: &BranchId) -> Option<&V> {
+    pub fn get(&self, id: &BranchId) -> Option<&V> {
         let mut node = self.0.as_deref()?;
         loop {
             match node {
@@ -48,11 +48,11 @@ impl<V> BranchCatalog<V> {
         }
     }
 
-    pub(crate) fn contains_key(&self, id: &BranchId) -> bool {
+    pub fn contains_key(&self, id: &BranchId) -> bool {
         self.get(id).is_some()
     }
 
-    pub(crate) fn insert(&mut self, id: BranchId, value: V) {
+    pub fn insert(&mut self, id: BranchId, value: V) {
         self.0 = Some(match &self.0 {
             Some(node) => node.insert(id, value),
             None => Arc::new(Node::Leaf(id, Arc::new(value))),
@@ -75,10 +75,10 @@ impl<V> BranchCatalog<V> {
             }
         })
     }
-    pub(crate) fn keys(&self) -> impl Iterator<Item = &BranchId> {
+    pub fn keys(&self) -> impl Iterator<Item = &BranchId> {
         self.iter().map(|(key, _)| key)
     }
-    pub(crate) fn values(&self) -> impl Iterator<Item = &V> {
+    pub fn values(&self) -> impl Iterator<Item = &V> {
         self.iter().map(|(_, value)| value)
     }
 }

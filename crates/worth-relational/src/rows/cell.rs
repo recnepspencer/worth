@@ -9,16 +9,16 @@ use worth_value::Value;
 use super::bundle::EntityBundle;
 
 /// An aspect's fields. Shared, so a fork or an index copy never clones values.
-pub(crate) type Cell = Arc<[Value]>;
+pub type Cell = Arc<[Value]>;
 
-pub(crate) fn cell(values: Vec<Value>) -> Cell {
+pub fn cell(values: Vec<Value>) -> Cell {
     Arc::from(values)
 }
 
 /// One logical row: an aspect's fields and the stamp of the commit phase
 /// that last wrote them.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Atom {
+pub struct Atom {
     stamp: Stamp,
     cell: Cell,
 }
@@ -28,11 +28,11 @@ impl Atom {
         Self { stamp, cell }
     }
 
-    pub(crate) fn stamp(&self) -> Stamp {
+    pub fn stamp(&self) -> Stamp {
         self.stamp
     }
 
-    pub(crate) fn cell(&self) -> &Cell {
+    pub fn cell(&self) -> &Cell {
         &self.cell
     }
 
@@ -48,7 +48,7 @@ impl Atom {
 /// one [`EntityBundle`] at its presence key; every other row (relational's
 /// own clusters, home and volatile rows) is one cell.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum RowVersion {
+pub enum RowVersion {
     Cell { stamp: Stamp, cell: Cell },
     Bundle(Arc<EntityBundle>),
 }
@@ -56,7 +56,7 @@ pub(crate) enum RowVersion {
 impl RowVersion {
     /// The fields this entry holds for `aspect`, lent in place: a cell's
     /// own, whatever the aspect, or the bundle's aspect.
-    pub(crate) fn cell_of(&self, aspect: SchemaAspectId) -> Option<&Cell> {
+    pub fn cell_of(&self, aspect: SchemaAspectId) -> Option<&Cell> {
         match self {
             Self::Cell { cell, .. } => Some(cell),
             Self::Bundle(bundle) => bundle.cell(aspect),
@@ -87,7 +87,7 @@ impl Stamped for RowVersion {
 pub(crate) type Phase = u16;
 
 /// The phase of the rows an action writes itself.
-pub(crate) const AUTHORED: Phase = 0;
+pub const AUTHORED: Phase = 0;
 
 /// First output phase. Scalar chains share one phase. Emitted subjects
 /// settle over the fields published privately by the preceding phase.

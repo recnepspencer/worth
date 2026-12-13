@@ -268,8 +268,8 @@ impl HomeConfig {
         &self.clock
     }
 
-    pub(crate) fn relational(&self) -> worth_relational::HomeConfig {
-        let config = worth_relational::HomeConfig::new(self.home, self.clock.clone())
+    pub(crate) fn relational(&self) -> worth_home::HomeConfig {
+        let config = worth_home::HomeConfig::new(self.home, self.clock.clone())
             .workers(self.workers)
             .cache_pool(
                 self.cache_pool

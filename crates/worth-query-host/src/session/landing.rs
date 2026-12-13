@@ -5,8 +5,9 @@
 //! merge not ready yet comes back with its review, for the caller to try
 //! again when something changed.
 
+use worth_home::Receipt;
 use worth_id::BranchId;
-use worth_relational::{GateReadiness as Gate, Receipt, Resolutions};
+use worth_relational::{GateReadiness as Gate, Resolutions};
 
 use super::branches::SessionBranches;
 use super::review::MergeReview;

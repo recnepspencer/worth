@@ -10,9 +10,9 @@
 
 use crate::home::Core;
 use crate::{Error, Unknown};
+pub use worth_home::{Bookmark, HistoryLine};
+use worth_home::{DeleteNote, RecordChange};
 use worth_id::BranchId;
-pub use worth_relational::{Bookmark, HistoryLine};
-use worth_relational::{DeleteNote, RecordChange};
 
 pub(crate) fn lines(core: &Core) -> Result<Vec<HistoryLine>, Error> {
     Ok(core.rel.home_records()?.history_lines()?)

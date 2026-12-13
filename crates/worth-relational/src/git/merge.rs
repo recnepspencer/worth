@@ -95,7 +95,7 @@ impl Resolutions {
     /// `home`. The plan names the home it was made in under a subject no
     /// row's can be, so a plan sealed in one home (an environment fork of
     /// another included) is never one another home honors.
-    pub(crate) fn plan(
+    pub fn plan(
         &self,
         home: HomeId,
         target: CommitId,
@@ -116,11 +116,11 @@ impl Resolutions {
         Ok(plan)
     }
 
-    pub(crate) fn choose_key(&mut self, key: &RowKey, side: Side) {
+    pub fn choose_key(&mut self, key: &RowKey, side: Side) {
         self.0.insert(subject(key), side);
     }
 
-    pub(crate) fn choice(&self, key: &RowKey) -> Option<Side> {
+    pub fn choice(&self, key: &RowKey) -> Option<Side> {
         if self.0.is_empty() {
             return None;
         }
@@ -150,38 +150,40 @@ fn encoded(key: &RowKey) -> Vec<u8> {
 
 /// The rows a merge writes onto the target, and what it could not decide.
 #[derive(Clone, Default)]
-pub(crate) struct MergeOutcome {
-    pub(crate) writes: Vec<(RowKey, Option<Cell>)>,
+// v2-guard: plain-data
+pub struct MergeOutcome {
+    pub writes: Vec<(RowKey, Option<Cell>)>,
     /// Split choices require admission even when they keep the target's cells.
-    pub(crate) decided: BTreeSet<RowKey>,
+    pub decided: BTreeSet<RowKey>,
     /// Replayed counters read at the target placement also need a fence.
-    pub(crate) relocated_reads: Vec<RowKey>,
-    pub(crate) conflicts: Vec<MergeConflict>,
+    pub relocated_reads: Vec<RowKey>,
+    pub conflicts: Vec<MergeConflict>,
     /// Every escalated manual row the resolutions resolved whose field
     /// names an ability its resolution needs.
-    pub(crate) resolved: Vec<(RowKey, AbilityId)>,
+    pub resolved: Vec<(RowKey, AbilityId)>,
 }
 
 /// The sides of a merge: every maximal common ancestor (one, unless the
 /// history criss-crosses), the target and the source.
-pub(crate) struct MergeSides<'a> {
-    pub(crate) bases: &'a [RowSpace],
-    pub(crate) target: &'a RowSpace,
-    pub(crate) source: &'a RowSpace,
+// v2-guard: plain-data
+pub struct MergeSides<'a> {
+    pub bases: &'a [RowSpace],
+    pub target: &'a RowSpace,
+    pub source: &'a RowSpace,
     /// How manual fields merge: escalated only by a branch merge.
-    pub(crate) manual: ManualMerge<'a>,
+    pub manual: ManualMerge<'a>,
     /// Whether the target descends from every base (a branch merge or an
     /// adoption); a replayed commit's base is no ancestor of the target.
-    pub(crate) target_descends: bool,
+    pub target_descends: bool,
     /// Picks, reverts and adoptions carry changes without joining histories.
-    pub(crate) single_parent: bool,
+    pub single_parent: bool,
 }
 
 /// Merges `keys` (every key either side changed since a base). Each key is
 /// decided against every base; when the bases disagree on its outcome
 /// (worth-merge's verified [`check_all_bases_agree`]) it is a conflict, so
 /// a criss-cross never lets one arbitrary base revert the other's work.
-pub(crate) fn merge_rows(
+pub fn merge_rows(
     schema: &Schema,
     sides: &MergeSides<'_>,
     keys: &BTreeSet<RowKey>,

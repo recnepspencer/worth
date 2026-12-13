@@ -23,7 +23,7 @@ pub(super) type Replacement = (Target, (Option<Entry>, Option<Entry>));
 type Updates = Vec<(Target, Option<Entry>)>;
 
 #[derive(Clone, Default, Debug, Eq, PartialEq)]
-pub(crate) struct DerivedDelta {
+pub struct DerivedDelta {
     pub(super) changes: Arc<Vec<Replacement>>,
     // Only the original head has proved the compact encoding lossless.
     compact: bool,

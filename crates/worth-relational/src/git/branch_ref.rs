@@ -18,7 +18,7 @@ pub enum Sharing {
 impl Sharing {
     /// The protection this sharing stands for when the branch has no
     /// protection row of its own: a private branch is open.
-    pub(crate) fn protection(self) -> BranchProtection {
+    pub fn protection(self) -> BranchProtection {
         match self {
             Self::Private => BranchProtection::open(),
             Self::Shared(protection) => protection,
@@ -60,13 +60,13 @@ impl ExpectedHeadToken {
 
 /// Fixed at creation. Only genesis is live.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Execution {
+pub enum Execution {
     Live,
     Inert,
 }
 
 impl Execution {
-    pub(crate) fn checked(id: BranchId, live: bool) -> Result<Self, crate::Error> {
+    pub fn checked(id: BranchId, live: bool) -> Result<Self, crate::Error> {
         if live != (id.get() == 0) {
             return Err(crate::Error::Corrupt("branch execution class"));
         }
@@ -76,28 +76,29 @@ impl Execution {
 
 /// One branch's reference.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
 pub struct BranchRef {
-    pub(crate) id: BranchId,
-    pub(crate) execution: Execution,
-    pub(crate) incarnation: HomeIncarnation,
-    pub(crate) movement_generation: u64,
-    pub(crate) head: CommitId,
-    pub(crate) sharing: Sharing,
-    pub(crate) durability: DurabilityPolicy,
-    pub(crate) redo_tip: Option<CommitId>,
+    pub id: BranchId,
+    pub execution: Execution,
+    pub incarnation: HomeIncarnation,
+    pub movement_generation: u64,
+    pub head: CommitId,
+    pub sharing: Sharing,
+    pub durability: DurabilityPolicy,
+    pub redo_tip: Option<CommitId>,
     /// The undo group new commits join (0: each commit is its own group).
-    pub(crate) undo_group: u64,
+    pub undo_group: u64,
     /// The branch clock: the stamp of this branch's newest row.
-    pub(crate) clock: u64,
+    pub clock: u64,
     /// How many times the head moved backwards or sideways (undo, redo).
-    pub(crate) rewinds: u64,
+    pub rewinds: u64,
     /// The gesture branch open on this branch, if any.
-    pub(crate) gesture: Option<BranchId>,
+    pub gesture: Option<BranchId>,
     /// The branch this gesture branch will be adopted into.
-    pub(crate) gesture_of: Option<BranchId>,
+    pub gesture_of: Option<BranchId>,
     /// The rule set the branch's rows are known to keep: its head
     /// commit's, or the program's after a checked fast-forward.
-    pub(crate) reconciled: InvariantSetDigest,
+    pub reconciled: InvariantSetDigest,
 }
 
 impl BranchRef {
@@ -149,7 +150,7 @@ impl BranchRef {
     }
 
     /// The token expecting this reference's head in `home`.
-    pub(crate) fn token(&self, home: HomeId) -> ExpectedHeadToken {
+    pub fn token(&self, home: HomeId) -> ExpectedHeadToken {
         ExpectedHeadToken {
             home,
             branch: self.id,

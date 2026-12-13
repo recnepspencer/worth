@@ -8,13 +8,14 @@ use worth_id::{Derivation, Domain};
 use worth_value::Value;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
 pub struct EffectRetry {
     base: u64,
     cap: u64,
     pub(crate) sends: u32,
     pub(crate) probes: u32,
-    pub(crate) lease: u64,
-    pub(crate) max_runtime: u64,
+    pub lease: u64,
+    pub max_runtime: u64,
 }
 impl Default for EffectRetry {
     fn default() -> Self {
@@ -28,7 +29,7 @@ impl Default for EffectRetry {
         }
     }
 }
-pub(crate) fn deadline(now: u64, delta: u64) -> Result<u64, Error> {
+pub fn deadline(now: u64, delta: u64) -> Result<u64, Error> {
     now.checked_add(delta)
         .filter(|v| i64::try_from(*v).is_ok())
         .ok_or(Error::Schema("effect deadline overflow"))
@@ -84,7 +85,7 @@ impl EffectRetry {
             u64::from_le_bytes([a, b, c, d, e, f, g, h]),
         )
     }
-    pub(crate) fn load(rows: &RowSpace, revision: u64) -> Result<Self, Error> {
+    pub fn load(rows: &RowSpace, revision: u64) -> Result<Self, Error> {
         let row = rows
             .get(&policy_key(revision))?
             .ok_or(Error::Corrupt("missing effect policy version"))?;
@@ -102,7 +103,7 @@ impl EffectRetry {
             Duration::from_micros(*runtime),
         )
     }
-    pub(crate) fn install(
+    pub fn install(
         rows: &RowSpace,
         requested: Option<Self>,
         writes: &mut Vec<LoggedWrite>,

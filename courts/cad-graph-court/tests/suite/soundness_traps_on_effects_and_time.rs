@@ -10,10 +10,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cad_graph_court::{READER, SCOPE};
+use worth_home::{EffectDriver, HomeConfig};
 use worth_id::{EntityId, HomeId, ScopeKey, TableId};
 use worth_relational::{
-    DriverOutcome, EffectDriver, EffectIntent, EffectPayload, EffectState, Error, HomeConfig,
-    IdempotencyKey, ScheduleSpec, MAIN,
+    DriverOutcome, EffectIntent, EffectPayload, EffectState, Error, IdempotencyKey, ScheduleSpec,
+    MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_store::{RamDisk, RamMedia};
@@ -59,13 +60,13 @@ impl<F: Fn()> Provider<F> {
 }
 
 impl<F: Fn() + Send + Sync> EffectDriver for Provider<F> {
-    fn dispatch(&self, send: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, send: &worth_home::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         (self.during)();
         self.sent.lock().unwrap().push(*send.key());
         DriverOutcome::Completed
     }
 
-    fn reconcile(&self, _: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
+    fn reconcile(&self, _: &worth_home::Probe<'_>) -> worth_relational::ReconcileOutcome {
         worth_relational::ReconcileOutcome::Confirmed
     }
 }

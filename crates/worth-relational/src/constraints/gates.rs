@@ -24,7 +24,7 @@ use crate::Error;
 
 /// What a gated movement changed: the rows its target held before it, and
 /// every entity whose own rows it created, edited, moved or deleted.
-pub(crate) struct Moved {
+pub struct Moved {
     pub(super) before: RowSpace,
     pub(super) changed: BTreeSet<EntityId>,
 }
@@ -40,7 +40,7 @@ impl Moved {
     }
 
     /// A ref move from `before` to `after`, from their structural diff.
-    pub(crate) fn between(before: &RowSpace, after: &RowSpace) -> Result<Self, Error> {
+    pub fn between(before: &RowSpace, after: &RowSpace) -> Result<Self, Error> {
         let (diffed, _) = before.diff(after)?;
         Ok(Self {
             before: before.clone(),
@@ -126,7 +126,7 @@ fn gate_holds(
 /// draft tracked; `None` when the gate refused to choose one. The
 /// changed-rows scope also holds each row the movement deleted, as it
 /// stood: a transition gate judges a deletion like any other change.
-pub(crate) fn gate_scope(
+pub fn gate_scope(
     gate: &GateDecl,
     landing: &GateLanding,
     (draft, moved): (&mut Draft, &Moved),
@@ -195,7 +195,7 @@ pub(crate) fn refused_gates(
 /// Refuses at the first refused gate: for a ref move that makes no commit,
 /// which has nowhere to record a bypass, so none is admitted. The move
 /// lands `after` over `before`.
-pub(crate) fn require_gates(
+pub fn require_gates(
     policy: &BranchPolicyDecl,
     landing: &GateLanding,
     (before, after): (&RowSpace, &RowSpace),

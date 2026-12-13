@@ -1,0 +1,77 @@
+//! Correlation evidence is issued by the Home that controls dispatch.
+use worth_id::{BranchId, HomeId, HomeIncarnation};
+use worth_relational::{effect_key, DbRoot, Error, IdempotencyKey, LoggedWrite, RootDelta};
+
+/// Correlates an authenticated provider reply. Issued only at the
+/// provider boundary, before I/O. This is never permission to send.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EffectPin {
+    pub(crate) key: IdempotencyKey,
+    pub(crate) branch: BranchId,
+    pub(crate) incarnation: HomeIncarnation,
+    pub(crate) effect: u64,
+    pub(crate) generation: u64,
+    // A lookup can correlate a completion, but can never attest which
+    // generations a provider closed. Only an admitted call carries coverage.
+    pub(crate) revision: Option<u64>,
+}
+impl EffectPin {
+    pub fn effect(&self) -> u64 {
+        self.effect
+    }
+    pub(crate) fn new(home: HomeId, row: &worth_relational::EffectRecord) -> Self {
+        Self {
+            key: row.intent.key(home),
+            branch: row.origin,
+            incarnation: row.origin_incarnation(),
+            effect: row.id,
+            generation: row.claims,
+            revision: Some(row.revision()),
+        }
+    }
+}
+
+/// Refuses a report whose pin does not name `record` in `home`.
+pub(crate) fn check_pin(
+    record: &worth_relational::EffectRecord,
+    home: HomeId,
+    pin: &EffectPin,
+) -> Result<(), Error> {
+    let answers = pin.key == record.intent.key(home)
+        && record.is_dispatchable()
+        && pin.effect == record.id
+        && pin.branch == record.origin
+        && pin.incarnation == record.origin_incarnation();
+    if answers {
+        Ok(())
+    } else {
+        Err(Error::EffectPinMismatch { effect: pin.effect })
+    }
+}
+
+pub(super) fn record(root: &DbRoot, id: u64) -> Result<worth_relational::EffectRecord, Error> {
+    let row = root
+        .home_rows
+        .get(&effect_key(id))?
+        .ok_or(Error::UnknownEffect(id))?;
+    worth_relational::EffectRecord::decode(row.cell())
+}
+
+pub(super) fn rewrite(record: &worth_relational::EffectRecord) -> RootDelta {
+    rewrite_with(record, Vec::new())
+}
+
+pub(super) fn rewrite_with(
+    record: &worth_relational::EffectRecord,
+    mut writes: Vec<LoggedWrite>,
+) -> RootDelta {
+    writes.push(LoggedWrite::authored(
+        effect_key(record.id),
+        Some(record.cell()),
+    ));
+    writes.sort_by_key(|write| write.key);
+    RootDelta::Home {
+        writes,
+        effects: Vec::new(),
+    }
+}

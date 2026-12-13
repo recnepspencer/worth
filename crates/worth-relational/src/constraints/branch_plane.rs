@@ -31,7 +31,7 @@ enum Ceiling {
 }
 
 impl ForkGrantCeiling {
-    pub(crate) fn masks(self) -> (u64, u64) {
+    pub fn masks(self) -> (u64, u64) {
         match self.0 {
             Ceiling::Unclamped => (u64::MAX, u64::MAX),
             Ceiling::Clamped(rights) => rights_masks(rights),
@@ -104,7 +104,7 @@ impl ForkGrantCeiling {
     }
 }
 
-pub(crate) fn protection_key(branch: BranchId) -> RowKey {
+pub fn protection_key(branch: BranchId) -> RowKey {
     RowKey::system(
         SystemCluster::BranchProtections,
         EntityId::new(PROTECTED_BRANCHES, branch.get(), 0),
@@ -129,7 +129,7 @@ pub(crate) fn stored_protection<R: RowRead + ?Sized>(
 }
 
 /// The home writes that give fork `to` the security plane of `from`.
-pub(crate) fn fork_plane(
+pub fn fork_plane(
     home: &RowSpace,
     from: BranchId,
     to: BranchId,

@@ -20,7 +20,7 @@ use crate::Error;
 /// Brings `rows`' holder index in line with the lineage records in
 /// `written`, which the merge of `source` into `target` wrote; a name
 /// retired to settle a collision retires at branch clock `clock`.
-pub(crate) fn reconcile_holders(
+pub fn reconcile_holders(
     rows: &mut Draft,
     sides: (&RowSpace, &RowSpace),
     written: &[(RowKey, Option<Cell>)],
@@ -106,7 +106,7 @@ fn retire(rows: &mut Draft, name: PersistentNameId, clock: u64) -> Result<(), Er
 /// side whose lineage row has no such name, which retires it at `clock`
 /// and drops its index row. A lineage row in `reported` is already a
 /// conflict and is not reported again.
-pub(crate) fn settle_dead_name(
+pub fn settle_dead_name(
     rows: &mut Draft,
     sides: (&RowSpace, &RowSpace),
     name: PersistentNameId,

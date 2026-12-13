@@ -70,9 +70,9 @@ that owner; a second implementation is a review blocker. Paths are under
 | Writer fence | `worth-relational/src/commit/fence.rs::admit_prepared` | Admits the sealed commit or rebases its writes after checking branch continuity, home and branch reads, index predicates and derived dependencies. Home-only effects retain their branch dependencies on both admission passes. |
 | Index predicates | `worth-relational/src/commit/probes.rs::probes_hold` | Recheck spatial matches and each measured aspect, owner and bucket against the receiving root. Compare the original count and signed sum, including empty ranges. |
 | Staged group total | `worth-relational/src/commit/group.rs::Tx::group_total` | `Draft::group_total` resolves the same installed declaration as a pin. Track owner visibility and affected member inputs, project with `schema/group.rs::contribution`, and reuse `indexes/group.rs::GroupSlot::apply_members` on a temporary root. |
-| Commit boundary | `worth-relational/src/home/session.rs::Home::commit_with` | Every commit: rechecks admission and rollout, judges the actor as of the seal, seals and publishes under its lanes. |
+| Commit boundary | `worth-home/src/session.rs::Home::commit_with` | Every commit: rechecks admission and rollout, judges the actor as of the seal, seals and publishes under its lanes. |
 | Commit seal | `worth-relational/src/commit/seal.rs::seal` | Turns a transaction into one prepared, sealed commit. |
-| Ref publication | `worth-relational/src/home/publish.rs::Home::publish` | Decides a delta under its lanes and moves heads behind the admitted operation's fence. |
+| Ref publication | `worth-home/src/publish.rs::Home::publish` | Decides a delta under its lanes and moves heads behind the admitted operation's fence. |
 | Ref moves | `worth-relational/src/schema/policy.rs::RefMove` | How a head moves: commit, merge, fast-forward or rewind. |
 | Transitions | `worth-relational/src/lifecycle/transition.rs::Transition` | Every way a branch changes, and the one table of laws each obeys. |
 | Scoped invariants | `worth-relational/src/constraints/scoped.rs::check_scoped` | Dispatch ordinary row scopes and `nonnegative` in declaration order. `commit/group.rs::Tx::floor_edits` admits the affected classes before `constraints/floor.rs` checks the old and new buckets against a shared candidate and records base probes. |
@@ -82,8 +82,8 @@ that owner; a second implementation is a review blocker. Paths are under
 | Volatile observations | `worth-query-host/src/home/observed.rs`, `worth-relational/src/commit/observations.rs` | Each branch bounds worker reports per channel. A decision checks its authority window, revisions and deadlines under the writer before appending any durable result. |
 | Declared actions | `worth-query-host/src/session/mod.rs::Session::act` | Typed, idempotent writes bounded by `Writes<E>` and `WritesField<E, F>`. `write::action::confine` checks ordinary and staged writes against `ActionDecl::written()`. |
 | Blob attachment | `worth-relational/src/commit/blobs.rs::Tx::consume_blobs` | Checks the settled target and spends the principal's ticket in the row's own commit. |
-| Upload custody | `worth-relational/src/home/uploads.rs` | Owns non-rewinding deadlines, finish, abort and bounded expiry. |
-| Blob reachability | `worth-relational/src/home/blob_gc.rs::Reachability::trace` | Walks branch heads, redo tips, tags and home rows for `Home::with_checkpoint_inventory` and environment copies. GC extends the same visited set with snapshots, pending publications and the WAL suffix. |
+| Upload custody | `worth-home/src/uploads.rs` | Owns non-rewinding deadlines, finish, abort and bounded expiry. |
+| Blob reachability | `worth-home/src/blob_gc.rs::Reachability::trace` | Walks branch heads, redo tips, tags and home rows for `Home::with_checkpoint_inventory` and environment copies. GC extends the same visited set with snapshots, pending publications and the WAL suffix. |
 | Streaming and reclamation | `worth-store/src/blob/` | Verifies one chunk at a time on resume and protects leases, young objects and reader pins during collection. |
 
 ## 5. Query planning, indexes and row projection
@@ -119,7 +119,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Keyed producer ownership | `worth-relational/src/commit/emissions.rs` | Complete sets per writer and subject. Branch ownership rows bind exact table-local keys to stable entity IDs, and carry rank from the root. |
 | Output settlement | `worth-relational/src/commit/settle.rs::settle_derived` | Settles and materializes a transaction's outputs (and a merge preview's, storing no blob), moving the unique claims they hold. |
 | Watch footprints | `worth-relational/src/view/footprint.rs::WatchFootprint` | The tables and aspects a live reader depends on. |
-| Live predicate routing | `worth-relational/src/home/live/range.rs::Live::matched` | `home/live/registration.rs::BranchRoutes::replace` posts each (watch, interest) once. Stab changed cells or both disclosed equality keys, expand uncertain positions and mismatched postures, and union with ordinary interests. `Home::notify_live` judges [selected destinations](live-query-fanout.md) through the footprint and release fence. |
+| Live predicate routing | `worth-home/src/live/range.rs::Live::matched` | `worth-home/src/live/registration.rs::BranchRoutes::replace` posts each (watch, interest) once. Stab changed cells or both disclosed equality keys, expand uncertain positions and mismatched postures, and union with ordinary interests. `Home::notify_live` judges [selected destinations](live-query-fanout.md) through the footprint and release fence. |
 | Forward cone | `worth-signal/src/graph/impact.rs::Graph::impact` | Seeds the verified `extend_cone` from the existing producer, row, range and node indexes under a finite `CausalBudget`. |
 | Disclosed causes and impact | `worth-relational/src/view/causal.rs::ReadView` | Projects recorded dependencies and forward readers to visible fields before counting them. Matches declared invariant reads and follows. |
 | Disclosed entity lineage | `worth-relational/src/view/naming.rs::ReadView::lineage_of` | Applies `LineageSource::visible` to a live name and each adjacent name. |
@@ -149,9 +149,9 @@ that owner; a second implementation is a review blocker. Paths are under
 | Effect custody | `worth-merge/src/algebra/custody_gate.rs::check_effect_rewind` | Refuses rewinding a commit that sent an external effect. |
 | Approval quorums | `worth-authz/src/governance/quorum.rs::quorum_progress` | One tally for `MergeRequest` and `ActionApprovalRequest` via `ApprovalSubject`. Both `quorum_progress` and `require_quorum` use it. |
 | Branch protection | `worth-authz/src/governance/protection.rs::BranchProtection` | Every protection flag and governing policy; `require` is the one refusal for a forbidden operation. |
-| Durable review drafts | `worth-relational/src/home/merge_review.rs::Home::save_merge_review_choices` | Rechecks both heads, branch rights and conflict disclosure. `resume_merge_review` returns only the current reader's choices and digest. |
+| Durable review drafts | `worth-home/src/merge_review.rs::Home::save_merge_review_choices` | Rechecks both heads, branch rights and conflict disclosure. `resume_merge_review` returns only the current reader's choices and digest. |
 | Approval rows | `worth-relational/src/constraints/approvals.rs::approvals_at` | Current and stale approvals for a merge or action in the home-tier `Approvals` cluster. |
-| Action plan digest | `worth-relational/src/home/action_plan.rs::ActionPlan` | Binds the typed input and stored subject fields to the home, branch and versioned action. |
+| Action plan digest | `worth-relational/src/action_plan.rs::ActionPlan` | Binds the typed input and stored subject fields to the home, branch and versioned action. |
 | Single-use nonces | `worth-relational/src/commit/tx_home.rs::Tx::spend_nonce` | Checks and records fresh authentication and action plan spends in distinct `SpentNonces` keys under the publish fence. Only durable commits outside gestures may spend them. |
 | Inert branch writes | `worth-relational/src/rows/key.rs::system_clusters!` | Each cluster declares its `InertWrite` law. The commit stages admit branch-keyed receipts, the branch's own record markers and durable nonce inserts. Seal and replay also admit settled attachment receipts. |
 
@@ -244,16 +244,16 @@ Undo cannot restore the deleted records.
 | Live queries | `worth-query-host/src/live/page.rs::Session::live` | `WatchFootprint`, `changed_rows_within`, `DensityAdaptive`. |
 | Live evaluation budget | `worth-query-host/src/live/admitted.rs::Admitted::update` | One `worth-exec` `Work` per evaluation under `HomeConfig::execution_budget`, shared by candidate projection and reduction trees. |
 | Trusted effect driver | `worth-query-host/src/effects.rs::HomeEffectLedger::drive_effects` | A durable reservation authorizes one scoped send or question. Expiry and ambiguity lead only to probes. A retry requires atomic provider closure through every issued generation. |
-| Home work | `worth-query-host/src/home/work.rs::HomeWork::advance` | `worth-relational/src/home/due.rs::Home::work_due` samples one published root. The graph issues each operation with a completion ticket. Local and Net adapters execute those same turns. |
+| Home work | `worth-query-host/src/home/work.rs::HomeWork::advance` | `worth-home/src/due.rs::Home::work_due` samples one published root. The graph issues each operation with a completion ticket. Local and Net adapters execute those same turns. |
 | Typed provider calls | `worth-query-host/src/effects.rs::HomeWorkerBuilder` | `Draft::send` encodes a declared message. Send and probe handlers decode its original intent using the destination, operation and column type. A schedule-only worker with no effect routes or fallback leaves pending effects untouched. A worker driving effects leaves an effect uncertain when no handler matches. |
 | Provider evidence | `worth-query-host/src/effects.rs::HomeEffectLedger::report` | The trusted adapter pins the operation before I/O and authenticates the response. A stale negative cannot release a newer attempt. Contradictions quarantine delivery. |
 | Emergency hold | `worth-query-host/src/effects.rs::HomeEffectLedger::set_effect_posture` and `worth-query-host/src/schedule.rs::Home::set_schedule_posture` | Inert stops new sends, renewals and probes without recalling work already released. Scoped enables selected destinations. Paused independently freezes schedule frontiers. |
 | Dead letters | `worth-query-host/src/effects.rs::HomeEffectLedger::dead_letters` | Inspect exhausted or contradictory work by id. Audited `resume_probe` compares the generation and grants only new questions. An exhausted send budget requires a new business decision. |
-| Same-Home environments | `worth-query-host/src/session/branches.rs::Home::fork_environment` | `worth-relational/src/home/noted.rs` binds source and actor. The fork shares its head and grant roots and stays inert. |
-| Separate Home forks | `worth-query-host/src/home/mod.rs::Home::environment_fork` | `worth-relational/src/home/effects.rs::Home::environment_fork` seeds a Home with paused schedules, inert dispatch and permanently held inherited effects. |
-| Branch tags | `worth-query-host/src/session/tags.rs::SessionBranches::{tag, change_tag}` | `ReadView::branch_tag` and `Home::change_branch_tag` in `worth-relational/src/home/tags.rs` use branch history and the tag CAS. |
+| Same-Home environments | `worth-query-host/src/session/branches.rs::Home::fork_environment` | `worth-home/src/noted.rs` binds source and actor. The fork shares its head and grant roots and stays inert. |
+| Separate Home forks | `worth-query-host/src/home/mod.rs::Home::environment_fork` | `worth-home/src/effects.rs::Home::environment_fork` seeds a Home with paused schedules, inert dispatch and permanently held inherited effects. |
+| Branch tags | `worth-query-host/src/session/tags.rs::SessionBranches::{tag, change_tag}` | `ReadView::branch_tag` in `worth-relational/src/tags.rs` and `Home::change_branch_tag` in `worth-home/src/tags.rs` use branch history and the tag CAS. |
 | Memoized readings | `worth-query-host/src/read/memo/mod.rs::PinnedSnapshot::produce` | `MemoStore::acquire` coalesces equivalent reusable readings and refuses wait cycles within a home. Publication and waiting readers check both disclosure fingerprint and pinned view identity. |
-| Persisted readings | `worth-query-host/src/read/memo/persisted.rs::Home::produce_persisted` | Uses the same computation flight. Writers serialize per slot and recheck `Home::memo` against the footprint and `ReadView::diff_from_within` before `Home::memo_put` in `worth-relational/src/home/git.rs`. |
+| Persisted readings | `worth-query-host/src/read/memo/persisted.rs::Home::produce_persisted` | Uses the same computation flight. Writers serialize per slot and recheck `Home::memo` against the footprint and `ReadView::diff_from_within` before `Home::memo_put` in `worth-home/src/git.rs`. |
 | Merges | `worth-query-host/src/session/merges.rs::SessionBranches::merge_branch` | `Home::merge_branch`: `CommitGraph::advance`, `by_law`. |
 | Merge previews | `worth-query-host/src/session/merges.rs::SessionBranches::preview_merge` | `Home::review_merge` through `Home::reviewed`, disclosed per reader (S8). |
 | Action approvals | `worth-query-host/src/session/action_approval.rs::Session::act_approved` | `preview_action` returns the typed `ActionPlan<A>`. `approve_action` reports the caller's `ApprovalOutcome` at publication. `action_readiness_for` discloses the tally with an optional `ReadinessReason`. Only `ActionRun::seal` spends it. |
@@ -262,7 +262,7 @@ Undo cannot restore the deleted records.
 | Scope move | `worth-query-host/src/write/rows.rs::Draft::move_scope` | Requires the entity write declaration and calls `Tx::move_scope`. The directory, presence and field keys use the same placement and row operations as insertion and deletion. |
 | Class owner placement | `worth-relational/src/commit/tx_class.rs::Tx::move_members` | Counts incoming class edges across all child tables. The owner and up to 512 children retain their cluster. |
 | Placement conflict | `worth-relational/src/git/placement.rs::Placements::decide` | Checks directory changes against the merge bases before applying field laws. Divergent moves and concurrent edits across clusters require a placement choice. |
-| Directory wake | `worth-relational/src/home/live/release.rs::Home::observed_rows` | Presents departure and arrival to the release fence at their original and destination heads, including unchanged fields of a directory-only move. |
+| Directory wake | `worth-home/src/live/release.rs::Home::observed_rows` | Presents departure and arrival to the release fence at their original and destination heads, including unchanged fields of a directory-only move. |
 | Principal placement | `worth-query-host/src/write/rows.rs::Draft::place_principal` | `Tx::insert` under the registered id, `Tx::principal_registered`, `Tx::visible`. |
 | Typed entity splits | `Draft::split_entity`, `PinnedSnapshot::resolve_side` | `Tx::split_entity` checks live writable holders. `Schema::split_label` and `ReadView::resolve` select a direct sibling before following its descendants. |
 | Graph reads | `worth-query-host/src/read/graph.rs::Walk` | `walks::breadth_first` through `ReadView`. |
@@ -286,7 +286,7 @@ Undo cannot restore the deleted records.
 | Error disclosure | `worth-http/src/error.rs::Error::problem` | Project host refusal specs to RFC 9457 and normalize unsafe refusals. |
 | Audience subscription | `worth-query-host/src/live/controller.rs::LiveStreamController` | Share one watch for a fixed branch, principal and purpose. |
 | Shared deliveries | `worth-signal/src/delivery/shared.rs` | `SharedWindow` publishes into a bounded window. Each `DeliveryCursor` can read exact transitions and gaps or acknowledge changes before rebuilding. Evicted payloads and callbacks retire outside the lock. |
-| Query delivery windows | `worth-relational/src/home/live.rs::Home::notify_live` | Streaming queries use `DeliveryWindow::publish` for data and `DeliveryWindow::wake` for disclosure failures and authority changes. `Interest::drain` consumes the retained tail on lag. Rebuild-only queries use `DirtySignal::wake` directly and retain no window. |
+| Query delivery windows | `worth-home/src/live.rs::Home::notify_live` | Streaming queries use `DeliveryWindow::publish` for data and `DeliveryWindow::wake` for disclosure failures and authority changes. `Interest::drain` consumes the retained tail on lag. Rebuild-only queries use `DirtySignal::wake` directly and retain no window. |
 | Live fan-out | `worth-http/src/live.rs::Streams` | Share a typed projection per audience, posture, mount and canonical input. Preserve sparse row and bucket changes. |
 | WorthBin and cursors | `worth-http/src/wire.rs::WorthBin`, `cursor` | Version and bound frames. Bind ETag, resume and deduplication to the same disclosed page bytes. |
 | Queued output | `worth-http/src/connection/outbound.rs::Outbound` | Bound pending frames, resynchronize lagging consumers and fence unsent bytes on revocation. |
@@ -331,6 +331,9 @@ the operations they receive and return the corresponding tickets.
 Local checks compare against HEAD. Use `--ownership-base <revision>` to
 check the complete change. CI uses the PR base or previous push head.
 For the first inventory, counts come from the base production sources.
+When the base predates the Home split, each moved occurrence is compared
+at its new file and item. The mapping assigns each old occurrence once.
+Later changes compare directly against the split inventory.
 
 The counts do not freeze function bodies or identify new schedulers.
 [Review](../REVIEW.md#necessity-and-scope) covers changed decisions, aliases,

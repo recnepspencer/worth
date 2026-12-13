@@ -44,7 +44,10 @@ pub struct MergeConflict {
 }
 
 impl MergeConflict {
-    pub(crate) fn new(key: RowKey, kind: ConflictKind) -> Self {
+    pub fn row_key(&self) -> RowKey {
+        self.key
+    }
+    pub fn new(key: RowKey, kind: ConflictKind) -> Self {
         Self {
             key,
             kind,
@@ -54,7 +57,7 @@ impl MergeConflict {
 
     /// Bind the displayed entity only after the preview has decided
     /// visibility. A digest key has no entity bits to present to a reader.
-    pub(crate) fn identify(&mut self, sides: [&RowSpace; 2]) -> Result<(), Error> {
+    pub fn identify(&mut self, sides: [&RowSpace; 2]) -> Result<(), Error> {
         if is_lineage_row(&self.key) {
             for side in sides {
                 if let Some(row) = side.get(&self.key)? {

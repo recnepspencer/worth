@@ -14,7 +14,7 @@ pub enum DriverOutcome {
 }
 
 impl DriverOutcome {
-    pub(crate) fn state(self) -> EffectState {
+    pub fn state(self) -> EffectState {
         match self {
             Self::Accepted => EffectState::Accepted,
             Self::Completed => EffectState::Completed,
@@ -25,7 +25,7 @@ impl DriverOutcome {
 }
 
 impl EffectRecord {
-    pub(crate) fn bump(&mut self) -> Result<(), Error> {
+    pub fn bump(&mut self) -> Result<(), Error> {
         self.progress.revision = self
             .progress
             .revision
@@ -33,7 +33,7 @@ impl EffectRecord {
             .ok_or(Error::EffectState { effect: self.id })?;
         Ok(())
     }
-    pub(crate) fn reserve(
+    pub fn reserve(
         &mut self,
         owner: HomeIncarnation,
         now: u64,
@@ -80,12 +80,7 @@ impl EffectRecord {
         p.disposition = crate::EffectDisposition::Waiting;
         Ok(true)
     }
-    pub(crate) fn schedule(
-        &mut self,
-        home: HomeId,
-        now: u64,
-        policy: EffectRetry,
-    ) -> Result<(), Error> {
+    pub fn schedule(&mut self, home: HomeId, now: u64, policy: EffectRetry) -> Result<(), Error> {
         self.bump()?;
         let p = &mut self.progress;
         p.reserved = 0;
@@ -112,7 +107,7 @@ impl EffectRecord {
 }
 
 /// Cancels a pending effect; refuses one that may already have been sent.
-pub(crate) fn cancel(mut record: EffectRecord) -> Result<EffectRecord, Error> {
+pub fn cancel(mut record: EffectRecord) -> Result<EffectRecord, Error> {
     match record.state {
         EffectState::Pending => {
             if record.progress.disposition == crate::EffectDisposition::Contradictory {
@@ -135,7 +130,7 @@ pub(crate) fn cancel(mut record: EffectRecord) -> Result<EffectRecord, Error> {
 /// Reinstates an effect an undo cancelled, when a redo re-applies its
 /// commit: the same record, under the same id the commit names, so a later
 /// undo cancels it again. Nothing was sent, so nothing can be sent twice.
-pub(crate) fn reinstate(mut record: EffectRecord) -> Result<EffectRecord, Error> {
+pub fn reinstate(mut record: EffectRecord) -> Result<EffectRecord, Error> {
     if record.state == EffectState::Cancelled {
         record.bump()?;
         record.state = EffectState::Pending;
@@ -145,7 +140,7 @@ pub(crate) fn reinstate(mut record: EffectRecord) -> Result<EffectRecord, Error>
 
 /// An effect an environment fork inherits: kept for inspection, never
 /// dispatched by the fork.
-pub(crate) fn inherit(mut record: EffectRecord) -> EffectRecord {
+pub fn inherit(mut record: EffectRecord) -> EffectRecord {
     // Even a terminal cancellation can return to Pending through redo.
     record.dispatchable = false;
     record

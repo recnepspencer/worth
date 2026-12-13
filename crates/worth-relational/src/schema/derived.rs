@@ -35,7 +35,7 @@ type Fixed =
 
 /// Ordering is schema data, shared by evaluation and checkpoint admission.
 #[derive(Clone, Copy)]
-pub(crate) enum Order {
+pub enum Order {
     Unranked,
     Index(SchemaAspectId),
     Ranked {
@@ -56,6 +56,13 @@ pub struct DerivedDecl {
 }
 
 impl DerivedDecl {
+    pub fn emission_tables(&self) -> &[TableId] {
+        &self.emits
+    }
+    pub fn order(&self) -> Order {
+        self.order
+    }
+
     /// An output of `output`'s table computed from fixed `inputs` of the
     /// same entity, absent ones `None`, in declared order.
     pub fn new(
@@ -225,18 +232,18 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
 }
 
 impl Schema {
-    pub(crate) fn emitted(&self, table: TableId) -> bool {
+    pub fn emitted(&self, table: TableId) -> bool {
         self.0.emitted.contains_key(&table)
     }
 
     /// Only the child bundle and its placement are written exclusively
     /// by settlement. An authored edge still needs both endpoints.
-    pub(crate) fn emitted_row(&self, key: &crate::rows::RowKey) -> bool {
+    pub fn emitted_row(&self, key: &crate::rows::RowKey) -> bool {
         (key.bundled() || *key == crate::rows::directory_key(key.entity()))
             && self.emitted(key.entity().table())
     }
 
-    pub(crate) fn admission_keys(
+    pub fn admission_keys(
         &self,
         rows: &crate::rows::Draft,
     ) -> Result<Vec<crate::rows::RowKey>, Error> {
@@ -251,7 +258,7 @@ impl Schema {
 
     /// Settlement may also retire names and detach ordinary edges.
     /// Those operations still need holder and endpoint admission.
-    pub(crate) fn needs_admission(
+    pub fn needs_admission(
         &self,
         key: &crate::rows::RowKey,
         authored: bool,

@@ -68,7 +68,7 @@ pub(super) fn grants_range(target: GrantTarget) -> std::ops::RangeInclusive<RowK
 }
 
 /// A grant's rights as its built-in and custom bit masks.
-pub(crate) fn rights_masks(rights: Rights) -> (u64, u64) {
+pub fn rights_masks(rights: Rights) -> (u64, u64) {
     rights
         .iter()
         .fold((0, 0), |(builtin, custom), ability| match ability {
@@ -96,7 +96,7 @@ pub(crate) fn rights_masks(rights: Rights) -> (u64, u64) {
 
 /// Decode every set bit or reject the whole mask. Dropping even one
 /// unknown right can turn a persisted deny into permission.
-pub(crate) fn rights_of(mut builtin: u64, mut custom: u64) -> Result<Rights, Error> {
+pub fn rights_of(mut builtin: u64, mut custom: u64) -> Result<Rights, Error> {
     let mut rights = Rights::NONE;
     for ability in Ability::ALL {
         if builtin & 1 != 0 {

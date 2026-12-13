@@ -9,11 +9,10 @@
 use std::ops::RangeInclusive;
 
 use worth_authz::{Ability, FieldPolicy, Grant, GrantTarget, Rights};
+use worth_home::{Home, HomeConfig};
 use worth_id::{EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_ptree::Aabb;
-use worth_relational::{
-    AspectDecl, Home, HomeConfig, IndexDecl, ReadView, Schema, Select, Tx, MAIN,
-};
+use worth_relational::{AspectDecl, IndexDecl, ReadView, Schema, Select, Tx, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
 

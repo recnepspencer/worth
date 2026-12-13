@@ -39,10 +39,10 @@ fn allowance(owner: EntityId, target: GrantTarget, rights: Rights) -> LoggedWrit
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Genesis(Vec<LoggedWrite>);
+pub struct Genesis(Vec<LoggedWrite>);
 
 impl Genesis {
-    pub(crate) fn enroll(schema: &Schema, mut request: InitialOwner) -> Result<Self, Error> {
+    pub fn enroll(schema: &Schema, mut request: InitialOwner) -> Result<Self, Error> {
         use Error::InvalidInitialOwner as Invalid;
         if request.key.is_empty() || request.grants.is_empty() {
             return Err(Invalid("a key and explicit grants are required"));

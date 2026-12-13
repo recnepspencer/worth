@@ -17,7 +17,8 @@ use super::space::{as_bundle, RangeStamp, RowSpace};
 use crate::pages::PagedTreeStore;
 use crate::Error;
 
-pub(crate) trait RowRead {
+// v2-guard: law-trait
+pub trait RowRead {
     fn indexed(&self) -> Option<&RowSpace> {
         None
     }
@@ -64,7 +65,7 @@ impl RowRead for RefCell<Draft> {
 /// read is still recorded, so the writer fence re-proves it. Authorization
 /// decides on these, so an action never authorizes itself through an edge
 /// or grant it is writing.
-pub(crate) struct Committed<'a>(pub(crate) RefCell<&'a mut Draft>);
+pub struct Committed<'a>(pub(crate) RefCell<&'a mut Draft>);
 
 impl RowRead for Committed<'_> {
     fn row(&self, key: &RowKey) -> Result<Option<Cell>, Error> {

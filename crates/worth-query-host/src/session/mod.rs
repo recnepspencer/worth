@@ -30,9 +30,10 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, Weak};
 
 use worth_authz::{Ability, FreshAuthProof, GrantTarget, PurposeId};
+use worth_home::SessionHold;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{Declares, WorthAction};
-use worth_relational::{ExpectedHeadToken, Reader, SessionHold, MAIN};
+use worth_relational::{ExpectedHeadToken, Reader, MAIN};
 
 pub use action_approval::ActionPlan;
 pub use approval::MergeApproval;

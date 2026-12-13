@@ -34,6 +34,10 @@ pub struct RelationDecl {
 }
 
 impl RelationDecl {
+    pub fn required_target_ability(&self) -> Option<Ability> {
+        self.target_ability
+    }
+
     /// A relation declaring no law: self-edges allowed, both endpoints in
     /// one disclosure scope, and a delete of a target refused while edges
     /// point at it ([`DeleteRule::Block`]).

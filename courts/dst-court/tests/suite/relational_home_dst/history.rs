@@ -5,10 +5,9 @@
 
 use dst_court::Trace;
 use worth_authz::{Ability, BranchProtection, Rights};
+use worth_home::{ForkNote, MergeOptions};
 use worth_id::{BranchId, CommitId};
-use worth_relational::{
-    DurabilityPolicy, Error, ForkGrantCeiling, ForkNote, MergeOptions, Sharing, MAIN,
-};
+use worth_relational::{DurabilityPolicy, Error, ForkGrantCeiling, Sharing, MAIN};
 
 use super::classes::OWNER;
 use super::model::{changed, three_way, Branch, Effect, DIR, READ};
@@ -53,10 +52,10 @@ pub(super) fn fork(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
     match attempt_after(
         sim.home().fork(
             from,
-            worth_relational::ForkPlan {
+            worth_home::ForkPlan {
                 durability: DurabilityPolicy::PowerLossDurable,
                 ceiling,
-                protection: worth_relational::ForkProtection::Inherit,
+                protection: worth_home::ForkProtection::Inherit,
                 by: None,
             },
             ForkNote::None,

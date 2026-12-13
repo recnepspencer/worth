@@ -17,7 +17,7 @@ mod votes;
 type Masks = (u64, u64);
 type Cut = (Stamp, Masks);
 type Wire = TreeWire<(u64, Option<Stamp>)>;
-pub(crate) type GrantWire = (((u64, u64), (Stamp, Vec<Cut>)), (Wire, Wire));
+pub type GrantWire = (((u64, u64), (Stamp, Vec<Cut>)), (Wire, Wire));
 pub(super) type Partitions = BranchCatalog<Grants>;
 
 #[derive(Clone)]
@@ -222,7 +222,7 @@ impl RowSpace {
         Ok(())
     }
 
-    pub(crate) fn branch_grants(
+    pub fn branch_grants(
         &self,
         branch: BranchId,
         subjects: Option<&BTreeSet<EntityId>>,
@@ -247,13 +247,13 @@ impl RowSpace {
         Ok((basis.source, basis.fork))
     }
 
-    pub(crate) fn grant_branches(&self) -> impl Iterator<Item = BranchId> + '_ {
+    pub fn grant_branches(&self) -> impl Iterator<Item = BranchId> + '_ {
         self.2.keys().copied()
     }
 
     /// Offline inspection must also decode shadowed grants. The ordinary
     /// Home row walk cannot see the two private trees of each partition.
-    pub(crate) fn inspect_grants(
+    pub fn inspect_grants(
         &self,
         mut check: impl FnMut(&GrantRow) -> Result<(), Error>,
     ) -> Result<(), Error> {
@@ -275,7 +275,7 @@ impl RowSpace {
         Ok(())
     }
 
-    pub(crate) fn put_grants(&self, out: &mut Outgoing<'_>) -> Result<Vec<GrantWire>, Error> {
+    pub fn put_grants(&self, out: &mut Outgoing<'_>) -> Result<Vec<GrantWire>, Error> {
         self.2
             .iter()
             .map(|(id, g)| {
@@ -290,7 +290,7 @@ impl RowSpace {
             .collect()
     }
 
-    pub(crate) fn take_grants(
+    pub fn take_grants(
         &mut self,
         wires: Vec<GrantWire>,
         input: &mut Incoming<'_>,

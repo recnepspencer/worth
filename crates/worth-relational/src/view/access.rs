@@ -16,7 +16,7 @@ use crate::rows::{RowCursor, RowKey, Scope, SystemCluster};
 use crate::Error;
 
 #[derive(Default)]
-pub(crate) struct AccessCache {
+pub struct AccessCache {
     slot: Mutex<Option<Seed>>,
     resolutions: AtomicU64,
 }
@@ -47,7 +47,7 @@ impl AccessCache {
     /// is the grant boundaries of the very lanes used by next_boundary.
     /// Never hold the slot lock across a page read. A concurrent replacement
     /// can receive the result only if it covers this exact snapshot and time.
-    pub(crate) fn posture_window(
+    pub fn posture_window(
         &self,
         root: &Arc<DbRoot>,
         policy: &RebacPolicy,
@@ -76,7 +76,7 @@ impl AccessCache {
         Ok((posture, until))
     }
 
-    pub(crate) fn resolutions(&self) -> u64 {
+    pub fn resolutions(&self) -> u64 {
         self.resolutions.load(Ordering::Relaxed)
     }
 }

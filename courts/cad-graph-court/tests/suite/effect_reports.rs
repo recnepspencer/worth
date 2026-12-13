@@ -1,10 +1,10 @@
 //! Provider reports reach the effect ledger through one pinned path.
 
 use cad_graph_court::SCOPE;
+use worth_home::EffectDriver;
 use worth_id::HomeId;
 use worth_relational::{
-    DriverOutcome, EffectDriver, EffectIntent, EffectPayload, EffectState, Error, Inbound,
-    ReconcileOutcome, MAIN,
+    DriverOutcome, EffectIntent, EffectPayload, EffectState, Error, Inbound, ReconcileOutcome, MAIN,
 };
 use worth_value::InlineBytes;
 
@@ -13,11 +13,11 @@ use super::court_home::{face_in, Court};
 struct Unsure;
 
 impl EffectDriver for Unsure {
-    fn dispatch(&self, _: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, _: &worth_home::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         DriverOutcome::Uncertain
     }
 
-    fn reconcile(&self, _: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
+    fn reconcile(&self, _: &worth_home::Probe<'_>) -> worth_relational::ReconcileOutcome {
         worth_relational::ReconcileOutcome::StillUncertain
     }
 }
@@ -25,11 +25,11 @@ impl EffectDriver for Unsure {
 pub(super) struct Sure;
 
 impl EffectDriver for Sure {
-    fn dispatch(&self, _: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, _: &worth_home::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         DriverOutcome::Completed
     }
 
-    fn reconcile(&self, _: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
+    fn reconcile(&self, _: &worth_home::Probe<'_>) -> worth_relational::ReconcileOutcome {
         worth_relational::ReconcileOutcome::Confirmed
     }
 }
@@ -82,15 +82,12 @@ fn a_proven_not_executed_report_makes_an_uncertain_effect_sendable_again() {
     court.home.drive_effects(&Unsure, 10).unwrap();
     // Authenticate the negative while its pre-I/O question still owns
     // this exact revision. Keep its pin to deliver a duplicate callback.
-    struct Closing<'a>(
-        &'a Court,
-        std::sync::Mutex<Option<worth_relational::EffectPin>>,
-    );
+    struct Closing<'a>(&'a Court, std::sync::Mutex<Option<worth_home::EffectPin>>);
     impl EffectDriver for Closing<'_> {
-        fn dispatch(&self, _: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+        fn dispatch(&self, _: &worth_home::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
             panic!("unexpected dispatch")
         }
-        fn reconcile(&self, probe: &worth_relational::Probe<'_>) -> ReconcileOutcome {
+        fn reconcile(&self, probe: &worth_home::Probe<'_>) -> ReconcileOutcome {
             let pin = probe.pin();
             *self.1.lock().unwrap() = Some(pin);
             assert_eq!(
@@ -178,7 +175,7 @@ fn a_report_pinned_to_another_home_or_operation_is_refused() {
         .home
         .environment_fork(
             std::sync::Arc::new(worth_store::RamMedia::new(&worth_store::RamDisk::new())),
-            worth_relational::HomeConfig::new(HomeId::from_bytes([9; 16]), court.clock.clone()),
+            worth_home::HomeConfig::new(HomeId::from_bytes([9; 16]), court.clock.clone()),
         )
         .unwrap();
     assert!(matches!(
@@ -193,13 +190,13 @@ fn a_report_pinned_to_another_home_or_operation_is_refused() {
 
 /// Simulate losing a task just after durable release, retaining only
 /// the provider callback correlation. No authority leaves dispatch.
-pub(crate) fn abandon(home: &worth_relational::Home) -> worth_relational::EffectPin {
+pub(crate) fn abandon(home: &worth_home::Home) -> worth_home::EffectPin {
     struct Lost;
     impl EffectDriver for Lost {
-        fn dispatch(&self, s: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+        fn dispatch(&self, s: &worth_home::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
             std::panic::resume_unwind(Box::new(s.pin()))
         }
-        fn reconcile(&self, _: &worth_relational::Probe<'_>) -> ReconcileOutcome {
+        fn reconcile(&self, _: &worth_home::Probe<'_>) -> ReconcileOutcome {
             panic!("unexpected probe")
         }
     }
@@ -207,5 +204,5 @@ pub(crate) fn abandon(home: &worth_relational::Home) -> worth_relational::Effect
         home.drive_effects(&Lost, 1)
     }))
     .unwrap_err();
-    *lost.downcast::<worth_relational::EffectPin>().unwrap()
+    *lost.downcast::<worth_home::EffectPin>().unwrap()
 }

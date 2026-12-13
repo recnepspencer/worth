@@ -224,7 +224,7 @@ For internal counts use a disposable source copy with that fixture:
 1. Open pages in descending code order, independently or through one
    `viewer.live_streams()`. Set `HomeConfig::live_capacity` as above.
    Poll each once before measurement. Keep every handle alive.
-2. In `worth-relational/src/home/live.rs`, count each branch-matched watch
+2. In `worth-home/src/live.rs`, count each branch-matched watch
    and each inner loop entry **before** `matched.candidates`. Count
    nonempty slices, calls to `disclosed_change` and window publications
    separately. In `home/live/range.rs` count groups at `hits.route` and

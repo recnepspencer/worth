@@ -22,7 +22,7 @@ use crate::constraints::{check_shape, reclaim, Facts, Observes};
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY};
 use crate::indexes::IndexSet;
-use crate::lifecycle::{CommitOp, GatePass, Holder, Transition};
+use crate::lifecycle::{Holder, Transition};
 use crate::naming::PostureCheck;
 use crate::rows::{
     aspect_key, cell, locate, require, Committed, DirectoryRow, Draft, RowChange, RowKey, RowSpace,
@@ -93,13 +93,12 @@ pub struct Tx {
 }
 
 impl Tx {
-    /// Starts the operation admitted by `pass` on the branch head.
-    pub(crate) fn new<Op: CommitOp>(
+    pub(super) fn open(
         schema: Schema,
         base: Arc<DbRoot>,
         branch: BranchId,
         actor: Option<Audience>,
-        (pass, nonce): (&GatePass<Op>, u64),
+        (transition, nonce): (Transition, u64),
         (session, pins): (Holder, &Arc<super::SnapshotPins>),
     ) -> Result<Self, Error> {
         let reference = *base.reference(branch)?;
@@ -130,7 +129,7 @@ impl Tx {
             budget: ExecutionBudget::new(None, None),
             postures: Vec::new(),
             held: (session, pin),
-            transition: pass.transition(),
+            transition,
             reconciles: false,
             audits: false,
             unfollowed: false,
@@ -178,7 +177,7 @@ impl Tx {
     }
 
     /// Records `audit` in the effect ledger, delivered as it lands.
-    pub(crate) fn audit(&mut self, audit: EffectIntent) {
+    pub fn audit(&mut self, audit: EffectIntent) {
         self.audits = true;
         self.effects.push(audit);
     }
@@ -202,7 +201,7 @@ impl Tx {
     /// sequence of actions mints the same ids.
     /// What distinguishes this transaction from others prepared on the
     /// same head: its branch's head and clock, and its nonce.
-    pub(crate) fn distinction(&self) -> Vec<u8> {
+    pub fn distinction(&self) -> Vec<u8> {
         let mut bytes = self.reference.head.to_bytes().to_vec();
         bytes.extend(self.reference.clock.to_le_bytes());
         bytes.extend(self.nonce.to_le_bytes());
@@ -337,7 +336,7 @@ impl Tx {
 
     /// Share the graph's final row tree only for this transaction's
     /// identical phased changes. Later writes require a fresh application.
-    pub(crate) fn candidate(
+    pub fn candidate(
         &self,
         materialized: Option<(Vec<RowChange>, RowSpace)>,
     ) -> Result<Snapshot, Error> {
@@ -386,7 +385,7 @@ impl Tx {
     /// cannot authorize it. The reads go through its tracked drafts, so the
     /// writer fence re-proves every fact it relied on; refused when a fact
     /// failed to load.
-    pub(crate) fn with_facts<R>(
+    pub fn with_facts<R>(
         &mut self,
         decide: impl FnOnce(&Facts<'_, Committed<'_>, Committed<'_>>) -> R,
     ) -> Result<R, Error> {

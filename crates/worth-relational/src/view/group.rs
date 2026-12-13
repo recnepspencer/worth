@@ -9,7 +9,7 @@ use worth_id::EntityId;
 
 impl ReadView {
     /// Compare the branch movements at the read and release fences, including ABA.
-    pub(crate) fn same_movement(&self, other: &crate::commit::DbRoot) -> Result<bool, Error> {
+    pub fn same_movement(&self, other: &crate::commit::DbRoot) -> Result<bool, Error> {
         let a = self.root.reference(self.branch)?;
         let b = other.reference(self.branch)?;
         Ok(a.head == b.head

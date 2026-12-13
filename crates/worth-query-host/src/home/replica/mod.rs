@@ -10,9 +10,10 @@ use crate::{
 pub use read::ReplicaConnection;
 pub(crate) use source::Routes;
 use std::{marker::PhantomData, sync::Arc};
+use worth_home::Replica;
 use worth_id::{derive, Domain};
 use worth_query_decl::{ProgramDecl, WorthProgram};
-use worth_relational::{Reader, Replica};
+use worth_relational::Reader;
 use worth_store::{ReplicaBinding, ReplicaTransfer, StoreSource};
 
 type Digest = [u8; 32];
@@ -94,7 +95,7 @@ impl ReplicaSite {
             return Err(Error::ReplicaRole);
         }
         let release = backup::release(program, self.deployment);
-        let lineage = worth_relational::recovery_lineage(home, self.deployment);
+        let lineage = worth_home::recovery_lineage(home, self.deployment);
         let channel = derive(
             Domain::RecoveryLineage,
             &[
@@ -237,7 +238,7 @@ impl<P> ReadReplica<P> {
     pub const MAX_TRANSFER: usize = ReplicaTransfer::MAX_BYTES + 64;
     pub(crate) fn open(
         source: StoreSource,
-        config: worth_relational::HomeConfig,
+        config: worth_home::HomeConfig,
         home: HomeId,
         program: &ProgramDecl,
         lowered: Lowered,

@@ -137,10 +137,7 @@ fn edited(
 /// Scopes on an otherwise identical live name follow the directory
 /// decision. A retired holder keeps its own historical scopes. An equal
 /// rewrite is not evidence of a scope change.
-pub(crate) fn only_holder_scopes(
-    target: Option<&Cell>,
-    source: Option<&Cell>,
-) -> Result<bool, Error> {
+pub fn only_holder_scopes(target: Option<&Cell>, source: Option<&Cell>) -> Result<bool, Error> {
     let (Some(target), Some(source)) = (target, source) else {
         return Ok(false);
     };

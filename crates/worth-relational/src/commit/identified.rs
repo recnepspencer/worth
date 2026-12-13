@@ -53,7 +53,7 @@ impl Tx {
 /// Settles the half edges of every identified row the commit touched:
 /// its endpoints written, or a half edge naming it written, when the
 /// transaction's transition follows identified edges.
-pub(crate) fn follow_identified_edges(tx: &mut Tx) -> Result<(), Error> {
+pub fn follow_identified_edges(tx: &mut Tx) -> Result<(), Error> {
     match tx.transition.laws().identified_edges {
         EdgeLaw::Follow => {}
         EdgeLaw::Exempt => return Ok(()),

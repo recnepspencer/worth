@@ -9,7 +9,7 @@ from v2_guard_syntax import line_of, matching
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-# Ordered: the position is the package number. Packages 1-13 carry the
+# Ordered: the position is the package number. Packages 1-14 carry the
 # determinism and no-serde rules. worth-signal-wasm is deferred, not core.
 CORE: dict[str, tuple[frozenset[str], int]] = {
     "worth-id": (frozenset(), 1_500),
@@ -23,19 +23,22 @@ CORE: dict[str, tuple[frozenset[str], int]] = {
     "worth-authz": (frozenset({"worth-id", "worth-value", "worth-ptree"}), 10_000),
     "worth-relational": (frozenset({
         "worth-id", "worth-value", "worth-ptree", "worth-exec",
-        "worth-merge", "worth-signal", "worth-store", "worth-authz"}), 58_000),
+        "worth-merge", "worth-signal", "worth-store", "worth-authz"}), 46_000),
+    "worth-home": (frozenset({
+        "worth-id", "worth-value", "worth-ptree", "worth-exec", "worth-merge",
+        "worth-signal", "worth-store", "worth-authz", "worth-relational"}), 20_000),
     # worth-id derives entity table ids once, at expansion time.
     "worth-macros": (frozenset({"worth-id"}), 10_000),
     "worth-query-decl": (frozenset({
         "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}), 10_000),
     "worth-query-host": (frozenset({
-        "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-signal",
+        "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-home", "worth-signal",
         "worth-store", "worth-exec", "worth-authz", "worth-merge"}), 24_000),
     "worth-http": (frozenset({"worth-query-decl", "worth-query-host"}), 8_000),
     "worth-net": (frozenset({"worth-http", "worth-query-host"}), 4_000),
     "worth-devtools": (frozenset({"worth-query-host", "worth-store"}), 7_000),
 }
-DETERMINISTIC = frozenset(list(CORE)[:13])
+DETERMINISTIC = frozenset(CORE) - {"worth-http", "worth-net", "worth-devtools"}
 # Userland packages in packages/ sit above the facade, outside the core and
 # its ceiling, and may import only the consumer facades: the firewall that
 # proves an application builds on worth-query-decl + worth-query-host alone.

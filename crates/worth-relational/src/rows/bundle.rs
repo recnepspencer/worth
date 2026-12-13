@@ -15,7 +15,7 @@ use crate::Error;
 /// aspect's removal included, so it never falls behind a change the bundle
 /// took even when the removed aspect held the newest stamp.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct EntityBundle {
+pub struct EntityBundle {
     aspects: Arc<[SchemaAspectId]>,
     stamps: Box<[u64]>,
     cells: Box<[Cell]>,
@@ -111,7 +111,7 @@ impl EntityBundle {
     }
 
     /// Every aspect in ascending order.
-    pub(crate) fn atoms(&self) -> impl Iterator<Item = (SchemaAspectId, Atom)> + '_ {
+    pub fn atoms(&self) -> impl Iterator<Item = (SchemaAspectId, Atom)> + '_ {
         (0..self.len()).filter_map(|at| self.atom_at(at))
     }
 

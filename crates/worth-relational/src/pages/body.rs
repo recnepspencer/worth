@@ -44,7 +44,7 @@ fn unframed(bytes: &[u8]) -> Result<(u8, &[u8]), Error> {
 }
 
 /// Writes `body` with `links` and answers the page that holds it.
-pub(crate) fn write_body(
+pub fn write_body(
     store: &PagedNodeStore,
     body: &[u8],
     links: &[PageRef],
@@ -63,10 +63,7 @@ pub(crate) fn write_body(
 }
 
 /// The body `page` holds and the links written with it.
-pub(crate) fn read_body(
-    store: &super::Pages,
-    page: PageRef,
-) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
+pub fn read_body(store: &super::Pages, page: PageRef) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
     let bytes = store.read(page)?;
     let mut links = store.children(page)?;
     match unframed(&bytes)? {
@@ -107,7 +104,7 @@ pub(crate) fn read_body(
 /// page with remapped links, without decoding a body. Pages reached twice
 /// are copied once; a graph deeper than [`MAX_PAGE_DEPTH`] is refused as
 /// corrupt.
-pub(crate) fn transplant<T: Copy>(
+pub fn transplant<T: Copy>(
     from: &PagedNodeStore,
     root: PageRef,
     copied: &mut BTreeMap<PageRef, T>,
@@ -125,15 +122,7 @@ pub(crate) fn transplant<T: Copy>(
         }
         let children = from.children(page)?;
         if returning {
-            let links = children
-                .iter()
-                .map(|child| {
-                    copied
-                        .get(child)
-                        .copied()
-                        .ok_or(Error::Corrupt("missing child"))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let links = child_links(&children, copied)?;
             copied.insert(page, write(&from.read(page)?, &links)?);
         } else {
             work.push((page, depth, true));
@@ -144,4 +133,19 @@ pub(crate) fn transplant<T: Copy>(
         .get(&root)
         .copied()
         .ok_or(Error::Corrupt("missing root"))
+}
+
+fn child_links<T: Copy>(
+    children: &[PageRef],
+    copied: &BTreeMap<PageRef, T>,
+) -> Result<Vec<T>, Error> {
+    children
+        .iter()
+        .map(|child| {
+            copied
+                .get(child)
+                .copied()
+                .ok_or(Error::Corrupt("missing child"))
+        })
+        .collect::<Result<Vec<_>, _>>()
 }

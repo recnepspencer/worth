@@ -6,10 +6,9 @@
 
 use sha2::{Digest, Sha256};
 use worth_authz::{Ability, FieldPolicy, Grant, GrantTarget, Rights};
+use worth_home::Home;
 use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
-use worth_relational::{
-    AspectDecl, Error, ExtractInput, Extractor, Home, IndexDecl, Schema, Tx, MAIN,
-};
+use worth_relational::{AspectDecl, Error, ExtractInput, Extractor, IndexDecl, Schema, Tx, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{BlobRef, Value};
 

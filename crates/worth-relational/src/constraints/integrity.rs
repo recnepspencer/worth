@@ -207,7 +207,7 @@ fn first(holder: NameHolder) -> EntityId {
 
 /// Whether `holder` stands on `draft`: a placed entity, or an edge whose
 /// forward row and both endpoints remain.
-pub(crate) fn stands(draft: &mut Draft, holder: NameHolder) -> Result<bool, Error> {
+pub fn stands(draft: &mut Draft, holder: NameHolder) -> Result<bool, Error> {
     Ok(match holder {
         NameHolder::Entity(entity) => locate(draft, entity)?.is_some(),
         NameHolder::Relation(edge) => {

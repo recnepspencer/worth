@@ -11,7 +11,7 @@ use crate::Error;
 
 /// A branch protection row, one named flag per protection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct BranchSharingRow {
+pub struct BranchSharingRow {
     pub(crate) forbids_direct_writes: bool,
     pub(crate) requires_distinct_approver: bool,
     pub(crate) forbids_delete: bool,
@@ -31,7 +31,7 @@ fn corrupt() -> Error {
 }
 
 impl BranchSharingRow {
-    pub(crate) fn of(protection: BranchProtection) -> Self {
+    pub fn of(protection: BranchProtection) -> Self {
         Self {
             forbids_direct_writes: protection.forbids_direct_writes(),
             requires_distinct_approver: protection.requires_distinct_approver(),
@@ -87,7 +87,7 @@ impl BranchSharingRow {
 
     /// The home row: one boolean field per flag, then the policy id, or
     /// `false` when the protection names none.
-    pub(crate) fn cell(self) -> Cell {
+    pub fn cell(self) -> Cell {
         let Self {
             forbids_direct_writes,
             requires_distinct_approver,
@@ -114,7 +114,7 @@ impl BranchSharingRow {
         cell(fields)
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         let [Value::Bool(forbids_direct_writes), Value::Bool(requires_distinct_approver), Value::Bool(forbids_delete), Value::Bool(forbids_merge_as_source), Value::Bool(forbids_merge_into), Value::Bool(forbids_branch_from), Value::Bool(shares_workspace), ref policy] =
             *fields
         else {

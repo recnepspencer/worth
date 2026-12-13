@@ -12,7 +12,7 @@ DIRECT = 'outside `Core::open_view`'
 WRITE_DOOR = 'outside `Core::open_tx`'
 BUILT = 'builds a `DisclosedField` outside worth-authz'
 NOT_LITERAL = 'must be one plain string literal'
-REGISTRY = 'crates/worth-relational/src/home/record_edit.rs'
+REGISTRY = 'crates/worth-home/src/record_edit.rs'
 HOST_CASES = [
  ("registry shadow record", REGISTRY, '"worth.host.branch-name"', '"worth.host.grant"', SHADOW),
  ("unlisted registry space", REGISTRY, '"worth.host.history-boundary"', '"worth.host.cache"', UNLISTED),

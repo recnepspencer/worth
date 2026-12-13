@@ -1,0 +1,168 @@
+//! Engine state used to stage a Home operation and publish its submission.
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use worth_authz::{AbilityId, Audience, GateId};
+use worth_id::{BranchId, CommitId, EntityId};
+use worth_value::Timestamp;
+
+use super::{Advancing, CommitStage, DbRoot, Prepared, RootDelta, SnapshotPin, Tx};
+use crate::constraints::Observes;
+use crate::git::{BranchRef, CommitKind, Transfer};
+use crate::lifecycle::{CommitOp, GatePass, Holder};
+use crate::rows::{Draft, RowKey};
+use crate::{DerivedReport, Error, Schema};
+
+impl Prepared {
+    pub fn branch(&self) -> BranchId {
+        self.branch
+    }
+    pub fn adopted(&self) -> Option<BranchId> {
+        self.adopts.map(|(branch, _)| branch)
+    }
+    pub fn durable(&self) -> bool {
+        self.seen.durability == crate::DurabilityPolicy::PowerLossDurable
+    }
+    pub fn delta(&self) -> Option<&RootDelta> {
+        self.delta.as_ref()
+    }
+    pub fn unobserved(&self) -> bool {
+        self.observations.is_empty()
+    }
+    pub fn check_fresh(
+        &self,
+        now: impl FnOnce() -> Result<Timestamp, Error>,
+        lease: Option<Timestamp>,
+    ) -> Result<Timestamp, Error> {
+        self.observations.check_fresh(now, lease)
+    }
+    pub fn take_details(&mut self) -> (DerivedReport, Vec<CommitStage>, usize) {
+        (
+            self.derived,
+            std::mem::take(&mut self.stages),
+            self.affected,
+        )
+    }
+}
+
+impl Tx {
+    /// Starts the operation admitted by `pass` on the branch head.
+    pub fn new<Op: CommitOp>(
+        schema: Schema,
+        base: Arc<DbRoot>,
+        branch: BranchId,
+        actor: Option<Audience>,
+        (pass, nonce): (&GatePass<Op>, u64),
+        (session, pins): (Holder, &Arc<super::SnapshotPins>),
+    ) -> Result<Self, Error> {
+        Self::open(
+            schema,
+            base,
+            branch,
+            actor,
+            (pass.transition(), nonce),
+            (session, pins),
+        )
+    }
+    pub fn schema(&self) -> &Schema {
+        &self.schema
+    }
+    pub fn opening_root(&self) -> &Arc<DbRoot> {
+        &self.base
+    }
+    pub fn opening_ref(&self) -> BranchRef {
+        self.reference
+    }
+    pub fn snapshot_pin(&self) -> &Arc<SnapshotPin> {
+        &self.held.1
+    }
+    pub fn lease_deadline(&self) -> Option<Timestamp> {
+        self.lease_deadline
+    }
+    pub fn requires_clock(&self) -> bool {
+        self.actor.is_some() || self.observer.is_some()
+    }
+    pub fn bind_transition(&mut self, observer: Audience) {
+        self.observer = Some(observer);
+    }
+    pub fn bind_schedule(&mut self, actor: Audience) {
+        self.actor = Some(actor);
+    }
+    pub fn schedule_draft(&mut self) -> &mut Draft {
+        &mut self.home
+    }
+    pub fn has_class_grant(&mut self, schema: &Schema) -> Result<bool, Error> {
+        Ok(crate::constraints::class_grant(schema, &mut self.home)?.is_some())
+    }
+    pub fn check_class_grants(&mut self, schema: &Schema) -> Result<(), Error> {
+        crate::constraints::check_class_grants(schema, &mut self.home)
+    }
+    pub fn branch_draft(&self) -> &Draft {
+        &self.rows
+    }
+    pub fn edit_draft(&mut self) -> &mut Draft {
+        &mut self.rows
+    }
+    pub fn into_preview(self) -> Draft {
+        self.rows
+    }
+    pub fn set_previewer(&mut self, observer: Option<Observes>) {
+        self.previewer = observer;
+    }
+    pub fn previewer(&self) -> Option<&Observes> {
+        self.previewer.as_ref()
+    }
+    pub fn is_merging(&self) -> bool {
+        self.advancing.merge_source.is_some()
+    }
+    pub fn set_advance(&mut self, advance: Advancing) {
+        self.advancing = advance;
+    }
+    pub fn record_movement(&mut self, kind: CommitKind) {
+        self.kind = kind;
+    }
+    pub fn record_replay(&mut self, origin: CommitId) {
+        self.governed.replayed_from = Some(origin);
+    }
+    pub fn record_landing(&mut self, from: CommitId, bases: Vec<CommitId>) {
+        self.governed.landing = Some((from, bases));
+        self.kind = CommitKind::Merge;
+    }
+    pub fn record_admission(
+        &mut self,
+        mover: Option<Audience>,
+        approvers: Vec<EntityId>,
+        bypassed: Vec<GateId>,
+    ) {
+        self.governed.mover = mover;
+        self.governed.approvers = approvers;
+        self.governed.bypassed = bypassed;
+    }
+    pub fn record_resolutions(
+        &mut self,
+        resolved: Vec<(RowKey, AbilityId)>,
+        decided: BTreeSet<RowKey>,
+    ) {
+        self.governed.resolved = resolved;
+        self.governed.decided = decided;
+    }
+    pub fn resolved(&self) -> &[(RowKey, AbilityId)] {
+        &self.governed.resolved
+    }
+    pub fn decided(&self, key: &RowKey) -> bool {
+        self.governed.decided.contains(key)
+    }
+    pub fn record_transfer(&mut self, transfer: Transfer) {
+        self.governed.counters = Some(Box::new(transfer));
+    }
+    pub fn reclaim_landing(
+        &mut self,
+        writes: &[(RowKey, Option<crate::Cell>)],
+    ) -> Result<(), Error> {
+        crate::constraints::reclaim_merged(
+            &self.schema,
+            &mut self.rows,
+            writes,
+            self.previewer.as_ref(),
+        )
+    }
+}

@@ -6,12 +6,14 @@ use std::sync::Arc;
 
 use cad_graph_court::READER;
 use worth_authz::BranchProtection;
+use worth_home::{
+    EffectDriver, ForkNote, ForkPlan, ForkProtection, Home, HomeConfig, KeyedOutcome, KeyedRun,
+    MergeOptions, ReplayAs,
+};
 use worth_id::{BranchId, EntityId, HomeId, TableId};
 use worth_relational::{
-    CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPosture,
-    Error, ForkGrantCeiling, ForkNote, ForkPlan, ForkProtection, Home, HomeConfig, HomeOperation,
-    KeyedOutcome, KeyedRun, MergeOptions, ReconcileOutcome, ReplayAs, Resolutions, Sharing, Tx,
-    MAIN,
+    CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectIntent, EffectPosture, Error,
+    ForkGrantCeiling, HomeOperation, ReconcileOutcome, Resolutions, Sharing, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Timestamp, Value};
@@ -26,11 +28,11 @@ pub(super) type Reached = Option<Result<(), Error>>;
 struct Completing;
 
 impl EffectDriver for Completing {
-    fn dispatch(&self, _: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, _: &worth_home::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         DriverOutcome::Completed
     }
 
-    fn reconcile(&self, _: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
+    fn reconcile(&self, _: &worth_home::Probe<'_>) -> worth_relational::ReconcileOutcome {
         worth_relational::ReconcileOutcome::Confirmed
     }
 }
@@ -167,7 +169,7 @@ fn history_line(home: &Home) -> Result<BranchId, Error> {
 
 /// Drive the global record gate even if the checkpoint is absent.
 fn record(home: &Home) -> Result<(), Error> {
-    home.change_records(worth_relational::RecordChange::RemoveCheckpoint { job: [1; 32] })
+    home.change_records(worth_home::RecordChange::RemoveCheckpoint { job: [1; 32] })
         .map(drop)
 }
 
@@ -226,7 +228,7 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
         HomeOperation::Fork => done(home.fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)),
         HomeOperation::ForkHistoryLine => done(history_line(&home)),
         HomeOperation::DeleteBranch => {
-            done(home.delete_branch(world.spare, None, worth_relational::DeleteNote::None))
+            done(home.delete_branch(world.spare, None, worth_home::DeleteNote::None))
         }
         HomeOperation::SetSharing => done(home.set_sharing(MAIN, Sharing::Private, None)),
         HomeOperation::BeginGesture => done(home.begin_gesture(world.feature)),

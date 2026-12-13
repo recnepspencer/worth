@@ -80,14 +80,14 @@ impl ReadSet {
 }
 
 #[derive(Clone)]
-pub(crate) struct Draft {
+pub struct Draft {
     candidate: Arc<RowCandidate>,
     reads: ReadSet,
     originals: Option<BTreeMap<RowKey, Option<Cell>>>,
 }
 
 impl Draft {
-    pub(crate) fn new(base: RowSpace) -> Self {
+    pub fn new(base: RowSpace) -> Self {
         Self {
             candidate: Arc::new(RowCandidate::new(base)),
             reads: ReadSet::default(),
@@ -135,7 +135,7 @@ impl Draft {
         Ok(())
     }
 
-    pub(crate) fn get(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    pub fn get(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
         // Record the base stamp and serve an unedited cell in one descent.
         if let Entry::Vacant(entry) = self.reads.points.entry(Reverse(*key)) {
             let base = self.candidate.base().get(key)?;
@@ -153,7 +153,7 @@ impl Draft {
         self.candidate.contains(key)
     }
 
-    pub(crate) fn scan(
+    pub fn scan(
         &mut self,
         range: &RangeInclusive<RowKey>,
         mut each: impl FnMut(&RowKey, &Cell),
@@ -216,11 +216,11 @@ impl Draft {
     }
 
     /// Capture each pre-stage cell once, including indirect edge cleanup.
-    pub(crate) fn begin_stage(&mut self) {
+    pub fn begin_stage(&mut self) {
         self.originals = Some(BTreeMap::new());
     }
 
-    pub(crate) fn end_stage(&mut self) -> BTreeMap<RowKey, Option<Cell>> {
+    pub fn end_stage(&mut self) -> BTreeMap<RowKey, Option<Cell>> {
         self.originals.take().unwrap_or_default()
     }
 
@@ -236,13 +236,13 @@ impl Draft {
 
     /// Writes `cell` at `key`. A write depends on the version it replaces,
     /// so two commits writing one row never both land on a stale base.
-    pub(crate) fn put(&mut self, key: RowKey, cell: Cell) -> Result<(), Error> {
+    pub fn put(&mut self, key: RowKey, cell: Cell) -> Result<(), Error> {
         self.note_write(key)?;
         Arc::make_mut(&mut self.candidate).put(key, cell);
         Ok(())
     }
 
-    pub(crate) fn delete(&mut self, key: RowKey) -> Result<(), Error> {
+    pub fn delete(&mut self, key: RowKey) -> Result<(), Error> {
         self.note_write(key)?;
         Arc::make_mut(&mut self.candidate).delete(key);
         Ok(())
@@ -250,7 +250,7 @@ impl Draft {
 
     /// Writes `cell` at `key` stamped by this commit even when the cell is
     /// unchanged ([`RowCandidate::restamp`]).
-    pub(crate) fn restamp(&mut self, key: RowKey, cell: Cell) -> Result<(), Error> {
+    pub fn restamp(&mut self, key: RowKey, cell: Cell) -> Result<(), Error> {
         self.note_write(key)?;
         Arc::make_mut(&mut self.candidate).restamp(key, cell);
         Ok(())
@@ -258,11 +258,11 @@ impl Draft {
 
     /// The fields at `key` without recording a dependency: for maintenance
     /// whose outcome the fence re-derives (index feeding).
-    pub(crate) fn peek(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    pub fn peek(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
         self.candidate.get(key)
     }
 
-    pub(crate) fn changes(&self) -> Result<Vec<RowChange>, Error> {
+    pub fn changes(&self) -> Result<Vec<RowChange>, Error> {
         self.candidate.changes()
     }
 
@@ -288,13 +288,13 @@ impl Draft {
         &self.reads
     }
 
-    pub(crate) fn base(&self) -> &RowSpace {
+    pub fn base(&self) -> &RowSpace {
         self.candidate.base()
     }
 
     /// The fields at `key` as committed when the draft began, ignoring its
     /// own writes; still a recorded read.
-    pub(crate) fn get_committed(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    pub fn get_committed(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
         let row = self.base().get(key)?;
         self.reads
             .points
@@ -333,7 +333,7 @@ impl Draft {
 
     /// Records a read of `key` made on the draft's behalf through another
     /// reader of the same rows, so the fence re-checks it.
-    pub(crate) fn note_read(&mut self, key: &RowKey) -> Result<(), Error> {
+    pub fn note_read(&mut self, key: &RowKey) -> Result<(), Error> {
         self.note_point(key)
     }
 

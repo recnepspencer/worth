@@ -145,6 +145,11 @@ def hits(unit: Unit, m: dict) -> list[int]:
                 if end >= 0 and (not m.get("call") or call_paren(t, end + 1)):
                     out.append(i)
                     break
+        # Match method calls, qualified paths and function values alike.
+        # The declaration itself is not a reference.
+        elif kind == "reference" and text in m["names"] and (i == 0 or t[i - 1][1] != "fn"):
+            if not m.get("call") or call_paren(t, i + 1) or (i and t[i - 1][1] == "::"):
+                out.append(i)
         elif kind == "ident" and text in m["names"]:
             out.append(i)
         elif kind == "construct" and text == m["type"]:

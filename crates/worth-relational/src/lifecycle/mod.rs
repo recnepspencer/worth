@@ -25,7 +25,7 @@ pub use stage::{
 };
 pub use state::{HolderCensus, HomeLifecycle};
 
-pub(crate) use pass::{
+pub use pass::{
     admit, ActAsPrincipalOp, ActOp, AdoptGestureOp, BeginGestureOp, CancelGestureOp, CheckpointOp,
     CherryPickOp, CloseOp, CommitOp, DeleteBranchOp, DriveEffectsOp, EnvironmentForkOp,
     FireScheduleOp, ForkHistoryLineOp, ForkOp, GatePass, GatedOp, HoldSessionOp, KeyedRunOp,
@@ -34,5 +34,6 @@ pub(crate) use pass::{
     RetireKeyedRunsOp, RevertCommitOp, SetEffectPostureOp, SetSharingOp, StageBlobOp, SubscribeOp,
     TagFrontierOp, UndoOp, WriteRecordsOp,
 };
-pub(crate) use state::{Admission, Holder, Role};
-pub(crate) use transition::{EdgeLaw, Transition, TransitionLaws};
+pub use state::{Admission, Holder, Role};
+pub use transition::Transition;
+pub(crate) use transition::{EdgeLaw, TransitionLaws};

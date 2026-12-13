@@ -55,23 +55,25 @@ impl From<CountAndMaxStamp> for RangeStamp {
 /// One row change: the version it replaced, the fields it wrote and the
 /// phase of its commit that wrote it (home rows are always phase 0).
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct RowChange {
-    pub(crate) key: RowKey,
-    pub(crate) before: Option<Atom>,
-    pub(crate) after: Option<Cell>,
-    pub(crate) phase: Phase,
+// v2-guard: plain-data
+pub struct RowChange {
+    pub key: RowKey,
+    pub before: Option<Atom>,
+    pub after: Option<Cell>,
+    pub phase: Phase,
 }
 
 /// One row that differs between two row spaces: its version on each side.
 #[derive(Clone, Debug)]
-pub(crate) struct RowDiffed {
-    pub(crate) key: RowKey,
+// v2-guard: plain-data
+pub struct RowDiffed {
+    pub key: RowKey,
     pub(crate) before: Option<Atom>,
     pub(crate) after: Option<Atom>,
 }
 
 #[derive(Clone)]
-pub(crate) struct RowSpace(
+pub struct RowSpace(
     pub(super) RowTree,
     pub(super) LeaseWake,
     pub(super) super::grants::Partitions,
@@ -101,7 +103,7 @@ pub(super) fn misshapen() -> Error {
 }
 
 /// The logical key of `aspect` of the entity whose bundle is at `physical`.
-pub(crate) fn aspect_of(physical: &RowKey, aspect: SchemaAspectId) -> RowKey {
+pub fn aspect_of(physical: &RowKey, aspect: SchemaAspectId) -> RowKey {
     RowKey::new(
         physical.scope(),
         physical.cluster(),
@@ -111,7 +113,7 @@ pub(crate) fn aspect_of(physical: &RowKey, aspect: SchemaAspectId) -> RowKey {
 }
 
 impl RowSpace {
-    pub(crate) fn new(pages: &Pages) -> Self {
+    pub fn new(pages: &Pages) -> Self {
         Self(
             PTree::new(PagedTreeStore::over(pages)),
             LeaseWake::Resident(None),
@@ -119,7 +121,7 @@ impl RowSpace {
         )
     }
 
-    pub(crate) fn from_tree(tree: RowTree) -> Self {
+    pub fn from_tree(tree: RowTree) -> Self {
         Self(
             tree,
             LeaseWake::Cold(Default::default()),
@@ -128,11 +130,11 @@ impl RowSpace {
     }
 
     /// The physical tree, for what persists it or tracks reads on it.
-    pub(crate) fn tree(&self) -> &RowTree {
+    pub fn tree(&self) -> &RowTree {
         &self.0
     }
 
-    pub(crate) fn get(&self, key: &RowKey) -> Result<Option<Atom>, Error> {
+    pub fn get(&self, key: &RowKey) -> Result<Option<Atom>, Error> {
         if let Some(branch) = super::grants::partition(key) {
             return self.2.get(&branch).map_or(Ok(None), |g| g.get(key.item()));
         }
@@ -200,7 +202,7 @@ impl RowSpace {
     }
 
     /// Calls `each` for every row in `range`, in key order.
-    pub(crate) fn scan(
+    pub fn scan(
         &self,
         range: &RangeInclusive<RowKey>,
         mut each: impl FnMut(&RowKey, &Atom),
@@ -212,10 +214,18 @@ impl RowSpace {
     }
 
     /// Stop at the first refusal and skip the remaining tree pages.
-    pub(crate) fn scan_while(
+    pub fn scan_while(
         &self,
         range: &RangeInclusive<RowKey>,
         mut each: impl FnMut(&RowKey, &Atom) -> Result<bool, Error>,
+    ) -> Result<(), Error> {
+        self.visit_while(range, &mut each)
+    }
+
+    fn visit_while(
+        &self,
+        range: &RangeInclusive<RowKey>,
+        each: &mut dyn FnMut(&RowKey, &Atom) -> Result<bool, Error>,
     ) -> Result<(), Error> {
         if let Some(branch) = super::grants::partition(range.start()) {
             let mut ordered = std::collections::BTreeMap::new();
@@ -272,7 +282,7 @@ impl RowSpace {
     /// the two spaces share are skipped unread, and a bundle that differs
     /// is expanded into the aspects that differ, so two heads `k` rows
     /// apart cost O(k log N).
-    pub(crate) fn diff(&self, after: &RowSpace) -> Result<(Vec<RowDiffed>, usize), Error> {
+    pub fn diff(&self, after: &RowSpace) -> Result<(Vec<RowDiffed>, usize), Error> {
         self.diff_entries(after, false)
     }
 

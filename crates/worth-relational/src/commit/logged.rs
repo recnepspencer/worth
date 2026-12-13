@@ -3,27 +3,28 @@ use super::record::RootDelta;
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
 
 /// One root delta with its authority clock reading in Unix micros.
-pub(crate) struct LoggedDelta {
-    pub(crate) clock: i64,
-    pub(crate) delta: RootDelta,
+// v2-guard: plain-data
+pub struct LoggedDelta {
+    pub clock: i64,
+    pub delta: RootDelta,
 }
 
 /// Size admission includes both the column tag and the reserved i64.
-pub(crate) struct PreparedLog(Vec<u8>);
+pub struct PreparedLog(Vec<u8>);
 
 impl LoggedDelta {
-    pub(crate) fn prepare(delta: RootDelta) -> Result<PreparedLog, Error> {
+    pub fn prepare(delta: RootDelta) -> Result<PreparedLog, Error> {
         let bytes = worth_value::encode_column(&Self { clock: 0, delta })?;
         Ok(PreparedLog(bytes.into_vec()))
     }
 }
 
 impl PreparedLog {
-    pub(crate) fn bytes(&self) -> &[u8] {
+    pub fn bytes(&self) -> &[u8] {
         &self.0
     }
 
-    pub(crate) fn finish(mut self, clock: i64) -> Result<Vec<u8>, Error> {
+    pub fn finish(mut self, clock: i64) -> Result<Vec<u8>, Error> {
         let tag = LoggedDelta::FINGERPRINT.wire_tag().to_le_bytes();
         let field = self
             .0

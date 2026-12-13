@@ -13,7 +13,7 @@ use crate::Error;
 
 /// Where a cluster's rows are stored, and what may drop them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum StorageTier {
+pub enum StorageTier {
     /// The branch's own truth: forked and rewound with its branch.
     AuthoritativeBranch,
     /// The home's own truth: never forked or rewound; copied whole by an
@@ -28,7 +28,7 @@ pub(crate) enum StorageTier {
 impl StorageTier {
     /// The key scope every row of the tier lies in; [`RowKey::system`]
     /// takes it from here.
-    pub(crate) const fn scope(self) -> Scope {
+    pub const fn scope(self) -> Scope {
         match self {
             Self::AuthoritativeBranch => Scope::Branch,
             Self::AuthoritativeHome | Self::EvictableMemo => Scope::Home,
@@ -38,7 +38,7 @@ impl StorageTier {
 
 /// How a three-way merge treats a cluster's rows.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum RowMergeMode {
+pub enum RowMergeMode {
     /// Merged row by row against the bases.
     Raw,
     /// Never merged: rebuilt from the merged rows they index.
@@ -81,7 +81,7 @@ pub(crate) enum ReferentialRule {
 /// The entities a row belongs to, which a merge's deletion settlement
 /// visits when that row changes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum RowEndpoints {
+pub enum RowEndpoints {
     /// No entity in the key. A lineage record carries its holder in the cell.
     NoEntity,
     /// The key's entity.
@@ -93,7 +93,7 @@ pub(crate) enum RowEndpoints {
 impl RowEndpoints {
     /// The entities `key`, a row of a cluster with these endpoints,
     /// belongs to.
-    pub(crate) const fn of(self, key: &RowKey) -> [Option<EntityId>; 2] {
+    pub const fn of(self, key: &RowKey) -> [Option<EntityId>; 2] {
         match self {
             Self::NoEntity => [None, None],
             Self::Entity => [Some(key.entity()), None],
@@ -105,7 +105,7 @@ impl RowEndpoints {
 /// Whether a cluster's rows decide what a view may disclose, so its
 /// disclosure fingerprint must name their content.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum DisclosureInput {
+pub enum DisclosureInput {
     /// Read by authorization: principals, memberships, grants and branch
     /// protections. Only an authoritative home cluster may decide: the
     /// fingerprint names these rows by range stamps over home rows, which
@@ -122,13 +122,14 @@ pub(crate) enum DisclosureInput {
 
 /// One cluster's laws.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ClusterSpec {
-    pub(crate) tier: StorageTier,
-    pub(crate) merge: RowMergeMode,
+// v2-guard: plain-data
+pub struct ClusterSpec {
+    pub tier: StorageTier,
+    pub merge: RowMergeMode,
     pub(crate) on_delete: OnDelete,
     pub(crate) referential: ReferentialRule,
-    pub(crate) endpoints: RowEndpoints,
-    pub(crate) disclosure: DisclosureInput,
+    pub endpoints: RowEndpoints,
+    pub disclosure: DisclosureInput,
     pub(crate) inert_write: InertWrite,
 }
 
@@ -147,7 +148,7 @@ impl ClusterSpec {
 
     /// The laws of `cluster`, if it is an application cluster or a
     /// declared reserved one.
-    pub(crate) fn declared(cluster: u64) -> Option<Self> {
+    pub fn declared(cluster: u64) -> Option<Self> {
         if cluster < RESERVED_CLUSTERS {
             return Some(Self::APPLICATION);
         }
@@ -155,7 +156,7 @@ impl ClusterSpec {
     }
 
     /// The laws of the cluster `key` lies in.
-    pub(crate) fn of(key: &RowKey) -> Result<Self, Error> {
+    pub fn of(key: &RowKey) -> Result<Self, Error> {
         Self::declared(key.cluster()).ok_or(Error::Corrupt("a row in no declared cluster"))
     }
 }

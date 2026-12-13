@@ -1,8 +1,9 @@
 //! Ownership and lifetime of an authenticated reporter.
 use std::sync::{Arc, Weak};
+use worth_home::EntryWatch;
 use worth_id::{BranchId, RecoveryEpoch};
 use worth_query_decl::ObservedChannelDecl;
-use worth_relational::{EntryWatch, Reader};
+use worth_relational::Reader;
 use worth_value::Timestamp;
 
 use super::{Core, ReportStatus};

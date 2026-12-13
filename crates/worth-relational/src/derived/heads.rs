@@ -16,7 +16,7 @@ use crate::Error;
 
 /// One branch head's derived state.
 #[derive(Clone)]
-pub(crate) enum BranchDerived {
+pub enum BranchDerived {
     Live {
         head: CommitId,
         state: DerivedState,
@@ -29,7 +29,7 @@ pub(crate) enum BranchDerived {
 }
 
 impl BranchDerived {
-    pub(crate) fn head(&self) -> CommitId {
+    pub fn head(&self) -> CommitId {
         match self {
             Self::Live { head, .. } | Self::Cold { head, .. } => *head,
         }
@@ -37,7 +37,7 @@ impl BranchDerived {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct DerivedHeads {
+pub struct DerivedHeads {
     branches: BTreeMap<BranchId, BranchDerived>,
 }
 
@@ -54,7 +54,7 @@ impl DerivedHeads {
         self.branches.get(&branch)
     }
 
-    pub(crate) fn entries(&self) -> impl Iterator<Item = (&BranchId, &BranchDerived)> {
+    pub fn entries(&self) -> impl Iterator<Item = (&BranchId, &BranchDerived)> {
         self.branches.iter()
     }
 

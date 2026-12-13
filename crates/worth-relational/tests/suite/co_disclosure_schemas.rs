@@ -12,7 +12,24 @@ use worth_authz::{
 use worth_relational::{Error, RelationDecl, SchemaBuilder};
 use worth_value::{DeleteRule, GraphLaw, Value};
 
-use super::co_disclosure_world::{tables, CELLS, LOOSE, VALUE};
+use worth_id::{SchemaAspectId, TableId};
+use worth_relational::{AspectDecl, Schema};
+const SHEET: TableId = TableId::new(70);
+const CELL: TableId = TableId::new(71);
+const LOOSE: TableId = TableId::new(72);
+const VALUE: SchemaAspectId = SchemaAspectId::new(70);
+const VIA: u32 = 70;
+fn tables() -> SchemaBuilder {
+    Schema::builder()
+        .table(SHEET)
+        .table(CELL)
+        .table(LOOSE)
+        .aspect(AspectDecl::fields(
+            VALUE,
+            CELL,
+            &[worth_authz::FieldPolicy::Open],
+        ))
+}
 
 /// A cell -> loose relation no class declares.
 const TAGGED: u32 = 71;
@@ -33,21 +50,21 @@ fn lawful() -> [GraphLaw; 3] {
 }
 
 fn inherited() -> RebacPolicy {
-    CELLS.inherited(RebacPolicy::new())
+    RebacPolicy::new().inherit_through(RelationKind::new(VIA))
 }
 
 /// The world's tables with `via` declared under `laws`, the class declared
 /// through it, and `policy`.
 fn with_via(via: RelationDecl, policy: RebacPolicy) -> SchemaBuilder {
-    let tagged = RelationDecl::new(TAGGED, CELLS.child, LOOSE);
+    let tagged = RelationDecl::new(TAGGED, CELL, LOOSE);
     let linked = RelationDecl::new(LOOSE_LINK, LOOSE, LOOSE);
     (tables().relation(via).relation(tagged).relation(linked))
-        .disclosed_with(CELLS.child, CELLS.owner, CELLS.via)
+        .disclosed_with(CELL, SHEET, VIA)
         .policy(policy)
 }
 
 fn via(laws: &[GraphLaw]) -> RelationDecl {
-    RelationDecl::new(CELLS.via, CELLS.child, CELLS.owner).laws(laws)
+    RelationDecl::new(VIA, CELL, SHEET).laws(laws)
 }
 
 fn refused(builder: SchemaBuilder) -> bool {
@@ -97,7 +114,7 @@ fn a_via_the_policy_does_not_inherit_through_or_the_laws_do_not_hold_together_is
     ] {
         assert!(refused(with_via(via(&laws), inherited())), "{what}");
     }
-    let backwards = RelationDecl::new(CELLS.via, CELLS.owner, CELLS.child).laws(&lawful());
+    let backwards = RelationDecl::new(VIA, SHEET, CELL).laws(&lawful());
     assert!(refused(with_via(backwards, inherited())), "from the owner");
 }
 
@@ -106,9 +123,9 @@ fn an_owner_that_is_itself_disclosed_with_another_or_a_table_declared_twice_is_r
     // Sheets disclosed with loose rows, through a lawful relation of their
     // own, make a valid class alone; nested under it, cells' is refused.
     let sheets = |class: SchemaBuilder| {
-        let nests = RelationDecl::new(NESTS, CELLS.owner, LOOSE).laws(&lawful());
+        let nests = RelationDecl::new(NESTS, SHEET, LOOSE).laws(&lawful());
         (class.relation(nests))
-            .disclosed_with(CELLS.owner, LOOSE, NESTS)
+            .disclosed_with(SHEET, LOOSE, NESTS)
             .policy(inherited().inherit_through(RelationKind::new(NESTS)))
     };
     assert!(
@@ -120,7 +137,7 @@ fn an_owner_that_is_itself_disclosed_with_another_or_a_table_declared_twice_is_r
         refused(sheets(lawful_class())),
         "an owner disclosed with another table"
     );
-    let twice = lawful_class().disclosed_with(CELLS.child, LOOSE, TAGGED);
+    let twice = lawful_class().disclosed_with(CELL, LOOSE, TAGGED);
     assert!(refused(twice), "a child with two owners");
 }
 

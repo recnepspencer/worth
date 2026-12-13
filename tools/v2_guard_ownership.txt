@@ -8,6 +8,138 @@ crates/worth-devtools/src/lib.rs reference LiveReport
 crates/worth-devtools/src/live.rs live::LiveReport LiveReport
 crates/worth-devtools/src/live.rs reference LiveReport
 crates/worth-devtools/src/refusal.rs refusal::refusal_code ArchivePressure ArchiveState BackupIndeterminate
+crates/worth-home/src/archive.rs archive::Home::archive_step ArchiveStatus archive_step archive_step
+crates/worth-home/src/archive.rs archive::Home::end_archive ArchiveStatus end_archive end_archive
+crates/worth-home/src/archive.rs archive::home_facts EffectRecord EffectState EffectState EffectState EffectState EffectState EffectState EffectState InFlight KeyedRuns KeyedRuns
+crates/worth-home/src/archive.rs reference ArchiveStatus EffectState
+crates/worth-home/src/audit.rs audit::audit_publications audit_publications
+crates/worth-home/src/backup.rs backup::Home::start_archive start_archive
+crates/worth-home/src/backup/rows.rs backup::rows::system_cell EffectDead EffectDead EffectDue EffectFlight EffectPosture EffectRecord EffectRetry EffectRetry EffectWait KeyedRuns LeaseExpiries LeaseState
+crates/worth-home/src/break_glass.rs break_glass::BreakGlassAudit::of EffectRecord
+crates/worth-home/src/break_glass.rs reference EffectRecord
+crates/worth-home/src/checkpoint.rs checkpoint::Home::checkpoint_locked EffectPosture
+crates/worth-home/src/close.rs close::Home::enter_writer EffectPosture
+crates/worth-home/src/config.rs config::HomeConfig EffectRetry
+crates/worth-home/src/config.rs config::HomeConfig::effect_retry EffectRetry
+crates/worth-home/src/due.rs due::Home::bind_effect_policy EffectRetry
+crates/worth-home/src/due.rs due::Home::dead_letters EffectRecord dead_key dead_key dead_letters
+crates/worth-home/src/due.rs due::Home::due_effects EffectRecord due_effects due_key due_key
+crates/worth-home/src/due.rs due::Home::next_due next_due
+crates/worth-home/src/due.rs due::first due_key due_key flight_key flight_key
+crates/worth-home/src/due.rs due::lanes EffectPosture EffectPosture EffectPosture EffectPosture
+crates/worth-home/src/due.rs reference EffectPosture EffectRecord EffectRetry
+crates/worth-home/src/effects.rs effects::Home::effect EffectRecord
+crates/worth-home/src/effects.rs effects::Home::effect_pin effect_pin
+crates/worth-home/src/effects.rs effects::Home::effect_posture EffectPosture EffectPosture effect_posture
+crates/worth-home/src/effects.rs effects::Home::effects EffectRecord
+crates/worth-home/src/effects.rs effects::Home::forked EffectRecord
+crates/worth-home/src/effects.rs effects::Home::report EffectRetry
+crates/worth-home/src/effects.rs effects::Home::resume_probe EffectState EffectState resume_probe
+crates/worth-home/src/effects.rs effects::Home::schedule_posture SchedulePosture schedule_posture
+crates/worth-home/src/effects.rs effects::Home::set_effect_posture EffectPosture set_effect_posture
+crates/worth-home/src/effects.rs effects::Home::set_schedule_posture SchedulePosture set_schedule_posture
+crates/worth-home/src/effects.rs effects::Home::update_posture EffectPosture
+crates/worth-home/src/effects.rs effects::adjudicate EffectRecord EffectRecord EffectState EffectState report
+crates/worth-home/src/effects.rs effects::effects_in EffectRecord EffectRecord
+crates/worth-home/src/effects.rs reference EffectPosture EffectRecord EffectRetry EffectState SchedulePosture
+crates/worth-home/src/git.rs git::Home::commit_at expect_head
+crates/worth-home/src/git.rs git::Home::redo EffectRecord EffectState
+crates/worth-home/src/git.rs git::cancel_effects EffectRecord
+crates/worth-home/src/git.rs reference EffectRecord EffectState
+crates/worth-home/src/keyed.rs keyed::Claim Claim InFlight
+crates/worth-home/src/keyed.rs keyed::Home::idempotency_retention_watermark idempotency_retention_watermark
+crates/worth-home/src/keyed.rs keyed::Home::retire_keyed_runs retire_keyed_runs
+crates/worth-home/src/keyed.rs keyed::Home::run_keyed CommitOutcome::Committed InFlight KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedRun
+crates/worth-home/src/keyed.rs keyed::Home::run_with_key KeyedOutcome KeyedRun run_with_key
+crates/worth-home/src/keyed.rs keyed::InFlight InFlight
+crates/worth-home/src/keyed.rs keyed::InFlight::claim Claim Claim
+crates/worth-home/src/keyed.rs keyed::KeyedOutcome InFlight KeyedOutcome
+crates/worth-home/src/keyed.rs keyed::KeyedOutcome::answered InFlight InFlight KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome
+crates/worth-home/src/keyed.rs keyed::KeyedRun KeyedRun
+crates/worth-home/src/keyed.rs keyed::bound KeyedRun
+crates/worth-home/src/keyed.rs keyed::run_key KeyedRun KeyedRuns
+crates/worth-home/src/keyed.rs reference Claim InFlight KeyedOutcome KeyedRun
+crates/worth-home/src/leases.rs leases::Home::acquire_lease acquire_lease
+crates/worth-home/src/leases.rs leases::Home::next_lease_expiry next_lease_expiry
+crates/worth-home/src/leases.rs leases::Home::renew_lease renew_lease
+crates/worth-home/src/leases.rs leases::single_subject LeaseExpiries
+crates/worth-home/src/ledger.rs ledger::EffectPin::new EffectRecord
+crates/worth-home/src/ledger.rs ledger::check_pin EffectRecord
+crates/worth-home/src/ledger.rs ledger::record EffectRecord EffectRecord
+crates/worth-home/src/ledger.rs ledger::rewrite EffectRecord
+crates/worth-home/src/ledger.rs ledger::rewrite_with EffectRecord
+crates/worth-home/src/lib.rs Home::expected_head expected_head
+crates/worth-home/src/lib.rs Shared InFlight
+crates/worth-home/src/lib.rs reference EntryWatch KeyedOutcome KeyedRun ReconciliationStatus ReplicaGrant Subscription audit_publications
+crates/worth-home/src/live.rs live::Home::notify_live Listener Listener Listener
+crates/worth-home/src/live.rs live::Home::observe_watch observe_watch
+crates/worth-home/src/live.rs live::Home::subscribe Listener Subscription
+crates/worth-home/src/live.rs live::Home::subscribe_invalidations DirtySignal Listener Subscription subscribe_invalidations
+crates/worth-home/src/live.rs live::Home::subscribe_range Listener Subscription subscribe_range
+crates/worth-home/src/live.rs live::Home::watch Interest Listener Listener Subscription Subscription Watch observe_watch
+crates/worth-home/src/live.rs live::Interest Interest Listener
+crates/worth-home/src/live.rs live::Listener DirtySignal Listener
+crates/worth-home/src/live.rs live::Live Watch WatchIndex
+crates/worth-home/src/live.rs live::Subscription Subscription
+crates/worth-home/src/live.rs live::Watch Interest Interest Watch
+crates/worth-home/src/live.rs reference DirtySignal EntryWatch
+crates/worth-home/src/live/authority.rs live::authority::WatchIndex WatchIndex
+crates/worth-home/src/live/authority.rs reference WatchIndex
+crates/worth-home/src/live/entry.rs live::entry::EntryWatch EntryWatch Subscription
+crates/worth-home/src/live/entry.rs live::entry::Home::watch_entry EntryWatch EntryWatch watch_entry
+crates/worth-home/src/live/entry.rs reference EntryWatch Subscription WatchIndex
+crates/worth-home/src/live/footprint.rs live::footprint::predicate Subscription
+crates/worth-home/src/live/footprint.rs reference Subscription Subscription
+crates/worth-home/src/live/interest.rs live::interest::Subscription::on_dirty DirtySignal on_dirty on_dirty
+crates/worth-home/src/live/interest.rs live::interest::Subscription::poll observe_watch
+crates/worth-home/src/live/interest.rs live::interest::Subscription::share Interest
+crates/worth-home/src/live/interest.rs live::interest::Watch::interest Interest
+crates/worth-home/src/live/interest.rs live::interest::Watch::interests Interest
+crates/worth-home/src/live/interest.rs live::interest::Watch::interests_mut Interest
+crates/worth-home/src/live/interest.rs reference DirtySignal Interest Interest Subscription Subscription Subscription
+crates/worth-home/src/live/posture.rs live::posture::Subscription::assignment_withdrawn assignment_withdrawn
+crates/worth-home/src/live/posture.rs live::posture::Subscription::continuous_posture continuous_posture
+crates/worth-home/src/live/posture.rs live::posture::Subscription::next_posture_boundary next_posture_boundary next_posture_boundary
+crates/worth-home/src/live/posture.rs reference Subscription Subscription
+crates/worth-home/src/live/registration.rs reference Subscription Subscription
+crates/worth-home/src/operation.rs operation::Owner::transfer EffectRecord
+crates/worth-home/src/operation.rs operation::admit EffectRecord EffectState EffectState
+crates/worth-home/src/operation.rs operation::can_handoff EffectRecord EffectState
+crates/worth-home/src/operation.rs operation::operation_key EffectRecord
+crates/worth-home/src/operation.rs operation::owns_key EffectRecord
+crates/worth-home/src/operation.rs operation::quarantine EffectRecord EffectRecord
+crates/worth-home/src/operation.rs operation::release EffectRecord wait_key wait_key
+crates/worth-home/src/operation.rs reference EffectRecord EffectState
+crates/worth-home/src/posture.rs posture::Home::next_posture_boundary next_posture_boundary
+crates/worth-home/src/posture.rs posture::Home::watch_posture watch_posture
+crates/worth-home/src/publish/cut.rs publish::cut::Home::publish_group publish_group
+crates/worth-home/src/publish/cut.rs publish::cut::changes LeaseExpiries
+crates/worth-home/src/publish/driving.rs publish::driving::AdmittedDriver AdmittedDriver
+crates/worth-home/src/publish/driving.rs publish::driving::Dispatch::renew EffectRetry EffectState InFlight
+crates/worth-home/src/publish/driving.rs publish::driving::Home::drive_effects AdmittedDriver drive_effects
+crates/worth-home/src/publish/driving.rs publish::driving::Home::finish_probe EffectRetry EffectState report
+crates/worth-home/src/publish/driving.rs publish::driving::Home::finish_send EffectRetry EffectState EffectState EffectState InFlight
+crates/worth-home/src/publish/driving.rs publish::driving::Home::may_dispatch EffectPosture
+crates/worth-home/src/publish/driving.rs publish::driving::Reservation EffectRecord
+crates/worth-home/src/publish/driving.rs publish::driving::current EffectPosture EffectRecord EffectState EffectState InFlight
+crates/worth-home/src/publish/driving.rs publish::driving::eligible EffectRecord
+crates/worth-home/src/publish/driving.rs publish::driving::reserve EffectRecord EffectRetry EffectState EffectState InFlight
+crates/worth-home/src/publish/driving.rs reference AdmittedDriver EffectPosture EffectRecord EffectRetry EffectState
+crates/worth-home/src/publish/group.rs publish::group::Home::admit_group publish_group
+crates/worth-home/src/reconcile.rs reconcile::Home::reconciliation_status ReconciliationStatus reconciliation_status
+crates/worth-home/src/reconcile.rs reconcile::Home::watch_reconciliation watch_reconciliation
+crates/worth-home/src/reconcile.rs reconcile::ReconciliationStatus ReconciliationStatus
+crates/worth-home/src/reconcile.rs reconcile::status_of ReconciliationStatus ReconciliationStatus
+crates/worth-home/src/replay.rs reference EffectRecord
+crates/worth-home/src/replay.rs replay::custody_admits EffectRecord
+crates/worth-home/src/replica.rs reference ReplicaGrant
+crates/worth-home/src/replica/grant.rs reference ReplicaGrant
+crates/worth-home/src/replica/grant.rs replica::grant::Replica::admit ReplicaGrant ReplicaGrant
+crates/worth-home/src/replica/grant.rs replica::grant::ReplicaGrant ReplicaGrant
+crates/worth-home/src/schedules.rs reference SchedulePosture
+crates/worth-home/src/schedules.rs schedules::Home::definitions SchedulePosture
+crates/worth-home/src/schedules.rs schedules::Home::fire_due CommitOutcome::Committed SchedulePosture fire_due frontier
+crates/worth-home/src/schedules.rs schedules::Home::next_wake next_wake
 crates/worth-http/src/lib.rs reference LiveStreamController
 crates/worth-http/src/live.rs live::Peer Peer
 crates/worth-http/src/live.rs live::Signal Signal
@@ -257,9 +389,7 @@ crates/worth-relational/src/commit/stage.rs commit::stage::stage_commit EffectPo
 crates/worth-relational/src/commit/stages.rs commit::stages::check_effect_posture EffectPosture
 crates/worth-relational/src/commit/stages.rs commit::stages::check_preview_changes EffectPosture
 crates/worth-relational/src/commit/tx.rs commit::tx::Tx Observations
-crates/worth-relational/src/effects/inbound.rs effects::inbound::EffectPin::new EffectRecord
 crates/worth-relational/src/effects/inbound.rs effects::inbound::Inbound EffectState
-crates/worth-relational/src/effects/inbound.rs effects::inbound::check_pin EffectRecord
 crates/worth-relational/src/effects/inbound.rs effects::inbound::report EffectRecord EffectRecord EffectState InFlight
 crates/worth-relational/src/effects/inbound.rs reference EffectRecord EffectState
 crates/worth-relational/src/effects/mod.rs effects::EffectRecord EffectRecord EffectState
@@ -289,149 +419,25 @@ crates/worth-relational/src/error/mod.rs error::Error::fmt EffectPosture EffectS
 crates/worth-relational/src/error/spec.rs error::spec::Error::spec EffectPosture EffectState
 crates/worth-relational/src/git/counter/events.rs git::counter::events::History::collect discover discover
 crates/worth-relational/src/git/counter/events.rs git::counter::events::History::record discover discover discover
-crates/worth-relational/src/home/archive.rs home::archive::Home::archive_step ArchiveStatus archive_step archive_step
-crates/worth-relational/src/home/archive.rs home::archive::Home::end_archive ArchiveStatus end_archive end_archive
-crates/worth-relational/src/home/archive.rs home::archive::home_facts EffectRecord EffectState EffectState EffectState EffectState EffectState EffectState EffectState InFlight KeyedRuns KeyedRuns RetentionRow
-crates/worth-relational/src/home/archive.rs reference ArchiveStatus EffectState
-crates/worth-relational/src/home/audit.rs home::audit::audit_publications audit_publications
-crates/worth-relational/src/home/backup.rs home::backup::Home::start_archive start_archive
-crates/worth-relational/src/home/backup/rows.rs home::backup::rows::system_cell EffectDead EffectDead EffectDue EffectFlight EffectPosture EffectRecord EffectRetry EffectRetry EffectWait KeyedReceiptRow KeyedRuns LeaseExpiries LeaseState RetentionRow
-crates/worth-relational/src/home/break_glass.rs home::break_glass::BreakGlassAudit::of EffectRecord
-crates/worth-relational/src/home/break_glass.rs reference EffectRecord
-crates/worth-relational/src/home/checkpoint.rs home::checkpoint::Home::checkpoint_locked EffectPosture
-crates/worth-relational/src/home/close.rs home::close::Home::enter_writer EffectPosture
-crates/worth-relational/src/home/config.rs home::config::HomeConfig EffectRetry
-crates/worth-relational/src/home/config.rs home::config::HomeConfig::effect_retry EffectRetry
-crates/worth-relational/src/home/driving.rs home::driving::AdmittedDriver AdmittedDriver
-crates/worth-relational/src/home/driving.rs home::driving::Dispatch::renew EffectRetry EffectState InFlight
-crates/worth-relational/src/home/driving.rs home::driving::Home::drive_effects AdmittedDriver drive_effects
-crates/worth-relational/src/home/driving.rs home::driving::Home::finish_probe EffectRetry EffectState report
-crates/worth-relational/src/home/driving.rs home::driving::Home::finish_send EffectRetry EffectState EffectState EffectState InFlight
-crates/worth-relational/src/home/driving.rs home::driving::Home::may_dispatch EffectPosture
-crates/worth-relational/src/home/driving.rs home::driving::Reservation EffectRecord
-crates/worth-relational/src/home/driving.rs home::driving::current EffectPosture EffectRecord EffectState EffectState InFlight
-crates/worth-relational/src/home/driving.rs home::driving::eligible EffectRecord
-crates/worth-relational/src/home/driving.rs home::driving::reserve EffectRecord EffectRetry EffectState EffectState InFlight
-crates/worth-relational/src/home/driving.rs reference AdmittedDriver EffectPosture EffectRecord EffectRetry EffectState
-crates/worth-relational/src/home/due.rs home::due::Home::bind_effect_policy EffectRetry
-crates/worth-relational/src/home/due.rs home::due::Home::dead_letters EffectRecord dead_key dead_key dead_letters
-crates/worth-relational/src/home/due.rs home::due::Home::due_effects EffectRecord due_effects due_key due_key
-crates/worth-relational/src/home/due.rs home::due::Home::next_due next_due
-crates/worth-relational/src/home/due.rs home::due::first due_key due_key flight_key flight_key
-crates/worth-relational/src/home/due.rs home::due::lanes EffectPosture EffectPosture EffectPosture EffectPosture
-crates/worth-relational/src/home/due.rs reference EffectPosture EffectRecord EffectRetry dead_key due_key flight_key
-crates/worth-relational/src/home/effects.rs home::effects::Home::effect EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::Home::effect_pin effect_pin
-crates/worth-relational/src/home/effects.rs home::effects::Home::effect_posture EffectPosture EffectPosture effect_posture
-crates/worth-relational/src/home/effects.rs home::effects::Home::effects EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::Home::forked EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::Home::report EffectRetry
-crates/worth-relational/src/home/effects.rs home::effects::Home::resume_probe EffectState EffectState resume_probe
-crates/worth-relational/src/home/effects.rs home::effects::Home::schedule_posture SchedulePosture schedule_posture
-crates/worth-relational/src/home/effects.rs home::effects::Home::set_effect_posture EffectPosture set_effect_posture
-crates/worth-relational/src/home/effects.rs home::effects::Home::set_schedule_posture SchedulePosture set_schedule_posture
-crates/worth-relational/src/home/effects.rs home::effects::Home::update_posture EffectPosture
-crates/worth-relational/src/home/effects.rs home::effects::adjudicate EffectRecord EffectRecord EffectState EffectState report
-crates/worth-relational/src/home/effects.rs home::effects::effects_in EffectRecord EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::record EffectRecord EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::rewrite EffectRecord
-crates/worth-relational/src/home/effects.rs home::effects::rewrite_with EffectRecord
-crates/worth-relational/src/home/effects.rs reference EffectPosture EffectRecord EffectRetry EffectState SchedulePosture
-crates/worth-relational/src/home/git.rs home::git::Home::commit_at expect_head
-crates/worth-relational/src/home/git.rs home::git::Home::redo EffectRecord EffectState
-crates/worth-relational/src/home/git.rs home::git::cancel_effects EffectRecord
-crates/worth-relational/src/home/git.rs reference EffectRecord EffectState
-crates/worth-relational/src/home/group.rs home::group::Home::admit_group publish_group
-crates/worth-relational/src/home/keyed.rs home::keyed::Claim Claim InFlight
-crates/worth-relational/src/home/keyed.rs home::keyed::Home::idempotency_retention_watermark idempotency_retention_watermark
-crates/worth-relational/src/home/keyed.rs home::keyed::Home::retire_keyed_runs KeyedRuns RetentionRow retire_keyed_runs
-crates/worth-relational/src/home/keyed.rs home::keyed::Home::run_keyed CommitOutcome::Committed InFlight KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedReceiptRow KeyedReceiptRow KeyedReceiptRow KeyedRun
-crates/worth-relational/src/home/keyed.rs home::keyed::Home::run_with_key KeyedOutcome KeyedRun run_with_key
-crates/worth-relational/src/home/keyed.rs home::keyed::InFlight InFlight
-crates/worth-relational/src/home/keyed.rs home::keyed::InFlight::claim Claim Claim
-crates/worth-relational/src/home/keyed.rs home::keyed::KeyedOutcome InFlight KeyedOutcome
-crates/worth-relational/src/home/keyed.rs home::keyed::KeyedOutcome::answered InFlight InFlight KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome
-crates/worth-relational/src/home/keyed.rs home::keyed::KeyedRun KeyedRun
-crates/worth-relational/src/home/keyed.rs home::keyed::bound KeyedRun
-crates/worth-relational/src/home/keyed.rs home::keyed::issued_before KeyedReceiptRow KeyedReceiptRow
-crates/worth-relational/src/home/keyed.rs home::keyed::run_key KeyedRun KeyedRuns
-crates/worth-relational/src/home/keyed.rs home::keyed::watermark_key KeyedRuns
-crates/worth-relational/src/home/keyed.rs home::keyed::watermark_of RetentionRow RetentionRow
-crates/worth-relational/src/home/keyed.rs reference Claim InFlight KeyedOutcome KeyedReceiptRow KeyedRun RetentionRow
-crates/worth-relational/src/home/leases.rs home::leases::Home::acquire_lease acquire_lease
-crates/worth-relational/src/home/leases.rs home::leases::Home::next_lease_expiry next_lease_expiry
-crates/worth-relational/src/home/leases.rs home::leases::Home::renew_lease LeaseState renew_lease
-crates/worth-relational/src/home/leases.rs home::leases::ReadView::lease LeaseState LeaseState
-crates/worth-relational/src/home/leases.rs home::leases::Tx::check_lease_standing LeaseState
-crates/worth-relational/src/home/leases.rs home::leases::Tx::held_lease LeaseState
-crates/worth-relational/src/home/leases.rs home::leases::Tx::lease_for_change EffectPosture LeaseState LeaseState
-crates/worth-relational/src/home/leases.rs home::leases::Tx::release_lease LeaseState release_lease
-crates/worth-relational/src/home/leases.rs home::leases::Tx::write_lease LeaseState LeaseState
-crates/worth-relational/src/home/leases.rs home::leases::single_subject LeaseExpiries
-crates/worth-relational/src/home/leases.rs reference LeaseState
-crates/worth-relational/src/home/leases/transition.rs home::leases::transition::acquire LeaseState LeaseState LeaseState
-crates/worth-relational/src/home/leases/transition.rs reference LeaseState
-crates/worth-relational/src/home/live.rs home::live::Home::notify_live Listener Listener Listener
-crates/worth-relational/src/home/live.rs home::live::Home::observe_watch observe_watch
-crates/worth-relational/src/home/live.rs home::live::Home::subscribe Listener Subscription
-crates/worth-relational/src/home/live.rs home::live::Home::subscribe_invalidations DirtySignal Listener Subscription subscribe_invalidations
-crates/worth-relational/src/home/live.rs home::live::Home::subscribe_range Listener Subscription subscribe_range
-crates/worth-relational/src/home/live.rs home::live::Home::watch Interest Listener Listener Subscription Subscription Watch observe_watch
-crates/worth-relational/src/home/live.rs home::live::Interest Interest Listener
-crates/worth-relational/src/home/live.rs home::live::Listener DirtySignal Listener
-crates/worth-relational/src/home/live.rs home::live::Live Watch WatchIndex
-crates/worth-relational/src/home/live.rs home::live::Subscription Subscription
-crates/worth-relational/src/home/live.rs home::live::Watch Interest Interest Watch
-crates/worth-relational/src/home/live.rs reference DirtySignal EntryWatch
-crates/worth-relational/src/home/live/authority.rs home::live::authority::WatchIndex WatchIndex
-crates/worth-relational/src/home/live/authority.rs reference WatchIndex
-crates/worth-relational/src/home/live/entry.rs home::live::entry::EntryWatch EntryWatch Subscription
-crates/worth-relational/src/home/live/entry.rs home::live::entry::Home::watch_entry EntryWatch EntryWatch watch_entry
-crates/worth-relational/src/home/live/entry.rs reference EntryWatch Subscription WatchIndex
-crates/worth-relational/src/home/live/footprint.rs home::live::footprint::WatchFootprint::predicate Subscription
-crates/worth-relational/src/home/live/footprint.rs reference Subscription Subscription
-crates/worth-relational/src/home/live/interest.rs home::live::interest::Subscription::on_dirty DirtySignal on_dirty on_dirty
-crates/worth-relational/src/home/live/interest.rs home::live::interest::Subscription::poll observe_watch
-crates/worth-relational/src/home/live/interest.rs home::live::interest::Subscription::share Interest
-crates/worth-relational/src/home/live/interest.rs home::live::interest::Watch::interest Interest
-crates/worth-relational/src/home/live/interest.rs home::live::interest::Watch::interests Interest
-crates/worth-relational/src/home/live/interest.rs home::live::interest::Watch::interests_mut Interest
-crates/worth-relational/src/home/live/interest.rs reference DirtySignal Interest Interest Subscription Subscription Subscription
-crates/worth-relational/src/home/live/posture.rs home::live::posture::Subscription::assignment_withdrawn assignment_withdrawn
-crates/worth-relational/src/home/live/posture.rs home::live::posture::Subscription::continuous_posture continuous_posture
-crates/worth-relational/src/home/live/posture.rs home::live::posture::Subscription::next_posture_boundary next_posture_boundary next_posture_boundary
-crates/worth-relational/src/home/live/posture.rs reference Subscription Subscription
-crates/worth-relational/src/home/live/registration.rs reference Subscription Subscription
-crates/worth-relational/src/home/mod.rs home::Home::expected_head expected_head
-crates/worth-relational/src/home/mod.rs home::Shared InFlight
-crates/worth-relational/src/home/mod.rs reference EntryWatch KeyedOutcome KeyedRun ReconciliationStatus ReplicaGrant Subscription audit_publications
-crates/worth-relational/src/home/operation.rs home::operation::Owner::transfer EffectRecord
-crates/worth-relational/src/home/operation.rs home::operation::admit EffectRecord EffectState EffectState
-crates/worth-relational/src/home/operation.rs home::operation::can_handoff EffectRecord EffectState
-crates/worth-relational/src/home/operation.rs home::operation::operation_key EffectRecord
-crates/worth-relational/src/home/operation.rs home::operation::owns_key EffectRecord
-crates/worth-relational/src/home/operation.rs home::operation::quarantine EffectRecord EffectRecord
-crates/worth-relational/src/home/operation.rs home::operation::release EffectRecord wait_key wait_key
-crates/worth-relational/src/home/operation.rs reference EffectRecord EffectState wait_key
-crates/worth-relational/src/home/posture.rs home::posture::Home::next_posture_boundary next_posture_boundary
-crates/worth-relational/src/home/posture.rs home::posture::Home::watch_posture watch_posture
-crates/worth-relational/src/home/publish/cut.rs home::publish::cut::Home::publish_group publish_group
-crates/worth-relational/src/home/publish/cut.rs home::publish::cut::changes LeaseExpiries
-crates/worth-relational/src/home/reconcile.rs home::reconcile::Home::reconciliation_status ReconciliationStatus reconciliation_status
-crates/worth-relational/src/home/reconcile.rs home::reconcile::Home::watch_reconciliation watch_reconciliation
-crates/worth-relational/src/home/reconcile.rs home::reconcile::ReconciliationStatus ReconciliationStatus
-crates/worth-relational/src/home/reconcile.rs home::reconcile::status_of ReconciliationStatus ReconciliationStatus
-crates/worth-relational/src/home/replay.rs home::replay::custody_admits EffectRecord
-crates/worth-relational/src/home/replay.rs reference EffectRecord
-crates/worth-relational/src/home/replica.rs reference ReplicaGrant
-crates/worth-relational/src/home/replica/grant.rs home::replica::grant::Replica::admit ReplicaGrant ReplicaGrant
-crates/worth-relational/src/home/replica/grant.rs home::replica::grant::ReplicaGrant ReplicaGrant
-crates/worth-relational/src/home/replica/grant.rs reference ReplicaGrant
-crates/worth-relational/src/home/schedules.rs home::schedules::Home::definitions SchedulePosture
-crates/worth-relational/src/home/schedules.rs home::schedules::Home::fire_due CommitOutcome::Committed SchedulePosture fire_due frontier
-crates/worth-relational/src/home/schedules.rs home::schedules::Home::next_wake next_wake
-crates/worth-relational/src/home/schedules.rs reference SchedulePosture
-crates/worth-relational/src/lib.rs reference EffectPosture EffectRecord EffectRetry EffectState EntryWatch KeyedOutcome KeyedRun LeaseState LeaseState ObservationRevision ReconciliationStatus ReplicaGrant SchedulePosture Subscription audit_publications
+crates/worth-relational/src/keyed.rs keyed::DbRoot::retire_receipts KeyedRuns RetentionRow
+crates/worth-relational/src/keyed.rs keyed::Tx::decide_key KeyedReceiptRow KeyedReceiptRow
+crates/worth-relational/src/keyed.rs keyed::Tx::record_keyed_receipt KeyedReceiptRow
+crates/worth-relational/src/keyed.rs keyed::issued_before KeyedReceiptRow KeyedReceiptRow
+crates/worth-relational/src/keyed.rs keyed::retention_watermark RetentionRow
+crates/worth-relational/src/keyed.rs keyed::validate_keyed_row KeyedReceiptRow
+crates/worth-relational/src/keyed.rs keyed::watermark_key KeyedRuns
+crates/worth-relational/src/keyed.rs reference KeyedReceiptRow RetentionRow
+crates/worth-relational/src/leases.rs leases::ReadView::lease LeaseState LeaseState
+crates/worth-relational/src/leases.rs leases::Tx::check_lease_standing LeaseState
+crates/worth-relational/src/leases.rs leases::Tx::held_lease LeaseState
+crates/worth-relational/src/leases.rs leases::Tx::lease_for_change EffectPosture LeaseState LeaseState
+crates/worth-relational/src/leases.rs leases::Tx::release_lease LeaseState release_lease
+crates/worth-relational/src/leases.rs leases::Tx::renew_for LeaseState
+crates/worth-relational/src/leases.rs leases::Tx::write_lease LeaseState LeaseState
+crates/worth-relational/src/leases.rs reference LeaseState
+crates/worth-relational/src/leases/transition.rs leases::transition::acquire LeaseState LeaseState LeaseState
+crates/worth-relational/src/leases/transition.rs reference LeaseState
+crates/worth-relational/src/lib.rs reference EffectPosture EffectRecord EffectRetry EffectState LeaseState LeaseState ObservationRevision SchedulePosture dead_key due_key flight_key wait_key
 crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::ALL KeyedRun
 crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::CommitLifecycle KeyedRun
 crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::CommitLifecycle::spec KeyedRun

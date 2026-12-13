@@ -76,6 +76,10 @@ pub struct AspectDecl {
 }
 
 impl AspectDecl {
+    pub fn spatial_axes(&self) -> Option<u8> {
+        self.spatial_axes
+    }
+
     /// An aspect of `table` whose fields carry `fields` disclosure policies,
     /// merged three-way as one value.
     pub fn fields(id: SchemaAspectId, table: TableId, fields: &[FieldPolicy]) -> Self {
@@ -139,7 +143,7 @@ impl AspectDecl {
         self
     }
 
-    pub(crate) fn manual_rule(&self) -> Option<&ManualField> {
+    pub fn manual_rule(&self) -> Option<&ManualField> {
         self.manual.as_ref()
     }
 
@@ -177,16 +181,16 @@ impl AspectDecl {
     }
 
     /// The disclosure policy of field `index`, if the aspect has one.
-    pub(crate) fn field_policy(&self, index: u32) -> Option<FieldPolicy> {
+    pub fn field_policy(&self, index: u32) -> Option<FieldPolicy> {
         self.fields.get(usize::try_from(index).ok()?).copied()
     }
 
     /// The disclosure policy of each field, in field order.
-    pub(crate) fn policies(&self) -> &[FieldPolicy] {
+    pub fn policies(&self) -> &[FieldPolicy] {
         &self.fields
     }
 
-    pub(crate) fn shape(&self) -> RowShape {
+    pub fn shape(&self) -> RowShape {
         RowShape::new(self.fields.iter().copied())
     }
 }

@@ -5,8 +5,9 @@
 //! source and write the target lands it; no other row reads a source.
 
 use worth_authz::{Ability, Error as Denied, GrantTarget};
+use worth_home::ReplayAs;
 use worth_id::BranchId;
-use worth_relational::{CommitLifecycle, Error, HomeLifecycle, ReplayAs, SourceRead, MAIN};
+use worth_relational::{CommitLifecycle, Error, HomeLifecycle, SourceRead, MAIN};
 
 use super::drive::{commit_op, source_of, Reached};
 use super::world::{World, GRANTED, UNREAD};

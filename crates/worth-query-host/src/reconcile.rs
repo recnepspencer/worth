@@ -5,8 +5,8 @@
 //! [`RolloutPosture`](crate::RolloutPosture) decides how it is treated
 //! meanwhile. All of it is the trusted fleet operator's, not a principal's.
 
+use worth_home::{Receipt, Reconciled, ReconciliationStatus};
 use worth_id::BranchId;
-use worth_relational::{Receipt, Reconciled, ReconciliationStatus};
 
 use crate::home::Home;
 use crate::lifecycle::FrontDoorOp;

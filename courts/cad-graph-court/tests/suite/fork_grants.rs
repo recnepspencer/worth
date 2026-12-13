@@ -4,8 +4,9 @@
 //! parent found on its own target rather than by an id copies share.
 
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
+use worth_home::ForkNote;
 use worth_id::{BranchId, EntityId, TableId};
-use worth_relational::{DurabilityPolicy, Error, ForkNote, MAIN};
+use worth_relational::{DurabilityPolicy, Error, MAIN};
 use worth_value::Value;
 
 use super::part_graph::{blank, Parts, ADMIN, SHAPE, TRANSITION};

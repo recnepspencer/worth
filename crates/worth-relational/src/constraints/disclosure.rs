@@ -190,7 +190,7 @@ fn other_owners(
 /// the program's rule set. Grants are home rows, shared by every branch;
 /// none naming a child is ever written under the class, so they only
 /// shrink. One O(log N) range per child table, none without classes.
-pub(crate) fn class_grant(schema: &Schema, home: &mut Draft) -> Result<Option<EntityId>, Error> {
+pub fn class_grant(schema: &Schema, home: &mut Draft) -> Result<Option<EntityId>, Error> {
     for (child, _) in schema.classes().children() {
         let any = RowKey::system(
             SystemCluster::HomeGrants,
@@ -210,7 +210,7 @@ pub(crate) fn class_grant(schema: &Schema, home: &mut Draft) -> Result<Option<En
 }
 
 /// Refuses while [`class_grant`] finds a grant or deny naming a child.
-pub(crate) fn check_class_grants(schema: &Schema, home: &mut Draft) -> Result<(), Error> {
+pub fn check_class_grants(schema: &Schema, home: &mut Draft) -> Result<(), Error> {
     match class_grant(schema, home)? {
         Some(entity) => Err(Error::CoDisclosedGrant { entity }),
         None => Ok(()),

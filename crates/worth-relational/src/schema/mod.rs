@@ -25,7 +25,7 @@ use worth_id::{SchemaAspectId, TableId};
 
 pub(crate) use aspect::PartitionRule;
 pub use aspect::{AspectDecl, AspectMerge};
-pub(crate) use derived::Order;
+pub use derived::Order;
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
 pub(crate) use disclosure::{ActionSubject, CoDisclosure};
 pub(crate) use group::contribution;
@@ -92,11 +92,11 @@ impl Schema {
         SchemaBuilder::default()
     }
 
-    pub(crate) fn program_name(&self) -> Option<&'static str> {
+    pub fn program_name(&self) -> Option<&'static str> {
         self.0.program_name
     }
 
-    pub(crate) fn aspect(&self, id: SchemaAspectId) -> Result<&AspectDecl, Error> {
+    pub fn aspect(&self, id: SchemaAspectId) -> Result<&AspectDecl, Error> {
         self.0.aspects.get(&id).ok_or(Error::UnknownAspect(id))
     }
 
@@ -109,7 +109,7 @@ impl Schema {
         self.0.tables.contains(&table)
     }
 
-    pub(crate) fn relation(&self, kind: u32) -> Result<&RelationDecl, Error> {
+    pub fn relation(&self, kind: u32) -> Result<&RelationDecl, Error> {
         self.0
             .relations
             .get(&kind)
@@ -132,12 +132,12 @@ impl Schema {
         &self.0.invariants
     }
 
-    pub(crate) fn derived(&self) -> &[DerivedDecl] {
+    pub fn derived(&self) -> &[DerivedDecl] {
         &self.0.derived
     }
 
     /// The table every entity of which `derived` gives an output.
-    pub(crate) fn derived_table(&self, derived: &DerivedDecl) -> Result<TableId, Error> {
+    pub fn derived_table(&self, derived: &DerivedDecl) -> Result<TableId, Error> {
         Ok(self.aspect(derived.output)?.table())
     }
 
@@ -145,7 +145,7 @@ impl Schema {
         &self.0.classes
     }
 
-    pub(crate) fn policy(&self) -> &RebacPolicy {
+    pub fn policy(&self) -> &RebacPolicy {
         &self.0.policy
     }
 
@@ -160,7 +160,7 @@ impl Schema {
     /// The policy `named` names, when it names one; a protection naming a
     /// policy this schema does not declare refuses every movement, so an
     /// unknown policy never reads as none.
-    pub(crate) fn branch_policy(
+    pub fn branch_policy(
         &self,
         named: Option<BranchPolicyId>,
     ) -> Result<Option<&BranchPolicyDecl>, Error> {
@@ -172,7 +172,7 @@ impl Schema {
         }
     }
 
-    pub(crate) fn transition_ability(&self) -> Option<Ability> {
+    pub fn transition_ability(&self) -> Option<Ability> {
         self.0.transition
     }
 

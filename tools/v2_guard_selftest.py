@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plant one violation per v2_guard rule in a scratch copy and require each to be reported.
 
-Usage: python3 tools/v2_guard_selftest.py [--check-anchors | --ownership | --edge | --cycles | --shard INDEX COUNT]
+Usage: python3 -B tools/v2_guard_selftest.py [--check-anchors | --ownership | --edge | --cycles | --shard INDEX COUNT]
 
 `--check-anchors` only checks, in the checkout and without running the guard,
 that every file a case edits exists and still holds the text the case plants at.
@@ -70,7 +70,7 @@ cases = edge_cases + [
   'only tests/suite.rs'),
  ("dyn any path", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nuse std::any;\nfn f(_: &dyn any::Any) {}\nuse ', '`dyn Any`'),
  ("any import", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nuse core::any::Any;\nuse ', '`Any` erasure is banned'),
- ("dyn any outside 1-13", "crates/worth-net/src/lib.rs", "#![forbid(unsafe_code)]",
+ ("dyn any outside deterministic packages", "crates/worth-net/src/lib.rs", "#![forbid(unsafe_code)]",
   "#![forbid(unsafe_code)]\nfn f(_: Box<dyn ::std::any::Any + Send>) {}", "`dyn Any` is banned"),
  ("clock", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nfn f() { let _ = std::time::Instant::now(); }\nuse ', 'OS time'),
  ("rng", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nfn f() { let _ = rand::thread_rng(); }\nuse ', 'OS randomness'),
@@ -92,7 +92,7 @@ SEALED = 'hides fields; name every field'
 cases += [
  ("raw cell get", 'crates/worth-relational/src/view/posture.rs', '\nuse ',
   '\nfn grant_window(row: &RowVersion) -> bool { matches!(row.cell().get(6), Some(_)) }\nuse ', RAW),
- ("raw cell index", 'crates/worth-relational/src/home/keyed.rs', '\nuse ',
+ ("raw cell index", 'crates/worth-home/src/keyed.rs', '\nuse ',
   '\nfn issued(row: &RowVersion) -> &Value { &row.cell()[2] }\nuse ', RAW),
  ("sealed rest pattern", 'crates/worth-relational/src/constraints/authority.rs', '\nuse ',
   '\nfn allows(fields: &[Value]) -> bool { matches!(GrantRow::decode(fields), Ok(GrantRow { allow: true, .. })) }\nuse ', SEALED),
@@ -106,7 +106,7 @@ cases += [
  ("proof at caller clock", 'crates/worth-authz/src/reauth/proof.rs', 'impl FreshAuthProof {',
   'impl FreshAuthProof {\n    pub fn mint(principal: EntityId, at: Timestamp) -> Self { todo!() }',
   'at a caller-supplied instant'),
- ("receipt at caller clock", 'crates/worth-relational/src/home/keyed.rs', '\nuse ',
+ ("receipt at caller clock", 'crates/worth-home/src/keyed.rs', '\nuse ',
   '\npub fn issue(run: &KeyedRun, at: Timestamp) -> Option<IssueReceipt> { None }\nuse ',
   'at a caller-supplied instant'),
  ("address memo key", 'crates/worth-relational/src/pages/spill.rs', '\nuse ',
@@ -128,7 +128,7 @@ cases += [
 # Determinism, OS time and global state, in every package.
 GLOBAL = 'global mutable state'
 cases += [
- ("hashmap outside 1-13", "crates/worth-net/src/lib.rs", "#![forbid(unsafe_code)]",
+ ("hashmap outside deterministic packages", "crates/worth-net/src/lib.rs", "#![forbid(unsafe_code)]",
   "#![forbid(unsafe_code)]\nuse std::collections::HashSet;", "hash collections"),
  ("sleep elsewhere", 'crates/worth-exec/src/budget.rs', '\nuse ',
   '\nfn nap() { std::thread::sleep(core::time::Duration::from_millis(1)); }\nuse ', '`thread::sleep` waits on OS time'),
@@ -236,15 +236,19 @@ controls = [
   '\n#[derive(Clone, Debug)]\nstruct CommitStageSpec { fence: u8 }\nimpl Default for Other { fn default() -> Self { todo!() } }\nuse ', NO_DEFAULT),
 ]
 
-# Every relational root export has a host caller or a listed reason.
 cases += [
+ ("missing shared error", 'crates/worth-home/src/lib.rs', 'pub use worth_relational::Error;',
+  'use worth_relational::Error;', 'must re-export the spine Error'),
+ ("second home error", 'crates/worth-home/src/lib.rs', 'pub use worth_relational::Error;',
+  'pub use worth_relational::Error; enum PrivateError {}', 'must share the spine Error'),
+ ("dead home export", 'crates/worth-home/src/lib.rs', 'pub use worth_relational::Error;',
+  'pub use worth_relational::Error; pub use live::UnusedLive;', 'never names it'),
  ("dead export", 'crates/worth-relational/src/lib.rs', 'pub use worth_ptree::Aabb;',
-  'pub use worth_ptree::Aabb;\npub use rows::RESERVED_CLUSTERS;', 'never names it'),
+  'pub use worth_ptree::Aabb;\npub use rows::UnusedRow;', 'never names it'),
  ("stale export allowance", 'crates/worth-query-host/src/history/lines.rs', '\nuse ',
-  '\nfn noted(_: &worth_relational::CommitNote<\'_>) {}\nuse ', 'now names'),
+  '\nfn noted(_: &worth_home::CommitNote<\'_>) {}\nuse ', 'now names'),
 ]
 
-# The front door keeps no shadow of spine truth (v2_guard_host_cases.py).
 from v2_guard_host_cases import HOST_CASES, HOST_CONTROLS  # noqa: E402
 from v2_guard_ownership_cases import OWNERSHIP_CASES, OWNERSHIP_CONTROLS  # noqa: E402
 cases += HOST_CASES + OWNERSHIP_CASES
@@ -362,9 +366,7 @@ codec_clean = hits(codec_out, RAW) == hits(base, RAW)
 fails += not codec_clean
 print(('KILLED ' if codec_clean else 'SURVIVED ') + 'codec owns raw cells' + ('' if codec_clean else '\n' + codec_out[-600:]))
 
-# Blast radius follows declared dependencies: once worth-exec also declares
-# worth-id, worth-id gains exactly one dependent, and its blast grows by exactly
-# worth-exec's prod LOC (worth-exec's own dependents already reach worth-id).
+# Only worth-exec adds to worth-id's blast. Its dependents already reach worth-id.
 def radius_rows(out):
     rows = {}
     for line in out.splitlines():

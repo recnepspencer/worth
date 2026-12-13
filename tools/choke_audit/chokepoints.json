@@ -3,7 +3,7 @@
   "confine": [
     {
       "id": "retired-export-doors",
-      "crates": ["worth-store", "worth-relational", "worth-query-host", "worth-net"],
+      "crates": ["worth-store", "worth-relational", "worth-home", "worth-query-host", "worth-net"],
       "match": {"kind": "ident", "names": ["durable_lsn", "read_durable_range", "replica_transfer"]},
       "allow": [],
       "why": "export requires a shown, manifest-covered range and source-issued cursor"
@@ -24,13 +24,13 @@
     },
     {
       "id": "archive-maintenance",
-      "crates": ["worth-store", "worth-relational", "worth-query-host", "worth-net", "worth-devtools"],
+      "crates": ["worth-store", "worth-relational", "worth-home", "worth-query-host", "worth-net", "worth-devtools"],
       "match": {"kind": "ident", "names": ["cover_archive_tail", "cover_held_tail"]},
       "allow": [
         {"file": "crates/worth-store/src/store.rs"},
-        {"file": "crates/worth-relational/src/home/archive.rs"},
-        {"file": "crates/worth-relational/src/home/close.rs", "fn": "Home::close"},
-        {"file": "crates/worth-relational/src/home/publish/cut/batch.rs", "fn": "Batch::flush_inner"}
+        {"file": "crates/worth-home/src/archive.rs"},
+        {"file": "crates/worth-home/src/close.rs", "fn": "Home::close"},
+        {"file": "crates/worth-home/src/publish/cut/batch.rs", "fn": "Batch::flush_inner"}
       ],
       "why": "only explicit maintenance, close and reservation refusal can request coverage of a held tail"
     },
@@ -47,11 +47,11 @@
     },
     {
       "id": "shown-export-limit",
-      "crates": ["worth-relational", "worth-query-host", "worth-net", "worth-devtools"],
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-net", "worth-devtools"],
       "match": {"kind": "ident", "names": ["covered_range", "try_covered_range"]},
       "allow": [
-        {"file": "crates/worth-relational/src/home/backup.rs", "fn": "Home::shown_range"},
-        {"file": "crates/worth-relational/src/home/backup.rs", "fn": "Home::available_range"}
+        {"file": "crates/worth-home/src/backup.rs", "fn": "Home::shown_range"},
+        {"file": "crates/worth-home/src/backup.rs", "fn": "Home::available_range"}
       ],
       "why": "no export can supply a peer limit or the assigned end in place of the shown prefix"
     },
@@ -71,9 +71,9 @@
       "id": "authority-wall",
       "match": {"kind": "method", "names": ["wall"]},
       "allow": [
-        {"file": "crates/worth-relational/src/home/clock.rs", "fn": "AuthorityClock::sample"},
+        {"file": "crates/worth-home/src/clock.rs", "fn": "AuthorityClock::sample"},
         {"file": "crates/worth-query-host/src/config/mod.rs", "fn": "HomeConfig::effect_retry"},
-        {"file": "crates/worth-relational/src/home/replica/grant.rs", "fn": "Replica::admit"}
+        {"file": "crates/worth-home/src/replica/grant.rs", "fn": "Replica::admit"}
       ],
       "why": "only the open clock, pre-open configuration and the independent replica admission read wall time"
     },
@@ -92,13 +92,13 @@
     },
     {
       "id": "relational-effect-dispatch",
-      "crates": ["worth-relational"],
+      "crates": ["worth-relational", "worth-home"],
       "match": {"kind": "method", "names": ["dispatch", "reconcile"]},
       "allow": [
-        {"file": "crates/worth-relational/src/home/driving.rs", "fn": "AdmittedDriver::run"},
-        {"file": "crates/worth-relational/src/home/merging.rs", "fn": "Home::merge_branch"},
-        {"file": "crates/worth-relational/src/home/transition.rs", "fn": "Home::with_program_transition"},
-        {"file": "crates/worth-relational/src/home/reconcile.rs", "fn": "Home::reconcile_branch"},
+        {"file": "crates/worth-home/src/publish/driving.rs", "fn": "AdmittedDriver::run"},
+        {"file": "crates/worth-home/src/merging.rs", "fn": "Home::merge_branch"},
+        {"file": "crates/worth-home/src/transition.rs", "fn": "Home::with_program_transition"},
+        {"file": "crates/worth-home/src/reconcile.rs", "fn": "Home::reconcile_branch"},
         {"file": "crates/worth-relational/src/git/counter.rs", "fn": "SharedCounters::between"},
         {"file": "crates/worth-relational/src/git/counter.rs", "fn": "SharedCounters::weigh_replay"}
       ],
@@ -309,24 +309,59 @@
     },
     {
       "id": "relational-commit-pipeline",
-      "crates": ["worth-relational"],
+      "crates": ["worth-relational", "worth-home"],
       "match": {"kind": "path", "call": true, "paths": [["seal"], ["admit_prepared"]]},
-      "allow": [{"file": "crates/worth-relational/src/home/session.rs", "fn": "Home::commit_with"},
-                {"file": "crates/worth-relational/src/home/session.rs", "fn": "Submission::decide"}],
+      "allow": [{"file": "crates/worth-relational/src/commit/mod.rs", "fn": "Prepared::seal_tx"},
+                {"file": "crates/worth-relational/src/view/tx_view.rs", "fn": "Prepared::admit_on_root"}],
       "why": "seals or admits a transaction outside the closed submission path; every commit runs the full stage pipeline (edits, expectations, effect posture, derived settling, fence) through the one commit door"
     },
     {
+      "id": "home-engine-open",
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "match": {"kind": "path", "paths": [["Tx", "new"], ["ReadView", "at"]]},
+      "allow": [{"crate": "worth-relational"}, {"crate": "worth-home"}],
+      "why": "constructs a raw transaction or read view outside the engine and Home, bypassing the host doors"
+    },
+    {
+      "id": "home-engine-access",
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "match": {"kind": "reference", "names": [
+        "bind_schedule", "bind_transition", "edit_draft", "schedule_draft",
+        "record_keyed_receipt", "opening_root", "branch_draft", "into_preview",
+        "set_previewer", "set_advance", "record_movement", "record_admission",
+        "record_resolutions", "record_landing", "record_replay", "record_transfer",
+        "acquire_for", "renew_for", "with_facts", "reclaim_landing",
+        "disclose_over", "decide_key", "refresh_authority", "prepare_merged_placements",
+        "settle_unsealed", "follow_identified_edges"]},
+      "allow": [{"crate": "worth-relational"}, {"crate": "worth-home"}],
+      "why": "accesses raw drafts, disclosure inputs or transaction authority outside the engine and Home"
+    },
+    {
+      "id": "home-seal-tx",
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "match": {"kind": "reference", "names": ["seal_tx"]},
+      "allow": [{"file": "crates/worth-home/src/session.rs", "fn": "Home::commit_with"}],
+      "why": "submits a transaction outside the Home session fence"
+    },
+    {
+      "id": "home-admit-on-root",
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "match": {"kind": "reference", "names": ["admit_on_root"]},
+      "allow": [{"file": "crates/worth-home/src/session.rs", "fn": "Submission::decide"}],
+      "why": "submits a transaction outside the Home session fence"
+    },
+    {
       "id": "relational-derived-reads-subject",
-      "crates": ["worth-relational"],
+      "crates": ["worth-relational", "worth-home"],
       "match": {"kind": "path", "call": true, "paths": [["DerivedReads", "new"]]},
       "allow": [{"file": "crates/worth-relational/src/derived/state.rs", "fn": "DerivedState::declare"}],
       "why": "builds a producer's reads outside `DerivedState::declare`; a producer's reads take their subject from the target being declared, so its co-disclosure guard admits rows disclosed with that subject alone"
     },
     {
       "id": "relational-live-footprint-door",
-      "crates": ["worth-relational"],
-      "match": {"kind": "method", "names": ["judged"]},
-      "allow": [{"file": "crates/worth-relational/src/home/live.rs", "fn": "Home::notify_live"}],
+      "crates": ["worth-relational", "worth-home"],
+      "match": {"kind": "reference", "names": ["judged"], "call": true},
+      "allow": [{"file": "crates/worth-home/src/live.rs", "fn": "Home::notify_live"}],
       "why": "narrows a commit's changes by a subscription's footprint outside `Home::notify_live`; a footprint narrows only the program rows that reach the release fence there, so system rows still move postures and every posture move still wakes"
     },
     {
@@ -338,25 +373,25 @@
     },
     {
       "id": "relational-manual-merge-by-law",
-      "crates": ["worth-relational"],
+      "crates": ["worth-relational", "worth-home"],
       "match": {"kind": "construct", "type": "ManualMerge", "variants": ["Escalate", "Off"]},
       "allow": [{"file": "crates/worth-relational/src/lifecycle/transition.rs", "fn": "Transition::manual_merge"}],
       "why": "decides manual fields outside the transition registry shared by merge publication, preview and field history"
     },
     {
       "id": "relational-stage-laws",
-      "crates": ["worth-relational"],
+      "crates": ["worth-relational", "worth-home"],
       "match": {"kind": "path", "call": true, "paths": [["check_stage"]]},
       "allow": [{"file": "crates/worth-relational/src/commit/tx_laws.rs", "fn": "Tx::check"}],
       "why": "runs the stage law checks outside `Tx::check`; the laws a stage checks are the registry row of the transition the transaction's operation fixed when it began"
     },
     {
       "id": "relational-reconcile-by-law",
-      "crates": ["worth-relational"],
+      "crates": ["worth-relational", "worth-home"],
       "match": {"kind": "path", "call": true, "paths": [["reconcile_by_law"]]},
       "allow": [
         {"file": "crates/worth-relational/src/commit/tx_laws.rs", "fn": "Tx::reconcile"},
-        {"file": "crates/worth-relational/src/home/merging.rs", "fn": "Home::merge_branch"}
+        {"file": "crates/worth-home/src/merging.rs", "fn": "Home::merge_branch"}
       ],
       "why": "runs the whole-branch reconcile outside a transaction's own transition and the fast-forward that makes none; every other door reconciles through `Tx::reconcile`"
     }
@@ -364,7 +399,7 @@
   "seals": [
     {"id": "store-sync-through", "file": "crates/worth-store/src/store.rs", "item": "Store::sync_through", "max": "private",
      "why": "only Store publication may advance the durable manifest floor"},
-    {"id": "home-covered-range", "file": "crates/worth-relational/src/home/backup.rs", "item": "Home::shown_range", "max": "pub(super)",
+    {"id": "home-covered-range", "file": "crates/worth-home/src/backup.rs", "item": "Home::shown_range", "max": "pub(super)",
      "why": "only Home supplies relational dependency closure and the contiguous shown limit"},
     {"id": "transfer-coveredrange-store", "file": "crates/worth-store/src/store/cursor.rs", "item": "CoveredRange.store", "max": "private",
      "why": "only the issuing owner may bind export evidence to an open and a prefix"},
@@ -386,27 +421,27 @@
      "why": "only the issuing owner may bind export evidence to an open and a prefix"},
     {"id": "transfer-routes-cursor", "file": "crates/worth-query-host/src/home/replica/source.rs", "item": "Routes.cursor", "max": "private",
      "why": "only the issuing owner may bind export evidence to an open and a prefix"},
-    {"id": "accepted-time", "file": "crates/worth-relational/src/home/clock.rs", "item": "Accepted.0", "max": "private",
+    {"id": "accepted-time", "file": "crates/worth-home/src/clock.rs", "item": "Accepted.0", "max": "private",
      "why": "only the open clock can mint an accepted time"},
-    {"id": "receipt-position", "file": "crates/worth-relational/src/home/publish/cut.rs", "item": "Receipt.stamp", "max": "private",
+    {"id": "receipt-position", "file": "crates/worth-home/src/publish/cut.rs", "item": "Receipt.stamp", "max": "private",
      "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "receipt-support", "file": "crates/worth-relational/src/home/publish/cut.rs", "item": "Receipt.need", "max": "private",
+    {"id": "receipt-support", "file": "crates/worth-home/src/publish/cut.rs", "item": "Receipt.need", "max": "private",
      "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "publication-candidate", "file": "crates/worth-relational/src/home/publish/cut.rs", "item": "Candidate", "max": "private",
+    {"id": "publication-candidate", "file": "crates/worth-home/src/publish/cut.rs", "item": "Candidate", "max": "private",
      "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "publication-release", "file": "crates/worth-relational/src/home/publish/cut.rs", "item": "Released", "max": "private",
+    {"id": "publication-release", "file": "crates/worth-home/src/publish/cut.rs", "item": "Released", "max": "private",
      "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "publication-resolve", "file": "crates/worth-relational/src/home/publish/cut.rs", "item": "Cut::resolve", "max": "private",
+    {"id": "publication-resolve", "file": "crates/worth-home/src/publish/cut.rs", "item": "Cut::resolve", "max": "private",
      "why": "only the publication owner may issue evidence or release a decision for this position"},
     {"id": "archive-custody", "file": "crates/worth-store/src/store.rs", "item": "ArchiveControl.store", "max": "pub(crate)",
      "why": "archive enrollment must never expose the Home writer's Store"},
-    {"id": "dispatch-issue", "file": "crates/worth-relational/src/home/publish/cut/provider.rs", "item": "Dispatch::issue", "max": "private",
+    {"id": "dispatch-issue", "file": "crates/worth-home/src/publish/cut/provider.rs", "item": "Dispatch::issue", "max": "private",
      "why": "only a released, covered reservation may issue a send"},
-    {"id": "provider-dispatch", "file": "crates/worth-relational/src/home/publish/cut/provider.rs", "item": "Dispatch.pin", "max": "private",
+    {"id": "provider-dispatch", "file": "crates/worth-home/src/publish/cut/provider.rs", "item": "Dispatch.pin", "max": "private",
      "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "provider-probe", "file": "crates/worth-relational/src/home/publish/cut/provider.rs", "item": "Probe.pin", "max": "private",
+    {"id": "provider-probe", "file": "crates/worth-home/src/publish/cut/provider.rs", "item": "Probe.pin", "max": "private",
      "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "home-store", "file": "crates/worth-relational/src/home/mod.rs", "item": "Home::store", "max": "private",
+    {"id": "home-store", "file": "crates/worth-home/src/lib.rs", "item": "Home::store", "max": "private",
      "why": "only the publication owner may issue evidence or release a decision for this position"},
     {"id": "committed-receipt", "file": "crates/worth-query-host/src/write/act.rs", "item": "Committed.receipt", "max": "private",
      "why": "only the publication owner may issue evidence or release a decision for this position"},
@@ -458,9 +493,9 @@
      "why": "a disclosed row's fields come only from `DisclosedRow::project`"},
     {"id": "commit-seal", "file": "crates/worth-relational/src/commit/seal.rs", "item": "seal", "max": "pub(crate)",
      "why": "sealing a transaction is the spine's own pipeline stage"},
-    {"id": "dispatch-admission", "file": "crates/worth-relational/src/home/publish/cut/provider.rs", "item": "Dispatch.home", "max": "private",
+    {"id": "dispatch-admission", "file": "crates/worth-home/src/publish/cut/provider.rs", "item": "Dispatch.home", "max": "private",
      "why": "only the admitted driver may construct a borrowed send"},
-    {"id": "publish-decided", "file": "crates/worth-relational/src/home/publish/cut/decide.rs", "item": "Home::publish_decided", "max": "private",
+    {"id": "publish-decided", "file": "crates/worth-home/src/publish/cut/decide.rs", "item": "Home::publish_decided", "max": "private",
      "why": "a decided publication runs only behind `Home::publish` and its siblings in decide.rs"},
     {"id": "merge-gate-verdict", "file": "crates/worth-relational/src/constraints/gates.rs", "item": "gate_holds", "max": "private",
      "why": "a branch-policy gate's verdict is decided only by the gate checks of gates.rs"},
@@ -474,9 +509,9 @@
      "why": "fence admission is the spine's own pipeline stage"},
     {"id": "live-footprint-aspects", "file": "crates/worth-relational/src/view/footprint.rs", "item": "WatchFootprint.aspects", "max": "private",
      "why": "a footprint watches only what `WatchFootprint::with` added; no caller reads or rewrites its set around it"},
-    {"id": "live-footprint-judged", "file": "crates/worth-relational/src/home/live/footprint.rs", "item": "WatchFootprint::judged", "max": "pub(super)",
+    {"id": "live-footprint-judged", "file": "crates/worth-home/src/live/footprint.rs", "item": "judged", "max": "pub(super)",
      "why": "a footprint narrows a commit's changes only inside the live module, ahead of its release fence"},
-    {"id": "live-watch-footprint", "file": "crates/worth-relational/src/home/live.rs", "item": "Interest.footprint", "max": "private",
+    {"id": "live-watch-footprint", "file": "crates/worth-home/src/live.rs", "item": "Interest.footprint", "max": "private",
      "why": "a query's footprint is narrowed only by `Subscription::narrow`"}
   ]
 }

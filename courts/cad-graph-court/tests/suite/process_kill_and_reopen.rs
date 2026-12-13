@@ -14,9 +14,9 @@ use std::{env, fs};
 use cad_graph_court::{
     clock, config, face_box, reader, schema_observed, BOUNDS, FACE, READER, SCOPE, TAG,
 };
+use worth_home::{EffectDriver, Home, OpenReport};
 use worth_relational::{
-    DriverOutcome, EffectDriver, EffectIntent, EffectPayload, EffectState, Error, Home,
-    IdempotencyKey, OpenReport, Tx, MAIN,
+    DriverOutcome, EffectIntent, EffectPayload, EffectState, Error, IdempotencyKey, Tx, MAIN,
 };
 use worth_store::FsMedia;
 use worth_value::{InlineBytes, Value};
@@ -265,7 +265,7 @@ struct Provider {
 }
 
 impl EffectDriver for Provider {
-    fn dispatch(&self, send: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, send: &worth_home::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         self.sent.lock().unwrap().push(*send.key());
         if self.kill {
             std::process::abort()
@@ -273,7 +273,7 @@ impl EffectDriver for Provider {
         DriverOutcome::Completed
     }
 
-    fn reconcile(&self, send: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
+    fn reconcile(&self, send: &worth_home::Probe<'_>) -> worth_relational::ReconcileOutcome {
         self.reconciled.lock().unwrap().push(*send.key());
         worth_relational::ReconcileOutcome::Confirmed
     }

@@ -2,9 +2,10 @@ use super::{HomeConfig, Lowered, ProducerRegistry};
 use crate::Error;
 use std::marker::PhantomData;
 use std::path::Path;
+use worth_home::CheckpointReport;
 use worth_id::HomeId;
 use worth_query_decl::{BranchAuthorization, ProgramDecl, WorthProgram};
-use worth_relational::{CheckpointReport, Schema};
+use worth_relational::Schema;
 use worth_store::{BackupId, BackupReceipt, RecoveryLimits};
 
 pub(crate) fn lower(
@@ -24,7 +25,7 @@ pub(crate) fn lower(
 }
 
 pub(crate) fn release(program: &ProgramDecl, deployment: [u8; 32]) -> [u8; 32] {
-    worth_relational::recovery_release(program.name(), program.version(), deployment)
+    worth_home::recovery_release(program.name(), program.version(), deployment)
 }
 
 pub struct InstalledRelease<P> {
@@ -106,7 +107,7 @@ impl VerifiedBase<'_> {
         release: &InstalledRelease<P>,
         limits: RecoveryLimits,
     ) -> Result<CheckpointReport, Error> {
-        Ok(worth_relational::inspect_checkpoint(
+        Ok(worth_home::inspect_checkpoint(
             self.chain.base(),
             release.home,
             release.deployment,
@@ -150,7 +151,7 @@ impl BackupArchive {
         limits: RecoveryLimits,
     ) -> Result<Coverage<'_>, Error> {
         let chain = self.0.verify_chain(tip, limits)?;
-        let marks = worth_relational::authority_marks(&chain)?;
+        let marks = worth_home::authority_marks(&chain)?;
         Ok(Coverage {
             archive: self,
             chain,
@@ -230,8 +231,8 @@ impl VerifiedPrefix<'_> {
         &self,
         release: &InstalledRelease<P>,
         limits: RecoveryLimits,
-    ) -> Result<worth_relational::PrefixReport, Error> {
-        Ok(worth_relational::inspect_prefix(
+    ) -> Result<worth_home::PrefixReport, Error> {
+        Ok(worth_home::inspect_prefix(
             self.chain,
             self.point,
             release.home,
@@ -243,7 +244,7 @@ impl VerifiedPrefix<'_> {
 }
 
 pub fn audit_publications(chain: &VerifiedChain) -> Result<Vec<crate::AuditPublication>, Error> {
-    Ok(worth_relational::audit_publications(chain)?)
+    Ok(worth_home::audit_publications(chain)?)
 }
 
 /// Optional semantic pass requires a locally installed program.
@@ -252,7 +253,7 @@ pub fn inspect_audit<P>(
     end: u64,
     release: &InstalledRelease<P>,
     limits: RecoveryLimits,
-) -> Result<worth_relational::PrefixReport, Error> {
+) -> Result<worth_home::PrefixReport, Error> {
     VerifiedPrefix {
         chain,
         point: chain.point(end)?,

@@ -192,7 +192,7 @@ fn advance_outputs(
 /// Settles `tx`'s derived outputs exactly as its seal will, storing no
 /// blob: a merge preview judges the outputs its merge commit would land,
 /// and the unique claims they move.
-pub(crate) fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> Result<(), Error> {
+pub fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> Result<(), Error> {
     let work = Work::new(workers, tx.budget, CancellationToken::never());
     settle_derived(tx, &work, None).map(drop)
 }

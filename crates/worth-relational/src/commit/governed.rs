@@ -193,7 +193,7 @@ impl Tx {
 
 /// Retry admission without an unmet rule only when the actor holds
 /// its branch bypass ability. Every skipped rule goes on the commit.
-pub(crate) fn with_bypass<A>(
+pub fn with_bypass<A>(
     rules: &[&ApprovalDecl],
     (facts, policy, actor): (&dyn FactReader, &RebacPolicy, Audience),
     mut admit: impl FnMut(&[(RuleId, QuorumExpr)]) -> Result<A, Error>,
@@ -209,29 +209,40 @@ pub(crate) fn with_bypass<A>(
             Err(Error::Authz(worth_authz::Error::QuorumUnmet { rule, .. })) => rule,
             Err(error) => return Err(error),
         };
-        let bypass = rules
-            .iter()
-            .find(|decl| decl.id() == unmet)
-            .map_or(Bypass::Never, |decl| decl.bypass());
-        let Bypass::By(ability) = bypass else {
-            return Err(worth_authz::Error::QuorumUnmet {
-                branch: actor.branch(),
-                rule: unmet,
-            }
-            .into());
-        };
-        let access = Authorizer::new(facts, policy).access(actor)?;
-        if !access
-            .check_branch(Ability::Custom(ability), actor.branch())
-            .is_allowed()
-        {
-            return Err(worth_authz::Error::QuorumUnmet {
-                branch: actor.branch(),
-                rule: unmet,
-            }
-            .into());
-        }
+        require_bypass(rules, facts, policy, actor, unmet)?;
         demanded.retain(|(rule, _)| *rule != unmet);
         bypassed.push(GateId::new(unmet.get()));
     }
+}
+
+fn require_bypass(
+    rules: &[&ApprovalDecl],
+    facts: &dyn FactReader,
+    policy: &RebacPolicy,
+    actor: Audience,
+    unmet: RuleId,
+) -> Result<(), Error> {
+    let bypass = rules
+        .iter()
+        .find(|decl| decl.id() == unmet)
+        .map_or(Bypass::Never, |decl| decl.bypass());
+    let Bypass::By(ability) = bypass else {
+        return Err(worth_authz::Error::QuorumUnmet {
+            branch: actor.branch(),
+            rule: unmet,
+        }
+        .into());
+    };
+    let access = Authorizer::new(facts, policy).access(actor)?;
+    if !access
+        .check_branch(Ability::Custom(ability), actor.branch())
+        .is_allowed()
+    {
+        return Err(worth_authz::Error::QuorumUnmet {
+            branch: actor.branch(),
+            rule: unmet,
+        }
+        .into());
+    }
+    Ok(())
 }

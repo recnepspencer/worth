@@ -214,6 +214,7 @@ dependencies = [
  "sha2",
  "worth-authz",
  "worth-exec",
+ "worth-home",
  "worth-id",
  "worth-ptree",
  "worth-relational",
@@ -488,6 +489,7 @@ dependencies = [
  "worth-authz",
  "worth-devtools",
  "worth-exec",
+ "worth-home",
  "worth-id",
  "worth-merge",
  "worth-ptree",
@@ -1807,6 +1809,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-home"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+ "worth-authz",
+ "worth-exec",
+ "worth-id",
+ "worth-merge",
+ "worth-ptree",
+ "worth-relational",
+ "worth-signal",
+ "worth-store",
+ "worth-value",
+]
+
+[[package]]
 name = "worth-http"
 version = "0.1.0"
 dependencies = [
@@ -1904,6 +1922,7 @@ dependencies = [
  "trybuild",
  "worth-authz",
  "worth-exec",
+ "worth-home",
  "worth-id",
  "worth-merge",
  "worth-query-decl",

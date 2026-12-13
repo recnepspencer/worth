@@ -22,11 +22,10 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use worth_authz::BranchOperation;
+use worth_home::OpenReport;
 use worth_id::BranchId;
 use worth_query_decl::{ActionDecl, ProgramDecl, WorthProgram};
-use worth_relational::{
-    HolderCensus, InitialOwner, Occurrence, OpenReport, Reader, Sharing, Tx, MAIN,
-};
+use worth_relational::{HolderCensus, InitialOwner, Occurrence, Reader, Sharing, Tx, MAIN};
 use worth_store::{Media, MediaCounterSnapshot, StoreSource};
 use worth_value::Timestamp;
 
@@ -54,7 +53,7 @@ use crate::Error;
 
 /// Everything one open home shares across its sessions and snapshots.
 pub(crate) struct Core {
-    pub(crate) rel: worth_relational::Home,
+    pub(crate) rel: worth_home::Home,
     pub(crate) program: ProgramDecl,
     pub(crate) lowered: Arc<Lowered>,
     pub(crate) config: HomeConfig,
@@ -284,7 +283,7 @@ impl Core {
         owner: Option<InitialOwner>,
     ) -> Result<(Arc<Self>, OpenReport), Error> {
         let lowered = backup::lower(&program, &authorization, &config, producers)?;
-        let (rel, report) = worth_relational::Home::open_from(
+        let (rel, report) = worth_home::Home::open_from(
             source,
             lowered.schema.clone(),
             config
@@ -299,7 +298,7 @@ impl Core {
     }
 
     pub(crate) fn attach(
-        rel: worth_relational::Home,
+        rel: worth_home::Home,
         program: ProgramDecl,
         lowered: Arc<Lowered>,
         config: HomeConfig,

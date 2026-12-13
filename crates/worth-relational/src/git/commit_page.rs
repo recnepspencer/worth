@@ -18,13 +18,13 @@ use crate::schema::InvariantSetDigest;
 use crate::Error;
 
 impl super::CommitGraph {
-    pub(crate) const PAGE_FORMAT: TypeFingerprint =
+    pub const PAGE_FORMAT: TypeFingerprint =
         crate::pages::PagedTreeStore::<u64, Arc<CommitNode>, worth_ptree::Count>::NODE_FORMAT;
 }
 
 type RowsWire = TreeWire<(u64, Option<Stamp>)>;
 
-pub(crate) struct CommitWire {
+pub struct CommitWire {
     id: [u8; 32],
     /// `(ordinal, (generation, (branch, (clock, undo_group))))`.
     header: (u64, (u64, (u64, (u64, u64)))),

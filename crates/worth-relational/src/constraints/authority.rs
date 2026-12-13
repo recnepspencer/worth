@@ -22,7 +22,7 @@ use crate::rows::{
 };
 use crate::Error;
 
-pub(crate) fn principal_key(principal: EntityId) -> RowKey {
+pub fn principal_key(principal: EntityId) -> RowKey {
     RowKey::system(SystemCluster::Principals, principal, PRESENCE)
 }
 
@@ -64,7 +64,7 @@ pub(crate) struct Resolved {
 /// user calls [`Facts::settle`] after its decision and discards the
 /// decision when a fact was missing. No answer built on a missing fact
 /// leaves this crate.
-pub(crate) struct Facts<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> {
+pub struct Facts<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> {
     home: &'a H,
     branch: &'a B,
     failure: RefCell<Option<Error>>,
@@ -74,7 +74,7 @@ pub(crate) struct Facts<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> {
 }
 
 impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
-    pub(crate) fn new(home: &'a H, branch: &'a B) -> Self {
+    pub fn new(home: &'a H, branch: &'a B) -> Self {
         Self {
             home,
             branch,
@@ -91,7 +91,7 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
 
     /// The same home's facts read with `branch`'s rows: what another
     /// branch holds, its grants and protections read as these are.
-    pub(crate) fn with_branch<'b, C: RowRead + ?Sized>(&self, branch: &'b C) -> Facts<'b, H, C>
+    pub fn with_branch<'b, C: RowRead + ?Sized>(&self, branch: &'b C) -> Facts<'b, H, C>
     where
         'a: 'b,
     {
@@ -104,7 +104,7 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
     }
 
     /// The first fact that failed to load since the last settle.
-    pub(crate) fn settle(&self) -> Result<(), Error> {
+    pub fn settle(&self) -> Result<(), Error> {
         self.failure.take().map_or(Ok(()), Err)
     }
 
@@ -119,11 +119,7 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
     /// conflicts the decision that relied on it; a branch with no row is
     /// protected as `fallback`, what its sharing says. A row that fails to
     /// load or decode protects fully, and is kept for [`Facts::settle`].
-    pub(crate) fn protection(
-        &self,
-        branch: BranchId,
-        fallback: BranchProtection,
-    ) -> BranchProtection {
+    pub fn protection(&self, branch: BranchId, fallback: BranchProtection) -> BranchProtection {
         self.noted(stored_protection(self.home, branch, fallback).map(Some))
             .unwrap_or(FULLY)
     }

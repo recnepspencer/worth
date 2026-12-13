@@ -13,7 +13,7 @@ use crate::Error;
 /// The fields written to `aspect` of `entity` fit its declaration: a
 /// record writes exactly its width, an empty cell is a single field's
 /// clear tombstone, and an additive set writes one value per member.
-pub(crate) fn check_shape(
+pub fn check_shape(
     schema: &Schema,
     entity: EntityId,
     aspect: SchemaAspectId,

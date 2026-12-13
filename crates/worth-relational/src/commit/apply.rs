@@ -17,9 +17,10 @@ use crate::Error;
 /// Where a delta sits in the WAL: home rows it writes take its stamp, and
 /// effects it enqueues take ids from its LSN.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct LogPosition {
-    pub(crate) lsn: u64,
-    pub(crate) stamp: Stamp,
+// v2-guard: plain-data
+pub struct LogPosition {
+    pub lsn: u64,
+    pub stamp: Stamp,
 }
 
 /// The changes `writes` make to `rows`, each with the version it replaces.
@@ -38,7 +39,7 @@ pub(crate) fn changes_of(rows: &RowSpace, writes: &[LoggedWrite]) -> Result<Vec<
 }
 
 /// `root` after `delta` at `at`: recovery replays each WAL record so.
-pub(crate) fn apply(
+pub fn apply(
     root: &DbRoot,
     schema: &Schema,
     delta: &RootDelta,
@@ -54,7 +55,7 @@ pub(crate) fn apply(
 /// The branch rows whose fields differ between two heads, found by
 /// diffing their row trees: a row restamped with its fields unchanged is
 /// no change.
-pub(crate) fn diff_rows(before: &RowSpace, after: &RowSpace) -> Result<Vec<RowChange>, Error> {
+pub fn diff_rows(before: &RowSpace, after: &RowSpace) -> Result<Vec<RowChange>, Error> {
     Ok(before
         .diff(after)?
         .0

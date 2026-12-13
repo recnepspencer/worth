@@ -4,10 +4,11 @@
 //! a dead entity, whichever keys the replayed commit wrote. Resolving that
 //! conflict toward the modifying side restores the entity whole.
 
+use worth_home::{ForkNote, MergeOptions, Receipt};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    ConflictKind, DurabilityPolicy, Error, ForkNote, MergeOptions, NameSelection, NameSpec,
-    Receipt, Resolutions, ResolvedName, Side, Tx, MAIN,
+    ConflictKind, DurabilityPolicy, Error, NameSelection, NameSpec, Resolutions, ResolvedName,
+    Side, Tx, MAIN,
 };
 use worth_value::Value;
 

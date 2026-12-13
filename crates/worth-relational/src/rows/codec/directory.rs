@@ -9,9 +9,10 @@ use crate::Error;
 
 /// Where an entity lives: its directory row.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct DirectoryRow {
-    pub(crate) cluster: u64,
-    pub(crate) scope: ScopeKey,
+// v2-guard: plain-data
+pub struct DirectoryRow {
+    pub cluster: u64,
+    pub scope: ScopeKey,
 }
 
 impl DirectoryRow {
@@ -20,7 +21,7 @@ impl DirectoryRow {
         cell(vec![Value::UInt(cluster), Value::UInt(scope.get())])
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         match *fields {
             [Value::UInt(cluster), Value::UInt(scope)] => Ok(Self {
                 cluster,

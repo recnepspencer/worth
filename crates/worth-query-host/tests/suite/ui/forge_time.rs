@@ -2,7 +2,7 @@ use worth_relational::Error;
 use worth_value::Timestamp;
 
 // Even the parent of the clock module cannot manufacture a sample.
-#[path = "../../../../worth-relational/src/home/clock.rs"]
+#[path = "../../../../worth-home/src/clock.rs"]
 mod clock;
 
 fn main() {

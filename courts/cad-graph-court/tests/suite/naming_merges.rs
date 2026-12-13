@@ -5,10 +5,11 @@
 //! one holder surface as a typed conflict the caller settles by side.
 
 use cad_graph_court::READER;
+use worth_home::{ForkNote, MergeOptions};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    ConflictKind, DurabilityPolicy, EntityName, ForkNote, MergeOptions, NameInput, NameSelection,
-    NameSpec, NamingBatch, OfEntity, Resolutions, ResolvedName, Side, SplitPosture, Tx, MAIN,
+    ConflictKind, DurabilityPolicy, EntityName, NameInput, NameSelection, NameSpec, NamingBatch,
+    OfEntity, Resolutions, ResolvedName, Side, SplitPosture, Tx, MAIN,
 };
 
 use super::part_graph::{blank, Parts, PARTS};

@@ -9,14 +9,14 @@ mod transition;
 
 use crate::rows::{held, LoggedWrite, RowKey, RowSpace};
 use crate::Error;
-pub(crate) use inbound::{check_pin, report};
-pub use inbound::{EffectPin, Inbound, ReconcileOutcome};
-pub(crate) use record::effect_key;
+pub use inbound::report;
+pub use inbound::{Inbound, ReconcileOutcome};
+pub use record::effect_key;
 pub use record::{EffectIntent, EffectPayload, EffectState, IdempotencyKey, AUDIT_DESTINATION};
-pub(crate) use retry::deadline;
+pub use retry::deadline;
 pub use retry::EffectRetry;
 pub use transition::DriverOutcome;
-pub(crate) use transition::{cancel, inherit, reinstate};
+pub use transition::{cancel, inherit, reinstate};
 use worth_id::{BranchId, HomeIncarnation};
 
 /// Retire only unsent evidence owned by the discarded reference. The
@@ -42,7 +42,7 @@ pub(crate) fn dispose(
     Ok(())
 }
 
-pub(crate) fn ledger_range() -> std::ops::RangeInclusive<RowKey> {
+pub fn ledger_range() -> std::ops::RangeInclusive<RowKey> {
     effect_key(0)..=effect_key(u64::MAX)
 }
 

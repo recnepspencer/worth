@@ -1,0 +1,239 @@
+//! Splice privately, assign the whole WAL batch, then install under the writer.
+use super::{Change, Need, Prepared};
+use crate::publish::group::Submission;
+use crate::Error;
+use crate::{blob_gc::Reachability, close::WriterGuard, shown::Showing, Home};
+use std::sync::Arc;
+use worth_id::{CommitSeq, Stamp};
+use worth_relational::{splice, DbRoot, LogPosition, Staged};
+use worth_store::{AppendFailure, Error as StoreError, Store};
+
+pub(super) enum Failure {
+    Rejected(Error),
+    Uncertain(Error),
+}
+
+struct Step {
+    bytes: Vec<u8>,
+    staged: Arc<Staged>,
+    at: LogPosition,
+    showing: Showing,
+}
+
+/// A device panic leaves the assigned prefix to recovery. Wake readers
+/// and close even if a pending publication will never become visible.
+struct Publishing<'a>(Option<&'a Home>);
+
+impl Drop for Publishing<'_> {
+    fn drop(&mut self) {
+        if let Some(home) = self.0 {
+            home.poisoned_by(Error::Poisoned);
+        }
+    }
+}
+
+pub(super) struct Batch {
+    pub(super) root: Arc<DbRoot>,
+    pub(super) start: u64,
+    pub(super) last: u64,
+    bytes: usize,
+    steps: Vec<Step>,
+    charges: Option<Vec<worth_store::BlobCharges>>,
+    pub(super) maintenance: bool,
+    pub(super) reply: super::provider::ReplyExpiry,
+}
+
+impl Batch {
+    pub(super) fn new(home: &Home, root: &Arc<DbRoot>, maintenance: bool) -> Self {
+        let start = home.last_lsn().get();
+        Self {
+            root: root.clone(),
+            start,
+            last: start,
+            bytes: 0,
+            steps: Vec::new(),
+            // Enrollment starts under the writer. A provisional hold can
+            // disappear, but a cut must charge every record or none.
+            charges: home.store().archive_holding().then(Vec::new),
+            maintenance,
+            reply: Default::default(),
+        }
+    }
+
+    pub(super) fn full(&self, bytes: usize, changes: usize) -> bool {
+        !self.steps.is_empty()
+            && (self.bytes + bytes > Store::MAX_BATCH_BYTES || changes > Store::MAX_BATCH_RECORDS)
+    }
+
+    pub(super) fn add(
+        &mut self,
+        home: &Home,
+        mut prepared: Prepared,
+        action: Option<&Submission>,
+    ) -> Result<Option<Change>, Error> {
+        // This is the last size refusal with proof of no effect. The same
+        // error from media during append or receipt publication is ambiguous.
+        Store::validate_record(prepared.log.bytes())?;
+        let lsn = self.last.checked_add(1).ok_or(StoreError::Exhausted)?;
+        let at = LogPosition {
+            lsn,
+            stamp: Stamp::new(home.store().epoch(), CommitSeq::new(lsn)),
+        };
+        let mut next = (*self.root).clone();
+        let mut effects = splice(&mut next, &mut prepared.staged, at)?;
+        // The decision point. Release all revision locks before any I/O.
+        let clock = home.check_publication_time(
+            action,
+            &self.root,
+            &prepared.validity,
+            self.maintenance,
+            prepared.staged.touches_home(),
+        )?;
+        // Neither the private splice nor the provider outcome has escaped.
+        // Select the expiry disposition under the same writer and finish
+        // only that record with the exact sample that decided the lease.
+        if self.reply.expired(clock) {
+            let Some(retirement) = self.reply.retirement()? else {
+                return Ok(None);
+            };
+            prepared = home.prepare_delta(
+                &self.root,
+                &crate::lanes::LaneSet::none(),
+                (retirement, None),
+                Default::default(),
+            )?;
+            Store::validate_record(prepared.log.bytes())?;
+            next = (*self.root).clone();
+            effects = splice(&mut next, &mut prepared.staged, at)?;
+        }
+        let bytes = prepared.log.finish(clock)?;
+        if let Some(charges) = &mut self.charges {
+            let logged = Reachability::logged(&bytes)?;
+            charges.push(Reachability::suffix(&next, &logged.delta)?);
+        }
+        let staged = Arc::new(prepared.staged);
+        let showing = Showing {
+            reconcile: staged.moves_reconciliation(&self.root),
+            posture: home.posture_change(lsn, &staged, (&self.root, &next)),
+            need: if prepared.sync {
+                Need::Covered
+            } else {
+                Need::Assigned
+            },
+            ordered: staged.touches_home() || staged.moves_branch_set(),
+        };
+        let change = Change {
+            commit: staged.commit,
+            branch: staged.branch,
+            at,
+            effects,
+            need: showing.need,
+        };
+        self.last = lsn;
+        self.root = Arc::new(next);
+        self.bytes += bytes.len();
+        self.steps.push(Step {
+            bytes,
+            staged,
+            at,
+            showing,
+        });
+        Ok(Some(change))
+    }
+
+    pub(super) fn flush(
+        self,
+        home: &Home,
+        writer: WriterGuard<'_>,
+        wakes: &mut Vec<worth_signal::Wakes>,
+    ) -> Result<(), Failure> {
+        if self.steps.is_empty() {
+            return Ok(());
+        }
+        // A gesture can be cancelled during an unrelated unwind. Disarm
+        // on every ordinary return, including a handled storage error.
+        let mut publishing = Publishing(Some(home));
+        let result = self.flush_inner(home, writer, wakes);
+        publishing.0 = None;
+        result
+    }
+
+    // Own the writer here so it unlocks before the guard reacquires it.
+    fn flush_inner(
+        self,
+        home: &Home,
+        mut writer: WriterGuard<'_>,
+        wakes: &mut Vec<worth_signal::Wakes>,
+    ) -> Result<(), Failure> {
+        let store = home.store();
+        let records: Vec<_> = self.steps.iter().map(|s| s.bytes.as_slice()).collect();
+        let appended = match store.assign_with_blobs(
+            &records,
+            self.charges.as_deref().unwrap_or_default(),
+            self.maintenance,
+        ) {
+            Err(AppendFailure::Rejected(error)) => {
+                // This batch owns no LSN. A previous device failure can
+                // nevertheless have permanently disabled this Store.
+                if matches!(error, StoreError::Crashed | StoreError::Poisoned) {
+                    home.poison_writer(&mut writer);
+                } else if self.charges.is_some() {
+                    // A refused reservation can leave a full hold with no room
+                    // for a future strict write. Promote the prior shown tail.
+                    drop(writer);
+                    home.cover_held_tail().map_err(Failure::Rejected)?;
+                }
+                return Err(Failure::Rejected(error.into()));
+            }
+            Err(AppendFailure::Uncertain(error)) => {
+                home.poison_writer(&mut writer);
+                return Err(Failure::Uncertain(error.into()));
+            }
+            Ok(pending)
+                if pending.stamp() == Stamp::new(home.epoch(), CommitSeq::new(self.last)) =>
+            {
+                pending
+            }
+            Ok(_) => {
+                home.poison_writer(&mut writer);
+                return Err(Failure::Uncertain(Error::Corrupt(
+                    "unexpected WAL position",
+                )));
+            }
+        };
+        let sync = self
+            .steps
+            .iter()
+            .any(|step| step.showing.need == Need::Covered);
+        for step in &self.steps {
+            if step.showing.ordered {
+                writer.home_version += 1;
+            }
+            if let Some(log) = writer.since_checkpoint.as_mut() {
+                log.push((step.staged.clone(), step.at));
+            }
+        }
+        writer.root = self.root;
+        let shown = home.show(&mut writer, wakes, |shown, roots| {
+            let mut publication = None;
+            for step in self.steps {
+                publication = shown.admit(roots, step.staged, step.at, step.showing)?;
+            }
+            Ok(publication)
+        });
+        shown
+            .inspect_err(|_| home.poison_writer(&mut writer))
+            .map_err(Failure::Uncertain)?;
+        drop(writer);
+        if sync {
+            let proof = store
+                .make_durable(appended)
+                .map_err(|e| Failure::Uncertain(home.poisoned_by(e.into())))?;
+            home.synced_through(&proof, wakes)
+                .map_err(Failure::Uncertain)?;
+        }
+        home.await_shown(|shown| shown.shows(self.last))
+            .map_err(Failure::Uncertain)?;
+        Ok(())
+    }
+}

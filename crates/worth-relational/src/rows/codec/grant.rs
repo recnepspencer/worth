@@ -10,13 +10,14 @@ use crate::Error;
 /// expiry, custom rights mask, start, parent grant, delegability, purpose,
 /// ceiling and the branch it elevates on when it is an emergency elevation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct GrantRow {
+// v2-guard: plain-data
+pub struct GrantRow {
     pub(crate) id: EntityId,
     pub(crate) subject: EntityId,
-    pub(crate) builtin: u64,
+    pub builtin: u64,
     pub(crate) allow: bool,
     pub(crate) expires_at: Option<Timestamp>,
-    pub(crate) custom: u64,
+    pub custom: u64,
     pub(crate) valid_from: Option<Timestamp>,
     pub(crate) parent: Option<EntityId>,
     pub(crate) delegable: bool,
@@ -95,7 +96,7 @@ impl GrantRow {
         ])
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         let [Value::Entity(id), Value::Entity(subject), Value::UInt(builtin), Value::Bool(allow), expiry, Value::UInt(custom), start, parent, Value::Bool(delegable), purpose, ceiling, emergency] =
             fields
         else {

@@ -2,7 +2,7 @@
 //! content-addressed commit graph, and the structural three-way merge.
 
 mod branch_ref;
-pub(crate) use branch_ref::Execution;
+pub use branch_ref::Execution;
 mod commit_meta;
 mod commit_page;
 mod conflict;
@@ -20,13 +20,15 @@ mod transition;
 pub use branch_ref::{BranchRef, DurabilityPolicy, ExpectedHeadToken, Sharing};
 pub(crate) use commit_meta::Attribution;
 pub use commit_meta::{CommitMeta, MAX_COMMIT_SUMMARY};
-pub(crate) use counter::{SharedCounters, Transfer};
+pub use counter::SharedCounters;
+pub(crate) use counter::Transfer;
 pub use decision::MergeDecision;
 pub use history::CommitKind;
-pub(crate) use history::{commit_id, kind_of, kind_tag, CommitGraph, CommitNode, Snapshot};
-pub(crate) use holders::{reconcile_holders, settle_dead_name};
+pub use history::{commit_id, CommitGraph, CommitNode, Snapshot};
+pub(crate) use history::{kind_of, kind_tag};
+pub use holders::{reconcile_holders, settle_dead_name};
 pub(crate) use manual::ManualMerge;
-pub(crate) use merge::{merge_rows, MergeOutcome, MergeSides};
+pub use merge::{merge_rows, MergeOutcome, MergeSides};
 pub use merge::{ConflictKind, MergeConflict, Resolutions, Side};
-pub(crate) use placement::only_holder_scopes;
+pub use placement::only_holder_scopes;
 pub use transition::{transition, Movement};

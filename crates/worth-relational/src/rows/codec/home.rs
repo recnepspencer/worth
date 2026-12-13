@@ -10,19 +10,20 @@ use crate::Error;
 
 /// The commit a tag names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct TagRow {
-    pub(crate) commit: CommitId,
+// v2-guard: plain-data
+pub struct TagRow {
+    pub commit: CommitId,
 }
 
 impl TagRow {
-    pub(crate) fn cell(self) -> Cell {
+    pub fn cell(self) -> Cell {
         let Self { commit } = self;
         cell(vec![Value::Bytes(InlineBytes::from_array(
             &commit.to_bytes(),
         ))])
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         let [Value::Bytes(bytes)] = fields else {
             return Err(Error::Corrupt("tag row"));
         };
@@ -38,7 +39,7 @@ impl TagRow {
 
 /// How many references one branch has taken to a global record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ReferenceMarkerRow {
+pub struct ReferenceMarkerRow {
     pub(crate) taken: u64,
 }
 
@@ -48,7 +49,7 @@ impl ReferenceMarkerRow {
         cell(vec![Value::UInt(taken)])
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         match *fields {
             [Value::UInt(taken)] => Ok(Self { taken }),
             _ => Err(Error::Corrupt("reference marker row")),
@@ -58,7 +59,7 @@ impl ReferenceMarkerRow {
 
 /// An attached ticket keeps its owner until expiry, without retaining
 /// the file or authorizing another attachment.
-pub(crate) enum CustodyRow {
+pub enum CustodyRow {
     Uploading(EntityId),
     Finished(EntityId, BlobRef),
     Attached(EntityId),
@@ -71,7 +72,7 @@ impl CustodyRow {
         }
     }
 
-    pub(crate) fn cell(self) -> Cell {
+    pub fn cell(self) -> Cell {
         let mut fields = vec![Value::Entity(self.owner())];
         match self {
             Self::Uploading(_) => {}
@@ -81,7 +82,7 @@ impl CustodyRow {
         cell(fields)
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         match fields {
             [Value::Entity(owner)] => Ok(Self::Uploading(*owner)),
             [Value::Entity(owner), Value::Blob(blob)] => Ok(Self::Finished(*owner, **blob)),
@@ -93,15 +94,16 @@ impl CustodyRow {
 
 /// A private merge review. Each choice names a conflict key and whether
 /// it takes the source. No fields, blobs or references to retained history.
-pub(crate) struct MergeReviewRow {
-    pub(crate) heads: [CommitId; 2],
-    pub(crate) choices: Vec<(RowKey, bool)>,
+// v2-guard: plain-data
+pub struct MergeReviewRow {
+    pub heads: [CommitId; 2],
+    pub choices: Vec<(RowKey, bool)>,
 }
 
 impl MergeReviewRow {
     // Records aspects 0 and 1 hold ordinary records and reference markers.
     // Both full-width branch ids fit in one EntityId, without hashing.
-    pub(crate) fn base((target, source): (BranchId, BranchId)) -> RowKey {
+    pub fn base((target, source): (BranchId, BranchId)) -> RowKey {
         let bytes = (u128::from(source.get()) << 64) | u128::from(target.get());
         RowKey::system(
             SystemCluster::Records,
@@ -110,7 +112,7 @@ impl MergeReviewRow {
         )
     }
 
-    pub(crate) fn cell(&self) -> Result<Cell, Error> {
+    pub fn cell(&self) -> Result<Cell, Error> {
         let [target, source] = self
             .heads
             .map(|id| Value::Bytes(InlineBytes::from_array(&id.to_bytes())));
@@ -122,7 +124,7 @@ impl MergeReviewRow {
         ]))
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         let [Value::Bytes(target), Value::Bytes(source), Value::Bytes(bytes)] = fields else {
             return Err(Error::Corrupt("merge review record"));
         };

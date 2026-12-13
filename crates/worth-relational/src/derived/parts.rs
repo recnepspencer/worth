@@ -26,7 +26,7 @@ pub(crate) type PartsTree =
 /// A head's persisted parts: the graph revision they were settled at and
 /// the tree of every target.
 #[derive(Clone)]
-pub(crate) struct ColdParts {
+pub struct ColdParts {
     pub(crate) revision: Stamp,
     pub(crate) deferred: bool,
     pub(crate) tree: PartsTree,

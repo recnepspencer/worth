@@ -4,7 +4,8 @@ use super::{Error, Home, HomeWork, ScheduleRegistry};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use worth_exec::BackgroundWorker;
-use worth_relational::{tick_of, EffectDriver};
+use worth_home::EffectDriver;
+use worth_relational::tick_of;
 use worth_signal::Tick;
 
 #[derive(Default)]

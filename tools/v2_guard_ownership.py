@@ -52,13 +52,13 @@ LOCAL = {
     "worth-query-host/src/home/observed.rs": {"Slot", "Entry", "BranchSlots", "Channel", "Channels"},
     "worth-query-host/src/write/outcome.rs": {"Run", "Committed"},
     "worth-query-host/src/write/act.rs": {"landed"},
-    "worth-relational/src/home/schedules.rs": {"next_wake", "frontier"},
-    "worth-relational/src/home/reconcile.rs": {"Watchers"},
-    "worth-relational/src/home/posture.rs": {"Watchers"},
+    "worth-home/src/schedules.rs": {"next_wake", "frontier"},
+    "worth-home/src/reconcile.rs": {"Watchers"},
+    "worth-home/src/posture.rs": {"Watchers"},
     "worth-query-host/src/live/pacer.rs": {"Schedule"},
     "worth-query-host/src/memo/store.rs": {"Flight", "Leader"},
-    "worth-relational/src/home/keyed.rs": {"Claim"},
-    "worth-relational/src/home/live.rs": {"Listener", "Watch"},
+    "worth-home/src/keyed.rs": {"Claim"},
+    "worth-home/src/live.rs": {"Listener", "Watch"},
 }
 
 
@@ -87,7 +87,7 @@ def entries(ws):
         watched = FROZEN | LOCAL.get(u.rel.removeprefix("crates/"), set())
         if u.crate in {"worth-query-host", "worth-net"}:
             watched |= {"take_request"}
-        if u.crate == "worth-relational":
+        if u.crate in {"worth-relational", "worth-home"}:
             watched |= {"InFlight", "Interest", "WatchState"}
         items = {}
         for item in [*u.src.types, *u.src.fns]:
@@ -133,15 +133,69 @@ def git(root, *args):
     return subprocess.check_output(["git", *args], cwd=root)
 
 
+def home_location(path, item, name, occurrence):
+    """Move one pre-split allowance to exactly one owner, never copy it."""
+    engine = "crates/worth-relational/src/"
+    home = "crates/worth-home/src/"
+    if path == engine + "effects/inbound.rs" and item in {
+        "effects::inbound::EffectPin::new", "effects::inbound::check_pin"
+    }:
+        return home + "ledger.rs", item.replace("effects::inbound::", "ledger::")
+    if not path.startswith(engine + "home/"):
+        return path, item
+
+    file = path.removeprefix(engine + "home/")
+    item = item.removeprefix("home::")
+    if file == "mod.rs":
+        return home + "lib.rs", item
+    if file in {"driving.rs", "group.rs", "receipt.rs"}:
+        return home + "publish/" + file, "publish::" + item if item != "reference" else item
+    if file == "leases/transition.rs" or (file == "leases.rs" and (
+            item == "reference" or item.startswith(("leases::Tx::", "leases::ReadView::")))):
+        return engine + file, item
+    if (item, name) == ("leases::Home::renew_lease", "LeaseState"):
+        return engine + file, "leases::Tx::renew_for"
+    if item in {"effects::record", "effects::rewrite", "effects::rewrite_with"}:
+        return home + "ledger.rs", item.replace("effects::", "ledger::")
+    if item == "live::footprint::WatchFootprint::predicate":
+        return home + file, "live::footprint::predicate"
+    if item == "reference" and (file, name) in {
+        ("due.rs", "dead_key"), ("due.rs", "due_key"), ("due.rs", "flight_key"),
+        ("operation.rs", "wait_key"),
+    }:
+        return engine + "lib.rs", item
+    if (item, name) == ("backup::rows::system_cell", "KeyedReceiptRow"):
+        return engine + "keyed.rs", "keyed::validate_keyed_row"
+    if file == "keyed.rs" and item != "keyed::run_key" and name in {
+        "KeyedReceiptRow", "RetentionRow", "KeyedRuns"
+    }:
+        return engine + file, {
+            "keyed::Home::run_keyed": ("keyed::Tx::decide_key" if occurrence < 2
+                                       else "keyed::Tx::record_keyed_receipt"),
+            "keyed::Home::retire_keyed_runs": "keyed::DbRoot::retire_receipts",
+            "keyed::watermark_of": "keyed::retention_watermark",
+        }.get(item, item)
+    return home + file, item
+
+
+def relocate_home(counts):
+    if any(path.startswith("crates/worth-home/src/") for path, _, _ in counts):
+        return counts
+    if not any(path.startswith("crates/worth-relational/src/home/") for path, _, _ in counts):
+        return counts
+    return Counter((*home_location(*key, i), key[2])
+                   for key, count in counts.items() for i in range(count))
+
+
 def previous_counts(root, rev):
     if git(root, "ls-tree", rev, "--", BASE):
-        return inventory(git(root, "show", f"{rev}:{BASE}").decode())
+        return relocate_home(inventory(git(root, "show", f"{rev}:{BASE}").decode()))
     # First landing: count only what was already in the target branch.
     archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
         ws = load(root, {m.name: tree.extractfile(m).read().decode("utf-8")
                          for m in tree if m.isfile()})
-    return Counter(key for key, _ in entries(ws))
+    return relocate_home(Counter(key for key, _ in entries(ws)))
 
 
 def check(guard, root, rev=None):

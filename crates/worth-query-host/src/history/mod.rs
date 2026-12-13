@@ -15,15 +15,16 @@
 
 mod lines;
 
+use worth_home::{ForkPlan, ForkProtection, Receipt};
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Receipt};
+use worth_relational::{DurabilityPolicy, ForkGrantCeiling};
 
 pub(crate) use lines::{bookmark, bookmarks, lines, remove_bookmark, truncated};
 pub use lines::{Bookmark, HistoryLine};
 
 use crate::home::Core;
 use crate::{Error, Unknown};
-use worth_relational::{DeleteNote, ForkNote, RecordChange};
+use worth_home::{DeleteNote, ForkNote, RecordChange};
 
 /// Where one history move left the session.
 #[derive(Clone, Debug, Eq, PartialEq)]

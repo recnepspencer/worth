@@ -2,9 +2,10 @@
 //! that stage does: writes, and the conflict a concurrent edit on another
 //! branch meets when the two merge.
 
+use worth_home::ForkNote;
 use worth_id::EntityId;
 use worth_relational::{
-    ConflictKind, DurabilityPolicy, EditConflict, EntityLifecycle, Error, ForkNote, HomeLifecycle,
+    ConflictKind, DurabilityPolicy, EditConflict, EntityLifecycle, Error, HomeLifecycle,
     Resolutions, Tx, Writability, MAIN,
 };
 use worth_value::Value;
