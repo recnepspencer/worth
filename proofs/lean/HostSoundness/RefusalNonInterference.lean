@@ -56,7 +56,8 @@ Declassified on purpose, so outside the guarantee:
   D2 A gate's published tag, and that the gate refused under it.
   D3 To a holder of Enter on a branch: that its head moved, that a gesture is
      open, and which commits exist. Commits are named by digest.
-  D4 To a reader of every row a commit wrote: whether its effect was sent.
+  D4 To a reader of every row a commit wrote, and to a writer of every row an
+     undo passes: whether its effect was sent.
   D5 Time taken, a write that lost its race too often (`HOST_CONTENDED`), and
      how full the home's storage and caches are.
 

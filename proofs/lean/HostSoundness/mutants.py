@@ -31,6 +31,7 @@ G = "GestureAndWorkIsolation.lean"
 R = "RefusalNonInterference.lean"
 V = "Governance.lean"
 A = "AuditProjection.lean"
+Y = "ReplayAuthority.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
     ("posture: the reach walks memberships from group to member", P,
      "  | group {m g : Nat} : Reach A P m → A.groups m g = true → Reach A P g",
@@ -303,6 +304,37 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("audit: a replayed commit's source passes for a merged branch", A,
      "      source := if advance = .merge then source else none,\n", "      source := source,\n"),
     ("audit: a redo is told as an undo", A, "        | .redo => .redo,\n", "        | .redo => .undo,\n"),
+    ("replay: the commit is looked up before entry is asked", Y,
+     "  if a.enters = false then .error .mayNotEnter\n  else if id ∉ s.history then .error .unknownCommit\n",
+     "  if id ∉ s.history then .error .unknownCommit\n  else if a.enters = false then .error .mayNotEnter\n"),
+    ("replay: a commit is taken from any branch", Y,
+     "  else if id ∉ s.history then .error .unknownCommit\n", ""),
+    ("replay: rows are read as the commit opened them", Y,
+     "      else if k.judged.all (readsChange a s.opens) = false then .error .mayNotRead\n",
+     "      else if k.judged.all (readsChange a k.opened) = false then .error .mayNotRead\n"),
+    ("replay: a change is placed only where it lands", Y,
+     "c.before.toList ++ c.after.toList", "c.after.toList"),
+    ("replay: a sent effect answers before the read", Y,
+     "      else if k.judged.all (readsChange a s.opens) = false then .error .mayNotRead\n",
+     "      else if kind = .revert ∧ k.sent = true then .error .effectSent\n"
+     "      else if k.judged.all (readsChange a s.opens) = false then .error .mayNotRead\n"),
+    ("replay: rows nobody judged are carried", Y, "⟨k.judged, k.sent⟩", "⟨k.changes, k.sent⟩"),
+    ("replay: a revert takes back a sent effect", Y,
+     "  if kind = .revert ∧ k.sent = true then .error .effectSent\n  else if k.changes",
+     "  if k.changes"),
+    ("replay: a conflict is passed over", Y,
+     "  else if k.changes.any (fun c => (settled kind t c).isNone) = true then .error .conflict\n", ""),
+    ("replay: a write is admitted only where the row stood", Y,
+     "((t c.row).toList ++ (landed kind k t c.row).toList)", "(t c.row).toList"),
+    ("replay: a landing asks for no write", Y,
+     "          decide (landed kind k t c.row = t c.row) ||\n", "          true ||\n"),
+    ("replay: a rewind is judged where each row goes", Y,
+     "k.judged.all fun c => writesAll a c.places", "k.judged.all fun c => writesAll a c.before.toList"),
+    ("replay: a rewind is judged by its first commit", Y,
+     "  | some a, passed => passed.all", "  | some a, passed => (passed.take 1).all"),
+    ("replay: an undo takes back a sent effect", Y,
+     "  else if d = .undo ∧ passed.any Commit.sent = true then .error .effectSent\n", ""),
+    ("replay: the home itself is refused", Y, "  | none, _ => true\n", "  | none, passed => passed.isEmpty\n"),
 ]
 
 
