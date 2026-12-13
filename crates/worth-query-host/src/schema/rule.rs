@@ -202,34 +202,37 @@ fn lower_changes(
     let mut inputs = ChangeInputs::default();
     let mut selected = BTreeMap::new();
     let layout = |entity: &EntityDecl| {
+        let declared = program.entity(entity.name()).ok_or(Error::Undeclared {
+            name: entity.name(),
+        })?;
         layouts
             .get(&entity.table())
-            .filter(|_| program.entity(entity.name()) == Some(entity))
-            .ok_or(Error::Undeclared {
-                name: entity.name(),
+            .filter(|_| {
+                declared == entity && declared.scope() == worth_query_decl::RowScope::Branch
             })
+            .ok_or(Error::unsupported(
+                rule.name(),
+                "expected the declared branch entity",
+            ))
     };
-    for &source in watch {
-        match source {
-            Watch::Rows(entity) => {
-                let row = layout(entity)?;
-                inputs.watched.insert(row.table, row.field_aspects());
-                selected.insert(row.table, row.clone());
+    for source in watch {
+        let row = layout(source.entity())?;
+        if let Some((relation, to)) = source.link() {
+            if !program.parts().relations.contains(relation)
+                || relation.from() != row.name
+                || relation.to() != to.name()
+            {
+                return Err(Error::unsupported(
+                    rule.name(),
+                    "expected the declared relation and endpoints",
+                ));
             }
-            Watch::Links(relation, from, to) => {
-                if !program.parts().relations.contains(relation)
-                    || relation.from() != from.name()
-                    || relation.to() != to.name()
-                {
-                    return Err(Error::Undeclared {
-                        name: relation.name(),
-                    });
-                }
-                inputs.links.insert(
-                    relation.kind().get(),
-                    (layout(from)?.table, layout(to)?.table),
-                );
-            }
+            inputs
+                .links
+                .insert(relation.kind().get(), (row.table, layout(to)?.table));
+        } else {
+            inputs.watched.insert(row.table, row.field_aspects());
+            selected.insert(row.table, row.clone());
         }
     }
     for entity in reads {

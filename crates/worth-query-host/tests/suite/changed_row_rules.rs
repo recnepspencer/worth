@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, LinkChange, RebacPolicy, RuleChanges, RuleDecl,
-    ScopeKey, Violation, Watch, WorthAction, WorthEntity, WorthRule, WorthSchema,
+    ScopeKey, Violation, Watch, WorthAction, WorthEntity, WorthProgram, WorthRule, WorthSchema,
 };
 use worth_query_host::{
     Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Resolutions, Run, Session, MAIN,
@@ -346,15 +346,24 @@ fn opening_refuses_an_unregistered_watch_or_candidate_table() {
         name: "board.no_pins", entities: [Board], rules: [ReadMissing],
         authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
-    let media = || RamMedia::new(&RamDisk::new());
-    assert!(matches!(
-        Home::<MissingLink>::open(media(), config()),
-        Err(Error::Undeclared {
-            name: "board.posted"
-        })
-    ));
-    assert!(matches!(
-        Home::<MissingRow>::open(media(), config()),
-        Err(Error::Undeclared { name: "board.pin" })
-    ));
+    for (declaration, opened, missing, list) in [
+        (
+            MissingLink::declaration(),
+            Home::<MissingLink>::open(RamMedia::new(&RamDisk::new()), config()).map(drop),
+            "board.posted",
+            "relations",
+        ),
+        (
+            MissingRow::declaration(),
+            Home::<MissingRow>::open(RamMedia::new(&RamDisk::new()), config()).map(drop),
+            "board.pin",
+            "entities",
+        ),
+    ] {
+        let expected = declaration.unwrap_err();
+        assert!(
+            matches!(&expected, worth_query_decl::Error::Undeclared { missing: name, list: found, .. } if name == missing && *found == list)
+        );
+        assert!(matches!(opened, Err(Error::Declaration(error)) if *error == expected));
+    }
 }

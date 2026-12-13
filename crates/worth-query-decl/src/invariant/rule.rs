@@ -174,7 +174,7 @@ impl RuleDecl {
         check: fn(&RuleChanges<'_>) -> Result<(), Violation>,
     ) -> Self {
         const { assert!(N > 0, "a changed-row rule needs at least one watch") }
-        let (Watch::Rows(first) | Watch::Links(_, first, _)) = watch[0];
+        let first = watch[0].entity();
         Self {
             name,
             entity: first.name(),

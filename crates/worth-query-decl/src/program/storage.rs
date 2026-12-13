@@ -14,7 +14,7 @@ use super::assemble::Catalog;
 use crate::{
     EntityDecl, Error, Evaluation, FieldDecl, FollowDirection, FollowHop, IndexDecl, IndexKind,
     LineagePosture, NamedKind, NamingSchemeDecl, ProducerDecl, QueryDecl, RecordPlacement,
-    RowScope, RuleDecl, MAX_FOLLOW_HOPS,
+    RowScope, RuleDecl, RuleInput, MAX_FOLLOW_HOPS,
 };
 
 /// Checks the storage laws and returns the disclosure policy of each
@@ -63,6 +63,7 @@ pub(super) fn check_storage(
                 "an invariant is declared over a branch entity's rows",
             ));
         }
+        check_changes(catalog, rule)?;
         check_follows(catalog, rule)?;
     }
     for index in parts.indexes.iter().chain(parts.declared_indexes()) {
@@ -79,6 +80,36 @@ pub(super) fn check_storage(
         produced.insert(producer.name(), fed(catalog, producer)?);
     }
     Ok(produced)
+}
+
+/// Every watch and keyed read must resolve to the exact branch declaration.
+fn check_changes(catalog: &Catalog<'_>, rule: &RuleDecl) -> Result<(), Error> {
+    let RuleInput::Changes { watch, reads, .. } = rule.input() else {
+        return Ok(());
+    };
+    if watch.is_empty() {
+        return Err(Error::invalid(
+            rule.name(),
+            "a changed-row rule needs a watch",
+        ));
+    }
+    let check = |entity: &EntityDecl| {
+        let declared = catalog.entity(rule.name(), entity.name())?;
+        if declared != entity || declared.scope() != RowScope::Branch {
+            return Err(Error::invalid(
+                rule.name(),
+                format!(
+                    "changed-row rules require the declared branch entity `{}`",
+                    entity.name()
+                ),
+            ));
+        }
+        Ok(())
+    };
+    for source in watch {
+        source.check(rule.name(), catalog.parts.relations, &check)?;
+    }
+    reads.iter().try_for_each(check)
 }
 
 /// Each path a rule follows takes 1 to [`MAX_FOLLOW_HOPS`] hops, each

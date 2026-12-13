@@ -19,7 +19,10 @@ pub trait WorthRule {
 
 /// A source of changes that triggers one decision per candidate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Watch {
+pub struct Watch(Source);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Source {
     Rows(&'static EntityDecl),
     Links(
         &'static RelationDecl,
@@ -30,11 +33,65 @@ pub enum Watch {
 
 impl Watch {
     pub const fn rows<E: WorthEntity>() -> Self {
-        Self::Rows(&E::ENTITY)
+        Self(Source::Rows(&E::ENTITY))
     }
 
     pub const fn links<R: WorthRelation>() -> Self {
-        Self::Links(&R::RELATION, &R::From::ENTITY, &R::To::ENTITY)
+        Self(Source::Links(
+            &R::RELATION,
+            &R::From::ENTITY,
+            &R::To::ENTITY,
+        ))
+    }
+
+    /// The watched row type, or the source of a watched relation.
+    pub const fn entity(&self) -> &'static EntityDecl {
+        match self.0 {
+            Source::Rows(entity) | Source::Links(_, entity, _) => entity,
+        }
+    }
+
+    /// A link watch's relation and target. Its source is [`Self::entity`].
+    pub const fn link(&self) -> Option<(&'static RelationDecl, &'static EntityDecl)> {
+        match self.0 {
+            Source::Rows(_) => None,
+            Source::Links(relation, _, to) => Some((relation, to)),
+        }
+    }
+
+    /// User-written relation implementations may disagree with the
+    /// program's declaration or name endpoints other than their types.
+    pub(crate) fn check(
+        &self,
+        rule: &str,
+        relations: &[RelationDecl],
+        check_entity: &impl Fn(&EntityDecl) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        check_entity(self.entity())?;
+        if let Some((relation, to)) = self.link() {
+            let declared = relations
+                .iter()
+                .find(|r| r.name() == relation.name())
+                .ok_or_else(|| Error::Undeclared {
+                    by: rule.to_owned(),
+                    missing: relation.name().to_owned(),
+                    list: "relations",
+                })?;
+            if declared != relation
+                || relation.from() != self.entity().name()
+                || relation.to() != to.name()
+            {
+                return Err(Error::invalid(
+                    rule,
+                    format!(
+                        "watch must match relation `{}` and both endpoints",
+                        relation.name()
+                    ),
+                ));
+            }
+            check_entity(to)?;
+        }
+        Ok(())
     }
 }
 
@@ -179,9 +236,8 @@ impl RuleChanges<'_> {
     /// Includes deleted ids. An unchanged endpoint is a seed, never a row edit.
     pub fn seeds<E: WorthEntity>(&self) -> Result<BTreeSet<EntityRef<E>>, Error> {
         self.require(
-            self.watch.iter().any(|watch| match watch {
-                Watch::Rows(row) => **row == E::ENTITY,
-                Watch::Links(_, from, to) => **from == E::ENTITY || **to == E::ENTITY,
+            self.watch.iter().any(|watch| {
+                *watch.entity() == E::ENTITY || watch.link().is_some_and(|(_, to)| *to == E::ENTITY)
             }),
             E::ROW_NAME,
         )?;

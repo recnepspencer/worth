@@ -1,14 +1,14 @@
 //! Net row and relation edits, tracked candidate reads and rule rollout.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
+mod neighborhood;
+
+use std::collections::BTreeMap;
 
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
     AspectDecl, ChangeInputs, CommitOutcome, ConflictReason, Error, Home, InvariantChanges,
     InvariantDecl, InvariantRefusal, RelationDecl, Schema, SchemaBuilder, WalkDirection, MAIN,
-    MAX_FOLLOW_NODES,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{GraphLaw, Value};
@@ -48,84 +48,6 @@ fn checked(
     Home::open(RamMedia::new(&RamDisk::new()), schema, config(&clock()))
         .unwrap()
         .0
-}
-
-#[derive(Debug, Eq, PartialEq)]
-struct Visit {
-    rows: usize,
-    links: usize,
-    reads: Vec<(EntityId, bool)>,
-}
-
-fn delete_one(count: u64) -> Visit {
-    let log = Arc::new(Mutex::new(Vec::new()));
-    let seen = log.clone();
-    let home = checked(move |changes| {
-        let mut ids = BTreeSet::new();
-        for (before, after) in changes.rows() {
-            ids.insert(after.as_ref().or(before.as_ref()).unwrap().entity);
-        }
-        for &(kind, from, to, added) in changes.links() {
-            assert_eq!((kind, from), (CONTAINS, ROOT));
-            assert_eq!(added, changes.rows().len() > 1);
-            ids.extend([from, to]);
-        }
-        let reads = ids
-            .into_iter()
-            .map(|id| {
-                let row = changes.candidate(id).unwrap();
-                (id, row.is_some())
-            })
-            .collect();
-        seen.lock().unwrap().push(Visit {
-            rows: changes.rows().len(),
-            links: changes.links().len(),
-            reads,
-        });
-        Ok(())
-    });
-    home.act(MAIN, |tx| {
-        tx.insert(ROOT, 0, SCOPE)?;
-        tx.put(ROOT, LIMIT, vec![Value::Int(10)])?;
-        for slot in 1..=count {
-            let item = EntityId::new(ITEM, slot, 0);
-            tx.insert(item, 0, SCOPE)?;
-            tx.put(item, SIZE, vec![Value::Int(1)])?;
-            tx.relate(CONTAINS, ROOT, item)?;
-        }
-        Ok(())
-    })
-    .unwrap();
-    let initial = log.lock().unwrap().pop().unwrap();
-    assert_eq!(
-        (initial.rows, initial.links, initial.reads.len()),
-        (count as usize, count as usize, count as usize + 1)
-    );
-    home.act(MAIN, |tx| tx.put(ROOT, LIMIT, vec![Value::Int(20)]))
-        .unwrap();
-    assert!(
-        log.lock().unwrap().is_empty(),
-        "a permitted read is not a watch"
-    );
-    home.act(MAIN, |tx| tx.delete(FIRST)).unwrap();
-    let mut calls = log.lock().unwrap();
-    assert_eq!(calls.len(), 1);
-    calls.pop().unwrap()
-}
-
-#[test]
-fn deleting_one_owned_item_visits_the_same_two_keys_at_both_sizes() {
-    assert_eq!(MAX_FOLLOW_NODES, 256);
-    let small = delete_one(500);
-    assert_eq!(
-        small,
-        Visit {
-            rows: 1,
-            links: 1,
-            reads: vec![(ROOT, true), (FIRST, false)],
-        }
-    );
-    assert_eq!(delete_one(5000), small);
 }
 
 #[test]
