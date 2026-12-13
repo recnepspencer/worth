@@ -1,7 +1,7 @@
 use super::Store;
 use crate::wal::{decode_segment_header, strict_frame};
 use crate::wal::{WalLoan, SEGMENT_HEADER_BYTES};
-use crate::{Error, RecoveredRecord};
+use crate::{Error, RecoveredRecord, RecoveryReader};
 use worth_id::usize_to_u64;
 
 pub struct DurableRange<'a> {
@@ -18,13 +18,37 @@ pub struct CoveredRange<'s> {
 }
 
 impl Store {
+    /// Read a newly seeded checkpoint without releasing the writer lock.
+    pub fn checkpoint_reader(&self) -> Result<RecoveryReader, Error> {
+        Ok(RecoveryReader::new(
+            &*self.manifest.lock()?,
+            &self.pages,
+            &self.blobs,
+        ))
+    }
+
     pub fn covered_range(&self, shown_limit: u64) -> Result<CoveredRange<'_>, Error> {
-        let manifest = self.manifest.try_snapshot()?;
-        Ok(CoveredRange {
+        Ok(self.covered_snapshot(shown_limit, &*self.manifest.lock()?))
+    }
+
+    /// Polling never queues behind a manifest replacement.
+    pub fn try_covered_range(&self, shown_limit: u64) -> Result<Option<CoveredRange<'_>>, Error> {
+        Ok(self
+            .manifest
+            .try_snapshot()?
+            .map(|m| self.covered_snapshot(shown_limit, &m)))
+    }
+
+    fn covered_snapshot(
+        &self,
+        shown_limit: u64,
+        manifest: &crate::manifest::Manifest,
+    ) -> CoveredRange<'_> {
+        CoveredRange {
             store: self,
             through: shown_limit.min(manifest.durable_through),
             archive: manifest.archive,
-        })
+        }
     }
 }
 

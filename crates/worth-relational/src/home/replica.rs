@@ -41,6 +41,9 @@ impl Home {
         if binding.lineage != backup::recovery_lineage(self.store().home(), deployment) {
             return Err(worth_store::Error::ReplicaRole.into());
         }
+        if !self.writer()?.shown.is_empty() {
+            return Err(worth_store::Error::OutsideCoverage.into());
+        }
         let request = BackupRequest {
             deployment,
             attempt: binding.channel,

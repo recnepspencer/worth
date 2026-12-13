@@ -7,6 +7,7 @@ mod format;
 mod lifecycle;
 mod objects;
 mod range;
+mod tail;
 pub use chain::{RecoveryPoint, VerifiedChain};
 pub use lifecycle::ArchivePlan;
 mod verify;

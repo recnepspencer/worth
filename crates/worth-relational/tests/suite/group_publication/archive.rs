@@ -162,26 +162,23 @@ fn neither_device_sync_nor_manifest_replacement_substitutes_for_showing() {
             home.replica_base(binding, request.deployment),
             Err(Error::Store(Storage::OutsideCoverage))
         ));
-        assert!(matches!(
-            home.backup(&mut archive, request, binding.release),
-            Err(Error::Store(Storage::OutsideCoverage))
-        ));
-        assert!(matches!(
-            home.archive_step(&mut archive, 16),
-            Err(Error::Store(Storage::Media {
-                kind: std::io::ErrorKind::WouldBlock,
-                ..
-            }))
-        ));
+        // Explicit drain waits for the manifest. Polls above must complete
+        // while it is parked. A concurrent commit may become shown first.
+        let other = home.clone();
+        let mut drain = spawn(move || {
+            let status = other.archive_step(&mut archive, 16);
+            (archive, status)
+        });
+        assert!(!drain.finished());
         gate.release();
         assert!(worker.finish("publication").is_committed());
-        let waiting = worth_store::Store::archive_status(home.archive_control())
-            .unwrap()
-            .unwrap();
-        assert_eq!(waiting.acknowledged, initial.acknowledged);
+        let (mut archive, status) = drain.finish("archive snapshot");
+        let waiting = status.unwrap();
         assert!(waiting.held_bytes > initial.held_bytes);
         assert_eq!(home.shown_prefix(&prior).unwrap(), None);
         let tip = home.last_lsn().get();
+        assert!([initial.acknowledged.unwrap().through(), tip]
+            .contains(&waiting.acknowledged.unwrap().through()));
         assert_eq!(
             home.replica_extension(&mut cursor)
                 .unwrap()
@@ -204,4 +201,92 @@ fn neither_device_sync_nor_manifest_replacement_substitutes_for_showing() {
         let current = home.view(MAIN, principal(1), None).unwrap();
         assert_eq!(home.shown_prefix(&current).unwrap(), Some(tip + 1));
     }
+}
+
+#[test]
+fn explicit_base_survives_replacement_after_checkpoint_publication() {
+    for enroll in [false, true] {
+        let gate = Arc::new(Gate::default());
+        let media = GatedMedia::new(&RamDisk::new(), Gated::Manifest, &gate);
+        let (home, _) = Home::open_shared(media.clone(), schema(), config(&clock())).unwrap();
+        home.checkpoint().unwrap();
+        let through = home.last_lsn().get();
+        let plan = ArchivePlan {
+            archive_id: [4; 32],
+            request: BackupRequest {
+                attempt: [5; 32],
+                deployment: [2; 32],
+                limits: RecoveryLimits::default(),
+            },
+            hold_bytes_cap: 1 << 20,
+            max_frames_per_range: 16,
+        };
+        let mut dst = BackupArchive::on_media(
+            Arc::new(RamMedia::new(&RamDisk::new())),
+            DirectoryMode::CreateOnly,
+        )
+        .unwrap();
+        // Retiring the previous index happens after the checkpoint manifest
+        // is durable, before the pinned inventory leaves the checkpoint.
+        media.retirement.arm();
+        let other = home.clone();
+        let mut export = spawn(move || {
+            let receipt = if enroll {
+                other.start_archive(&mut dst, plan, [3; 32])
+            } else {
+                other.backup(&mut dst, plan.request, [3; 32])
+            };
+            (receipt, dst)
+        });
+        media.retirement.await_parked();
+        let strict = pause(&home, &gate);
+        media.retirement.release();
+        assert!(!export.finished());
+        gate.release();
+        assert!(strict.finish("concurrent strict commit").is_committed());
+        let (receipt, mut dst) = export.finish("pinned base");
+        let base = receipt.unwrap();
+        assert_eq!(base.cut.through, through);
+        dst.verify(base.id, plan.request.limits).unwrap();
+        if enroll {
+            worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
+            let status = home.archive_step(&mut dst, 1).unwrap();
+            assert_eq!(status.acknowledged.unwrap().through(), through + 1);
+            home.end_archive(plan.archive_id, ArchiveEnd::Drain)
+                .unwrap();
+        }
+    }
+}
+
+#[test]
+fn explicit_backup_waits_for_a_pending_strict_cut() {
+    let gate = Arc::new(Gate::default());
+    let media = GatedMedia::new(&RamDisk::new(), Gated::Manifest, &gate);
+    let (home, _) = Home::open_shared(media, schema(), config(&clock())).unwrap();
+    let leader = pause(&home, &gate);
+    let through = home.last_lsn().get();
+    let (begun, ready) = sync_channel(0);
+    let other = home.clone();
+    let mut backup = spawn(move || {
+        let mut dst = BackupArchive::on_media(
+            Arc::new(RamMedia::new(&RamDisk::new())),
+            DirectoryMode::CreateOnly,
+        )
+        .unwrap();
+        begun.send(()).unwrap();
+        other.backup(
+            &mut dst,
+            BackupRequest {
+                attempt: [7; 32],
+                deployment: [2; 32],
+                limits: RecoveryLimits::default(),
+            },
+            [3; 32],
+        )
+    });
+    ready.recv_timeout(DEADLOCK).unwrap();
+    assert!(!backup.finished());
+    gate.release();
+    assert!(leader.finish("strict publication").is_committed());
+    assert_eq!(backup.finish("backup").unwrap().cut.through, through);
 }

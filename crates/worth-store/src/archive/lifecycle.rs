@@ -38,6 +38,10 @@ impl BackupReceipt {
 }
 
 impl Store {
+    pub fn archive_control(&self) -> ArchiveControl<'_> {
+        ArchiveControl { store: self }
+    }
+
     pub fn prepare_archive(
         &self,
         plan: ArchivePlan,

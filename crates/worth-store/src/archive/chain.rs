@@ -53,27 +53,6 @@ pub struct VerifiedChain {
 }
 
 impl VerifiedChain {
-    /// Check every retained original frame, including its exact framing.
-    /// A checkpoint may already have retired part of the acknowledged prefix.
-    fn check_retained(
-        covered: &crate::CoveredRange<'_>,
-        lsn: u64,
-        bytes: &[u8],
-    ) -> Result<(), Error> {
-        let retained = match covered.read(lsn - 1, lsn) {
-            Err(Error::OutsideCoverage) if lsn <= covered.through() => return Ok(()),
-            result => result?,
-        };
-        let (original, _) = retained
-            .original_frames()?
-            .pop()
-            .ok_or(Error::ArchiveDiverged)?;
-        if original != bytes {
-            return Err(Error::ArchiveDiverged);
-        }
-        Ok(())
-    }
-
     pub fn base(&self) -> &VerifiedCheckpoint {
         &self.base
     }
@@ -112,19 +91,11 @@ impl VerifiedChain {
         check(usize_to_u64(self.records.len()), limits.max_entries)
     }
 
-    /// Recovery materializes the selection. Live verification retains only
-    /// the running prefix, so its budget applies to each interval separately.
     fn interval_limits(
         &mut self,
         interval: &super::range::Interval,
-        live: bool,
     ) -> Result<RecoveryLimits, Error> {
         let limits = self.limits;
-        if live {
-            check(interval.total, limits.max_bytes)?;
-            check(interval.count, limits.max_entries)?;
-            return Ok(limits);
-        }
         check(
             interval.through - self.base.receipt().cut.through,
             limits.max_entries,
@@ -153,7 +124,6 @@ impl VerifiedChain {
         interval: &super::range::Interval,
         frames: &[u8],
         mut point: RecoveryPoint,
-        live: Option<&crate::CoveredRange<'_>>,
     ) -> Result<RecoveryPoint, Error> {
         let base = self.base.receipt();
         if interval.hash(base, prev, frames) != interval.digest {
@@ -175,12 +145,8 @@ impl VerifiedChain {
             point.digest = base
                 .stream()
                 .link(point.digest, record.stamp(), 1, record.payload());
-            if let Some(covered) = live {
-                Self::check_retained(covered, point.inclusive, bytes)?;
-            } else {
-                self.records.push(record);
-                self.points.push(point);
-            }
+            self.records.push(record);
+            self.points.push(point);
         }
         input.end()?;
         if point.digest != interval.prefix || point.inclusive != interval.through {
@@ -245,7 +211,7 @@ impl BackupArchive {
         limits: RecoveryLimits,
     ) -> Result<VerifiedChain, Error> {
         let mut chain = self.start_chain(tip.base, Some(tip.archive), limits)?;
-        self.check_chain(tip, &mut chain, &mut None, None)?;
+        self.check_chain(tip, &mut chain, &mut None)?;
         Ok(chain)
     }
 
@@ -254,7 +220,6 @@ impl BackupArchive {
         tip: RangeReceipt,
         chain: &mut VerifiedChain,
         after: &mut Option<u64>,
-        live: Option<&crate::CoveredRange<'_>>,
     ) -> Result<(), Error> {
         let mut point = *chain.points.last().ok_or(Error::ArchiveDiverged)?;
         let receipt = chain.base.receipt();
@@ -267,28 +232,26 @@ impl BackupArchive {
             if interval.through > tip.through {
                 return Err(Error::ArchiveDiverged);
             }
-            let limits = chain.interval_limits(&interval, live.is_some())?;
+            let limits = chain.interval_limits(&interval)?;
             let ns = namespace(prev, interval.through);
             let frames = self.read(
                 &format!("r-{}-frames", hex(&ns)),
                 size(interval.frame_bytes)?,
             )?;
             let start = chain.records.len();
-            point = chain.extend(prev, &interval, &frames, point, live)?;
+            point = chain.extend(prev, &interval, &frames, point)?;
             let range = self.inventory(
                 (interval.parts, interval.total - interval.frame_bytes),
                 ns,
                 None,
                 interval.inventory,
                 limits,
-                live.is_none().then(|| chain.blobs()),
+                Some(chain.blobs()),
             )?;
             let next = interval.receipt(prev);
-            if live.is_none() {
-                chain.used.max_logical_bytes += range.logical;
-                chain.ranges.push((start..chain.records.len(), range.blobs));
-                chain.intervals.push((prev, interval));
-            }
+            chain.used.max_logical_bytes += range.logical;
+            chain.ranges.push((start..chain.records.len(), range.blobs));
+            chain.intervals.push((prev, interval));
             prev = next;
         }
         if prev != tip {

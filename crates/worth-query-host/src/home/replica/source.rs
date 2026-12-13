@@ -95,11 +95,12 @@ impl<P> ReplicaSource<'_, P> {
             }
             if let Some(point) = point {
                 routes.confirm(self.binding, point, None)?;
-            }
-            if routes.busy {
-                return Ok(None);
-            }
-            if point.is_none() {
+                if routes.busy {
+                    return Ok(None);
+                }
+            } else {
+                // A reset supersedes even an in-flight offer. Its generation
+                // can no longer publish a packet or restore old placement.
                 routes.reset()?;
                 if let Some(route) = via {
                     route.clear()?;

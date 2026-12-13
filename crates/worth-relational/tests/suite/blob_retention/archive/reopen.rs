@@ -156,3 +156,41 @@ fn archive_close_can_discard_a_speculative_branch_above_the_cap() {
     drain(&home, &mut dst);
     home.close().unwrap();
 }
+
+#[test]
+fn speculative_pressure_covers_the_last_accepted_record() {
+    let home = open(&RamDisk::new(), schema(), &clock());
+    let mut dst = archive(&RamDisk::new());
+    let base = home.start_archive(&mut dst, plan(6000), [3; 32]).unwrap();
+    let initial = worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
+    let before = home.media_counters();
+    let branch = home
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
+        .unwrap();
+    let mut last = home.last_lsn();
+    for _ in 0..100 {
+        let result = home.act(branch, |tx| tx.create(NODE, 0, SCOPE));
+        match result {
+            Ok(_) => {
+                last = home.last_lsn();
+                assert_eq!(home.media_counters().since(&before).full_syncs, 0);
+            }
+            Err(Error::Store(Storage::ArchivePressure)) => break,
+            other => panic!("unexpected speculative append {other:?}"),
+        }
+    }
+    assert_eq!(home.last_lsn(), last);
+    assert_eq!(home.media_counters().since(&before).full_syncs, 1);
+    let waiting = worth_store::Store::archive_status(home.archive_control())
+        .unwrap()
+        .unwrap();
+    assert_eq!(waiting.acknowledged, initial.acknowledged);
+    assert!(waiting.held_bytes > initial.held_bytes);
+    let view = home.view(branch, principal(1), None).unwrap();
+    assert_eq!(home.shown_prefix(&view).unwrap(), Some(last.get()));
+    drop(view);
+    drain(&home, &mut dst);
+    home.checkpoint().unwrap();
+    home.act(branch, |tx| tx.create(NODE, 0, SCOPE)).unwrap();
+    drain(&home, &mut dst);
+}

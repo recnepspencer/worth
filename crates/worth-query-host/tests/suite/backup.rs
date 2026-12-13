@@ -1,3 +1,4 @@
+mod reset;
 use super::fixture::{config, part, principal, Cad, Edit, EDITOR};
 use worth_query_host::{
     Acted, BackupArchive, BackupId, BackupRequest, Error, Home, RamDisk, RamMedia, RecoveryLimits,

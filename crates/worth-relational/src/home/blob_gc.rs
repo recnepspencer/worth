@@ -227,11 +227,12 @@ impl Home {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
         let _held = self.hold(&pass, Role::PinnedSnapshot)?;
         let guard = self.checkpoint_guard()?;
-        let writer = self.writer()?;
+        let writer = if backup {
+            self.await_all_shown()?
+        } else {
+            self.writer()?
+        };
         pass.recheck(&self.shared.admission)?;
-        if backup && !writer.shown.is_empty() {
-            return Err(worth_store::Error::OutsideCoverage.into());
-        }
         let main = backup.then(|| durable_main(&writer.root)).transpose()?;
         let incarnation = writer.root.incarnation.get();
         let (cut, reach) = self.checkpoint_locked(

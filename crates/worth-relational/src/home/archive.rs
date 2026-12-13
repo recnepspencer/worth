@@ -9,12 +9,20 @@ use worth_store::{
 };
 
 impl Home {
+    pub(super) fn cover_held_tail(&self) -> Result<u64, Error> {
+        let shown = self.shown_end()?;
+        self.store()
+            .cover_archive_tail(shown)
+            .map_err(|e| self.poisoned_by(e.into()))?;
+        Ok(shown)
+    }
+
     pub fn archive_step(
         &self,
         dst: &mut BackupArchive,
         limit: u64,
     ) -> Result<ArchiveStatus, Error> {
-        let covered = self.shown_range()?;
+        let covered = self.shown_range(self.cover_held_tail()?)?;
         let root = self.writer()?.root.clone();
         dst.archive_step(&covered, limit, |records| {
             let mut refs = BlobCharges::new();

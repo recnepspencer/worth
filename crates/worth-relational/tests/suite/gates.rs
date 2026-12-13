@@ -96,6 +96,7 @@ pub(crate) struct GatedMedia {
     gated: Gated,
     gate: Arc<Gate>,
     pub(crate) pages: Gate,
+    pub(crate) retirement: Gate,
     panic_at: AtomicUsize,
     pub(crate) before_panic: Gate,
     dead: AtomicBool,
@@ -111,6 +112,7 @@ impl GatedMedia {
             gated,
             gate: Arc::clone(gate),
             pages: Gate::default(),
+            retirement: Gate::default(),
             panic_at: AtomicUsize::new(0),
             before_panic: Gate::default(),
             dead: AtomicBool::new(false),
@@ -248,6 +250,7 @@ impl Media for GatedMedia {
 
     fn remove(&self, name: &str) -> Result<(), Error> {
         self.alive()?;
+        self.retirement.pass();
         self.inner.remove(name)
     }
 

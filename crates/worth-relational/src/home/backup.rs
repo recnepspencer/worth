@@ -57,32 +57,39 @@ pub fn recovery_lineage(home: HomeId, deployment: [u8; 32]) -> [u8; 32] {
 }
 
 impl Home {
-    /// Select the contiguous prefix under the writer, then take the manifest
-    /// snapshot off-lane. A checkpoint can retire frames before a loan begins.
-    pub(super) fn shown_range(&self) -> Result<worth_store::CoveredRange<'_>, Error> {
-        let shown = {
-            let writer = self.writer()?;
-            writer.shown.contiguous_end(self.last_lsn().get())
-        };
-        let covered = self.store().covered_range(shown)?;
+    /// Sample the contiguous end under the writer. Manifest waits and WAL
+    /// maintenance run only after the writer has been released.
+    pub(super) fn shown_end(&self) -> Result<u64, Error> {
         let writer = self.writer()?;
         if self.lifecycle() == crate::HomeLifecycle::Closed {
             return Err(Error::HomeClosed);
         }
-        if !writer.shown.shows_prefix(covered.through()) {
+        Ok(writer.shown.contiguous_end(self.last_lsn().get()))
+    }
+
+    fn recheck_export(&self, through: u64) -> Result<(), Error> {
+        let writer = self.writer()?;
+        if self.lifecycle() == crate::HomeLifecycle::Closed {
+            return Err(Error::HomeClosed);
+        }
+        if !writer.shown.shows_prefix(through) {
             return Err(worth_store::Error::OutsideCoverage.into());
         }
+        Ok(())
+    }
+
+    pub(super) fn shown_range(&self, shown: u64) -> Result<worth_store::CoveredRange<'_>, Error> {
+        let covered = self.store().covered_range(shown)?;
+        self.recheck_export(covered.through())?;
         Ok(covered)
     }
 
     pub(super) fn available_range(&self) -> Result<Option<worth_store::CoveredRange<'_>>, Error> {
-        match self.shown_range() {
-            Err(Error::Store(worth_store::Error::Media {
-                kind: std::io::ErrorKind::WouldBlock,
-                ..
-            })) => Ok(None),
-            result => result.map(Some),
+        let covered = self.store().try_covered_range(self.shown_end()?)?;
+        if let Some(range) = &covered {
+            self.recheck_export(range.through())?;
         }
+        Ok(covered)
     }
 
     pub fn backup(
@@ -119,9 +126,7 @@ impl Home {
             start.map(|plan| (plan, lineage, release)),
             |published, _, readers, (main, incarnation)| {
                 let store = self.store();
-                let covered = self
-                    .available_range()?
-                    .ok_or(worth_store::Error::OutsideCoverage)?;
+                let covered = self.shown_range(published.lsn)?;
                 if published.lsn > covered.through() {
                     return Err(worth_store::Error::OutsideCoverage.into());
                 }

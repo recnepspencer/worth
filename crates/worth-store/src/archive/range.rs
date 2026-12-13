@@ -41,15 +41,19 @@ pub(super) struct Interval {
 }
 
 impl Interval {
-    fn header(base: BackupReceipt, prev: RangeReceipt) -> LeWriter {
+    pub(super) fn binding(base: BackupReceipt) -> LeWriter {
         let mut out = LeWriter::default();
         out.bytes(MAGIC)
             .bytes(&base.cut.home.to_bytes())
             .bytes(&base.cut.lineage)
             .bytes(&base.cut.release)
-            .bytes(&prev.base.to_bytes())
-            .u64(prev.through)
-            .bytes(&prev.prefix);
+            .bytes(&base.id.to_bytes());
+        out
+    }
+
+    fn header(base: BackupReceipt, prev: RangeReceipt) -> LeWriter {
+        let mut out = Self::binding(base);
+        out.u64(prev.through).bytes(&prev.prefix);
         out
     }
 
@@ -180,21 +184,7 @@ impl BackupArchive {
         if prev.through > covered.through() {
             return Err(Error::OutsideCoverage);
         }
-        let mut chain =
-            self.start_chain(prev.base, Some(prev.archive), RecoveryLimits::default())?;
-        let base = chain.base().receipt();
-        if prev.archive != a.archive
-            || base.cut.home != covered.store().home()
-            || base.cut.lineage != a.lineage
-            || base.cut.release != a.release
-            || base.cut.generation != a.generation
-            || base.cut.through != a.cut
-            || base.id.attempt != a.attempt
-        {
-            return Err(Error::ArchiveDiverged);
-        }
-        self.check_chain(prev, &mut chain, &mut None, Some(covered))?;
-        drop(chain);
+        let base = self.check_tail(covered, a)?;
         let existing = self.successor(base, prev)?;
         let last = covered.through();
         let count = match &existing {
@@ -261,7 +251,8 @@ impl BackupArchive {
                 max_parts: u64::MAX,
                 max_bytes: u64::MAX,
                 max_logical_bytes: a.cap,
-                ..RecoveryLimits::default()
+                max_entries: a.max_frames,
+                max_depth: 0,
             },
         )?;
         let frame_bytes = usize_to_u64(pending.bundle.len());
@@ -300,7 +291,7 @@ impl BackupArchive {
         }
         let mut bytes = range.encode(pending.base, prev);
         bytes.extend_from_slice(&range.digest);
-        if store.manifest.try_snapshot()?.archive != Some(pending.a) {
+        if store.manifest.lock()?.archive != Some(pending.a) {
             return Err(Error::ArchiveDiverged);
         }
         self.publish_descriptor(&path(key(prev)), &bytes)

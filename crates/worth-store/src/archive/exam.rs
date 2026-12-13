@@ -368,7 +368,7 @@ impl AuditPackage {
         let mut after = None;
         let mut chain = archive.start_chain(prev.base, Some(prev.archive), limits)?;
         archive
-            .check_chain(prev, &mut chain, &mut after, None)
+            .check_chain(prev, &mut chain, &mut after)
             .map_err(|error| after.map_or(error, invalid_range))?;
         Ok(Self {
             anchors,

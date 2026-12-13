@@ -122,6 +122,9 @@ impl Home {
             return Ok(());
         }
         if self.branch(crate::MAIN)?.is_live() {
+            if self.store().archive_holding() {
+                self.cover_held_tail()?;
+            }
             self.checkpoint_unlocked()?;
         }
         self.shared.admission.advance(HomeLifecycle::Closed);
