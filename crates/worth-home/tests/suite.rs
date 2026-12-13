@@ -76,6 +76,7 @@ mod suite {
     mod gate_transitions;
     mod gesture_adoption;
     mod gesture_vectors;
+    mod governance_vectors;
     mod graph_laws;
     mod group_summary;
     mod hidden_claims;

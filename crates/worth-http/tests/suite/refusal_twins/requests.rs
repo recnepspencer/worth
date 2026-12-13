@@ -119,7 +119,7 @@ fn apply(
         "insert the hidden code" => drop(d.insert(note(4, HIDDEN_CODE))?),
         "take the hidden name" => drop(d.name_entity(other, "twin.names", HIDDEN_NAME)?),
         "name the hidden row" => drop(d.name_entity(hidden, "twin.names", b"again")?),
-        "read the hidden row" => drop(d.row(hidden)?),
+        "read the hidden row" => d.row(hidden).map(|_| ())?,
         "set the hidden row" => d.set(hidden, Note::LABEL, 5)?,
         "add to the hidden row" => d.add(hidden, Note::COUNT, 1)?,
         "clear the hidden row" => d.clear(hidden, Note::POINTS_TO)?,
@@ -140,7 +140,7 @@ fn apply(
 }
 
 pub fn server(world: &World) -> Test<WorthHttpServer<Twin>> {
-    let (rows, stale) = (world.rows, world.stale.clone());
+    let (rows, stale) = (world.rows, world.stale);
     let mut routes = WorthHttpRouter::<Twin>::new();
     routes.action::<Edit, Wire>("/edit", move |d, what| Ok(apply(d, what, rows, &stale)?))?;
     routes.action::<Edit, About>("/about", move |d, _| {

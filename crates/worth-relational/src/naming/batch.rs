@@ -270,7 +270,9 @@ fn run(
             NameHolder::Relation(edge) if naming.schema.emitted_link(edge.relation()) => {
                 Err(Error::Naming("producer-owned link"))
             }
-            holder => naming.require_holder(*holder),
+            NameHolder::Entity(_) | NameHolder::Relation(_) | NameHolder::Group => {
+                naming.require_holder(*holder)
+            }
         };
         match step {
             Step::Birth { holder, .. }

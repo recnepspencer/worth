@@ -29,7 +29,8 @@ fn code(answer: &[u8]) -> Test<String> {
         return Ok(EXECUTED.into());
     }
     let problem: serde_json::Value = serde_json::from_str(body)?;
-    Ok(problem["code"].as_str().ok_or("code")?.into())
+    let code = problem.get("code").and_then(serde_json::Value::as_str);
+    Ok(code.ok_or("code")?.into())
 }
 
 #[test]
@@ -60,7 +61,10 @@ fn every_answer_is_alike_whatever_stands_in_rows_the_caller_may_not_read() -> Te
                     let written = String::from_utf8_lossy(answer);
                     assert!(*answer == absent, "{what} in {sealed:?}: {written}");
                 }
-                assert!(landed.windows(2).all(|pair| pair[0] == pair[1]), "{what}");
+                assert!(
+                    landed.iter().all(|answer| Some(answer) == landed.first()),
+                    "{what}"
+                );
             }
         }
     }
@@ -70,7 +74,7 @@ fn every_answer_is_alike_whatever_stands_in_rows_the_caller_may_not_read() -> Te
 /// Every owned code the server told a principal is one the refusal model
 /// rules a principal may be told, not one only the operating process meets.
 #[test]
-fn a_code_told_over_http_is_ruled_a_principals() {
+fn a_code_told_over_http_is_ruled_a_principals() -> Test {
     let rulings = include_str!("../../../../proofs/lean/HostSoundness/RefusalNonInterference.lean");
     let mut owned = 0;
     for (what, told) in EDITS.iter().chain(ROUTES) {
@@ -78,11 +82,13 @@ fn a_code_told_over_http_is_ruled_a_principals() {
         if !code.starts_with("REL_") && !code.starts_with("HOST_") {
             continue;
         }
-        let (_, ruling) = rulings.split_once(&format!("(\"{code}\", .")).expect(what);
+        let ruled = rulings.split_once(&format!("(\"{code}\", ."));
+        let (_, ruling) = ruled.ok_or(*what)?;
         assert!(!ruling.starts_with("operator"), "{what}: {code}");
         owned += 1;
     }
     assert!(owned > 0);
+    Ok(())
 }
 
 /// The refusal that says only that something was not found.
@@ -97,8 +103,9 @@ fn answer_of_an_absent_route() -> Test<Vec<u8>> {
 #[test]
 fn a_write_is_refused_alike_by_a_rule_and_by_a_gate_over_unread_rows() -> Test {
     let answers = answers("contest the table")?;
-    assert_eq!(code(&answers[&Sealed::Alarmed])?, "NOT_FOUND");
-    assert_eq!(answers[&Sealed::Alarmed], answers[&Sealed::Frozen]);
-    assert_eq!(code(&answers[&Sealed::Plain])?, EXECUTED);
+    let answer = |sealed| answers.get(&sealed).ok_or("a sealed world");
+    assert_eq!(code(answer(Sealed::Alarmed)?)?, "NOT_FOUND");
+    assert_eq!(answer(Sealed::Alarmed)?, answer(Sealed::Frozen)?);
+    assert_eq!(code(answer(Sealed::Plain)?)?, EXECUTED);
     Ok(())
 }
