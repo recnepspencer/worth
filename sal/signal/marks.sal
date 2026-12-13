@@ -1,5 +1,3 @@
--- ── marks.rs ────────────────────────────────────────────────────────────────
-
 -- The most nodes a graph holds, and the most dependents one node has.
 function maxNodes() returns UInt64
   return 0xFFFFFFFF
@@ -114,4 +112,3 @@ function logBound(logged: UInt64, lazy: UInt64) returns LogBound
     return Keep
   end
 end
-

@@ -1,20 +1,3 @@
--- Native SAL port of Worth v2 `crates/worth-signal/src/kernel/`
--- (flags.rs, check.rs, marks.rs, cone.rs, window.rs, paged.rs, swap_remove.rs).
--- Pure `effects none` throughout, with checked arithmetic. The Verus
--- `requires` / `ensures` that are quantifier-free are runtime contracts here;
--- the quantified ones (`agrees`, `closed`, `placed`) are executable checkers
--- used by the tests and the differential oracle.
---
--- Layout of this file (line counts in the report are taken between markers):
---   PORT     the kernel itself, one section per Rust module
---   SUPPORT  graph building (Worth keeps it in the graph, not the kernel),
---            empty-array literals and the shared xorshift generator
---   ADAPTERS C-ABI integer adapters for the oracle and the hot-loop bench
---   TESTS    native `test` blocks
-
--- ════ PORT BEGIN ════════════════════════════════════════════════════════════
-
--- ── flags.rs ────────────────────────────────────────────────────────────────
 -- One word per 64 nodes. Padding in the last word must be clear.
 function flagWord(bits: UInt64, at: Int) returns Bool
   requires at >= 0
@@ -41,8 +24,13 @@ function raiseFlag(edit bits: Slice<UInt64>, at: Int)
   requires (at >> 6) < sliceLength(bits)
   ensures flagAt(bits, at)
   ensures (old(sliceGet(bits, at >> 6)) & ~sliceGet(bits, at >> 6)) == 0
-  let word = at >> 6
-  let bit = (at & 63) as UInt64
+  raiseBit(edit bits, at >> 6, (at & 63) as UInt64)
+end
+
+function raiseBit(edit bits: Slice<UInt64>, word: Int, bit: UInt64)
+  requires 0 <= word and word < sliceLength(bits)
+  requires bit < 64
+  ensures sliceGet(bits, word) == raiseWord(old(sliceGet(bits, word)), bit)
   sliceSet(edit bits, word, raiseWord(sliceGet(bits, word), bit))
 end
 
@@ -80,4 +68,3 @@ function flagCount(bits: Slice<UInt64>) returns Int
   end
   return total
 end
-

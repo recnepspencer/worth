@@ -1,4 +1,3 @@
--- ── window.rs ───────────────────────────────────────────────────────────────
 -- Items carry consecutive sequence numbers; the ring retains `oldest..next`.
 
 record Ring
@@ -72,4 +71,3 @@ function ringCatchup(ring: Ring, cursor: UInt64) returns Catchup
     return Catchup(missed: 0, resume: cursor)
   end
 end
-

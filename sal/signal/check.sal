@@ -1,30 +1,19 @@
--- ── check.rs ────────────────────────────────────────────────────────────────
--- A `u128` stamp as two words; `0` means "no stamp".
-
-record Stamp
-  high: UInt64
-  low: UInt64
-end
-
-function stampAtMost(left: Stamp, right: Stamp) returns Bool
-  return left.high < right.high or (left.high == right.high and left.low <= right.low)
-end
-
+-- Zero means no stamp; real revisions are positive.
 choice Check
-  Row(seen: Stamp, now: Stamp)
-  Range(seenCount: UInt64, seenNewest: Stamp, count: UInt64, newest: Stamp)
-  Node(seen: Stamp, now: Stamp)
+  Row(seen: UInt128, now: UInt128)
+  Range(seenCount: UInt64, seenNewest: UInt128, count: UInt64, newest: UInt128)
+  Node(seen: UInt128, now: UInt128)
 end
 
 -- When the output last changed at all, and when it last moved beyond its
 -- tolerance.
 record Stamps
-  exact: Stamp
-  tolerant: Stamp
+  exact: UInt128
+  tolerant: UInt128
 end
 
-function ordered(stamps: Stamps, now: Stamp) returns Bool
-  return stampAtMost(stamps.tolerant, stamps.exact) and stampAtMost(stamps.exact, now)
+function ordered(stamps: Stamps, now: UInt128) returns Bool
+  return stamps.tolerant <= stamps.exact and stamps.exact <= now
 end
 
 function stillHolds(check: Check) returns Bool
@@ -38,7 +27,7 @@ function stillHolds(check: Check) returns Bool
   end
 end
 
-function settleStamps(previous: Stamps, equal: Bool, withinTolerance: Bool, now: Stamp) returns Stamps
+function settleStamps(previous: Stamps, equal: Bool, withinTolerance: Bool, now: UInt128) returns Stamps
   requires ordered(previous, now)
   ensures ordered(result, now)
   ensures (not equal) or result == previous
@@ -53,4 +42,3 @@ function settleStamps(previous: Stamps, equal: Bool, withinTolerance: Bool, now:
     return Stamps(exact: now, tolerant: now)
   end
 end
-

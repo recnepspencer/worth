@@ -1,5 +1,3 @@
--- ── cone.rs ─────────────────────────────────────────────────────────────────
-
 record ConeFuel
   index: UInt64
   nodes: UInt64
@@ -24,11 +22,19 @@ end
 
 function seedsWithin(seeds: Slice<Int>, count: Int) returns Bool
   ensures result == (forall i in 0..sliceLength(seeds) => sliceGet(seeds, i) >= 0 and sliceGet(seeds, i) < count)
-  for i in 0..sliceLength(seeds)
+  return validSeeds(seeds, count)
+end
+
+function validSeeds(seeds: Slice<Int>, count: Int) returns Bool
+  var i = 0
+  while i < sliceLength(seeds)
+    invariant 0 <= i and i <= sliceLength(seeds)
+    decreases sliceLength(seeds) - i
     let seed = sliceGet(seeds, i)
     if seed < 0 or seed >= count
       return false
     end
+    i = i + 1
   end
   return true
 end
@@ -67,6 +73,10 @@ end
 -- Marks the unmarked `node` and appends it to the cone.
 function enterCone(subscribed: Slice<UInt64>, node: Int, edit marks: Slice<UInt64>,
                    edit entered: Slice<Int>, edit cone: ConeResult)
+  requires node >= 0 and (node >> 6) < sliceLength(marks)
+  requires sliceLength(subscribed) == sliceLength(marks)
+  requires 0 <= cone.enteredCount and cone.enteredCount < sliceLength(entered)
+  requires cone.fuel.callbacks <= (cone.enteredCount as UInt64)
   requires not flagAt(marks, node)
   ensures flagAt(marks, node) and cone.enteredCount == old(cone.enteredCount) + 1
   raiseFlag(edit marks, node)
@@ -82,6 +92,13 @@ function stopCone(edit cone: ConeResult, next: Int, truncated: Bool)
   cone.fuel.index = next as UInt64
   cone.fuel.nodes = cone.enteredCount as UInt64
   cone.truncated = truncated
+end
+
+function snapshotMarks(marks: Slice<UInt64>, edit prior: Slice<UInt64>)
+  requires sliceLength(prior) == sliceLength(marks)
+  for w in 0..sliceLength(marks)
+    sliceSet(edit prior, w, sliceGet(marks, w))
+  end
 end
 
 -- Extends the cone `marks` describes by `seeds` and everything downstream of
@@ -109,9 +126,7 @@ function extendCone(
   ensures forall w in 0..sliceLength(marks) => (sliceGet(prior, w) & ~sliceGet(marks, w)) == 0
   ensures flagCount(marks) == old(flagCount(marks)) + result.enteredCount
   -- An old slice descriptor would alias the new words. Snapshot their values.
-  for w in 0..sliceLength(marks)
-    sliceSet(edit prior, w, sliceGet(marks, w))
-  end
+  snapshotMarks(marks, edit prior)
   var cone = emptyCone()
   let seedCount = sliceLength(seeds)
   for next in 0..seedCount
@@ -175,4 +190,3 @@ function coneClosed(dependents: Slice<Int>, marks: Slice<UInt64>) returns Bool
   end
   return true
 end
-

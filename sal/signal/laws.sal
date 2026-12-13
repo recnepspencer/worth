@@ -1,4 +1,3 @@
--- ════ LAWS BEGIN ════════════════════════════════════════════════════════════
 -- Properties of the kernel, proved by the Lean kernel through
 -- `sal prove --lean` and property-tested by `sal test`.
 
@@ -10,44 +9,45 @@ law readingAFlagNeverFaults(flags: UInt64, at: Int)
 end
 
 -- ── check ──
-law stampOrderIsReflexive(a: Stamp)
-  ensures stampAtMost(a, a)
+law stampOrderIsReflexive(a: UInt128)
+  ensures a <= a
 end
 
-law stampOrderIsTotal(a: Stamp, b: Stamp)
-  ensures stampAtMost(a, b) or stampAtMost(b, a)
+law stampOrderIsTotal(a: UInt128, b: UInt128)
+  ensures a <= b or b <= a
 end
 
-law stampOrderIsAntisymmetric(a: Stamp, b: Stamp)
-  requires stampAtMost(a, b)
-  requires stampAtMost(b, a)
-  ensures a.high == b.high and a.low == b.low
+law stampOrderIsAntisymmetric(a: UInt128, b: UInt128)
+  requires a <= b
+  requires b <= a
+  ensures a == b
 end
 
-law stampOrderIsTransitive(a: Stamp, b: Stamp, c: Stamp)
-  requires stampAtMost(a, b)
-  requires stampAtMost(b, c)
-  ensures stampAtMost(a, c)
+law stampOrderIsTransitive(a: UInt128, b: UInt128, c: UInt128)
+  requires a <= b
+  requires b <= c
+  ensures a <= c
 end
 
-law unchangedFactsHold(stamp: Stamp, count: UInt64)
+law unchangedFactsHold(stamp: UInt128, count: UInt64)
   ensures stillHolds(Row(seen: stamp, now: stamp))
   ensures stillHolds(Node(seen: stamp, now: stamp))
   ensures stillHolds(Range(seenCount: count, seenNewest: stamp, count: count, newest: stamp))
 end
 
-law movedFactsFail(seen: Stamp, now: Stamp)
+law movedFactsFail(seen: UInt128, now: UInt128)
   requires seen != now
   ensures not stillHolds(Row(seen: seen, now: now))
   ensures not stillHolds(Node(seen: seen, now: now))
+  ensures not stillHolds(Range(seenCount: 0, seenNewest: seen, count: 0, newest: now))
 end
 
-law equalOutputKeepsItsStamps(previous: Stamps, within: Bool, now: Stamp)
+law equalOutputKeepsItsStamps(previous: Stamps, within: Bool, now: UInt128)
   requires ordered(previous, now)
   ensures settleStamps(previous, true, within, now) == previous
 end
 
-law settlingTwiceIsSettlingOnce(previous: Stamps, within: Bool, now: Stamp)
+law settlingTwiceIsSettlingOnce(previous: Stamps, within: Bool, now: UInt128)
   requires ordered(previous, now)
   ensures settleStamps(settleStamps(previous, false, within, now), false, within, now) == settleStamps(previous, false, within, now)
 end
@@ -162,6 +162,3 @@ end
 law remainingWithinWave(head: UInt8, stop: UInt8)
   ensures forall i in head..stop => head <= i and i < stop
 end
-
--- ════ LAWS END ══════════════════════════════════════════════════════════════
-

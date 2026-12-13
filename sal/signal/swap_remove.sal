@@ -1,5 +1,3 @@
--- ── swap_remove.rs ──────────────────────────────────────────────────────────
-
 record SwapRemove
   last: UInt64
   moves: Bool
@@ -21,17 +19,31 @@ function readersPlaced(list: Slice<Int>, places: Slice<Int>, count: Int) returns
     sliceGet(list, p) < sliceLength(places) and sliceGet(places, sliceGet(list, p)) == p) and
     (forall r in 0..sliceLength(places) => sliceGet(places, r) < 0 or
       (sliceGet(places, r) < count and sliceGet(list, sliceGet(places, r)) == r)))
-  for place in 0..count
-    let reader = sliceGet(list, place)
-    if reader < 0 or reader >= sliceLength(places) or sliceGet(places, reader) != place
-      return false
+  return inverseMatches(list, places, count, sliceLength(places), false) and
+    inverseMatches(places, list, sliceLength(places), count, true)
+end
+
+function inverseMatches(keys: Slice<Int>, inverse: Slice<Int>, count: Int, limit: Int, sparse: Bool) returns Bool
+  requires 0 <= count and count <= sliceLength(keys)
+  requires 0 <= limit and limit <= sliceLength(inverse)
+  var i = 0
+  while i < count
+    invariant 0 <= i and i <= count
+    decreases count - i
+    let key = sliceGet(keys, i)
+    if key < 0
+      if not sparse
+        return false
+      end
+    else
+      if key >= limit
+        return false
+      end
+      if sliceGet(inverse, key) != i
+        return false
+      end
     end
-  end
-  for reader in 0..sliceLength(places)
-    let place = sliceGet(places, reader)
-    if place >= 0 and (place >= count or sliceGet(list, place) != reader)
-      return false
-    end
+    i = i + 1
   end
   return true
 end
@@ -41,18 +53,23 @@ function unlinkReader(edit list: Slice<Int>, edit places: Slice<Int>, count: Int
   requires readersPlaced(list, places, count)
   ensures result == count - 1
   ensures readersPlaced(list, places, result)
-  let plan = swapRemovePlan(place as UInt64, count as UInt64)
+  return removePlaced(edit list, edit places, count, place)
+end
+
+function removePlaced(edit list: Slice<Int>, edit places: Slice<Int>, count: Int, place: Int) returns Int
+  requires place >= 0 and place < count and count <= sliceLength(list)
+  requires 0 <= sliceGet(list, place) and sliceGet(list, place) < sliceLength(places)
+  requires 0 <= sliceGet(list, count - 1) and sliceGet(list, count - 1) < sliceLength(places)
+  ensures result == count - 1
+  ensures sliceGet(list, result) == -1
+  let last = count - 1
   let reader = sliceGet(list, place)
-  let last = plan.last as Int
   let moved = sliceGet(list, last)
   sliceSet(edit places, reader, -1)
-  if plan.moves
+  if place != last
     sliceSet(edit list, place, moved)
     sliceSet(edit places, moved, place)
   end
   sliceSet(edit list, last, -1)
   return last
 end
-
--- ════ PORT END ══════════════════════════════════════════════════════════════
-
