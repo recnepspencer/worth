@@ -39,7 +39,7 @@ pub use naming::{NamingScheme, SplitLabel};
 pub use policy::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateRefusal, RefMove,
 };
-pub(crate) use producer_reads::{row_layout, Produced, ProducerFailure, RowStore};
+pub(crate) use producer_reads::{row_layout, Emissions, Produced, ProducerFailure, RowStore};
 pub use producer_reads::{DerivedReads, Unproduced};
 pub use relation::{RelationDecl, WalkDirection};
 pub use rollout::{InvariantSetDigest, RolloutPosture};
@@ -62,6 +62,7 @@ struct Catalog {
     one_of: Vec<Vec<SchemaAspectId>>,
     invariants: Vec<InvariantDecl>,
     derived: Vec<DerivedDecl>,
+    emitted: BTreeMap<TableId, SchemaAspectId>,
     stages: BTreeMap<SchemaAspectId, u16>,
     indexes: Vec<IndexDecl>,
     extractors: BTreeMap<SchemaAspectId, Extractor>,
@@ -280,6 +281,7 @@ impl SchemaBuilder {
         let mut catalog = self.0;
         group::install(&mut catalog)?;
         group::bind_floors(&mut catalog)?;
+        derived::bind_emissions(&mut catalog)?;
         validate(&catalog)?;
         let isolated: Vec<SchemaAspectId> = (catalog.aspects.values())
             .filter(|decl| decl.partition() == PartitionRule::Isolated)

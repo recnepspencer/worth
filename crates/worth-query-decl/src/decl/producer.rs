@@ -2,7 +2,7 @@
 
 use worth_value::{TypeFingerprint, WorthBinaryValue};
 
-use crate::{FieldId, FieldRef, FieldType, WorthEntity};
+use crate::{EntityDecl, FieldId, FieldRef, FieldType, WorthEntity};
 
 /// How a producer's output relates to its inputs. There is no default: the
 /// choice decides caching and merge behaviour, so it is always declared.
@@ -62,6 +62,9 @@ pub struct ProducerDecl {
     evaluation: Evaluation,
     output: TypeFingerprint,
     reads: &'static [&'static str],
+    // Const builders share their previous declaration, allowing any number
+    // of targets without a fixed-size array on every scalar declaration.
+    emission: Option<(&'static EntityDecl, &'static ProducerDecl)>,
     memo: Option<MemoFootprint>,
     required: bool,
     rank: Option<(FieldId, FieldId, u16)>,
@@ -82,6 +85,7 @@ impl ProducerDecl {
             evaluation,
             output: T::FINGERPRINT,
             reads: &[],
+            emission: None,
             memo: None,
             required: false,
             rank: None,
@@ -123,6 +127,19 @@ impl ProducerDecl {
     /// The entities, records and relations the producer reads.
     pub const fn reads(self, reads: &'static [&'static str]) -> Self {
         Self { reads, ..self }
+    }
+
+    /// Adds one table whose complete keyed rows this producer owns.
+    pub const fn emits<E: WorthEntity>(&'static self) -> Self {
+        Self {
+            emission: Some((&E::ENTITY, self)),
+            ..*self
+        }
+    }
+
+    /// All emitted entity declarations.
+    pub fn emitted(&self) -> impl Iterator<Item = &'static EntityDecl> {
+        std::iter::successors(self.emission, |(_, prev)| prev.emission).map(|(e, _)| e)
     }
 
     /// Memoizes readings by `footprint`; only fresh producers may.
@@ -240,3 +257,7 @@ pub trait WorthProducer: 'static {
     type Output: WorthBinaryValue;
     const PRODUCER: ProducerDecl;
 }
+
+/// A declared target of the producer's complete keyed output.
+// v2-guard: law-trait
+pub trait Emits<E>: WorthProducer {}

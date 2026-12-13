@@ -12,7 +12,7 @@ pub struct DerivedReport {
     pub verified: u64,
     /// Range reads checked by their O(log N) summary.
     pub range_checks: u64,
-    /// Settlement passes: one, however long the chains of outputs it
-    /// settled, each output read from its producer as it settles.
+    /// Settlement passes. Scalar chains settle together, while a new
+    /// generation of subjects starts a further pass in the same commit.
     pub phases: u64,
 }

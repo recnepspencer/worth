@@ -82,15 +82,15 @@ impl Stamped for RowVersion {
 
 /// The phase of a commit that wrote a branch row. A commit writes its
 /// authored rows in phase [`AUTHORED`], then the derived outputs settled
-/// from them in phase [`OUTPUTS`], so each has its own stamp and a
+/// from them in phases starting at [`OUTPUTS`], so each has its own stamp and a
 /// long-lived dependency graph can take each as its own commit.
 pub(crate) type Phase = u16;
 
 /// The phase of the rows an action writes itself.
 pub(crate) const AUTHORED: Phase = 0;
 
-/// The phase of every derived output a commit settles: outputs read other
-/// outputs through their producers, so one round settles every chain.
+/// First output phase. Scalar chains share one phase. Emitted subjects
+/// settle over the fields published privately by the preceding phase.
 pub(crate) const OUTPUTS: Phase = 1;
 
 /// Reserved: the stamp a branch's dependency graph takes when a checkpoint

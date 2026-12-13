@@ -20,6 +20,8 @@
 //! earlier settlement left, so a chain of outputs settles in one pass.
 
 mod disclosure;
+mod emission;
+pub(crate) use emission::Emissions;
 mod logical;
 mod rank;
 
@@ -43,7 +45,7 @@ use crate::rows::{
 /// The paged row tree a producer reads.
 pub(crate) type RowStore = PagedTreeStore<RowKey, RowVersion, CountAndMaxStamp>;
 /// A producer's answer: its output, or why it refused its inputs.
-pub(crate) type Produced = Result<DerivedOutput, ProducerFailure>;
+pub(crate) type Produced = Result<(DerivedOutput, Emissions), ProducerFailure>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ProducerFailure {
@@ -128,6 +130,8 @@ pub struct DerivedReads<'r, 'g> {
     // evaluation. All the subject's other aspects share that placement.
     subject_placement: Option<Option<DirectoryRow>>,
     position: Option<rank::Position>,
+    emitted: Emissions,
+    emission_failed: bool,
     forward_read: bool,
     pending: Option<Pending>,
     deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
@@ -151,6 +155,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             discloser_of_subject: None,
             subject_placement: None,
             position: None,
+            emitted: Emissions::new(),
+            emission_failed: false,
             forward_read: false,
             pending: None,
             deferred,
@@ -168,8 +174,13 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         if let Some(fault) = self.fault {
             return Ok(Err(ProducerFailure::Store(fault)));
         }
+        if self.emission_failed && result.is_ok() {
+            return Ok(Err(ProducerFailure::Refused(
+                "invalid emitted row set".into(),
+            )));
+        }
         match result {
-            Ok(output) => Ok(Ok(output)),
+            Ok(output) => Ok(Ok((output, self.emitted))),
             Err(error) => error.into_output(),
         }
     }
@@ -254,8 +265,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         let key = aspect_key(place, entity, aspect);
         let read = self.reads.producer_value(self.source, &key);
         match self.record(read)? {
-            Some(Ok(DerivedOutput::Absent)) => Ok(None),
-            Some(Ok(output)) => Ok(Some(output)),
+            Some(Ok((DerivedOutput::Absent, _))) => Ok(None),
+            Some(Ok((output, _))) => Ok(Some(output)),
             Some(Err(ProducerFailure::Refused(reason))) => Err(Unproduced::refused(reason)),
             Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable(Arc::clone(fault))),
             // A live producer always takes precedence over the reopen

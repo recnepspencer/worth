@@ -116,6 +116,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Reactive graph | `worth-signal/src/graph/mod.rs::Graph` | Glitch-free settlement with early cutoff over a head's rows. |
 | Structural tree diff | `worth-ptree/src/diff.rs::PTree::diff` | Diffs two roots in `O(k log N)`, skipping shared subtrees. |
 | Derived heads | `worth-relational/src/derived/heads.rs::DerivedHeads` | Each branch head's settled derived graph. |
+| Keyed producer ownership | `worth-relational/src/commit/emissions.rs` | Complete sets per writer and subject. Branch ownership rows bind exact table-local keys to stable entity IDs, and carry rank from the root. |
 | Output settlement | `worth-relational/src/commit/settle.rs::settle_derived` | Settles and materializes a transaction's outputs (and a merge preview's, storing no blob), moving the unique claims they hold. |
 | Watch footprints | `worth-relational/src/view/footprint.rs::WatchFootprint` | The tables and aspects a live reader depends on. |
 | Live predicate routing | `worth-relational/src/home/live/range.rs::Live::matched` | `home/live/registration.rs::BranchRoutes::replace` posts each (watch, interest) once. Stab changed cells or both disclosed equality keys, expand uncertain positions and mismatched postures, and union with ordinary interests. `Home::notify_live` judges [selected destinations](live-query-fanout.md) through the footprint and release fence. |

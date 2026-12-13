@@ -65,6 +65,16 @@ impl Declarations {
                 .fixed(&ordinal.to_le_bytes())
                 .fixed(&decl.output().get().to_le_bytes());
         }
+        for (ordinal, decl) in decl_numbers(outputs).filter(|(_, d)| !d.emits.is_empty()) {
+            hash = hash
+                .fixed(b"emits")
+                .fixed(&schema.derived_table(decl)?.get().to_le_bytes())
+                .fixed(&ordinal.to_le_bytes())
+                .u64(usize_to_u64(decl.emits.len()));
+            for table in &decl.emits {
+                hash = hash.fixed(&table.get().to_le_bytes());
+            }
+        }
         // A separate sequence of tagged, fixed-width records binds only
         // ordered slots. Ordinary producer layouts remain unchanged.
         for (ordinal, decl) in decl_numbers(outputs) {

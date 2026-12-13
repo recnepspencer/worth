@@ -77,6 +77,7 @@ mod suite {
     mod hop_predicate_policies;
     mod index_batches;
     mod inherited_rights;
+    mod keyed_outputs;
     mod law_parity;
     mod live_and_naming;
     mod live_footprints;

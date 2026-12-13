@@ -87,11 +87,33 @@ impl DerivedReads<'_, '_> {
             let rank = authored_rank(self.get(self.subject, field)?.as_deref())?;
             self.position = Some(Position { field, rank, stage });
         }
+        if !decl.emits.is_empty() {
+            // Even a constant writer must move its children with its scope
+            // and pass root reorders on to its descendants.
+            self.placement(self.subject)?;
+            self.rank()?;
+        }
         let result = (decl.producer)(self, self.subject);
         if self.forward_read {
             return Err(Unproduced::refused(OUT_OF_ORDER));
         }
         result
+    }
+
+    /// The writer's authored position, inherited through emitted subjects.
+    pub fn rank(&mut self) -> Result<Option<u64>, Unproduced> {
+        if let Some(position) = &self.position {
+            return Ok(Some(position.rank));
+        }
+        if !self.schema.emitted(self.subject.table()) {
+            return Ok(None);
+        }
+        self.tracked(&crate::rows::rank_record(self.subject))?
+            .as_deref()
+            .map(crate::rows::RootRank::decode)
+            .transpose()
+            .map(|rank| rank.map(|r| r.rank))
+            .map_err(|_| Unproduced::refused("invalid inherited rank"))
     }
 
     /// Read the strict prefix, including gaps before, between and after

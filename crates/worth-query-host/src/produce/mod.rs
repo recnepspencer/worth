@@ -10,6 +10,8 @@
 //! withholds.
 
 mod reads;
+mod rows;
+pub use rows::{Emit, RowSet, Slot};
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -37,6 +39,7 @@ struct Registration {
     decl: ProducerDecl,
     subject: (&'static str, TableId),
     run: Run,
+    keyed: bool,
 }
 
 /// One shared order per subject table. Its owner is the table's
@@ -63,11 +66,27 @@ impl ProducerRegistry {
             + Sync
             + 'static,
     ) {
+        self.register_rows::<W, E>(false, move |reads, id, _| produce(reads, id));
+    }
+
+    pub(crate) fn register_rows<W: WorthProducer, E: WorthEntity>(
+        &mut self,
+        keyed: bool,
+        produce: impl Fn(
+                &mut ProducerReads<'_, '_, '_>,
+                EntityRef<E>,
+                &mut RowSet<W>,
+            ) -> Result<W::Output, Unproduced>
+            + Send
+            + Sync
+            + 'static,
+    ) {
         let run: Run = Arc::new(move |reads, entity| {
             let id = EntityRef::<E>::new(entity).map_err(refusal)?;
-            let bytes = encode_column(&produce(reads, id)?)
-                .map_err(refusal)?
-                .into_vec();
+            let mut rows = RowSet::new();
+            let value = produce(reads, id, &mut rows)?;
+            rows.finish(reads)?;
+            let bytes = encode_column(&value).map_err(refusal)?.into_vec();
             if bytes.len() > worth_store::MAX_PAGE_BYTES {
                 return Ok(DerivedOutput::Blob(bytes));
             }
@@ -79,6 +98,7 @@ impl ProducerRegistry {
             decl: W::PRODUCER,
             subject,
             run,
+            keyed,
         };
         self.registered.insert(W::NAME, registration);
     }
@@ -175,9 +195,29 @@ impl ProducerRegistry {
         layouts: &BTreeMap<TableId, EntityLayout>,
         registration: &Registration,
     ) -> Result<ProducedOutput, Error> {
-        let Registration { decl, subject, run } = registration;
+        let Registration {
+            decl,
+            subject,
+            run,
+            keyed,
+        } = registration;
         let name = decl.name();
         self.admit(program, decl, *subject)?;
+        if !program.parts().producers.contains(decl) || *keyed != decl.emitted().next().is_some() {
+            return Err(Error::unsupported(
+                name,
+                "use produce_rows for a declared row writer and produce for a scalar producer",
+            ));
+        }
+        let emitted = decl
+            .emitted()
+            .map(|entity| {
+                let layout = layouts
+                    .get(&entity.table())
+                    .ok_or(Error::unsupported(name, "unknown emitted entity"))?;
+                Ok((entity.table(), layout.clone()))
+            })
+            .collect::<Result<_, Error>>()?;
         let read: BTreeMap<TableId, EntityLayout> = (decl.read_set().iter())
             .filter_map(|row| program.entity(row))
             .filter_map(|entity| layouts.get(&entity.table()))
@@ -199,6 +239,7 @@ impl ProducerRegistry {
         let aspect = aspect_id(name, "produced", 0);
         let read = reads::Inputs {
             layouts: read,
+            emitted,
             relations: program.parts().relations,
             outputs: self
                 .registered
@@ -207,10 +248,13 @@ impl ProducerRegistry {
                 .collect(),
         };
         let run = run.clone();
-        let derived = DerivedDecl::tracked(aspect, move |reads, entity| {
+        let mut derived = DerivedDecl::tracked(aspect, move |reads, entity| {
             let mut reads = ProducerReads::new(reads, &read, (name, entity));
             run(&mut reads, entity)
         });
+        for entity in decl.emitted() {
+            derived = derived.emits(entity.table());
+        }
         Ok(ProducedOutput {
             producer: name,
             table: subject.1,

@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
 use super::{AspectDecl, Catalog, DerivedReads, Schema, Unproduced};
@@ -48,6 +48,7 @@ pub struct DerivedDecl {
     pub(crate) output: SchemaAspectId,
     pub(crate) producer: Producer,
     pub(crate) order: Order,
+    pub(crate) emits: Vec<TableId>,
 }
 
 impl DerivedDecl {
@@ -87,7 +88,15 @@ impl DerivedDecl {
             output,
             producer: Arc::new(producer),
             order: Order::Unranked,
+            emits: Vec::new(),
         }
+    }
+
+    /// Owns the complete keyed set of this table for each subject.
+    #[must_use]
+    pub fn emits(mut self, table: TableId) -> Self {
+        self.emits.push(table);
+        self
     }
 
     pub fn output(&self) -> SchemaAspectId {
@@ -147,5 +156,75 @@ pub(super) fn validate_orders<'c>(
 impl Schema {
     pub(super) fn stage(&self, output: SchemaAspectId) -> Option<u16> {
         self.0.stages.get(&output).copied()
+    }
+}
+
+/// A table has one parent writer, so following parents must end at an
+/// authored root. Reject cycles before any callback can mint a subject.
+pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
+    let mut parents = std::collections::BTreeMap::new();
+    for decl in &catalog.derived {
+        for &table in &decl.emits {
+            let output = catalog
+                .aspects
+                .get(&decl.output)
+                .ok_or(Error::UnknownAspect(decl.output))?;
+            if !catalog.tables.contains(&table) {
+                return Err(Error::UnknownTable(table));
+            }
+            if catalog.emitted.insert(table, decl.output).is_some() {
+                return Err(Error::Schema("two writers emit the same table"));
+            }
+            if catalog.principal == Some(table)
+                || catalog.classes.class_of(table).is_some()
+                || catalog.relations.values().any(|r| {
+                    (r.owned && r.to == table)
+                        || r.identified
+                            .and_then(|id| catalog.aspects.get(&id))
+                            .is_some_and(|a| a.table() == table)
+                        || (r.from == table && r.on_delete == worth_value::DeleteRule::Cascade)
+                })
+            {
+                return Err(Error::Schema(
+                    "emitted rows require exclusive producer ownership",
+                ));
+            }
+            // Row existence is itself visible to the scope.
+            if output
+                .policies()
+                .iter()
+                .any(|p| *p != worth_authz::FieldPolicy::Open)
+            {
+                return Err(Error::Schema("emitted row existence requires open inputs"));
+            }
+            parents.insert(table, output.table());
+        }
+    }
+    for table in catalog.emitted.keys() {
+        let mut next = table;
+        for _ in 0..=parents.len() {
+            let Some(parent) = parents.get(next) else {
+                break;
+            };
+            if parent == table {
+                return Err(Error::Schema("producer subject cycle"));
+            }
+            next = parent;
+        }
+    }
+    Ok(())
+}
+
+impl Schema {
+    pub(crate) fn emitted(&self, table: TableId) -> bool {
+        self.0.emitted.contains_key(&table)
+    }
+
+    /// Check action ownership before preparing even a no-op field edit.
+    pub fn require_authored(&self, table: TableId) -> Result<(), Error> {
+        if self.emitted(table) {
+            return Err(Error::Schema("only the producer may write an emitted row"));
+        }
+        Ok(())
     }
 }

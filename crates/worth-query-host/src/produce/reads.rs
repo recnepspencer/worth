@@ -21,6 +21,7 @@ use worth_relational::{DerivedOutput, DerivedReads, Unproduced, WalkDirection};
 use crate::schema::EntityLayout;
 
 pub(super) struct Inputs {
+    pub(super) emitted: BTreeMap<TableId, EntityLayout>,
     pub(super) layouts: BTreeMap<TableId, EntityLayout>,
     pub(super) relations: &'static [RelationDecl],
     pub(super) outputs: BTreeMap<&'static str, TableId>,
@@ -28,8 +29,8 @@ pub(super) struct Inputs {
 
 /// The tracked reads of one producer evaluation.
 pub struct ProducerReads<'p, 'r, 'g> {
-    reads: &'p mut DerivedReads<'r, 'g>,
-    inputs: &'p Inputs,
+    pub(super) reads: &'p mut DerivedReads<'r, 'g>,
+    pub(super) inputs: &'p Inputs,
     producer: &'static str,
     subject: EntityId,
 }
@@ -73,6 +74,11 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, Unproduced> {
         self.layout(id)?;
         self.reads.exists(id.id())
+    }
+
+    /// The authored rank of this subject or its emitting root, if ranked.
+    pub fn rank(&mut self) -> Result<Option<u64>, Unproduced> {
+        self.reads.rank()
     }
 
     /// Subjects of this producer strictly before its authored rank, in

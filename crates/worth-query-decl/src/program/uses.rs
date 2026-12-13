@@ -18,6 +18,37 @@ pub(super) fn check_uses(
     indexes: &mut Vec<IndexDecl>,
 ) -> Result<BTreeMap<&'static str, RowFilter>, Error> {
     let parts = catalog.parts;
+    let mut emitted = std::collections::BTreeSet::new();
+    for producer in parts.producers {
+        for entity in producer.emitted() {
+            let name = entity.name();
+            if !producer.is_required()
+                || catalog.entity(producer.name(), name)? != entity
+                || entity.scope() != crate::RowScope::Branch
+                || entity.is_principal()
+            {
+                return Err(Error::invalid(
+                    producer.name(),
+                    "only a required producer emits ordinary declared branch entities",
+                ));
+            }
+            if !emitted.insert(name) {
+                return Err(Error::invalid(name, "one producer owns an emitted table"));
+            }
+            if entity.owner().is_some()
+                || entity.disclosure_owner().is_some()
+                || parts.relations.iter().any(|r| {
+                    (r.to() == name && r.has(worth_value::GraphLaw::Owned))
+                        || (r.from() == name && r.on_delete() == worth_value::DeleteRule::Cascade)
+                })
+            {
+                return Err(Error::invalid(
+                    name,
+                    "cascade deletion cannot own a producer's rows",
+                ));
+            }
+        }
+    }
     for action in parts.actions {
         if action.written().is_empty() {
             return Err(Error::invalid(
@@ -26,6 +57,12 @@ pub(super) fn check_uses(
             ));
         }
         for target in action.written() {
+            if emitted.contains(target.row()) {
+                return Err(Error::invalid(
+                    action.name(),
+                    "an action cannot write a producer's rows",
+                ));
+            }
             let fields = catalog.row(action.name(), target.row())?;
             if let ActionWrite::Field(field) = target
                 && field.index() >= fields.len()

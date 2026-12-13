@@ -170,6 +170,7 @@ impl Schema {
     }
 
     pub(crate) fn authored(&self, aspect: SchemaAspectId) -> Result<(), Error> {
+        self.require_authored(self.aspect(aspect)?.table())?;
         if self.measured(aspect) {
             return Err(Error::Schema("group output is reserved"));
         }

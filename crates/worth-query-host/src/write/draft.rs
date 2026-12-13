@@ -185,6 +185,7 @@ impl<P, A> EditStage<'_, P, A> {
         after: RowState<'_>,
         written: Written,
     ) -> Result<Prepared, Error> {
+        self.core.lowered.schema.require_authored(layout.table)?;
         // A stored child row names its owner; creating one names it first.
         if let Some(ClassSide::Child { via, .. }) = layout.class
             && matches!(before.0.get(via), Some(Some(_)))

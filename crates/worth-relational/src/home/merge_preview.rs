@@ -28,7 +28,7 @@ use crate::constraints::{FloorCheck, Observes};
 use crate::git::{ConflictKind, MergeConflict, Resolutions};
 use crate::lifecycle::Transition;
 use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
-use crate::rows::{directory_key, Draft, RowKey, OUTPUTS};
+use crate::rows::{directory_key, Draft, RowKey, AUTHORED};
 use crate::schema::RefMove;
 use crate::view::{Landing, ReadView, Reader};
 use crate::Error;
@@ -346,7 +346,7 @@ pub(super) struct Reviewed {
 fn landing(view: &ReadView, tx: &Tx, source: &ReadView) -> Result<Landing, Error> {
     let rows = tx.candidate(None)?.rows;
     let changes = tx.rows.changes()?;
-    let authored = changes.iter().filter(|change| change.phase != OUTPUTS);
+    let authored = changes.iter().filter(|change| change.phase == AUTHORED);
     let keys = authored.map(|change| change.key).collect();
     view.landing_onto(&rows, source, keys)
 }

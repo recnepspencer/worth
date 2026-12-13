@@ -112,6 +112,7 @@ impl<P, A> Draft<'_, P, A> {
         self.visible(id.id())?;
         self.visible(parent.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        self.core.lowered.schema.require_authored(layout.table)?;
         self.move_owned(layout, id.id(), parent.id())
     }
 

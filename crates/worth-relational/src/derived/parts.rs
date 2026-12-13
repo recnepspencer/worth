@@ -101,9 +101,10 @@ impl DerivedState {
 
 impl WorthBinaryValue for Settled {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::new("worth.relational.derived_settled", 2)
+        TypeFingerprint::new("worth.relational.derived_settled", 3)
             .field("changed", Stamp::FINGERPRINT)
             .field("key", RowKey::FINGERPRINT)
+            .field("emissions", crate::schema::Emissions::FINGERPRINT)
             .field("value", Value::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 4;
 
@@ -130,13 +131,15 @@ impl PageCodec for Option<Settled> {
 
 fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), ValueError> {
     match produced {
-        Ok(DerivedOutput::Inline(fields)) => {
+        Ok((DerivedOutput::Inline(fields), rows)) => {
             out.write_tag_u8(0);
+            out.write(rows)?;
             out.write(&wire_count(fields.len(), "derived output field count")?)?;
             fields.iter().try_for_each(|field| out.write(field))
         }
-        Ok(DerivedOutput::Blob(bytes)) => {
+        Ok((DerivedOutput::Blob(bytes), rows)) => {
             out.write_tag_u8(1);
+            out.write(rows)?;
             // A payload spends bytes, not one collection item per byte.
             out.write(&InlineBytes::try_new(bytes.as_slice())?)
         }
@@ -147,9 +150,9 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             out.write_tag_u8(2);
             out.write(reason)
         }
-        Ok(DerivedOutput::Absent) => {
+        Ok((DerivedOutput::Absent, rows)) => {
             out.write_tag_u8(3);
-            Ok(())
+            out.write(rows)
         }
     }
 }
@@ -157,18 +160,23 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
 fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
     Ok(match input.read_tag_u8()? {
         0 => {
+            let rows = input.read()?;
             let count: u32 = input.read()?;
             let mut fields = Vec::with_capacity(u32_to_usize(count).min(64));
             for _ in 0..count {
                 fields.push(input.read::<Value>()?);
             }
-            Ok(DerivedOutput::Inline(fields))
+            Ok((DerivedOutput::Inline(fields), rows))
         }
-        1 => Ok(DerivedOutput::Blob(
-            input.read::<InlineBytes>()?.as_bytes().to_vec(),
-        )),
+        1 => {
+            let rows = input.read()?;
+            Ok((
+                DerivedOutput::Blob(input.read::<InlineBytes>()?.as_bytes().to_vec()),
+                rows,
+            ))
+        }
         2 => Err(ProducerFailure::Refused(input.read()?)),
-        3 => Ok(DerivedOutput::Absent),
+        3 => Ok((DerivedOutput::Absent, input.read()?)),
         _ => {
             return Err(ValueError::OutOfRange {
                 what: "derived output tag",

@@ -98,6 +98,11 @@ impl Home {
             // Claims and holder indexes are rebuilt from the merged rows;
             // derived outputs are recomputed by the seal.
             let output = key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect());
+            if (key.bundled() || *key == crate::rows::directory_key(key.entity()))
+                && schema.emitted(key.entity().table())
+            {
+                continue;
+            }
             if ClusterSpec::of(key)?.merge == RowMergeMode::Raw && !output {
                 merged.insert(*key);
                 // A replay supplies only source keys. A target placement
