@@ -178,25 +178,25 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,330 | 1,500 | 175,046 |
-| `worth-value` | 4,298 | 12,000 | 134,719 |
+| `worth-id` | 1,330 | 1,500 | 175,052 |
+| `worth-value` | 4,298 | 12,000 | 134,725 |
 | `worth-expr` | 12,267 | 16,000 | 58,789 |
-| `worth-ptree` | 3,218 | 8,000 | 131,948 |
-| `worth-exec` | 3,236 | 7,000 | 110,990 |
-| `worth-merge` | 4,954 | 8,500 | 104,453 |
-| `worth-signal` | 10,576 | 20,000 | 107,754 |
-| `worth-store` | 16,822 | 42,000 | 114,000 |
-| `worth-authz` | 8,761 | 10,000 | 118,154 |
-| `worth-schema` | 2,321 | 5,000 | 99,499 |
-| `worth-relational` | 44,095 | 48,000 | 97,178 |
-| `worth-home` | 16,455 | 20,000 | 53,083 |
+| `worth-ptree` | 3,218 | 8,000 | 131,954 |
+| `worth-exec` | 3,236 | 7,000 | 110,996 |
+| `worth-merge` | 4,954 | 8,500 | 104,459 |
+| `worth-signal` | 10,576 | 20,000 | 107,760 |
+| `worth-store` | 16,822 | 42,000 | 114,006 |
+| `worth-authz` | 8,761 | 10,000 | 118,160 |
+| `worth-schema` | 2,321 | 5,000 | 99,505 |
+| `worth-relational` | 44,098 | 48,000 | 97,184 |
+| `worth-home` | 16,458 | 20,000 | 53,086 |
 | `worth-macros` | 3,427 | 10,000 | 49,949 |
 | `worth-query-decl` | 9,894 | 10,000 | 46,522 |
 | `worth-query-host` | 22,606 | 24,000 | 36,628 |
 | `worth-http` | 6,512 | 8,000 | 9,488 |
 | `worth-net` | 2,976 | 4,000 | 2,976 |
 | `worth-devtools` | 4,534 | 7,000 | 4,534 |
-| **total** | **178,282** | 261,000 | |
+| **total** | **178,288** | 261,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -914,7 +914,7 @@ base on fresh media and never delays a writer.
 | **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 9 kernels: `value_codec`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
 | **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
 | **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, effect ownership, restore after revocation, whole-system lifecycle |
-| **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, host session, governance |
+| **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, effect custody, restored access, host session, governance |
 
 ### Independent examination of a publication interval
 

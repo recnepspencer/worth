@@ -270,11 +270,11 @@ impl EffectRecord {
     /// held or inherited, or one waiting behind a duplicate without a send
     /// of its own.
     pub fn require_reportable(&self) -> Result<(), Error> {
-        if self.is_dispatchable() || self.dispatchable && self.origin.get() == 0 && self.claims != 0
-        {
-            return Ok(());
+        let waiting_unsent = self.progress.waiting_on.is_some() && self.claims == 0;
+        if !self.dispatchable || self.origin.get() != 0 || waiting_unsent {
+            return Err(Error::EffectDispatchHeld { effect: self.id });
         }
-        Err(Error::EffectDispatchHeld { effect: self.id })
+        Ok(())
     }
 }
 

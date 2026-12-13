@@ -42,6 +42,14 @@ impl Cut {
     }
 }
 
+/// How one restore ended.
+enum Ended {
+    /// It published a child, or was refused one.
+    Decided(Option<Home>),
+    /// The power failed first.
+    Unpublished,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Decision {
     Refuse,
@@ -135,32 +143,9 @@ impl World {
         let found = self.report(&chain, point);
         trace.note(format_args!("{:?}", found.later_revocations));
         let disk = RamDisk::new();
-        let fails = self.rng.chance(1, 6);
-        let plan = if fails {
-            crash_within(&mut self.rng, 30)
-        } else {
-            FaultPlan::none()
-        };
-        let child = match self.publish(&chain, point, (&disk, plan), later) {
-            Ok(Restored::Child(child, report)) => {
-                assert_eq!(report, found, "a child was published under another report");
-                Some(*child)
-            }
-            Ok(Restored::RevokedLater(report)) => {
-                assert_eq!(*report, found, "a refusal told another report");
-                assert!(disk.contents("manifest").is_none(), "a refusal published");
-                None
-            }
-            Err(error) => {
-                assert!(fails && crashed(&error), "the restore failed: {error:?}");
-                disk.crash();
-                let Some(child) = self.survivor(&disk) else {
-                    self.coverage.note("restore lost power before publishing");
-                    return;
-                };
-                self.coverage.note("restore lost power after publishing");
-                Some(child)
-            }
+        let Ended::Decided(child) = self.attempt(&chain, &disk, later, &found) else {
+            self.coverage.note("restore lost power before publishing");
+            return;
         };
         let later = found.later_revocations;
         let published = match decision {
@@ -183,6 +168,42 @@ impl World {
             let again = look(&child, &self.cast).expect("a reopened child reads");
             assert_eq!(again, seen, "a child changed over a restart");
             self.coverage.note("child reopened");
+        }
+    }
+
+    /// Restores the point of `found` onto `disk`, which may lose power.
+    fn attempt(
+        &mut self,
+        chain: &VerifiedChain,
+        disk: &RamDisk,
+        later: LaterAuthority,
+        found: &PrefixReport,
+    ) -> Ended {
+        let fails = self.rng.chance(1, 6);
+        let plan = if fails {
+            crash_within(&mut self.rng, 30)
+        } else {
+            FaultPlan::none()
+        };
+        match self.publish(chain, found.point.lsn(), (disk, plan), later) {
+            Ok(Restored::Child(child, report)) => {
+                assert_eq!(report, *found, "a child was published under another report");
+                Ended::Decided(Some(*child))
+            }
+            Ok(Restored::RevokedLater(report)) => {
+                assert_eq!(*report, *found, "a refusal told another report");
+                assert!(disk.contents("manifest").is_none(), "a refusal published");
+                Ended::Decided(None)
+            }
+            Err(error) => {
+                assert!(fails && crashed(&error), "the restore failed: {error:?}");
+                disk.crash();
+                let Some(child) = self.survivor(disk) else {
+                    return Ended::Unpublished;
+                };
+                self.coverage.note("restore lost power after publishing");
+                Ended::Decided(Some(child))
+            }
         }
     }
 
