@@ -28,16 +28,16 @@ const SEMANTIC_GIT: &str =
 const WORKSPACE_UNDO: &str =
     include_str!("../../../../proofs/quint/conformance/workspace_undo.itf.json");
 
-fn int(value: i64) -> String {
+pub(super) fn int(value: i64) -> String {
     format!("{{ \"#bigint\": \"{value}\" }}")
 }
 
-fn string(value: &str) -> String {
+pub(super) fn string(value: &str) -> String {
     format!("\"{value}\"")
 }
 
 /// An ITF trace of flat record states, one line per state.
-fn itf(states: &[Vec<(&str, String)>]) -> String {
+pub(super) fn itf(states: &[Vec<(&str, String)>]) -> String {
     let lines: Vec<String> = states
         .iter()
         .enumerate()
@@ -58,7 +58,7 @@ fn itf(states: &[Vec<(&str, String)>]) -> String {
     )
 }
 
-fn same_as_committed(name: &str, committed: &str, produced: &str) {
+pub(super) fn same_as_committed(name: &str, committed: &str, produced: &str) {
     if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
         let path = format!("{}/../../proofs/quint/{name}", env!("CARGO_MANIFEST_DIR"));
         std::fs::write(path, produced).expect("bless trace");

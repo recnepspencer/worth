@@ -399,6 +399,35 @@ jobs:
           refute proofs/quint/EffectOwnership.qnt ReplyClearsDispute HomeSafe --verify 3
           trace proofs/quint/EffectOwnership.qnt proofs/quint/conformance/effect_ownership.itf.json --module EffectOwnershipTrace
           EOF
+      - name: Restores against later revocations, with the home ITF trace replay
+        if: matrix.track == 'restore-revocation'
+        # Every run starts from any point and any one later commit, so a
+        # restore is one step away. Two rows a plane are verified for that
+        # step, one row a plane for three. Each mutant dies within its bound.
+        run: |
+          python3 tools/quint/run_batch.py <<'EOF'
+          check proofs/quint/RestoreRevocation.qnt LaterAuthority Safe --samples 50000 --steps 10 --verify 1
+          check proofs/quint/RestoreRevocation.qnt OneRowEach Safe --samples 50000 --steps 10 --verify 3
+          witness proofs/quint/RestoreRevocation.qnt LaterAuthority witnessRefused --samples 200000 --steps 6
+          witness proofs/quint/RestoreRevocation.qnt LaterAuthority witnessAcknowledged --samples 200000 --steps 6
+          witness proofs/quint/RestoreRevocation.qnt LaterAuthority witnessOutgrown --samples 200000 --steps 6
+          witness proofs/quint/RestoreRevocation.qnt LaterAuthority witnessNarrowed --samples 200000 --steps 6
+          witness proofs/quint/RestoreRevocation.qnt LaterAuthority witnessInapplicable --samples 200000 --steps 6
+          witness proofs/quint/RestoreRevocation.qnt LaterAuthority witnessSpent --samples 200000 --steps 6
+          witness proofs/quint/RestoreRevocation.qnt LaterAuthority witnessForkClosed --samples 200000 --steps 6
+          witness proofs/quint/RestoreRevocation.qnt LaterAuthority witnessClamped --samples 200000 --steps 6
+          refute proofs/quint/RestoreRevocation.qnt MissesSpends Safe --verify 1
+          refute proofs/quint/RestoreRevocation.qnt MissesJoins Safe --verify 1
+          refute proofs/quint/RestoreRevocation.qnt ForgetsRules Safe --verify 1
+          refute proofs/quint/RestoreRevocation.qnt MissesBranches Safe --verify 1
+          refute proofs/quint/RestoreRevocation.qnt TakesLaterAllow Safe --verify 1
+          refute proofs/quint/RestoreRevocation.qnt TakesLaterDenial Safe --verify 1
+          refute proofs/quint/RestoreRevocation.qnt LiftsDenial Safe --verify 1
+          refute proofs/quint/RestoreRevocation.qnt ReadsUnclamped Safe --verify 1
+          refute proofs/quint/RestoreRevocation.qnt PublishesPart Safe --verify 1
+          refute proofs/quint/RestoreRevocation.qnt AcknowledgesCounts Safe --verify 3
+          trace proofs/quint/RestoreRevocation.qnt proofs/quint/conformance/restore_revocation.itf.json --module RestoreRevocationTrace
+          EOF
       - name: Store models, witnesses, mutants and trace replays
         if: matrix.track == 'store'
         run: python3 proofs/quint/store/check_models.py
