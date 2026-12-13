@@ -1,5 +1,3 @@
--- Formal algebraic laws for the value codec kernel.
-
 law bytesRoundTrip(a: UInt8, b: UInt8, c: UInt8, d: UInt8)
   ensures u32ToLe(u32FromLe(a, b, c, d)).b0 == a
   ensures u32ToLe(u32FromLe(a, b, c, d)).b1 == b

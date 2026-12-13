@@ -1,6 +1,3 @@
--- Worth value decoder limits: overflow-free span checks, division-checked
--- element admission, and bounded preallocation capacity.
-
 function checkedSpan(at: UInt64, length: UInt64, total: UInt64) returns Option<UInt64>
   ensures isSome(result) == (at <= total and length <= total - at)
   ensures isNone(result) or result == Some(at + length)
@@ -26,4 +23,22 @@ function preallocCapacity(count: UInt64) returns UInt64
   ensures count > 1024 or result == count
   ensures count <= 1024 or result == 1024
   return min(count, 1024)
+end
+
+function boolToByte(value: Bool) returns UInt8
+  ensures (value and result == 1) or (not value and result == 0)
+  if value
+    return 1
+  end
+  return 0
+end
+
+function boolFromByte(byte: UInt8) returns Option<Bool>
+  ensures isSome(result) == (byte <= 1)
+  ensures (result == Some(true)) == (byte == 1)
+  ensures (result == Some(false)) == (byte == 0)
+  if byte <= 1
+    return Some(byte == 1)
+  end
+  return None
 end
