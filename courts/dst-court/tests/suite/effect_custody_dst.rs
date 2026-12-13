@@ -17,48 +17,17 @@ mod provider;
 mod world;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 
 use dst_court::{Matrix, Trace};
 
+use super::coverage::Coverage;
 use super::matrix_run::run_matrix;
 use world::World;
 
 pub const MATRIX: Matrix = Matrix::new("honest_provider_executes_each_operation_once", 256, 160);
 pub const LYING: Matrix = Matrix::new("lying_provider_breaks_only_its_own_operations", 64, 160);
 
-/// How often the matrix reached each situation.
-#[derive(Debug, Default)]
-struct Tally(BTreeMap<&'static str, u64>);
-
-impl Tally {
-    fn note(&mut self, reached: &'static str) {
-        *self.0.entry(reached).or_default() += 1;
-    }
-
-    fn absorb(&mut self, other: Self) {
-        for (reached, count) in other.0 {
-            *self.0.entry(reached).or_default() += count;
-        }
-    }
-
-    /// A replay of one seed is not held to the floors.
-    fn covers(&self, floors: &[&str]) {
-        eprintln!("effect custody coverage: {:?}", self.0);
-        if std::env::var("WORTH_DST_SEED").is_ok() {
-            return;
-        }
-        for reached in floors {
-            assert!(
-                self.0.contains_key(reached),
-                "the matrix never reached `{reached}`: {:?}",
-                self.0
-            );
-        }
-    }
-}
-
-fn simulate(seed: u64, steps: usize, lies: bool, trace: &mut Trace) -> Tally {
+fn simulate(seed: u64, steps: usize, lies: bool, trace: &mut Trace) -> Coverage {
     let mut world = World::new(seed, lies);
     for step in 0..steps {
         world.step(step, trace);
@@ -72,7 +41,7 @@ fn simulate(seed: u64, steps: usize, lies: bool, trace: &mut Trace) -> Tally {
 
 #[test]
 fn honest_provider_executes_each_operation_once() {
-    let tally = RefCell::new(Tally::default());
+    let tally = RefCell::new(Coverage::default());
     run_matrix(&MATRIX, |seed, steps, trace| {
         tally
             .borrow_mut()
@@ -101,12 +70,12 @@ fn honest_provider_executes_each_operation_once() {
         "it was rejected",
         "it completed",
     ]);
-    assert!(!tally.0.contains_key("double execution"));
+    assert!(!tally.reached("double execution"));
 }
 
 #[test]
 fn lying_provider_breaks_only_its_own_operations() {
-    let tally = RefCell::new(Tally::default());
+    let tally = RefCell::new(Coverage::default());
     run_matrix(&LYING, |seed, steps, trace| {
         tally
             .borrow_mut()

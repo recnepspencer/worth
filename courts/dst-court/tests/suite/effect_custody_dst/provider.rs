@@ -13,7 +13,7 @@ use worth_relational::{DriverOutcome, EffectIntent, IdempotencyKey, ReconcileOut
 use worth_store::RamDisk;
 use worth_value::ManualClock;
 
-use super::Tally;
+use crate::suite::coverage::Coverage;
 
 /// Longer than any claim or question stays reserved.
 const PAST_THE_LEASE: Duration = Duration::from_secs(5);
@@ -118,7 +118,7 @@ impl Operation {
 struct State {
     script: Script,
     operations: BTreeMap<IdempotencyKey, Operation>,
-    tally: Tally,
+    tally: Coverage,
 }
 
 pub(super) struct Network {
@@ -135,7 +135,7 @@ impl Network {
             state: Mutex::new(State {
                 script: Script::RELIABLE,
                 operations: BTreeMap::new(),
-                tally: Tally::default(),
+                tally: Coverage::default(),
             }),
         }
     }
@@ -170,7 +170,7 @@ impl Network {
             .get_or_insert(reason);
     }
 
-    pub(super) fn take_tally(&self) -> Tally {
+    pub(super) fn take_tally(&self) -> Coverage {
         std::mem::take(&mut self.state().tally)
     }
 

@@ -20,7 +20,7 @@
 //   `grant_change` in crates/worth-home/src/later_revocations.rs
 // - ReadsUnclamped: a fork's shared allow is compared as its ceiling
 //   leaves it.
-//   `clamp` in crates/worth-relational/src/constraints/branch_plane.rs
+//   `effective` in crates/worth-relational/src/rows/grants.rs
 // - PublishesPart: a withdrawal no row over the point can make stops Apply.
 // - AcknowledgesCounts: the acknowledged report is the one found, down to
 //   the last position compared.
@@ -36,7 +36,8 @@
 // - crates/worth-home/src/later_revocations/memberships.rs: change;
 // - crates/worth-authz/src/facts/grant_bounds.rs: allowed_by_both,
 //   denied_by_either;
-// - crates/worth-relational/src/constraints/branch_plane.rs: clamp;
+// - crates/worth-relational/src/rows/grants.rs: fork_grants, narrow,
+//   effective;
 // - crates/worth-relational/src/commit/fresh_auth.rs: spend_fresh_auth.
 // crates/worth-home/tests/suite/later_revocations/restored_access.rs
 // records restore_revocation.itf.json from real homes, archives and
@@ -114,7 +115,7 @@ module RestoreRevocation {
   pure def isDeny(g: Grant): bool = g.who != 0 and g.deny
   pure def count(b: bool): int = if (b) 1 else 0
 
-  // `ForkGrantCeiling::clamp`.
+  // What `effective` reads of a row the fork shares.
   pure def clamp(g: Grant, most: Rights): Grant = {
     val left = if (g.deny) g else { ...g, r: g.r and most.r, w: g.w and most.w }
     if (g.glass or not(left.r or left.w)) noRow else left

@@ -14,12 +14,13 @@ use worth_relational::{
     AspectDecl, DurabilityPolicy, EffectDisposition, EffectIntent, EffectPayload, EffectRecord,
     EffectRetry, EffectState, Error, IdempotencyKey, Schema, Tx, MAIN,
 };
-use worth_store::{Error as StoreError, FaultEffect, FaultPlan, RamDisk, RamMedia};
+use worth_store::{FaultPlan, RamDisk, RamMedia};
 use worth_value::{InlineBytes, ManualClock, Timestamp, Value};
 
 use super::oracle::Ledger;
 use super::provider::Network;
-use super::Tally;
+use crate::suite::coverage::Coverage;
+use crate::suite::power_loss::{crash_within, crashed};
 
 const ITEM: TableId = TableId::new(1);
 const COUNT: SchemaAspectId = SchemaAspectId::new(1);
@@ -33,7 +34,7 @@ const PREVIEWS: usize = 3;
 
 pub(super) struct World {
     pub(super) rng: Rng,
-    pub(super) tally: Tally,
+    pub(super) tally: Coverage,
     pub(super) network: Arc<Network>,
     pub(super) ledger: Ledger,
     lies: bool,
@@ -52,22 +53,13 @@ fn intent(operation: u64) -> EffectIntent {
     }
 }
 
-/// Whether the disk failed under the call.
-fn crashed(error: &Error) -> bool {
-    match error {
-        Error::OutcomeUnknown(cause) => crashed(cause),
-        Error::Store(StoreError::Crashed) | Error::Poisoned => true,
-        _ => false,
-    }
-}
-
 impl World {
     pub(super) fn new(seed: u64, lies: bool) -> Self {
         let disk = RamDisk::new();
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let mut world = Self {
             rng: Rng::new(seed),
-            tally: Tally::default(),
+            tally: Coverage::default(),
             network: Arc::new(Network::new(&disk, &clock)),
             ledger: Ledger::default(),
             lies,
@@ -93,15 +85,7 @@ impl World {
             .expect("the retry bounds are ordered");
         loop {
             let plan = if faults && self.rng.chance(1, 2) {
-                let effect = *self
-                    .rng
-                    .pick(&[
-                        FaultEffect::CrashBefore,
-                        FaultEffect::CrashAfter,
-                        FaultEffect::TornWrite { keep: 9 },
-                    ])
-                    .expect("the pool is not empty");
-                FaultPlan::crash_at_step(1 + self.rng.below(200), effect)
+                crash_within(&mut self.rng, 200)
             } else {
                 FaultPlan::none()
             };
@@ -116,11 +100,9 @@ impl World {
                 HomeConfig::new(HOME, self.clock.clone()).effect_retry(retry),
             ) {
                 Ok((home, _)) => {
-                    let live = home.branches().expect("lists the branches");
-                    self.previews.retain(|preview| {
-                        live.iter()
-                            .any(|branch| branch.id == *preview && branch.is_live())
-                    });
+                    let kept = home.branches().expect("lists the branches");
+                    (self.previews)
+                        .retain(|preview| kept.iter().any(|branch| branch.id == *preview));
                     self.home = Some(home);
                     return;
                 }
