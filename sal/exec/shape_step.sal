@@ -35,7 +35,21 @@ function shapeStep(p: Slice<UInt64>, edit left: Slice<Option<UInt64>>, edit righ
   ensures isNone(sliceGet(right, at))
   ensures isNone(sliceGet(left, at)) == (result > depth)
   let kept = popYielding(p, spine, depth, at)
-  sliceSet(edit left, at, belowOf(spine, depth, kept))
+  let below = belowOf(spine, depth, kept)
+  return attach(edit left, edit right, edit spine, kept, at, below)
+end
+
+-- The new top replaces the first popped entry. A retained top is older
+-- than the incoming key; therefore its right link is a distinct cell.
+function attach(edit left: Slice<Option<UInt64>>, edit right: Slice<Option<UInt64>>, edit spine: Slice<Int>, kept: Int, at: Int, below: Option<UInt64>) returns Int
+  requires 0 <= kept and kept <= at and at < sliceLength(left)
+  requires at < sliceLength(right) and kept < sliceLength(spine)
+  requires kept == 0 or (0 <= sliceGet(spine, kept - 1) and sliceGet(spine, kept - 1) < at)
+  ensures result == kept + 1
+  ensures sliceGet(spine, kept) == at
+  ensures isNone(sliceGet(right, at))
+  ensures sliceGet(left, at) == below
+  sliceSet(edit left, at, below)
   sliceSet(edit right, at, None)
   if kept > 0
     let top = sliceGet(spine, kept - 1)
@@ -64,10 +78,19 @@ end
 function dominates(p: Slice<UInt64>, top: Int, start: Int, stop: Int) returns Bool
   requires 0 <= start and start <= stop and stop <= sliceLength(p)
   requires 0 <= top and top < sliceLength(p)
-  for k in start..stop
-    if k != top and not outranks(sliceGet(p, top), sliceGet(p, k), top > k)
+  return dominatesRange(p, sliceGet(p, top), top, start, stop)
+end
+
+function dominatesRange(p: Slice<UInt64>, priority: UInt64, top: Int, start: Int, stop: Int) returns Bool
+  requires 0 <= start and start <= stop and stop <= sliceLength(p)
+  var k = start
+  while k < stop
+    invariant 0 <= k and k <= stop
+    decreases stop - k
+    if not outranks(priority, sliceGet(p, k), top >= k)
       return false
     end
+    k = k + 1
   end
   return true
 end
@@ -130,10 +153,19 @@ function shaped(p: Slice<UInt64>, left: Slice<Option<UInt64>>, right: Slice<Opti
       end
     end
   end
-  for i in at..sliceLength(p)
-    if isSome(sliceGet(left, i)) or isSome(sliceGet(right, i))
+  return unusedLinks(left, at) and unusedLinks(right, at)
+end
+
+function unusedLinks(links: Slice<Option<UInt64>>, at: Int) returns Bool
+  requires 0 <= at and at <= sliceLength(links)
+  var i = at
+  while i < sliceLength(links)
+    invariant 0 <= i and i <= sliceLength(links)
+    decreases sliceLength(links) - i
+    if isSome(sliceGet(links, i))
       return false
     end
+    i = i + 1
   end
   return true
 end

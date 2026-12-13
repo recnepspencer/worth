@@ -12,6 +12,8 @@ function popYielding(priorities: Slice<UInt64>, spine: Slice<Int>, depth: Int, a
   ensures result == 0 or not topYields(sliceGet(priorities, sliceGet(spine, result - 1)), sliceGet(priorities, at))
   var kept = depth
   while kept > 0 and topYields(sliceGet(priorities, sliceGet(spine, kept - 1)), sliceGet(priorities, at))
+    invariant 0 <= kept and kept <= depth
+    decreases kept
     kept = kept - 1
   end
   return kept
@@ -27,6 +29,8 @@ function cartesian(priorities: Slice<UInt64>, edit left: Slice<Option<UInt64>>, 
   ensures isNone(result) or unwrapOr(result, 0) < (sliceLength(priorities) as UInt64)
   var depth = 0
   for at in 0..sliceLength(priorities)
+    invariant 0 <= depth and depth <= at
+    invariant (depth == 0) == (at == 0)
     depth = shapeStep(priorities, edit left, edit right, edit spine, depth, at)
   end
   if depth == 0
