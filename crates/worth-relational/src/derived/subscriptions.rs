@@ -6,7 +6,6 @@ use crate::rows::{source_record, RowChange, RowSpace};
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 use std::collections::BTreeSet;
-use std::ops::Bound;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::{Count, HeapNodeStore, PTree, Summary};
 use worth_value::Value;
@@ -41,21 +40,13 @@ struct Envelope {
     area: Option<Bounds>,
 }
 
-fn endpoint(bound: &Bound<Vec<u8>>) -> Option<Vec<u8>> {
-    match bound {
-        Bound::Included(v) | Bound::Excluded(v) => Some(v.clone()),
-        Bound::Unbounded => None,
-    }
-}
-
 impl Watch {
     fn span(&self) -> (Vec<u8>, Option<Vec<u8>>, Option<Bounds>) {
         match &self.extent {
-            Extent::Gap(range) => (
-                endpoint(&range.low).unwrap_or_default(),
-                endpoint(&range.high),
-                None,
-            ),
+            Extent::Gap(range) | Extent::First(range, ..) => {
+                let (low, high) = range.envelope();
+                (low, high, None)
+            }
             Extent::Point(p) => {
                 let key = p.ordered_key().unwrap_or_default();
                 (key.clone(), Some(key), None)
@@ -203,7 +194,7 @@ impl Posting {
         })
     }
 
-    fn matches(&self, watch: &Watch) -> bool {
+    fn matches(&self, watch: &Watch, id: EntityId) -> bool {
         self.partition == (watch.aspect.get(), watch.owner)
             && self.rank <= watch.limit
             && match (&self.image, &watch.extent) {
@@ -212,6 +203,12 @@ impl Posting {
                     p.ordered_key().is_some_and(|key| lo <= &key && &key <= hi)
                 }
                 (Image::Key(k), Extent::Gap(range)) => range.contains(k),
+                (Image::Key(k), Extent::First(range, _, hit)) => {
+                    range.contains(k)
+                        && !hit
+                            .as_ref()
+                            .is_some_and(|(key, winner)| k == key && id > *winner)
+                }
                 _ => false,
             }
     }
@@ -301,11 +298,11 @@ pub(super) fn affected<N: worth_ptree::NodeStore<Key, Watch, Cover>>(
                         ..,
                         |c| post.enters(c),
                         |key, w| {
-                            if post.matches(w)
+                            if post.matches(w, id)
                                 && !other.as_ref().is_some_and(|p| {
                                     p.rank == post.rank
-                                        && p.matches(w)
-                                        && !matches!(w.extent, Extent::Gap(_))
+                                        && p.matches(w, id)
+                                        && !matches!(post.image, Image::Key(_))
                                 })
                             {
                                 wake.insert(key.2 .1);

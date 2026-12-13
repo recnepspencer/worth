@@ -279,4 +279,5 @@ fn terminal_writers_can_follow_later_ranked_links_and_outputs() {
     check(&s, &[[10, 22], [20, 22]]);
 }
 
+mod first_neighbor;
 mod stratification;

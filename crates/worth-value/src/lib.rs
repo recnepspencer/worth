@@ -38,6 +38,7 @@
 mod clock;
 mod codec;
 mod error;
+mod key_range;
 mod scalar;
 mod schema;
 mod secrets;
@@ -50,6 +51,7 @@ pub use codec::{
     WorthBinaryValue,
 };
 pub use error::Error;
+pub use key_range::KeyRange;
 pub use scalar::{
     BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, Decimal, InlineBytes, PersistentNameId,
     Timestamp,

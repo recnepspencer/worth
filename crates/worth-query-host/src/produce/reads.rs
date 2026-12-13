@@ -100,6 +100,40 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     where
         I::On: WorthEntity,
     {
+        let predicate = self.predicate::<I>(probe)?;
+        self.reads
+            .probe_owned(owner.id(), predicate.aspect, predicate.query)?
+            .into_iter()
+            .map(|id| EntityRef::new(id).map_err(refusal))
+            .collect()
+    }
+
+    /// The first visible row of an ordered predecessor or successor probe.
+    /// Returns the lowest entity ID at the nearest visible key in either
+    /// direction, without collecting the other ties. An empty gap is tracked
+    /// too. Other probe kinds are refused.
+    pub fn probe_owned_first<I: worth_query_decl::WorthIndex>(
+        &mut self,
+        owner: EntityRef<impl WorthEntity>,
+        probe: &worth_query_decl::IndexProbe,
+    ) -> Result<Option<EntityRef<I::On>>, Unproduced>
+    where
+        I::On: WorthEntity,
+    {
+        let predicate = self.predicate::<I>(probe)?;
+        self.reads
+            .probe_owned_first(owner.id(), predicate.aspect, predicate.query)?
+            .map(|id| EntityRef::new(id).map_err(refusal))
+            .transpose()
+    }
+
+    fn predicate<I: worth_query_decl::WorthIndex>(
+        &self,
+        probe: &worth_query_decl::IndexProbe,
+    ) -> Result<crate::schema::Predicate, Unproduced>
+    where
+        I::On: WorthEntity,
+    {
         let name = I::INDEX.name();
         let index = self
             .inputs
@@ -109,12 +143,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             .ok_or_else(|| {
                 Unproduced::refused("probe requires a declared index on a declared input")
             })?;
-        let predicate = crate::schema::Predicate::new(name, index.plan, probe).map_err(refusal)?;
-        self.reads
-            .probe_owned(owner.id(), predicate.aspect, predicate.query)?
-            .into_iter()
-            .map(|id| EntityRef::new(id).map_err(refusal))
-            .collect()
+        crate::schema::Predicate::new(name, index.plan, probe).map_err(refusal)
     }
 
     /// Subjects of this producer strictly before its authored rank, in

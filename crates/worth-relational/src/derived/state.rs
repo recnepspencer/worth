@@ -16,10 +16,13 @@ use worth_value::Value;
 
 use super::fault::signal;
 use super::persist::Deferred;
+use crate::indexes::Watch;
 use crate::rows::{
     directory_key, DirectoryRow, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
 };
-use crate::schema::{row_layout, DerivedOutput, DerivedReads, Produced, RowStore, Schema};
+use crate::schema::{
+    row_layout, DerivedOutput, DerivedReads, ProbeRows, Produced, RowStore, Schema,
+};
 use crate::Error;
 
 pub(crate) type DerivedGraph = Graph<RowKey, Produced, RowVersion, RowStore>;
@@ -40,7 +43,7 @@ type Bound = Arc<
     dyn Fn(
             &mut GraphReads<'_>,
             Option<(&RowSpace, &crate::indexes::IndexSet)>,
-        ) -> Result<(Produced, Vec<crate::indexes::Watch>), worth_signal::Pending>
+        ) -> Result<(Produced, Vec<Watch>), worth_signal::Pending>
         + Send
         + Sync,
 >;
@@ -167,12 +170,11 @@ impl DerivedState {
                 DerivedReads::new(reads, source, (entity, producer.output), &schema, &fault);
             let mut watches = Vec::new();
             let value = if let Some((rows, indexes)) = roots.filter(|_| producer.indexed > 0) {
-                let mut probe = |owner, aspect, query, limit| {
-                    let (watch, ids) = crate::indexes::Watch::select(
-                        &schema, indexes, rows, owner, aspect, query, limit,
-                    )?;
+                let mut probe = |owner, aspect, query, limit, output: ProbeRows<'_>| {
+                    let index = (owner, aspect);
+                    let watch = Watch::select(&schema, indexes, rows, index, query, limit, output)?;
                     watches.push(watch);
-                    Ok(ids)
+                    Ok(())
                 };
                 reader.with_probe(&mut probe).evaluate(&producer)?
             } else {

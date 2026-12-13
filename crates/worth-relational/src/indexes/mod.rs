@@ -32,11 +32,11 @@ pub use arena::Arena;
 pub(crate) use corpus::corpus_error;
 pub(crate) use group::{Contribution, GroupEdit};
 pub use inverse::InversePredicates;
-pub(crate) use ordered::KeyRange;
 pub(crate) use probe::{IndexImpact, IndexProbe, Wanted};
 pub use probes::KeyProbe;
 pub(crate) use spatial::aabb_of;
 pub(crate) use wire::SlotWire;
+pub(crate) use worth_value::KeyRange;
 
 use crate::pages::Pages;
 use crate::rows::{RowKey, Scope, RESERVED_CLUSTERS};

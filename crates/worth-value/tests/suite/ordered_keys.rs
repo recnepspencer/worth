@@ -52,3 +52,35 @@ fn key_bytes_with_a_trailing_byte_are_refused() {
         Err(Error::TrailingBytes { extra: 1 })
     ));
 }
+
+#[test]
+fn directional_bounds_keep_all_ties_at_included_endpoints_after_encoding() {
+    use std::ops::RangeBounds;
+    use worth_value::{encode_column, KeyRange, Value};
+
+    let key = |n| Value::Int(n).ordered_key().unwrap();
+    for backward in [false, true] {
+        for inclusive in [false, true] {
+            let mut range = KeyRange::gap(key(0), None, backward, inclusive);
+            assert_eq!(encode_column(&range).unwrap().decode().unwrap(), range);
+            let end = if backward { -2 } else { 2 };
+            range.contract(backward, key(end));
+            let restored = encode_column(&range).unwrap().decode().unwrap();
+            assert_eq!(restored, range);
+            assert!(restored.ends_at(backward, &key(end)));
+            let entries = restored.entries((0, u64::MAX));
+            for n in -3..=3 {
+                let inside = if backward {
+                    (-2..0).contains(&n)
+                } else {
+                    (1..=2).contains(&n)
+                };
+                let expected = inside || (inclusive && n == 0);
+                assert_eq!(restored.contains(&key(n)), expected);
+                for id in [0, 1, u64::MAX] {
+                    assert_eq!(entries.contains(&(key(n), id)), expected);
+                }
+            }
+        }
+    }
+}

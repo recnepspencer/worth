@@ -24,7 +24,7 @@ pub enum IndexProbe {
     },
     Producer {
         watch: super::Watch,
-        seen: Vec<(u64, EntityId, Vec<u8>)>,
+        seen: super::settlement::Observation,
     },
     Group {
         aspect: SchemaAspectId,
