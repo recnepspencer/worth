@@ -165,11 +165,14 @@ impl<'a> Dispatch<'a> {
             return Ok(true);
         };
         let Reservation { row, pin, probe } = job;
-        if !home.may_dispatch(pass, &pin, probe)? {
+        let allowed = home.may_dispatch(pass, &pin, probe);
+        if !matches!(allowed, Ok(true)) {
+            // A close during sync can refuse dispatch. Drain the unsent
+            // claim through the report gate before returning that error.
             if !probe {
                 home.finish_send(pin, None)?;
             }
-            return Ok(true);
+            return allowed.map(|_| true);
         }
         if probe {
             invoke(ProviderCall::Probe(Probe { pin: &pin }))?;
