@@ -2,7 +2,7 @@
 
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{
-    no_note, ConflictKind, DurabilityPolicy, Error, Home, MergeOptions, Resolutions, MAIN,
+    ConflictKind, DurabilityPolicy, Error, ForkNote, Home, MergeOptions, Resolutions, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::Value;
@@ -10,7 +10,7 @@ use worth_value::Value;
 use super::fixture::{clock, home, labelled, open, schema, SCORE};
 
 fn fork(home: &Home, branch: BranchId) -> BranchId {
-    home.fork(branch, DurabilityPolicy::PowerLossDurable, no_note)
+    home.fork(branch, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap()
 }
 

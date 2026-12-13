@@ -12,7 +12,7 @@ use std::sync::MutexGuard;
 use worth_id::{usize_to_u64, BranchId};
 use worth_store::BlobWriter;
 
-use super::record_edit::RecordEdit;
+use super::record_edit::Records;
 use super::{Home, Writer};
 use crate::commit::{DbRoot, RootDelta};
 use crate::git::DurabilityPolicy;
@@ -107,20 +107,17 @@ impl Home {
     /// live it refuses with the census rather than abandon them. Once the
     /// census is empty, every memory-only branch whose protection does not
     /// forbid deleting it is discarded, each in a delta of its own whose
-    /// records `note` edits (the name a front door gave it); then — decided under the home lane, so nothing can
+    /// records are retired with it. Then, under the home lane, so nothing can
     /// publish in between — the home is sealed against every publication,
     /// checkpointed, and closed. A crash before the checkpoint may leave a
     /// memory-only branch, speculative still.
-    pub fn close<E: From<Error>>(
-        &self,
-        mut note: impl FnMut(&mut RecordEdit<'_>, BranchId) -> Result<(), E>,
-    ) -> Result<(), E> {
+    pub fn close(&self) -> Result<(), Error> {
         let pass = admit::<CloseOp>(&self.shared.admission)?;
         self.shared.admission.advance(HomeLifecycle::Closing);
         if self.drained(false)? {
             return Ok(());
         }
-        self.discard_speculative(&pass, &mut note)?;
+        self.discard_speculative(&pass)?;
         if self.drained(true)? {
             return Ok(());
         }
@@ -162,11 +159,7 @@ impl Home {
     /// sealed, is left alone. The branches are read once every appended
     /// delta is shown: a fork still waiting behind another's sync has no
     /// lane until readers see it. No fork is admitted while closing.
-    fn discard_speculative<E: From<Error>>(
-        &self,
-        pass: &GatePass<CloseOp>,
-        note: &mut impl FnMut(&mut RecordEdit<'_>, BranchId) -> Result<(), E>,
-    ) -> Result<(), E> {
+    fn discard_speculative(&self, pass: &GatePass<CloseOp>) -> Result<(), Error> {
         let speculative: Vec<BranchId> = (self.await_all_shown()?.root.branches.values())
             .filter(|reference| reference.durability == DurabilityPolicy::MemoryOnly)
             .map(|reference| reference.id)
@@ -181,11 +174,10 @@ impl Home {
                 {
                     return Ok(None);
                 }
-                let mut records = RecordEdit::over(&root.home_rows);
-                note(&mut records, branch)?;
-                records.check_lifecycle(branch, false, true)?;
+                let mut records = Records::new(root);
+                records.discard(branch)?;
                 let home = records.settled(Vec::new())?;
-                Ok::<_, E>(Some((RootDelta::Delete { branch, home }, None)))
+                Ok::<_, Error>(Some((RootDelta::Delete { branch, home }, None)))
             });
             discarded?.into_result()?;
         }

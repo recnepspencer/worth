@@ -92,7 +92,7 @@ impl<P> PinnedSnapshot<P> {
         let Value::Blob(blob) = value else {
             return Err(crate::home::corrupt("blob field"));
         };
-        let blobs = core.rel.store().blobs();
+        let blobs = core.rel.blobs();
         Ok(Some(blobs.reader(BlobId::from_bytes(blob.chunk_root()))?))
     }
 }

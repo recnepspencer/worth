@@ -224,7 +224,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         let report = RestoreReport {
             prefix,
             destination: self.config.home,
-            destination_epoch: rel.store().epoch().get(),
+            destination_epoch: rel.epoch().get(),
             release: identity.2,
         };
         let core = Core::attach(rel, program, Arc::new(lowered), self.config)?;

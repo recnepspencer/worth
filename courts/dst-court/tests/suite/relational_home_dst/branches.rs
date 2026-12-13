@@ -142,7 +142,7 @@ pub(super) fn delete(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Br
     }
     match attempt_after(
         sim.home()
-            .delete_branch(branch, None, |_| Ok::<_, worth_relational::Error>(())),
+            .delete_branch(branch, None, worth_relational::DeleteNote::None),
         &after,
     )? {
         Ok(_) if !forbidden => {

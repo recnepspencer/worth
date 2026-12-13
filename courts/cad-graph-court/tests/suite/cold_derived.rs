@@ -9,7 +9,7 @@ use std::sync::Arc;
 use cad_graph_court::slots::{SLOTS, SLOT_BYTES};
 use cad_graph_court::{clock, config, reader, HOME};
 use worth_relational::{
-    no_note, CommitOutcome, ConflictReason, DurabilityPolicy, Error, Home, MAIN,
+    CommitOutcome, ConflictReason, DurabilityPolicy, Error, ForkNote, Home, MAIN,
 };
 use worth_store::{
     AchievedDurability, Error as StoreError, Media, MediaCounterObserver, PageRef, RamDisk,
@@ -210,7 +210,7 @@ fn forks_and_disjoint_rebases_share_cold_parts_until_a_watched_write() {
     calls.store(0, Ordering::SeqCst);
     let cold = reopen(&disk, &calls, &pages, &loads);
     let fork = || {
-        cold.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        cold.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap()
     };
     let (a, b) = (fork(), fork());

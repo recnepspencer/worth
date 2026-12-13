@@ -149,44 +149,50 @@ impl WalLog {
         blobs: Vec<crate::PinnedBlobs>,
         maintenance: bool,
     ) -> Result<u64, Error> {
+        let (lsn, spill) = self.reserve(records, blobs, maintenance)?;
+        if let Some(need) = need.or_else(|| spill.then_some(Need::Written)) {
+            self.drive(lsn, need)?;
+        }
+        Ok(lsn)
+    }
+
+    pub(crate) fn reserve(
+        &self,
+        records: &[RecordPayload<'_>],
+        blobs: Vec<crate::PinnedBlobs>,
+        maintenance: bool,
+    ) -> Result<(u64, bool), Error> {
         if records.iter().any(|p| p.is_cluster() != self.clustered) {
             return Err(Error::InvalidConfig {
                 reason: "mixed WAL frame kinds",
             });
         }
-        let (lsn, spill) = {
-            let mut state = self.lock();
-            self.health.check()?;
-            let first = state.next_lsn;
-            let next = first
-                .checked_add(usize_to_u64(records.len()))
-                .ok_or(Error::Exhausted)?;
-            let bytes = records
-                .iter()
-                .map(|record| usize_to_u64(record.frame_len()))
-                .sum();
-            let usage = StorageUsage {
-                wal_tail: usize_to_u64(state.tail.len_bytes()),
-                ..StorageUsage::default()
-            };
-            let spill = !self.envelope.admits(&usage, StorageRequest::WalTail(bytes));
-            if let Some(hold) = &mut state.hold {
-                hold.reserve(first, records, self.segment_bytes, blobs, maintenance)?;
-            }
-            for (lsn, &payload) in (first..next).zip(records) {
-                state
-                    .tail
-                    .push(lsn, |out| encode_frame(out, lsn, self.epoch, payload));
-            }
-            state.next_lsn = next;
-            (next - 1, spill)
+
+        let mut state = self.lock();
+        self.health.check()?;
+        let first = state.next_lsn;
+        let next = first
+            .checked_add(usize_to_u64(records.len()))
+            .ok_or(Error::Exhausted)?;
+        let bytes = records
+            .iter()
+            .map(|record| usize_to_u64(record.frame_len()))
+            .sum();
+        let usage = StorageUsage {
+            wal_tail: usize_to_u64(state.tail.len_bytes()),
+            ..StorageUsage::default()
         };
-        match need {
-            Some(need) => self.drive(lsn, need)?,
-            None if spill => self.drive(lsn, Need::Written)?,
-            None => {}
+        let spill = !self.envelope.admits(&usage, StorageRequest::WalTail(bytes));
+        if let Some(hold) = &mut state.hold {
+            hold.reserve(first, records, self.segment_bytes, blobs, maintenance)?;
         }
-        Ok(lsn)
+        for (lsn, &payload) in (first..next).zip(records) {
+            state
+                .tail
+                .push(lsn, |out| encode_frame(out, lsn, self.epoch, payload));
+        }
+        state.next_lsn = next;
+        Ok((next - 1, spill))
     }
 
     /// Drives every frame through `lsn` to `need`.

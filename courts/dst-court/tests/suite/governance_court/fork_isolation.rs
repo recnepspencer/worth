@@ -13,8 +13,8 @@ use dst_court::{Matrix, Rng, Trace};
 use worth_authz::FieldPolicy;
 use worth_id::{HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    no_note, AspectDecl, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent,
-    EffectPayload, EffectPosture, EffectState, Home, HomeConfig, MergeOptions, ReconcileOutcome,
+    AspectDecl, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPayload,
+    EffectPosture, EffectState, ForkNote, Home, HomeConfig, MergeOptions, ReconcileOutcome,
     Resolutions, Schema, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
@@ -124,7 +124,7 @@ fn isolate(seed: u64, trace: &mut Trace) {
             format!("{} the fork, reopen", if crash { "crash" } else { "close" }),
         );
         if !crash {
-            fork.close(worth_relational::no_record).expect("closes");
+            fork.close().expect("closes");
         }
         drop(fork);
         fork = Home::open(RamMedia::new(&disk), schema(), config(SANDBOX))
@@ -199,7 +199,7 @@ fn a_merge_proposal_sealed_on_a_fork_is_refused_by_production() {
         .expect("opens")
         .0;
     let feature = production
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .expect("forks");
     production
         .act(feature, |tx| {
@@ -227,7 +227,7 @@ fn a_merge_proposal_sealed_on_a_fork_is_refused_by_production() {
 
 /// The inherited record keeps its id and state but grants no provider authority.
 fn domain_separated(production: &Home, fork: &Home, shared: u64) {
-    let (home, sandbox) = (production.store().home(), fork.store().home());
+    let (home, sandbox) = (production.home_id(), fork.home_id());
     assert_ne!(
         intent(9).key(home),
         intent(9).key(sandbox),

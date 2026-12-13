@@ -162,8 +162,7 @@ impl BackupArchive {
         references: impl FnOnce(&[RecoveredRecord]) -> Result<BlobCharges, E>,
     ) -> Result<ArchiveStatus, E> {
         let Some(pending) = self.prepare(store, limit)? else {
-            return store
-                .archive_status()?
+            return Store::archive_status(store.archive_control())?
                 .ok_or_else(|| Error::ArchiveState.into());
         };
         let blobs = references(&pending.records)?;

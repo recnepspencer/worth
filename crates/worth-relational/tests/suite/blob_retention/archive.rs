@@ -31,10 +31,9 @@ fn partial_archive_acknowledgment_survives_double_crash() {
     let base = home
         .start_archive(&mut dst, plan(1 << 20), [3; 32])
         .unwrap();
-    let store = home.store();
-    store.activate_archive(&base).unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
     let key = principal(4);
-    let id = store.blobs().put(b"r").unwrap();
+    let id = home.blobs().put(b"r").unwrap();
     home.act(MAIN, |tx| tx.put_record(key, vec![reference(id)]))
         .unwrap();
     home.act(MAIN, |tx| tx.delete_record(key)).unwrap();
@@ -53,9 +52,7 @@ fn partial_archive_acknowledgment_survives_double_crash() {
             "inspect" => {}
             _ => unreachable!(),
         }
-        let tip = home
-            .store()
-            .archive_status()
+        let tip = worth_store::Store::archive_status(home.archive_control())
             .unwrap()
             .unwrap()
             .acknowledged
@@ -104,29 +101,35 @@ fn archive_keeps_replaced_content_through_delete_gc_and_restart() {
     let sink = RamDisk::new();
     let home = open(&disk, schema(), &clock());
     let bytes = vec![123; 140_000];
-    let old = home.store().blobs().put(&bytes).unwrap();
+    let old = home.blobs().put(&bytes).unwrap();
     let mut dst = archive(&sink);
     let base = home
         .start_archive(&mut dst, plan(1 << 20), [3; 32])
         .unwrap();
-    home.store().activate_archive(&base).unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
     let branch = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let (node, _) = insert_blob(&home, branch, old);
-    let middle = home.store().last_lsn().get();
-    let new = home.store().blobs().put(b"b").unwrap();
+    let middle = home.last_lsn().get();
+    let new = home.blobs().put(b"b").unwrap();
     home.act(branch, |tx| tx.put(node, LABEL, vec![reference(new)]))
         .unwrap();
-    home.delete_branch::<Error>(branch, None, |_| Ok(()))
+    home.delete_branch(branch, None, worth_relational::DeleteNote::None)
         .unwrap();
     drop(home);
     disk.crash();
     let home = open(&disk, schema(), &clock());
-    assert!(home.store().archive_status().unwrap().unwrap().held_bytes > 140_000);
+    assert!(
+        worth_store::Store::archive_status(home.archive_control())
+            .unwrap()
+            .unwrap()
+            .held_bytes
+            > 140_000
+    );
     // Even raw collection with an empty final-root set encounters the
     // restored suffix pins before it may reclaim either blob.
-    let blobs = home.store().blobs();
+    let blobs = home.blobs();
     assert_eq!(
         blobs
             .reclaim_within_budget(&[], ReclaimLimits::UNBOUNDED)
@@ -176,8 +179,8 @@ fn archive_pressure_before_assignment_preserves_writer_and_close_retry() {
     let home = open(&RamDisk::new(), schema(), &clock());
     let mut dst = archive(&RamDisk::new());
     let base = home.start_archive(&mut dst, plan(8192), [3; 32]).unwrap();
-    home.store().activate_archive(&base).unwrap();
-    let big = home.store().blobs().put(&vec![1; 8192]).unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
+    let big = home.blobs().put(&vec![1; 8192]).unwrap();
     let mut tx = home.begin(MAIN, None).unwrap();
     let node = tx.create(NODE, 0, SCOPE).unwrap();
     tx.put(
@@ -196,12 +199,12 @@ fn archive_pressure_before_assignment_preserves_writer_and_close_retry() {
             worth_store::Error::ArchivePressure
         ))
     ));
-    assert_eq!(home.store().last_lsn().get(), base.cut.through);
+    assert_eq!(home.last_lsn().get(), base.cut.through);
     assert_eq!(home.branch(MAIN).unwrap().head(), base.cut.main);
-    let small = home.store().blobs().put(b"b").unwrap();
+    let small = home.blobs().put(b"b").unwrap();
     insert_blob(&home, MAIN, small);
     assert!(matches!(
-        home.close(no_record),
+        home.close(),
         Err(Error::Store(worth_store::Error::ArchiveBehind))
     ));
     let tip = home
@@ -214,7 +217,7 @@ fn archive_pressure_before_assignment_preserves_writer_and_close_retry() {
         home.end_archive([4; 32], ArchiveEnd::Drain).unwrap().state,
         ArchiveState::Drained
     );
-    home.close(no_record).unwrap();
+    home.close().unwrap();
 }
 
 #[test]
@@ -233,7 +236,7 @@ fn archive_refuses_roll_forward_before_an_incarnation_or_replay() {
     let base = home
         .start_archive(&mut dst, plan(1 << 20), release)
         .unwrap();
-    home.store().activate_archive(&base).unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
     drop(home);
     let before = disk.contents("manifest").unwrap();
     assert!(matches!(start(2), Err(Error::Schema(_))));

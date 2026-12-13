@@ -64,7 +64,7 @@ fn a_report_before_the_effect_was_claimed_is_left_for_a_retry() {
                 .effect(effect)
                 .unwrap()
                 .intent()
-                .key(court.home.store().home()),
+                .key(court.home.home_id()),
         )
         .unwrap();
     let early = court.home.report(pin, ReconcileOutcome::Confirmed).unwrap();
@@ -160,7 +160,7 @@ fn a_report_pinned_to_another_home_or_operation_is_refused() {
                 .effect(effect)
                 .unwrap()
                 .intent()
-                .key(court.home.store().home()),
+                .key(court.home.home_id()),
         )
         .unwrap();
     let mut key = court
@@ -168,7 +168,7 @@ fn a_report_pinned_to_another_home_or_operation_is_refused() {
         .effect(effect)
         .unwrap()
         .intent()
-        .key(court.home.store().home());
+        .key(court.home.home_id());
     key.operation += 1;
     assert!(matches!(
         court.home.effect_pin(effect, &key),

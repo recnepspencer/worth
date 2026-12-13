@@ -2,8 +2,8 @@ use super::{BackupReceipt, BackupRequest, Digest};
 use crate::enrollment::Enrollment;
 use crate::manifest::{Manifest, MANIFEST_NAME};
 use crate::{
-    ArchiveEnd, ArchiveId, ArchiveStart, ArchiveState, ArchiveStatus, BlobCharges, Error,
-    RangeReceipt, Store,
+    ArchiveControl, ArchiveEnd, ArchiveId, ArchiveStart, ArchiveState, ArchiveStatus, BlobCharges,
+    Error, RangeReceipt, Store,
 };
 use worth_id::AuditStream;
 
@@ -59,12 +59,14 @@ impl Store {
         })
     }
 
-    pub fn archive_status(&self) -> Result<Option<ArchiveStatus>, Error> {
-        Ok(self
+    pub fn archive_status(
+        ArchiveControl { store }: ArchiveControl<'_>,
+    ) -> Result<Option<ArchiveStatus>, Error> {
+        Ok(store
             .manifest
             .lock()?
             .archive
-            .map(|a| a.status(self.wal.held().unwrap_or_default())))
+            .map(|a| a.status(store.wal.held().unwrap_or_default())))
     }
 
     pub fn archive_holding(&self) -> bool {
@@ -94,12 +96,15 @@ impl Store {
         Ok(())
     }
 
-    pub fn activate_archive(&self, receipt: &BackupReceipt) -> Result<ArchiveStatus, Error> {
-        let mut m = self.manifest.lock()?;
+    pub fn activate_archive(
+        ArchiveControl { store }: ArchiveControl<'_>,
+        receipt: &BackupReceipt,
+    ) -> Result<ArchiveStatus, Error> {
+        let mut m = store.manifest.lock()?;
         let mut a = m.archive.filter(|a| a.live()).ok_or(Error::ArchiveState)?;
         let cut = receipt.cut;
         if receipt.issued != Some((receipt.id, cut))
-            || cut.home != self.home
+            || cut.home != store.home
             || cut.lineage != a.lineage
             || cut.release != a.release
             || receipt.id.attempt != a.attempt
@@ -115,9 +120,9 @@ impl Store {
         } else {
             a.ack = Some(receipt.initial(a.archive));
             a.state = ArchiveState::Active;
-            self.publish_archive(&mut m, a)?;
+            store.publish_archive(&mut m, a)?;
         }
-        Ok(a.status(self.wal.held().unwrap_or_default()))
+        Ok(a.status(store.wal.held().unwrap_or_default()))
     }
 
     pub fn end_archive(

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_id::{EntityId, HomeId, ScopeKey, TableId};
-use worth_relational::{no_note, Error, Home, HomeConfig, MAIN};
+use worth_relational::{Error, ForkNote, Home, HomeConfig, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Clock, ManualClock, MonotonicInstant, Timestamp, Value};
 
@@ -184,7 +184,7 @@ fn a_global_record_cannot_be_deleted_while_a_branch_references_it() {
         .fork(
             MAIN,
             worth_relational::DurabilityPolicy::PowerLossDurable,
-            no_note,
+            ForkNote::None,
         )
         .unwrap();
     home.act(fork, |tx| tx.reference_record(holder, record))
@@ -212,7 +212,7 @@ fn deleting_a_record_conflicts_with_a_racing_repeat_reference() {
         .fork(
             MAIN,
             worth_relational::DurabilityPolicy::PowerLossDurable,
-            no_note,
+            ForkNote::None,
         )
         .unwrap();
     home.act(fork, |tx| tx.reference_record(holder, record))

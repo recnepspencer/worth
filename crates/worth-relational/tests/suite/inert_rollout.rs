@@ -6,7 +6,7 @@ use super::effect_ledger::{intent, provider};
 use super::fixture::{clock, label, open, principal, schema};
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_relational::{
-    no_note, DriverOutcome, DurabilityPolicy, EffectPosture, Error, ForkGrantCeiling, ForkPlan,
+    DriverOutcome, DurabilityPolicy, EffectPosture, Error, ForkGrantCeiling, ForkNote, ForkPlan,
     ForkProtection, MAIN,
 };
 use worth_store::RamDisk;
@@ -43,7 +43,7 @@ fn nested_grants_match_eager_copy_through_replacement_revocation_and_reopen() {
                 protection: ForkProtection::Inherit,
                 by: None,
             },
-            no_note,
+            ForkNote::None,
         )
         .unwrap();
     let eager: Vec<_> = source
@@ -58,7 +58,7 @@ fn nested_grants_match_eager_copy_through_replacement_revocation_and_reopen() {
     })
     .unwrap();
     let child = home
-        .fork(first, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(first, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let inherited = [eager[0], grant(2, 200, first), eager[3]];
     let expected: Vec<_> = inherited
@@ -67,7 +67,7 @@ fn nested_grants_match_eager_copy_through_replacement_revocation_and_reopen() {
         .collect();
     home.act(MAIN, |tx| tx.revoke(target(first), principal(2)))
         .unwrap();
-    home.delete_branch::<Error>(first, None, |_| Ok(()))
+    home.delete_branch(first, None, worth_relational::DeleteNote::None)
         .unwrap();
     home.checkpoint().unwrap();
     drop(home);
@@ -90,7 +90,7 @@ fn nested_grants_match_eager_copy_through_replacement_revocation_and_reopen() {
                 ceiling: ForkGrantCeiling::nothing(),
                 ..ForkPlan::from(DurabilityPolicy::PowerLossDurable)
             },
-            no_note,
+            ForkNote::None,
         )
         .unwrap();
     assert_eq!(
@@ -113,7 +113,7 @@ fn ordinary_branch_cannot_cancel_parent_or_drive_after_recovery() {
         .unwrap();
     let parent = receipt.effects()[0];
     let child = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.undo(child, None).unwrap();
     assert_eq!(home.due_effects(2).unwrap()[0].id(), parent);
@@ -146,7 +146,7 @@ fn ordinary_branch_cannot_cancel_parent_or_drive_after_recovery() {
         worth_relational::EffectState::Completed
     );
     assert!(home
-        .effect_pin(held, &intent(2).key(home.store().home()))
+        .effect_pin(held, &intent(2).key(home.home_id()))
         .is_err());
     assert!(home.resume_probe(held, 0).is_err());
     assert_eq!(home.next_due().unwrap(), None);
@@ -168,30 +168,23 @@ fn lifecycle_notes_cannot_overwrite_or_remove_production_records() {
     })
     .unwrap();
     let original = Some(vec![Value::UInt(1)]);
-    home.edit_records::<_, Error>(|edit| {
-        edit.put(record, original.clone());
-        Ok(())
-    })
-    .unwrap();
+    home.act(MAIN, |tx| tx.put_record(record, original.clone().unwrap()))
+        .unwrap();
     let plan = ForkPlan {
         by: Some(actor),
         ..ForkPlan::from(DurabilityPolicy::PowerLossDurable)
     };
-    let preview = home.fork(MAIN, plan, no_note).unwrap();
-    for value in [Some(vec![Value::UInt(2)]), None] {
-        let fork = home.fork::<Error>(preview, plan, |edit, _, _| {
-            edit.put(record, value.clone());
-            Ok(())
-        });
-        assert!(matches!(fork, Err(Error::EffectPosture { .. })));
-        let delete = home.delete_branch::<Error>(preview, Some(actor), |edit| {
-            edit.put(record, value);
-            Ok(())
-        });
-        assert!(matches!(delete, Err(Error::EffectPosture { .. })));
-        assert_eq!(home.home_records().unwrap().get(record).unwrap(), original);
-        home.branch(preview).unwrap();
-    }
+    let preview = home.fork(MAIN, plan, ForkNote::None).unwrap();
+    let fork = home.fork(preview, plan, ForkNote::Bookmark("illegal".into()));
+    assert!(matches!(fork, Err(Error::Schema(_))));
+    let delete = home.delete_branch(
+        preview,
+        Some(actor),
+        worth_relational::DeleteNote::Name("another".into()),
+    );
+    assert!(matches!(delete, Err(Error::Schema(_))));
+    assert_eq!(home.home_records().unwrap().get(record).unwrap(), original);
+    home.branch(preview).unwrap();
 }
 
 fn private_fields(entity: worth_id::EntityId) -> Vec<worth_value::Value> {
@@ -222,7 +215,7 @@ fn production_timers_and_secrets_follow_head_merge_and_pick_but_stay_inert() {
     let home = open(&disk, schema(), &time);
     let (entity, _) = home.act(MAIN, |tx| Ok(label(tx, "keeper", 1))).unwrap();
     let [fast, diverged, pick] = [(); 3].map(|_| {
-        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap()
     });
     home.act(diverged, |tx| {
@@ -300,7 +293,7 @@ fn checkpoint_links_match_the_nested_fork_trace() {
     .unwrap();
     home.checkpoint().unwrap();
     let fork = |from| {
-        home.fork(from, DurabilityPolicy::PowerLossDurable, no_note)
+        home.fork(from, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap()
     };
     let first = fork(MAIN);

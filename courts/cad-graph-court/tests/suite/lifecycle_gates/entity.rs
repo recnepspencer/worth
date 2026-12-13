@@ -4,7 +4,7 @@
 
 use worth_id::EntityId;
 use worth_relational::{
-    no_note, ConflictKind, DurabilityPolicy, EditConflict, EntityLifecycle, Error, HomeLifecycle,
+    ConflictKind, DurabilityPolicy, EditConflict, EntityLifecycle, Error, ForkNote, HomeLifecycle,
     Resolutions, Tx, Writability, MAIN,
 };
 use worth_value::Value;
@@ -34,7 +34,7 @@ fn concurrent_edit(stage: EntityLifecycle) -> EditConflict {
     let world = World::new(HomeLifecycle::Open, GRANTED);
     let fork = world
         .home
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
     let entity = match stage {
         EntityLifecycle::Absent => return EditConflict::NothingToEdit,

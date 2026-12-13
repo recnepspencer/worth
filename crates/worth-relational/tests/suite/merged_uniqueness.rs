@@ -4,7 +4,7 @@
 
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    no_note, DurabilityPolicy, Error, Home, MergeOptions, Resolutions, Side, MAIN,
+    DurabilityPolicy, Error, ForkNote, Home, MergeOptions, Resolutions, Side, MAIN,
 };
 use worth_value::GraphBreach;
 use worth_value::Value;
@@ -24,7 +24,7 @@ fn rename(home: &Home, branch: BranchId, node: EntityId, name: &str, rank: i64) 
 fn renamed_apart(home: &Home) -> (BranchId, EntityId) {
     let node = labelled(home, "alpha", 1);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     rename(home, MAIN, node, "alpha", 2);
     rename(home, fork, node, "beta", 3);

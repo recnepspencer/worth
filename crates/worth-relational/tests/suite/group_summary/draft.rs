@@ -13,7 +13,7 @@ use std::sync::{
     Arc,
 };
 use worth_authz::{Grant, GrantTarget, Rights};
-use worth_relational::{no_note, CommitOutcome, ConflictReason, DurabilityPolicy};
+use worth_relational::{CommitOutcome, ConflictReason, DurabilityPolicy, ForkNote};
 use worth_value::{Clock, MonotonicInstant, Timestamp};
 
 fn read(home: &Home) -> Tx {
@@ -206,14 +206,14 @@ fn caught_denial_and_branch_discontinuity_still_fence_publication() {
     ));
 
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(MAIN, |tx| lifecycle(tx, principal(1), fork))
         .unwrap();
     let mut lost = home.begin(fork, Some(principal(1))).unwrap();
     assert_eq!(lost.group_total(SUM, owner, 7), Ok((0, 0)));
     lost.enqueue_effect(intent(3));
-    home.delete_branch(fork, None, |_| Ok::<_, Error>(()))
+    home.delete_branch(fork, None, worth_relational::DeleteNote::None)
         .unwrap();
     assert!(matches!(
         home.commit(lost),
@@ -262,7 +262,7 @@ fn home_recheck_rejects_authority_lost_after_first_admission() {
     // Park a direct, branch-local keyed receipt so MAIN can revoke the
     // grant through the durable queue. The receipt alone changes Home rows.
     let other = home
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
     let head = home.expected_head(other).unwrap();
     let run = worth_relational::KeyedRun::new(

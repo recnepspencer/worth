@@ -56,7 +56,7 @@ fn measure(clients: usize, renew: bool) -> std::io::Result<()> {
     let start = Barrier::new(clients + 1);
     let owner = home;
     let home = &owner;
-    let before = home.store().media_counters();
+    let before = home.media_counters();
     let timer = SystemClock::default();
     let elapsed = std::thread::scope(|scope| {
         let start = &start;
@@ -83,7 +83,7 @@ fn measure(clients: usize, renew: bool) -> std::io::Result<()> {
         .monotonic()
         .saturating_duration_since(elapsed)
         .as_secs_f64();
-    let after = home.store().media_counters();
+    let after = home.media_counters();
     let ops = clients * rounds;
     writeln!(std::io::stdout(), "renew={renew} clients={clients} ops={ops} seconds={seconds:.4} ops/s={:.1} full_syncs={} replaces={}",
         ops as f64 / seconds, after.full_syncs - before.full_syncs, after.atomic_replaces - before.atomic_replaces)?;

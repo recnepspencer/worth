@@ -58,7 +58,7 @@ fn checkpointed(directory: &Path, bodies: u64) -> Vec<Body> {
 /// Reopens `directory` and answers what the open read from media.
 fn reopen_reads(directory: &Path) -> (Home, OpenReport, MediaCounterSnapshot) {
     let (home, report) = open_with(directory, None).unwrap();
-    let reads = home.store().media_counters();
+    let reads = home.media_counters();
     (home, report, reads)
 }
 

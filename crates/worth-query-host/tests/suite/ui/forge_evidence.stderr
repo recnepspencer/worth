@@ -3,12 +3,6 @@ error: cannot construct `Committed` with struct literal syntax due to private fi
   |
 4 |     let _ = Committed {};
   |             ^^^^^^^^^
-  |
-help: you might have meant to use the `new` associated function
-  |
-4 -     let _ = Committed {};
-4 +     let _ = Committed::new(_, _, _, _);
-  |
 
 error: cannot construct `Dispatch<'_>` with struct literal syntax due to private fields
  --> tests/suite/ui/forge_evidence.rs:5:13

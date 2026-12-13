@@ -12,9 +12,9 @@ use worth_authz::{
 };
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    no_note, ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, DisclosedCommit,
-    DurabilityPolicy, Error, GateDecl, Home, InvariantRefusal, InvariantScope, ManualField,
-    MergeOptions, Resolutions, Schema, SchemaBuilder, Sharing, Tx, MAIN,
+    ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, DisclosedCommit, DurabilityPolicy,
+    Error, ForkNote, GateDecl, Home, InvariantRefusal, InvariantScope, ManualField, MergeOptions,
+    Resolutions, Schema, SchemaBuilder, Sharing, Tx, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::Value;
@@ -201,7 +201,7 @@ fn grant_slot(slot: u64, target: GrantTarget) -> u64 {
 
 /// A fork of `MAIN` taken now.
 pub(crate) fn fork(home: &Home) -> BranchId {
-    home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+    home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap()
 }
 

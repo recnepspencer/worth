@@ -2,7 +2,7 @@
 //! nor releasing its captures may hold a watch registry lock.
 use super::super::gates::Gate;
 use super::*;
-use worth_relational::{no_note, DurabilityPolicy};
+use worth_relational::{DurabilityPolicy, ForkNote};
 
 fn listener(home: &Home, branch: worth_id::BranchId, rebuild: bool) -> Subscription {
     if rebuild {
@@ -25,7 +25,7 @@ fn failed_disclosure_during_a_posture_callback_owes_a_second_pass() {
 fn check_interrupt_overlap(rebuild: bool) {
     let (home, node) = indexed(RebacPolicy::new().with_traversal_budget(0));
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let page = listener(&home, fork, rebuild);
     page.narrow(by_label(1)).unwrap();

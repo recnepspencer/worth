@@ -124,7 +124,7 @@ pub(super) fn run<P, A, R, E: From<Error>>(
     let outcome = outcome.map_err(Refused::raised)?;
     Ok(match outcome {
         KeyedOutcome::Executed(answer, receipt) => {
-            let committed = super::act::landed(core, (branch, actor), receipt, attempts)?;
+            let committed = super::act::landed(core, (branch, actor), receipt, attempts);
             Acted::Executed(answer, committed)
         }
         KeyedOutcome::Replayed {
@@ -138,7 +138,7 @@ pub(super) fn run<P, A, R, E: From<Error>>(
         },
         KeyedOutcome::InFlight => Acted::InFlight,
         KeyedOutcome::Conflict => Acted::Conflict,
-        KeyedOutcome::Indeterminate(error) => Acted::Indeterminate(error.into()),
+        KeyedOutcome::Indeterminate(error) => Acted::indeterminate(error),
         KeyedOutcome::IdempotencyUnknown => {
             let reason = IdempotencyUnknownReason::RetentionExpired;
             return Err(Error::IdempotencyUnknown { reason }.into());

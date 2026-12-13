@@ -11,7 +11,7 @@ use cad_graph_court::{clock, config, reader, SCOPE};
 use worth_authz::{Ability, AbilityId, BranchProtection, FieldPolicy, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    no_note, AspectDecl, DurabilityPolicy, EffectIntent, EffectPayload, EffectPin, Error, Home,
+    AspectDecl, DurabilityPolicy, EffectIntent, EffectPayload, EffectPin, Error, ForkNote, Home,
     HomeLifecycle, MergeOptions, ScheduleSpec, Schema, Sharing, Tx, MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
@@ -185,10 +185,10 @@ impl World {
             })
             .expect("the world is seeded");
         let feature = home
-            .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+            .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
             .expect("forks");
         let spare = home
-            .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+            .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
             .expect("forks");
         let (_, on_feature) = home
             .act(feature, |tx| write(tx, other, 1))
@@ -220,7 +220,9 @@ impl World {
             .expect("commits");
         world.main_commit = on_main.commit().expect("a commit");
         (world.undone_merge, world.merged_line) = world.merge_and_undo();
-        let workspace = world.home.fork(MAIN, DurabilityPolicy::MemoryOnly, no_note);
+        let workspace = world
+            .home
+            .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None);
         let workspace = workspace.expect("forks");
         world.gesture = world
             .home
@@ -277,7 +279,9 @@ impl World {
         let options = MergeOptions::default();
         let merged = self.home.merge_branch(MAIN, self.feature, &options, None);
         let merge = merged.expect("merges").commit().expect("a merge commit");
-        let line = self.home.fork(MAIN, DurabilityPolicy::MemoryOnly, no_note);
+        let line = self
+            .home
+            .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None);
         let line = line.expect("forks the merged line");
         self.home.undo(MAIN, None).expect("undoes the merge");
         (merge, line)
@@ -288,23 +292,18 @@ impl World {
             HomeLifecycle::Open => {}
             HomeLifecycle::Closing => {
                 self.session_as = Some(self.home.begin(MAIN, Some(self.who)).expect("begins"));
-                assert!(matches!(
-                    self.home.close(worth_relational::no_record),
-                    Err(Error::HoldersRemain(_))
-                ));
+                assert!(matches!(self.home.close(), Err(Error::HoldersRemain(_))));
             }
             HomeLifecycle::Sealed => {
                 self.release();
                 armed.store(true, Ordering::SeqCst);
-                let failed = self.home.close(worth_relational::no_record);
+                let failed = self.home.close();
                 armed.store(false, Ordering::SeqCst);
                 assert!(failed.is_err(), "the final checkpoint failed");
             }
             HomeLifecycle::Closed => {
                 self.release();
-                self.home
-                    .close(worth_relational::no_record)
-                    .expect("closes");
+                self.home.close().expect("closes");
             }
         }
         assert_eq!(self.home.lifecycle(), state);

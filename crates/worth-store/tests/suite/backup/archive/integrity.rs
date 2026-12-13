@@ -14,9 +14,11 @@ fn orphan_parts_are_rebuilt_only_without_a_descriptor() {
     let (store, _) = open_ram(&RamDisk::new(), config(1));
     let sink = RamDisk::new();
     let base = start(&store, &mut archive(&sink), 1 << 20);
-    store.activate_archive(&base).unwrap();
+    Store::activate_archive(store.archive_control(), &base).unwrap();
     append(&store, 3);
-    let initial = store.archive_status().unwrap().unwrap();
+    let initial = Store::archive_status(store.archive_control())
+        .unwrap()
+        .unwrap();
     for lost in [true, false] {
         assert!(step(
             &mut uncertain(&sink, DirectoryMode::ExistingOnly),
@@ -38,7 +40,10 @@ fn orphan_parts_are_rebuilt_only_without_a_descriptor() {
             );
             assert_eq!(media.stat(&frames).unwrap(), Some(12));
         }
-        assert_eq!(store.archive_status().unwrap(), Some(initial));
+        assert_eq!(
+            Store::archive_status(store.archive_control()).unwrap(),
+            Some(initial)
+        );
     }
 }
 
@@ -48,7 +53,7 @@ fn missing_or_damaged_intervals_never_yield_shorter_coverage() {
     let sink = RamDisk::new();
     let mut dst = archive(&sink);
     let base = start(&store, &mut dst, 1 << 20);
-    store.activate_archive(&base).unwrap();
+    Store::activate_archive(store.archive_control(), &base).unwrap();
     append(&store, 5);
     let first = step(&mut dst, &store, 3).unwrap().acknowledged.unwrap();
     let frames = object(&sink, "-frames");
@@ -98,7 +103,10 @@ fn archive_partitions_preserve_the_same_prefix_across_rolls_and_recovery() {
         let (store, _) = open_ram(&source, config.clone());
         append(&store, 2);
         let base = start(&store, &mut dst, 1 << 20);
-        let mut ack = store.activate_archive(&base).unwrap().acknowledged.unwrap();
+        let mut ack = Store::activate_archive(store.archive_control(), &base)
+            .unwrap()
+            .acknowledged
+            .unwrap();
         let mut expected = vec![ack.prefix_digest()];
         let stream = worth_id::AuditStream::new(base.cut.home, base.cut.lineage, base.cut.release);
         append(&store, 17);
@@ -146,7 +154,7 @@ fn manifest_acknowledgment_crash_advances_exactly_once() {
         let mut dst = archive(&sink);
         let (store, _) = open_ram(&source, config(1));
         let base = start(&store, &mut dst, 1 << 20);
-        store.activate_archive(&base).unwrap();
+        Store::activate_archive(store.archive_control(), &base).unwrap();
         append(&store, 5);
         drop(store);
         let faults = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, effect);
@@ -158,8 +166,7 @@ fn manifest_acknowledgment_crash_advances_exactly_once() {
         sink.crash();
         let mut dst = reopen(&sink);
         let (store, _) = open_ram(&source, config(1));
-        let saved = store
-            .archive_status()
+        let saved = Store::archive_status(store.archive_control())
             .unwrap()
             .unwrap()
             .acknowledged
@@ -195,7 +202,7 @@ fn surviving_successor_cannot_borrow_an_end_from_an_unflushed_tail() {
     let (store, _) = open_ram(&RamDisk::new(), config(1));
     let sink = RamDisk::new();
     let base = start(&store, &mut archive(&sink), 1 << 20);
-    store.activate_archive(&base).unwrap();
+    Store::activate_archive(store.archive_control(), &base).unwrap();
     append(&store, 2);
     assert!(step(
         &mut uncertain(&sink, DirectoryMode::ExistingOnly),
@@ -224,8 +231,7 @@ fn surviving_successor_cannot_borrow_an_end_from_an_unflushed_tail() {
         }
         assert_eq!(sink.contents(&name).unwrap(), forged);
         assert_eq!(
-            store
-                .activate_archive(&base)
+            Store::activate_archive(store.archive_control(), &base)
                 .unwrap()
                 .acknowledged
                 .unwrap()

@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use worth_authz::GrantTarget;
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{
-    no_note, ConflictReason, DurabilityPolicy, Error, Home, MergeOptions, MAIN,
+    ConflictReason, DurabilityPolicy, Error, ForkNote, Home, MergeOptions, MAIN,
 };
 use worth_value::GraphBreach;
 
@@ -25,7 +25,7 @@ fn branches_that_each_create_one_unique_value_do_not_merge() {
     let home = home();
     labelled(&home, "base", 1);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let ours = on(&home, MAIN, "taken");
     let theirs = on(&home, fork, "taken");
@@ -94,7 +94,7 @@ fn a_commit_on_the_target_racing_a_merge_commit_refuses_it() {
         on(home, MAIN, "raced");
     });
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     on(&home, MAIN, "ours");
     let theirs = on(&home, fork, "theirs");

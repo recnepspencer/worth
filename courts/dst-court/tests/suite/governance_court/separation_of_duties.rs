@@ -17,7 +17,7 @@ use worth_authz::{
 };
 use worth_id::{BranchId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    no_note, AspectDecl, DurabilityPolicy, Home, HomeConfig, MergeOptions, RelationDecl, Schema,
+    AspectDecl, DurabilityPolicy, ForkNote, Home, HomeConfig, MergeOptions, RelationDecl, Schema,
     MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
@@ -189,7 +189,7 @@ impl Duties {
 
     fn fork(&self) -> BranchId {
         let branch = (self.home)
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .expect("forks");
         self.lifecycle(branch);
         branch
@@ -238,7 +238,7 @@ impl Duties {
     /// throwaway fork of it so the probe moves nothing it judges.
     fn may_write(&self, branch: BranchId) -> bool {
         let probe = (self.home)
-            .fork(branch, DurabilityPolicy::MemoryOnly, no_note)
+            .fork(branch, DurabilityPolicy::MemoryOnly, ForkNote::None)
             .expect("forks a probe");
         self.lifecycle(probe);
         self.write(probe, 99)

@@ -115,7 +115,9 @@ impl Home {
                         tx.home.put(key, next.cell())?;
                         let base = tx.base.clone();
                         let outcome = match action(&mut tx, &occurrence) {
-                            Ok(()) => self.commit_checked(&pass, tx, |_| Ok(())),
+                            Ok(()) => {
+                                self.commit_checked(&pass, tx, super::session::FenceCheck::Ordinary)
+                            }
                             // The definer's rights refused the handler itself:
                             // a row it may no longer see or a write it may no
                             // longer make proves nothing happened, as a commit
@@ -146,7 +148,8 @@ impl Home {
                     Due::Wait(_) => {
                         if activated {
                             tx.home.put(key, frontier.cell())?;
-                            self.commit_checked(&pass, tx, |_| Ok(())).into_result()?;
+                            self.commit_checked(&pass, tx, super::session::FenceCheck::Ordinary)
+                                .into_result()?;
                         }
                         break;
                     }
@@ -170,7 +173,8 @@ impl Home {
         tx.home.get(&posture_key())?;
         tx.home.get(&key)?;
         tx.home.put(key, next.cell())?;
-        self.commit_checked(pass, tx, |_| Ok(())).into_result()
+        self.commit_checked(pass, tx, super::session::FenceCheck::Ordinary)
+            .into_result()
     }
 
     /// The earliest tick at which one of `branch`'s schedules is due.

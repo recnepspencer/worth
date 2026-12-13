@@ -7,14 +7,14 @@ use std::sync::Mutex;
 use super::*;
 use crate::suite::fixture::{home, on};
 use worth_id::HomeId;
-use worth_relational::{no_note, DurabilityPolicy, HomeConfig};
+use worth_relational::{DurabilityPolicy, ForkNote, HomeConfig};
 use worth_value::{ManualClock, MonotonicInstant};
 
 #[test]
 fn posture_callback_can_commit_to_a_durable_fork_or_the_same_branch() {
     let home = home();
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     for (branch, slot) in [(fork, 70), (MAIN, 71)] {
         let watch = home.watch_posture();
@@ -101,7 +101,7 @@ fn unwinding_during_preparation_hands_leadership_to_waiters() {
     let home = Home::open(RamMedia::new(&RamDisk::new()), schema(), config)
         .unwrap()
         .0;
-    let start = home.store().last_lsn().get();
+    let start = home.last_lsn().get();
     let mut tx = home.begin(MAIN, None).unwrap();
     let interrupted = label(&mut tx, "interrupted", 0);
     let owner = home.clone();

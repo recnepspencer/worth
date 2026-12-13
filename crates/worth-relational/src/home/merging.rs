@@ -236,15 +236,7 @@ impl Home {
                 (source_rows, keys),
                 (options, None),
             )?;
-            return Ok(Receipt {
-                commit: Some(into),
-                branch: Some(target),
-                lsn: 0,
-                effects: Vec::new(),
-                derived: crate::DerivedReport::default(),
-                stages: Vec::new(),
-                affected: 0,
-            });
+            return self.up_to_date(&pass, root, target);
         }
         let landing = GateLanding {
             target,
@@ -277,7 +269,7 @@ impl Home {
             let reconciled = if fenced { rules } else { carried };
             let lanes = self.lanes(&[target, source])?;
             return self
-                .publish(&pass, lanes, &Default::default(), None, |now| {
+                .publish(&pass, lanes, |now| {
                     // Recheck whether the latest policy needs a commit for approvals.
                     if now.reference(target)?.head != into
                         || self.lands_by_commit(now, target, &inputs, keys)?
@@ -375,13 +367,14 @@ impl Home {
             note(&mut tx)?;
         }
         tx.reconcile(carried)?;
-        self.commit_with(&pass, tx, Some(source), move |now| {
-            if fence_source && now.reference(source)?.head != from {
-                return Err(Error::MergePlanChanged);
-            }
-            Ok(())
-        })
-        .into_result()
+        use super::session::FenceCheck;
+        let check = if fence_source {
+            FenceCheck::Merge { source, head: from }
+        } else {
+            FenceCheck::Ordinary
+        };
+        self.commit_with(&pass, tx, Some(source), check)
+            .into_result()
     }
 }
 

@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    no_note, AspectDecl, CommitOutcome, ConflictReason, DurabilityPolicy, Error, FollowHop, Home,
+    AspectDecl, CommitOutcome, ConflictReason, DurabilityPolicy, Error, FollowHop, ForkNote, Home,
     InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope, MergeOptions, RelationDecl,
     Schema, ScopedRow, Tx, WalkDirection, MAIN, MAX_FOLLOW_NODES,
 };
@@ -311,7 +311,7 @@ fn a_merge_joining_a_link_and_an_archive_made_apart_is_refused() {
     });
     let home = &world.0;
     let linked = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(linked, |tx| tx.relate(IN_MILESTONE, task, milestone))
         .unwrap();

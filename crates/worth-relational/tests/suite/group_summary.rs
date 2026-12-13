@@ -261,7 +261,7 @@ fn binding_is_checked_for_both_wal_and_checkpoint_suffix() {
         }
         home.act(MAIN, |tx| tx.put(row, PRICE, vec![Value::Int(70)]))
             .unwrap();
-        let next_epoch = home.store().epoch().next().unwrap();
+        let next_epoch = home.epoch().next().unwrap();
         drop(home);
         disk.crash();
         let before = media::image(&disk, "");
@@ -291,7 +291,7 @@ fn binding_is_checked_for_both_wal_and_checkpoint_suffix() {
             assert_eq!(media::image(&disk, ""), before);
         }
         let home = open(&disk, schema(), &clock());
-        assert_eq!(home.store().epoch(), next_epoch);
+        assert_eq!(home.epoch(), next_epoch);
         assert_eq!(total(&home, owner, 7), (1, 70));
         home.act(MAIN, |tx| tx.put(row, PRICE, vec![Value::Int(-2)]))
             .unwrap();

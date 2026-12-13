@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use worth_id::HomeId;
 use worth_relational::{
-    no_note, Dispatch, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPosture,
-    EffectState, Error, Home, HomeConfig, Probe, ReconcileOutcome, MAIN,
+    Dispatch, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPosture,
+    EffectState, Error, ForkNote, Home, HomeConfig, Probe, ReconcileOutcome, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 
@@ -96,15 +96,15 @@ fn a_fork_and_its_parent_send_one_intent_under_distinct_keys() {
     fork.drive_effects(&by_fork, 10).unwrap();
     let parent_key = by_parent.sent.lock().unwrap()[0];
     let fork_key = by_fork.sent.lock().unwrap()[0];
-    assert_eq!(parent_key, intent(1).key(parent.store().home()));
-    assert_eq!(fork_key, intent(1).key(fork.store().home()));
+    assert_eq!(parent_key, intent(1).key(parent.home_id()));
+    assert_eq!(fork_key, intent(1).key(fork.home_id()));
     assert_ne!(parent_key, fork_key, "one intent, two homes, two keys");
 }
 
 #[test]
 fn an_environment_fork_under_its_parent_home_id_is_refused() {
     let parent = home();
-    let home = parent.store().home();
+    let home = parent.home_id();
     let refused = parent
         .environment_fork(
             Arc::new(RamMedia::new(&RamDisk::new())),
@@ -186,7 +186,7 @@ fn an_inert_posture_survives_a_reopen_of_the_fork() {
     let (fork, _) = parent
         .environment_fork(Arc::new(RamMedia::new(&disk)), config.clone())
         .unwrap();
-    fork.close(worth_relational::no_record).unwrap();
+    fork.close().unwrap();
     drop(fork);
     let reopened = Home::open(RamMedia::new(&disk), parent.schema().clone(), config)
         .unwrap()
@@ -198,7 +198,7 @@ fn an_inert_posture_survives_a_reopen_of_the_fork() {
 fn branches_of_the_parent_commit_while_an_environment_fork_is_mid_copy() {
     let parent = home();
     let branch = parent
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     on(&parent, branch, "before");
     let gate = Arc::new(Gate::default());
@@ -234,10 +234,10 @@ fn a_fork_copied_while_a_durable_commit_awaits_its_sync_keeps_every_commit_it_co
         .unwrap()
         .0;
     let durable = parent
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let memory = parent
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
     gate.arm();
     let mut syncing = {
@@ -266,7 +266,7 @@ fn a_fork_copied_while_a_durable_commit_awaits_its_sync_keeps_every_commit_it_co
 #[test]
 fn forks_copy_ledger_blobs_without_unreferenced_objects_or_staging_leases() {
     let parent = home();
-    let source = parent.store().blobs();
+    let source = parent.blobs();
     let bytes = b"provider payload";
     let id = source.put(bytes).unwrap();
     source.put(b"unreferenced").unwrap();
@@ -287,7 +287,7 @@ fn forks_copy_ledger_blobs_without_unreferenced_objects_or_staging_leases() {
         })
         .unwrap();
     let fork = environment(&parent);
-    let copied = fork.store().blobs();
+    let copied = fork.blobs();
     assert_eq!(copied.blob_ids(), [id]);
     assert_eq!(copied.read_all(id).unwrap(), bytes);
     assert_eq!(copied.chunk_digests(), [id.to_bytes()]);

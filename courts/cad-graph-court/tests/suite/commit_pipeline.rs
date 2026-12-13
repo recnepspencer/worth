@@ -7,7 +7,7 @@ use cad_graph_court::{BOUNDS, FACE, SCOPE, TAG};
 use worth_id::EntityId;
 use worth_ptree::Aabb;
 use worth_relational::{
-    no_note, CommitStage, ConflictReason, DurabilityPolicy, EffectIntent, EffectPayload, Error,
+    CommitStage, ConflictReason, DurabilityPolicy, EffectIntent, EffectPayload, Error, ForkNote,
     MAIN,
 };
 use worth_value::{InlineBytes, Value};
@@ -130,7 +130,7 @@ fn an_effect_declared_on_an_open_gesture_or_a_memory_only_branch_is_refused() {
 
     let scratch = court
         .home
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
     let refused = court.home.act(scratch, |tx| {
         tx.enqueue_effect(intent());

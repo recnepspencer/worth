@@ -8,7 +8,7 @@
 use worth_authz::FieldPolicy;
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{
-    no_note, AspectDecl, AspectMerge, ConflictKind, DurabilityPolicy, Error, Home, MergeOptions,
+    AspectDecl, AspectMerge, ConflictKind, DurabilityPolicy, Error, ForkNote, Home, MergeOptions,
     Resolutions, Schema, Side, MAIN,
 };
 use worth_store::RamDisk;
@@ -64,7 +64,7 @@ fn read(home: &Home, node: EntityId, aspect: SchemaAspectId) -> Option<Vec<Value
 }
 
 fn fork(home: &Home) -> BranchId {
-    home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+    home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap()
 }
 
@@ -265,7 +265,7 @@ fn a_merge_restamps_a_kept_target_the_source_wrote_and_removed_since_the_base() 
     let writer = fork(&home);
     put(&home, writer, node, MEMO, vec![int(5)]);
     // A second fork remembers the writer's [5], then the writer removes it.
-    let later = (home.fork(writer, DurabilityPolicy::PowerLossDurable, no_note)).unwrap();
+    let later = (home.fork(writer, DurabilityPolicy::PowerLossDurable, ForkNote::None)).unwrap();
     home.act(writer, |tx| tx.remove(node, MEMO)).unwrap();
     // Main writes [9] at the clock the writer's [5] was stamped with.
     put(&home, MAIN, node, MEMO, vec![int(9)]);
@@ -286,7 +286,7 @@ fn a_reapplied_merge_restamps_a_kept_target_as_the_merge_did() {
     let node = node(&home);
     let writer = fork(&home);
     put(&home, writer, node, MEMO, vec![int(5)]);
-    let later = (home.fork(writer, DurabilityPolicy::PowerLossDurable, no_note)).unwrap();
+    let later = (home.fork(writer, DurabilityPolicy::PowerLossDurable, ForkNote::None)).unwrap();
     home.act(writer, |tx| tx.remove(node, MEMO)).unwrap();
     put(&home, MAIN, node, MEMO, vec![int(9)]);
     merge(&home, writer, Resolutions::new());

@@ -6,8 +6,8 @@ use worth_relational::{ConflictKind, Resolutions};
 
 use super::super::fixture::{text, NODE};
 use super::{
-    counter, home, increment, int, itf, no_note, string, BranchId, DurabilityPolicy, EntityId,
-    Error, Home, MergeOptions, LABEL, MAIN,
+    counter, home, increment, int, itf, string, BranchId, DurabilityPolicy, EntityId, Error,
+    ForkNote, Home, MergeOptions, LABEL, MAIN,
 };
 use worth_value::Value;
 
@@ -44,7 +44,7 @@ fn the_scope_move_trace_matches_both_cluster_placements_and_merge_outcomes() {
             .unwrap()
             .0;
         let fork = home
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap();
         let mut record = |op, dest, outcome| {
             let [scope, left, right, value] = observe(&home, MAIN, row);

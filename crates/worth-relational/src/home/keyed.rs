@@ -282,7 +282,7 @@ impl Home {
             };
             tx.home.put(key, receipt.cell())?;
             let fenced = tx.head_fenced();
-            match self.commit_checked(&pass, tx, |_| Ok(())) {
+            match self.commit_checked(&pass, tx, super::session::FenceCheck::Ordinary) {
                 CommitOutcome::Committed(receipt) => {
                     return Ok(KeyedOutcome::Executed((), receipt))
                 }

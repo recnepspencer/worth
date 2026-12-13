@@ -64,17 +64,17 @@ pub use git::{
     MAX_COMMIT_SUMMARY,
 };
 pub use home::{
-    audit_publications, authority_marks, inspect_checkpoint, inspect_prefix, no_note, no_record,
-    recovery_lineage, recovery_release, ActionPlan, ActionReadiness, ApprovalOutcome,
-    ApprovalProgress, AuditEvent, AuditPublication, AuditWrite, BlobUpload, BreakGlassAudit,
-    BreakGlassReason, BreakGlassRequest, CheckpointReport, CommitNote, CommitOutcome, Dispatch,
-    Divergence, DriveReport, EffectDriver, Elevation, EntryWatch, Fired, ForkPlan, ForkProtection,
-    GateReadiness, Home, HomeConfig, HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding,
-    MergeOptions, MergePreview, MergeReadiness, OpenReport, Polled, PostureChange, PostureWatch,
-    PrefixReport, Probe, ProviderAttempt, ProviderFence, ReadinessReason, Receipt,
-    ReconciliationStatus, ReconciliationWatch, RecordEdit, RecordedAccount, ReplayAs, Replica,
-    ReplicaGrant, ReplicaStatus, RetainedEffects, SessionHold, Subscription,
-    MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    audit_publications, authority_marks, inspect_checkpoint, inspect_prefix, recovery_lineage,
+    recovery_release, ActionPlan, ActionReadiness, ApprovalOutcome, ApprovalProgress, AuditEvent,
+    AuditPublication, AuditWrite, BlobUpload, Bookmark, BreakGlassAudit, BreakGlassReason,
+    BreakGlassRequest, CheckpointReport, CommitNote, CommitOutcome, DeleteNote, Dispatch,
+    Divergence, DriveReport, EffectDriver, Elevation, EntryWatch, Fired, ForkNote, ForkPlan,
+    ForkProtection, GateReadiness, HistoryLine, Home, HomeConfig, HomeRecords, KeyedOutcome,
+    KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview, MergeReadiness, OpenReport,
+    Polled, PostureChange, PostureWatch, PrefixReport, Probe, ProviderAttempt, ProviderFence,
+    ReadinessReason, Receipt, ReconciliationStatus, ReconciliationWatch, RecordChange,
+    RecordedAccount, ReplayAs, Replica, ReplicaGrant, ReplicaStatus, RetainedEffects, SessionHold,
+    Subscription, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::{Arena, IndexQuery, KeyProbe};
 pub use lifecycle::{
