@@ -71,33 +71,37 @@ impl Home {
         decide: impl FnOnce(&DbRoot, &mut Validity) -> Result<Decision, E>,
     ) -> Decided<E> {
         let mut validity = Validity::default();
-        let (mut delta, sealed) = match decide(base, &mut validity) {
+        let change = match decide(base, &mut validity) {
             Ok(Some(decided)) => decided,
             Ok(None) => return Decided::Nothing(validity),
             Err(refused) => return Decided::Refused(refused),
         };
-        if let Err(error) = self.bind_effect_policy(base, &mut delta) {
-            return Decided::NoEffect(error);
+        match self.prepare_delta(base, lanes, change, validity) {
+            Ok(prepared) => Decided::Ready(prepared),
+            Err(error) => Decided::NoEffect(error),
         }
-        let staged = match stage(base, &self.shared.schema, &delta, sealed) {
-            Ok(staged) => staged,
-            Err(refused) => return Decided::NoEffect(refused),
-        };
+    }
+
+    fn prepare_delta(
+        &self,
+        base: &DbRoot,
+        lanes: &LaneSet,
+        (mut delta, sealed): (RootDelta, Option<Snapshot>),
+        validity: Validity,
+    ) -> Result<Prepared, Error> {
+        self.bind_effect_policy(base, &mut delta)?;
+        let staged = stage(base, &self.shared.schema, &delta, sealed)?;
         if !lanes.covers(&staged.footprint) {
-            return Decided::NoEffect(Error::Corrupt(
+            return Err(Error::Corrupt(
                 "a delta moves a branch whose lane its operation does not hold",
             ));
         }
-        let sync = needs_sync(base, &delta, &staged);
-        match LoggedDelta::prepare(delta) {
-            Ok(log) => Decided::Ready(Prepared {
-                log,
-                sync,
-                staged,
-                validity,
-            }),
-            Err(refused) => Decided::NoEffect(refused.into()),
-        }
+        Ok(Prepared {
+            sync: needs_sync(base, &delta, &staged),
+            log: LoggedDelta::prepare(delta)?,
+            staged,
+            validity,
+        })
     }
 
     fn check_publication_time(

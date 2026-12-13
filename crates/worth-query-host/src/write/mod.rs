@@ -62,16 +62,8 @@ pub(crate) struct WriteLog {
     /// How many home rows the attempt wrote, minting each new one apart.
     homes: usize,
     summary: Option<String>,
-    disclosure: ActionReads,
     /// Whether the attempt runs an action declaring an external effect.
     effects_admitted: bool,
-}
-
-/// Explicit reads to recheck only if the action changed its own relation epoch.
-#[derive(Default)]
-struct ActionReads {
-    rows: std::collections::BTreeMap<EntityId, BTreeSet<worth_id::SchemaAspectId>>,
-    needs_epoch: bool,
 }
 
 /// The only action evidence that setting fields can add. A batch collects
@@ -104,20 +96,18 @@ pub(crate) fn write_in<P, A, R, E: From<Error>>(
     tx: &mut Tx,
     decl: Option<&ActionDecl>,
     write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, E>,
-) -> Result<(R, WriteLog), E> {
+) -> Result<(R, WriteLog, worth_relational::ReadView), E> {
     let mut log = WriteLog {
         effects_admitted: decl.is_some_and(action::sends_effects),
         ..WriteLog::default()
     };
-    let answer = {
-        // Visibility is judged at the head the transaction writes onto,
-        // on the very root it began on: the write door opens no second
-        // snapshot a commit landing in between could move.
-        let view = tx.view().map_err(Error::from)?;
-        write(&mut Draft::new(tx, core, &view, &mut log))?
-    };
+    // Visibility is judged at the head the transaction writes onto,
+    // on the very root it began on: the write door opens no second
+    // snapshot a commit landing in between could move.
+    let view = tx.view().map_err(Error::from)?;
+    let answer = write(&mut Draft::new(tx, core, &view, &mut log))?;
     if let Some(decl) = decl {
         action::confine(decl, &log)?;
     }
-    Ok((answer, log))
+    Ok((answer, log, view))
 }

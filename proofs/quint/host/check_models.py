@@ -101,6 +101,7 @@ WITNESSES: list[tuple[str, str]] = [
     ("Production", "witnessNormalCommit"),
     ("ProductionMemo", "witnessRevocationReDecidesMemo"),
     ("ProductionAggregate", "witnessRefileHidesPinned"),
+    ("ProductionMemo", "witnessIndeterminateWithheld"),
     ("ProductionMemo", "witnessIndeterminateRecovery"),
     ("ProductionKeyed", "witnessRetiredKeyUnknown"),
     ("ProductionKeyed", "witnessUnboundedSurvives"),

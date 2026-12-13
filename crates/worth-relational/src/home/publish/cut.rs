@@ -186,7 +186,8 @@ impl<'a, E, T> Cut<'a, E, T> {
     ) -> bool {
         let value = match decided {
             Decided::Ready(prepared) => match self.batch.add(self.home, prepared, action) {
-                Ok(change) => DecisionValue::Change(change, answer),
+                Ok(Some(change)) => DecisionValue::Change(change, answer),
+                Ok(None) => DecisionValue::Unchanged(answer),
                 Err(error) => DecisionValue::NoEffect(error),
             },
             Decided::Nothing(movement) => {

@@ -83,7 +83,9 @@
 //      the posture exactly when the served view holds it, and a reopen
 //      settles both as the commit landed. Mutant
 //      `IndeterminateSkipsPostureAdvance` keeps the posture apart from the
-//      view, as a shadow ledger advancing only on `Committed` would.
+//      view. It trusts hits under the last committed posture even when
+//      Home::check_health (worth-relational/src/home/release.rs) refuses
+//      to issue the view needed by PinnedSnapshot::produce_memo.
 //   A4 A live page evaluates nothing before its first poll, and a poll after
 //      its principal's posture moved evaluates at once whatever the pace holds:
 //      `Live::poll` and `Live::now` (crates/worth-query-host/src/live/
@@ -392,8 +394,8 @@ module HostSessionLifecycle {
   // Revokes Alice's grant through a commit whose outcome is unknown: the
   // store crashed under it. The revocation is in memory when `mem`, durable
   // when `durable`. The posture is derived from the rows the served view
-  // reads, so it moves exactly when the view does (A3). The crashed home
-  // still serves reads and refuses writes until it is reopened.
+  // reads, so it moves exactly when the view does (A3). No new memo
+  // answer may escape a crashed home before reopen, even on a hit.
   pure def revokeUnknown(w: World, mem: bool, durable: bool): World =
     if (w.crashed or not(w.alice.present)) say(w, "revokeUnknown", "refused", 0, 0)
     else say({
@@ -421,11 +423,12 @@ module HostSessionLifecycle {
 
   // The memo answers row 0 under the key (posture, row version); a hit must
   // still equal a fresh disclosed read.
-  pure def memo(w: World): World = if (w.crashed) say(w, "memo", "withheld", 0, 0) else {
+  pure def memo(w: World): World = {
     val key = post(w)
     val ver = w.rows.get(0).ver
     val hits = w.memo.filter(e => e.post == key and e.ver == ver)
-    if (hits.size() > 0) {
+    if (w.crashed and (POSTURE_OF_VIEW or hits.size() == 0)) say(w, "memo", "withheld", 0, 0)
+    else if (hits.size() > 0) {
       val v = hits.fold(-1, (acc, e) => e.value)
       flag(w, say(w, "memo", "reused", v, 0), v != seenVal(w, 0))
     } else {
@@ -845,7 +848,9 @@ module HostSessionLifecycle {
 
   // ---- what must hold ---------------------------------------------------------------------
 
-  pure def noStale(st: St): bool = not(st.w1.ghost.stale) and not(st.w2.ghost.stale)
+  pure def noStaleAnswer(w: World): bool = not(w.ghost.stale) and
+    (not(w.crashed) or w.last.op != "memo" or w.last.outcome == "withheld")
+  pure def noStale(st: St): bool = noStaleAnswer(st.w1) and noStaleAnswer(st.w2)
 
   // Bob's step changes nothing Alice can observe; every other step answers
   // her identically in both worlds. What she observes: her posture, her
@@ -890,6 +895,8 @@ module HostSessionLifecycle {
   val witnessRefileHidesPinned =
     ws.rb and ws.last.op == "pinCheck" and ws.last.v1 == 0 and ws.pin.row.live and ws.rows.get(0).folder == 2
       and live(ws.alice, ws.now)
+  val witnessIndeterminateWithheld = ws.crashed and ws.last.op == "memo" and ws.last.outcome == "withheld"
+    and ws.memo.exists(e => e.post == post(ws) and e.ver == ws.rows.get(0).ver and e.value >= 0)
   val witnessIndeterminateRecovery = ws.last.op == "reopen" and ws.last.v1 == 1
   val witnessRetiredKeyUnknown = ws.last.op == "run" and ws.last.outcome == "unknown" and ws.watermark > 0
   val witnessUnboundedSurvives =

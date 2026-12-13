@@ -132,8 +132,8 @@ TRACES.extend([
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
     (TIME, "Publication",
-     ("SampleBeforeWait", "EncodeEarly", "RetryWithheld", "ReusePermit"),
-     ("LateLock", "ReadCrash", "CoveredCrash", "Revoked", "LateDriver")),
+     ("SampleBeforeWait", "EncodeEarly", "WithholdAuthorized", "RetryWithheld", "ReusePermit"),
+     ("LateLock", "ReadCrash", "CoveredCrash", "Executed", "Revoked", "LateDriver")),
     (GROUP_FLOOR, "FloorMoves",
      ("DestinationOnly", "AddParents", "Blind", "StampHistory", "SplitRoot"),
      ("Parents", "Resolution", "Adoption", "Departure", "History", "RecoveredZero")),

@@ -195,7 +195,19 @@ impl Pinned {
     /// The view every read is answered through: the pinned commit under
     /// the principal's authority now.
     pub(crate) fn view(&self) -> Result<Arc<ReadView>, Error> {
-        Ok(self.disclosed()?.1)
+        Ok(self.answer()?.1)
+    }
+
+    pub(crate) fn answer(&self) -> Result<(DisclosureFingerprint, Arc<ReadView>), Error> {
+        let (posture, view) = self.disclosed()?;
+        Ok((
+            posture,
+            if self.follows_head {
+                view.for_answer()
+            } else {
+                view
+            },
+        ))
     }
 
     /// The view every read is answered through, with the posture it was

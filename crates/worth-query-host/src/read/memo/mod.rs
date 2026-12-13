@@ -142,7 +142,9 @@ impl MemoDisclosure {
     }
 
     fn current(&self, pinned: &Pinned) -> Result<bool, Error> {
-        Ok(self.same_view(&Self::capture(pinned)?) && pinned.releases(&self.view)?)
+        // A cached answer has no per-row evidence. Check its exact view
+        // after the release sample, which can itself race a publication.
+        Ok(pinned.releases(&self.view)? && self.same_view(&Self::capture(pinned)?))
     }
 }
 

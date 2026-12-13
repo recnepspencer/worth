@@ -1,5 +1,6 @@
 //! Only a covered, installed reservation may cross into provider code.
 use super::{Need, Released};
+use crate::commit::{DbRoot, RootDelta};
 use crate::home::{
     driving::{reserve, Reservation},
     due,
@@ -7,9 +8,10 @@ use crate::home::{
     lanes::LaneSet,
     Home, ProviderFence,
 };
-use crate::lifecycle::{DriveEffectsOp, GatePass};
+use crate::lifecycle::{DriveEffectsOp, GatePass, ReportEffectOp};
 use crate::{EffectIntent, EffectPin, Error, IdempotencyKey};
 use std::cell::Cell;
+use worth_value::Timestamp;
 
 /// Metadata for the authenticated provider channel only.
 pub struct ProviderAttempt<'a> {
@@ -76,7 +78,50 @@ pub(in crate::home) enum ProviderCall<'a> {
     Probe(Probe<'a>),
 }
 
+/// Only a reply can have a different disposition at its deadline.
+/// A late probe is already uncertain. A late flight must retire its claim.
+#[derive(Default)]
+pub(in crate::home) struct ReplyExpiry {
+    end: Option<Timestamp>,
+    retire: Option<Box<dyn FnOnce() -> Result<RootDelta, Error>>>,
+}
+
+impl ReplyExpiry {
+    pub(in crate::home) fn ignore_at(&mut self, end: Timestamp) {
+        self.end = Some(end);
+    }
+
+    pub(in crate::home) fn retire_at(
+        &mut self,
+        end: Timestamp,
+        retire: impl FnOnce() -> Result<RootDelta, Error> + 'static,
+    ) {
+        self.end = Some(end);
+        self.retire = Some(Box::new(retire));
+    }
+
+    pub(super) fn expired(&self, clock: i64) -> bool {
+        self.end.is_some_and(|end| clock >= end.unix_micros())
+    }
+
+    pub(super) fn retirement(&mut self) -> Result<Option<RootDelta>, Error> {
+        self.retire.take().map(|retire| retire()).transpose()
+    }
+}
+
 impl Home {
+    pub(in crate::home) fn publish_reply(
+        &self,
+        pass: &GatePass<ReportEffectOp>,
+        decide: impl FnOnce(&DbRoot, &mut ReplyExpiry) -> Result<Option<RootDelta>, Error>,
+    ) -> Result<(), Error> {
+        let released = self.release_home(pass, LaneSet::none(), |root, _, expiry| {
+            let delta = decide(root, expiry)?;
+            Ok::<_, Error>((delta.map(|d| (d, None)), ()))
+        })?;
+        crate::CommitOutcome::from(released).into_result().map(drop)
+    }
+
     /// The adapter receives a single borrowed call only after installation
     /// and a fresh check of the claim and the published posture.
     pub(in crate::home) fn with_provider_call(
@@ -84,7 +129,7 @@ impl Home {
         pass: &GatePass<DriveEffectsOp>,
         invoke: impl FnOnce(ProviderCall<'_>) -> Result<(), Error>,
     ) -> Result<bool, Error> {
-        let released = self.release_home(pass, LaneSet::none(), |root, _| {
+        let released = self.release_home(pass, LaneSet::none(), |root, _, _| {
             let now = self.effect_time()?;
             let page = due::lanes(root)?;
             for (index, &(dest, lane)) in page.lanes.iter().enumerate() {

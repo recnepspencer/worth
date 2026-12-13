@@ -31,7 +31,7 @@ pub(crate) struct ActionRun {
     decl: ActionDecl,
     subject: EntityId,
     intent: IntentDigest,
-    pub(super) view: worth_relational::ReadView,
+    view: Option<worth_relational::ReadView>,
     admission: Option<FreshAuthAdmission>,
     approved: Option<(ActionPlan, [u8; 32])>,
 }
@@ -64,6 +64,22 @@ impl ActionRun {
                 action: decl.name(),
             });
         }
+        // An ordinary fresh action takes its release evidence from its
+        // transaction. Committing alone does not require branch entry.
+        let run = Self {
+            decl,
+            subject,
+            intent,
+            approved,
+            admission: None,
+            view: None,
+        };
+        if mode == Run::Fresh
+            && decl.required_ability().is_none()
+            && decl.fresh_auth_policy().is_none()
+        {
+            return Ok(run);
+        }
         let view = core.open_view(branch, super::writer(actor), None)?.view;
         if matches!(mode, Run::Keyed { .. }) {
             view.require_on_branch(Ability::Commit)?;
@@ -90,12 +106,9 @@ impl ActionRun {
             }
         };
         Ok(Self {
-            decl,
-            subject,
-            intent,
-            view,
+            view: Some(view),
             admission,
-            approved,
+            ..run
         })
     }
 
@@ -108,44 +121,24 @@ impl ActionRun {
     pub(super) fn releases(
         &self,
         core: &Core,
-        view: &worth_relational::ReadView,
-        installed: Option<worth_id::CommitId>,
-        reads: &super::ActionReads,
+        attempt: Option<&worth_relational::ReadView>,
     ) -> bool {
+        let Some(view) = attempt.or(self.view.as_ref()) else {
+            return false;
+        };
         let check = || -> Result<bool, Error> {
             let deadline = self
                 .admission
                 .map(|a| a.deadline(view.audience().principal(), self.intent))
                 .transpose()?
                 .flatten();
-            if core.rel.can_release(&[view], deadline)? {
-                return Ok(true);
+            // A replay relies on admission alone. An execution also relies on
+            // every disclosure made by its final attempt, including queries.
+            if let (Some(admitted), Some(attempt)) = (&self.view, attempt) {
+                Ok(core.rel.can_release(&[admitted, attempt], deadline)?)
+            } else {
+                Ok(core.rel.can_release(&[view], deadline)?)
             }
-            let Some(commit) = installed.filter(|_| !reads.needs_epoch) else {
-                return Ok(false);
-            };
-            // Only the action's own relation edit can be reconciled. Recheck
-            // its actual disclosures on the same selected rows under the new
-            // head outside the publication lock, then fence that view once.
-            let reader = Reader::new(view.audience().principal());
-            let current = core
-                .open_view(view.branch(), reader, Some(view.commit()))?
-                .view;
-            if !current.follows_edit(view, commit)? {
-                return Ok(false);
-            }
-            if let Some((ability, subject)) = self.required()
-                && !current.permits(ability, GrantTarget::Entity(subject))?
-            {
-                return Ok(false);
-            }
-            for (&id, aspects) in &reads.rows {
-                let fields: Vec<_> = aspects.iter().copied().collect();
-                if view.fields(id, &fields)? != current.fields(id, &fields)? {
-                    return Ok(false);
-                }
-            }
-            Ok(core.rel.can_release(&[&current], deadline)?)
         };
         check().unwrap_or(false)
     }

@@ -184,7 +184,7 @@ impl<'p> Matcher<'p> {
     ) -> Result<Self, Error> {
         let core = &*pinned.core;
         let (decl, layout, reads, unshown) = reads(core, called, serves)?;
-        let (posture, view) = pinned.disclosed()?;
+        let (posture, view) = pinned.answer()?;
         if let Some(QueryAuthority::Requires(ability)) = decl.authority() {
             view.require_on_branch(ability)?;
         }

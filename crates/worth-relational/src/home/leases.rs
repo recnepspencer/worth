@@ -60,12 +60,7 @@ impl ReadView {
     /// MAIN's head decides disclosure on the same root as the Home row.
     /// Neither a fork nor a historical pin can supply placement or edges.
     pub fn lease(&self, subject: EntityId) -> Result<Option<LeaseState>, Error> {
-        let main = ReadView::at(
-            self.schema.clone(),
-            self.root.clone(),
-            self.audience().on_branch(MAIN),
-            None,
-        )?;
+        let main = self.answer_on(MAIN)?;
         if !main.allows_on_branch(Ability::Enter)? || !main.exists(subject)? {
             return Err(Error::UnknownEntity(subject));
         }

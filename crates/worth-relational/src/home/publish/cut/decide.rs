@@ -124,7 +124,7 @@ impl Home {
         lanes: LaneSet,
         decide: impl FnOnce(&Arc<DbRoot>, &mut Validity) -> Result<Decision, E>,
     ) -> Result<CommitOutcome, E> {
-        self.release_home(pass, lanes, |root, limits| {
+        self.release_home(pass, lanes, |root, limits, _| {
             decide(root, limits).map(|d| (d, ()))
         })
         .map(CommitOutcome::from)
@@ -137,7 +137,7 @@ impl Home {
         lanes: LaneSet,
         decide: impl FnOnce(&DbRoot, &mut Validity) -> Result<(crate::commit::RootDelta, T), Error>,
     ) -> Result<T, Error> {
-        let released = self.release_home(pass, lanes, |root, limits| {
+        let released = self.release_home(pass, lanes, |root, limits, _| {
             decide(root, limits).map(|(delta, answer)| (Some((delta, None)), answer))
         })?;
         match released {
@@ -152,7 +152,11 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         lanes: LaneSet,
-        decide: impl FnOnce(&Arc<DbRoot>, &mut Validity) -> Result<(Decision, T), E>,
+        decide: impl FnOnce(
+            &Arc<DbRoot>,
+            &mut Validity,
+            &mut super::provider::ReplyExpiry,
+        ) -> Result<(Decision, T), E>,
     ) -> Result<Released<T>, E> {
         let writer = match self.enter_writer(pass) {
             Ok(writer) => writer,
@@ -163,7 +167,7 @@ impl Home {
         let maintenance = matches!(Op::LIFECYCLE, OpenOp::LIFECYCLE | CloseOp::LIFECYCLE);
         let mut cut = Cut::new(self, writer, &mut wakes, maintenance);
         let mut limits = Validity::default();
-        match decide(&cut.batch.root, &mut limits) {
+        match decide(&cut.batch.root, &mut limits, &mut cut.batch.reply) {
             Ok((decision, answer)) => {
                 let decided = self.prepare(&cut.batch.root, &lanes, |_, validity| {
                     *validity = limits;

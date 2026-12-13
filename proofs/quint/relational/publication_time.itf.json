@@ -2,14 +2,20 @@
   "#meta": { "format": "ITF" },
   "vars": ["trace"],
   "states": [
-    { "#meta": { "index": 0 }, "op": "start", "at": { "#bigint": "5" }, "renewed": false },
-    { "#meta": { "index": 1 }, "op": "wait", "at": { "#bigint": "5" }, "renewed": false },
-    { "#meta": { "index": 2 }, "op": "read", "at": { "#bigint": "10" }, "renewed": false },
-    { "#meta": { "index": 3 }, "op": "rollback", "at": { "#bigint": "10" }, "renewed": false },
-    { "#meta": { "index": 4 }, "op": "crash", "at": { "#bigint": "7" }, "renewed": false },
-    { "#meta": { "index": 5 }, "op": "wait", "at": { "#bigint": "7" }, "renewed": false },
-    { "#meta": { "index": 6 }, "op": "renew", "at": { "#bigint": "10" }, "renewed": false },
-    { "#meta": { "index": 7 }, "op": "cover", "at": { "#bigint": "10" }, "renewed": false },
-    { "#meta": { "index": 8 }, "op": "crash", "at": { "#bigint": "10" }, "renewed": false }
+    { "#meta": { "index": 0 }, "op": "start", "at": { "#bigint": "5" }, "renewed": false, "installs": { "#bigint": "0" }, "reply": "", "permit": false, "sent": false },
+    { "#meta": { "index": 1 }, "op": "reserve", "at": { "#bigint": "5" }, "renewed": false, "installs": { "#bigint": "0" }, "reply": "", "permit": true, "sent": false },
+    { "#meta": { "index": 2 }, "op": "handoff", "at": { "#bigint": "5" }, "renewed": false, "installs": { "#bigint": "0" }, "reply": "", "permit": false, "sent": true },
+    { "#meta": { "index": 3 }, "op": "install", "at": { "#bigint": "5" }, "renewed": false, "installs": { "#bigint": "1" }, "reply": "", "permit": false, "sent": false },
+    { "#meta": { "index": 4 }, "op": "reply", "at": { "#bigint": "5" }, "renewed": false, "installs": { "#bigint": "1" }, "reply": "executed", "permit": false, "sent": false },
+    { "#meta": { "index": 5 }, "op": "revoke", "at": { "#bigint": "5" }, "renewed": false, "installs": { "#bigint": "1" }, "reply": "", "permit": false, "sent": false },
+    { "#meta": { "index": 6 }, "op": "reply", "at": { "#bigint": "5" }, "renewed": false, "installs": { "#bigint": "1" }, "reply": "withheld", "permit": false, "sent": false },
+    { "#meta": { "index": 7 }, "op": "wait", "at": { "#bigint": "5" }, "renewed": false, "installs": { "#bigint": "1" }, "reply": "withheld", "permit": false, "sent": false },
+    { "#meta": { "index": 8 }, "op": "read", "at": { "#bigint": "10" }, "renewed": false, "installs": { "#bigint": "1" }, "reply": "withheld", "permit": false, "sent": false },
+    { "#meta": { "index": 9 }, "op": "rollback", "at": { "#bigint": "10" }, "renewed": false, "installs": { "#bigint": "1" }, "reply": "withheld", "permit": false, "sent": false },
+    { "#meta": { "index": 10 }, "op": "crash", "at": { "#bigint": "7" }, "renewed": false, "installs": { "#bigint": "1" }, "reply": "withheld", "permit": false, "sent": false },
+    { "#meta": { "index": 11 }, "op": "wait", "at": { "#bigint": "7" }, "renewed": false, "installs": { "#bigint": "1" }, "reply": "withheld", "permit": false, "sent": false },
+    { "#meta": { "index": 12 }, "op": "renew", "at": { "#bigint": "10" }, "renewed": false, "installs": { "#bigint": "1" }, "reply": "withheld", "permit": false, "sent": false },
+    { "#meta": { "index": 13 }, "op": "cover", "at": { "#bigint": "10" }, "renewed": false, "installs": { "#bigint": "1" }, "reply": "withheld", "permit": false, "sent": false },
+    { "#meta": { "index": 14 }, "op": "crash", "at": { "#bigint": "10" }, "renewed": false, "installs": { "#bigint": "1" }, "reply": "withheld", "permit": false, "sent": false }
   ]
 }

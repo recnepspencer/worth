@@ -41,6 +41,7 @@ pub(super) struct Batch {
     reconcile: bool,
     charges: Option<Vec<worth_store::BlobCharges>>,
     pub(super) maintenance: bool,
+    pub(super) reply: super::provider::ReplyExpiry,
 }
 
 impl Batch {
@@ -57,6 +58,7 @@ impl Batch {
             // disappear, but a cut must charge every record or none.
             charges: home.store().archive_holding().then(Vec::new),
             maintenance,
+            reply: Default::default(),
         }
     }
 
@@ -70,7 +72,7 @@ impl Batch {
         home: &Home,
         mut prepared: Prepared,
         action: Option<&Submission>,
-    ) -> Result<Change, Error> {
+    ) -> Result<Option<Change>, Error> {
         // This is the last size refusal with proof of no effect. The same
         // error from media during append or receipt publication is ambiguous.
         Store::validate_record(prepared.log.bytes())?;
@@ -80,7 +82,7 @@ impl Batch {
             stamp: Stamp::new(home.store().epoch(), CommitSeq::new(lsn)),
         };
         let mut next = (*self.root).clone();
-        let effects = splice(&mut next, &mut prepared.staged, at)?;
+        let mut effects = splice(&mut next, &mut prepared.staged, at)?;
         // The decision point. Release all revision locks before any I/O.
         let clock = home.check_publication_time(
             action,
@@ -89,6 +91,23 @@ impl Batch {
             self.maintenance,
             prepared.staged.touches_home(),
         )?;
+        // Neither the private splice nor the provider outcome has escaped.
+        // Select the expiry disposition under the same writer and finish
+        // only that record with the exact sample that decided the lease.
+        if self.reply.expired(clock) {
+            let Some(retirement) = self.reply.retirement()? else {
+                return Ok(None);
+            };
+            prepared = home.prepare_delta(
+                &self.root,
+                &crate::home::lanes::LaneSet::none(),
+                (retirement, None),
+                Default::default(),
+            )?;
+            Store::validate_record(prepared.log.bytes())?;
+            next = (*self.root).clone();
+            effects = splice(&mut next, &mut prepared.staged, at)?;
+        }
         let bytes = prepared.log.finish(clock)?;
         if let Some(charges) = &mut self.charges {
             let logged = Reachability::logged(&bytes)?;
@@ -121,7 +140,7 @@ impl Batch {
             at,
             showing,
         });
-        Ok(change)
+        Ok(Some(change))
     }
 
     pub(super) fn flush(

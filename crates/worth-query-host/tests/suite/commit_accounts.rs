@@ -194,32 +194,59 @@ fn concurrent_revocation_after_install_withholds_the_reply_without_reexecution()
 #[test]
 fn removing_ones_own_disclosure_edge_withholds_the_value_but_keeps_the_edit() {
     use super::{
-        fixture::{grant, DriveEdit, FiledIn, SCOPE},
+        fixture::{grant, Doc, Docs, DriveEdit, FiledIn, SCOPE},
         posture_isolation::drive,
     };
     use worth_query_host::{Ability, GrantTarget};
-    let (home, editor, reader, (first, _, doc)) = drive();
-    let who = reader.principal();
-    grant(
-        &home,
-        ("write", who),
-        &[Ability::Write],
-        GrantTarget::Scope(SCOPE),
-    );
-    grant(
-        &home,
-        ("commit", who),
-        &[Ability::Write],
-        GrantTarget::Branch(MAIN),
-    );
-    let answer = reader
-        .act::<DriveEdit, _>(Run::Fresh, who, None, |w| {
-            let size = w.row(doc)?.size;
-            w.unrelate::<FiledIn>(doc, first)?;
-            Ok(size)
-        })
-        .unwrap();
-    assert!(matches!(answer, Acted::Withheld));
-    assert!(!reader.pin().unwrap().exists(doc).unwrap());
-    assert!(editor.pin().unwrap().exists(doc).unwrap());
+    enum Read {
+        Row,
+        Query,
+        Ordered,
+    }
+    for read in [Read::Row, Read::Query, Read::Ordered] {
+        let (home, editor, reader, (first, _, doc)) = drive();
+        let who = reader.principal();
+        grant(
+            &home,
+            ("write", who),
+            &[Ability::Write],
+            GrantTarget::Scope(SCOPE),
+        );
+        grant(
+            &home,
+            ("commit", who),
+            &[Ability::Write],
+            GrantTarget::Branch(MAIN),
+        );
+        let answer = reader
+            .act::<DriveEdit, _>(Run::Fresh, who, None, |w| {
+                let size = match read {
+                    Read::Row => w.row(doc)?.size,
+                    Read::Query => {
+                        let page = w.query(Docs)?;
+                        i64::try_from(page.rows().len()).unwrap()
+                    }
+                    Read::Ordered => {
+                        let value = std::cell::Cell::new(None);
+                        w.edit_ordered(
+                            &[doc],
+                            |view, &id| view.field(id, Doc::SIZE),
+                            |_, size| {
+                                value.set(size);
+                                Ok(())
+                            },
+                        )?;
+                        value.get().unwrap()
+                    }
+                };
+                w.unrelate::<FiledIn>(doc, first)?;
+                Ok(size)
+            })
+            .unwrap();
+        assert!(matches!(answer, Acted::Withheld));
+        assert!(!reader.pin().unwrap().exists(doc).unwrap());
+        assert!(editor.pin().unwrap().exists(doc).unwrap());
+    }
 }
+
+mod release;

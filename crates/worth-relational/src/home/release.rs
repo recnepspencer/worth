@@ -76,33 +76,15 @@ impl Home {
                 view.audience(),
                 &head,
             )?;
-            if !std::sync::Arc::ptr_eq(root, &view.root) && view.posture()? != current {
+            if !std::sync::Arc::ptr_eq(root, &view.root)
+                && view.posture()? != current
+                && !view.still_disclosed(root)?
+            {
                 return Ok(false);
             }
             *until = (*until).into_iter().chain(end).min();
         }
         Ok(true)
-    }
-}
-
-impl ReadView {
-    /// The publication epoch of the installed edit (including any lawful
-    /// rebase) must still stand. Compare home lanes and grant windows
-    /// independently, with the relation epoch held fixed.
-    pub fn follows_edit(
-        &self,
-        before: &Self,
-        installed: worth_id::CommitId,
-    ) -> Result<bool, Error> {
-        Ok(self.commit() == before.commit()
-            && self.root.commit(installed)?.relation_epoch == self.head.relation_epoch
-            && before.posture()?
-                == crate::view::posture_of(
-                    &self.root,
-                    self.schema.policy(),
-                    self.audience(),
-                    &before.head,
-                )?)
     }
 }
 
@@ -117,12 +99,7 @@ impl Home {
         if branch == view.branch() {
             return self.can_release(&[view], None);
         }
-        let other = ReadView::at(
-            view.schema.clone(),
-            view.root.clone(),
-            view.audience().on_branch(branch),
-            None,
-        )?;
+        let other = view.answer_on(branch)?;
         self.can_release(&[view, &other], None)
     }
 }

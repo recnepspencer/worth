@@ -113,15 +113,13 @@ pub(super) fn run<P, A, R, E: From<Error>>(
     let run = KeyedRun::new(branch, principal, key.raw, request, key.issued())
         .requiring(action.required());
     let mut basis = None;
-    let mut reads = super::ActionReads::default();
     let mut attempts = 0_u8;
     let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
         attempts = attempts.saturating_add(1);
-        basis = Some(tx.view()?);
         action.seal(tx)?;
         let written = super::write_in(core, tx, Some(action.decl()), &mut write);
-        let (answer, log) = written.map_err(Refused::Caller)?;
-        reads = log.disclosure;
+        let (answer, log, view) = written.map_err(Refused::Caller)?;
+        basis = Some(view);
         action.fence(tx, principal)?;
         super::note(core, tx, principal, log.summary)?;
         Ok::<_, Refused<E>>(answer)
@@ -141,19 +139,14 @@ pub(super) fn run<P, A, R, E: From<Error>>(
         KeyedOutcome::Conflict => Acted::Conflict,
         KeyedOutcome::Indeterminate(error) => Acted::indeterminate(error),
         KeyedOutcome::IdempotencyUnknown => {
-            if !action.releases(core, &action.view, None, &reads) {
+            if !action.releases(core, None) {
                 return Ok(Acted::Withheld);
             }
             let reason = IdempotencyUnknownReason::RetentionExpired;
             return Err(Error::IdempotencyUnknown { reason }.into());
         }
     };
-    if action.releases(
-        core,
-        basis.as_ref().unwrap_or(&action.view),
-        reply.installed(),
-        &reads,
-    ) {
+    if action.releases(core, basis.as_ref()) {
         Ok(reply)
     } else {
         Ok(Acted::Withheld)

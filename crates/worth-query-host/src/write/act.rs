@@ -64,9 +64,8 @@ fn fresh<P, A, R, E: From<Error>>(
 ) -> Result<Acted<R>, E> {
     for attempts in 1..=ATTEMPTS {
         let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
-        let view = tx.view().map_err(Error::from)?;
         action.seal(&mut tx)?;
-        let (answer, log) = super::write_in(core, &mut tx, Some(action.decl()), &mut write)?;
+        let (answer, log, view) = super::write_in(core, &mut tx, Some(action.decl()), &mut write)?;
         action.fence(&mut tx, actor.principal())?;
         super::note(core, &mut tx, actor.principal(), log.summary)?;
         let fenced = tx.head_fenced();
@@ -82,7 +81,7 @@ fn fresh<P, A, R, E: From<Error>>(
             CommitOutcome::ProvenNoEffect(error) => return Err(Error::from(error).into()),
             CommitOutcome::Indeterminate(error) => Acted::indeterminate(error),
         };
-        return if action.releases(core, &view, reply.installed(), &log.disclosure) {
+        return if action.releases(core, Some(&view)) {
             Ok(reply)
         } else {
             Ok(Acted::Withheld)

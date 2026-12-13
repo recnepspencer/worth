@@ -49,13 +49,6 @@ pub enum Acted<R> {
 }
 
 impl<R> Acted<R> {
-    pub(super) fn installed(&self) -> Option<worth_id::CommitId> {
-        if let Self::Executed(_, receipt) = self {
-            return receipt.commit();
-        }
-        None
-    }
-
     // Keep the uncertainty when executed() drops the Acted discriminant.
     pub(super) fn indeterminate(cause: worth_relational::Error) -> Self {
         Self::Indeterminate(worth_relational::Error::OutcomeUnknown(Box::new(cause)).into())
