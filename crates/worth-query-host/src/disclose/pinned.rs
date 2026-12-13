@@ -128,18 +128,17 @@ impl Pinned {
                 .try_open_view(self.origin.branch(), self.reader, None)?
                 .ok_or_else(stale)
         };
-        let mut head = open()?;
-        loop {
+        for _ in 0..2 {
+            let head = open()?;
             let result = head.view.group_total(&self.origin, slot, owner, bucket);
-            let release = open()?;
-            if head.posture == release.posture && head.view.same_movement(&release.view)? {
+            if self.core.rel.can_release_head(&head.view)? {
                 if matches!(result, Err(worth_relational::Error::AggregateOverflow)) {
                     return Err(Error::AggregateOverflow { index });
                 }
                 return result.map_err(Error::from);
             }
-            head = release;
         }
+        Err(Error::ReleaseUnavailable)
     }
 
     /// The held view, read even through a poisoned lock: every critical
@@ -171,6 +170,26 @@ impl Pinned {
         posture.ok_or(Error::SnapshotStale {
             commit: self.commit(),
         })
+    }
+
+    pub(crate) fn releases(&self, view: &ReadView) -> Result<bool, Error> {
+        Ok(!self.follows_head || self.core.rel.can_release(&[view], None)?)
+    }
+
+    /// Keep a repeatable answer (including a refusal) private until handoff.
+    /// A write attempt has its own transaction fence and must never refresh.
+    pub(crate) fn read<T>(
+        &self,
+        mut read: impl FnMut(&ReadView) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        for _ in 0..2 {
+            let view = self.view()?;
+            let answer = read(&view);
+            if self.releases(&view)? {
+                return answer;
+            }
+        }
+        Err(Error::ReleaseUnavailable)
     }
 
     /// The view every read is answered through: the pinned commit under
@@ -217,8 +236,18 @@ impl Pinned {
 
 impl Pinned {
     pub(crate) fn snapshot_diff(&self, earlier: &Self) -> Result<Vec<RowDiff>, Error> {
-        let from = earlier.view()?;
-        Ok(self.view()?.diff_from(&from)?)
+        for _ in 0..2 {
+            let from = earlier.view()?;
+            let to = self.view()?;
+            let answer = to.diff_from(&from);
+            if !Arc::ptr_eq(&self.core, &earlier.core) {
+                return Err(Error::ForeignView);
+            }
+            if self.core.rel.can_release(&[&from, &to], None)? {
+                return Ok(answer?);
+            }
+        }
+        Err(Error::ReleaseUnavailable)
     }
 
     pub(crate) fn field_merge(
@@ -233,11 +262,21 @@ impl Pinned {
             .aspect_of(field.index())?;
         // The source branch's grants may move independently of this pin's
         // target posture. Refresh the root before disclosing its identity.
-        let view = self.view()?;
-        if self.follows_head {
-            return Ok(self.refenced(&view)?.view.why_merged(entity, aspect)?);
+        if !self.follows_head {
+            return Ok(self.held().why_merged(entity, aspect)?);
         }
-        Ok(view.why_merged(entity, aspect)?)
+        for _ in 0..2 {
+            let view = self.refenced(&self.held())?.view;
+            let answer = view.why_merged(entity, aspect)?;
+            let source = answer
+                .as_ref()
+                .and_then(|field| field.source_branch)
+                .unwrap_or(view.branch());
+            if self.core.rel.can_release_across(&view, source)? {
+                return Ok(answer);
+            }
+        }
+        Err(Error::ReleaseUnavailable)
     }
 
     pub(crate) fn revisions<T: FieldType>(
@@ -251,45 +290,47 @@ impl Pinned {
             .slots
             .get(field.index())
             .ok_or(Error::unsupported(layout.name, "a declared field"))?;
-        let (posture, view) = self.disclosed()?;
-        let mut revisions = Vec::new();
-        if limit == 0 || !view.allows_on_branch(crate::Ability::Read)? {
-            return Ok(revisions);
-        }
-        // The relational history includes changes to revealable envelopes.
-        // Only typed revisions consume the limit. Continue from the last
-        // candidate, skipping that commit because the walk is inclusive.
-        let mut at = view.as_ref().clone();
-        let mut skip = 0;
-        while revisions.len() < limit {
-            let count = (limit - revisions.len()).saturating_add(skip);
-            let commits = at.why_changed(entity, slot.aspect, count)?;
-            let exhausted = commits.len() < count;
-            for commit in commits.into_iter().skip(skip) {
-                at = self.revision_view(&view, posture, commit)?;
-                let Some(account) = at.commit_meta()? else {
-                    continue;
-                };
-                let Some((_, fields)) = at.fields(entity, &[slot.aspect])? else {
-                    continue;
-                };
-                let Some(verdict) = fields.into_iter().next() else {
-                    continue;
-                };
-                let after = match super::observed(slot.disclosed(verdict)?.as_ref())? {
-                    crate::Disclosed::Present(value) => Some(value),
-                    crate::Disclosed::Absent => None,
-                    crate::Disclosed::Withheld => continue,
-                };
-                let decision = at.why_merged(entity, slot.aspect)?.map(|m| m.decision);
-                revisions.push(FieldRevision::from_account(account, after, decision));
+        self.read(|view| {
+            let posture = view.posture()?.into();
+            let mut revisions = Vec::new();
+            if limit == 0 || !view.allows_on_branch(crate::Ability::Read)? {
+                return Ok(revisions);
             }
-            if exhausted {
-                break;
+            // The relational history includes changes to revealable envelopes.
+            // Only typed revisions consume the limit. Continue from the last
+            // candidate, skipping that commit because the walk is inclusive.
+            let mut at = view.clone();
+            let mut skip = 0;
+            while revisions.len() < limit {
+                let count = (limit - revisions.len()).saturating_add(skip);
+                let commits = at.why_changed(entity, slot.aspect, count)?;
+                let exhausted = commits.len() < count;
+                for commit in commits.into_iter().skip(skip) {
+                    at = self.revision_view(view, posture, commit)?;
+                    let Some(account) = at.commit_meta()? else {
+                        continue;
+                    };
+                    let Some((_, fields)) = at.fields(entity, &[slot.aspect])? else {
+                        continue;
+                    };
+                    let Some(verdict) = fields.into_iter().next() else {
+                        continue;
+                    };
+                    let after = match super::observed(slot.disclosed(verdict)?.as_ref())? {
+                        crate::Disclosed::Present(value) => Some(value),
+                        crate::Disclosed::Absent => None,
+                        crate::Disclosed::Withheld => continue,
+                    };
+                    let decision = at.why_merged(entity, slot.aspect)?.map(|m| m.decision);
+                    revisions.push(FieldRevision::from_account(account, after, decision));
+                }
+                if exhausted {
+                    break;
+                }
+                skip = 1;
             }
-            skip = 1;
-        }
-        Ok(revisions)
+            Ok(revisions)
+        })
     }
 
     fn revision_view(

@@ -24,6 +24,17 @@ impl MonotonicInstant {
         self.0.checked_add(by).map(Self)
     }
 
+    pub fn checked_duration_since(self, earlier: Self) -> Option<Duration> {
+        self.0.checked_sub(earlier.0).map(Duration::from_nanos)
+    }
+
+    /// An expired deadline (including equality) has no remaining wait.
+    /// Round a positive fractional microsecond up without adding to the instant.
+    pub fn remaining_micros(self, end: Self) -> Option<u64> {
+        let nanos = end.0.checked_sub(self.0)?;
+        (nanos != 0).then(|| nanos.div_ceil(1_000))
+    }
+
     /// Time elapsed since `earlier`, or zero if `earlier` is later.
     pub fn saturating_duration_since(self, earlier: Self) -> Duration {
         Duration::from_nanos(self.0.saturating_sub(earlier.0))

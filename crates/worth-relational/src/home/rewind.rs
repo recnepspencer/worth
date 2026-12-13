@@ -74,6 +74,7 @@ impl Home {
         (branch, by): (BranchId, Option<EntityId>),
         direction: Direction,
         (passed, to): (&[Arc<CommitNode>], CommitId),
+        limits: &mut crate::commit::Validity,
     ) -> Result<(), Error> {
         let reference = root.reference(branch)?;
         let head = &root.head(branch)?.snapshot.rows;
@@ -97,6 +98,7 @@ impl Home {
                 }
                 let linked = Vec::from_iter(linked);
                 let audience = Audience::new(actor, branch, self.now()?);
+                limits.grant(root, audience)?;
                 BranchAuthorization::all_from(self.shared.schema.policy().clone())
                     .authorize_write(
                         &facts,

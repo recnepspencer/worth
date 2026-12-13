@@ -69,6 +69,12 @@ impl Error {
         use host::RefusalKind::*;
         let mut gate_reason = None;
         let (status, code, kind, retryable, hint) = match self {
+            Self::Host(host::Error::ReleaseUnavailable) => {
+                return (
+                    StatusCode::FORBIDDEN,
+                    json!({"code":"RELEASE_UNAVAILABLE","status":403}),
+                );
+            }
             Self::Host(error) => {
                 let spec = error.spec();
                 if !spec.s8_oracle_safe {

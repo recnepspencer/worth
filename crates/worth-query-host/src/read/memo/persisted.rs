@@ -45,7 +45,11 @@ impl<P> Home<P> {
         }
         let slot = Slot::open(pinned, W::PRODUCER, &reading)?;
         if let Some(output) = slot.lookup(pinned, W::PRODUCER, &reading)? {
-            return Ok(decode_atomic(&output)?);
+            let answer = decode_atomic(&output);
+            if !slot.disclosure.current(pinned)? {
+                return Err(Error::ReleaseUnavailable);
+            }
+            return Ok(answer?);
         }
         snapshot.produce_memo::<W>(reading, produce, Some(&slot))
     }

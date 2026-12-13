@@ -35,10 +35,9 @@ impl Home {
         (resolutions, expected): (&Resolutions, MergePlanDigest),
     ) -> Result<Receipt, Error> {
         let pass = admit::<RecordApprovalOp>(&self.shared.admission)?;
-        let at = self.now()?;
         let key = approval_key(target, source, approver)?;
         let authorization = BranchAuthorization::all_from(self.shared.schema.policy().clone());
-        self.moved(&pass, &[], |root| {
+        self.moved(&pass, &[], |root, limits| {
             let (into, from, (_, bases), digest) = self.plan(root, target, source, resolutions)?;
             if digest != expected {
                 return Err(Error::MergePlanChanged);
@@ -48,6 +47,9 @@ impl Home {
             let touched = inputs.touched(&self.shared.schema, &inputs.source_keys, head, None)?;
             let facts = Facts::new(&root.home_rows, head);
             let at_source = facts.with_branch(&inputs.source);
+            let at = self.now()?;
+            limits.grant(root, Audience::new(approver, target, at))?;
+            limits.grant(root, Audience::new(approver, source, at))?;
             let admitted = authorization.authorize_approval(
                 &facts,
                 Audience::new(approver, target, at),

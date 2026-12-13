@@ -189,7 +189,10 @@ fn revoked_during_production_neither_publishes_nor_shares_the_old_answer() {
             refile(&editor, doc, (first, second));
             Ok(size)
         });
-        assert_eq!(original.unwrap(), 7);
+        assert!(matches!(
+            original,
+            Err(worth_query_host::Error::ReleaseUnavailable)
+        ));
         assert_eq!(rx.recv_timeout(LIMIT).unwrap().unwrap(), -1);
     });
     assert_eq!(
@@ -238,7 +241,10 @@ fn temporary_grant_never_shares_or_persists_a_transient_read() {
             revoked = Some(home.media_counters());
             Ok(size)
         });
-        assert_eq!(result.unwrap(), 7);
+        assert!(matches!(
+            result,
+            Err(worth_query_host::Error::ReleaseUnavailable)
+        ));
         rx.recv_timeout(LIMIT).unwrap().unwrap()
     });
     let writes = home.media_counters().since(&revoked.unwrap()).writes;

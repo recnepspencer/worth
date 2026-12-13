@@ -258,6 +258,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 }
                 Acted::InFlight => Err(Error::InFlight),
                 Acted::Conflict => Err(Error::Conflict),
+                Acted::Withheld => Err(worth_query_host::Error::ReleaseUnavailable.into()),
                 Acted::Indeterminate(_) => Err(Error::Indeterminate),
             }
         });

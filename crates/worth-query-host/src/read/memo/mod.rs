@@ -70,19 +70,25 @@ impl<P> PinnedSnapshot<P> {
         }
         let pinned = self.pinned();
         let memo = &pinned.core.memo;
+        let mut refreshed = false;
         let (output, encoded, disclosure) = loop {
             let (key, disclosure) = memo_key(pinned, decl, &reading)?;
             let lookup = (!decl.requires_fresh_occurrence())
                 .then(|| MemoStore::acquire(memo, FlightKey::Produce(key)))
                 .transpose()?;
+            // Reopening a footprint or waiting for another producer can
+            // cross a revocation. Refresh before invoking the FnOnce.
+            if !disclosure.current(pinned)? {
+                if refreshed {
+                    return Err(Error::ReleaseUnavailable);
+                }
+                refreshed = true;
+                continue;
+            }
             let leader = match lookup {
                 Some(Lookup::Resident(value)) => break (decode_atomic(&value)?, value, disclosure),
                 Some(Lookup::Retry) => continue,
                 Some(Lookup::Shared(value)) => {
-                    // Authority can move independently while this caller waits.
-                    if !disclosure.current(pinned)? {
-                        continue;
-                    }
                     memo.lock()?.shared_hit();
                     break (decode_atomic(&value)?, value, disclosure);
                 }
@@ -98,7 +104,7 @@ impl<P> PinnedSnapshot<P> {
             })?;
             let encoded = Arc::new(encode_atomic(&output)?);
             if !disclosure.current(pinned)? {
-                return Ok(output);
+                return Err(Error::ReleaseUnavailable);
             }
             match leader {
                 Some(leader) => leader.publish(Arc::clone(&encoded)),
@@ -108,6 +114,9 @@ impl<P> PinnedSnapshot<P> {
         };
         if let Some(slot) = slot {
             slot.save(pinned, decl, &reading, &disclosure, &encoded)?;
+        }
+        if !disclosure.current(pinned)? {
+            return Err(Error::ReleaseUnavailable);
         }
         Ok(output)
     }
@@ -133,7 +142,7 @@ impl MemoDisclosure {
     }
 
     fn current(&self, pinned: &Pinned) -> Result<bool, Error> {
-        Ok(self.same_view(&Self::capture(pinned)?))
+        Ok(self.same_view(&Self::capture(pinned)?) && pinned.releases(&self.view)?)
     }
 }
 

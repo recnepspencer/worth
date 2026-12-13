@@ -84,7 +84,7 @@ impl Home {
         pass: &GatePass<DriveEffectsOp>,
         invoke: impl FnOnce(ProviderCall<'_>) -> Result<(), Error>,
     ) -> Result<bool, Error> {
-        let released = self.release_home(pass, LaneSet::none(), |root| {
+        let released = self.release_home(pass, LaneSet::none(), |root, _| {
             let now = self.effect_time()?;
             let page = due::lanes(root)?;
             for (index, &(dest, lane)) in page.lanes.iter().enumerate() {
@@ -120,12 +120,11 @@ impl<'a> Dispatch<'a> {
             return Ok(true);
         };
         let Reservation { row, pin, probe } = job;
-        let allowed = home.may_dispatch(pass, &pin, probe);
-        if !matches!(allowed, Ok(true)) {
+        if !home.may_dispatch(pass, &pin, probe)? {
             if !probe {
                 home.finish_send(pin, None)?;
             }
-            return allowed.map(|_| true);
+            return Ok(true);
         }
         if probe {
             invoke(ProviderCall::Probe(Probe { pin: &pin }))?;

@@ -230,13 +230,15 @@ impl Home {
             self.landing_inputs(&root, (target, source), (into, from), &bases, options)?;
         let (keys, source_rows) = (&inputs.source_keys, &inputs.source);
         if advance == MergeAdvance::UpToDate {
+            let mut limits = Default::default();
             self.admit_on_head(
                 &root,
                 (target, source),
                 (source_rows, keys),
                 (options, None),
+                &mut limits,
             )?;
-            return self.up_to_date(&pass, root, target);
+            return self.up_to_date(&pass, root, target, limits);
         }
         let landing = GateLanding {
             target,
@@ -260,6 +262,7 @@ impl Home {
                     (target, source),
                     (source_rows, keys),
                     (options, None),
+                    &mut Default::default(),
                 )?;
             }
             let selected = root.commit(from)?;
@@ -269,7 +272,7 @@ impl Home {
             let reconciled = if fenced { rules } else { carried };
             let lanes = self.lanes(&[target, source])?;
             return self
-                .publish(&pass, lanes, |now| {
+                .publish(&pass, lanes, |now, limits| {
                     // Recheck whether the latest policy needs a commit for approvals.
                     if now.reference(target)?.head != into
                         || self.lands_by_commit(now, target, &inputs, keys)?
@@ -280,7 +283,7 @@ impl Home {
                         return Err(Error::MergePlanChanged);
                     }
                     let judged = (options, Some(&landing));
-                    self.admit_on_head(now, (target, source), (source_rows, keys), judged)?;
+                    self.admit_on_head(now, (target, source), (source_rows, keys), judged, limits)?;
                     Ok(Some((
                         RootDelta::Move {
                             branch: target,

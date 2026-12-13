@@ -111,12 +111,15 @@ impl Home {
         branch: BranchId,
         reader: impl Into<Reader>,
     ) -> Result<AuthorityPosture, Error> {
-        let root = self.root()?;
-        let head = root.head(branch)?;
         let audience = reader.into().on(branch, self.now()?);
-        self.shared
+        let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
+        let head = root.head(branch)?;
+        self.check_health()?;
+        Ok(self
+            .shared
             .access
-            .posture(&root, self.shared.schema.policy(), audience, &head)
+            .posture_window(&root, self.shared.schema.policy(), audience, &head)?
+            .0)
     }
 
     /// The first instant after now at which `reader`'s posture on `branch`

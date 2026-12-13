@@ -1,6 +1,6 @@
 //! Bind each decision to the snapshot it actually read.
 use super::{Basis, Candidate, Cut, DecisionValue, Details, Released};
-use crate::commit::DbRoot;
+use crate::commit::{DbRoot, Validity};
 use crate::home::{
     group::Submission,
     lanes::LaneSet,
@@ -17,6 +17,7 @@ impl Home {
         pass: &GatePass<Op>,
         root: Arc<DbRoot>,
         target: worth_id::BranchId,
+        validity: Validity,
     ) -> Result<super::Receipt, Error> {
         let details = Details {
             unchanged_head: Some((target, root.reference(target)?.head)),
@@ -26,7 +27,7 @@ impl Home {
         let mut cut = Cut::new(self, self.enter_writer(pass)?, &mut wakes, false);
         cut.accept(
             Basis::Published(root),
-            Decided::<Error>::Nothing,
+            Decided::<Error>::Nothing(validity),
             (),
             details,
             None,
@@ -38,7 +39,7 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         lanes: LaneSet,
-        decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
+        decide: impl FnMut(&DbRoot, &mut Validity) -> Result<Decision, Error>,
     ) -> CommitOutcome {
         let mut wakes = Vec::new();
         let outcome = self.publish_decided(pass, &lanes, decide, &mut wakes, None);
@@ -70,7 +71,7 @@ impl Home {
         self.publish_decided(
             pass,
             lanes,
-            |root| action.decide(root),
+            |root, _| action.decide(root),
             wakes,
             Some((&action, details)),
         )
@@ -80,7 +81,7 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         lanes: &LaneSet,
-        mut decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
+        mut decide: impl FnMut(&DbRoot, &mut Validity) -> Result<Decision, Error>,
         wakes: &mut Vec<worth_signal::Wakes>,
         action: Option<(&Submission, Details)>,
     ) -> CommitOutcome {
@@ -104,7 +105,7 @@ impl Home {
         };
         if writer.home_version != version
             && (matches!(decided, Decided::Ready(_))
-                || matches!(decided, Decided::Nothing)
+                || matches!(decided, Decided::Nothing(_))
                     && action.is_some_and(|a| !a.prepared.observations.is_empty()))
         {
             basis = Basis::writer(&writer);
@@ -121,10 +122,12 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         lanes: LaneSet,
-        decide: impl FnOnce(&Arc<DbRoot>) -> Result<Decision, E>,
+        decide: impl FnOnce(&Arc<DbRoot>, &mut Validity) -> Result<Decision, E>,
     ) -> Result<CommitOutcome, E> {
-        self.release_home(pass, lanes, |root| decide(root).map(|d| (d, ())))
-            .map(CommitOutcome::from)
+        self.release_home(pass, lanes, |root, limits| {
+            decide(root, limits).map(|d| (d, ()))
+        })
+        .map(CommitOutcome::from)
     }
 
     /// Keep the value calculated from the writer with the delta that justifies it.
@@ -132,10 +135,10 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         lanes: LaneSet,
-        decide: impl FnOnce(&DbRoot) -> Result<(crate::commit::RootDelta, T), Error>,
+        decide: impl FnOnce(&DbRoot, &mut Validity) -> Result<(crate::commit::RootDelta, T), Error>,
     ) -> Result<T, Error> {
-        let released = self.release_home(pass, lanes, |root| {
-            decide(root).map(|(delta, answer)| (Some((delta, None)), answer))
+        let released = self.release_home(pass, lanes, |root, limits| {
+            decide(root, limits).map(|(delta, answer)| (Some((delta, None)), answer))
         })?;
         match released {
             Released::Applied(_, answer) => Ok(answer),
@@ -149,7 +152,7 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         lanes: LaneSet,
-        decide: impl FnOnce(&Arc<DbRoot>) -> Result<(Decision, T), E>,
+        decide: impl FnOnce(&Arc<DbRoot>, &mut Validity) -> Result<(Decision, T), E>,
     ) -> Result<Released<T>, E> {
         let writer = match self.enter_writer(pass) {
             Ok(writer) => writer,
@@ -159,9 +162,13 @@ impl Home {
         let mut wakes = Vec::new();
         let maintenance = matches!(Op::LIFECYCLE, OpenOp::LIFECYCLE | CloseOp::LIFECYCLE);
         let mut cut = Cut::new(self, writer, &mut wakes, maintenance);
-        match decide(&cut.batch.root) {
+        let mut limits = Validity::default();
+        match decide(&cut.batch.root, &mut limits) {
             Ok((decision, answer)) => {
-                let decided = self.prepare(&cut.batch.root, &lanes, |_| Ok(decision));
+                let decided = self.prepare(&cut.batch.root, &lanes, |_, validity| {
+                    *validity = limits;
+                    Ok(decision)
+                });
                 cut.accept(basis, decided, answer, Details::default(), None);
             }
             Err(error) => cut.candidates.push(Candidate {

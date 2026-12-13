@@ -19,25 +19,28 @@ pub(crate) fn probe<E>(
 ) -> Result<Vec<DisclosedEntity<E>>, Error> {
     let lowered = pinned.core.lowered.index(index)?;
     let layout = pinned.core.lowered.layout(lowered.table)?;
-    let view = &*pinned.view()?;
     let fields = layout.field_aspects();
     let predicate = Predicate::new(index, lowered.plan, probe)?;
     let aspect = predicate.aspect;
-    let rows = match &predicate.query {
-        IndexQuery::Exact(k) => view.probe_fields(aspect, KeyProbe::Exact(k), &fields)?,
-        IndexQuery::All(k) => view.probe_fields(aspect, KeyProbe::All(k), &fields)?,
-        IndexQuery::Any(k) => view.probe_fields(aspect, KeyProbe::Any(k), &fields)?,
-        IndexQuery::Range(a, b) => view.probe_fields(aspect, KeyProbe::Range(a, b), &fields)?,
-        IndexQuery::Neighbor { .. } => view.neighbor_fields(aspect, &predicate.query, &fields)?,
-        IndexQuery::Stab(p) => view.stab_fields(aspect, p, &fields)?,
-        IndexQuery::Spatial(area) | IndexQuery::Overlap(area, _) => {
-            view.spatial_fields(aspect, area, &fields)?
-        }
-    };
-    Ok(entities(layout, rows)?
-        .into_iter()
-        .filter(|row| row.matches(&predicate))
-        .collect())
+    pinned.read(|view| {
+        let rows = match &predicate.query {
+            IndexQuery::Exact(k) => view.probe_fields(aspect, KeyProbe::Exact(k), &fields)?,
+            IndexQuery::All(k) => view.probe_fields(aspect, KeyProbe::All(k), &fields)?,
+            IndexQuery::Any(k) => view.probe_fields(aspect, KeyProbe::Any(k), &fields)?,
+            IndexQuery::Range(a, b) => view.probe_fields(aspect, KeyProbe::Range(a, b), &fields)?,
+            IndexQuery::Neighbor { .. } => {
+                view.neighbor_fields(aspect, &predicate.query, &fields)?
+            }
+            IndexQuery::Stab(p) => view.stab_fields(aspect, p, &fields)?,
+            IndexQuery::Spatial(area) | IndexQuery::Overlap(area, _) => {
+                view.spatial_fields(aspect, area, &fields)?
+            }
+        };
+        Ok(entities(layout, rows)?
+            .into_iter()
+            .filter(|row| row.matches(&predicate))
+            .collect())
+    })
 }
 
 fn entities<E>(

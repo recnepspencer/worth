@@ -143,6 +143,19 @@ impl Core {
         Ok(Fenced { posture, view })
     }
 
+    /// A synchronous answer is still private until this check, including
+    /// errors whose shape depends on the reader's authority.
+    pub(crate) fn handoff<T>(
+        &self,
+        view: &ReadView,
+        answer: Result<T, worth_relational::Error>,
+    ) -> Result<T, Error> {
+        if !self.rel.can_release(&[view], None)? {
+            return Err(Error::ReleaseUnavailable);
+        }
+        Ok(answer?)
+    }
+
     /// A follower response is still private. Re-open with this reader's
     /// current authority before the source lets a typed row escape.
     pub(crate) fn releases(&self, admitted: &Fenced, actor: Reader, expiry: i64) -> bool {

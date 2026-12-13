@@ -165,7 +165,8 @@ impl Home {
         change: Change,
     ) -> Result<(), Error> {
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
-        self.moved_with(&pass, &[], |root| {
+        self.moved_with(&pass, &[], |root, limits| {
+            limits.retain(Some(id.expires));
             let key = id.key();
             let row = root.home_rows.get(&key)?;
             let fields = row.as_ref().map(|r| r.cell().as_ref());
@@ -211,7 +212,7 @@ impl Home {
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
         let lanes = self.lanes(&[])?;
         let mut more = false;
-        self.publish_home(&pass, lanes, |root| {
+        self.publish_home(&pass, lanes, |root, _| {
             let low = *RowKey::cluster_range(Scope::Home, SystemCluster::BlobCustody.id()).start();
             let high = StagedBlobId {
                 home: root.home,

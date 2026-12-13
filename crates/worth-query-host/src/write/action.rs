@@ -27,10 +27,11 @@ pub fn action_intent<A: WorthAction>(subject: EntityId) -> IntentDigest {
 }
 
 /// An admitted action about to run.
-#[derive(Clone, Copy)]
 pub(crate) struct ActionRun {
     decl: ActionDecl,
     subject: EntityId,
+    intent: IntentDigest,
+    pub(super) view: worth_relational::ReadView,
     admission: Option<FreshAuthAdmission>,
     approved: Option<(ActionPlan, [u8; 32])>,
 }
@@ -63,27 +64,13 @@ impl ActionRun {
                 action: decl.name(),
             });
         }
-        let run = Self {
-            decl,
-            subject,
-            admission: None,
-            approved,
-        };
-        // Even an action without a declared subject ability must not
-        // disclose a keyed outcome after the caller lost branch access.
-        if mode == Run::Fresh
-            && decl.required_ability().is_none()
-            && decl.fresh_auth_policy().is_none()
-        {
-            return Ok(run);
-        }
         let view = core.open_view(branch, super::writer(actor), None)?.view;
         if matches!(mode, Run::Keyed { .. }) {
             view.require_on_branch(Ability::Commit)?;
         }
         if let Some(ability) = decl.required_ability() {
             let permitted = view.permits(ability, GrantTarget::Entity(subject))?;
-            run.decide(permitted, actor.principal())?;
+            Self::decide(&decl, subject, permitted, actor.principal())?;
         }
         let admission = match decl.fresh_auth_policy() {
             None => None,
@@ -102,7 +89,65 @@ impl ActionRun {
                 }
             }
         };
-        Ok(Self { admission, ..run })
+        Ok(Self {
+            decl,
+            subject,
+            intent,
+            view,
+            admission,
+            approved,
+        })
+    }
+
+    pub(super) fn required(&self) -> Option<(Ability, EntityId)> {
+        self.decl
+            .required_ability()
+            .map(|ability| (ability, self.subject))
+    }
+
+    pub(super) fn releases(
+        &self,
+        core: &Core,
+        view: &worth_relational::ReadView,
+        installed: Option<worth_id::CommitId>,
+        reads: &super::ActionReads,
+    ) -> bool {
+        let check = || -> Result<bool, Error> {
+            let deadline = self
+                .admission
+                .map(|a| a.deadline(view.audience().principal(), self.intent))
+                .transpose()?
+                .flatten();
+            if core.rel.can_release(&[view], deadline)? {
+                return Ok(true);
+            }
+            let Some(commit) = installed.filter(|_| !reads.needs_epoch) else {
+                return Ok(false);
+            };
+            // Only the action's own relation edit can be reconciled. Recheck
+            // its actual disclosures on the same selected rows under the new
+            // head outside the publication lock, then fence that view once.
+            let reader = Reader::new(view.audience().principal());
+            let current = core
+                .open_view(view.branch(), reader, Some(view.commit()))?
+                .view;
+            if !current.follows_edit(view, commit)? {
+                return Ok(false);
+            }
+            if let Some((ability, subject)) = self.required()
+                && !current.permits(ability, GrantTarget::Entity(subject))?
+            {
+                return Ok(false);
+            }
+            for (&id, aspects) in &reads.rows {
+                let fields: Vec<_> = aspects.iter().copied().collect();
+                if view.fields(id, &fields)? != current.fields(id, &fields)? {
+                    return Ok(false);
+                }
+            }
+            Ok(core.rel.can_release(&[&current], deadline)?)
+        };
+        check().unwrap_or(false)
     }
 
     pub(crate) fn decl(&self) -> &ActionDecl {
@@ -127,13 +172,13 @@ impl ActionRun {
     pub(crate) fn fence(&self, tx: &mut Tx, principal: EntityId) -> Result<(), Error> {
         if let Some(ability) = self.decl.required_ability() {
             let permitted = tx.permits(ability, self.subject)?;
-            self.decide(permitted, principal)?;
+            Self::decide(&self.decl, self.subject, permitted, principal)?;
             tx.require(ability, self.subject);
         }
         let Some(admission) = self.admission else {
             return Ok(());
         };
-        match tx.spend_fresh_auth(principal, admission) {
+        match tx.spend_fresh_auth(principal, self.intent, admission) {
             Ok(()) => Ok(()),
             Err(worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused {
                 ..
@@ -144,12 +189,17 @@ impl ActionRun {
 
     /// Refuses `principal` the required ability on the subject unless it
     /// was `permitted`; an unseen subject refuses alike.
-    fn decide(&self, permitted: bool, principal: EntityId) -> Result<(), Error> {
-        match (permitted, self.decl.required_ability()) {
+    fn decide(
+        decl: &ActionDecl,
+        subject: EntityId,
+        permitted: bool,
+        principal: EntityId,
+    ) -> Result<(), Error> {
+        match (permitted, decl.required_ability()) {
             (false, Some(ability)) => Err(worth_authz::Error::MissingRight {
                 principal,
                 ability,
-                target: GrantTarget::Entity(self.subject),
+                target: GrantTarget::Entity(subject),
             }
             .into()),
             (true, _) | (_, None) => Ok(()),

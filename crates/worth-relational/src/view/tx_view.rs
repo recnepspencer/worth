@@ -18,6 +18,17 @@ use crate::schema::ActionSubject;
 use crate::{ConflictReason, Error};
 use worth_value::Timestamp;
 
+impl crate::commit::Validity {
+    pub(crate) fn grant(
+        &mut self,
+        root: &crate::commit::DbRoot,
+        actor: Audience,
+    ) -> Result<(), Error> {
+        self.retain(next_boundary(root, actor)?);
+        Ok(())
+    }
+}
+
 impl Tx {
     /// The head this transaction began on as its actor (or the principal
     /// its program transition was authorized for) observes it, from the
@@ -42,9 +53,8 @@ impl Tx {
         Ok(())
     }
 
-    fn retain_boundary(&mut self, until: Option<Timestamp>) {
-        let deadline = &mut self.observations.valid_until;
-        *deadline = deadline.iter().chain(until.iter()).copied().min();
+    pub(crate) fn retain_boundary(&mut self, until: Option<Timestamp>) {
+        self.observations.validity.retain(until);
     }
 
     /// Fence even caught denials and a grant expiring between seal and publication.

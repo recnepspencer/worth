@@ -62,8 +62,16 @@ pub(crate) struct WriteLog {
     /// How many home rows the attempt wrote, minting each new one apart.
     homes: usize,
     summary: Option<String>,
+    disclosure: ActionReads,
     /// Whether the attempt runs an action declaring an external effect.
     effects_admitted: bool,
+}
+
+/// Explicit reads to recheck only if the action changed its own relation epoch.
+#[derive(Default)]
+struct ActionReads {
+    rows: std::collections::BTreeMap<EntityId, BTreeSet<worth_id::SchemaAspectId>>,
+    needs_epoch: bool,
 }
 
 /// The only action evidence that setting fields can add. A batch collects
@@ -96,7 +104,7 @@ pub(crate) fn write_in<P, A, R, E: From<Error>>(
     tx: &mut Tx,
     decl: Option<&ActionDecl>,
     write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, E>,
-) -> Result<(R, Option<String>), E> {
+) -> Result<(R, WriteLog), E> {
     let mut log = WriteLog {
         effects_admitted: decl.is_some_and(action::sends_effects),
         ..WriteLog::default()
@@ -111,5 +119,5 @@ pub(crate) fn write_in<P, A, R, E: From<Error>>(
     if let Some(decl) = decl {
         action::confine(decl, &log)?;
     }
-    Ok((answer, log.summary))
+    Ok((answer, log))
 }

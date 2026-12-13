@@ -22,7 +22,8 @@ impl<P> SessionBranches<'_, P> {
     pub fn tag(&self, branch: BranchId, slot: u32) -> Result<Option<CommitId>, Error> {
         self.core().admit(FrontDoorOp::Branches)?;
         let opened = self.core().open_view(branch, self.session.reader(), None)?;
-        Ok(opened.view.branch_tag(slot)?)
+        self.core()
+            .handoff(&opened.view, opened.view.branch_tag(slot))
     }
 
     /// Atomically creates, moves or deletes a tag. A stale comparison

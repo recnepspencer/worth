@@ -201,6 +201,9 @@ impl Home {
             return CommitOutcome::ProvenNoEffect(error);
         }
         let expected = tx.head_fenced().then(|| tx.reference.token(tx.base.home));
+        let requires_time = tx.actor.is_some()
+            || tx.observer.is_some()
+            || Op::LIFECYCLE == crate::lifecycle::FireScheduleOp::LIFECYCLE;
         let lease_deadline = tx.lease_deadline;
         let base = tx.base.clone();
         match seal(
@@ -224,6 +227,7 @@ impl Home {
                     home: self.clone(),
                     branch: prepared.branch,
                     lease: super::leases::single_subject(prepared.delta.as_ref()),
+                    requires_time,
                     lease_deadline,
                     fence: pass.fence(),
                     expected,

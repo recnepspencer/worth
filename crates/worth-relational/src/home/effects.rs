@@ -116,7 +116,7 @@ impl Home {
     /// generation and exhausted revision in the same durable publication.
     pub fn resume_probe(&self, id: u64, expected_generation: u64) -> Result<Receipt, Error> {
         let pass = admit::<ResumeProbeOp>(&self.shared.admission)?;
-        self.publish_home(&pass, LaneSet::none(), |root| {
+        self.publish_home(&pass, LaneSet::none(), |root, _| {
             let mut row = record(root, id)?;
             if !row.is_dispatchable()
                 || row.claims != expected_generation
@@ -174,7 +174,7 @@ impl Home {
         let pass = admit::<SetEffectPostureOp>(&self.shared.admission)?;
         // Read inside the writer lane, including changes awaiting visibility.
         // Neither setter can publish a stale copy of the other half.
-        self.publish_home(&pass, LaneSet::none(), |root| {
+        self.publish_home(&pass, LaneSet::none(), |root, _| {
             let mut posture = HomePosture::of(&root.home_rows)?;
             edit(&mut posture);
             if let EffectPosture::Scoped(set) = &posture.effects
@@ -221,7 +221,7 @@ impl Home {
         let pass = admit::<ReportEffectOp>(&self.shared.admission)?;
         let mut answer = None;
         let receipt = self
-            .publish_home(&pass, LaneSet::none(), |root| {
+            .publish_home(&pass, LaneSet::none(), |root, _| {
                 let mut found = record(root, pin.effect)?;
                 let decision = adjudicate(&found, root.home, &pin, outcome)?;
                 match decision {

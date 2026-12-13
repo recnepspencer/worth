@@ -6,7 +6,7 @@
 //! runs no producer and no action: derived outputs are rows.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicI64, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 
 use super::blob_gc::Reachability;
@@ -247,7 +247,7 @@ impl Home {
             }
         }
         let pass = admit::<OpenOp>(&home.shared.admission)?;
-        home.publish_home(&pass, LaneSet::none(), |_| {
+        home.publish_home(&pass, LaneSet::none(), |_, _| {
             Ok::<_, Error>(Some((
                 RootDelta::Incarnation {
                     number: incarnation,
@@ -282,18 +282,18 @@ impl Home {
         let shared = Shared {
             declarations,
             schema,
+            clock: super::clock::AuthorityClock::recovered(config.clock.clone(), clock),
             config,
             writer: Mutex::new(Writer {
                 root: Arc::new(root.clone()),
                 home_version: 0,
                 shown: Default::default(),
-                poisoned: false,
                 since_checkpoint: None,
             }),
             group: Default::default(),
             shown: Condvar::new(),
             published: RwLock::new(Arc::new(root)),
-            latest: AtomicI64::new(clock),
+            poisoned: AtomicBool::new(false),
             lanes: Default::default(),
             checkpointing: Mutex::new(()),
             reconciliation: Default::default(),

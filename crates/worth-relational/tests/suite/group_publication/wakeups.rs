@@ -91,7 +91,7 @@ impl Clock for Interrupt {
 }
 
 #[test]
-fn unwinding_during_preparation_hands_leadership_to_waiters() {
+fn unwinding_in_the_locked_decision_refuses_waiters_without_assigning() {
     let clock = Arc::new(Interrupt {
         time: clock(),
         gate: Gate::default(),
@@ -103,7 +103,7 @@ fn unwinding_during_preparation_hands_leadership_to_waiters() {
         .0;
     let start = home.last_lsn().get();
     let mut tx = home.begin(MAIN, None).unwrap();
-    let interrupted = label(&mut tx, "interrupted", 0);
+    label(&mut tx, "interrupted", 0);
     let owner = home.clone();
     clock.gate.arm();
     clock.armed.store(true, Ordering::SeqCst);
@@ -116,12 +116,11 @@ fn unwinding_during_preparation_hands_leadership_to_waiters() {
     });
     clock.gate.release();
     assert!(lead.finish("panicking leader"));
-    for (i, follower) in followers.into_iter().enumerate() {
-        assert_eq!(
-            follower.finish("follower").into_result().unwrap().lsn(),
-            start + i as u64 + 1
-        );
+    for follower in followers {
+        assert!(matches!(
+            follower.finish("follower"),
+            CommitOutcome::ProvenNoEffect(Error::Poisoned)
+        ));
     }
-    assert!(!home.begin(MAIN, None).unwrap().exists(interrupted).unwrap());
-    on(&home, MAIN, "after unwind");
+    assert_eq!(home.last_lsn().get(), start);
 }

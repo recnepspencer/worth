@@ -256,8 +256,17 @@ impl Tx {
     pub fn spend_fresh_auth(
         &mut self,
         principal: EntityId,
+        intent: worth_authz::IntentDigest,
         admission: worth_authz::FreshAuthAdmission,
     ) -> Result<(), Error> {
+        let end = admission.deadline(self.actor().unwrap_or(principal), intent)?;
+        if self.actor().is_some_and(|actor| actor != principal) {
+            return Err(worth_authz::Error::FreshAuthRefused {
+                refusal: worth_authz::FreshAuthRefusal::WrongPrincipal,
+            }
+            .into());
+        }
+        self.observations.fresh_until = self.observations.fresh_until.into_iter().chain(end).min();
         let Some(nonce) = admission.spends() else {
             return Ok(());
         };

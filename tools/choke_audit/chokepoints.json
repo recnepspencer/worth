@@ -68,6 +68,22 @@
       "why": "original WAL bytes stay behind the checked range loan"
     },
     {
+      "id": "authority-wall",
+      "match": {"kind": "method", "names": ["wall"]},
+      "allow": [
+        {"file": "crates/worth-relational/src/home/clock.rs", "fn": "AuthorityClock::sample"},
+        {"file": "crates/worth-query-host/src/config/mod.rs", "fn": "HomeConfig::effect_retry"},
+        {"file": "crates/worth-relational/src/home/replica/grant.rs", "fn": "Replica::admit"}
+      ],
+      "why": "only the open clock, pre-open configuration and the independent replica admission read wall time"
+    },
+    {
+      "id": "authority-wall-qualified",
+      "match": {"kind": "path", "paths": [["Clock", "wall"]]},
+      "allow": [],
+      "why": "qualified wall reads bypass the authority clock"
+    },
+    {
       "id": "exec-worker-creation",
       "match": {"kind": "path", "paths": [["thread", "spawn"], ["thread", "scope"], ["thread", "Builder"]],
                 "crate_paths": ["rayon"]},
@@ -370,6 +386,8 @@
      "why": "only the issuing owner may bind export evidence to an open and a prefix"},
     {"id": "transfer-routes-cursor", "file": "crates/worth-query-host/src/home/replica/source.rs", "item": "Routes.cursor", "max": "private",
      "why": "only the issuing owner may bind export evidence to an open and a prefix"},
+    {"id": "accepted-time", "file": "crates/worth-relational/src/home/clock.rs", "item": "Accepted.0", "max": "private",
+     "why": "only the open clock can mint an accepted time"},
     {"id": "receipt-position", "file": "crates/worth-relational/src/home/publish/cut.rs", "item": "Receipt.stamp", "max": "private",
      "why": "only the publication owner may issue evidence or release a decision for this position"},
     {"id": "receipt-support", "file": "crates/worth-relational/src/home/publish/cut.rs", "item": "Receipt.need", "max": "private",

@@ -40,7 +40,7 @@ pub(super) struct Batch {
     steps: Vec<Step>,
     reconcile: bool,
     charges: Option<Vec<worth_store::BlobCharges>>,
-    maintenance: bool,
+    pub(super) maintenance: bool,
 }
 
 impl Batch {
@@ -73,7 +73,7 @@ impl Batch {
     ) -> Result<Change, Error> {
         // This is the last size refusal with proof of no effect. The same
         // error from media during append or receipt publication is ambiguous.
-        Store::validate_record(&prepared.bytes)?;
+        Store::validate_record(prepared.log.bytes())?;
         let lsn = self.last.checked_add(1).ok_or(StoreError::Exhausted)?;
         let at = LogPosition {
             lsn,
@@ -82,9 +82,16 @@ impl Batch {
         let mut next = (*self.root).clone();
         let effects = splice(&mut next, &mut prepared.staged, at)?;
         // The decision point. Release all revision locks before any I/O.
-        home.check_publication_time(action)?;
+        let clock = home.check_publication_time(
+            action,
+            &self.root,
+            &prepared.validity,
+            self.maintenance,
+            prepared.staged.touches_home(),
+        )?;
+        let bytes = prepared.log.finish(clock)?;
         if let Some(charges) = &mut self.charges {
-            let logged = Reachability::logged(&prepared.bytes)?;
+            let logged = Reachability::logged(&bytes)?;
             charges.push(Reachability::suffix(&next, &logged.delta)?);
         }
         let staged = Arc::new(prepared.staged);
@@ -107,9 +114,9 @@ impl Batch {
         self.reconcile |= staged.moves_reconciliation(&self.root);
         self.last = lsn;
         self.root = Arc::new(next);
-        self.bytes += prepared.bytes.len();
+        self.bytes += bytes.len();
         self.steps.push(Step {
-            bytes: prepared.bytes,
+            bytes,
             staged,
             at,
             showing,

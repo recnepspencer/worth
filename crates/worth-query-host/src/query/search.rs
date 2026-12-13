@@ -61,37 +61,38 @@ pub(crate) fn search<E>(
     } else {
         limit
     };
-    let view = pinned.view()?;
-    let mut ranked = view.rank(aspect, &terms, window)?;
-    if let Some(cut) = limit.checked_sub(1).and_then(|last| ranked.get(last)) {
-        let cut = cut.score();
-        ranked.retain(|hit| hit.score() >= cut);
-    }
-    let ids: Vec<_> = ranked.iter().map(|hit| hit.row().entity()).collect();
-    let mut rows: BTreeMap<_, _> = entities(&view, layout, &ids)?
-        .into_iter()
-        .map(|row| (row.entity(), row))
-        .collect();
-    let mut hits = Vec::new();
-    for hit in ranked {
-        if let Some(row) = rows.remove(&hit.row().entity()) {
-            let key = order.key(hit.row().entity(), |field| {
-                row.slots().get(field).and_then(Option::as_ref)
-            });
-            hits.push((
-                key,
-                Ranked {
-                    row,
-                    score: hit.score(),
-                },
-            ));
+    pinned.read(|view| {
+        let mut ranked = view.rank(aspect, &terms, window)?;
+        if let Some(cut) = limit.checked_sub(1).and_then(|last| ranked.get(last)) {
+            let cut = cut.score();
+            ranked.retain(|hit| hit.score() >= cut);
         }
-    }
-    if resort {
-        hits.sort_by(|(left_key, left), (right_key, right)| {
-            (right.score.cmp(&left.score)).then_with(|| order.compare_keys(left_key, right_key))
-        });
-    }
-    let hits = hits.into_iter().take(limit).map(|(_, hit)| hit).collect();
-    Ok(hits)
+        let ids: Vec<_> = ranked.iter().map(|hit| hit.row().entity()).collect();
+        let mut rows: BTreeMap<_, _> = entities(view, layout, &ids)?
+            .into_iter()
+            .map(|row| (row.entity(), row))
+            .collect();
+        let mut hits = Vec::new();
+        for hit in ranked {
+            if let Some(row) = rows.remove(&hit.row().entity()) {
+                let key = order.key(hit.row().entity(), |field| {
+                    row.slots().get(field).and_then(Option::as_ref)
+                });
+                hits.push((
+                    key,
+                    Ranked {
+                        row,
+                        score: hit.score(),
+                    },
+                ));
+            }
+        }
+        if resort {
+            hits.sort_by(|(left_key, left), (right_key, right)| {
+                (right.score.cmp(&left.score)).then_with(|| order.compare_keys(left_key, right_key))
+            });
+        }
+        let hits = hits.into_iter().take(limit).map(|(_, hit)| hit).collect();
+        Ok(hits)
+    })
 }

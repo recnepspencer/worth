@@ -267,19 +267,21 @@ impl Core {
         if !self.rel.registration_current(subject, entry.registration)? {
             return Ok(ObservedValue::Absent);
         }
+        let stale = ObservedValue::Stale {
+            expired_at: slot.deadline,
+        };
         if view.audience().at() >= slot.deadline {
-            return Ok(ObservedValue::Stale {
-                expired_at: slot.deadline,
-            });
+            return self.handoff(&view, Ok(stale));
         }
         if let Some(tx) = tx {
             tx.require_observation(&slot.revision, slot.deadline)?;
         }
-        let (bytes, observed_at) = (slot.bytes.clone(), slot.observed_at);
+        let (bytes, observed_at, end) = (slot.bytes.clone(), slot.observed_at, slot.deadline);
         drop(slots);
-        Ok(ObservedValue::Fresh {
-            value: C::decode_report(&bytes)?,
-            observed_at,
-        })
+        let value = C::decode_report(&bytes)?;
+        if !self.rel.can_release(&[&view], Some(end))? {
+            return self.handoff(&view, Ok(stale));
+        }
+        Ok(ObservedValue::Fresh { value, observed_at })
     }
 }

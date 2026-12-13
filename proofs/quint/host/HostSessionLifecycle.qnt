@@ -421,7 +421,7 @@ module HostSessionLifecycle {
 
   // The memo answers row 0 under the key (posture, row version); a hit must
   // still equal a fresh disclosed read.
-  pure def memo(w: World): World = {
+  pure def memo(w: World): World = if (w.crashed) say(w, "memo", "withheld", 0, 0) else {
     val key = post(w)
     val ver = w.rows.get(0).ver
     val hits = w.memo.filter(e => e.post == key and e.ver == ver)

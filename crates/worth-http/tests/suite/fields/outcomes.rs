@@ -14,18 +14,18 @@ fn during_last_sync(build: impl Fn(&World) -> Test<Vec<u8>>) -> Test {
     let disk = RamDisk::new();
     let fault = FaultPlan::crash_at(MediaOp::Sync, syncs, FaultEffect::CrashAfter);
     let w = open_on(RamMedia::with_faults(&disk, fault), 1, true)?;
-    let reply = exchange(&w, &build(&w)?, 503)?;
+    let reply = exchange(&w, &build(&w)?, 403)?;
     assert_eq!(disk.crashes(), 1);
     let problem: serde_json::Value = serde_json::from_slice(split(&reply)?.1)?;
     assert_eq!(
-        problem.get("code").and_then(serde_json::Value::as_str),
-        Some("INDETERMINATE")
+        problem,
+        serde_json::json!({"code":"RELEASE_UNAVAILABLE","status":403})
     );
     Ok(())
 }
 
 #[test]
-fn a_lost_attachment_acknowledgement_is_indeterminate() -> Test {
+fn a_lost_attachment_acknowledgement_is_withheld() -> Test {
     during_last_sync(|_| {
         Ok(request(
             "POST",
@@ -38,7 +38,7 @@ fn a_lost_attachment_acknowledgement_is_indeterminate() -> Test {
 }
 
 #[test]
-fn lost_seal_and_rotation_acknowledgements_are_indeterminate() -> Test {
+fn lost_seal_and_rotation_acknowledgements_are_withheld() -> Test {
     let seal = request(
         "POST",
         "/pin",

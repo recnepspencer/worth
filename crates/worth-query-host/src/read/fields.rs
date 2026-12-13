@@ -43,7 +43,7 @@ impl<P> PinnedSnapshot<P> {
         let pinned = self.pinned();
         let ids: Vec<_> = refs.iter().map(|id| id.id()).collect();
         let layout = pinned.core.lowered.layout(M::Of::ENTITY.table())?;
-        projected::<M>(&*pinned.view()?, layout, &ids)
+        pinned.read(|view| projected::<M>(view, layout, &ids))
     }
 
     /// Field `index` of row `id` as the reader is disclosed it: one aspect
@@ -87,14 +87,15 @@ impl<P> PinnedSnapshot<P> {
         id: EntityId,
         slot: FieldSlot,
     ) -> Result<Option<DisclosedField>, Error> {
-        let view = self.pinned().view()?;
-        let Some((_, verdicts)) = view.fields(id, &[slot.aspect])? else {
-            return Ok(None);
-        };
-        match verdicts.into_iter().next() {
-            Some(verdict) => slot.disclosed(verdict),
-            None => Ok(None),
-        }
+        self.pinned().read(|view| {
+            let Some((_, verdicts)) = view.fields(id, &[slot.aspect])? else {
+                return Ok(None);
+            };
+            match verdicts.into_iter().next() {
+                Some(verdict) => slot.disclosed(verdict),
+                None => Ok(None),
+            }
+        })
     }
 
     /// How many field aspects reads through this snapshot (and its clones)
@@ -116,16 +117,17 @@ impl<P> PinnedSnapshot<P> {
     {
         let pinned = self.pinned();
         let layout = pinned.core.lowered.layout(E::ENTITY.table())?;
-        let view = pinned.view()?;
-        let mut rows = Vec::new();
-        // A class's rows sit in their owners' clusters, not the scope's.
-        let cluster = layout.class.is_none().then(|| cluster_of(scope));
-        let every: Vec<_> = (0..layout.slots.len()).collect();
-        for (row, slots) in disclose_scan(&view, (layout, &every), cluster, None)? {
-            if row.scope() == scope {
-                rows.push(DisclosedEntity::new(row.entity(), slots));
+        pinned.read(|view| {
+            let mut rows = Vec::new();
+            // A class's rows sit in their owners' clusters, not the scope's.
+            let cluster = layout.class.is_none().then(|| cluster_of(scope));
+            let every: Vec<_> = (0..layout.slots.len()).collect();
+            for (row, slots) in disclose_scan(view, (layout, &every), cluster, None)? {
+                if row.scope() == scope {
+                    rows.push(DisclosedEntity::new(row.entity(), slots));
+                }
             }
-        }
-        Ok(rows)
+            Ok(rows)
+        })
     }
 }

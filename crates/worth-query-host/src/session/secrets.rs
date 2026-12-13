@@ -74,13 +74,13 @@ impl<'s, P> SessionSecrets<'s, P> {
             field_name: field.name(),
             intent: reveal_intent(id, field),
         };
-        let request = self.spend_for(&cell, proof, kms)?;
-        Ok(self
-            .session
-            .pin()?
-            .pinned()
-            .view()?
-            .reveal_field(&request, keys)?)
+        let (request, deadline) = self.spend_for(&cell, proof, kms)?;
+        let view = self.session.pin()?.pinned().view()?;
+        let answer = view.reveal_field(&request, keys);
+        if !self.session.core.rel.can_release(&[&view], deadline)? {
+            return Err(Error::ReleaseUnavailable);
+        }
+        Ok(answer?)
     }
 
     /// Admits the step-up for `cell` and spends its proof in a durable
@@ -90,7 +90,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         cell: &Cell,
         proof: &FreshAuthProof,
         kms: &'k KmsScope,
-    ) -> Result<RevealRequest<'k>, Error> {
+    ) -> Result<(RevealRequest<'k>, Option<worth_value::Timestamp>), Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::Secrets)?;
         let refused = Error::StepUpRequired(cell.entity);
@@ -115,7 +115,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         }
         let mut tx = core.open_home_tx(FrontDoorOp::Secrets)?;
         let spent = tx
-            .spend_fresh_auth(self.session.principal(), admission)
+            .spend_fresh_auth(self.session.principal(), cell.intent, admission)
             .and_then(|()| core.rel.commit(tx).into_result());
         match spent {
             Ok(_) => {}
@@ -128,13 +128,17 @@ impl<'s, P> SessionSecrets<'s, P> {
             Err(other) => return Err(other.into()),
         }
         let (aspect, position) = core.lowered.field_cell(cell.entity.table(), cell.field)?;
-        Ok(RevealRequest {
-            entity: cell.entity,
-            aspect,
-            field: position,
-            aspect_name: cell.aspect_name,
-            field_name: cell.field_name,
-            kms,
-        })
+        let deadline = admission.deadline(self.session.principal(), cell.intent)?;
+        Ok((
+            RevealRequest {
+                entity: cell.entity,
+                aspect,
+                field: position,
+                aspect_name: cell.aspect_name,
+                field_name: cell.field_name,
+                kms,
+            },
+            deadline,
+        ))
     }
 }

@@ -20,6 +20,7 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
             return Err(Error::NotFound(subject));
         }
         self.tx.require(Ability::Read, subject);
+        self.log.disclosure.rows.entry(subject).or_default();
         let audience = self.view.audience();
         let reader = Reader::new(audience.principal()).for_purpose(audience.purpose());
         match self

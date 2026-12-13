@@ -132,11 +132,13 @@ impl<P> Session<P> {
                 next: None,
             });
         };
-        let log = view.commit_log(after, limit, UNACCOUNTED_PER_PAGE)?;
-        Ok(CommitLogPage {
-            records: log.commits.into_iter().map(CommitRecord::of).collect(),
-            next: log.next,
-        })
+        let answer = view
+            .commit_log(after, limit, UNACCOUNTED_PER_PAGE)
+            .map(|log| CommitLogPage {
+                records: log.commits.into_iter().map(CommitRecord::of).collect(),
+                next: log.next,
+            });
+        self.core.handoff(&view, answer)
     }
 
     /// The account of `commit` on the session's branch as the principal
@@ -150,6 +152,9 @@ impl<P> Session<P> {
         else {
             return Ok(None);
         };
-        Ok(view.commit_meta()?.map(CommitRecord::of))
+        self.core.handoff(
+            &view,
+            view.commit_meta().map(|meta| meta.map(CommitRecord::of)),
+        )
     }
 }

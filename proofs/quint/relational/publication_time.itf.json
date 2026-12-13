@@ -1,0 +1,15 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "at": { "#bigint": "5" }, "renewed": false },
+    { "#meta": { "index": 1 }, "op": "wait", "at": { "#bigint": "5" }, "renewed": false },
+    { "#meta": { "index": 2 }, "op": "read", "at": { "#bigint": "10" }, "renewed": false },
+    { "#meta": { "index": 3 }, "op": "rollback", "at": { "#bigint": "10" }, "renewed": false },
+    { "#meta": { "index": 4 }, "op": "crash", "at": { "#bigint": "7" }, "renewed": false },
+    { "#meta": { "index": 5 }, "op": "wait", "at": { "#bigint": "7" }, "renewed": false },
+    { "#meta": { "index": 6 }, "op": "renew", "at": { "#bigint": "10" }, "renewed": false },
+    { "#meta": { "index": 7 }, "op": "cover", "at": { "#bigint": "10" }, "renewed": false },
+    { "#meta": { "index": 8 }, "op": "crash", "at": { "#bigint": "10" }, "renewed": false }
+  ]
+}

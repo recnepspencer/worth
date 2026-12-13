@@ -71,10 +71,10 @@ impl Home {
         // admitted again on its own.
         admit::<FireScheduleOp>(&self.shared.admission)?;
         let definitions = Self::definitions(&*self.root()?, branch)?;
+        let now = tick_of(self.now()?);
         if definitions.is_empty() {
             return Ok(Vec::new());
         }
-        let now = tick_of(self.now()?);
         let mut fired = Vec::new();
         for listed in definitions {
             for _ in 0..MAX_CATCH_UP {

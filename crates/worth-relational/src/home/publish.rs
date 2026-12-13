@@ -16,14 +16,11 @@
 
 mod cut;
 
-use std::sync::atomic::Ordering;
-
 use worth_id::BranchId;
-use worth_value::encode_column;
 
 use super::lanes::LaneSet;
 use super::Home;
-use crate::commit::{stage, DbRoot, LoggedDelta, RootDelta, Staged};
+use crate::commit::{stage, DbRoot, LoggedDelta, RootDelta, Staged, Validity};
 use crate::git::{DurabilityPolicy, Snapshot};
 use crate::Error;
 pub(super) use cut::Details;
@@ -48,14 +45,15 @@ fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
 
 /// A delta decided, staged and encoded, waiting for the home lane.
 struct Prepared {
-    bytes: Vec<u8>,
+    validity: Validity,
+    log: crate::commit::PreparedLog,
     staged: Staged,
     sync: bool,
 }
 
 /// What deciding a delta came to.
 enum Decided<E> {
-    Nothing,
+    Nothing(Validity),
     Refused(E),
     NoEffect(Error),
     Ready(Prepared),
@@ -70,11 +68,12 @@ impl Home {
         &self,
         base: &DbRoot,
         lanes: &LaneSet,
-        decide: impl FnOnce(&DbRoot) -> Result<Decision, E>,
+        decide: impl FnOnce(&DbRoot, &mut Validity) -> Result<Decision, E>,
     ) -> Decided<E> {
-        let (mut delta, sealed) = match decide(base) {
+        let mut validity = Validity::default();
+        let (mut delta, sealed) = match decide(base, &mut validity) {
             Ok(Some(decided)) => decided,
-            Ok(None) => return Decided::Nothing,
+            Ok(None) => return Decided::Nothing(validity),
             Err(refused) => return Decided::Refused(refused),
         };
         if let Err(error) = self.bind_effect_policy(base, &mut delta) {
@@ -89,48 +88,51 @@ impl Home {
                 "a delta moves a branch whose lane its operation does not hold",
             ));
         }
-        // The record carries the authority clock read now, at least every
-        // reading handed out before it, so a reopen replaying it never
-        // reads the clock earlier, whether or not this write decided
-        // anything by time. A failing wall clock falls back to the latch
-        // rather than refusing a commit.
-        let clock = match self.now() {
-            Ok(now) => now.unix_micros(),
-            Err(_) => self.shared.latest.load(Ordering::SeqCst),
-        };
-        let logged = LoggedDelta { clock, delta };
-        match encode_column(&logged) {
-            Ok(bytes) => Decided::Ready(Prepared {
-                bytes: bytes.into_vec(),
-                sync: needs_sync(base, &logged.delta, &staged),
+        let sync = needs_sync(base, &delta, &staged);
+        match LoggedDelta::prepare(delta) {
+            Ok(log) => Decided::Ready(Prepared {
+                log,
+                sync,
                 staged,
+                validity,
             }),
             Err(refused) => Decided::NoEffect(refused.into()),
         }
     }
 
-    /// Judge both deadlines at one instant under the writer. With observations,
-    /// sample only after locking the last revision. Without them, check a lease
-    /// directly because an empty observation set needs no clock reading.
     fn check_publication_time(
         &self,
         action: Option<&super::group::Submission>,
-    ) -> Result<(), Error> {
-        let Some(action) = action else { return Ok(()) };
-        let observations = &action.prepared.observations;
-        let lease_deadline = action.lease_deadline;
-        let now = || {
-            let at = self.now()?;
-            if lease_deadline.is_some_and(|deadline| at >= deadline) {
-                return Err(Error::LeaseChanged);
-            }
-            Ok(at)
+        base: &DbRoot,
+        movement: &Validity,
+        maintenance: bool,
+        touches_home: bool,
+    ) -> Result<i64, Error> {
+        let Some(action) = action else {
+            return if maintenance {
+                Ok(self.shared.clock.maintenance_floor())
+            } else {
+                let at = movement.check(self.now()?)?;
+                if let Some((actor, ability)) = movement.branch {
+                    crate::view::require_branch_right(
+                        base,
+                        &self.shared.schema,
+                        Some(actor.as_of(at)),
+                        ability,
+                    )?;
+                }
+                Ok(at.unix_micros())
+            };
         };
-        if observations.is_empty() && observations.valid_until.is_none() && lease_deadline.is_some()
+        let observations = &action.prepared.observations;
+        if !touches_home
+            && !action.requires_time
+            && action.lease_deadline.is_none()
+            && observations.is_empty()
         {
-            now().map(drop)
-        } else {
-            observations.check_fresh(now)
+            return Ok(self.shared.clock.maintenance_floor());
         }
+        let at = observations.check_fresh(|| self.now(), action.lease_deadline)?;
+        Ok(at.unix_micros())
     }
 }

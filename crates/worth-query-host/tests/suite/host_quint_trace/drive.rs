@@ -289,7 +289,15 @@ impl Script {
         let doc = self.cast.doc;
         let rows = [doc.id()];
         let open = self.open();
-        let pinned = open.alice.pin().unwrap();
+        let pinned = match open.alice.pin() {
+            Ok(pin) => pin,
+            Err(worth_query_host::Error::Relational(error))
+                if *error == worth_relational::Error::Poisoned =>
+            {
+                return ("withheld", 0, 0)
+            }
+            Err(other) => panic!("unexpected pin refusal: {other}"),
+        };
         let (size, memo) = observed(&open.home, || {
             pinned
                 .produce::<SeenSize>(Reading::of(b"seen").rows(&rows), |reads| {

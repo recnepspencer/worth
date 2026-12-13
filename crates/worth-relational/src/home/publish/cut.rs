@@ -189,10 +189,18 @@ impl<'a, E, T> Cut<'a, E, T> {
                 Ok(change) => DecisionValue::Change(change, answer),
                 Err(error) => DecisionValue::NoEffect(error),
             },
-            Decided::Nothing => match self.home.check_publication_time(action) {
-                Ok(()) => DecisionValue::Unchanged(answer),
-                Err(error) => DecisionValue::NoEffect(error),
-            },
+            Decided::Nothing(movement) => {
+                match self.home.check_publication_time(
+                    action,
+                    &self.batch.root,
+                    &movement,
+                    self.batch.maintenance,
+                    false,
+                ) {
+                    Ok(_) => DecisionValue::Unchanged(answer),
+                    Err(error) => DecisionValue::NoEffect(error),
+                }
+            }
             Decided::Refused(error) => DecisionValue::Refused(error),
             Decided::NoEffect(error) => DecisionValue::NoEffect(error),
         };
@@ -338,7 +346,7 @@ impl Home {
                     Basis::writer(&cut.writer)
                 };
                 let decided = if action.fence.admits(self.lifecycle()) {
-                    self.prepare(basis.root(&cut.batch.root), lanes, |root| {
+                    self.prepare(basis.root(&cut.batch.root), lanes, |root, _| {
                         action.decide(root)
                     })
                 } else {
@@ -346,7 +354,7 @@ impl Home {
                 };
                 let cost = if let Decided::Ready(prepared) = &decided {
                     let cost = changes(&prepared.staged);
-                    if cut.batch.full(prepared.bytes.len(), used + cost) {
+                    if cut.batch.full(prepared.log.bytes().len(), used + cost) {
                         break;
                     }
                     cost
