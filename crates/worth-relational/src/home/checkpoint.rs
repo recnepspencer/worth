@@ -5,8 +5,8 @@
 //! cold roots of its home rows and commit graph in its links. Each retained
 //! commit's page links its write log and its snapshot's row and index
 //! roots, so the store's reclamation sees exactly what a checkpoint
-//! reaches. Opening checks the manifest and commit tree header without
-//! loading any tree nodes or replaying checkpointed commits.
+//! reaches. Opening reads the manifest page and nothing else; commits the
+//! checkpoint covers are never replayed.
 
 mod reference;
 use reference::{get_reference, put_reference};
@@ -228,7 +228,6 @@ pub(super) fn load(
         return Ok(None);
     };
     let opened = open_manifest(pages, *top, declarations, isolation)?;
-    opened.graph.check_format()?;
     let clock = opened.manifest.authority_clock;
     let root = DbRoot {
         home,

@@ -20,14 +20,6 @@ use crate::Error;
 impl super::CommitGraph {
     pub(crate) const PAGE_FORMAT: TypeFingerprint =
         crate::pages::PagedTreeStore::<u64, Arc<CommitNode>, worth_ptree::Count>::NODE_FORMAT;
-
-    pub(crate) fn check_format(&self) -> Result<(), Error> {
-        let root = self
-            .by_ordinal
-            .root_handle()
-            .ok_or(Error::Corrupt("missing commit tree"))?;
-        self.by_ordinal.store().check_format(*root)
-    }
 }
 
 type RowsWire = TreeWire<(u64, Option<Stamp>)>;

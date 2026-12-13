@@ -35,8 +35,8 @@ pub struct OpenReport {
     pub created: bool,
     /// Whether a checkpoint was opened.
     pub from_checkpoint: bool,
-    /// Tree nodes loaded to open the checkpoint. The manifest and
-    /// commit root fingerprint are checked without decoding any nodes.
+    /// Tree nodes loaded to open the checkpoint: zero, since only its
+    /// manifest page is read.
     pub checkpoint_loads: u64,
     /// WAL records replayed after it.
     pub replayed: usize,

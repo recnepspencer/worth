@@ -64,18 +64,6 @@ where
 impl<K: PageCodec, V: PageCodec, S: PageCodec> super::PagedTreeStore<K, V, S> {
     pub(crate) const NODE_FORMAT: TypeFingerprint =
         NodeWire::<K::Wire, V::Wire, S::Wire>::FINGERPRINT;
-
-    pub(crate) fn check_format(&self, page: PageRef) -> Result<(), Error> {
-        let expected = Self::NODE_FORMAT.wire_tag();
-        let found = super::body::column_tag(&self.pages, page)?;
-        if found != expected {
-            return Err(Error::Value(ValueError::FingerprintMismatch {
-                expected,
-                found,
-            }));
-        }
-        Ok(())
-    }
 }
 
 /// Writes `node`, whose children are all persisted, and answers its page.

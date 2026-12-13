@@ -62,33 +62,6 @@ pub(crate) fn write_body(
     Ok(store.write(&framed(CHUNKED, &count.to_le_bytes()), &all)?)
 }
 
-/// Read only the column fingerprint, even for an overflow body. Admission
-/// must not materialize a commit tree just to check its wire format.
-pub(super) fn column_tag(store: &super::Pages, page: PageRef) -> Result<u64, Error> {
-    let head = store.read(page)?;
-    let chunk;
-    let body = match unframed(&head)? {
-        (INLINE, body) => body,
-        (CHUNKED, _) => {
-            let first = store
-                .children(page)?
-                .first()
-                .copied()
-                .ok_or(Error::Corrupt("missing page chunk"))?;
-            chunk = store.read(first)?;
-            let (CHUNK, body) = unframed(&chunk)? else {
-                return Err(Error::Corrupt("page chunk frame tag"));
-            };
-            body
-        }
-        _ => return Err(Error::Corrupt("page frame tag")),
-    };
-    body.first_chunk()
-        .copied()
-        .map(u64::from_le_bytes)
-        .ok_or(Error::Corrupt("missing column fingerprint"))
-}
-
 /// The body `page` holds and the links written with it.
 pub(crate) fn read_body(
     store: &super::Pages,
