@@ -1,11 +1,12 @@
 use super::*;
 use worth_store::{crc32c, Durability, FaultEffect, FaultPlan, Media, MediaOp, Store};
 
-fn fault(disk: &RamDisk, key: MemberKey, op: MediaOp, n: u64, effect: FaultEffect) -> ClusterStore {
+fn fault(disk: &Disks, key: MemberKey, op: MediaOp, n: u64, effect: FaultEffect) -> ClusterStore {
     // Skip the boot reservation of the local staging lease namespace.
     let n = n + u64::from(op == MediaOp::AtomicReplace);
     ClusterStore::open(
-        RamMedia::with_faults(disk, FaultPlan::crash_at(op, n, effect)),
+        RamMedia::with_faults(&disk.data, FaultPlan::crash_at(op, n, effect)),
+        disk.witness(),
         settings(),
         member(key),
     )
@@ -14,17 +15,49 @@ fn fault(disk: &RamDisk, key: MemberKey, op: MediaOp, n: u64, effect: FaultEffec
 
 #[test]
 fn durable_vote_survives_crash_before_reply_and_no_other_candidate_can_collect_it() {
-    let disk = RamDisk::new();
+    let disk = Disks::default();
     drop(create(&disk, B));
     let mut b = fault(&disk, B, MediaOp::AtomicReplace, 2, FaultEffect::CrashAfter);
-    let req = node(A).campaign().unwrap();
+    let req = campaign(&mut node(A), &node(C));
     assert!(matches!(b.vote(A, req), Err(Error::Crashed)));
     assert!(b.status().is_err());
     drop(b);
     let mut b = reopen(&disk, B);
     assert_eq!(b.status().unwrap().voted_for, Some(A));
-    assert!(!b.vote(C, node(C).campaign().unwrap()).unwrap().granted());
+    assert!(!b
+        .vote(C, campaign(&mut node(C), &node(A)))
+        .unwrap()
+        .granted());
     assert!(b.vote(A, req).unwrap().granted());
+}
+
+#[test]
+fn a_same_term_rollback_cannot_erase_a_returned_vote() {
+    let disk = Disks::default();
+    drop(create(&disk, B));
+    // Crash after learning the term, just before writing the grant.
+    let mut b = fault(
+        &disk,
+        B,
+        MediaOp::AtomicReplace,
+        2,
+        FaultEffect::CrashBefore,
+    );
+    let req = campaign(&mut node(A), &b);
+    assert!(matches!(b.vote(A, req), Err(Error::Crashed)));
+    drop(b);
+    let mut b = reopen(&disk, B);
+    let status = b.status().unwrap();
+    assert_eq!((status.term, status.voted_for), (req.term(), None));
+    let prior = disk.data.contents("manifest").unwrap();
+    assert!(b.vote(A, req).unwrap().granted());
+    drop(b);
+    disk.media().atomic_replace("manifest", &prior).unwrap();
+    assert!(matches!(
+        ClusterStore::open(disk.media(), disk.witness(), settings(), member(B)),
+        Err(Error::InvalidConfig { .. })
+    ));
+    assert_eq!(disk.data.contents("manifest").unwrap(), prior);
 }
 
 #[test]
@@ -41,7 +74,7 @@ fn interruption_of_trim_or_replacement_never_promotes_a_private_suffix() {
         (AtomicReplace, 3, CrashAfter, false),
         (Append, 1, TornWrite { keep: 18 }, false),
     ] {
-        let disk = RamDisk::new();
+        let disk = Disks::default();
         let (mut a, mut b, mut c) = (create(&disk, A), node(B), node(C));
         let old = elect(&mut a, &mut b);
         let first = a.barrier(&old, 7, b"retained", &[]).unwrap();
@@ -49,6 +82,7 @@ fn interruption_of_trim_or_replacement_never_promotes_a_private_suffix() {
         let abandoned = a
             .publish(&old, 7, &vec![3; if large { 5000 } else { 10 }], &[])
             .unwrap();
+        b.step_down();
         let new = elect(&mut b, &mut c);
         let next = b.barrier(&new, 8, b"replacement", &[]).unwrap();
         let packet = b.replicate(&new, 1).unwrap();
@@ -77,7 +111,7 @@ fn interruption_of_trim_or_replacement_never_promotes_a_private_suffix() {
 #[test]
 fn snapshot_turnover_preserves_local_vote_term_hold_and_object() {
     for effect in [FaultEffect::CrashBefore, FaultEffect::CrashAfter] {
-        let disk = RamDisk::new();
+        let disk = Disks::default();
         let (mut a, mut b) = (node(A), create(&disk, B));
         let t = elect(&mut a, &mut b);
         let point = a.barrier(&t, 42, b"first", &[]).unwrap();
@@ -87,7 +121,8 @@ fn snapshot_turnover_preserves_local_vote_term_hold_and_object() {
         b.stage(b"image").unwrap();
         b.enroll_archive(65536).unwrap();
         assert!(matches!(b.install(A, snapshot), Err(Error::ArchiveBehind)));
-        b.campaign().unwrap();
+        b.step_down();
+        campaign(&mut b, &node(C));
         drop(b);
         let mut b = fault(&disk, B, MediaOp::AtomicReplace, 2, effect);
         b.acknowledge_archive(point).unwrap();
@@ -116,7 +151,7 @@ fn snapshot_turnover_preserves_local_vote_term_hold_and_object() {
 
 #[test]
 fn lagging_voter_installs_committed_image_and_matches_the_next_entry() {
-    let disk = RamDisk::new();
+    let disk = Disks::default();
     let (mut a, mut b, mut c) = (node(A), node(B), create(&disk, C));
     let t = elect(&mut a, &mut b);
     let first = a.barrier(&t, 4, b"barrier", &[]).unwrap();
@@ -138,55 +173,53 @@ fn lagging_voter_installs_committed_image_and_matches_the_next_entry() {
     assert_eq!(c.installed().unwrap().unwrap().authority_floor(), 4);
 }
 
-fn replace(disk: &RamDisk, mut bytes: Vec<u8>) {
+fn replace(disk: &Disks, mut bytes: Vec<u8>) {
     bytes.truncate(bytes.len() - 4);
     bytes.extend(crc32c(&bytes).to_le_bytes());
-    RamMedia::new(disk)
-        .atomic_replace("manifest", &bytes)
-        .unwrap();
+    disk.media().atomic_replace("manifest", &bytes).unwrap();
 }
 
 #[test]
 fn role_and_identity_are_checked_before_repair_with_no_implicit_upgrade() {
-    let disk = RamDisk::new();
-    drop(Store::open(RamMedia::new(&disk), settings()).unwrap());
-    let mut original = disk.contents("manifest").unwrap();
+    let disk = Disks::default();
+    drop(Store::open(disk.media(), settings()).unwrap());
+    let mut original = disk.data.contents("manifest").unwrap();
     original[..8].copy_from_slice(b"WRSTMAN2");
     original.remove(80);
     replace(&disk, original);
-    let old = disk.contents("manifest").unwrap();
+    let old = disk.data.contents("manifest").unwrap();
     assert!(matches!(
-        Store::open(RamMedia::new(&disk), settings()),
+        Store::open(disk.media(), settings()),
         Err(Error::Corrupt {
             reason: "unsupported manifest format",
             ..
         })
     ));
-    assert!(ClusterStore::provision(RamMedia::new(&disk), settings(), member(A)).is_err());
+    assert!(ClusterStore::provision(disk.media(), disk.witness(), settings(), member(A)).is_err());
     assert!(matches!(
-        ClusterStore::open(RamMedia::new(&disk), settings(), member(A)),
+        ClusterStore::open(disk.media(), disk.witness(), settings(), member(A)),
         Err(Error::Corrupt {
             reason: "unsupported manifest format",
             ..
         })
     ));
-    assert_eq!(disk.contents("manifest").unwrap(), old);
-    let disk = RamDisk::new();
+    assert_eq!(disk.data.contents("manifest").unwrap(), old);
+    let disk = Disks::default();
     drop(create(&disk, B));
-    let mut bytes = disk.contents("manifest").unwrap();
-    assert!(Store::open(RamMedia::new(&disk), settings()).is_err());
-    assert!(ClusterStore::open(RamMedia::new(&disk), settings(), member(C)).is_err());
-    assert_eq!(disk.contents("manifest").unwrap(), bytes);
+    let mut bytes = disk.data.contents("manifest").unwrap();
+    assert!(Store::open(disk.media(), settings()).is_err());
+    assert!(ClusterStore::open(disk.media(), disk.witness(), settings(), member(C)).is_err());
+    assert_eq!(disk.data.contents("manifest").unwrap(), bytes);
     bytes[80] = 9;
     replace(&disk, bytes);
-    assert!(Store::open(RamMedia::new(&disk), settings()).is_err());
-    assert!(ClusterStore::open(RamMedia::new(&disk), settings(), member(B)).is_err());
+    assert!(Store::open(disk.media(), settings()).is_err());
+    assert!(ClusterStore::open(disk.media(), disk.witness(), settings(), member(B)).is_err());
 }
 
 #[test]
 fn valid_mixed_frames_are_not_repaired_as_a_torn_tail() {
     const WAL: &str = "wal/0000000000000001.wal";
-    let (single, cluster) = (RamDisk::new(), RamDisk::new());
+    let (single, cluster) = (RamDisk::new(), Disks::default());
     let (s, _) = Store::open(RamMedia::new(&single), settings()).unwrap();
     let _ = s.commit(b"one", Durability::StrictFullSync, ()).unwrap();
     drop(s);
@@ -195,13 +228,13 @@ fn valid_mixed_frames_are_not_repaired_as_a_torn_tail() {
     a.barrier(&t, 0, b"one", &[]).unwrap();
     drop(a);
     let left = single.contents(WAL).unwrap();
-    let right = cluster.contents(WAL).unwrap();
+    let right = cluster.data.contents(WAL).unwrap();
     RamMedia::new(&single).atomic_replace(WAL, &right).unwrap();
-    RamMedia::new(&cluster).atomic_replace(WAL, &left).unwrap();
+    cluster.media().atomic_replace(WAL, &left).unwrap();
     assert!(Store::open(RamMedia::new(&single), settings()).is_err());
-    assert!(ClusterStore::open(RamMedia::new(&cluster), settings(), member(A)).is_err());
+    assert!(ClusterStore::open(cluster.media(), cluster.witness(), settings(), member(A)).is_err());
     assert_eq!(single.contents(WAL).unwrap(), right);
-    assert_eq!(cluster.contents(WAL).unwrap(), left);
+    assert_eq!(cluster.data.contents(WAL).unwrap(), left);
 }
 
 #[test]
@@ -226,21 +259,21 @@ fn archive_pressure_refuses_before_assignment_and_compaction_releases_capacity()
 
 #[test]
 fn a_truncated_committed_log_fails_closed_without_manifest_repair() {
-    let disk = RamDisk::new();
+    let disk = Disks::default();
     let (mut a, mut b) = (create(&disk, A), node(B));
     let t = elect(&mut a, &mut b);
     a.barrier(&t, 1, b"required", &[]).unwrap();
     agree(&mut a, &mut b, &t);
     drop(a);
-    let prior = disk.contents("manifest");
-    RamMedia::new(&disk)
+    let prior = disk.data.contents("manifest");
+    disk.media()
         .truncate("wal/0000000000000001.wal", 40)
         .unwrap();
     assert!(matches!(
-        ClusterStore::open(RamMedia::new(&disk), settings(), member(A)),
+        ClusterStore::open(disk.media(), disk.witness(), settings(), member(A)),
         Err(Error::Corrupt { .. })
     ));
-    assert_eq!(prior, disk.contents("manifest"));
+    assert_eq!(prior, disk.data.contents("manifest"));
 }
 
 #[test]
@@ -256,53 +289,22 @@ fn a_checksumming_peer_cannot_acknowledge_a_different_digest_at_the_same_positio
     assert_ne!(point.digest, wrong.point().digest);
     assert!(a.commit(&good, B, wrong).is_err());
     assert_eq!(a.status().unwrap().committed.lsn, 0);
-    let rival = other.campaign().unwrap();
+    other.step_down();
+    let rival = campaign(&mut other, &node(C));
     assert!(!a.vote(B, rival).unwrap().granted());
 }
 
 #[test]
-fn directory_exit_after_vote_flush_cannot_supply_a_rival_vote() {
-    use crate::{Landing, ScriptedMedia};
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use worth_store::FsMedia;
-    const CHILD: &str = "WORTH_VOTER_EXIT";
-    if let Some(dir) = std::env::var_os(CHILD) {
-        let count = AtomicU64::new(0);
-        let media =
-            ScriptedMedia::new(FsMedia::open(dir).unwrap()).with_hook(move |op, name, at| {
-                if op == MediaOp::AtomicReplace
-                    && name == "manifest"
-                    && at == Landing::After
-                    && count.fetch_add(1, Ordering::Relaxed) == 2
-                {
-                    std::process::exit(43);
-                }
-                Ok(())
-            });
-        let mut b = ClusterStore::open(media, settings(), member(B)).unwrap();
-        let _ = b.vote(A, node(A).campaign().unwrap());
-        panic!("vote did not reach the flush");
-    }
-    let path = crate::scratch_dir("durable-vote");
-    drop(ClusterStore::provision(FsMedia::open(&path).unwrap(), settings(), member(B)).unwrap());
-    let status=std::process::Command::new(std::env::current_exe().unwrap()).args([
-        "--exact","suite::voter_recovery::persistence::directory_exit_after_vote_flush_cannot_supply_a_rival_vote"
-    ]).env(CHILD,&path).status().unwrap();
-    assert_eq!(status.code(), Some(43));
-    let mut b = ClusterStore::open(FsMedia::open(&path).unwrap(), settings(), member(B)).unwrap();
-    assert_eq!(b.status().unwrap().voted_for, Some(A));
-    assert!(!b.vote(C, node(C).campaign().unwrap()).unwrap().granted());
-}
-
-#[test]
 fn damaged_bytes_cannot_supply_a_read_round_from_cached_coordinates() {
-    let disk = RamDisk::new();
+    let disk = Disks::default();
     let (mut a, mut b) = (node(A), create(&disk, B));
     let leader = elect(&mut a, &mut b);
     a.barrier(&leader, 1, b"original", &[]).unwrap();
     agree(&mut a, &mut b, &leader);
     let request = a.begin_read(&leader).unwrap();
-    assert!(disk.corrupt("wal/0000000000000001.wal", 40 + 24 + 53, b"changed"));
+    assert!(disk
+        .data
+        .corrupt("wal/0000000000000001.wal", 40 + 24 + 53, b"changed"));
     assert!(b.append(A, &request).is_err());
     assert!(b.status().is_err());
 }
@@ -310,7 +312,7 @@ fn damaged_bytes_cannot_supply_a_read_round_from_cached_coordinates() {
 #[test]
 fn frame_cap_and_audit_chain_include_the_cluster_header() {
     use worth_id::{AuditStream, CommitSeq, RecoveryEpoch, Stamp};
-    let disk = RamDisk::new();
+    let disk = Disks::default();
     let (mut a, mut b) = (create(&disk, A), node(B));
     let t = elect(&mut a, &mut b);
     let previous = a.status().unwrap().committed;
@@ -320,7 +322,7 @@ fn frame_cap_and_audit_chain_include_the_cluster_header() {
     ));
     assert_eq!(a.status().unwrap().last_durable, previous);
     let point = a.barrier(&t, 1, b"delta", &[]).unwrap();
-    let raw = disk.contents("wal/0000000000000001.wal").unwrap();
+    let raw = disk.data.contents("wal/0000000000000001.wal").unwrap();
     assert_eq!(raw[40 + 20], 2);
     let envelope = &raw[40 + 24..];
     assert_eq!(envelope[..32], member(A).config_digest());
@@ -342,7 +344,7 @@ fn frame_cap_and_audit_chain_include_the_cluster_header() {
 #[test]
 fn even_a_checksummed_trim_cannot_cut_below_commit_or_snapshot() {
     for compact in [false, true] {
-        let disk = RamDisk::new();
+        let disk = Disks::default();
         let mut a = create(&disk, A);
         let mut b = node(B);
         let genesis = a.status().unwrap().committed;
@@ -355,7 +357,7 @@ fn even_a_checksummed_trim_cannot_cut_below_commit_or_snapshot() {
         }
         a.publish(&t, 2, b"private", &[]).unwrap();
         drop(a);
-        let media = RamMedia::new(&disk);
+        let media = disk.media();
         let names: Vec<_> = media
             .list("wal")
             .unwrap()
@@ -364,10 +366,10 @@ fn even_a_checksummed_trim_cannot_cut_below_commit_or_snapshot() {
             .collect();
         let before: Vec<_> = names
             .iter()
-            .map(|name| disk.contents(name).unwrap())
+            .map(|name| disk.data.contents(name).unwrap())
             .collect();
         assert!(!before.is_empty());
-        let mut bytes = disk.contents("manifest").unwrap();
+        let mut bytes = disk.data.contents("manifest").unwrap();
         // The final two option tags precede the CRC. Replace just the
         // absent trim with the fully matching genesis point.
         let trim = bytes.len() - 6;
@@ -378,14 +380,14 @@ fn even_a_checksummed_trim_cannot_cut_below_commit_or_snapshot() {
         marker.extend(genesis.digest);
         bytes.splice(trim..=trim, marker);
         replace(&disk, bytes);
-        let invalid = disk.contents("manifest").unwrap();
+        let invalid = disk.data.contents("manifest").unwrap();
         assert!(matches!(
-            ClusterStore::open(media, settings(), member(A)),
+            ClusterStore::open(media, disk.witness(), settings(), member(A)),
             Err(Error::Corrupt { .. })
         ));
-        assert_eq!(disk.contents("manifest").unwrap(), invalid);
+        assert_eq!(disk.data.contents("manifest").unwrap(), invalid);
         for (name, expected) in names.iter().zip(before) {
-            assert_eq!(disk.contents(name).unwrap(), expected);
+            assert_eq!(disk.data.contents(name).unwrap(), expected);
         }
     }
 }

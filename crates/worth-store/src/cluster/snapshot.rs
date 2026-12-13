@@ -1,5 +1,4 @@
 use super::{ClusterStore, Role};
-use crate::manifest::MANIFEST_NAME;
 use crate::{BlobId, Error, LogCoord, MemberKey};
 
 /// Descriptor of a complete, content-addressed checkpoint image. The
@@ -141,7 +140,7 @@ impl ClusterStore {
         if !matches {
             m.durable_through = p.lsn;
         }
-        self.checked(self.media.atomic_replace(MANIFEST_NAME, &m.encode()?))?;
+        self.publish_manifest(&m)?;
         self.reload(m)
     }
 }
