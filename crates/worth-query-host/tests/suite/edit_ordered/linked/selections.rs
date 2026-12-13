@@ -2,6 +2,47 @@ use super::super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
 use worth_query_host::{Ability, GrantTarget};
 
+#[derive(WorthManagedIndex)]
+#[worth(index = "records.private_span", on = Entry, interval(number, note))]
+pub struct PrivateSpan;
+
+worth_program! {
+    pub struct PrivateRecords;
+    name: "records.private",
+    entities: [Book, Entry],
+    relations: [Link],
+    indexes: [PrivateSpan],
+    actions: [Change],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn an_interval_with_one_sensitive_endpoint_requires_sensitive_read_access() {
+    let (home, _) = Home::<PrivateRecords>::open(RamMedia::new(&RamDisk::new()), config()).unwrap();
+    let author = principal(&home, "author", EDITOR);
+    let writer = home.session(author).unwrap();
+    let (row, _) = writer
+        .act::<Change, _>(Run::Fresh, author, None, |d| {
+            let book = d.insert(Book { label: 1 })?;
+            d.insert_owned(book, entry(3))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let query = IndexProbe::Stab(Value::Int(7));
+    let hits = writer.pin().unwrap().probe::<PrivateSpan>(&query).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].id().unwrap(), row);
+    let reader = home
+        .session(principal(&home, "reader", &[Ability::Read]))
+        .unwrap();
+    assert!(reader
+        .pin()
+        .unwrap()
+        .probe::<PrivateSpan>(&query)
+        .unwrap()
+        .is_empty());
+}
+
 #[test]
 fn hidden_selection_changes_are_indistinguishable_from_unrelated_writes() {
     for matched in [false, true] {

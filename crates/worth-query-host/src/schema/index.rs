@@ -203,7 +203,7 @@ pub(super) fn lower_indexes(
                 if !layout
                     .fields
                     .get(end)
-                    .is_some_and(|field| field.shape() == key)
+                    .is_some_and(|field| field.shape().same_key_type(key))
                 {
                     return Err(Error::unsupported(
                         index.name(),

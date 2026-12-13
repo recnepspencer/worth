@@ -361,6 +361,21 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
+#[derive(WorthSchema)]
+#[worth(entity = "bounds.window")]
+pub struct Window {
+    #[worth(index(interval = end))]
+    pub start: i64,
+    #[worth(sensitive)]
+    pub end: i64,
+}
+
+#[test]
+fn interval_endpoints_can_have_different_disclosure_policies() {
+    let parts = ProgramParts::new().entities(&[Window::ENTITY]);
+    ProgramDecl::assemble("bounds.windows", 1, &parts).unwrap();
+}
+
 #[test]
 fn interval_endpoints_must_reference_the_same_table() {
     let error = Bounds::declaration().expect_err("different target tables");
