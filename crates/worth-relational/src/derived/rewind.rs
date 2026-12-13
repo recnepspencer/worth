@@ -1,26 +1,13 @@
-//! Moving a branch's derived state where no settled state was kept: a
-//! commit rebased onto a head that moved, and an undo, redo or
-//! fast-forward to a commit whose state a checkpoint let go.
-//!
-//! A rebased commit settled its outputs on the head it began on. Its
-//! outputs still hold on the new head only if every target the new head's
-//! graph marks for its writes is one it settled itself: such a target's
-//! reads were fenced, so they read the same on both heads. Any other target
-//! reads something the other commit changed, and the commit is refused.
-//!
-//! A move rewinds rows to versions stamped before reads the graph recorded,
-//! which a graph commit cannot take: the moved state is a fresh graph over
-//! the moved rows, hydrated with every settled node whose reads the move
-//! left alone, so the next settlement evaluates only what the move changed.
-
+//! Reversible history and validation of a rebase on another head.
+use super::parts::ColdParts;
+use super::DerivedDelta;
+use crate::pages::Spilled;
+use crate::rows::LoggedWrite;
 use std::collections::BTreeSet;
 
-use worth_id::Stamp;
-
-use super::advance::{advance_marking, declare_for, is_directory};
-use super::persist::{Read, Settled};
+use super::advance::advance_marking;
 use super::state::{DerivedState, Target};
-use crate::rows::{RowChange, RowKey, RowSpace};
+use crate::rows::{RowChange, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -43,69 +30,46 @@ pub(crate) fn rebase_holds(
     Ok(marked.is_subset(settled))
 }
 
-/// Undo must retain the revision covering the nodes' change stamps.
-/// Redo and fast-forward can bring newer rows that hydration must admit.
-pub(super) fn moved_revision(revision: Stamp, rows: &RowSpace) -> Stamp {
-    rows.tree()
-        .summary()
-        .max_stamp()
-        .map_or(revision, |newest| revision.max(newest))
-}
-
-/// `state` moved to rows `rows` over `changes`, the rows that differ,
-/// without running a producer: every target the move keeps, hydrated with
-/// its settled state unless it read a changed row or range, and every
-/// target of an entity the move creates, declared to settle.
-pub(crate) fn rewound(
-    state: DerivedState,
-    schema: &Schema,
-    rows: &RowSpace,
-    changes: &[RowChange],
-) -> Result<DerivedState, Error> {
-    let changed: BTreeSet<RowKey> = changes.iter().map(|change| change.key).collect();
-    let (mut removed, mut declare) = (BTreeSet::new(), Vec::new());
-    for change in changes.iter().filter(|change| is_directory(&change.key)) {
-        match (&change.before, &change.after) {
-            (None, Some(_)) => declare_for(schema, change.key.entity(), &mut declare)?,
-            (Some(_), None) => {
-                removed.insert(change.key.entity());
-            }
-            _ => {}
+impl DerivedDelta {
+    pub(crate) fn retain(&self, writes: &[LoggedWrite]) -> Option<Spilled<Self>> {
+        if !self.has_changes() {
+            return None;
         }
+        // A pure insertion's inverse is the directory deletion itself.
+        // Capture its forward records when undo first creates a redo tip.
+        let births: BTreeSet<_> = writes
+            .iter()
+            .filter(|w| super::advance::is_directory(&w.key) && w.after.is_some())
+            .map(|w| w.key.entity())
+            .collect();
+        (!self
+            .changes
+            .iter()
+            .all(|(target, (old, _))| old.is_none() && births.contains(&target.1)))
+        .then(|| Spilled::new(self.clone()))
     }
-    let mut parts = state.export();
-    let gone: Vec<Target> = parts
-        .nodes
-        .iter()
-        .filter(|(target, _)| removed.contains(&target.1))
-        .map(|(target, _)| *target)
-        .collect();
-    parts
-        .nodes
-        .retain(|(target, _)| !removed.contains(&target.1));
-    for (_, settled) in &mut parts.nodes {
-        if settled
-            .as_ref()
-            .is_some_and(|settled| reads_any(settled, &changed))
+    pub(crate) fn reverse_birth(
+        parts: &ColdParts,
+        schema: &Schema,
+        (parent, rows): (&RowSpace, &RowSpace),
+        writes: &[LoggedWrite],
+    ) -> Result<Self, Error> {
+        let mut targets = Vec::new();
+        for write in writes
+            .iter()
+            .filter(|w| super::advance::is_directory(&w.key) && w.after.is_some())
         {
-            *settled = None;
+            if parent.get(&write.key)?.is_none() {
+                super::advance::declare_for(schema, write.key.entity(), &mut targets)?;
+            }
         }
+        targets.sort_unstable();
+        let mut changes = Vec::new();
+        for t in targets {
+            if let Some(record) = parts.record(schema, rows, t)? {
+                changes.push((t, (None, Some(record))));
+            }
+        }
+        Ok(Self::new(changes))
     }
-    parts
-        .nodes
-        .extend(declare.into_iter().map(|target| (target, None)));
-    parts.nodes.sort_unstable_by_key(|(target, _)| *target);
-    parts.nodes.dedup_by_key(|(target, _)| *target);
-    parts.revision = moved_revision(parts.revision, rows);
-    let mut moved = DerivedState::hydrated(schema, rows, &parts, state.base())?;
-    gone.into_iter().for_each(|target| moved.touch(target));
-    Ok(moved)
-}
-
-/// Whether `settled` read a row of `changed` or a range holding one.
-fn reads_any(settled: &Settled, changed: &BTreeSet<RowKey>) -> bool {
-    settled.reads.iter().any(|read| match read {
-        Read::Row { key, .. } | Read::Output { row: key, .. } => changed.contains(key),
-        Read::Range { low, high, .. } => changed.range(*low..=*high).next().is_some(),
-    })
 }

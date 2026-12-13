@@ -53,6 +53,7 @@ mod suite {
     mod derived_chains;
     mod derived_moves;
     mod derived_necessity;
+    mod derived_recovery;
     mod derived_rollups;
     mod disclosed_counts;
     mod disclosed_lineage;

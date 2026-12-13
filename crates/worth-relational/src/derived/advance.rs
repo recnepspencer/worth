@@ -1,8 +1,7 @@
 //! Committing one phase of a branch commit to its derived graph: the rows
 //! as of that phase, every key the phase changed, and the targets the
-//! commit created, deleted or overwrote. Nothing evaluates here; the seal
-//! settles afterwards, and replay leaves the marked nodes for the next
-//! settlement.
+//! commit created, deleted or overwrote. The seal settles afterwards.
+//! Replay applies the resulting records directly.
 
 use std::collections::BTreeSet;
 
@@ -74,11 +73,14 @@ pub(crate) fn commit_phase(
     } else {
         declared.extend_from_slice(invalidation.entered());
     }
-    if state.base.is_some() {
-        for node in &declared {
-            if let Some(target) = state.target_of(*node) {
-                state.touch(target);
-            }
+    for node in state.graph.take_refreshed_ranges() {
+        if let Some(target) = state.target_of(node) {
+            state.touch(target);
+        }
+    }
+    for node in &declared {
+        if let Some(target) = state.target_of(*node) {
+            state.touch(target);
         }
     }
     Ok(declared)
@@ -96,19 +98,7 @@ fn keyed(changes: &[&RowChange]) -> Vec<Change<RowKey>> {
         .collect()
 }
 
-/// `state` advanced over a commit at branch clock `clock` from `head`,
-/// phase by phase, as the writer committed it; nothing is settled.
-pub(crate) fn advance(
-    state: DerivedState,
-    schema: &Schema,
-    head: &RowSpace,
-    changes: &[RowChange],
-    clock: u64,
-) -> Result<DerivedState, Error> {
-    Ok(advance_marking(state, schema, head, changes, clock)?.0)
-}
-
-/// [`advance`], also answering every target the commit left to settle.
+/// Advance the marked subset, phase by phase, without evaluation.
 pub(super) fn advance_marking(
     mut state: DerivedState,
     schema: &Schema,

@@ -8,10 +8,9 @@ use std::collections::BTreeMap;
 
 use worth_id::{BranchId, CommitId};
 
-use super::advance::advance;
 use super::parts::ColdParts;
 use super::state::DerivedState;
-use crate::rows::{phase_stamp, RowChange, RowSpace};
+use crate::rows::{RowChange, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -86,63 +85,28 @@ impl DerivedHeads {
         changes: &[RowChange],
     ) -> Result<bool, Error> {
         match self.entry(branch) {
-            Some(BranchDerived::Cold { head: at, parts }) if *at == head && !parts.deferred => {
+            Some(BranchDerived::Cold { head: at, parts }) if *at == head => {
                 parts.tree.summary().unaffected(schema, changes)
             }
             _ => Ok(false),
         }
     }
 
-    /// Carry unaffected parts to the new head. The caller advances their
-    /// revision for the destination rows without changing any read stamp.
-    fn carry_cold(
-        &mut self,
+    pub(crate) fn for_changes(
+        &self,
         schema: &Schema,
         branch: BranchId,
-        (from, to): (CommitId, CommitId),
+        head: CommitId,
+        rows: (&RowSpace, &RowSpace),
         changes: &[RowChange],
-    ) -> Result<Option<&mut ColdParts>, Error> {
-        if self.stays_cold(schema, branch, from, changes)?
-            && let Some(BranchDerived::Cold { head, parts }) = self.branches.get_mut(&branch)
-        {
-            *head = to;
-            return Ok(Some(parts));
-        }
-        Ok(None)
-    }
-
-    /// `branch` moved by a commit from `from` (rows `rows`) to `to`
-    /// without settling. Advance the cold head in place when possible.
-    /// Only live graphs are also retained with the commit.
-    pub(crate) fn advanced(
-        &mut self,
-        schema: &Schema,
-        branch: BranchId,
-        (from, to): (CommitId, CommitId),
-        rows: &RowSpace,
-        (changes, clock): (&[RowChange], u64),
-    ) -> Result<Option<DerivedState>, Error> {
-        if let Some(parts) = self.carry_cold(schema, branch, (from, to), changes)? {
-            if let Some(phase) = changes.iter().map(|change| change.phase).max() {
-                parts.revision = phase_stamp(clock, phase);
+        pages: &crate::pages::Pages,
+    ) -> Result<DerivedState, Error> {
+        match self.entry(branch) {
+            Some(BranchDerived::Cold { head: at, parts }) if *at == head => {
+                parts.subset(schema, rows, changes, pages)
             }
-            return Ok(None);
+            _ => self.state_at(schema, branch, head, rows.0),
         }
-        let state = match self.branches.get(&branch) {
-            Some(entry) if entry.head() == from => self.state_at(schema, branch, from, rows)?,
-            _ => {
-                self.branches.remove(&branch);
-                return Ok(None);
-            }
-        };
-        let state = advance(state, schema, rows, changes, clock)?;
-        self.set(branch, to, state.clone());
-        Ok(Some(state))
-    }
-
-    pub(crate) fn set(&mut self, branch: BranchId, head: CommitId, state: DerivedState) {
-        self.branches
-            .insert(branch, BranchDerived::Live { head, state });
     }
 
     /// The state of `branch` at `head` (rows `rows`) when one was kept,
@@ -161,35 +125,6 @@ impl DerivedHeads {
             }
             _ => None,
         })
-    }
-
-    /// `branch` moved from `from` (rows `before`) to `to` (rows `after`,
-    /// differing by `changes`) to a commit that kept no state: the kept
-    /// state of `from` moved over the difference, or none.
-    pub(crate) fn rewound(
-        &mut self,
-        schema: &Schema,
-        branch: BranchId,
-        (from, to): (CommitId, CommitId),
-        (before, after): (&RowSpace, &RowSpace),
-        changes: &[RowChange],
-    ) -> Result<(), Error> {
-        if let Some(parts) = self.carry_cold(schema, branch, (from, to), changes)? {
-            parts.revision = super::rewind::moved_revision(parts.revision, after);
-            return Ok(());
-        }
-        match self.kept_at(schema, branch, from, before)? {
-            Some(state) => {
-                let moved = super::rewind::rewound(state, schema, after, changes)?;
-                self.set(branch, to, moved);
-            }
-            None => self.forget(branch),
-        }
-        Ok(())
-    }
-
-    pub(crate) fn forget(&mut self, branch: BranchId) {
-        self.branches.remove(&branch);
     }
 
     /// Sets `branch`'s entry to one staged elsewhere, or removes it.

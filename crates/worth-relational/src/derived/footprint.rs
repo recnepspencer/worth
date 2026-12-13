@@ -96,7 +96,12 @@ impl Footprint {
                         return Ok(false);
                     }
                 }
-            } else if key.bundled() && schema.derived().iter().any(|d| d.output() == key.aspect()) {
+            } else if key.bundled()
+                && schema
+                    .derived()
+                    .iter()
+                    .any(|d| d.output() == key.aspect() || d.rank_input() == Some(key.aspect()))
+            {
                 return Ok(false);
             }
         }

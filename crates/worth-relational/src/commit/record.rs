@@ -1,9 +1,4 @@
-//! The typed root delta: the one record the WAL holds per root change, with
-//! the authority clock's reading when it was written. Live commits and
-//! recovery replay apply the same records through the same code, so a
-//! reopened home is the home that was written, and its clock never reads
-//! earlier than any record it replays.
-
+//! Root changes. Recovery metadata follows the hashed commit envelope.
 use worth_id::{u32_to_usize, BranchId, CommitId};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
@@ -30,6 +25,7 @@ pub(crate) struct CommitRecord {
     /// the graph and Lamport clock with this second parent.
     pub(crate) source: Option<CommitId>,
     pub(crate) undo_group: u64,
+    pub(crate) derived: crate::derived::DerivedDelta,
     pub(crate) writes: Vec<LoggedWrite>,
     pub(crate) home: Vec<LoggedWrite>,
     pub(crate) effects: Vec<EffectIntent>,
@@ -222,6 +218,7 @@ impl WorthBinaryValue for CommitRecord {
         };
         Ok(Self {
             branch,
+            derived: Default::default(),
             kind,
             advance,
             source: input.read::<Option<[u8; 32]>>()?.map(CommitId::from_bytes),
@@ -245,8 +242,11 @@ impl WorthBinaryValue for RootDelta {
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         match self {
             Self::Commit(commit, source) => {
-                out.write_tag_u8(0);
+                out.write_tag_u8(if commit.derived.explicit() { 6 } else { 0 });
                 out.write(commit)?;
+                if commit.derived.explicit() {
+                    commit.derived.write(out)?;
+                }
                 out.write(&source.map(BranchId::get))
             }
             Self::Move {
@@ -330,10 +330,13 @@ impl WorthBinaryValue for RootDelta {
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Ok(match input.read_tag_u8()? {
-            0 => Self::Commit(
-                input.read()?,
-                input.read::<Option<u64>>()?.map(BranchId::new),
-            ),
+            tag @ (0 | 6) => {
+                let mut commit: CommitRecord = input.read()?;
+                if tag == 6 {
+                    commit.derived = crate::derived::DerivedDelta::read(input)?;
+                }
+                Self::Commit(commit, input.read::<Option<u64>>()?.map(BranchId::new))
+            }
             1 => {
                 let branch = get_branch(input)?;
                 let movement = match input.read::<u8>()? {

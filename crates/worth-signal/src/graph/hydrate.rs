@@ -68,6 +68,35 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         self.hydrate(parts, Upstream::Hydrated)
     }
 
+    /// Record producer-value lookups that miss in a partially declared
+    /// graph. The owner must resolve these against its cold producer index
+    /// before accepting an evaluation (a miss records no source row).
+    pub fn track_unbound_producers(&mut self) {
+        self.branch.scratch.unbound = Some(Default::default());
+    }
+
+    /// Finish tracking and return the distinct keys missed by this pass.
+    pub fn take_unbound_producers(&mut self) -> std::collections::BTreeSet<K> {
+        self.branch
+            .scratch
+            .unbound
+            .take()
+            .map(|keys| {
+                keys.into_inner()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+            })
+            .unwrap_or_default()
+    }
+
+    /// Range stamps advanced by shadowed writes, even when the reader
+    /// stayed clean. They must travel with a partial export.
+    pub fn take_refreshed_ranges(&mut self) -> Vec<NodeId> {
+        std::mem::take(&mut self.branch.scratch.refreshed)
+            .into_iter()
+            .map(|index| self.id(index))
+            .collect()
+    }
+
     fn hydrate(
         &mut self,
         parts: SettledParts<K, V>,

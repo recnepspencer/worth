@@ -16,8 +16,7 @@ use worth_signal::{Batch, Graph, NodeId, Reads, Signal, SourceId};
 use worth_value::{BlobRef, Value};
 
 use super::fault::signal;
-use super::parts::{Dirty, PartsTree};
-use super::persist::{Base, Deferred, Read, Settled};
+use super::persist::{Deferred, Read, Settled};
 use crate::rows::{
     directory_key, DirectoryRow, RowChange, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
     AUTHORED, RESERVED_CLUSTERS,
@@ -49,10 +48,8 @@ pub(crate) struct DerivedState {
     /// Settled targets a reopen could not check against unreadable pages:
     /// declared only once a commit touches what they read.
     pub(super) deferred: Arc<BTreeMap<Target, Deferred>>,
-    /// The parts tree this head was last persisted as or hydrated from.
-    pub(super) base: Option<PartsTree>,
-    /// Targets whose settled state may differ from `base`.
-    dirty: Dirty,
+    pub(super) subset: Option<Box<super::subset::Subset>>,
+    pub(crate) changed_targets: std::collections::BTreeSet<Target>,
 }
 
 impl DerivedState {
@@ -71,8 +68,8 @@ impl DerivedState {
             nodes: PTree::new(HeapNodeStore::new()),
             targets: PTree::new(HeapNodeStore::new()),
             deferred: Arc::default(),
-            base: None,
-            dirty: PTree::new(HeapNodeStore::new()),
+            subset: None,
+            changed_targets: Default::default(),
         })
     }
 
@@ -176,37 +173,8 @@ impl DerivedState {
         self.graph.has_marked()
     }
 
-    /// Notes that `target`'s settled state may have changed since `base`.
     pub(crate) fn touch(&mut self, target: Target) {
-        if self.base.is_some() && matches!(self.dirty.get(&target), Ok(None)) {
-            let Ok(dirty) = self.dirty.insert(target, ());
-            self.dirty = dirty;
-        }
-    }
-
-    pub(super) fn dirty_targets(&self) -> Vec<(Target, Option<NodeId>)> {
-        let mut dirty = Vec::with_capacity(self.dirty.len());
-        let Ok(_) = self.dirty.visit(
-            ..,
-            |_| true,
-            |target, ()| dirty.push((*target, self.node_of(*target))),
-        );
-        dirty
-    }
-
-    /// The parts tree this head stands on with the targets that differ.
-    pub(super) fn base(&self) -> Base {
-        self.base.clone().map(|tree| (tree, self.dirty.clone()))
-    }
-
-    /// Stands this head on `base`, `unsettled` differing from it too.
-    pub(super) fn stand_on(&mut self, base: Base, unsettled: Vec<Target>) {
-        let (tree, dirty) = match base {
-            Some((tree, dirty)) => (Some(tree), dirty),
-            None => (None, PTree::new(HeapNodeStore::new())),
-        };
-        (self.base, self.dirty) = (tree, dirty);
-        unsettled.into_iter().for_each(|target| self.touch(target));
+        self.changed_targets.insert(target);
     }
 
     /// Only a disclosed input can ask whether its producer was deferred.

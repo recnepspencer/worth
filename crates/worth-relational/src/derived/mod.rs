@@ -1,40 +1,34 @@
-//! Tier-one derived outputs, kept current by one long-lived `worth-signal`
-//! graph per branch head.
+//! Derived outputs settle against a branch's own paged row tree.
+//! A live head forks its signal graph. A checkpoint records settled
+//! targets, their output keys and the reverse index of point and range
+//! dependencies. Cold edits declare only the affected subgraph, then
+//! replace the changed records and postings on shared tree paths.
 //!
-//! The graph's one row source is the head's own paged row tree: no row is
-//! copied. Each declaration has one node per entity of its table, declared
-//! when the entity is created and removed when it is deleted. A producer
-//! reads through [`DerivedReads`], so the graph records exactly what it
-//! read — other entities through pointers, absent rows, whole clusters —
-//! and a commit re-evaluates exactly the producers whose reads it touched.
-//! Outputs are materialized as rows in later phases of the same commit, so
-//! a chain of outputs settles within the commit and stops where an output
-//! recomputes equal.
-//!
-//! The graph forks with its branch in O(1), retains with each commit for
-//! undo, and is persisted at a checkpoint as a paged tree of settled parts
-//! keyed by target, rewritten only where targets changed. After reopen,
-//! unaffected commits, undos, redos and fast-forwards carry the cold tree
-//! forward. A move that needs the graph hydrates the moved rows from the
-//! head's own graph, settling again only what the move changed.
+//! Materialization and recovery use the same private phase stamps.
+//! Each commit carries the changed read sets even on equal outputs.
+//! History stores reversible changes, so a move needs no producer calls.
 
 mod advance;
 mod checkpoint;
+mod delta;
 mod fault;
 mod footprint;
 mod heads;
 mod naming;
 mod parts;
 mod persist;
+mod postings;
 mod probes;
 mod report;
 mod rewind;
 mod state;
+mod subset;
 
 pub use report::DerivedReport;
 
 pub(crate) use advance::commit_phase;
-pub(crate) use checkpoint::{put_heads, repointed, take_heads, HeadWire};
+pub(crate) use checkpoint::{put_heads, take_heads, HeadWire};
+pub(crate) use delta::DerivedDelta;
 pub(crate) use fault::signal;
 pub(crate) use heads::{BranchDerived, DerivedHeads};
 pub(crate) use rewind::rebase_holds;

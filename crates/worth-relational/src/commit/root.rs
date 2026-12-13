@@ -61,6 +61,7 @@ impl DbRoot {
             kind: CommitKind::Root,
             undo_group: 0,
             writes: Spilled::new(Vec::new()),
+            derived_delta: None,
             effects: Vec::new(),
             snapshot: Snapshot {
                 rows: RowSpace::new(pages),
@@ -215,5 +216,60 @@ impl From<DerivedHeads> for BranchCatalog<DerivedHeads> {
             .entries()
             .map(|(&branch, _)| (branch, heads.only(branch)))
             .collect()
+    }
+}
+
+impl DbRoot {
+    /// Undo walks first parents; redo traverses the same path in reverse.
+    /// A forward move to another branch uses its already-settled head.
+    pub(crate) fn move_derived(
+        &self,
+        schema: &Schema,
+        branch: BranchId,
+        to: CommitId,
+        redo: bool,
+        mut retain: impl FnMut(Arc<CommitNode>),
+    ) -> Result<BranchDerived, Error> {
+        let from = self.reference(branch)?.head;
+        let mut parts = BranchDerived::cold(
+            self.derived.entry(branch),
+            schema,
+            &self.commit(from)?.snapshot.rows,
+            &self.pages,
+        )?;
+        let (mut at, stop) = if redo { (to, from) } else { (from, to) };
+        let mut path = Vec::new();
+        while at != stop {
+            let node = self.commit(at)?;
+            at = *node
+                .parents
+                .first()
+                .ok_or(Error::Corrupt("derived history parent"))?;
+            path.push((node, at));
+        }
+        if redo {
+            path.reverse();
+        }
+        for (node, parent) in path {
+            let stamp = crate::rows::phase_stamp(node.clock, crate::rows::REPOINTED);
+            let revision = parts.revision.max(stamp);
+            if let Some(delta) = &node.derived_delta {
+                delta.load()?.apply(&mut parts, redo, revision)?;
+            } else if !redo {
+                let delta = crate::derived::DerivedDelta::reverse_birth(
+                    &parts,
+                    schema,
+                    (&self.commit(parent)?.snapshot.rows, &node.snapshot.rows),
+                    &node.writes.load()?,
+                )?;
+                if delta.has_changes() {
+                    delta.apply(&mut parts, false, revision)?;
+                    let mut captured = (*node).clone();
+                    captured.derived_delta = Some(Spilled::new(delta));
+                    retain(Arc::new(captured));
+                }
+            }
+        }
+        Ok(BranchDerived::Cold { head: to, parts })
     }
 }

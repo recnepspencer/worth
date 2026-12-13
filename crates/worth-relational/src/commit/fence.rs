@@ -211,6 +211,9 @@ pub(crate) fn admit_prepared(
             let mut delta = delta;
             if let RootDelta::Commit(rebased, _) = &mut delta {
                 rebased.reconciled = reconciled;
+                rebased
+                    .derived
+                    .rebase(prepared.seen.clock + 1, current.clock + 1);
             }
             Ok(Some((delta, None)))
         }
@@ -274,13 +277,21 @@ fn derived_holds(
     {
         return Ok(());
     }
+    let clock = now.next_clock(current, record.merge_source())?;
+    let mut after = rows.clone();
+    after.apply_phased(&changes, clock)?;
     let holds = match now.derived.get(&record.branch).map_or(Ok(None), |slot| {
-        slot.kept_at(schema, record.branch, current.head, rows)
+        slot.for_changes(
+            schema,
+            record.branch,
+            current.head,
+            (rows, &after),
+            &changes,
+            &now.pages,
+        )
+        .map(Some)
     })? {
-        Some(state) => {
-            let clock = now.next_clock(current, record.merge_source())?;
-            rebase_holds(state, schema, rows, (&changes, clock), settled)?
-        }
+        Some(state) => rebase_holds(state, schema, rows, (&changes, clock), settled)?,
         None => false,
     };
     if holds {

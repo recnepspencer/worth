@@ -23,9 +23,8 @@ use crate::Error;
 /// The most commits one ancestry walk may visit.
 pub(super) const WALK_BUDGET: usize = 1 << 22;
 
-/// A branch head's full state: its rows, the indexes fed by them and, while
-/// the commit stays resident, the derived graph settled at it, so an undo
-/// back to it resumes that graph instead of rebuilding one.
+/// Branch rows and indexes. A prepared snapshot also carries the
+/// settlement until publication transfers it into the branch catalog.
 #[derive(Clone)]
 pub(crate) struct Snapshot {
     pub(crate) rows: RowSpace,
@@ -80,6 +79,7 @@ pub(crate) fn kind_of(tag: u8) -> Result<CommitKind, worth_value::Error> {
     })
 }
 
+#[derive(Clone)]
 pub(crate) struct CommitNode {
     pub(crate) id: CommitId,
     pub(crate) ordinal: u64,
@@ -92,6 +92,7 @@ pub(crate) struct CommitNode {
     pub(crate) undo_group: u64,
     /// The commit's row writes, on their own pages once checkpointed.
     pub(crate) writes: Spilled<Vec<LoggedWrite>>,
+    pub(crate) derived_delta: Option<Spilled<crate::derived::DerivedDelta>>,
     pub(crate) effects: Vec<u64>,
     pub(crate) snapshot: Snapshot,
     /// The rule set the commit's rows are known to keep.

@@ -1,0 +1,181 @@
+//! One interval per recorded read, including absent keys, empty scans,
+//! rank gaps and the cluster scans behind spatial and interval probes.
+//! Output ownership also indexes producers a new read may demand.
+use super::delta::{Entry, Replacement};
+use super::parts::ColdParts;
+use super::persist::Read;
+use super::state::Target;
+use crate::pages::{
+    put_tree, take_tree, Incoming, Outgoing, PageCodec, PagedTreeStore, Pages, TreeWire,
+};
+use crate::rows::{RowKey, RowSpace};
+use crate::schema::Schema;
+use crate::Error;
+use std::collections::BTreeSet;
+use worth_ptree::{Count, Edit, Interval, IntervalEdit, IntervalIndex, IntervalSummary, PTree};
+
+type Reader = (Target, u32);
+type Reverse = IntervalIndex<
+    RowKey,
+    Reader,
+    PagedTreeStore<(RowKey, Reader), RowKey, IntervalSummary<RowKey>>,
+>;
+type Owners = PTree<RowKey, Target, Count, PagedTreeStore<RowKey, Target, Count>>;
+pub(super) type PostingWire = (
+    TreeWire<<IntervalSummary<RowKey> as PageCodec>::Wire>,
+    TreeWire<u64>,
+);
+
+impl PageCodec for IntervalSummary<RowKey> {
+    type Wire = (u64, (Option<RowKey>, Option<RowKey>));
+    fn wire(&self, _: &mut Outgoing<'_>) -> Result<Self::Wire, Error> {
+        Ok((
+            self.count(),
+            (self.lowest().copied(), self.highest().copied()),
+        ))
+    }
+    fn unwire((count, (low, high)): Self::Wire, _: &mut Incoming<'_>) -> Result<Self, Error> {
+        if low.is_none() || low > high {
+            return Err(Error::Corrupt("derived posting bounds"));
+        }
+        Ok(Self::new(count, low, high))
+    }
+    fn validate_length(&self, len: usize) -> Result<(), Error> {
+        if self.count() != worth_id::usize_to_u64(len) {
+            return Err(Error::Corrupt("derived posting count"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Postings {
+    reverse: Reverse,
+    pub(super) owners: Owners,
+}
+
+impl Postings {
+    pub(super) fn new(pages: &Pages) -> Self {
+        Self {
+            reverse: IntervalIndex::new(PagedTreeStore::over(pages)),
+            owners: PTree::new(PagedTreeStore::over(pages)),
+        }
+    }
+    pub(super) fn wire(&self, out: &mut Outgoing<'_>) -> Result<PostingWire, Error> {
+        Ok((
+            put_tree(self.reverse.tree(), out)?,
+            put_tree(&self.owners, out)?,
+        ))
+    }
+    pub(super) fn take(
+        (reverse, owners): PostingWire,
+        input: &mut Incoming<'_>,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            reverse: IntervalIndex::from_tree(take_tree(reverse, input)?),
+            owners: take_tree(owners, input)?,
+        })
+    }
+    pub(super) fn readers(&self, key: RowKey, pending: &mut Vec<Target>) -> Result<(), Error> {
+        self.reverse
+            .stab(&key, |(target, _), _, _| pending.push(*target))?;
+        Ok(())
+    }
+
+    pub(super) fn edit(&mut self, changes: &[Replacement], forward: bool) -> Result<(), Error> {
+        let mut reads = Vec::new();
+        let mut outputs = Vec::new();
+        // Release all old keys before inserting new ones (rank swaps).
+        for insert in [false, true] {
+            for (target, (before, after)) in changes {
+                let (old, new) = if insert == forward {
+                    (before, after)
+                } else {
+                    (after, before)
+                };
+                let Some((key, settled)) = new else { continue };
+                if old.as_ref().is_none_or(|o| o.0 != *key) {
+                    outputs.push(if insert {
+                        Edit::Put(*key, *target)
+                    } else {
+                        Edit::Remove(*key)
+                    });
+                }
+                for (idx, read) in (0..=u32::MAX).zip(&settled.reads) {
+                    let bounds = interval(read);
+                    if old
+                        .as_ref()
+                        .and_then(|o| o.1.reads.get(worth_id::u32_to_usize(idx)))
+                        .map(interval)
+                        == Some(bounds)
+                    {
+                        continue;
+                    }
+                    let id = (*target, idx);
+                    reads.push(if insert {
+                        IntervalEdit::Put(id, Interval::new(bounds.0, bounds.1)?)
+                    } else {
+                        IntervalEdit::Remove(id, bounds.0)
+                    });
+                }
+            }
+        }
+        self.reverse = self.reverse.edit_batch(reads)?;
+        self.owners = self.owners.edit_batch(outputs)?;
+        Ok(())
+    }
+
+    pub(super) fn demanded(
+        &self,
+        low: RowKey,
+        high: RowKey,
+        part: Option<RowKey>,
+        into: &mut BTreeSet<Target>,
+    ) -> Result<(), Error> {
+        self.owners.visit(
+            low..=high,
+            |_| true,
+            |key, target| {
+                if part.is_none_or(|p| p.aspect() == key.aspect()) {
+                    into.insert(*target);
+                }
+            },
+        )?;
+        Ok(())
+    }
+}
+
+fn interval(read: &Read) -> (RowKey, RowKey) {
+    match *read {
+        Read::Row { key, .. } | Read::Output { row: key, .. } => (key, key),
+        Read::Range { low, high, .. } => (low, high),
+    }
+}
+
+// For tiny heads the target leaf itself is the complete posting list.
+// Bound the inline representation independently of tree height.
+pub(super) const INLINE: usize = 8;
+impl ColdParts {
+    pub(super) fn indexed(
+        &self,
+        schema: &Schema,
+        rows: &RowSpace,
+        pages: &Pages,
+    ) -> Result<Postings, Error> {
+        if let Some(index) = &self.postings {
+            return Ok(index.clone());
+        }
+        if self.tree.len() > INLINE {
+            return Err(Error::Corrupt("missing derived postings"));
+        }
+        let mut postings = Postings::new(pages);
+        let mut edits = Vec::new();
+        for (target, value) in self.entries()? {
+            let part = value.ok_or(Error::Corrupt("unsettled checkpoint target"))?;
+            let entry: Entry = (super::subset::output(schema, rows, target)?, part);
+            edits.push((target, (None, Some(entry))));
+        }
+        postings.edit(&edits, true)?;
+        Ok(postings)
+    }
+}

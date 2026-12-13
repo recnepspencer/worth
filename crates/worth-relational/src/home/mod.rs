@@ -182,6 +182,12 @@ impl Home {
         Ok(self.root()?.pages.loads())
     }
 
+    /// Physical leaf entries decoded across the home's paged trees.
+    /// Hits in the decoded page cache add no rows.
+    pub fn decoded_rows(&self) -> Result<u64, Error> {
+        Ok(self.root()?.pages.decoded_rows())
+    }
+
     /// The home lane, refused once a lost WAL append poisoned it: no
     /// publish, checkpoint or fork may build on a root the WAL may not hold.
     /// Maintenance (a checkpoint's snapshot and swap, a close's census)

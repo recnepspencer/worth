@@ -73,6 +73,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         batch: Batch<K, V, R, N>,
     ) -> Result<Invalidation, Error<N::Error>> {
         let staged = self.admit(stamp, &batch)?;
+        self.branch.scratch.refreshed.clear();
         self.branch.revision = stamp;
         self.branch.hydrated.forget();
         let mut seeds = std::mem::take(&mut self.branch.scratch.seeds);

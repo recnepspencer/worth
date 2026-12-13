@@ -5,7 +5,7 @@
 //! head, share every cold page.
 
 use worth_id::{u32_to_usize, Stamp};
-use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
+use worth_ptree::{Edit, PTree};
 use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, InlineBytes, TypeFingerprint, Value,
     WorthBinaryValue,
@@ -23,18 +23,13 @@ use crate::Error;
 pub(crate) type PartsTree =
     PTree<Target, Option<Settled>, Footprint, PagedTreeStore<Target, Option<Settled>, Footprint>>;
 
-/// Targets whose settled state may differ from a head's parts tree.
-pub(super) type Dirty = PTree<Target, (), Count, HeapNodeStore>;
-
 /// A head's persisted parts: the graph revision they were settled at and
 /// the tree of every target.
 #[derive(Clone)]
 pub(crate) struct ColdParts {
     pub(crate) revision: Stamp,
     pub(crate) tree: PartsTree,
-    /// Deferred targets retain a settled value in the tree. Only the
-    /// live graph knows whether it could validate all of them.
-    pub(super) deferred: bool,
+    pub(super) postings: Option<super::postings::Postings>,
 }
 
 impl ColdParts {
@@ -44,8 +39,7 @@ impl ColdParts {
             revision: self.revision,
             nodes: self.entries()?,
         };
-        let base = Some((self.tree.clone(), PTree::new(HeapNodeStore::new())));
-        DerivedState::hydrated(schema, rows, &parts, base)
+        DerivedState::hydrated(schema, rows, &parts)
     }
 
     /// Every entry, in target order, loading each page once.
@@ -61,41 +55,60 @@ impl ColdParts {
 }
 
 impl DerivedState {
-    /// This head's parts as a tree on `pages`: the tree it was last
-    /// persisted as or hydrated from with every dirty target rewritten —
-    /// exporting just those, so `k` changed targets cost `k` — or a tree
-    /// of every target when it has none.
     pub(crate) fn persisted(&self, pages: &Pages) -> Result<ColdParts, Error> {
-        let tree = match &self.base {
-            Some(base) => {
-                let dirty = self.dirty_targets();
-                let nodes = dirty.iter().filter_map(|(_, node)| *node);
-                let mut settled = self.settled_of(nodes);
-                base.edit_batch(dirty.into_iter().map(|(target, node)| {
-                    if let Some(node) = node {
-                        Edit::Put(target, settled.remove(&node))
-                    } else if let Some(held) = self.deferred.get(&target) {
-                        Edit::Put(target, Some(held.settled.clone()))
-                    } else {
-                        Edit::Remove(target)
-                    }
-                }))?
-            }
-            None => {
-                let tree = PTree::new(PagedTreeStore::over(pages));
-                tree.edit_batch(
-                    self.export()
-                        .nodes
-                        .into_iter()
-                        .map(|(t, part)| Edit::Put(t, part)),
-                )?
-            }
-        };
-        Ok(ColdParts {
-            revision: self.revision(),
-            deferred: !self.deferred.is_empty(),
-            tree,
-        })
+        let mut entries = Vec::new();
+        for (target, settled) in self.export().nodes {
+            let key = self
+                .node_of(target)
+                .and_then(|node| self.output_of(node))
+                .ok_or(Error::Corrupt("missing output key"))?;
+            let part = settled.ok_or(Error::Corrupt("unsettled derived head"))?;
+            entries.push((target, (None, Some((key, part)))));
+        }
+        let mut parts = ColdParts::empty(pages);
+        parts.apply(&entries, true, self.revision())?;
+        Ok(parts)
+    }
+}
+
+impl ColdParts {
+    pub(super) fn empty(pages: &Pages) -> Self {
+        Self {
+            revision: Stamp::ZERO,
+            tree: PTree::new(PagedTreeStore::over(pages)),
+            postings: Some(super::postings::Postings::new(pages)),
+        }
+    }
+    pub(super) fn apply(
+        &mut self,
+        changes: &[super::delta::Replacement],
+        forward: bool,
+        revision: Stamp,
+    ) -> Result<(), Error> {
+        self.revision = revision;
+        if changes.is_empty() {
+            return Ok(());
+        }
+        self.postings
+            .as_mut()
+            .ok_or(Error::Corrupt("missing derived index"))?
+            .edit(changes, forward)?;
+        self.tree = self
+            .tree
+            .edit_batch(changes.iter().map(|(target, (before, after))| {
+                match if forward { after } else { before } {
+                    Some((_, part)) => Edit::Put(*target, Some(part.clone())),
+                    None => Edit::Remove(*target),
+                }
+            }))?;
+        if self
+            .postings
+            .as_ref()
+            .is_none_or(|p| p.owners.len() != self.tree.len())
+        {
+            return Err(Error::Corrupt("derived producer count"));
+        }
+        Ok(())
     }
 }
 

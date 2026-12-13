@@ -111,6 +111,8 @@ impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
 /// empty scratch.
 pub(crate) struct Scratch<K, V> {
     pub(crate) seeds: Vec<usize>,
+    pub(super) refreshed: Vec<usize>,
+    pub(super) unbound: Option<std::sync::Mutex<BTreeSet<K>>>,
     pub(crate) buffers: Buffers,
     /// While a settlement runs: each node as it stood before the
     /// settlement first changed it, in change order.
@@ -122,6 +124,8 @@ impl<K, V> Default for Scratch<K, V> {
     fn default() -> Self {
         Self {
             seeds: Vec::new(),
+            refreshed: Vec::new(),
+            unbound: None,
             buffers: Buffers::default(),
             undo: Vec::new(),
             journaling: false,

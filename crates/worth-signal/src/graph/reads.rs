@@ -1,11 +1,7 @@
 //! What a derived node's computation reads through: every read answers from
 //! the graph's current state and records the dependency it creates.
 //!
-//! Rows are read straight out of the committed snapshot: a row read lends
-//! the row in place and a scan hands each row by reference, so a
-//! computation copies a row only if it chooses to. A produced key is the
-//! exception: its row is made from its producer's settled output, and
-//! reading it is reading the producer.
+//! Produced rows are dependencies on the nodes that supply them.
 
 use std::ops::{Deref, RangeInclusive};
 
@@ -143,7 +139,15 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     pub fn producer_value(&mut self, source: SourceId, key: &K) -> Result<Option<&'g V>, Pending> {
         match self.source(source)?.producer_of(key) {
             Some((node, _)) => self.get(self.graph.id(node)).map(Some),
-            None => Ok(None),
+            None => {
+                if let Some(missing) = &self.graph.branch.scratch.unbound {
+                    missing
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(key.clone());
+                }
+                Ok(None)
+            }
         }
     }
 

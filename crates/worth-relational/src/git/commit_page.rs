@@ -34,6 +34,7 @@ pub(crate) struct CommitWire {
     relation_epoch: [u8; 32],
     effects: Vec<u64>,
     meta: Attribution,
+    /// The write log is always linked. Tag 1 adds its reversible derived delta.
     writes: u8,
     rows: RowsWire,
     indexes: (Vec<SlotWire>, TreeWire<u64>),
@@ -105,7 +106,15 @@ impl PageCodec for Arc<CommitNode> {
             relation_epoch: self.relation_epoch.to_bytes(),
             effects: self.effects.clone(),
             meta: self.meta.clone(),
-            writes: self.writes.wire(out)?,
+            writes: {
+                self.writes.wire(out)?;
+                if let Some(delta) = &self.derived_delta {
+                    delta.wire(out)?;
+                    1
+                } else {
+                    0
+                }
+            },
             rows: put_tree(self.snapshot.rows.tree(), out)?,
             indexes: self.snapshot.indexes.wire(out)?,
         })
@@ -113,7 +122,12 @@ impl PageCodec for Arc<CommitNode> {
 
     fn unwire(wire: CommitWire, incoming: &mut Incoming<'_>) -> Result<Self, Error> {
         let (ordinal, (generation, (branch, (clock, undo_group)))) = wire.header;
-        let writes = Spilled::unwire(wire.writes, incoming)?;
+        let writes = Spilled::unwire(0, incoming)?;
+        let derived_delta = match wire.writes {
+            0 => None,
+            1 => Some(Spilled::unwire(0, incoming)?),
+            _ => return Err(Error::Corrupt("commit log links")),
+        };
         let rows = RowSpace::from_tree(take_tree(wire.rows, incoming)?);
         let indexes = IndexSet::unwire(wire.indexes, incoming)?;
         Ok(Arc::new(CommitNode {
@@ -126,6 +140,7 @@ impl PageCodec for Arc<CommitNode> {
             kind: kind_of(wire.kind)?,
             undo_group,
             writes,
+            derived_delta,
             effects: wire.effects,
             snapshot: Snapshot {
                 rows,
