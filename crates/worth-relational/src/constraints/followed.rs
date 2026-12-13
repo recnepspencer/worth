@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 
 use worth_id::{EntityId, SchemaAspectId};
 
-use crate::rows::{aspect_key, locate, Draft, Edge};
+use crate::rows::{aspect_key, directory_key, locate, DirectoryRow, Draft, Edge};
 use crate::schema::{InvariantDecl, ScopedRow, WalkDirection, MAX_FOLLOW_NODES};
 use crate::walks::{draft_path, PathMemo};
 use crate::Error;
@@ -23,7 +23,8 @@ use crate::Error;
 /// edited, moved or deleted) and the edges it added or removed.
 pub(super) struct Touched<'a> {
     pub(super) rows: &'a BTreeSet<EntityId>,
-    pub(super) edges: &'a [Edge],
+    pub(super) added: &'a [Edge],
+    pub(super) removed: &'a [Edge],
 }
 
 /// Adds to `subjects` every row of `invariant`'s table whose followed
@@ -40,7 +41,12 @@ pub(super) fn reach(
     for follow in &invariant.follows {
         let route = follow.route();
         for (at, hop) in follow.hops.iter().enumerate() {
-            for edge in touched.edges.iter().filter(|e| e.kind == hop.relation) {
+            for edge in touched
+                .added
+                .iter()
+                .chain(touched.removed)
+                .filter(|e| e.kind == hop.relation)
+            {
                 let near = match hop.direction {
                     WalkDirection::In => edge.to,
                     WalkDirection::Out | WalkDirection::Both => edge.from,
@@ -99,13 +105,37 @@ pub(super) fn read_row(
     entity: EntityId,
     reads: &[SchemaAspectId],
 ) -> Result<Option<ScopedRow>, Error> {
-    let Some(placement) = locate(draft, entity)? else {
+    row_image(draft, entity, reads, false)
+}
+
+/// Both sides use the same field order and point fence, including the
+/// old placement when a row moves or disappears.
+pub(super) fn row_image(
+    draft: &mut Draft,
+    entity: EntityId,
+    reads: &[SchemaAspectId],
+    before: bool,
+) -> Result<Option<ScopedRow>, Error> {
+    let placement = if before {
+        draft
+            .get_committed(&directory_key(entity))?
+            .map(|cell| DirectoryRow::decode(&cell))
+            .transpose()?
+    } else {
+        locate(draft, entity)?
+    };
+    let Some(placement) = placement else {
         return Ok(None);
     };
     let mut aspects = Vec::with_capacity(reads.len());
     for aspect in reads {
         let key = aspect_key(placement, entity, *aspect);
-        aspects.push(draft.get(&key)?.map(|cell| cell.to_vec()));
+        let cell = if before {
+            draft.get_committed(&key)?
+        } else {
+            draft.get(&key)?
+        };
+        aspects.push(cell.map(|cell| cell.to_vec()));
     }
     Ok(Some(ScopedRow {
         entity,

@@ -9,6 +9,7 @@ mod authority;
 mod authority_lanes;
 mod branch_plane;
 mod cascade;
+mod changes;
 mod disclosure;
 mod floor;
 pub(crate) use floor::{FloorCheck, FloorEdits};
@@ -150,10 +151,10 @@ pub(crate) fn check_stage(
     if !invariants {
         return Ok(());
     }
-    let edges = [added, removed].concat();
     let touched = followed::Touched {
         rows: &rows,
-        edges: &edges,
+        added: &added,
+        removed: &removed,
     };
     scoped::check_scoped(schema, draft, &touched, floors)
 }
@@ -206,7 +207,8 @@ fn check_all(
     let invariants = spine.invariants.enforced();
     if invariants {
         for edge in edges
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|edge| edge.kind != RECORD_REFERENCE)
         {
             laws::check_added_edge(schema, draft, edge)?;
@@ -225,7 +227,7 @@ fn check_all(
         rules::check_every_isolated(schema, draft)?;
     }
     match invariants {
-        true => scoped::check_every_scope(schema, draft, floors),
+        true => scoped::check_every_scope(schema, draft, floors, &entities, &edges),
         false => Ok(()),
     }
 }

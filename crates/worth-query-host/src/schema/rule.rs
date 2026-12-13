@@ -11,10 +11,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::TableId;
-use worth_query_decl::{FollowDirection, KeyChange, RuleDecl, ScopeSelect, StoredRow};
+use worth_query_decl::{
+    EntityDecl, FollowDirection, KeyChange, LinkChange, ProgramDecl, RuleDecl, ScopeSelect,
+    StoredRow, Watch,
+};
 use worth_relational::{
-    ChangedRow, FollowHop, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
-    OwnerEdge, ScopedRow, WalkDirection,
+    ChangeInputs, ChangedRow, FollowHop, InvariantChanges, InvariantDecl, InvariantFollow,
+    InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow, WalkDirection,
 };
 
 // A path the declaration admits is one the spine decides.
@@ -27,6 +30,7 @@ use crate::Error;
 /// relation it lists by the kind `kinds` lowered it to.
 pub(super) fn lower_rule(
     rule: RuleDecl,
+    program: &ProgramDecl,
     layouts: &BTreeMap<TableId, EntityLayout>,
     kinds: &BTreeMap<&'static str, u32>,
     indexes: &BTreeMap<&'static str, super::LoweredIndex>,
@@ -37,6 +41,9 @@ pub(super) fn lower_rule(
     ))?;
     match rule.input() {
         worth_query_decl::RuleInput::Rows { .. } => {}
+        worth_query_decl::RuleInput::Changes { watch, reads, .. } => {
+            return lower_changes(rule, program, layouts, watch, reads);
+        }
         worth_query_decl::RuleInput::Nonnegative { index, owner } => {
             let Some(super::LoweredIndex {
                 table,
@@ -181,4 +188,115 @@ pub(super) fn refusal(error: worth_query_decl::Error) -> InvariantRefusal {
         return InvariantRefusal(message);
     }
     InvariantRefusal(error.to_string())
+}
+
+/// Admit the exact declarations, including a link's two endpoint types.
+/// Only layouts used to decode row images or candidate reads are retained.
+fn lower_changes(
+    rule: RuleDecl,
+    program: &ProgramDecl,
+    layouts: &BTreeMap<TableId, EntityLayout>,
+    watch: &[Watch],
+    reads: &[EntityDecl],
+) -> Result<InvariantDecl, Error> {
+    let mut inputs = ChangeInputs::default();
+    let mut selected = BTreeMap::new();
+    let layout = |entity: &EntityDecl| {
+        layouts
+            .get(&entity.table())
+            .filter(|_| program.entity(entity.name()) == Some(entity))
+            .ok_or(Error::Undeclared {
+                name: entity.name(),
+            })
+    };
+    for &source in watch {
+        match source {
+            Watch::Rows(entity) => {
+                let row = layout(entity)?;
+                inputs.watched.insert(row.table, row.field_aspects());
+                selected.insert(row.table, row.clone());
+            }
+            Watch::Links(relation, from, to) => {
+                if !program.parts().relations.contains(relation)
+                    || relation.from() != from.name()
+                    || relation.to() != to.name()
+                {
+                    return Err(Error::Undeclared {
+                        name: relation.name(),
+                    });
+                }
+                inputs.links.insert(
+                    relation.kind().get(),
+                    (layout(from)?.table, layout(to)?.table),
+                );
+            }
+        }
+    }
+    for entity in reads {
+        let row = layout(entity)?;
+        inputs.reads.insert(row.table, row.field_aspects());
+        selected.entry(row.table).or_insert_with(|| row.clone());
+    }
+    Ok(InvariantDecl::changes(
+        rule.name(),
+        inputs,
+        move |changes| check_changes(rule, &selected, changes),
+    )?)
+}
+
+fn check_changes(
+    rule: RuleDecl,
+    layouts: &BTreeMap<TableId, EntityLayout>,
+    changes: &InvariantChanges<'_>,
+) -> Result<(), InvariantRefusal> {
+    let failed = |message: &str| worth_query_decl::Error::RuleViolated {
+        rule: rule.name(),
+        message: message.into(),
+    };
+    let decode = |row: &ScopedRow| {
+        let layout = layouts
+            .get(&row.entity.table())
+            .ok_or_else(|| failed("undeclared rule row"))?;
+        stored(layout, row).map_err(|_| failed("invalid rule row"))
+    };
+    let rows = changes
+        .rows()
+        .iter()
+        .map(|(before, after)| {
+            Ok((
+                before.as_ref().map(decode).transpose()?,
+                after.as_ref().map(decode).transpose()?,
+            ))
+        })
+        .collect::<Result<Vec<_>, worth_query_decl::Error>>()
+        .map_err(refusal)?;
+    let edges: Vec<_> = changes
+        .links()
+        .iter()
+        .map(|&(kind, from, to, added)| {
+            let change = if added {
+                LinkChange::Added
+            } else {
+                LinkChange::Removed
+            };
+            (kind, from, to, change)
+        })
+        .collect();
+    let lookup = |entity| {
+        let row = changes
+            .candidate(entity)
+            .map_err(|_| failed("candidate read failed"))?;
+        row.as_ref().map(decode).transpose()
+    };
+    let adjacent = |kind, direction, entity| {
+        let direction = match direction {
+            FollowDirection::Targets => WalkDirection::Out,
+            FollowDirection::Sources => WalkDirection::In,
+        };
+        changes
+            .neighbors(kind, direction, entity)
+            .map_err(|_| failed("adjacency read failed"))
+    };
+    rule.check_changes(&rows, &edges, &lookup, &adjacent)
+        .map_err(refusal)
 }

@@ -8,7 +8,7 @@ mod disclosure;
 mod group;
 mod index;
 mod invariant;
-pub(crate) use invariant::{InvariantInput, ScopeCheck, ScopePrepare};
+pub(crate) use invariant::{ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
 mod manual;
 mod naming;
 mod policy;
@@ -30,8 +30,9 @@ pub(crate) use disclosure::{ActionSubject, CoDisclosure};
 pub(crate) use group::contribution;
 pub use index::{ExtractInput, Extractor, IndexDecl};
 pub use invariant::{
-    ChangedRow, FollowHop, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
-    OwnerEdge, RowBefore, ScopedRow, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
+    ChangeInputs, ChangedRow, FollowHop, InvariantChanges, InvariantDecl, InvariantFollow,
+    InvariantRefusal, InvariantScope, OwnerEdge, RowBefore, ScopedRow, MAX_FOLLOW_HOPS,
+    MAX_FOLLOW_NODES,
 };
 pub use manual::{ManualField, ManualSides};
 pub use naming::{NamingScheme, SplitLabel};

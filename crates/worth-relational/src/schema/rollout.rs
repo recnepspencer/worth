@@ -53,6 +53,10 @@ impl InvariantSetDigest {
         for invariant in &catalog.invariants {
             match invariant.input {
                 InvariantInput::Rows { .. } => {}
+                InvariantInput::Changes { ref inputs, .. } => {
+                    rules.insert(change_digest(invariant.name, inputs));
+                    continue;
+                }
                 InvariantInput::Nonnegative(aspect) => {
                     let position = schema.group_slot(aspect)?;
                     let Some(IndexDecl::GroupSum { unit, .. }) = schema.indexes().get(position)
@@ -137,6 +141,32 @@ impl InvariantSetDigest {
             .finish();
         Ok(Self(set))
     }
+}
+
+fn change_digest(name: &str, inputs: &super::ChangeInputs) -> [u8; 32] {
+    let mut hash = Derivation::new(Domain::InvariantSet)
+        .framed(b"changes")
+        .framed(name.as_bytes());
+    // Distinguish triggers from permitted reads, retaining the
+    // declared slot order inside each canonical table entry.
+    for tables in [&inputs.watched, &inputs.reads] {
+        hash = hash.u64(usize_to_u64(tables.len()));
+        for (table, fields) in tables {
+            hash = hash
+                .fixed(&table.get().to_le_bytes())
+                .u64(usize_to_u64(fields.len()));
+            for field in fields {
+                hash = hash.fixed(&field.get().to_le_bytes());
+            }
+        }
+    }
+    for (kind, (from, to)) in &inputs.links {
+        hash = hash
+            .fixed(&kind.to_le_bytes())
+            .fixed(&from.get().to_le_bytes())
+            .fixed(&to.get().to_le_bytes());
+    }
+    hash.finish()
 }
 
 /// The words naming one followed path, self-delimiting: the first hop's
