@@ -12,8 +12,8 @@ use worth_value::Value;
 use super::fault::signal;
 use super::state::{decl_numbers, DerivedState, Target};
 use crate::rows::{
-    aspect_key, phase_stamp, DirectoryRow, RowChange, RowKey, RowSpace, Scope, SystemCluster,
-    AUTHORED, RESERVED_CLUSTERS,
+    aspect_key, phase_stamp, source_record, DirectoryRow, EmissionSource, RowChange, RowKey,
+    RowSpace, Scope, SystemCluster, AUTHORED,
 };
 use crate::schema::Schema;
 use crate::Error;
@@ -180,19 +180,10 @@ fn target_changes(
                 }
                 _ => {}
             }
-        } else if change.phase == AUTHORED
-            && key.scope() == Scope::Branch
-            && key.cluster() < RESERVED_CLUSTERS
-        {
-            // An output written by anyone but its producer is recomputed:
-            // a fresh node replaces the one whose output no longer matches.
-            for (decl, derived) in decl_numbers(decls) {
-                let target = (decl, key.entity());
-                // Changing rank replaces the posting at its old key. All
-                // old keys are released before any new ones are registered.
-                if (derived.output == key.aspect() || derived.rank_input() == Some(key.aspect()))
-                    && let Some(node) = state.node_of(target)
-                {
+        } else {
+            // Release all old keys before registering replacements.
+            for (target, _) in replacements(schema, change) {
+                if let Some(node) = state.node_of(target) {
                     found.remove.push(node);
                     found.declare.push(target);
                 }
@@ -231,9 +222,36 @@ pub(super) fn is_directory(key: &RowKey) -> bool {
     key.scope() == Scope::Branch && key.cluster() == SystemCluster::Directory.id()
 }
 
-/// Each rank has one producer key, independent of the number of stages.
+/// Overwritten outputs and moved rank postings need fresh nodes. Live
+/// settlement and cold admission must bind exactly the same replacements.
+/// Source births and deaths are covered by the child's directory change.
+pub(super) fn replacements<'a>(
+    schema: &'a Schema,
+    change: &RowChange,
+) -> impl Iterator<Item = (Target, &'a crate::schema::DerivedDecl)> {
+    let key = change.key;
+    let id = key.entity();
+    let authored = key.bundled() && change.phase == AUTHORED;
+    let moved = key == source_record(id) && change.before.is_some() && change.after.is_some();
+    let candidates = if authored || moved {
+        schema.derived()
+    } else {
+        &[]
+    };
+    decl_numbers(candidates).filter_map(move |(n, decl)| {
+        let posting = decl
+            .rank_input()
+            .is_some_and(|field| moved || field == key.aspect());
+        let replaced = authored && decl.output == key.aspect();
+        (replaced || posting && schema.derived_table(decl).is_ok_and(|t| t == id.table()))
+            .then_some(((n, id), decl))
+    })
+}
+
+/// Each rank has one root key. Emitted subjects tie-break by identity.
 /// Its place is known before any user output is evaluated.
 pub(super) fn output_key(
+    schema: &Schema,
     rows: &RowSpace,
     declared: &crate::schema::DerivedDecl,
     place: DirectoryRow,
@@ -242,6 +260,17 @@ pub(super) fn output_key(
     let Some(field) = declared.rank_input() else {
         return Ok(aspect_key(place, entity, declared.output()));
     };
+    if schema.emitted(entity.table()) {
+        let source = rows
+            .get(&source_record(entity))?
+            .ok_or(Error::Corrupt("missing emission source"))?;
+        let position = EmissionSource::decode(source.cell())?
+            .rank
+            .ok_or(Error::Corrupt("missing inherited rank"))?;
+        return Ok(
+            RowKey::rank_key(place.cluster, entity.table(), field, position.rank).with_item(entity),
+        );
+    }
     let atom = rows.get(&aspect_key(place, entity, field))?;
     let Some([Value::UInt(rank)]) = atom.as_ref().map(|a| a.cell().as_ref()) else {
         return Err(Error::Producer("missing or invalid authored rank".into()));

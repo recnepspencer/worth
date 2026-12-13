@@ -6,9 +6,9 @@ use super::fault::signal;
 use super::parts::ColdParts;
 use super::persist::{DerivedParts, Settled};
 use super::postings::Postings;
-use super::state::{decl_numbers, DerivedState, Target};
+use super::state::{DerivedState, Target};
 use crate::pages::Pages;
-use crate::rows::{directory_key, DirectoryRow, RowChange, RowKey, RowSpace, Scope, AUTHORED};
+use crate::rows::{directory_key, DirectoryRow, RowChange, RowKey, RowSpace, Scope};
 use crate::schema::Schema;
 use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,7 +26,13 @@ pub(super) fn output(schema: &Schema, rows: &RowSpace, target: Target) -> Result
     let place = rows
         .get(&directory_key(target.1))?
         .ok_or(Error::Corrupt("missing derived subject"))?;
-    output_key(rows, decl, DirectoryRow::decode(place.cell())?, target.1)
+    output_key(
+        schema,
+        rows,
+        decl,
+        DirectoryRow::decode(place.cell())?,
+        target.1,
+    )
 }
 
 #[derive(Clone)]
@@ -90,16 +96,13 @@ impl Subset {
                 if change.after.is_some() {
                     declared.extend(targets);
                 }
-            } else if key.bundled() && change.phase == AUTHORED {
-                for (id, decl) in decl_numbers(schema.derived()) {
-                    if decl.output() == key.aspect() || decl.rank_input() == Some(key.aspect()) {
-                        let target = (id, key.entity());
-                        if self.parts.tree.get(&target)?.is_some() {
-                            pending.push(target);
-                        }
-                        if decl.rank_input().is_some() && change.after.is_some() {
-                            declared.insert(target);
-                        }
+            } else {
+                for (target, decl) in super::advance::replacements(schema, change) {
+                    if self.parts.tree.get(&target)?.is_some() {
+                        pending.push(target);
+                    }
+                    if decl.rank_input().is_some() && change.after.is_some() {
+                        declared.insert(target);
                     }
                 }
             }

@@ -50,8 +50,7 @@ pub(super) fn replace(
     for &kind in &decl.links {
         let rel = tx.schema.relation(kind)?;
         let (a, b, symmetric) = (rel.from(), rel.to(), rel.symmetric());
-        let out = decl.emits.contains(&a) || (!decl.emits.contains(&b) && subject.table() == a);
-        let anchor = if out { a } else { b };
+        let (anchor, out) = tx.schema.link_anchor(rel, decl.output)?;
         let mut anchors = BTreeSet::new();
         if decl.emits.contains(&anchor) {
             anchors.extend(
