@@ -139,19 +139,6 @@ impl Schema {
         Ok(self.aspect(derived.output)?.table())
     }
 
-    pub(crate) fn index_owner(&self, aspect: SchemaAspectId) -> Option<SchemaAspectId> {
-        self.0.index_owners.get(&aspect).copied()
-    }
-
-    pub fn indexes(&self) -> &[IndexDecl] {
-        &self.0.indexes
-    }
-
-    /// The extractor feeding `aspect`'s multikey and text indexes, if any.
-    pub(crate) fn extractor(&self, aspect: SchemaAspectId) -> Option<&Extractor> {
-        self.0.extractors.get(&aspect)
-    }
-
     pub(crate) fn classes(&self) -> &Arc<CoDisclosure> {
         &self.0.classes
     }
@@ -238,24 +225,6 @@ impl SchemaBuilder {
             self.0.stages.insert(derived.output(), stage);
         }
         self.0.derived.push(derived);
-        self
-    }
-
-    /// Maintain owner partitions for this index using the row's ownership aspect.
-    pub fn partition_index(mut self, aspect: SchemaAspectId, owner: SchemaAspectId) -> Self {
-        self.0.index_owners.insert(aspect, owner);
-        self
-    }
-
-    pub fn index(mut self, index: IndexDecl) -> Self {
-        self.0.indexes.push(index);
-        self
-    }
-
-    /// Feeds `aspect`'s multikey and text indexes through `extractor`
-    /// instead of its fields as stored.
-    pub fn extract(mut self, aspect: SchemaAspectId, extractor: Extractor) -> Self {
-        self.0.extractors.insert(aspect, extractor);
         self
     }
 

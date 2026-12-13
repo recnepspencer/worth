@@ -1,6 +1,6 @@
 use super::super::super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
-use worth_query_host::{Ability, GrantTarget};
+use worth_query_host::{Ability, Clock, GrantTarget, ManualClock, Timestamp};
 
 #[test]
 fn a_hidden_closer_key_is_absent_from_successor_answers_and_publication_conflicts() {
@@ -159,23 +159,60 @@ fn a_withheld_ordered_field_neither_wins_nor_wakes_a_speculative_reader() {
 
 #[test]
 fn a_grant_revealing_the_successor_invalidates_an_empty_gap_without_a_branch_write() {
-    reveal(false, false);
+    reveal(false, Activation::Immediate);
 }
 
 #[test]
 fn a_new_grant_active_at_seal_reveals_the_successor() {
-    reveal(false, true);
+    reveal(false, Activation::AtSeal);
 }
 
 #[test]
 fn a_grant_revealing_a_posting_invalidates_an_empty_selection_without_a_branch_write() {
-    reveal(true, false);
-    reveal(true, true);
+    reveal(true, Activation::Immediate);
+    reveal(true, Activation::AtSeal);
 }
 
-fn reveal(posting: bool, timed: bool) {
-    use worth_query_host::{Grant, ManualClock, Rights, Timestamp};
-    let time = std::sync::Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
+#[test]
+fn a_new_grant_starting_after_seal_fences_both_selections_and_gaps() {
+    for posting in [true, false] {
+        reveal(posting, Activation::DuringPublication);
+    }
+}
+
+enum Activation {
+    Immediate,
+    AtSeal,
+    DuringPublication,
+}
+
+struct GrantClock {
+    clock: ManualClock,
+    remaining: AtomicUsize,
+}
+
+impl Clock for GrantClock {
+    fn monotonic(&self) -> worth_value::MonotonicInstant {
+        self.clock.monotonic()
+    }
+    fn wall(&self) -> Result<Timestamp, worth_value::Error> {
+        if self
+            .remaining
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            == Ok(1)
+        {
+            self.clock.advance(std::time::Duration::from_micros(10))?;
+        }
+        self.clock.wall()
+    }
+}
+
+fn reveal(posting: bool, activation: Activation) {
+    use worth_query_host::{Grant, Rights};
+    let time = std::sync::Arc::new(GrantClock {
+        clock: ManualClock::new(Timestamp::from_unix_micros(100)),
+        remaining: AtomicUsize::new(0),
+    });
     let config = HomeConfig::new(HOME, time.clone(), CursorKey::new([7; 32]));
     let home = Home::<Ledger>::open(RamMedia::new(&RamDisk::new()), config)
         .unwrap()
@@ -227,11 +264,20 @@ fn reveal(posting: bool, timed: bool) {
                     Rights::of(&[Ability::Read]),
                     GrantTarget::Scope(scope),
                 );
-                if timed {
+                if !matches!(activation, Activation::Immediate) {
                     reveal = reveal.starting_at(Timestamp::from_unix_micros(105));
-                    time.advance(std::time::Duration::from_micros(10)).unwrap();
                 }
                 governance.grant(&reveal).unwrap();
+                match activation {
+                    Activation::Immediate => {}
+                    Activation::AtSeal => time
+                        .clock
+                        .advance(std::time::Duration::from_micros(10))
+                        .unwrap(),
+                    // Account, seal and initial probe admission still see the
+                    // hidden row. Cross the boundary when dating the delta.
+                    Activation::DuringPublication => time.remaining.store(4, Ordering::SeqCst),
+                }
             }
             d.set(book, Book::LABEL, 2)
         })

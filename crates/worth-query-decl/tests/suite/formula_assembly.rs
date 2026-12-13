@@ -236,6 +236,24 @@ fn assembly_refuses_a_derived_field_reading_outside_what_it_may() {
 }
 
 #[test]
+fn a_derived_key_can_stand_alone_but_cannot_feed_a_composite_order() {
+    use worth_query_decl::{IndexDecl, IndexKind};
+    const BASE: ProgramParts = ProgramParts::new().entities(&[Account::ENTITY]);
+    const fn order(fields: &'static [u16]) -> IndexDecl {
+        IndexDecl::new(
+            "formula.by_headroom",
+            "formula.account",
+            IndexKind::Ordered { fields },
+        )
+    }
+    const SINGLE: ProgramParts = BASE.indexes(&[order(&[3])]);
+    const PAIR: ProgramParts = BASE.indexes(&[order(&[0, 3])]);
+    ProgramDecl::assemble("formula.program", 1, &SINGLE).unwrap();
+    let error = ProgramDecl::assemble("formula.program", 1, &PAIR).unwrap_err();
+    assert!(error.to_string().contains("composite index"), "{error}");
+}
+
+#[test]
 fn assembly_refuses_a_derived_field_the_written_row_would_key() {
     refused_as(&[Span::ENTITY], "formula.span", "composite index");
     refused_as(
