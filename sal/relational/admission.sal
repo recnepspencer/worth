@@ -1,0 +1,92 @@
+record Stamp128
+  hi: UInt64
+  lo: UInt64
+end
+
+record Dependency
+  seenCount: UInt64
+  seenNewest: Stamp128
+  nowCount: UInt64
+  nowNewest: Stamp128
+end
+
+record Verdict
+  rewound: Bool
+  changed: Option<Int>
+end
+
+function holds(d: Dependency) returns Bool
+  ensures result == (d.seenCount == d.nowCount and d.seenNewest.hi == d.nowNewest.hi and d.seenNewest.lo == d.nowNewest.lo)
+  return d.seenCount == d.nowCount and d.seenNewest.hi == d.nowNewest.hi and d.seenNewest.lo == d.nowNewest.lo
+end
+
+function stablePrefix(ds: Slice<Dependency>, count: Int) returns Bool
+  requires count >= 0 and count <= sliceLength(ds)
+  for i in 0..count
+    if not holds(sliceGet(ds, i))
+      return false
+    end
+  end
+  return true
+end
+
+function admitCommit(ds: Slice<Dependency>, rewound: Bool) returns Verdict
+  ensures result.rewound == rewound
+  ensures not rewound or isNone(result.changed)
+  ensures rewound or stablePrefix(ds, unwrapOr(result.changed, sliceLength(ds)))
+  ensures isNone(result.changed) or not holds(sliceGet(ds, unwrapOr(result.changed, 0)))
+  if rewound
+    return Verdict(rewound: true, changed: None)
+  end
+  for i in 0..sliceLength(ds)
+    if not holds(sliceGet(ds, i))
+      return Verdict(rewound: false, changed: Some(i))
+    end
+  end
+  return Verdict(rewound: false, changed: None)
+end
+
+function ascending(keys: Slice<UInt64>) returns Bool
+  for i in 1..sliceLength(keys)
+    if sliceGet(keys, i - 1) >= sliceGet(keys, i)
+      return false
+    end
+  end
+  return true
+end
+
+-- Independent linear postcondition: for each left rank only its lower
+-- bound on the right can be a witness. Sorted inputs let us reuse r.
+function sharedRank(left: Slice<UInt64>, right: Slice<UInt64>) returns Bool
+  var r = 0
+  for i in 0..sliceLength(left)
+    let key = sliceGet(left, i)
+    while r < sliceLength(right) and sliceGet(right, r) < key
+      r = r + 1
+    end
+    if r < sliceLength(right) and sliceGet(right, r) == key
+      return true
+    end
+  end
+  return false
+end
+
+function disjointDeltas(left: Slice<UInt64>, right: Slice<UInt64>) returns Bool
+  requires ascending(left) and ascending(right)
+  ensures result == (not sharedRank(left, right))
+  var l = 0
+  var r = 0
+  while l < sliceLength(left) and r < sliceLength(right)
+    let a = sliceGet(left, l)
+    let b = sliceGet(right, r)
+    if a == b
+      return false
+    end
+    if a < b
+      l = l + 1
+    else
+      r = r + 1
+    end
+  end
+  return true
+end

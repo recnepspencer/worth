@@ -1,0 +1,64 @@
+record Window
+  started: Bool
+  lapsed: Bool
+end
+
+function window(at: Int, validFrom: Option<Int>, expiresAt: Option<Int>) returns Window
+  ensures result.started == (unwrapOr(validFrom, at) <= at)
+  ensures result.lapsed == (isSome(expiresAt) and unwrapOr(expiresAt, at) <= at)
+  ensures (result.started and not result.lapsed) == (unwrapOr(validFrom, at) <= at and (isNone(expiresAt) or at < unwrapOr(expiresAt, at)))
+  return Window(started: unwrapOr(validFrom, at) <= at, lapsed: isSome(expiresAt) and unwrapOr(expiresAt, at) <= at)
+end
+
+record Link
+  source: Int
+  target: Int
+end
+
+function edgesOk(edges: Slice<Link>, n: Int) returns Bool
+  for i in 0..sliceLength(edges)
+    let e = sliceGet(edges, i)
+    if not validEndpoints(e.source, e.target, n)
+      return false
+    end
+  end
+  return true
+end
+
+function reachValid(reached: Slice<Bool>, edges: Slice<Link>, next: Slice<Bool>, grew: Bool) returns Bool
+  var changed = false
+  for v in 0..sliceLength(reached)
+    if sliceGet(reached, v) and not sliceGet(next, v)
+      return false
+    end
+    if sliceGet(reached, v) != sliceGet(next, v)
+      changed = true
+    end
+  end
+  for i in 0..sliceLength(edges)
+    let e = sliceGet(edges, i)
+    if sliceGet(reached, e.source) and not sliceGet(next, e.target)
+      return false
+    end
+  end
+  return grew == changed
+end
+
+-- Always test membership against the input, never against the growing copy.
+function reachStep(reached: Slice<Bool>, edges: Slice<Link>, edit next: Slice<Bool>) returns Bool
+  requires sliceLength(next) == sliceLength(reached)
+  requires edgesOk(edges, sliceLength(reached))
+  ensures reachValid(reached, edges, next, result)
+  for i in 0..sliceLength(reached)
+    sliceSet(edit next, i, sliceGet(reached, i))
+  end
+  var grew = false
+  for i in 0..sliceLength(edges)
+    let e = sliceGet(edges, i)
+    if sliceGet(reached, e.source) and not sliceGet(next, e.target)
+      sliceSet(edit next, e.target, true)
+      grew = true
+    end
+  end
+  return grew
+end
