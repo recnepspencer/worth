@@ -25,7 +25,7 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
         SystemCluster::Schedules => {
             worth_relational::Definition::decode(key.entity(), fields).map(|_| ())
         }
-        SystemCluster::Frontiers => worth_relational::Frontier::decode(fields).map(|_| ()),
+        SystemCluster::Frontiers => crate::occurrence::Frontier::decode(fields).map(|_| ()),
         SystemCluster::Principals => worth_relational::PrincipalRow::decode(fields).map(|_| ()),
         SystemCluster::HomeGrants => {
             let grant = worth_relational::GrantRow::decode(fields)?;

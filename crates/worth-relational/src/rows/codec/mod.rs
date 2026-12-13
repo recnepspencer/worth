@@ -37,6 +37,6 @@ pub(crate) use keyed::{KeyedReceiptRow, RetentionRow};
 pub use lease::LeaseState;
 pub use name::NameHolderRow;
 pub use principal::PrincipalRow;
-pub(crate) use schedule::{FrontierRow, ScheduleRow};
+pub(crate) use schedule::ScheduleRow;
 pub use sharing::BranchSharingRow;
 pub use wire::LoggedWrite;

@@ -35,9 +35,9 @@ mod lifecycle;
 mod naming;
 mod pages;
 mod rows;
+mod schedule;
 mod schema;
 mod tags;
-mod time;
 mod view;
 mod walks;
 
@@ -78,6 +78,7 @@ pub use naming::{
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
 pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
+pub use schedule::{schedule_key, schedules_range, Definition, ScheduleSpec};
 pub use schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangeInputs,
     ChangedRow, DerivedDecl, DerivedOutput, DerivedReads, EmittedEndpoint, ExtractInput, Extractor,
@@ -88,7 +89,6 @@ pub use schema::{
     MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
-pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
     AuthorityPosture, CausalField, CommitLog, DerivedCauseTree, DisclosedCommit, DisclosedFields,
     EntityLineage, FieldMerge, ImpactReport, LandedEdge, LandedRow, ReadView, Reader,
@@ -142,7 +142,6 @@ pub use rows::{
     UniqueClaimRow, ALL_DESTINATIONS, AUTHORED, MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS,
 };
 pub use schema::Order;
-pub use time::{due, frontier_key, schedule_key, schedules_range, Definition, Due, Frontier};
 pub use view::{
     next_boundary, posture_lanes, posture_of, relation_bound, require_branch_right, upcoming,
     AccessCache, Landing,
