@@ -120,7 +120,8 @@ impl<P> PinnedSnapshot<P> {
         pinned.read(|view| {
             let mut rows = Vec::new();
             // A class's rows sit in their owners' clusters, not the scope's.
-            let cluster = layout.class.is_none().then(|| cluster_of(scope));
+            let cluster = (!pinned.core.lowered.schema.in_disclosure_class(layout.table))
+                .then(|| cluster_of(scope));
             let every: Vec<_> = (0..layout.slots.len()).collect();
             for (row, slots) in disclose_scan(view, (layout, &every), cluster, None)? {
                 if row.scope() == scope {

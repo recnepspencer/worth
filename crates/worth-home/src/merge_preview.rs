@@ -277,12 +277,12 @@ impl Home {
     /// entity refused.
     fn merged(
         &self,
-        tx: Tx,
+        mut tx: Tx,
         inputs: &MergeInputs,
         decided: (&Resolutions, &BTreeSet<RowKey>),
         planning: Planning<'_>,
     ) -> Result<Result<Tx, Blocked>, Error> {
-        let (mut tx, conflicts) = match self.merge_on(tx, inputs, decided, planning) {
+        let conflicts = match self.merge_on(&mut tx, inputs, decided, planning) {
             Ok(merged) => merged,
             Err(refused) => return Ok(Err((law_conflicts(Err(refused))?, None))),
         };

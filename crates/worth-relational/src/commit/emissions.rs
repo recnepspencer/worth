@@ -1,15 +1,20 @@
 //! Diff one complete set against the current branch. The ownership rows
 //! participate in the same snapshot, read fence and log as their children.
 
+mod import;
+pub use import::Remap;
+mod links;
+mod names;
+
 use std::collections::BTreeMap;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{InlineBytes, Value};
 
 use super::Tx;
-use crate::constraints::{check_shape, deletion_set};
+use crate::constraints::{check_shape, deletion_set, preview_sees};
 use crate::rows::{
-    aspect_key, cluster_of, directory_key, locate, ownership, require, source_record, DirectoryRow,
+    aspect_key, directory_key, locate, ownership, require, source_record, DirectoryRow,
     EmissionSource, OwnershipRow, RootRank, RowChange, RowKey, PRESENCE,
 };
 use crate::schema::{DerivedDecl, Emissions, Order};
@@ -19,18 +24,15 @@ type Owned = BTreeMap<(u32, InlineBytes), EntityId>;
 
 fn previous(tx: &mut Tx, writer: RowKey) -> Result<Owned, Error> {
     let mut owned = Owned::new();
-    let mut result = Ok(());
-    tx.rows.scan(&writer.items_range(), |key, cell| {
-        let child = key.item();
-        let Ok(row) = OwnershipRow::decode(cell) else {
-            result = Err(Error::Corrupt("invalid emitted key"));
-            return;
-        };
-        if owned.insert((child.table().get(), row.0), child).is_some() {
-            result = Err(Error::Corrupt("duplicate emitted key"));
-        }
-    })?;
-    result?;
+    tx.rows
+        .scan_while(&writer.items_range(), false, |key, cell| {
+            let id = key.item();
+            let slot = (id.table().get(), OwnershipRow::decode(cell)?.0);
+            if owned.insert(slot, id).is_some() {
+                return Err(Error::Corrupt("duplicate emitted key"));
+            }
+            Ok(true)
+        })?;
     Ok(owned)
 }
 
@@ -46,10 +48,18 @@ pub(super) fn retract_deleted(tx: &mut Tx, changes: &[RowChange]) -> Result<(), 
 fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>) -> Result<(), Error> {
     let schema = tx.schema.clone();
     while let Some(subject) = deleted.pop() {
-        for writer in schema.derived().iter().filter(|d| !d.emits.is_empty()) {
+        if !preview_sees(tx.previewer.as_ref(), subject)? {
+            continue;
+        }
+        for writer in schema.derived().iter().filter(|d| d.keyed()) {
             if schema.derived_table(writer)? == subject.table() {
                 let key = ownership(subject, writer.output());
-                for child in previous(tx, key)?.into_values() {
+                let old = previous(tx, key)?;
+                let empty = Owned::new();
+                let plan = Emissions::default();
+                links::replace(tx, writer, subject, &old, &empty, &plan)?;
+                names::apply(tx, &old, &empty, &plan.names)?;
+                for child in old.into_values() {
                     erase(tx, key, child)?;
                     deleted.push(child);
                 }
@@ -60,7 +70,7 @@ fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>) -> Result<(), Error> {
 }
 
 fn erase(tx: &mut Tx, writer: RowKey, child: EntityId) -> Result<(), Error> {
-    if deletion_set(&tx.schema, &mut tx.rows, child)?.len() != 1 {
+    if deletion_set(&tx.schema, &mut tx.rows, child, tx.previewer.as_ref())?.len() != 1 {
         return Err(Error::Schema(
             "a producer cannot cascade into another table",
         ));
@@ -110,16 +120,25 @@ pub(super) fn materialize(
 ) -> Result<(), Error> {
     let writer = ownership(subject, decl.output());
     let mut old = previous(tx, writer)?;
+    let mut current = Owned::new();
+    let owner = match tx.schema.classes().child(subject.table()) {
+        Some(class) => crate::constraints::owner_of(&mut tx.rows, subject, class.via, at)?,
+        None => subject,
+    };
     let source = EmissionSource {
         subject,
         rank: inherited(tx, subject, decl, at)?,
     }
     .cell();
-    let place = DirectoryRow {
-        scope: at.scope,
-        cluster: cluster_of(at.scope),
-    };
-    for ((table, key), fields) in rows {
+    for ((table, key), fields) in &rows.rows {
+        let place = if tx.schema.disclosed_output(TableId::new(*table)) {
+            at
+        } else {
+            DirectoryRow {
+                scope: at.scope,
+                cluster: crate::rows::cluster_of(at.scope),
+            }
+        };
         let child = match old.remove(&(*table, key.clone())) {
             Some(child) => {
                 let before = require(&mut tx.rows, child)?;
@@ -143,7 +162,15 @@ pub(super) fn materialize(
                 child
             }
             None => {
-                let child = tx.mint(TableId::new(*table));
+                let table_id = TableId::new(*table);
+                let local = (*table, key.clone());
+                let child = match names::restored(tx, rows.names.get(&local))?
+                    .or_else(|| tx.imported.slots.get(&(writer, local)).copied())
+                {
+                    Some(id) if id.table() == table_id => id,
+                    Some(_) => return Err(Error::Naming("restored name changed table")),
+                    None => tx.mint(table_id),
+                };
                 if locate(&mut tx.rows, child)?.is_some() {
                     return Err(Error::Schema("emitted identity already exists"));
                 }
@@ -153,6 +180,8 @@ pub(super) fn materialize(
                 child
             }
         };
+        links::disclose(tx, child, owner)?;
+        current.insert((*table, key.clone()), child);
         let record = source_record(child);
         if tx.rows.get(&record)?.as_ref() != Some(&source) {
             tx.rows.put(record, source.clone())?;
@@ -167,7 +196,10 @@ pub(super) fn materialize(
             }
         }
     }
-    let omitted: Vec<_> = old.into_values().collect();
+    links::replace(tx, decl, subject, &old, &current, rows)?;
+    let omitted: Vec<_> = old.values().copied().collect();
+    names::carry(tx, owner, &mut old, &current, &rows.names)?;
+    names::apply(tx, &old, &current, &rows.names)?;
     for &child in &omitted {
         erase(tx, writer, child)?;
     }
@@ -181,6 +213,9 @@ fn relocate(
     new: DirectoryRow,
 ) -> Result<(), Error> {
     tx.rows.place(child, Some(old), new)?;
+    if old.scope != new.scope {
+        tx.refresh_holder_scopes(child)?;
+    }
     if old.cluster != new.cluster {
         for (key, _) in tx.rows.entity_rows(child, old)? {
             tx.rows.delete(key)?;

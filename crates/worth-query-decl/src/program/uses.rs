@@ -20,10 +20,35 @@ pub(super) fn check_uses(
     let parts = catalog.parts;
     let mut emitted = std::collections::BTreeSet::new();
     for producer in parts.producers {
-        for entity in producer.emitted() {
-            let name = entity.name();
+        for (name, fields, version) in producer.emitted_rows() {
+            if catalog.row(producer.name(), name)? != fields {
+                return Err(Error::invalid(
+                    name,
+                    "emitted row fields differ from the registered declaration",
+                ));
+            }
+            if !emitted.insert(name) {
+                return Err(Error::invalid(
+                    name,
+                    "one producer owns an emitted table or relation",
+                ));
+            }
+            if let Some(link) = parts.relations.iter().find(|r| r.name() == name) {
+                if !producer.is_required()
+                    || link.is_identifiable()
+                    || link.has(worth_value::GraphLaw::Owned)
+                    || link.on_delete() == worth_value::DeleteRule::Cascade
+                {
+                    return Err(Error::invalid(
+                        name,
+                        "a required producer emits anonymous non-owning links",
+                    ));
+                }
+                continue;
+            }
+            let entity = catalog.entity(producer.name(), name)?;
             if !producer.is_required()
-                || catalog.entity(producer.name(), name)? != entity
+                || entity.version() != version
                 || entity.scope() != crate::RowScope::Branch
                 || entity.is_principal()
             {
@@ -32,8 +57,15 @@ pub(super) fn check_uses(
                     "only a required producer emits ordinary declared branch entities",
                 ));
             }
-            if !emitted.insert(name) {
-                return Err(Error::invalid(name, "one producer owns an emitted table"));
+            for field in entity.field_decls() {
+                if let Some(target) = field.shape().target()
+                    && catalog.entity(name, target)?.scope() != crate::RowScope::Branch
+                {
+                    return Err(Error::invalid(
+                        name,
+                        "emitted references require branch entities",
+                    ));
+                }
             }
             if entity.disclosure_owner().is_some()
                 || parts.entities.iter().any(|other| {

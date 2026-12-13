@@ -55,7 +55,7 @@ pub use membership::MembershipClosure;
 pub(crate) use references::check_unreferenced;
 pub use rules::check_shape;
 pub(crate) use unique::{move_claims, reclaim, Held};
-pub use unique::{reclaim_merged, Observation, Observes};
+pub use unique::{preview_sees, reclaim_merged, Observation, Observes};
 
 use worth_id::EntityId;
 

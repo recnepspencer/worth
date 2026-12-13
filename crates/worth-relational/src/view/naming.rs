@@ -41,7 +41,7 @@ impl LineageSource for &ReadView {
     /// disclosure of what it named. A group, live or retired, by the
     /// members the audience sees now.
     fn visible(&mut self, record: &Record) -> Result<bool, Error> {
-        let last_holder = match record.state {
+        match record.state {
             NameState::Live {
                 holder: NameHolder::Entity(entity),
             } => return self.exists(entity),
@@ -54,9 +54,14 @@ impl LineageSource for &ReadView {
             | NameState::Retired {
                 last_holder: NameHolder::Group,
             } => return Ok(!self.members_of(record)?.is_empty()),
-            NameState::Retired { last_holder } => last_holder,
+            NameState::Retired { .. } => {}
         };
-        let entities = last_holder.entities();
+        if let Some(owner) = record.owner
+            && !self.exists(owner)?
+        {
+            return Ok(false);
+        }
+        let entities = record.disclosers();
         if entities.len() != record.scopes.len() {
             return Ok(false);
         }

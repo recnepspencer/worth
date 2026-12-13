@@ -80,12 +80,12 @@ pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
 pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
 pub use schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangeInputs,
-    ChangedRow, DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, FollowHop,
-    GateDecl, GateLanding, GateReads, GateRefusal, IndexDecl, InvariantChanges, InvariantDecl,
-    InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest, ManualField,
-    ManualSides, NamingScheme, OwnerEdge, Producer, RefMove, RelationDecl, RolloutPosture,
-    RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl, Unproduced, WalkDirection,
-    MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
+    ChangedRow, DerivedDecl, DerivedOutput, DerivedReads, EmittedEndpoint, ExtractInput, Extractor,
+    FollowHop, GateDecl, GateLanding, GateReads, GateRefusal, IndexDecl, InvariantChanges,
+    InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest,
+    ManualField, ManualSides, NamingScheme, OwnerEdge, Producer, RefMove, RelationDecl,
+    RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl,
+    Unproduced, WalkDirection, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use time::{tick_of, Occurrence, ScheduleSpec};
@@ -103,13 +103,13 @@ pub use commit::{
     moves_relation, record_id, record_key, resplice, settle_unsealed, sharing_fields, sharing_of,
     splice, stage, unavailable, with_bypass, Advance, Advancing, DbRoot, DeclarationBinding,
     Destination, Expectation, LogPosition, LoggedDelta, MergeSeal, Move, Prepared, PreparedLog,
-    RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
+    Remap, RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
 };
 pub use constraints::{
-    approval_key, approvals_of, check_shape, class_grant, fork_plane, gate_scope, principal_key,
-    protection_key, reconcile_by_law, require_gates, rights_masks, rights_of, stands,
-    AuthorityLanes, Facts, FloorCheck, Genesis, Lane, MembershipClosure, Moved, Observation,
-    Observes, Reach,
+    approval_key, approvals_of, check_shape, class_grant, fork_plane, gate_scope, preview_sees,
+    principal_key, protection_key, reconcile_by_law, require_gates, rights_masks, rights_of,
+    stands, AuthorityLanes, Facts, FloorCheck, Genesis, Lane, MembershipClosure, Moved,
+    Observation, Observes, Reach,
 };
 pub use derived::{decl_numbers, put_heads, take_heads, DerivedHeads, HeadWire};
 pub use effects::{cancel, deadline, effect_key, inherit, ledger_range, reinstate, report};
@@ -130,7 +130,7 @@ pub use lifecycle::{
     ReportEffectOp, ResumeProbeOp, RetireKeyedRunsOp, RevertCommitOp, Role, SetEffectPostureOp,
     SetSharingOp, StageBlobOp, SubscribeOp, TagFrontierOp, Transition, UndoOp, WriteRecordsOp,
 };
-pub use naming::{held_by, is_lineage_row, NameState, Record};
+pub use naming::{held_by, is_lineage_row, lineage_key, NameState, Record};
 pub use pages::{put_tree, read_body, take_tree, transplant, write_body, Pages, TreeWire};
 pub use rows::{
     all_edges, aspect_key, aspect_of, cell, dead_key, directory_key, due_key, flight_key,

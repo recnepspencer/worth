@@ -4,7 +4,7 @@
 //! with the records and leaves a posture check the commit settles.
 
 use worth_authz::{Audience, RowRef};
-use worth_id::ScopeKey;
+use worth_id::{EntityId, ScopeKey};
 use worth_value::PersistentNameId;
 
 use super::name::{Discriminator, Grammar, NameHolder, RelationEdge};
@@ -36,6 +36,7 @@ pub(crate) struct Naming<'a> {
     pub(crate) audience: Option<Audience>,
     pub(crate) authored_edge: &'a mut dyn FnMut(RelationEdge),
     pub(crate) visible: &'a mut dyn FnMut(&mut Draft, Audience, RowRef) -> Result<bool, Error>,
+    pub(crate) observes_retired: &'a dyn Fn(EntityId, PersistentNameId) -> Result<bool, Error>,
     pub(crate) checks: &'a mut Vec<PostureCheck>,
 }
 
@@ -71,12 +72,22 @@ impl Naming<'_> {
     fn place(&mut self, record: &mut Record) -> Result<(), Error> {
         if let Some(scopes) = self.placed(record.state.holder())? {
             record.scopes = scopes;
+            if let NameHolder::Entity(id) = record.state.holder()
+                && let Some(class) = self.schema.classes().child(id.table())
+                && self.schema.emitted(id.table())
+            {
+                match crate::rows::targets(self.rows, id, class.via)?.as_slice() {
+                    [owner] => record.owner = Some(*owner),
+                    [] if record.owner.is_some() => {}
+                    _ => return Err(Error::Naming("missing emitted name owner")),
+                }
+            }
         }
         Ok(())
     }
 
     /// The scopes of `holder`'s entities, when every one of them exists.
-    fn placed(&mut self, holder: NameHolder) -> Result<Option<Vec<ScopeKey>>, Error> {
+    pub(super) fn placed(&mut self, holder: NameHolder) -> Result<Option<Vec<ScopeKey>>, Error> {
         let entities = holder.entities();
         let mut scopes = Vec::with_capacity(entities.len());
         for entity in entities {
@@ -161,50 +172,14 @@ impl Naming<'_> {
         Ok(birth)
     }
 
-    /// A guessed occurrence grants no authority to see a prior holder.
-    /// Retired names retain their last placement. A group is disclosed
-    /// through any visible live member, as in the public read view.
-    pub(crate) fn require_disclosed(&mut self, old: &Record) -> Result<(), Error> {
-        // Trusted actions have no audience. In particular, reviving a
-        // dissolved group does not require a surviving former member.
-        let Some(reader) = self.audience else {
-            return Ok(());
-        };
-        if old.state.holder() == NameHolder::Group {
-            for name in &old.members {
-                if let Some(member) = self.read(*name)?
-                    && member.state.is_live()
-                    && self.holder_visible(reader, &member)?
-                {
-                    return Ok(());
-                }
-            }
-        } else if self.holder_visible(reader, old)? {
-            return Ok(());
+    pub(crate) fn unobserved(&mut self, record: &Record) -> Result<bool, Error> {
+        if let NameHolder::Entity(id) = record.state.holder()
+            && let Some(cell) = self.rows.get_committed(&lineage_key(record.name))?
+        {
+            return Ok(Record::decode(&cell)?.state == record.state
+                && !(self.observes_retired)(id, record.name)?);
         }
-        Err(Error::UnknownName(old.name))
-    }
-
-    fn holder_visible(&mut self, reader: Audience, record: &Record) -> Result<bool, Error> {
-        let holder = record.state.holder();
-        let scopes = if record.state.is_live() {
-            let Some(scopes) = self.placed(holder)? else {
-                return Ok(false);
-            };
-            scopes
-        } else {
-            record.scopes.clone()
-        };
-        let entities = holder.entities();
-        if entities.len() != scopes.len() {
-            return Ok(false);
-        }
-        for (entity, scope) in entities.into_iter().zip(scopes) {
-            if !(self.visible)(self.rows, reader, RowRef::new(entity, scope))? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        Ok(false)
     }
 
     /// All reads, including both destination keys, precede publication.
@@ -216,7 +191,17 @@ impl Naming<'_> {
         let Some(old) = self.read(new.name)? else {
             return Ok(Birth::Fresh);
         };
+        if self.unobserved(&old)? {
+            return Ok(Birth::Fresh);
+        }
+        let restored = match self.rows.get_committed(&lineage_key(new.name))? {
+            Some(cell) => !Record::decode(&cell)?.state.is_live(),
+            None => false,
+        };
         self.require_disclosed(&old)?;
+        if old.owner != new.owner {
+            return Err(Error::Naming("a restored name keeps its disclosure owner"));
+        }
         if self.schema.scheme(new.scheme)?.entity_table().is_some()
             && (matches!(new.discriminator, Discriminator::Typed(_)) || !old.successors.is_empty())
         {
@@ -235,11 +220,6 @@ impl Naming<'_> {
                 });
             }
             NameState::Retired { last_holder } => last_holder,
-        };
-        let committed = self.rows.get_committed(&lineage_key(new.name))?;
-        let restored = match committed {
-            Some(cell) => !Record::decode(&cell)?.state.is_live(),
-            None => false,
         };
         if restored && holder != last_holder {
             return Err(Error::Naming(
@@ -291,6 +271,7 @@ impl Naming<'_> {
             members: Vec::new(),
             anchor: None,
             scopes: Vec::new(),
+            owner: None,
         }
     }
 

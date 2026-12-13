@@ -42,7 +42,7 @@ impl Tx {
         if old.scope == scope {
             return self.rows.place(entity, Some(old), old);
         }
-        let cluster = if self.schema.classes().class_of(entity.table()).is_some() {
+        let cluster = if self.schema.in_disclosure_class(entity.table()) {
             old.cluster
         } else {
             cluster_of(scope)
@@ -54,7 +54,9 @@ impl Tx {
             let (mut released, mut taken) = (Vec::new(), Vec::new());
             for member in members {
                 rows.place(member, Some(old), new)?;
-                if old.cluster == cluster && self.schema.unique().is_empty() {
+                if self.schema.emitted(member.table())
+                    || (old.cluster == cluster && self.schema.unique().is_empty())
+                {
                     continue;
                 }
                 for (key, cell) in rows.entity_rows(member, old)? {
@@ -118,6 +120,15 @@ impl Tx {
             let new = DirectoryRow::decode(after)?;
             if self.advancing.advance == Advance::GestureAdopt && old.scope != new.scope {
                 self.admit_move(key.entity(), old.scope, new.scope)?;
+            }
+            // Generated placement keys were stripped from the three-way
+            // inputs. Stage them before seal accounts for name refreshes.
+            if old.scope != new.scope && self.schema.disclosure_owner_table(key.entity().table()) {
+                for id in self.move_members(key.entity(), true)? {
+                    if self.schema.emitted(id.table()) {
+                        self.rows.place(id, Some(old), new)?;
+                    }
+                }
             }
             if old.cluster != new.cluster {
                 for decl in self.schema.derived() {

@@ -43,6 +43,8 @@ pub struct Tx {
     /// unauthenticated program transition was authorized for.
     pub(crate) observer: Option<Audience>,
     pub(crate) rows: Draft,
+    /// Source identities by exact writer key while re-settling merged intent.
+    pub(crate) imported: super::emissions::Remap,
     pub(crate) home: Draft,
     pub(crate) indexes: IndexSet,
     /// Earliest deadline relied upon by a successful acquisition or renewal.
@@ -112,6 +114,7 @@ impl Tx {
             actor,
             observer: None,
             rows: Draft::new(head.snapshot.rows.clone()),
+            imported: Default::default(),
             home: Draft::new(base.home_rows.clone()),
             indexes: head.snapshot.indexes.clone(),
             lease_deadline: None,

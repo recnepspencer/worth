@@ -2,7 +2,7 @@
 
 use worth_value::{TypeFingerprint, WorthBinaryValue};
 
-use crate::{EntityDecl, FieldId, FieldRef, FieldType, WorthEntity};
+use crate::{FieldDecl, FieldId, FieldRef, FieldType, WorthEntity, WorthRow};
 
 /// How a producer's output relates to its inputs. There is no default: the
 /// choice decides caching and merge behaviour, so it is always declared.
@@ -54,6 +54,14 @@ impl MemoFootprint {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Emission {
+    name: &'static str,
+    fields: &'static [FieldDecl],
+    version: u16,
+    previous: &'static ProducerDecl,
+}
+
 /// The declaration of one producer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProducerDecl {
@@ -64,7 +72,7 @@ pub struct ProducerDecl {
     reads: &'static [&'static str],
     // Const builders share their previous declaration, allowing any number
     // of targets without a fixed-size array on every scalar declaration.
-    emission: Option<(&'static EntityDecl, &'static ProducerDecl)>,
+    emission: Option<Emission>,
     memo: Option<MemoFootprint>,
     required: bool,
     rank: Option<(FieldId, FieldId, u16)>,
@@ -129,17 +137,29 @@ impl ProducerDecl {
         Self { reads, ..self }
     }
 
-    /// Adds one table whose complete keyed rows this producer owns.
-    pub const fn emits<E: WorthEntity>(&'static self) -> Self {
+    /// Adds one entity or relation whose complete set this producer owns.
+    pub const fn emits<E: WorthRow>(&'static self) -> Self {
         Self {
-            emission: Some((&E::ENTITY, self)),
+            emission: Some(Emission {
+                name: E::ROW_NAME,
+                fields: E::FIELDS,
+                version: E::VERSION,
+                previous: self,
+            }),
             ..*self
         }
     }
 
-    /// All emitted entity declarations.
-    pub fn emitted(&self) -> impl Iterator<Item = &'static EntityDecl> {
-        std::iter::successors(self.emission, |(_, prev)| prev.emission).map(|(e, _)| e)
+    /// Names of all emitted entities and relations.
+    pub fn emitted(&self) -> impl Iterator<Item = &'static str> {
+        self.emitted_rows().map(|(name, _, _)| name)
+    }
+
+    pub(crate) fn emitted_rows(
+        &self,
+    ) -> impl Iterator<Item = (&'static str, &'static [FieldDecl], u16)> {
+        std::iter::successors(self.emission, |e| e.previous.emission)
+            .map(|e| (e.name, e.fields, e.version))
     }
 
     /// Memoizes readings by `footprint`; only fresh producers may.

@@ -13,6 +13,7 @@ use super::merge_policy::{resolving, MergeEvidence};
 use super::merge_touches::Writes;
 use super::publish::Receipt;
 use super::Home;
+mod authored;
 use super::MergeOptions;
 use crate::Error;
 use worth_relational::authors_of;
@@ -23,7 +24,7 @@ use worth_relational::{
 };
 use worth_relational::{reconcile_by_law, FloorCheck};
 use worth_relational::{Advance, Advancing, MergeSeal, Move, RootDelta, Tx};
-use worth_relational::{ClusterSpec, Draft, RowKey, RowMergeMode, RowSpace, RESERVED_CLUSTERS};
+use worth_relational::{Draft, RowKey, RowSpace};
 use worth_relational::{GateLanding, RefMove};
 
 /// What merging would do now.
@@ -40,11 +41,11 @@ impl Home {
     /// Preview, merge and gesture adoption reconcile the same histories.
     pub(super) fn merge_on(
         &self,
-        tx: Tx,
+        tx: &mut Tx,
         inputs: &MergeInputs,
         decided: (&Resolutions, &BTreeSet<RowKey>),
         planning: Planning<'_>,
-    ) -> Result<(Tx, Vec<MergeConflict>), Error> {
+    ) -> Result<Vec<MergeConflict>, Error> {
         let shared = if matches!(planning, Planning::Reuse(_)) {
             SharedCounters::default()
         } else {
@@ -66,13 +67,13 @@ impl Home {
     /// unique claims are rebuilt from the merged rows.
     pub(super) fn three_way_on(
         &self,
-        mut tx: Tx,
+        tx: &mut Tx,
         rows: (&[RowSpace], &RowSpace),
         keys: &BTreeSet<RowKey>,
         (resolutions, blind): (&Resolutions, &BTreeSet<RowKey>),
         mut shared: SharedCounters,
         planning: Planning<'_>,
-    ) -> Result<(Tx, Vec<MergeConflict>), Error> {
+    ) -> Result<Vec<MergeConflict>, Error> {
         let target_descends = !matches!(
             tx.transition(),
             Transition::CherryPick | Transition::Revert | Transition::ReapplyMerge
@@ -80,24 +81,14 @@ impl Home {
         let manual = tx.transition().manual_merge(blind);
         let schema = &self.shared.schema;
         let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output()).collect();
-        let mut merged = BTreeSet::new();
-        for key in keys {
-            // Claims and holder indexes are rebuilt from the merged rows;
-            // derived outputs are recomputed by the seal.
-            let output = key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect());
-            if schema.emitted_row(key) {
-                continue;
-            }
-            if ClusterSpec::of(key)?.merge == RowMergeMode::Raw && !output {
-                merged.insert(*key);
-                // A replay supplies only source keys. A target placement
-                // edit can conflict with a replayed field on its own.
-                if !target_descends && key.bundled() {
-                    merged.insert(worth_relational::directory_key(key.entity()));
-                }
-            }
-        }
-        let keys = merged;
+        tx.import_slots(keys, rows.1)?;
+        let keys = authored::select(
+            schema,
+            keys,
+            &derived,
+            target_descends,
+            [tx.branch_draft().base(), rows.1],
+        )?;
         for key in &keys {
             tx.edit_draft().note_read(key)?;
         }
@@ -128,6 +119,7 @@ impl Home {
                 rows
             }
         };
+        tx.imported_mut().endpoints(&mut outcome.writes)?;
         for key in outcome.relocated_reads {
             tx.edit_draft().note_read(&key)?;
         }
@@ -153,26 +145,34 @@ impl Home {
             }
         }
         let (mut writes, mut conflicts) = (outcome.writes, outcome.conflicts);
+        let (draft, remap) = tx.draft_and_remap();
         conflicts.extend(reconcile_holders(
-            tx.edit_draft(),
+            draft,
             (&head, rows.1),
+            &|cell| remap.fields(cell),
             &writes,
             resolutions,
             clock,
         )?);
+        if !target_descends && let [base] = rows.0 {
+            tx.replay_removals(&keys, base, rows.1)?;
+        }
         // An entity the merge deleted takes its outputs, edges and names
         // with it, or conflicts with the side that still gives it them.
         let conflicted = conflicts
             .iter()
             .map(|conflict| conflict.row_key())
             .collect();
+        let (draft, remap) = tx.draft_and_remap();
         let deletions = Deletions {
+            schema,
             sides: &sides,
             derived: &derived,
             resolutions,
+            remap,
             clock,
         };
-        let settled = deletions.settle(tx.edit_draft(), &keys, &conflicted)?;
+        let settled = deletions.settle(draft, &keys, &conflicted)?;
         conflicts.extend(settled.conflicts);
         writes.extend(settled.writes);
         tx.record_transfer(shared.into_transfer(&settled.restored));
@@ -182,7 +182,7 @@ impl Home {
             tx.prepare_merged_placements(&writes)?;
             tx.reclaim_landing(&writes)?;
         }
-        Ok((tx, conflicts))
+        Ok(conflicts)
     }
 
     /// Merges `source` into `target`: up to date, a fast-forward, or a
@@ -312,17 +312,19 @@ impl Home {
             }
             _ => Planning::Compute,
         };
-        let (mut tx, conflicts) =
-            self.merge_on(tx, &inputs, (&options.resolutions, &blind), planning)?;
+        let result = self.merge_on(&mut tx, &inputs, (&options.resolutions, &blind), planning);
         if tx.opening_ref().head != into {
             return Err(Error::HeadMoved { branch: target });
         }
-        if !conflicts.is_empty() {
+        if !matches!(&result, Ok(conflicts) if conflicts.is_empty()) {
             // S8: whether conflicts remain, and how many, is told only to
             // an actor admitted to merge every row they and the merge touch.
             let mut judged = keys.clone();
             judged.extend(tx.schema().admission_keys(tx.branch_draft())?);
-            judged.extend(conflicts.iter().map(|conflict| conflict.row_key()));
+            match &result {
+                Ok(conflicts) => judged.extend(conflicts.iter().map(|c| c.row_key())),
+                Err(_) => judged.extend(&inputs.keys),
+            }
             let source_ref = *tx.opening_root().reference(source)?;
             let reference = tx.opening_ref();
             self.admit_before_conflicts(
@@ -333,7 +335,7 @@ impl Home {
                 options.actor,
             )?;
             return Err(Error::MergeConflicts {
-                conflicts: conflicts.len(),
+                conflicts: result?.len(),
             });
         }
         let (mut written, mut restamped) = inputs.landing_keys(&tx)?;

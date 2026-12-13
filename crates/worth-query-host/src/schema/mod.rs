@@ -169,6 +169,11 @@ impl Lowered {
             builder = builder.naming(lowered);
         }
         let schema = builder.build()?;
+        for layout in layouts.values_mut() {
+            if schema.disclosure_owner_table(layout.table) {
+                layout.class = Some(ClassSide::Owner);
+            }
+        }
         for (&name, index) in &mut indexes {
             if let IndexPlan::GroupSum { slot, aspect, .. } = &mut index.plan {
                 let mut slots = schema

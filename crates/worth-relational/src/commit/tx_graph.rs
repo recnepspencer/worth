@@ -4,7 +4,7 @@
 use worth_id::EntityId;
 
 use super::tx::Tx;
-use crate::constraints::{deletion_set, reclaim};
+use crate::constraints::{deletion_set, preview_sees, reclaim};
 use crate::naming::{NameHolder, RelationEdge};
 use crate::rows::{directory_key, incident, locate, ClusterSpec, Edge, OnDelete, RowKey, PRESENCE};
 use crate::Error;
@@ -95,6 +95,9 @@ impl Tx {
         from: EntityId,
         what: &'static str,
     ) -> Result<bool, Error> {
+        if self.schema.emitted_link(relation) {
+            return Err(Error::Schema("only the producer may write an emitted link"));
+        }
         let decl = self.schema.relation(relation)?;
         match decl.identified {
             Some(_) => Err(Error::IdentifiedEdge { entity: from, what }),
@@ -104,8 +107,12 @@ impl Tx {
 
     /// Removes `edge`, both halves, and retires the name it held.
     pub(super) fn drop_edge(&mut self, edge: Edge) -> Result<(), Error> {
+        self.orphan_edge(edge.kind, edge.from, edge.to)?;
         edge.delete(&mut self.rows)?;
-        self.orphan_edge(edge.kind, edge.from, edge.to)
+        for key in edge.keys() {
+            self.edges.entry(key).or_insert(EdgeOrigin::Cleanup);
+        }
+        Ok(())
     }
 
     /// Retires the name a removed edge held.
@@ -126,7 +133,8 @@ impl Tx {
     pub fn delete(&mut self, entity: EntityId) -> Result<Vec<EntityId>, Error> {
         self.schema.require_authored(entity.table())?;
         self.follow_written_edges()?;
-        let mut doomed = deletion_set(&self.schema, &mut self.rows, entity)?;
+        let preview = self.previewer.as_ref();
+        let mut doomed = deletion_set(&self.schema, &mut self.rows, entity, preview)?;
         for member in &doomed {
             self.schema.require_authored(member.table())?;
         }
@@ -172,14 +180,16 @@ impl Tx {
         for edge in edges {
             // A record reference is an edge of no declared relation.
             let identified = self.schema.relation(edge.kind).ok();
-            if identified.is_some_and(|decl| decl.identified.is_some()) {
-                followed.extend(edge.row(&mut self.rows)?);
+            let Edge { from, to, .. } = edge;
+            let other = if from == entity { to } else { from };
+            if identified.is_some_and(|decl| decl.identified.is_some())
+                && preview_sees(self.previewer.as_ref(), other)?
+                && let Some(row) = edge.row(&mut self.rows)?
+                && preview_sees(self.previewer.as_ref(), row)?
+            {
+                followed.push(row);
             }
-            self.orphan_edge(edge.kind, edge.from, edge.to)?;
-            edge.delete(&mut self.rows)?;
-            for key in edge.keys() {
-                self.edges.entry(key).or_insert(EdgeOrigin::Cleanup);
-            }
+            self.drop_edge(edge)?;
         }
         let directory = directory_key(entity);
         authored(&directory)?;

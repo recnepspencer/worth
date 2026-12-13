@@ -47,9 +47,16 @@ pub enum Observation<'a> {
     /// and emitting subjects are in the private merge draft.
     Field(SchemaAspectId, Option<&'a Draft>),
     Class(&'a crate::rows::RowSpace),
+    Retired(worth_value::PersistentNameId),
 }
 
 pub type Observes = Arc<dyn Fn(EntityId, Observation<'_>) -> Result<bool, Error> + Send + Sync>;
+
+pub fn preview_sees(preview: Option<&Observes>, id: EntityId) -> Result<bool, Error> {
+    preview.map_or(Ok(true), |sees| {
+        sees(id, Observation::Field(PRESENCE, None))
+    })
+}
 
 /// Moves `entity`'s claims on `aspect` from the `before` fields to the
 /// `after` fields, refusing a value another entity already claims.

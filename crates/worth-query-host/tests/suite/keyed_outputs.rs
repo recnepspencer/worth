@@ -1,6 +1,7 @@
 //! A bill owns lines. Each line owns a charge and has a settled amount.
 
 mod inherited_rank;
+mod links_and_lineage;
 mod ownership;
 mod previews;
 

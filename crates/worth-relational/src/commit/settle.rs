@@ -51,6 +51,7 @@ pub(super) fn settle_derived(
             .derived
             .stays_cold(&schema, tx.branch, tx.reference.head, &changes)?
     {
+        tx.detach_unplaced()?;
         return Ok(None);
     }
     let base = tx.rows.base().clone();
@@ -82,11 +83,7 @@ pub(super) fn settle_derived(
     let mut report = DerivedReport::default();
     let mut materialized = (changes, authored);
     let mut phase = OUTPUTS;
-    let levels = schema
-        .derived()
-        .iter()
-        .filter(|d| !d.emits.is_empty())
-        .count();
+    let levels = schema.derived().iter().filter(|d| d.keyed()).count();
     if levels != 0 {
         tx.rows.enter_phase(phase);
         let result = super::emissions::retract_deleted(tx, &materialized.0);
@@ -96,7 +93,8 @@ pub(super) fn settle_derived(
             phase += 1;
         }
     }
-    for depth in 0..=levels {
+    let mut remaining = levels;
+    loop {
         let (mut touched, changed) = settle_passes(
             &mut state,
             &schema,
@@ -124,10 +122,24 @@ pub(super) fn settle_derived(
             || !advance_outputs(tx, &mut state, &mut materialized, phase, &observes)?
             || state.unsettled().is_empty()
         {
-            break;
-        }
-        if depth == levels {
-            return Err(Error::Schema("cyclic emitted subject dependency"));
+            if tx.imported.source.is_none() {
+                break;
+            }
+            phase = next_phase(phase)?;
+            tx.rows.enter_phase(phase);
+            let detached = tx.detach_unplaced();
+            tx.rows.enter_phase(AUTHORED);
+            if !detached?
+                || !advance_outputs(tx, &mut state, &mut materialized, phase, &observes)?
+                || state.unsettled().is_empty()
+            {
+                break;
+            }
+            remaining = levels;
+        } else {
+            remaining = remaining
+                .checked_sub(1)
+                .ok_or(Error::Schema("cyclic emitted subject dependency"))?;
         }
         phase = next_phase(phase)?;
     }
@@ -292,20 +304,16 @@ fn materialize(
             .get(u32_to_usize(decl))
             .ok_or(Error::Schema("a derived target names no declaration"))?;
         let aspect = declared.output;
-        let (output, emitted) = match (produced, &tx.previewer) {
-            (Ok(output), _) => output,
-            // A refusal a previewing reader may not observe never decides
-            // its preview: the output is left as it stands.
-            (Err(_), Some(observes))
-                if !observes(entity, Observation::Field(aspect, Some(&tx.rows)))? =>
-            {
-                continue
-            }
-            (Err(ProducerFailure::Store(fault)), _) => return Err(Error::Store((**fault).clone())),
-            (Err(ProducerFailure::Refused(reason)), _) => {
-                return Err(Error::Producer(reason.clone()))
-            }
-        };
+        if (declared.keyed() || produced.is_err())
+            && let Some(observes) = &tx.previewer
+            && !observes(entity, Observation::Field(aspect, Some(&tx.rows)))?
+        {
+            continue;
+        }
+        let (output, emitted) = produced.as_ref().map_err(|error| match error {
+            ProducerFailure::Store(fault) => Error::Store((**fault).clone()),
+            ProducerFailure::Refused(reason) => Error::Producer(reason.clone()),
+        })?;
         // A rank posting belongs only to the graph's produced-key index.
         if state
             .output_of(*node)
@@ -316,7 +324,7 @@ fn materialize(
         let Some(placement) = locate(&mut tx.rows, entity)? else {
             continue;
         };
-        if !declared.emits.is_empty() {
+        if declared.keyed() {
             super::emissions::materialize(tx, declared, entity, placement, emitted)?;
             keyed = true;
         }

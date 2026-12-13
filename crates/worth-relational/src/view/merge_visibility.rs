@@ -9,11 +9,11 @@ impl ReadView {
     /// themselves and the split choices they disclose can reveal the conflict.
     pub fn lineage_visible(
         key: &RowKey,
-        views: [&ReadView; 2],
+        views: &[&ReadView],
         subtree: bool,
     ) -> Result<bool, Error> {
         let mut found = false;
-        for mut view in views {
+        for mut view in views.iter().copied() {
             let Some(row) = view.rows().get(key)? else {
                 continue;
             };
@@ -47,7 +47,7 @@ impl ReadView {
     /// delete has no row on one side. Whole-row choices need the whole shape.
     pub fn merge_choice_visible(views: [&ReadView; 2], key: &RowKey) -> Result<bool, Error> {
         if is_lineage_row(key) {
-            return Self::lineage_visible(key, views, true);
+            return Self::lineage_visible(key, &views, true);
         }
         let endpoints = ClusterSpec::of(key)?.endpoints.of(key);
         if endpoints == [None, None] {

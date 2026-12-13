@@ -53,11 +53,19 @@ pub struct DerivedDecl {
     pub(crate) fixed: Option<Fixed>,
     pub(crate) order: Order,
     pub(crate) emits: Vec<TableId>,
+    pub(crate) links: Vec<u32>,
+    pub(crate) disclose: bool,
 }
 
 impl DerivedDecl {
     pub fn emission_tables(&self) -> &[TableId] {
         &self.emits
+    }
+    pub fn emission_links(&self) -> &[u32] {
+        &self.links
+    }
+    pub fn discloses_emissions(&self) -> bool {
+        self.disclose
     }
     pub fn order(&self) -> Order {
         self.order
@@ -105,6 +113,8 @@ impl DerivedDecl {
             fixed: None,
             order: Order::Unranked,
             emits: Vec::new(),
+            links: Vec::new(),
+            disclose: false,
         }
     }
 
@@ -113,6 +123,24 @@ impl DerivedDecl {
     pub fn emits(mut self, table: TableId) -> Self {
         self.emits.push(table);
         self
+    }
+
+    #[must_use]
+    pub fn emits_link(mut self, kind: u32) -> Self {
+        self.links.push(kind);
+        self
+    }
+
+    /// Give an otherwise unclassed subject its own disclosure partition.
+    /// Raw writers may instead retain independent, scope-visible rows.
+    #[must_use]
+    pub fn disclose_emissions(mut self) -> Self {
+        self.disclose = true;
+        self
+    }
+
+    pub fn keyed(&self) -> bool {
+        !self.emits.is_empty() || !self.links.is_empty()
     }
 
     pub fn output(&self) -> SchemaAspectId {
@@ -179,7 +207,34 @@ impl Schema {
 /// authored root. Reject cycles before any callback can mint a subject.
 pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
     let mut parents = std::collections::BTreeMap::new();
+    let mut roots = std::collections::BTreeSet::new();
     for decl in &catalog.derived {
+        for &kind in &decl.links {
+            let r = catalog
+                .relations
+                .get(&kind)
+                .ok_or(Error::UnknownRelation(kind))?;
+            if r.owned
+                || r.identified.is_some()
+                || r.on_delete == worth_value::DeleteRule::Cascade
+                || catalog.emitted_links.insert(kind, decl.output).is_some()
+            {
+                return Err(Error::Schema(
+                    "a producer exclusively owns anonymous non-cascading links",
+                ));
+            }
+        }
+        if decl.keyed()
+            && catalog
+                .aspects
+                .get(&decl.output)
+                .ok_or(Error::UnknownAspect(decl.output))?
+                .policies()
+                .iter()
+                .any(|p| *p != worth_authz::FieldPolicy::Open)
+        {
+            return Err(Error::Schema("emitted row existence requires open inputs"));
+        }
         for &table in &decl.emits {
             let output = catalog
                 .aspects
@@ -205,18 +260,13 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
                     "emitted rows require exclusive producer ownership",
                 ));
             }
-            // Row existence is itself visible to the scope.
-            if output
-                .policies()
-                .iter()
-                .any(|p| *p != worth_authz::FieldPolicy::Open)
-            {
-                return Err(Error::Schema("emitted row existence requires open inputs"));
+            if decl.disclose {
+                roots.insert(output.table());
             }
             parents.insert(table, output.table());
         }
     }
-    for table in catalog.emitted.keys() {
+    for (table, &output) in &catalog.emitted {
         let mut next = table;
         for _ in 0..=parents.len() {
             let Some(parent) = parents.get(next) else {
@@ -227,20 +277,72 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
             }
             next = parent;
         }
+        // One inherited edge goes directly to the authored class owner,
+        // even through several levels of emitted subjects.
+        let Some(owner) = catalog
+            .classes
+            .class_of(*next)
+            .or_else(|| roots.get(next).copied())
+        else {
+            continue;
+        };
+        let via = worth_id::name_id("emitted-owner", &table.get().to_string());
+        let relation = super::RelationDecl::new(via, *table, owner).laws(&[
+            worth_value::GraphLaw::Cardinality {
+                max_out: Some(1),
+                max_in: None,
+            },
+            worth_value::GraphLaw::SamePartition,
+            worth_value::GraphLaw::OnDelete(worth_value::DeleteRule::Cascade),
+        ]);
+        if catalog.relations.insert(via, relation).is_some()
+            || catalog
+                .policy
+                .inheriting()
+                .contains(&worth_authz::RelationKind::new(via))
+        {
+            return Err(Error::Schema("emitted owner relation collision"));
+        }
+        Arc::make_mut(&mut catalog.classes).declare(*table, owner, via);
+        catalog.policy = std::mem::take(&mut catalog.policy)
+            .inherit_through(worth_authz::RelationKind::new(via));
+        catalog.emitted_links.insert(via, output);
     }
     Ok(())
 }
 
 impl Schema {
+    /// Whether rows use their disclosure owner's cluster, including emitted children.
+    pub fn in_disclosure_class(&self, table: TableId) -> bool {
+        self.classes().class_of(table).is_some()
+    }
+
+    pub(crate) fn emitter(&self, table: TableId) -> Option<SchemaAspectId> {
+        self.0.emitted.get(&table).copied()
+    }
+
+    pub fn disclosure_owner_table(&self, table: TableId) -> bool {
+        self.classes().class_of(table) == Some(table)
+    }
+
+    pub(crate) fn disclosed_output(&self, table: TableId) -> bool {
+        self.emitted(table) && self.classes().child(table).is_some()
+    }
+
+    pub fn emitted_link(&self, kind: u32) -> bool {
+        self.0.emitted_links.contains_key(&kind)
+    }
+
     pub fn emitted(&self, table: TableId) -> bool {
-        self.0.emitted.contains_key(&table)
+        self.emitter(table).is_some()
     }
 
     /// Only the child bundle and its placement are written exclusively
     /// by settlement. An authored edge still needs both endpoints.
     pub fn emitted_row(&self, key: &crate::rows::RowKey) -> bool {
-        (key.bundled() || *key == crate::rows::directory_key(key.entity()))
-            && self.emitted(key.entity().table())
+        crate::rows::Edge::from_row(key).is_some_and(|e| self.emitted_link(e.kind))
+            || (key.bundled() || *key == crate::rows::directory_key(key.entity()))
+                && self.emitted(key.entity().table())
     }
 
     pub fn admission_keys(

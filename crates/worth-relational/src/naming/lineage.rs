@@ -9,9 +9,7 @@ impl Record {
     /// The holder's last placements survive retirement, even if neither
     /// head has a directory or index row for it anymore.
     pub fn holder_rows(&self) -> impl Iterator<Item = worth_authz::RowRef> + '_ {
-        self.state
-            .holder()
-            .entities()
+        self.disclosers()
             .into_iter()
             .zip(&self.scopes)
             .map(|(entity, scope)| worth_authz::RowRef::new(entity, *scope))

@@ -16,7 +16,7 @@ pub struct DirectoryRow {
 }
 
 impl DirectoryRow {
-    pub(crate) fn cell(self) -> Cell {
+    pub fn cell(self) -> Cell {
         let Self { cluster, scope } = self;
         cell(vec![Value::UInt(cluster), Value::UInt(scope.get())])
     }
