@@ -1,7 +1,9 @@
 //! Even a memory-only commit can enter the media layer under the writer.
 use std::sync::Arc;
 
-use worth_relational::{no_note, CommitOutcome, DurabilityPolicy, Home, ObservationRevision, MAIN};
+use worth_relational::{
+    CommitOutcome, DurabilityPolicy, ForkNote, Home, ObservationRevision, MAIN,
+};
 use worth_store::{RamDisk, SharedCachePool, StorageBudgetEnvelope};
 use worth_value::Timestamp;
 
@@ -17,7 +19,7 @@ fn a_report_can_replace_the_revision_while_the_memory_only_wal_spills() {
     let cfg = config(&clock()).cache_pool(SharedCachePool::new(budget));
     let home = Home::open_shared(media, schema(), cfg).unwrap().0;
     let branch = home
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
     let mut tx = home.begin(branch, None).unwrap();
     let subject = label(&mut tx, "worker", 1);

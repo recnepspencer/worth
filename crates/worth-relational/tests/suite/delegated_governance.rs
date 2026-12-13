@@ -9,7 +9,7 @@
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_id::{EntityId, TableId};
 use worth_relational::{
-    no_note, DelegatedChange, DurabilityPolicy, Error, Home, Schema, Sharing, MAIN,
+    DelegatedChange, DurabilityPolicy, Error, ForkNote, Home, Schema, Sharing, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::Timestamp;
@@ -111,7 +111,7 @@ fn a_rows_protection_revokes_its_grants_from_main_alone() {
     })
     .unwrap();
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let revoke = DelegatedChange::Revoke {
         target,

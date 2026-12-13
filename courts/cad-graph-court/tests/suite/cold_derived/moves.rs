@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use cad_graph_court::{reader, READER};
-use worth_relational::{no_note, DurabilityPolicy, MergeOptions, MAIN};
+use worth_relational::{DurabilityPolicy, ForkNote, MergeOptions, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
@@ -62,7 +62,7 @@ fn fast_forward_admits_newer_rows_and_hydrates_only_for_watched_changes() {
         let pages = Arc::new(parts(&disk));
         let cold = reopen(&disk, &calls, &pages, &loads);
         let fork = cold
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap();
         for value in 1..=3 {
             cold.act(fork, |tx| tx.put(formula, FLAG, int(value)))
@@ -142,7 +142,7 @@ fn fast_forward_of_a_bundle_stamp_alone_settles_only_the_cluster_scan() {
         })
         .unwrap();
     let fork = first
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     // Only the formula bundle's newest stamp differs. Even its TARGET
     // atom, read by the bystander, retains its original stamp.

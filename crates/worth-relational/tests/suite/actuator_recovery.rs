@@ -54,7 +54,7 @@ fn lost_acceptance_stays_held_across_restarts_and_resumption() {
     let (disk, clock) = (RamDisk::new(), clock());
     let home = open(&disk, schema(), &clock);
     let id = enqueue(&home, 1);
-    let key = intent(1).key(home.store().home());
+    let key = intent(1).key(home.home_id());
     let accepted = Mutex::new(Vec::new());
     let dying = Adapter(
         |s: &Dispatch<'_>| {
@@ -157,7 +157,7 @@ fn closing_the_attempt_range_twice_after_a_lost_reply_permits_one_delayed_retry(
         true
     };
     let send = |s: &Dispatch<'_>| {
-        assert_eq!(*s.key(), intent(1).key(home.store().home()));
+        assert_eq!(*s.key(), intent(1).key(home.home_id()));
         match s.attempt().generation() {
             1 => Sent::Uncertain,
             n => {
@@ -322,7 +322,7 @@ fn a_cold_seek_skips_one_hundred_thousand_terminal_rows() {
         .unwrap();
     assert_eq!(home.next_due().unwrap(), None);
     home.set_effect_posture(EffectPosture::Live).unwrap();
-    let before = home.store().media_counters();
+    let before = home.media_counters();
     assert_eq!(home.due_effects(1).unwrap()[0].id(), id);
     assert_eq!(
         home.drive_effects(&provider(Sent::Completed), 1)
@@ -330,6 +330,6 @@ fn a_cold_seek_skips_one_hundred_thousand_terminal_rows() {
             .dispatched,
         1
     );
-    let reads = home.store().media_counters().since(&before).reads;
+    let reads = home.media_counters().since(&before).reads;
     assert!(reads < 128, "ledger scan: {reads} media reads");
 }

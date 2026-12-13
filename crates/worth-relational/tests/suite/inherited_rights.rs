@@ -7,7 +7,7 @@
 use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_relational::{
-    no_note, CommitOutcome, DurabilityPolicy, Error, Home, MergeOptions, Sharing, Tx, MAIN,
+    CommitOutcome, DurabilityPolicy, Error, ForkNote, Home, MergeOptions, Sharing, Tx, MAIN,
 };
 use worth_value::Value;
 
@@ -110,7 +110,7 @@ fn an_edge_a_write_removes_does_not_lift_a_denial_from_that_write() {
 /// Shares `MAIN` and lets the writer merge `fork` into it.
 fn shared_main(home: &Home) -> BranchId {
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     grant(home, 3, |id| {
         let merge = Rights::of(&[Ability::Merge]);
@@ -183,7 +183,7 @@ fn a_diff_across_branches_discloses_each_side_through_its_own_edges() {
     let (victim, parent) = victim_and_allowed_parent(&home);
     home.act(MAIN, |tx| relabel(tx, victim)).unwrap();
     let there = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(MAIN, |tx| {
         tx.relate(OWNS, victim, parent)?;
@@ -222,7 +222,7 @@ fn an_ownership_edge_confined_to_a_fork_grants_no_home_lease_rights() {
     home.commit(tx).into_result().unwrap();
 
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(MAIN, |tx| lifecycle(tx, actor, fork)).unwrap();
     home.act(fork, |tx| tx.relate(OWNS, subject, parent))

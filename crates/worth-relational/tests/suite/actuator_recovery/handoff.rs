@@ -1,6 +1,6 @@
 //! Forward progress across destination windows and cancelled operation owners.
 use super::*;
-use worth_relational::{no_note, DurabilityPolicy, Error};
+use worth_relational::{DurabilityPolicy, ForkNote};
 
 fn add(
     home: &Home,
@@ -89,7 +89,7 @@ fn duplicate(home: &Home) -> u64 {
 fn delete_preview(home: &Home, owner: u64) {
     let before = home.effect(owner).unwrap();
     let branch = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let held = home
         .act(branch, |tx| {
@@ -99,7 +99,7 @@ fn delete_preview(home: &Home, owner: u64) {
         .unwrap()
         .1
         .effects()[0];
-    home.delete_branch(branch, None, |_| Ok::<_, Error>(()))
+    home.delete_branch(branch, None, worth_relational::DeleteNote::None)
         .unwrap();
     assert_eq!(home.effect(held).unwrap().state(), State::Cancelled);
     assert_eq!(home.effect(owner).unwrap(), before);
@@ -305,7 +305,7 @@ fn preview_deletion_cancels_unbound_work_without_withdrawing_the_live_successor(
     let first = enqueue(&home, 1);
     let second = duplicate(&home);
     let b = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let unbound = home
         .act(b, |tx| {
@@ -333,7 +333,8 @@ fn preview_deletion_cancels_unbound_work_without_withdrawing_the_live_successor(
     let successor = home.effect(second).unwrap();
     assert_eq!(successor.next_due(), Some(deadline));
     assert_eq!(successor.generation(), 0);
-    home.delete_branch(b, None, |_| Ok::<_, Error>(())).unwrap();
+    home.delete_branch(b, None, worth_relational::DeleteNote::None)
+        .unwrap();
     let inactive = home.effect(unbound).unwrap();
     assert_eq!(inactive.state(), State::Cancelled);
     assert!(!inactive.is_dispatchable());

@@ -13,9 +13,9 @@ use worth_relational::Receipt;
 use super::Session;
 use crate::diagnostics::TransactionKind;
 use crate::history::{self, Bookmark, HistoryLine, HistoryStep};
-use crate::home::RecordTxn;
 use crate::lifecycle::FrontDoorOp;
 use crate::{Error, Unknown};
+use worth_relational::ForkNote;
 
 /// The session's history-tree operations.
 pub struct SessionUndo<'s, P> {
@@ -59,13 +59,13 @@ impl<'s, P> SessionUndo<'s, P> {
     fn visible_bookmark(&self, name: &str) -> Result<Bookmark, Error> {
         self.session.core.admit(FrontDoorOp::History)?;
         let mark = history::bookmark(&self.session.core, name)?;
-        match self.session.readable(mark.pin)? {
+        match self.session.readable(mark.pin())? {
             true => Ok(mark),
             false => Err(Error::UnknownBookmark),
         }
     }
 
-    fn moved(&self, kind: TransactionKind, line: BranchId, receipt: &Receipt) -> Result<(), Error> {
+    fn moved(&self, kind: TransactionKind, line: BranchId, receipt: &Receipt) {
         let actor = (kind, self.session.principal());
         self.session.core.announce(actor, line, receipt)
     }
@@ -93,7 +93,7 @@ impl<'s, P> SessionUndo<'s, P> {
         let line = self.session.branch()?;
         self.may_move(line)?;
         let receipt = history::undo(&self.session.core, line, self.session.principal())?;
-        self.moved(TransactionKind::Undo, line, &receipt)?;
+        self.moved(TransactionKind::Undo, line, &receipt);
         self.at()
     }
 
@@ -127,7 +127,7 @@ impl<'s, P> SessionUndo<'s, P> {
             self.may_move(line)?;
             self.session.move_to(line)?;
             let receipt = core.rel.redo(line, Some(self.session.principal()))?;
-            self.moved(TransactionKind::Redo, line, &receipt)?;
+            self.moved(TransactionKind::Redo, line, &receipt);
         } else {
             self.may_read(line)?;
             self.session.move_to(line)?;
@@ -162,7 +162,7 @@ impl<'s, P> SessionUndo<'s, P> {
         self.session.core.admit(FrontDoorOp::History)?;
         let mut visible = Vec::new();
         for mark in history::bookmarks(&self.session.core)? {
-            if self.session.readable(mark.pin)? {
+            if self.session.readable(mark.pin())? {
                 visible.push(mark);
             }
         }
@@ -179,25 +179,15 @@ impl<'s, P> SessionUndo<'s, P> {
         let plan = history::history_plan(durability);
         // Checked and taken in the pin's own edit, so two bookmarks racing
         // for one name never both win it.
-        core.rel.fork(line, plan, |edit, pin, commit| {
-            let mut records = RecordTxn::new(edit);
-            if records.get::<Bookmark>(name.as_bytes())?.is_some() {
-                return Err(Error::BranchName { exists: true });
-            }
-            records.put(&Bookmark {
-                name: name.to_owned(),
-                commit,
-                origin: line,
-                pin,
-            })
-        })?;
+        core.rel
+            .fork(line, plan, ForkNote::Bookmark(name.to_owned()))?;
         Ok(())
     }
 
     /// Removes bookmark `name` and the branch pinning it, in one delta.
     pub fn remove_bookmark(&self, name: &str) -> Result<(), Error> {
         let mark = self.visible_bookmark(name)?;
-        self.may_move(mark.origin)?;
+        self.may_move(mark.origin())?;
         history::remove_bookmark(&self.session.core, &mark)
     }
 
@@ -207,8 +197,8 @@ impl<'s, P> SessionUndo<'s, P> {
     pub fn goto_bookmark(&self, name: &str) -> Result<HistoryStep, Error> {
         let core = &self.session.core;
         let mark = self.visible_bookmark(name)?;
-        let durability = core.rel.branch(mark.pin)?.durability();
-        let line = history::fork_line(core, mark.pin, mark.origin, durability)?;
+        let durability = core.rel.branch(mark.pin())?.durability();
+        let line = history::fork_line(core, mark.pin(), mark.origin(), durability)?;
         self.session.move_to(line)?;
         self.at()
     }

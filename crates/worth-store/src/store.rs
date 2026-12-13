@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use worth_id::{CommitSeq, HomeId, RecoveryEpoch, Stamp};
 
+use crate::durability::AppendFailure;
 use crate::manifest::{OpenManifest, MANIFEST_NAME};
 use crate::media::FusedMedia;
 use crate::recovery::{inspect, Recovered, RecoveredRecord, RecoveryReader};
@@ -23,13 +24,13 @@ pub enum StoreSource {
     Directory(PathBuf, DirectoryMode),
 }
 
-/// One home's physical storage.
-///
-/// Opening a store recovers it (see [`Recovery`]); while it is open it holds
-/// the media's exclusive writer lock. Records are committed to the WAL at a
-/// chosen [`Durability`], tree pages live in the [`PagedNodeStore`] and
-/// large values in the [`BlobStore`]; [`Store::checkpoint`] persists the
-/// pages and lets the WAL before a cutoff go.
+/// Borrowed permission to inspect or activate archive enrollment.
+pub struct ArchiveControl<'a> {
+    pub(crate) store: &'a Store,
+}
+
+/// One home's physical storage, recovered under an exclusive writer lock.
+/// [`Store::checkpoint`] persists pages and releases the preceding WAL.
 pub struct Store {
     pub(crate) media: Arc<dyn Media>,
     pub(crate) home: HomeId,
@@ -97,12 +98,8 @@ impl Store {
         Self::writer(source, config, None, admit).map(|(store, _, value)| (store, value))
     }
 
-    /// Starts a store on empty `media` whose log resumes strictly above
-    /// `floor`: every LSN it issues exceeds the floor's, and every stamp
-    /// carries a later epoch, so a store seeded with another store's state
-    /// as of `floor` never reissues a stamp, or an id derived from an LSN,
-    /// that the state already holds. Media that already hold a store refuse
-    /// with [`Error::SeedOverHistory`].
+    /// Seed empty media strictly above the supplied LSN and epoch.
+    /// Existing stores refuse with [`Error::SeedOverHistory`].
     pub fn open_above(
         source: StoreSource,
         config: StoreConfig,
@@ -228,13 +225,8 @@ impl Store {
         durability: Durability,
         value: T,
     ) -> Result<Commit<T>, Error> {
-        self.append(
-            &[RecordPayload::new(record)?],
-            durability,
-            value,
-            &[],
-            false,
-        )
+        let pending = self.assign(&[RecordPayload::new(record)?], value, &[], false)?;
+        self.complete(pending, durability)
     }
 
     /// Maximum number of records assigned together under the WAL lock.
@@ -245,7 +237,6 @@ impl Store {
     pub const MAX_BATCH_BYTES: usize = 256 << 10;
 
     /// Check single-frame admission without assigning a WAL position.
-    /// A caller building a batch can refuse this record independently.
     pub fn validate_record(record: &[u8]) -> Result<(), Error> {
         RecordPayload::new(record).map(drop)
     }
@@ -259,72 +250,90 @@ impl Store {
         records: &[&[u8]],
         durability: Durability,
     ) -> Result<Commit<()>, Error> {
-        self.commit_with_blobs(records, durability, &[], false)
+        let pending = self.assign_with_blobs(records, &[], false)?;
+        self.complete(pending, durability)
     }
 
-    pub fn commit_with_blobs(
+    /// Reserve a batch. A spill can fail after its positions are taken.
+    pub fn assign_with_blobs(
         &self,
         records: &[&[u8]],
-        durability: Durability,
         blobs: &[crate::BlobCharges],
         maintenance: bool,
-    ) -> Result<Commit<()>, Error> {
+    ) -> Result<PendingCommit<()>, AppendFailure> {
+        use AppendFailure::Rejected;
         if !blobs.is_empty() && records.len() != blobs.len() {
-            return Err(Error::ArchiveState);
+            return Err(Rejected(Error::InvalidConfig {
+                reason: "blob charges must match the WAL batch",
+            }));
         }
         if !(1..=Self::MAX_BATCH_RECORDS).contains(&records.len()) {
-            return Err(Error::InvalidConfig {
+            return Err(Rejected(Error::InvalidConfig {
                 reason: "a WAL batch needs 1 to 256 records",
-            });
+            }));
         }
         if let [one] = records {
-            return self.append(
-                &[RecordPayload::new(one)?],
-                durability,
-                (),
-                blobs,
-                maintenance,
-            );
+            let payload = RecordPayload::new(one).map_err(Rejected)?;
+            return self.assign(&[payload], (), blobs, maintenance);
         }
         let payloads = records
             .iter()
             .map(|bytes| RecordPayload::new(bytes))
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(Rejected)?;
         let bytes = records
             .iter()
-            .map(|record| worth_id::usize_to_u64(record.len()))
+            .map(|r| worth_id::usize_to_u64(r.len()))
             .sum::<u64>();
         if bytes > worth_id::usize_to_u64(Self::MAX_BATCH_BYTES) {
-            return Err(Error::TooLarge {
+            return Err(Rejected(Error::TooLarge {
                 bytes,
                 limit: worth_id::usize_to_u64(Self::MAX_BATCH_BYTES),
-            });
+            }));
         }
-        self.append(&payloads, durability, (), blobs, maintenance)
+        self.assign(&payloads, (), blobs, maintenance)
     }
 
-    fn append<T>(
+    fn assign<T>(
         &self,
         records: &[RecordPayload<'_>],
-        durability: Durability,
         value: T,
         blobs: &[crate::BlobCharges],
         maintenance: bool,
-    ) -> Result<Commit<T>, Error> {
-        let need = match durability {
-            Durability::StrictFullSync => Some(Need::Durable),
-            Durability::BarrierSync => Some(Need::Ordered),
-            Durability::CheckpointSync => Some(Need::Written),
-            Durability::MemoryOnly => None,
-        };
+    ) -> Result<PendingCommit<T>, AppendFailure> {
         let pins = blobs
             .iter()
             .map(|row| self.blobs.pin_charges(row))
-            .collect::<Result<_, _>>()?;
-        let lsn = Lsn::new(self.wal.append(records, need, pins, maintenance)?);
+            .collect::<Result<_, _>>()
+            .map_err(AppendFailure::Rejected)?;
+        let (lsn, spill) = self
+            .wal
+            .reserve(records, pins, maintenance)
+            .map_err(AppendFailure::Rejected)?;
+        if spill {
+            self.wal
+                .drive(lsn, Need::Written)
+                .map_err(AppendFailure::Uncertain)?;
+        }
+        let lsn = Lsn::new(lsn);
         let stamp = Stamp::new(self.epoch, CommitSeq::new(lsn.get()));
-        let pending = PendingCommit::new(value, lsn, stamp, self.manifest.issuer());
-        if durability != Durability::StrictFullSync && self.wal.synced_through() < lsn.get() {
+        let issuer = self.manifest.issuer();
+        Ok(PendingCommit::new(value, lsn, stamp, issuer))
+    }
+
+    fn complete<T>(
+        &self,
+        pending: PendingCommit<T>,
+        durability: Durability,
+    ) -> Result<Commit<T>, Error> {
+        let lsn = pending.lsn().get();
+        match durability {
+            Durability::StrictFullSync => return self.make_durable(pending).map(Commit::Durable),
+            Durability::BarrierSync => self.wal.drive(lsn, Need::Ordered)?,
+            Durability::CheckpointSync => self.wal.drive(lsn, Need::Written)?,
+            Durability::MemoryOnly => {}
+        }
+        if self.wal.synced_through() < lsn {
             return Ok(Commit::Pending(pending));
         }
         self.receipt(pending).map(Commit::Durable)
@@ -347,6 +356,10 @@ impl Store {
         }
         self.wal.drive(pending.lsn().get(), Need::Durable)?;
         self.receipt(pending)
+    }
+
+    pub fn archive_control(&self) -> ArchiveControl<'_> {
+        ArchiveControl { store: self }
     }
 
     /// The LSN of the last record committed.

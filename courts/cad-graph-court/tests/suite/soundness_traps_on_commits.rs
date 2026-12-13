@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use cad_graph_court::{face_box, AREA, BOUNDS, READER, READER_GRANT, TAG};
 use worth_authz::Ability;
 use worth_relational::{
-    no_note, ConflictReason, DurabilityPolicy, Error, MergeOptions, Resolutions, Side, MAIN,
+    ConflictReason, DurabilityPolicy, Error, ForkNote, MergeOptions, Resolutions, Side, MAIN,
 };
 use worth_value::Value;
 
@@ -163,7 +163,7 @@ fn a_merge_surfaces_a_concurrent_edit_instead_of_overwriting_it() {
     let (contested, other) = (court.face(1), court.face(2));
     let fork = court
         .home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let on_main = {
         let mut tx = court.home.begin(MAIN, None).unwrap();

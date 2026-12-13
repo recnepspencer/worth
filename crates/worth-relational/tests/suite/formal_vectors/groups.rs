@@ -167,7 +167,7 @@ fn retained_group_reads_need_the_older_edge_and_current_scope() {
 fn pocket_floor_vectors_preserve_member_images_and_check_combined_groups() {
     use super::super::group_summary::floor::seeded;
     use worth_relational::{
-        no_note, CommitOutcome, ConflictReason, DurabilityPolicy, MergeOptions,
+        CommitOutcome, ConflictReason, DurabilityPolicy, ForkNote, MergeOptions,
     };
     let lean = include_str!("../../../../../proofs/lean/relational/GroupFloor.lean");
     let [credit,hold,shifted,compensated,a,b,illegal,c,d,legal,positive,debit,departed]: [i64;13] =
@@ -196,7 +196,7 @@ fn pocket_floor_vectors_preserve_member_images_and_check_combined_groups() {
     for (left, right, expected) in [(a, b, illegal), (c, d, legal)] {
         let (home, owner, [_, x, y]) = seeded(&RamDisk::new());
         let fork = home
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap();
         home.act(fork, |tx| tx.put(x, PRICE, vec![Value::Int(left)]))
             .unwrap();

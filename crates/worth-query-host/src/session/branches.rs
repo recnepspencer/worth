@@ -17,9 +17,10 @@ use worth_id::BranchId;
 use worth_relational::{DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Sharing};
 
 use super::Session;
-use crate::home::{BranchName, Core, RecordTxn};
+use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
+use worth_relational::{DeleteNote, ForkNote};
 
 /// The session's branch operations.
 pub struct SessionBranches<'s, P> {
@@ -27,8 +28,7 @@ pub struct SessionBranches<'s, P> {
 }
 
 fn lookup(core: &Core, name: &str) -> Result<Option<BranchId>, Error> {
-    let named = core.records().get::<BranchName>(name.as_bytes())?;
-    Ok(named.map(|named| named.branch))
+    Ok(core.rel.home_records()?.named_branch(name)?)
 }
 
 /// Forks `from` as `name` by `by`: the name, its protection and the fork
@@ -51,17 +51,7 @@ fn fork_named(
     // The name is checked and taken in the fork's own edit, against the
     // root it publishes onto: two forks racing for one name never both
     // win it.
-    core.rel.fork(from, plan, |edit, branch, _| {
-        let mut records = RecordTxn::new(edit);
-        if records.get::<BranchName>(name.as_bytes())?.is_some() {
-            return Err(Error::BranchName { exists: true });
-        }
-        BranchName {
-            name: name.to_owned(),
-            branch,
-        }
-        .install(&mut records)
-    })
+    Ok(core.rel.fork(from, plan, ForkNote::Name(name.to_owned()))?)
 }
 
 impl<P: worth_query_decl::WorthProgram> Home<P> {
@@ -166,7 +156,7 @@ impl<'s, P> SessionBranches<'s, P> {
         let core = self.core();
         core.admit(FrontDoorOp::Branches)?;
         let mut named = Vec::new();
-        for BranchName { name, branch } in core.records().names()? {
+        for (name, branch) in core.rel.home_records()?.branch_names()? {
             if name.starts_with(prefix) && self.readable(branch)? {
                 named.push((name, branch));
             }
@@ -197,14 +187,11 @@ impl<'s, P> SessionBranches<'s, P> {
         let branch = self.lookup(name)?;
         self.require(branch, Ability::Delete)?;
         let core = self.core();
-        core.rel
-            .delete_branch(branch, Some(self.session.principal()), |edit| {
-                BranchName {
-                    name: name.to_owned(),
-                    branch,
-                }
-                .forget(&mut RecordTxn::new(edit))
-            })?;
+        core.rel.delete_branch(
+            branch,
+            Some(self.session.principal()),
+            DeleteNote::Name(name.to_owned()),
+        )?;
         Ok(())
     }
 

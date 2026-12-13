@@ -6,7 +6,7 @@
 use worth_authz::{Ability, BranchProtection, FieldPolicy, Grant, GrantTarget, Rights};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    no_note, AspectDecl, DurabilityPolicy, Error, ForkGrantCeiling, Home, Schema, Sharing, MAIN,
+    AspectDecl, DurabilityPolicy, Error, ForkGrantCeiling, ForkNote, Home, Schema, Sharing, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
@@ -109,7 +109,7 @@ fn a_fork_receives_its_sources_branch_grants_clamped_to_the_ceiling() {
         })
         .unwrap();
     let full = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let read_only = home
         .fork(
@@ -120,7 +120,7 @@ fn a_fork_receives_its_sources_branch_grants_clamped_to_the_ceiling() {
                 protection: worth_relational::ForkProtection::Inherit,
                 by: None,
             },
-            no_note,
+            ForkNote::None,
         )
         .unwrap();
     bob_writes(&home, full, item, 1).expect("an inheriting fork admits Bob's write");
@@ -150,7 +150,7 @@ fn every_flag_of_a_branch_protection_survives_a_checkpoint_and_reopen() {
     let branch = {
         let home = open(&disk);
         let branch = home
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap();
         home.set_sharing(branch, Sharing::Shared(protection), None)
             .unwrap();
@@ -160,7 +160,7 @@ fn every_flag_of_a_branch_protection_survives_a_checkpoint_and_reopen() {
     let home = open(&disk);
     assert_eq!(home.protection(branch).unwrap(), protection);
     assert!(
-        home.delete_branch(branch, None, |_| Ok::<_, worth_relational::Error>(()))
+        home.delete_branch(branch, None, worth_relational::DeleteNote::None)
             .is_err(),
         "forbid_delete was lost"
     );
@@ -177,7 +177,7 @@ fn a_sandbox_that_forbids_merging_out_never_lands_on_an_open_main() {
         })
         .unwrap();
     let sandbox = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.set_sharing(
         sandbox,

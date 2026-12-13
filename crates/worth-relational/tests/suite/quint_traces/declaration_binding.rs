@@ -163,7 +163,7 @@ fn replay_requires_a_binding_at_genesis_and_checks_later_incarnations() {
     let source = RamDisk::new();
     let (home, _) = Home::open(RamMedia::new(&source), schema("swap"), config(&clock)).unwrap();
     labelled(&home, "name", 7);
-    let id = home.store().home();
+    let id = home.home_id();
     drop(home);
     let (_, records) = Store::open(RamMedia::new(&source), StoreConfig::new(id)).unwrap();
     let [foreign, mutation] = records.records() else {
@@ -190,13 +190,15 @@ fn replay_requires_a_binding_at_genesis_and_checks_later_incarnations() {
         if checkpoint {
             home.checkpoint().unwrap();
         }
+        drop(home);
+        let (store, _) = Store::open(RamMedia::new(&disk), StoreConfig::new(id)).unwrap();
         assert!(matches!(
-            home.store()
+            store
                 .commit(foreign.payload(), Durability::StrictFullSync, ())
                 .unwrap(),
             Commit::Durable(_)
         ));
-        drop(home);
+        drop(store);
         assert!(matches!(
             Home::open(RamMedia::new(&disk), schema("open"), config(&clock)),
             Err(Error::Schema("incompatible index or derived declarations"))
@@ -215,7 +217,7 @@ fn graft_slots(installed: Schema, stored: Schema) -> (Home, EntityId) {
         admit(&home, reader, SCOPE, &[Ability::Read]);
         let entity = labelled(&home, "name", 7);
         home.checkpoint().unwrap();
-        let id = home.store().home();
+        let id = home.home_id();
         drop(home);
         let (store, recovery) = Store::open(RamMedia::new(&disk), StoreConfig::new(id)).unwrap();
         (disk, entity, store, recovery.roots()[0])
@@ -263,7 +265,7 @@ fn empty_sequences_bind_the_same_digest_in_the_incarnation_and_top_page() {
     let clock = clock();
     let open = || Home::open(RamMedia::new(&disk), schema.clone(), config(&clock));
     let (home, _) = open().unwrap();
-    let id = home.store().home();
+    let id = home.home_id();
     drop(home);
     let inspect = || Store::open(RamMedia::new(&disk), StoreConfig::new(id)).unwrap();
     {

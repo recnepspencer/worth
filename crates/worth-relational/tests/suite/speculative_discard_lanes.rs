@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::thread::yield_now;
 
 use worth_authz::BranchProtection;
-use worth_relational::{no_note, no_record, DurabilityPolicy, Home, Sharing, MAIN};
+use worth_relational::{DurabilityPolicy, ForkNote, Home, Sharing, MAIN};
 use worth_store::RamDisk;
 
 use super::fixture::{clock, config, home, schema};
@@ -21,12 +21,12 @@ fn a_close_discards_a_memory_only_fork_still_shown_behind_another_branch_sync() 
         .unwrap()
         .0;
     let source = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     gate.arm();
     let durable = {
         let home = home.clone();
-        spawn(move || home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note))
+        spawn(move || home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None))
     };
     // The durable fork parks in its fsync, unshown, holding main's lane;
     // a memory-only fork of another source changes the branch set too, so
@@ -34,14 +34,14 @@ fn a_close_discards_a_memory_only_fork_still_shown_behind_another_branch_sync() 
     gate.await_parked();
     let speculative = {
         let home = home.clone();
-        spawn(move || home.fork(source, DurabilityPolicy::MemoryOnly, no_note))
+        spawn(move || home.fork(source, DurabilityPolicy::MemoryOnly, ForkNote::None))
     };
     while home.unshown_deltas().unwrap() < 2 {
         yield_now();
     }
     let mut closing = {
         let home = home.clone();
-        spawn(move || home.close(no_record))
+        spawn(move || home.close())
     };
     while !home.is_closing() {
         yield_now();
@@ -71,13 +71,13 @@ fn a_close_discards_a_memory_only_fork_still_shown_behind_another_branch_sync() 
 fn a_memory_only_fork_the_close_must_not_delete_keeps_its_lane() {
     let home = home();
     let kept = home
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
     let protection = BranchProtection::open().forbid_delete();
     home.set_sharing(kept, Sharing::Shared(protection), None)
         .unwrap();
     let lanes = home.branch_lanes();
-    home.close(no_record).unwrap();
+    home.close().unwrap();
     assert!(home.branch(kept).is_ok(), "a protected fork outlives it");
     assert_eq!(home.branch_lanes(), lanes, "its lane stays registered");
 }

@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 use worth_authz::Ability;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_relational::{
-    no_note, CommitOutcome, ConflictReason, DurabilityPolicy, Error, Home, MergePosture, NameInput,
-    NameSpec, NamingBatch, OfEntity, ReadView, SplitPosture, MAIN,
+    CommitOutcome, ConflictReason, DurabilityPolicy, Error, ForkNote, Home, MergePosture,
+    NameInput, NameSpec, NamingBatch, OfEntity, ReadView, SplitPosture, MAIN,
 };
 use worth_value::{PersistentNameId, Value};
 
@@ -183,10 +183,10 @@ fn naming_lineage_matches_the_lean_persistent_naming_vector() {
     let home = home();
     holders(&home);
     let forward = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let permuted = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let (names, parents) = minted(&home, forward, &[0, 1, 2, 3, 4, 5]);
     let flat: Vec<PersistentNameId> = names.iter().flatten().copied().collect();

@@ -46,7 +46,7 @@ fn movement(entering: bool, diverge: bool) {
         })
         .unwrap();
     let fork = |branch| {
-        home.fork(branch, DurabilityPolicy::PowerLossDurable, no_note)
+        home.fork(branch, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap()
     };
     let world = |edge| {
@@ -135,7 +135,7 @@ fn a_new_entity_has_no_comparable_secret_but_publication_still_refuses() {
     })
     .unwrap();
     let fork = || {
-        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap()
     };
     let target = fork();

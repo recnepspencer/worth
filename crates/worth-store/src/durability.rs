@@ -165,3 +165,20 @@ impl<T> Commit<T> {
         }
     }
 }
+
+/// The WAL reservation boundary, independent of the device's error code.
+#[derive(Debug, Eq, PartialEq)]
+pub enum AppendFailure {
+    /// No position was assigned and the tail is untouched.
+    Rejected(Error),
+    /// Assignment mutated the tail. Recovery decides what survived.
+    Uncertain(Error),
+}
+
+impl From<AppendFailure> for Error {
+    fn from(failure: AppendFailure) -> Self {
+        match failure {
+            AppendFailure::Rejected(error) | AppendFailure::Uncertain(error) => error,
+        }
+    }
+}

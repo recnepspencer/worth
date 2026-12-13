@@ -55,7 +55,6 @@ const MAX_CONSECUTIVE_INCARNATIONS: usize = 128;
 struct Rebuilt {
     root: DbRoot,
     clock: i64,
-    last: u64,
     from_checkpoint: bool,
     checkpoint_loads: u64,
     replayed: usize,
@@ -99,7 +98,6 @@ fn rebuild(
         from_checkpoint,
         archive_after,
     )?;
-    let last = records.last().map_or(0, |record| record.lsn().get());
     let incarnation = root
         .incarnation
         .get()
@@ -108,7 +106,6 @@ fn rebuild(
     Ok(Rebuilt {
         root,
         clock,
-        last,
         from_checkpoint,
         checkpoint_loads,
         replayed: records.len(),
@@ -230,7 +227,6 @@ impl Home {
         let Rebuilt {
             root,
             clock,
-            last,
             from_checkpoint,
             checkpoint_loads,
             replayed,
@@ -241,7 +237,7 @@ impl Home {
         for (lsn, refs) in charges {
             store.recover_archive_blobs(lsn, refs)?;
         }
-        let home = Self::assemble(store, schema, config, declarations, root, (last, clock))?;
+        let home = Self::assemble(store, schema, config, declarations, root, clock)?;
         if checkpoint_before_open {
             // The checkpoint fence already compares this exact writer tip
             // with durable coverage. Defer only while the archive lags.
@@ -279,7 +275,7 @@ impl Home {
         config: HomeConfig,
         declarations: Declarations,
         root: DbRoot,
-        (last, clock): (u64, i64),
+        clock: i64,
     ) -> Result<Self, Error> {
         let pages = root.pages.clone();
         pages.activate(&store)?;
@@ -297,7 +293,6 @@ impl Home {
             group: Default::default(),
             shown: Condvar::new(),
             published: RwLock::new(Arc::new(root)),
-            synced: AtomicU64::new(last),
             latest: AtomicI64::new(clock),
             lanes: Default::default(),
             checkpointing: Mutex::new(()),

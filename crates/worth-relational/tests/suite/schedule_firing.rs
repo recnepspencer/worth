@@ -261,7 +261,7 @@ fn posture_recovery_refuses_either_malformed_tag_even_before_a_valid_replacement
     use worth_store::{Durability, RamMedia, Store, StoreConfig};
     let (disk, clock) = (RamDisk::new(), clock());
     let home = open(&disk, schema(), &clock);
-    let id = home.store().home();
+    let id = home.home_id();
     home.set_schedule_posture(SchedulePosture::Paused).unwrap();
     home.set_schedule_posture(SchedulePosture::Running).unwrap();
     home.set_effect_posture(EffectPosture::Inert).unwrap();

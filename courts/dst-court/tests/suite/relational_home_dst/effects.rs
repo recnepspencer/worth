@@ -156,7 +156,7 @@ pub(super) fn complete(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<
     if !observed.is_dispatchable() {
         return Ok(MAIN);
     }
-    let key = observed.intent().key(sim.home().store().home());
+    let key = observed.intent().key(sim.home().home_id());
     let pin = must(sim.home().effect_pin(id, &key), "pin")?;
     if outcome != ReconcileOutcome::Confirmed {
         trace.op(

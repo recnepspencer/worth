@@ -62,7 +62,7 @@ fn a_valid_wal_replacement_cannot_mask_a_bad_checkpoint_posture() {
     let disk = malformed();
     let source = RamDisk::new();
     let home = open(&source, schema(), &clock());
-    let id = home.store().home();
+    let id = home.home_id();
     home.set_schedule_posture(SchedulePosture::Running).unwrap();
     drop(home);
     let (_, recovery) = Store::open(RamMedia::new(&source), StoreConfig::new(id)).unwrap();

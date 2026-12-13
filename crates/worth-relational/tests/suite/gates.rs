@@ -99,6 +99,7 @@ pub(crate) struct GatedMedia {
     dead: AtomicBool,
     pub(crate) reads: Mutex<BTreeMap<String, usize>>,
     fault: Mutex<Option<(MediaOp, Error)>>,
+    pub(crate) lose_manifest_reply: AtomicBool,
 }
 
 impl GatedMedia {
@@ -113,6 +114,7 @@ impl GatedMedia {
             dead: AtomicBool::new(false),
             reads: Mutex::default(),
             fault: Mutex::default(),
+            lose_manifest_reply: AtomicBool::new(false),
         })
     }
 
@@ -219,6 +221,10 @@ impl Media for GatedMedia {
         self.page_write(name)?;
         if name == "manifest" {
             self.check_fault(MediaOp::AtomicReplace)?;
+            if self.lose_manifest_reply.swap(false, Ordering::SeqCst) {
+                self.inner.atomic_replace(name, bytes)?;
+                return Err(Error::Crashed);
+            }
             if matches!(self.gated, Gated::Manifest) {
                 self.gate.pass();
             }

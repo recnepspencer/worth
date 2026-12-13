@@ -248,3 +248,46 @@ fn a_failed_log_write_refuses_every_later_commit_and_checkpoint() {
         Err(Error::Crashed)
     ));
 }
+
+#[test]
+fn torn_second_frame_above_the_floor_recovers_only_the_complete_first_change() {
+    use worth_store::{AppendFailure, FaultEffect, FaultPlan};
+    let disk = RamDisk::new();
+    let (store, _) = crate::open_ram(&disk, config(1));
+    use worth_store::Media;
+    let wal = format!(
+        "wal/{}",
+        RamMedia::new(&disk).list("wal").unwrap().pop().unwrap()
+    );
+    let before = disk.contents(&wal).unwrap().len();
+    let floor = store
+        .commit(b"base", Durability::StrictFullSync, ())
+        .unwrap();
+    let one_frame = disk.contents(&wal).unwrap().len() - before;
+    drop(store);
+    let plan = FaultPlan::crash_at(
+        MediaOp::Append,
+        1,
+        FaultEffect::TornWrite {
+            keep: one_frame + 2,
+        },
+    );
+    let (store, _) = Store::open(RamMedia::with_faults(&disk, plan), config(1)).unwrap();
+    assert!(matches!(
+        store.assign_with_blobs(&[], &[], false),
+        Err(AppendFailure::Rejected(_))
+    ));
+    assert_eq!(store.last_lsn(), floor.lsn());
+    let group = store
+        .assign_with_blobs(&[b"xxxx", b"yyyy"], &[], false)
+        .unwrap();
+    assert_eq!(group.lsn().get(), floor.lsn().get() + 2);
+    assert!(store.make_durable(group).is_err());
+    drop(store);
+    for _ in 0..2 {
+        disk.crash();
+        let (_, recovery) = crate::open_ram(&disk, config(1));
+        let payloads: Vec<_> = recovery.records().iter().map(|r| r.payload()).collect();
+        assert_eq!(payloads, [b"base", b"xxxx"]);
+    }
+}

@@ -5,7 +5,7 @@
 use cad_graph_court::reader;
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    no_note, ConflictKind, DurabilityPolicy, Error, Home, MergeOptions, Resolutions, Side, MAIN,
+    ConflictKind, DurabilityPolicy, Error, ForkNote, Home, MergeOptions, Resolutions, Side, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::Value;
@@ -22,7 +22,7 @@ fn forked() -> (Home, BranchId, [EntityId; 2]) {
         })
         .unwrap();
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     (home, fork, cells)
 }

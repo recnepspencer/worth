@@ -10,7 +10,7 @@ use worth_authz::{
 };
 use worth_id::{BranchId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    no_note, AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, Home, HomeConfig,
+    AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, ForkNote, Home, HomeConfig,
     IndexDecl, InvariantDecl, InvariantRefusal, InvariantScope, LiveChange, MergeOptions,
     NamingScheme, RelationDecl, Schema, Sharing, Subscription, Tx, UniqueDecl, MAIN,
 };
@@ -252,7 +252,7 @@ pub(crate) const ROWS_GRANT: EntityId = EntityId::new(TableId::new(92), 1, 0);
 pub(crate) fn shared_main_with_fork(home: &Home) -> BranchId {
     let actor = principal(ACTOR);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(MAIN, |tx| {
         tx.set_principal(actor, true)?;

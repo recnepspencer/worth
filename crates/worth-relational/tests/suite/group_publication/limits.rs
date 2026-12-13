@@ -29,8 +29,8 @@ fn finish_flushes(
     workers: Vec<Running<CommitOutcome>>,
     expected: u64,
 ) {
-    let before = home.store().media_counters();
-    let start = home.store().last_lsn().get();
+    let before = home.media_counters();
+    let start = home.last_lsn().get();
     gate.release();
     assert!(lead.finish("leader").is_committed());
     for (i, worker) in workers.into_iter().enumerate() {
@@ -38,7 +38,7 @@ fn finish_flushes(
         assert_eq!(receipt.lsn(), start + 1 + i as u64);
     }
     assert_eq!(home.queued_commits(), 0);
-    let spent = home.store().media_counters().since(&before);
+    let spent = home.media_counters().since(&before);
     assert!(spent.write_bytes < Store::MAX_BATCH_BYTES as u64);
     assert_eq!(
         (spent.writes, spent.full_syncs, spent.atomic_replaces),
@@ -115,7 +115,7 @@ fn checkpoint_install_retains_the_whole_group_published_during_page_flush() {
     let mut checkpoint = spawn(move || owner.checkpoint());
     media.pages.await_parked();
     let lead = pause(&home, &gate);
-    let before = home.store().media_counters();
+    let before = home.media_counters();
     let workers: Vec<_> = subjects
         .iter()
         .map(|&id| enqueue(&home, renewal(&home, id)))
@@ -129,7 +129,7 @@ fn checkpoint_install_retains_the_whole_group_published_during_page_flush() {
         );
     }
     assert!(!checkpoint.finished());
-    assert_eq!(home.store().media_counters().since(&before).full_syncs, 1);
+    assert_eq!(home.media_counters().since(&before).full_syncs, 1);
     media.pages.release();
     checkpoint.finish("checkpoint").unwrap();
     let verify = |home: &Home| {

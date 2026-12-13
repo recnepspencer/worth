@@ -57,7 +57,7 @@ fn visible_successor_requires_its_original_span_after_two_uncertain_flushes() {
         let config = config(1).with_segment_bytes(4096);
         let (store, _) = open_ram(&source, config.clone());
         let receipt = start(&store, &mut archive(&sink), 1 << 20);
-        store.activate_archive(&receipt).unwrap();
+        Store::activate_archive(store.archive_control(), &receipt).unwrap();
         append(&store, 7);
         for _ in 0..2 {
             assert!(step(
@@ -67,8 +67,7 @@ fn visible_successor_requires_its_original_span_after_two_uncertain_flushes() {
             )
             .is_err());
             assert_eq!(
-                store
-                    .archive_status()
+                Store::archive_status(store.archive_control())
                     .unwrap()
                     .unwrap()
                     .acknowledged
@@ -108,7 +107,9 @@ fn visible_successor_requires_its_original_span_after_two_uncertain_flushes() {
         let ack = step(&mut dst, &store, 11).unwrap().acknowledged.unwrap();
         assert_eq!(ack.through(), if lost { 11 } else { 7 });
         assert_eq!(
-            store.activate_archive(&receipt).unwrap().acknowledged,
+            Store::activate_archive(store.archive_control(), &receipt)
+                .unwrap()
+                .acknowledged,
             Some(ack)
         );
         let tip = step(&mut dst, &store, 11).unwrap().acknowledged.unwrap();
@@ -121,7 +122,10 @@ fn visible_successor_requires_its_original_span_after_two_uncertain_flushes() {
         let (store, recovery) = open_ram(&source, config);
         assert!(recovery.records().is_empty());
         assert_eq!(
-            store.archive_status().unwrap().unwrap().acknowledged,
+            Store::archive_status(store.archive_control())
+                .unwrap()
+                .unwrap()
+                .acknowledged,
             Some(tip)
         );
         let chain = reopen(&sink)
@@ -144,9 +148,11 @@ fn physical_cap_includes_roll_header_and_reserves_turnover() {
         store.end_archive([8; 32], ArchiveEnd::Drain),
         Err(Error::ArchiveState)
     );
-    store.activate_archive(&receipt).unwrap();
+    Store::activate_archive(store.archive_control(), &receipt).unwrap();
     append(&store, 4);
-    let status = store.archive_status().unwrap().unwrap();
+    let status = Store::archive_status(store.archive_control())
+        .unwrap()
+        .unwrap();
     assert_eq!(status.held_bytes, cap - 4096);
     assert!(matches!(
         store.commit(b"x", Durability::StrictFullSync, ()),
@@ -176,7 +182,13 @@ fn physical_cap_includes_roll_header_and_reserves_turnover() {
             .retired_segments,
         2
     );
-    assert_eq!(store.archive_status().unwrap().unwrap().held_bytes, 40);
+    assert_eq!(
+        Store::archive_status(store.archive_control())
+            .unwrap()
+            .unwrap()
+            .held_bytes,
+        40
+    );
     assert_eq!(
         store.end_archive([8; 32], ArchiveEnd::Drain).unwrap().state,
         ArchiveState::Drained
@@ -189,7 +201,7 @@ fn conflicting_descriptor_is_never_repaired_by_overwrite() {
     let (store, _) = open_ram(&RamDisk::new(), config(1));
     let sink = RamDisk::new();
     let receipt = start(&store, &mut archive(&sink), 1 << 20);
-    store.activate_archive(&receipt).unwrap();
+    Store::activate_archive(store.archive_control(), &receipt).unwrap();
     append(&store, 2);
     assert!(step(
         &mut uncertain(&sink, DirectoryMode::ExistingOnly),
@@ -231,7 +243,10 @@ fn archive_start_recovery_requires_custody_and_activation_never_rewinds() {
         source.crash();
         let (store, _) = open_ram(&source, config(1));
         assert_eq!(
-            store.archive_status().unwrap().unwrap().state,
+            Store::archive_status(store.archive_control())
+                .unwrap()
+                .unwrap()
+                .state,
             ArchiveState::Starting
         );
         assert_eq!(
@@ -250,14 +265,22 @@ fn archive_start_recovery_requires_custody_and_activation_never_rewinds() {
             .unwrap();
         let faults = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, effect);
         let (store, _) = Store::open(RamMedia::with_faults(&source, faults), config(1)).unwrap();
-        assert_eq!(store.activate_archive(&readback), Err(Error::ArchiveState));
+        assert_eq!(
+            Store::activate_archive(store.archive_control(), &readback),
+            Err(Error::ArchiveState)
+        );
         let mut foreign = confirmed;
         foreign.cut.lineage = [9; 32];
-        assert_eq!(store.activate_archive(&foreign), Err(Error::ArchiveState));
-        assert!(store.activate_archive(&confirmed).is_err());
+        assert_eq!(
+            Store::activate_archive(store.archive_control(), &foreign),
+            Err(Error::ArchiveState)
+        );
+        assert!(Store::activate_archive(store.archive_control(), &confirmed).is_err());
         drop(store);
         let (store, _) = open_ram(&source, config(1));
-        let observed = store.archive_status().unwrap().unwrap();
+        let observed = Store::archive_status(store.archive_control())
+            .unwrap()
+            .unwrap();
         assert_eq!(
             observed.state,
             if effect == FaultEffect::CrashBefore {
@@ -266,10 +289,13 @@ fn archive_start_recovery_requires_custody_and_activation_never_rewinds() {
                 ArchiveState::Active
             }
         );
-        store.activate_archive(&confirmed).unwrap();
+        Store::activate_archive(store.archive_control(), &confirmed).unwrap();
         append(&store, 3);
         let status = step(&mut dst, &store, 2).unwrap();
-        assert_eq!(store.activate_archive(&confirmed).unwrap(), status);
+        assert_eq!(
+            Store::activate_archive(store.archive_control(), &confirmed).unwrap(),
+            status
+        );
         assert_eq!(status.acknowledged.unwrap().through(), 2);
     }
 }
@@ -292,7 +318,10 @@ fn archive_abort_without_custody_preserves_the_gap() {
     drop(store);
     disk.crash();
     let (store, _) = open_ram(&disk, config(1));
-    assert_eq!(store.archive_status().unwrap(), Some(status));
+    assert_eq!(
+        Store::archive_status(store.archive_control()).unwrap(),
+        Some(status)
+    );
     append(&store, 1);
     store.checkpoint(&[], store.last_lsn()).unwrap();
 }
@@ -308,7 +337,10 @@ fn archive_reservation_publishes_only_once_while_held() {
     drop(held);
     assert!(store.archive_holding());
     assert_eq!(
-        store.archive_status().unwrap().unwrap().state,
+        Store::archive_status(store.archive_control())
+            .unwrap()
+            .unwrap()
+            .state,
         ArchiveState::Starting
     );
 }

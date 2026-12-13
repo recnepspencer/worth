@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use worth_authz::FieldPolicy;
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{
-    no_note, AspectDecl, DurabilityPolicy, Home, MergeOptions, Resolutions, Schema, Side, MAIN,
+    AspectDecl, DurabilityPolicy, ForkNote, Home, MergeOptions, Resolutions, Schema, Side, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::Value;
@@ -91,7 +91,7 @@ fn every_field_merges_as_the_lean_model_records() {
         let node = home.act(MAIN, |tx| tx.create(NODE, 0, SCOPE)).unwrap().0;
         write(&home, MAIN, node, [(0, b1), (0, b2)]);
         let fork = home
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap();
         write(&home, MAIN, node, [(b1, t1), (b2, t2)]);
         write(&home, fork, node, [(b1, s1), (b2, s2)]);
@@ -147,7 +147,11 @@ fn every_commit_fork_and_merge_takes_the_lean_models_clock() {
             }
             1 => {
                 let fork = home
-                    .fork(branches[&b], DurabilityPolicy::PowerLossDurable, no_note)
+                    .fork(
+                        branches[&b],
+                        DurabilityPolicy::PowerLossDurable,
+                        ForkNote::None,
+                    )
                     .unwrap();
                 branches.insert(a, fork);
             }

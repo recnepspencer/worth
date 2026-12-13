@@ -140,7 +140,7 @@ fn a_close_during_a_claims_sync_counts_the_claim_and_waits_for_it() {
             thread::sleep(Duration::from_millis(200));
             gate.release();
         });
-        let closed = home.close(worth_relational::no_record);
+        let closed = home.close();
         (closed, claiming.join().unwrap())
     });
     match closed {
@@ -149,5 +149,5 @@ fn a_close_during_a_claims_sync_counts_the_claim_and_waits_for_it() {
     }
     assert!(matches!(claim, Err(Error::HomeClosed)));
     assert_eq!(home.effect(effect).unwrap().state(), EffectState::Pending);
-    home.close(worth_relational::no_record).unwrap();
+    home.close().unwrap();
 }

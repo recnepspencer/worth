@@ -10,10 +10,11 @@ use std::sync::Arc;
 
 use worth_exec::{CancellationSource, ChargedBytes, ExecutionBudget, Work, WorkLedger};
 use worth_id::{Derivation, Domain};
+use worth_relational::RecordChange;
 use worth_store::BlobId;
-use worth_value::{BlobRef, Value};
+use worth_value::BlobRef;
 
-use crate::home::{corrupt, Core, HostRecord};
+use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
 use crate::read::PinnedSnapshot;
 use crate::session::Session;
@@ -34,36 +35,6 @@ pub struct JobContext<'j, P> {
     job: &'j ManagedComputeJob<P>,
     work: Work,
     resumed: Option<Vec<u8>>,
-}
-
-/// The record space of job checkpoints.
-/// A job's last checkpoint.
-struct Checkpoint {
-    job: [u8; 32],
-    state: BlobRef,
-}
-
-impl HostRecord for Checkpoint {
-    const SPACE: &'static str = "worth.host.compute-checkpoint";
-    const INDEXED: bool = false;
-
-    fn key(&self) -> Vec<u8> {
-        self.job.to_vec()
-    }
-
-    fn fields(&self) -> Vec<Value> {
-        vec![Value::blob(self.state)]
-    }
-
-    fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
-        match (key.try_into(), fields) {
-            (Ok(job), [Value::Blob(state)]) => Ok(Self {
-                job,
-                state: **state,
-            }),
-            _ => Err(corrupt("compute checkpoint record")),
-        }
-    }
 }
 
 /// The checkpoint key of job `name` over `snapshot`: its principal, its
@@ -117,7 +88,6 @@ impl<P> ManagedComputeJob<P> {
             .map(|blob| {
                 self.core
                     .rel
-                    .store()
                     .blobs()
                     .read_all(BlobId::from_bytes(blob.chunk_root()))
             })
@@ -136,14 +106,20 @@ impl<P> ManagedComputeJob<P> {
     /// The job's last checkpoint, if it made one.
     pub fn checkpointed(&self) -> Result<Option<BlobRef>, Error> {
         self.core.admit(FrontDoorOp::Compute)?;
-        let found = self.core.records().get::<Checkpoint>(&self.key)?;
-        Ok(found.map(|checkpoint| checkpoint.state))
+        Ok(self
+            .core
+            .rel
+            .home_records()?
+            .compute_checkpoint(&self.key)?)
     }
 
     /// Forgets the job's checkpoint once its result is kept.
     pub fn finish(&self) -> Result<(), Error> {
         self.core.admit(FrontDoorOp::Compute)?;
-        (self.core.records()).edit(|records| records.remove::<Checkpoint>(&self.key))
+        self.core
+            .rel
+            .change_records(RecordChange::RemoveCheckpoint { job: self.key })?;
+        Ok(())
     }
 }
 
@@ -182,11 +158,10 @@ impl<P> JobContext<'_, P> {
             id.to_bytes(),
             worth_id::usize_to_u64(state.len()),
         );
-        let checkpoint = Checkpoint {
+        core.rel.change_records(RecordChange::PutCheckpoint {
             job: self.job.key,
             state: blob,
-        };
-        core.records().edit(|records| records.put(&checkpoint))?;
+        })?;
         Ok(blob)
     }
 }

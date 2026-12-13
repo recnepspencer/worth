@@ -145,8 +145,8 @@ def check_rows_and_capabilities(guard: Guard) -> None:
 
 
 # -- the host keeps no second record of spine truth --------------------------
-# Rule E: every durable record the front door keeps itself (a `HostRecord`
-# space) is listed application-level host metadata; none may shadow what the
+# Rule E: every durable host record space, including the closed registries
+# maintained by the spine, is listed host metadata. None may shadow what the
 # spine owns (authority, postures, keyed-run receipts, schedule owners,
 # effects, reconciliation), which the spine keeps atomically with the rows
 # it decides. Rules F and G (one read door, one write door, one disclosure
@@ -156,6 +156,10 @@ HOST_SRC = ROOT / "crates/worth-query-host/src"
 # Every `SPACE` item, whatever its type spelling; its initializer must be one
 # plain string literal, so no macro or constant can hide the space it names.
 HOST_RECORD_SPACE = re.compile(r"\b(?:const|static)\s+SPACE\b\s*:[^=;]*=\s*([^;]*);")
+# In the closed registry, each string constant names a space. INDEX is
+# a byte key within a space and is checked by the record codec instead.
+REGISTRY = RELATIONAL_SRC / "home/record_edit.rs"
+REGISTRY_SPACE = re.compile(r"\b(?:const|static)\s+\w+\s*:\s*&\s*(?:'static\s+)?str\s*=\s*([^;]*);")
 PLAIN_LITERAL = re.compile(r'"([^"\\]*)"')
 HOST_METADATA: dict[str, str] = {
     "worth.host.compute-checkpoint": "a managed compute job's own resumable progress",
@@ -171,16 +175,17 @@ SHADOWED_TRUTH = re.compile(
 
 
 def check_host_shadow_state(guard: Guard) -> None:
-    for path in sorted(HOST_SRC.rglob("*.rs")):
+    for path in [*sorted(HOST_SRC.rglob("*.rs")), REGISTRY]:
         raw = path.read_text()
         code = sanitize(raw)
-        for m in HOST_RECORD_SPACE.finditer(raw):
+        pattern = REGISTRY_SPACE if path == REGISTRY else HOST_RECORD_SPACE
+        for m in pattern.finditer(raw):
             if not code.startswith(("const", "static"), m.start()):
                 continue
             where = f"{guard.rel(path)}:{line_of(code, m.start())}"
             literal = PLAIN_LITERAL.fullmatch(m.group(1).strip())
             if literal is None:
-                guard.error(where, "a host record's `SPACE` must be one plain string literal, never a macro "
+                guard.error(where, "a host record space must be one plain string literal, never a macro "
                             "or another constant, so the shadow-state check sees the space it names")
                 continue
             space = literal.group(1)

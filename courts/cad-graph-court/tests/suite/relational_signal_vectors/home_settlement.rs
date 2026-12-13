@@ -10,7 +10,7 @@ use cad_graph_court::{clock, config, reader, READER, SCOPE};
 use worth_authz::FieldPolicy;
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    no_note, AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, Home, Schema, MAIN,
+    AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, ForkNote, Home, Schema, MAIN,
 };
 use worth_store::{Error as StoreError, FsMedia, RamDisk, RamMedia};
 use worth_value::Value;
@@ -210,7 +210,7 @@ fn fork_vector_replays_as_isolated_branches_of_one_home() {
             })
             .unwrap();
         let fork = home
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap();
         for write in writes.tuples() {
             let cell = cells[(OFFSETS * write[0] + write[1]) as usize];

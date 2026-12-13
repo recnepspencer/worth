@@ -6,7 +6,7 @@ use std::sync::{Arc, MutexGuard};
 use worth_id::BranchId;
 
 use super::lanes::LaneSet;
-use super::posture::PostureWakes;
+use super::posture::notify_all;
 use super::shown::{Publication, Shown};
 use super::{Home, Writer};
 use crate::commit::DbRoot;
@@ -22,7 +22,7 @@ impl Home {
     pub(super) fn show(
         &self,
         writer: &mut Writer,
-        wakes: &mut PostureWakes,
+        wakes: &mut Vec<worth_signal::Wakes>,
         step: impl FnOnce(&mut Shown, Roots<'_>) -> Result<Option<Publication>, Error>,
     ) -> Result<(), Error> {
         let published = self.root()?;
@@ -34,22 +34,27 @@ impl Home {
         Ok(())
     }
 
-    /// Shows what a sync through `lsn` made durable.
-    pub(super) fn synced_through(&self, lsn: u64, wakes: &mut PostureWakes) -> Result<(), Error> {
+    /// Only a receipt from the store can advance strict readiness.
+    pub(super) fn synced_through(
+        &self,
+        proof: &worth_store::DurablyCommitted<()>,
+        wakes: &mut Vec<worth_signal::Wakes>,
+    ) -> Result<(), Error> {
         let mut writer = self.writer()?;
-        let shown = self.show(&mut writer, wakes, |shown, roots| shown.synced(lsn, roots));
-        drop(writer);
-        shown.map_err(|failed| self.poisoned_by(failed))
+        self.show(&mut writer, wakes, |shown, roots| {
+            shown.synced(proof.lsn().get(), roots)
+        })
+        .inspect_err(|_| self.poison_writer(&mut writer))
     }
 
-    /// Waits until the delta at `lsn` is shown, or the home is poisoned.
-    pub(super) fn await_shown(&self, lsn: u64) -> Result<(), Error> {
+    /// Wait for a specific delta or a prefix, stopping on poison.
+    pub(super) fn await_shown(&self, ready: impl Fn(&Shown) -> bool) -> Result<(), Error> {
         let mut writer = self.shared.writer.lock().map_err(|_| Error::Poisoned)?;
         loop {
             if writer.poisoned {
                 return Err(Error::Poisoned);
             }
-            if writer.shown.shows(lsn) {
+            if ready(&writer.shown) {
                 return Ok(());
             }
             writer = self
@@ -80,20 +85,26 @@ impl Home {
         }
     }
 
-    /// Poisons the writer after `failed` left a delta's fate to recovery,
-    /// waking everyone waiting to be shown.
-    pub(super) fn poisoned_by(&self, failed: Error) -> Error {
-        if let Ok(mut writer) = self.shared.writer.lock() {
-            writer.poisoned = true;
-            // Only recovery can decide the WAL suffix. Retain the last
-            // visible head, including independent speculative branches.
-            if let Ok(visible) = self.root() {
-                writer.root = visible;
-                writer.shown = Shown::default();
-                writer.since_checkpoint = None;
-            }
+    /// Fence admission before unlocking. Recovery owns the suffix, while
+    /// readers retain the visible head including independent speculative work.
+    pub(super) fn poison_writer(&self, writer: &mut Writer) {
+        writer.poisoned = true;
+        if let Ok(visible) = self.root() {
+            writer.root = visible;
+            writer.shown = Shown::default();
+            writer.since_checkpoint = None;
         }
         self.shared.shown.notify_all();
+    }
+
+    /// Sync and unwind failures arrive after the writer was released.
+    pub(super) fn poisoned_by(&self, failed: Error) -> Error {
+        let mut writer = self
+            .shared
+            .writer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.poison_writer(&mut writer);
         failed
     }
 
@@ -114,7 +125,7 @@ impl Home {
     /// Releases `lanes` once their delta is shown, forgetting the lanes of
     /// branches it removed. A poisoned root keeps them: nothing commits on
     /// a poisoned home.
-    pub(super) fn release_lanes(&self, lanes: LaneSet, wakes: PostureWakes) {
+    pub(super) fn release_lanes(&self, lanes: LaneSet, wakes: Vec<worth_signal::Wakes>) {
         let held: Vec<BranchId> = lanes.branches().collect();
         drop(lanes);
         if !held.is_empty()
@@ -127,7 +138,7 @@ impl Home {
             }
         }
         // A callback can need any released lane, including via a queued leader.
-        wakes.notify();
+        notify_all(wakes);
     }
 
     /// Branch lanes the home keeps now, idle or held.

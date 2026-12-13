@@ -25,7 +25,7 @@ fn producer_and_ledger_references_survive_collection_and_an_independent_environm
         .build()
         .unwrap();
     let parent = open(&RamDisk::new(), schema, &clock());
-    let blobs = parent.store().blobs();
+    let blobs = parent.blobs();
     let payload = blobs.put(b"ledger").unwrap().to_bytes();
     parent
         .act(MAIN, |tx| {
@@ -70,7 +70,7 @@ fn producer_and_ledger_references_survive_collection_and_an_independent_environm
                 .objects_removed,
             0
         );
-        let store = home.store().blobs();
+        let store = home.blobs();
         let mut contents: Vec<_> = store
             .blob_ids()
             .into_iter()
@@ -83,7 +83,7 @@ fn producer_and_ledger_references_survive_collection_and_an_independent_environm
 
 #[test]
 fn cold_forks_and_deletions_share_content_without_visiting_each_blob_row() {
-    use worth_relational::{no_note, DurabilityPolicy, Error};
+    use worth_relational::{DurabilityPolicy, ForkNote};
 
     let cost = |count: u8| {
         let schema = Schema::builder()
@@ -93,7 +93,7 @@ fn cold_forks_and_deletions_share_content_without_visiting_each_blob_row() {
             .unwrap();
         let disk = RamDisk::new();
         let home = open(&disk, schema.clone(), &clock());
-        let blobs = home.store().blobs();
+        let blobs = home.blobs();
         home.act(MAIN, |tx| {
             for byte in 0..count {
                 let id = blobs.put(&[byte])?.to_bytes();
@@ -111,13 +111,13 @@ fn cold_forks_and_deletions_share_content_without_visiting_each_blob_row() {
         let home = open(&disk, schema, &clock());
         let before = home.tree_loads().unwrap();
         let branch = home
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap();
-        assert_eq!(home.store().blobs().inventory().unwrap(), inventory);
-        home.delete_branch::<Error>(branch, None, |_| Ok(()))
+        assert_eq!(home.blobs().inventory().unwrap(), inventory);
+        home.delete_branch(branch, None, worth_relational::DeleteNote::None)
             .unwrap();
         let reads = home.tree_loads().unwrap() - before;
-        assert_eq!(home.store().blobs().inventory().unwrap(), inventory);
+        assert_eq!(home.blobs().inventory().unwrap(), inventory);
         assert_eq!(
             home.reclaim_blobs(ReclaimLimits::UNBOUNDED)
                 .unwrap()

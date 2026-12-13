@@ -77,7 +77,7 @@ pub use cluster::{
 };
 pub use config::StoreConfig;
 pub use crc32c::crc32c;
-pub use durability::{Commit, Durability, DurablyCommitted, Lsn, PendingCommit};
+pub use durability::{AppendFailure, Commit, Durability, DurablyCommitted, Lsn, PendingCommit};
 pub use enrollment::{ArchiveEnd, ArchiveId, ArchiveState, ArchiveStatus, RangeReceipt};
 pub use error::{BudgetResource, Error, MediaOp};
 pub use manifest::{ClusterConfig, ClusterGenesis, ClusterId, LogCoord, MemberKey, StoreRole};
@@ -87,7 +87,7 @@ pub use media::{
 };
 pub use pages::{PageRef, PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES};
 pub use recovery::{RecoveredRecord, Recovery, RecoveryReader, RecoveryReport};
-pub use store::{DurableRange, Store, StoreSource};
+pub use store::{ArchiveControl, DurableRange, Store, StoreSource};
 pub use wal::WalGroupCommitPolicy;
 pub type BlobCharges = std::collections::BTreeMap<BlobId, u64>;
 pub(crate) type PinnedBlobs = std::collections::BTreeMap<BlobId, (u64, BlobPin)>;

@@ -5,7 +5,7 @@
 use worth_authz::{Ability, GrantTarget, RebacPolicy};
 use worth_id::EntityId;
 use worth_relational::{
-    no_note, BranchPolicyDecl, ConflictKind, DurabilityPolicy, Error, MergeOptions, Resolutions,
+    BranchPolicyDecl, ConflictKind, DurabilityPolicy, Error, ForkNote, MergeOptions, Resolutions,
     Side, MAIN,
 };
 use worth_value::Value;
@@ -65,7 +65,7 @@ fn disjoint_changes_on_two_branches_merge_automatically() {
     let home = home();
     let (a, b) = (labelled(&home, "a", 1), labelled(&home, "b", 1));
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(MAIN, |tx| tx.put(a, LABEL, vec![text("a"), Value::Int(5)]))
         .unwrap();
@@ -84,7 +84,7 @@ fn concurrent_edits_of_one_row_surface_a_conflict_until_resolved() {
     let home = home();
     let node = labelled(&home, "n", 1);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     set_rank(&home, MAIN, node, 2);
     set_rank(&home, fork, node, 3);
@@ -112,7 +112,7 @@ fn a_merge_whose_plan_changed_since_preview_is_refused() {
     let home = home();
     let node = labelled(&home, "n", 1);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     set_rank(&home, fork, node, 3);
     set_rank(&home, MAIN, node, 4);
@@ -140,7 +140,7 @@ fn counter_aspects_merge_by_adding_both_sides() {
         .unwrap()
         .0;
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(MAIN, |tx| tx.put(node, SCORE, vec![Value::Int(13)]))
         .unwrap();
@@ -158,7 +158,7 @@ fn counter_aspects_merge_by_adding_both_sides() {
 fn a_branch_behind_its_source_fast_forwards() {
     let home = home();
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     labelled_on(&home, fork, "ahead");
     let receipt = home
@@ -180,7 +180,7 @@ fn cherry_pick_and_revert_replay_one_commit_forward_and_back() {
     let home = home();
     let node = labelled(&home, "n", 1);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     set_rank(&home, fork, node, 8);
     let picked = home.branch(fork).unwrap().head();
@@ -196,7 +196,7 @@ fn an_undone_merge_can_be_reapplied_as_a_merge() {
     let home = home();
     let node = labelled(&home, "n", 1);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     set_rank(&home, fork, node, 4);
     labelled_on(&home, MAIN, "diverge");
@@ -266,7 +266,7 @@ fn a_program_transition_refuses_when_the_head_moved() {
 fn a_head_token_cannot_fence_a_different_branch_with_the_same_head() {
     let home = home();
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let expected = home.expected_head(MAIN).unwrap();
     let before = home.expected_head(fork).unwrap();

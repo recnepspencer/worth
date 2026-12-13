@@ -3,8 +3,8 @@
 //! commits at most once per idempotency key and answers a retry from the
 //! first run's receipt. Either may leave its outcome to recovery.
 
-use worth_id::{BranchId, CommitId, CommitSeq, RecoveryEpoch, Stamp};
-use worth_relational::{DerivedReport, EffectRecord, Receipt};
+use worth_id::Stamp;
+use worth_relational::EffectRecord;
 use worth_value::Timestamp;
 
 use super::RunKey;
@@ -23,76 +23,7 @@ pub enum Run {
     Keyed { key: RunKey, request: [u8; 32] },
 }
 
-/// What a landed write made.
-#[derive(Clone, Debug)]
-pub struct Committed {
-    receipt: Receipt,
-    stamp: Stamp,
-    branch: BranchId,
-    attempts: u8,
-}
-
-impl Committed {
-    pub(crate) fn new(
-        receipt: Receipt,
-        epoch: RecoveryEpoch,
-        branch: BranchId,
-        attempts: u8,
-    ) -> Self {
-        // The issuing Store reserves one immutable epoch for its entire
-        // open. Pair it with this receipt's LSN once, before returning.
-        let stamp = if receipt.changed() {
-            Stamp::new(epoch, CommitSeq::new(receipt.lsn()))
-        } else {
-            Stamp::ZERO
-        };
-        Self {
-            receipt,
-            stamp,
-            branch,
-            attempts,
-        }
-    }
-
-    /// The commit; `None` when the write changed only home rows.
-    pub fn commit(&self) -> Option<CommitId> {
-        self.receipt.commit()
-    }
-
-    pub fn branch(&self) -> BranchId {
-        self.branch
-    }
-
-    /// The original WAL stamp, identical to a keyed replay's. A fresh
-    /// action that published nothing has [`Stamp::ZERO`].
-    pub fn stamp(&self) -> Stamp {
-        self.stamp
-    }
-
-    /// The WAL position the commit was logged at.
-    pub fn lsn(&self) -> u64 {
-        self.receipt.lsn()
-    }
-
-    /// How many times the write ran: one when it landed on the head it
-    /// began on or was rebased onto a moved head whose changes left every
-    /// row it read alone; more when a commit moved a row it read first.
-    pub fn attempts(&self) -> u8 {
-        self.attempts
-    }
-
-    /// What settling the commit's derived values did: how many outputs
-    /// (required producers, derived and formula fields) it evaluated, and
-    /// how many came out unchanged and stopped there.
-    pub fn derived(&self) -> DerivedReport {
-        self.receipt.derived()
-    }
-
-    /// The ledger ids of the effects the commit sent.
-    pub fn effects(&self) -> &[u64] {
-        self.receipt.effects()
-    }
-}
+pub use super::act::Committed;
 
 /// What became of a write through the one door.
 #[derive(Debug)]
@@ -116,9 +47,14 @@ pub enum Acted<R> {
 }
 
 impl<R> Acted<R> {
-    /// The write's answer and commit when this call ran it; an outcome
-    /// left to recovery refuses with its cause, and any keyed outcome that
-    /// ran nothing refuses as [`Error::NotExecuted`].
+    // Keep the uncertainty when executed() drops the Acted discriminant.
+    pub(super) fn indeterminate(cause: worth_relational::Error) -> Self {
+        Self::Indeterminate(worth_relational::Error::OutcomeUnknown(Box::new(cause)).into())
+    }
+
+    /// The write's answer and commit when this call ran it. An outcome
+    /// left to recovery returns [`worth_relational::Error::OutcomeUnknown`].
+    /// A keyed outcome that ran nothing returns [`Error::NotExecuted`].
     pub fn executed(self) -> Result<(R, Committed), Error> {
         match self {
             Self::Executed(answer, committed) => Ok((answer, committed)),

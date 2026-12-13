@@ -6,7 +6,7 @@
 
 use cad_graph_court::reader;
 use worth_id::EntityId;
-use worth_relational::{no_note, CommitOutcome, DurabilityPolicy, Home, MAIN};
+use worth_relational::{CommitOutcome, DurabilityPolicy, ForkNote, Home, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
@@ -73,7 +73,7 @@ fn cherry_picking_onto_a_rebased_head_rewrites_the_output_it_restores() {
     home.act(MAIN, |tx| tx.put(z, VALUE, int(5))).unwrap();
     assert!(home.commit(slow).is_committed());
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let (_, restore) = home.act(fork, |tx| tx.put(a, VALUE, int(1))).unwrap();
     home.cherry_pick(MAIN, restore.commit().unwrap(), None, None)

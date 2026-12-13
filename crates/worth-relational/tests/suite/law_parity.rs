@@ -13,7 +13,7 @@ use worth_merge::{
     SetEntry, SignedDelta, Versions,
 };
 use worth_relational::{
-    no_note, AspectDecl, AspectMerge, ConflictKind, DurabilityPolicy, Home, MergeOptions,
+    AspectDecl, AspectMerge, ConflictKind, DurabilityPolicy, ForkNote, Home, MergeOptions,
     Resolutions, Schema, MAIN,
 };
 use worth_store::RamDisk;
@@ -228,7 +228,7 @@ fn merged(
     let node = home.act(MAIN, |tx| tx.create(NODE, 0, SCOPE)).unwrap().0;
     let base = base.map(|base| (ints(base), put(&home, MAIN, node, law, ints(base))));
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     // A side writing the base's value back writes another first: writing
     // a held value again changes nothing.

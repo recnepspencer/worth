@@ -41,7 +41,7 @@ impl<P> Home<P> {
             super::note(core, tx, principal, summary)?;
             Ok::<_, Error>(answer)
         })?;
-        core.announce(actor, branch, &receipt)?;
+        core.announce(actor, branch, &receipt);
         Ok((answer, receipt))
     }
 }

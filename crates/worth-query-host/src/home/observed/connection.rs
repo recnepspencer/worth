@@ -28,11 +28,7 @@ pub(super) struct Enrollment {
 
 impl Enrollment {
     pub(super) fn valid(&self, core: &Core, now: Timestamp) -> Result<bool, Error> {
-        Ok(
-            self.epoch == core.rel.store().epoch()
-                && now < self.until
-                && self.watch.continuous()?,
-        )
+        Ok(self.epoch == core.rel.epoch() && now < self.until && self.watch.continuous()?)
     }
 }
 
@@ -65,7 +61,7 @@ impl Core {
         )?;
         let generation = Arc::new(Enrollment {
             watch,
-            epoch: self.rel.store().epoch(),
+            epoch: self.rel.epoch(),
             until,
         });
         // Only the slot owns the watch. Replacing it retires the old

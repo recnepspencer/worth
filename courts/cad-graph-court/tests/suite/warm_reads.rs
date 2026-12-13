@@ -11,7 +11,7 @@ use std::{fs, hint};
 use cad_graph_court::{allocations_during, clock, config, reader, Allocated, READER, SCOPE};
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_relational::{no_note, AspectDecl, DurabilityPolicy, Home, Schema, MAIN};
+use worth_relational::{AspectDecl, DurabilityPolicy, ForkNote, Home, Schema, MAIN};
 use worth_store::FsMedia;
 use worth_value::{Clock, SystemClock, Value};
 
@@ -131,13 +131,13 @@ fn a_warm_point_read_after_a_cold_reopen_allocates_little_and_holds_flat_at_ten_
 /// What a fork of `MAIN` and the fork's first one-row write allocate.
 fn fork_and_write_cost(home: &Home, cell: EntityId) -> Allocated {
     let warm = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(warm, |tx| tx.put(cell, VALUE, vec![Value::Int(-1)]))
         .unwrap();
     allocations_during(|| {
         let fork = home
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap();
         home.act(fork, |tx| tx.put(cell, VALUE, vec![Value::Int(-2)]))
             .unwrap();

@@ -1,230 +1,378 @@
-//! Global records edited in one root delta: every read sees the newest
-//! root under the writer lock and the edit's own earlier writes, so a
-//! read-modify-write of a record (an index, a registry) lands atomically
-//! with whatever the delta also moves, and no caller serializes them.
-
-use std::collections::BTreeMap;
-
-use worth_id::{BranchId, CommitId, EntityId};
-use worth_value::Value;
-
-use super::receipt::Receipt;
-use super::Home;
-use crate::commit::{record_key, RootDelta};
-use crate::lifecycle::{admit, WriteRecordsOp};
-use crate::rows::{cell, LoggedWrite, RowKey, RowSpace};
+//! Closed edits of the branch and compute registries. The engine derives
+//! both sides of every index update from the same writer snapshot.
+use super::HomeRecords;
+use crate::commit::{record_key, DbRoot};
+use crate::rows::{cell, LoggedWrite, RowSpace};
 use crate::Error;
+use std::collections::BTreeMap;
+use worth_id::{BranchId, CommitId, EntityId};
+use worth_value::{BlobRef, InlineBytes, Value};
 
-/// The global records one root delta reads and writes.
-pub struct RecordEdit<'r> {
-    home: &'r RowSpace,
+/// One history line.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HistoryLine {
+    line: BranchId,
+    parent: BranchId,
+    forked_at: CommitId,
+}
+
+impl HistoryLine {
+    /// The branch the line's commits are on.
+    pub fn line(&self) -> BranchId {
+        self.line
+    }
+
+    /// The line it forked from.
+    pub fn parent(&self) -> BranchId {
+        self.parent
+    }
+
+    /// The commit both lines share last.
+    pub fn forked_at(&self) -> CommitId {
+        self.forked_at
+    }
+}
+
+/// One named bookmark: the commit it names, the line it was taken on, and
+/// the branch that pins the commit so returning to it never walks.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Bookmark {
+    name: String,
+    commit: CommitId,
+    origin: BranchId,
+    pin: BranchId,
+}
+
+impl Bookmark {
+    pub fn pin(&self) -> BranchId {
+        self.pin
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn commit(&self) -> CommitId {
+        self.commit
+    }
+
+    /// The line the bookmark was taken on.
+    pub fn origin(&self) -> BranchId {
+        self.origin
+    }
+}
+
+pub enum RecordChange {
+    MoveLineIfPresent { line: BranchId, forked_at: CommitId },
+    ForgetMissingLine { line: BranchId, truncating: bool },
+    RemoveBookmarkIfPinned { name: String, pin: BranchId },
+    PutCheckpoint { job: [u8; 32], state: BlobRef },
+    RemoveCheckpoint { job: [u8; 32] },
+}
+
+pub(super) const NAME: &str = "worth.host.branch-name";
+pub(super) const LABEL: &str = "worth.host.branch-label";
+pub(super) const LINE: &str = "worth.host.history-line";
+const BOUNDARY: &str = "worth.host.history-boundary";
+pub(super) const BOOKMARK: &str = "worth.host.bookmark";
+const CHECKPOINT: &str = "worth.host.compute-checkpoint";
+pub(super) const INDEX: &[u8] = b"\0index";
+
+impl HomeRecords {
+    /// Canonical address of a keyed host record.
+    pub fn record_id(space: &str, key: &[u8]) -> EntityId {
+        crate::commit::record_id(space, key)
+    }
+
+    fn fields(&self, space: &str, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
+        fields(self.get(Self::record_id(space, key))?, key)
+    }
+
+    pub fn named_branch(&self, name: &str) -> Result<Option<BranchId>, Error> {
+        self.fields(NAME, name.as_bytes())?
+            .map(|v| branch(&v))
+            .transpose()
+    }
+
+    pub fn branch_names(&self) -> Result<Vec<(String, BranchId)>, Error> {
+        let mut names = Vec::new();
+        for id in self.branches() {
+            if let Some(row) = self.fields(LABEL, &id.get().to_le_bytes())? {
+                names.push((label(&row)?.to_owned(), id));
+            }
+        }
+        Ok(names)
+    }
+
+    pub fn history_lines(&self) -> Result<Vec<HistoryLine>, Error> {
+        keys(self.fields(LINE, INDEX)?)?
+            .into_iter()
+            .map(|key| {
+                let key = key.as_bytes();
+                let id = BranchId::new(u64::from_le_bytes(
+                    key.try_into().map_err(|_| Error::Corrupt("line key"))?,
+                ));
+                line(
+                    id,
+                    &self
+                        .fields(LINE, key)?
+                        .ok_or(Error::Corrupt("line index"))?,
+                )
+            })
+            .collect()
+    }
+
+    pub fn truncated(&self, id: BranchId) -> Result<bool, Error> {
+        Ok(id.get() <= boundary(self.fields(BOUNDARY, &[])?)?
+            && self.fields(LINE, &id.get().to_le_bytes())?.is_none())
+    }
+
+    pub fn bookmark(&self, name: &str) -> Result<Option<Bookmark>, Error> {
+        self.fields(BOOKMARK, name.as_bytes())?
+            .map(|row| bookmark(name, &row))
+            .transpose()
+    }
+
+    pub fn bookmarks(&self) -> Result<Vec<Bookmark>, Error> {
+        keys(self.fields(BOOKMARK, INDEX)?)?
+            .into_iter()
+            .map(|key| {
+                let name = std::str::from_utf8(key.as_bytes())
+                    .map_err(|_| Error::Corrupt("bookmark key"))?;
+                self.bookmark(name)?.ok_or(Error::Corrupt("bookmark index"))
+            })
+            .collect()
+    }
+
+    pub fn compute_checkpoint(&self, job: &[u8; 32]) -> Result<Option<BlobRef>, Error> {
+        match self.fields(CHECKPOINT, job)?.as_deref() {
+            Some([Value::Blob(blob)]) => Ok(Some(**blob)),
+            None => Ok(None),
+            Some(_) => Err(Error::Corrupt("compute checkpoint")),
+        }
+    }
+}
+
+fn fields(row: Option<Vec<Value>>, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
+    let Some(mut row) = row else { return Ok(None) };
+    if !matches!(row.first(), Some(Value::Bytes(tag)) if tag.as_bytes() == key) {
+        return Err(Error::Corrupt("record key"));
+    }
+    row.remove(0);
+    Ok(Some(row))
+}
+
+pub(super) fn keys(row: Option<Vec<Value>>) -> Result<Vec<InlineBytes>, Error> {
+    row.unwrap_or_default()
+        .into_iter()
+        .map(|value| {
+            if let Value::Bytes(key) = value {
+                Ok(key)
+            } else {
+                Err(Error::Corrupt("record index"))
+            }
+        })
+        .collect()
+}
+
+pub(super) fn branch(row: &[Value]) -> Result<BranchId, Error> {
+    let [Value::UInt(id)] = row else {
+        return Err(Error::Corrupt("branch name"));
+    };
+    Ok(BranchId::new(*id))
+}
+
+pub(super) fn label(row: &[Value]) -> Result<&str, Error> {
+    let [Value::Text(name)] = row else {
+        return Err(Error::Corrupt("branch label"));
+    };
+    Ok(name)
+}
+
+fn boundary(row: Option<Vec<Value>>) -> Result<u64, Error> {
+    match row.as_deref() {
+        None => Ok(0),
+        Some([Value::UInt(limit)]) => Ok(*limit),
+        Some(_) => Err(Error::Corrupt("history boundary")),
+    }
+}
+
+fn commit(value: &Value) -> Result<CommitId, Error> {
+    if let Value::Bytes(bytes) = value
+        && let Ok(id) = bytes.as_bytes().try_into()
+    {
+        return Ok(CommitId::from_bytes(id));
+    }
+    Err(Error::Corrupt("history commit"))
+}
+
+pub(super) fn at(id: CommitId) -> Value {
+    Value::Bytes(InlineBytes::from_array(&id.to_bytes()))
+}
+
+fn line(line: BranchId, row: &[Value]) -> Result<HistoryLine, Error> {
+    let [Value::UInt(parent), id] = row else {
+        return Err(Error::Corrupt("history line"));
+    };
+    Ok(HistoryLine {
+        line,
+        parent: BranchId::new(*parent),
+        forked_at: commit(id)?,
+    })
+}
+
+fn bookmark(name: &str, row: &[Value]) -> Result<Bookmark, Error> {
+    let [id, Value::UInt(origin), Value::UInt(pin)] = row else {
+        return Err(Error::Corrupt("bookmark"));
+    };
+    Ok(Bookmark {
+        name: name.to_owned(),
+        commit: commit(id)?,
+        origin: BranchId::new(*origin),
+        pin: BranchId::new(*pin),
+    })
+}
+
+pub(super) struct Records<'a> {
+    rows: &'a RowSpace,
     writes: Vec<LoggedWrite>,
 }
 
-impl<'r> RecordEdit<'r> {
-    pub(crate) fn over(home: &'r RowSpace) -> Self {
+impl<'a> Records<'a> {
+    pub(super) fn new(root: &'a DbRoot) -> Self {
         Self {
-            home,
+            rows: &root.home_rows,
             writes: Vec::new(),
         }
     }
 
-    /// Canonical address of a keyed host record. Lifecycle validation
-    /// uses the same address as the writer, including on removal.
-    pub fn record_id(space: &str, key: &[u8]) -> EntityId {
-        use worth_id::{derive, Domain, SystemTable};
-        let [a, b, c, d, e, f, g, h, i, j, k, l, ..] =
-            derive(Domain::Record, &[space.as_bytes(), key]);
-        EntityId::new(
-            SystemTable::HostRecords.table(),
-            u64::from_le_bytes([a, b, c, d, e, f, g, h]) >> 1,
-            u32::from_le_bytes([i, j, k, l]),
+    pub(super) fn get(&self, space: &str, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
+        let address = record_key(HomeRecords::record_id(space, key));
+        let row = match self.writes.iter().rev().find(|write| write.key == address) {
+            Some(write) => write.after.as_ref().map(|cell| cell.to_vec()),
+            None => self.rows.get(&address)?.map(|r| r.cell().to_vec()),
+        };
+        fields(row, key)
+    }
+
+    pub(super) fn write(
+        &mut self,
+        space: &str,
+        key: &[u8],
+        value: Option<Vec<Value>>,
+    ) -> Result<(), Error> {
+        let address = record_key(HomeRecords::record_id(space, key));
+        let after = if let Some(mut row) = value {
+            row.insert(0, Value::Bytes(InlineBytes::try_new(key.to_vec())?));
+            Some(cell(row))
+        } else {
+            None
+        };
+        self.writes.push(LoggedWrite::authored(address, after));
+        Ok(())
+    }
+
+    pub(super) fn indexed(
+        &mut self,
+        space: &str,
+        key: &[u8],
+        value: Option<Vec<Value>>,
+    ) -> Result<(), Error> {
+        if key == INDEX {
+            return Err(Error::Schema("reserved index key"));
+        }
+        let mut index = keys(self.get(space, INDEX)?)?;
+        let held = index.iter().position(|k| k.as_bytes() == key);
+        match (value.is_some(), held) {
+            (true, None) => index.push(InlineBytes::try_new(key.to_vec())?),
+            (false, Some(i)) => {
+                index.remove(i);
+            }
+            (true, Some(_)) | (false, None) => return Err(Error::Corrupt("record index")),
+        }
+        self.write(space, key, value)?;
+        self.write(
+            space,
+            INDEX,
+            Some(index.into_iter().map(Value::Bytes).collect()),
         )
     }
 
-    /// The fields of global record `record`: this edit's last write of it,
-    /// else the newest root's.
-    pub fn get(&self, record: EntityId) -> Result<Option<Vec<Value>>, Error> {
-        let key = record_key(record);
-        if let Some(write) = self.writes.iter().rev().find(|write| write.key == key) {
-            return Ok(write.after.as_ref().map(|fields| fields.to_vec()));
-        }
-        Ok(self.home.get(&key)?.map(|row| row.cell().to_vec()))
-    }
-
-    /// Writes global record `record` (`None` deletes it). A later write of
-    /// the same record in one edit replaces an earlier one.
-    pub fn put(&mut self, record: EntityId, fields: Option<Vec<Value>>) {
-        self.writes
-            .push(LoggedWrite::authored(record_key(record), fields.map(cell)));
-    }
-
-    /// The delta's home writes: the last write of each key wins, a
-    /// deletion of an absent row is dropped, and keys are in order.
-    pub(crate) fn settled(self, beside: Vec<LoggedWrite>) -> Result<Vec<LoggedWrite>, Error> {
-        let mut last: BTreeMap<RowKey, LoggedWrite> = BTreeMap::new();
+    pub(super) fn settled(self, beside: Vec<LoggedWrite>) -> Result<Vec<LoggedWrite>, Error> {
+        let mut last = BTreeMap::new();
         for write in beside.into_iter().chain(self.writes) {
             last.insert(write.key, write);
         }
+        // Preserve the canonical WAL delta. A deletion of an absent row
+        // (for example, open protection on a new branch) has no effect.
         let mut kept = Vec::with_capacity(last.len());
         for (key, write) in last {
-            if write.after.is_some() || self.home.get(&key)?.is_some() {
+            if write.after.is_some() || self.rows.get(&key)?.is_some() {
                 kept.push(write);
             }
         }
         Ok(kept)
     }
-}
 
-/// The note of a fork that edits no record.
-pub fn no_note(_: &mut RecordEdit<'_>, _: BranchId, _: CommitId) -> Result<(), Error> {
-    Ok(())
-}
-
-/// The note of a close discarding a branch that names no record.
-pub fn no_record(_: &mut RecordEdit<'_>, _: BranchId) -> Result<(), Error> {
-    Ok(())
-}
-
-impl Home {
-    /// Runs `edit` against the newest root's records under the home lane
-    /// and publishes what it wrote as one durable delta. A refusal of
-    /// `edit` publishes nothing and is returned as it was raised.
-    pub fn edit_records<R, E: From<Error>>(
-        &self,
-        edit: impl FnOnce(&mut RecordEdit<'_>) -> Result<R, E>,
-    ) -> Result<(R, Receipt), E> {
-        let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
-        let mut answer = None;
-        let receipt = self.moved_with(&pass, &[], |root| {
-            let mut records = RecordEdit::over(&root.home_rows);
-            answer = Some(edit(&mut records)?);
-            Ok::<_, E>(RootDelta::Home {
-                writes: records.settled(Vec::new())?,
-                effects: Vec::new(),
-            })
-        })?;
-        Ok((answer.ok_or(Error::Poisoned)?, receipt))
+    pub(super) fn forget_line(&mut self, id: BranchId, truncating: bool) -> Result<(), Error> {
+        let key = id.get().to_le_bytes();
+        if self.get(LINE, &key)?.is_some() {
+            self.indexed(LINE, &key, None)?;
+            if truncating {
+                let limit = boundary(self.get(BOUNDARY, &[])?)?.max(id.get());
+                self.write(BOUNDARY, &[], Some(vec![Value::UInt(limit)]))?;
+            }
+        }
+        Ok(())
     }
-}
 
-// A movement can carry a name and its reverse label, or a history
-// entry and the exact corresponding index edit. Validate the complete
-// pair against the pre-movement snapshot, never a callback-supplied tag.
-impl RecordEdit<'_> {
-    pub(super) fn check_lifecycle(
-        &self,
-        branch: BranchId,
-        adding: bool,
-        history: bool,
-    ) -> Result<(), Error> {
-        if self.writes.is_empty() {
-            return Ok(());
-        }
-        let refused = Error::EffectPosture { branch };
-        let [first, second, tail @ ..] = self.writes.as_slice() else {
-            return Err(refused);
-        };
-        let old = self.home.get(&first.key)?;
-        let row = if adding {
-            if old.is_some() {
-                return Err(refused);
-            }
-            first.after.as_deref()
-        } else {
-            if first.after.is_some() {
-                return Err(refused);
-            }
-            old.as_ref().map(|a| a.cell().as_ref())
-        };
-        let Some([Value::Bytes(tag), fields @ ..]) = row else {
-            return Err(refused);
-        };
-        let key = tag.as_bytes();
-        let id = branch.get();
-        let line = id.to_le_bytes();
-        let at = |space, key: &[u8]| record_key(Self::record_id(space, key));
-        if first.key == at("worth.host.branch-name", key) {
-            let label = at("worth.host.branch-label", &line);
-            let previous = self.home.get(&label)?;
-            let paired = if adding {
-                second.after.as_deref()
-            } else {
-                previous.as_ref().map(|a| a.cell().as_ref())
-            };
-            if fields == [Value::UInt(id)]
-                && second.key == label
-                && tail.is_empty()
-                && previous.is_none() == adding
-                && second.after.is_some() == adding
-                && matches!(paired, Some([Value::Bytes(b), Value::Text(n)])
-                    if b.as_bytes() == line && n.as_bytes() == key)
-            {
-                return Ok(());
-            }
-            return Err(refused);
-        }
-        if !history {
-            return Err(refused);
-        }
-        let space = match fields {
-            [Value::UInt(_), Value::Bytes(commit)]
-                if key == line && commit.as_bytes().len() == 32 =>
-            {
-                "worth.host.history-line"
-            }
-            [Value::Bytes(commit), Value::UInt(_), Value::UInt(pin)]
-                if *pin == id && commit.as_bytes().len() == 32 =>
-            {
-                "worth.host.bookmark"
-            }
-            _ => return Err(refused),
-        };
-        let index = at(space, b"\0index");
-        if first.key != at(space, key) || second.key != index || first.key == index {
-            return Err(refused);
-        }
-        let mut expected = self.home.get(&index)?.map_or_else(
-            || {
-                vec![Value::Bytes(worth_value::InlineBytes::from_array(
-                    b"\0index",
-                ))]
-            },
-            |row| row.cell().to_vec(),
-        );
-        let entry = Value::Bytes(tag.clone());
-        if adding {
-            expected.push(entry);
-        } else {
-            if let Some(pos) = expected.iter().skip(1).position(|v| *v == entry) {
-                expected.remove(pos + 1);
-            } else {
-                return Err(refused);
-            }
-        }
-        if second.after.as_deref() != Some(expected.as_slice()) {
-            return Err(refused);
-        }
-        if tail.is_empty() {
-            return Ok(());
-        }
-        let boundary = at("worth.host.history-boundary", &[]);
-        if !adding
-            && space == "worth.host.history-line"
-            && let [write] = tail
-            && write.key == boundary
+    pub(super) fn unpin(&mut self, name: &str, pin: BranchId) -> Result<bool, Error> {
+        if let Some(row) = self.get(BOOKMARK, name.as_bytes())?
+            && bookmark(name, &row)?.pin == pin
         {
-            let old = self.home.get(&boundary)?;
-            let limit = match old.as_ref().map(|a| a.cell().as_ref()) {
-                None => id,
-                Some([_, Value::UInt(n)]) => id.max(*n),
-                _ => return Err(refused),
-            };
-            if matches!(write.after.as_deref(),Some([Value::Bytes(b),Value::UInt(n)]) if b.as_bytes().is_empty() && *n==limit)
-            {
-                return Ok(());
+            self.indexed(BOOKMARK, name.as_bytes(), None)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    pub(super) fn change(&mut self, root: &DbRoot, change: RecordChange) -> Result<(), Error> {
+        match change {
+            RecordChange::MoveLineIfPresent {
+                line: id,
+                forked_at,
+            } => {
+                let key = id.get().to_le_bytes();
+                if root.branches.contains_key(&id)
+                    && let Some(row) = self.get(LINE, &key)?
+                {
+                    let parent = line(id, &row)?.parent;
+                    self.write(
+                        LINE,
+                        &key,
+                        Some(vec![Value::UInt(parent.get()), at(forked_at)]),
+                    )?;
+                }
+            }
+            RecordChange::ForgetMissingLine { line, truncating } => {
+                if !root.branches.contains_key(&line) {
+                    self.forget_line(line, truncating)?;
+                }
+            }
+            RecordChange::RemoveBookmarkIfPinned { name, pin } => {
+                if !root.branches.contains_key(&pin) {
+                    self.unpin(&name, pin)?;
+                }
+            }
+            RecordChange::PutCheckpoint { job, state } => {
+                self.write(CHECKPOINT, &job, Some(vec![Value::blob(state)]))?
+            }
+            RecordChange::RemoveCheckpoint { job } => {
+                if self.get(CHECKPOINT, &job)?.is_some() {
+                    self.write(CHECKPOINT, &job, None)?;
+                }
             }
         }
-        Err(refused)
+        Ok(())
     }
 }

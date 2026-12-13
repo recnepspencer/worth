@@ -18,8 +18,8 @@ use cad_graph_court::{
 use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    no_note, AspectDecl, CommitOutcome, ConflictReason, DerivedDecl, DerivedOutput,
-    DurabilityPolicy, Error, Home, Schema, Tx, MAIN,
+    AspectDecl, CommitOutcome, ConflictReason, DerivedDecl, DerivedOutput, DurabilityPolicy, Error,
+    ForkNote, Home, Schema, Tx, MAIN,
 };
 use worth_store::{Error as StoreError, FsMedia, RamDisk, RamMedia};
 use worth_value::Value;
@@ -264,10 +264,10 @@ fn a_fork_burst_shares_every_page_and_settles_each_branch_alone() {
         for cluster in 0..bodies {
             home.act(MAIN, |tx| body(tx, cluster, 40)).unwrap();
         }
-        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap();
         allocations_during(|| {
-            home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
                 .unwrap()
         })
         .1
@@ -284,7 +284,7 @@ fn a_fork_burst_shares_every_page_and_settles_each_branch_alone() {
     let original = read(&home, MAIN, face, AREA).unwrap();
     let forks: Vec<BranchId> = (0..BURST)
         .map(|_| {
-            home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
                 .unwrap()
         })
         .collect();
