@@ -2,16 +2,22 @@
 
 use super::*;
 use crate::suite::fixture::lifecycle;
+use crate::suite::governed::{distinct, govern, POLICY, REVIEW};
 use worth_authz::{Grant, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId};
-use worth_relational::{DurabilityPolicy, ForkNote, MergeOptions, ReplayAs};
+use worth_relational::{
+    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, DurabilityPolicy, ForkNote, MergeOptions,
+    ReplayAs,
+};
 
+const RESERVE: SchemaAspectId = SchemaAspectId::new(5);
 const SERIAL: SchemaAspectId = SchemaAspectId::new(4);
 
 fn orders() -> (Home, EntityId, EntityId) {
     let derived = DerivedDecl::tracked(OUTPUT, |reads, order| {
         let amount = reads
             .get(order, SECOND)?
+            .or(reads.get(order, RESERVE)?)
             .map_or_else(Vec::new, |v| v.to_vec());
         if !amount.is_empty() {
             reads.emit(LINE, InlineBytes::default(), vec![(FIELD, amount)])?;
@@ -23,6 +29,7 @@ fn orders() -> (Home, EntityId, EntityId) {
         &RamDisk::new(),
         builder()
             .aspect(AspectDecl::field(SERIAL, ORDER, FieldPolicy::Open))
+            .aspect(AspectDecl::field(RESERVE, ORDER, FieldPolicy::Open))
             .relation(RelationDecl::new(1, ORDER, LINE))
             .relation(RelationDecl::new(2, LINE, RECEIPT))
             .relation(
@@ -30,6 +37,11 @@ fn orders() -> (Home, EntityId, EntityId) {
                     .law(GraphLaw::OnDelete(worth_value::DeleteRule::Detach)),
             )
             .naming(worth_relational::NamingScheme::new(1))
+            .branch_policy(BranchPolicyDecl::new(POLICY).approval(ApprovalDecl::new(
+                REVIEW,
+                ApprovalTouch::Table(RECEIPT),
+                distinct(1),
+            )))
             .derived(derived)
             .build()
             .unwrap(),
@@ -265,6 +277,74 @@ fn replaying_a_retraction_checks_source_access_to_the_detached_edge() {
         matches!(result, Err(Error::Authz(worth_authz::Error::RowsOutOfReach {
         ability: Ability::Read, branch, ..
     })) if branch == source),
+        "{result:?}"
+    );
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+}
+
+fn joint_retraction(kind: u32) -> (Home, BranchId, EntityId) {
+    let (home, order, actor) = linked_order(kind);
+    // Both heads retain the line and its original links. Only the merge
+    // removes both amounts, so neither side's diff contains the cleanup.
+    home.act(MAIN, |tx| tx.put(order, RESERVE, vec![Value::UInt(5)]))
+        .unwrap();
+    let source = fork(&home, actor);
+    home.act(source, |tx| tx.remove(order, SECOND)).unwrap();
+    home.act(MAIN, |tx| tx.remove(order, RESERVE)).unwrap();
+    (home, source, actor)
+}
+
+fn merge_retraction(kind: u32) {
+    let (home, source, actor) = joint_retraction(kind);
+    let options = MergeOptions {
+        actor: Some(actor),
+        ..MergeOptions::default()
+    };
+    let head = home.branch(MAIN).unwrap().head();
+    let result = home.merge_branch(MAIN, source, &options, None);
+    assert!(matches!(result, Err(Error::Authz(_))), "{result:?}");
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+    admit(&home, actor, SCOPE, &[Ability::Read, Ability::Write]);
+    home.merge_branch(MAIN, source, &options, None).unwrap();
+    assert!(home
+        .view(MAIN, actor, None)
+        .unwrap()
+        .entities(LINE, None)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn merging_a_retraction_requires_rights_to_retire_a_target_name() {
+    merge_retraction(0);
+}
+
+#[test]
+fn merging_a_retraction_requires_rights_to_detach_a_target_edge() {
+    for kind in [2, 3] {
+        merge_retraction(kind);
+    }
+}
+
+#[test]
+fn detaching_a_target_edge_during_settlement_needs_the_endpoint_tables_approval() {
+    let (home, source, actor) = joint_retraction(2);
+    admit(&home, actor, SCOPE, &[Ability::Read, Ability::Write]);
+    govern(&home, MAIN);
+    let head = home.branch(MAIN).unwrap().head();
+    let options = MergeOptions {
+        actor: Some(actor),
+        ..MergeOptions::default()
+    };
+    let result = home.merge_branch(MAIN, source, &options, None);
+    assert!(
+        matches!(
+            result,
+            Err(Error::Authz(worth_authz::Error::QuorumUnmet {
+                rule: REVIEW,
+                ..
+            }))
+        ),
         "{result:?}"
     );
     assert_eq!(home.branch(MAIN).unwrap().head(), head);

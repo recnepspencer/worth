@@ -15,7 +15,7 @@ use super::merge_inputs::{Decisions, MergeInputs, Planning};
 use super::merge_policy::{authors_of, resolving, MergeEvidence};
 use super::receipt::Receipt;
 use super::Home;
-use crate::commit::{Advance, Advancing, Move, RootDelta, Tx};
+use crate::commit::{Advance, Advancing, MergeSeal, Move, RootDelta, Tx};
 use crate::constraints::{reclaim_merged, reconcile_by_law, FloorCheck};
 use crate::git::{
     merge_rows, reconcile_holders, CommitKind, MergeConflict, MergeSides, Resolutions,
@@ -344,26 +344,15 @@ impl Home {
                 conflicts: conflicts.len(),
             });
         }
-        let (reference, head) = (tx.reference, tx.rows.base().clone());
-        let source_ref = *tx.base.reference(source)?;
         let mut written = keys.clone();
         written.extend(tx.schema.admission_keys(&tx.rows)?);
-        let evidence = MergeEvidence {
+        let mut evidence = MergeEvidence {
             writes: Writes::landing(&tx, &inputs, &written)?,
             digest,
             authors: authors_of(&root, from, &bases)?,
             resolving: resolving(&tx, source_rows)?,
         };
-        let admitted = tx.with_facts(|facts| {
-            self.admit_merge(
-                (&reference, &source_ref),
-                (&head, source_rows),
-                &written,
-                (options, Some(&evidence)),
-                facts,
-            )
-        })??;
-        admitted.record(&mut tx, source)?;
+        self.admit_landing(&mut tx, source, &inputs, &written, options, &evidence)?;
         tx.governed.landing = Some((from, bases));
         tx.kind = CommitKind::Merge;
         if let Some(note) = note {
@@ -376,7 +365,21 @@ impl Home {
         } else {
             FenceCheck::Ordinary
         };
-        self.commit_with(&pass, tx, Some(source), check)
+        // A line may survive on both heads and retract only on the landing.
+        // Judge the expanded set together so every approval still counts.
+        let merge = MergeSeal {
+            source,
+            readmit: &mut |tx| {
+                let previous = written.len();
+                written.extend(tx.schema.admission_keys(&tx.rows)?);
+                if written.len() == previous {
+                    return Ok(());
+                }
+                evidence.writes = Writes::landing(tx, &inputs, &written)?;
+                self.admit_landing(tx, source, &inputs, &written, options, &evidence)
+            },
+        };
+        self.commit_with(&pass, tx, Some(merge), check)
             .into_result()
     }
 }

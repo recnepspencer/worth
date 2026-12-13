@@ -56,7 +56,7 @@ pub(crate) use record::{sharing_fields, sharing_of, Advance, DeclarationBinding,
 pub(crate) use relation::moves_relation;
 pub(crate) use root::DbRoot;
 pub use root::MAIN;
-pub(crate) use seal::{seal, Advancing, Prepared};
+pub(crate) use seal::{seal, Advancing, MergeSeal, Prepared};
 pub(crate) use settle::settle_unsealed;
 pub(crate) use splice::{resplice, splice, Staged, Step};
 pub(crate) use stage::{lanes_of, stage};

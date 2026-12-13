@@ -162,6 +162,29 @@ impl Home {
         })
     }
 
+    pub(super) fn admit_landing(
+        &self,
+        tx: &mut Tx,
+        source: BranchId,
+        inputs: &super::merge_inputs::MergeInputs,
+        keys: &BTreeSet<RowKey>,
+        options: &MergeOptions,
+        evidence: &MergeEvidence,
+    ) -> Result<(), Error> {
+        let (reference, head) = (tx.reference, tx.rows.base().clone());
+        let source_ref = *tx.base.reference(source)?;
+        let admitted = tx.with_facts(|facts| {
+            self.admit_merge(
+                (&reference, &source_ref),
+                (&head, &inputs.source),
+                keys,
+                (options, Some(evidence)),
+                facts,
+            )
+        })??;
+        admitted.record(tx, source)
+    }
+
     /// Admits telling `actor` a merge into `target` has conflicts: an
     /// actorless merge only into an ungoverned branch, and an actor only
     /// when it may merge every row `keys` touch — enter and read at the

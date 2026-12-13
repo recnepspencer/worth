@@ -1,4 +1,4 @@
-//! A receipt is emitted by a new line whose order may be hidden on one head.
+//! A receipt is emitted by a line whose order may be hidden on one head.
 
 use super::*;
 use crate::suite::fixture::lifecycle;
@@ -12,6 +12,7 @@ const PRICE: SchemaAspectId = SchemaAspectId::new(4);
 const BILL: SchemaAspectId = SchemaAspectId::new(5);
 const TOTAL: SchemaAspectId = SchemaAspectId::new(6);
 const TAX: SchemaAspectId = SchemaAspectId::new(7);
+const ESTIMATE: SchemaAspectId = SchemaAspectId::new(8);
 
 fn billing() -> Home {
     let lines = DerivedDecl::tracked(OUTPUT, |r, order| {
@@ -20,6 +21,12 @@ fn billing() -> Home {
                 .get(order, PRICE)?
                 .map_or_else(|| vec![Value::UInt(2)], |v| v.to_vec());
             r.emit(LINE, InlineBytes::default(), vec![(FIELD, amount)])?;
+        } else if let Some(estimate) = r.get(order, ESTIMATE)? {
+            r.emit(
+                LINE,
+                InlineBytes::default(),
+                vec![(FIELD, estimate.to_vec())],
+            )?;
         }
         Ok(DerivedOutput::Absent)
     })
@@ -38,6 +45,7 @@ fn billing() -> Home {
     });
     let schema = builder()
         .aspect(AspectDecl::field(PRICE, ORDER, FieldPolicy::Open))
+        .aspect(AspectDecl::field(ESTIMATE, ORDER, FieldPolicy::Open))
         .aspect(AspectDecl::field(BILL, LINE, FieldPolicy::Open))
         .aspect(AspectDecl::field(TOTAL, RECEIPT, FieldPolicy::Open))
         .aspect(AspectDecl::field(TAX, RECEIPT, FieldPolicy::Open))
@@ -52,6 +60,7 @@ fn billing() -> Home {
 
 fn review(
     price: u64,
+    standing: bool,
     deny: fn(BranchId, EntityId) -> GrantTarget,
 ) -> (MergeLanding, MergeReadiness) {
     let home = billing();
@@ -71,17 +80,27 @@ fn review(
         ))
     })
     .unwrap();
+    // Only the source activates the final price. An estimate on MAIN
+    // gives the candidate an existing line and receipt to update in place.
     home.act(source, |tx| tx.put(order, SECOND, vec![Value::UInt(1)]))
         .unwrap();
     home.act(MAIN, |tx| {
-        // Only the claimant is new to the candidate. The existing
-        // holder stands on the visible target alone.
+        if standing {
+            tx.put(order, ESTIMATE, vec![Value::UInt(2)])?;
+        }
+        tx.put(order, PRICE, vec![Value::UInt(price)])?;
+        // The existing holder stands on the visible target alone.
         let existing = tx.create(ORDER, 4, SCOPE)?;
         tx.put(existing, SECOND, vec![Value::UInt(1)])?;
-        tx.put(existing, PRICE, vec![Value::UInt(1)])?;
-        tx.put(order, PRICE, vec![Value::UInt(price)])
+        tx.put(existing, PRICE, vec![Value::UInt(1)])
     })
     .unwrap();
+    let receipts = home
+        .view(MAIN, reader, None)
+        .unwrap()
+        .entities(RECEIPT, None)
+        .unwrap();
+    assert_eq!(receipts.len(), if standing { 2 } else { 1 });
     let choices = Resolutions::new();
     let trusted = home.preview_merge(MAIN, source, &choices);
     match price {
@@ -93,9 +112,9 @@ fn review(
         .unwrap()
 }
 
-fn same_preview(price: u64, deny: fn(BranchId, EntityId) -> GrantTarget) {
-    let (good, ready) = review(3, deny);
-    let (hidden, verdict) = review(price, deny);
+fn same_preview(price: u64, standing: bool, deny: fn(BranchId, EntityId) -> GrantTarget) {
+    let (good, ready) = review(3, standing, deny);
+    let (hidden, verdict) = review(price, standing, deny);
     assert!(good.preview.conflicts.is_empty() && good.landed.is_some());
     assert_eq!(hidden.preview.conflicts, good.preview.conflicts);
     assert_eq!(hidden.landed, good.landed);
@@ -105,20 +124,40 @@ fn same_preview(price: u64, deny: fn(BranchId, EntityId) -> GrantTarget) {
 
 #[test]
 fn a_source_deny_hides_a_new_receipts_unique_collision() {
-    same_preview(1, |source, _| GrantTarget::Branch(source));
+    same_preview(1, false, |source, _| GrantTarget::Branch(source));
 }
 
 #[test]
 fn a_source_deny_hides_a_new_receipts_refusal() {
-    same_preview(0, |source, _| GrantTarget::Branch(source));
+    same_preview(0, false, |source, _| GrantTarget::Branch(source));
 }
 
 #[test]
 fn an_order_deny_hides_a_new_receipts_unique_collision() {
-    same_preview(1, |_, order| GrantTarget::Entity(order));
+    same_preview(1, false, |_, order| GrantTarget::Entity(order));
 }
 
 #[test]
 fn an_order_deny_hides_a_new_receipts_refusal() {
-    same_preview(0, |_, order| GrantTarget::Entity(order));
+    same_preview(0, false, |_, order| GrantTarget::Entity(order));
+}
+
+#[test]
+fn a_source_deny_hides_collisions_on_a_standing_receipt() {
+    same_preview(1, true, |source, _| GrantTarget::Branch(source));
+}
+
+#[test]
+fn a_source_deny_hides_refusals_on_a_standing_receipt() {
+    same_preview(0, true, |source, _| GrantTarget::Branch(source));
+}
+
+#[test]
+fn an_order_deny_hides_collisions_on_a_standing_receipt() {
+    same_preview(1, true, |_, order| GrantTarget::Entity(order));
+}
+
+#[test]
+fn an_order_deny_hides_refusals_on_a_standing_receipt() {
+    same_preview(0, true, |_, order| GrantTarget::Entity(order));
 }

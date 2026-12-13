@@ -26,9 +26,8 @@ use crate::view::{ReadView, Reader};
 use crate::Error;
 
 impl Home {
-    /// The conflicts of `conflicts` the principal may see (on an entity it
-    /// may read on the target or the source), and what the merge would land
-    /// when every other one is kept on the target and none it sees is left.
+    /// Keep unseen conflicts on the target. An emitted row's visibility
+    /// was decided while the candidate and its ancestry were available.
     pub(super) fn unseen_kept(
         &self,
         merge: &Merge<'_>,
@@ -40,10 +39,10 @@ impl Home {
         for conflict in conflicts {
             let visible = if is_lineage_row(&conflict.key) {
                 lineage_visible(&conflict.key, [into, from], true)?
-            } else {
+            } else if into.schema.emitted(conflict.entity().table()) {
                 disclosed == Some(conflict.entity())
-                    || into.exists(conflict.entity())?
-                    || from.exists(conflict.entity())?
+            } else {
+                into.exists(conflict.entity())? || from.exists(conflict.entity())?
             };
             match visible {
                 true => seen.push(conflict),
@@ -195,28 +194,22 @@ pub(super) fn observing(
             }
         }
         let [(target, _), _] = &sides;
-        if stands {
-            // A moved row can leave the reader's scope on the landing.
-            if aspect == PRESENCE
-                && let Some(candidate) = draft
-            {
-                let Some(cell) = candidate.peek(&directory_key(entity))? else {
-                    return Ok(false);
-                };
-                return target.may_see(entity, DirectoryRow::decode(&cell)?.scope);
-            }
-            return Ok(true);
-        }
-        if !target.schema.emitted(entity.table()) {
-            return Ok(false);
-        }
         let Some(candidate) = draft else {
-            return Ok(false);
+            return Ok(stands);
         };
+        // Even a surviving key may now depend on a hidden subject or
+        // stand in a different scope. Its head alone cannot disclose it.
+        let emitted = target.schema.emitted(entity.table());
+        if !emitted && (!stands || aspect != PRESENCE) {
+            return Ok(stands);
+        }
         let Some(cell) = candidate.peek(&directory_key(entity))? else {
             return Ok(false);
         };
         let scope = DirectoryRow::decode(&cell)?.scope;
+        if !emitted {
+            return target.may_see(entity, scope);
+        }
         let shape = target.shape(aspect)?;
         for (view, _) in &sides {
             let observed = view.disclose(|disclosure| {
@@ -237,7 +230,7 @@ pub(super) fn observing(
     })
 }
 
-/// A new child cannot disclose a hidden input. Follow one reverse
+/// A child cannot disclose a hidden input. Follow one reverse
 /// ownership key per level, including parents already on a head.
 fn observes_sources(
     sides: &[(ReadView, RowSpace); 2],

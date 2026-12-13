@@ -13,7 +13,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 use super::group::Submission;
 use super::receipt::{CommitOutcome, Receipt};
 use super::Home;
-use crate::commit::{admit_prepared, seal, CommitStage, DbRoot, Tx};
+use crate::commit::{admit_prepared, seal, CommitStage, DbRoot, MergeSeal, Tx};
 use crate::constraints::class_grant;
 use crate::git::DurabilityPolicy;
 use crate::lifecycle::{admit, ActAsPrincipalOp, ActOp, CommitOp, GatePass, GatedOp, Role};
@@ -174,7 +174,7 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         mut tx: Tx,
-        merge_from: Option<BranchId>,
+        merge: Option<MergeSeal<'_>>,
         check: FenceCheck,
     ) -> CommitOutcome {
         if let Err(closed) = pass.recheck(&self.shared.admission) {
@@ -203,9 +203,10 @@ impl Home {
         let expected = tx.head_fenced().then(|| tx.reference.token(tx.base.home));
         let lease_deadline = tx.lease_deadline;
         let base = tx.base.clone();
+        let merge_from = merge.as_ref().map(|gate| gate.source);
         match seal(
             tx,
-            merge_from,
+            merge,
             self.shared.config.workers,
             self.shared.store.blobs(),
         ) {

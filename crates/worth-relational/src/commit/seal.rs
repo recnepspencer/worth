@@ -69,9 +69,16 @@ pub(crate) struct Advancing {
     pub(crate) adopts: Option<(BranchId, CommitId)>,
 }
 
+/// Admission of the complete merge, including any cleanup discovered
+/// only when the merged inputs settle. The gate reads tracked facts.
+pub(crate) struct MergeSeal<'a> {
+    pub(crate) source: BranchId,
+    pub(crate) readmit: &'a mut dyn FnMut(&mut Tx) -> Result<(), Error>,
+}
+
 pub(crate) fn seal(
     mut tx: Tx,
-    merge_from: Option<BranchId>,
+    merge: Option<MergeSeal<'_>>,
     policy: ExecutionRequestPolicy,
     blobs: &BlobStore,
 ) -> Result<Prepared, Error> {
@@ -92,6 +99,12 @@ pub(crate) fn seal(
     let authorized = authorize(&mut tx, &refreshed)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     let (settled, checked) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
+    let merge_from = if let Some(merge) = merge {
+        (merge.readmit)(&mut tx)?;
+        Some(merge.source)
+    } else {
+        None
+    };
     let (writes, home) = checked.into_writes();
     if !tx.reference.is_live()
         && home
