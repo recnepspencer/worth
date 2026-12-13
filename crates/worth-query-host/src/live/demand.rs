@@ -21,6 +21,8 @@ pub(super) struct Demand {
 // disclosed. None keeps the same forced request live through backoff.
 type Version = (u64, Option<u64>);
 
+const MAX_BACKOFF_MICROS: u64 = 1_000_000;
+
 struct Refresh {
     core: Arc<Core>,
     graph: Graph<u64, Version>,
@@ -51,14 +53,14 @@ impl Demand {
     }
 
     pub(super) fn next_wake(&self) -> Option<Tick> {
-        self.active.lock().ok()?.as_ref()?.graph.next_wake()
+        self.active.lock().ok()?.as_ref()?.checked_wake().ok()?
     }
 
     pub(super) fn deadline(&self) -> Option<i64> {
         let (wake, core) = {
             let active = self.active.lock().ok()?;
             let refresh = active.as_ref()?;
-            (refresh.graph.next_wake()?, refresh.core.clone())
+            (refresh.checked_wake().ok()??, refresh.core.clone())
         };
         // The reactor takes wall instants. Translate the remaining duration
         // afresh even if wall time jumped while the socket was parked.
@@ -92,21 +94,14 @@ impl Demand {
             Ok(None) => refresh.settle(PollPlan::Now, evaluate),
             result => result,
         };
-        let wake = refresh.checked_wake()?;
-        if !matches!(result, Ok(Some(_))) {
-            // An earlier, reachable gate can mask an unreachable backoff.
-            for obligation in refresh.graph.export_obligations() {
-                if let Phase::Backoff { retry_at, .. } = obligation.phase {
-                    check_native(retry_at)?;
-                }
-            }
-        }
+        // Keep failed authority demand even if its retry cannot be armed.
+        let wake = refresh.checked_wake();
         // Immediate pages have no temporal history. Retain their graph only
         // during backoff, never per idle socket.
-        if self.pace.0.is_some() || wake.is_some() {
+        if self.pace.0.is_some() || refresh.graph.next_wake().is_some() {
             *self.active.lock()? = Some(refresh);
         }
-        match (result, wake) {
+        match (result, wake?) {
             (Ok(None | Some(Frame::Quiet)), Some(until)) => Ok(Frame::Pending { until }),
             (Err(error), Some(until)) if error.spec().retryable => Ok(Frame::Pending { until }),
             (result, _) => Ok(result?.unwrap_or(Frame::Quiet)),
@@ -130,7 +125,8 @@ impl Refresh {
                 limit: RetryLimit::WhileDemanded,
                 backoff: Backoff::Exponential {
                     initial: TickSpan::new(1_000).ok_or(worth_signal::Error::TimeOverflow)?,
-                    cap: TickSpan::new(1_000_000).ok_or(worth_signal::Error::TimeOverflow)?,
+                    cap: TickSpan::new(MAX_BACKOFF_MICROS)
+                        .ok_or(worth_signal::Error::TimeOverflow)?,
                 },
             },
             ..AsyncPolicy::once()
@@ -171,6 +167,15 @@ impl Refresh {
         let wake = self.graph.next_wake();
         if let Some(tick) = wake {
             check_native(tick)?;
+            // A reachable gate can mask an unreachable retry only within
+            // one maximum backoff of the native clock limit.
+            if tick.get() > u64::MAX / 1_000 - MAX_BACKOFF_MICROS {
+                for obligation in self.graph.export_obligations() {
+                    if let Phase::Backoff { retry_at, .. } = obligation.phase {
+                        check_native(retry_at)?;
+                    }
+                }
+            }
         }
         Ok(wake)
     }

@@ -279,3 +279,33 @@ fn an_unreachable_native_deadline_is_refused_before_the_first_page() {
         assert_eq!(page.next_wake(), None);
     }
 }
+
+#[test]
+fn an_overflowing_retry_preserves_forced_refresh_after_delivery() {
+    for pace in [Pace::immediate(), Pace::debounce(span(1))] {
+        let (time, home, editor) = split_clock();
+        let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
+        insert(&editor, "first", 1);
+        deny(&home, &reader);
+        let now = u64::MAX - 50_000;
+        time.nanos.store(now, SeqCst);
+        let mut page = live(&reader, pace);
+        assert_eq!(page.poll(), Seen::Rows(0));
+
+        let g = home.governance();
+        g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader denied"))
+            .unwrap();
+        time.fail_at.store(now, SeqCst);
+        for _ in 0..2 {
+            let error = page.try_poll().unwrap_err();
+            assert!(matches!(error, worth_query_host::Error::Relational(e)
+                if matches!(*e, worth_relational::Error::Signal(worth_signal::Error::TimeOverflow))));
+            assert_eq!(page.next_wake(), None);
+            assert_eq!(page.stats().evaluations, 2);
+        }
+
+        insert(&editor, "second", 2);
+        assert_eq!(page.poll(), Seen::Rows(2));
+        assert_eq!(page.stats().evaluations, 3);
+    }
+}
