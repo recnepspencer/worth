@@ -160,7 +160,7 @@ impl DerivedReads<'_, '_> {
         let id = key.entity();
         if id.table() == table
             && (key.cluster() == SystemCluster::RelationOut.id()) == out
-            && self.schema.rank_field(table).is_some()
+            && (self.schema.emitted(table) || self.schema.rank_field(table).is_some())
             && let Some(place) = self.placement(id)?
         {
             return self.check_order(id, place, Some(writer));

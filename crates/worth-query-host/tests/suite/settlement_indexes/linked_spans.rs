@@ -72,3 +72,98 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
         .unwrap();
     assert_eq!(checked(), Some(9));
 }
+
+#[derive(WorthSchema)]
+#[worth(relation="timetable.assigned_to",from=Span,to=Track)]
+pub struct AssignedTo;
+
+#[derive(WorthProducer)]
+#[worth(producer="timetable.count",evaluation=fresh,output=u64,reads(Booking,Span,Track),required,
+ rank=Booking::POSITION,owner=Booking::TRACK,stage=1)]
+pub struct Count;
+
+#[derive(WorthProducer)]
+#[worth(producer="timetable.allocate",evaluation=fresh,output=u64,reads(Booking,Track),required,
+ emits(Span,HasSpan,AssignedTo),rank=Booking::POSITION,owner=Booking::TRACK,stage=2)]
+pub struct Allocate;
+
+#[derive(WorthProducer)]
+#[worth(producer="timetable.latest_span",evaluation=fresh,output=Option<EntityRef<Span>>,reads(Booking,Span),required,
+ rank=Booking::POSITION,owner=Booking::TRACK,stage=3)]
+pub struct LatestSpan;
+
+worth_program! {
+    pub struct Allocations;
+    name:"timetable.allocations",
+    entities:[Track,Booking,Span],
+    relations:[HasSpan,AssignedTo],
+    actions:[Edit],
+    producers:[Count,Allocate,LatestSpan],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
+    let home = Home::<Allocations>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce::<Count, Booking>(|r, id| {
+            if r.field(id, Booking::MARKER)? {
+                return Ok(r.neighbors::<HasSpan>(id)?.len() as u64);
+            }
+            let mut count = 0;
+            for earlier in r.earlier::<Booking>()? {
+                if let Some(span) = r.produced::<LatestSpan, _>(earlier)?.flatten() {
+                    count += r.neighbors::<AssignedTo>(span)?.len() as u64;
+                }
+            }
+            Ok(count)
+        })
+        .produce_rows::<Allocate, Booking>(|r, id, rows| {
+            let track = r.field(id, Booking::TRACK)?;
+            let label = r.field(id, Booking::POSITION)?;
+            let span = rows.put(
+                b"span",
+                Span {
+                    track,
+                    start: r.field(id, Booking::START)?,
+                    end: r.field(id, Booking::END)?,
+                    label,
+                    area: r.field(id, Booking::AREA)?,
+                },
+            )?;
+            rows.link::<HasSpan>(id.into(), span.clone().into())?;
+            rows.link::<AssignedTo>(span.into(), track.into())?;
+            Ok(label)
+        })
+        .produce::<LatestSpan, Booking>(|r, id| Ok(r.neighbors::<HasSpan>(id)?.pop()))
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "writer", EDITOR);
+    let s = home.session(who).unwrap();
+    let ((first, second), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            let first = d.insert(booking(track, 1, 7, 12, 0.1))?;
+            let second = d.insert(booking(track, 2, 12, 15, 0.1))?;
+            Ok((first, second))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let before = s.pin().unwrap();
+    assert_eq!(before.produced::<Count, _>(first).unwrap(), Some(0));
+    assert_eq!(before.produced::<Count, _>(second).unwrap(), Some(1));
+
+    // The booking side of HasSpan is not the writer's local span anchor.
+    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.set(second, Booking::MARKER, true)
+    });
+    assert!(
+        matches!(&result, Err(Error::ProducerRefused { reason })
+            if reason.contains("strict predecessor order")),
+        "{result:?}"
+    );
+    assert_eq!(s.pin().unwrap().commit(), before.commit());
+}
