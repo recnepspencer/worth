@@ -1,38 +1,28 @@
-//! A single outstanding job owns the matching completion slot. The pump
-//! can coalesce invalidations while busy, but cannot queue a second job.
-use super::{Error, Ordering, Shutdown};
-use std::{
-    sync::mpsc::{self, Receiver, SyncSender, TryRecvError},
-    time::Duration,
-};
-use worth_query_host::Error as HostError;
+//! A bounded I/O handoff. Only graph starts can enter the executor.
+use super::{Error, HostError, IssuedWork, Operation, Ordering, Shutdown};
+use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
+use std::time::Duration;
 
-type Completion = Result<i64, HostError>;
-pub(super) struct Worker<I> {
-    launch: SyncSender<I>,
+type Completion = (IssuedWork, Result<(), HostError>);
+pub(super) struct Worker {
+    launch: SyncSender<(IssuedWork, Operation)>,
     done: Receiver<Completion>,
-    busy: bool,
-    dirty: bool,
-    at: i64,
+    outstanding: usize,
 }
 
-impl<I: Send + 'static> Worker<I> {
-    pub(super) fn new(
-        stop: Shutdown,
-        mut run: impl FnMut(I) -> Completion + Send + 'static,
-    ) -> Result<Self, Error> {
-        let (launch, work) = mpsc::sync_channel(1);
-        let (finish, done) = mpsc::sync_channel(1);
+impl Worker {
+    pub(super) fn new(stop: Shutdown) -> Result<Self, Error> {
+        // One slot for each possible simultaneous graph start.
+        let (launch, work) = mpsc::sync_channel::<(IssuedWork, Operation)>(3);
+        let (finish, done) = mpsc::sync_channel(3);
         std::thread::Builder::new()
             .name("worth-net-home".into())
             .spawn(move || {
-                while let Ok(job) = work.recv() {
+                for (job, run) in work {
                     let result = if stop.requested.load(Ordering::Acquire) {
-                        Ok(i64::MAX)
+                        Ok(())
                     } else {
-                        // Dropping a panicking driver leaves the durable reservation
-                        // intact. Wake the owner even on an abnormal worker exit.
-                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(job))) {
+                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
                             Ok(result) => result,
                             Err(_) => {
                                 drop(finish);
@@ -41,7 +31,8 @@ impl<I: Send + 'static> Worker<I> {
                             }
                         }
                     };
-                    if finish.send(result).is_err() || stop.wake.wake().is_err() {
+                    let fatal = result.as_ref().is_err_and(HostError::is_fatal);
+                    if finish.send((job, result)).is_err() || stop.wake.wake().is_err() || fatal {
                         return;
                     }
                 }
@@ -50,38 +41,44 @@ impl<I: Send + 'static> Worker<I> {
         Ok(Self {
             launch,
             done,
-            busy: false,
-            dirty: true,
-            at: i64::MAX,
+            outstanding: 0,
         })
     }
-    pub(super) fn pump(&mut self, now: i64, changed: bool, job: I) -> Result<i64, Error> {
-        self.dirty |= changed;
-        if self.busy {
+
+    pub(super) fn submit(&mut self, job: IssuedWork, operation: Operation) -> Result<(), Error> {
+        self.launch
+            .try_send((job, operation))
+            .map_err(|_| Error::Transport)?;
+        self.outstanding += 1;
+        Ok(())
+    }
+
+    pub(super) fn completed(&mut self) -> Result<Vec<Completion>, Error> {
+        let mut completed = Vec::new();
+        while self.outstanding > 0 {
             match self.done.try_recv() {
-                Ok(result) => {
-                    self.busy = false;
-                    self.at = result?;
+                Ok((job, result)) => {
+                    self.outstanding -= 1;
+                    let fatal = result.as_ref().is_err_and(HostError::is_fatal);
+                    completed.push((job, result));
+                    if fatal {
+                        break;
+                    }
                 }
-                Err(TryRecvError::Empty) => return Ok(i64::MAX),
+                Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return Err(Error::Transport),
             }
         }
-        if self.dirty || now >= self.at {
-            self.launch.try_send(job).map_err(|_| Error::Transport)?;
-            self.busy = true;
-            self.dirty = false;
-            self.at = i64::MAX;
-        }
-        Ok(self.at)
+        Ok(completed)
     }
+
     pub(super) fn drain(&mut self) -> Result<(), Error> {
-        if self.busy {
-            let result = self
+        while self.outstanding > 0 {
+            let (_, result) = self
                 .done
                 .recv_timeout(Duration::from_secs(5))
                 .map_err(|_| Error::Busy)?;
-            self.busy = false;
+            self.outstanding -= 1;
             result?;
         }
         Ok(())

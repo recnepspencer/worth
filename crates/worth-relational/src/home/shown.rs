@@ -37,6 +37,7 @@ pub(super) struct Publication {
 }
 
 pub(super) struct Transition {
+    pub reconcile: bool,
     pub change: Option<PostureChange>,
     pub staged: Arc<Staged>,
     pub before: Arc<DbRoot>,
@@ -56,8 +57,10 @@ impl Publication {
         if let Some(branch) = waiting.staged.rewind {
             self.rewinds.push((branch, waiting.at.lsn));
         }
-        let before = (waiting.showing.posture.is_some() || !waiting.staged.changes.is_empty())
-            .then(|| self.root.clone());
+        let before = (waiting.showing.reconcile
+            || waiting.showing.posture.is_some()
+            || !waiting.staged.changes.is_empty())
+        .then(|| self.root.clone());
         if let Some(root) = newest {
             self.root = root.clone();
         } else {
@@ -65,6 +68,7 @@ impl Publication {
         }
         if let Some(before) = before {
             self.transitions.push(Transition {
+                reconcile: waiting.showing.reconcile,
                 change: waiting.showing.posture,
                 staged: waiting.staged,
                 before,
@@ -84,6 +88,7 @@ pub(crate) struct Shown {
 
 /// How one appended delta may be shown.
 pub(super) struct Showing {
+    pub(super) reconcile: bool,
     pub(super) posture: Option<PostureChange>,
     /// Only a confirmed Store floor can satisfy a strict delta.
     pub(super) need: Need,
@@ -199,7 +204,8 @@ impl Shown {
         let complete = shown.len() == self.waiting.len();
         if complete
             && self.waiting.values().all(|w| {
-                w.showing.posture.is_none()
+                !w.showing.reconcile
+                    && w.showing.posture.is_none()
                     && w.staged.rewind.is_none()
                     && w.staged.changes.is_empty()
             })

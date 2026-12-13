@@ -38,17 +38,17 @@ fn earlier_schedule_wakes_listener_without_network_activity() -> Test {
         Ok(())
     })?;
     schedule(&w, b"late", 60_000_000)?;
+    let mut daemon = WorthNetDaemon::new(w.server(&Keys::new()?, &Keys::new()?, b"reader")?)?;
+    assert!(!daemon.pump()?);
     let clock = w.clock.clone();
     let home = w.home.clone();
     let advance = Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let _subscription = w.home.on_due_work(move || {
+    let _subscription = w.home.home_work(move || {
         if advance.swap(false, Ordering::AcqRel) {
             let _result = home.tick_schedules(MAIN);
             let _result = clock.advance(Duration::from_secs(1));
         }
     })?;
-    let mut daemon = WorthNetDaemon::new(w.server(&Keys::new()?, &Keys::new()?, b"reader")?)?;
-    assert!(!daemon.pump()?);
     let listener = mio::net::TcpListener::bind("127.0.0.1:0".parse()?)?;
     let stop = daemon.shutdown();
     // Wait for the listener to finish a full accept/read turn before
@@ -199,5 +199,79 @@ fn bounded_driver_settles_and_reconciles_by_key_without_resending() -> Test {
     dispatched.sort();
     asked.sort();
     assert_eq!(dispatched, asked);
+    Ok(())
+}
+
+#[test]
+fn an_unattended_interval_catches_up_once_when_the_daemon_restarts() -> Test {
+    let entries = Arc::new(AtomicUsize::new(0));
+    let seen = entries.clone();
+    let w = World::with_handler(move |_| {
+        seen.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })?;
+    let (server, device) = (Keys::new()?, Keys::new()?);
+    schedule(&w, b"offline", 1_000_000)?;
+    let mut first = WorthNetDaemon::new(w.server(&server, &device, b"reader")?)?;
+    assert!(!first.pump()?);
+    drop(first);
+    w.clock.advance(Duration::from_secs(3))?;
+    let mut resumed = WorthNetDaemon::new(w.server(&server, &device, b"reader")?)?;
+    assert!(!resumed.pump()?);
+    assert_eq!(entries.load(Ordering::SeqCst), 3);
+    assert!(!resumed.pump()?);
+    assert_eq!(entries.load(Ordering::SeqCst), 3);
+    Ok(())
+}
+
+#[test]
+fn an_activation_callback_can_retry_without_waiting_on_its_own_tick() -> Test {
+    let w = World::new()?;
+    schedule(&w, b"activate", 1_000_000)?;
+    let home = w.home.clone();
+    let (tx, rx) = mpsc::channel();
+    let _work = w.home.home_work(move || {
+        let _sent = tx.send(home.tick_schedules(MAIN).is_err_and(|e| e.is_conflict()));
+    })?;
+    w.home.tick_schedules(MAIN)?;
+    assert!(rx.try_recv()?);
+    Ok(())
+}
+
+#[test]
+fn a_publication_cannot_shorten_backoff_after_a_timer_fires() -> Test {
+    let count = Arc::new(AtomicUsize::new(0));
+    let attempts = count.clone();
+    let w = World::with_handler(move |_| {
+        if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Err(HostError::Undeclared { name: "handler" });
+        }
+        Ok(())
+    })?;
+    schedule(&w, b"timer", 1_000_000)?;
+    let mut d = WorthNetDaemon::new(w.server(&Keys::new()?, &Keys::new()?, b"reader")?)?;
+    assert!(!d.pump()?);
+    assert!(!d.pump()?);
+    w.clock.advance(Duration::from_secs(1))?;
+    assert!(!d.pump()?);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    w.balance(74)?;
+    w.clock.advance(Duration::from_micros(249_999))?;
+    assert!(!d.pump()?);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    w.clock.advance(Duration::from_micros(1))?;
+    assert!(!d.pump()?);
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+    Ok(())
+}
+
+#[test]
+fn a_home_that_closed_while_parked_stops_the_daemon_on_its_next_turn() -> Test {
+    let w = World::new()?;
+    let mut d = WorthNetDaemon::new(w.server(&Keys::new()?, &Keys::new()?, b"reader")?)?;
+    assert!(!d.pump()?);
+    w.home.close()?;
+    assert!(matches!(d.pump(), Err(Error::Host(error)) if error.is_fatal()));
+    assert!(matches!(d.server().connect(), Err(Error::Draining)));
     Ok(())
 }

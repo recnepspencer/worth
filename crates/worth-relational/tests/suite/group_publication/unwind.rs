@@ -76,7 +76,7 @@ fn later_append_panic_preserves_the_first_cuts_receipt_and_posture_wake() {
     let calls = Arc::new(AtomicUsize::new(0));
     let seen = calls.clone();
     watch
-        .on_dirty(move || {
+        .listen(move || {
             seen.fetch_add(1, Ordering::SeqCst);
         })
         .unwrap();

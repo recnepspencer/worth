@@ -321,3 +321,63 @@ fn disclosed_text_is_escaped_in_json_and_html() {
         dock.render_html()
     );
 }
+
+#[test]
+fn selecting_an_existing_branch_wakes_a_parked_dock_without_an_edit(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let home = ram_home();
+    let editor = owner(&home);
+    let review = editor.branches().create("review")?;
+    editor.branches().switch(review)?;
+    insert_in(&editor, PUBLIC, "review only", task("review only", 7));
+    editor.branches().switch(worth_query_host::MAIN)?;
+    let (mut dock, wakes) = counted_dock(&home);
+    assert!(dock.refresh(&editor)?);
+    assert!(!disclosed(&dock).contains("review only"));
+    editor.branches().switch(review)?;
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    assert!(dock.refresh(&editor)?);
+    assert!(disclosed(&dock).contains("review only"));
+    assert!(!dock.refresh(&editor)?);
+    editor.branches().switch(worth_query_host::MAIN)?;
+    assert_eq!(wakes.load(Ordering::SeqCst), 2);
+    assert!(dock.refresh(&editor)?);
+    assert!(!disclosed(&dock).contains("review only"));
+    Ok(())
+}
+
+#[test]
+fn access_expiry_at_equality_clears_parked_history() -> Result<(), Box<dyn std::error::Error>> {
+    use worth_query_host::{
+        Ability, CursorKey, Grant, GrantTarget, HomeConfig, ManualClock, RamDisk, RamMedia, Rights,
+        Timestamp, MAIN,
+    };
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
+    let config = HomeConfig::new(super::fixture::HOME, clock.clone(), CursorKey::new([7; 32]));
+    let home = Home::<Desk>::open(RamMedia::new(&RamDisk::new()), config)?.0;
+    let editor = owner(&home);
+    insert_in(&editor, PUBLIC, "private history", task("record", 3));
+    let g = home.governance();
+    let target = GrantTarget::Branch(MAIN);
+    let until = Timestamp::from_unix_micros(110);
+    let reader = g.register_principal(b"temporary")?;
+    g.grant(
+        &Grant::allow(
+            g.grant_id(b"temporary access"),
+            reader,
+            Rights::of(&[Ability::Read, Ability::Enter]),
+            target,
+        )
+        .expiring_at(until),
+    )?;
+    let viewer = home.session(reader)?;
+    let (mut dock, _) = counted_dock(&home);
+    assert!(dock.refresh(&viewer)?);
+    assert!(disclosed(&dock).contains("private history"));
+    assert_eq!(dock.next_wake(), Some(until));
+    clock.advance(std::time::Duration::from_micros(10))?;
+    assert!(dock.refresh(&viewer).is_err());
+    assert!(dock.model().view.is_none());
+    assert!(!dock.render_html().contains("private history"));
+    Ok(())
+}

@@ -66,9 +66,7 @@ impl<P> Home<P> {
     /// Changes timer admission durably without enabling any provider.
     pub fn set_schedule_posture(&self, posture: SchedulePosture) -> Result<Receipt, Error> {
         self.core.admit(FrontDoorOp::Schedules)?;
-        let receipt = self.core.rel.set_schedule_posture(posture)?;
-        self.core.due.notify();
-        Ok(receipt)
+        Ok(self.core.rel.set_schedule_posture(posture)?)
     }
 
     /// Fires every occurrence of `branch`'s schedules due by the home's
@@ -78,16 +76,15 @@ impl<P> Home<P> {
     /// branch's other schedules still fire.
     pub fn tick_schedules(&self, branch: BranchId) -> Result<Vec<Fired>, Error> {
         self.core.admit(FrontDoorOp::Schedules)?;
-        let ticking = self.core.ticking.lock()?;
+        // A publication wake can re-enter while the outer turn still
+        // owns its handler fault slot. A second turn must retry, not wait.
+        let _ticking = self.core.ticking.try_lock().map_err(|error| match error {
+            std::sync::TryLockError::Poisoned(poison) => Error::from(poison),
+            std::sync::TryLockError::WouldBlock => Error::Contended { attempts: 1 },
+        })?;
         self.core.fault.lock()?.take();
         match self.core.rel.fire_due(branch) {
-            Ok(fired) => {
-                drop(ticking);
-                if !fired.is_empty() {
-                    self.core.due.notify();
-                }
-                Ok(fired)
-            }
+            Ok(fired) => Ok(fired),
             Err(error) => Err(self
                 .core
                 .fault
@@ -97,8 +94,8 @@ impl<P> Home<P> {
         }
     }
 
-    /// The earliest tick of the home's clock at which one of `branch`'s
-    /// schedules is due, so a driver knows when to tick next.
+    /// A new schedule needs an immediate tick to persist its origin.
+    /// Otherwise return the first outstanding occurrence on `branch`.
     pub fn next_wake(&self, branch: BranchId) -> Result<Option<Tick>, Error> {
         self.core.admit(FrontDoorOp::Schedules)?;
         Ok(self.core.rel.next_wake(branch)?)
@@ -114,6 +111,9 @@ impl Error {
     /// The home can no longer serve requests.
     pub fn is_fatal(&self) -> bool {
         use worth_relational::Error as Rel;
-        matches!(self, Self::Relational(e) if matches!(**e, Rel::HomeClosed | Rel::Poisoned | Rel::Corrupt(_)))
+        use worth_store::Error as Store;
+        matches!(self, Self::Store(e) if matches!(**e, Store::Crashed | Store::Poisoned))
+            || matches!(self, Self::Relational(e) if matches!(**e,
+                Rel::HomeClosed | Rel::Poisoned | Rel::Corrupt(_) | Rel::Store(Store::Crashed | Store::Poisoned) | Rel::OutcomeUnknown(_)))
     }
 }

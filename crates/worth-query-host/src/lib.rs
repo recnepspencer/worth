@@ -70,10 +70,11 @@ pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{
-    audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint, DueWork,
-    Governance, Home, HomeStorage, InstalledRelease, IsolatedHome, ObservedValue, PrincipalId,
-    ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource, ReportConnection, ReportStatus,
-    RestoreReport, TimeSelection, VerifiedBase, VerifiedPrefix,
+    audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint, Governance,
+    Home, HomeStorage, HomeTask, HomeWork, InspectionRevision, InstalledRelease, IsolatedHome,
+    IssuedWork, ObservedValue, PrincipalId, ReadReplica, ReplicaConnection, ReplicaSite,
+    ReplicaSource, ReportConnection, ReportStatus, RestoreReport, TimeSelection, VerifiedBase,
+    VerifiedPrefix,
 };
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
@@ -136,10 +137,9 @@ pub use worth_relational::{
     SchedulePosture,
 };
 pub use worth_relational::{
-    InvariantSetDigest, PostureChange, PostureWatch, ReconciliationStatus, ReconciliationWatch,
-    RolloutPosture,
+    InvariantSetDigest, PostureChange, Reconciled, ReconciliationStatus, RolloutPosture,
 };
-pub use worth_signal::{MissedTicks, Temporal, Tick, TickSpan};
+pub use worth_signal::{DeliveryCursor, MissedTicks, SharedWindow, Temporal, Tick, TickSpan};
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,
     AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, BlobReader, CacheStats,

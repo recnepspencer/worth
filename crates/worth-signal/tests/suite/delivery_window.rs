@@ -304,3 +304,32 @@ fn a_captured_invalidation_can_run_after_its_registration_is_gone() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(Arc::strong_count(&calls), 1);
 }
+
+#[test]
+fn exact_and_rebuilding_cursors_rearm_independently_after_lag() {
+    let window = worth_signal::SharedWindow::new(NonZeroUsize::MIN);
+    let exact = window.cursor();
+    let latest = window.cursor();
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let seen = wakes.clone();
+    latest
+        .listen(move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap();
+    for value in 1..=3 {
+        window.publish(value).notify();
+    }
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    assert_eq!(exact.poll().unwrap(), (Vec::new(), 2));
+    assert!(latest.changed().unwrap());
+    assert!(!latest.changed().unwrap());
+    window.publish(4).notify();
+    assert_eq!(wakes.load(Ordering::SeqCst), 2);
+    assert_eq!(exact.poll().unwrap(), (Vec::new(), 1));
+    assert_eq!(exact.poll().unwrap(), (vec![Arc::new(4)], 0));
+    assert!(latest.changed().unwrap());
+    drop(exact);
+    drop(latest);
+    assert!(!window.observed());
+}

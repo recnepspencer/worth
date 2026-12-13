@@ -71,10 +71,10 @@ pub use home::{
     Divergence, DriveReport, EffectDriver, Elevation, EntryWatch, Fired, ForkNote, ForkPlan,
     ForkProtection, GateReadiness, HistoryLine, Home, HomeConfig, HomeRecords, KeyedOutcome,
     KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview, MergeReadiness, OpenReport,
-    Polled, PostureChange, PostureWatch, PrefixReport, Probe, ProviderAttempt, ProviderFence,
-    ReadinessReason, Receipt, ReconciliationStatus, ReconciliationWatch, RecordChange,
-    RecordedAccount, ReplayAs, Replica, ReplicaGrant, ReplicaStatus, RetainedEffects, SessionHold,
-    Subscription, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    Polled, PostureChange, PrefixReport, Probe, ProviderAttempt, ProviderFence, ReadinessReason,
+    Receipt, Reconciled, ReconciliationStatus, RecordChange, RecordedAccount, ReplayAs, Replica,
+    ReplicaGrant, ReplicaStatus, RetainedEffects, SessionHold, Subscription,
+    MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::{Arena, IndexQuery, KeyProbe};
 pub use lifecycle::{

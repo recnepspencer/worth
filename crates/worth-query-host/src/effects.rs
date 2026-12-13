@@ -34,11 +34,7 @@ impl HomeEffectLedger<'_> {
         limit: usize,
     ) -> Result<DriveReport, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
-        let report = self.core.rel.drive_effects(driver, limit)?;
-        if report.dispatched != 0 || report.reconciled != 0 {
-            self.core.due.notify();
-        }
-        Ok(report)
+        Ok(self.core.rel.drive_effects(driver, limit)?)
     }
 
     /// Up to `limit` pending effects this home may dispatch, in lane order.
@@ -64,9 +60,7 @@ impl HomeEffectLedger<'_> {
     }
     pub fn resume_probe(&self, id: u64, expected_generation: u64) -> Result<Receipt, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
-        let receipt = self.core.rel.resume_probe(id, expected_generation)?;
-        self.core.due.notify();
-        Ok(receipt)
+        Ok(self.core.rel.resume_probe(id, expected_generation)?)
     }
     /// Correlate a completion only. A lookup pin accepts only Confirmed.
     /// Capture Dispatch::pin or Probe::pin before I/O for negative evidence.
@@ -83,9 +77,7 @@ impl HomeEffectLedger<'_> {
         outcome: ReconcileOutcome,
     ) -> Result<Inbound<Receipt>, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
-        let answer = self.core.rel.report(pin, outcome)?;
-        self.core.due.notify();
-        Ok(answer)
+        Ok(self.core.rel.report(pin, outcome)?)
     }
 
     /// Which effects this home may dispatch: live unless set otherwise.
@@ -100,8 +92,6 @@ impl HomeEffectLedger<'_> {
     /// posture does not admit is never due.
     pub fn set_effect_posture(&self, posture: EffectPosture) -> Result<Receipt, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
-        let receipt = self.core.rel.set_effect_posture(posture)?;
-        self.core.due.notify();
-        Ok(receipt)
+        Ok(self.core.rel.set_effect_posture(posture)?)
     }
 }

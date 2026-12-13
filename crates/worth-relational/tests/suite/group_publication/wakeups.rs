@@ -22,7 +22,7 @@ fn posture_callback_can_commit_to_a_durable_fork_or_the_same_branch() {
         let record = id.clone();
         let owner = home.clone();
         watch
-            .on_dirty(move || {
+            .listen(move || {
                 let created = on(&owner, branch, "from the callback");
                 *record.lock().unwrap() = Some(created);
             })
@@ -51,7 +51,7 @@ fn a_panicking_callback_cannot_revoke_a_followers_durable_receipt() {
     let lead = spawn(move || owner.commit(tx));
     gate.await_parked();
     let watch = home.watch_posture();
-    watch.on_dirty(|| panic!("subscriber failed")).unwrap();
+    watch.listen(|| panic!("subscriber failed")).unwrap();
     let mut tx = home.begin(MAIN, None).unwrap();
     tx.set_principal(principal(93), true).unwrap();
     let owner = home.clone();

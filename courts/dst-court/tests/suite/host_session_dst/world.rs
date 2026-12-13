@@ -10,9 +10,9 @@ use std::time::Duration;
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
 use worth_query_decl::{BoundedString, EntityRef};
 use worth_query_host::{
-    Ability, Acted, Changes, DurabilityPolicy, EntityId, ForkGrantCeiling, Grant, GrantTarget,
-    Home, ManualClock, MissedTicks, PinnedSnapshot, PostureWatch, RamDisk, RamMedia, Rights, Run,
-    Session, Temporal, TickSpan, Timestamp, MAIN,
+    Ability, Acted, Changes, DeliveryCursor, DurabilityPolicy, EntityId, ForkGrantCeiling, Grant,
+    GrantTarget, Home, ManualClock, MissedTicks, PinnedSnapshot, PostureChange, RamDisk, RamMedia,
+    Rights, Run, Session, Temporal, TickSpan, Timestamp, MAIN,
 };
 use worth_store::{FaultPlan, MediaCounterSnapshot};
 
@@ -59,7 +59,7 @@ pub struct Surfaces {
     pub changes: Changes,
     pub held: PinnedSnapshot<Vault>,
     pub dock: DevToolsDock<Vault>,
-    pub postures: PostureWatch,
+    pub postures: DeliveryCursor<PostureChange>,
 }
 
 impl World {

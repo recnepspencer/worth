@@ -192,7 +192,12 @@ impl Home {
                 .home_rows
                 .get(&frontier_key(definition.spec.id, branch))?
                 .map(|row| row.cell().clone());
-            let (frontier, _) = frontier(&definition, stored, now)?;
+            let (frontier, fresh) = frontier(&definition, stored, now)?;
+            // Activation writes the durable origin. Waiting for the first
+            // period before doing that would slide the origin on every read.
+            if fresh {
+                return Ok(Some(now));
+            }
             let wake = match due(&definition, &frontier, now)? {
                 Due::Fire { .. } => Some(now),
                 Due::Wait(until) => until,
