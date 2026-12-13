@@ -216,3 +216,63 @@ fn equal_output_switches_the_cold_probe_across_crash_and_history() {
     write(8, 0, 0);
     write(7, 1, 1);
 }
+
+#[test]
+fn historical_causal_inspection_settles_deep_chains_under_staged_indexes() {
+    let chain = DerivedDecl::tracked(PEEK, |reads, cell| {
+        let mut depth = 1u64;
+        if let Some(prev) = reads.follow(cell, WALKED, 0)?
+            && let Some(fields) = reads.get(prev, PEEK)?
+            && let Value::UInt(parent_depth) = fields[0]
+        {
+            depth += parent_depth;
+        }
+        Ok(DerivedOutput::Inline(vec![Value::UInt(depth)]))
+    })
+    .reads_indexes();
+    let schema = CELLS
+        .declare(tables())
+        .policy(CELLS.inherited(RebacPolicy::new()))
+        .index(IndexDecl::Interval {
+            aspect: VALUE,
+            low: 0,
+            high: 0,
+        })
+        .partition_index(VALUE, POINTS)
+        .derived(chain)
+        .build()
+        .unwrap();
+    let (disk, clock) = (RamDisk::new(), clock());
+    let home = open(&disk, schema, &clock);
+    let who = super::fixture::principal(1);
+    super::fixture::admit(&home, who, SCOPE, &[worth_authz::Ability::Read]);
+    let (cells, first) = home
+        .act(MAIN, |tx| {
+            let sheet = tx.create_owner(SHEET, SCOPE)?;
+            let mut cells = Vec::new();
+            for i in 0..6 {
+                cells.push(insert(tx, sheet, i)?);
+            }
+            // Point earlier entity IDs at later ones so wave settlement
+            // visits blocked dependents before their dependencies.
+            for pair in cells.windows(2) {
+                tx.put(pair[0], WALKED, vec![Value::Entity(pair[1])])?;
+            }
+            Ok(cells)
+        })
+        .unwrap();
+    // Advance the branch so `first` is historical (`snapshot.derived == None`).
+    home.act(MAIN, |tx| tx.put(cells[5], VALUE, vec![Value::Int(99)]))
+        .unwrap();
+    let view = home.view(MAIN, who, first.commit()).unwrap();
+    let budget = worth_relational::CausalBudget {
+        max_depth: 8,
+        max_nodes: 16,
+    };
+    let tree = view.why_derived(cells[0], PEEK, budget).unwrap().unwrap();
+    for pair in cells.windows(2) {
+        assert!(tree.edges.contains(&((pair[0], PEEK), (pair[1], PEEK))));
+    }
+    let impact = view.impact(cells[5], PEEK, budget).unwrap();
+    assert_eq!(impact.derived.len(), 5);
+}
