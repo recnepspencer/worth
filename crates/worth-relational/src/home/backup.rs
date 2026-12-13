@@ -57,6 +57,34 @@ pub fn recovery_lineage(home: HomeId, deployment: [u8; 32]) -> [u8; 32] {
 }
 
 impl Home {
+    /// Select the contiguous prefix under the writer, then take the manifest
+    /// snapshot off-lane. A checkpoint can retire frames before a loan begins.
+    pub(super) fn shown_range(&self) -> Result<worth_store::CoveredRange<'_>, Error> {
+        let shown = {
+            let writer = self.writer()?;
+            writer.shown.contiguous_end(self.last_lsn().get())
+        };
+        let covered = self.store().covered_range(shown)?;
+        let writer = self.writer()?;
+        if self.lifecycle() == crate::HomeLifecycle::Closed {
+            return Err(Error::HomeClosed);
+        }
+        if !writer.shown.shows_prefix(covered.through()) {
+            return Err(worth_store::Error::OutsideCoverage.into());
+        }
+        Ok(covered)
+    }
+
+    pub(super) fn available_range(&self) -> Result<Option<worth_store::CoveredRange<'_>>, Error> {
+        match self.shown_range() {
+            Err(Error::Store(worth_store::Error::Media {
+                kind: std::io::ErrorKind::WouldBlock,
+                ..
+            })) => Ok(None),
+            result => result.map(Some),
+        }
+    }
+
     pub fn backup(
         &self,
         dst: &mut BackupArchive,
@@ -91,6 +119,12 @@ impl Home {
             start.map(|plan| (plan, lineage, release)),
             |published, _, readers, (main, incarnation)| {
                 let store = self.store();
+                let covered = self
+                    .available_range()?
+                    .ok_or(worth_store::Error::OutsideCoverage)?;
+                if published.lsn > covered.through() {
+                    return Err(worth_store::Error::OutsideCoverage.into());
+                }
                 let cut = BackupCut {
                     home: store.home(),
                     lineage,
@@ -113,7 +147,7 @@ impl Home {
                 for reader in readers {
                     parts.blob(reader)?;
                 }
-                Ok(parts.finish(cut, top)?)
+                Ok(parts.finish(&covered, cut, top)?)
             },
         )
     }

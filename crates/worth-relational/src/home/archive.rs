@@ -14,8 +14,9 @@ impl Home {
         dst: &mut BackupArchive,
         limit: u64,
     ) -> Result<ArchiveStatus, Error> {
-        dst.archive_step(self.store(), limit, |records| {
-            let root = self.writer()?.root.clone();
+        let covered = self.shown_range()?;
+        let root = self.writer()?.root.clone();
+        dst.archive_step(&covered, limit, |records| {
             let mut refs = BlobCharges::new();
             for record in records {
                 let logged = Reachability::logged(record.payload())?;

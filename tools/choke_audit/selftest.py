@@ -161,6 +161,11 @@ def ast_cases(report: Report) -> None:
 # One real file and one planted line per real confinement rule. The plant
 # goes at the end of the file, inside no allowed function.
 LIVE_PLANTS = {
+    "retired-export-doors": ("crates/worth-store/src/replica/transfer.rs", "fn bypass(s: S) { s.durable_lsn(); }"),
+    "store-wal-progress": ("crates/worth-store/src/archive/range.rs", "fn bypass(s: S) { s.wal.drive(end, need); }"),
+    "shown-export-limit": ("crates/worth-relational/src/home/archive.rs", "fn bypass(s: S) { s.covered_range(u64::MAX); }"),
+    "store-wal-loan": ("crates/worth-store/src/store.rs", "fn bypass(s: S) { s.wal.loan(1, 2); }"),
+    "store-export-frames": ("crates/worth-store/src/archive/mod.rs", "fn bypass(r: R) { r.original_frames(); }"),
     "relational-effect-dispatch": ("crates/worth-relational/src/home/effects.rs",
                                    "fn bypass(d: D) { d.dispatch(send, intent); }"),
     "exec-worker-creation": ("crates/worth-signal/src/lib.rs", "fn bypass() { std::thread::spawn(|| ()); }"),
@@ -217,6 +222,9 @@ LIVE_PLANTS = {
 }
 # Spellings a lexical rule could miss, planted into real files too.
 LIVE_SPELLINGS = [
+    ("store-export-frames", "crates/worth-store/src/replica/mod.rs", "fn bypass(r: R) { DurableRange::original_frames(&r); }"),
+    ("retired-export-doors", "crates/worth-relational/src/home/replica.rs", "fn bypass(s: S) { s.read_durable_range(0, 1); }"),
+    ("store-wal-progress", "crates/worth-store/src/replica/transfer.rs", "fn bypass(s: S) { WalLog::synced_through(&s.wal); }"),
     ("exec-thread-import", "crates/worth-signal/src/lib.rs",
      "use std as platform; use platform::thread as workers; fn run() { workers::spawn(|| ()); }"),
     ("exec-thread-import", "crates/worth-store/src/store.rs", "use std::*; use thread::{spawn};"),

@@ -10,63 +10,76 @@ pub use grant::ReplicaGrant;
 use std::sync::{Arc, Mutex, RwLock};
 use worth_id::{BranchId, CommitId, HomeId};
 use worth_store::{
-    BackupRequest, BlobCharges, RecoveredRecord, ReplicaBinding, ReplicaPoint, ReplicaStore,
-    ReplicaTransfer, ReseedReason, StoreSource,
+    BackupRequest, BlobCharges, ExportCursor, RecoveredRecord, ReplicaBinding, ReplicaPoint,
+    ReplicaStore, ReplicaTransfer, ReseedReason, StoreSource,
 };
 use worth_value::Timestamp;
 
 impl Home {
-    /// A view of a partially shown group cannot authorize a remote read.
+    /// Only the entire current, selected view may authorize delegation.
     pub fn shown_prefix(&self, view: &ReadView) -> Result<Option<u64>, Error> {
+        if view.selected.id != view.head.id || self.is_closing() {
+            return Ok(None);
+        }
+        let Some(covered) = self.available_range()? else {
+            return Ok(None);
+        };
         let writer = self.writer()?;
-        let last = self.store().last_lsn().get();
+        let last = self.last_lsn().get();
         Ok((writer.shown.is_empty()
+            && covered.through() == last
             && Arc::ptr_eq(&self.root()?, &view.root)
-            && last == self.store().durable_lsn())
+            && !self.is_closing())
         .then_some(last))
     }
-    pub fn replica_transfer(
+
+    pub fn replica_base(
         &self,
         binding: ReplicaBinding,
         deployment: [u8; 32],
-        after: Option<ReplicaPoint>,
-    ) -> Result<Option<ReplicaTransfer>, Error> {
-        self.shared
-            .config
-            .check_release(deployment, binding.release)?;
+    ) -> Result<(ExportCursor, ReplicaTransfer), Error> {
         if binding.lineage != backup::recovery_lineage(self.store().home(), deployment) {
             return Err(worth_store::Error::ReplicaRole.into());
         }
-        if let Some(point) = after {
-            self.store().replica_extension(binding, point, |r| {
-                let root = self.writer()?.root.clone();
-                let logged = Reachability::logged(r.payload())?;
-                // A historical tag may name a commit or page already pruned
-                // from the checkpoint. Decode and integrity errors stay fatal.
-                match Reachability::suffix(&root, &logged.delta) {
-                    Err(
-                        Error::UnknownCommit(_)
-                        | Error::Store(
-                            worth_store::Error::PageMissing { .. }
-                            | worth_store::Error::BlobMissing { .. },
-                        ),
-                    ) if r.lsn().get() <= self.store().checkpoint_reader()?.checkpoint_lsn() => {
-                        Err(worth_store::Error::OutsideCoverage.into())
-                    }
-                    result => result,
+        let request = BackupRequest {
+            deployment,
+            attempt: binding.channel,
+            limits: ReplicaTransfer::limits(),
+        };
+        ExportCursor::base(binding, request, |archive, request| {
+            self.backup(archive, request, binding.release)
+        })
+    }
+
+    pub fn replica_extension(
+        &self,
+        cursor: &mut ExportCursor,
+    ) -> Result<Option<ReplicaTransfer>, Error> {
+        let pass =
+            crate::lifecycle::admit::<crate::lifecycle::PinSnapshotOp>(&self.shared.admission)?;
+        let _held = self.hold(&pass, crate::lifecycle::Role::PinnedSnapshot)?;
+        let Some(covered) = self.available_range()? else {
+            return Ok(None);
+        };
+        let root = self.writer()?.root.clone();
+        pass.recheck(&self.shared.admission)?;
+        covered.replica_extension(cursor, |r| {
+            let logged = Reachability::logged(r.payload())?;
+            // A historical tag may name a commit or page already pruned
+            // from the checkpoint. Decode and integrity errors stay fatal.
+            match Reachability::suffix(&root, &logged.delta) {
+                Err(
+                    Error::UnknownCommit(_)
+                    | Error::Store(
+                        worth_store::Error::PageMissing { .. }
+                        | worth_store::Error::BlobMissing { .. },
+                    ),
+                ) if r.lsn().get() <= self.store().checkpoint_reader()?.checkpoint_lsn() => {
+                    Err(worth_store::Error::OutsideCoverage.into())
                 }
-            })
-        } else {
-            let request = BackupRequest {
-                deployment,
-                attempt: binding.channel,
-                limits: ReplicaTransfer::limits(),
-            };
-            ReplicaTransfer::base(request, |archive, request| {
-                self.backup(archive, request, binding.release)
-            })
-            .map(Some)
-        }
+                result => result,
+            }
+        })
     }
 }
 

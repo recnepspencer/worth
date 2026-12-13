@@ -209,5 +209,7 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
 
 #[test]
 fn compile_fences_replica_has_no_writer_or_principal_door() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/replica_writer.rs");
+    let cases = trybuild::TestCases::new();
+    cases.compile_fail("tests/suite/ui/replica_writer.rs");
+    cases.compile_fail("tests/suite/ui/export_evidence.rs");
 }

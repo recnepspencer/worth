@@ -1,0 +1,57 @@
+error[E0599]: no method named `durable_lsn` found for reference `&Store` in the current scope
+ --> tests/suite/ui/export_evidence.rs:4:11
+  |
+4 |     store.durable_lsn();
+  |           ^^^^^^^^^^^ method not found in `&Store`
+
+error[E0599]: no method named `read_durable_range` found for reference `&Store` in the current scope
+ --> tests/suite/ui/export_evidence.rs:5:11
+  |
+5 |     store.read_durable_range(0, 1);
+  |           ^^^^^^^^^^^^^^^^^^ method not found in `&Store`
+
+error[E0616]: field `store` of struct `CoveredRange` is private
+ --> tests/suite/ui/export_evidence.rs:6:19
+  |
+6 |     let _ = range.store;
+  |                   ^^^^^ private field
+
+error[E0616]: field `through` of struct `CoveredRange` is private
+ --> tests/suite/ui/export_evidence.rs:7:19
+  |
+7 |     let _ = range.through;
+  |                   ^^^^^^^ private field
+  |
+help: a method `through` also exists, call it with parentheses
+  |
+7 |     let _ = range.through();
+  |                          ++
+
+error[E0616]: field `acknowledged` of struct `ExportCursor` is private
+ --> tests/suite/ui/export_evidence.rs:8:12
+  |
+8 |     cursor.acknowledged = Some(peer);
+  |            ^^^^^^^^^^^^ private field
+
+error[E0616]: field `offered` of struct `ExportCursor` is private
+ --> tests/suite/ui/export_evidence.rs:9:12
+  |
+9 |     cursor.offered = Some(peer);
+  |            ^^^^^^^ private field
+
+error[E0616]: field `open` of struct `ExportCursor` is private
+  --> tests/suite/ui/export_evidence.rs:10:20
+   |
+10 |     let _ = cursor.open;
+   |                    ^^^^ private field
+
+error[E0616]: field `binding` of struct `ExportCursor` is private
+  --> tests/suite/ui/export_evidence.rs:11:20
+   |
+11 |     let _ = cursor.binding;
+   |                    ^^^^^^^ private field
+   |
+help: a method `binding` also exists, call it with parentheses
+   |
+11 |     let _ = cursor.binding();
+   |                           ++

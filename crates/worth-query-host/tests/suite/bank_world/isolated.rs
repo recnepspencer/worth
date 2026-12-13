@@ -333,9 +333,15 @@ fn speculative_archive_point_is_inspectable_but_never_advanced_by_restore() {
         let storage = source.storage();
         let plan = plan();
         let base = storage.start_archive(&mut archive, plan).unwrap();
-        storage.activate_archive(&base).unwrap();
+        let initial = storage.activate_archive(&base).unwrap();
         let gesture = teller.begin_gesture().unwrap();
         gesture.cancel().unwrap();
+        // A memory-only gesture is inspectable only after a later strict
+        // publication covers it. Polling the archive must not force a sync.
+        let waiting = storage.archive_step(&mut archive, 4).unwrap();
+        assert_eq!(waiting.acknowledged, initial.acknowledged);
+        assert!(waiting.held_bytes > initial.held_bytes);
+        source.governance().register_principal(b"witness").unwrap();
         let tip = storage
             .archive_step(&mut archive, 4)
             .unwrap()

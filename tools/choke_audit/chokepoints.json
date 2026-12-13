@@ -2,6 +2,59 @@
   "about": "Settled WORTH v2 choke points, enforced by `python3 -B tools/choke_audit.py --check`. `confine` rules keep a protected primitive inside the code allowed to write it; every allow entry must still match. `seals` keep a choke point's own visibility at most `max`, so rustc proves no bypass outside that scope.",
   "confine": [
     {
+      "id": "retired-export-doors",
+      "crates": ["worth-store", "worth-relational", "worth-query-host", "worth-net"],
+      "match": {"kind": "ident", "names": ["durable_lsn", "read_durable_range", "replica_transfer"]},
+      "allow": [],
+      "why": "export requires a shown, manifest-covered range and source-issued cursor"
+    },
+    {
+      "id": "store-wal-progress",
+      "crates": ["worth-store"],
+      "match": {"kind": "ident", "names": ["drive", "synced_through"]},
+      "allow": [
+        {"file": "crates/worth-store/src/store.rs", "fn": "Store::assign"},
+        {"file": "crates/worth-store/src/store.rs", "fn": "Store::complete"},
+        {"file": "crates/worth-store/src/store.rs", "fn": "Store::make_durable"},
+        {"file": "crates/worth-store/src/manifest.rs", "fn": "OpenManifest::cover"},
+        {"dir": "crates/worth-store/src/wal"},
+        {"dir": "crates/worth-store/src/cluster"}
+      ],
+      "why": "only publication and WAL owners may drive or sample device progress"
+    },
+    {
+      "id": "store-wal-loan",
+      "crates": ["worth-store"],
+      "match": {"kind": "ident", "names": ["loan"]},
+      "allow": [
+        {"file": "crates/worth-store/src/store/cursor.rs"},
+        {"file": "crates/worth-store/src/wal/group_commit/cursor.rs"},
+        {"file": "crates/worth-store/src/cluster/log.rs"}
+      ],
+      "why": "only the covered reader may borrow standalone WAL extents"
+    },
+    {
+      "id": "shown-export-limit",
+      "crates": ["worth-relational", "worth-query-host", "worth-net"],
+      "match": {"kind": "ident", "names": ["covered_range"]},
+      "allow": [
+        {"file": "crates/worth-relational/src/home/backup.rs", "fn": "Home::shown_range"}
+      ],
+      "why": "no export can supply a peer limit or the assigned end in place of the shown prefix"
+    },
+    {
+      "id": "store-export-frames",
+      "crates": ["worth-store"],
+      "match": {"kind": "ident", "names": ["original_frames"]},
+      "allow": [
+        {"file": "crates/worth-store/src/store/cursor.rs"},
+        {"file": "crates/worth-store/src/archive/range.rs", "fn": "BackupArchive::prepare"},
+        {"file": "crates/worth-store/src/archive/chain.rs", "fn": "VerifiedChain::check_retained"},
+        {"file": "crates/worth-store/src/replica/transfer.rs", "fn": "CoveredRange::replica_extension"}
+      ],
+      "why": "original WAL bytes stay behind the checked range loan"
+    },
+    {
       "id": "exec-worker-creation",
       "match": {"kind": "path", "paths": [["thread", "spawn"], ["thread", "scope"], ["thread", "Builder"]],
                 "crate_paths": ["rayon"]},
@@ -280,6 +333,28 @@
     }
   ],
   "seals": [
+    {"id": "home-covered-range", "file": "crates/worth-relational/src/home/backup.rs", "item": "Home::shown_range", "max": "pub(super)",
+     "why": "only Home supplies relational dependency closure and the contiguous shown limit"},
+    {"id": "transfer-coveredrange-store", "file": "crates/worth-store/src/store/cursor.rs", "item": "CoveredRange.store", "max": "private",
+     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
+    {"id": "transfer-coveredrange-through", "file": "crates/worth-store/src/store/cursor.rs", "item": "CoveredRange.through", "max": "private",
+     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
+    {"id": "transfer-coveredrange-archive", "file": "crates/worth-store/src/store/cursor.rs", "item": "CoveredRange.archive", "max": "private",
+     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
+    {"id": "transfer-durablerange-loan", "file": "crates/worth-store/src/store/cursor.rs", "item": "DurableRange.loan", "max": "private",
+     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
+    {"id": "transfer-durablerange-frames", "file": "crates/worth-store/src/store/cursor.rs", "item": "DurableRange::original_frames", "max": "pub(crate)",
+     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
+    {"id": "transfer-exportcursor-open", "file": "crates/worth-store/src/replica/transfer.rs", "item": "ExportCursor.open", "max": "private",
+     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
+    {"id": "transfer-exportcursor-binding", "file": "crates/worth-store/src/replica/transfer.rs", "item": "ExportCursor.binding", "max": "private",
+     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
+    {"id": "transfer-exportcursor-acknowledged", "file": "crates/worth-store/src/replica/transfer.rs", "item": "ExportCursor.acknowledged", "max": "private",
+     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
+    {"id": "transfer-exportcursor-offered", "file": "crates/worth-store/src/replica/transfer.rs", "item": "ExportCursor.offered", "max": "private",
+     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
+    {"id": "transfer-routes-cursor", "file": "crates/worth-query-host/src/home/replica/source.rs", "item": "Routes.cursor", "max": "private",
+     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
     {"id": "receipt-position", "file": "crates/worth-relational/src/home/publish/cut.rs", "item": "Receipt.stamp", "max": "private",
      "why": "only the publication owner may issue evidence or release a decision for this position"},
     {"id": "receipt-support", "file": "crates/worth-relational/src/home/publish/cut.rs", "item": "Receipt.need", "max": "private",

@@ -90,7 +90,7 @@ impl Batch {
         let staged = Arc::new(prepared.staged);
         let showing = Showing {
             posture: home.posture_change(lsn, &staged, (&self.root, &next)),
-            need: if prepared.sync {
+            need: if prepared.sync || (self.maintenance && self.charges.is_some()) {
                 Need::Covered
             } else {
                 Need::Assigned

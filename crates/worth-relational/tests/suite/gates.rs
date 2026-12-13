@@ -78,7 +78,9 @@ pub(crate) enum Gated {
     ArchiveSync,
     /// A sync of the write-ahead log.
     WalSync,
+    WalRead,
     Manifest,
+    PublishedManifest,
     /// A spill of the in-memory WAL tail.
     WalAppend,
     /// A write to the page file: what a checkpoint's flush does first.
@@ -165,6 +167,9 @@ impl Media for GatedMedia {
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
+        if matches!(self.gated, Gated::WalRead) && name.starts_with("wal/") {
+            self.gate.pass();
+        }
         let bytes = self.inner.read_range(name, offset, len)?;
         if matches!(self.gated, Gated::RecoveryReads) {
             *self
@@ -229,7 +234,11 @@ impl Media for GatedMedia {
                 self.gate.pass();
             }
         }
-        self.inner.atomic_replace(name, bytes)
+        self.inner.atomic_replace(name, bytes)?;
+        if name == "manifest" && matches!(self.gated, Gated::PublishedManifest) {
+            self.gate.pass();
+        }
+        Ok(())
     }
 
     fn truncate(&self, name: &str, len: u64) -> Result<(), Error> {

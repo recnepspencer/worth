@@ -249,15 +249,6 @@ impl Home {
         self.store().last_lsn()
     }
 
-    /// Pin an existing WAL interval for read-only inspection.
-    pub fn read_durable_range(
-        &self,
-        after: u64,
-        through: u64,
-    ) -> Result<worth_store::DurableRange<'_>, worth_store::Error> {
-        self.store().read_durable_range(after, through)
-    }
-
     pub fn blobs(&self) -> &worth_store::BlobStore {
         self.store().blobs()
     }

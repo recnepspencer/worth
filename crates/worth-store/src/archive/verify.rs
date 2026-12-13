@@ -30,10 +30,15 @@ impl Page {
 
 pub struct VerifiedCheckpoint {
     receipt: BackupReceipt,
+    pub(super) contents: Contents,
+}
+
+#[derive(Default)]
+pub(super) struct Contents {
     pages: BTreeMap<Digest, Page>,
     order: Vec<Digest>,
     depth: u64,
-    blobs: BTreeMap<BlobId, u64>,
+    pub(super) blobs: BTreeMap<BlobId, u64>,
     pub(super) logical: u64,
 }
 
@@ -42,21 +47,25 @@ impl VerifiedCheckpoint {
         self.receipt
     }
     pub fn blobs(&self) -> &BTreeMap<BlobId, u64> {
-        &self.blobs
+        &self.contents.blobs
     }
     pub fn page_count(&self) -> usize {
-        self.pages.len()
+        self.contents.pages.len()
     }
 
     pub fn rehydrate(&self, to: &PagedNodeStore, limits: RecoveryLimits) -> Result<PageRef, Error> {
         check(self.receipt.parts, limits.max_parts)?;
         check(self.receipt.bytes, limits.max_bytes)?;
-        check(self.logical, limits.max_logical_bytes)?;
-        check(self.depth, usize_to_u64(limits.max_depth))?;
+        check(self.contents.logical, limits.max_logical_bytes)?;
+        check(self.contents.depth, usize_to_u64(limits.max_depth))?;
         let mut refs = BTreeMap::new();
         let mut last = None;
-        for digest in &self.order {
-            let page = self.pages.get(digest).ok_or(bad("unresolved page"))?;
+        for digest in &self.contents.order {
+            let page = self
+                .contents
+                .pages
+                .get(digest)
+                .ok_or(bad("unresolved page"))?;
             let links = page
                 .links
                 .iter()
@@ -68,7 +77,9 @@ impl VerifiedCheckpoint {
         }
         last.ok_or(bad("no root"))
     }
+}
 
+impl Contents {
     fn postorder(&mut self, top: Digest, limit: usize) -> Result<(), Error> {
         let mut visit = vec![(top, false)];
         let mut depths = BTreeMap::new();
@@ -178,50 +189,45 @@ impl BackupArchive {
             return Err(bad("backup identity"));
         }
         let header = Header::decode(bytes)?;
-        self.inventory(
-            header.receipt(expected),
+        let receipt = header.receipt(expected);
+        let contents = self.inventory(
+            (receipt.parts, receipt.bytes),
             attempt,
             Some(header.top),
             header.inventory,
             limits,
             scratch,
-        )
+        )?;
+        Ok(VerifiedCheckpoint { receipt, contents })
     }
 
     pub(super) fn inventory(
         &self,
-        receipt: BackupReceipt,
+        (parts, bytes): (u64, u64),
         attempt: Digest,
         top: Option<Digest>,
         digest: Digest,
         limits: RecoveryLimits,
         scratch: Option<&crate::BlobStore>,
-    ) -> Result<VerifiedCheckpoint, Error> {
-        check(receipt.parts, limits.max_parts)?;
-        check(receipt.bytes, limits.max_bytes)?;
-        let length = receipt.parts.checked_mul(41).ok_or(Error::Exhausted)?;
+    ) -> Result<Contents, Error> {
+        check(parts, limits.max_parts)?;
+        check(bytes, limits.max_bytes)?;
+        let length = parts.checked_mul(41).ok_or(Error::Exhausted)?;
         let mut namespace = hex(&attempt);
         if top.is_none() {
             namespace.insert_str(0, "r-");
         }
         let inventory = self.read(&format!("{namespace}-inventory"), size(length)?)?;
-        if inventory_digest(receipt.parts, &inventory) != digest {
+        if inventory_digest(parts, &inventory) != digest {
             return Err(bad("inventory digest"));
         }
-        let mut result = VerifiedCheckpoint {
-            receipt,
-            pages: BTreeMap::new(),
-            order: Vec::new(),
-            depth: 0,
-            blobs: BTreeMap::new(),
-            logical: 0,
-        };
+        let mut result = Contents::default();
         let mut input = LeReader::new("inventory", &inventory);
         let mut previous = None;
         let mut total = 0u64;
         let mut descriptors = Vec::new();
         let mut chunks = BTreeMap::new();
-        for _ in 0..receipt.parts {
+        for _ in 0..parts {
             let kind = input.u8()?;
             let digest = input.array()?;
             if previous
@@ -232,7 +238,7 @@ impl BackupArchive {
             }
             let len = input.u64()?;
             total = total.checked_add(len).ok_or(Error::Exhausted)?;
-            check(total, receipt.bytes)?;
+            check(total, bytes)?;
             if kind == CHUNK {
                 chunks.insert(digest, len);
                 continue;
@@ -249,7 +255,7 @@ impl BackupArchive {
                 _ => return Err(bad("unknown object kind")),
             }
         }
-        if total != receipt.bytes {
+        if total != bytes {
             return Err(bad("inventory length"));
         }
         if let Some(top) = top {

@@ -229,6 +229,9 @@ impl Home {
         let guard = self.checkpoint_guard()?;
         let writer = self.writer()?;
         pass.recheck(&self.shared.admission)?;
+        if backup && !writer.shown.is_empty() {
+            return Err(worth_store::Error::OutsideCoverage.into());
+        }
         let main = backup.then(|| durable_main(&writer.root)).transpose()?;
         let incarnation = writer.root.incarnation.get();
         let (cut, reach) = self.checkpoint_locked(
@@ -258,6 +261,7 @@ impl Home {
             readers.push(reader);
         }
         drop(guard);
+        pass.recheck(&self.shared.admission)?;
         read(cut, reach, readers, (main, incarnation))
     }
 
@@ -325,12 +329,7 @@ impl Home {
 /// through verified readers, never staging tickets or abandoned uploads.
 pub(super) fn seed_blobs(root: &DbRoot, from: &BlobStore, to: &BlobStore) -> Result<(), Error> {
     for id in Reachability::trace(root)?.live {
-        let reader = from.reader(id)?;
-        let mut writer = to.writer()?;
-        reader.visit_chunks(|chunk| writer.push(chunk))?;
-        if writer.commit()? != id {
-            return Err(Error::Corrupt("forked blob digest"));
-        }
+        from.copy_blob(id, to)?;
     }
     Ok(())
 }

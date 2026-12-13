@@ -110,3 +110,98 @@ fn archive_drain_cannot_split_a_group_or_release_its_charges() {
         .unwrap();
     assert_eq!(home.checkpoint().unwrap(), start + 3);
 }
+
+#[test]
+fn neither_device_sync_nor_manifest_replacement_substitutes_for_showing() {
+    for boundary in [Gated::Manifest, Gated::PublishedManifest] {
+        let gate = Arc::new(Gate::default());
+        let media = GatedMedia::new(&RamDisk::new(), boundary, &gate);
+        let (home, _) = Home::open_shared(media, schema(), config(&clock())).unwrap();
+        home.act(MAIN, |tx| tx.set_principal(principal(1), true))
+            .unwrap();
+        let request = BackupRequest {
+            attempt: [5; 32],
+            deployment: [2; 32],
+            limits: RecoveryLimits::default(),
+        };
+        let binding = worth_store::ReplicaBinding {
+            lineage: worth_relational::recovery_lineage(
+                HomeId::from_bytes([9; 16]),
+                request.deployment,
+            ),
+            release: [3; 32],
+            member: [4; 32],
+            generation: 1,
+            channel: [7; 32],
+            authority: [8; 32],
+        };
+        let (mut cursor, seed) = home.replica_base(binding, request.deployment).unwrap();
+        cursor.resume(seed.point()).unwrap();
+        let mut archive = BackupArchive::on_media(
+            Arc::new(RamMedia::new(&RamDisk::new())),
+            DirectoryMode::CreateOnly,
+        )
+        .unwrap();
+        let plan = ArchivePlan {
+            archive_id: [4; 32],
+            request,
+            hold_bytes_cap: 1 << 20,
+            max_frames_per_range: 16,
+        };
+        let base = home
+            .start_archive(&mut archive, plan, binding.release)
+            .unwrap();
+        let initial = worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
+        let prior = home.view(MAIN, principal(1), None).unwrap();
+        assert_eq!(home.shown_prefix(&prior).unwrap(), Some(seed.point().lsn()));
+        let worker = pause(&home, &gate);
+        assert_eq!(home.shown_prefix(&prior).unwrap(), None);
+        assert!(home.replica_extension(&mut cursor).unwrap().is_none());
+        assert_eq!(cursor.offered(), None);
+        assert!(matches!(
+            home.replica_base(binding, request.deployment),
+            Err(Error::Store(Storage::OutsideCoverage))
+        ));
+        assert!(matches!(
+            home.backup(&mut archive, request, binding.release),
+            Err(Error::Store(Storage::OutsideCoverage))
+        ));
+        assert!(matches!(
+            home.archive_step(&mut archive, 16),
+            Err(Error::Store(Storage::Media {
+                kind: std::io::ErrorKind::WouldBlock,
+                ..
+            }))
+        ));
+        gate.release();
+        assert!(worker.finish("publication").is_committed());
+        let waiting = worth_store::Store::archive_status(home.archive_control())
+            .unwrap()
+            .unwrap();
+        assert_eq!(waiting.acknowledged, initial.acknowledged);
+        assert!(waiting.held_bytes > initial.held_bytes);
+        assert_eq!(home.shown_prefix(&prior).unwrap(), None);
+        let tip = home.last_lsn().get();
+        assert_eq!(
+            home.replica_extension(&mut cursor)
+                .unwrap()
+                .unwrap()
+                .point()
+                .lsn(),
+            tip
+        );
+        assert_eq!(
+            home.archive_step(&mut archive, 16)
+                .unwrap()
+                .acknowledged
+                .unwrap()
+                .through(),
+            tip
+        );
+        crate::suite::fixture::on(&home, MAIN, "new head");
+        let historical = home.view(MAIN, principal(1), Some(prior.commit())).unwrap();
+        assert_eq!(home.shown_prefix(&historical).unwrap(), None);
+        let current = home.view(MAIN, principal(1), None).unwrap();
+        assert_eq!(home.shown_prefix(&current).unwrap(), Some(tip + 1));
+    }
+}

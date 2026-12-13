@@ -1,7 +1,7 @@
 //! The open store: one home's WAL, pages and blobs on one media.
 
 mod cursor;
-pub use cursor::DurableRange;
+pub use cursor::{CoveredRange, DurableRange};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 

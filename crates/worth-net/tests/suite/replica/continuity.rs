@@ -123,3 +123,219 @@ fn reclaimed_upload_requires_reseed_on_reconnect() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn route_retries_only_its_own_offer_and_empty_resume_resets_placement() -> Test {
+    use worth_query_host::Error;
+    let w = World::new()?;
+    let site = site(&w, &Keys::new()?, &Keys::new()?)?;
+    let r = open_replica(&w, &RamDisk::new(), &site)?;
+    let source = w.home.replica_source(site)?;
+    let (_, base) = source.next(w.reader, &[])?.ok_or("no base")?;
+    r.receive(&base)?;
+    r.apply()?;
+    let prior = r.resume()?;
+    let first = source.connect(w.reader, [1; 32], || {})?;
+    first.acknowledge(&source, &prior, None)?;
+    w.balance(71)?;
+    let (point, delta) = first.next(&source, &prior)?.ok_or("no delta")?;
+    let replacement = source.connect(w.reader, [2; 32], || {})?;
+    assert!(matches!(
+        first.acknowledge(&source, &prior, None),
+        Err(Error::ReplicaRole)
+    ));
+    replacement.acknowledge(&source, &prior, None)?;
+    assert_eq!(
+        replacement.next(&source, &prior)?,
+        Some((point, delta.clone()))
+    );
+    r.receive(&delta)?;
+    r.apply()?;
+    let end = r.resume()?;
+    let recovered = source.connect(w.reader, [3; 32], || {})?;
+    recovered.acknowledge(&source, &end, None)?;
+    assert!(recovered.next(&source, &end)?.is_none());
+    assert!(matches!(
+        recovered.acknowledge(&source, &prior, None),
+        Err(Error::OutsideCoverage)
+    ));
+    assert!(matches!(
+        recovered.next(&source, &end),
+        Err(Error::OutsideCoverage)
+    ));
+    let (reset, _) = source.next(w.reader, &[])?.ok_or("no reset")?;
+    assert_eq!(reset.lsn(), point.lsn());
+    assert_ne!(reset, point);
+    assert!(!recovered.current()?);
+    assert!(matches!(
+        source.next(w.reader, &end),
+        Err(Error::OutsideCoverage)
+    ));
+    assert_eq!(w.home.session(w.author)?.replicated_row(w.row)?.balance, 71);
+    assert_eq!(source.released_rows(), 0);
+    Ok(())
+}
+
+#[test]
+fn authenticated_other_history_at_the_tip_requires_explicit_reseed() -> Test {
+    use worth_query_host::Error;
+    let (server, client) = (Keys::new()?, Keys::new()?);
+    let old = World::new()?;
+    let old_site = site(&old, &server, &client)?;
+    old.balance(61)?;
+    let r = open_replica(&old, &RamDisk::new(), &old_site)?;
+    let (stale, base) = old
+        .home
+        .replica_source(old_site)?
+        .next(old.reader, &[])?
+        .ok_or("old base")?;
+    r.receive(&base)?;
+    r.apply()?;
+    let resume = r.resume()?;
+    let w = World::new()?;
+    let source = w.home.replica_source(site(&w, &server, &client)?)?;
+    w.balance(92)?;
+    assert!(matches!(
+        source.next(w.reader, &resume),
+        Err(Error::OutsideCoverage)
+    ));
+    let (local, _) = source.next(w.reader, &[])?.ok_or("new base")?;
+    assert_eq!(stale.lsn(), local.lsn());
+    assert_eq!(stale.epoch(), local.epoch());
+    assert_ne!(stale.prefix_digest(), local.prefix_digest());
+    let route = source.connect(w.reader, [1; 32], || {})?;
+    let mut forged = resume.clone();
+    *forged.first_mut().ok_or("missing token")? ^= 1;
+    assert!(matches!(
+        route.acknowledge(&source, &forged, None),
+        Err(Error::ReplicaRole)
+    ));
+    assert!(matches!(
+        route.acknowledge(&source, &resume, None),
+        Err(Error::OutsideCoverage)
+    ));
+    drop(route);
+    let mut link = Link::new(&w, &server, &client, &r)?;
+    link.sync(&r)?;
+    assert_eq!(r.status()?.applied, Some(stale));
+    assert_eq!(r.status()?.reseed, Some(ReseedReason::Retired));
+    assert_eq!(w.home.session(w.author)?.replicated_row(w.row)?.balance, 92);
+    assert_eq!(source.released_rows(), 0);
+    Ok(())
+}
+
+#[test]
+fn replaced_route_discards_a_valid_reply_and_reopens_the_local_view() -> Test {
+    let w = World::new()?;
+    let site = site(&w, &Keys::new()?, &Keys::new()?)?;
+    let r = open_replica(&w, &RamDisk::new(), &site)?;
+    let source = w.home.replica_source(site.clone())?;
+    let (_, base) = source.next(w.reader, &[])?.ok_or("no base")?;
+    r.receive(&base)?;
+    r.apply()?;
+    let client = r.challenge()?;
+    let server = site.challenge()?;
+    let connection = ReplicaSite::connection(source.channel(), client, server);
+    r.connected(client, server)?;
+    let (wake, wait) = std::sync::mpsc::channel();
+    let route = source.connect(w.reader, connection, move || {
+        wake.send(()).ok().unwrap_or_default();
+    })?;
+    route.acknowledge(&source, &r.resume()?, None)?;
+    let clerk = w.home.session(w.author)?;
+    std::thread::scope(|scope| -> Test {
+        let read = scope.spawn(|| clerk.replicated_row(w.row));
+        wait.recv_timeout(Duration::from_secs(1))?;
+        let answer = r.respond(&route.take_request()?.ok_or("missing request")?)?;
+        let _replacement = source.connect(w.reader, [3; 32], || {})?;
+        w.balance(99)?;
+        route.answer(&answer)?;
+        assert_eq!(read.join().map_err(|_| "reader panicked")??.balance, 99);
+        assert_eq!(source.released_rows(), 0);
+        Ok(())
+    })
+}
+
+#[test]
+fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test {
+    use worth_query_host::Error;
+    let (server, client) = (Keys::new()?, Keys::new()?);
+    let w = World::new()?;
+    let site = site(&w, &server, &client)?;
+    let initialize = |disk: &RamDisk| -> Test<_> {
+        let (home, _) = Home::<Bank>::builder(RamMedia::new(disk), config(&w)).open()?;
+        let g = home.governance();
+        let reader = g.register_principal(b"reader")?;
+        g.grant(&Grant::allow(
+            g.grant_id(b"enter"),
+            reader,
+            Rights::of(&[worth_query_host::Ability::Enter]),
+            worth_query_host::GrantTarget::Branch(worth_query_host::MAIN),
+        ))?;
+        g.grant(&Grant::allow(
+            g.grant_id(b"replicate"),
+            reader,
+            Rights::of(&[Operations::Replicate.ability()]),
+            site.target(HOME),
+        ))?;
+        Ok((home, reader))
+    };
+    let disk = RamDisk::new();
+    let (home, reader) = initialize(&disk)?;
+    let follower = open_replica(&w, &RamDisk::new(), &site)?;
+    let source = home.replica_source(site.clone())?;
+    let (_, base) = source.next(reader, &[])?.ok_or("seed")?;
+    follower.receive(&base)?;
+    follower.apply()?;
+    let resume = follower.resume()?;
+    let route = source.connect(reader, [1; 32], || {})?;
+    route.acknowledge(&source, &resume, None)?;
+    let other = ReplicaSite::new(
+        [3; 32],
+        [4; 32],
+        2,
+        Operations::Replicate.ability(),
+        [5; 32],
+        (&server.cert, &client.cert),
+    )?;
+    let evict = home
+        .replica_source(other)?
+        .connect(reader, [2; 32], || {})?;
+    assert!(!route.current()?);
+    drop(evict);
+    assert!(matches!(
+        source.next(reader, &resume),
+        Err(Error::OutsideCoverage)
+    ));
+    drop(route);
+    home.close()?;
+    drop(home);
+    let (home, _) = Home::<Bank>::builder(RamMedia::new(&disk), config(&w)).open()?;
+    let reopened = home.replica_source(site.clone())?;
+    assert!(matches!(
+        reopened.next(reader, &resume),
+        Err(Error::OutsideCoverage)
+    ));
+    let (tip, _) = reopened.next(reader, &[])?.ok_or("reopened base")?;
+
+    // A first-open source with one more write occupies the same LSN as
+    // the recovered incarnation and issues an authentic, older-epoch token.
+    let (twin, actor) = initialize(&RamDisk::new())?;
+    twin.governance().register_principal(b"extra")?;
+    let (old, bytes) = twin
+        .replica_source(site.clone())?
+        .next(actor, &[])?
+        .ok_or("twin base")?;
+    assert_eq!(old.lsn(), tip.lsn());
+    assert_ne!(old.epoch(), tip.epoch());
+    let stale = open_replica(&w, &RamDisk::new(), &site)?;
+    stale.receive(&bytes)?;
+    stale.apply()?;
+    let active = reopened.connect(reader, [3; 32], || {})?;
+    assert!(matches!(
+        active.acknowledge(&reopened, &stale.resume()?, None),
+        Err(Error::OutsideCoverage)
+    ));
+    assert_eq!(reopened.released_rows(), 0);
+    Ok(())
+}

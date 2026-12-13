@@ -235,6 +235,24 @@ impl OpenManifest {
         self.open
     }
 
+    /// An opportunistic export must not wait for a replacement in progress.
+    pub(crate) fn try_snapshot(&self) -> Result<MutexGuard<'_, Manifest>, Error> {
+        self.health.check()?;
+        let current = match self.current.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                return Err(Error::io(
+                    crate::MediaOp::Read,
+                    MANIFEST_NAME,
+                    &std::io::ErrorKind::WouldBlock.into(),
+                ));
+            }
+        };
+        self.health.check()?;
+        Ok(current)
+    }
+
     pub(crate) fn lock(&self) -> Result<MutexGuard<'_, Manifest>, Error> {
         let current = self
             .current

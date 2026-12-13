@@ -5,6 +5,7 @@ pub use exam::AuditPackage;
 mod chain;
 mod format;
 mod lifecycle;
+mod objects;
 mod range;
 pub use chain::{RecoveryPoint, VerifiedChain};
 pub use lifecycle::ArchivePlan;
@@ -115,15 +116,19 @@ impl BackupArchive {
         }) {
             return Err(Error::DirectoryOccupied);
         }
-        Ok(BackupParts {
+        Ok(self.parts(request, None))
+    }
+
+    fn parts(&mut self, request: BackupRequest, range_retry: Option<bool>) -> BackupParts<'_> {
+        BackupParts {
             archive: self,
             request,
             parts: Inventory::new(),
             bytes: 0,
             logical: 0,
             pins: Vec::new(),
-            range_retry: None,
-        })
+            range_retry,
+        }
     }
 
     fn descriptor(&self, attempt: Digest) -> Result<Vec<u8>, Error> {
@@ -234,7 +239,18 @@ impl BackupParts<'_> {
         Ok(())
     }
 
-    pub fn finish(self, cut: BackupCut, top: Digest) -> Result<BackupReceipt, Error> {
+    pub fn finish(
+        self,
+        covered: &crate::CoveredRange<'_>,
+        cut: BackupCut,
+        top: Digest,
+    ) -> Result<BackupReceipt, Error> {
+        if cut.through > covered.through()
+            || cut.home != covered.store().home()
+            || cut.epoch != covered.store().epoch().get()
+        {
+            return Err(Error::OutsideCoverage);
+        }
         let attempt = self.request.attempt;
         let parts = usize_to_u64(self.parts.len());
         let inventory = encode_inventory(&self.parts);
@@ -251,6 +267,8 @@ impl BackupParts<'_> {
             .write(&format!("{}-inventory", hex(&attempt)), &inventory)?;
         self.archive.media.sync_namespace("")?;
         let verified = self.archive.check_parts(id, &header, self.request.limits)?;
-        self.archive.install(verified.receipt(), &header)
+        let mut receipt = self.archive.install(verified.receipt(), &header)?;
+        receipt.source = Some(covered.store().manifest.issuer());
+        Ok(receipt)
     }
 }
