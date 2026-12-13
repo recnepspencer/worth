@@ -19,6 +19,9 @@
 // - QuarantinesOneRow: a late confirmation parks the disputed row and the
 //   current owner.
 //   `quarantine` in crates/worth-home/src/operation.rs
+// - DropsReturnedEvidence: a withdrawn owner that a redo brought back still
+//   answers for the send it made.
+//   `check_pin` in crates/worth-home/src/ledger.rs
 // - ReplyClearsDispute: a reply under an outdated pin settles nothing.
 //   `finish_send` in crates/worth-home/src/publish/driving.rs
 // - RecordsAfterSend: the reservation is durable before the provider call.
@@ -68,6 +71,8 @@ module EffectEvents {
   pure val settled = [on("drive", 1), packet("deliver", 0, 1), on("completed", 1)]
   // The closed send took effect all the same.
   pure val ranClosed = handedOff.append(packet("deliver", 0, 1))
+  // The withdrawn row is back and waits behind the successor, which sent.
+  pure val returned = ranClosed.concat([on("drive", 2), on("unknown", 2), on("redo", 1), on("drive", 1)])
   // Its confirmation arrives while the successor's own call is running.
   pure val disputedFlight = ranClosed.concat([on("drive", 2), packet("confirmed", 1, 1)])
 }
@@ -112,7 +117,8 @@ module EffectOwnership {
     closed: int,
     ran: Set[int],
     // Ghosts: which row sent each generation, whether two sends shared
-    // one, and the newest generation when the key was parked for good.
+    // one, and the newest generation when the key's last budget was spent
+    // and when a confirmation first contradicted a closure.
     issued: int -> int,
     reused: bool,
     spentAt: int,
@@ -211,6 +217,8 @@ module EffectOwnership {
     val r = w.rows.get(id)
     val exact = r.gen == g and Set("flight", "uncertain").contains(r.state)
     if (r.state == "done" or r.parked == "disputed") w
+    else if (defect == "drop-returned" and (r.waiting or r.held))
+      { ...w, disputedAt: if (w.disputedAt == 0) newest(w) else w.disputedAt }
     else if (exact)
       { ...w, rows: w.rows.set(id, { ...r, state: "done", parked: "" }),
         worker: if (w.worker == id) 0 else w.worker }
@@ -340,6 +348,9 @@ module EffectOwnership {
   // A late confirmation parks the operation's current owner.
   val witnessQuarantine = s.owner == 2 and s.disputedAt != 0 and s.rows.get(1).undone
     and s.rows.get(2).parked == "disputed"
+  // A redone row that waits behind the new owner still parks it.
+  val witnessReturned = s.owner == 2 and s.disputedAt != 0 and not(s.rows.get(1).undone)
+    and s.rows.get(1).gen == 1 and s.rows.get(2).parked == "disputed"
   val witnessPreviewDeleted = s.rows.get(2).preview and s.rows.get(2).state == "cancelled"
     and s.rows.get(1).state == "uncertain"
 }
@@ -363,6 +374,11 @@ module AfterUnfencedHandoff {
   import EffectOwnership(defect="none", lies=true, BUDGET=3, LEAD=ranClosed).*
 }
 
+module AfterReturn {
+  import EffectEvents.*
+  import EffectOwnership(defect="none", lies=true, BUDGET=3, LEAD=returned).*
+}
+
 module HandsOffUnsettled { import EffectOwnership(defect="handoff-unsettled", lies=false, BUDGET=3, LEAD=[]).* }
 module ForgetsFloor { import EffectOwnership(defect="forget-floor", lies=false, BUDGET=3, LEAD=[]).* }
 module RefillsBudget { import EffectOwnership(defect="handoff-spent", lies=false, BUDGET=1, LEAD=[]).* }
@@ -378,6 +394,10 @@ module PreviewSends { import EffectOwnership(defect="preview-sends", lies=false,
 module QuarantinesOneRow {
   import EffectEvents.*
   import EffectOwnership(defect="quarantine-one", lies=true, BUDGET=3, LEAD=ranClosed).*
+}
+module DropsReturnedEvidence {
+  import EffectEvents.*
+  import EffectOwnership(defect="drop-returned", lies=true, BUDGET=3, LEAD=returned).*
 }
 module ReplyClearsDispute {
   import EffectEvents.*

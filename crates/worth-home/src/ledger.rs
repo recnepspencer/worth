@@ -32,13 +32,16 @@ impl EffectPin {
 }
 
 /// Refuses a report whose pin does not name `record` in `home`.
+///
+/// The row need not be able to send. One that sent, was withdrawn and came
+/// back by redo waits behind the key's new owner, and a confirmation of its
+/// send is the evidence that must stop that owner.
 pub(crate) fn check_pin(
     record: &worth_relational::EffectRecord,
     home: HomeId,
     pin: &EffectPin,
 ) -> Result<(), Error> {
     let answers = pin.key == record.intent().key(home)
-        && record.is_dispatchable()
         && pin.effect == record.id()
         && pin.branch == record.origin()
         && pin.incarnation == record.origin_incarnation();

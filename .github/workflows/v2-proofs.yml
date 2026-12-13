@@ -377,6 +377,7 @@ jobs:
           check proofs/quint/EffectOwnership.qnt AfterHandoff Safe --samples 20000 --steps 24 --verify 4
           check proofs/quint/EffectOwnership.qnt AfterRetry Safe --samples 20000 --steps 24 --verify 4
           check proofs/quint/EffectOwnership.qnt AfterUnfencedHandoff HomeSafe --samples 20000 --steps 24 --verify 4
+          check proofs/quint/EffectOwnership.qnt AfterReturn HomeSafe --samples 20000 --steps 24 --verify 3
           witness proofs/quint/EffectOwnership.qnt OwnedEffects witnessHandoff --samples 200000 --steps 16
           witness proofs/quint/EffectOwnership.qnt OwnedEffects witnessWaiterWithdrawn --samples 200000 --steps 16
           witness proofs/quint/EffectOwnership.qnt OwnedEffects witnessFencedArrival --samples 200000 --steps 16
@@ -385,6 +386,7 @@ jobs:
           witness proofs/quint/EffectOwnership.qnt OwnedEffects witnessPreviewDeleted --samples 200000 --steps 16
           witness proofs/quint/EffectOwnership.qnt OneSendEach witnessSpentStays --samples 200000 --steps 16
           witness proofs/quint/EffectOwnership.qnt AfterUnfencedHandoff witnessQuarantine --samples 20000 --steps 8 --verify 2
+          witness proofs/quint/EffectOwnership.qnt AfterReturn witnessReturned --samples 20000 --steps 8 --verify 2
           refute proofs/quint/EffectOwnership.qnt UnfencedProvider AtMostOnce --verify 6
           refute proofs/quint/EffectOwnership.qnt HandsOffUnsettled Safe --verify 5
           refute proofs/quint/EffectOwnership.qnt ForgetsFloor Safe --verify 5
@@ -396,6 +398,7 @@ jobs:
           refute proofs/quint/EffectOwnership.qnt ResumeResends Safe --verify 6
           refute proofs/quint/EffectOwnership.qnt PreviewSends Safe --verify 4
           refute proofs/quint/EffectOwnership.qnt QuarantinesOneRow HomeSafe --verify 3
+          refute proofs/quint/EffectOwnership.qnt DropsReturnedEvidence HomeSafe --verify 3
           refute proofs/quint/EffectOwnership.qnt ReplyClearsDispute HomeSafe --verify 3
           trace proofs/quint/EffectOwnership.qnt proofs/quint/conformance/effect_ownership.itf.json --module EffectOwnershipTrace
           EOF

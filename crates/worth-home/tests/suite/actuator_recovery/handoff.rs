@@ -1,6 +1,6 @@
 //! Forward progress across destination windows and cancelled operation owners.
 use super::*;
-use worth_home::ForkNote;
+use worth_home::{EffectPin, ForkNote};
 use worth_relational::DurabilityPolicy;
 
 fn add(
@@ -75,7 +75,7 @@ fn hot_fresh_sends_cannot_starve_a_ready_retry_beyond_the_sleeping_page() {
 
 // Only MAIN can own an operation. A Home-only duplicate survives
 // undo of the domain commit, independently of its history.
-fn duplicate(home: &Home) -> u64 {
+pub(super) fn duplicate(home: &Home) -> u64 {
     let receipt = home
         .act(MAIN, |tx| {
             tx.enqueue_effect(intent(1));
@@ -269,21 +269,28 @@ fn withdrawal_before_first_release_preserves_the_fence_for_the_next_waiter() {
     );
 }
 
-#[test]
-fn confirmation_contradicting_a_transferred_fence_stops_the_successor() {
-    let time = clock();
-    let home = open(&RamDisk::new(), schema(), &time);
-    enqueue(&home, 1);
-    let next = duplicate(&home);
-    let pin = custody::dispatch(&home, Sent::Uncertain);
+/// Sends the owner once with a duplicate waiting, has the provider close
+/// that send, and withdraws the owner.
+pub(super) fn undo_after_closure(home: &Home, time: &ManualClock) -> EffectPin {
+    let pin = custody::dispatch(home, Sent::Uncertain);
     home.drive_effects(&Adapter(no_send, no_probe), 1).unwrap();
-    advance(&time, &home);
+    advance(time, home);
     home.drive_effects(
         &Adapter(no_send, |_: &Probe<'_>| Answer::ProvenNotExecuted),
         1,
     )
     .unwrap();
     home.undo(MAIN, None).unwrap();
+    pin
+}
+
+#[test]
+fn confirmation_contradicting_a_transferred_fence_stops_the_successor() {
+    let time = clock();
+    let home = open(&RamDisk::new(), schema(), &time);
+    enqueue(&home, 1);
+    let next = duplicate(&home);
+    let pin = undo_after_closure(&home, &time);
     advance(&time, &home);
     assert!(matches!(
         home.report(pin, Answer::Confirmed).unwrap(),
