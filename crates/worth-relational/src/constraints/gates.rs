@@ -131,21 +131,21 @@ pub fn gate_scope(
     landing: &GateLanding,
     (draft, moved): (&mut Draft, &Moved),
 ) -> Result<Option<(InvariantScope, Vec<ScopedRow>)>, Error> {
-    let Ok(scope) = (gate.prepare)(landing) else {
+    let Ok(scope) = gate.prepare(landing) else {
         return Ok(None);
     };
     let reading = ScopeReading {
-        table: gate.table,
-        reads: &gate.reads,
-        owner: gate.owner,
+        table: gate.table(),
+        reads: gate.reads(),
+        owner: gate.owner(),
         changed: Some(&moved.changed),
     };
     let mut rows = load_scope(&reading, draft, scope)?;
     for row in &mut rows {
-        row.before = Some(within(scope, moved.before(row.entity, &gate.reads)?));
+        row.before = Some(within(scope, moved.before(row.entity, gate.reads())?));
     }
     if scope == InvariantScope::Changed {
-        let deleted = moved.deleted((gate.table, &gate.reads), &rows)?;
+        let deleted = moved.deleted((gate.table(), gate.reads()), &rows)?;
         rows.extend(deleted);
         rows.sort_by_key(|row| row.entity);
     }
@@ -179,14 +179,14 @@ pub(crate) fn refused_gates(
     moved: impl FnOnce(&Draft) -> Result<Moved, Error>,
     mut indexes: super::GateIndexes<'_>,
 ) -> Result<Vec<(GateId, Bypass, GateRefusal)>, Error> {
-    if policy.gates.is_empty() {
+    if policy.gates().is_empty() {
         return Ok(Vec::new());
     }
     let moved = moved(draft)?;
     let mut refused = Vec::new();
-    for gate in &policy.gates {
+    for gate in policy.gates() {
         if let Err(refusal) = gate_holds(gate, landing, (draft, &moved), &mut indexes)? {
-            refused.push((gate.id, gate.bypass, refusal));
+            refused.push((gate.id(), gate.bypass(), refusal));
         }
     }
     Ok(refused)

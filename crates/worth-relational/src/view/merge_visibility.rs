@@ -68,6 +68,7 @@ impl ReadView {
                         view.schema()
                             .aspect(key.aspect())?
                             .observed_by(disclosure, at.row())
+                            .map_err(Error::from)
                     } else {
                         Ok(view
                             .schema()

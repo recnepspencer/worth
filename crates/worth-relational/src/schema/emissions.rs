@@ -26,9 +26,9 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
                 .relations
                 .get(&kind)
                 .ok_or(Error::UnknownRelation(kind))?;
-            if r.owned
-                || r.identified.is_some()
-                || r.on_delete == worth_value::DeleteRule::Cascade
+            if r.owned()
+                || r.identified().is_some()
+                || r.on_delete() == worth_value::DeleteRule::Cascade
                 || catalog.emitted_links.insert(kind, decl.output).is_some()
             {
                 return Err(Error::Schema(
@@ -66,13 +66,13 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
                         || catalog.classes.class_of(output.table()) != Some(c.owner)
                 })
                 || catalog.relations.values().any(|r| {
-                    (r.owned && r.to == table)
-                        || r.identified
+                    (r.owned() && r.to() == table)
+                        || r.identified()
                             .and_then(|id| catalog.aspects.get(&id))
                             .is_some_and(|a| a.table() == table)
-                        || (r.from == table
-                            && r.on_delete == worth_value::DeleteRule::Cascade
-                            && !class.is_some_and(|c| c.via == r.kind))
+                        || (r.from() == table
+                            && r.on_delete() == worth_value::DeleteRule::Cascade
+                            && !class.is_some_and(|c| c.via == r.kind()))
                 })
             {
                 return Err(Error::Schema(

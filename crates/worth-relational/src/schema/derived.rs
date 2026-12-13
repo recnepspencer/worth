@@ -9,41 +9,17 @@ use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
-use super::{AspectDecl, Catalog, DerivedReads, Schema, Unproduced};
+use super::{AspectDecl, Catalog, DerivedOutput, DerivedReads, Order, Schema, Unproduced};
 use crate::Error;
-
-/// What a producer returns.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum DerivedOutput {
-    /// Stored as the output aspect's fields.
-    Inline(Vec<Value>),
-    /// Stored in the home's blob store; the output aspect holds one `Blob` field.
-    Blob(Vec<u8>),
-    /// No row: the output aspect is removed (a projection whose inputs are
-    /// incomplete).
-    Absent,
-}
 
 /// A pure producer: what it reads through [`DerivedReads`] is exactly what
 /// its output depends on, wherever the reads lead.
-pub type Producer = Arc<
+type Producer = Arc<
     dyn Fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<DerivedOutput, Unproduced> + Send + Sync,
 >;
 
 type Fixed =
     Arc<dyn Fn(EntityId, &[Option<&[Value]>]) -> Result<DerivedOutput, String> + Send + Sync>;
-
-/// Ordering is schema data, shared by evaluation and checkpoint admission.
-#[derive(Clone, Copy)]
-pub enum Order {
-    Unranked,
-    Index(SchemaAspectId),
-    Ranked {
-        field: SchemaAspectId,
-        owner: SchemaAspectId,
-        stage: u16,
-    },
-}
 
 /// One tier-one materialized output.
 #[derive(Clone)]
@@ -192,7 +168,7 @@ pub(super) fn validate_orders<'c>(
             let table = aspect.table();
             if catalog.classes.child(table).is_none()
                 || !authored(field, table)
-                || *aspect.index_sources != [field]
+                || aspect.index_sources() != [field]
             {
                 return Err(Error::Schema(
                     "rank requires an authored field on an owned table",

@@ -87,7 +87,7 @@ pub(super) fn probes_hold(
                 seen,
                 audience,
             } => {
-                let ids = query.answer(schema, now, *aspect, *owner)?;
+                let ids = now.answer(schema, query, *aspect, *owner)?;
                 if audience.is_some() {
                     selection(ids, disclosed(*audience, *aspect))? != *seen
                 } else {

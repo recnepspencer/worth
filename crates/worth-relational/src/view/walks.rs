@@ -109,7 +109,7 @@ impl ReadView {
         let mut hops = Vec::new();
         for relation in relations.iter().copied().collect::<BTreeSet<_>>() {
             let declared = self.schema.relation(relation)?;
-            for found in [declared.from, declared.to] {
+            for found in [declared.from(), declared.to()] {
                 if found != root.table() {
                     return Err(Error::WrongTable {
                         expected: root.table(),

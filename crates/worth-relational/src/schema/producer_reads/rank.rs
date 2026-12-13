@@ -148,8 +148,8 @@ impl DerivedReads<'_, '_> {
         // A physical key may itself be a settled scalar, or a fixed
         // projection over several earlier-stage scalar outputs.
         for input in self.schema.derived().iter().filter(|d| {
-            (index.index_sources.is_empty() && d.output == aspect)
-                || index.index_sources.contains(&d.output)
+            (index.index_sources().is_empty() && d.output == aspect)
+                || index.index_sources().contains(&d.output)
         }) {
             let accepted = match input.order {
                 Order::Ranked { stage, .. } => {

@@ -99,9 +99,9 @@ impl Tx {
             return Err(Error::Schema("only the producer may write an emitted link"));
         }
         let decl = self.schema.relation(relation)?;
-        match decl.identified {
+        match decl.identified() {
             Some(_) => Err(Error::IdentifiedEdge { entity: from, what }),
-            None => Ok(decl.symmetric),
+            None => Ok(decl.symmetric()),
         }
     }
 
@@ -182,7 +182,7 @@ impl Tx {
             let identified = self.schema.relation(edge.kind).ok();
             let Edge { from, to, .. } = edge;
             let other = if from == entity { to } else { from };
-            if identified.is_some_and(|decl| decl.identified.is_some())
+            if identified.is_some_and(|decl| decl.identified().is_some())
                 && preview_sees(self.previewer.as_ref(), other)?
                 && let Some(row) = edge.row(&mut self.rows)?
                 && preview_sees(self.previewer.as_ref(), row)?

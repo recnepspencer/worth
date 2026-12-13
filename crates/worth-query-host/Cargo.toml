@@ -29,4 +29,3 @@ workspace = true
 [dev-dependencies]
 allocation-counter = "0.8"
 trybuild.workspace = true
-worth-query-decl.workspace = true

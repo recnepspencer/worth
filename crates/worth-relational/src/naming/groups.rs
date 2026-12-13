@@ -109,7 +109,7 @@ impl Naming<'_> {
             .collect::<Result<Vec<_>, _>>()?;
         let mut claims = Vec::with_capacity(preds.len());
         for pred in &preds {
-            let rule = self.schema.scheme(pred.scheme)?.continuity;
+            let rule = self.schema.scheme(pred.scheme)?.continuity_rule();
             claims.push(claim(pred, rule, parts, &sets));
         }
         let overlap =

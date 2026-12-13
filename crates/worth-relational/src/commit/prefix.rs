@@ -31,8 +31,8 @@ impl FieldReader<'_> {
             .ok_or(Error::Schema("probe outside ordered evaluation"))?;
         let decl = self.schema.aspect(aspect)?;
         let derived = |id| self.schema.derived().iter().any(|d| d.output() == id);
-        if (decl.index_sources.is_empty() && derived(aspect))
-            || decl.index_sources.iter().copied().any(derived)
+        if (decl.index_sources().is_empty() && derived(aspect))
+            || decl.index_sources().iter().copied().any(derived)
         {
             return Err(Error::Schema(
                 "ordered edits precede settlement; probe derived fields in a producer",
@@ -63,7 +63,7 @@ impl FieldReader<'_> {
             return Ok(found);
         }
         let seen = super::probes::selection(
-            query.answer(self.schema, prefix.base, aspect, owner)?,
+            prefix.base.answer(self.schema, &query, aspect, owner)?,
             &mut visible,
         )?;
         prefix.probes.push(IndexProbe::Selection {
@@ -74,13 +74,13 @@ impl FieldReader<'_> {
             seen,
         });
         let found = super::probes::selection(
-            query.answer(self.schema, prefix.current, aspect, owner)?,
+            prefix.current.answer(self.schema, &query, aspect, owner)?,
             visible,
         )?;
         let IndexQuery::Overlap(_, area) = query else {
             return Ok(found);
         };
-        let [source] = decl.index_sources.as_ref() else {
+        let [source] = decl.index_sources() else {
             return Err(Error::Schema("overlap requires a box source"));
         };
         // A grid false positive is not a row read by the evaluator. Fence
@@ -129,7 +129,7 @@ impl IndexSet {
                 continue;
             }
             let aspect = decl.aspect();
-            let inputs = &schema.aspect(aspect)?.index_sources;
+            let inputs = schema.aspect(aspect)?.index_sources();
             for key in originals.keys().filter(|k| k.bundled()) {
                 if (inputs.is_empty() && key.aspect() == aspect)
                     || inputs.contains(&key.aspect())
@@ -147,7 +147,7 @@ impl IndexSet {
         let mut exact = Vec::new();
         let mut edits = Vec::new();
         for key in affected {
-            let inputs = &schema.aspect(key.aspect())?.index_sources;
+            let inputs = schema.aspect(key.aspect())?.index_sources();
             let (before, after) = if inputs.is_empty() {
                 let value = rows.get(&key)?;
                 (originals.get(&key).unwrap_or(&value).clone(), value)
@@ -187,8 +187,8 @@ impl IndexSet {
                     .map(|c| c.as_deref().and_then(crate::rows::named));
             }
             let decl = schema.aspect(key.aspect())?;
-            if decl.spatial_bounds.is_some()
-                && let [source] = inputs.as_ref()
+            if decl.spatial_bounds().is_some()
+                && let [source] = inputs
             {
                 let k = RowKey::new(key.scope(), key.cluster(), key.entity(), *source);
                 let now = rows.get(&k)?;

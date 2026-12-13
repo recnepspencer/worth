@@ -63,7 +63,7 @@ impl DerivedReads<'_, '_> {
             .schema
             .aspect(aspect)
             .ok()
-            .filter(|a| a.group_slot.is_none());
+            .filter(|a| a.group_slot().is_none());
         let (Some(read), Ok(output)) = (input, self.schema.aspect(self.output)) else {
             return Err(Unproduced::refused(
                 "a derived output read an undeclared aspect",

@@ -54,7 +54,7 @@ impl GateIndexes<'_> {
                     ids
                 } else {
                     if let Some((base, log)) = fence.borrow_mut().as_mut() {
-                        let seen = query.answer(self.schema, base, aspect, owner)?;
+                        let seen = base.answer(self.schema, &query, aspect, owner)?;
                         log.push(IndexProbe::Selection {
                             audience: None,
                             owner,
@@ -63,16 +63,16 @@ impl GateIndexes<'_> {
                             seen,
                         });
                     }
-                    query.answer(self.schema, self.candidate, aspect, owner)?
+                    self.candidate.answer(self.schema, &query, aspect, owner)?
                 };
                 self.work
                     .charge(usize_to_u64(ids.len()), ChargedBytes::ZERO)?;
                 ids.into_iter()
                     .map(|id| {
-                        if id.table() != gate.table {
+                        if id.table() != gate.table() {
                             return Err(Error::Schema("gate index has another table"));
                         }
-                        read_row(&mut draft.borrow_mut(), id, &gate.reads)?
+                        read_row(&mut draft.borrow_mut(), id, gate.reads())?
                             .ok_or(Error::Corrupt("missing gate index row"))
                     })
                     .collect::<Result<Vec<_>, Error>>()
@@ -81,7 +81,7 @@ impl GateIndexes<'_> {
         };
         let before = |kind, id: EntityId, direction| {
             let run = || {
-                if id.table() != gate.table || !moved.changed.contains(&id) {
+                if id.table() != gate.table() || !moved.changed.contains(&id) {
                     return Err(Error::Schema("prior endpoints require a changed row"));
                 }
                 self.schema.relation(kind)?;

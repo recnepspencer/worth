@@ -308,7 +308,7 @@ fn implicit(
                 .get(&directory)?
                 .ok_or(Error::Corrupt("missing measured subject"))?;
             let place = DirectoryRow::decode(placement.cell())?;
-            let sources = &schema.aspect(w.key.aspect())?.index_sources;
+            let sources = schema.aspect(w.key.aspect())?.index_sources();
             std::iter::once(directory)
                 .chain(sources.iter().map(|a| aspect_key(place, t.1, *a)))
                 .collect()

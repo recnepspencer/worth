@@ -9,6 +9,7 @@
 //! ref. An approval rule names what part of a merge's diff triggers it and
 //! the quorum it then demands.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_authz::{BranchPolicyId, Bypass, GateId, QuorumExpr, RuleId};
@@ -47,7 +48,7 @@ pub struct GateLanding {
 }
 
 /// Chooses the one scope a gate reads for a movement.
-pub(crate) type GatePrepare =
+type GatePrepare =
     Arc<dyn Fn(&GateLanding) -> Result<InvariantScope, InvariantRefusal> + Send + Sync>;
 
 /// A gate refusal may disclose only a static schema tag. A failed
@@ -83,7 +84,7 @@ pub struct GateReads<'a> {
 }
 
 /// Decides a gate over the rows of its scope, in id order.
-pub(crate) type GateCheck = Arc<
+type GateCheck = Arc<
     dyn Fn(
             &GateLanding,
             InvariantScope,
@@ -97,17 +98,29 @@ pub(crate) type GateCheck = Arc<
 /// One quality gate: a predicate over one scope of one table's rows.
 #[derive(Clone)]
 pub struct GateDecl {
-    pub(crate) id: GateId,
-    pub(crate) table: TableId,
-    pub(crate) reads: Vec<SchemaAspectId>,
-    pub(crate) owner: Option<OwnerEdge>,
-    pub(crate) bypass: Bypass,
-    pub(crate) prepare: GatePrepare,
+    id: GateId,
+    table: TableId,
+    reads: Vec<SchemaAspectId>,
+    owner: Option<OwnerEdge>,
+    bypass: Bypass,
+    prepare: GatePrepare,
     check: GateCheck,
     reasons: &'static [&'static str],
 }
 
 impl GateDecl {
+    pub fn table(&self) -> TableId {
+        self.table
+    }
+
+    pub fn owner(&self) -> Option<OwnerEdge> {
+        self.owner
+    }
+
+    pub fn prepare(&self, landing: &GateLanding) -> Result<InvariantScope, InvariantRefusal> {
+        (self.prepare)(landing)
+    }
+
     pub fn reads(&self) -> &[SchemaAspectId] {
         &self.reads
     }
@@ -216,10 +229,10 @@ pub enum ApprovalTouch {
 /// One approval rule: when it triggers, and the quorum it then demands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ApprovalDecl {
-    pub(crate) id: RuleId,
-    pub(crate) touch: ApprovalTouch,
-    pub(crate) quorum: QuorumExpr,
-    pub(crate) bypass: Bypass,
+    id: RuleId,
+    touch: ApprovalTouch,
+    quorum: QuorumExpr,
+    bypass: Bypass,
 }
 
 impl ApprovalDecl {
@@ -260,9 +273,9 @@ impl ApprovalDecl {
 /// pass and the approvals a merge into it must gather.
 #[derive(Clone)]
 pub struct BranchPolicyDecl {
-    pub(crate) id: BranchPolicyId,
-    pub(crate) gates: Vec<GateDecl>,
-    pub(crate) approvals: Vec<ApprovalDecl>,
+    id: BranchPolicyId,
+    gates: Vec<GateDecl>,
+    approvals: Vec<ApprovalDecl>,
 }
 
 impl BranchPolicyDecl {
@@ -301,19 +314,20 @@ impl BranchPolicyDecl {
 
 /// Every gate reads aspects of its own table, an owned gate names an edge
 /// into it, and no policy declares one gate or approval rule twice.
-pub(super) fn validate_policies<'a>(
-    policies: impl Iterator<Item = &'a BranchPolicyDecl>,
-    aspect: &dyn Fn(&SchemaAspectId) -> Result<&'a super::AspectDecl, crate::Error>,
-    table_declared: impl Fn(TableId) -> bool,
+pub fn validate_policies(
+    policies: &BTreeMap<BranchPolicyId, BranchPolicyDecl>,
+    aspects: &BTreeMap<SchemaAspectId, super::AspectDecl>,
+    tables: &BTreeSet<TableId>,
 ) -> Result<(), crate::Error> {
     use crate::Error;
-    for policy in policies {
-        let mut gates = std::collections::BTreeSet::new();
+    let aspect = |id: &SchemaAspectId| aspects.get(id).ok_or(Error::UnknownAspect(*id));
+    for policy in policies.values() {
+        let mut gates = BTreeSet::new();
         for gate in &policy.gates {
             if !gates.insert(gate.id) {
                 return Err(Error::Schema("a branch policy declares one gate twice"));
             }
-            if !table_declared(gate.table) {
+            if !tables.contains(&gate.table) {
                 return Err(Error::UnknownTable(gate.table));
             }
             for read in &gate.reads {
@@ -329,7 +343,7 @@ pub(super) fn validate_policies<'a>(
                 ));
             }
         }
-        let mut rules = std::collections::BTreeSet::new();
+        let mut rules = BTreeSet::new();
         for approval in &policy.approvals {
             if !rules.insert(approval.id) {
                 return Err(Error::Schema(
@@ -337,7 +351,7 @@ pub(super) fn validate_policies<'a>(
                 ));
             }
             match approval.touch {
-                ApprovalTouch::Table(table) if !table_declared(table) => {
+                ApprovalTouch::Table(table) if !tables.contains(&table) => {
                     return Err(Error::UnknownTable(table))
                 }
                 ApprovalTouch::Aspect(id) => {

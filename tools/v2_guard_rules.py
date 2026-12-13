@@ -9,21 +9,23 @@ from v2_guard_syntax import line_of, matching
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-# Ordered: the position is the package number. Packages 1-14 carry the
+# Ordered: the position is the package number. Packages 1-15 carry the
 # determinism and no-serde rules. worth-signal-wasm is deferred, not core.
 CORE: dict[str, tuple[frozenset[str], int]] = {
     "worth-id": (frozenset(), 1_500),
     "worth-value": (frozenset({"worth-id"}), 12_000),
     "worth-expr": (frozenset({"worth-id", "worth-value"}), 16_000),
     "worth-ptree": (frozenset({"worth-id"}), 8_000),
-    "worth-exec": (frozenset({"worth-id"}), 7_000),
+    "worth-exec": (frozenset(), 7_000),
     "worth-merge": (frozenset({"worth-id"}), 8_500),
     "worth-signal": (frozenset({"worth-id", "worth-ptree", "worth-exec"}), 20_000),
-    "worth-store": (frozenset({"worth-id", "worth-exec"}), 42_000),
+    "worth-store": (frozenset({"worth-id"}), 42_000),
     "worth-authz": (frozenset({"worth-id", "worth-value", "worth-ptree"}), 10_000),
+    "worth-schema": (frozenset({
+        "worth-id", "worth-value", "worth-ptree", "worth-authz", "worth-merge"}), 5_000),
     "worth-relational": (frozenset({
         "worth-id", "worth-value", "worth-ptree", "worth-exec",
-        "worth-merge", "worth-signal", "worth-store", "worth-authz"}), 46_000),
+        "worth-merge", "worth-signal", "worth-store", "worth-authz", "worth-schema"}), 44_000),
     "worth-home": (frozenset({
         "worth-id", "worth-value", "worth-ptree", "worth-exec", "worth-merge",
         "worth-signal", "worth-store", "worth-authz", "worth-relational"}), 20_000),

@@ -5,9 +5,10 @@ use crate::naming::{
     grammar_of, held_by, Discriminator, LineageOp, MergePosture, NameHolder, NameInput, NameKind,
     NameSpec, NamingBatch, OfEntity, PersistentName,
 };
-use crate::schema::{Local, PlannedName, SplitLabel};
+use crate::schema::{Local, PlannedName};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::EntityId;
+use worth_schema::SplitKey;
 use worth_value::PersistentNameId;
 
 pub(super) fn restored(tx: &mut Tx, plan: Option<&PlannedName>) -> Result<Option<EntityId>, Error> {
@@ -44,7 +45,7 @@ pub(super) fn apply(
         return Ok(());
     }
     let mut batch = NamingBatch::<OfEntity>::new();
-    let mut splits: BTreeMap<Local, Vec<(SplitLabel, EntityId)>> = BTreeMap::new();
+    let mut splits: BTreeMap<Local, Vec<(SplitKey, EntityId)>> = BTreeMap::new();
     let mut used = BTreeSet::new();
     for (local, plan) in plans {
         let id = *current

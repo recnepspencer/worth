@@ -232,3 +232,28 @@ fn refusal_messages_describe_problems_without_rust_identifiers() {
         }
     }
 }
+
+#[test]
+fn installation_preserves_declaration_refusals() -> Result<(), Error> {
+    use worth_relational::{IndexDecl, NamingScheme, Schema};
+
+    let amount = SchemaAspectId::new(3);
+    let invalid = Schema::builder().index(IndexDecl::GroupSum {
+        aspect: SchemaAspectId::new(4),
+        sources: [SchemaAspectId::new(1), amount, amount],
+        unit: "cents",
+    });
+    assert!(matches!(
+        invalid.build(),
+        Err(Error::Schema(
+            "distinct group sources and a fixed unit required"
+        ))
+    ));
+
+    let schema = Schema::builder().naming(NamingScheme::new(7)).build()?;
+    assert!(matches!(
+        schema.split_label(7, 1, &42_u64),
+        Err(Error::Naming("the scheme has no typed split roles"))
+    ));
+    Ok(())
+}

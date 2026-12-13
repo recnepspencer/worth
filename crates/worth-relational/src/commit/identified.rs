@@ -35,7 +35,7 @@ impl Tx {
     /// Notes a write to `aspect` of a row: an identified relation's
     /// endpoints leave their half edges to settle before the graph is read.
     pub(super) fn note_endpoints(&mut self, aspect: SchemaAspectId) {
-        if (self.schema.relations()).any(|decl| decl.identified == Some(aspect)) {
+        if (self.schema.relations()).any(|decl| decl.identified() == Some(aspect)) {
             self.unfollowed = true;
         }
     }
@@ -59,7 +59,7 @@ pub fn follow_identified_edges(tx: &mut Tx) -> Result<(), Error> {
         EdgeLaw::Exempt => return Ok(()),
     }
     let aspects: BTreeMap<SchemaAspectId, u32> = (tx.schema.relations())
-        .filter_map(|decl| decl.identified.map(|aspect| (aspect, decl.kind)))
+        .filter_map(|decl| decl.identified().map(|aspect| (aspect, decl.kind())))
         .collect();
     if aspects.is_empty() {
         return Ok(());

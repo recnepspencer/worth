@@ -5,6 +5,11 @@ a ref move, a merge rule, a budget or a codec, find its row here and call
 that owner; a second implementation is a review blocker. Paths are under
 `crates/`, as `file::item` or `file::Type::method`.
 
+In the 18-package core, `worth-schema` owns declarations and their laws
+(5,000 production lines maximum). `worth-relational` binds them to tracked
+reads, extractors and commit checks (44,000 lines maximum). The two
+application facades remain `worth-query-decl` and `worth-query-host`.
+
 ## 1. Graph traversals and edge scans
 
 | Primitive | Canonical owner | Single-owner responsibility |
@@ -69,12 +74,14 @@ that owner; a second implementation is a review blocker. Paths are under
 | Operation admission | `worth-relational/src/lifecycle/pass.rs::admit` | One `GatePass` per operation; refused once the home closes. |
 | Writer fence | `worth-relational/src/commit/fence.rs::admit_prepared` | Admits the sealed commit or rebases its writes after checking branch continuity, home and branch reads, index predicates and derived dependencies. Home-only effects retain their branch dependencies on both admission passes. |
 | Index predicates | `worth-relational/src/commit/probes.rs::probes_hold` | Recheck spatial matches and each measured aspect, owner and bucket against the receiving root. Compare the original count and signed sum, including empty ranges. |
-| Staged group total | `worth-relational/src/commit/group.rs::Tx::group_total` | `Draft::group_total` resolves the same installed declaration as a pin. Track owner visibility and affected member inputs, project with `schema/group.rs::contribution`, and reuse `indexes/group.rs::GroupSlot::apply_members` on a temporary root. |
+| Staged group total | `worth-relational/src/commit/group.rs::Tx::group_total` | `Draft::group_total` resolves the same installed declaration as a pin. Track owner visibility and affected member inputs, project with `worth-schema/src/group.rs::contribution`, and reuse `indexes/group.rs::GroupSlot::apply_members` on a temporary root. |
 | Commit boundary | `worth-home/src/session.rs::Home::commit_with` | Every commit: rechecks admission and rollout, judges the actor as of the seal, seals and publishes under its lanes. |
 | Commit seal | `worth-relational/src/commit/seal.rs::seal` | Turns a transaction into one prepared, sealed commit. |
 | Ref publication | `worth-home/src/publish.rs::Home::publish` | Decides a delta under its lanes and moves heads behind the admitted operation's fence. |
-| Ref moves | `worth-relational/src/schema/policy.rs::RefMove` | How a head moves: commit, merge, fast-forward or rewind. |
+| Ref moves | `worth-schema/src/policy.rs::RefMove` | How a head moves: commit, merge, fast-forward or rewind. |
 | Transitions | `worth-relational/src/lifecycle/transition.rs::Transition` | Every way a branch changes, and the one table of laws each obeys. |
+| Invariant dependencies | `worth-schema/src/invariant.rs::InvariantReads::validate` | Check tables, fields, owner edges and bounded follows before installing a rule. |
+| Rule identity | `worth-schema/src/rollout.rs::InvariantSetDigest::of` | Combine rule digests, unique fields, exclusive groups, isolated aspects and co-disclosure classes in canonical order. |
 | Scoped invariants | `worth-relational/src/constraints/scoped.rs::check_scoped` | Dispatch ordinary row scopes and `nonnegative` in declaration order. `commit/group.rs::Tx::floor_edits` admits the affected classes before `constraints/floor.rs` checks the old and new buckets against a shared candidate and records base probes. |
 | Law reconciliation | `worth-relational/src/constraints/mod.rs::reconcile_by_law` | Checks the proposed branch against the installed rules when the transition requires whole coverage. Certified fast-forwards reuse the selected root. Personal rewind carries the selected commit’s actual coverage. |
 | Host write door | `worth-query-host/src/home/mod.rs::Core::open_tx` | Every authenticated host transaction opens here. |
@@ -102,7 +109,8 @@ that owner; a second implementation is a review blocker. Paths are under
 | Disclosed selection | `worth-relational/src/view/query.rs::Select` | Filter, order, page and aggregate after disclosure. |
 | Aspect rows | `worth-relational/src/view/query.rs::ReadView::aspect_rows` | The rows of one aspect, scanning only its table. |
 | Index set | `worth-relational/src/indexes/mod.rs::IndexSet` | Every index a head keeps. The measured slot in `indexes/group.rs` removes departed members and inserts final contributions by owner, bucket and child ID. Subtree summaries carry an exact `u64` count and `i128` sum. |
-| Group contribution | `worth-relational/src/schema/group.rs::install` | Reserve the projection and track the child's class reference, bucket and amount. The class law checks the final reference against the actual via edge. |
+| Group declaration | `worth-schema/src/group.rs::install_group` | Validate the authored sources and reserve the measured output on the child table. |
+| Group contribution | `worth-relational/src/schema/group.rs::install` | Install the producer and track the child's class reference, bucket and amount. The class law checks the final reference against the actual via edge. |
 | Synthetic projections | `worth-query-host/src/schema/projection.rs::Projection` | A unique key's digest, joined texts, interval bounds and box corners, lowered as tracked derived outputs of their source fields; never written by a draft, never merged. |
 | Query matcher | `worth-query-host/src/query/matcher.rs::Matcher` | Which rows a declared query admits, the fields it reads, its footprint. |
 | Row space | `worth-relational/src/rows/space.rs::RowSpace` | The keyed rows of one head and their structural diff. |
@@ -133,7 +141,7 @@ that owner; a second implementation is a review blocker. Paths are under
 |---|---|---|
 | Field merge laws | `worth-merge/src/algebra/reconciler/field.rs::reconcile_field` | Verus-proved decision of every field law against one base. |
 | Law adapter | `worth-relational/src/git/laws.rs::by_law` | Reads a key's sides into the law's part and writes the outcome back. |
-| Declared laws | `worth-relational/src/schema/aspect.rs::AspectMerge::policy` | The one map from a declared law to its `MergePolicy`. |
+| Declared laws | `worth-schema/src/aspect.rs::AspectMerge::policy` | The one map from a declared law to its `MergePolicy`. |
 | Criss-cross agreement | `worth-merge/src/algebra/reconciler/all_bases.rs::check_all_bases_agree` | Every merge base must reach one result. |
 | Merge bases | `worth-merge/src/history/lca_walker.rs::maximal_common_ancestors` | The exact maximal common ancestors of two commits. |
 | Fast-forward rule | `worth-merge/src/history/advance.rs::merge_advance` | Up to date, fast-forward (ancestry through either parent) or diverged. |
@@ -142,7 +150,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Conflict kinds | `worth-relational/src/git/conflict.rs::ConflictKind` | Every reason a key does not merge. |
 | Plan digests | `worth-merge/src/plan.rs::MergePlan` | Names a merge's decisions, independent of build order. |
 | Persistent name grammar | `worth-relational/src/naming/name.rs::Grammar::mint` | Binds the kind, scheme, occurrence, roles, parents and finite or typed discriminator to one 32-byte name. |
-| Typed split label | `worth-relational/src/schema/naming.rs::NamingScheme::label` | Validates the declared role and type and frames the full fingerprint and bounded column for minting and selection. |
+| Typed split label | `worth-schema/src/naming.rs::NamingScheme::label` | Validates the declared role and type and frames the full fingerprint and bounded column for minting and selection. |
 | Split conflicts | `worth-relational/src/git/splits.rs::settle_splits` | Chooses a disputed subtree before holder reconciliation and checks that changed parent and child links agree. |
 | Naming precedence | `worth-merge/src/algebra/naming.rs::decide_naming` | Decides whether concurrent lineage changes can proceed to field reconciliation. |
 | Retirement clocks | `worth-relational/src/naming/precedence.rs::Record::current_retirement` | Only a currently retired name has a clock that replay can rewrite and cross-history comparison can disregard. All other fields must match. |

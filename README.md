@@ -190,29 +190,30 @@ Correctness is checked at four independent layers. See
 
 ## Workspace layout
 
-The workspace is a single strictly acyclic Cargo DAG of 17 core packages.
+The workspace is a single strictly acyclic Cargo DAG of 18 core packages.
 `tools/v2_guard.py` enforces the dependency edges, the LOC ceilings and the
 banned tokens on every PR.
 
 | Path | Package | Role | Prod LOC |
 |---|---|---|---:|
-| `crates/` | `worth-id` | Opaque handles: `EntityId`, `BranchId`, `CommitId`, `Stamp`, incarnation fences | 1.0k |
-| | `worth-value` | One value model, schema descriptors, canonical codecs, secret custody, clocks | 3.8k |
-| | `worth-expr` | Typed, metered, bitwise-deterministic expression language | 12.1k |
-| | `worth-ptree` | The one persistent CoW B+tree: `O(1)` clone, summaries, paged `Resident`/`Cold` nodes | 2.4k |
-| | `worth-exec` | Budgeted, cancellable work whose answer does not depend on the thread count | 3.0k |
-| | `worth-merge` | Verus-proved three-way merge decisions and ancestry walks | 3.8k |
-| | `worth-signal` | Pure, zero-I/O reactive graph: glitch-free settle, early cutoff, async nodes, `why_changed` | 8.5k |
-| | `worth-store` | WAL with group commit, recovery epochs, unified checkpoint, paged cache, blobs, `Media` | 7.9k |
-| | `worth-authz` | ReBAC authorization and S8 disclosure over a borrowed `FactReader` | 7.2k |
-| | `worth-relational` | The MVCC spine: rows under branches, laws, indexes, naming, effects, history, read views | 43.3k |
+| `crates/` | `worth-id` | Opaque handles: `EntityId`, `BranchId`, `CommitId`, `Stamp`, incarnation fences | 1.3k |
+| | `worth-value` | One value model, schema descriptors, canonical codecs, secret custody, clocks | 4.1k |
+| | `worth-expr` | Typed, metered, bitwise-deterministic expression language | 12.3k |
+| | `worth-ptree` | The one persistent CoW B+tree: `O(1)` clone, summaries, paged `Resident`/`Cold` nodes | 3.2k |
+| | `worth-exec` | Budgeted, cancellable work whose answer does not depend on the thread count | 3.2k |
+| | `worth-merge` | Verus-proved three-way merge decisions and ancestry walks | 5.0k |
+| | `worth-signal` | Pure, zero-I/O reactive graph: glitch-free settle, early cutoff, async nodes, `why_changed` | 10.6k |
+| | `worth-store` | WAL with group commit, recovery epochs, unified checkpoint, paged cache, blobs, `Media` | 16.8k |
+| | `worth-authz` | ReBAC authorization and S8 disclosure over a borrowed `FactReader` | 8.6k |
+| | `worth-schema` | Aspect, relation, index, disclosure, naming, invariant and branch policy declarations | 2.3k |
+| | `worth-relational` | Installed schemas, MVCC rows, commit validation, tracked producers, indexes, naming and read views | 43.7k |
 | | `worth-home` | Home runtime, commit publication, recovery, subscriptions, effect dispatch and schedules | 15.3k |
-| | `worth-macros` | Declaration derives and `worth_program!` | 2.8k |
-| | `worth-query-decl` | **Consumer facade:** declarations as types | 5.8k |
-| | `worth-query-host` | **Consumer facade:** `Home`, `Session`, the write/read/live doors | 10.9k |
-| | `worth-http` | Typed HTTP, SSE, WebSocket and shared binary framing | 4.7k |
-| | `worth-net` | Mutual TLS, binary live projections and the daemon | 2.1k |
-| | `worth-devtools` | Governed inspector dock, transaction tap, offline store inspection CLI | 3.0k |
+| | `worth-macros` | Declaration derives and `worth_program!` | 3.4k |
+| | `worth-query-decl` | **Consumer facade:** declarations as types | 9.9k |
+| | `worth-query-host` | **Consumer facade:** `Home`, `Session`, the write/read/live doors | 22.3k |
+| | `worth-http` | Typed HTTP, SSE, WebSocket and shared binary framing | 6.5k |
+| | `worth-net` | Mutual TLS, binary live projections and the daemon | 3.0k |
+| | `worth-devtools` | Governed inspector dock, transaction tap, offline store inspection CLI | 3.8k |
 | `packages/` | `worth-review-pkg` | Userland change review built on the two facades alone (the firewall proof) | — |
 | `courts/` | `dst-court`, `store-perf-court`, `signal-perf-court`, `cad-graph-court` | Deterministic simulation and allocation/perf gates, outside the core | — |
 | `proofs/` | — | Lean 4 projects and Quint models with recorded ITF traces | — |

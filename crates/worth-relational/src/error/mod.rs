@@ -11,6 +11,7 @@ use crate::naming::NameHolder;
 use prose::{conflict_cause, Census, Holder, Name};
 
 mod prose;
+mod schema;
 mod spec;
 
 /// Why a commit could not be admitted under the writer fence.

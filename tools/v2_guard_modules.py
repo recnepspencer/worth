@@ -11,7 +11,7 @@ EXPORT_CONSUMERS = {
     "worth-relational": ("worth-home", "worth-query-host"),
     "worth-home": ("worth-query-host",),
 }
-_H2B = "H2-B: arenas, pages, history-dependent producers and inbound live changes are not yet driven by the host"
+_H2B = "H2-B: arenas, pages and inbound live changes are not yet driven by the host"
 _LIFECYCLE = "lifecycle registry: the tables the lifecycle-gates court certifies exhaustively"
 _SIGNATURE = "named by a public signature the host calls; the host uses the value without naming the type"
 DEAD_EXPORT_ALLOW = {
@@ -22,7 +22,7 @@ DEAD_EXPORT_ALLOW = {
     "worth-relational": {
         **dict.fromkeys((
             "Arena", "ExtractInput",
-            "PageCodec", "PagedTreeStore", "Producer"), _H2B),
+            "PageCodec", "PagedTreeStore"), _H2B),
         **dict.fromkeys((
             "BranchPrecondition", "CommitLifecycle", "CommitStageSpec", "ConflictSurface",
             "EditConflict", "EntityLifecycle", "EntityStageSpec",

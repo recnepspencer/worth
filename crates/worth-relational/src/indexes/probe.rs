@@ -1,6 +1,10 @@
 //! Read dependencies shared by queries, scoped laws and publication.
+use super::{IndexSet, IndexedChange, KeyProbe};
+use crate::schema::{IndexDecl, IndexQuery, Schema};
+use std::collections::BTreeSet;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::Aabb;
+use worth_value::Value;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum IndexProbe {
@@ -30,30 +34,30 @@ pub enum IndexProbe {
     },
 }
 
-use crate::schema::IndexQuery;
-impl IndexQuery {
+impl IndexSet {
     pub(crate) fn answer(
         &self,
-        schema: &crate::schema::Schema,
-        indexes: &super::IndexSet,
+        schema: &Schema,
+        query: &IndexQuery,
         aspect: SchemaAspectId,
         owner: Option<EntityId>,
     ) -> Result<Vec<EntityId>, crate::Error> {
         if let Some(owner) = owner {
-            return indexes.owned(schema, aspect, owner, self);
+            return self.owned(schema, aspect, owner, query);
         }
-        use super::KeyProbe;
-        let keys = |probe| indexes.keys(schema, aspect, probe);
-        let mut found = match self {
-            Self::Exact(key) => keys(KeyProbe::Exact(key)),
-            Self::All(set) => keys(KeyProbe::All(set)),
-            Self::Any(set) => keys(KeyProbe::Any(set)),
-            Self::Range(lo, hi) => keys(KeyProbe::Range(lo, hi)),
-            Self::Neighbor { .. } => {
+        let keys = |probe| self.keys(schema, aspect, probe);
+        let mut found = match query {
+            IndexQuery::Exact(key) => keys(KeyProbe::Exact(key)),
+            IndexQuery::All(set) => keys(KeyProbe::All(set)),
+            IndexQuery::Any(set) => keys(KeyProbe::Any(set)),
+            IndexQuery::Range(lo, hi) => keys(KeyProbe::Range(lo, hi)),
+            IndexQuery::Neighbor { .. } => {
                 return Err(crate::Error::Schema("neighbor requires a disclosed seek"))
             }
-            Self::Stab(point) => indexes.stab(schema, aspect, point),
-            Self::Spatial(area) | Self::Overlap(area, _) => indexes.spatial(schema, aspect, area),
+            IndexQuery::Stab(point) => self.stab(schema, aspect, point),
+            IndexQuery::Spatial(area) | IndexQuery::Overlap(area, _) => {
+                self.spatial(schema, aspect, area)
+            }
         }?
         .ok_or(crate::Error::Schema("probe requires its installed index"))?;
         found.sort_unstable();
@@ -61,11 +65,6 @@ impl IndexQuery {
         Ok(found)
     }
 }
-
-use super::{IndexSet, IndexedChange, KeyProbe};
-use crate::schema::{IndexDecl, Schema};
-use std::collections::BTreeSet;
-use worth_value::Value;
 
 /// The keys a stage removed or installed. These are computed once at
 /// acceptance, never by rerunning an extractor for each later reader.

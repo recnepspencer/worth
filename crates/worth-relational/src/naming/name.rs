@@ -10,8 +10,8 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 
-use crate::schema::SplitLabel;
 use worth_id::{derive, usize_to_u64, Derivation, Domain, EntityId};
+use worth_schema::SplitKey;
 use worth_value::PersistentNameId;
 
 mod sealed {
@@ -245,7 +245,7 @@ impl NameSpec {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Discriminator {
     Finite(u64),
-    Typed(SplitLabel),
+    Typed(SplitKey),
 }
 
 /// Every input a name is minted from; `parents` sorted and distinct.

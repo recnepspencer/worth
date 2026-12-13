@@ -1,24 +1,14 @@
 //! The declared inputs and per-candidate evidence of a changed-row rule.
 
+use crate::schema::ChangeInputs;
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::EntityId;
 
 use super::{InvariantDecl, InvariantInput, InvariantRefusal, ScopedRow};
 use crate::rows::Draft;
 use crate::Error;
-
-/// Each table supplies its aspect order. Only watches trigger a check.
-/// A relation supplies the expected source and target tables.
-// v2-guard: plain-data
-#[derive(Clone, Default)]
-pub struct ChangeInputs {
-    pub watched: BTreeMap<TableId, Vec<SchemaAspectId>>,
-    pub reads: BTreeMap<TableId, Vec<SchemaAspectId>>,
-    pub links: BTreeMap<u32, (TableId, TableId)>,
-}
 
 pub(crate) type ChangeCheck =
     Arc<dyn Fn(&InvariantChanges<'_>) -> Result<(), InvariantRefusal> + Send + Sync>;

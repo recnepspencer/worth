@@ -24,13 +24,13 @@ pub struct ManualSides<'a> {
 }
 
 /// Whether a source change of a manual field escalates.
-pub(crate) type ManualWhen = Arc<dyn Fn(ManualSides<'_>) -> bool + Send + Sync>;
+type ManualWhen = Arc<dyn Fn(ManualSides<'_>) -> bool + Send + Sync>;
 
 /// A single-field aspect merged only by explicit resolution.
 #[derive(Clone, Default)]
 pub struct ManualField {
-    pub(crate) when: Option<ManualWhen>,
-    pub(crate) resolved_by: Option<AbilityId>,
+    when: Option<ManualWhen>,
+    resolved_by: Option<AbilityId>,
 }
 
 impl fmt::Debug for ManualField {

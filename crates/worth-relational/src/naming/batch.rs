@@ -163,7 +163,7 @@ impl<K: NameKind> NamingBatch<K> {
     pub(crate) fn split_emitted(
         &mut self,
         name: NameInput<K>,
-        parts: Vec<(crate::SplitLabel, K::Target)>,
+        parts: Vec<(worth_schema::SplitKey, K::Target)>,
     ) {
         self.push(Step::Split {
             name: name.into(),

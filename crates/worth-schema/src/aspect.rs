@@ -36,7 +36,7 @@ pub enum AspectMerge {
 impl AspectMerge {
     /// The worth-merge policy that decides this law. A counter's range is
     /// read with its sides.
-    pub(crate) fn policy(self) -> MergePolicy {
+    pub fn policy(self) -> MergePolicy {
         match self {
             Self::ThreeWay => MergePolicy::FailOnConflict,
             Self::Counter { .. } => MergePolicy::MonotonicCounter,
@@ -50,7 +50,7 @@ impl AspectMerge {
 /// Whether the entity references an aspect's cell holds may leave their
 /// row's partition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum PartitionRule {
+pub enum PartitionRule {
     /// A reference may point at any entity the writer may see.
     Free,
     /// Every referenced entity sits in the row's own disclosure scope; a
@@ -76,6 +76,18 @@ pub struct AspectDecl {
 }
 
 impl AspectDecl {
+    pub fn index_sources(&self) -> &[SchemaAspectId] {
+        &self.index_sources
+    }
+
+    pub fn spatial_bounds(&self) -> Option<BoxDecoder> {
+        self.spatial_bounds
+    }
+
+    pub fn group_slot(&self) -> Option<usize> {
+        self.group_slot
+    }
+
     pub fn spatial_axes(&self) -> Option<u8> {
         self.spatial_axes
     }
@@ -147,7 +159,7 @@ impl AspectDecl {
         self.manual.as_ref()
     }
 
-    pub(crate) fn partition(&self) -> PartitionRule {
+    pub fn partition(&self) -> PartitionRule {
         self.partition
     }
 
@@ -155,7 +167,7 @@ impl AspectDecl {
     /// row's base, target and source cells; the condition is evaluated only
     /// when `judged` (the merging principal reads the row) and the field is
     /// disclosed whenever its row is.
-    pub(crate) fn escalated(
+    pub fn escalated(
         &self,
         cells: (Option<&[Value]>, Option<&[Value]>, Option<&[Value]>),
         judged: bool,

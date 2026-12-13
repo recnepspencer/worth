@@ -1,0 +1,21 @@
+[package]
+name = "worth-schema"
+description = "Declarative row, relation, disclosure, index and branch rules for WORTH."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-id.workspace = true
+worth-value.workspace = true
+worth-ptree.workspace = true
+worth-merge.workspace = true
+worth-authz.workspace = true
+
+[lints]
+workspace = true
