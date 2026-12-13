@@ -7,10 +7,10 @@
 
 use std::sync::Arc;
 
-use worth_home::{Fired, Receipt, ScheduleTick};
+use worth_home::{Fired, Occurrence, Receipt, ScheduleTick};
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::WorthAction;
-use worth_relational::{Occurrence, SchedulePosture};
+use worth_relational::SchedulePosture;
 use worth_signal::Tick;
 
 use crate::home::{Core, Handler, Home, ScheduleRegistry};

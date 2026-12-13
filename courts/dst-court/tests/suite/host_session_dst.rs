@@ -17,9 +17,12 @@
 mod coverage;
 mod crash;
 mod delivery;
+mod gesture_interleavings;
 mod hidden;
+mod history_interleavings;
 mod history_targets;
 mod keyed;
+mod landing_rewinds;
 mod merge_pacing;
 mod observe;
 mod ops;

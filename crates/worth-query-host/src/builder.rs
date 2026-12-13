@@ -8,11 +8,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use worth_authz::{GrantTarget, Rights};
+use worth_home::Occurrence;
 use worth_home::OpenReport;
 use worth_query_decl::{
     Declares, EntityRef, WorthAction, WorthEntity, WorthProducer, WorthProgram,
 };
-use worth_relational::{InitialOwner, Occurrence, Unproduced};
+use worth_relational::{InitialOwner, Unproduced};
 use worth_store::{DirectoryMode, Media, StoreSource};
 
 use crate::config::HomeConfig;

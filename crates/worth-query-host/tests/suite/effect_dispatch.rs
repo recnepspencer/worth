@@ -26,6 +26,7 @@ struct Provider<'a> {
 impl EffectDriver for Provider<'_> {
     fn dispatch(&self, send: &Dispatch<'_>, intent: &EffectIntent) -> DriverOutcome {
         let record = self.ledger.effect(self.id).unwrap();
+        assert_eq!(send.origin(), record.origin());
         assert_eq!(record.intent(), intent);
         assert!(matches!(record.state(), EffectState::InFlight { .. }));
         self.calls.lock().unwrap().push(*send.key());
@@ -33,6 +34,7 @@ impl EffectDriver for Provider<'_> {
     }
 
     fn reconcile(&self, send: &Probe<'_>) -> ReconcileOutcome {
+        assert_eq!(send.origin(), self.ledger.effect(self.id).unwrap().origin());
         assert_eq!(
             self.ledger.effect(self.id).unwrap().state(),
             EffectState::Uncertain

@@ -1933,6 +1933,9 @@ typed payloads report an error and leave the operation uncertain.
 
 Use `.build()?` for manual control. Call `step()?` for one turn or
 `drain_due()?` to reach the next future deadline, then check `next_wake()`.
+Use `send.origin()` and `probe.origin()` to identify the branch that emitted
+the effect during dispatch and reconciliation.
+
 The spawned thread wakes on publication and deadlines. Call `worker.wake()`
 after advancing a manual clock. Use `worker.is_running()` to check whether
 the thread is still alive. Give provider I/O a timeout because both

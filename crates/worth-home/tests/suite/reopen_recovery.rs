@@ -215,7 +215,6 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     let cut = home.checkpoint().unwrap();
     home.adopt_gesture(gesture, None, None).unwrap();
     let head = home.branch(MAIN).unwrap().head();
-    assert_eq!(home.undo_target(MAIN).unwrap(), parent);
     let abandoned = home.begin_gesture(MAIN).unwrap();
     let (discard, _) = home
         .act(abandoned, |tx| Ok(label(tx, "discard", 3)))
@@ -229,7 +228,6 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     disk.crash();
     let home = interrupt_incarnations(&disk, config(&clock), (end - cut) as usize);
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
-    assert_eq!(home.undo_target(MAIN).unwrap(), parent);
     assert!(home.branch(abandoned).is_err());
     assert_eq!(home.branch(MAIN).unwrap().gesture(), None);
     let mut tx = home.begin(MAIN, Some(who)).unwrap();
@@ -259,6 +257,9 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     let next = home.begin_gesture(MAIN).unwrap();
     home.act(next, |tx| Ok(label(tx, "next", 4))).unwrap();
     home.adopt_gesture(next, None, None).unwrap();
+    // The adoption from before the crash still rewinds to its parent.
+    home.undo(MAIN, None).unwrap();
+    assert_eq!(home.undo(MAIN, None).unwrap().commit(), Some(parent));
     home.close().unwrap();
 }
 

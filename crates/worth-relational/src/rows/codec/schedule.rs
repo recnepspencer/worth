@@ -1,5 +1,4 @@
-//! The schedule rows: a branch's schedule definition and the home's
-//! per-branch firing frontier of it.
+//! The schedule row: a branch's schedule definition.
 
 use worth_id::EntityId;
 use worth_value::Value;
@@ -51,48 +50,6 @@ impl ScheduleRow {
                 })
             }
             _ => Err(Error::Corrupt("schedule definition")),
-        }
-    }
-}
-
-/// A schedule's frontier on one branch: its activation tick, the
-/// generation it was activated under, how many times it fired and the
-/// tick it last fired at.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct FrontierRow {
-    pub(crate) activation: u64,
-    pub(crate) generation: u64,
-    pub(crate) fired: u64,
-    pub(crate) last_fired: Option<u64>,
-}
-
-impl FrontierRow {
-    pub(crate) fn cell(self) -> Cell {
-        let Self {
-            activation,
-            generation,
-            fired,
-            last_fired,
-        } = self;
-        cell(vec![
-            Value::UInt(activation),
-            Value::UInt(generation),
-            Value::UInt(fired),
-            Value::UInt(last_fired.map_or(0, |tick| tick + 1)),
-        ])
-    }
-
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
-        match *fields {
-            [Value::UInt(activation), Value::UInt(generation), Value::UInt(fired), Value::UInt(last)] => {
-                Ok(Self {
-                    activation,
-                    generation,
-                    fired,
-                    last_fired: last.checked_sub(1),
-                })
-            }
-            _ => Err(Error::Corrupt("schedule frontier")),
         }
     }
 }

@@ -5,29 +5,37 @@
 
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_signal::{Gate, MissedTicks, Temporal, TemporalState, Tick};
-use worth_value::Value;
+use worth_value::{Timestamp, Value};
 
-use super::schedule::Definition;
-use crate::rows::{Cell, FrontierRow, RowKey, SystemCluster};
 use crate::Error;
+use worth_relational::{cell, Cell, Definition, RowKey, SystemCluster};
 
+/// The schedule tick of a wall-clock instant: microseconds since the Unix
+/// epoch, clamped at zero.
+pub fn tick_of(instant: Timestamp) -> Tick {
+    Tick::new(u64::try_from(instant.unix_micros()).unwrap_or(0))
+}
+
+/// A schedule's frontier on one branch: its activation tick, the
+/// generation it was activated under, how many times it fired and the
+/// tick it last fired at.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 // v2-guard: plain-data
-pub struct Frontier {
-    pub(crate) activation: u64,
-    pub generation: u64,
-    pub(crate) fired: u64,
-    pub(crate) last_fired: Option<u64>,
+pub(crate) struct Frontier {
+    activation: u64,
+    pub(crate) generation: u64,
+    fired: u64,
+    last_fired: Option<u64>,
 }
 
 /// One firing of a schedule, identified for idempotency by its key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Occurrence {
-    pub(crate) schedule: EntityId,
-    pub(crate) activation: u64,
-    pub(crate) generation: u64,
-    pub(crate) ordinal: u64,
-    pub(crate) tick: Tick,
+    schedule: EntityId,
+    activation: u64,
+    generation: u64,
+    ordinal: u64,
+    tick: Tick,
 }
 
 impl Occurrence {
@@ -49,13 +57,13 @@ impl Occurrence {
     }
 }
 
-pub fn frontier_key(schedule: EntityId, branch: BranchId) -> RowKey {
+pub(crate) fn frontier_key(schedule: EntityId, branch: BranchId) -> RowKey {
     RowKey::system(SystemCluster::Frontiers, schedule, SchemaAspectId::new(0))
         .with_item(EntityId::new(TableId::new(0), branch.get(), 0))
 }
 
 impl Frontier {
-    pub fn activated(definition: &Definition, now: Tick) -> Self {
+    pub(crate) fn activated(definition: &Definition, now: Tick) -> Self {
         Self {
             activation: now.get(),
             generation: definition.generation,
@@ -64,41 +72,39 @@ impl Frontier {
         }
     }
 
-    pub fn cell(&self) -> Cell {
+    pub(crate) fn cell(&self) -> Cell {
         let Self {
             activation,
             generation,
             fired,
             last_fired,
         } = *self;
-        FrontierRow {
-            activation,
-            generation,
-            fired,
-            last_fired,
-        }
-        .cell()
+        cell(vec![
+            Value::UInt(activation),
+            Value::UInt(generation),
+            Value::UInt(fired),
+            Value::UInt(last_fired.map_or(0, |tick| tick + 1)),
+        ])
     }
 
-    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
-        let FrontierRow {
-            activation,
-            generation,
-            fired,
-            last_fired,
-        } = FrontierRow::decode(fields)?;
-        Ok(Self {
-            activation,
-            generation,
-            fired,
-            last_fired,
-        })
+    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+        match *fields {
+            [Value::UInt(activation), Value::UInt(generation), Value::UInt(fired), Value::UInt(last)] => {
+                Ok(Self {
+                    activation,
+                    generation,
+                    fired,
+                    last_fired: last.checked_sub(1),
+                })
+            }
+            _ => Err(Error::Corrupt("schedule frontier")),
+        }
     }
 
     /// The combinator state this frontier stands for. Only firing decisions
     /// change a schedule's state after activation, so replaying the
     /// activation and the recorded firings rebuilds it exactly.
-    pub(crate) fn hydrate(&self, temporal: Temporal) -> Result<TemporalState, Error> {
+    fn hydrate(&self, temporal: Temporal) -> Result<TemporalState, Error> {
         let registration =
             temporal.decide(TemporalState::default(), true, Tick::new(self.activation));
         // First activation may already be due (e.g. an absolute reminder
@@ -138,7 +144,7 @@ fn replay_fire(temporal: Temporal, state: TemporalState, at: Tick) -> Result<Tem
 }
 
 /// What a schedule owes at `now`.
-pub enum Due {
+pub(crate) enum Due {
     Fire {
         occurrence: Occurrence,
         frontier: Frontier,
@@ -146,15 +152,16 @@ pub enum Due {
     Wait(Option<Tick>),
 }
 
-pub fn due(definition: &Definition, frontier: &Frontier, now: Tick) -> Result<Due, Error> {
-    let state = frontier.hydrate(definition.spec.temporal)?;
-    let decision = definition.spec.temporal.decide(state, false, now);
+pub(crate) fn due(definition: &Definition, frontier: &Frontier, now: Tick) -> Result<Due, Error> {
+    let temporal = definition.spec.temporal();
+    let state = frontier.hydrate(temporal)?;
+    let decision = temporal.decide(state, false, now);
     Ok(match decision.gate() {
         Gate::Eligible => {
             let ordinal = frontier.fired + 1;
             Due::Fire {
                 occurrence: Occurrence {
-                    schedule: definition.spec.id,
+                    schedule: definition.spec.id(),
                     activation: frontier.activation,
                     generation: frontier.generation,
                     ordinal,

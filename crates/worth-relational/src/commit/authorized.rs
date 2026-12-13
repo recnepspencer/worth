@@ -8,7 +8,7 @@
 //! as a silent success that would confirm a guessed value.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::{Ability, Audience, BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::Work;
@@ -19,7 +19,7 @@ use super::tx::Tx;
 use crate::constraints::{check_referential_integrity, Facts};
 use crate::naming::{NameHolder, Record};
 use crate::rows::{
-    directory_key, Committed, DirectoryRow, Draft, Edge, LoggedWrite, RowChange, RowKey,
+    directory_key, Cell, Committed, DirectoryRow, Draft, Edge, LoggedWrite, RowChange, RowKey,
     SystemCluster,
 };
 use crate::Error;
@@ -41,6 +41,10 @@ pub(crate) fn committed_facts<R>(
     loaded.map(|()| decided)
 }
 
+/// A row only the target of a landing held, and the cell it must still hold
+/// for the landing to have changed nothing but its clock.
+pub(super) type Restamp = (RowKey, Option<Cell>);
+
 /// A draft whose every attempted entity write the actor was admitted for.
 pub(super) struct AuthorizedDraft<'t> {
     tx: &'t mut Tx,
@@ -57,13 +61,13 @@ impl CheckedDraft {
     /// Checks `tx`'s final branch changes for referential integrity and
     /// answers them with its home changes. The gate reads through the
     /// tracked draft, so the fence re-proves what it relied on.
-    fn check(tx: &mut Tx) -> Result<Self, Error> {
+    fn check(tx: &mut Tx, restamped: &[Restamp]) -> Result<Self, Error> {
         tx.consume_blobs()?;
         let changes = tx.rows.changes()?;
         check_referential_integrity(&mut tx.rows, &changes)?;
         Ok(Self {
-            writes: logged(&changes),
-            home: logged(&tx.home.changes()?),
+            writes: logged(&changes, restamped),
+            home: logged(&tx.home.changes()?, &[]),
         })
     }
 
@@ -78,10 +82,11 @@ impl AuthorizedDraft<'_> {
     /// Settles the outputs that rows written since `edited` (postures,
     /// fenced outputs) leave required, then answers the settlement and the
     /// checked effective changes: producer writes, not the actor's, so
-    /// admitting them again is not needed.
+    /// admitting them again is not needed. A change that leaves a
+    /// `restamped` row its value is recorded as no write of anyone's.
     pub(super) fn settle_remaining(
         self,
-        edited: &[RowChange],
+        (edited, restamped): (&[RowChange], &[Restamp]),
         settled: Option<Settlement>,
         work: &Work,
         blobs: &BlobStore,
@@ -92,7 +97,7 @@ impl AuthorizedDraft<'_> {
             settled = settle_derived(tx, work, Some(blobs))?.or(settled);
             tx.check()?;
         }
-        Ok((settled, CheckedDraft::check(tx)?))
+        Ok((settled, CheckedDraft::check(tx, restamped)?))
     }
 }
 
@@ -123,15 +128,13 @@ pub(super) fn authorize<'t>(
     // would, or its silent success would confirm a guessed value.
     let (mut written, mut linked) = (BTreeSet::new(), BTreeSet::new());
     for key in tx.schema.admission_keys(&tx.rows)? {
-        if tx.cleanup_only(&key)? {
+        // Maintenance only changes a holder's recorded scope or advances
+        // a target-only row's clock. Seal rechecks the cell after settlement.
+        if refreshed.contains(&key) || tx.cleanup_only(&key)? {
             continue;
         }
         if crate::naming::is_lineage_row(&key) {
-            // A scope refresh follows the directory write checked below.
-            // It edits neither the name nor a relation's other endpoint.
-            if !refreshed.contains(&key) {
-                authorize_holders(tx, &key, &mut written, &mut linked)?;
-            }
+            authorize_holders(tx, &key, &mut written, &mut linked)?;
             continue;
         }
         let needed = row_needs(tx, &key);
@@ -250,13 +253,15 @@ fn authorize_holders(
     Ok(())
 }
 
-fn logged(changes: &[crate::rows::RowChange]) -> Vec<LoggedWrite> {
+fn logged(changes: &[RowChange], restamped: &[Restamp]) -> Vec<LoggedWrite> {
+    let kept: BTreeMap<_, _> = restamped.iter().map(|(key, cell)| (key, cell)).collect();
     changes
         .iter()
         .map(|change| LoggedWrite {
             key: change.key,
             after: change.after.clone(),
             phase: change.phase,
+            restamped: kept.get(&change.key) == Some(&&change.after),
         })
         .collect()
 }

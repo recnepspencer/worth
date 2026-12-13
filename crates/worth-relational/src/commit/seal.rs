@@ -14,7 +14,7 @@ use worth_id::{usize_to_u64, BranchId, CommitId};
 use worth_store::BlobStore;
 use worth_value::BlobRef;
 
-use super::authorized::authorize;
+use super::authorized::{authorize, Restamp};
 use super::identified::follow_identified_edges;
 use super::probes::IndexProbe;
 use super::record::{Advance, CommitRecord, RootDelta};
@@ -25,7 +25,7 @@ use crate::derived::{DerivedReport, Target};
 use crate::git::{BranchRef, Snapshot};
 use crate::lifecycle::Holder;
 use crate::naming::settle_postures;
-use crate::rows::{Cell, ReadSet, RowKey};
+use crate::rows::{ReadSet, RowKey};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -72,16 +72,28 @@ pub struct Advancing {
 
 /// Admission of the complete merge, including any cleanup discovered
 /// only when the merged inputs settle. The gate reads tracked facts.
-// v2-guard: plain-data
-pub struct MergeSeal<'a> {
-    pub source: BranchId,
-    pub restamped: Vec<(RowKey, Option<Cell>)>,
-    pub readmit: &'a mut dyn FnMut(&mut Tx, &BTreeSet<RowKey>) -> Result<(), Error>,
+pub enum MergeSeal<'a> {
+    Branch {
+        source: BranchId,
+        restamped: Vec<Restamp>,
+        readmit: &'a mut dyn FnMut(&mut Tx, &BTreeSet<RowKey>) -> Result<(), Error>,
+    },
+    /// An adoption or a replay remains a direct write, with no merge gate.
+    Direct { restamped: Vec<Restamp> },
+}
+
+impl MergeSeal<'_> {
+    pub fn source(&self) -> Option<BranchId> {
+        match self {
+            Self::Branch { source, .. } => Some(*source),
+            Self::Direct { .. } => None,
+        }
+    }
 }
 
 /// Following an identified edge can change a restamped row, and settlement
 /// can retire a refreshed name. Either change requires fresh admission.
-fn unchanged_keys(tx: &Tx, snapshot: &[(RowKey, Option<Cell>)]) -> Result<BTreeSet<RowKey>, Error> {
+fn unchanged_keys(tx: &Tx, snapshot: &[Restamp]) -> Result<BTreeSet<RowKey>, Error> {
     let mut unchanged = BTreeSet::new();
     for (key, cell) in snapshot {
         if tx.rows.peek(key)? == *cell {
@@ -93,7 +105,7 @@ fn unchanged_keys(tx: &Tx, snapshot: &[(RowKey, Option<Cell>)]) -> Result<BTreeS
 
 pub(crate) fn seal(
     mut tx: Tx,
-    merge: Option<MergeSeal<'_>>,
+    mut merge: Option<MergeSeal<'_>>,
     policy: ExecutionRequestPolicy,
     blobs: &BlobStore,
 ) -> Result<Prepared, Error> {
@@ -103,10 +115,13 @@ pub(crate) fn seal(
     check_effect_posture(&tx)?;
     follow_identified_edges(&mut tx)?;
     let track = tx.actor.is_some() || merge.is_some();
-    let mut maintenance = match &merge {
-        Some(merge) => unchanged_keys(&tx, &merge.restamped)?,
-        None => BTreeSet::new(),
+    let restamped = match &mut merge {
+        Some(MergeSeal::Branch { restamped, .. } | MergeSeal::Direct { restamped }) => {
+            std::mem::take(restamped)
+        }
+        None => Vec::new(),
     };
+    let mut maintenance = unchanged_keys(&tx, &restamped)?;
     maintenance.extend(tx.refresh_scopes(&tx.rows.changes()?, track)?);
     let mut refreshed = Vec::with_capacity(maintenance.len());
     for key in maintenance {
@@ -123,11 +138,15 @@ pub(crate) fn seal(
     let unchanged = unchanged_keys(&tx, &refreshed)?;
     let authorized = authorize(&mut tx, &unchanged)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
-    let (settled, checked) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
-    let merge_from = if let Some(merge) = merge {
+    let (settled, checked) =
+        authorized.settle_remaining((&edited, &restamped), settled, &work, blobs)?;
+    let merge_from = if let Some(MergeSeal::Branch {
+        source, readmit, ..
+    }) = merge
+    {
         let unchanged = unchanged_keys(&tx, &refreshed)?;
-        (merge.readmit)(&mut tx, &unchanged)?;
-        Some(merge.source)
+        readmit(&mut tx, &unchanged)?;
+        Some(source)
     } else {
         None
     };

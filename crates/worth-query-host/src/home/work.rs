@@ -4,9 +4,9 @@
 use super::{Error, FrontDoorOp, Home, MAIN};
 use std::sync::Arc;
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_home::tick_of;
 use worth_home::{EffectDriver, WorkDue};
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
-use worth_relational::tick_of;
 use worth_signal::{
     AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor, Graph,
     NodeId, RetryLimit, RetryPolicy, Signal, Tick, TickSpan,
@@ -251,9 +251,12 @@ impl<P: 'static> HomeWork<P> {
         }
         if self.refresh || changed || retry.is_some() {
             if let Err(error) = self.sample(&mut batch, effects) {
-                let backoff = needs_backoff(&error);
+                if error.is_fatal() {
+                    return Err(error);
+                }
+                let settled = self.failed_plan(needs_backoff(&error));
                 report_failure(error, on_error)?;
-                return self.failed_plan(backoff);
+                return settled;
             }
         } else {
             batch.advance_clock(tick_of(self.home.clock()?));
@@ -276,8 +279,7 @@ impl<P: 'static> HomeWork<P> {
         let now = tick_of(self.home.clock()?);
         let mut batch = Batch::new();
         batch.advance_clock(now);
-        // Discard the entire failed read. Existing claims still own their
-        // completion slots, but no stale index may authorize a new start.
+        // Keep issued claims, discard stale inputs before any new start.
         for (task, lane) in &self.lanes {
             if *task != HomeTask::Maintenance && !lane.issued {
                 batch.set(lane.input, (None, 0));
@@ -294,19 +296,15 @@ impl<P: 'static> HomeWork<P> {
 
     fn sample(&self, batch: &mut Batch<u64, Input>, enabled: bool) -> Result<(), Error> {
         let [(_, timers), (_, provider), _] = &self.lanes;
-        let WorkDue {
-            now,
-            schedules,
-            effects,
-            lease,
-        } = self
+        let due: WorkDue = self
             .home
             .core
             .rel
             .work_due(MAIN, enabled && !provider.issued)?;
+        let now = due.now;
         batch.advance_clock(now);
-        batch.set(self.lease.input, (lease, 0));
-        for (lane, at) in [(timers, schedules), (provider, effects)] {
+        batch.set(self.lease.input, (due.lease, 0));
+        for (lane, at) in [(timers, due.schedules), (provider, due.effects)] {
             if lane.issued {
                 continue;
             }
@@ -314,14 +312,14 @@ impl<P: 'static> HomeWork<P> {
             let prior = saved.copied().unwrap_or_default();
             // Keep overdue inputs stable across unrelated publications so
             // they cannot reset an outstanding request's backoff.
-            let due = at.map(|t| {
+            let deadline = at.map(|t| {
                 if t <= now {
                     prior.0.filter(|old| *old <= now).unwrap_or(Tick::ZERO)
                 } else {
                     t
                 }
             });
-            batch.set(lane.input, (due, prior.1));
+            batch.set(lane.input, (deadline, prior.1));
         }
         Ok(())
     }
@@ -385,8 +383,7 @@ impl<P: 'static> HomeWork<P> {
         let outcome = if backoff {
             Completion::Failed
         } else {
-            // Even when the next effect has the identical due instant it
-            // is a new request. Advance only after the previous attempt.
+            // Advance even if the next effect has the same due instant.
             let at = (job.task == HomeTask::Maintenance).then(|| Tick::new(now.get() + MINUTE));
             batch.set(lane.input, (at, self.graph.revision().seq().get() + 1));
             Completion::Succeeded((None, 0))

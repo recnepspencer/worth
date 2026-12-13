@@ -8,6 +8,7 @@ use crate::{
     Home, ProviderFence,
 };
 use std::cell::Cell;
+use worth_id::BranchId;
 use worth_relational::{DbRoot, RootDelta};
 use worth_relational::{DriveEffectsOp, GatePass, ReportEffectOp};
 use worth_relational::{EffectIntent, Error, IdempotencyKey};
@@ -33,6 +34,11 @@ pub struct Dispatch<'a> {
     revision: Cell<u64>,
 }
 impl Dispatch<'_> {
+    /// The branch that emitted this reserved effect.
+    pub fn origin(&self) -> BranchId {
+        self.pin.branch
+    }
+
     pub fn key(&self) -> &IdempotencyKey {
         &self.pin.key
     }
@@ -60,6 +66,11 @@ pub struct Probe<'a> {
     intent: &'a EffectIntent,
 }
 impl Probe<'_> {
+    /// The branch that emitted the effect being reconciled.
+    pub fn origin(&self) -> BranchId {
+        self.pin.branch
+    }
+
     /// The original intent from the same durable reservation as this pin.
     pub fn intent(&self) -> &EffectIntent {
         self.intent

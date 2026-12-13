@@ -50,12 +50,22 @@ impl WorthBinaryValue for RowKey {
 /// One row write as it is logged: the key, the fields (or a delete) and the
 /// phase of its commit that wrote it, so replay stamps it exactly as the
 /// writer did.
+///
+/// `restamped` marks a row only the target of a merge or adoption held,
+/// which took the landing's clock and kept its value. Nobody wrote it, so
+/// taking the landing back or replaying it elsewhere neither judges nor
+/// carries it. It is no phase: the phase is part of the row's stamp.
+///
+/// On the wire it shares the byte saying whether fields follow, so every
+/// delta logged without one keeps its bytes and its fingerprint, and a
+/// signed archive of them still verifies.
 #[derive(Clone, Debug, Eq, PartialEq)]
 // v2-guard: plain-data
 pub struct LoggedWrite {
     pub key: RowKey,
     pub after: Option<Cell>,
     pub phase: Phase,
+    pub restamped: bool,
 }
 
 impl LoggedWrite {
@@ -65,9 +75,14 @@ impl LoggedWrite {
             key,
             after,
             phase: 0,
+            restamped: false,
         }
     }
 }
+
+/// The flag byte after a logged write's phase.
+const FIELDS: u8 = 1;
+const RESTAMPED: u8 = 2;
 
 impl WorthBinaryValue for LoggedWrite {
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.logged_write", 2)
@@ -79,14 +94,32 @@ impl WorthBinaryValue for LoggedWrite {
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.key)?;
         out.write(&self.phase)?;
-        out.write(&self.after.as_deref().map(<[Value]>::to_vec))
+        let fields = if self.after.is_some() { FIELDS } else { 0 };
+        out.write_tag_u8(fields | if self.restamped { RESTAMPED } else { 0 });
+        self.after
+            .as_deref()
+            .map_or(Ok(()), |after| out.write(&after.to_vec()))
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         let key = input.read()?;
         let phase = input.read()?;
-        let after = input.read::<Option<Vec<Value>>>()?.map(cell);
-        Ok(Self { key, after, phase })
+        let flags = input.read_tag_u8()?;
+        if flags & !(FIELDS | RESTAMPED) != 0 {
+            return Err(Error::OutOfRange {
+                what: "row write flags",
+            });
+        }
+        let after = match flags & FIELDS {
+            0 => None,
+            _ => Some(cell(input.read::<Vec<Value>>()?)),
+        };
+        Ok(Self {
+            key,
+            after,
+            phase,
+            restamped: flags & RESTAMPED != 0,
+        })
     }
 }
 

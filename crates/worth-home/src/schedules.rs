@@ -12,15 +12,13 @@ use worth_authz::Audience;
 use worth_id::{BranchId, EntityId};
 use worth_signal::Tick;
 
+use super::occurrence::{due, frontier_key, tick_of, Due, Frontier, Occurrence};
 use super::publish::{CommitOutcome, Receipt};
 use super::Home;
 use crate::Error;
 use worth_relational::{admit, FireScheduleOp, GatePass};
-use worth_relational::{
-    due, frontier_key, schedule_key, schedules_range, tick_of, Definition, Due, Frontier,
-    Occurrence,
-};
 use worth_relational::{posture_key, Cell, HomePosture, SchedulePosture};
+use worth_relational::{schedule_key, schedules_range, Definition};
 use worth_relational::{DbRoot, Tx};
 
 /// Bounds one call's catch-up firings of one schedule.

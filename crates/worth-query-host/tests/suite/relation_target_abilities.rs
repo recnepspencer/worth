@@ -316,3 +316,66 @@ fn target_ability_alone_cannot_adopt_a_link_after_read_is_revoked() {
     assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
     assert_eq!(planner.pin().unwrap().commit(), head);
 }
+
+/// The parent already dropped the link, so adopting has nothing left to
+/// remove. It is still the author's own unlink and needs the target ability.
+#[test]
+fn adopting_an_unlink_the_parent_also_made_still_needs_the_target_ability() {
+    for revoked in [false, true] {
+        let home = home();
+        let (_, part) = catalogued(&home);
+        let (planner, order) = planning(&home, &[Ability::Read]);
+        let scope = GrantTarget::Scope(CATALOG);
+        let label = ("temporary link", planner.principal());
+        grant(&home, label, &[LINK], scope);
+        relate::<Uses>(&planner, order, part).unwrap();
+        let gesture = planner.begin_gesture().unwrap();
+        gesture
+            .act::<Plan, _>(Run::Fresh, order.id(), None, |w| {
+                w.unrelate::<Uses>(order, part)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        planner
+            .act::<Plan, _>(Run::Fresh, order.id(), None, |w| {
+                w.unrelate::<Uses>(order, part)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        if revoked {
+            let governance = home.governance();
+            let id = governance.grant_id(b"temporary link");
+            governance.revoke(scope, id).unwrap();
+        }
+        let head = planner.pin().unwrap().commit();
+        let adopted = gesture.adopt();
+        if revoked {
+            assert!(matches!(adopted, Err(Error::Authz(_))), "{adopted:?}");
+            assert_eq!(planner.pin().unwrap().commit(), head);
+        } else {
+            adopted.unwrap();
+        }
+    }
+}
+
+/// A link that went with the part both sides deleted is cleanup. Adopting
+/// the deletion asks nothing of the order it detached from.
+#[test]
+fn adopting_a_deletion_the_parent_also_made_needs_no_write_on_detached_sources() {
+    let home = home();
+    let (curator, part) = catalogued(&home);
+    let (planner, order) = planning(&home, &[Ability::Read, LINK]);
+    let reviewer = member(&home, "reviewer", (&[Ability::Read], WRITE));
+    relate::<Uses>(&planner, order, part).unwrap();
+    let gesture = reviewer.begin_gesture().unwrap();
+    gesture
+        .act::<Curate, _>(Run::Fresh, part.id(), None, |w| w.delete(part))
+        .and_then(Acted::executed)
+        .unwrap();
+    curator
+        .act::<Curate, _>(Run::Fresh, part.id(), None, |w| w.delete(part))
+        .and_then(Acted::executed)
+        .unwrap();
+    gesture.adopt().unwrap();
+    assert!(!planner.pin().unwrap().edge::<Uses>(order, part).unwrap());
+}

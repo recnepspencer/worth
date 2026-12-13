@@ -188,7 +188,7 @@ impl Home {
             tx.requires_clock() || Op::LIFECYCLE == worth_relational::FireScheduleOp::LIFECYCLE;
         let lease_deadline = tx.lease_deadline();
         let base = tx.opening_root().clone();
-        let merge_from = merge.as_ref().map(|gate| gate.source);
+        let merge_from = merge.as_ref().and_then(MergeSeal::source);
         match Prepared::seal_tx(
             tx,
             merge,

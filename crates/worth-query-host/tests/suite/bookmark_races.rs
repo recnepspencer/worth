@@ -319,7 +319,7 @@ fn a_racing_head_and_close_cannot_refuse_an_already_published_undo() {
         .session(editor.principal())
         .is_err_and(|e| e.is_fatal()));
     assert!(
-        matches!(result, Ok(HistoryStep::At { head, .. }) if head == raced),
+        matches!(result, Ok(HistoryStep::At { head, .. }) if head == landed),
         "{result:?}"
     );
 }

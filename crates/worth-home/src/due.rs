@@ -1,6 +1,6 @@
 //! One ordered seek per enabled lane. The persisted turn advances in
 //! the reservation delta, including when a worker dies before release.
-use super::{ledger::record, Home};
+use super::{ledger::record, occurrence::tick_of, Home};
 use worth_id::BranchId;
 use worth_relational::{admit, FireScheduleOp};
 use worth_relational::{cell, turn_key, LoggedWrite};
@@ -201,19 +201,16 @@ impl Home {
         admit::<FireScheduleOp>(&self.shared.admission)?;
         let root = self.root()?;
         let now = self.now()?;
-        let tick = worth_relational::tick_of(now);
+        let tick = tick_of(now);
         Ok(WorkDue {
             now: tick,
             schedules: Self::schedule_deadline(&root, branch, tick)?,
             effects: if with_effects {
-                Self::effect_deadline(&root)?.map(worth_relational::tick_of)
+                Self::effect_deadline(&root)?.map(tick_of)
             } else {
                 None
             },
-            lease: root
-                .home_rows
-                .lease_expiry(now)?
-                .map(worth_relational::tick_of),
+            lease: root.home_rows.lease_expiry(now)?.map(tick_of),
         })
     }
 

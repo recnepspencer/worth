@@ -1,10 +1,10 @@
 //! The history tree beneath sessions. Undo and redo move a branch head
 //! through its undo groups, and nothing ever discards an undone future:
-//! the first undo from a head forks a line that keeps that head, so an
-//! edit — by this principal or any other, a batch, keyed run, merge or
-//! adopted gesture alike — lands on the branch itself and only ends the
-//! branch's in-place redo. No principal is ever moved off a branch it
-//! shares. Every move is O(1): redo steps one group in place, and a
+//! the first undo from a head opens, in its own delta, a line that keeps
+//! that head, so an edit — by this principal or any other, a batch, keyed
+//! run, merge or adopted gesture alike — lands on the branch itself and
+//! only ends the branch's in-place redo. No principal is ever moved off a
+//! branch it shares. Every move is O(1): redo steps one group in place, and a
 //! checkout, a choice or a bookmark switches lines without walking.
 //! A line is forked as a line of its source's own history, so a branch
 //! that forbids branching still keeps its history, and its record lands in
@@ -48,60 +48,16 @@ pub(crate) fn history_plan(durability: DurabilityPolicy) -> ForkPlan {
     }
 }
 
-/// Undoes `branch`'s newest undo group for `by`, first forking a line
+/// Undoes `branch`'s newest undo group for `by`, in one delta with the line
 /// that keeps its head when no line keeps it yet.
 pub(crate) fn undo(core: &Core, branch: BranchId, by: EntityId) -> Result<Receipt, Error> {
-    let reference = core.rel.branch(branch)?;
-    let head = reference.head();
-    let kept = reference.redo_tip().is_some() || keeps(core, branch, head)?;
-    let keeper = match kept {
-        true => None,
-        false => {
-            let to = core.rel.undo_target(branch)?;
-            let line = record_line(core, branch, (branch, Some(to)), reference.durability())?;
-            Some((line, to))
-        }
-    };
-    let receipt = match core.rel.undo(branch, Some(by)) {
-        Ok(receipt) => receipt,
-        // Recovery may find the undo. Its keeper must survive with it.
-        Err(unknown @ worth_relational::Error::OutcomeUnknown(_)) => return Err(unknown.into()),
-        Err(refused) => {
-            if let Some((line, _)) = keeper {
-                // Cleanup cannot change the refusal the caller received.
-                drop(forget(core, line, false));
-            }
-            return Err(refused.into());
-        }
-    };
-    if let Some((line, to)) = keeper {
-        if let Ok(current) = core.rel.branch(branch)
-            && current.head() != to
-        {
-            // A commit raced in between: the line shares the head the
-            // undo actually reached.
-            drop(core.rel.change_records(RecordChange::MoveLineIfPresent {
-                line,
-                forked_at: current.head(),
-            }));
-        }
+    let pending = core.occupied.reserve_fork();
+    let (receipt, line) = core.rel.undo_keeping(branch, Some(by))?;
+    drop(pending);
+    if let Some(line) = line {
         drop(retain(core, &[line, branch]));
     }
     Ok(receipt)
-}
-
-/// Whether a live line forked from `branch` already holds `head`.
-fn keeps(core: &Core, branch: BranchId, head: CommitId) -> Result<bool, Error> {
-    for line in lines::lines(core)? {
-        if line.parent() == branch
-            && let Some(reference) =
-                Unknown::Branch.absent(core.rel.branch(line.line()).map_err(Error::from))?
-            && reference.head() == head
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 /// Forks a line from `source` under `parent` for a session to continue

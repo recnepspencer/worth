@@ -22,10 +22,10 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use worth_authz::BranchOperation;
-use worth_home::OpenReport;
+use worth_home::{Occurrence, OpenReport};
 use worth_id::BranchId;
 use worth_query_decl::{ActionDecl, ProgramDecl, WorthProgram};
-use worth_relational::{HolderCensus, InitialOwner, Occurrence, Reader, Sharing, Tx, MAIN};
+use worth_relational::{HolderCensus, InitialOwner, Reader, Sharing, Tx, MAIN};
 use worth_store::{Media, MediaCounterSnapshot, StoreSource};
 use worth_value::Timestamp;
 
@@ -126,7 +126,7 @@ impl Core {
         let reference = self.rel.branch(branch)?;
         Ok(
             reference.durability() == worth_relational::DurabilityPolicy::MemoryOnly
-                || reference.gesture().is_some(),
+                || reference.is_gesture(),
         )
     }
 

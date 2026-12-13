@@ -71,22 +71,21 @@ impl Home {
         staged: &Staged,
         (before, after): (&DbRoot, &DbRoot),
     ) -> Option<PostureChange> {
-        // A fork installs a new posture. Notify the Home's posture stream
-        // after lane release without invalidating existing branch readers.
-        if let Some(branch) = staged.forked_branch() {
-            return Some(PostureChange {
-                lsn,
-                authority: false,
-                branches: vec![branch],
-            });
-        }
+        // A branch opened by the delta installs a new posture. Notify the
+        // Home's posture stream after lane release without invalidating
+        // existing branch readers: the home rows it writes are that
+        // branch's own, whether a fork or an undo's keeper. Its id is the
+        // newest, so the branches stay ascending.
+        let opened = staged.forked_branch();
+        let mut branches = match relation_bound(self.shared.schema.policy()) {
+            true => moved_epochs(staged, before, after),
+            false => Vec::new(),
+        };
+        branches.extend(opened);
         let change = PostureChange {
             lsn,
-            authority: moves_authority(staged, before),
-            branches: match relation_bound(self.shared.schema.policy()) {
-                true => moved_epochs(staged, before, after),
-                false => Vec::new(),
-            },
+            authority: opened.is_none() && moves_authority(staged, before),
+            branches,
         };
         (change.authority || !change.branches.is_empty()).then_some(change)
     }
@@ -113,7 +112,12 @@ impl Home {
         };
         if let Some(live) = live.as_mut() {
             for transition in &next.transitions {
-                if transition.change.is_some() && transition.staged.forked_branch().is_none() {
+                // Nobody watches a branch this very delta opens.
+                let opened = transition.staged.forked_branch();
+                let watched = |change: &PostureChange| {
+                    change.authority || change.branches.iter().any(|id| Some(*id) != opened)
+                };
+                if transition.change.as_ref().is_some_and(watched) {
                     let touched = Touched::of(&self.shared.schema, &transition.staged);
                     self.live_postures_moved(live, transition, &touched, wakes);
                 }

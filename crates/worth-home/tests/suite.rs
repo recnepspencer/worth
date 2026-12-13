@@ -76,6 +76,7 @@ mod suite {
     mod gesture_adoption;
     mod graph_laws;
     mod group_summary;
+    mod hidden_claims;
     mod index_batches;
     mod inherited_rights;
     mod keyed_outputs;

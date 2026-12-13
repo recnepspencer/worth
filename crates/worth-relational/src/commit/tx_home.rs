@@ -15,7 +15,7 @@ use crate::rows::{
     cell, CustodyRow, Edge, InertWrite, LoggedWrite, ReferenceMarkerRow, RowKey, SystemCluster,
     NO_ITEM, PRESENCE, RECORD_REFERENCE,
 };
-use crate::time::{schedule_key, Definition, ScheduleSpec};
+use crate::schedule::{schedule_key, Definition, ScheduleSpec};
 use crate::Error;
 
 pub fn record_id(space: &str, key: &[u8]) -> EntityId {

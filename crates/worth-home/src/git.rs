@@ -202,22 +202,33 @@ impl Home {
     pub fn undo(&self, branch: BranchId, by: Option<EntityId>) -> Result<Receipt, Error> {
         let pass = admit::<UndoOp>(&self.shared.admission)?;
         self.moved(&pass, &[branch], |root, limits| {
-            let (undone, to) = undo_span(root, branch)?;
-            self.rewind_admits(
-                root,
-                (branch, by),
-                super::rewind::Direction::Undo,
-                (&undone, to),
-                limits,
-            )?;
-            let home = cancel_effects(branch, root, &undone)?;
+            let (to, home) = self.undone(root, (branch, by), limits)?;
             Ok(RootDelta::Move {
                 branch,
-                movement: Move::Undo { to },
+                movement: Move::Undo { to, keeper: None },
                 home,
                 effects: Vec::new(),
             })
         })
+    }
+
+    /// Admits an undo of `branch` on `root` for `by`, answering the commit
+    /// it rewinds to and the ledger rows that cancel its effects.
+    pub(super) fn undone(
+        &self,
+        root: &DbRoot,
+        (branch, by): (BranchId, Option<EntityId>),
+        limits: &mut Validity,
+    ) -> Result<(CommitId, Vec<LoggedWrite>), Error> {
+        let (undone, to) = undo_span(root, branch)?;
+        self.rewind_admits(
+            root,
+            (branch, by),
+            super::rewind::Direction::Undo,
+            (&undone, to),
+            limits,
+        )?;
+        Ok((to, cancel_effects(branch, root, &undone)?))
     }
 
     /// Replays the next undone group of `branch`, re-enqueueing the effects

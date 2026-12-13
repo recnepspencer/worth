@@ -56,8 +56,8 @@ fn moved_history(
     use super::super::vectors::*;
     let (last_lsn, terminal, signature) = match path {
         LandingPath::Forward => (13, MOVE_FORWARD_ID, MOVE_FORWARD_SIG),
-        LandingPath::UndoForward => (16, MOVE_UNDO_FORWARD_ID, MOVE_UNDO_FORWARD_SIG),
-        LandingPath::UndoMerge => (17, MOVE_UNDO_MERGE_ID, MOVE_UNDO_MERGE_SIG),
+        LandingPath::UndoForward => (15, MOVE_UNDO_FORWARD_ID, MOVE_UNDO_FORWARD_SIG),
+        LandingPath::UndoMerge => (16, MOVE_UNDO_MERGE_ID, MOVE_UNDO_MERGE_SIG),
     };
     let expected = ExpectedInterval {
         enrollment: MOVE_BASE_ID,

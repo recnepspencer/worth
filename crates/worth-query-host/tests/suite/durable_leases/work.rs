@@ -63,6 +63,7 @@ fn planning_io_failures_report_and_retry_without_issuing_a_partial_plan() {
     let report = |error: &Error| {
         assert!(!error.is_fatal());
         reports.set(reports.get() + 1);
+        time.0.advance(Duration::from_micros(100_000)).unwrap();
     };
     let start = home.clock().unwrap().unix_micros();
     time.1.store(true, Ordering::SeqCst);
@@ -71,7 +72,7 @@ fn planning_io_failures_report_and_retry_without_issuing_a_partial_plan() {
     let retry = work.next_wake().unwrap();
     assert_eq!(retry.get(), u64::try_from(start).unwrap() + 250_000);
     enroll(&home, "another");
-    time.0.advance(Duration::from_micros(249_999)).unwrap();
+    time.0.advance(Duration::from_micros(149_999)).unwrap();
     assert!(work.advance(None, &report).unwrap().is_empty());
     assert_eq!(work.next_wake(), Some(retry));
     time.0.advance(Duration::from_micros(1)).unwrap();

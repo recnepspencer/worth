@@ -1,9 +1,51 @@
 //! A workspace gesture's commits never sync the media; adopting it syncs
-//! once; cancelling it leaves the parent untouched.
+//! once, as its author's own write; cancelling it leaves the parent untouched.
 
-use worth_query_host::{Acted, Run};
+use worth_query_host::{Acted, Error, GrantTarget, Run};
 
-use super::fixture::{editor_home, part, Edit, Part};
+use super::fixture::{editor_home, grant, part, principal, Edit, Part, EDITOR, SCOPE, VIEWER};
+
+/// The parent already holds the gesture's value, so adopting changes no
+/// cell. It is still the author's write: landing it without the write
+/// right would confirm a guessed value.
+#[test]
+fn adopting_a_value_the_parent_already_holds_still_needs_its_write_right() {
+    for revoked in [false, true] {
+        let (home, session) = editor_home();
+        let write = |w: &mut worth_query_host::Draft<'_, _, Edit>| w.insert(part("bolt", 0, 0));
+        let (bolt, _) = session
+            .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+            .and_then(Acted::executed)
+            .unwrap();
+        let author = principal(&home, "author", EDITOR);
+        let author = home.session(author).unwrap();
+        let gesture = author.begin_gesture().unwrap();
+        gesture
+            .act::<Edit, _>(Run::Fresh, gesture.principal(), None, |w| {
+                w.set(bolt, Part::X, 5)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        session
+            .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+                w.set(bolt, Part::X, 5)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        if revoked {
+            let scope = GrantTarget::Scope(SCOPE);
+            grant(&home, ("author", author.principal()), VIEWER, scope);
+        }
+        let head = session.pin().unwrap().commit();
+        let adopted = gesture.adopt();
+        if revoked {
+            assert!(matches!(adopted, Err(Error::Authz(_))), "{adopted:?}");
+            assert_eq!(session.pin().unwrap().commit(), head);
+        } else {
+            adopted.unwrap();
+        }
+    }
+}
 
 #[test]
 fn gesture_cancelled_during_unrelated_unwind_keeps_the_home_writable() {

@@ -15,6 +15,7 @@ mod suite {
     mod certify;
     mod clock_dst;
     mod cross_branch_dst;
+    mod dock_interleavings;
     mod exec_signal_dst;
     mod governance_court;
     mod governed_home;

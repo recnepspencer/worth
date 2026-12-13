@@ -2,10 +2,11 @@
 use worth_id::{u32_to_usize, BranchId, CommitId};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
+use super::movement::{bad, get_branch, put_branch, Move};
 use crate::constraints::Genesis;
 use crate::effects::{EffectIntent, EffectPayload};
-use crate::git::{kind_of, kind_tag, Attribution, CommitKind, DurabilityPolicy, Sharing};
-use crate::rows::{BranchSharingRow, LoggedWrite};
+use crate::git::{kind_of, kind_tag, Attribution, CommitKind, DurabilityPolicy};
+use crate::rows::LoggedWrite;
 use crate::schema::InvariantSetDigest;
 
 /// How a commit moves its branch.
@@ -34,23 +35,6 @@ pub struct CommitRecord {
     /// was sealed, so replay under a newer program stamps what was checked.
     pub(crate) reconciled: InvariantSetDigest,
     pub meta: Attribution,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Move {
-    Undo {
-        to: CommitId,
-    },
-    Redo {
-        to: CommitId,
-    },
-    /// To `to`, keeping the rule set `reconciled` the merge checked.
-    FastForward {
-        source: BranchId,
-        to: CommitId,
-        reconciled: InvariantSetDigest,
-    },
-    Share(Sharing),
 }
 
 /// Program identity and positional layout, in that order on both durable paths.
@@ -92,22 +76,6 @@ pub enum RootDelta {
     },
 }
 
-fn put_commit(out: &mut ColumnWriter, id: CommitId) -> Result<(), Error> {
-    out.write(&id.to_bytes())
-}
-
-fn get_commit(input: &mut ColumnReader<'_>) -> Result<CommitId, Error> {
-    Ok(CommitId::from_bytes(input.read()?))
-}
-
-fn put_branch(out: &mut ColumnWriter, branch: BranchId) -> Result<(), Error> {
-    out.write(&branch.get())
-}
-
-fn get_branch(input: &mut ColumnReader<'_>) -> Result<BranchId, Error> {
-    Ok(BranchId::new(input.read()?))
-}
-
 /// The wire tag of `advance`, the inverse of the decode below.
 fn advance_tag(advance: Advance) -> u8 {
     match advance {
@@ -115,27 +83,6 @@ fn advance_tag(advance: Advance) -> u8 {
         Advance::Merge => 1,
         Advance::GestureAdopt => 2,
     }
-}
-
-fn bad(what: &'static str) -> Error {
-    Error::OutOfRange { what }
-}
-
-/// A sharing as its tag and every flag of its protection, one bit each.
-pub fn sharing_fields(sharing: Sharing) -> (u8, u64) {
-    match sharing {
-        Sharing::Private => (0, 0),
-        Sharing::Shared(protection) => (1, BranchSharingRow::of(protection).bits()),
-    }
-}
-
-pub fn sharing_of(tag: u8, bits: u64) -> Result<Sharing, Error> {
-    let row = BranchSharingRow::from_bits(bits).ok_or_else(|| bad("branch protection flags"))?;
-    Ok(match (tag, bits) {
-        (0, 0) => Sharing::Private,
-        (1, _) => Sharing::Shared(row.protection()),
-        _ => return Err(bad("branch sharing")),
-    })
 }
 
 fn put_effects(out: &mut ColumnWriter, effects: &[EffectIntent]) -> Result<(), Error> {
@@ -258,32 +205,7 @@ impl WorthBinaryValue for RootDelta {
             } => {
                 out.write_tag_u8(1);
                 put_branch(out, *branch)?;
-                match movement {
-                    Move::Undo { to } => {
-                        out.write(&0u8)?;
-                        put_commit(out, *to)?;
-                    }
-                    Move::Redo { to } => {
-                        out.write(&1u8)?;
-                        put_commit(out, *to)?;
-                    }
-                    Move::FastForward {
-                        source,
-                        to,
-                        reconciled,
-                    } => {
-                        out.write(&2u8)?;
-                        put_branch(out, *source)?;
-                        put_commit(out, *to)?;
-                        out.write(&reconciled.to_bytes())?;
-                    }
-                    Move::Share(sharing) => {
-                        out.write(&3u8)?;
-                        let (tag, bits) = sharing_fields(*sharing);
-                        out.write(&tag)?;
-                        out.write(&bits)?;
-                    }
-                }
+                movement.write(out)?;
                 out.write(home)?;
                 put_effects(out, effects)
             }
@@ -338,30 +260,12 @@ impl WorthBinaryValue for RootDelta {
                 }
                 Self::Commit(commit, input.read::<Option<u64>>()?.map(BranchId::new))
             }
-            1 => {
-                let branch = get_branch(input)?;
-                let movement = match input.read::<u8>()? {
-                    0 => Move::Undo {
-                        to: get_commit(input)?,
-                    },
-                    1 => Move::Redo {
-                        to: get_commit(input)?,
-                    },
-                    2 => Move::FastForward {
-                        source: get_branch(input)?,
-                        to: get_commit(input)?,
-                        reconciled: InvariantSetDigest::from_bytes(input.read()?),
-                    },
-                    3 => Move::Share(sharing_of(input.read()?, input.read()?)?),
-                    _ => return Err(bad("branch movement")),
-                };
-                Self::Move {
-                    branch,
-                    movement,
-                    home: input.read()?,
-                    effects: get_effects(input)?,
-                }
-            }
+            1 => Self::Move {
+                branch: get_branch(input)?,
+                movement: Move::read(input)?,
+                home: input.read()?,
+                effects: get_effects(input)?,
+            },
             2 => Self::Fork {
                 branch: get_branch(input)?,
                 from: get_branch(input)?,
