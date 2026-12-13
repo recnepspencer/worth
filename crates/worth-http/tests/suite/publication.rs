@@ -72,7 +72,9 @@ fn paced(hidden: bool, pace: Pace) -> Test<Vec<Vec<u8>>> {
     let quiet = step(&mut r, id, &[])?;
     w.balance(123)?;
     let now = step(&mut r, id, &[])?;
+    assert_eq!(r.next_timeout()?, Some(Duration::from_micros(5000)));
     w.clock.advance(Duration::from_micros(4999))?;
+    assert_eq!(r.next_timeout()?, Some(Duration::from_micros(1)));
     // A late join shares the pending edit. Reopening would expose it early.
     let (late, reset) = sse(&mut r)?;
     assert_eq!(reset, first);

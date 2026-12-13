@@ -319,15 +319,32 @@ fn one_slot_resync_rearms_both_the_page_and_the_exact_change_stream() {
 
 #[test]
 fn closing_a_live_handle_releases_the_callback_even_if_the_handle_is_kept() {
-    let World { home, viewer, .. } = world();
-    let mut page = viewer.live(TopAccounts, Pace::immediate()).unwrap();
+    use std::sync::{Arc, Mutex};
+    let World {
+        home,
+        viewer,
+        editor,
+        ..
+    } = world();
+    let controller = viewer.live_streams().unwrap();
+    let page = Arc::new(Mutex::new(
+        controller.live(TopAccounts, Pace::immediate()).unwrap(),
+    ));
+    let close = Arc::downgrade(&page);
     let sibling = viewer.changes().unwrap();
-    page.on_dirty(move || {
-        let _hold = &sibling;
-    })
-    .unwrap();
+    page.lock()
+        .unwrap()
+        .on_dirty(move || {
+            let _hold = &sibling;
+            close.upgrade().unwrap().lock().unwrap().close();
+            controller
+                .live(TopAccounts, Pace::immediate())
+                .unwrap()
+                .close();
+        })
+        .unwrap();
     assert_eq!(home.census().unwrap().live_subscriptions, 2);
-    page.close();
+    insert(&editor, "trigger", 1);
     assert_eq!(home.census().unwrap().live_subscriptions, 0);
-    assert!(page.poll().is_err());
+    assert!(page.lock().unwrap().poll().is_err());
 }

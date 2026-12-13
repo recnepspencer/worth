@@ -2,7 +2,7 @@
 //! moves, as the principal's authority changes, and as its [`Pace`] lets
 //! it. The subscription watches only the fields the query reads.
 //! Each evaluation pins the disclosed head and updates [`Admitted`].
-//! Debounce and throttle use the home's clock through [`Pacer`].
+//! The signal graph gates observable changes on monotonic time.
 //! Nothing is evaluated ahead of the poll that delivers it: the first page
 //! at the first poll, and a change of the principal's posture at once,
 //! whatever the pace holds back, so nothing decided under authority since
@@ -21,11 +21,11 @@ use worth_value::Timestamp;
 use super::admitted::Admitted;
 use super::delta::RowDelta;
 use super::fold::{Bucket, FoldTree};
-use super::pacer::Pacer;
+use super::{demand::Demand, Changes};
 use super::{Aggregate, Foldable, Frame, LiveCursor, LiveStats, Pace};
 use crate::disclose::Pinned;
-use crate::home::{Core, DisclosureFingerprint};
-use crate::kernel::{plan_poll, PollPlan};
+use crate::home::{Core, DisclosureFingerprint, Mark};
+use crate::kernel::plan_poll;
 use crate::lifecycle::FrontDoorOp;
 use crate::query::{self, Matcher, QueryPage, Serves};
 use crate::read::PinnedSnapshot;
@@ -62,15 +62,14 @@ pub(super) enum Held {
 /// One principal's live view of one declared query on one branch.
 pub struct Live<P, Q: WorthQuery, F = Unfolded> {
     id: LiveId,
-    pacer: Pacer,
+    changes: Changes,
+    demand: Arc<Demand>,
+    evaluations: u64,
     params: Vec<QueryParam>,
     held: Option<Held>,
     admitted: Admitted,
     /// Whether no poll has delivered the first page yet.
     fresh: bool,
-    /// Whether the last evaluation was discarded because the posture moved
-    /// while it ran, so the next poll evaluates at once.
-    retry: bool,
     program: PhantomData<fn() -> (P, Q, F)>,
 }
 
@@ -112,18 +111,17 @@ impl<P, Q: WorthQuery> Live<P, Q> {
         };
         Ok(Live {
             id,
-            pacer: Pacer::open(cursor, pace.0)?,
+            changes: Changes { cursor, seen: None },
+            demand: Arc::new(Demand::new(pace)),
+            evaluations: 0,
             params,
             held: None,
             admitted: Admitted::page_rows(shared),
             fresh: true,
-            retry: false,
             program: PhantomData,
         })
     }
-}
 
-impl<P, Q: WorthQuery> Live<P, Q> {
     /// Also folds `field`, an integer or a counter, over every row the
     /// query admits, and watches it from now on; the next poll delivers a
     /// `Reset` with the fold as of it ([`Live::folded`]).
@@ -139,12 +137,16 @@ impl<P, Q: WorthQuery> Live<P, Q> {
     pub(super) fn refold<G>(self, ranked: bool, fold: FoldTree) -> Live<P, Q, G> {
         let mut live = Live {
             id: self.id,
-            pacer: self.pacer,
+            changes: Changes {
+                seen: None,
+                ..self.changes
+            },
+            demand: self.demand,
+            evaluations: self.evaluations,
             params: self.params,
             held: None,
             admitted: Admitted::new(ranked, Some(fold)),
             fresh: true,
-            retry: false,
             program: PhantomData,
         };
         // A footprint that cannot be lowered now is refused by the first
@@ -174,16 +176,12 @@ impl<P, Q: WorthQuery> Live<P, Q, Folded> {
     }
 }
 
-/// One evaluation of a live query: its frame, if any, from the state it
-/// left, superseding a frame an earlier evaluation of the poll left.
+/// None discards an evaluation whose disclosure changed while it ran.
 pub(super) type Evaluate<D> =
-    fn(&(Arc<Core>, BranchId, Reader), &mut State<'_>, bool) -> Result<Option<D>, Error>;
+    fn(&(Arc<Core>, BranchId, Reader), &mut State<'_>) -> Result<Option<D>, Error>;
 
 impl<P, Q: WorthQuery, F> Live<P, Q, F> {
-    /// Polls by `evaluate`: the frame, when what the principal observes
-    /// changed and the pace lets the re-evaluation through now; the first
-    /// poll, and the first after the principal's posture moved, evaluate
-    /// at once.
+    /// Authority moves and first reads bypass pacing.
     pub(super) fn drive<R, D>(
         &mut self,
         evaluate: Evaluate<Frame<R, D>>,
@@ -191,26 +189,32 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
         if self.fresh && self.admitted.fold().is_some() {
             self.watch()?;
         }
-        let moved = self.pacer.moved()?;
-        self.admitted.adopt(&moved);
-        let (first, retry) = (
-            std::mem::take(&mut self.fresh),
-            std::mem::take(&mut self.retry),
-        );
-        let found = match plan_poll(first, retry, moved.observed, moved.posture) {
-            PollPlan::Now => self.now(evaluate)?,
-            PollPlan::Paced { changed } => self.step(changed, evaluate)?,
-        };
-        match found {
-            Some(frame) => Ok(frame),
-            None if self.retry => Ok(Frame::Pending {
-                until: self.pacer.tick()?,
-            }),
-            None => Ok(match self.pacer.next_wake() {
-                Some(until) => Frame::Pending { until },
-                None => Frame::Quiet,
-            }),
-        }
+        let cursor = &mut self.changes.cursor;
+        cursor.core().admit(FrontDoorOp::Live)?;
+        let moved = cursor.poll()?;
+        self.admitted.adopt(moved);
+        let first = std::mem::take(&mut self.fresh);
+        let plan = plan_poll(first, false, moved.any(), moved.posture());
+        let audience = (cursor.core().clone(), cursor.branch(), cursor.reader());
+        self.demand.poll(&audience.0, plan, || {
+            self.evaluations += 1;
+            let mut state = State {
+                params: &self.params,
+                held: &mut self.held,
+                admitted: &mut self.admitted,
+                seen: &mut self.changes.seen,
+            };
+            let result = evaluate(&audience, &mut state);
+            if !matches!(result, Ok(Some(_))) {
+                *state.seen = None;
+            }
+            result
+        })
+    }
+
+    /// Next paced change or retry on the home's monotonic microsecond clock.
+    pub fn next_wake(&self) -> Option<worth_signal::Tick> {
+        self.demand.next_wake()
     }
 
     /// The identifier returned by [`Session::live_impact`] for this handle.
@@ -222,32 +226,32 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
     /// the branch, or its authority there moves; `wake` should only
     /// schedule a poll.
     pub fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
-        self.pacer.cursor().on_dirty(wake)
+        self.changes.cursor.on_dirty(wake)
     }
 
     /// When the principal's authority on the branch next moves with no
     /// commit at all: a live query held idle polls then, and evaluates at
     /// once.
     pub fn next_posture_boundary(&self) -> Result<Option<Timestamp>, Error> {
-        self.pacer.cursor().next_posture_boundary()
+        self.changes.cursor.next_posture_boundary()
     }
 
     /// Fence queued output across writes, including a silent readoption
     /// of a posture change through entities the audience cannot observe.
     pub fn delivery(&self) -> Result<super::LiveDelivery, Error> {
-        self.pacer.cursor().delivery()
+        self.changes.cursor.delivery(&self.demand)
     }
 
     /// What the live query has cost: every figure counts only what the
     /// principal observes.
     pub fn stats(&self) -> LiveStats {
-        let touched = self.admitted.touched();
+        let touched = self.admitted.touched;
         LiveStats {
-            evaluations: self.pacer.evaluations(),
-            wakes_delivered: self.pacer.cursor().wakes(),
+            evaluations: self.evaluations,
+            wakes_delivered: self.changes.cursor.wakes(),
             last_rows_touched: touched.rows,
             last_buckets_touched: touched.buckets,
-            fold_work: self.admitted.fold_work(),
+            fold_work: self.admitted.fold().map_or(0, FoldTree::work),
             used_bulk_rebuild: touched.rebuilt,
         }
     }
@@ -257,44 +261,14 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
     /// refuses with [`Error::LiveClosed`].
     pub fn close(&mut self) {
         self.admitted.release();
-        self.pacer.close();
-    }
-
-    /// Evaluates now, whatever the pace holds back, after bringing the
-    /// pacing's clock to now; the frame, when something changed. A change
-    /// the pace still holds evaluates again when it is let through, and is
-    /// delivered only if something changed then.
-    fn now<D>(&mut self, evaluate: Evaluate<D>) -> Result<Option<D>, Error> {
-        let before = self.pacer.evaluations();
-        let mut frame = self.step(false, evaluate)?;
-        if self.pacer.evaluations() > before {
-            return Ok(frame);
-        }
-        let (pacer, mut state) = self.split();
-        let audience = pacer.audience();
-        pacer.counted(&mut || {
-            frame = evaluate(&audience, &mut state, frame.is_some())?.or(frame.take());
-            Ok(())
-        })?;
-        Ok(frame)
-    }
-
-    /// Paces one step; the frame an evaluation it let through found.
-    fn step<D>(&mut self, moved: bool, evaluate: Evaluate<D>) -> Result<Option<D>, Error> {
-        let (pacer, mut state) = self.split();
-        let audience = pacer.audience();
-        let mut frame = None;
-        pacer.step(moved, &mut || {
-            frame = evaluate(&audience, &mut state, frame.is_some())?.or(frame.take());
-            Ok(())
-        })?;
-        Ok(frame)
+        self.changes.cursor.close();
+        self.demand.clear();
     }
 
     /// Narrows the subscription to exactly the fields an evaluation reads:
     /// a commit changing none of them wakes it never.
     fn watch(&mut self) -> Result<(), Error> {
-        let core = self.pacer.cursor().core().clone();
+        let core = self.changes.cursor.core().clone();
         let folding = self.admitted.folding();
         let footprint = query::footprint(
             &core,
@@ -302,27 +276,17 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
             &self.params,
             self.admitted.serves(&folding),
         )?;
-        self.pacer.cursor_mut().narrow(footprint)?;
+        self.changes.cursor.narrow(footprint)?;
         Ok(())
-    }
-
-    fn split(&mut self) -> (&mut Pacer, State<'_>) {
-        let state = State {
-            params: &self.params,
-            held: &mut self.held,
-            admitted: &mut self.admitted,
-            retry: &mut self.retry,
-        };
-        (&mut self.pacer, state)
     }
 }
 
-/// The handle state an evaluation borrows apart from its pacer.
+/// A single refresh borrows the consumer's last disclosure and cursor.
 pub(super) struct State<'l> {
     pub(super) params: &'l [QueryParam],
     pub(super) held: &'l mut Option<Held>,
     pub(super) admitted: &'l mut Admitted,
-    pub(super) retry: &'l mut bool,
+    pub(super) seen: &'l mut Option<Mark>,
 }
 
 /// Brings `Q`'s admitted rows to the branch's head as the reader observes
@@ -340,10 +304,8 @@ pub(super) fn advance<P, Q: WorthQuery, T>(
     let matcher = Matcher::reading(pinned, &Q::QUERY, state.params, serves)?;
     let posture = matcher.posture;
     let then = then(pinned, &matcher, state.params)?;
-    // Refusal consumed the wake. Retry even without another commit.
-    if let Err(error) = state.admitted.update(pinned, &matcher, state.params) {
-        *state.retry = true;
-        return Err(error);
-    }
+    state
+        .admitted
+        .update(pinned, &matcher, state.params, state.seen)?;
     Ok((snapshot, posture, then))
 }

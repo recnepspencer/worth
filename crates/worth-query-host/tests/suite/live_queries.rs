@@ -1,5 +1,5 @@
 //! Live queries: a debounced one coalesces a burst of commits into one
-//! evaluation on the home's clock, a page and a fold each answer only what
+//! evaluation on the monotonic clock, a page and a fold each answer only what
 //! their principal observes and move when its authority does, a closed
 //! one refuses, and a fold re-reduces one tree path per changed row.
 
@@ -17,7 +17,7 @@ use super::fixture::{
     SCOPE, VIEWER,
 };
 
-fn clocked() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
+pub(super) fn clocked() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
     let clock = clock();
     let config = super::fixture::config_at(clock.clone());
     let home = open_on(RamMedia::new(&RamDisk::new()), config);
@@ -25,7 +25,7 @@ fn clocked() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
     (clock, home, editor)
 }
 
-fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
+pub(super) fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
     session
         .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
             w.insert(part(name, x, 1))
@@ -36,7 +36,7 @@ fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
 }
 
 /// A live page of parts by name under `pace`.
-fn live(session: &Session<Cad>, pace: Pace) -> Held<Cad, PartsByName> {
+pub(super) fn live(session: &Session<Cad>, pace: Pace) -> Held<Cad, PartsByName> {
     Held::new(session.live(PartsByName, pace).unwrap())
 }
 
@@ -60,7 +60,7 @@ fn refresh(live: &mut worth_query_host::Live<Cad, PartsByName, Folded>) -> Aggre
     live.folded().unwrap()
 }
 
-fn span(micros: u64) -> TickSpan {
+pub(super) fn span(micros: u64) -> TickSpan {
     TickSpan::new(micros).unwrap()
 }
 
@@ -69,42 +69,19 @@ fn a_debounced_live_query_coalesces_a_burst_of_commits_into_one_evaluation() {
     let (clock, _home, editor) = clocked();
     insert(&editor, "a", 1);
     let mut page = live(&editor, Pace::debounce(span(1_000_000)));
-    assert_eq!(
-        page.delivered(),
-        Some(1),
-        "the first poll delivers the current page"
-    );
+    assert_eq!(page.poll(), Seen::Rows(1));
     clock.advance(Duration::from_secs(2)).unwrap();
-    assert_eq!(
-        page.delivered(),
-        None,
-        "an unchanged result is never redelivered"
-    );
+    assert_eq!(page.poll(), Seen::Quiet);
     let before = page.stats().evaluations;
     for i in 0..5 {
         insert(&editor, &format!("b{i}"), 2);
         clock.advance(Duration::from_millis(100)).unwrap();
-        assert!(
-            page.poll() == Seen::Pending,
-            "commit {i} restarts the quiet wait"
-        );
+        assert_eq!(page.poll(), Seen::Pending, "commit {i}");
+        assert_eq!(page.stats().evaluations, before);
     }
-    assert_eq!(
-        page.stats().evaluations,
-        before,
-        "nothing evaluates inside the burst"
-    );
     clock.advance(Duration::from_secs(1)).unwrap();
-    assert_eq!(
-        page.delivered(),
-        Some(2),
-        "the page holds the first two parts by name"
-    );
-    assert_eq!(
-        page.stats().evaluations,
-        before + 1,
-        "five commits, one evaluation"
-    );
+    assert_eq!(page.poll(), Seen::Rows(2));
+    assert_eq!(page.stats().evaluations, before + 1);
     assert_eq!(page.poll(), Seen::Quiet);
 }
 
@@ -114,36 +91,21 @@ fn an_immediate_live_query_follows_only_what_its_principal_observes() {
     // The reader may read the rows of its scope, but is denied them.
     let governance = home.governance();
     let reader = principal(&home, "reader", VIEWER);
-    let deny = || {
-        let id = governance.grant_id(b"reader denied rows");
-        Grant::deny(id, reader, Rights::of(VIEWER), GrantTarget::Scope(SCOPE))
-    };
-    governance.grant(&deny()).unwrap();
+    let id = governance.grant_id(b"reader denied rows");
+    let scope = GrantTarget::Scope(SCOPE);
+    let denial = Grant::deny(id, reader, Rights::of(VIEWER), scope);
+    governance.grant(&denial).unwrap();
     let reader = home.session(reader).unwrap();
     let mut page = live(&reader, Pace::immediate());
     assert_eq!(page.delivered(), Some(0));
     let evaluations = page.stats().evaluations;
     insert(&editor, "hidden", 1);
-    assert!(page.poll() == Seen::Quiet, "a hidden insert is no change");
-    assert_eq!(
-        page.stats().evaluations,
-        evaluations,
-        "and costs no evaluation"
-    );
-    // Lifting the denial moves the reader's authority: the page follows.
-    governance
-        .revoke(
-            GrantTarget::Scope(SCOPE),
-            governance.grant_id(b"reader denied rows"),
-        )
-        .unwrap();
+    assert_eq!(page.poll(), Seen::Quiet);
+    assert_eq!(page.stats().evaluations, evaluations);
+    governance.revoke(scope, id).unwrap();
     assert_eq!(page.delivered(), Some(1));
-    governance.grant(&deny()).unwrap();
-    assert_eq!(
-        page.delivered(),
-        Some(0),
-        "a denial withdraws the row at once"
-    );
+    governance.grant(&denial).unwrap();
+    assert_eq!(page.delivered(), Some(0));
 }
 
 #[test]
@@ -258,34 +220,38 @@ fn a_live_page_and_fold_share_one_ceiling_and_retry_without_serving_partial_resu
     use worth_query_host::{ExecutionBudget, ExecutionStop};
     for count in 1..=3 {
         let budget = ExecutionBudget::new(Some(3 * count), None);
-        let config = super::fixture::config().execution_budget(budget);
+        let clock = clock();
+        let config = super::fixture::config_at(clock.clone()).execution_budget(budget);
         let home = open_on(RamMedia::new(&RamDisk::new()), config);
         let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
         for n in 0..count {
             insert(&editor, &format!("part{n}"), 1);
         }
-        let mut page = Held::new(
-            editor
-                .live(PartsByName, Pace::immediate())
-                .unwrap()
-                .fold(Part::X),
-        );
+        let open = || {
+            Held::new(
+                editor
+                    .live(PartsByName, Pace::immediate())
+                    .unwrap()
+                    .fold(Part::X),
+            )
+        };
+        let mut page = open();
         page.poll();
         let old = page.folded().unwrap();
         assert_eq!(old.count, count);
         let extra = insert(&editor, "extra", 9);
-        for _ in 0..2 {
+        for delay in [1_000, 2_000] {
             let refused = page.try_poll().unwrap_err();
             assert_eq!(refused.stop(), Some(ExecutionStop::BudgetExceeded));
             assert_eq!(page.folded(), Some(old));
+            let attempts = page.stats().evaluations;
+            clock.advance(Duration::from_micros(delay - 1)).unwrap();
+            assert_eq!(page.poll(), Seen::Pending);
+            assert_eq!(page.stats().evaluations, attempts);
+            clock.advance(Duration::from_micros(1)).unwrap();
         }
         // A fresh handle over the same oversized head must also refuse.
-        let mut fresh = Held::new(
-            editor
-                .live(PartsByName, Pace::immediate())
-                .unwrap()
-                .fold(Part::X),
-        );
+        let mut fresh = open();
         assert_eq!(
             fresh.try_poll().unwrap_err().stop(),
             Some(ExecutionStop::BudgetExceeded)

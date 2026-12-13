@@ -44,6 +44,11 @@ impl<T> LiveSource<T> {
         })
     }
 
+    /// The host graph's next paced change or retry, on the reactor clock.
+    pub fn wake_deadline(&self) -> Option<i64> {
+        self.fence.wake_deadline()
+    }
+
     pub fn posture(&self) -> Result<Option<DisclosureFingerprint>, Error> {
         Ok(self.fence.posture()?)
     }

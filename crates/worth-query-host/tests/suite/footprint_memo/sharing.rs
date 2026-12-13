@@ -91,6 +91,11 @@ fn other_inputs_and_other_disclosures_finish_while_a_producer_is_blocked() {
 fn a_captured_snapshot_cannot_deadlock_two_nested_producers() {
     let (_home, editor) = editor_home();
     let pin = editor.pin().unwrap();
+    let same = Reading::of(b"self");
+    assert!(matches!(
+        pin.produce::<PartCount>(same, |_| pin.produce::<PartCount>(same, |_| Ok(1))),
+        Err(Error::Unsupported { .. })
+    ));
     let running = Barrier::new(2);
     let nested = |outer, inner| {
         pin.produce::<PartCount>(Reading::of(outer), |_| {
@@ -170,38 +175,50 @@ fn a_panicking_leader_releases_followers_without_poisoning_the_store() {
 
 #[test]
 fn revoked_during_production_neither_publishes_nor_shares_the_old_answer() {
-    let (home, editor, reader, (first, second, doc)) = drive();
-    let pin = reader.pin().unwrap();
-    let rows = [doc.id()];
-    let key = Reading::of(b"size").rows(&rows);
-    let start = Barrier::new(2);
-    let (tx, rx) = mpsc::channel();
-    thread::scope(|s| {
-        s.spawn(|| {
-            start.wait();
-            let size = pin.produce::<SeenSize>(key, |r| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
-            tx.send(size).unwrap();
+    for abort in [false, true] {
+        let (home, editor, reader, (first, second, doc)) = drive();
+        let pin = reader.pin().unwrap();
+        let authorized = editor.pin().unwrap();
+        let rows = [doc.id()];
+        let key = Reading::of(b"size").rows(&rows);
+        let start = Barrier::new(3);
+        let (tx, rx) = mpsc::channel();
+        thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| {
+                    start.wait();
+                    let size =
+                        pin.produce::<SeenSize>(key, |r| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
+                    tx.send(size).unwrap();
+                });
+            }
+            let original = pin.produce::<SeenSize>(key, |reads| {
+                let size = reads.row(doc)?.size;
+                start.wait();
+                assert_waiting(&rx);
+                refile(&editor, doc, (first, second));
+                if abort {
+                    return Err(Error::LiveClosed);
+                }
+                Ok(size)
+            });
+            // Revocation fences both the value and the producer's error.
+            assert!(matches!(original, Err(Error::ReleaseUnavailable)));
+            for _ in 0..2 {
+                assert_eq!(rx.recv_timeout(LIMIT).unwrap().unwrap(), -1);
+            }
         });
-        let original = pin.produce::<SeenSize>(key, |reads| {
-            let size = reads.row(doc)?.size;
-            start.wait();
-            assert_waiting(&rx);
-            refile(&editor, doc, (first, second));
-            Ok(size)
-        });
-        assert!(matches!(
-            original,
-            Err(worth_query_host::Error::ReleaseUnavailable)
-        ));
-        assert_eq!(rx.recv_timeout(LIMIT).unwrap().unwrap(), -1);
-    });
-    assert_eq!(
-        pin.produce::<SeenSize>(key, |_| panic!("new reading missing"))
-            .unwrap(),
-        -1
-    );
-    let stats = home.memo_stats().unwrap();
-    assert_eq!((stats.misses, stats.hits, stats.resident), (2, 1, 1));
+        assert_eq!(
+            pin.produce::<SeenSize>(key, |_| panic!("new reading missing"))
+                .unwrap(),
+            -1
+        );
+        let stats = home.memo_stats().unwrap();
+        assert_eq!((stats.misses, stats.hits, stats.resident), (2, 2, 1));
+        // Same recipe and row, but the editor still has access.
+        let answer = authorized.produce::<SeenSize>(key, |r| Ok(r.row(doc)?.size));
+        assert_eq!(answer.unwrap(), 7);
+    }
 }
 
 #[test]

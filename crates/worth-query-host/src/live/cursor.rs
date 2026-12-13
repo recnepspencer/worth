@@ -44,8 +44,12 @@ pub(crate) struct Moved {
 }
 
 impl Moved {
+    pub(super) fn posture(self) -> bool {
+        self.lagged > 0 || self.left.is_some()
+    }
+
     pub(crate) fn any(self) -> bool {
-        self.commits > 0 || self.lagged > 0 || self.left.is_some()
+        self.commits > 0 || self.posture()
     }
 }
 
@@ -54,9 +58,18 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// A non-owning check on a live query's original delivery authority.
 /// It expires when that subscription closes or the query follows a switch.
-pub struct LiveDelivery(pub(super) Weak<Subscription>);
+pub struct LiveDelivery(
+    pub(super) Weak<Subscription>,
+    pub(super) Weak<super::demand::Demand>,
+);
 
 impl LiveDelivery {
+    /// Earliest graph wake translated to the reactor clock at observation.
+    /// Only monotonic time advances the graph.
+    pub fn wake_deadline(&self) -> Option<i64> {
+        self.1.upgrade()?.deadline()
+    }
+
     /// Whether a group assignment was withdrawn since this delivery opened.
     pub fn assignment_withdrawn(&self) -> Result<bool, Error> {
         Ok(self
@@ -234,10 +247,14 @@ impl LiveCursor {
         Ok(subscription.next_posture_boundary()?)
     }
 
-    pub(super) fn delivery(&self) -> Result<LiveDelivery, Error> {
-        Ok(LiveDelivery(Arc::downgrade(
-            self.subscription.as_ref().ok_or(Error::LiveClosed)?,
-        )))
+    pub(super) fn delivery(
+        &self,
+        demand: &Arc<super::demand::Demand>,
+    ) -> Result<LiveDelivery, Error> {
+        Ok(LiveDelivery(
+            Arc::downgrade(self.subscription.as_ref().ok_or(Error::LiveClosed)?),
+            Arc::downgrade(demand),
+        ))
     }
 
     /// Releases the subscription; every later call refuses.

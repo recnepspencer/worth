@@ -61,7 +61,7 @@ impl Peer {
         } else {
             self.stream
                 .as_ref()
-                .and_then(|s| s.slot.pending)
+                .and_then(|s| s.slot.wake_deadline())
                 .map_or(self.until, |at| at.min(self.until))
         })
     }
@@ -219,7 +219,7 @@ impl Peer {
         // The queued cursor may expire before a renewed lease. Replace
         // the entire unsent live frame with one freshly signed snapshot.
         let latest = sub.slot.evaluate(now, self.renew && stalled)?;
-        if sub.slot.pending.is_some() {
+        if sub.slot.wake_deadline().is_some() {
             return Ok(());
         }
         let renew = std::mem::take(&mut self.renew);

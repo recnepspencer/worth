@@ -3,7 +3,7 @@
 
 use dst_court::Trace;
 use worth_id::{BranchId, EntityId};
-use worth_relational::{tick_of, ScheduleSpec, MAIN};
+use worth_relational::{ScheduleSpec, MAIN};
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_value::Clock;
 
@@ -95,7 +95,8 @@ fn predict(front: Option<Front>, now: u64) -> (Option<u64>, Option<Front>) {
 /// first sight, then once per elapsed period by a frontier no undo, merge
 /// or reopen rewinds.
 pub(super) fn fire(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash> {
-    let now = tick_of(sim.clock.wall().expect("the manual clock reads")).get();
+    let wall = sim.clock.wall().expect("the manual clock reads");
+    let now = u64::try_from(wall.unix_micros()).unwrap_or(0);
     let rows = sim.model.rows(MAIN).clone();
     let alarm = sim
         .model

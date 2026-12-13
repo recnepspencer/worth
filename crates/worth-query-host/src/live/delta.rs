@@ -207,13 +207,10 @@ fn point_frame<E>(last: &PageRows, point: &Point) -> PageFrame<E> {
 /// The page `Q` admits at the branch's head as the reader observes it,
 /// with the fold when there is one; the frame, unless it repeats what was
 /// last evaluated, or the reader's posture moved while it ran: then it is
-/// discarded and a retry is owed. When an earlier evaluation of the same
-/// poll left a frame the consumer has not been handed (`superseding`),
-/// this one replaces it, so it resets to the page.
+/// discarded and the request fails without publishing.
 pub(super) fn evaluate_page<P, Q: WorthQuery>(
     audience: &(Arc<Core>, BranchId, Reader),
     state: &mut State<'_>,
-    superseding: bool,
 ) -> Result<Option<PageFrame<Q::From>>, Error> {
     let (snapshot, posture, paging) =
         advance::<P, Q, _>(audience, state, |pinned, matcher, params| {
@@ -242,7 +239,7 @@ pub(super) fn evaluate_page<P, Q: WorthQuery>(
     let repeats = last.is_some_and(|(prior, total)| *prior == rows && total == folded);
     match admit_page(pinned.posture()? == posture, repeats) {
         PageAdmission::Deliver => {
-            let frame = match (last.filter(|_| !superseding), point) {
+            let frame = match (last, point) {
                 (Some((last, _)), Some(point)) if last.len() <= 1 => point_frame(last, point),
                 (last, _) => {
                     let page = match built {
@@ -258,11 +255,7 @@ pub(super) fn evaluate_page<P, Q: WorthQuery>(
             *state.held = Some(Held::Page { rows, folded });
             Ok(Some(frame))
         }
-        PageAdmission::Suppress => Ok(None),
-        PageAdmission::Reevaluate => {
-            state.admitted.invalidate();
-            *state.retry = true;
-            Ok(None)
-        }
+        PageAdmission::Suppress => Ok(Some(Frame::Quiet)),
+        PageAdmission::Reevaluate => Ok(None),
     }
 }

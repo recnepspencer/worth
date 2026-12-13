@@ -11,33 +11,18 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Acted, Frame, Grant, GrantTarget, Home, ManualClock, Pace, RamDisk, RamMedia, Rights, RowDelta,
-    Run, Session, TickSpan,
+    Frame, Grant, GrantTarget, Home, ManualClock, Pace, RamDisk, RamMedia, Rights, RowDelta,
+    Session,
 };
 
-use super::fixture::{clock, open_on, part, principal, Cad, Edit, Held, Part, PartsByName};
-use super::fixture::{Seen, EDITOR, SCOPE, VIEWER};
+use super::fixture::{clock, open_on, principal, Cad, PartsByName, Seen, EDITOR, SCOPE, VIEWER};
+use super::live_queries::{clocked, insert, live, span};
 
-/// An editor and a reader of the shared scope, on a manual clock.
 fn reading() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>, Session<Cad>) {
-    let clock = clock();
-    let config = super::fixture::config_at(clock.clone());
-    let home = open_on(RamMedia::new(&RamDisk::new()), config);
-    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let (clock, home, editor) = clocked();
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
     (clock, home, editor, reader)
-}
-
-fn insert(session: &Session<Cad>, name: &str) -> EntityRef<Part> {
-    session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
-            w.insert(part(name, 1, 1))
-        })
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
 }
 
 /// Denies the reader every row of the shared scope.
@@ -49,14 +34,6 @@ fn deny(home: &Home<Cad>, reader: &Session<Cad>) {
     governance.grant(&denial).unwrap();
 }
 
-fn live(reader: &Session<Cad>, pace: Pace) -> Held<Cad, PartsByName> {
-    Held::new(reader.live(PartsByName, pace).unwrap())
-}
-
-fn span(micros: u64) -> TickSpan {
-    TickSpan::new(micros).unwrap()
-}
-
 #[test]
 fn a_revocation_before_the_first_poll_is_never_served_from_before_it() {
     for pace in [
@@ -66,25 +43,18 @@ fn a_revocation_before_the_first_poll_is_never_served_from_before_it() {
         Pace::immediate(),
     ] {
         let (_clock, home, editor, reader) = reading();
-        insert(&editor, "visible");
+        insert(&editor, "visible", 1);
         let mut page = live(&reader, pace);
-        assert_eq!(
-            page.stats().evaluations,
-            0,
-            "opening a live query evaluates nothing"
-        );
+        assert_eq!(page.stats().evaluations, 0);
         deny(&home, &reader);
-        assert!(
-            page.poll() == Seen::Rows(0),
-            "{pace:?}: the first page is decided under the denial"
-        );
+        assert_eq!(page.poll(), Seen::Rows(0), "{pace:?}");
     }
 }
 
 #[test]
 fn a_posture_move_patches_the_page_like_any_other_change() {
     let (_clock, home, editor, reader) = reading();
-    let first = insert(&editor, "first");
+    let first = insert(&editor, "first", 1);
     let mut live = reader.live(PartsByName, Pace::immediate()).unwrap();
     assert!(matches!(live.poll().unwrap(), Frame::Reset(page) if page.rows().len() == 1));
     deny(&home, &reader);
@@ -106,70 +76,92 @@ fn a_revocation_inside_a_held_window_evaluates_at_once() {
         let (clock, home, editor, reader) = reading();
         let mut page = live(&reader, pace);
         assert!(page.poll() == Seen::Rows(0));
-        insert(&editor, "held");
+        insert(&editor, "held", 1);
         assert!(page.poll() == Seen::Pending, "{pace:?} holds the change");
         clock.advance(Duration::from_millis(100)).unwrap();
         deny(&home, &reader);
         let before = page.stats().evaluations;
-        assert!(
-            page.poll() == Seen::Pending,
-            "{pace:?}: the denial finds nothing new to deliver; the held change still waits"
-        );
-        assert_eq!(
-            page.stats().evaluations,
-            before + 1,
-            "{pace:?}: it evaluated at once"
-        );
+        assert_eq!(page.poll(), Seen::Pending, "{pace:?}");
+        assert_eq!(page.stats().evaluations, before + 1);
         clock.advance(Duration::from_secs(2)).unwrap();
-        assert!(
-            page.poll() == Seen::Quiet,
-            "{pace:?}: the held change, let through, discloses nothing"
-        );
+        assert_eq!(page.poll(), Seen::Quiet);
+        assert_eq!(page.stats().evaluations, before + 2);
     }
 }
 
 #[test]
-fn a_leading_throttle_evaluates_the_first_change_at_once_and_holds_the_rest() {
-    let (clock, _home, editor, reader) = reading();
-    let mut page = live(&reader, Pace::throttle(span(1_000_000), true));
-    assert!(page.poll() == Seen::Rows(0));
-    clock.advance(Duration::from_secs(2)).unwrap();
-    assert!(page.poll() == Seen::Quiet);
-    insert(&editor, "a");
-    assert!(
-        page.poll() == Seen::Rows(1),
-        "the window's first change passes at once"
-    );
-    insert(&editor, "b");
-    clock.advance(Duration::from_millis(100)).unwrap();
-    assert!(
-        page.poll() == Seen::Pending,
-        "a second change inside the window waits"
-    );
-    clock.advance(Duration::from_secs(1)).unwrap();
-    assert!(page.poll() == Seen::Rows(2), "and passes when it closes");
+fn leading_and_trailing_throttles_release_the_latest_change_at_the_window_end() {
+    for leading in [true, false] {
+        let (clock, _home, editor, reader) = reading();
+        let mut page = live(&reader, Pace::throttle(span(1_000_000), leading));
+        assert_eq!(page.poll(), Seen::Rows(0));
+        clock.advance(Duration::from_secs(2)).unwrap();
+        assert_eq!(page.poll(), Seen::Quiet);
+        insert(&editor, "a", 1);
+        let first = if leading {
+            Seen::Rows(1)
+        } else {
+            Seen::Pending
+        };
+        assert_eq!(page.poll(), first);
+        let before = page.stats().evaluations;
+        insert(&editor, "b", 1);
+        clock.advance(Duration::from_micros(999_999)).unwrap();
+        assert_eq!(page.poll(), Seen::Pending);
+        assert_eq!(page.stats().evaluations, before);
+        clock.advance(Duration::from_micros(1)).unwrap();
+        assert_eq!(page.poll(), Seen::Rows(2));
+        assert_eq!(page.stats().evaluations, before + 1);
+    }
 }
 
 #[test]
-fn a_trailing_throttle_holds_every_change_to_the_end_of_its_window() {
-    let (clock, _home, editor, reader) = reading();
-    let mut page = live(&reader, Pace::throttle(span(1_000_000), false));
-    assert!(page.poll() == Seen::Rows(0));
-    clock.advance(Duration::from_secs(2)).unwrap();
-    assert!(page.poll() == Seen::Quiet);
-    insert(&editor, "a");
-    assert!(
-        page.poll() == Seen::Pending,
-        "even the first change waits for the window's end"
-    );
-    let before = page.stats().evaluations;
-    insert(&editor, "b");
-    clock.advance(Duration::from_millis(500)).unwrap();
-    assert!(page.poll() == Seen::Pending);
-    clock.advance(Duration::from_secs(1)).unwrap();
-    assert!(
-        page.poll() == Seen::Rows(2),
-        "both changes pass together at the window's end"
-    );
-    assert_eq!(page.stats().evaluations, before + 1, "in one evaluation");
+fn elapsed_time_alone_releases_a_paced_reader_and_retries_its_failed_refresh() {
+    use std::sync::atomic::{AtomicU64, AtomicU8, Ordering::SeqCst};
+    use worth_query_host::{Clock, Timestamp};
+    use worth_value::MonotonicInstant;
+
+    struct Split(Arc<ManualClock>, AtomicU64, AtomicU8);
+    impl Clock for Split {
+        fn monotonic(&self) -> MonotonicInstant {
+            let nanos = self.1.load(SeqCst);
+            if nanos == 5_001 {
+                // Fail the first read inside evaluation, after cursor admission.
+                let _ = self.2.compare_exchange(0, 1, SeqCst, SeqCst);
+            }
+            MonotonicInstant::from_nanos(nanos)
+        }
+        fn wall(&self) -> Result<Timestamp, worth_value::Error> {
+            if self.2.compare_exchange(1, 2, SeqCst, SeqCst).is_ok() {
+                return Err(worth_value::Error::OutOfRange { what: "clock" });
+            }
+            self.0.wall()
+        }
+    }
+    let time = Arc::new(Split(clock(), 1.into(), 0.into()));
+    let config = super::fixture::config_at(time.clone());
+    let home = open_on(RamMedia::new(&RamDisk::new()), config);
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let streams = editor.live_streams().unwrap();
+    let open = |pace| streams.live(PartsByName, pace).unwrap();
+    let mut fast = open(Pace::immediate());
+    let mut slow = open(Pace::debounce(span(5)));
+    assert!(matches!(fast.poll().unwrap(), Frame::Reset(_)));
+    assert!(matches!(slow.poll().unwrap(), Frame::Reset(_)));
+    insert(&editor, "both", 1);
+    assert!(matches!(slow.poll().unwrap(), Frame::Pending { until } if until.get()==6));
+    assert!(matches!(fast.poll().unwrap(), Frame::Delta(_)));
+    time.0.advance(Duration::from_secs(90)).unwrap();
+    time.1.store(5_000, SeqCst);
+    assert!(matches!(slow.poll().unwrap(), Frame::Pending { .. }));
+    assert_eq!(slow.stats().evaluations, 1);
+    time.1.store(5_001, SeqCst);
+    assert!(slow.poll().is_err());
+    assert_eq!(slow.next_wake().unwrap().get(), 1_006);
+    time.1.store(1_005_000, SeqCst);
+    assert!(matches!(slow.poll().unwrap(), Frame::Pending { .. }));
+    assert_eq!(slow.stats().evaluations, 2);
+    time.1.store(1_005_001, SeqCst);
+    assert!(matches!(slow.poll().unwrap(), Frame::Delta(_)));
+    assert!(slow.next_wake().is_none());
 }
