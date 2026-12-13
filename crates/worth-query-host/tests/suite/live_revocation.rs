@@ -115,33 +115,53 @@ fn leading_and_trailing_throttles_release_the_latest_change_at_the_window_end() 
     }
 }
 
-#[test]
-fn elapsed_time_alone_releases_a_paced_reader_and_retries_its_failed_refresh() {
-    use std::sync::atomic::{AtomicU64, AtomicU8, Ordering::SeqCst};
-    use worth_query_host::{Clock, Timestamp};
-    use worth_value::MonotonicInstant;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use worth_query_host::{Clock, Timestamp};
+use worth_value::MonotonicInstant;
 
-    struct Split(Arc<ManualClock>, AtomicU64, AtomicU8);
-    impl Clock for Split {
-        fn monotonic(&self) -> MonotonicInstant {
-            let nanos = self.1.load(SeqCst);
-            if nanos == 5_001 {
-                // Fail the first read inside evaluation, after cursor admission.
-                let _ = self.2.compare_exchange(0, 1, SeqCst, SeqCst);
-            }
-            MonotonicInstant::from_nanos(nanos)
+struct Split {
+    wall: Arc<ManualClock>,
+    nanos: AtomicU64,
+    fail_at: AtomicU64,
+    fail_read: AtomicBool,
+}
+
+impl Clock for Split {
+    fn monotonic(&self) -> MonotonicInstant {
+        let start = self.nanos.load(SeqCst);
+        let end = self.fail_at.swap(0, SeqCst);
+        if end != 0 {
+            // Cursor admission succeeded. Fail the next read inside evaluation.
+            self.nanos.store(end, SeqCst);
+            self.fail_read.store(true, SeqCst);
         }
-        fn wall(&self) -> Result<Timestamp, worth_value::Error> {
-            if self.2.compare_exchange(1, 2, SeqCst, SeqCst).is_ok() {
-                return Err(worth_value::Error::OutOfRange { what: "clock" });
-            }
-            self.0.wall()
-        }
+        MonotonicInstant::from_nanos(start)
     }
-    let time = Arc::new(Split(clock(), 1.into(), 0.into()));
+    fn wall(&self) -> Result<Timestamp, worth_value::Error> {
+        if self.fail_read.swap(false, SeqCst) {
+            return Err(worth_value::Error::OutOfRange { what: "clock" });
+        }
+        self.wall.wall()
+    }
+}
+
+fn split_clock() -> (Arc<Split>, Home<Cad>, Session<Cad>) {
+    let time = Arc::new(Split {
+        wall: clock(),
+        nanos: 0.into(),
+        fail_at: 0.into(),
+        fail_read: false.into(),
+    });
     let config = super::fixture::config_at(time.clone());
     let home = open_on(RamMedia::new(&RamDisk::new()), config);
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    (time, home, editor)
+}
+
+#[test]
+fn elapsed_time_alone_releases_a_paced_reader_and_retries_its_failed_refresh() {
+    let (time, _home, editor) = split_clock();
+    time.nanos.store(1, SeqCst);
     let streams = editor.live_streams().unwrap();
     let open = |pace| streams.live(PartsByName, pace).unwrap();
     let mut fast = open(Pace::immediate());
@@ -151,17 +171,111 @@ fn elapsed_time_alone_releases_a_paced_reader_and_retries_its_failed_refresh() {
     insert(&editor, "both", 1);
     assert!(matches!(slow.poll().unwrap(), Frame::Pending { until } if until.get()==6));
     assert!(matches!(fast.poll().unwrap(), Frame::Delta(_)));
-    time.0.advance(Duration::from_secs(90)).unwrap();
-    time.1.store(5_000, SeqCst);
+    time.wall.advance(Duration::from_secs(90)).unwrap();
+    time.nanos.store(5_000, SeqCst);
     assert!(matches!(slow.poll().unwrap(), Frame::Pending { .. }));
     assert_eq!(slow.stats().evaluations, 1);
-    time.1.store(5_001, SeqCst);
+    time.nanos.store(5_001, SeqCst);
+    time.fail_at.store(5_001, SeqCst);
     assert!(slow.poll().is_err());
     assert_eq!(slow.next_wake().unwrap().get(), 1_006);
-    time.1.store(1_005_000, SeqCst);
+    time.nanos.store(1_005_000, SeqCst);
     assert!(matches!(slow.poll().unwrap(), Frame::Pending { .. }));
     assert_eq!(slow.stats().evaluations, 2);
-    time.1.store(1_005_001, SeqCst);
+    time.nanos.store(1_005_001, SeqCst);
     assert!(matches!(slow.poll().unwrap(), Frame::Delta(_)));
     assert!(slow.next_wake().is_none());
+}
+
+#[test]
+fn a_new_commit_cannot_defer_a_failed_first_or_authority_read_behind_pacing() {
+    use super::fixture::{Edit, Held, Part};
+    use worth_query_host::{Acted, ExecutionBudget, ExecutionStop, Run};
+
+    for pace in [
+        Pace::debounce(span(1_000_000)),
+        Pace::throttle(span(1_000_000), false),
+    ] {
+        for posture in [false, true] {
+            let config =
+                super::fixture::config().execution_budget(ExecutionBudget::new(Some(3), None));
+            let home = open_on(RamMedia::new(&RamDisk::new()), config);
+            let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+            let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
+            insert(&editor, "first", 1);
+            let extra = insert(&editor, "extra", 2);
+            if posture {
+                deny(&home, &reader);
+            }
+            let mut page = Held::new(reader.live(PartsByName, pace).unwrap().fold(Part::X));
+            if posture {
+                assert_eq!(page.poll(), Seen::Rows(0));
+                let g = home.governance();
+                g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader denied"))
+                    .unwrap();
+            }
+            assert_eq!(
+                page.try_poll().unwrap_err().stop(),
+                Some(ExecutionStop::BudgetExceeded)
+            );
+            let attempts = page.stats().evaluations;
+            assert_eq!(page.poll(), Seen::Pending);
+            assert_eq!(page.stats().evaluations, attempts);
+            editor
+                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(extra))
+                .and_then(Acted::executed)
+                .unwrap();
+            assert_eq!(page.poll(), Seen::Rows(1), "{pace:?}, posture {posture}");
+            assert_eq!(page.folded().unwrap().count, 1);
+            assert_eq!(page.stats().evaluations, attempts + 1);
+        }
+    }
+}
+
+#[test]
+fn backoff_starts_at_failure_even_when_a_gate_opens_during_the_read_or_backoff() {
+    for window in [4_000, 5_500, 10_000] {
+        let (time, _home, editor) = split_clock();
+        let mut page = live(&editor, Pace::debounce(span(window)));
+        time.fail_at.store(5_000_000, SeqCst);
+        assert!(page.try_poll().is_err());
+        assert_eq!(page.stats().evaluations, 1);
+        assert_eq!(
+            page.next_wake().unwrap().get(),
+            if window == 5_500 { 5_500 } else { 6_000 }
+        );
+        for now in [5_000, 5_500, 5_999] {
+            time.nanos.store(now * 1_000, SeqCst);
+            assert_eq!(page.poll(), Seen::Pending);
+            assert_eq!(page.stats().evaluations, 1);
+        }
+        assert_eq!(page.next_wake().unwrap().get(), 6_000);
+        time.nanos.store(6_000_000, SeqCst);
+        assert_eq!(page.poll(), Seen::Rows(0));
+        assert_eq!(page.stats().evaluations, 2);
+        assert_eq!(
+            page.next_wake().map(|t| t.get()),
+            (window > 6_000).then_some(window)
+        );
+    }
+}
+
+#[test]
+fn an_unreachable_native_deadline_is_refused_before_the_first_page() {
+    // The first deadline is out of range directly. In the second case
+    // only the debounce fits, with the failed read's backoff beyond it.
+    for (remaining, attempts) in [(999, 0), (50_000, 1)] {
+        let (time, _home, editor) = split_clock();
+        let now = u64::MAX - remaining;
+        time.nanos.store(now, SeqCst);
+        if attempts == 1 {
+            time.fail_at.store(now, SeqCst);
+        }
+        let mut page = live(&editor, Pace::debounce(span(1)));
+        let error = page.try_poll().unwrap_err();
+        assert!(matches!(error, worth_query_host::Error::Relational(e)
+            if matches!(*e, worth_relational::Error::Signal(worth_signal::Error::TimeOverflow))));
+        assert_eq!(page.stats().evaluations, attempts);
+        assert_eq!(page.next_wake(), None);
+    }
 }

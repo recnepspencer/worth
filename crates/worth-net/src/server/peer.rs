@@ -211,14 +211,14 @@ impl Peer {
         }));
         Ok(())
     }
-    fn publish<P>(&mut self, service: &Service<P>, now: i64) -> Result<(), Error> {
+    fn publish<P>(&mut self, service: &Service<P>) -> Result<(), Error> {
         let Some(sub) = self.stream.as_mut() else {
             return Ok(());
         };
         let stalled = self.queue.as_ref().is_some_and(|q| q.stalled());
         // The queued cursor may expire before a renewed lease. Replace
         // the entire unsent live frame with one freshly signed snapshot.
-        let latest = sub.slot.evaluate(now, self.renew && stalled)?;
+        let latest = sub.slot.evaluate(self.renew && stalled)?;
         if sub.slot.wake_deadline().is_some() {
             return Ok(());
         }
@@ -290,7 +290,7 @@ impl Peer {
                 }
             }
             self.ship(service, now)?;
-            if let Err(error) = self.publish(service, now) {
+            if let Err(error) = self.publish(service) {
                 if matches!(error, Error::Edge(worth_http::Error::TooLarge)) {
                     return self.finish(WorthFrame::PageTooLarge, now);
                 }

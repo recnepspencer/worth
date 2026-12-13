@@ -122,7 +122,7 @@ impl Slot {
     pub fn wake_deadline(&self) -> Option<i64> {
         self.fence.wake_deadline()
     }
-    pub fn evaluate(&mut self, _now: i64, reset: bool) -> Result<Option<Snapshot>, Error> {
+    pub fn evaluate(&mut self, reset: bool) -> Result<Option<Snapshot>, Error> {
         let (update, fence) = (self.poll)(reset)?;
         self.fence = fence;
         if !self.authorized() {
