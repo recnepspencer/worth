@@ -19,11 +19,19 @@ impl<'s, P> SessionBlobs<'s, P> {
         Self { session }
     }
 
+    // Uploads are principal-owned storage. An inert branch may edit
+    // its own attachments without gaining authority to dispatch effects.
+    fn admit_staging(&self) -> Result<(), Error> {
+        let core = &self.session.core;
+        core.admit(FrontDoorOp::Blobs)?;
+        core.rel.branch(self.session.branch()?)?;
+        Ok(())
+    }
+
     /// Starts an upload held by this session's principal for one day.
     pub fn writer(&self) -> Result<BlobUpload, Error> {
         let core = &self.session.core;
-        core.admit(FrontDoorOp::Blobs)?;
-        core.require_live(self.session.branch()?)?;
+        self.admit_staging()?;
         Ok(core.rel.begin_upload(self.session.principal())?)
     }
 
@@ -38,16 +46,14 @@ impl<'s, P> SessionBlobs<'s, P> {
     /// Continues from the durable prefix after a drop or restart.
     pub fn resume(&self, id: StagedBlobId) -> Result<BlobUpload, Error> {
         let core = &self.session.core;
-        core.admit(FrontDoorOp::Blobs)?;
-        core.require_live(self.session.branch()?)?;
+        self.admit_staging()?;
         Ok(core.rel.resume_upload(self.session.principal(), id)?)
     }
 
     /// Releases either an unfinished upload or a finished, unattached one.
     pub fn abort_staged(&self, id: StagedBlobId) -> Result<(), Error> {
         let core = &self.session.core;
-        core.admit(FrontDoorOp::Blobs)?;
-        core.require_live(self.session.branch()?)?;
+        self.admit_staging()?;
         Ok(core.rel.abort_upload(self.session.principal(), id)?)
     }
 

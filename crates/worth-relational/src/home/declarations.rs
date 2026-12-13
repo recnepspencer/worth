@@ -8,7 +8,7 @@ use worth_id::{usize_to_u64, Derivation, Domain};
 use crate::commit::DeclarationBinding;
 use crate::derived::decl_numbers;
 use crate::indexes::text_policy;
-use crate::schema::{IndexDecl, Schema};
+use crate::schema::{IndexDecl, Order, Schema};
 use crate::Error;
 
 #[derive(Clone, Copy)]
@@ -64,6 +64,28 @@ impl Declarations {
             hash = hash
                 .fixed(&ordinal.to_le_bytes())
                 .fixed(&decl.output().get().to_le_bytes());
+        }
+        // A separate sequence of tagged, fixed-width records binds only
+        // ordered slots. Ordinary producer layouts remain unchanged.
+        for (ordinal, decl) in decl_numbers(outputs) {
+            let slot = ordinal.to_le_bytes();
+            hash = match decl.order {
+                Order::Unranked => hash,
+                Order::Index(field) => hash
+                    .fixed(&[1])
+                    .fixed(&slot)
+                    .fixed(&field.get().to_le_bytes()),
+                Order::Ranked {
+                    field,
+                    owner,
+                    stage,
+                } => hash
+                    .fixed(&[2])
+                    .fixed(&slot)
+                    .fixed(&field.get().to_le_bytes())
+                    .fixed(&owner.get().to_le_bytes())
+                    .fixed(&stage.to_le_bytes()),
+            };
         }
         // Keep the program independently comparable so a layout change
         // retains its own refusal. No second frame means an unnamed schema,

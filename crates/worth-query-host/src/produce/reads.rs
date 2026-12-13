@@ -1,4 +1,4 @@
-//! What a tier-one producer reads through: single fields, typed, each read
+//! What a tier-one producer reads through: fields, edges and outputs, each read
 //! tracked by the spine as the exact `(row, field aspect)` dependency it
 //! creates, so a commit re-evaluates only the outputs whose reads it
 //! touched. The output is an aspect of the subject row and is disclosed
@@ -12,15 +12,24 @@
 use std::collections::BTreeMap;
 
 use worth_id::{EntityId, TableId};
-use worth_query_decl::{EntityRef, FieldRef, FieldType, WorthEntity};
-use worth_relational::{DerivedReads, Unproduced};
+use worth_query_decl::{
+    decode_atomic, EntityRef, FieldRef, FieldType, RelationDecl, WorthEntity, WorthProducer,
+    WorthRelation,
+};
+use worth_relational::{DerivedOutput, DerivedReads, Unproduced, WalkDirection};
 
 use crate::schema::EntityLayout;
+
+pub(super) struct Inputs {
+    pub(super) layouts: BTreeMap<TableId, EntityLayout>,
+    pub(super) relations: &'static [RelationDecl],
+    pub(super) outputs: BTreeMap<&'static str, TableId>,
+}
 
 /// The tracked reads of one producer evaluation.
 pub struct ProducerReads<'p, 'r, 'g> {
     reads: &'p mut DerivedReads<'r, 'g>,
-    layouts: &'p BTreeMap<TableId, EntityLayout>,
+    inputs: &'p Inputs,
     producer: &'static str,
     subject: EntityId,
 }
@@ -28,12 +37,12 @@ pub struct ProducerReads<'p, 'r, 'g> {
 impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     pub(super) fn new(
         reads: &'p mut DerivedReads<'r, 'g>,
-        layouts: &'p BTreeMap<TableId, EntityLayout>,
+        inputs: &'p Inputs,
         (producer, subject): (&'static str, EntityId),
     ) -> Self {
         Self {
             reads,
-            layouts,
+            inputs,
             producer,
             subject,
         }
@@ -42,7 +51,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     /// The layout of `id`'s entity, refused unless the producer's `reads`
     /// declares it and `id` is the subject or its entity is in a class.
     fn layout<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<&'p EntityLayout, Unproduced> {
-        let layout = self.layouts.get(&E::ENTITY.table()).ok_or_else(|| {
+        let layout = self.inputs.layouts.get(&E::ENTITY.table()).ok_or_else(|| {
             Unproduced::refused(format!(
                 "producer `{}` read `{}`, which its `reads` does not declare",
                 self.producer,
@@ -64,6 +73,91 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, Unproduced> {
         self.layout(id)?;
         self.reads.exists(id.id())
+    }
+
+    /// Subjects of this producer strictly before its authored rank, in
+    /// rank order within this owner. Even an empty prefix is tracked.
+    pub fn earlier<E: WorthEntity>(&mut self) -> Result<Vec<EntityRef<E>>, Unproduced> {
+        if E::ENTITY.table() != self.subject.table() {
+            return Err(Unproduced::refused(
+                "earlier requires the producer's subject type",
+            ));
+        }
+        self.reads
+            .earlier()?
+            .into_iter()
+            .map(|id| EntityRef::new(id).map_err(refusal))
+            .collect()
+    }
+
+    /// Direct targets in entity order. Both endpoint types must be in
+    /// `reads`. The dependency includes the empty adjacency range.
+    pub fn neighbors<R: WorthRelation>(
+        &mut self,
+        from: EntityRef<R::From>,
+    ) -> Result<Vec<EntityRef<R::To>>, Unproduced> {
+        self.layout(from)?;
+        self.adjacent::<R, R::To>(from.id(), WalkDirection::Out)
+    }
+
+    /// Direct sources, with the same disclosure as [`Self::neighbors`].
+    pub fn neighbors_in<R: WorthRelation>(
+        &mut self,
+        to: EntityRef<R::To>,
+    ) -> Result<Vec<EntityRef<R::From>>, Unproduced> {
+        self.layout(to)?;
+        self.adjacent::<R, R::From>(to.id(), WalkDirection::In)
+    }
+
+    fn adjacent<R: WorthRelation, E: WorthEntity>(
+        &mut self,
+        id: EntityId,
+        direction: WalkDirection,
+    ) -> Result<Vec<EntityRef<E>>, Unproduced> {
+        let relation = R::RELATION;
+        if !self.inputs.relations.contains(&relation) || relation.is_identifiable() {
+            return Err(Unproduced::refused(
+                "producer adjacency requires a declared relation without an independent edge row",
+            ));
+        }
+        if !self.inputs.layouts.contains_key(&E::ENTITY.table()) {
+            return Err(Unproduced::refused(
+                "producer reads must declare both endpoints",
+            ));
+        }
+        self.reads
+            .neighbors(relation.kind().get(), direction, id)?
+            .into_iter()
+            .map(|row| EntityRef::new(row).map_err(refusal))
+            .collect()
+    }
+
+    /// Reads another required output from its producing node, even
+    /// before its row is written. The same owner and field policies apply
+    /// as for a field read. Propagate a pending read with `?`.
+    pub fn produced<W: WorthProducer, E: WorthEntity>(
+        &mut self,
+        id: EntityRef<E>,
+    ) -> Result<Option<W::Output>, Unproduced> {
+        self.layout(id)?;
+        if self.inputs.outputs.get(W::NAME) != Some(&E::ENTITY.table()) {
+            return Err(Unproduced::refused(
+                "no such required output on this entity",
+            ));
+        }
+        let aspect = crate::schema::aspect_id(W::NAME, "produced", 0);
+        match self.reads.produced(id.id(), aspect)? {
+            None | Some(DerivedOutput::Absent) => Ok(None),
+            Some(DerivedOutput::Blob(bytes)) => {
+                worth_value::decode_admitted(bytes, worth_value::DecodeBudget::STORED)
+                    .map(Some)
+                    .map_err(refusal)
+            }
+            Some(DerivedOutput::Inline(fields)) => match fields.as_slice() {
+                [value] => decode_atomic(value).map(Some).map_err(refusal),
+                _ => Err(Unproduced::refused("invalid required output")),
+            },
+        }
     }
 
     /// Field `field` of row `id`: one tracked read of that field's aspect

@@ -7,7 +7,8 @@
 use worth_id::{u32_to_usize, Stamp};
 use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 use worth_value::{
-    ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, Value, WorthBinaryValue,
+    ColumnReader, ColumnWriter, Error as ValueError, InlineBytes, TypeFingerprint, Value,
+    WorthBinaryValue,
 };
 
 use super::footprint::Footprint;
@@ -15,7 +16,7 @@ use super::persist::{DerivedParts, Read, Settled};
 use super::state::{DerivedState, Target};
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
 use crate::rows::{RowKey, RowSpace};
-use crate::schema::{DerivedOutput, Produced, Schema};
+use crate::schema::{DerivedOutput, Produced, ProducerFailure, Schema};
 use crate::Error;
 
 /// Every target of a head with its settled state, on pages.
@@ -136,9 +137,13 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
         }
         Ok(DerivedOutput::Blob(bytes)) => {
             out.write_tag_u8(1);
-            out.write(bytes)
+            // A payload spends bytes, not one collection item per byte.
+            out.write(&InlineBytes::try_new(bytes.as_slice())?)
         }
-        Err(reason) => {
+        Err(ProducerFailure::Store(_)) => Err(ValueError::NonCanonical {
+            reason: "a failed store read is never a settled output",
+        }),
+        Err(ProducerFailure::Refused(reason)) => {
             out.write_tag_u8(2);
             out.write(reason)
         }
@@ -159,8 +164,10 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
             }
             Ok(DerivedOutput::Inline(fields))
         }
-        1 => Ok(DerivedOutput::Blob(input.read()?)),
-        2 => Err(input.read()?),
+        1 => Ok(DerivedOutput::Blob(
+            input.read::<InlineBytes>()?.as_bytes().to_vec(),
+        )),
+        2 => Err(ProducerFailure::Refused(input.read()?)),
         3 => Ok(DerivedOutput::Absent),
         _ => {
             return Err(ValueError::OutOfRange {

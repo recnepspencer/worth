@@ -253,7 +253,7 @@ fn stage_commit(
         && commit
             .home
             .iter()
-            .any(|w| !super::tx_home::local_write(w.key, commit.branch))
+            .any(|w| !super::tx_home::local_commit_write(w, commit.branch))
     {
         return Err(Error::EffectPosture {
             branch: commit.branch,

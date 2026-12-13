@@ -2,7 +2,7 @@
 
 use worth_value::{TypeFingerprint, WorthBinaryValue};
 
-use crate::FieldId;
+use crate::{FieldId, FieldRef, FieldType, WorthEntity};
 
 /// How a producer's output relates to its inputs. There is no default: the
 /// choice decides caching and merge behaviour, so it is always declared.
@@ -64,6 +64,7 @@ pub struct ProducerDecl {
     reads: &'static [&'static str],
     memo: Option<MemoFootprint>,
     required: bool,
+    rank: Option<(FieldId, FieldId, u16)>,
     coupled: &'static [&'static str],
     reproducibility: Reproducibility,
     fresh_occurrence: bool,
@@ -83,6 +84,7 @@ impl ProducerDecl {
             reads: &[],
             memo: None,
             required: false,
+            rank: None,
             coupled: &[],
             reproducibility: Reproducibility::Exact,
             fresh_occurrence: false,
@@ -145,6 +147,37 @@ impl ProducerDecl {
             required: true,
             ..self
         }
+    }
+
+    /// Order a required output by a stored unsigned field within the
+    /// subject's disclosure owner. Stages at one rank are ordered by number.
+    pub const fn ranked<E, O, const R: u16, const P: u16>(
+        self,
+        rank: FieldRef<E, u64, R>,
+        owner: FieldRef<E, O, P>,
+        stage: u16,
+    ) -> Self
+    where
+        E: WorthEntity,
+        O: FieldType,
+    {
+        assert!(
+            self.required && matches!(self.evaluation, Evaluation::Fresh),
+            "rank requires a fresh required producer"
+        );
+        assert!(
+            E::ENTITY.disclosure_owner().is_some() && O::SHAPE.target().is_some(),
+            "rank requires a disclosure owner"
+        );
+        Self {
+            rank: Some((rank.id(), owner.id(), stage)),
+            ..self
+        }
+    }
+
+    /// The authored rank field, partition field and fixed stage.
+    pub const fn rank(&self) -> Option<(FieldId, FieldId, u16)> {
+        self.rank
     }
 
     /// Settles atomically with the named required producers.

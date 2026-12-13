@@ -315,7 +315,12 @@ fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
     let home = open(&RamDisk::new());
     let (s, faces) = sheet(&home);
     let personal = s.branch().unwrap();
-    assert!(s.blobs().writer().is_err());
+    let upload = s.blobs().writer().unwrap();
+    let lease = upload.lease();
+    drop(upload);
+    let resumed = s.blobs().resume(lease).unwrap();
+    let staged = resumed.commit().unwrap();
+    s.blobs().abort_staged(staged).unwrap();
     s.branches().switch(worth_query_host::MAIN).unwrap();
     let choices = worth_query_host::Resolutions::new();
     let digest = s
