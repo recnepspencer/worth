@@ -140,7 +140,7 @@ impl Watch {
                 return Ok(found);
             }
         };
-        for id in query.answer(schema, indexes, self.aspect, owner)? {
+        for id in indexes.answer(schema, &query, self.aspect, owner)? {
             let rank = rank_of(schema, rows, id)?;
             if rank <= self.limit {
                 if let Extent::Box(_, area) = &self.extent
@@ -175,7 +175,7 @@ pub(crate) fn bounds(
     aspect: SchemaAspectId,
 ) -> Result<([f64; 3], [f64; 3]), Error> {
     let decl = schema.aspect(aspect)?;
-    let [source] = decl.index_sources.as_ref() else {
+    let [source] = decl.index_sources() else {
         return Err(Error::Schema("expected box source"));
     };
     box_of(decl, field(rows, id, *source)?.as_deref())?
@@ -186,7 +186,8 @@ pub(crate) fn box_of(
     decl: &crate::schema::AspectDecl,
     cell: Option<&[worth_value::Value]>,
 ) -> Result<Option<([f64; 3], [f64; 3])>, Error> {
-    let (Some(decode), Some(axes), Some([value])) = (decl.spatial_bounds, decl.spatial_axes, cell)
+    let (Some(decode), Some(axes), Some([value])) =
+        (decl.spatial_bounds(), decl.spatial_axes(), cell)
     else {
         return Ok(None);
     };

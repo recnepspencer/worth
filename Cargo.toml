@@ -12,6 +12,7 @@ members = [
     "crates/worth-authz",
     "crates/worth-macros",
     "crates/worth-query-decl",
+    "crates/worth-schema",
     "crates/worth-relational",
     "crates/worth-home",
     "crates/worth-query-host",
@@ -44,6 +45,7 @@ worth-store = { path = "crates/worth-store" }
 worth-authz = { path = "crates/worth-authz" }
 worth-macros = { path = "crates/worth-macros" }
 worth-query-decl = { path = "crates/worth-query-decl" }
+worth-schema = { path = "crates/worth-schema" }
 worth-relational = { path = "crates/worth-relational" }
 worth-home = { path = "crates/worth-home" }
 worth-query-host = { path = "crates/worth-query-host" }

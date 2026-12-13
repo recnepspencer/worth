@@ -1943,6 +1943,7 @@ dependencies = [
  "worth-id",
  "worth-merge",
  "worth-ptree",
+ "worth-schema",
  "worth-signal",
  "worth-store",
  "worth-value",
@@ -1955,6 +1956,17 @@ version = "0.1.0"
 dependencies = [
  "worth-query-decl",
  "worth-query-host",
+]
+
+[[package]]
+name = "worth-schema"
+version = "0.1.0"
+dependencies = [
+ "worth-authz",
+ "worth-id",
+ "worth-merge",
+ "worth-ptree",
+ "worth-value",
 ]
 
 [[package]]

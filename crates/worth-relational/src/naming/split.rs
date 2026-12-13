@@ -29,7 +29,7 @@ impl Naming<'_> {
         let mut holders = BTreeSet::from([prior]);
         let mut inputs = Vec::with_capacity(parts.len());
         for &(value, entity) in parts {
-            let side = scheme.label(role, value)?;
+            let side = scheme.label(role, value)?.into_key();
             if !labels.insert(side.column.clone()) {
                 return Err(Error::Naming("a split repeats a discriminator"));
             }

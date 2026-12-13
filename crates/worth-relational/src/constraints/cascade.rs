@@ -49,18 +49,18 @@ pub(crate) fn deletion_set(
         };
         for decl in schema.relations() {
             // Only owned outgoing edges constrain deletion of their source.
-            if decl.owned && decl.from == id.table() {
-                for child in targets(draft, id, decl.kind)? {
+            if decl.owned() && decl.from() == id.table() {
+                for child in targets(draft, id, decl.kind())? {
                     visit(child, EdgeRule::Owned)?;
                 }
             }
-            if decl.to == id.table() && !decl.owned && !schema.emitted_link(decl.kind) {
-                let rule = match decl.on_delete {
+            if decl.to() == id.table() && !decl.owned() && !schema.emitted_link(decl.kind()) {
+                let rule = match decl.on_delete() {
                     DeleteRule::Block => EdgeRule::Block,
                     DeleteRule::Cascade => EdgeRule::Cascade,
                     DeleteRule::Detach => EdgeRule::Detach,
                 };
-                for source in sources(draft, id, decl.kind)? {
+                for source in sources(draft, id, decl.kind())? {
                     visit(source, rule)?;
                 }
             }

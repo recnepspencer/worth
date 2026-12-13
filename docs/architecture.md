@@ -133,33 +133,41 @@ It does not authenticate history or certify unread lazy pages.
 ## 2. The Cargo DAG
 
 `tools/v2_guard.py` pins the dependency edges, the size ceilings and the token
-rules on every PR. The order below is the package number the guard uses.
+rules on every PR. The 18 core packages appear in guard order. Each arrow lists direct dependencies.
 
 ```text
-            worth-id (1)
-   ┌──────────┬──┴───────┬───────────┐
-worth-value  worth-ptree worth-exec  worth-merge   worth-macros (12) ← worth-id
-   │  (2)       (4)  │     (5)  │       (6)
-worth-expr (3)       │          │
-   │            worth-signal (7) ← id, ptree, exec
-   │            worth-store  (8) ← id, exec
-   │            worth-authz  (9) ← id, value, ptree
-   │                 │
-   │            worth-relational (10) ← id, value, ptree, exec, merge, signal, store, authz
-   │                 │
-   │            worth-home (11) ← relational, id, value, ptree, exec, merge, signal, store, authz
-worth-query-decl (13) ← id, value, expr, authz, macros
-   └────────┬────────┘
-     worth-query-host (14) ← decl, home, relational, signal, store, exec, authz, merge, id, value
-            │
-     worth-http (15) ← decl, host
-     worth-net (16) ← http, host
-     worth-devtools (17) ← host, store
-     packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
-     courts/*                    ← tier-2 test crates; no core package may depend on one
+ 1 worth-id          ← (none)
+ 2 worth-value       ← id
+ 3 worth-expr        ← id, value
+ 4 worth-ptree       ← id
+ 5 worth-exec        ← (none)
+ 6 worth-merge       ← id
+ 7 worth-signal      ← id, ptree, exec
+ 8 worth-store       ← id
+ 9 worth-authz       ← id, value, ptree
+10 worth-schema      ← id, value, ptree, authz, merge
+11 worth-relational  ← id, value, ptree, exec, merge, signal, store, authz, schema
+12 worth-home        ← id, value, ptree, exec, merge, signal, store, authz, relational
+13 worth-macros      ← id                      (the only proc-macro crate)
+14 worth-query-decl  ← id, value, expr, authz, macros
+15 worth-query-host  ← id, value, decl, relational, home, signal, store, exec, authz, merge
+16 worth-http        ← decl, host
+17 worth-net         ← http, host
+18 worth-devtools    ← host, store
+packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
+courts/*                    ← tier-2 test crates; no core package may depend on one
 ```
 
-`worth-relational` owns rows, schemas, `Tx`, `ReadView` and the commit fence.
+`worth-schema` owns declarations, their validation and the invariant set
+digest. Spatial predicates use `worth-ptree`'s `Aabb`. This crate has no
+dependency on storage, signals, execution or the expression evaluator.
+
+`worth-relational` installs declarations in `Schema` and owns rows, `Tx`,
+`ReadView` and the commit fence. Producer reads stay beside the producer
+callbacks in `schema/producer_reads`. Extractors can read pages and changed-row
+checks can read the draft. The engine translates declaration errors into
+its existing variants and re-exports the declaration types its callers use.
+
 `worth-home` owns the running Home, its writer queue, publication, recovery,
 subscriptions, effect dispatch and schedules. It re-exports the engine's
 `Error`. Only `Home::commit_with` can submit a transaction for sealing, and
@@ -170,30 +178,31 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,330 | 1,500 | 168,784 |
-| `worth-value` | 4,129 | 12,000 | 128,567 |
-| `worth-expr` | 12,267 | 16,000 | 57,271 |
-| `worth-ptree` | 3,218 | 8,000 | 125,855 |
-| `worth-exec` | 3,229 | 7,000 | 107,412 |
-| `worth-merge` | 4,954 | 8,500 | 98,671 |
-| `worth-signal` | 10,466 | 20,000 | 104,183 |
-| `worth-store` | 16,822 | 42,000 | 110,539 |
-| `worth-authz` | 8,632 | 10,000 | 112,171 |
-| `worth-relational` | 43,259 | 46,000 | 93,717 |
-| `worth-home` | 15,276 | 20,000 | 50,458 |
-| `worth-macros` | 3,427 | 10,000 | 48,431 |
-| `worth-query-decl` | 9,822 | 10,000 | 45,004 |
-| `worth-query-host` | 21,946 | 24,000 | 35,182 |
+| `worth-id` | 1,330 | 1,500 | 172,062 |
+| `worth-value` | 4,129 | 12,000 | 131,735 |
+| `worth-expr` | 12,267 | 16,000 | 57,678 |
+| `worth-ptree` | 3,218 | 8,000 | 129,133 |
+| `worth-exec` | 3,229 | 7,000 | 108,330 |
+| `worth-merge` | 4,954 | 8,500 | 101,789 |
+| `worth-signal` | 10,576 | 20,000 | 105,101 |
+| `worth-store` | 16,822 | 42,000 | 111,347 |
+| `worth-authz` | 8,632 | 10,000 | 115,339 |
+| `worth-schema` | 2,310 | 5,000 | 96,835 |
+| `worth-relational` | 43,661 | 44,000 | 94,525 |
+| `worth-home` | 15,325 | 20,000 | 50,864 |
+| `worth-macros` | 3,427 | 10,000 | 48,838 |
+| `worth-query-decl` | 9,872 | 10,000 | 45,411 |
+| `worth-query-host` | 22,303 | 24,000 | 35,539 |
 | `worth-http` | 6,495 | 8,000 | 9,471 |
 | `worth-net` | 2,976 | 4,000 | 2,976 |
 | `worth-devtools` | 3,765 | 7,000 | 3,765 |
-| **total** | **172,013** | 254,000 | |
+| **total** | **175,291** | 257,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
 leaves stay small:
 
-- `worth-id` sits under fifteen packages, so it holds only opaque handles,
+- `worth-id` sits under sixteen packages, so it holds only opaque handles,
   fences and the registries every package shares: derivation domains
   (`Domain`), reserved system tables (`SystemTable`) and refusal specs
   (`ErrorSpec`).
@@ -204,7 +213,7 @@ leaves stay small:
 
 Rules the guard enforces across the core:
 
-- **Determinism (packages 1–14):** no `serde` and no `serde_json`. There are
+- **Determinism (packages 1–15):** no `serde` and no `serde_json`. There are
   no hash collections in any package. `SystemTime::now`, `Instant::now` and
   `thread::sleep` may appear only inside the one OS clock adapter. Global
   mutable statics are banned.

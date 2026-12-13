@@ -20,7 +20,7 @@ pub enum EmittedEndpoint {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum PlannedName {
     Birth(u32, InlineBytes),
-    Split(InlineBytes, crate::SplitLabel),
+    Split(InlineBytes, worth_schema::SplitKey),
     Merge(BTreeSet<InlineBytes>),
     Retire,
 }
@@ -113,7 +113,7 @@ impl WorthBinaryValue for PlannedName {
             0 => Ok(Self::Birth(input.read()?, input.read()?)),
             1 => Ok(Self::Split(
                 input.read()?,
-                crate::SplitLabel {
+                worth_schema::SplitKey {
                     scheme: input.read()?,
                     context: input.read()?,
                     column: input.read()?,
@@ -177,7 +177,7 @@ impl DerivedReads<'_, '_> {
             .schema
             .relation(kind)
             .map_err(|_| Unproduced::refused("unknown link"))?;
-        let (a, b) = (relation.from, relation.to);
+        let (a, b) = (relation.from(), relation.to());
         if !self
             .schema
             .derived()
@@ -243,7 +243,7 @@ impl DerivedReads<'_, '_> {
             self.emission_failed = true;
             Unproduced::refused("invalid split label")
         })?;
-        self.plan(table, key, PlannedName::Split(parent, label))
+        self.plan(table, key, PlannedName::Split(parent, label.into_key()))
     }
 
     pub fn emit_retirement(&mut self, table: TableId, key: InlineBytes) -> Result<(), Unproduced> {

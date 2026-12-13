@@ -160,7 +160,7 @@ impl Posting {
         let index = schema.aspect(aspect)?;
         let image = match decl {
             IndexDecl::Spatial { .. } => {
-                let [source] = index.index_sources.as_ref() else {
+                let [source] = index.index_sources() else {
                     return Ok(None);
                 };
                 box_of(index, field(rows, id, *source)?.as_deref())?.map(Image::Box)
@@ -283,8 +283,8 @@ pub(super) fn affected<N: worth_ptree::NodeStore<Key, Watch, Cover>>(
                             && (a == via
                                 || Some(a) == rank
                                 || a == aspect
-                                || index.spatial_bounds.is_some()
-                                    && index.index_sources.contains(&a))))
+                                || index.spatial_bounds().is_some()
+                                    && index.index_sources().contains(&a))))
                 .then_some(id)
             })
             .collect();

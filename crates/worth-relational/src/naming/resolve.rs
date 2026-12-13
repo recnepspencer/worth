@@ -76,7 +76,7 @@ pub(crate) fn resolve_raw<S: LineageSource>(
     };
     if record.kind != kind
         || !source.visible(&record)?
-        || matches!(selection, NameSelection::TypedSide(label) if label.scheme != record.scheme)
+        || matches!(selection, NameSelection::TypedSide(label) if label.key().scheme != record.scheme)
     {
         return Ok(None);
     }
@@ -85,7 +85,7 @@ pub(crate) fn resolve_raw<S: LineageSource>(
     if let NameSelection::TypedSide(label) = selection {
         for child in &record.successors {
             if let Some(found) = source.record(*child)?
-                && matches!(&found.discriminator, Discriminator::Typed(actual) if actual == label)
+                && matches!(&found.discriminator, Discriminator::Typed(actual) if actual == label.key())
                 && source.visible(&found)?
             {
                 return descendants(source, found, NameSelection::Exact);

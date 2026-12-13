@@ -11,8 +11,8 @@ use worth_value::{InlineBytes, PersistentNameId, Value};
 
 use super::name::{Discriminator, Grammar, NameHolder, RelationEdge};
 use crate::rows::{cell, key_entities, Cell, Draft, NameHolderRow, RowKey, Scope, SystemCluster};
-use crate::schema::SplitLabel;
 use crate::Error;
+use worth_schema::SplitKey;
 
 /// How a name came to be, or what last happened to it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -305,10 +305,10 @@ impl Reader<'_> {
         let Value::Bytes(column) = self.next()? else {
             return Err(corrupt());
         };
-        if !(9..=SplitLabel::MAX_COLUMN).contains(&column.len()) {
+        if !(9..=crate::SplitLabel::MAX_COLUMN).contains(&column.len()) {
             return Err(corrupt());
         }
-        Ok(Discriminator::Typed(SplitLabel {
+        Ok(Discriminator::Typed(SplitKey {
             scheme,
             context,
             column: column.clone(),

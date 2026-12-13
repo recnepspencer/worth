@@ -326,7 +326,7 @@ impl Tx {
     /// answer or not, and re-run against the head the commit lands on.
     pub fn spatial(&self, aspect: SchemaAspectId, query: &Aabb) -> Result<Vec<EntityId>, Error> {
         let query = IndexQuery::Spatial(*query);
-        let seen = query.answer(&self.schema, &self.indexes, aspect, None)?;
+        let seen = self.indexes.answer(&self.schema, &query, aspect, None)?;
         self.probes.borrow_mut().push(IndexProbe::Selection {
             audience: None,
             owner: None,
@@ -334,7 +334,9 @@ impl Tx {
             query: query.clone(),
             seen,
         });
-        query.answer(&self.schema, &self.candidate(None)?.indexes, aspect, None)
+        self.candidate(None)?
+            .indexes
+            .answer(&self.schema, &query, aspect, None)
     }
 
     /// Share the graph's final row tree only for this transaction's

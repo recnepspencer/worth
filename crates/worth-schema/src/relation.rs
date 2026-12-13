@@ -117,6 +117,70 @@ impl RelationDecl {
         self
     }
 
+    pub fn from(&self) -> TableId {
+        self.from
+    }
+
+    pub fn to(&self) -> TableId {
+        self.to
+    }
+
+    pub fn max_out(&self) -> Option<u64> {
+        self.max_out
+    }
+
+    pub fn max_in(&self) -> Option<u64> {
+        self.max_in
+    }
+
+    pub fn acyclic(&self) -> bool {
+        self.acyclic
+    }
+
+    pub fn self_edges(&self) -> bool {
+        self.self_edges
+    }
+
+    pub fn on_delete(&self) -> DeleteRule {
+        self.on_delete
+    }
+
+    pub fn cross_context(&self) -> bool {
+        self.cross_context
+    }
+
+    pub fn symmetric(&self) -> bool {
+        self.symmetric
+    }
+
+    pub fn orbit(&self) -> bool {
+        self.orbit
+    }
+
+    pub fn orbit_limit(&self) -> Option<u64> {
+        self.orbit_limit
+    }
+
+    pub fn same_partition(&self) -> bool {
+        self.same_partition
+    }
+
+    pub fn owned(&self) -> bool {
+        self.owned
+    }
+
+    pub fn reach_from(&self) -> Option<TableId> {
+        self.reach_from
+    }
+
+    pub fn min_in(&self) -> Option<u64> {
+        self.min_in
+    }
+
+    pub fn identified(&self) -> Option<SchemaAspectId> {
+        self.identified
+    }
+
     pub fn kind(&self) -> u32 {
         self.kind
     }

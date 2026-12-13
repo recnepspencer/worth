@@ -19,6 +19,7 @@ worth-merge.workspace = true
 worth-signal.workspace = true
 worth-store.workspace = true
 worth-authz.workspace = true
+worth-schema.workspace = true
 sha2.workspace = true
 zeroize.workspace = true
 

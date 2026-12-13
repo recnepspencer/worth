@@ -59,7 +59,7 @@ impl Destination<'_> {
         let Ok(decl) = schema.relation(edge.kind) else {
             return Ok(None);
         };
-        if decl.target_ability.is_none() {
+        if decl.required_target_ability().is_none() {
             return Ok(None);
         }
         let removed = |key: RowKey| -> Result<bool, Error> {
@@ -67,8 +67,8 @@ impl Destination<'_> {
         };
         let [forward, _] = edge.keys();
         let cleanup = removed(forward)?
-            && ((decl.on_delete == DeleteRule::Detach && removed(directory_key(edge.to))?)
-                || (!decl.owned && removed(directory_key(edge.from))?));
+            && ((decl.on_delete() == DeleteRule::Detach && removed(directory_key(edge.to))?)
+                || (!decl.owned() && removed(directory_key(edge.from))?));
         Ok(cleanup.then_some(edge))
     }
 }
@@ -92,8 +92,8 @@ impl Tx {
                 if self.schema.emitted(id.table())
                     && !self.rows.contains(&directory_key(id))?
                     && let Ok(decl) = self.schema.relation(edge.kind)
-                    && decl.identified.is_none()
-                    && decl.on_delete == DeleteRule::Detach
+                    && decl.identified().is_none()
+                    && decl.on_delete() == DeleteRule::Detach
                 {
                     self.drop_edge(edge)?;
                     dropped = true;

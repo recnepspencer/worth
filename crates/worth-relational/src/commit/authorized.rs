@@ -215,7 +215,7 @@ fn target_need(tx: &Tx, kind: u32) -> Need {
     tx.schema
         .relation(kind)
         .ok()
-        .and_then(|decl| decl.target_ability)
+        .and_then(|decl| decl.required_target_ability())
         .map_or(Need::Write, Need::Link)
 }
 

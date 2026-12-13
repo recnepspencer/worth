@@ -1,7 +1,6 @@
 //! The declared shape of a home: tables, aspects, relations and their graph
 //! laws, row rules, derived outputs, indexes and the authorization policy.
 
-mod aspect;
 mod authority;
 mod derived;
 mod disclosure;
@@ -9,14 +8,9 @@ mod emissions;
 mod group;
 mod index;
 mod invariant;
-pub(crate) use invariant::{ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
-mod manual;
 mod naming;
-mod policy;
 mod producer_reads;
-mod relation;
 mod rollout;
-mod rules;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -24,34 +18,24 @@ use std::sync::Arc;
 use worth_authz::{Ability, BranchPolicyId, RebacPolicy};
 use worth_id::{SchemaAspectId, TableId};
 
-pub(crate) use aspect::PartitionRule;
-pub use aspect::{AspectDecl, AspectMerge};
-pub use derived::Order;
-pub use derived::{DerivedDecl, DerivedOutput, Producer};
-pub(crate) use disclosure::{ActionSubject, CoDisclosure};
-pub(crate) use group::contribution;
-pub use index::{ExtractInput, Extractor, IndexDecl};
-pub use invariant::{
-    ChangeInputs, ChangedRow, FollowHop, InvariantChanges, InvariantDecl, InvariantFollow,
-    InvariantRefusal, InvariantScope, OwnerEdge, RowBefore, ScopedRow, MAX_FOLLOW_HOPS,
-    MAX_FOLLOW_NODES,
-};
-pub use manual::{ManualField, ManualSides};
-pub use naming::{NamingScheme, SplitLabel};
-pub use policy::{
-    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateReads, GateRefusal,
-    IndexQuery, RefMove,
-};
+use crate::rows::PRESENCE;
+use crate::Error;
+pub use derived::DerivedDecl;
+pub use index::{ExtractInput, Extractor};
+pub(crate) use invariant::{ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
+pub use invariant::{InvariantChanges, InvariantDecl};
 pub(crate) use producer_reads::{
     row_layout, Emissions, Local, PlannedName, Produced, ProducerFailure, RowStore,
 };
 pub use producer_reads::{DerivedReads, EmittedEndpoint, Unproduced};
-pub use relation::{RelationDecl, WalkDirection};
-pub use rollout::{InvariantSetDigest, RolloutPosture};
-pub use rules::UniqueDecl;
-
-use crate::rows::PRESENCE;
-use crate::Error;
+pub(crate) use worth_schema::{contribution, ActionSubject, CoDisclosure, PartitionRule};
+pub use worth_schema::{
+    ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangeInputs,
+    ChangedRow, DerivedOutput, FollowHop, GateDecl, GateLanding, GateReads, GateRefusal, IndexDecl,
+    IndexQuery, InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest, ManualField,
+    ManualSides, NamingScheme, Order, OwnerEdge, RefMove, RelationDecl, RolloutPosture, RowBefore,
+    ScopedRow, SplitLabel, UniqueDecl, WalkDirection, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
+};
 
 /// A validated, shareable schema.
 #[derive(Clone)]
@@ -61,7 +45,7 @@ pub struct Schema(Arc<Catalog>);
 struct Catalog {
     program_name: Option<&'static str>,
     tables: BTreeSet<TableId>,
-    aspects: BTreeMap<SchemaAspectId, AspectDecl>,
+    aspects: Arc<BTreeMap<SchemaAspectId, AspectDecl>>,
     relations: BTreeMap<u32, RelationDecl>,
     unique: Vec<UniqueDecl>,
     one_of: Vec<Vec<SchemaAspectId>>,
@@ -157,7 +141,7 @@ impl Schema {
         self.0
             .schemes
             .iter()
-            .find(|scheme| scheme.id == id)
+            .find(|scheme| scheme.id() == id)
             .ok_or(Error::Naming("the naming scheme is not declared"))
     }
 
@@ -201,12 +185,12 @@ impl SchemaBuilder {
     }
 
     pub fn aspect(mut self, aspect: AspectDecl) -> Self {
-        self.0.aspects.insert(aspect.id(), aspect);
+        Arc::make_mut(&mut self.0.aspects).insert(aspect.id(), aspect);
         self
     }
 
     pub fn relation(mut self, relation: RelationDecl) -> Self {
-        self.0.relations.insert(relation.kind, relation);
+        self.0.relations.insert(relation.kind(), relation);
         self
     }
 
@@ -252,7 +236,7 @@ impl SchemaBuilder {
 
     /// Declares a branch policy protections may name.
     pub fn branch_policy(mut self, policy: BranchPolicyDecl) -> Self {
-        self.0.policies.insert(policy.id, policy);
+        self.0.policies.insert(policy.id(), policy);
         self
     }
 
@@ -274,7 +258,7 @@ impl SchemaBuilder {
             .map(AspectDecl::id)
             .collect();
         let mut schema = Schema(Arc::new(catalog));
-        let digest = InvariantSetDigest::of(&schema, &isolated)?;
+        let digest = rollout::digest(&schema, &isolated)?;
         Arc::get_mut(&mut schema.0)
             .ok_or(Error::Schema("shared unfinished schema"))?
             .rules = Some(digest);
@@ -283,80 +267,22 @@ impl SchemaBuilder {
 }
 
 fn validate(catalog: &Catalog) -> Result<(), Error> {
-    naming::validate_schemes(catalog)?;
+    worth_schema::validate_schemes(&catalog.schemes, &catalog.tables)?;
     (catalog.classes).validate(&catalog.relations, &catalog.aspects, &catalog.policy)?;
     let aspect = |id: &SchemaAspectId| catalog.aspects.get(id).ok_or(Error::UnknownAspect(*id));
-    for decl in catalog.aspects.values() {
-        if decl.id() == PRESENCE {
-            return Err(Error::Schema("aspect 0 is reserved for entity presence"));
-        }
-        if !catalog.tables.contains(&decl.table()) {
-            return Err(Error::UnknownTable(decl.table()));
-        }
-        if decl.manual_rule().is_some()
-            && (decl.width() != 1 || decl.merge() != AspectMerge::ThreeWay)
-        {
-            return Err(Error::Schema(
-                "a manual field is a single-field aspect merged three-way",
-            ));
-        }
-        let single = matches!(
-            decl.merge(),
-            AspectMerge::Counter { .. } | AspectMerge::LastWriterWins | AspectMerge::PreferRicher
-        );
-        if single && decl.width() != 1 {
-            return Err(Error::Schema(
-                "a counter, last-writer-wins or prefer-richer aspect holds one field",
-            ));
-        }
-    }
-    for relation in catalog.relations.values() {
-        for table in [relation.from, relation.to] {
-            if !catalog.tables.contains(&table) {
-                return Err(Error::UnknownTable(table));
-            }
-        }
-        if relation.orbit {
-            return Err(Error::Schema(
-                "orbit laws are not enforced yet; drop `orbit` or model the group as an entity",
-            ));
-        }
-        if relation.symmetric && relation.from != relation.to {
-            return Err(Error::Schema(
-                "a symmetric relation joins one table to itself",
-            ));
-        }
-        if let Some(endpoints) = relation.identified {
-            let decl = aspect(&endpoints)?;
-            if decl.width() != 2 || decl.merge() != AspectMerge::ThreeWay || relation.symmetric {
-                return Err(Error::Schema(
-                    "an identified relation is directed, its endpoints one two-field three-way aspect",
-                ));
-            }
-        }
-    }
+    worth_schema::validate_shapes(
+        &catalog.tables,
+        &catalog.aspects,
+        &catalog.relations,
+        PRESENCE,
+    )?;
     for invariant in &catalog.invariants {
-        invariant.validate(&catalog.tables, &catalog.aspects, &catalog.relations)?;
+        invariant
+            .dependencies()
+            .validate(&catalog.tables, &catalog.aspects, &catalog.relations)?;
     }
-    policy::validate_policies(catalog.policies.values(), &aspect, |table| {
-        catalog.tables.contains(&table)
-    })?;
-    for unique in &catalog.unique {
-        if unique.field >= aspect(&unique.aspect)?.width() {
-            return Err(Error::Schema("a unique field lies beyond its aspect"));
-        }
-    }
-    for group in &catalog.one_of {
-        let tables: BTreeSet<_> = group
-            .iter()
-            .map(|id| aspect(id).map(AspectDecl::table))
-            .collect::<Result<_, _>>()?;
-        if tables.len() != 1 || group.len() < 2 {
-            return Err(Error::Schema(
-                "an exclusive group names two or more aspects of one table",
-            ));
-        }
-    }
+    worth_schema::validate_policies(&catalog.policies, &catalog.aspects, &catalog.tables)?;
+    worth_schema::validate_keys(&catalog.aspects, &catalog.unique, &catalog.one_of)?;
     let mut outputs = BTreeSet::new();
     for derived in &catalog.derived {
         aspect(&derived.output)?;
@@ -365,8 +291,13 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
         }
     }
     derived::validate_orders(catalog, &aspect)?;
-    index::validate(catalog)?;
-    authority::validate(catalog, &aspect)?;
+    worth_schema::validate_indexes(&catalog.indexes, &catalog.aspects)?;
+    worth_schema::validate_authority(
+        catalog.principal,
+        &catalog.tables,
+        &catalog.policy,
+        &catalog.aspects,
+    )?;
     for aspect in catalog.extractors.keys() {
         let fed = catalog.indexes.iter().any(|index| {
             index.aspect() == *aspect

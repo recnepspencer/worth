@@ -23,7 +23,7 @@ pub(super) fn check_added_edge(
     edge: Edge,
 ) -> Result<(), Error> {
     let decl = schema.relation(edge.kind)?;
-    for (entity, table) in [(edge.from, decl.from), (edge.to, decl.to)] {
+    for (entity, table) in [(edge.from, decl.from()), (edge.to, decl.to())] {
         if entity.table() != table {
             return Err(Error::WrongTable {
                 expected: table,
@@ -33,16 +33,16 @@ pub(super) fn check_added_edge(
     }
     check_placement(schema, draft, edge)?;
     check_cardinality(decl, draft, edge)?;
-    if decl.symmetric && !draft.contains(&crate::rows::out_key(edge.to, edge.kind, edge.from))? {
+    if decl.symmetric() && !draft.contains(&crate::rows::out_key(edge.to, edge.kind, edge.from))? {
         return Err(refuse(GraphBreach::Symmetry, edge.to));
     }
     // A self edge is a cycle of one edge.
-    if decl.acyclic
+    if decl.acyclic()
         && (edge.from == edge.to || draft_reaches(draft, edge.kind, (edge.to, edge.from))?)
     {
         return Err(refuse(GraphBreach::Acyclicity, edge.from));
     }
-    if let Some(limit) = decl.orbit_limit
+    if let Some(limit) = decl.orbit_limit()
         && !draft_orbit_within(draft, edge.kind, edge.from, limit)?
     {
         return Err(refuse(GraphBreach::Orbit, edge.from));
@@ -55,25 +55,25 @@ pub(super) fn check_placement(schema: &Schema, draft: &mut Draft, edge: Edge) ->
     let decl = schema.relation(edge.kind)?;
     let from = require(draft, edge.from)?;
     let to = require(draft, edge.to)?;
-    if edge.from == edge.to && !decl.self_edges {
+    if edge.from == edge.to && !decl.self_edges() {
         return Err(refuse(GraphBreach::SelfEdge, edge.from));
     }
-    if from.scope != to.scope && !decl.cross_context {
+    if from.scope != to.scope && !decl.cross_context() {
         return Err(refuse(GraphBreach::CrossContext, edge.from));
     }
-    if decl.same_partition && from.cluster != to.cluster {
+    if decl.same_partition() && from.cluster != to.cluster {
         return Err(refuse(GraphBreach::SamePartition, edge.from));
     }
     Ok(())
 }
 
 fn check_cardinality(decl: &RelationDecl, draft: &mut Draft, edge: Edge) -> Result<(), Error> {
-    if let Some(limit) = decl.max_out
+    if let Some(limit) = decl.max_out()
         && draft.count(&out_range(edge.from, edge.kind))? > limit
     {
         return Err(refuse(GraphBreach::Cardinality, edge.from));
     }
-    if let Some(limit) = decl.max_in
+    if let Some(limit) = decl.max_in()
         && draft.count(&in_range(edge.to, edge.kind))? > limit
     {
         return Err(refuse(GraphBreach::Cardinality, edge.to));
@@ -88,7 +88,7 @@ pub(super) fn check_removed_edge(
     edge: Edge,
 ) -> Result<(), Error> {
     let decl = schema.relation(edge.kind)?;
-    if decl.symmetric && draft.contains(&crate::rows::out_key(edge.to, edge.kind, edge.from))? {
+    if decl.symmetric() && draft.contains(&crate::rows::out_key(edge.to, edge.kind, edge.from))? {
         return Err(refuse(GraphBreach::Symmetry, edge.to));
     }
     Ok(())
@@ -103,25 +103,26 @@ pub(super) fn check_reachability(
     entity: EntityId,
 ) -> Result<(), Error> {
     for decl in schema.relations() {
-        if let Some(minimum) = decl.min_in
-            && decl.to == entity.table()
+        if let Some(minimum) = decl.min_in()
+            && decl.to() == entity.table()
             && locate(draft, entity)?.is_some()
-            && worth_id::usize_to_u64(sources(draft, entity, decl.kind)?.len()) < minimum
+            && worth_id::usize_to_u64(sources(draft, entity, decl.kind())?.len()) < minimum
         {
             return Err(refuse(GraphBreach::MinReachability, entity));
         }
-        let Some(root) = decl.reach_from else {
+        let Some(root) = decl.reach_from() else {
             continue;
         };
-        if decl.to != entity.table() || entity.table() == root || locate(draft, entity)?.is_none() {
+        if decl.to() != entity.table() || entity.table() == root || locate(draft, entity)?.is_none()
+        {
             continue;
         }
         // A relation's ends are of fixed tables, so a root is only ever
         // one edge back: a live source, when the relation leaves the root
         // table. Further back is the target table again, never the root.
         let mut rooted = false;
-        if decl.from == root {
-            for source in sources(draft, entity, decl.kind)? {
+        if decl.from() == root {
+            for source in sources(draft, entity, decl.kind())? {
                 if locate(draft, source)?.is_some() {
                     rooted = true;
                     break;
