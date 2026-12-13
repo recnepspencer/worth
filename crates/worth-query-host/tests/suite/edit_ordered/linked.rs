@@ -203,6 +203,6 @@ mod neighbors;
 mod operands;
 mod postings;
 mod rule;
-mod scaling;
+mod scale;
 mod selections;
 mod settlement;

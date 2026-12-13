@@ -18,6 +18,17 @@ use crate::schema::ActionSubject;
 use crate::{ConflictReason, Error};
 use worth_value::Timestamp;
 
+impl crate::commit::Validity {
+    pub(crate) fn grant(
+        &mut self,
+        root: &crate::commit::DbRoot,
+        actor: Audience,
+    ) -> Result<(), Error> {
+        self.retain(next_boundary(root, actor)?);
+        Ok(())
+    }
+}
+
 impl Tx {
     /// The head this transaction began on as its actor (or the principal
     /// its program transition was authorized for) observes it, from the
@@ -32,6 +43,9 @@ impl Tx {
             Some(self.reference.head),
         )?;
         view.held = Some((session.snapshot(), pin.clone()));
+        if let Some(observed) = view.observed {
+            view.observed = Some(self.rows.reads().release.get_or_init(|| observed).clone());
+        }
         Ok(view)
     }
 
@@ -42,9 +56,8 @@ impl Tx {
         Ok(())
     }
 
-    fn retain_boundary(&mut self, until: Option<Timestamp>) {
-        let deadline = &mut self.observations.valid_until;
-        *deadline = deadline.iter().chain(until.iter()).copied().min();
+    pub(crate) fn retain_boundary(&mut self, until: Option<Timestamp>) {
+        self.observations.validity.retain(until);
     }
 
     /// Fence even caught denials and a grant expiring between seal and publication.
@@ -244,7 +257,14 @@ impl FieldReader<'_> {
         if !self.exists(entity)? {
             return Ok(None);
         }
-        self.opening_aspects(entity, aspects)
+        let release = super::relation_bound(self.schema.policy()).then(|| {
+            self.rows
+                .reads()
+                .release
+                .get_or_init(Default::default)
+                .clone()
+        });
+        self.opening_aspects(entity, aspects, release.as_deref())
     }
 
     // Candidate selection uses isolated evidence. Publication re-discloses
@@ -253,6 +273,7 @@ impl FieldReader<'_> {
         &mut self,
         entity: EntityId,
         aspects: &[worth_id::SchemaAspectId],
+        release: Option<&worth_authz::DisclosureReads>,
     ) -> Result<Option<Vec<bool>>, Error> {
         self.rows.note_disclosure();
         let Some(at) = self.rows.get_committed(&directory_key(entity))? else {
@@ -263,6 +284,10 @@ impl FieldReader<'_> {
         crate::commit::committed_facts(self.home, self.rows, |facts| {
             let disclosure =
                 Disclosure::at_head(Authorizer::new(facts, schema.policy()).access(audience)?);
+            let disclosure = match release {
+                Some(reads) => disclosure.recording(reads),
+                None => disclosure,
+            };
             if !disclosure.row(row, &RowShape::new([]))?.is_visible() {
                 return Ok(None);
             }

@@ -88,9 +88,13 @@ impl Home {
         let root = self.root()?;
         let mut reviewed =
             self.reviewed(&pass, &root, (target, source), resolutions, Some(reader))?;
-        let readiness =
-            self.readiness_of(&root, (target, source), &mut reviewed, (reader, lander))?;
-        Ok((reviewed.landing, readiness))
+        let readiness = self.readiness_of(&root, (target, source), &mut reviewed, (reader, lander));
+        if let Some((into, from)) = &reviewed.views
+            && !self.can_release(&[into, from], None)?
+        {
+            return Err(Error::Conflict(crate::ConflictReason::ReadSetChanged));
+        }
+        Ok((reviewed.landing, readiness?))
     }
 
     fn readiness_of(

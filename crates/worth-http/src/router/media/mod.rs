@@ -18,6 +18,7 @@ fn check_commit<T>(outcome: Acted<T>) -> Result<(), Error> {
         Acted::Executed(..) | Acted::Replayed { .. } => Ok(()),
         Acted::InFlight => Err(Error::InFlight),
         Acted::Conflict => Err(Error::Conflict),
+        Acted::Withheld => Err(worth_query_host::Error::ReleaseUnavailable.into()),
         Acted::Indeterminate(_) => Err(Error::Indeterminate),
     }
 }

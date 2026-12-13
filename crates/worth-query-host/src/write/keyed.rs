@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use worth_id::BranchId;
-use worth_relational::{EffectRecord, KeyedOutcome, KeyedRun, Reader, Tx};
+use worth_relational::{KeyedOutcome, KeyedRun, Reader, Tx};
 use worth_value::Timestamp;
 
 use super::action::ActionRun;
@@ -110,19 +110,22 @@ pub(super) fn run<P, A, R, E: From<Error>>(
 ) -> Result<Acted<R>, E> {
     core.admit(FrontDoorOp::KeyedRun)?;
     let principal = actor.principal();
-    let run = KeyedRun::new(branch, principal, key.raw, request, key.issued());
+    let run = KeyedRun::new(branch, principal, key.raw, request, key.issued())
+        .requiring(action.required());
+    let mut basis = None;
     let mut attempts = 0_u8;
     let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
         attempts = attempts.saturating_add(1);
         action.seal(tx)?;
         let written = super::write_in(core, tx, Some(action.decl()), &mut write);
-        let (answer, summary) = written.map_err(Refused::Caller)?;
+        let (answer, log, view) = written.map_err(Refused::Caller)?;
+        basis = Some(view);
         action.fence(tx, principal)?;
-        super::note(core, tx, principal, summary)?;
+        super::note(core, tx, principal, log.summary)?;
         Ok::<_, Refused<E>>(answer)
     });
     let outcome = outcome.map_err(Refused::raised)?;
-    Ok(match outcome {
+    let reply = match outcome {
         KeyedOutcome::Executed(answer, receipt) => {
             let committed = super::act::landed(core, (branch, actor), receipt, attempts);
             Acted::Executed(answer, committed)
@@ -131,25 +134,33 @@ pub(super) fn run<P, A, R, E: From<Error>>(
             stamp,
             issued,
             effects,
-        } => Acted::Replayed {
-            stamp,
-            issued,
-            effects: replayed_effects(core, &effects)?,
-        },
+        } => replayed_effects(stamp, issued, effects)?,
         KeyedOutcome::InFlight => Acted::InFlight,
         KeyedOutcome::Conflict => Acted::Conflict,
         KeyedOutcome::Indeterminate(error) => Acted::indeterminate(error),
         KeyedOutcome::IdempotencyUnknown => {
+            if !action.releases(core, None) {
+                return Ok(Acted::Withheld);
+            }
             let reason = IdempotencyUnknownReason::RetentionExpired;
             return Err(Error::IdempotencyUnknown { reason }.into());
         }
-    })
+    };
+    if action.releases(core, basis.as_ref()) {
+        Ok(reply)
+    } else {
+        Ok(Acted::Withheld)
+    }
 }
 
-/// The effects a replayed run sent, each as the ledger holds it now.
-fn replayed_effects(core: &Core, ids: &[u64]) -> Result<Vec<EffectRecord>, Error> {
-    Ok(ids
-        .iter()
-        .map(|id| core.rel.effect(*id))
-        .collect::<Result<_, _>>()?)
+fn replayed_effects<R>(
+    stamp: worth_id::Stamp,
+    issued: Timestamp,
+    effects: worth_relational::ReplayEffects,
+) -> Result<Acted<R>, Error> {
+    Ok(Acted::Replayed {
+        stamp,
+        issued,
+        effects: worth_relational::EffectRecord::replayed(effects)?,
+    })
 }

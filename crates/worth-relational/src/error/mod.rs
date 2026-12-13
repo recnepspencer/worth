@@ -42,6 +42,7 @@ pub enum Error {
     /// integrity check while a tree loaded it.
     Store(worth_store::Error),
     DecisionUnavailable,
+    TimeUnavailable,
     OutcomeUnknown(Box<Error>),
     NameTaken,
     AggregateOverflow,
@@ -271,6 +272,7 @@ impl fmt::Display for Error {
             Self::Merge(e) => write!(f, "merge: {e}"),
             Self::Signal(e) => write!(f, "signal: {e}"),
             Self::Authz(e) => write!(f, "authorization: {e}"),
+            Self::TimeUnavailable => f.write_str("authority time unavailable"),
             Self::DecisionUnavailable => f.write_str("the decision depended on an unavailable publication"),
             Self::OutcomeUnknown(e) => write!(f, "publication outcome unknown: {e}"),
             Self::NameTaken => f.write_str("the branch or bookmark name is already in use"),

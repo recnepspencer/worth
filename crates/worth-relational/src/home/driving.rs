@@ -47,22 +47,29 @@ fn current(
     root: &DbRoot,
     row: &EffectRecord,
     pin: &EffectPin,
-    now: u64,
     probe: bool,
-) -> Result<bool, Error> {
-    Ok(eligible(root, row, probe)
+) -> Result<Option<u64>, Error> {
+    if !(eligible(root, row, probe)
         && row.progress.disposition == crate::EffectDisposition::Waiting
         && EffectPin::new(root.home, row) == *pin
-        && EffectPosture::of(&root.home_rows)?.admits(row.intent.destination)
-        && if probe {
-            row.state == EffectState::Uncertain && now < row.progress.reserved
-        } else {
-            matches!(
-                row.state,
-                EffectState::InFlight { incarnation, claim, lease_until }
-                if incarnation == root.incarnation && claim == pin.generation && now < lease_until
-            )
-        })
+        && EffectPosture::of(&root.home_rows)?.admits(row.intent.destination))
+    {
+        return Ok(None);
+    }
+    if probe {
+        return Ok((row.state == EffectState::Uncertain).then_some(row.progress.reserved));
+    }
+    if let EffectState::InFlight {
+        incarnation,
+        claim,
+        lease_until,
+    } = row.state
+        && incarnation == root.incarnation
+        && claim == pin.generation
+    {
+        return Ok(Some(lease_until));
+    }
+    Ok(None)
 }
 
 pub(super) struct Reservation {
@@ -138,7 +145,9 @@ impl Home {
         if !EffectPosture::of(&shown.home_rows)?.admits(row.intent.destination) {
             return Ok(false);
         }
-        current(root, &row, pin, self.effect_time()?, probe)
+        let end = current(root, &row, pin, probe)?;
+        let now = self.effect_time()?;
+        Ok(end.is_some_and(|end| now < end))
     }
 
     pub(super) fn finish_send(
@@ -147,7 +156,7 @@ impl Home {
         outcome: Option<DriverOutcome>,
     ) -> Result<(), Error> {
         let pass = admit::<ReportEffectOp>(&self.shared.admission)?;
-        self.publish_home(&pass, LaneSet::none(), |root| {
+        self.publish_reply(&pass, |root, expiry| {
             let mut row = record(root, pin.effect)?;
             let EffectState::InFlight {
                 incarnation,
@@ -164,29 +173,35 @@ impl Home {
             // A durable renewal can race close before its revision reaches
             // Dispatch. Retire only this flight, never a newer generation or
             // a probe. An expired or superseded worker cannot settle a fact.
-            if EffectPin::new(root.home, &row) != pin || (outcome.is_some() && now >= lease_until) {
-                row.bump()?;
-                row.state = EffectState::Uncertain;
-                // Keep the last proven deadline. Expired work is due now.
-                return Ok(Some((rewrite(&row), None)));
+            let mut flight = row.clone();
+            let mut retire = move || {
+                flight.bump()?;
+                flight.state = EffectState::Uncertain;
+                Ok::<_, Error>(rewrite(&flight))
+            };
+            if EffectPin::new(root.home, &row) != pin {
+                return Ok(Some(retire()?));
+            }
+            if outcome.is_some() {
+                expiry.retire_at(due::timestamp(lease_until)?, retire);
             }
             row.state = outcome.map_or(EffectState::Pending, DriverOutcome::state);
             let policy = EffectRetry::load(&root.home_rows, row.policy_revision())?;
             row.schedule(root.home, now, policy)?;
-            Ok::<_, Error>(Some((rewrite(&row), None)))
-        })?
-        .into_result()
-        .map(drop)
+            Ok(Some(rewrite(&row)))
+        })
     }
 
     fn finish_probe(&self, pin: EffectPin, outcome: ReconcileOutcome) -> Result<(), Error> {
         let pass = admit::<ReportEffectOp>(&self.shared.admission)?;
-        self.publish_home(&pass, LaneSet::none(), |root| {
+        self.publish_reply(&pass, |root, expiry| {
             let row = record(root, pin.effect)?;
             let now = self.effect_time()?;
-            if EffectPin::new(root.home, &row) != pin || now >= row.progress.reserved {
+            if EffectPin::new(root.home, &row) != pin {
                 return Ok(None);
             }
+            // The reservation already left the row uncertain.
+            expiry.ignore_at(due::timestamp(row.progress.reserved)?);
             let mut next = match report(row.clone(), outcome)? {
                 Inbound::Recorded(next) => next,
                 Inbound::AlreadyRecorded => row,
@@ -199,10 +214,8 @@ impl Home {
                 now,
                 EffectRetry::load(&root.home_rows, next.policy_revision())?,
             )?;
-            Ok(Some((rewrite(&next), None)))
-        })?
-        .into_result()
-        .map(drop)
+            Ok(Some(rewrite(&next)))
+        })
     }
 }
 
@@ -224,14 +237,16 @@ impl Dispatch<'_> {
         let home = self.home();
         let pass = admit::<DriveEffectsOp>(&home.shared.admission)?;
         let pin = self.pin();
-        let (pin, end) = home.publish_change(&pass, LaneSet::none(), |root| {
+        let (pin, end) = home.publish_change(&pass, LaneSet::none(), |root, limits| {
             let mut row = record(root, pin.effect)?;
-            let now = home.effect_time()?;
             let stale = || Error::StaleClaim { effect: pin.effect };
-            if !current(root, &row, &pin, now, false)? {
+            let policy = EffectRetry::load(&root.home_rows, row.policy_revision())?;
+            let until = current(root, &row, &pin, false)?.ok_or_else(stale)?;
+            limits.retain(Some(due::timestamp(until)?));
+            let now = home.effect_time()?;
+            if now >= until {
                 return Err(stale());
             }
-            let policy = EffectRetry::load(&root.home_rows, row.policy_revision())?;
             let ceiling = deadline(row.progress.start, policy.max_runtime)?;
             let end = deadline(now, policy.lease.min(ceiling.saturating_sub(now)))?;
             if end <= row.progress.due {

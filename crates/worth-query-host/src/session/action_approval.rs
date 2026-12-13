@@ -54,7 +54,8 @@ impl<P> Session<P> {
             .core
             .open_view(self.branch()?, self.reader(), None)?
             .view;
-        let digest = ActionPlanDigest::from_bytes(view.preview_action(&bound)?);
+        let digest =
+            ActionPlanDigest::from_bytes(self.core.handoff(&view, view.preview_action(&bound))?);
         Ok(ActionPlan {
             subject,
             slots,
@@ -116,7 +117,10 @@ impl<P> Session<P> {
             .core
             .open_view(self.branch()?, self.reader(), None)?
             .view;
-        Ok(view.action_readiness_for(&plan.bound, plan.digest.to_bytes())?)
+        self.core.handoff(
+            &view,
+            view.action_readiness_for(&plan.bound, plan.digest.to_bytes()),
+        )
     }
 
     /// Each attempt checks the approved plan before invoking the closure.

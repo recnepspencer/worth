@@ -10,6 +10,7 @@ mod group_draft;
 mod group_floor;
 mod groups;
 mod incarnation_wire;
+mod publication_time;
 
 use worth_id::{BranchId, EntityId};
 use worth_relational::{

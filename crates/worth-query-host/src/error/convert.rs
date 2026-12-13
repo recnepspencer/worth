@@ -38,6 +38,7 @@ impl From<worth_relational::Error> for Error {
             },
             other @ (Rel::Id(_)
             | Rel::Value(_)
+            | Rel::TimeUnavailable
             | Rel::DecisionUnavailable
             | Rel::OutcomeUnknown(_)
             | Rel::AggregateOverflow

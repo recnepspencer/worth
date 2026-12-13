@@ -315,9 +315,9 @@ impl ReadView {
     /// from the very root and instant the view reads, fenced by its head.
     pub fn posture(&self) -> Result<AuthorityPosture, Error> {
         match &self.access {
-            Some(cache) => {
-                cache.posture(&self.root, self.schema.policy(), self.audience, &self.head)
-            }
+            Some(cache) => Ok(cache
+                .posture_window(&self.root, self.schema.policy(), self.audience, &self.head)?
+                .0),
             None => posture_of(&self.root, self.schema.policy(), self.audience, &self.head),
         }
     }

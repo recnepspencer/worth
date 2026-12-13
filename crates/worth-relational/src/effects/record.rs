@@ -160,7 +160,29 @@ pub struct EffectRecord {
     pub(crate) dispatchable: bool,
 }
 
+/// The ledger cells selected by a bound receipt, on the receipt's own root.
+/// Callers cannot substitute another list of ids or supply their own cells.
+#[derive(Debug)]
+pub struct ReplayEffects {
+    pub(crate) branch: BranchId,
+    pub(crate) rows: Vec<(u64, Cell)>,
+}
+
 impl EffectRecord {
+    pub fn replayed(effects: ReplayEffects) -> Result<Vec<Self>, Error> {
+        effects
+            .rows
+            .into_iter()
+            .map(|(id, cell)| {
+                let record = Self::decode(&cell)?;
+                if record.id != id || record.origin != effects.branch {
+                    return Err(Error::Corrupt("foreign receipt effect"));
+                }
+                Ok(record)
+            })
+            .collect()
+    }
+
     pub fn generation(&self) -> u64 {
         self.claims
     }

@@ -36,6 +36,7 @@ impl Error {
             Self::Merge(error) => error.spec(),
             Self::Signal(_) => ErrorSpec::new("REL_SIGNAL", Internal, FINAL, SAFE, 500, "Re-subscribe; the reactive graph refused the request."),
             Self::Authz(error) => error.spec(),
+            Self::TimeUnavailable => ErrorSpec::new("REL_TIME_UNAVAILABLE", Unavailable, RETRY, SAFE, 503, "Authority time unavailable."),
             Self::DecisionUnavailable => ErrorSpec::new("REL_DECISION_UNAVAILABLE", Unavailable, RETRY, SAFE, 503, "Retry against a recovered home."),
             Self::OutcomeUnknown(_) => ErrorSpec::new("REL_OUTCOME_UNKNOWN", Unavailable, FINAL, ORACLE, 503, "Check the recovered outcome before retrying."),
             Self::NameTaken => ErrorSpec::new("REL_NAME_TAKEN", Conflict, FINAL, ORACLE, 409, "Pick another name."),

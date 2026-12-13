@@ -150,18 +150,18 @@ impl<P> PinnedSnapshot<P> {
             .collect::<Result<Vec<_>, _>>()?;
         let layout = pinned.core.lowered.layout(E::ENTITY.table())?;
         let aspects: Vec<_> = layout.slots.iter().map(|slot| slot.aspect).collect();
-        let (walked, fields) =
-            pinned
-                .view()?
-                .component_fields(from.id(), &kinds, (rows, edges), &aspects)?;
-        let every: Vec<_> = (0..aspects.len()).collect();
-        let disclosed = crate::disclose::decode((layout, &every), fields)?;
-        Walk::from_rows(
-            walked,
-            disclosed
-                .into_iter()
-                .map(|(row, slots)| DisclosedEntity::new(row.entity(), slots)),
-        )
+        pinned.read(|view| {
+            let (walked, fields) =
+                view.component_fields(from.id(), &kinds, (rows, edges), &aspects)?;
+            let every: Vec<_> = (0..aspects.len()).collect();
+            let disclosed = crate::disclose::decode((layout, &every), fields)?;
+            Walk::from_rows(
+                walked,
+                disclosed
+                    .into_iter()
+                    .map(|(row, slots)| DisclosedEntity::new(row.entity(), slots)),
+            )
+        })
     }
 
     /// Outgoing adjacency in source then target order. The bound counts
@@ -202,26 +202,27 @@ impl<P> PinnedSnapshot<P> {
         let pinned = self.pinned();
         let relation = pinned.core.lowered.relation(R::RELATION.name())?;
         let layout = pinned.core.lowered.layout(M::Of::ENTITY.table())?;
-        let view = pinned.view()?;
-        let sources: Vec<_> = sources.iter().map(|id| id.id()).collect();
-        let (pairs, truncated) = view.adjacent_many((relation, direction), &sources, rows)?;
-        let mut by_source = BTreeMap::new();
-        let mut ids = Vec::with_capacity(pairs.len());
-        for (from, to) in pairs {
-            by_source
-                .entry(EntityRef::new(from)?)
-                .or_insert_with(Vec::new)
-                .push(EntityRef::new(to)?);
-            ids.push(to);
-        }
-        let (targets, values) = crate::disclose::projected::<M>(&view, layout, &ids)?
-            .into_iter()
-            .unzip();
-        Ok(NeighborBatch {
-            by_source,
-            targets,
-            values,
-            truncated,
+        pinned.read(|view| {
+            let sources: Vec<_> = sources.iter().map(|id| id.id()).collect();
+            let (pairs, truncated) = view.adjacent_many((relation, direction), &sources, rows)?;
+            let mut by_source = BTreeMap::new();
+            let mut ids = Vec::with_capacity(pairs.len());
+            for (from, to) in pairs {
+                by_source
+                    .entry(EntityRef::new(from)?)
+                    .or_insert_with(Vec::new)
+                    .push(EntityRef::new(to)?);
+                ids.push(to);
+            }
+            let (targets, values) = crate::disclose::projected::<M>(view, layout, &ids)?
+                .into_iter()
+                .unzip();
+            Ok(NeighborBatch {
+                by_source,
+                targets,
+                values,
+                truncated,
+            })
         })
     }
 
@@ -264,10 +265,8 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<R>,
     {
         let relation = self.pinned().core.lowered.relation(R::RELATION.name())?;
-        Ok(self
-            .pinned()
-            .view()?
-            .related(relation, from.id(), to.id())?)
+        self.pinned()
+            .read(|view| Ok(view.related(relation, from.id(), to.id())?))
     }
 
     /// The rows reachable from `from` over relation `R` in `direction`
@@ -285,9 +284,10 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<R>,
     {
         let relation = self.pinned().core.lowered.relation(R::RELATION.name())?;
-        let view = self.pinned().view()?;
-        let walked = view.walk((relation, direction), &[from.id()], limit)?;
-        Walk::disclosed((self, &view), walked)
+        self.pinned().read(|view| {
+            let walked = view.walk((relation, direction), &[from.id()], limit)?;
+            Walk::disclosed((self, view), walked)
+        })
     }
 
     /// Whether `to` is reachable from `from` over relation `R`'s edges
@@ -302,10 +302,8 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<R>,
     {
         let relation = self.pinned().core.lowered.relation(R::RELATION.name())?;
-        Ok(self
-            .pinned()
-            .view()?
-            .reaches(relation, from.id(), to.id())?)
+        self.pinned()
+            .read(|view| Ok(view.reaches(relation, from.id(), to.id())?))
     }
 
     fn adjacent<R: WorthRelation, E: WorthEntity>(
@@ -314,8 +312,9 @@ impl<P> PinnedSnapshot<P> {
         rows: usize,
     ) -> Result<Walk<E>, Error> {
         let relation = self.pinned().core.lowered.relation(R::RELATION.name())?;
-        let view = self.pinned().view()?;
-        let walked = view.adjacent((relation, direction), from, rows)?;
-        Walk::disclosed((self, &view), walked)
+        self.pinned().read(|view| {
+            let walked = view.adjacent((relation, direction), from, rows)?;
+            Walk::disclosed((self, view), walked)
+        })
     }
 }

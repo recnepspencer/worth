@@ -73,6 +73,9 @@ impl<P, A> Draft<'_, P, A> {
         I::On: WorthEntity,
         P: Declares<I> + Declares<I::On> + Declares<I::Owner>,
     {
+        if !self.log.fields.created.contains(&owner.id()) {
+            self.view.exists(owner.id())?;
+        }
         let (_, aspect) = self.core.group_slot::<I>()?;
         let (count, sum) = self.tx.group_total(aspect, owner.id(), bucket)?;
         Ok(GroupTotal::new(count, sum))

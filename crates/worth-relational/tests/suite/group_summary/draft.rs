@@ -225,8 +225,8 @@ fn caught_denial_and_branch_discontinuity_still_fence_publication() {
     assert!(home.effects().unwrap().is_empty());
 }
 
-// The first sample refreshes seal authority. The next dates the staged
-// delta, after admit_prepared and before the home-version comparison.
+// The first sample refreshes seal authority. The second is the locked
+// decision. Park at seal for concurrent writes, at decision for expiry.
 #[derive(Default)]
 struct Staged {
     samples: AtomicUsize,
@@ -248,7 +248,7 @@ impl Clock for Staged {
 }
 
 #[test]
-fn home_recheck_rejects_authority_lost_after_first_admission() {
+fn home_recheck_rejects_authority_lost_after_the_attempt_reads() {
     let time = Arc::new(Staged::default());
     let cfg = HomeConfig::new(HomeId::from_bytes([9; 16]), time.clone());
     let home = Home::open(RamMedia::new(&RamDisk::new()), schema(), cfg)
@@ -279,7 +279,7 @@ fn home_recheck_rejects_authority_lost_after_first_admission() {
         writer.run_with_key(attempt, |tx| {
             tx.expect_head(&head)?;
             assert_eq!(tx.group_total(SUM, owner, 7), Ok((0, 0)));
-            parked.samples.store(0, Ordering::SeqCst);
+            parked.samples.store(1, Ordering::SeqCst);
             parked.gate.arm();
             Ok::<_, Error>(())
         })

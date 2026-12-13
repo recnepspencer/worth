@@ -1,0 +1,34 @@
+error[E0603]: tuple struct constructor `Accepted` is private
+  --> tests/suite/ui/forge_time.rs:10:20
+   |
+10 |     let _ = clock::Accepted(wall);
+   |                    ^^^^^^^^ private tuple struct constructor
+   |
+  ::: tests/suite/ui/../../../../worth-relational/src/home/clock.rs
+   |
+   | pub(super) struct Accepted(Timestamp);
+   |                            --------- a constructor is private if any of the fields is private
+   |
+note: the tuple struct constructor `Accepted` is defined here
+  --> tests/suite/ui/../../../../worth-relational/src/home/clock.rs
+   |
+   | pub(super) struct Accepted(Timestamp);
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: consider making the field publicly accessible
+  --> tests/suite/ui/../../../../worth-relational/src/home/clock.rs
+   |
+   | pub(super) struct Accepted(pub Timestamp);
+   |                            +++
+
+error[E0277]: the trait bound `clock::Accepted: From<worth_value::Timestamp>` is not satisfied
+  --> tests/suite/ui/forge_time.rs:11:35
+   |
+11 |     let _: clock::Accepted = wall.into();
+   |                                   ^^^^ unsatisfied trait bound
+   |
+help: the trait `From<worth_value::Timestamp>` is not implemented for `clock::Accepted`
+  --> tests/suite/ui/../../../../worth-relational/src/home/clock.rs
+   |
+   | pub(super) struct Accepted(Timestamp);
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `worth_value::Timestamp` to implement `Into<clock::Accepted>`

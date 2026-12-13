@@ -36,6 +36,7 @@ macro_rules! every_variant {
 
 every_variant! {
     Error::NameTaken => Error::NameTaken,
+    Error::TimeUnavailable => Error::TimeUnavailable,
     Error::DecisionUnavailable => Error::DecisionUnavailable,
     Error::OutcomeUnknown(_) => Error::OutcomeUnknown(Box::new(Error::Poisoned)),
     Error::Id(_) => Error::Id(worth_id::Error::CounterExhausted),

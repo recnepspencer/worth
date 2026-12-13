@@ -70,15 +70,18 @@ impl<P> Session<P> {
     {
         let home = self.core.lowered.home(R::ROW_NAME)?;
         let bytes = home.key_bytes(key)?;
-        self.admit_home(key, Ability::Read)?;
+        let opened = self.admit_home(key, Ability::Read)?;
         let row = match home.scope {
             RowScope::Volatile => self.core.records().observed(&program_space(home), &bytes)?,
             RowScope::Branch | RowScope::Home => {
                 self.core.records().fields(&program_space(home), &bytes)?
             }
         };
-        let Some(row) = row else { return Ok(None) };
-        let slots = self.disclose_home(home, &row)?;
+        let Some(row) = row else {
+            self.release_home(&opened)?;
+            return Ok(None);
+        };
+        let slots = self.disclose_home(&opened, home, &row)?;
         Ok(Some(DisclosedEntity::new(
             EntityId::new(home.table, 0, 0),
             slots,
@@ -122,23 +125,26 @@ impl<P> Session<P> {
         P: Declares<E>,
     {
         let home = self.core.lowered.home(E::ROW_NAME)?;
-        self.admit_home(&[], Ability::Read)?;
+        let opened = self.admit_home(&[], Ability::Read)?;
         let row = match home.scope {
             RowScope::Volatile => {
                 (self.core.rel).observed(id.id(), worth_id::SchemaAspectId::new(1))?
             }
             RowScope::Branch | RowScope::Home => self.core.records().home_row(id.id())?,
         };
-        let row = row.ok_or(Error::NotFound(id.id()))?;
+        let Some(row) = row else {
+            self.release_home(&opened)?;
+            return Err(Error::NotFound(id.id()));
+        };
         Ok(DisclosedEntity::new(
             id.id(),
-            self.disclose_home(home, &row)?,
+            self.disclose_home(&opened, home, &row)?,
         ))
     }
 
     /// Refuses unless the session may use `ability` on a row of `home`
     /// under `key`; a home write never runs on an inert branch.
-    fn admit_home(&self, key: &[Value], ability: Ability) -> Result<(), Error> {
+    fn admit_home(&self, key: &[Value], ability: Ability) -> Result<crate::home::Fenced, Error> {
         self.core.admit(FrontDoorOp::HomeRows)?;
         let branch = self.branch()?;
         if ability == Ability::Write {
@@ -151,7 +157,7 @@ impl<P> Session<P> {
             true => (self.core).require(branch, writer(self.reader()), ability)?,
             false => opened.require(ability)?,
         }
-        let view = opened.view;
+        let view = &opened.view;
         for entity in key.iter().filter_map(|value| match value {
             Value::Entity(entity) => Some(*entity),
             Value::Bool(_)
@@ -173,6 +179,13 @@ impl<P> Session<P> {
                 return Err(Error::NotFound(entity));
             }
         }
+        Ok(opened)
+    }
+
+    fn release_home(&self, opened: &crate::home::Fenced) -> Result<(), Error> {
+        if !self.core.rel.can_release(&[&opened.view], None)? {
+            return Err(Error::ReleaseUnavailable);
+        }
         Ok(())
     }
 
@@ -182,13 +195,19 @@ impl<P> Session<P> {
     /// branch decide each field as its policy asks, through the one
     /// disclosure of a branch record. A program never stores a secret in
     /// one; were it to, it would disclose only as a secret.
-    fn disclose_home(&self, home: &HomeLayout, row: &[Value]) -> Result<Slots, Error> {
-        let opened = self.core.open_view(self.branch()?, self.reader(), None)?;
+    fn disclose_home(
+        &self,
+        opened: &crate::home::Fenced,
+        home: &HomeLayout,
+        row: &[Value],
+    ) -> Result<Slots, Error> {
         let policies = home.fields.iter().map(|field| field.shape().policy());
         let disclosure = opened.branch_disclosure(&RowShape::new(policies.clone()))?;
         let slots = policies.zip(home.decode(row)).enumerate();
-        slots
+        let answer = slots
             .map(|(at, (policy, slot))| Ok(disclosure.optional_field(at, policy, slot.as_ref())?))
-            .collect()
+            .collect();
+        self.release_home(opened)?;
+        answer
     }
 }

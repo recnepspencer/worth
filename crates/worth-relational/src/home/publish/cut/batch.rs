@@ -40,7 +40,8 @@ pub(super) struct Batch {
     steps: Vec<Step>,
     reconcile: bool,
     charges: Option<Vec<worth_store::BlobCharges>>,
-    maintenance: bool,
+    pub(super) maintenance: bool,
+    pub(super) reply: super::provider::ReplyExpiry,
 }
 
 impl Batch {
@@ -57,6 +58,7 @@ impl Batch {
             // disappear, but a cut must charge every record or none.
             charges: home.store().archive_holding().then(Vec::new),
             maintenance,
+            reply: Default::default(),
         }
     }
 
@@ -70,21 +72,45 @@ impl Batch {
         home: &Home,
         mut prepared: Prepared,
         action: Option<&Submission>,
-    ) -> Result<Change, Error> {
+    ) -> Result<Option<Change>, Error> {
         // This is the last size refusal with proof of no effect. The same
         // error from media during append or receipt publication is ambiguous.
-        Store::validate_record(&prepared.bytes)?;
+        Store::validate_record(prepared.log.bytes())?;
         let lsn = self.last.checked_add(1).ok_or(StoreError::Exhausted)?;
         let at = LogPosition {
             lsn,
             stamp: Stamp::new(home.store().epoch(), CommitSeq::new(lsn)),
         };
         let mut next = (*self.root).clone();
-        let effects = splice(&mut next, &mut prepared.staged, at)?;
+        let mut effects = splice(&mut next, &mut prepared.staged, at)?;
         // The decision point. Release all revision locks before any I/O.
-        home.check_publication_time(action)?;
+        let clock = home.check_publication_time(
+            action,
+            &self.root,
+            &prepared.validity,
+            self.maintenance,
+            prepared.staged.touches_home(),
+        )?;
+        // Neither the private splice nor the provider outcome has escaped.
+        // Select the expiry disposition under the same writer and finish
+        // only that record with the exact sample that decided the lease.
+        if self.reply.expired(clock) {
+            let Some(retirement) = self.reply.retirement()? else {
+                return Ok(None);
+            };
+            prepared = home.prepare_delta(
+                &self.root,
+                &crate::home::lanes::LaneSet::none(),
+                (retirement, None),
+                Default::default(),
+            )?;
+            Store::validate_record(prepared.log.bytes())?;
+            next = (*self.root).clone();
+            effects = splice(&mut next, &mut prepared.staged, at)?;
+        }
+        let bytes = prepared.log.finish(clock)?;
         if let Some(charges) = &mut self.charges {
-            let logged = Reachability::logged(&prepared.bytes)?;
+            let logged = Reachability::logged(&bytes)?;
             charges.push(Reachability::suffix(&next, &logged.delta)?);
         }
         let staged = Arc::new(prepared.staged);
@@ -107,14 +133,14 @@ impl Batch {
         self.reconcile |= staged.moves_reconciliation(&self.root);
         self.last = lsn;
         self.root = Arc::new(next);
-        self.bytes += prepared.bytes.len();
+        self.bytes += bytes.len();
         self.steps.push(Step {
-            bytes: prepared.bytes,
+            bytes,
             staged,
             at,
             showing,
         });
-        Ok(change)
+        Ok(Some(change))
     }
 
     pub(super) fn flush(

@@ -105,6 +105,7 @@ fn describe<R>(outcome: &Result<Acted<R>, Error>) -> String {
         Ok(Acted::Replayed { .. }) => "replayed".into(),
         Ok(Acted::InFlight) => "in flight".into(),
         Ok(Acted::Conflict) => "conflict".into(),
+        Ok(Acted::Withheld) => "withheld".into(),
         Ok(Acted::Indeterminate(error)) => format!("indeterminate: {error}"),
         Err(error) => format!("refused: {error}"),
     }

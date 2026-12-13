@@ -254,7 +254,11 @@ impl HomeConfig {
     /// Set the retry policy for subsequent enqueues. Existing operations
     /// keep their durable version.
     pub fn effect_retry(mut self, policy: crate::EffectRetry) -> Result<Self, Error> {
-        policy.validate_at(self.clock.wall()?)?;
+        policy.validate_at(
+            self.clock
+                .wall()
+                .map_err(|_| worth_relational::Error::TimeUnavailable)?,
+        )?;
         self.effect_retry = Some(policy);
         Ok(self)
     }

@@ -20,7 +20,7 @@ use crate::rows::{
     key_entities, KeyedReceiptRow, LoggedWrite, RetentionRow, RowKey, Scope, SystemCluster,
     PRESENCE,
 };
-use crate::{ConflictReason, Error};
+use crate::{ConflictReason, Error, ReplayEffects};
 
 /// How many times a run whose read set moved is re-run before the fence
 /// conflict is answered.
@@ -41,6 +41,7 @@ pub struct KeyedRun {
     request: [u8; 32],
     issued: Timestamp,
     expectations: Vec<Expectation>,
+    required: Option<(worth_authz::Ability, EntityId)>,
 }
 
 impl KeyedRun {
@@ -62,7 +63,14 @@ impl KeyedRun {
             request,
             issued,
             expectations: Vec::new(),
+            required: None,
         }
+    }
+
+    /// A typed action checks its declared right on the receipt snapshot too.
+    pub fn requiring(mut self, right: Option<(worth_authz::Ability, EntityId)>) -> Self {
+        self.required = right;
+        self
     }
 
     /// Commits only if `entity`'s newest stamp is `stamp`, as
@@ -102,7 +110,7 @@ pub enum KeyedOutcome<R> {
     Replayed {
         stamp: Stamp,
         issued: Timestamp,
-        effects: Vec<u64>,
+        effects: ReplayEffects,
     },
     /// A run of the same key is executing now in this home.
     InFlight,
@@ -250,6 +258,20 @@ impl Home {
             let mark = watermark_of(watermark.as_deref()).map(Timestamp::unix_micros);
             let admission = admit_key(found.is_some(), run.issued.unix_micros(), mark);
             if let (KeyAdmission::Answer, Some(fields)) = (admission, found) {
+                let view = tx.view()?;
+                view.require_on_branch(worth_authz::Ability::Enter)?;
+                view.require_on_branch(worth_authz::Ability::Commit)?;
+                if let Some((ability, entity)) = run.required {
+                    let target = worth_authz::GrantTarget::Entity(entity);
+                    if !view.permits(ability, target)? {
+                        return Err(Error::Authz(worth_authz::Error::MissingRight {
+                            principal: run.principal,
+                            ability,
+                            target,
+                        })
+                        .into());
+                    }
+                }
                 let stamp = tx.home.base().get(&key)?.map(|row| row.stamp());
                 return Ok(match (KeyedReceiptRow::decode(&fields), stamp) {
                     (
@@ -263,7 +285,20 @@ impl Home {
                     ) if principal == run.principal && bound == digest => KeyedOutcome::Replayed {
                         stamp,
                         issued,
-                        effects,
+                        effects: ReplayEffects {
+                            branch: run.branch,
+                            rows: effects
+                                .into_iter()
+                                .map(|id| {
+                                    let row = tx
+                                        .base
+                                        .home_rows
+                                        .get(&crate::effects::effect_key(id))?
+                                        .ok_or(Error::UnknownEffect(id))?;
+                                    Ok::<_, Error>((id, row.cell().clone()))
+                                })
+                                .collect::<Result<_, _>>()?,
+                        },
                     },
                     _ => KeyedOutcome::Conflict,
                 });
@@ -311,7 +346,7 @@ impl Home {
     pub fn retire_keyed_runs(&self, before: Timestamp) -> Result<usize, Error> {
         let pass = admit::<RetireKeyedRunsOp>(&self.shared.admission)?;
         let mut retired = 0;
-        self.moved(&pass, &[], |root| {
+        self.moved(&pass, &[], |root, _| {
             let mark = watermark_of(
                 root.home_rows
                     .get(&watermark_key())?

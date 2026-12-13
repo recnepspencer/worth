@@ -175,6 +175,8 @@ LIVE_PLANTS = {
                               "fn bypass(tx: &mut Tx) { let _ = tx.spend_action_approval(plan, digest); }"),
     "http-dispatch-path": ("crates/worth-http/src/lib.rs", "fn bypass(s: S) { s.open_session(caller); }"),
     "net-handshake-handoff": ("crates/worth-net/src/lib.rs", "fn bypass(s: S) { s.dangerous_into_kernel_connection(); }"),
+    "authority-wall": ("crates/worth-relational/src/lib.rs", "fn bypass(c: C) { c.wall(); }"),
+    "authority-wall-qualified": ("crates/worth-relational/src/lib.rs", "fn bypass(c: C) { Clock::wall(c); }"),
     "net-session-path": ("crates/worth-net/src/lib.rs", "fn bypass(s: S) { s.open_session(key); }"),
     "net-authenticated-dispatch": ("crates/worth-net/src/lib.rs", "fn bypass(h: H) { h.session(p); }"),
     "http-authenticated-dispatch": ("crates/worth-http/src/lib.rs", "fn bypass(h: H) { h.session(p); }"),

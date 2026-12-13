@@ -9,7 +9,7 @@ mod row;
 mod shape;
 
 pub use decision::{FieldAccess, RowDisclosure};
-pub use engine::Disclosure;
+pub use engine::{Disclosure, DisclosureReads};
 pub use mask::FieldMask;
 pub use optional::DisclosedOptional;
 pub use row::{DisclosedField, DisclosedRow};

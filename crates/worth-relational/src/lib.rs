@@ -52,7 +52,7 @@ pub use commit::{
 };
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::DerivedReport;
-pub use effects::record::EffectRecord;
+pub use effects::record::{EffectRecord, ReplayEffects};
 pub use effects::{
     DriverOutcome, EffectIntent, EffectPayload, EffectPin, EffectRetry, EffectState,
     IdempotencyKey, Inbound, ReconcileOutcome, AUDIT_DESTINATION,

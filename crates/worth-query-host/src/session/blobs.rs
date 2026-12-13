@@ -86,19 +86,21 @@ impl<P> PinnedSnapshot<P> {
     {
         let core = &self.pinned().core;
         core.admit(FrontDoorOp::Blobs)?;
-        let row = self.disclosed(id)?.ok_or(Error::NotFound(id.id()))?;
-        let Some(value) = row.field(field) else {
-            return Ok(None);
-        };
-        let crate::DisclosedField::Value(value) = value else {
-            return Err(Error::Withheld {
-                field: field.name(),
-            });
-        };
-        let Value::Blob(blob) = value else {
-            return Err(crate::home::corrupt("blob field"));
-        };
-        let blobs = core.rel.blobs();
-        Ok(Some(blobs.reader(BlobId::from_bytes(blob.chunk_root()))?))
+        self.with_row(id, |row| {
+            let row = row.ok_or(Error::NotFound(id.id()))?;
+            let Some(value) = row.field(field) else {
+                return Ok(None);
+            };
+            let crate::DisclosedField::Value(value) = value else {
+                return Err(Error::Withheld {
+                    field: field.name(),
+                });
+            };
+            let Value::Blob(blob) = value else {
+                return Err(crate::home::corrupt("blob field"));
+            };
+            let blobs = core.rel.blobs();
+            Ok(Some(blobs.reader(BlobId::from_bytes(blob.chunk_root()))?))
+        })
     }
 }

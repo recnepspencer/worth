@@ -238,10 +238,20 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     let replay = home
         .run_with_key::<(), Error>(run, |_| panic!("ran twice"))
         .unwrap();
-    assert!(
-        matches!(replay, KeyedOutcome::Replayed { stamp, effects, issued }
-        if stamp.epoch().get() == 1 && stamp.seq().get() == receipt.lsn()
-        && effects == receipt.effects() && issued == KeyedRun::NEVER_RETIRED)
+    let KeyedOutcome::Replayed {
+        stamp,
+        effects: selected,
+        issued,
+    } = replay
+    else {
+        panic!("expected replay")
+    };
+    assert_eq!(stamp.epoch().get(), 1);
+    assert_eq!(stamp.seq().get(), receipt.lsn());
+    assert_eq!(issued, KeyedRun::NEVER_RETIRED);
+    assert_eq!(
+        worth_relational::EffectRecord::replayed(selected).unwrap(),
+        effects
     );
     assert_eq!(home.effects().unwrap(), effects);
     let next = home.begin_gesture(MAIN).unwrap();

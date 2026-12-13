@@ -93,7 +93,7 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
 # `--part` of the track's own runner, whose `PARTS` must list the same parts
 # in the same order (checked by `drift`), so no part is silently left out of CI.
 QUINT_PARTS: dict[str, tuple[str, ...]] = {
-    "relational": ("owner-binding", "git-undo", "group-publication", "group-reads"),
+    "relational": ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time"),
     "host": ("verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes"),
 }
 QUINT_RUNNERS: dict[str, str] = {

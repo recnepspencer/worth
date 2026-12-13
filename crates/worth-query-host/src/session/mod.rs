@@ -192,7 +192,15 @@ impl<P> Session<P> {
     pub fn lease(&self, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {
         self.core.admit(FrontDoorOp::Read)?;
         let fenced = self.core.open_view(self.branch()?, self.reader(), None)?;
-        Ok(fenced.view.lease(subject)?)
+        let result = fenced.view.lease(subject);
+        if !self
+            .core
+            .rel
+            .can_release_across(&fenced.view, crate::MAIN)?
+        {
+            return Err(Error::ReleaseUnavailable);
+        }
+        Ok(result?)
     }
 
     /// The current head and movement generation for a conditional action.

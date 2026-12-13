@@ -22,6 +22,7 @@ mod posture;
 mod probe;
 mod query;
 mod reader;
+mod release;
 mod reveal;
 mod tx_view;
 mod walks;
@@ -72,6 +73,7 @@ pub struct ReadView {
     /// Rows this view and its clones have projected through disclosure.
     projected: Arc<AtomicU64>,
     access: Option<Arc<AccessCache>>,
+    observed: Option<Arc<worth_authz::DisclosureReads>>,
     /// Rows of those its audience observes.
     disclosed: Arc<AtomicU64>,
     /// Row-tree nodes diffs on this view and its clones have entered.
@@ -96,6 +98,7 @@ impl ReadView {
             None => head.clone(),
         };
         Ok(Self {
+            observed: relation_bound(schema.policy()).then(Arc::default),
             schema,
             root,
             branch,
@@ -257,7 +260,10 @@ impl ReadView {
                 Disclosure::fenced(selected_access, authorizer(head).access(self.audience)?)?
             }
         };
-        read(&disclosure)
+        match &self.observed {
+            Some(observed) => read(&disclosure.recording(observed)),
+            None => read(&disclosure),
+        }
     }
 
     /// The disclosure shape of `aspect`; presence has no fields, so it

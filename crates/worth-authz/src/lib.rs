@@ -67,8 +67,8 @@ pub use disclosed::{
     SortDirection, SortKey,
 };
 pub use disclosure::{
-    DisclosedField, DisclosedOptional, DisclosedRow, Disclosure, FieldAccess, FieldMask,
-    FieldPolicy, RowDisclosure, RowShape,
+    DisclosedField, DisclosedOptional, DisclosedRow, Disclosure, DisclosureReads, FieldAccess,
+    FieldMask, FieldPolicy, RowDisclosure, RowShape,
 };
 pub use error::Error;
 pub use facts::{

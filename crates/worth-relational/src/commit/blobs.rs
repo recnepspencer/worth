@@ -183,6 +183,7 @@ impl Tx {
     pub(super) fn consume_blobs(&mut self) -> Result<(), Error> {
         for ((entity, aspect), id, blob) in std::mem::take(&mut self.blobs.pending) {
             let (owner, staged) = self.staged(id)?;
+            self.retain_boundary(Some(id.expires));
             if staged != blob || self.get(entity, aspect)?.as_deref() != Some(&[Value::blob(blob)])
             {
                 return Err(unavailable());

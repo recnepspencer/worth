@@ -65,19 +65,27 @@ fn fresh<P, A, R, E: From<Error>>(
     for attempts in 1..=ATTEMPTS {
         let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
         action.seal(&mut tx)?;
-        let (answer, summary) = super::write_in(core, &mut tx, Some(action.decl()), &mut write)?;
+        let (answer, log, view) = super::write_in(core, &mut tx, Some(action.decl()), &mut write)?;
         action.fence(&mut tx, actor.principal())?;
-        super::note(core, &mut tx, actor.principal(), summary)?;
+        super::note(core, &mut tx, actor.principal(), log.summary)?;
         let fenced = tx.head_fenced();
-        match core.rel.commit(tx) {
+        let outcome = core.rel.commit(tx);
+        let reply = match outcome {
             CommitOutcome::Committed(receipt) => {
                 let committed = landed(core, (branch, actor), receipt, attempts);
-                return Ok(Acted::Executed(answer, committed));
+                Acted::Executed(answer, committed)
             }
-            CommitOutcome::ProvenNoEffect(error) if !fenced && lost_race(&error) => {}
+            CommitOutcome::ProvenNoEffect(error) if !fenced && lost_race(&error) => {
+                continue;
+            }
             CommitOutcome::ProvenNoEffect(error) => return Err(Error::from(error).into()),
-            CommitOutcome::Indeterminate(error) => return Ok(Acted::indeterminate(error)),
-        }
+            CommitOutcome::Indeterminate(error) => Acted::indeterminate(error),
+        };
+        return if action.releases(core, Some(&view)) {
+            Ok(reply)
+        } else {
+            Ok(Acted::Withheld)
+        };
     }
     Err(Error::Contended { attempts: ATTEMPTS }.into())
 }

@@ -9,7 +9,7 @@ use worth_value::Value;
 
 use super::receipt::{CommitOutcome, Receipt};
 use super::Home;
-use crate::commit::{DbRoot, Move, RootDelta, Tx};
+use crate::commit::{DbRoot, Move, RootDelta, Tx, Validity};
 use crate::constraints::{fork_plane, protection_key, ForkGrantCeiling};
 use crate::effects::{cancel, effect_key, reinstate, EffectState};
 use crate::git::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
@@ -86,12 +86,14 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         branches: &[BranchId],
-        mut delta: impl FnMut(&DbRoot) -> Result<RootDelta, Error>,
+        mut delta: impl FnMut(&DbRoot, &mut Validity) -> Result<RootDelta, Error>,
     ) -> Result<Receipt, Error> {
         let lanes = self.lanes(branches)?;
-        let mut decide = |root: &DbRoot| delta(root).map(|delta| Some((delta, None)));
+        let mut decide = |root: &DbRoot, limits: &mut Validity| {
+            delta(root, limits).map(|delta| Some((delta, None)))
+        };
         let outcome = match branches.is_empty() {
-            true => self.publish_home(pass, lanes, |root| decide(root))?,
+            true => self.publish_home(pass, lanes, |root, limits| decide(root, limits))?,
             false => self.publish(pass, lanes, decide),
         };
         outcome.into_result()
@@ -104,11 +106,11 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         branches: &[BranchId],
-        delta: impl FnOnce(&DbRoot) -> Result<RootDelta, E>,
+        delta: impl FnOnce(&DbRoot, &mut Validity) -> Result<RootDelta, E>,
     ) -> Result<Receipt, E> {
         let lanes = self.lanes(branches)?;
-        let decided = self.publish_home(pass, lanes, |root| {
-            delta(root).map(|delta| Some((delta, None)))
+        let decided = self.publish_home(pass, lanes, |root, limits| {
+            delta(root, limits).map(|delta| Some((delta, None)))
         });
         Ok(decided?.into_result()?)
     }
@@ -116,7 +118,7 @@ impl Home {
     /// Opens a memory-only gesture branch over `branch`; one at a time.
     pub fn begin_gesture(&self, branch: BranchId) -> Result<BranchId, Error> {
         let pass = admit::<BeginGestureOp>(&self.shared.admission)?;
-        self.publish_change(&pass, self.lanes(&[branch])?, |root| {
+        self.publish_change(&pass, self.lanes(&[branch])?, |root, _| {
             if let Some(open) = root.reference(branch)?.gesture {
                 return Err(Error::GestureActive(open));
             }
@@ -144,7 +146,7 @@ impl Home {
             .gesture_of
             .ok_or(Error::NotAGesture(gesture))?;
         let lanes = self.lanes(&[gesture, parent])?;
-        self.publish(&pass, lanes, |root| {
+        self.publish(&pass, lanes, |root, _| {
             root.reference(gesture)?
                 .gesture_of
                 .ok_or(Error::NotAGesture(gesture))?;
@@ -174,9 +176,9 @@ impl Home {
         by: Option<EntityId>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<SetSharingOp>(&self.shared.admission)?;
-        self.moved(&pass, &[branch], |root| {
+        self.moved(&pass, &[branch], |root, limits| {
             root.reference(branch)?;
-            self.require_right(root, (branch, by), Ability::Protect)?;
+            self.require_right(root, (branch, by), Ability::Protect, limits)?;
             let protection = match sharing {
                 Sharing::Private => None,
                 Sharing::Shared(protection) => Some(BranchSharingRow::of(protection).cell()),
@@ -199,13 +201,14 @@ impl Home {
     /// the head it rewinds to.
     pub fn undo(&self, branch: BranchId, by: Option<EntityId>) -> Result<Receipt, Error> {
         let pass = admit::<UndoOp>(&self.shared.admission)?;
-        self.moved(&pass, &[branch], |root| {
+        self.moved(&pass, &[branch], |root, limits| {
             let (undone, to) = undo_span(root, branch)?;
             self.rewind_admits(
                 root,
                 (branch, by),
                 super::rewind::Direction::Undo,
                 (&undone, to),
+                limits,
             )?;
             let home = cancel_effects(branch, root, &undone)?;
             Ok(RootDelta::Move {
@@ -222,7 +225,7 @@ impl Home {
     /// as [`Home::undo`] is.
     pub fn redo(&self, branch: BranchId, by: Option<EntityId>) -> Result<Receipt, Error> {
         let pass = admit::<RedoOp>(&self.shared.admission)?;
-        self.moved(&pass, &[branch], |root| {
+        self.moved(&pass, &[branch], |root, limits| {
             let reference = root.reference(branch)?;
             let tip = reference.redo_tip.ok_or(Error::NothingToRedo)?;
             let mut chain = Vec::new();
@@ -249,6 +252,7 @@ impl Home {
                 (branch, by),
                 super::rewind::Direction::Redo,
                 (redone, last.id),
+                limits,
             )?;
             let mut home = Vec::new();
             for effect in redone.iter().flat_map(|commit| commit.effects.iter()) {
@@ -298,7 +302,7 @@ impl Home {
         fields: Option<Vec<Value>>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<MemoPutOp>(&self.shared.admission)?;
-        self.moved(&pass, &[], |_| {
+        self.moved(&pass, &[], |_, _| {
             Ok(RootDelta::Home {
                 writes: vec![LoggedWrite::authored(
                     memo_key(key, aspect),

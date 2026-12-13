@@ -269,3 +269,92 @@ fn cherry_picking_a_commit_whose_effect_was_sent_is_admitted() {
         .unwrap();
     home.cherry_pick(fork, commit, None, None).unwrap();
 }
+
+#[test]
+fn dispatch_completion_expires_at_the_wal_decision() {
+    check_reply_deadline(false);
+}
+
+#[test]
+fn reconciliation_confirmation_expires_at_the_wal_decision() {
+    check_reply_deadline(true);
+}
+
+fn check_reply_deadline(probe: bool) {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use worth_value::{Clock, MonotonicInstant, Timestamp};
+    struct ReplyClock {
+        at: AtomicI64,
+        tick: i64,
+    }
+    impl Clock for ReplyClock {
+        fn monotonic(&self) -> MonotonicInstant {
+            MonotonicInstant::from_nanos(0)
+        }
+        fn wall(&self) -> Result<Timestamp, worth_value::Error> {
+            let at = self.at.load(Ordering::SeqCst);
+            if at % 30_000_000 == 29_999_999 {
+                self.at.fetch_add(self.tick, Ordering::SeqCst);
+            }
+            Ok(Timestamp::from_unix_micros(at))
+        }
+    }
+    impl EffectDriver for ReplyClock {
+        fn dispatch(&self, _: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+            self.at.fetch_add(29_999_999, Ordering::SeqCst);
+            DriverOutcome::Completed
+        }
+        fn reconcile(&self, _: &Probe<'_>) -> ReconcileOutcome {
+            self.at.fetch_add(29_999_999, Ordering::SeqCst);
+            ReconcileOutcome::Confirmed
+        }
+    }
+
+    for tick in [0, 1, 2] {
+        let time = Arc::new(ReplyClock {
+            at: AtomicI64::new(30_000_000),
+            tick,
+        });
+        let disk = RamDisk::new();
+        let reopen = || {
+            let cfg = HomeConfig::new(HomeId::from_bytes([17; 16]), time.clone());
+            worth_relational::Home::open(RamMedia::new(&disk), schema(), cfg)
+                .unwrap()
+                .0
+        };
+        let home = reopen();
+        let id = enqueue(&home, 11);
+        if probe {
+            home.drive_effects(&provider(DriverOutcome::Uncertain), 1)
+                .unwrap();
+            time.at.store(60_000_000, Ordering::SeqCst);
+        }
+        let reserved_at = time.at.load(Ordering::SeqCst);
+        let counts = home.drive_effects(&*time, 1).unwrap();
+        assert_eq!(counts.dispatched, usize::from(!probe));
+        assert_eq!(counts.reconciled, usize::from(probe));
+        let state = if tick == 0 {
+            EffectState::Completed
+        } else {
+            EffectState::Uncertain
+        };
+        assert_eq!(
+            home.effect(id).unwrap().state(),
+            state,
+            "probe={probe} tick={tick}"
+        );
+        // With the wall rolled back, only a covered WAL entry can advance
+        // time. An expired probe leaves the reservation as the last write.
+        drop(home);
+        disk.crash();
+        time.at.store(0, Ordering::SeqCst);
+        let recovered = reopen();
+        let covered = if probe && tick != 0 {
+            reserved_at
+        } else {
+            reserved_at + 29_999_999 + tick
+        };
+        assert_eq!(recovered.clock().unwrap().unix_micros(), covered);
+        assert_eq!(recovered.effect(id).unwrap().state(), state);
+    }
+}
