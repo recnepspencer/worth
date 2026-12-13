@@ -4,24 +4,36 @@ use super::*;
 enum Read {
     Field,
     Existence,
+    Incoming,
+    PriorLink,
+    PriorOutput,
     Index,
     Link,
     Output,
     Reduction,
 }
 
-fn caught_read(terminal: bool, read: Read) {
-    let prior = Arc::new(std::sync::OnceLock::<EntityRef<Segment>>::new());
-    let segment = prior.clone();
+fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, EntityRef<Booking>) {
+    let prior = Arc::new(std::sync::OnceLock::<(EntityRef<Segment>, EntityRef<Marker>)>::new());
+    let retained = prior.clone();
     let attempt = move |r: &mut worth_query_host::ProducerReads<'_, '_, '_>, id| {
         let track = r.field(id, Marker::TRACK)?;
         if matches!(r.field(id, Marker::TIME)?, -2 | 30) {
             match read {
                 Read::Field => {
-                    let _caught = r.field(*segment.get().unwrap(), Segment::END);
+                    let _caught = r.field(retained.get().unwrap().0, Segment::END);
                 }
                 Read::Existence => {
-                    let _caught = r.exists(*segment.get().unwrap());
+                    let _caught = r.exists(retained.get().unwrap().0);
+                }
+                Read::Incoming => {
+                    let _caught = r.neighbors_in::<Gap>(retained.get().unwrap().0);
+                }
+                Read::PriorLink => {
+                    let _caught = r.neighbors::<Gap>(retained.get().unwrap().1);
+                }
+                Read::PriorOutput => {
+                    let _caught = r.produced::<Partition, _>(retained.get().unwrap().1);
                 }
                 Read::Index => {
                     let _caught =
@@ -72,22 +84,31 @@ fn caught_read(terminal: bool, read: Read) {
         .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (booking, _) = s
+    let ((track, booking), _) = s
         .act::<Edit, _>(Run::Fresh, who, None, |d| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
             })?;
-            d.insert(booking(track, 1, 10, 20, 0.1))
+            Ok((track, d.insert(booking(track, 1, 10, 20, 0.1))?))
         })
         .and_then(Acted::executed)
         .unwrap();
     check(&s, &[[10, 20]]);
     let pin = s.pin().unwrap();
     assert!(prior
-        .set(pin.query(Segments).unwrap().rows()[0].id().unwrap())
+        .set((
+            pin.query(Segments).unwrap().rows()[0].id().unwrap(),
+            pin.query(Markers).unwrap().rows()[0].id().unwrap(),
+        ))
         .is_ok());
-    let before = pin.commit();
+    (s, track, booking)
+}
+
+fn caught_read(terminal: bool, read: Read) {
+    let (s, _, booking) = seed(terminal, read);
+    let who = s.principal();
+    let before = s.pin().unwrap().commit();
     // Try both the populated and the empty adjacency on the previous head.
     for populated in [true, false] {
         let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
@@ -104,6 +125,67 @@ fn caught_read(terminal: bool, read: Read) {
         assert_eq!(s.pin().unwrap().commit(), before);
         check(&s, &[[10, 20]]);
     }
+}
+
+fn retained_read(read: Read) {
+    for terminal in [false, true] {
+        // A forbidden reference must give the same refusal when the row
+        // belongs to a different owner and when it has been retracted.
+        for retracted in [true, false] {
+            let (s, track, original) = seed(terminal, read);
+            let who = s.principal();
+            if retracted {
+                s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(original))
+                    .and_then(Acted::executed)
+                    .unwrap();
+                check(&s, &[]);
+                assert!(s.pin().unwrap().query(Markers).unwrap().rows().is_empty());
+            }
+            let before = s.pin().unwrap().commit();
+            let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+                let owner = if retracted {
+                    track
+                } else {
+                    d.insert(Track {
+                        calendar: 2,
+                        support: 1,
+                    })?
+                };
+                d.insert(booking(owner, 2, 25, 30, 0.1))?;
+                Ok(())
+            });
+            assert!(
+                matches!(&result, Err(Error::ProducerRefused {reason}) if reason.contains("strict predecessor order")),
+                "{read:?} terminal={terminal} retracted={retracted}: {result:?}"
+            );
+            assert_eq!(s.pin().unwrap().commit(), before);
+        }
+    }
+}
+
+#[test]
+fn retracted_segment_fields_cannot_feed_ordered_producers() {
+    retained_read(Read::Field);
+}
+
+#[test]
+fn retracted_segment_existence_cannot_feed_ordered_producers() {
+    retained_read(Read::Existence);
+}
+
+#[test]
+fn retracted_segment_adjacency_cannot_feed_ordered_producers() {
+    retained_read(Read::Incoming);
+}
+
+#[test]
+fn retracted_marker_links_cannot_feed_ordered_producers() {
+    retained_read(Read::PriorLink);
+}
+
+#[test]
+fn retracted_marker_outputs_cannot_feed_ordered_producers() {
+    retained_read(Read::PriorOutput);
 }
 
 #[test]

@@ -10,7 +10,7 @@ use std::ops::RangeInclusive;
 use worth_id::EntityId;
 
 use super::{breadth_first, Adjacency, WalkDirection, WalkLimit};
-use crate::rows::RowKey;
+use crate::rows::{RowKey, SystemCluster};
 use crate::schema::{DerivedReads, Unproduced};
 
 struct Tracked<'a, 'r, 'g>(&'a mut DerivedReads<'r, 'g>);
@@ -23,7 +23,14 @@ impl Adjacency for Tracked<'_, '_, '_> {
         range: &RangeInclusive<RowKey>,
         each: &mut dyn FnMut(EntityId),
     ) -> Result<(), Unproduced> {
-        self.0.check_link_order(range.start())?;
+        let key = range.start();
+        let direction = if key.cluster() == SystemCluster::RelationOut.id() {
+            WalkDirection::Out
+        } else {
+            WalkDirection::In
+        };
+        self.0
+            .check_link_order(key.aspect().get(), direction, Some(key.entity()))?;
         self.0
             .scan_keys(range, |key, _| each(key.item()))
             .map(|_| ())
@@ -45,6 +52,7 @@ impl DerivedReads<'_, '_> {
         direction: WalkDirection,
         from: EntityId,
     ) -> Result<Vec<EntityId>, Unproduced> {
+        self.check_link_order(relation, direction, None)?;
         let found = super::adjacent(&mut Tracked(self), (relation, direction), from, usize::MAX)?;
         Ok(found.into_steps().into_iter().map(|(_, id)| id).collect())
     }
@@ -58,9 +66,7 @@ impl DerivedReads<'_, '_> {
         direction: WalkDirection,
         from: EntityId,
     ) -> Result<Vec<(usize, EntityId)>, Unproduced> {
-        let every = (WalkLimit::UNBOUNDED, None);
-        let walked = breadth_first(&mut Tracked(self), (relation, direction), &[from], every)?;
-        Ok(walked.into_steps())
+        self.closure(relation, direction, &[from])
     }
 
     /// [`ReadView::walk`](crate::ReadView::walk) from every one of
@@ -71,6 +77,7 @@ impl DerivedReads<'_, '_> {
         direction: WalkDirection,
         roots: &[EntityId],
     ) -> Result<Vec<(usize, EntityId)>, Unproduced> {
+        self.check_link_order(relation, direction, None)?;
         let every = (WalkLimit::UNBOUNDED, None);
         let walked = breadth_first(&mut Tracked(self), (relation, direction), roots, every)?;
         Ok(walked.into_steps())
@@ -83,6 +90,7 @@ impl DerivedReads<'_, '_> {
         from: EntityId,
         to: EntityId,
     ) -> Result<bool, Unproduced> {
+        self.check_link_order(relation, WalkDirection::Out, None)?;
         let out = (relation, WalkDirection::Out);
         let stop = (WalkLimit::UNBOUNDED, Some(to));
         let walked = breadth_first(&mut Tracked(self), out, &[from], stop)?;

@@ -2,11 +2,13 @@
 //! owner cluster, root table and authored position. The output aspect
 //! never participates in selecting a prefix.
 
+mod point;
+
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
 use super::{DerivedReads, Unproduced};
-use crate::rows::{aspect_key, DirectoryRow, RowKey, Scope, SystemCluster};
+use crate::rows::{RowKey, Scope};
 use crate::schema::{AspectDecl, DerivedDecl, DerivedOutput, Order};
 
 fn projection(field: SchemaAspectId) -> SchemaAspectId {
@@ -157,29 +159,6 @@ impl DerivedReads<'_, '_> {
             .map_err(|_| Unproduced::refused("invalid inherited rank"))
     }
 
-    /// Only the writer's half of the relation identifies a single rank.
-    /// Check before scanning so even an empty range depends on its writer.
-    pub(crate) fn check_link_order(&mut self, key: &RowKey) -> Result<(), Unproduced> {
-        let kind = key.aspect().get();
-        let (Some(_), Some(writer)) = (&self.position, self.schema.link_emitter(kind)) else {
-            return Ok(());
-        };
-        let (table, out) = self
-            .schema
-            .relation(kind)
-            .and_then(|relation| self.schema.link_anchor(relation, writer))
-            .map_err(|_| Unproduced::refused("invalid emitted link"))?;
-        let id = key.entity();
-        if id.table() == table
-            && (key.cluster() == SystemCluster::RelationOut.id()) == out
-            && (self.schema.emitted(table) || self.schema.rank_field(table).is_some())
-            && let Some(place) = self.placement(id)?
-        {
-            return self.check_order(id, place, Some(writer));
-        }
-        self.check_range_writer(Some(writer))
-    }
-
     pub(super) fn check_scan_order(&mut self, aspect: SchemaAspectId) -> Result<(), Unproduced> {
         let Some(position) = self.position else {
             return Ok(());
@@ -201,15 +180,16 @@ impl DerivedReads<'_, '_> {
         Ok(())
     }
 
+    fn out_of_order(&mut self) -> Unproduced {
+        self.forward_read = true;
+        Unproduced::refused(OUT_OF_ORDER)
+    }
+
     fn check_range_writer(&mut self, writer: Option<SchemaAspectId>) -> Result<(), Unproduced> {
-        if let (Some(position), Some(output)) = (&self.position, writer)
-            && self
-                .schema
-                .stage(output)
-                .is_none_or(|stage| !position.accepts_stage(stage))
+        if let (Some(position), Some(output)) = (self.position, writer)
+            && !position.accepts_stage(self.point_stage(output)?)
         {
-            self.forward_read = true;
-            return Err(Unproduced::refused(OUT_OF_ORDER));
+            return Err(self.out_of_order());
         }
         Ok(())
     }
@@ -234,10 +214,8 @@ impl DerivedReads<'_, '_> {
         let Some(class) = self.schema.classes().child(table) else {
             return Err(Unproduced::refused("probe requires a disclosure partition"));
         };
-        if class.owner != owner.table()
-            || self.schema.index_owner(aspect).is_none()
-            || self.schema.index_owner(aspect) != class.reference
-        {
+        let partition = self.schema.index_owner(aspect);
+        if class.owner != owner.table() || partition.is_none() || partition != class.reference {
             return Err(Unproduced::refused("incorrect index partition"));
         }
         if self.subject_discloser()? != Some(owner) {
@@ -255,8 +233,7 @@ impl DerivedReads<'_, '_> {
                 Order::Index(_) => false,
             };
             if !accepted {
-                self.forward_read = true;
-                return Err(Unproduced::refused(OUT_OF_ORDER));
+                return Err(self.out_of_order());
             }
         }
         let writer = self.schema.emitter(table);
@@ -273,8 +250,7 @@ impl DerivedReads<'_, '_> {
                     .iter()
                     .any(|d| d.output == self.output && !d.emits.is_empty())
             {
-                self.forward_read = true;
-                return Err(Unproduced::refused(OUT_OF_ORDER));
+                return Err(self.out_of_order());
             }
             u64::MAX
         };
@@ -324,53 +300,5 @@ impl DerivedReads<'_, '_> {
             return Err(Unproduced::refused("invalid rank projection"));
         }
         Ok(ids)
-    }
-
-    /// Called only after disclosure and placement. Authored fields precede
-    /// every stage of their root. Auxiliary tables supply ordinary inputs.
-    pub(super) fn check_order(
-        &mut self,
-        id: EntityId,
-        place: DirectoryRow,
-        output: Option<SchemaAspectId>,
-    ) -> Result<(), Unproduced> {
-        let (current, stage) = match self.position {
-            None => return Ok(()),
-            Some(Position::Terminal) => {
-                self.check_range_writer(self.schema.emitter(id.table()))?;
-                return self.check_range_writer(output);
-            }
-            Some(Position::Ranked { rank, stage }) => (rank, stage),
-        };
-        let limit = (current, Some(stage));
-        if let Some(writer) = self.schema.emitter(id.table()) {
-            // The row itself settles at its writer. An output on that row
-            // settles at its own stage, even when it shares the same rank.
-            if let Some(stage) = self.schema.stage(output.unwrap_or(writer))
-                && let Some(rank) = self.inherited_rank(id)?
-                && (rank, Some(stage)) < limit
-            {
-                return Ok(());
-            }
-        } else if let Some(field) = self.schema.rank_field(id.table()) {
-            self.admit_fields(field)?;
-            let stage = output.and_then(|key| self.schema.stage(key));
-            if output.is_none() || stage.is_some() {
-                let rank = if id == self.subject {
-                    current
-                } else {
-                    authored_rank(self.tracked(&aspect_key(place, id, field))?.as_deref())?
-                };
-                if (rank, stage) < limit {
-                    return Ok(());
-                }
-            }
-        } else if output.is_none() {
-            return Ok(());
-        }
-        // A callback cannot turn an illegal dependency into a default by
-        // catching the refusal.
-        self.forward_read = true;
-        Err(Unproduced::refused(OUT_OF_ORDER))
     }
 }

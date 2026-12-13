@@ -81,6 +81,76 @@ fn scalar_feeds_an_unranked_writer_before_the_index_is_read() {
         .is_empty());
 }
 
+fn checkpoint_writer_mode(terminal: bool) {
+    fn allocate(
+        reads: &mut worth_query_host::ProducerReads<'_, '_, '_>,
+        track: EntityRef<Track>,
+        rows: &mut worth_query_host::RowSet<Allocate>,
+    ) -> Result<u64, worth_query_host::Unproduced> {
+        let length = reads.field(track, Track::SUPPORT)?;
+        rows.put(
+            b"span",
+            Span {
+                track,
+                start: 0,
+                end: length as i64,
+                label: 1,
+                area: area(0.1),
+            },
+        )?;
+        Ok(length)
+    }
+
+    let disk = RamDisk::new();
+    let open = |terminal| {
+        let builder = Home::<Calendar>::builder(RamMedia::new(&disk), config())
+            .produce::<Length, Track>(|reads, id| reads.field(id, Track::SUPPORT))
+            .produce::<Count, Track>(|reads, id| {
+                let hits = reads.probe_owned::<Windows>(id, &IndexProbe::Stab(Value::Int(7)))?;
+                Ok(hits.len() as u64)
+            });
+        if terminal {
+            builder.produce_terminal_rows::<Allocate, Track>(allocate)
+        } else {
+            builder.produce_rows::<Allocate, Track>(allocate)
+        }
+        .open()
+    };
+    let (home, _) = open(terminal).unwrap();
+    let who = principal(&home, "editor", EDITOR);
+    let (track, _) = home
+        .session(who)
+        .unwrap()
+        .act::<Change, _>(Run::Fresh, who, None, |d| {
+            d.insert(Track {
+                calendar: 1,
+                support: 8,
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    home.checkpoint().unwrap();
+    drop(home);
+    assert!(matches!(
+        open(!terminal),
+        Err(Error::Relational(inner)) if matches!(*inner, worth_relational::Error::Schema("incompatible index or derived declarations"))
+    ));
+    let (home, _) = open(terminal).unwrap();
+    let pin = home.session(who).unwrap().pin().unwrap();
+    assert_eq!(pin.produced::<Allocate, _>(track).unwrap(), Some(8));
+    assert_eq!(pin.produced::<Count, _>(track).unwrap(), Some(1));
+}
+
+#[test]
+fn checkpoint_refuses_an_ordinary_writer_reopened_as_terminal() {
+    checkpoint_writer_mode(false);
+}
+
+#[test]
+fn checkpoint_refuses_a_terminal_writer_reopened_as_ordinary() {
+    checkpoint_writer_mode(true);
+}
+
 #[derive(WorthManagedIndex)]
 #[worth(index = "authored.booking_starts", on = Booking, ordered(start))]
 pub struct BookingStarts;

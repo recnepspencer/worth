@@ -46,6 +46,10 @@ impl DerivedDecl {
     pub fn discloses_emissions(&self) -> bool {
         self.disclose
     }
+    /// Terminal writers and ordinary writers can both have unranked order.
+    pub fn is_terminal(&self) -> bool {
+        self.terminal
+    }
     pub fn order(&self) -> Order {
         self.order
     }
@@ -163,9 +167,7 @@ impl Schema {
     pub(super) fn stage(&self, output: SchemaAspectId) -> Option<u16> {
         self.0.stages.get(&output).copied()
     }
-}
 
-impl Schema {
     pub(crate) fn rank_field(&self, table: TableId) -> Option<SchemaAspectId> {
         self.0.ranks.get(&table).copied()
     }
