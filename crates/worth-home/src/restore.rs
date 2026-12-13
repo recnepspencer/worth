@@ -121,10 +121,10 @@ impl Home {
         let mut main = *root.reference(MAIN)?;
         main.execution = Execution::Inert;
         root.branches.insert(MAIN, main);
-        effects::prepare_child(&mut root, &config, changes)?;
-        let declarations = Declarations::installed(&schema)?;
         let epoch = point.epoch().unwrap_or(chain.base().receipt().cut.epoch);
         let floor = Stamp::new(RecoveryEpoch::new(epoch), CommitSeq::new(point.lsn()));
+        effects::prepare_child(&mut root, &config, floor, changes)?;
+        let declarations = Declarations::installed(&schema)?;
         let (store, _) = Store::open_above(destination, config.store(), floor)?;
         let top = checkpoint::seed(
             &store,

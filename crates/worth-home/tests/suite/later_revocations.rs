@@ -20,6 +20,7 @@ use super::disclosed_reads::secrets::{proven, spend, ONCE};
 use super::fixture::{self, admit, home, labelled, principal, LABEL, OWNS, SCOPE};
 
 mod applied_withdrawals;
+mod forked_branches;
 mod least_access;
 
 const DEPLOYMENT: [u8; 32] = [2; 32];

@@ -308,7 +308,7 @@ impl Home {
                 "an inherited effect is newer than the fork's log floor",
             ));
         }
-        prepare_child(root, config, changes)?;
+        prepare_child(root, config, floor, changes)?;
         let store = worth_store::Store::open_above(
             worth_store::StoreSource::Shared(media.clone()),
             config.store(),
@@ -327,9 +327,14 @@ impl Home {
 }
 
 /// Upload tickets never cross media. Keep the ledger untouched for inspection.
+///
+/// Writes `changes` at `floor`, the position `root` was taken at: no branch
+/// in it forked later, so a grant written on one is never taken for a grant
+/// the branch inherited, and every commit of the child lands above it.
 pub(super) fn prepare_child(
     root: &mut DbRoot,
     config: &HomeConfig,
+    floor: worth_id::Stamp,
     mut changes: Vec<worth_relational::RowChange>,
 ) -> Result<(), Error> {
     let custody = worth_relational::RowKey::cluster_range(
@@ -350,13 +355,7 @@ pub(super) fn prepare_child(
         after: Some(HomePosture::FORK.cell()),
         phase: worth_relational::AUTHORED,
     });
-    let stamp = root
-        .home_rows
-        .tree()
-        .summary()
-        .max_stamp()
-        .unwrap_or(worth_id::Stamp::ZERO);
-    root.home_rows.apply(&changes, stamp)?;
+    root.home_rows.apply(&changes, floor)?;
     root.home = config.home;
     Ok(())
 }
