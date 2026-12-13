@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{Command, ObligationParts, ObligationTable, Phase, RetryLimit, Supersede};
+use super::{ObligationParts, ObligationTable, Phase, RetryLimit, Supersede};
 use crate::graph::obligation::record::Record;
 use crate::graph::NodeId;
 use crate::Error;
@@ -96,11 +96,7 @@ impl<V: Clone> ObligationTable<V> {
         }) else {
             return;
         };
-        // Commands not yet reported were for attempts the record forgot.
-        let id = part.node;
-        self.outbox.retain(|command| match command {
-            Command::Start { node, .. } | Command::Cancel { node, .. } => *node != id,
-        });
+        self.cancellations.retain(|(id, _)| *id != part.node);
         for waiter in old.waiters {
             self.forget(waiter, node);
         }
@@ -112,9 +108,8 @@ impl<V: Clone> ObligationTable<V> {
 }
 
 impl Record {
-    /// Whether the record could have come from transitions: each phase's
-    /// own shape, enough attempts issued for it, nobody waiting on a record owed a start, a current result only
-    /// while ready, and a rerun only of a stale result.
+    /// Check the phase and attempt history. A pull or committed rerun can
+    /// leave demand awaiting dispatch. Restore always tracks it for settlement.
     pub(crate) fn is_consistent(&self, reconciling: bool) -> bool {
         // A removed reader's slot is gone immediately. Its replacement
         // can still be discovered in this settlement.
@@ -144,7 +139,7 @@ impl Record {
             Phase::Failed { tries } => {
                 matches!(limit, RetryLimit::Attempts(n) if tries == n.get()) && issued(tries)
             }
-            Phase::Cancelled => issued(1),
+            Phase::Cancelled => issued(1) || !self.published,
         };
         let rerun_ok = !self.rerun
             || (self.running().is_some()
@@ -158,7 +153,7 @@ impl Record {
                         self.policy.supersede == Supersede::AfterCurrent
                             && self.stale_since.is_some()
                     }
-                    Phase::Ready | Phase::Cancelled => self.stale_since.is_some(),
+                    Phase::Ready | Phase::Cancelled => next == 0 || self.stale_since.is_some(),
                     Phase::Failed { .. } | Phase::Backoff { .. } => false,
                 });
         let current_only_ready =
@@ -167,7 +162,6 @@ impl Record {
             && deferred_ok
             && rerun_ok
             && current_only_ready
-            && !(self.needs_start() && !self.waiters.is_empty())
             && (self.stale_since.is_none() || next > 0)
     }
 }

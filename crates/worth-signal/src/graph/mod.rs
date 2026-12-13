@@ -224,8 +224,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// The current output of `node`, settling it and whatever it reads
-    /// first. Commands this owes the host are reported by the next
-    /// [`Graph::settle_eager`]. A row read that fails refuses the call and
+    /// first. A pull can establish demand, but only the next
+    /// [`Graph::settle_eager`] issues attempts. A row read that fails refuses the call and
     /// leaves every node as it was.
     pub fn get(
         &mut self,
@@ -239,7 +239,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             graph.pull(node.index(), work, &mut report, &mut buffers.stack)?;
             // A partial pull cannot know the final set of eager readers.
             if graph.branch.eager_marked.is_empty() {
-                graph.settle_waits()?;
+                graph.settle_waits(None)?;
             }
             Ok(())
         });

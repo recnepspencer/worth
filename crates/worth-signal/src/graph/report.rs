@@ -141,9 +141,8 @@ impl<V> SettleReport<V> {
         &self.changed
     }
 
-    /// What the host must start and cancel for async nodes, in the order
-    /// it arose, including what commits and reads since the last
-    /// settlement owed. A start the same settlement cancels is left out.
+    /// Cancellations since the last handoff, followed by starts in node
+    /// order for the settled requests and final readers.
     pub fn commands(&self) -> &[Command<V>] {
         &self.commands
     }

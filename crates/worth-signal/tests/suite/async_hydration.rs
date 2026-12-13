@@ -43,7 +43,7 @@ fn unreachable_records_are_refused_before_anything_changes() {
                 0,
             )
         },
-        // A waiter on a record owed a start would wait forever.
+        // A non-running phase cannot carry an issued completion token.
         &|p| (p.phase, p.next_attempt) = (Phase::Idle, 0),
         &|p| p.phase = Phase::Cancelled,
         &|p| (p.phase, p.result, p.stale_since) = (Phase::Ready, Some(1), Some(Tick::ZERO)),
@@ -143,6 +143,28 @@ fn lazily_read() -> (Graph<u64, i64>, NodeId, NodeId) {
     let lazy = Signal::derive(move |reads| Ok(shown(reads.serving(fetch)?))).lazy();
     let lazy = graph.add(lazy).expect("lazy");
     (graph, fetch, lazy)
+}
+
+#[test]
+fn demand_transferred_before_handoff_starts_only_after_a_local_read() {
+    let (mut g, _, reader) = lazily_read();
+    g.get(reader, &serial()).unwrap();
+    let pending = g.export_obligations();
+    assert_eq!(pending[0].phase, Phase::Idle);
+    assert_eq!(pending[0].next_attempt, 0);
+    assert_eq!(pending[0].waiters, [reader]);
+    let (mut target, _, reader) = lazily_read();
+    target.hydrate_obligations(stamp(1), pending).unwrap();
+    assert_eq!(target.get(reader, &serial()), Ok(Some(&-1)));
+    let report = target.settle_eager(&serial()).unwrap();
+    assert!(
+        matches!(report.commands(), [Command::Start { attempt, request: 1, .. }] if attempt.get() == 0)
+    );
+    assert!(target
+        .settle_eager(&serial())
+        .unwrap()
+        .commands()
+        .is_empty());
 }
 
 #[test]

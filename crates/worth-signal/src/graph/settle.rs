@@ -42,8 +42,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// [`Error::SourceRead`] and leaves every node exactly as it was before
     /// it: no output, read, mark or obligation it settled survives.
     ///
-    /// The report carries every command owed to the host since the last
-    /// settlement; a stopped settlement keeps them for the next.
+    /// The report hands off cancellations and starts. A stopped settlement
+    /// keeps demand indexed and issues no new attempts.
     pub fn settle_eager(&mut self, work: &Work) -> Result<SettleReport<V>, Error<N::Error>> {
         let mut report = SettleReport::default();
         // Every dirty eager node may change: one allocation, sized once.
@@ -54,13 +54,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let result = self.conclude(savepoint, result);
         self.assert_structure();
         result?;
-        if self.branch.obligations.owes_commands() {
-            // Charge once, at driver handoff. A stopped caller leaves the
-            // commands queued for the next settlement.
-            work.charge(self.branch.obligations.starts(), ChargedBytes::ZERO)?;
-            report.commands =
-                std::sync::Arc::make_mut(&mut self.branch.obligations).take_commands();
-        }
         Ok(report)
     }
 

@@ -17,7 +17,7 @@ fn serialized() -> AsyncPolicy {
 }
 
 #[test]
-fn a_completion_and_new_edit_retract_the_unsent_rerun() {
+fn a_completion_and_new_edit_defer_the_rerun_before_issuing_an_attempt() {
     for outcome in [Completion::Succeeded(42), Completion::Failed] {
         let (mut g, q, n, _) = paced(serialized(), 2);
         settle(&mut g);
@@ -33,7 +33,18 @@ fn a_completion_and_new_edit_retract_the_unsent_rerun() {
             .complete(n, issued(&first, n, 0), outcome)
             .set(q, 3);
         g.commit(stamp(4), batch).unwrap();
+        let completed = g.export_obligations().remove(0);
+        assert_eq!(completed.next_attempt, 1);
+        assert_eq!(
+            completed.phase,
+            if success {
+                Phase::Ready
+            } else {
+                Phase::Cancelled
+            }
+        );
         assert_eq!(settle(&mut g), []);
+        assert_eq!(g.export_obligations()[0].next_attempt, 1);
         assert_eq!(g.next_wake(), Some(Tick::new(8)));
         assert_eq!(
             g.serving(n),
@@ -50,6 +61,7 @@ fn a_completion_and_new_edit_retract_the_unsent_rerun() {
         else {
             panic!("expected just the newest request, got {next:?}")
         };
+        assert_eq!(issued(&next, n, 1), *token);
         let mut reply = Batch::new();
         reply.complete(n, token.clone(), Completion::Succeeded(77));
         g.commit(stamp(6), reply).unwrap();
@@ -175,6 +187,35 @@ fn removing_a_producer_relinks_to_the_snapshot_without_cancelling_serial_work() 
 }
 
 #[test]
+fn removing_the_last_lazy_reader_disarms_the_timeout_of_a_dirty_request() {
+    let mut g = super::TestGraph::new();
+    let query = g.add_input(1).unwrap();
+    let policy = AsyncPolicy {
+        timeout: Some(span(7)),
+        ..AsyncPolicy::once()
+    };
+    let request = g
+        .add(Signal::request(policy, move |r| Ok(*r.get(query)?)).lazy())
+        .unwrap();
+    let reader = g
+        .add(Signal::derive(move |r| Ok(*r.get(request)?)).lazy())
+        .unwrap();
+    assert_eq!(g.get(reader, &serial()), Ok(None));
+    assert_eq!(g.next_wake(), Some(Tick::new(7)));
+
+    let mut edit = Batch::new();
+    edit.set(query, 2).remove(reader);
+    g.commit(stamp(1), edit).unwrap();
+    assert_eq!(settle(&mut g), []);
+    let obligation = g.export_obligations().remove(0);
+    assert_eq!(obligation.phase, Phase::Cancelled);
+    assert_eq!(obligation.next_attempt, 0);
+    assert!(obligation.waiters.is_empty());
+    assert_eq!(g.is_current(request), Ok(false));
+    assert_eq!(g.next_wake(), None);
+}
+
+#[test]
 fn a_lazy_request_with_unconfirmed_demand_starts_with_the_latest_input() {
     let mut g = super::TestGraph::new();
     let q = g.add_input(1).unwrap();
@@ -207,6 +248,7 @@ fn a_lazy_request_with_unconfirmed_demand_starts_with_the_latest_input() {
         let result = branch.settle_eager(&work);
         let report = if units < 3 {
             assert!(matches!(result, Err(worth_signal::Error::Work(_))));
+            assert_eq!(branch.export_obligations()[0].next_attempt, 0);
             branch.settle_eager(&serial()).unwrap()
         } else {
             result.unwrap()
@@ -265,7 +307,7 @@ fn lazy_rerun_is_rechecked_before_handoff_without_pulling_its_reader() {
         g.get(reader, &serial()).unwrap();
         assert!(matches!(
             settle(&mut g).as_slice(),
-            [Command::Start { request: 3, .. }]
+            [Command::Start { request: 3, attempt, .. }] if attempt.get() == 1
         ));
     }
 }

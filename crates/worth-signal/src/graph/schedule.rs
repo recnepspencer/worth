@@ -6,7 +6,8 @@
 //! [`frontier`](super::frontier)): a dirty eager node there evaluates, and
 //! if its output moves past early cutoff its dirty readers join the
 //! frontier; a dirty lazy node there is not evaluated, but its dirtiness is
-//! pushed on to its readers once and it stays dirty until read. When the
+//! pushed on to its readers once. Reads and outstanding obligations
+//! pull lazy requests before the final demand pass. When the
 //! frontier is empty, every dirty eager node left was reached by no change:
 //! each of its reads still holds, so its mark is cleared with no
 //! evaluation, and so is the mark of every dirty lazy node above it that no
@@ -37,7 +38,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let mut fed = 0;
         let result = self
             .drain_frontier(work, report, buffers, &mut fed)
-            .and_then(|()| self.settle_waits());
+            .and_then(|()| self.settle_waits(Some((work, report))));
         match &result {
             Ok(()) => {
                 self.branch.frontier.clear();
@@ -73,12 +74,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             self.feed(levels, fed);
             ready.clear();
             if !levels.pop(ready) {
-                // Both queued reruns and newly confirmed readers can start work.
-                // Pull just the demanded requests before reconciling waiters.
-                ready.extend(self.branch.obligations.pending_starts().filter(|&node| {
-                    self.branch.marks[node]
-                        && !self.schema.is_eager(node)
-                        && self.branch.dependents.of(node).next().is_some()
+                // Settle demanded requests touched by a completion, timer
+                // or reader change. A pull can change demand upstream.
+                ready.extend(self.branch.obligations.unconfirmed().filter(|&node| {
+                    self.branch.marks[node] && self.branch.dependents.of(node).next().is_some()
                 }));
                 if ready.is_empty() {
                     return Ok(());

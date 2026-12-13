@@ -226,6 +226,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 break;
             }
             self.branch.wakes.remove((tick, node));
+            // A lazy request can owe a timeout or retry without a new read.
+            let now = self.branch.clock;
+            if self.branch.obligations.get(node).is_some_and(|o| {
+                o.record.expired(now)
+                    || o.record.due(now).is_some()
+                    || o.view.effective(now) != o.view
+            }) {
+                std::sync::Arc::make_mut(&mut self.branch.obligations).track(node);
+            }
             if let Some(slot) = self.branch.slots.get_mut(node) {
                 slot.gates().wake = None;
             }

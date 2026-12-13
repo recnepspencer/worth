@@ -15,15 +15,23 @@ const DEBOUNCE_TRACE: &str =
     include_str!("../../../../proofs/quint/conformance/debounce_burst.itf.json");
 
 mod itf;
+mod serialized;
 use itf::{int, itf, record, same_as_committed};
 
 /// The model's view of `fetch`'s record after `event`, its waiters
 /// numbered from 1 in reader order.
-fn obligation_state(event: &str, arg: i64, ok: bool, fetch: &Fetch) -> Vec<(&'static str, String)> {
+fn obligation_state(
+    event: &str,
+    arg: i64,
+    ok: bool,
+    fetch: &Fetch,
+    restart: bool,
+) -> Vec<(&'static str, String)> {
     let part = fetch.obligation();
-    // This restart-only trace prepares the query verbatim. A deferred
-    // candidate is the only reason the stored request can lag that input.
-    let deferred = part.request.as_ref() != fetch.graph.peek(fetch.query).expect("query");
+    // Both traces prepare the query verbatim. Before settlement a new
+    // edit has yet to reach the gate, so it cannot have deferred work.
+    let deferred = event != "complete"
+        && part.request.as_ref() != fetch.graph.peek(fetch.query).expect("query");
     let (phase, running, tries) = match part.phase {
         Phase::Idle => ("Idle", -1, 0),
         Phase::Running {
@@ -48,7 +56,7 @@ fn obligation_state(event: &str, arg: i64, ok: bool, fetch: &Fetch) -> Vec<(&'st
         ("event", format!("\"{event}\"")),
         ("arg", int(arg)),
         ("ok", ok.to_string()),
-        ("restart", "true".to_string()),
+        ("restart", restart.to_string()),
         ("phase", format!("\"{phase}\"")),
         ("running", int(running)),
         ("tries", int(i64::from(tries))),
@@ -114,7 +122,7 @@ fn obligation_lifecycle_trace_matches_the_committed_model_trace() {
         (Step::Reader(0, true), "await", 1, true, 14),
         (Step::Complete(5, true), "settle", 5, true, 15),
     ];
-    let mut states = vec![obligation_state("start", 0, true, &fetch)];
+    let mut states = vec![obligation_state("start", 0, true, &fetch, true)];
     for (step, name, arg, ok, now) in script {
         fetch.now = now;
         let mut batch = Batch::new();
@@ -145,7 +153,7 @@ fn obligation_lifecycle_trace_matches_the_committed_model_trace() {
             assert_eq!(name, "settle");
             assert_eq!(fetch.phase(), before, "a refused commit changed the record");
         }
-        states.push(obligation_state(name, arg, ok, &fetch));
+        states.push(obligation_state(name, arg, ok, &fetch, true));
     }
     assert_eq!(fetch.phase(), Phase::Ready);
     same_as_committed(

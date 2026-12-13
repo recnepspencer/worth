@@ -149,13 +149,13 @@ fn branch_switch_cancels_the_branch_left_and_starts_the_branch_taken() {
 #[test]
 fn start_cancelled_in_the_same_settlement_is_never_reported() {
     let mut f = Fetch::new(AsyncPolicy::once(), 1);
-    // The new request restarts the attempt as the only reader leaves.
+    // The only reader leaves before the replacement can take an identity.
     let mut batch = Batch::new();
     batch.set(f.query, 2).set(f.flags[0], 0);
     assert_eq!(f.commit(batch), Ok(vec![f.cancel(0)]));
     assert_eq!(
         (f.phase(), f.obligation().next_attempt),
-        (Phase::Cancelled, 2)
+        (Phase::Cancelled, 1)
     );
 }
 

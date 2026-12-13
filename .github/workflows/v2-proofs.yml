@@ -288,6 +288,7 @@ jobs:
           python3 tools/quint/run_batch.py <<'EOF'
           check proofs/quint/AsyncAndTemporalLifecycle.qnt Production safety --samples 20000 --steps 32 --verify 16 --invariants-after
           witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessDeferredStart --samples 20000 --steps 32 --verify 8
+          witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessCommittedRerun --samples 20000 --steps 32 --verify 8
           witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessFinite --samples 20000 --steps 32 --verify 8
           witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessReopen --samples 20000 --steps 32 --verify 8
           witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessCombined --samples 20000 --steps 32 --verify 8
@@ -296,6 +297,7 @@ jobs:
           witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessRetryRejectsStale --samples 20000 --steps 32 --verify 8
           witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessDebounceResetThenFire --samples 20000 --steps 32 --verify 8
           refute proofs/quint/AsyncAndTemporalLifecycle.qnt StrandIdle safety --verify 8
+          refute proofs/quint/AsyncAndTemporalLifecycle.qnt EarlyDispatch safety --verify 8
           refute proofs/quint/AsyncAndTemporalLifecycle.qnt KeepEdges safety --verify 8
           refute proofs/quint/AsyncAndTemporalLifecycle.qnt OverwritePredicate safety --verify 8
           refute proofs/quint/AsyncAndTemporalLifecycle.qnt FirstDeparture safety --verify 8
@@ -305,6 +307,7 @@ jobs:
           refute proofs/quint/AsyncAndTemporalLifecycle.qnt StaleAttemptAccepted safety --verify 8
           refute proofs/quint/AsyncAndTemporalLifecycle.qnt DebounceWithoutReset safety --verify 8
           trace proofs/quint/AsyncAndTemporalLifecycle.qnt proofs/quint/conformance/obligation_lifecycle.itf.json --module ObligationTrace
+          trace proofs/quint/AsyncAndTemporalLifecycle.qnt proofs/quint/conformance/serialized_rerun.itf.json --module SerializedTrace
           trace proofs/quint/AsyncAndTemporalLifecycle.qnt proofs/quint/conformance/debounce_burst.itf.json --module DebounceTrace
           EOF
       - name: ReBAC closure maintenance, with the authz ITF trace replay

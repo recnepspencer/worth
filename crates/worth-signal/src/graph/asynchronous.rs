@@ -102,7 +102,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 None => &obligation.record,
             };
             let succeeded = matches!(completion, Completion::Succeeded(_));
-            let (next, _) = record.complete(token.attempt, succeeded, now)?;
+            let next = record.complete(token.attempt, succeeded, now)?;
             staged.insert(node.index(), next);
         }
         let mut restored = BTreeSet::new();
