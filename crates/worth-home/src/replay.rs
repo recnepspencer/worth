@@ -9,22 +9,22 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_authz::{Audience, BranchAuthorization};
+use worth_authz::Audience;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::{check_effect_rewind, CustodyVerdict};
 
 use super::merge_inputs::merge_inputs;
-use super::merge_touches::{touched_rows, Changes};
+use super::merge_touches::{restamp_again, touched_rows, Changes};
 use super::publish::Receipt;
+use super::source_read::{read_protected, read_source};
 use super::Home;
 use crate::Error;
 use worth_relational::decode_effect;
-use worth_relational::directory_key;
 use worth_relational::effect_key;
 use worth_relational::{
     admit, AdoptGestureOp, CherryPickOp, CommitOp, GatePass, ReapplyMergeOp, RevertCommitOp,
 };
-use worth_relational::{Advance, Advancing, DbRoot, Tx};
+use worth_relational::{Advance, Advancing, DbRoot, MergeSeal, Tx};
 use worth_relational::{CommitKind, CommitNode, Resolutions, SharedCounters};
 
 /// Writes an operation adds to the commit it makes, in the same delta: run
@@ -147,7 +147,9 @@ impl Home {
         let parent = root.commit(parent)?;
         let (before, after) = (&parent.snapshot.rows, &node.snapshot.rows);
         let writes = node.writes.load()?;
-        let mut keys = writes.iter().map(|write| write.key).collect();
+        let mut keys = (writes.iter().filter(|write| !write.restamped))
+            .map(|write| write.key)
+            .collect();
         let shared = SharedCounters::replay(
             &root.graph,
             tx.opening_ref().head,
@@ -208,9 +210,12 @@ impl Home {
         }
         // Whoever authored the replayed commit stands behind this one too.
         tx.record_replay(node.id);
-        if let Some(note) = note {
-            note(&mut tx)?;
-        }
+        // Only a join orders histories, so only it stamps the rows it keeps.
+        let mut restamped = match replayed {
+            Replayed::Reapply => restamp_again(&mut tx, &writes, &keys)?,
+            Replayed::Pick | Replayed::Revert => Vec::new(),
+        };
+        super::merge_touches::note_landing(&mut tx, note, &mut restamped)?;
         // Custody again on the root the commit lands on: an effect claimed
         // since the replay began is sent, and its commit no longer rewinds.
         let protected = tx.schema().has_floors();
@@ -218,9 +223,10 @@ impl Home {
             Some(by) if protected => Some((by.source, root.reference(by.source)?.head)),
             _ => None,
         };
-        self.commit_checked(
+        self.commit_with(
             pass,
             tx,
+            Some(MergeSeal::Direct { restamped }),
             super::publish::group::FenceCheck::Replay {
                 source,
                 node,
@@ -346,55 +352,12 @@ impl Home {
         }
         inputs.attempt_removals(&mut tx)?;
         super::merge_touches::note_landing(&mut tx, note, &mut restamped)?;
-        let seal = worth_relational::MergeSeal::Gesture { restamped };
         self.commit_with(
             &pass,
             tx,
-            Some(seal),
+            Some(MergeSeal::Direct { restamped }),
             super::publish::group::FenceCheck::Ordinary,
         )
         .into_result()
     }
-}
-
-// An inherited grant reaches the child only on the side where the child
-// and its owner edge exist. The target's own edits pass floor admission.
-fn read_protected(
-    tx: &mut Tx,
-    reader: Audience,
-    side: &worth_relational::RowSpace,
-    keys: &BTreeSet<worth_relational::RowKey>,
-) -> Result<(), Error> {
-    // Retired names retain their last holder even after its owner edge is gone.
-    let mut rows = Vec::new();
-    for row in touched_rows(keys, [side])? {
-        if tx.schema().protects_group(row.entity().table())
-            && side.get(&directory_key(row.entity()))?.is_some()
-        {
-            rows.push(row);
-        }
-    }
-    if !rows.is_empty() {
-        read_source(tx, reader, side, &rows)?;
-    }
-    Ok(())
-}
-
-fn read_source(
-    tx: &mut Tx,
-    reader: Audience,
-    source: &worth_relational::RowSpace,
-    rows: &[worth_authz::RowRef],
-) -> Result<(), Error> {
-    if tx.schema().has_floors() {
-        tx.fence_group_access(reader)?;
-    }
-    let policy = tx.schema().policy().clone();
-    tx.with_facts(|facts| {
-        let at_source = facts.with_branch(source);
-        let read =
-            BranchAuthorization::all_from(policy).authorize_source_read(&at_source, reader, rows);
-        at_source.settle().map(|()| read)
-    })???;
-    Ok(())
 }

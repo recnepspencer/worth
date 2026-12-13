@@ -59,7 +59,7 @@ impl WorthEffect for Message {
 }
 impl Declares<Message> for Office {}
 
-fn team(home: &Home<Office>, label: &str, private: bool) -> Session<Office> {
+pub(super) fn team(home: &Home<Office>, label: &str, private: bool) -> Session<Office> {
     let gov = home.governance();
     let id = gov.register_principal(label.as_bytes()).expect("register");
     for (name, target, rights) in [
@@ -81,7 +81,7 @@ fn team(home: &Home<Office>, label: &str, private: bool) -> Session<Office> {
     home.session(id).expect("session")
 }
 
-fn insert(s: &Session<Office>, private: bool, amount: i64) -> EntityRef<Ledger> {
+pub(super) fn insert(s: &Session<Office>, private: bool, amount: i64) -> EntityRef<Ledger> {
     s.act::<Change, _>(Run::Fresh, s.principal(), None, |w| {
         w.in_scope(if private { SEALED } else { OPEN })
             .insert(Ledger { amount })
@@ -91,7 +91,7 @@ fn insert(s: &Session<Office>, private: bool, amount: i64) -> EntityRef<Ledger> 
     .0
 }
 
-fn set(s: &Session<Office>, row: EntityRef<Ledger>, amount: i64) {
+pub(super) fn set(s: &Session<Office>, row: EntityRef<Ledger>, amount: i64) {
     s.act::<Change, _>(Run::Fresh, s.principal(), None, |w| {
         w.set(row, Ledger::AMOUNT, amount)
     })
@@ -99,11 +99,11 @@ fn set(s: &Session<Office>, row: EntityRef<Ledger>, amount: i64) {
     .expect("edit");
 }
 
-fn amount(s: &Session<Office>, row: EntityRef<Ledger>) -> i64 {
+pub(super) fn amount(s: &Session<Office>, row: EntityRef<Ledger>) -> i64 {
     s.pin().expect("pin").view(row).expect("row").amount
 }
 
-fn merge(s: &Session<Office>, branch: BranchId) {
+pub(super) fn merge(s: &Session<Office>, branch: BranchId) {
     s.branches()
         .merge_branch(branch, &Resolutions::new(), None, None)
         .expect("merge");
@@ -134,7 +134,7 @@ fn refused_once<T: std::fmt::Debug>(result: Result<T, Error>) {
     );
 }
 
-fn hidden(b: &Session<Office>, count: usize) -> Vec<EntityRef<Ledger>> {
+pub(super) fn hidden(b: &Session<Office>, count: usize) -> Vec<EntityRef<Ledger>> {
     let mut rows = Vec::new();
     for n in 0..count {
         let row = insert(b, true, n as i64);
@@ -205,13 +205,17 @@ fn durable(home: &Home<Office>, s: &Session<Office>, clock: &ManualClock) -> Vec
 }
 
 fn office(clock: &Arc<ManualClock>) -> Home<Office> {
+    office_on(&RamDisk::new(), clock)
+}
+
+pub(super) fn office_on(disk: &RamDisk, clock: &Arc<ManualClock>) -> Home<Office> {
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([4; 32]));
-    Home::<Office>::open(RamMedia::new(&RamDisk::new()), config)
+    Home::<Office>::open(RamMedia::new(disk), config)
         .expect("open")
         .0
 }
 
-fn manual() -> Arc<ManualClock> {
+pub(super) fn manual() -> Arc<ManualClock> {
     Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)))
 }
 

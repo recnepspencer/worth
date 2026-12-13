@@ -92,7 +92,8 @@ impl Staged {
         })
     }
 
-    /// Only the new reference gains authority when a grant basis is shared.
+    /// The branch the delta opens, alone or beside an undo. Only its new
+    /// reference gains authority when a grant basis is shared.
     pub fn forked_branch(&self) -> Option<BranchId> {
         self.steps.iter().find_map(|step| {
             if let Step::Fork(_, branch, _) = step {
@@ -121,19 +122,20 @@ impl Staged {
     /// removes one, or writes a home grant, so the fleet's reconciliation
     /// may have changed.
     pub fn moves_reconciliation(&self, before: &DbRoot) -> bool {
-        // A new branch inherits its source's reconciliation stamp. It
-        // cannot change whether every branch is reconciled.
-        if self.forked_branch().is_some() {
-            return false;
-        }
+        // A new branch inherits its source's reconciliation stamp and its
+        // grants. It cannot change whether every branch is reconciled.
+        let opened = self.forked_branch();
         self.steps.iter().any(|step| match step {
             Step::Ref(branch, after) => {
-                before.branches.get(branch).map(|found| found.reconciled)
-                    != after.map(|found| found.reconciled)
+                opened != Some(*branch)
+                    && before.branches.get(branch).map(|found| found.reconciled)
+                        != after.map(|found| found.reconciled)
             }
             // A revoked grant may leave the home naming no co-disclosed row.
             Step::Home { writes, .. } => {
-                (writes.iter()).any(|write| write.key.cluster() == SystemCluster::HomeGrants.id())
+                opened.is_none()
+                    && (writes.iter())
+                        .any(|write| write.key.cluster() == SystemCluster::HomeGrants.id())
             }
             Step::DropPlane(_)
             | Step::Graph(_)

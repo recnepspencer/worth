@@ -11,7 +11,7 @@ use super::merge_inputs::MergeInputs;
 use crate::Error;
 use worth_relational::Schema;
 use worth_relational::{is_lineage_row, NameHolder, Record};
-use worth_relational::{Cell, ClusterSpec, Draft, Edge, RowKey, RowRead, RowSpace};
+use worth_relational::{Cell, ClusterSpec, Draft, Edge, LoggedWrite, RowKey, RowRead, RowSpace};
 use worth_relational::{Destination, Tx};
 
 /// Cleanup is established on the source's own change. The target may
@@ -139,6 +139,28 @@ impl MergeInputs {
         let judged = Changes::merging(self, landing).authority_keys(schema, keys)?;
         touched_rows(&judged, [head, &self.source])
     }
+}
+
+/// Gives the rows a replayed merge only restamped the clock of the merge
+/// that applies it again. They are the target's, whatever it made of them
+/// since, so they are stamped as they stand and none that is gone returns.
+pub(super) fn restamp_again(
+    tx: &mut Tx,
+    replayed: &[LoggedWrite],
+    written: &BTreeSet<RowKey>,
+) -> Result<Vec<(RowKey, Option<Cell>)>, Error> {
+    let mut restamped = Vec::new();
+    for LoggedWrite { key, .. } in replayed.iter().filter(|write| write.restamped) {
+        let standing = tx.edit_draft().get_committed(key)?;
+        if let Some(cell) = &standing
+            && !written.contains(key)
+            && tx.branch_draft().peek(key)? == standing
+        {
+            tx.edit_draft().restamp(*key, cell.clone())?;
+            restamped.push((*key, standing));
+        }
+    }
+    Ok(restamped)
 }
 
 /// Even a note writing the target's existing value is an attempted write.

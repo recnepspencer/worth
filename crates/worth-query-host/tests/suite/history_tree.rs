@@ -62,6 +62,23 @@ fn an_edit_after_undo_stays_on_the_branch_and_the_undone_future_keeps_a_line() {
 }
 
 #[test]
+fn undoing_a_future_a_line_already_keeps_opens_no_other_line() {
+    let (_home, session) = editor_home();
+    let bolt = bolt(&session);
+    set_y(&session, bolt, 1);
+    let history = session.history();
+    let lines = || history.lines().unwrap();
+    history.undo().unwrap();
+    let kept = lines();
+    assert_eq!(kept.len(), 1);
+    history.redo().unwrap();
+    history.undo().unwrap();
+    assert_eq!(lines(), kept, "undone, redone and undone again");
+    history.undo().unwrap();
+    assert_eq!(lines(), kept, "undone further");
+}
+
+#[test]
 fn redo_asks_to_choose_when_two_lines_wait_at_one_head() {
     let (_home, session) = editor_home();
     let bolt = bolt(&session);

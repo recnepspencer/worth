@@ -16,9 +16,24 @@ use worth_query_host::{
 };
 
 type Race = (usize, Box<dyn FnOnce() + Send>);
-struct Interleave {
+
+/// A clock that, armed, runs a racing operation at its `nth` wall reading.
+pub(super) struct Interleave {
     time: ManualClock,
     race: Mutex<Option<Race>>,
+}
+
+impl Interleave {
+    pub(super) fn starting(at: Timestamp) -> Arc<Self> {
+        Arc::new(Self {
+            time: ManualClock::new(at),
+            race: Mutex::default(),
+        })
+    }
+
+    pub(super) fn arm(&self, nth: usize, race: impl FnOnce() + Send + 'static) {
+        *self.race.lock().expect("race") = Some((nth, Box::new(race)));
+    }
 }
 
 impl Clock for Interleave {
@@ -58,10 +73,7 @@ fn dock_interleavings_rearm_on_sibling_loss_and_detach_on_revocation() {
         &Matrix::new("dock_interleavings", 8, 12),
         |seed, steps, trace| {
             let mut rng = Rng::new(seed);
-            let clock = Arc::new(Interleave {
-                time: ManualClock::new(Timestamp::from_unix_micros(START)),
-                race: Mutex::default(),
-            });
+            let clock = Interleave::starting(Timestamp::from_unix_micros(START));
             let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([8; 32]));
             let home = Home::<Gov>::open(RamMedia::new(&RamDisk::new()), config)
                 .expect("open")
@@ -105,12 +117,9 @@ fn dock_interleavings_rearm_on_sibling_loss_and_detach_on_revocation() {
                 // change cursor's view, before polling under the live lock.
                 trace.op(step, format!("delete {name} during refresh"));
                 let expected = [(name.clone(), sibling)];
-                *clock.race.lock().expect("arm") = Some((
-                    2,
-                    Box::new(move || {
-                        other.branches().delete(&name).expect("delete sibling");
-                    }),
-                ));
+                clock.arm(2, move || {
+                    other.branches().delete(&name).expect("delete sibling");
+                });
                 let revision = home.inspection_revision(&viewer).expect("catalog");
                 assert_eq!(revision.catalog, expected);
                 dock.invalidate();

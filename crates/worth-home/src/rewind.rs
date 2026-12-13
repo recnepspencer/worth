@@ -46,6 +46,10 @@ fn rewind_touches(
         let after = &node.snapshot.rows;
         let mut keys = BTreeSet::new();
         for write in node.writes.load()?.iter() {
+            // The landing moved only its clock: no value comes or goes.
+            if write.restamped {
+                continue;
+            }
             if !schema.needs_admission(&write.key, write.phase == worth_relational::AUTHORED)? {
                 continue;
             }

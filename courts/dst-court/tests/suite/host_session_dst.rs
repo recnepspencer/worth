@@ -22,6 +22,7 @@ mod hidden;
 mod history_interleavings;
 mod history_targets;
 mod keyed;
+mod landing_rewinds;
 mod merge_pacing;
 mod observe;
 mod ops;

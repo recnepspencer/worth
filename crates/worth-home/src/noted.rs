@@ -145,29 +145,20 @@ impl Home {
                 | ForkProtection::Set(_)
                 | ForkProtection::Environment(..) => plan.ceiling,
             };
-            let mut home = fork_plane(&root.home_rows, from, branch)?;
             let protection = match plan.protection {
                 ForkProtection::Inherit => None,
                 ForkProtection::Set(protection) | ForkProtection::Environment(protection, _) => {
                     Some(protection)
                 }
-                ForkProtection::HistoryLine => Some(
-                    root.protection(from)?
-                        .without(ProtectionRule::Forbid(BranchOperation::Delete)),
-                ),
+                ForkProtection::HistoryLine => Some(history_protection(root, from)?),
             };
-            if let Some(protection) = protection {
-                let row = (protection != BranchProtection::open())
-                    .then(|| BranchSharingRow::of(protection).cell());
-                home.push(LoggedWrite::authored(protection_key(branch), row));
-            }
-            let mut records = Records::new(root);
-            records.fork(
-                note,
-                branch,
-                from,
-                root.head(from)?.id,
-                plan.protection == ForkProtection::HistoryLine && plan.by.is_none(),
+            let history = plan.protection == ForkProtection::HistoryLine && plan.by.is_none();
+            let home = opening_rows(
+                root,
+                (from, branch),
+                protection,
+                (note, history),
+                Vec::new(),
             )?;
             let delta = RootDelta::Fork {
                 branch,
@@ -176,7 +167,7 @@ impl Home {
                 gesture_of: None,
                 live: false,
                 ceiling: ceiling.masks(),
-                home: records.settled(home)?,
+                home,
             };
             Ok((delta, branch))
         })
@@ -226,11 +217,45 @@ impl Home {
         limits.branch = actor.map(|audience| (audience, ability));
         require_branch_right(root, &self.shared.schema, actor, ability)
     }
+}
 
-    /// The commit an undo of `branch` would rewind it to.
-    pub fn undo_target(&self, branch: BranchId) -> Result<CommitId, Error> {
-        Ok(super::git::undo_span(&*self.root()?, branch)?.1)
+/// The protection a line of `from`'s own history is born with.
+fn history_protection(root: &DbRoot, from: BranchId) -> Result<BranchProtection, Error> {
+    Ok(root
+        .protection(from)?
+        .without(ProtectionRule::Forbid(BranchOperation::Delete)))
+}
+
+/// The home rows a fork opening `branch` at `from`'s head writes: the
+/// security plane, `protection` in place of its source's when given, and
+/// the records `note` answers, landing with `beside`.
+fn opening_rows(
+    root: &DbRoot,
+    (from, branch): (BranchId, BranchId),
+    protection: Option<BranchProtection>,
+    (note, history): (ForkNote, bool),
+    mut beside: Vec<LoggedWrite>,
+) -> Result<Vec<LoggedWrite>, Error> {
+    beside.extend(fork_plane(&root.home_rows, from, branch)?);
+    if let Some(protection) = protection {
+        let row = (protection != BranchProtection::open())
+            .then(|| BranchSharingRow::of(protection).cell());
+        beside.push(LoggedWrite::authored(protection_key(branch), row));
     }
+    let mut records = Records::new(root);
+    records.fork(note, branch, from, root.head(from)?.id, history)?;
+    records.settled(beside)
+}
+
+/// [`opening_rows`] for a line of `from`'s own history.
+pub(super) fn history_rows(
+    root: &DbRoot,
+    (from, line): (BranchId, BranchId),
+    note: ForkNote,
+    beside: Vec<LoggedWrite>,
+) -> Result<Vec<LoggedWrite>, Error> {
+    let protection = history_protection(root, from)?;
+    opening_rows(root, (from, line), Some(protection), (note, true), beside)
 }
 
 /// Refuses deleting `branch` when it is main or a gesture is open over it;

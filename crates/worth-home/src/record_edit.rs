@@ -117,21 +117,7 @@ impl HomeRecords {
     }
 
     pub fn history_lines(&self) -> Result<Vec<HistoryLine>, Error> {
-        keys(self.fields(LINE, INDEX)?)?
-            .into_iter()
-            .map(|key| {
-                let key = key.as_bytes();
-                let id = BranchId::new(u64::from_le_bytes(
-                    key.try_into().map_err(|_| Error::Corrupt("line key"))?,
-                ));
-                line(
-                    id,
-                    &self
-                        .fields(LINE, key)?
-                        .ok_or(Error::Corrupt("line index"))?,
-                )
-            })
-            .collect()
+        lines(|key| self.fields(LINE, key))
     }
 
     pub fn truncated(&self, id: BranchId) -> Result<bool, Error> {
@@ -192,6 +178,20 @@ pub(super) fn branch(row: &[Value]) -> Result<BranchId, Error> {
         return Err(Error::Corrupt("branch name"));
     };
     Ok(BranchId::new(*id))
+}
+
+/// Every recorded line, oldest first, as `get` reads the line records.
+fn lines(
+    get: impl Fn(&[u8]) -> Result<Option<Vec<Value>>, Error>,
+) -> Result<Vec<HistoryLine>, Error> {
+    let recorded = keys(get(INDEX)?)?;
+    let held = recorded.iter().map(|key| {
+        let key = key.as_bytes();
+        let id = (key.try_into()).map_err(|_| Error::Corrupt("line key"))?;
+        let row = get(key)?.ok_or(Error::Corrupt("line index"))?;
+        line(BranchId::new(u64::from_le_bytes(id)), &row)
+    });
+    held.collect()
 }
 
 /// Joins `ids` to their labels, both read from one root.
@@ -280,6 +280,10 @@ impl<'a> Records<'a> {
             None => self.rows.get(&address)?.map(|r| r.cell().to_vec()),
         };
         fields(row, key)
+    }
+
+    pub(super) fn lines(&self) -> Result<Vec<HistoryLine>, Error> {
+        lines(|key| self.get(LINE, key))
     }
 
     pub(super) fn write(

@@ -118,8 +118,12 @@ fn a_branch_forbidding_branching_from_it_still_keeps_its_undo_history() {
 }
 
 #[test]
-fn undo_keeps_its_unknown_outcome_and_the_line_that_protects_the_future() {
-    for op in [MediaOp::Sync, MediaOp::AtomicReplace] {
+fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future() {
+    for (op, effect, landed) in [
+        (MediaOp::Sync, FaultEffect::CrashBefore, false),
+        (MediaOp::Sync, FaultEffect::CrashAfter, true),
+        (MediaOp::AtomicReplace, FaultEffect::CrashBefore, true),
+    ] {
         let disk = RamDisk::new();
         let (editor, head) = {
             let home = open_on(RamMedia::new(&disk), config());
@@ -137,8 +141,8 @@ fn undo_keeps_its_unknown_outcome_and_the_line_that_protects_the_future() {
         } else {
             opening.atomic_replaces
         };
-        // The first record keeps the future. Interrupt the head movement itself.
-        let plan = FaultPlan::crash_at(op, before + 2, FaultEffect::CrashBefore);
+        // One record moves the head and keeps the future.
+        let plan = FaultPlan::crash_at(op, before + 1, effect);
         {
             let home = open_on(RamMedia::with_faults(&disk, plan), config());
             let error = home.session(editor).unwrap().history().undo().unwrap_err();
@@ -151,7 +155,12 @@ fn undo_keeps_its_unknown_outcome_and_the_line_that_protects_the_future() {
         assert_eq!(disk.crashes(), 1);
         let home = open_on(RamMedia::new(&disk), config());
         let session = home.session(editor).unwrap();
-        assert_eq!(session.history().lines().unwrap().len(), 1);
-        assert_eq!(session.pin().unwrap().commit() == head, op == MediaOp::Sync);
+        assert_eq!(session.pin().unwrap().commit() != head, landed);
+        let lines = session.history().lines().unwrap();
+        assert_eq!(lines.len(), usize::from(landed));
+        for line in lines {
+            let kept = session.pin_branch(line.line()).unwrap();
+            assert_eq!(kept.commit(), head);
+        }
     }
 }

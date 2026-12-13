@@ -1,10 +1,10 @@
 //! The history tree beneath sessions. Undo and redo move a branch head
 //! through its undo groups, and nothing ever discards an undone future:
-//! the first undo from a head forks a line that keeps that head, so an
-//! edit — by this principal or any other, a batch, keyed run, merge or
-//! adopted gesture alike — lands on the branch itself and only ends the
-//! branch's in-place redo. No principal is ever moved off a branch it
-//! shares. Every move is O(1): redo steps one group in place, and a
+//! the first undo from a head opens, in its own delta, a line that keeps
+//! that head, so an edit — by this principal or any other, a batch, keyed
+//! run, merge or adopted gesture alike — lands on the branch itself and
+//! only ends the branch's in-place redo. No principal is ever moved off a
+//! branch it shares. Every move is O(1): redo steps one group in place, and a
 //! checkout, a choice or a bookmark switches lines without walking.
 //! A line is forked as a line of its source's own history, so a branch
 //! that forbids branching still keeps its history, and its record lands in
@@ -15,7 +15,7 @@
 
 mod lines;
 
-use worth_home::{ForkPlan, ForkProtection, Receipt, UndoTarget};
+use worth_home::{ForkPlan, ForkProtection, Receipt};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{DurabilityPolicy, ForkGrantCeiling};
 
@@ -48,79 +48,16 @@ pub(crate) fn history_plan(durability: DurabilityPolicy) -> ForkPlan {
     }
 }
 
-/// Undoes `branch`'s newest undo group for `by`, first forking a line
+/// Undoes `branch`'s newest undo group for `by`, in one delta with the line
 /// that keeps its head when no line keeps it yet.
 pub(crate) fn undo(core: &Core, branch: BranchId, by: EntityId) -> Result<Receipt, Error> {
-    const ATTEMPTS: u8 = 8;
-    for _ in 0..ATTEMPTS {
-        let pending = core.occupied.reserve_fork();
-        let reference = core.rel.branch(branch)?;
-        let head = reference.head();
-        let landing = core.rel.undo_target(branch)?;
-        let mut created = None;
-        let line = if reference.redo_tip().is_some() {
-            None
-        } else if let Some(line) = keeper(core, branch, head, landing)? {
-            Some(line)
-        } else {
-            created = Some(record_line(
-                core,
-                branch,
-                (branch, Some(landing)),
-                reference.durability(),
-            )?);
-            created
-        };
-        // The writer checks both heads and the landing together. A later
-        // publication can never change the fork point of this line.
-        let target = UndoTarget::Kept {
-            branch,
-            head,
-            landing,
-            line,
-        };
-        let result = core.rel.undo(target, Some(by));
-        drop(pending);
-        match result {
-            Ok(receipt) => {
-                if let Some(line) = line {
-                    drop(retain(core, &[line, branch]));
-                }
-                return Ok(receipt);
-            }
-            // Recovery may find the undo. Its keeper must survive with it.
-            Err(unknown @ worth_relational::Error::OutcomeUnknown(_)) => return Err(unknown.into()),
-            Err(refused) => {
-                if let Some(line) = created {
-                    drop(forget(core, line, false));
-                }
-                if !matches!(refused, worth_relational::Error::HeadMoved { .. }) {
-                    return Err(refused.into());
-                }
-            }
-        }
+    let pending = core.occupied.reserve_fork();
+    let (receipt, line) = core.rel.undo_keeping(branch, Some(by))?;
+    drop(pending);
+    if let Some(line) = line {
+        drop(retain(core, &[line, branch]));
     }
-    Err(Error::Contended { attempts: ATTEMPTS })
-}
-
-/// Whether a live line forked from `branch` already holds `head`.
-fn keeper(
-    core: &Core,
-    branch: BranchId,
-    head: CommitId,
-    landing: CommitId,
-) -> Result<Option<BranchId>, Error> {
-    for line in lines::lines(core)? {
-        if line.parent() == branch
-            && line.forked_at() == landing
-            && let Some(reference) =
-                Unknown::Branch.absent(core.rel.branch(line.line()).map_err(Error::from))?
-            && reference.head() == head
-        {
-            return Ok(Some(line.line()));
-        }
-    }
-    Ok(None)
+    Ok(receipt)
 }
 
 /// Forks a line from `source` under `parent` for a session to continue

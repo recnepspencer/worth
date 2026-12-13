@@ -181,7 +181,10 @@ pub(crate) fn move_claims(
 /// An entity whose placement the merge changed (moved, created or deleted)
 /// releases the claims of all its rows on the head under its old placement
 /// and takes one for each of its merged rows under its new placement.
-/// Otherwise only the aspects the merge wrote move.
+/// Otherwise only the aspects the merge changed move: a row it wrote only
+/// for the merge clock held its claim on the head and keeps it, so a value
+/// it holds refuses the row that would take it, and the refusal never
+/// names the holder.
 ///
 /// Every release comes before every claim ([`move_claims`]). Every row
 /// read is recorded, so the writer fence re-proves it.
@@ -212,8 +215,11 @@ pub fn reclaim_merged(
         if old == new {
             let Some(placement) = old else { continue };
             for key in keys {
-                released.push((entity, placement, key.aspect(), draft.get_committed(&key)?));
-                taken.push((entity, placement, key.aspect(), draft.get(&key)?));
+                let (before, after) = (draft.get_committed(&key)?, draft.get(&key)?);
+                if before != after {
+                    released.push((entity, placement, key.aspect(), before));
+                    taken.push((entity, placement, key.aspect(), after));
+                }
             }
             continue;
         }

@@ -10,11 +10,14 @@ use worth_id::{BranchId, HomeIncarnation};
 
 use super::apply::changes_of;
 use super::feed::feed_indexes;
-use super::record::{Advance, CommitRecord, Move, RootDelta};
+use super::movement::Move;
+use super::opened::Opened;
+use super::record::{Advance, CommitRecord, RootDelta};
 use super::relation::relation_epoch;
 use super::root::{DbRoot, MAIN};
 use super::splice::{Node, Staged, StagedNode, Step};
-use crate::git::{commit_id, transition, BranchRef, Movement, Snapshot};
+use crate::constraints::ForkGrantCeiling;
+use crate::git::{commit_id, transition, Movement, Snapshot};
 use crate::pages::Spilled;
 use crate::rows::{LoggedWrite, MergeReviewRow};
 use crate::schema::Schema;
@@ -51,7 +54,7 @@ pub fn stage(
             let before = base.head(*branch)?.snapshot.rows.clone();
             let mut writes = home.clone();
             let mut moved = match *movement {
-                Move::Undo { to } => transition(&reference, Movement::Undo { to })?,
+                Move::Undo { to, .. } => transition(&reference, Movement::Undo { to })?,
                 Move::Redo { to } => transition(&reference, Movement::Redo { to })?,
                 Move::FastForward {
                     source,
@@ -80,6 +83,20 @@ pub fn stage(
                 origin: (*branch, moved.clock),
             });
             staged.steps.push(Step::Ref(*branch, Some(moved)));
+            if let Move::Undo {
+                keeper: Some(keeper),
+                ..
+            } = movement
+            {
+                let kept = Opened {
+                    branch: *keeper,
+                    from: *branch,
+                    durability: reference.durability,
+                    gesture_of: None,
+                    ceiling: ForkGrantCeiling::inherit_all().masks(),
+                };
+                kept.stage(base, &mut staged)?;
+            }
             staged.changes = before.move_changes(&after.snapshot.rows)?;
             if moved.head != reference.head && !schema.derived().is_empty() {
                 let entry = match movement {
@@ -121,52 +138,28 @@ pub fn stage(
             ceiling,
             home,
         } => {
-            if branch.get() != base.next_branch || *live || branch.get() == u64::MAX {
+            if *live {
                 return Err(Error::Corrupt("invalid fork identity or class"));
             }
-            let source = *base.reference(*from)?;
             staged.steps.push(Step::Home {
                 writes: home.clone(),
                 effects: Vec::new(),
                 origin: (*from, 0),
             });
-            staged.steps.push(Step::Ref(
-                *branch,
-                Some(BranchRef {
-                    id: *branch,
-                    execution: crate::git::Execution::checked(*branch, *live)?,
-                    incarnation: base.incarnation,
-                    movement_generation: 0,
-                    head: source.head,
-                    sharing: crate::git::Sharing::Private,
-                    durability: *durability,
-                    redo_tip: None,
-                    undo_group: 0,
-                    clock: source.clock,
-                    rewinds: 0,
-                    gesture: None,
-                    gesture_of: *gesture_of,
-                    reconciled: source.reconciled,
-                }),
-            ));
-            // The new branch needs no lane: no operation can take one for it
-            // before the fork is shown.
+            let opened = Opened {
+                branch: *branch,
+                from: *from,
+                durability: *durability,
+                gesture_of: *gesture_of,
+                ceiling: *ceiling,
+            };
+            opened.stage(base, &mut staged)?;
             staged.footprint = vec![*from];
             if let Some(parent) = gesture_of {
-                let mut opened = *base.reference(*parent)?;
-                opened.gesture = Some(*branch);
-                staged.steps.push(Step::Ref(*parent, Some(opened)));
+                let mut under = *base.reference(*parent)?;
+                under.gesture = Some(*branch);
+                staged.steps.push(Step::Ref(*parent, Some(under)));
                 staged.footprint.push(*parent);
-            }
-            staged.steps.push(Step::Fork(*from, *branch, *ceiling));
-            if let Some(entry) = base
-                .derived
-                .entry(*from)
-                .filter(|entry| entry.head() == source.head)
-            {
-                staged
-                    .steps
-                    .push(Step::Derived(*branch, Some(entry.clone())));
             }
         }
         RootDelta::Delete { branch, home } => {
