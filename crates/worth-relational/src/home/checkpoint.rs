@@ -1,12 +1,7 @@
-//! Checkpoints. `PTree::flush` persists every tree node built since the
-//! last checkpoint, bottom-up, and one manifest page records what the root
-//! holds besides trees — its incarnation, branch references and the
-//! authority clock's high-water mark — with the
-//! cold roots of its home rows and commit graph in its links. Each retained
-//! commit's page links its write log and its snapshot's row and index
-//! roots, so the store's reclamation sees exactly what a checkpoint
-//! reaches. Opening reads the manifest page and nothing else; commits the
-//! checkpoint covers are never replayed.
+//! Checkpoints. `PTree::flush` persists new tree nodes bottom-up, and one
+//! manifest page records incarnation, branches, authority clock, and the
+//! cold roots of home rows and commit graph. Each commit page links its log
+//! and snapshot roots; opening reads only the manifest without replaying.
 
 mod reference;
 use reference::{get_reference, put_reference};
