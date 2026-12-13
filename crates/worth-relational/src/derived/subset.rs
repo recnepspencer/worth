@@ -12,7 +12,7 @@ use crate::rows::{directory_key, DirectoryRow, RowChange, RowKey, RowSpace, Scop
 use crate::schema::Schema;
 use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
-use worth_id::{u32_to_usize, usize_to_u64};
+use worth_id::{u32_to_usize, usize_to_u64, EntityId, SchemaAspectId};
 use worth_signal::{NodeId, SettledRead};
 
 pub(super) fn output(schema: &Schema, rows: &RowSpace, target: Target) -> Result<RowKey, Error> {
@@ -173,9 +173,10 @@ impl DerivedState {
     pub(crate) fn admit_outputs(
         &mut self,
         schema: &Schema,
-        before: &RowSpace,
-        after: &RowSpace,
-        outputs: &[&RowChange],
+        (before, after): (&RowSpace, &RowSpace),
+        (prior, outputs): (&[RowChange], &[&RowChange]),
+        clock: u64,
+        observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
     ) -> Result<(), Error> {
         let Some(mut subset) = self.subset.take() else {
             return Ok(());
@@ -183,6 +184,19 @@ impl DerivedState {
         let count = subset.loaded.len();
         subset.seed(schema, after, outputs.iter().copied())?;
         if count != subset.loaded.len() {
+            if self.has_unsettled() {
+                let rows = subset.rows.clone();
+                *self = advance_marking(
+                    subset.hydrate(schema)?,
+                    schema,
+                    &rows,
+                    prior,
+                    clock,
+                    observes,
+                )?
+                .0;
+                return Ok(());
+            }
             let mut parts = self.export();
             parts.nodes.extend(
                 subset
@@ -212,6 +226,7 @@ impl DerivedState {
         changes: &[RowChange],
         nodes: &[NodeId],
         clock: u64,
+        observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
     ) -> Result<bool, Error> {
         let Some(mut subset) = self.subset.take() else {
             return Ok(false);
@@ -255,7 +270,15 @@ impl DerivedState {
             return Ok(false);
         }
         let rows = subset.rows.clone();
-        *self = advance_marking(subset.hydrate(schema)?, schema, &rows, changes, clock)?.0;
+        *self = advance_marking(
+            subset.hydrate(schema)?,
+            schema,
+            &rows,
+            changes,
+            clock,
+            observes,
+        )?
+        .0;
         Ok(true)
     }
 }

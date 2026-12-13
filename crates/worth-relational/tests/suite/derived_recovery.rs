@@ -125,13 +125,6 @@ mod scale {
             .unwrap();
         let pages = home.tree_loads().unwrap() - pages;
         let rows = home.decoded_rows().unwrap() - rows;
-        use std::io::Write;
-        writeln!(
-            std::io::stderr().lock(),
-            "isolated {n} pages={pages} decoded={rows} {:?}",
-            receipt.derived()
-        )
-        .unwrap();
         assert_eq!(receipt.derived().evaluated, 1);
         assert_eq!(receipt.derived().loaded_targets, 1);
         assert_eq!(calls.swap(0, Ordering::SeqCst), 1);

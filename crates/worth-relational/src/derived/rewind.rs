@@ -26,7 +26,7 @@ pub(crate) fn rebase_holds(
     if state.has_unsettled() {
         return Ok(false);
     }
-    let (_, marked) = advance_marking(state, schema, head, changes, clock)?;
+    let (_, marked) = advance_marking(state, schema, head, changes, clock, &|_, _| Ok(true))?;
     Ok(marked.is_subset(settled))
 }
 

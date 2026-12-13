@@ -83,16 +83,18 @@ pub(crate) fn stage(
             staged.changes = before.move_changes(&after.snapshot.rows)?;
             if moved.head != reference.head && !schema.derived().is_empty() {
                 let entry = match movement {
-                    Move::FastForward { source, .. } => base.derived.entry(*source).cloned(),
-                    Move::Undo { .. } | Move::Redo { .. } | Move::Share(_) => {
-                        Some(base.move_derived(
-                            schema,
-                            *branch,
-                            moved.head,
-                            matches!(movement, Move::Redo { .. }),
-                            |node| staged.steps.push(Step::Graph(Node::Retain(node))),
-                        )?)
-                    }
+                    Move::FastForward { source, .. } => base
+                        .derived
+                        .entry(*source)
+                        .filter(|entry| entry.head() == moved.head)
+                        .cloned(),
+                    Move::Undo { .. } | Move::Redo { .. } | Move::Share(_) => base.move_derived(
+                        schema,
+                        *branch,
+                        moved.head,
+                        matches!(movement, Move::Redo { .. }),
+                        |node| staged.steps.push(Step::Graph(Node::Retain(node))),
+                    )?,
                 };
                 staged.steps.push(Step::Derived(*branch, entry));
             }
@@ -157,7 +159,11 @@ pub(crate) fn stage(
                 staged.footprint.push(*parent);
             }
             staged.steps.push(Step::Fork(*from, *branch, *ceiling));
-            if let Some(entry) = base.derived.entry(*from) {
+            if let Some(entry) = base
+                .derived
+                .entry(*from)
+                .filter(|entry| entry.head() == source.head)
+            {
                 staged
                     .steps
                     .push(Step::Derived(*branch, Some(entry.clone())));

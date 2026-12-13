@@ -229,14 +229,15 @@ impl DbRoot {
         to: CommitId,
         redo: bool,
         mut retain: impl FnMut(Arc<CommitNode>),
-    ) -> Result<BranchDerived, Error> {
+    ) -> Result<Option<BranchDerived>, Error> {
         let from = self.reference(branch)?.head;
-        let mut parts = BranchDerived::cold(
-            self.derived.entry(branch),
-            schema,
-            &self.commit(from)?.snapshot.rows,
-            &self.pages,
-        )?;
+        let from_node = self.commit(from)?;
+        let entry = match self.derived.entry(branch) {
+            Some(entry) if entry.head() == from => Some(entry),
+            None if from_node.clock == 0 => None,
+            _ => return Ok(None),
+        };
+        let mut parts = BranchDerived::cold(entry, schema, &from_node.snapshot.rows, &self.pages)?;
         let (mut at, stop) = if redo { (to, from) } else { (from, to) };
         let mut path = Vec::new();
         while at != stop {
@@ -270,6 +271,12 @@ impl DbRoot {
                 }
             }
         }
-        Ok(BranchDerived::Cold { head: to, parts })
+        let to_clock = self.commit(to)?.clock;
+        parts.revision = if to_clock == 0 {
+            worth_id::Stamp::ZERO
+        } else {
+            crate::rows::phase_stamp(to_clock, crate::rows::REPOINTED)
+        };
+        Ok(Some(BranchDerived::Cold { head: to, parts }))
     }
 }

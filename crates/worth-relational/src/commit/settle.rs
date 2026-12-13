@@ -69,7 +69,7 @@ pub(super) fn settle_derived(
         Some(sees) => sees(entity, Observation::Field(field, None)),
         None => Ok(true),
     };
-    commit_phase(
+    let (_, refreshed) = commit_phase(
         &mut state,
         &schema,
         &authored,
@@ -77,6 +77,7 @@ pub(super) fn settle_derived(
         phase_stamp(clock, AUTHORED),
         &observes,
     )?;
+    fence_reads(tx, &state, &refreshed)?;
     let mut targets = BTreeSet::new();
     let mut report = DerivedReport::default();
     let mut materialized = (changes, authored);
@@ -155,7 +156,7 @@ fn next_phase(phase: u16) -> Result<u16, Error> {
 }
 
 fn advance_outputs(
-    tx: &Tx,
+    tx: &mut Tx,
     state: &mut DerivedState,
     materialized: &mut (Vec<RowChange>, crate::rows::RowSpace),
     phase: u16,
@@ -168,8 +169,14 @@ fn advance_outputs(
     }
     let clock = tx.commit_clock()?;
     let rows = phase_rows(tx.rows.base(), &changes, clock)?;
-    state.admit_outputs(&tx.schema, &materialized.1, &rows, &outputs)?;
-    commit_phase(
+    state.admit_outputs(
+        &tx.schema,
+        (&materialized.1, &rows),
+        (&materialized.0, &outputs),
+        clock,
+        observes,
+    )?;
+    let (_, refreshed) = commit_phase(
         state,
         &tx.schema,
         &rows,
@@ -177,6 +184,7 @@ fn advance_outputs(
         phase_stamp(clock, phase),
         observes,
     )?;
+    fence_reads(tx, state, &refreshed)?;
     *materialized = (changes, rows);
     Ok(true)
 }
@@ -211,7 +219,7 @@ fn settle_passes(
         report.verified += settled.verified();
         report.range_checks += settled.range_checks();
         report.phases += 1;
-        if state.expand(schema, changes, &unsettled, clock)? {
+        if state.expand(schema, changes, &unsettled, clock, observes)? {
             continue;
         }
         let woken = state.wake_readers_of(unsettled.iter().chain(settled.changed()).copied());

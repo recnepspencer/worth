@@ -41,7 +41,7 @@ pub(crate) fn commit_phase(
     changes: &[&RowChange],
     stamp: Stamp,
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
-) -> Result<Vec<NodeId>, Error> {
+) -> Result<(Vec<NodeId>, Vec<NodeId>), Error> {
     let mut targets = target_changes(state, schema, changes)?;
     targets.declare.extend(state.wake(schema, changes));
     targets.declare.sort_unstable();
@@ -73,8 +73,9 @@ pub(crate) fn commit_phase(
     } else {
         declared.extend_from_slice(invalidation.entered());
     }
-    for node in state.graph.take_refreshed_ranges() {
-        if let Some(target) = state.target_of(node) {
+    let refreshed = state.graph.take_refreshed_ranges();
+    for node in &refreshed {
+        if let Some(target) = state.target_of(*node) {
             state.touch(target);
         }
     }
@@ -83,7 +84,7 @@ pub(crate) fn commit_phase(
             state.touch(target);
         }
     }
-    Ok(declared)
+    Ok((declared, refreshed))
 }
 
 /// What `changes` did, each to its own logical row: the graph keys an
@@ -105,6 +106,7 @@ pub(super) fn advance_marking(
     head: &RowSpace,
     changes: &[RowChange],
     clock: u64,
+    observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
 ) -> Result<(DerivedState, BTreeSet<Target>), Error> {
     let mut marked = BTreeSet::new();
     let mut phases: Vec<_> = changes.iter().map(|change| change.phase).collect();
@@ -122,15 +124,20 @@ pub(super) fn advance_marking(
             .iter()
             .filter(|change| change.phase == phase)
             .collect();
-        let nodes = commit_phase(
+        let (nodes, refreshed) = commit_phase(
             &mut state,
             schema,
             &rows,
             &named,
             phase_stamp(clock, phase),
-            &|_, _| Ok(true),
+            observes,
         )?;
-        marked.extend(nodes.into_iter().filter_map(|node| state.target_of(node)));
+        marked.extend(
+            nodes
+                .into_iter()
+                .chain(refreshed)
+                .filter_map(|node| state.target_of(node)),
+        );
     }
     Ok((state, marked))
 }
