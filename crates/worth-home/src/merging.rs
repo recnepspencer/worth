@@ -119,7 +119,7 @@ impl Home {
                 rows
             }
         };
-        tx.imported_mut().endpoints(&mut outcome.writes)?;
+        tx.imported_mut().endpoints(schema, &mut outcome.writes)?;
         for key in outcome.relocated_reads {
             tx.edit_draft().note_read(&key)?;
         }

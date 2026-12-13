@@ -39,7 +39,7 @@ impl super::Prepared {
     pub fn probe_audience(&self) -> Option<Audience> {
         self.probes.0.iter().find_map(|probe| match probe {
             IndexProbe::Gap { audience, .. } | IndexProbe::Selection { audience, .. } => *audience,
-            IndexProbe::Group { .. } => None,
+            IndexProbe::Group { .. } | IndexProbe::Producer { .. } => None,
         })
     }
 }
@@ -69,6 +69,7 @@ pub(super) fn probes_hold(
     };
     for probe in probes {
         let changed = match probe {
+            IndexProbe::Producer { watch, seen } => watch.observe(schema, now, rows)? != *seen,
             IndexProbe::Gap {
                 aspect,
                 owner,

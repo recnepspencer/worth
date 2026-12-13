@@ -1,0 +1,139 @@
+use super::Catalog;
+use crate::Error;
+use std::sync::Arc;
+
+/// A table has one parent writer, so following parents must end at an
+/// authored root. Reject cycles before any callback can mint a subject.
+pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
+    let mut parents = std::collections::BTreeMap::new();
+    for (&aspect, &owner) in &catalog.index_owners {
+        let table = catalog
+            .aspects
+            .get(&aspect)
+            .ok_or(Error::UnknownAspect(aspect))?
+            .table();
+        if catalog.classes.child(table).is_some() {
+            Arc::make_mut(&mut catalog.classes).bind_reference(table, owner)?;
+        }
+    }
+    let mut roots = std::collections::BTreeSet::new();
+    for decl in &catalog.derived {
+        for &(table, reference) in &decl.partitions {
+            Arc::make_mut(&mut catalog.classes).bind_reference(table, reference)?;
+        }
+        for &kind in &decl.links {
+            let r = catalog
+                .relations
+                .get(&kind)
+                .ok_or(Error::UnknownRelation(kind))?;
+            if r.owned
+                || r.identified.is_some()
+                || r.on_delete == worth_value::DeleteRule::Cascade
+                || catalog.emitted_links.insert(kind, decl.output).is_some()
+            {
+                return Err(Error::Schema(
+                    "a producer exclusively owns anonymous non-cascading links",
+                ));
+            }
+        }
+        if decl.keyed()
+            && catalog
+                .aspects
+                .get(&decl.output)
+                .ok_or(Error::UnknownAspect(decl.output))?
+                .policies()
+                .iter()
+                .any(|p| *p != worth_authz::FieldPolicy::Open)
+        {
+            return Err(Error::Schema("emitted row existence requires open inputs"));
+        }
+        for &table in &decl.emits {
+            let output = catalog
+                .aspects
+                .get(&decl.output)
+                .ok_or(Error::UnknownAspect(decl.output))?;
+            if !catalog.tables.contains(&table) {
+                return Err(Error::UnknownTable(table));
+            }
+            if catalog.emitted.insert(table, decl.output).is_some() {
+                return Err(Error::Schema("two writers emit the same table"));
+            }
+            let class = catalog.classes.child(table);
+            if catalog.principal == Some(table)
+                || catalog.classes.class_of(table) == Some(table)
+                || class.is_some_and(|c| {
+                    c.reference.is_none()
+                        || catalog.classes.class_of(output.table()) != Some(c.owner)
+                })
+                || catalog.relations.values().any(|r| {
+                    (r.owned && r.to == table)
+                        || r.identified
+                            .and_then(|id| catalog.aspects.get(&id))
+                            .is_some_and(|a| a.table() == table)
+                        || (r.from == table
+                            && r.on_delete == worth_value::DeleteRule::Cascade
+                            && !class.is_some_and(|c| c.via == r.kind))
+                })
+            {
+                return Err(Error::Schema(
+                    "emitted rows require exclusive producer ownership",
+                ));
+            }
+            if decl.disclose {
+                roots.insert(output.table());
+            }
+            parents.insert(table, output.table());
+        }
+    }
+    for (table, &output) in &catalog.emitted {
+        let mut next = table;
+        for _ in 0..=parents.len() {
+            let Some(parent) = parents.get(next) else {
+                break;
+            };
+            if parent == table {
+                return Err(Error::Schema("producer subject cycle"));
+            }
+            next = parent;
+        }
+        // One inherited edge goes directly to the authored class owner,
+        // even through several levels of emitted subjects.
+        let Some(owner) = catalog
+            .classes
+            .class_of(*next)
+            .or_else(|| roots.get(next).copied())
+        else {
+            continue;
+        };
+        // An explicitly co-disclosed child already has its inherited
+        // relation. Settlement owns both halves, just as for implicit vias.
+        if let Some(class) = catalog.classes.child(*table) {
+            if class.owner != owner || catalog.emitted_links.insert(class.via, output).is_some() {
+                return Err(Error::Schema("conflicting emitted disclosure relation"));
+            }
+            continue;
+        }
+        let via = worth_id::name_id("emitted-owner", &table.get().to_string());
+        let relation = super::RelationDecl::new(via, *table, owner).laws(&[
+            worth_value::GraphLaw::Cardinality {
+                max_out: Some(1),
+                max_in: None,
+            },
+            worth_value::GraphLaw::SamePartition,
+            worth_value::GraphLaw::OnDelete(worth_value::DeleteRule::Cascade),
+        ]);
+        if catalog.relations.insert(via, relation).is_some()
+            || catalog
+                .policy
+                .inheriting()
+                .contains(&worth_authz::RelationKind::new(via))
+        {
+            return Err(Error::Schema("emitted owner relation collision"));
+        }
+        Arc::make_mut(&mut catalog.classes).declare(*table, owner, via);
+        catalog.policy = std::mem::take(&mut catalog.policy)
+            .inherit_through(worth_authz::RelationKind::new(via));
+        catalog.emitted_links.insert(via, output);
+    }
+    Ok(())
+}

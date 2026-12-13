@@ -109,6 +109,7 @@ impl ProducerRegistry {
         &self,
         program: &ProgramDecl,
         layouts: &BTreeMap<TableId, EntityLayout>,
+        indexes: &BTreeMap<&'static str, crate::schema::LoweredIndex>,
     ) -> Result<Vec<ProducedOutput>, Error> {
         for decl in program.parts().producers.iter().filter(|d| d.is_required()) {
             if !self.registered.contains_key(decl.name()) {
@@ -120,7 +121,7 @@ impl ProducerRegistry {
         let orders = self.orders(layouts)?;
         let mut outputs = Vec::new();
         for registration in self.registered.values() {
-            let mut output = self.output(program, layouts, registration)?;
+            let mut output = self.output(program, layouts, indexes, registration)?;
             if let Some(order) = orders.get(&output.table)
                 && let Some((_, _, stage)) = registration.decl.rank()
             {
@@ -193,6 +194,7 @@ impl ProducerRegistry {
         &self,
         program: &ProgramDecl,
         layouts: &BTreeMap<TableId, EntityLayout>,
+        indexes: &BTreeMap<&'static str, crate::schema::LoweredIndex>,
         registration: &Registration,
     ) -> Result<ProducedOutput, Error> {
         let Registration {
@@ -239,6 +241,11 @@ impl ProducerRegistry {
         ))?;
         let aspect = aspect_id(name, "produced", 0);
         let read = reads::Inputs {
+            indexes: indexes
+                .iter()
+                .filter(|(_, i)| read.contains_key(&i.table))
+                .map(|(&name, &index)| (name, index))
+                .collect(),
             layouts: read,
             emitted,
             naming: program.parts().naming,
@@ -249,14 +256,49 @@ impl ProducerRegistry {
                 .map(|(&name, r)| (name, r.subject.1))
                 .collect(),
         };
+        let emitted_tables: std::collections::BTreeSet<TableId> = program
+            .parts()
+            .producers
+            .iter()
+            .flat_map(|p| p.emitted())
+            .filter_map(|name| program.entity(name).map(|e| e.table()))
+            .collect();
+        let probeable = |i: &crate::schema::LoweredIndex| {
+            matches!(
+                read.layouts.get(&i.table).and_then(|l| l.class),
+                Some(ClassSide::Child { .. })
+            ) && matches!(
+                i.plan,
+                crate::schema::IndexPlan::Ordered { .. }
+                    | crate::schema::IndexPlan::Interval { .. }
+                    | crate::schema::IndexPlan::Spatial { .. }
+            )
+        };
+        let dynamic_index = read
+            .indexes
+            .values()
+            .any(|i| probeable(i) && (i.derived_input || emitted_tables.contains(&i.table)));
+        let authored_index = !dynamic_index && read.indexes.values().any(probeable);
         let run = run.clone();
         let mut derived = DerivedDecl::tracked(aspect, move |reads, entity| {
             let mut reads = ProducerReads::new(reads, &read, (name, entity));
             run(&mut reads, entity)
         });
+        if dynamic_index {
+            derived = derived.reads_indexes();
+        } else if authored_index {
+            derived = derived.reads_authored_indexes();
+        }
         for target in decl.emitted() {
             if let Some(entity) = program.entity(target) {
                 derived = derived.emits(entity.table()).disclose_emissions();
+                if let Some(class) = entity.disclosure_owner() {
+                    let layout = layouts
+                        .get(&entity.table())
+                        .ok_or(Error::Undeclared { name })?;
+                    derived =
+                        derived.disclosed_emission(entity.table(), layout.aspect_of(class.via())?);
+                }
             } else if let Some(link) = program
                 .parts()
                 .relations

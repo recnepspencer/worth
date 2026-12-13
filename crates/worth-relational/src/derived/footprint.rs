@@ -48,6 +48,7 @@ impl Summary<Target, Option<Settled>> for Footprint {
             found.unsettled = true;
             return found;
         };
+        found.unsettled = !settled.watches.is_empty();
         for read in &settled.reads {
             match read {
                 Read::Row { key, .. } | Read::Output { row: key, .. } => {

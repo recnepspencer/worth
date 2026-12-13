@@ -64,6 +64,7 @@ pub(crate) struct LoweredIndex {
     /// The table of the indexed entity's rows.
     pub(crate) table: TableId,
     pub(crate) plan: IndexPlan,
+    pub(crate) derived_input: bool,
 }
 
 pub(super) fn lower_indexes(
@@ -163,8 +164,8 @@ pub(super) fn lower_indexes(
                 }
                 // The query planner still uses the shared leading path.
                 // A neighbor seek must order by every component.
-                let shares_postings =
-                    layout.owner.is_some() && postings.contains(&(index.on(), first));
+                let shares_postings = (layout.owner.is_some() || layout.class.is_some())
+                    && postings.contains(&(index.on(), first));
                 let aspect = if fields.len() == 1 && !shares_postings {
                     aspect
                 } else {
@@ -293,19 +294,46 @@ pub(super) fn lower_indexes(
                 }
             }
         };
-        if let Some(owner) = layout.owner
+        let partition = match layout.class {
+            Some(super::ClassSide::Child { via, .. }) => Some(layout.aspect_of(via)?),
+            _ => layout.owner.map(|o| o.aspect),
+        };
+        if let Some(owner) = partition
             && let IndexPlan::Ordered { aspect, .. }
             | IndexPlan::Postings { aspect, .. }
             | IndexPlan::Interval { aspect, .. }
             | IndexPlan::Spatial { aspect, .. } = plan
         {
-            builder = builder.partition_index(aspect, owner.aspect);
+            builder = builder.partition_index(aspect, owner);
         }
+        let derived_input = match index.kind() {
+            IndexKind::Ordered { fields } => fields.iter().any(|&f| {
+                layout
+                    .fields
+                    .get(usize::from(f))
+                    .is_some_and(|d| d.derivation().is_some() || d.formula().is_some())
+            }),
+            IndexKind::Interval { start, end } => [start, end].into_iter().any(|f| {
+                layout
+                    .fields
+                    .get(usize::from(f))
+                    .is_some_and(|d| d.derivation().is_some() || d.formula().is_some())
+            }),
+            IndexKind::Spatial { field } => layout
+                .fields
+                .get(usize::from(field))
+                .is_some_and(|d| d.derivation().is_some() || d.formula().is_some()),
+            IndexKind::GroupSum { .. }
+            | IndexKind::Bm25 { .. }
+            | IndexKind::Each { .. }
+            | IndexKind::Postings { .. } => false,
+        };
         plans.insert(
             index.name(),
             LoweredIndex {
                 table: layout.table,
                 plan,
+                derived_input,
             },
         );
     }

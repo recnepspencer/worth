@@ -124,7 +124,7 @@ impl DerivedDelta {
             let Some((k, new)) = new else {
                 return false;
             };
-            if !new.reads.iter().all(|r| matches!(r, Read::Row { .. })) {
+            if !new.watches.is_empty() || !new.reads.iter().all(|r| matches!(r, Read::Row { .. })) {
                 return false;
             }
             match old {
@@ -333,6 +333,7 @@ fn implicit(
             tolerant: changed,
             anchor: None,
             reads,
+            watches: Vec::new(),
         };
         changes.push((t, (old, Some((w.key, settled)))));
     }

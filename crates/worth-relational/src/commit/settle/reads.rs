@@ -18,6 +18,13 @@ pub(super) fn fence_reads(
     // Consecutive formula evaluations often read the same owner and
     // field at the same positions. Only skip a key already fenced here.
     let mut fenced = [None; 8];
+    for &node in touched {
+        for watch in state.watches(node) {
+            tx.probes
+                .get_mut()
+                .push(watch.fence(&tx.schema, &tx.indexes, tx.rows.base())?);
+        }
+    }
     let mut fence = tx.rows.settlement_reads();
     for node in touched {
         let reads = state.graph.recorded_reads(*node).map_err(signal)?;

@@ -1,0 +1,145 @@
+//! Wake deferred targets on point, range, output and index changes.
+use super::persist::{Read, Settled};
+use super::state::{deferred_fault, DerivedState, Target};
+use crate::rows::{RowChange, RowKey, Scope, SystemCluster, AUTHORED, RESERVED_CLUSTERS};
+use crate::schema::Schema;
+use crate::Error;
+use worth_id::{u32_to_usize, EntityId};
+use worth_signal::NodeId;
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+impl DerivedState {
+    /// A reader waking before its inputs must retry their producers in
+    /// the same graph. Otherwise an unavailable output looks undeclared.
+    fn take_with_inputs(&mut self, mut pending: Vec<Target>) -> BTreeSet<Target> {
+        let mut reached = BTreeSet::new();
+        if pending.is_empty() {
+            return reached;
+        }
+        let deferred = Arc::make_mut(&mut self.deferred);
+        while let Some(target) = pending.pop() {
+            if let Some(held) = deferred.remove(&target) {
+                self.subscriptions.replace(target, Vec::new());
+                reached.insert(target);
+                pending.extend(held.settled.inputs());
+            }
+        }
+        reached
+    }
+
+    /// Only a disclosed input can ask whether its producer was deferred.
+    pub(crate) fn check_producer(&self, schema: &Schema, key: RowKey) -> Result<(), Error> {
+        match deferred_fault(&self.deferred, schema, key) {
+            Some(fault) => Err(Error::Store(fault)),
+            None => Ok(()),
+        }
+    }
+
+    /// Readers missing from the reverse indexes. The view must check
+    /// each reader's disclosure before reporting its fault.
+    pub(crate) fn deferred_readers(
+        &self,
+        key: RowKey,
+    ) -> impl Iterator<Item = (Target, &worth_store::Error)> {
+        self.deferred.iter().filter_map(move |(target, held)| {
+            reads_touch(&held.settled, &key, |part| part.aspect() == key.aspect())
+                .then_some((*target, &held.fault))
+        })
+    }
+
+    /// Takes every deferred target `changes` touch, delete or whose output
+    /// they overwrite: those whose entity they delete are dropped, the rest
+    /// answered to declare.
+    pub(super) fn wake(
+        &mut self,
+        schema: &Schema,
+        changes: &[&RowChange],
+        affected: &BTreeSet<Target>,
+    ) -> Vec<Target> {
+        if self.deferred.is_empty() {
+            return Vec::new();
+        }
+        let touched = |settled: &Settled| {
+            changes
+                .iter()
+                .any(|change| reads_touch(settled, &change.key, |_| true))
+        };
+        let branch = |change: &&RowChange, entity: EntityId| {
+            change.key.entity() == entity && change.key.scope() == Scope::Branch
+        };
+        let deleted = |entity: EntityId| {
+            changes.iter().any(|change| {
+                branch(change, entity)
+                    && change.after.is_none()
+                    && change.key.cluster() == SystemCluster::Directory.id()
+            })
+        };
+        let overwritten = |(decl, entity): Target| {
+            let output = schema.derived().get(u32_to_usize(decl)).map(|d| d.output);
+            changes.iter().any(|change| {
+                branch(change, entity)
+                    && change.phase == AUTHORED
+                    && change.key.cluster() < RESERVED_CLUSTERS
+                    && output == Some(change.key.aspect())
+            })
+        };
+        let woken: Vec<Target> = self
+            .deferred
+            .iter()
+            .filter(|(target, held)| {
+                affected.contains(target)
+                    || touched(&held.settled)
+                    || deleted(target.1)
+                    || overwritten(**target)
+            })
+            .map(|(target, _)| *target)
+            .collect();
+        let woken = self.take_with_inputs(woken);
+        let mut declare = Vec::with_capacity(woken.len());
+        for target in woken {
+            self.touch(target);
+            if !deleted(target.1) {
+                declare.push(target);
+            }
+        }
+        declare
+    }
+
+    /// Wake deferred targets that read any output of these nodes so they
+    /// settle in the pass that changed it.
+    pub(crate) fn wake_readers_of(&mut self, nodes: impl Iterator<Item = NodeId>) -> Vec<Target> {
+        if self.deferred.is_empty() {
+            return Vec::new();
+        }
+        let outputs: Vec<_> = nodes.filter_map(|node| self.output_of(node)).collect();
+        if outputs.is_empty() {
+            return Vec::new();
+        }
+        let woken: Vec<Target> = self
+            .deferred
+            .iter()
+            .filter(|(_, held)| {
+                outputs
+                    .iter()
+                    .any(|key| reads_touch(&held.settled, key, |_| true))
+            })
+            .map(|(target, _)| *target)
+            .collect();
+        let woken = self.take_with_inputs(woken);
+        woken.iter().for_each(|target| self.touch(*target));
+        woken.into_iter().collect()
+    }
+}
+
+/// Invalidation wakes every scan of the bundle. Inspection matches
+/// only the requested logical part, as the live graph does.
+fn reads_touch(settled: &Settled, key: &RowKey, matches_part: impl Fn(&RowKey) -> bool) -> bool {
+    settled.reads.iter().any(|read| match read {
+        Read::Row { key: read, .. } | Read::Output { row: read, .. } => read == key,
+        Read::Range {
+            low, high, part, ..
+        } => (*low..=*high).contains(key) && part.as_ref().is_none_or(&matches_part),
+    })
+}

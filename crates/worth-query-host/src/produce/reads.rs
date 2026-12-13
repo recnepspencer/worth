@@ -22,6 +22,7 @@ use crate::schema::EntityLayout;
 
 pub(super) struct Inputs {
     pub(super) naming: &'static [worth_query_decl::NamingSchemeDecl],
+    pub(super) indexes: BTreeMap<&'static str, crate::schema::LoweredIndex>,
     pub(super) emitted: BTreeMap<TableId, EntityLayout>,
     pub(super) layouts: BTreeMap<TableId, EntityLayout>,
     pub(super) relations: &'static [RelationDecl],
@@ -85,6 +86,35 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     /// The authored rank of this subject or its emitting root, if ranked.
     pub fn rank(&mut self) -> Result<Option<u64>, Unproduced> {
         self.reads.rank()
+    }
+
+    /// Probe a declared child index within this subject's disclosure owner.
+    /// A ranked reader sees only accepted predecessors. Interval and spatial
+    /// hits sort by rank then id. Ties at the nearest key sort by id.
+    /// Even an empty answer tracks its extent or nearest-neighbor gap.
+    pub fn probe_owned<I: worth_query_decl::WorthIndex>(
+        &mut self,
+        owner: EntityRef<impl WorthEntity>,
+        probe: &worth_query_decl::IndexProbe,
+    ) -> Result<Vec<EntityRef<I::On>>, Unproduced>
+    where
+        I::On: WorthEntity,
+    {
+        let name = I::INDEX.name();
+        let index = self
+            .inputs
+            .indexes
+            .get(name)
+            .filter(|index| index.table == I::On::ENTITY.table())
+            .ok_or_else(|| {
+                Unproduced::refused("probe requires a declared index on a declared input")
+            })?;
+        let predicate = crate::schema::Predicate::new(name, index.plan, probe).map_err(refusal)?;
+        self.reads
+            .probe_owned(owner.id(), predicate.aspect, predicate.query)?
+            .into_iter()
+            .map(|id| EntityRef::new(id).map_err(refusal))
+            .collect()
     }
 
     /// Subjects of this producer strictly before its authored rank, in

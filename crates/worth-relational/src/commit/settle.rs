@@ -2,24 +2,23 @@
 //! Each emission phase can declare subjects and reach new readers.
 //! All phases stay private until the transaction passes the writer fence.
 
+mod materialize;
 mod reads;
+use crate::constraints::Observation;
+use crate::schema::Schema;
+use materialize::materialize;
 
 use std::collections::BTreeSet;
 
-use sha2::{Digest, Sha256};
 use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
-use worth_id::{u32_to_usize, usize_to_u64, EntityId, SchemaAspectId};
+use worth_id::{u32_to_usize, EntityId, SchemaAspectId};
 use worth_signal::NodeId;
 use worth_store::BlobStore;
-use worth_value::{BlobRef, Value};
 
 use self::reads::fence_reads;
-use super::seal::store_blob;
 use super::tx::Tx;
-use crate::constraints::{check_shape, move_claims, Held, Observation};
-use crate::derived::{blob_ref, commit_phase, signal, DerivedReport, DerivedState, Target};
-use crate::rows::{aspect_key, locate, phase_stamp, Cell, RowChange, Scope, AUTHORED, OUTPUTS};
-use crate::schema::{DerivedOutput, ProducerFailure, Schema};
+use crate::derived::{commit_phase, signal, DerivedReport, DerivedState, Target};
+use crate::rows::{phase_stamp, RowChange, AUTHORED, OUTPUTS};
 use crate::Error;
 
 /// A transaction's settled head graph, what settling did, and every target
@@ -73,7 +72,7 @@ pub(super) fn settle_derived(
     let (_, refreshed) = commit_phase(
         &mut state,
         &schema,
-        &authored,
+        (&base, &authored),
         &changes.iter().collect::<Vec<_>>(),
         phase_stamp(clock, AUTHORED),
         &observes,
@@ -81,28 +80,52 @@ pub(super) fn settle_derived(
     fence_reads(tx, &state, &refreshed)?;
     let mut targets = BTreeSet::new();
     let mut report = DerivedReport::default();
+    let mut indexes = schema.staged_indexes().then(|| tx.indexes.clone());
+    if let Some(roots) = &mut indexes {
+        roots.advance_stage(&schema, &authored, changes.iter())?;
+    }
     let mut materialized = (changes, authored);
     let mut phase = OUTPUTS;
     let levels = schema.derived().iter().filter(|d| d.keyed()).count();
     if levels != 0 {
+        tx.rows.begin_stage();
         tx.rows.enter_phase(phase);
-        let result = super::emissions::retract_deleted(tx, &materialized.0);
+        let result = super::emissions::prepare_children(tx, &materialized.0);
         tx.rows.enter_phase(AUTHORED);
         result?;
-        if advance_outputs(tx, &mut state, &mut materialized, phase, &observes)? {
+        if advance_outputs(
+            tx,
+            &mut state,
+            &mut materialized,
+            phase,
+            &observes,
+            indexes.as_mut(),
+        )? {
             phase += 1;
         }
     }
     let mut remaining = levels;
     loop {
-        let (mut touched, changed) = settle_passes(
-            &mut state,
-            &schema,
-            (&materialized.1, &materialized.0, clock),
-            work,
-            &observes,
-            &mut report,
-        )?;
+        let (mut touched, changed) = if let Some(roots) = &indexes {
+            let accepted =
+                state.settle_stage(&schema, &materialized.1, roots, work, &mut report)?;
+            if state.expand(&schema, &materialized.0, &accepted, clock, &observes)? {
+                continue;
+            }
+            for target in state.wake_readers_of(accepted.iter().copied()) {
+                state.declare_for_phase(&schema, &materialized.1, target, &observes)?;
+            }
+            (accepted, Vec::new())
+        } else {
+            settle_passes(
+                &mut state,
+                &schema,
+                (&materialized.1, &materialized.0, clock),
+                work,
+                &observes,
+                &mut report,
+            )?
+        };
         fence_reads(tx, &state, &touched)?;
         // A rebased or replayed head can hold a row different from the
         // previous graph value. Reconcile equal evaluations as well.
@@ -115,41 +138,67 @@ pub(super) fn settle_derived(
                 targets.insert(target);
             }
         }
+        tx.rows.begin_stage();
         tx.rows.enter_phase(phase);
         let result = materialize(tx, &state, &touched, blobs);
         tx.rows.enter_phase(AUTHORED);
-        if !result?
-            || !advance_outputs(tx, &mut state, &mut materialized, phase, &observes)?
-            || state.unsettled().is_empty()
-        {
+        result?;
+        let advanced = advance_outputs(
+            tx,
+            &mut state,
+            &mut materialized,
+            phase,
+            &observes,
+            indexes.as_mut(),
+        )?;
+        if !state.has_unsettled() {
             if tx.imported.source.is_none() {
                 break;
             }
             phase = next_phase(phase)?;
+            tx.rows.begin_stage();
             tx.rows.enter_phase(phase);
             let detached = tx.detach_unplaced();
             tx.rows.enter_phase(AUTHORED);
-            if !detached?
-                || !advance_outputs(tx, &mut state, &mut materialized, phase, &observes)?
-                || state.unsettled().is_empty()
+            detached?;
+            if !advance_outputs(
+                tx,
+                &mut state,
+                &mut materialized,
+                phase,
+                &observes,
+                indexes.as_mut(),
+            )? || !state.has_unsettled()
             {
                 break;
             }
             remaining = levels;
-        } else {
+        } else if !advanced {
+            continue;
+        } else if indexes.is_none() {
             remaining = remaining
                 .checked_sub(1)
                 .ok_or(Error::Schema("cyclic emitted subject dependency"))?;
         }
         phase = next_phase(phase)?;
     }
+    materialized.0 = tx.rows.changes()?;
     if levels != 0 && !schema.unique().is_empty() {
         phase = next_phase(phase)?;
+        tx.rows.begin_stage();
         tx.rows.enter_phase(phase);
         let result = super::emissions::claims(tx, &materialized.0);
         tx.rows.enter_phase(AUTHORED);
         result?;
-        advance_outputs(tx, &mut state, &mut materialized, phase, &observes)?;
+        advance_outputs(
+            tx,
+            &mut state,
+            &mut materialized,
+            phase,
+            &observes,
+            indexes.as_mut(),
+        )?;
+        materialized.0 = tx.rows.changes()?;
     }
     report.loaded_targets = state.loaded_targets();
     Ok(Some(Settlement {
@@ -173,31 +222,46 @@ fn advance_outputs(
     materialized: &mut (Vec<RowChange>, crate::rows::RowSpace),
     phase: u16,
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
+    indexes: Option<&mut crate::indexes::IndexSet>,
 ) -> Result<bool, Error> {
-    let changes = tx.rows.changes()?;
-    let outputs: Vec<_> = changes.iter().filter(|c| c.phase == phase).collect();
+    // Read only writes in this wave. A key previously written by the
+    // transaction must retire its accepted image, not its opening image.
+    let mut outputs = Vec::new();
+    for key in tx.rows.end_stage().into_keys() {
+        outputs.push(RowChange {
+            key,
+            before: materialized.1.get(&key)?,
+            after: tx.rows.peek(&key)?,
+            phase,
+        });
+    }
     if outputs.is_empty() {
         return Ok(false);
     }
     let clock = tx.commit_clock()?;
-    let rows = phase_rows(tx.rows.base(), &changes, clock)?;
+    let rows = phase_rows(&materialized.1, &outputs, clock)?;
+    let named: Vec<_> = outputs.iter().collect();
     state.admit_outputs(
         &tx.schema,
         (&materialized.1, &rows),
-        (&materialized.0, &outputs),
+        (&materialized.0, &named),
         clock,
         observes,
     )?;
     let (_, refreshed) = commit_phase(
         state,
         &tx.schema,
-        &rows,
-        &outputs,
+        (&materialized.1, &rows),
+        &named,
         phase_stamp(clock, phase),
         observes,
     )?;
     fence_reads(tx, state, &refreshed)?;
-    *materialized = (changes, rows);
+    if let Some(roots) = indexes {
+        roots.advance_stage(&tx.schema, &rows, outputs.iter())?;
+    }
+    materialized.0.extend(outputs);
+    materialized.1 = rows;
     Ok(true)
 }
 
@@ -272,115 +336,11 @@ fn phase_rows(
     Ok(rows)
 }
 
-/// Writes each settled output that differs from its row, or removes the
-/// row of an output that produces none; answers whether any changed. The
-/// unique claims the outputs move are moved together, every release before
-/// any claim ([`move_claims`]), so outputs exchanging values in one commit
-/// never collide. A producer refusal refuses the commit (a preview, only
-/// where its reader observes the output). `blobs` is `None`
-/// for a preview, which stores nothing: a blob output names the reference
-/// the store would answer.
-fn materialize(
-    tx: &mut Tx,
-    state: &DerivedState,
-    settled: &[NodeId],
-    blobs: Option<&BlobStore>,
-) -> Result<bool, Error> {
-    let (mut released, mut taken): (Vec<Held>, Vec<Held>) = (Vec::new(), Vec::new());
-    let mut rows = Vec::with_capacity(settled.len());
-    let schema = tx.schema.clone();
-    let mut keyed = false;
-    for node in settled {
-        let Some((decl, entity)) = state.target_of(*node) else {
-            continue;
-        };
-        let produced = state
-            .graph
-            .peek(*node)
-            .map_err(signal)?
-            .ok_or_else(|| Error::Producer("a settled output is missing".into()))?;
-        let declared = schema
-            .derived()
-            .get(u32_to_usize(decl))
-            .ok_or(Error::Schema("a derived target names no declaration"))?;
-        let aspect = declared.output;
-        if (declared.keyed() || produced.is_err())
-            && let Some(observes) = &tx.previewer
-            && !observes(entity, Observation::Field(aspect, Some(&tx.rows)))?
-        {
-            continue;
-        }
-        let (output, emitted) = produced.as_ref().map_err(|error| match error {
-            ProducerFailure::Store(fault) => Error::Store((**fault).clone()),
-            ProducerFailure::Refused(reason) => Error::Producer(reason.clone()),
-        })?;
-        // A rank posting belongs only to the graph's produced-key index.
-        if state
-            .output_of(*node)
-            .is_some_and(|key| key.scope() == Scope::Volatile)
-        {
-            continue;
-        }
-        let Some(placement) = locate(&mut tx.rows, entity)? else {
-            continue;
-        };
-        if declared.keyed() {
-            super::emissions::materialize(tx, declared, entity, placement, emitted)?;
-            keyed = true;
-        }
-        let key = aspect_key(placement, entity, aspect);
-        let current = tx.rows.get(&key)?;
-        let after = match output {
-            DerivedOutput::Inline(fields) if current.as_deref() == Some(fields.as_slice()) => {
-                continue
-            }
-            DerivedOutput::Inline(fields) => Some(Cell::from(fields.as_slice())),
-            DerivedOutput::Blob(bytes) if holds_blob(current.as_deref(), bytes) => continue,
-            DerivedOutput::Blob(bytes) => Some(Cell::from([Value::blob(stored(
-                blobs,
-                bytes,
-                &mut tx.blobs.outputs,
-            )?)])),
-            DerivedOutput::Absent if current.is_none() => continue,
-            DerivedOutput::Absent => None,
-        };
-        if let Some(fields) = &after {
-            check_shape(&tx.schema, entity, aspect, fields)?;
-        }
-        tx.note_endpoints(aspect);
-        if !tx.schema.unique().is_empty() && !tx.schema.emitted(entity.table()) {
-            released.push((entity, placement, aspect, current));
-            taken.push((entity, placement, aspect, after.clone()));
-        }
-        rows.push((key, after));
-    }
-    let observes = tx.previewer.as_ref();
-    move_claims(&tx.schema, &mut tx.rows, (&released, &taken), observes)?;
-    let wrote = keyed || !rows.is_empty();
-    for (key, after) in rows {
-        match after {
-            Some(after) => tx.rows.put(key, after)?,
-            None => tx.rows.delete(key)?,
-        }
-    }
-    Ok(wrote)
-}
-
-/// The reference `bytes` are stored under: stored in `blobs`, or only
-/// named, as the store would name them, when there is none.
-fn stored(
-    blobs: Option<&BlobStore>,
-    bytes: &[u8],
-    pins: &mut Vec<worth_store::BlobPin>,
-) -> Result<BlobRef, Error> {
-    match blobs {
-        Some(blobs) => store_blob(blobs, bytes, pins),
-        None => Ok(blob_ref(bytes)),
-    }
-}
-
 /// Whether `fields` already reference exactly `bytes`.
-fn holds_blob(fields: Option<&[Value]>, bytes: &[u8]) -> bool {
+fn holds_blob(fields: Option<&[worth_value::Value]>, bytes: &[u8]) -> bool {
+    use sha2::{Digest, Sha256};
+    use worth_id::usize_to_u64;
+    use worth_value::Value;
     match fields {
         Some([Value::Blob(blob)]) => {
             blob.length() == usize_to_u64(bytes.len())

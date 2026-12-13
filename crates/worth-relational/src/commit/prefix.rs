@@ -1,6 +1,7 @@
 //! Feed only changed sources to the prefix's persistent index roots.
 //! Synthetic keys use the very same fixed-input producer as graph settlement.
 use super::FieldReader;
+use crate::indexes::box_of;
 use crate::indexes::{IndexImpact, IndexProbe, IndexQuery, IndexSet, IndexedChange};
 use crate::rows::{cell, Cell, Draft, RowKey};
 use crate::schema::{DerivedOutput, IndexDecl, Schema};
@@ -34,7 +35,7 @@ impl FieldReader<'_> {
             || decl.index_sources.iter().copied().any(derived)
         {
             return Err(Error::Schema(
-                "ordered probes require authored index sources",
+                "ordered edits precede settlement; probe derived fields in a producer",
             ));
         }
         self.rows.note_disclosure();
@@ -98,22 +99,22 @@ impl FieldReader<'_> {
     }
 }
 
-fn box_of(
-    decl: &crate::schema::AspectDecl,
-    cell: Option<&[worth_value::Value]>,
-) -> Result<Option<([f64; 3], [f64; 3])>, Error> {
-    let (Some(decode), Some(axes), Some([value])) = (decl.spatial_bounds, decl.spatial_axes, cell)
-    else {
-        return Ok(None);
-    };
-    decode(value, axes)
-        .map(Some)
-        .ok_or(Error::Schema("invalid spatial index source"))
-}
-
 type Originals = BTreeMap<RowKey, Option<Cell>>;
 
 impl IndexSet {
+    pub(super) fn advance_stage<'a>(
+        &mut self,
+        schema: &Schema,
+        rows: &crate::rows::RowSpace,
+        changes: impl Iterator<Item = &'a crate::rows::RowChange>,
+    ) -> Result<(), Error> {
+        let originals = changes
+            .map(|c| (c.key, c.before.as_ref().map(|a| a.cell().clone())))
+            .collect();
+        self.advance_prefix(schema, &mut Draft::new(rows.clone()), &originals)
+            .map(drop)
+    }
+
     /// Advance from the opening head (or the preceding accepted stage).
     /// A deletion retires all keys. A rekey retires before installing.
     pub(super) fn advance_prefix(

@@ -5,6 +5,7 @@ mod aspect;
 mod authority;
 mod derived;
 mod disclosure;
+mod emissions;
 mod group;
 mod index;
 mod invariant;
@@ -266,7 +267,7 @@ impl SchemaBuilder {
         let mut catalog = self.0;
         group::install(&mut catalog)?;
         group::bind_floors(&mut catalog)?;
-        derived::bind_emissions(&mut catalog)?;
+        emissions::bind_emissions(&mut catalog)?;
         validate(&catalog)?;
         let isolated: Vec<SchemaAspectId> = (catalog.aspects.values())
             .filter(|decl| decl.partition() == PartitionRule::Isolated)

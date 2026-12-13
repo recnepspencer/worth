@@ -1,22 +1,5 @@
-//! What a producer reads through: the branch's one paged row tree, every
-//! read recorded by `worth-signal` as the exact dependency it creates. The
-//! graph keys rows logically: each aspect of an entity is its own key,
-//! though the entity's bundle holds them all in one tree entry. A point
-//! read depends on the entity's directory row and the one aspect it
-//! returns, present or absent, so a write to the entity's other aspects
-//! never wakes it, however many aspects the schema declares, and a pointer
-//! followed to another entity is tracked as precisely as a read of the
-//! producer's own entity. A cluster scan depends on the whole cluster's
-//! count and newest stamp, checked in O(log N) and found by key, so a
-//! write elsewhere never wakes it, and on the producers of the one aspect
-//! it scans.
-//!
-//! A producer reads its subject entity and the entities disclosed with it
-//! alone, and of them only the aspects whose fields its output may carry;
-//! see [`disclosure`].
-//! A derived output is a key its producer produces: reading it, by point
-//! or by scan, reads the producer's settled output, never the row an
-//! earlier settlement left, so a chain of outputs settles in one pass.
+//! Tracked producer reads over the graph source and accepted index roots.
+//! Read admission and order are enforced before returning any candidates.
 
 mod disclosure;
 mod emission;
@@ -53,6 +36,8 @@ pub(crate) enum ProducerFailure {
     Store(Arc<worth_store::Error>),
 }
 
+type Probe<'a> = dyn FnMut(EntityId, SchemaAspectId, super::IndexQuery, u64) -> Result<Vec<EntityId>, crate::Error>
+    + 'a;
 type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
 
 /// Why a producer did not return an output.
@@ -130,6 +115,7 @@ pub struct DerivedReads<'r, 'g> {
     // evaluation. All the subject's other aspects share that placement.
     subject_placement: Option<Option<DirectoryRow>>,
     position: Option<rank::Position>,
+    probe: Option<&'r mut Probe<'r>>,
     emitted: Emissions,
     emission_failed: bool,
     forward_read: bool,
@@ -155,6 +141,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             discloser_of_subject: None,
             subject_placement: None,
             position: None,
+            probe: None,
             emitted: Emissions::default(),
             emission_failed: false,
             forward_read: false,
@@ -162,6 +149,11 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             deferred,
             fault: None,
         }
+    }
+
+    pub(crate) fn with_probe(mut self, probe: &'r mut Probe<'r>) -> Self {
+        self.probe = Some(probe);
+        self
     }
 
     /// An incomplete read cannot justify any output, even if the callback

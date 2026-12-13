@@ -60,10 +60,10 @@ impl OrderedIndex {
 /// A range of one kind's values in the ordered key grammar. An open end
 /// reaches every value of the other end's kind and no further, so a range
 /// never mixes kinds; with both ends open it reaches every value.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KeyRange {
-    low: Bound<Vec<u8>>,
-    high: Bound<Vec<u8>>,
+    pub(crate) low: Bound<Vec<u8>>,
+    pub(crate) high: Bound<Vec<u8>>,
 }
 
 impl KeyRange {

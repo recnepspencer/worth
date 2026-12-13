@@ -16,7 +16,7 @@ pub(crate) fn lower(
 ) -> Result<Lowered, Error> {
     config.check(program)?;
     let governed = program.governed(authorization);
-    let outputs = |layouts: &_| producers.outputs(program, layouts);
+    let outputs = |layouts: &_, indexes: &_| producers.outputs(program, layouts, indexes);
     Lowered::lower(
         program,
         governed.policy().clone(),

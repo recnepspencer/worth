@@ -194,10 +194,27 @@ impl Remap {
         }
     }
 
-    pub fn endpoints(&mut self, writes: &mut Vec<(RowKey, Option<Cell>)>) -> Result<(), Error> {
+    pub fn endpoints(
+        &mut self,
+        schema: &crate::Schema,
+        writes: &mut Vec<(RowKey, Option<Cell>)>,
+    ) -> Result<(), Error> {
         if !self.hidden.is_empty() {
             writes.retain(|(key, cell)| {
                 if let Some(edge) = Edge::from_row_or_name(key) {
+                    // An authored disclosure edge moves with the child's
+                    // placement. Suppressing its removal leaves a spurious
+                    // modify/delete conflict on a hidden owner. Producer
+                    // edges have already been excluded from authored intent.
+                    if cell.is_none()
+                        && Edge::from_row(key).is_some()
+                        && schema
+                            .classes()
+                            .child(edge.from.table())
+                            .is_some_and(|c| c.via == edge.kind)
+                    {
+                        return true;
+                    }
                     return !self.is_hidden(edge.from) && !self.is_hidden(edge.to);
                 }
                 !is_lineage_row(key)

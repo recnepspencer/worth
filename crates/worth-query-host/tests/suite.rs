@@ -111,6 +111,7 @@ mod suite {
     mod schedule_reads;
     mod scope_twins;
     mod secret_reveal;
+    mod settlement_indexes;
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;
     mod spine_projections;

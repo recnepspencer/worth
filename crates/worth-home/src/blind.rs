@@ -118,7 +118,8 @@ impl Home {
             let spec = ClusterSpec::of(key)?;
             // Cells, not versions: when the source wrote a row says nothing.
             let (before, after) = (rows.0.get(key)?, rows.1.get(key)?);
-            if spec.merge != RowMergeMode::Raw
+            if self.shared.schema.emitted_row(key)
+                || spec.merge != RowMergeMode::Raw
                 || before.as_ref().map(|row| row.cell()) == after.as_ref().map(|row| row.cell())
             {
                 continue;

@@ -49,8 +49,10 @@ pub(crate) struct ProducedOutput {
 }
 
 /// The tier-one outputs a program settles, given its entity layouts.
-pub(crate) type Outputs<'o> =
-    &'o dyn Fn(&BTreeMap<TableId, EntityLayout>) -> Result<Vec<ProducedOutput>, Error>;
+pub(crate) type Outputs<'o> = &'o dyn Fn(
+    &BTreeMap<TableId, EntityLayout>,
+    &BTreeMap<&'static str, LoweredIndex>,
+) -> Result<Vec<ProducedOutput>, Error>;
 
 /// A program lowered onto the relational spine.
 pub(crate) struct Lowered {
@@ -157,7 +159,7 @@ impl Lowered {
             )?);
         }
         let mut produced = BTreeMap::new();
-        for output in outputs(&layouts)? {
+        for output in outputs(&layouts, &indexes)? {
             produced.insert(output.producer, (output.table, output.aspect.id()));
             builder = builder.aspect(output.aspect).derived(output.derived);
         }

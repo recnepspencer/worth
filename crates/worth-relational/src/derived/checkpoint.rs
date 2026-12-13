@@ -16,6 +16,8 @@ pub struct HeadWire(u64, [u8; 32], Stamp, bool, Option<PostingWire>, TargetWire)
 impl WorthBinaryValue for HeadWire {
     // Tags 0/1 match the pre-B3 settled byte (0 = inline, 1 = postings);
     // tags 2/3 carry the deferred flag alongside the same two layouts.
+    // Bit 2 adds a nonempty watch tree after the two B3 posting trees.
+    // Without watches the next bytes still describe the target tree.
     const FINGERPRINT: TypeFingerprint =
         <(u64, ([u8; 32], ((Stamp, bool), TargetWire)))>::FINGERPRINT;
     const MIN_WIRE_BYTES: usize = 8 + 32 + Stamp::MIN_WIRE_BYTES + 2;
@@ -23,10 +25,15 @@ impl WorthBinaryValue for HeadWire {
         out.write(&self.0)?;
         out.write(&self.1)?;
         out.write(&self.2)?;
-        let tag = (u8::from(self.3) << 1) | u8::from(self.4.is_some());
+        let watched = self.4.as_ref().is_some_and(|(_, _, tree)| tree.is_some());
+        let tag = (u8::from(watched) << 2) | (u8::from(self.3) << 1) | u8::from(self.4.is_some());
         out.write_tag_u8(tag);
-        if let Some(postings) = &self.4 {
-            out.write(postings)?;
+        if let Some((reverse, owners, watches)) = &self.4 {
+            out.write(reverse)?;
+            out.write(owners)?;
+            if let Some(tree) = watches {
+                out.write(tree)?;
+            }
         }
         out.write(&self.5)
     }
@@ -35,14 +42,21 @@ impl WorthBinaryValue for HeadWire {
         let head = input.read()?;
         let revision = input.read()?;
         let tag = input.read_tag_u8()?;
-        if tag > 3 {
+        if !matches!(tag, 0..=3 | 5 | 7) {
             return Err(ValueError::OutOfRange {
                 what: "derived head flags",
             });
         }
         let deferred = (tag & 2) != 0;
         let postings = if (tag & 1) != 0 {
-            Some(input.read()?)
+            let reverse = input.read()?;
+            let owners = input.read()?;
+            let watches = if tag & 4 != 0 {
+                Some(input.read()?)
+            } else {
+                None
+            };
+            Some((reverse, owners, watches))
         } else {
             None
         };

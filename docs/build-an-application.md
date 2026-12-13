@@ -787,6 +787,33 @@ accepted prefix. A failed batch rolls back its writes. Even when the action
 handles the failure, deciding reads still fence publication. The action
 commits once and may itself retry.
 
+**Probing during settlement.** Give each support its own disclosure owner,
+for example a `Track` unique on `(calendar, support)`. Declare the emitted
+`Span` and its reader `Marker` with `disclosed_with = Track`, and include
+both tables in the reader's `reads`. One marker per track and time can
+resolve its adjacent starts and the spans covering that time without
+scanning the track. For `ordered(start, label)` and `interval(start, end)`
+the callback can use the following reads.
+
+```rust,ignore
+let track = reads.field(id, Marker::TRACK)?;
+let time = reads.field(id, Marker::TIME)?;
+let left = IndexProbe::pred([Value::Int(time), Value::UInt(0)]);
+let right = IndexProbe::succ([Value::Int(time), Value::UInt(u64::MAX)]);
+let before = reads.probe_owned::<Starts>(track, &left)?;
+let after = reads.probe_owned::<Starts>(track, &right)?;
+let covering = reads.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?;
+```
+
+Each accepted stage updates private indexes before later callbacks run.
+A ranked reader sees emitted spans through its rank from earlier stages.
+A probe of a same-stage or later writer refuses even when empty. A final
+unranked reduction sees all accepted ranks. Stabs include both endpoints
+and return hits in rank order. Neighbor subscriptions stop at the nearest
+key, including ties. Box subscriptions use the original coordinates. Empty
+answers also fence publication. Read fields of the returned rows separately
+when the output depends on their values as well as their identities.
+
 A trusted `WorthGate` with `Scope::changed()` can enforce a rule on a
 governed branch. Iterate `rows.iter()` and use `row.before()?` even when
 `row.exists()` is false. Call `rows.sources_before::<Link>(row.id())?`

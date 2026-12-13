@@ -53,6 +53,7 @@ pub(super) fn lower_rule(
                         owner: class,
                         ..
                     },
+                ..
             }) = indexes.get(index.name())
             else {
                 return Err(Error::unsupported(

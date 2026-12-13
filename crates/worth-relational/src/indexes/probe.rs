@@ -18,6 +18,10 @@ pub enum IndexProbe {
         range: super::KeyRange,
         seen: Vec<(Vec<u8>, EntityId)>,
     },
+    Producer {
+        watch: super::Watch,
+        seen: Vec<(u64, EntityId, Vec<u8>)>,
+    },
     Group {
         aspect: SchemaAspectId,
         owner: EntityId,

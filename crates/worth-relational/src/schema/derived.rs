@@ -55,6 +55,8 @@ pub struct DerivedDecl {
     pub(crate) emits: Vec<TableId>,
     pub(crate) links: Vec<u32>,
     pub(crate) disclose: bool,
+    pub(super) partitions: Vec<(TableId, SchemaAspectId)>,
+    pub(crate) indexed: u8,
 }
 
 impl DerivedDecl {
@@ -115,6 +117,8 @@ impl DerivedDecl {
             emits: Vec::new(),
             links: Vec::new(),
             disclose: false,
+            partitions: Vec::new(),
+            indexed: 0,
         }
     }
 
@@ -122,6 +126,27 @@ impl DerivedDecl {
     #[must_use]
     pub fn emits(mut self, table: TableId) -> Self {
         self.emits.push(table);
+        self
+    }
+
+    /// Schedule this callback after its co-disclosed index inputs.
+    #[must_use]
+    pub fn reads_indexes(mut self) -> Self {
+        self.indexed = 2;
+        self
+    }
+
+    /// Schedule this callback with authored-only co-disclosed index inputs.
+    #[must_use]
+    pub fn reads_authored_indexes(mut self) -> Self {
+        self.indexed = 1;
+        self
+    }
+
+    /// Bind the emitted child to the same disclosure owner as its writer.
+    #[must_use]
+    pub fn disclosed_emission(mut self, table: TableId, reference: SchemaAspectId) -> Self {
+        self.partitions.push((table, reference));
         self
     }
 
@@ -203,115 +228,14 @@ impl Schema {
     }
 }
 
-/// A table has one parent writer, so following parents must end at an
-/// authored root. Reject cycles before any callback can mint a subject.
-pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
-    let mut parents = std::collections::BTreeMap::new();
-    let mut roots = std::collections::BTreeSet::new();
-    for decl in &catalog.derived {
-        for &kind in &decl.links {
-            let r = catalog
-                .relations
-                .get(&kind)
-                .ok_or(Error::UnknownRelation(kind))?;
-            if r.owned
-                || r.identified.is_some()
-                || r.on_delete == worth_value::DeleteRule::Cascade
-                || catalog.emitted_links.insert(kind, decl.output).is_some()
-            {
-                return Err(Error::Schema(
-                    "a producer exclusively owns anonymous non-cascading links",
-                ));
-            }
-        }
-        if decl.keyed()
-            && catalog
-                .aspects
-                .get(&decl.output)
-                .ok_or(Error::UnknownAspect(decl.output))?
-                .policies()
-                .iter()
-                .any(|p| *p != worth_authz::FieldPolicy::Open)
-        {
-            return Err(Error::Schema("emitted row existence requires open inputs"));
-        }
-        for &table in &decl.emits {
-            let output = catalog
-                .aspects
-                .get(&decl.output)
-                .ok_or(Error::UnknownAspect(decl.output))?;
-            if !catalog.tables.contains(&table) {
-                return Err(Error::UnknownTable(table));
-            }
-            if catalog.emitted.insert(table, decl.output).is_some() {
-                return Err(Error::Schema("two writers emit the same table"));
-            }
-            if catalog.principal == Some(table)
-                || catalog.classes.class_of(table).is_some()
-                || catalog.relations.values().any(|r| {
-                    (r.owned && r.to == table)
-                        || r.identified
-                            .and_then(|id| catalog.aspects.get(&id))
-                            .is_some_and(|a| a.table() == table)
-                        || (r.from == table && r.on_delete == worth_value::DeleteRule::Cascade)
-                })
-            {
-                return Err(Error::Schema(
-                    "emitted rows require exclusive producer ownership",
-                ));
-            }
-            if decl.disclose {
-                roots.insert(output.table());
-            }
-            parents.insert(table, output.table());
-        }
-    }
-    for (table, &output) in &catalog.emitted {
-        let mut next = table;
-        for _ in 0..=parents.len() {
-            let Some(parent) = parents.get(next) else {
-                break;
-            };
-            if parent == table {
-                return Err(Error::Schema("producer subject cycle"));
-            }
-            next = parent;
-        }
-        // One inherited edge goes directly to the authored class owner,
-        // even through several levels of emitted subjects.
-        let Some(owner) = catalog
-            .classes
-            .class_of(*next)
-            .or_else(|| roots.get(next).copied())
-        else {
-            continue;
-        };
-        let via = worth_id::name_id("emitted-owner", &table.get().to_string());
-        let relation = super::RelationDecl::new(via, *table, owner).laws(&[
-            worth_value::GraphLaw::Cardinality {
-                max_out: Some(1),
-                max_in: None,
-            },
-            worth_value::GraphLaw::SamePartition,
-            worth_value::GraphLaw::OnDelete(worth_value::DeleteRule::Cascade),
-        ]);
-        if catalog.relations.insert(via, relation).is_some()
-            || catalog
-                .policy
-                .inheriting()
-                .contains(&worth_authz::RelationKind::new(via))
-        {
-            return Err(Error::Schema("emitted owner relation collision"));
-        }
-        Arc::make_mut(&mut catalog.classes).declare(*table, owner, via);
-        catalog.policy = std::mem::take(&mut catalog.policy)
-            .inherit_through(worth_authz::RelationKind::new(via));
-        catalog.emitted_links.insert(via, output);
-    }
-    Ok(())
-}
-
 impl Schema {
+    pub(crate) fn rank_field(&self, table: TableId) -> Option<SchemaAspectId> {
+        self.derived()
+            .iter()
+            .filter_map(DerivedDecl::rank_input)
+            .find(|field| self.aspect(*field).is_ok_and(|a| a.table() == table))
+    }
+
     /// Whether rows use their disclosure owner's cluster, including emitted children.
     pub fn in_disclosure_class(&self, table: TableId) -> bool {
         self.classes().class_of(table).is_some()
@@ -319,6 +243,10 @@ impl Schema {
 
     pub(crate) fn emitter(&self, table: TableId) -> Option<SchemaAspectId> {
         self.0.emitted.get(&table).copied()
+    }
+
+    pub(crate) fn staged_indexes(&self) -> bool {
+        self.derived().iter().any(|d| d.indexed > 0)
     }
 
     pub fn disclosure_owner_table(&self, table: TableId) -> bool {

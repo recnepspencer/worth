@@ -114,14 +114,33 @@ impl ReadView {
         };
         if state.graph.has_marked() {
             // At most one frontier evaluation, one completed pull and
-            // one blocking push per live node in eager settlement.
-            let units = worth_id::usize_to_u64(state.graph.len()) * 3;
+            // one blocking push per live node in eager settlement; staged
+            // waves settle at least one node per pass across up to n passes.
+            let n = worth_id::usize_to_u64(state.graph.len());
+            let units = if self.schema.staged_indexes() {
+                n.checked_mul(n.saturating_add(1))
+                    .map(|v| (v / 2).max(n.saturating_mul(3)))
+            } else {
+                n.checked_mul(3)
+            };
             let work = Work::new(
                 ExecutionRequestPolicy::Serial,
-                ExecutionBudget::new(Some(units), None),
+                ExecutionBudget::new(units, None),
                 CancellationToken::never(),
             );
-            state.graph.settle_eager(&work).map_err(signal)?;
+            if self.schema.staged_indexes() {
+                while state.graph.has_marked() {
+                    state.settle_stage(
+                        &self.schema,
+                        self.rows(),
+                        &self.selected.snapshot.indexes,
+                        &work,
+                        &mut Default::default(),
+                    )?;
+                }
+            } else {
+                state.graph.settle_eager(&work).map_err(signal)?;
+            }
         }
         Ok(state)
     }

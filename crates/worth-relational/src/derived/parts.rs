@@ -274,8 +274,8 @@ fn put_read(out: &mut ColumnWriter, read: &Read) -> Result<(), ValueError> {
     }
 }
 
-fn get_read(input: &mut ColumnReader<'_>) -> Result<Read, ValueError> {
-    Ok(match input.read_tag_u8()? {
+fn get_read(input: &mut ColumnReader<'_>, tag: u8) -> Result<Read, ValueError> {
+    Ok(match tag {
         0 => Read::Row {
             key: input.read()?,
             seen: input.read()?,
@@ -316,7 +316,13 @@ fn put_settled(out: &mut ColumnWriter, settled: &Settled) -> Result<(), ValueErr
     if let Some(anchor) = &settled.anchor {
         put_produced(out, anchor)?;
     }
-    out.write(&wire_count(settled.reads.len(), "derived read count")?)?;
+    // Preserve the compact representation of graphs with no index reads.
+    let count = settled.reads.len().saturating_add(settled.watches.len());
+    out.write(&wire_count(count, "derived read count")?)?;
+    for watch in &settled.watches {
+        out.write_tag_u8(3);
+        out.write(watch)?;
+    }
     settled
         .reads
         .iter()
@@ -329,6 +335,7 @@ fn wire_count(len: usize, what: &'static str) -> Result<u32, ValueError> {
 }
 
 fn get_settled(input: &mut ColumnReader<'_>) -> Result<Settled, ValueError> {
+    let mut watches = Vec::new();
     let value = get_produced(input)?;
     let (changed, tolerant) = input.read()?;
     let anchor = match input.read::<bool>()? {
@@ -338,9 +345,13 @@ fn get_settled(input: &mut ColumnReader<'_>) -> Result<Settled, ValueError> {
     let count: u32 = input.read()?;
     let mut reads = Vec::with_capacity(u32_to_usize(count).min(64));
     for _ in 0..count {
-        reads.push(get_read(input)?);
+        match input.read_tag_u8()? {
+            3 if reads.is_empty() => watches.push(input.read()?),
+            tag => reads.push(get_read(input, tag)?),
+        }
     }
     Ok(Settled {
+        watches,
         value,
         changed,
         tolerant,

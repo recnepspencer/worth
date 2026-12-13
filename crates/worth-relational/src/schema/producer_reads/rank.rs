@@ -116,6 +116,93 @@ impl DerivedReads<'_, '_> {
             .map_err(|_| Unproduced::refused("invalid inherited rank"))
     }
 
+    /// Read a declared index inside the output's disclosure partition.
+    /// Reject an illegal stage even on an empty root or a caught error.
+    pub fn probe_owned(
+        &mut self,
+        owner: EntityId,
+        aspect: SchemaAspectId,
+        query: crate::schema::IndexQuery,
+    ) -> Result<Vec<EntityId>, Unproduced> {
+        self.admit_fields(aspect)?;
+        let index = self
+            .schema
+            .aspect(aspect)
+            .map_err(|_| Unproduced::refused("unknown index"))?;
+        let table = index.table();
+        if let Some(rank) = self.schema.rank_field(table) {
+            self.admit_fields(rank)?;
+        }
+        let Some(class) = self.schema.classes().child(table) else {
+            return Err(Unproduced::refused("probe requires a disclosure partition"));
+        };
+        if class.owner != owner.table()
+            || self.schema.index_owner(aspect).is_none()
+            || self.schema.index_owner(aspect) != class.reference
+        {
+            return Err(Unproduced::refused("incorrect index partition"));
+        }
+        if self.subject_discloser()? != Some(owner) {
+            return Ok(Vec::new());
+        }
+        // A physical key may itself be a settled scalar, or a fixed
+        // projection over several earlier-stage scalar outputs.
+        for input in self.schema.derived().iter().filter(|d| {
+            (index.index_sources.is_empty() && d.output == aspect)
+                || index.index_sources.contains(&d.output)
+        }) {
+            let accepted = match input.order {
+                Order::Ranked { stage, .. } => {
+                    self.position.as_ref().is_none_or(|p| stage < p.stage)
+                }
+                Order::Unranked => input.fixed.is_some(),
+                Order::Index(_) => false,
+            };
+            if !accepted {
+                self.forward_read = true;
+                return Err(Unproduced::refused(OUT_OF_ORDER));
+            }
+        }
+        let writer = self.schema.emitter(table);
+        let limit = if let Some(position) = &self.position {
+            if writer.is_some_and(|output| {
+                self.schema
+                    .stage(output)
+                    .is_none_or(|stage| stage >= position.stage)
+            }) {
+                self.forward_read = true;
+                return Err(Unproduced::refused(OUT_OF_ORDER));
+            }
+            position.rank
+        } else {
+            // A terminal reduction sees every ranked stage. An unordered
+            // writer must not form a cycle via the index it is building.
+            if writer.is_some_and(|w| self.schema.stage(w).is_none())
+                && self
+                    .schema
+                    .derived()
+                    .iter()
+                    .any(|d| d.output == self.output && !d.emits.is_empty())
+            {
+                self.forward_read = true;
+                return Err(Unproduced::refused(OUT_OF_ORDER));
+            }
+            u64::MAX
+        };
+        let probe = self
+            .probe
+            .as_mut()
+            .ok_or_else(|| Unproduced::refused("index outside settlement"))?;
+        match probe(owner, aspect, query, limit) {
+            Ok(ids) => Ok(ids),
+            Err(crate::Error::Store(e)) => Err(self.unavailable(std::sync::Arc::new(e))),
+            Err(error) => {
+                self.forward_read = true;
+                Err(Unproduced::refused(error.to_string()))
+            }
+        }
+    }
+
     /// Read the strict prefix, including gaps before, between and after
     /// the returned subjects. Rank zero has no possible predecessor.
     pub fn earlier(&mut self) -> Result<Vec<EntityId>, Unproduced> {
@@ -157,6 +244,23 @@ impl DerivedReads<'_, '_> {
             return Ok(());
         };
         let same_table = id.table() == self.subject.table();
+        if let Some(writer) = self.schema.emitter(id.table()) {
+            let limit = (position.rank, position.stage);
+            let stage = self.schema.stage(writer);
+            let source = self.tracked(&crate::rows::source_record(id))?;
+            if output.is_none()
+                && let Some(stage) = stage
+                && let Some(source) = source
+                && let Some(rank) = crate::rows::EmissionSource::decode(&source)
+                    .ok()
+                    .and_then(|s| s.rank)
+                && (rank.rank, stage) < limit
+            {
+                return Ok(());
+            }
+            self.forward_read = true;
+            return Err(Unproduced::refused(OUT_OF_ORDER));
+        }
         if output.is_none() && (!same_table || id == self.subject) {
             return Ok(());
         }
