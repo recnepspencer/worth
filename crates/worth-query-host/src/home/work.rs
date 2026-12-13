@@ -12,6 +12,10 @@ use worth_signal::{
 use worth_value::Timestamp;
 
 const MINUTE: u64 = 60_000_000;
+const RETRY: TickSpan = match TickSpan::new(250_000) {
+    Some(span) => span,
+    None => TickSpan::ONE,
+};
 type Input = (Option<Tick>, u64);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -51,7 +55,7 @@ impl Lane {
         let policy = AsyncPolicy {
             retry: RetryPolicy {
                 limit: RetryLimit::WhileDemanded,
-                backoff: Backoff::Fixed(TickSpan::new(250_000).unwrap_or(TickSpan::ONE)),
+                backoff: Backoff::Fixed(RETRY),
             },
             ..AsyncPolicy::once()
         };
@@ -76,6 +80,25 @@ impl Lane {
     }
 }
 
+struct Deadline {
+    input: NodeId,
+    ready: NodeId,
+}
+
+impl Deadline {
+    fn declare(graph: &mut Graph<u64, Input>) -> Result<Self, Error> {
+        let input = graph.add_input((None, 0)).map_err(signal)?;
+        let ready = graph
+            .add(
+                Signal::<u64, Input>::derive(move |r| Ok(*r.get(input)?))
+                    .when(input, |v| v.0.is_some())
+                    .at(input, |v| v.0.unwrap_or(Tick::ZERO)),
+            )
+            .map_err(signal)?;
+        Ok(Self { input, ready })
+    }
+}
+
 /// One graph, one authority clock and one earliest wake for the driver.
 pub struct HomeWork {
     graph: Graph<u64, Input>,
@@ -83,8 +106,8 @@ pub struct HomeWork {
     roots: DeliveryCursor<()>,
     core: std::sync::Arc<super::Core>,
     lanes: [(HomeTask, Lane); 3],
-    lease: NodeId,
-    expired: NodeId,
+    lease: Deadline,
+    retry: Deadline,
     refresh: bool,
 }
 
@@ -117,20 +140,14 @@ impl HomeWork {
                 Lane::declare(&mut graph, Some(Tick::new(now.get() + MINUTE)))?,
             ),
         ];
-        let lease = graph.add_input((None, 0)).map_err(signal)?;
-        let expired = graph
-            .add(
-                Signal::<u64, Input>::derive(move |r| Ok(*r.get(lease)?))
-                    .when(lease, |v| v.0.is_some())
-                    .at(lease, |v| v.0.unwrap_or(Tick::ZERO)),
-            )
-            .map_err(signal)?;
+        let lease = Deadline::declare(&mut graph)?;
+        let retry = Deadline::declare(&mut graph)?;
         Ok(HomeWork {
             roots,
             graph,
             lanes,
             lease,
-            expired,
+            retry,
             core,
             refresh: true,
             work: Work::new(
@@ -169,31 +186,89 @@ impl HomeWork {
         &mut self,
         schedules: impl FnOnce() -> Result<Option<Tick>, Error>,
         effects: impl FnOnce() -> Result<Option<Timestamp>, Error>,
+        on_error: &dyn Fn(&Error),
     ) -> Result<Vec<IssuedWork>, Error> {
-        let mut batch = Batch::new();
         self.core.admit(FrontDoorOp::Schedules)?;
         let changed = self.roots.changed().map_err(signal)?;
-        if self.refresh || changed {
-            let [(.., timers), (.., provider), _] = &self.lanes;
-            let schedule = (!timers.issued).then(schedules).transpose()?;
-            let effect = (!provider.issued).then(effects).transpose()?;
-            self.sample(&mut batch, schedule, effect)?;
+        let mut batch = Batch::new();
+        let retry = self
+            .graph
+            .peek(self.retry.input)
+            .map_err(signal)?
+            .and_then(|v| v.0);
+        if let Some(at) = retry {
+            if !self.retry_ready(at)? {
+                return self.issue();
+            }
+            batch.set(self.retry.input, (None, 0));
+        }
+        if (self.refresh || changed || retry.is_some())
+            && let Err(error) = self.sample(&mut batch, schedules, effects)
+        {
+            return self.failed_plan(error, on_error);
         }
         batch.advance_clock(tick_of(self.core.rel.clock()?));
         self.commit(batch)?;
         self.issue()
     }
 
+    // Pull only the retry gate. A publication during backoff must
+    // neither issue stale work nor shorten the delay.
+    fn retry_ready(&mut self, at: Tick) -> Result<bool, Error> {
+        let mut batch = Batch::new();
+        batch.advance_clock(tick_of(self.core.rel.clock()?));
+        self.commit(batch)?;
+        let ready = self
+            .graph
+            .get(self.retry.ready, &self.work)
+            .map_err(signal)?;
+        Ok(ready == Some(&(Some(at), 0)))
+    }
+
+    fn failed_plan(
+        &mut self,
+        error: Error,
+        on_error: &dyn Fn(&Error),
+    ) -> Result<Vec<IssuedWork>, Error> {
+        if error.is_fatal() {
+            return Err(error);
+        }
+        on_error(&error);
+        let now = tick_of(self.core.rel.clock()?);
+        let mut batch = Batch::new();
+        batch.advance_clock(now);
+        // Discard the entire failed read. Existing claims still own their
+        // completion slots, but no stale index may authorize a new start.
+        for (task, lane) in &self.lanes {
+            if *task != HomeTask::Maintenance && !lane.issued {
+                batch.set(lane.input, (None, 0));
+            }
+        }
+        batch.set(self.lease.input, (None, 0));
+        let deadline = if error.is_conflict() {
+            None
+        } else {
+            now.after(RETRY)
+        };
+        batch.set(self.retry.input, (deadline, 0));
+        self.commit(batch)?;
+        let jobs = self.issue()?;
+        self.refresh = deadline.is_none();
+        Ok(jobs)
+    }
+
     fn sample(
         &self,
         batch: &mut Batch<u64, Input>,
-        schedule: Option<Option<Tick>>,
-        effect: Option<Option<Timestamp>>,
+        schedules: impl FnOnce() -> Result<Option<Tick>, Error>,
+        effects: impl FnOnce() -> Result<Option<Timestamp>, Error>,
     ) -> Result<(), Error> {
+        let [(_, timers), (_, provider), _] = &self.lanes;
+        let schedule = (!timers.issued).then(schedules).transpose()?;
+        let effect = (!provider.issued).then(effects).transpose()?;
         let (now, expiry) = self.core.rel.work_clock()?;
         let now = tick_of(now);
-        batch.set(self.lease, (expiry.map(tick_of), 0));
-        let [(_, timers), (_, provider), _] = &self.lanes;
+        batch.set(self.lease.input, (expiry.map(tick_of), 0));
         for (lane, due) in [
             (timers, schedule),
             (provider, effect.map(|v| v.map(tick_of))),
@@ -220,10 +295,10 @@ impl HomeWork {
 
     fn issue(&mut self) -> Result<Vec<IssuedWork>, Error> {
         let settled = self.graph.settle_eager(&self.work).map_err(signal)?;
-        self.refresh = settled.changed().contains(&self.expired)
+        self.refresh = settled.changed().contains(&self.lease.ready)
             && self
                 .graph
-                .peek(self.lease)
+                .peek(self.lease.input)
                 .map_err(signal)?
                 .is_some_and(|at| at.0.is_some());
         let mut jobs = Vec::new();
@@ -290,10 +365,11 @@ impl HomeWork {
     }
 }
 
-/// One authorized branch head and its next time-only invalidation.
+/// One authorized journal head, visible branch names and their next invalidation.
 // v2-guard: plain-data
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InspectionRevision {
+    pub catalog: Vec<(String, worth_id::BranchId)>,
     pub branch: worth_id::BranchId,
     pub head: worth_id::CommitId,
     pub access: super::DisclosureFingerprint,
@@ -301,6 +377,14 @@ pub struct InspectionRevision {
 }
 
 impl InspectionRevision {
+    /// Journal growth alone does not invalidate an authorized snapshot.
+    pub fn same_authority(&self, other: &Self) -> bool {
+        self.branch == other.branch
+            && self.access == other.access
+            && self.until == other.until
+            && self.catalog == other.catalog
+    }
+
     /// Clock time participates in the same invalidation as journal changes.
     pub fn elapsed(&self, now: Timestamp) -> bool {
         self.until.is_some_and(|until| {

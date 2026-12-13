@@ -16,6 +16,8 @@ use super::fixture::{
     HIDDEN, PIN, PUBLIC,
 };
 
+mod refresh;
+
 /// A dock whose wakes are counted.
 fn counted_dock(home: &Home<Desk>) -> (DevToolsDock<Desk>, Arc<AtomicUsize>) {
     counted(home, TransactionTapConfig::new())

@@ -197,9 +197,19 @@ impl<T> DeliveryWindow<T> {
     /// one step per retired item, whatever the subscribers; returns the
     /// wakes owed to subscribers that were caught up.
     pub fn publish_charged(&mut self, item: T, bytes: ChargedBytes) -> Wakes {
+        self.insert(item, bytes).0
+    }
+
+    /// A count-only window evicts at most one retained payload. Return
+    /// it so a shared publisher can release it after unlocking.
+    pub(super) fn publish_deferred(&mut self, item: T) -> (Wakes, Option<Arc<T>>) {
+        self.insert(item, ChargedBytes::ZERO)
+    }
+
+    fn insert(&mut self, item: T, bytes: ChargedBytes) -> (Wakes, Option<Arc<T>>) {
         let before = self.ring;
         let (ring, _evicted) = ring_push(before, self.retired_by(bytes.get()));
-        self.release(&before, ring.oldest.min(before.next));
+        let retired = self.release(&before, ring.oldest.min(before.next));
         self.ring = ring;
         self.grow();
         if ring.oldest < ring.next {
@@ -213,7 +223,7 @@ impl<T> DeliveryWindow<T> {
                 self.retained_bytes += u128::from(bytes.get());
             }
         }
-        Wakes(std::mem::take(&mut self.armed))
+        (Wakes(std::mem::take(&mut self.armed)), retired)
     }
 
     fn grow(&mut self) {
@@ -265,14 +275,17 @@ impl<T> DeliveryWindow<T> {
             .map_or(0, |retained| retained.bytes)
     }
 
-    /// Drops the items `before` retained below `until`, and their bytes.
-    fn release(&mut self, before: &Ring, until: u64) {
+    /// Only an unshared byte-bounded window can evict several items.
+    fn release(&mut self, before: &Ring, until: u64) -> Option<Arc<T>> {
+        let mut retired = None;
         for seq in before.oldest..until {
             let slot = self.slots.get_mut(ring_slot(before, seq));
             if let Some(retained) = slot.and_then(Option::take) {
                 self.retained_bytes -= u128::from(retained.bytes);
+                retired = Some(retained.item);
             }
         }
+        retired
     }
 
     /// Everything published for `subscriber` since its last poll, or how

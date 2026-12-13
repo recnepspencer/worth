@@ -7,6 +7,7 @@ mod model;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use worth_query_host::{
@@ -31,6 +32,7 @@ pub struct DevToolsDock<P> {
     tap: TransactionTap<P>,
     input: Arc<SharedWindow<()>>,
     refreshes: DeliveryCursor<()>,
+    reload: AtomicBool,
     moves: Option<DeliveryCursor<BranchId>>,
     revision: Option<InspectionRevision>,
     purpose: Option<PurposeId>,
@@ -62,6 +64,7 @@ impl<P> DevToolsDock<P> {
             tap: TransactionTap::open(home, config)?,
             input,
             refreshes,
+            reload: AtomicBool::new(false),
             moves: None,
             revision: None,
             purpose: None,
@@ -95,7 +98,7 @@ impl<P> DevToolsDock<P> {
 
     /// The UI arms this deadline alongside its repaint callback.
     pub fn next_wake(&self) -> Option<Timestamp> {
-        self.revision.and_then(|at| at.until)
+        self.revision.as_ref().and_then(|at| at.until)
     }
 
     fn refresh_view(&mut self, session: &Session<P>) -> Result<bool, Error> {
@@ -109,13 +112,15 @@ impl<P> DevToolsDock<P> {
         if switched {
             self.follow(session, viewer)?;
         }
+        let reload = self.reload.swap(false, Ordering::AcqRel);
         let changed = self.refreshes.changed().map_err(|_| Error::Poisoned)?;
         if let Some(moves) = &self.moves {
             moves.changed().map_err(|_| Error::Poisoned)?;
         }
         if !switched
             && !changed
-            && let Some(saved) = self.revision
+            && !reload
+            && let Some(saved) = &self.revision
             && (saved.until.is_none() || !saved.elapsed(self.home.clock()?))
         {
             return Ok(false);
@@ -124,14 +129,19 @@ impl<P> DevToolsDock<P> {
         if basis.branch != viewer.1 {
             return Err(worth_query_host::Error::SnapshotStale { commit: basis.head }.into());
         }
-        if self.revision.is_some_and(|old| old.access != basis.access) {
+        if self
+            .revision
+            .as_ref()
+            .is_some_and(|old| old.access != basis.access)
+        {
             self.clear();
         }
         self.drain()?;
-        self.read(session, viewer, basis.head)?;
+        self.read(session, viewer, &basis)?;
         // A grant can lapse or a different branch can be selected during
         // the journal walk. Never leave the previous model visible on refusal.
-        if self.home.inspection_revision(session)? != basis
+        let current = self.home.inspection_revision(session)?;
+        if !current.same_authority(&basis)
             || self
                 .moves
                 .as_ref()
@@ -141,6 +151,9 @@ impl<P> DevToolsDock<P> {
                 .unwrap_or(false)
         {
             return Err(worth_query_host::Error::SnapshotStale { commit: basis.head }.into());
+        }
+        if current.head != basis.head {
+            self.invalidate();
         }
         self.revision = Some(basis);
         self.model.generation += 1;
@@ -158,7 +171,7 @@ impl<P> DevToolsDock<P> {
 
     /// Explicit reload on the next refresh.
     pub fn invalidate(&self) {
-        drop(self.input.publish(()));
+        self.reload.store(true, Ordering::Release);
     }
 
     /// Shows `row`, which the app read through the inspected session; a
@@ -250,14 +263,16 @@ impl<P> DevToolsDock<P> {
         &mut self,
         session: &Session<P>,
         viewer: (EntityId, BranchId),
-        head: CommitId,
+        basis: &InspectionRevision,
     ) -> Result<(), Error> {
         let (principal, branch) = viewer;
-        let branches = (session.branches().list("")?.into_iter())
+        let branches = basis
+            .catalog
+            .iter()
             .map(|(name, id)| BranchView {
-                name,
-                branch: id,
-                current: id == branch,
+                name: name.clone(),
+                branch: *id,
+                current: *id == branch,
             })
             .collect();
         let history = session.history();
@@ -280,7 +295,7 @@ impl<P> DevToolsDock<P> {
         self.model.view = Some(InspectorView {
             principal,
             branch,
-            history: walk(session, head)?,
+            history: walk(session, basis.head)?,
             branches,
             lines,
             bookmarks,
