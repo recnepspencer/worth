@@ -101,10 +101,9 @@ impl DerivedState {
 
 impl WorthBinaryValue for Settled {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::new("worth.relational.derived_settled", 3)
+        TypeFingerprint::new("worth.relational.derived_settled", 2)
             .field("changed", Stamp::FINGERPRINT)
             .field("key", RowKey::FINGERPRINT)
-            .field("emissions", crate::schema::Emissions::FINGERPRINT)
             .field("value", Value::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 4;
 
@@ -132,14 +131,22 @@ impl PageCodec for Option<Settled> {
 fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), ValueError> {
     match produced {
         Ok((DerivedOutput::Inline(fields), rows)) => {
-            out.write_tag_u8(0);
-            out.write(rows)?;
+            if rows.is_empty() {
+                out.write_tag_u8(0);
+            } else {
+                out.write_tag_u8(4);
+                out.write(rows)?;
+            }
             out.write(&wire_count(fields.len(), "derived output field count")?)?;
             fields.iter().try_for_each(|field| out.write(field))
         }
         Ok((DerivedOutput::Blob(bytes), rows)) => {
-            out.write_tag_u8(1);
-            out.write(rows)?;
+            if rows.is_empty() {
+                out.write_tag_u8(1);
+            } else {
+                out.write_tag_u8(5);
+                out.write(rows)?;
+            }
             // A payload spends bytes, not one collection item per byte.
             out.write(&InlineBytes::try_new(bytes.as_slice())?)
         }
@@ -151,32 +158,58 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             out.write(reason)
         }
         Ok((DerivedOutput::Absent, rows)) => {
-            out.write_tag_u8(3);
-            out.write(rows)
+            if rows.is_empty() {
+                out.write_tag_u8(3);
+                Ok(())
+            } else {
+                out.write_tag_u8(6);
+                out.write(rows)
+            }
         }
     }
 }
 
 fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
-    Ok(match input.read_tag_u8()? {
-        0 => {
-            let rows = input.read()?;
-            let count: u32 = input.read()?;
-            let mut fields = Vec::with_capacity(u32_to_usize(count).min(64));
-            for _ in 0..count {
-                fields.push(input.read::<Value>()?);
-            }
-            Ok((DerivedOutput::Inline(fields), rows))
+    let read_rows = |input: &mut ColumnReader<'_>| -> Result<crate::schema::Emissions, ValueError> {
+        let rows: crate::schema::Emissions = input.read()?;
+        if rows.is_empty() {
+            return Err(ValueError::NonCanonical {
+                reason: "empty emissions must use the compact derived output tag",
+            });
         }
-        1 => {
-            let rows = input.read()?;
+        Ok(rows)
+    };
+    let read_fields = |input: &mut ColumnReader<'_>| -> Result<Vec<Value>, ValueError> {
+        let count: u32 = input.read()?;
+        let mut fields = Vec::with_capacity(u32_to_usize(count).min(64));
+        for _ in 0..count {
+            fields.push(input.read::<Value>()?);
+        }
+        Ok(fields)
+    };
+    Ok(match input.read_tag_u8()? {
+        0 => Ok((
+            DerivedOutput::Inline(read_fields(input)?),
+            Default::default(),
+        )),
+        1 => Ok((
+            DerivedOutput::Blob(input.read::<InlineBytes>()?.as_bytes().to_vec()),
+            Default::default(),
+        )),
+        2 => Err(ProducerFailure::Refused(input.read()?)),
+        3 => Ok((DerivedOutput::Absent, Default::default())),
+        4 => {
+            let rows = read_rows(input)?;
+            Ok((DerivedOutput::Inline(read_fields(input)?), rows))
+        }
+        5 => {
+            let rows = read_rows(input)?;
             Ok((
                 DerivedOutput::Blob(input.read::<InlineBytes>()?.as_bytes().to_vec()),
                 rows,
             ))
         }
-        2 => Err(ProducerFailure::Refused(input.read()?)),
-        3 => Ok((DerivedOutput::Absent, input.read()?)),
+        6 => Ok((DerivedOutput::Absent, read_rows(input)?)),
         _ => {
             return Err(ValueError::OutOfRange {
                 what: "derived output tag",
