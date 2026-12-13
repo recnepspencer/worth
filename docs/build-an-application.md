@@ -2024,6 +2024,28 @@ durable ledger below for provider operations that must survive restart.
   the origin branch stops sends and renewals while preserving questions
   and completion for outstanding operations. Conflicting evidence parks
   delivery and preserves the recorded terminal fact.
+- **Checking a provider.** No home can tell a false `ProvenNotExecuted`
+  from a true one, and the retry then executes the operation twice. In
+  your adapter's tests, implement `worth_devtools::ProviderBench` so the
+  checks can hold a send in front of the provider and count executions
+  there. Then run `check_provider` and assert that the report conforms:
+
+  ```rust
+  use worth_devtools::check_provider;
+
+  let report = check_provider(
+      &bench,
+      run, // new for each run if the provider remembers keys
+      |media, config| Ok(Home::<Planner>::open(media, config)?.0),
+      |home, number| enqueue_notice(home, number),
+  )?;
+  assert!(report.conforms(), "{:?}", report.findings);
+  ```
+
+  A provider that always answers `StillUncertain` conforms. Read
+  `closes_queued_sends` and `confirms_lost_replies` to see whether a lost
+  reply can end in anything but a dead letter. `SandboxProvider` is a
+  reference implementation of the fence.
 - **Operating the ledger.** Set `HomeConfig::effect_retry` to change the
   policy for future enqueues. Each row keeps its original policy and
   absolute deadlines through restart. Defaults allow five claims and 32

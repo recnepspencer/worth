@@ -24,6 +24,9 @@ pub enum Error {
     },
     /// A command line the CLI does not accept.
     Usage(String),
+    /// A provider check could not run: the bench, the caller's closures or
+    /// the home behind them failed, which says nothing about the provider.
+    Unchecked(String),
     /// A lock inside the tools was poisoned by a panic.
     Poisoned,
 }
@@ -43,6 +46,7 @@ impl fmt::Display for Error {
                 )
             }
             Self::Usage(message) => f.write_str(message),
+            Self::Unchecked(reason) => write!(f, "provider check could not run: {reason}"),
             Self::Poisoned => f.write_str("a developer-tools lock was poisoned by a panic"),
         }
     }

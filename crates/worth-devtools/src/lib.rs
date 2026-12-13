@@ -8,7 +8,9 @@
 //! ring; a [`SchemaCatalog`] lists what the program declares. Offline, a
 //! [`StoreDirectory`] inspects, verifies, recovers (dry-run) and scrubs a
 //! closed home's directory without changing a byte; the `worth-devtools`
-//! binary prints its reports as text or `--json`.
+//! binary prints its reports as text or `--json`. For tests,
+//! [`check_provider`] runs a provider's effect driver against delayed
+//! sends, lost replies and power losses.
 //!
 //! ```
 //! # use std::sync::Arc;
@@ -55,6 +57,7 @@ mod error;
 mod field;
 mod json;
 mod live;
+mod provider;
 mod refusal;
 mod store;
 mod tap;
@@ -66,6 +69,10 @@ pub use dock::{
 pub use error::Error;
 pub use field::{FieldCell, RowView, ABSENT, REDACTED, WITHHELD};
 pub use live::{LiveFrame, LiveReport, LiveWork};
+pub use provider::{
+    check_provider, ProviderBench, ProviderCheck, ProviderFault, ProviderFinding, ProviderReport,
+    SandboxProvider,
+};
 pub use refusal::refusal_code;
 pub use store::{
     Artifact, BlobCensus, Check, CheckStatus, RecoveryDryRun, RecoverySummary, ScrubRun, ScrubStep,

@@ -13,6 +13,7 @@ mod suite {
     mod inspection;
     mod live_report;
     mod offline_store;
+    mod provider_conformance;
     mod schema_catalog;
     mod store_bitrot;
     mod transaction_tap;
