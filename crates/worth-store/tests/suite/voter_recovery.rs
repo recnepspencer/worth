@@ -5,7 +5,9 @@ use worth_store::{
 };
 
 mod conformance;
+mod custody;
 mod persistence;
+mod pre_vote;
 
 const A: MemberKey = [1; 32];
 const B: MemberKey = [2; 32];
@@ -27,17 +29,40 @@ fn member(key: MemberKey) -> ClusterConfig {
 fn settings() -> StoreConfig {
     config(7).with_segment_bytes(4096)
 }
-fn create(disk: &RamDisk, key: MemberKey) -> ClusterStore {
-    ClusterStore::provision(RamMedia::new(disk), settings(), member(key)).unwrap()
+#[derive(Default)]
+struct Disks {
+    data: RamDisk,
+    custody: RamDisk,
 }
-fn reopen(disk: &RamDisk, key: MemberKey) -> ClusterStore {
-    ClusterStore::open(RamMedia::new(disk), settings(), member(key)).unwrap()
+impl Disks {
+    fn media(&self) -> RamMedia {
+        RamMedia::new(&self.data)
+    }
+    fn witness(&self) -> RamMedia {
+        RamMedia::new(&self.custody)
+    }
+    fn crash(&self) {
+        self.data.crash();
+        self.custody.crash();
+    }
+}
+fn create(disk: &Disks, key: MemberKey) -> ClusterStore {
+    ClusterStore::provision(disk.media(), disk.witness(), settings(), member(key)).unwrap()
+}
+fn reopen(disk: &Disks, key: MemberKey) -> ClusterStore {
+    ClusterStore::open(disk.media(), disk.witness(), settings(), member(key)).unwrap()
 }
 fn node(key: MemberKey) -> ClusterStore {
-    create(&RamDisk::new(), key)
+    create(&Disks::default(), key)
+}
+fn campaign(a: &mut ClusterStore, b: &ClusterStore) -> worth_store::RequestVote {
+    let probe = a.begin_pre_vote().unwrap();
+    let support = b.pre_vote(a.status().unwrap().local_member, probe).unwrap();
+    a.campaign(b.status().unwrap().local_member, support)
+        .unwrap()
 }
 fn elect(a: &mut ClusterStore, b: &mut ClusterStore) -> ClusterLeaderToken {
-    let req = a.campaign().unwrap();
+    let req = campaign(a, b);
     let vote = b.vote(a.status().unwrap().local_member, req).unwrap();
     a.win(b.status().unwrap().local_member, vote).unwrap()
 }
@@ -56,8 +81,8 @@ fn agree(a: &mut ClusterStore, b: &mut ClusterStore, token: &ClusterLeaderToken)
 #[test]
 fn concurrent_candidates_and_delayed_votes_cannot_revive_a_generation() {
     let (mut a, mut b, mut c) = (node(A), node(B), node(C));
-    let first = a.campaign().unwrap();
-    let rival = b.campaign().unwrap();
+    let first = campaign(&mut a, &c);
+    let rival = campaign(&mut b, &c);
     assert!(!a.vote(B, rival).unwrap().granted());
     assert!(c.vote(B, first).is_err());
     assert!(c.vote([4; 32], first).is_err());
@@ -67,7 +92,7 @@ fn concurrent_candidates_and_delayed_votes_cannot_revive_a_generation() {
     let old = a.win(C, vote).unwrap();
     assert!(a.win(C, vote).is_err());
     assert!(a.begin_read(&old).is_err());
-    let next = b.campaign().unwrap();
+    let next = campaign(&mut b, &c);
     let newer = a.vote(B, next).unwrap();
     assert!(a.barrier(&old, 0, b"stale", &[]).is_err());
     assert!(a.win(C, vote).is_err());
@@ -87,6 +112,7 @@ fn inherited_majority_needs_current_barrier_and_each_read_needs_a_new_response()
     a.barrier(&t, 7, b"first", &[]).unwrap();
     let first = a.replicate(&t, 0).unwrap();
     let delayed = b.append(A, &first).unwrap();
+    b.step_down();
     let next = elect(&mut b, &mut c);
     let inherited = c.append(B, &b.replicate(&next, 0).unwrap()).unwrap();
     assert!(b.commit(&next, C, inherited).is_err());
@@ -125,13 +151,15 @@ fn a_short_heartbeat_proves_only_its_prefix_and_never_trims_the_private_tail() {
     assert_eq!(b.status().unwrap().committed, first);
     assert!(b.committed_record(2).is_err());
     assert!(a.commit(&t, B, ack).is_err());
-    let stale = c.campaign().unwrap();
-    assert!(!b.vote(C, stale).unwrap().granted());
+    c.step_down();
+    b.step_down();
+    let stale = c.begin_pre_vote().unwrap();
+    assert!(!b.pre_vote(C, stale).unwrap().granted());
 }
 
 #[test]
 fn dependencies_are_required_before_ack_and_survive_cold_recovery() {
-    let disk = RamDisk::new();
+    let disk = Disks::default();
     let (mut a, mut b) = (node(A), create(&disk, B));
     let t = elect(&mut a, &mut b);
     let id = a.stage(b"content").unwrap();
@@ -161,23 +189,31 @@ fn checked_epoch_limit_and_membership_refuse_before_publication() {
         epoch_floor: u32::MAX - 1,
         ..genesis()
     };
-    let disk = RamDisk::new();
+    let disk = Disks::default();
     let mut a = ClusterStore::provision(
-        RamMedia::new(&disk),
+        disk.media(),
+        disk.witness(),
         settings(),
         ClusterConfig::new(g, A).unwrap(),
     )
     .unwrap();
-    assert_eq!(a.campaign().unwrap().term(), u64::from(u32::MAX));
-    let prior = disk.contents("manifest");
-    assert!(matches!(a.campaign(), Err(Error::Exhausted)));
-    assert_eq!(disk.contents("manifest"), prior);
+    let b = ClusterStore::provision(
+        RamMedia::new(&RamDisk::new()),
+        RamMedia::new(&RamDisk::new()),
+        settings(),
+        ClusterConfig::new(g, B).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(campaign(&mut a, &b).term(), u64::from(u32::MAX));
+    let prior = disk.data.contents("manifest");
+    assert!(matches!(a.begin_pre_vote(), Err(Error::Exhausted)));
+    assert_eq!(disk.data.contents("manifest"), prior);
 }
 
 #[test]
 fn replay_after_wal_sync_protects_the_acknowledged_tail_across_restarts() {
     use worth_store::{FaultEffect, FaultPlan, Media, MediaOp};
-    let disk = RamDisk::new();
+    let disk = Disks::default();
     let (mut a, mut b) = (node(A), create(&disk, B));
     let token = elect(&mut a, &mut b);
     let point = a.barrier(&token, 1, b"must survive", &[]).unwrap();
@@ -186,8 +222,13 @@ fn replay_after_wal_sync_protects_the_acknowledged_tail_across_restarts() {
     // The first replacement reserves the boot lease. Crash just before
     // the second, after syncing the WAL but before publishing its end.
     let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, FaultEffect::CrashBefore);
-    let mut b =
-        ClusterStore::open(RamMedia::with_faults(&disk, plan), settings(), member(B)).unwrap();
+    let mut b = ClusterStore::open(
+        RamMedia::with_faults(&disk.data, plan),
+        disk.witness(),
+        settings(),
+        member(B),
+    )
+    .unwrap();
     assert!(matches!(b.append(A, &packet), Err(Error::Crashed)));
     drop(b);
     let mut b = reopen(&disk, B);
@@ -196,13 +237,35 @@ fn replay_after_wal_sync_protects_the_acknowledged_tail_across_restarts() {
     assert_eq!(a.commit(&token, B, ack).unwrap().point(), point);
     assert_eq!(b.status().unwrap().committed.lsn, 0);
     drop(b);
-    let before = disk.contents("manifest").unwrap();
-    RamMedia::new(&disk)
+    let before = disk.data.contents("manifest").unwrap();
+    disk.media()
         .truncate("wal/0000000000000001.wal", 40)
         .unwrap();
     assert!(matches!(
-        ClusterStore::open(RamMedia::new(&disk), settings(), member(B)),
+        ClusterStore::open(disk.media(), disk.witness(), settings(), member(B)),
         Err(Error::Corrupt { .. })
     ));
-    assert_eq!(disk.contents("manifest").unwrap(), before);
+    assert_eq!(disk.data.contents("manifest").unwrap(), before);
+}
+
+#[test]
+fn isolated_retries_leave_ballot_unchanged() {
+    let mut c = node(C);
+    for _ in 0..4 {
+        assert_eq!(c.begin_pre_vote().unwrap().next_term(), 1);
+    }
+    let s = c.status().unwrap();
+    assert_eq!((s.term, s.voted_for), (0, None));
+}
+
+#[test]
+fn rolled_back_manifest_refuses_reopen() {
+    use worth_store::Media;
+    let disk = Disks::default();
+    let mut b = create(&disk, B);
+    let old = disk.data.contents("manifest").unwrap();
+    elect(&mut node(A), &mut b);
+    drop(b);
+    disk.media().atomic_replace("manifest", &old).unwrap();
+    assert!(ClusterStore::open(disk.media(), disk.witness(), settings(), member(B)).is_err());
 }

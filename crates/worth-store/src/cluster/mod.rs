@@ -5,8 +5,11 @@ mod election;
 mod log;
 mod replication;
 mod snapshot;
+mod witness;
 
-pub use election::{ClusterLeaderToken, RequestVote, Vote};
+use witness::Witness;
+
+pub use election::{ClusterLeaderToken, PreVote, PreVoteRequest, RequestVote, Vote};
 pub use replication::{AppendRequest, DurableMatch, QuorumCommitted, ReadIndex};
 pub use snapshot::ClusterSnapshot;
 
@@ -44,6 +47,8 @@ pub struct ClusterStore {
     config: StoreConfig,
     blobs: BlobStore,
     durable: VoterState,
+    witness: Witness,
+    probe: Option<u64>,
     first: u64,
     wal: WalLog,
     // Indexed prefix commitments only. Payloads stay in the WAL.
@@ -63,24 +68,31 @@ fn epoch(term: u64) -> Result<u32, Error> {
 }
 
 impl ClusterStore {
-    /// Never called as recovery fallback. Lost stable media disqualifies
-    /// its member identity even if another copy of genesis is available.
+    /// Enroll a fresh identity on two empty, separately locked devices.
+    /// The operator must keep the witness outside backup and rollback domains
+    /// and never provision the same member twice. Lost custody requires new
+    /// membership. Provisioning cannot upgrade a restored store.
     pub fn provision(
         media: impl Media + 'static,
+        witness: impl Media + 'static,
         config: StoreConfig,
         member: ClusterConfig,
     ) -> Result<Self, Error> {
-        Self::start(Arc::new(media), config, member, true)
+        Self::start(Arc::new(media), Arc::new(witness), config, member, true)
     }
+    /// Recover with the independently retained witness. Missing or
+    /// divergent custody refuses the entire voter open before any repair.
     pub fn open(
         media: impl Media + 'static,
+        witness: impl Media + 'static,
         config: StoreConfig,
         member: ClusterConfig,
     ) -> Result<Self, Error> {
-        Self::start(Arc::new(media), config, member, false)
+        Self::start(Arc::new(media), Arc::new(witness), config, member, false)
     }
     fn start(
         raw: Arc<dyn Media>,
+        witness: Arc<dyn Media>,
         config: StoreConfig,
         member: ClusterConfig,
         create: bool,
@@ -90,7 +102,7 @@ impl ClusterStore {
         }
         let Opening {
             media,
-            pending: mut manifest,
+            pending: (mut manifest, mut witness),
             blobs,
             repairs,
             open_wal,
@@ -103,7 +115,6 @@ impl ClusterStore {
                 let mut m = Manifest::fresh(config.home);
                 m.voter = Some(Box::new(VoterState::new(member)));
                 m.epoch = member.genesis.epoch_floor;
-                media.atomic_replace(MANIFEST_NAME, &m.encode()?)?;
                 m
             } else {
                 Manifest::decode(&read_all(media, MANIFEST_NAME)?)?
@@ -111,17 +122,18 @@ impl ClusterStore {
             if manifest.voter.as_ref().map(|v| v.config) != Some(member) {
                 return Err(refused("voter identity or configuration mismatch"));
             }
+            let witness = Witness::bind(witness, media, &manifest, create)?;
             let local = manifest.voter.as_deref_mut().ok_or(Error::ForeignCommit)?;
             local.lease_epoch = local.lease_epoch.checked_add(1).ok_or(Error::Exhausted)?;
             let epochs = OpenEpoch::Voter {
                 term: manifest.epoch,
                 lease: local.lease_epoch,
             };
-            Ok((manifest, Default::default(), epochs))
+            Ok(((manifest, witness), Default::default(), epochs))
         })?;
         let health = media.health();
         let (tip, coords) = log::recover(media.as_ref(), &mut manifest, &blobs)?;
-        media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
+        witness.publish(media.as_ref(), &manifest)?;
         for repair in repairs {
             repair.apply(media.as_ref())?;
         }
@@ -133,6 +145,8 @@ impl ClusterStore {
             config,
             blobs,
             durable,
+            witness,
+            probe: None,
             first: manifest.wal_first_segment,
             wal,
             coords,
@@ -190,11 +204,12 @@ impl ClusterStore {
             ..Manifest::fresh(self.config.home)
         })
     }
-    fn persist(&self) -> Result<(), Error> {
-        let result = self
-            .manifest()
-            .and_then(|m| m.encode())
-            .and_then(|bytes| self.media.atomic_replace(MANIFEST_NAME, &bytes));
+    fn persist(&mut self) -> Result<(), Error> {
+        let m = self.checked(self.manifest())?;
+        self.publish_manifest(&m)
+    }
+    fn publish_manifest(&mut self, m: &Manifest) -> Result<(), Error> {
+        let result = self.witness.publish(self.media.as_ref(), m);
         self.checked(result)
     }
     fn checked<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
@@ -205,6 +220,9 @@ impl ClusterStore {
     }
     fn reload(&mut self, mut m: Manifest) -> Result<(), Error> {
         let (tip, coords) = self.checked(log::recover(self.media.as_ref(), &mut m, &self.blobs))?;
+        if self.durable.pending_trim.is_some() {
+            self.publish_manifest(&m)?;
+        }
         self.wal.reset_tip(tip);
         self.coords = coords;
         self.durable = *m.voter.ok_or(Error::ForeignCommit)?;

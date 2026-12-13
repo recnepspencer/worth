@@ -1,6 +1,6 @@
 use super::{epoch, refused, ClusterStore};
 use crate::little_endian::{LeReader, LeWriter};
-use crate::manifest::{Manifest, MANIFEST_NAME};
+use crate::manifest::Manifest;
 use crate::media::sync_full;
 use crate::recovery::{repair_tail, scan_log};
 use crate::wal::{segment_name, strict_kind, Need, RecordPayload, WalTip, CLUSTER_FRAME, WAL_DIR};
@@ -156,7 +156,6 @@ pub(super) fn recover(
             .as_deref_mut()
             .ok_or(Error::ForeignCommit)?
             .pending_trim = None;
-        media.atomic_replace(MANIFEST_NAME, &m.encode()?)?;
     }
     Ok((tip, coords))
 }

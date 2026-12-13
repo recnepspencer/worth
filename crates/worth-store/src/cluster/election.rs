@@ -20,6 +20,38 @@ impl ClusterLeaderToken {
     }
 }
 
+/// A prospective ballot. The open generation and request number distinguish
+/// retries with identical logs and terms, including after recovery.
+#[derive(Clone, Copy, Debug)]
+pub struct PreVoteRequest {
+    config: [u8; 32],
+    candidate: MemberKey,
+    next_term: u64,
+    last: LogCoord,
+    generation: u32,
+    id: u64,
+}
+impl PreVoteRequest {
+    pub fn next_term(self) -> u64 {
+        self.next_term
+    }
+    pub fn last(self) -> LogCoord {
+        self.last
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PreVote {
+    request: PreVoteRequest,
+    member: MemberKey,
+    granted: bool,
+}
+impl PreVote {
+    pub fn granted(self) -> bool {
+        self.granted
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct RequestVote {
     config: [u8; 32],
@@ -60,18 +92,22 @@ impl ClusterStore {
             Err(Error::ForeignCommit)
         }
     }
+    /// The driver signals expiry of the election window here. Each
+    /// authenticated current-term append renews that window, including
+    /// heartbeats. Until expiry both the leader and its followers refuse
+    /// probes. Expiry also cancels outstanding local election rounds.
     pub fn step_down(&mut self) {
+        self.probe = None;
         self.archive_verified = false;
         self.role = Role::Follower(None);
         self.pending = None;
         self.read = None;
     }
-    pub(super) fn peer(
-        &mut self,
+    fn authenticate(
+        &self,
         authenticated: MemberKey,
         sender: MemberKey,
         config: [u8; 32],
-        term: u64,
     ) -> Result<(), Error> {
         self.health.check()?;
         let own = self.durable.config;
@@ -82,6 +118,16 @@ impl ClusterStore {
         {
             return Err(refused("unauthenticated or foreign voter"));
         }
+        self.checked(self.witness.verify())
+    }
+    pub(super) fn peer(
+        &mut self,
+        authenticated: MemberKey,
+        sender: MemberKey,
+        config: [u8; 32],
+        term: u64,
+    ) -> Result<(), Error> {
+        self.authenticate(authenticated, sender, config)?;
         if term > self.durable.term {
             self.step_down();
             self.checked(epoch(term))?;
@@ -91,10 +137,71 @@ impl ClusterStore {
         }
         Ok(())
     }
-    pub fn campaign(&mut self) -> Result<RequestVote, Error> {
+    fn leader_active(&self) -> bool {
+        matches!(self.role, Role::Follower(Some(_)) | Role::Leader(_))
+    }
+
+    fn fresh(&self, last: LogCoord, term: u64) -> bool {
+        let here = self.last();
+        last.term < term && ((last.term, last.lsn) > (here.term, here.lsn) || last == here)
+    }
+
+    /// Issue a new probe, superseding any earlier one. No durable self-vote.
+    pub fn begin_pre_vote(&mut self) -> Result<PreVoteRequest, Error> {
         self.health.check()?;
-        let term = self.durable.term.checked_add(1).ok_or(Error::Exhausted)?;
-        epoch(term)?;
+        self.checked(self.witness.verify())?;
+        if self.leader_active() {
+            return Err(Error::ForeignCommit);
+        }
+        let next_term = self.durable.term.checked_add(1).ok_or(Error::Exhausted)?;
+        epoch(next_term)?;
+        let id = self.request_id()?;
+        self.probe = Some(id);
+        Ok(PreVoteRequest {
+            config: self.durable.config.digest,
+            candidate: self.durable.config.local,
+            next_term,
+            last: self.last(),
+            generation: self.durable.lease_epoch,
+            id,
+        })
+    }
+
+    /// A prospective term is never evidence of a higher durable term.
+    pub fn pre_vote(
+        &self,
+        authenticated: MemberKey,
+        request: PreVoteRequest,
+    ) -> Result<PreVote, Error> {
+        self.authenticate(authenticated, request.candidate, request.config)?;
+        Ok(PreVote {
+            request,
+            member: self.durable.config.local,
+            granted: !self.leader_active()
+                && request.next_term > self.durable.term
+                && self.fresh(request.last, request.next_term),
+        })
+    }
+
+    /// Self plus one distinct authenticated grant is a fixed majority.
+    pub fn campaign(
+        &mut self,
+        authenticated: MemberKey,
+        reply: PreVote,
+    ) -> Result<RequestVote, Error> {
+        let r = reply.request;
+        self.authenticate(authenticated, reply.member, r.config)?;
+        let term = r.next_term;
+        if !reply.granted
+            || self.leader_active()
+            || r.candidate != self.durable.config.local
+            || r.generation != self.durable.lease_epoch
+            || self.probe != Some(r.id)
+            || self.durable.term.checked_add(1) != Some(term)
+            || self.last() != r.last
+        {
+            return Err(Error::ForeignCommit);
+        }
         self.step_down();
         let candidate = self.durable.config.local;
         self.durable.term = term;
@@ -116,11 +223,8 @@ impl ClusterStore {
             last,
         } = request;
         self.peer(authenticated, candidate, config, term)?;
-        let here = self.last();
-        let fresh = (last.term, last.lsn) > (here.term, here.lsn) || last == here;
         let granted = term == self.durable.term
-            && fresh
-            && last.term < term
+            && self.fresh(last, term)
             && self
                 .durable
                 .voted_for

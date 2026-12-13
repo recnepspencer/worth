@@ -69,7 +69,7 @@ impl ReadIndex {
 }
 
 impl ClusterStore {
-    fn request_id(&mut self) -> Result<u64, Error> {
+    pub(super) fn request_id(&mut self) -> Result<u64, Error> {
         self.serial = self.serial.checked_add(1).ok_or(Error::Exhausted)?;
         Ok(self.serial)
     }
@@ -178,6 +178,7 @@ impl ClusterStore {
         {
             return Err(Error::ForeignCommit);
         }
+        self.probe = None;
         self.role = Role::Follower(Some(r.leader));
         if self.coord(r.prev.lsn)? != r.prev {
             return Err(Error::ArchiveDiverged);

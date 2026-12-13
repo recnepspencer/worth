@@ -160,6 +160,15 @@ def rows() -> list[Row]:
     cluster = str(HERE / "ClusterFailover.qnt")
     for mode, module, prop, bound in [
         ("check", "Agreement", "Safe", "5"),
+        ("witness", "Agreement", "witnessStalePreVoteBlocked", "3"),
+        ("witness", "Agreement", "witnessActiveLeaderProtected", "3"),
+        ("witness", "Agreement", "witnessBackupCannotVote", "4"),
+        ("witness", "Agreement", "witnessRollbackCannotVote", "3"),
+        ("refute", "BumpTermOnPreVote", "ProbeSafe", "2"),
+        ("refute", "StaleProbe", "ProbeSafe", "3"),
+        ("refute", "IgnoreLeaderWindow", "ProbeSafe", "3"),
+        ("refute", "AllowCopiedBackupVote", "CustodySafe", "3"),
+        ("refute", "AllowRollback", "CustodySafe", "3"),
         ("witness", "Agreement", "witnessSupersededMinority", "3"),
         ("witness", "Agreement", "witnessLostClaim", "2"),
         ("witness", "Agreement", "witnessLateSend", "5"),
@@ -207,7 +216,7 @@ def rows() -> list[Row]:
 
 def rejects_early_publication() -> bool:
     trace = json.loads((HERE / "cluster.itf.json").read_text(encoding="utf-8"))
-    trace["states"][2]["committed"] = 1
+    next(s for s in trace["states"] if s["op"] == "electB")["committed"] = 1
     with tempfile.TemporaryDirectory() as tmp:
         path = pathlib.Path(tmp) / "premature.itf.json"
         path.write_text(json.dumps(trace), encoding="utf-8")
