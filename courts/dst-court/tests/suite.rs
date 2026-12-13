@@ -16,6 +16,7 @@ mod suite {
     mod clock_dst;
     mod cross_branch_dst;
     mod dock_interleavings;
+    mod effect_custody_dst;
     mod exec_signal_dst;
     mod governance_court;
     mod governed_home;
