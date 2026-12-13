@@ -70,37 +70,33 @@ impl Router<'_> {
 
 impl EffectDriver for Router<'_> {
     fn dispatch(&self, send: &Dispatch<'_>, intent: &EffectIntent) -> DriverOutcome {
-        let error = if let Some((route, bytes)) = self.inline(intent)
-            && let Some(handler) = &route.send
-        {
-            match handler(send, bytes) {
-                Ok(outcome) => return outcome,
-                Err(error) => error,
-            }
-        } else if let Some(driver) = self.fallback {
-            return driver.dispatch(send, intent);
-        } else {
-            Error::unsupported("effect", "no dispatch handler for this intent")
+        let result = match self.inline(intent) {
+            Some((route, bytes)) if let Some(handler) = &route.send => handler(send, bytes),
+            None if let Some(driver) = self.fallback => return driver.dispatch(send, intent),
+            _ => Err(Error::unsupported(
+                "effect",
+                "no dispatch handler for this intent",
+            )),
         };
-        (self.on_error)(&error);
-        DriverOutcome::Uncertain
+        result.unwrap_or_else(|error| {
+            (self.on_error)(&error);
+            DriverOutcome::Uncertain
+        })
     }
 
     fn reconcile(&self, probe: &Probe<'_>) -> ReconcileOutcome {
-        let error = if let Some((route, bytes)) = self.inline(probe.intent())
-            && let Some(handler) = &route.probe
-        {
-            match handler(probe, bytes) {
-                Ok(outcome) => return outcome,
-                Err(error) => error,
-            }
-        } else if let Some(driver) = self.fallback {
-            return driver.reconcile(probe);
-        } else {
-            Error::unsupported("effect", "no reconciliation handler for this intent")
+        let result = match self.inline(probe.intent()) {
+            Some((route, bytes)) if let Some(handler) = &route.probe => handler(probe, bytes),
+            None if let Some(driver) = self.fallback => return driver.reconcile(probe),
+            _ => Err(Error::unsupported(
+                "effect",
+                "no reconciliation handler for this intent",
+            )),
         };
-        (self.on_error)(&error);
-        ReconcileOutcome::StillUncertain
+        result.unwrap_or_else(|error| {
+            (self.on_error)(&error);
+            ReconcileOutcome::StillUncertain
+        })
     }
 }
 
@@ -183,8 +179,9 @@ impl<'a, P: 'static> HomeWorkerBuilder<'a, P> {
         self
     }
 
-    /// Use the raw driver for blobs and missing routes. A malformed typed
-    /// message always fails closed, even with a fallback.
+    /// Use the raw driver for blobs and unregistered routes. Registering
+    /// either typed handler reserves both operations for inline messages.
+    /// Missing handlers and malformed payloads fail closed.
     pub fn fallback(mut self, driver: &'a dyn EffectDriver) -> Self {
         self.router.fallback = Some(driver);
         self
@@ -218,7 +215,13 @@ impl<'a, P: 'static> HomeWorkerBuilder<'a, P> {
             ));
         }
         let on_error = self.router.on_error.clone();
-        HomeWorker::new(self.home, self.schedules, Arc::new(self.router), on_error)
+        let driver: Option<Arc<dyn EffectDriver + 'a>> =
+            if self.router.routes.is_empty() && self.router.fallback.is_none() {
+                None
+            } else {
+                Some(Arc::new(self.router))
+            };
+        HomeWorker::new(self.home, self.schedules, driver, on_error)
     }
 }
 

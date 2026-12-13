@@ -50,7 +50,7 @@ impl Interrupt {
 /// Drive a Home from an event loop or a manual clock. No thread is owned.
 pub struct HomeWorker<'a, P> {
     work: HomeWork<P>,
-    driver: Arc<dyn EffectDriver + 'a>,
+    driver: Option<Arc<dyn EffectDriver + 'a>>,
     on_error: Arc<dyn Fn(&Error) + Send + Sync>,
     interrupt: Arc<Interrupt>,
     // The registered callbacks are weak. This is their sole owner.
@@ -61,7 +61,7 @@ impl<'a, P: 'static> HomeWorker<'a, P> {
     pub(crate) fn new(
         home: Home<P>,
         schedules: ScheduleRegistry,
-        driver: Arc<dyn EffectDriver + 'a>,
+        driver: Option<Arc<dyn EffectDriver + 'a>>,
         on_error: Arc<dyn Fn(&Error) + Send + Sync>,
     ) -> Result<Self, Error> {
         let interrupt = Arc::new(Interrupt::default());
@@ -103,9 +103,7 @@ impl<'a, P: 'static> HomeWorker<'a, P> {
     }
 
     fn turn(&mut self) -> Result<usize, Error> {
-        let jobs = self
-            .work
-            .advance(Some(self.driver.clone()), &*self.on_error)?;
+        let jobs = self.work.advance(self.driver.clone(), &*self.on_error)?;
         let mut count = 0;
         for (job, operation) in jobs {
             if self.interrupt.flags.lock()?.stop {

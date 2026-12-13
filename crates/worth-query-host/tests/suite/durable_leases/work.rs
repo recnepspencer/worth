@@ -1,4 +1,7 @@
-use super::{office, Duration, Error, TTL};
+use super::super::effects_and_schedules::{enroll, File, Ops};
+use super::{office, CursorKey, Duration, Error, Home, HomeConfig, RamDisk, RamMedia, HOME, TTL};
+use std::sync::Arc;
+use worth_query_host::{Clock, HomeTask, Run, Temporal, Tick};
 
 #[test]
 fn the_driver_tracks_the_lease_successor_without_issuing_a_send() {
@@ -18,16 +21,26 @@ fn the_driver_tracks_the_lease_successor_without_issuing_a_send() {
     assert_eq!(o.state(), Some(grant));
 }
 
+fn scheduled_home(time: Arc<dyn Clock>) -> Home<Ops> {
+    let config = HomeConfig::new(HOME, time, CursorKey::new([7; 32]));
+    let (home, _) = Home::<Ops>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let who = enroll(&home, "author");
+    home.session(who)
+        .unwrap()
+        .act::<File, _>(Run::Fresh, who, None, |w| {
+            w.schedule::<File>(b"ready", Temporal::AtOrAfter(Tick::ZERO))
+        })
+        .unwrap()
+        .executed()
+        .unwrap();
+    home
+}
+
 #[test]
 fn planning_io_failures_report_and_retry_without_issuing_a_partial_plan() {
-    use super::super::effects_and_schedules::{enroll, File, Ops};
-    use super::{CursorKey, Home, HomeConfig, ManualClock, RamDisk, RamMedia, Timestamp, HOME};
+    use super::{ManualClock, Timestamp};
     use std::cell::Cell;
-    use std::sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    };
-    use worth_query_host::{Clock, HomeTask, Run, Temporal, Tick};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     struct Interrupt(Arc<ManualClock>, AtomicBool);
     impl Clock for Interrupt {
@@ -42,17 +55,7 @@ fn planning_io_failures_report_and_retry_without_issuing_a_partial_plan() {
         }
     }
     let time = Arc::new(Interrupt(super::clock(), false.into()));
-    let config = HomeConfig::new(HOME, time.clone(), CursorKey::new([7; 32]));
-    let (home, _) = Home::<Ops>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
-    let who = enroll(&home, "author");
-    let session = home.session(who).unwrap();
-    session
-        .act::<File, _>(Run::Fresh, who, None, |w| {
-            w.schedule::<File>(b"ready", Temporal::AtOrAfter(Tick::ZERO))
-        })
-        .unwrap()
-        .executed()
-        .unwrap();
+    let home = scheduled_home(time.clone());
     let mut work = home.home_work(|| {}).unwrap();
     let reports = Cell::new(0);
     let report = |error: &Error| {
@@ -77,11 +80,25 @@ fn planning_io_failures_report_and_retry_without_issuing_a_partial_plan() {
 }
 
 #[test]
-fn a_home_closed_during_planning_is_terminal() {
+fn a_home_closed_before_planning_is_refused() {
     let o = office();
     let mut work = o.home.home_work(|| {}).unwrap();
     drop(o.admin);
     o.home.close().unwrap();
     let result = work.advance(None, &|_| unreachable!());
     assert!(result.is_err_and(|e| e.is_fatal()));
+}
+
+#[test]
+fn a_crashed_store_ends_an_issued_schedule_without_reporting_or_retrying() {
+    let home = scheduled_home(super::clock());
+    let mut work = home.home_work(|| {}).unwrap();
+    let mut jobs = work.advance(None, &|_| unreachable!()).unwrap();
+    let (job, _) = jobs.pop().unwrap();
+    assert_eq!(job.task(), HomeTask::Schedules);
+    let before = work.next_wake();
+    let crash = Error::from(worth_store::Error::Crashed);
+    let result = work.complete(job, Err(crash), &|_| unreachable!());
+    assert!(matches!(result, Err(Error::Store(e)) if matches!(*e, worth_store::Error::Crashed)));
+    assert_eq!(work.next_wake(), before);
 }

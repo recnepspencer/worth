@@ -7,9 +7,9 @@ use std::sync::{
 use std::time::Duration;
 use worth_query_decl::{Declares, WorthBinaryValue};
 use worth_query_host::{
-    Acted, CursorKey, Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectState, Error,
-    Home, HomeConfig, ManualClock, Probe, RamDisk, RamMedia, ReconcileOutcome, Run, Session,
-    Temporal, Tick, WorthEffect, MAIN,
+    Acted, Committed, CursorKey, Dispatch, Draft, DriverOutcome, EffectDriver, EffectIntent,
+    EffectState, Error, Home, HomeConfig, ManualClock, Probe, RamDisk, RamMedia, ReconcileOutcome,
+    Run, Session, Temporal, Tick, WorthEffect, MAIN,
 };
 
 #[derive(WorthBinaryValue)]
@@ -40,15 +40,19 @@ fn schedule(session: &Session<Ops>) {
         .unwrap();
 }
 
-fn notify(session: &Session<Ops>, ticket: u64) -> u64 {
+fn enqueue(
+    session: &Session<Ops>,
+    send: impl FnMut(&mut Draft<'_, Ops, Notify>) -> Result<(), Error>,
+) -> Committed {
     session
-        .act::<Notify, _>(Run::Fresh, session.principal(), None, |w| {
-            w.send(&Notice { ticket })
-        })
+        .act::<Notify, _>(Run::Fresh, session.principal(), None, send)
         .and_then(Acted::executed)
         .unwrap()
         .1
-        .effects()[0]
+}
+
+fn notify(session: &Session<Ops>, ticket: u64) -> u64 {
+    enqueue(session, |w| w.send(&Notice { ticket })).effects()[0]
 }
 
 #[test]
@@ -189,23 +193,79 @@ fn dropping_a_worker_releases_its_schedule_captures_and_registration() {
 }
 
 #[test]
+fn a_schedule_only_worker_leaves_due_effects_pending() {
+    let time = clock();
+    let (home, session) = opened(&time);
+    let id = notify(&session, 1);
+    schedule(&session);
+    let (tx, rx) = mpsc::channel();
+    let mut worker = home
+        .worker()
+        .on_schedule::<Notify>(move |_, occ| {
+            tx.send(occ.ordinal()).unwrap();
+            Ok(())
+        })
+        .on_error(|error| panic!("{error}"))
+        .build()
+        .unwrap();
+    time.advance(Duration::from_secs(1)).unwrap();
+    worker.drain_due().unwrap();
+    assert_eq!(rx.try_recv().unwrap(), 1);
+    let row = home.effects().effect(id).unwrap();
+    assert_eq!((row.state(), row.sends()), (EffectState::Pending, 0));
+}
+
+#[test]
+fn draining_inside_a_schedule_backs_off_after_one_contended_turn() {
+    let time = clock();
+    let (home, session) = opened(&time);
+    let inner = home.clone();
+    let (sent, received) = mpsc::channel();
+    let mut worker = home
+        .worker()
+        .on_schedule::<Notify>(move |_, _| {
+            let (report, reported) = mpsc::sync_channel(1);
+            let mut nested = inner
+                .worker()
+                .on_error(move |error| {
+                    assert!(matches!(error, Error::Contended { .. }));
+                    // Fail on an immediate retry instead of hanging on regression.
+                    report.try_send(()).unwrap();
+                })
+                .build()?;
+            assert_eq!(nested.drain_due()?, 1);
+            reported.try_recv().unwrap();
+            sent.send(nested.next_wake()).unwrap();
+            Ok(())
+        })
+        .on_error(|error| panic!("{error}"))
+        .build()
+        .unwrap();
+    schedule(&session);
+    time.advance(Duration::from_secs(1)).unwrap();
+    worker.drain_due().unwrap();
+    assert_eq!(received.try_recv().unwrap(), Some(Tick::new(2_250_000)));
+}
+
+#[test]
 fn inert_fork_never_dispatches_and_missing_routes_preserve_uncertainty() {
     let time = clock();
     let (home, session) = opened(&time);
     let (errors, seen) = mpsc::channel();
     let mut worker = home
         .worker()
+        .on_effect::<Notice>(|_, _| unreachable!())
         .on_error(move |_| errors.send(()).unwrap())
         .build()
         .unwrap();
     let branch = session.branches().create("preview").unwrap();
     session.branches().switch(branch).unwrap();
-    let held = notify(&session, 10);
+    let held = enqueue(&session, |w| w.send_effect(intent(10))).effects()[0];
     assert_eq!(worker.drain_due().unwrap(), 0);
     assert_eq!(home.effects().effect(held).unwrap().sends(), 0);
     assert!(seen.try_recv().is_err());
     session.branches().switch(MAIN).unwrap();
-    let live = notify(&session, 20);
+    let live = enqueue(&session, |w| w.send_effect(intent(20))).effects()[0];
     worker.drain_due().unwrap();
     seen.try_recv().unwrap();
     time.advance(Duration::from_secs(1)).unwrap();
@@ -219,38 +279,113 @@ fn inert_fork_never_dispatches_and_missing_routes_preserve_uncertainty() {
     assert_eq!(home.effects().effect(held).unwrap().sends(), 0);
 }
 
-#[test]
-fn raw_fallback_handles_other_operations_but_never_malformed_typed_payloads() {
-    struct Raw;
-    impl EffectDriver for Raw {
-        fn dispatch(&self, _: &Dispatch<'_>, msg: &EffectIntent) -> DriverOutcome {
-            assert_eq!(msg, &intent(12));
-            DriverOutcome::Completed
-        }
-        fn reconcile(&self, _: &Probe<'_>) -> ReconcileOutcome {
-            unreachable!()
-        }
+struct Raw(EffectIntent);
+impl EffectDriver for Raw {
+    fn dispatch(&self, _: &Dispatch<'_>, msg: &EffectIntent) -> DriverOutcome {
+        assert_eq!(msg, &self.0);
+        DriverOutcome::Uncertain
     }
-    let (home, session) = opened(&clock());
-    let raw = Raw;
+    fn reconcile(&self, probe: &Probe<'_>) -> ReconcileOutcome {
+        assert_eq!(probe.intent(), &self.0);
+        ReconcileOutcome::Confirmed
+    }
+}
+
+#[test]
+fn a_send_only_route_keeps_its_probes_and_malformed_bytes_out_of_fallback() {
+    let time = clock();
+    let (home, session) = opened(&time);
+    let raw = Raw(intent(12));
     let (errors, seen) = mpsc::channel();
     let mut worker = home
         .worker()
-        .on_effect::<Notice>(|_, _| unreachable!())
+        .on_effect::<Notice>(|_, message| {
+            assert_eq!(message.ticket, 3);
+            DriverOutcome::Uncertain
+        })
         .fallback(&raw)
         .on_error(move |_| errors.send(()).unwrap())
         .build()
         .unwrap();
-    let (_, receipt) = session
-        .act::<Notify, _>(Run::Fresh, session.principal(), None, |w| {
-            w.send_effect(intent(12))?;
-            w.send_effect(intent(11))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
+    let receipt = enqueue(&session, |w| {
+        w.send_effect(intent(12))?;
+        w.send_effect(intent(11))?;
+        w.send(&Notice { ticket: 3 })
+    });
+    worker.drain_due().unwrap();
+    assert_eq!(seen.try_iter().count(), 1);
+    time.advance(Duration::from_secs(1)).unwrap();
     worker.drain_due().unwrap();
     let state = |i: usize| home.effects().effect(receipt.effects()[i]).unwrap().state();
     assert_eq!(state(0), EffectState::Completed);
     assert_eq!(state(1), EffectState::Uncertain);
-    assert_eq!(seen.try_iter().count(), 1);
+    assert_eq!(state(2), EffectState::Uncertain);
+    assert_eq!(seen.try_iter().count(), 2);
+}
+
+#[test]
+fn a_probe_only_route_never_delegates_inline_sends_to_fallback() {
+    let (home, session) = opened(&clock());
+    let raw = Raw(intent(12));
+    let (errors, seen) = mpsc::channel();
+    let mut worker = home
+        .worker()
+        .on_reconcile::<Notice>(|_, _| unreachable!())
+        .fallback(&raw)
+        .on_error(move |_| errors.send(()).unwrap())
+        .build()
+        .unwrap();
+    let receipt = enqueue(&session, |w| {
+        w.send_effect(intent(11))?;
+        w.send(&Notice { ticket: 3 })
+    });
+    worker.drain_due().unwrap();
+    assert_eq!(seen.try_iter().count(), 2);
+    for &id in receipt.effects() {
+        assert_eq!(
+            home.effects().effect(id).unwrap().state(),
+            EffectState::Uncertain
+        );
+    }
+}
+
+#[test]
+fn a_blob_on_a_typed_route_uses_the_raw_driver() {
+    use worth_query_host::{BlobRef, EffectPayload};
+    let time = clock();
+    let disk = RamDisk::new();
+    // Only a system transaction may commit a blob effect.
+    let schema = worth_relational::Schema::builder()
+        .program_name("ops.core")
+        .build()
+        .unwrap();
+    let config = worth_relational::HomeConfig::new(HOME, time.clone());
+    let (source, _) = worth_relational::Home::open(RamMedia::new(&disk), schema, config).unwrap();
+    let digest = source.blobs().put(b"page").unwrap().to_bytes();
+    let raw = Raw(EffectIntent {
+        payload: EffectPayload::Blob(BlobRef::new(digest, digest, 4)),
+        ..intent(11)
+    });
+    let (_, receipt) = source
+        .act(MAIN, |tx| {
+            tx.enqueue_effect(raw.0.clone());
+            Ok(())
+        })
+        .unwrap();
+    source.close().unwrap();
+    drop(source);
+    let config = HomeConfig::new(HOME, time.clone(), CursorKey::new([7; 32]));
+    let (home, _) = Home::<Ops>::open(RamMedia::new(&disk), config).unwrap();
+    let mut worker = home
+        .worker()
+        .on_effect::<Notice>(|_, _| unreachable!())
+        .on_reconcile::<Notice>(|_, _| unreachable!())
+        .fallback(&raw)
+        .build()
+        .unwrap();
+    worker.drain_due().unwrap();
+    time.advance(Duration::from_secs(1)).unwrap();
+    worker.drain_due().unwrap();
+    let row = home.effects().effect(receipt.effects()[0]).unwrap();
+    assert_eq!(row.state(), EffectState::Completed);
 }

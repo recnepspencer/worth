@@ -58,7 +58,8 @@ fn needs_backoff(result: Result<(), Error>, on_error: &dyn Fn(&Error)) -> Result
         return Err(error);
     }
     on_error(&error);
-    Ok(!error.is_conflict())
+    // A reentrant schedule turn cannot acquire the gate until its caller returns.
+    Ok(!error.is_conflict() || matches!(error, Error::Contended { .. }))
 }
 
 impl Lane {
@@ -356,8 +357,8 @@ impl<P: 'static> HomeWork<P> {
         Ok(jobs)
     }
 
-    /// A conflict retries on the next turn. Every other recoverable
-    /// failure goes through the graph's fixed backoff.
+    /// A transactional conflict retries on the next turn. Contention and
+    /// other recoverable failures use the graph's fixed backoff.
     pub fn complete(
         &mut self,
         job: IssuedWork,

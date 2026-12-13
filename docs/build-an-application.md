@@ -1896,7 +1896,10 @@ let worker = home.worker()
 The handlers return `DriverOutcome`, `ReconcileOutcome` and
 `Result<(), Error>`, respectively. The worker drives schedules on
 `MAIN` and reads the original message from `probe.intent()` for status
-questions. Use `.fallback(&driver)` for other routes and blob payloads.
+questions. A worker with only schedule handlers leaves pending effects
+untouched. Registering either typed handler reserves both dispatch and
+reconciliation for inline messages on that route. Use `.fallback(&driver)`
+for unregistered routes and blob payloads.
 A borrowed driver must live for the whole worker lifetime, including a
 `'static` lifetime for a spawned thread. Missing handlers and malformed
 typed payloads report an error and leave the operation uncertain.
