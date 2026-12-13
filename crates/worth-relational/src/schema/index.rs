@@ -45,6 +45,17 @@ pub enum IndexDecl {
 }
 
 impl IndexDecl {
+    /// Only predicates available in ordered edits have a prefix root.
+    pub(crate) fn probeable(&self) -> bool {
+        matches!(
+            self,
+            Self::Ordered { .. }
+                | Self::Multikey { .. }
+                | Self::Interval { .. }
+                | Self::Spatial { .. }
+        )
+    }
+
     pub fn aspect(&self) -> SchemaAspectId {
         match *self {
             Self::GroupSum { aspect, .. }

@@ -21,25 +21,72 @@ impl Predicate {
         let unsupported = || {
             Error::unsupported(
                 index,
-                "the probe does not fit the declared index kind or key",
+                "use a probe supported by this index and match every operand to the declared key type",
             )
         };
-        let key = |value: &Value| Value::ordered_key(value).is_some();
+
         let mut exact = None;
         let (aspect, query) = match (plan, probe) {
-            (IndexPlan::Postings { aspect }, IndexProbe::Exact(k)) if key(k) => {
+            (IndexPlan::Postings { aspect, key }, IndexProbe::Exact(k)) if key.accepts_key(k) => {
                 (aspect, IndexQuery::Exact(k.clone()))
             }
-            (IndexPlan::Postings { aspect }, IndexProbe::All(k)) if k.iter().all(key) => {
+            (IndexPlan::Postings { aspect, key }, IndexProbe::All(k))
+                if k.iter().all(|v| key.accepts_key(v)) =>
+            {
                 (aspect, IndexQuery::All(k.clone()))
             }
-            (IndexPlan::Postings { aspect }, IndexProbe::Any(k)) if k.iter().all(key) => {
+            (IndexPlan::Postings { aspect, key }, IndexProbe::Any(k))
+                if k.iter().all(|v| key.accepts_key(v)) =>
+            {
                 (aspect, IndexQuery::Any(k.clone()))
             }
-            (IndexPlan::Postings { aspect }, IndexProbe::Range(a, b)) if key(a) && key(b) => {
+            (IndexPlan::Postings { aspect, key }, IndexProbe::Range(a, b))
+                if key.accepts_key(a) && key.accepts_key(b) =>
+            {
                 (aspect, IndexQuery::Range(a.clone(), b.clone()))
             }
-            (IndexPlan::Interval { aspect }, IndexProbe::Stab(p)) if key(p) => {
+            (
+                IndexPlan::Ordered {
+                    aspect,
+                    row,
+                    fields,
+                    ..
+                },
+                IndexProbe::Predecessor {
+                    key,
+                    lower: end,
+                    inclusive,
+                }
+                | IndexProbe::Successor {
+                    key,
+                    upper: end,
+                    inclusive,
+                },
+            ) => {
+                let encode = |parts: &[Value]| {
+                    if fields.len() != parts.len()
+                        || !fields.iter().zip(parts).all(|(&at, value)| {
+                            row.get(usize::from(at))
+                                .is_some_and(|f| f.shape().accepts_key(value))
+                        })
+                    {
+                        return Err(unsupported());
+                    }
+                    super::projection::ordered_value(parts)
+                        .and_then(|v| v.ordered_key())
+                        .ok_or_else(unsupported)
+                };
+                (
+                    aspect,
+                    IndexQuery::Neighbor {
+                        key: encode(key)?,
+                        end: end.as_deref().map(encode).transpose()?,
+                        predecessor: matches!(probe, IndexProbe::Predecessor { .. }),
+                        inclusive: *inclusive,
+                    },
+                )
+            }
+            (IndexPlan::Interval { aspect, key }, IndexProbe::Stab(p)) if key.accepts_key(p) => {
                 (aspect, IndexQuery::Stab(p.clone()))
             }
             (

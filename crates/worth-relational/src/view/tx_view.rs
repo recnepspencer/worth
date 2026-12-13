@@ -243,6 +243,16 @@ impl FieldReader<'_> {
         if !self.exists(entity)? {
             return Ok(None);
         }
+        self.opening_aspects(entity, aspects)
+    }
+
+    // Candidate selection uses isolated evidence. Visible hits are read
+    // through disclosed_aspects again and the gap is re-disclosed at publication.
+    pub(crate) fn opening_aspects(
+        &mut self,
+        entity: EntityId,
+        aspects: &[worth_id::SchemaAspectId],
+    ) -> Result<Option<Vec<bool>>, Error> {
         self.rows.note_disclosure();
         let Some(at) = self.rows.get_committed(&directory_key(entity))? else {
             return Ok(Some(vec![true; aspects.len()]));

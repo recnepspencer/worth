@@ -37,6 +37,30 @@ impl FieldReader<'_> {
                 "ordered probes require authored index sources",
             ));
         }
+        if matches!(query, IndexQuery::Neighbor { .. }) {
+            self.rows.note_disclosure();
+            let audience = Some(self.audience);
+            let mut visible = super::probes::visibility(
+                self.schema,
+                audience,
+                self.rows.base(),
+                self.home.base(),
+                aspect,
+            );
+            let (found, range) =
+                prefix
+                    .current
+                    .nearest(self.schema, aspect, owner, &query, &mut visible)?;
+            prefix.probes.push(prefix.base.gap(
+                self.schema,
+                aspect,
+                owner,
+                range,
+                audience,
+                visible,
+            )?);
+            return Ok(found);
+        }
         let seen = query.answer(self.schema, prefix.base, aspect, owner)?;
         prefix.probes.push(IndexProbe::Selection {
             owner,
@@ -93,10 +117,7 @@ impl IndexSet {
     ) -> Result<Vec<(Option<EntityId>, IndexImpact)>, Error> {
         let mut affected = BTreeSet::new();
         for decl in schema.indexes() {
-            if !matches!(
-                decl,
-                IndexDecl::Multikey { .. } | IndexDecl::Interval { .. } | IndexDecl::Spatial { .. }
-            ) {
+            if !decl.probeable() {
                 continue;
             }
             let aspect = decl.aspect();
@@ -187,7 +208,7 @@ impl IndexSet {
             })
             .collect();
         changes.sort_by_key(|change| change.after.is_some());
-        self.apply(schema, &changes)?;
+        self.apply(schema, &changes, IndexDecl::probeable)?;
         exact.extend(self.impacts(schema, &changes)?);
         Ok(exact)
     }

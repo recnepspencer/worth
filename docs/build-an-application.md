@@ -753,7 +753,19 @@ draft.edit_ordered(
 Use `probe` for the whole index, or `probe_owned` for one parent.
 Postings support `Exact`, `Any`, `All` and inclusive `Range`. Intervals use
 `Stab`. A box query refines grid candidates against the stored bounds.
-An incompatible probe refuses. Results contain disclosed entities.
+An incompatible probe refuses, even on an empty index. Supply the declared
+type of each key, including both bounds. Results contain disclosed entities.
+
+For an index declared with `ordered(group, position, sequence)`, pass every
+component in declaration order. For example, with three `i64` fields,
+`IndexProbe::pred([Value::Int(1), Value::Int(20), Value::Int(0)])` finds
+the greatest visible key strictly below that tuple. `IndexProbe::succ`
+searches strictly above it. To stay within group 1, use
+`IndexProbe::Successor { key, inclusive: false, upper: Some(vec![Value::Int(1), Value::Int(i64::MAX), Value::Int(i64::MAX)]) }`.
+`Predecessor` takes a corresponding `lower` endpoint. Endpoints are inclusive.
+Set `inclusive: true` to admit the query key itself. All visible ties at
+the nearest key return in entity order. An edit tracks through that key,
+or through the endpoint when empty. A change beyond it leaves the read valid.
 Use `neighbors::<Link>(id, limit)` for outgoing edges or `neighbors_in`
 for incoming edges. Inspect `truncated()` even at limit zero. The
 `neighbors_before` and `neighbors_in_before` variants use the opening

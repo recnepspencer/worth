@@ -277,6 +277,7 @@ impl<'p> Matcher<'p> {
         for (name, index) in self.core.lowered.indexes_on(layout.table) {
             let IndexPlan::Ordered {
                 leading: Some(first),
+                ..
             } = index.plan
             else {
                 continue;

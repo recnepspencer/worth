@@ -314,3 +314,25 @@ pub struct Digest {
     #[worth(index(multikey = Trigrams))]
     pub raw: InlineBytes<32>,
 }
+
+#[test]
+fn postings_refuse_extractor_output_outside_the_declared_key_type() {
+    struct Counts;
+    impl WorthExtractor for Counts {
+        const NAME: &'static str = "counts";
+        const KEY: worth_query_decl::FieldShape = <i64 as worth_query_decl::FieldType>::SHAPE;
+        fn extract(content: &[u8]) -> Result<Vec<Value>, Error> {
+            Ok(vec![if content.is_empty() {
+                Value::Int(0)
+            } else {
+                Value::UInt(1)
+            }])
+        }
+    }
+    let counts = ExtractorDecl::of::<Counts>();
+    assert_eq!(counts.extract(b"").unwrap(), [Value::Int(0)]);
+    assert!(matches!(
+        counts.extract(b"x"),
+        Err(Error::InvalidDeclaration { .. })
+    ));
+}

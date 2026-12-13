@@ -182,7 +182,7 @@ impl<P> PinnedSnapshot<P> {
         query::search(self.pinned(), I::INDEX.name(), terms, limit)
     }
 
-    /// The rows postings or interval index `I` answers for `probe`.
+    /// The disclosed rows that index `I` answers for `probe`, in entity order.
     pub fn probe<I: WorthIndex>(
         &self,
         probe: &IndexProbe,

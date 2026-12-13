@@ -117,6 +117,8 @@ fn damaged(change: &str) -> (RamDisk, EntityId, EntityId) {
             "zero" => bytes[len..len + 32].fill(0),
             "envelope" => bytes[len + 16..len + 32].copy_from_slice(&i128::MAX.to_le_bytes()),
             "tag" => bytes[at] = 255,
+            // After the eight-byte page frame, before the tree node.
+            "format" => bytes[8] ^= 1,
             "truncated" => bytes.truncate(len + 31),
             "missing" => {
                 links.pop().unwrap();
@@ -159,6 +161,23 @@ fn backup_recomputes_child_sums_even_when_the_parent_total_and_counts_match() {
             limits
         ),
         Err(Error::Corrupt("checkpoint subtree measure"))
+    );
+}
+
+#[test]
+fn an_incompatible_index_page_format_reports_the_fingerprint_mismatch() {
+    let (disk, owner, _) = damaged("format");
+    let result =
+        Home::open(RamMedia::new(&disk), schema(), config(&clock())).and_then(|(home, _)| {
+            let pin = home.view(MAIN, principal(1), None)?;
+            pin.group_total(&pin, 0, owner, 7)
+        });
+    assert!(
+        matches!(
+            result,
+            Err(Error::Value(worth_value::Error::FingerprintMismatch { .. }))
+        ),
+        "{result:?}"
     );
 }
 

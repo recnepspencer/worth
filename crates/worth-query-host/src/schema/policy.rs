@@ -136,6 +136,7 @@ fn check(
         .collect::<Result<Vec<_>, Error>>()
         .map_err(|_| GateRefusal(None))?;
     let select = declared_scope(scope);
+    let invalid_probe = std::cell::Cell::new(false);
     let probe = |name: &'static str, owner, query: &worth_query_decl::IndexProbe| {
         let read = reads.as_ref().ok_or_else(|| unsupported(name))?;
         let index = lookups
@@ -143,8 +144,10 @@ fn check(
             .get(name)
             .filter(|i| i.table == layout.table)
             .ok_or_else(|| unsupported(name))?;
-        let predicate =
-            super::Predicate::new(name, index.plan, query).map_err(|_| unsupported(name))?;
+        let predicate = super::Predicate::new(name, index.plan, query).map_err(|_| {
+            invalid_probe.set(true);
+            unsupported(name)
+        })?;
         let found = (read.probe)(predicate.aspect, owner, predicate.query.clone())
             .ok_or_else(|| unsupported(name))?;
         let mut hits = Vec::new();
@@ -169,8 +172,11 @@ fn check(
         probe: &probe,
         before: &before,
     });
-    gate.check(&landing(at), select, &rows, readers)
-        .map_err(|violation| GateRefusal(violation.reason()))
+    let decision = gate.check(&landing(at), select, &rows, readers);
+    if invalid_probe.get() {
+        return Err(GateRefusal(None));
+    }
+    decision.map_err(|violation| GateRefusal(violation.reason()))
 }
 
 /// One row of a gate's scope with how it stood before the movement, or

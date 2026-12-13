@@ -16,6 +16,25 @@ use crate::schema::IndexDecl;
 use crate::Error;
 
 impl ReadView {
+    /// Nearest visible key, including every visible entity tied there.
+    pub fn neighbor_fields(
+        &self,
+        aspect: SchemaAspectId,
+        query: &crate::IndexQuery,
+        aspects: &[SchemaAspectId],
+    ) -> Result<Vec<DisclosedFields>, Error> {
+        let shape = self.shape(aspect)?;
+        self.disclose(|disclosure| {
+            let (ids, _) = self
+                .indexes()
+                .nearest(&self.schema, aspect, None, query, |entity| {
+                    let row = self.projected((entity, aspect), &shape, disclosure)?;
+                    Ok(matches!(row, super::lookup::DisclosedLookup::Visible(row) if row.observed()))
+                })?;
+            self.fields_in(disclosure, &ids, None, aspects, None)
+        })
+    }
+
     /// Visible entities whose disclosed interval of `aspect` contains
     /// `point`, in entity order.
     pub fn stab(&self, aspect: SchemaAspectId, point: &Value) -> Result<Vec<EntityId>, Error> {

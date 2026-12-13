@@ -60,7 +60,7 @@ impl OrderedIndex {
 /// A range of one kind's values in the ordered key grammar. An open end
 /// reaches every value of the other end's kind and no further, so a range
 /// never mixes kinds; with both ends open it reaches every value.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct KeyRange {
     low: Bound<Vec<u8>>,
     high: Bound<Vec<u8>>,
@@ -95,6 +95,31 @@ impl KeyRange {
         Some(Self { low, high })
     }
 
+    pub(super) fn gap(
+        key: Vec<u8>,
+        end: Option<Vec<u8>>,
+        predecessor: bool,
+        inclusive: bool,
+    ) -> Self {
+        let pivot = if inclusive {
+            Bound::Included(key)
+        } else {
+            Bound::Excluded(key)
+        };
+        let far = end.map_or(Bound::Unbounded, Bound::Included);
+        if predecessor {
+            Self {
+                low: far,
+                high: pivot,
+            }
+        } else {
+            Self {
+                low: pivot,
+                high: far,
+            }
+        }
+    }
+
     /// Whether the value whose ordered key is `key` lies in the range.
     pub(crate) fn contains(&self, key: &[u8]) -> bool {
         let low = self.low.as_ref().map(Vec::as_slice);
@@ -103,7 +128,7 @@ impl KeyRange {
     }
 
     /// The index entries of the range's values, whichever entity holds one.
-    fn entries(&self) -> (Bound<OrderedKey>, Bound<OrderedKey>) {
+    pub(super) fn entries(&self) -> (Bound<OrderedKey>, Bound<OrderedKey>) {
         let (first, last) = entity_bounds();
         let low = match &self.low {
             Bound::Included(key) => Bound::Included((key.clone(), first)),

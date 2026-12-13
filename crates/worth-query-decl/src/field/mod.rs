@@ -193,6 +193,13 @@ impl FieldShape {
         self.target
     }
 
+    /// A probe compares ordered values of one kind, including the target of a reference.
+    pub fn accepts_key(self, value: &Value) -> bool {
+        self.kind == value.kind() && self.kind.is_ordered() && self.target.is_none_or(|name| {
+            matches!(value, Value::Entity(id) if id.table() == worth_id::TableId::derive(name))
+        })
+    }
+
     pub const fn is_key(self) -> bool {
         self.caps & KEY != 0
     }

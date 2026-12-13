@@ -120,7 +120,15 @@ where
 {
     let (body, links) = read_body(pages, page)?;
     let wire: NodeWire<K::Wire, V::Wire, S::Wire> = decode_admitted(&body, DecodeBudget::STORED)
-        .map_err(|_| Error::Corrupt("invalid tree node encoding"))?;
+        .map_err(|error| {
+            // The commit node fingerprint includes the index slot format.
+            // Preserve a version mismatch even for an otherwise intact page.
+            if let ValueError::FingerprintMismatch { .. } = error {
+                Error::Value(error)
+            } else {
+                Error::Corrupt("invalid tree node encoding")
+            }
+        })?;
     let mut incoming = Incoming::new(pages, links);
     let node = match wire {
         NodeWire::Leaf(entries) => Node::leaf(

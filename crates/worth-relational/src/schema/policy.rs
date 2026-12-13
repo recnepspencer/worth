@@ -63,6 +63,13 @@ pub enum IndexQuery {
     All(Vec<worth_value::Value>),
     Any(Vec<worth_value::Value>),
     Range(worth_value::Value, worth_value::Value),
+    /// The endpoint is inclusive. A successful seek contracts it to the first visible key.
+    Neighbor {
+        key: Vec<u8>,
+        end: Option<Vec<u8>>,
+        predecessor: bool,
+        inclusive: bool,
+    },
     Stab(worth_value::Value),
     Spatial(worth_ptree::Aabb),
     Overlap(worth_ptree::Aabb, ([f64; 3], [f64; 3])),

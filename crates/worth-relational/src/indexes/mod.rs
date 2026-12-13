@@ -8,6 +8,7 @@ mod group;
 mod interval;
 mod inverse;
 mod multikey;
+mod neighbor;
 mod ordered;
 mod partitions;
 mod probe;
@@ -158,6 +159,7 @@ impl IndexSet {
         &mut self,
         schema: &Schema,
         changes: &[IndexedChange<'_>],
+        include: impl Fn(&IndexDecl) -> bool,
     ) -> Result<(), Error> {
         self.check_slots(schema)?;
         if changes.is_empty() {
@@ -165,7 +167,11 @@ impl IndexSet {
         }
         let slots = Arc::make_mut(&mut self.slots);
         for (decl, slot) in schema.indexes().iter().zip(slots.iter_mut()) {
-            Self::feed_slot(&self.pages, schema, changes, decl, slot)?;
+            // A text index may share an ordered field. Its disclosure
+            // scopes are fed only from complete committed row images.
+            if include(decl) {
+                Self::feed_slot(&self.pages, schema, changes, decl, slot)?;
+            }
         }
         self.apply_partitions(schema, changes)
     }

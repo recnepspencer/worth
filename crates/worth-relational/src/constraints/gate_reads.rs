@@ -44,16 +44,26 @@ impl GateIndexes<'_> {
         let probe = |aspect, owner, query: IndexQuery| {
             let run = || {
                 self.work.charge(1, ChargedBytes::ZERO)?;
-                if let Some((base, log)) = fence.borrow_mut().as_mut() {
-                    let seen = query.answer(self.schema, base, aspect, owner)?;
-                    log.push(IndexProbe::Selection {
-                        owner,
-                        aspect,
-                        query: query.clone(),
-                        seen,
-                    });
-                }
-                let ids = query.answer(self.schema, self.candidate, aspect, owner)?;
+                let ids = if matches!(query, IndexQuery::Neighbor { .. }) {
+                    let (ids, range) =
+                        self.candidate
+                            .nearest(self.schema, aspect, owner, &query, |_| Ok(true))?;
+                    if let Some((base, log)) = fence.borrow_mut().as_mut() {
+                        log.push(base.gap(self.schema, aspect, owner, range, None, |_| Ok(true))?);
+                    }
+                    ids
+                } else {
+                    if let Some((base, log)) = fence.borrow_mut().as_mut() {
+                        let seen = query.answer(self.schema, base, aspect, owner)?;
+                        log.push(IndexProbe::Selection {
+                            owner,
+                            aspect,
+                            query: query.clone(),
+                            seen,
+                        });
+                    }
+                    query.answer(self.schema, self.candidate, aspect, owner)?
+                };
                 self.work
                     .charge(usize_to_u64(ids.len()), ChargedBytes::ZERO)?;
                 ids.into_iter()

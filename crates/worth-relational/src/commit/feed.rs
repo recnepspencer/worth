@@ -105,6 +105,6 @@ pub(crate) fn feed_indexes(
     // value. Retire old keys before installing any destination keys,
     // even when the destination cluster sorts first.
     watched.sort_by_key(|change| change.after.is_some());
-    indexes.apply(schema, &watched)?;
+    indexes.apply(schema, &watched, |_| true)?;
     Ok(indexes)
 }

@@ -4,7 +4,7 @@ use crate::{EntityRef, Error, WorthEntity, WorthIndex, WorthOwned, WorthRelation
 use worth_id::EntityId;
 use worth_value::Value;
 
-/// A probe of a declared postings, interval or spatial index.
+/// A probe of a declared ordered, postings, interval or spatial index.
 #[derive(Clone, Debug)]
 pub enum IndexProbe {
     /// Rows posted under this key.
@@ -15,6 +15,22 @@ pub enum IndexProbe {
     Any(Vec<Value>),
     /// Rows posted under a key in `low..=high`.
     Range(Value, Value),
+    /// All visible rows tied at the greatest ordered key below `key`
+    /// (or equal if inclusive), in entity order. An optional inclusive
+    /// lower endpoint confines the search. Supply all declared components
+    /// in order, including any discriminator, for both operands.
+    Predecessor {
+        key: Vec<Value>,
+        inclusive: bool,
+        lower: Option<Vec<Value>>,
+    },
+    /// All visible ties at the least key above `key` (or equal if
+    /// inclusive), in entity order. The optional upper endpoint is inclusive.
+    Successor {
+        key: Vec<Value>,
+        inclusive: bool,
+        upper: Option<Vec<Value>>,
+    },
     /// Rows of an interval index whose interval holds the point.
     Stab(Value),
     /// Rows of a spatial index whose box shares a point with this encoded
@@ -23,6 +39,24 @@ pub enum IndexProbe {
 }
 
 impl IndexProbe {
+    /// Strict predecessor with no lower bound within the selected partition.
+    pub fn pred(key: impl Into<Vec<Value>>) -> Self {
+        Self::Predecessor {
+            key: key.into(),
+            inclusive: false,
+            lower: None,
+        }
+    }
+
+    /// Strict successor with no upper bound within the selected partition.
+    pub fn succ(key: impl Into<Vec<Value>>) -> Self {
+        Self::Successor {
+            key: key.into(),
+            inclusive: false,
+            upper: None,
+        }
+    }
+
     /// Rows of a spatial index whose box meets `area`.
     pub fn overlapping<const D: usize>(area: crate::SpatialBox<D>) -> Result<Self, Error> {
         Ok(Self::Overlaps(crate::FieldType::to_value(area)?))

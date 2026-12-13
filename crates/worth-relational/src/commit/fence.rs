@@ -114,6 +114,8 @@ fn branch_reads_hold(now: &DbRoot, prepared: &Prepared) -> Result<(), Error> {
         &prepared.probes.1,
         &prepared.probes.0,
         &head.snapshot.indexes,
+        &head.snapshot.rows,
+        &now.home_rows,
     )
 }
 
@@ -155,6 +157,19 @@ pub(crate) fn admit_prepared(
         .get(&prepared.branch)
         .ok_or(Error::Conflict(ConflictReason::BranchGone))?;
     if current.movement_generation == prepared.seen.movement_generation {
+        // A home grant can reveal a previously hidden neighbor even
+        // without a branch advance. Re-disclose under the receiving root.
+        if prepared.probes.0.iter().any(|p| {
+            matches!(
+                p,
+                super::probes::IndexProbe::Gap {
+                    audience: Some(_),
+                    ..
+                }
+            )
+        }) {
+            branch_reads_hold(now, prepared)?;
+        }
         return Ok(Some((delta, prepared.snapshot.clone())));
     }
     // A merge was planned against one target head; it never rebases.
@@ -183,6 +198,8 @@ pub(crate) fn admit_prepared(
                 &prepared.probes.1,
                 &prepared.probes.0,
                 &head.snapshot.indexes,
+                &head.snapshot.rows,
+                &now.home_rows,
             )?;
             derived_holds(
                 now,

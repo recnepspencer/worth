@@ -1,16 +1,13 @@
-//! Declared indexes lowered to relational indexes. An index over one field
-//! keys that field's own aspect directly (ordered, single-field BM25,
-//! postings and `each`), so an edit of another field never touches it;
-//! only a composite index reads a synthetic aspect beside the fields
-//! ([`Projection`]): several texts joined, an interval's two bounds, or a
-//! box's integer grid corners, each settled by the spine from the fields
-//! a commit, merge, pick or revert leaves. One field feeds at most one
-//! extractor.
+//! Ordered queries share a leading-field tree. Neighbor probes use the
+//! full ordered key. Project composite keys and give owned ordered keys
+//! their own partition when the same field also feeds postings.
+//! The same projection runs in the edit prefix and during settlement.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
+use worth_query_decl::FieldShape;
 use worth_query_decl::{ElementKeys, ExtractorDecl, IndexDecl as Declared, IndexKind, RankOrder};
 use worth_relational::{AspectDecl, Extractor, IndexDecl, SchemaBuilder};
 use worth_value::Value;
@@ -30,10 +27,18 @@ pub(crate) enum IndexPlan {
         logical: usize,
         slot: usize,
     },
-    /// Probes the first key field's ordered index.
-    Ordered { leading: Option<usize> },
+    /// The optional open leading path and the full key used for neighbor reads.
+    Ordered {
+        leading: Option<usize>,
+        aspect: SchemaAspectId,
+        fields: &'static [u16],
+        row: &'static [worth_query_decl::FieldDecl],
+    },
     /// Stabs the derived interval aspect.
-    Interval { aspect: SchemaAspectId },
+    Interval {
+        aspect: SchemaAspectId,
+        key: FieldShape,
+    },
     /// BM25 over a text field's aspect (or the joined texts), in
     /// relevance order.
     Text {
@@ -41,7 +46,10 @@ pub(crate) enum IndexPlan {
         rank: RankOrder,
     },
     /// Exact, all-of, any-of and range probes of extracted keys.
-    Postings { aspect: SchemaAspectId },
+    Postings {
+        aspect: SchemaAspectId,
+        key: FieldShape,
+    },
     /// Grid candidates of the derived corner aspect, narrowed by the exact
     /// box test on `field`.
     Spatial {
@@ -66,6 +74,16 @@ pub(super) fn lower_indexes(
     let mut plans = BTreeMap::new();
     let mut extracted = BTreeSet::new();
     let mut ordered = BTreeSet::new();
+    let postings: BTreeSet<_> = declared
+        .iter()
+        .filter_map(|d| {
+            if let IndexKind::Postings { field, .. } = d.kind() {
+                Some((d.on(), field))
+            } else {
+                None
+            }
+        })
+        .collect();
     for (position, index) in declared.iter().enumerate() {
         let layout = layouts
             .get(&TableId::derive(index.on()))
@@ -143,7 +161,25 @@ pub(super) fn lower_indexes(
                 if ordered.insert(aspect) {
                     builder = builder.index(IndexDecl::Ordered { aspect, field: 0 });
                 }
+                // The query planner still uses the shared leading path.
+                // A neighbor seek must order by every component.
+                let shares_postings =
+                    layout.owner.is_some() && postings.contains(&(index.on(), first));
+                let aspect = if fields.len() == 1 && !shares_postings {
+                    aspect
+                } else {
+                    let aspect = aspect_id(layout.name, "ordered", position);
+                    let keys: Vec<_> = fields.iter().map(|&f| usize::from(f)).collect();
+                    let policy = derived_policy(index, layout, &keys)?;
+                    builder = Projection::Ordered(layout.slots_of(&keys)?)
+                        .install_index(builder, AspectDecl::field(aspect, table, policy))
+                        .index(IndexDecl::Ordered { aspect, field: 0 });
+                    aspect
+                };
                 IndexPlan::Ordered {
+                    aspect,
+                    fields,
+                    row: layout.fields,
                     leading: index.open_leading_key(layout.fields),
                 }
             }
@@ -159,7 +195,12 @@ pub(super) fn lower_indexes(
                         low: 0,
                         high: 1,
                     });
-                IndexPlan::Interval { aspect }
+                let key = layout
+                    .fields
+                    .get(start)
+                    .ok_or(Error::Undeclared { name: index.name() })?
+                    .shape();
+                IndexPlan::Interval { aspect, key }
             }
             IndexKind::Bm25 {
                 fields,
@@ -196,7 +237,10 @@ pub(super) fn lower_indexes(
                 let aspect = layout.aspect_of(field)?;
                 builder = builder.index(IndexDecl::Multikey { aspect });
                 builder = extract(aspect, extracting(extractor), builder)?;
-                IndexPlan::Postings { aspect }
+                IndexPlan::Postings {
+                    aspect,
+                    key: extractor.key(),
+                }
             }
             IndexKind::Spatial { field } => {
                 let field = usize::from(field);
@@ -233,12 +277,16 @@ pub(super) fn lower_indexes(
                 };
                 builder = builder.index(IndexDecl::Multikey { aspect });
                 builder = extract(aspect, posted, builder)?;
-                IndexPlan::Postings { aspect }
+                IndexPlan::Postings {
+                    aspect,
+                    key: keys.shape(),
+                }
             }
         };
         if let Some(owner) = layout.owner
-            && let IndexPlan::Postings { aspect }
-            | IndexPlan::Interval { aspect }
+            && let IndexPlan::Ordered { aspect, .. }
+            | IndexPlan::Postings { aspect, .. }
+            | IndexPlan::Interval { aspect, .. }
             | IndexPlan::Spatial { aspect, .. } = plan
         {
             builder = builder.partition_index(aspect, owner.aspect);

@@ -10,6 +10,13 @@ pub(crate) enum IndexProbe {
         query: IndexQuery,
         seen: Vec<EntityId>,
     },
+    Gap {
+        aspect: SchemaAspectId,
+        owner: Option<EntityId>,
+        audience: Option<worth_authz::Audience>,
+        range: super::KeyRange,
+        seen: Vec<(Vec<u8>, EntityId)>,
+    },
     Group {
         aspect: SchemaAspectId,
         owner: EntityId,
@@ -37,6 +44,9 @@ impl IndexQuery {
             Self::All(set) => keys(KeyProbe::All(set)),
             Self::Any(set) => keys(KeyProbe::Any(set)),
             Self::Range(lo, hi) => keys(KeyProbe::Range(lo, hi)),
+            Self::Neighbor { .. } => {
+                return Err(crate::Error::Schema("neighbor requires a disclosed seek"))
+            }
             Self::Stab(point) => indexes.stab(schema, aspect, point),
             Self::Spatial(area) | Self::Overlap(area, _) => indexes.spatial(schema, aspect, area),
         }?
@@ -55,6 +65,7 @@ use worth_value::Value;
 /// The keys a stage removed or installed. These are computed once at
 /// acceptance, never by rerunning an extractor for each later reader.
 pub(crate) enum IndexImpact {
+    Ordered(SchemaAspectId, EntityId, Vec<u8>),
     Keys(SchemaAspectId, BTreeSet<Vec<u8>>),
     Interval(SchemaAspectId, Vec<u8>, Vec<u8>),
     Spatial(SchemaAspectId, Aabb),
@@ -89,8 +100,15 @@ impl IndexSet {
                         }
                         IndexDecl::Spatial { .. } => impacts
                             .push((owner, IndexImpact::Spatial(aspect, super::aabb_of(fields)?))),
-                        IndexDecl::Ordered { .. }
-                        | IndexDecl::Text { .. }
+                        IndexDecl::Ordered { field, .. } => {
+                            if let Some(key) = fields.get(field).and_then(Value::ordered_key) {
+                                impacts.push((
+                                    owner,
+                                    IndexImpact::Ordered(aspect, change.key.entity(), key),
+                                ));
+                            }
+                        }
+                        IndexDecl::Text { .. }
                         | IndexDecl::Arena { .. }
                         | IndexDecl::GroupSum { .. } => {}
                     }
@@ -103,6 +121,16 @@ impl IndexSet {
 
 impl IndexProbe {
     pub(crate) fn intersects(&self, (changed, impact): &(Option<EntityId>, IndexImpact)) -> bool {
+        if let Self::Gap {
+            aspect,
+            owner,
+            range,
+            ..
+        } = self
+        {
+            return (owner.is_none() || owner == changed)
+                && matches!(impact, IndexImpact::Ordered(id, _, key) if id == aspect && range.contains(key));
+        }
         let Self::Selection {
             aspect,
             query,
@@ -122,9 +150,10 @@ impl IndexProbe {
                     IndexQuery::Any(k) => KeyProbe::Any(k),
                     IndexQuery::All(k) => KeyProbe::All(k),
                     IndexQuery::Range(lo, hi) => KeyProbe::Range(lo, hi),
-                    IndexQuery::Stab(_) | IndexQuery::Spatial(_) | IndexQuery::Overlap(..) => {
-                        return false
-                    }
+                    IndexQuery::Neighbor { .. }
+                    | IndexQuery::Stab(_)
+                    | IndexQuery::Spatial(_)
+                    | IndexQuery::Overlap(..) => return false,
                 };
                 Wanted::of(probe).matches(keys)
             }
@@ -138,7 +167,7 @@ impl IndexProbe {
             IndexImpact::Bounds(id, area) => {
                 id == aspect && matches!(query,IndexQuery::Overlap(_,p) if meets(p,area))
             }
-            IndexImpact::Keys(..) => false,
+            IndexImpact::Ordered(..) | IndexImpact::Keys(..) => false,
         }
     }
 }

@@ -54,21 +54,38 @@ struct FieldChanges {
 }
 
 impl FieldReads {
-    fn conflicts(&self, prior: &[FieldChanges]) -> bool {
+    fn conflicts(&self, prior: &[FieldChanges], base: &FieldSnapshot) -> bool {
         // Home reads decide authority on the committed basis. A staged
         // record reference cannot affect what the evaluator may read.
         self.panicked
             || prior.iter().any(|write| {
                 write.keys.iter().any(|key| self.rows.observes(key))
-                    || self
-                        .probes
-                        .iter()
-                        .any(|probe| write.indexes.iter().any(|impact| probe.intersects(impact)))
+                    || self.probes.iter().any(|probe| {
+                        write
+                            .indexes
+                            .iter()
+                            .any(|impact| probe.intersects(impact) && base.observable(&impact.1))
+                    })
             })
     }
 }
 
 impl FieldSnapshot {
+    fn observable(&self, impact: &IndexImpact) -> bool {
+        let IndexImpact::Ordered(aspect, id, _) = *impact else {
+            return true;
+        };
+        // A failed disclosure must not certify speculative reuse.
+        let mut visible = super::probes::visibility(
+            &self.schema,
+            Some(self.audience),
+            self.rows.base(),
+            self.home.base(),
+            aspect,
+        );
+        visible(id).unwrap_or(true)
+    }
+
     fn evaluate<D>(&self, run: impl FnOnce(FieldReader<'_>) -> D) -> (Option<D>, FieldReads) {
         let mut rows = self.rows.fork();
         let mut home = self.home.fork();
@@ -235,7 +252,7 @@ impl Tx {
             items,
             |_, _| true,
             |child, state, item| Ok(state.evaluate(|reader| evaluate(child, reader, item))),
-            |prior, reads| reads.conflicts(prior),
+            |prior, reads| reads.conflicts(prior, &base),
             |state, proposal, reads| {
                 let (writer, apply, index) = &mut *serial.borrow_mut();
                 // Release the last reference to the prior prefix before

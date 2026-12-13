@@ -143,3 +143,19 @@ fn iterating_a_cold_tree_loads_each_page_once_and_keeps_none() {
     assert_eq!(store.since(before).loads, store.pages() as u64);
     assert_eq!(store.held_outside_cache(), 0);
 }
+
+#[test]
+fn a_directional_seek_stops_at_the_first_hit_on_a_cold_tree() {
+    let (tree, store, height) = opened();
+    for (reverse, expected) in [(true, 17_999), (false, 2_000)] {
+        let before = store.counts();
+        let mut seen = Vec::new();
+        tree.visit_while(2_000..18_000, reverse, |k, _| {
+            seen.push(*k);
+            false
+        })
+        .unwrap();
+        assert_eq!(seen, [expected]);
+        assert_eq!(store.since(before).loads, height);
+    }
+}

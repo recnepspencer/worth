@@ -1,4 +1,4 @@
-//! Disclosed rows from postings, interval and spatial probes.
+//! Disclosed rows from ordered, postings, interval and spatial probes.
 
 use worth_authz::DisclosedField;
 
@@ -10,7 +10,7 @@ use crate::Error;
 
 use worth_query_decl::IndexProbe;
 
-/// The rows a declared postings, interval or spatial index answers for
+/// The rows a declared index answers for
 /// `probe`, in entity order.
 pub(crate) fn probe<E>(
     pinned: &Pinned,
@@ -28,6 +28,7 @@ pub(crate) fn probe<E>(
         IndexQuery::All(k) => view.probe_fields(aspect, KeyProbe::All(k), &fields)?,
         IndexQuery::Any(k) => view.probe_fields(aspect, KeyProbe::Any(k), &fields)?,
         IndexQuery::Range(a, b) => view.probe_fields(aspect, KeyProbe::Range(a, b), &fields)?,
+        IndexQuery::Neighbor { .. } => view.neighbor_fields(aspect, &predicate.query, &fields)?,
         IndexQuery::Stab(p) => view.stab_fields(aspect, p, &fields)?,
         IndexQuery::Spatial(area) | IndexQuery::Overlap(area, _) => {
             view.spatial_fields(aspect, area, &fields)?

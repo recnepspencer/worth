@@ -47,15 +47,10 @@ impl IndexSet {
                 .indexes()
                 .iter()
                 .enumerate()
-                .find(|(_, decl)| {
-                    decl.aspect().get() == key.0
-                        && matches!(
-                            decl,
-                            IndexDecl::Spatial { .. }
-                                | IndexDecl::Interval { .. }
-                                | IndexDecl::Multikey { .. }
-                        )
-                })
+                .filter(|(_, decl)| decl.aspect().get() == key.0 && decl.probeable())
+                // An extracted field can also lead an ordered query. Only
+                // postings use that field's partition in this case.
+                .min_by_key(|(_, decl)| matches!(decl, IndexDecl::Ordered { .. }))
                 .ok_or(Error::Schema("missing partitioned index"))?;
             let mut slot = match self.partitions.get(&key)? {
                 Some(root) => (*root).clone(),
@@ -66,10 +61,10 @@ impl IndexSet {
                 IndexSlot::Spatial(idx) => idx.0.is_empty(),
                 IndexSlot::Interval(idx) => idx.0.tree().is_empty(),
                 IndexSlot::Multikey(idx) => idx.entities.is_empty(),
-                IndexSlot::Arena(_)
-                | IndexSlot::Ordered(_)
-                | IndexSlot::GroupSum(_)
-                | IndexSlot::Text(_) => return Err(Error::Schema("unexpected partition type")),
+                IndexSlot::Ordered(index) => index.0.is_empty(),
+                IndexSlot::Arena(_) | IndexSlot::GroupSum(_) | IndexSlot::Text(_) => {
+                    return Err(Error::Schema("unexpected partition type"))
+                }
             };
             edits.push(if empty {
                 Edit::Remove(key)
