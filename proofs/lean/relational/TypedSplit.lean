@@ -14,28 +14,30 @@ inverse relation exact. nearest_shared proves that a one-sided conflict
 climbs precisely the missing chain. replay_clock distinguishes a new
 retirement from a historical one on a single-parent landing.
 
-Modeled Rust paths in crates/worth-relational/src:
-  schema/naming.rs NamingScheme::label frames the program, scheme, role
-  namespace and fingerprint. Mutants omit a field or relax the column bound.
-  naming/name.rs Grammar::mint binds the 32-byte parent and length-framed
-  column. Mutants drop the parent, remove the length or truncate the column.
-  naming/split.rs Naming::split sorts successors. Mutant keeps caller order.
-  naming/ops.rs Naming::retire_record removes a live holder.
-  naming/resolve.rs resolve_raw selects one sibling before descendants walks
-  the subtree. Mutants match a later label or pick the first visible holder.
-  home/git.rs Home::undo and Home::redo switch saved heads. Mutant stays put.
-  git/splits.rs settle_splits climbs single parents while a disputed
-  record is absent from one side. Mutants stop early or pass a shared row.
-  home/merging.rs Home::three_way_on and naming/precedence.rs
-  Record::replay_retirement set a new retirement to the predicted clock.
-  Mutants copy the source clock or move an old retirement.
-  git/splits.rs choose_lineages visits the union of disputed paths and
-  replaces their proposed writes from one side. Mutants visit one side only
-  or retain losing claims.
-  git/holders.rs reconcile_holders releases old claims before installing
-  the winners. Mutants skip a release or a claim.
-  git/splits.rs check_links tests the parity of the two ends of every changed
-  link. links_preserved checks the local step from agreeing prior ends.
+Modeled Rust paths:
+  crates/worth-schema/src/naming.rs NamingScheme::label frames the
+  program, scheme, role namespace and fingerprint. Mutants omit a field or relax
+  the column bound. crates/worth-relational/src/naming/name.rs Grammar::mint binds
+  the 32-byte parent and length-framed column. Mutants drop the parent, remove the
+  length or truncate the column. crates/worth-relational/src/naming/split.rs
+  Naming::split sorts successors. Mutant keeps caller order.
+  crates/worth-relational/src/naming/ops.rs Naming::retire_record removes a live
+  holder. crates/worth-relational/src/naming/resolve.rs resolve_raw selects one
+  sibling before descendants walks the subtree. Mutants match a later label or pick
+  the first visible holder. crates/worth-home/src/git.rs Home::undo and Home::redo
+  switch saved heads. Mutant stays put. crates/worth-relational/src/git/splits.rs
+  settle_splits climbs single parents while a disputed record is absent from one
+  side. Mutants stop early or pass a shared row. crates/worth-home/src/merging.rs
+  Home::three_way_on and crates/worth-relational/src/naming/precedence.rs
+  Record::replay_retirement set a new retirement to the predicted clock. Mutants
+  copy the source clock or move an old retirement.
+  crates/worth-relational/src/git/splits.rs choose_lineages visits the union of
+  disputed paths and replaces their proposed writes from one side. Mutants visit
+  one side only or retain losing claims. crates/worth-relational/src/git/holders.rs
+  reconcile_holders releases old claims before installing the winners. Mutants skip
+  a release or a claim. crates/worth-relational/src/git/splits.rs check_links tests
+  the parity of the two ends of every changed link. links_preserved checks the
+  local step from agreeing prior ends.
 Assumptions: canonical worth_value::encode_column bytes and fixed-width
 little-endian fields, including the schema digest and wire tag supplied by
 worth-value. The digest is deterministic (represented by a Nat in sort order).

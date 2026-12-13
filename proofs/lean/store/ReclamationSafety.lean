@@ -13,9 +13,9 @@ kernel verdict (`plan_reclaim_intent`) followed by the verified budget check
 
 Conformance: `scenarioVector` encodes stores, live sets and budgets with the
 counts `worth_store` must report. The worth-store suite
-(`tests/suite/formal_vectors.rs`) builds each store through the public API
-and compares, and `scenario_vector_conforms` proves this model reports the
-same counts.
+(`crates/worth-store/tests/suite/formal_vectors.rs`) builds each store through the
+public API and compares, and `scenario_vector_conforms` proves this model reports
+the same counts.
 -/
 
 /- Assumptions & Code-Path Map
@@ -31,18 +31,18 @@ Assumptions:
      (crates/worth-store/src/kernel/reclamation.rs) as called by
      `BlobStore::reclaim_within_budget` (crates/worth-store/src/blob/gc.rs).
   A2 Young blobs are those committed since the last checkpoint:
-     `BlobWriter::commit` and `Store::checkpoint` (blob/writer.rs,
-     checkpoint.rs).
+     `BlobWriter::commit` (crates/worth-store/src/blob/writer.rs) and
+     `Store::checkpoint` (crates/worth-store/src/checkpoint.rs).
   A3 Environment: the caller's live set names every blob it still needs.
   Reachability: `scenarioVector` includes passes that delete and passes
   stopped by the budget; across crashes and leases the Quint model
   proofs/quint/store/BlobStagingGc.qnt witnesses a sweep a lease survives.
 
 Modeled Rust paths: crates/worth-store/src/blob/gc.rs
-  (reclaim_within_budget), kernel/reclamation.rs.
+  (reclaim_within_budget), crates/worth-store/src/kernel/reclamation.rs.
 
 Unmodeled Rust paths: staging, abort, resume and crashes (BlobStagingGc.qnt),
-  scrubbing (blob/scrub.rs), media errors mid-pass.
+  scrubbing (crates/worth-store/src/blob/scrub.rs), media errors mid-pass.
 -/
 
 namespace ReclamationSafety

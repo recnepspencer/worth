@@ -1,10 +1,11 @@
 // Replays what the real store reported through the recovery model.
 //
 // `recovery.itf.json` is the trace the worth-store suite records from
-// `worth_store::Store` on a crashing `RamDisk` (tests/suite/formal_vectors.rs
-// fails if the store's behaviour no longer produces it). Each state is one
-// public operation and what it returned: a commit's stamp and the number of
-// durable receipts so far, or a reopen's epoch and recovered record count.
+// `worth_store::Store` on a crashing `RamDisk`
+// (crates/worth-store/tests/suite/formal_vectors.rs fails if the store's behaviour
+// no longer produces it). Each state is one public operation and what it returned:
+// a commit's stamp and the number of durable receipts so far, or a reopen's epoch
+// and recovered record count.
 //
 // Assumptions & Code-Path Map
 //
@@ -16,9 +17,11 @@
 // "strict" commit is an append, a full sync, manifest publication and a receipt (a
 // `Durability::StrictFullSync` commit); a "memory" commit is an append only.
 // Modeled Rust paths: crates/worth-store/src/store.rs (Store::open,
-// Store::commit, Store::make_durable), recovery/mod.rs (reserve), scan.rs,
-// wal/group_commit.rs, checkpoint.rs. The trace ends by damaging the
-// penultimate fixed-size frame. Only memory records can be unwritten.
+// Store::commit, Store::make_durable), crates/worth-store/src/recovery/mod.rs
+// (reserve), crates/worth-store/src/recovery/scan.rs,
+// crates/worth-store/src/wal/group_commit.rs,
+// crates/worth-store/src/checkpoint.rs. The trace ends by damaging the penultimate
+// fixed-size frame. Only memory records can be unwritten.
 // Unmodeled Rust paths: crashes in the middle of recovery (covered by the
 // model, not the recorded trace), torn frames, barrier tiers, checkpoint retirement
 // (checkpoint.itf.json replays those through UnifiedCheckpointTrace).

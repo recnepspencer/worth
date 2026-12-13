@@ -24,9 +24,9 @@ capability field with `readSensitive` instead of its domain ability breaks
 `field_noninterference`, `capability_requires_its_ability` and
 `capability_vector`.
 
-`tests/suite/lean_conformance.rs` runs the fixtures below through production
-and compares with `pageOrderVector`, `aggregateVector`, `optionalVector` and
-`capabilityVector`.
+`crates/worth-authz/tests/suite/lean_conformance.rs` runs the fixtures below
+through production and compares with `pageOrderVector`, `aggregateVector`,
+`optionalVector` and `capabilityVector`.
 -/
 
 /- Assumptions & Code-Path Map
@@ -42,23 +42,38 @@ Assumptions:
      `readSensitive`, a capability field only with its domain ability
      (`Ability::Custom`), a secret only with `reveal`: `FieldPolicy`
      (crates/worth-authz/src/disclosure/shape.rs), `RowDisclosure`
-     (disclosure/decision.rs), `DisclosedRow::project` (disclosure/row.rs,
-     disclosure/engine.rs). Killed by `mutants.py`.
+     (crates/worth-authz/src/disclosure/decision.rs), `DisclosedRow::project`
+     (crates/worth-authz/src/disclosure/row.rs,
+     crates/worth-authz/src/disclosure/engine.rs). Killed by `mutants.py`.
   A2 Post-disclosure operations read only the disclosed view: the
-     operations of crates/worth-authz/src/disclosed/ (filter.rs, order.rs,
-     page.rs, aggregate.rs, fence.rs) and ranking/ take a `DisclosedRow`.
-     Rows tied on every key are placed by entity, never by the scope that
-     discloses them (`SortKey`), so the model's rows need no scope; the
-     conformance run stands each fixture row in a scope of its own.
+     operations of crates/worth-authz/src/disclosed/
+     (crates/worth-authz/src/disclosed/filter.rs,
+     crates/worth-authz/src/disclosed/order.rs,
+     crates/worth-authz/src/disclosed/page.rs,
+     crates/worth-authz/src/disclosed/aggregate.rs,
+     crates/worth-authz/src/disclosed/fence.rs) and ranking/ take a `DisclosedRow`.
+     Rows tied on every key are placed by entity, never by the scope that discloses
+     them (`SortKey`), so the model's rows need no scope; the conformance run
+     stands each fixture row in a scope of its own.
   A3 Rights per row are an input here; how they were decided is
      RebacReachability.lean / RebacEarlyExit.lean and Rebac.qnt.
   Reachability: the fixtures `optional_vector`, `page_order_vector` and
   `aggregate_vector` (pinned in theorems.json) exercise each path concretely,
   and `observed_change_wakes` shows a visible change does wake.
 
-Modeled Rust paths: crates/worth-authz/src/disclosure/{shape,decision,row,
-  engine,mask,optional}.rs; crates/worth-authz/src/disclosed/{filter,order,
-  page,aggregate,fence}.rs; crates/worth-authz/src/ranking/score.rs.
+Modeled Rust paths:
+  crates/worth-authz/src/disclosure/shape.rs,
+  crates/worth-authz/src/disclosure/decision.rs,
+  crates/worth-authz/src/disclosure/row.rs,
+  crates/worth-authz/src/disclosure/engine.rs,
+  crates/worth-authz/src/disclosure/mask.rs,
+  crates/worth-authz/src/disclosure/optional.rs;
+  crates/worth-authz/src/disclosed/filter.rs,
+  crates/worth-authz/src/disclosed/order.rs,
+  crates/worth-authz/src/disclosed/page.rs,
+  crates/worth-authz/src/disclosed/aggregate.rs,
+  crates/worth-authz/src/disclosed/fence.rs;
+  crates/worth-authz/src/ranking/score.rs.
 
 Unmodeled Rust paths: deciding the rights themselves (rebac/**), expression
   evaluation inside filters (worth-expr), the relational read paths that call
@@ -105,7 +120,7 @@ section
 -- The public summary of a sealed envelope.
 variable (summary : Nat → Nat)
 
-/-- `FieldPolicy::discloses` on a visible row: the influence bit. -/
+/-- `field_bits(..).disclosed` on a visible row: the influence bit. -/
 def influences (r : Rights) : Policy → Bool
   | .open => true
   | .sensitive => r.readSensitive

@@ -6,30 +6,31 @@ System guarantees
   arbitrary ordered waves and arbitrary sets of completed worker slots.
 
 Modeled Rust paths under crates/worth-exec/src
-  speculate.rs::speculate fills only the slot claimed by that worker. Each
-  input flag says whether that attempt was available. Completion order,
+  crates/worth-exec/src/speculate.rs::speculate fills only the slot claimed by that
+  worker. Each input flag says whether that attempt was available. Completion order,
   early stopping and inline fallback can leave any subset of slots empty.
-  ordered.rs::Work::ordered_batch visits slots in input order. work.rs::
-  Work::adopt debits the chosen attempt before apply and stops on its error.
-  Rust adopts the first slot directly, since retrying it would use the
-  identical base state and allowance even if a charge was refused.
+  crates/worth-exec/src/ordered.rs::Work::ordered_batch visits slots in input order.
+  crates/worth-exec/src/work.rs::Work::adopt debits the chosen attempt before apply
+  and stops on its error. Rust adopts the first slot directly, since retrying it
+  would use the identical base state and allowance even if a charge was refused.
   Work::speculate_ordered_waves divides the input into consecutive prefixes.
   Proving all divisions covers every readiness predicate, including singletons.
   Work::map_ordered has state-independent evaluation and appends its results.
-  ordered.rs::apply consumes the chosen proposal and observations. History
-  records only its successful writes. On refusal the prefix in Outcome is
-  ghost state: observe hides the entire candidate, as Rust returns only Err.
+  crates/worth-exec/src/ordered.rs::apply consumes the chosen proposal and
+  observations. History records only its successful writes. On refusal the prefix
+  in Outcome is ghost state: observe hides the entire candidate, as Rust returns
+  only Err.
 
 Assumptions
-  BudgetStable models work.rs::Attempt::holds_under. For deterministic
-  callbacks observing charges only, no refused charge and total cost fitting
-  the smaller balance preserve every charge answer (kernel/ceiling.rs,
-  lemma_prefix_admission). Mutants skip the balance or refusal guard.
-  Sound assumes complete observations (including absence) and actual
-  staged writes on each reachable history. The caller supplies deterministic
-  evaluation and isolated staging. Mutants drop a negative read, substitute
-  proposed or stale writes, reuse a stale error or swallow a stage refusal.
-  keys_sound and the two budget lemmas establish the contracts for the
+  BudgetStable models crates/worth-exec/src/work.rs::Attempt::holds_under. For
+  deterministic callbacks observing charges only, no refused charge and total cost
+  fitting the smaller balance preserve every charge answer
+  (crates/worth-exec/src/kernel/ceiling.rs, lemma_prefix_admission). Mutants skip
+  the balance or refusal guard. Sound assumes complete observations (including
+  absence) and actual staged writes on each reachable history. The caller supplies
+  deterministic evaluation and isolated staging. Mutants drop a negative read,
+  substitute proposed or stale writes, reuse a stale error or swallow a stage
+  refusal. keys_sound and the two budget lemmas establish the contracts for the
   vector evaluators on arbitrary inputs.
   missing_conflict_changes_state witnesses
   what happens when a caller omits a dependency. The executable vectors
@@ -37,23 +38,25 @@ Assumptions
   stageVector inserts into an empty range, forces a second retry on the
   replacement write and stops at a stage error before a later worker error.
 
-  Field integration: worth-query-host/src/write/ordered.rs::Draft::edit_ordered
-  returns a refusal as data with its read key. Successful stages append
-  their accepted observations. A refused stage carries its deciding key in
-  the error. finishFields projects the observable candidate and fence:
+  Field integration:
+  crates/worth-query-host/src/write/ordered.rs::Draft::edit_ordered returns a
+  refusal as data with its read key. Successful stages append their accepted
+  observations. A refused stage carries its deciding key in the error. finishFields
+  projects the observable candidate and fence:
   Tx field rollback discards all writes, including earlier accepted ones,
   but keeps these reads. A concurrent change of the deciding field conflicts
-  at commit/fence.rs::validate. Mutants leak writes or drop that last read.
-  fieldVector reaches the retry chain and both the catch and success paths.
-  The fixture uses a single present/empty flag per row (X), with a unique
-  key per row, no budget limit and no derived fields. Authority, actual
+  at crates/worth-relational/src/commit/fence.rs::validate. Mutants leak writes or
+  drop that last read. fieldVector reaches the retry chain and both the catch and
+  success paths. The fixture uses a single present/empty flag per row (X), with a
+  unique key per row, no budget limit and no derived fields. Authority, actual
   stamps and external commit scheduling are exercised only in Rust.
 
 Unmodeled Rust paths
   Thread scheduling, unwind handling, external cancellation, byte and nested
   ceilings, reentrant charges in apply, saturation and critical-path span.
   The model uses natural work units and one ceiling. Error codes represent deterministic refusals. Rust
-  tests in tests/suite/exec_vectors.rs replay this file through both APIs.
+  tests in crates/worth-exec/tests/suite/exec_vectors.rs replay this file through
+  both APIs.
 -/
 namespace ExecDeterminism
 

@@ -41,10 +41,10 @@ node is never clean over a missed write and never recomputes needlessly.
 
 Conformance: `branchSwitchVector` is the output sequence production must
 produce for the branch-switch scenario; the Rust suite
-(`tests/suite/lean_vectors.rs`) parses it from this file and replays the
-scenario through `worth_signal::Graph`. `cutoffVector`, `producedChainVector`,
-`producedCycleVector` and `resubscribeVector` are replayed the same way by
-`tests/suite/lean_scheduler_vectors.rs`.
+(`crates/worth-signal/tests/suite/lean_vectors.rs`) parses it from this file and
+replays the scenario through `worth_signal::Graph`. `cutoffVector`,
+`producedChainVector`, `producedCycleVector` and `resubscribeVector` are replayed
+the same way by `crates/worth-signal/tests/suite/lean_scheduler_vectors.rs`.
 -/
 
 /- Assumptions & Code-Path Map
@@ -53,32 +53,35 @@ input gives exactly the from-scratch evaluation (`settle_equals_scratch`).
 
 Assumptions:
   A1 Only nodes whose recorded reads touch a written key are revisited: the
-     reverse indexes seeding the dirty cone (crates/worth-signal/src/graph/
-     apply.rs).
+     reverse indexes seeding the dirty cone
+     (crates/worth-signal/src/graph/apply.rs).
   A2 A revisited node keeps its memo only if every recorded read still holds,
      and otherwise always takes the new reads: the verified `still_holds`
      (crates/worth-signal/src/kernel/check.rs) and relinking in `Graph::apply`
-     (graph/apply.rs, graph/slot.rs `Slot` deps).
+     (crates/worth-signal/src/graph/apply.rs, crates/worth-signal/src/graph/slot.rs
+     `Slot` deps).
   A3 Environment: every commit reports every input it changed;
      `unreported_write_is_missed` shows this hypothesis is load-bearing.
   A4 A node's readers are pushed to the frontier only when its output moved
-     past early cutoff (graph/apply.rs `push_dependents`), and marked nodes
-     the frontier never reaches are swept without evaluation
-     (graph/schedule.rs `sweep`).
+     past early cutoff (crates/worth-signal/src/graph/apply.rs `push_dependents`),
+     and marked nodes the frontier never reaches are swept without evaluation
+     (crates/worth-signal/src/graph/schedule.rs `sweep`).
   A5 A row read of a produced key whose producer is dirty answers `Blocked`
-     with the producer (graph/reads.rs, graph/produced.rs); the scheduler
-     pulls it first and refuses a producer already on the pull stack as a
-     cycle (graph/settle.rs `pull_stack`). Advisory heights only order the
-     frontier and are not modeled: they change cost, never results.
+     with the producer (crates/worth-signal/src/graph/reads.rs,
+     crates/worth-signal/src/graph/produced.rs); the scheduler pulls it first and
+     refuses a producer already on the pull stack as a cycle
+     (crates/worth-signal/src/graph/settle.rs `pull_stack`). Advisory heights only
+     order the frontier and are not modeled: they change cost, never results.
   A6 A recomputation records each read with the change stamp it saw, read
-     together with the value (graph/reads.rs `Reads::get`), and a clean
-     node's every edge matches its upstream's current stamp (checked by
-     graph/invariants.rs in debug builds). Stamps are honest (`Honest`): an
-     output whose stamp did not move kept its value. Production stamps a
-     change with its commit's revision (graph/apply.rs), so an output that
-     changes again within one revision (a producer declared between
-     commits) keeps its stamp; there every reader reading through that stamp
-     is owed a recomputation (graph/apply.rs `push_moved`, `Slot::recompute`),
+     together with the value (crates/worth-signal/src/graph/reads.rs `Reads::get`),
+     and a clean node's every edge matches its upstream's current stamp (checked by
+     crates/worth-signal/src/graph/invariants.rs in debug builds). Stamps are
+     honest (`Honest`): an output whose stamp did not move kept its value.
+     Production stamps a change with its commit's revision
+     (crates/worth-signal/src/graph/apply.rs), so an output that changes again
+     within one revision (a producer declared between commits) keeps its stamp;
+     there every reader reading through that stamp is owed a recomputation
+     (crates/worth-signal/src/graph/apply.rs `push_moved`, `Slot::recompute`),
      which is all the model takes `Honest` for.
   Reachability: `branch_switch_vector` is a concrete branch-switch run
   replayed by crates/worth-signal/tests/suite/lean_vectors.rs;
@@ -86,20 +89,24 @@ Assumptions:
   `resubscribe_vector` are replayed by
   crates/worth-signal/tests/suite/lean_scheduler_vectors.rs.
 
-Modeled Rust paths: crates/worth-signal/src/graph/{apply,slot,schedule,
-  settle,reads,produced}.rs, kernel/check.rs.
+Modeled Rust paths:
+  crates/worth-signal/src/graph/apply.rs, crates/worth-signal/src/graph/slot.rs,
+  crates/worth-signal/src/graph/schedule.rs,
+  crates/worth-signal/src/graph/settle.rs, crates/worth-signal/src/graph/reads.rs,
+  crates/worth-signal/src/graph/produced.rs,
+  crates/worth-signal/src/kernel/check.rs.
 
 Unmodeled Rust paths: async obligations and temporal gates (Quint
-  AsyncAndTemporalLifecycle.qnt), effect delivery (crates/worth-signal/src/
-  delivery/**), range dependencies over the shared tree
+  AsyncAndTemporalLifecycle.qnt), effect delivery
+  (crates/worth-signal/src/delivery/**), range dependencies over the shared tree
   (composition/relational_signal), concurrency of settlement, the advisory
-  height order (graph/frontier.rs) and the hot/cold slot split
-  (graph/hot.rs), which carry no semantics of their own. Lazy nodes are not
-  modeled either: a dirty lazy node the frontier reaches is not evaluated
-  but forwards its dirtiness to its readers once and stays dirty until
-  read (graph/schedule.rs `visit`), and the sweep clears an unreached lazy
-  mark only above an eager node it clears (`sweep`), so the dirty cone
-  stays closed under readers.
+  height order (crates/worth-signal/src/graph/frontier.rs) and the hot/cold slot
+  split (crates/worth-signal/src/graph/hot.rs), which carry no semantics of their
+  own. Lazy nodes are not modeled either: a dirty lazy node the frontier reaches is
+  not evaluated but forwards its dirtiness to its readers once and stays dirty until
+  read (crates/worth-signal/src/graph/schedule.rs `visit`), and the sweep clears an
+  unreached lazy mark only above an eager node it clears (`sweep`), so the dirty
+  cone stays closed under readers.
 -/
 
 namespace SignalEquiv

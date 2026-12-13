@@ -3,21 +3,22 @@
 
 Models the authoritative disclosure posture worth-relational computes for
 the host (`crates/worth-relational/src/view/posture.rs`, read by
-`Core::fenced_read` in `crates/worth-query-host/src/home/fenced.rs`): the
+`Core::open_view` in `crates/worth-query-host/src/home/fenced.rs`): the
 authority lanes every commit carries forward from the rows it writes
-(`AuthorityLanes::advanced`, `constraints/authority_lanes.rs`), the subjects
-a principal's posture folds (`reach`), the folded digest (`posture_of`,
-abstracted to its framed preimage), and, under a policy that inherits or
-withholds through relation edges, the head's relation epoch: the last commit
-that moved a relation edge or an existing placement (`relation_epoch`,
-`commit/stage.rs`). There is no host-side record of it. The disclosure it
-must decide is the authorizer's (`crates/worth-authz/src/rebac/`): grants
-held by the principal or a group it belongs to transitively, live in their
-window, on a target covering the row (an entity, a scope, the branch, or,
-under `inherit_through`, an entity the row is related to), deny dominating,
-a delegated allow only behind a live, delegable allow chain on the same
-target, a conflict rule withholding through relation edges, plus the
-branch's protection.
+(`AuthorityLanes::advanced`,
+`crates/worth-relational/src/constraints/authority_lanes.rs`), the subjects a
+principal's posture folds (`reach`), the folded digest (`posture_of`, abstracted to
+its framed preimage), and, under a policy that inherits or withholds through
+relation edges, the head's relation epoch: the last commit that moved a relation
+edge or an existing placement (`relation_epoch`,
+`crates/worth-relational/src/commit/relation.rs`). There is no host-side record of it.
+The disclosure it must decide is the authorizer's
+(`crates/worth-authz/src/rebac/`): grants held by the principal or a group it
+belongs to transitively, live in their window, on a target covering the row (an
+entity, a scope, the branch, or, under `inherit_through`, an entity the row is
+related to), deny dominating, a delegated allow only behind a live, delegable allow
+chain on the same target, a conflict rule withholding through relation edges, plus
+the branch's protection.
 
 `posture_completeness`: across ANY sequence of grants, revocations,
 memberships, status and protection changes, window openings and lapses,
@@ -38,17 +39,17 @@ System guarantee: `posture_completeness`, `posture_complete_step`,
 Assumptions:
   A1 Every authority write advances exactly the lanes of the rows it
      writes, in the commit that writes them, derived from the rows alone:
-     `AuthorityLanes::advanced` (crates/worth-relational/src/constraints/
-     authority_lanes.rs), so a replay or reopen reaches the same lanes.
-     Modelled by `moved` and `advance`; a revocation of a grant the home
-     never held writes no row and moves nothing. Mutants drop the replaced
-     holder's lane, or record no window boundary.
+     `AuthorityLanes::advanced`
+     (crates/worth-relational/src/constraints/authority_lanes.rs), so a replay or
+     reopen reaches the same lanes. Modelled by `moved` and `advance`; a revocation
+     of a grant the home never held writes no row and moves nothing. Mutants drop
+     the replaced holder's lane, or record no window boundary.
   A2 A posture folds the branch's protection and, for every subject the
      lanes reach (itself, its groups transitively, the holders of the
      grants its holdings are delegated from), that subject's lane and its
-     lane on the branch: `reach` and `posture_of` (view/posture.rs).
-     Mutants drop the group or the delegation edge of `Reach`, or the
-     branch lane.
+     lane on the branch: `reach` and `posture_of`
+     (crates/worth-relational/src/view/posture.rs). Mutants drop the group or the
+     delegation edge of `Reach`, or the branch lane.
   A3 A lane names its rows and their stamps, log positions that are unique
      and never rewound, modelled as a strictly increasing change count; the
      digest is SHA-256 over the framed lanes. Environment: SHA-256 is
@@ -71,7 +72,7 @@ Assumptions:
      (`Grant::is_live_at`, crates/worth-authz/src/facts/grant.rs); a
      delegated grant needs every ancestor a live, delegable allow on the
      same target, at most 8 deep (`Authorizer::delegated_rights`,
-     rebac/delegation.rs). Mutant: expiry inclusive.
+     crates/worth-authz/src/rebac/delegation.rs). Mutant: expiry inclusive.
   Load-bearing hypotheses: `untracked_window_is_missed` (the `Tracked`
   invariant), `unbound_relation_move_is_missed` (epoch binding).
   Reachability: `revocation_moves_posture`, `bob_grant_keeps_alice_posture`.
@@ -81,8 +82,8 @@ Modeled Rust paths:
     fold_lane, relation_bound, ReadView::posture
   crates/worth-relational/src/constraints/authority_lanes.rs: Lane,
     AuthorityLanes::advanced
-  crates/worth-relational/src/commit/stage.rs: relation_epoch
-  crates/worth-query-host/src/home/fenced.rs: Core::fenced_read,
+  crates/worth-relational/src/commit/relation.rs: relation_epoch
+  crates/worth-query-host/src/home/fenced.rs: Core::open_view,
     Core::posture
   crates/worth-authz/src/rebac/delegation.rs: delegated_rights, parent_link
   crates/worth-authz/src/facts/grant.rs: Grant::is_live_at
@@ -96,7 +97,7 @@ Unmodeled Rust paths: the content of lane rows beyond their count and
   commits (crates/worth-relational/src/commit/), and the caches that key
   by the posture (CacheRefinement.lean, HostSessionLifecycle.qnt).
 
-Conformance: `tests/suite/lean_vectors.rs` in worth-query-host reads
+Conformance: `crates/worth-query-host/tests/suite/lean_vectors.rs` reads
 `aliceHome`, `aliceReads` and the grant and revocation that
 `revocation_moves_posture` and `bob_grant_keeps_alice_posture` state from
 this file and replays them through `PinnedSnapshot::disclosure_fingerprint`
@@ -283,7 +284,7 @@ noncomputable def decision (pol : Policy) (A : Auth) (d : Data) (P B : Nat) (r :
   else if Applies pol A d P B r now true then .allowed
   else .withheld
 
-/-- `effective_disclosure(P, B, R)`. -/
+/-- What principal `P` is disclosed of row `R` on branch `B`. -/
 structure Disclosure where
   decision : Decision
   protection : Nat

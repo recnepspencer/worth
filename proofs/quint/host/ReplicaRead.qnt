@@ -1,8 +1,35 @@
-// worth-query-host/src/session/replica.rs. One connection, a private
-// response and source revalidation. Equality abstracts prefix, purpose,
-// branch, posture and request binding. Time advances across expiry.
-// Omits crypto, transport loss and local re-evaluation on discard.
-// Replica court counts actual follower executions and source releases.
+// One row read executed by a read replica and released by its source.
+//
+// Assumptions & Code-Path Map
+//
+// System guarantee: `ReleaseRequiresCurrentReader`. No row a follower
+// executed leaves the source once its reader stopped being active, current
+// or within its authority's expiry.
+//
+// Assumptions:
+//   A1 A follower's response stays private until the source revalidates it:
+//      `Session::replicated_row` (crates/worth-query-host/src/session/replica.rs)
+//      releases slots only after `Core::releases`
+//      (crates/worth-query-host/src/home/fenced.rs) re-opens the view with the
+//      reader's authority now. Mutant `StaleRelease` releases without it.
+//   A2 `current` is one flag for the prefix, purpose, branch, posture and
+//      request binding, each compared by equality.
+//   A3 Environment: one connection, one request in flight; time may pass the
+//      expiry at any step.
+//   Reachability: `witnessRevocation` (one read released, a second executed
+//   and then denied because the reader was revoked).
+//
+// Modeled Rust paths:
+//   crates/worth-query-host/src/session/replica.rs: Session::replicated_row
+//   crates/worth-query-host/src/home/fenced.rs: Core::releases
+//
+// Unmodeled Rust paths: the channel's crypto and transport loss
+//   (crates/worth-net), and the local evaluation a discarded response falls
+//   back to.
+//
+// Conformance: crates/worth-net/tests/suite/replica.rs counts the follower's
+// executions and the source's releases over a real connection and requires
+// its trace to equal `replica.itf.json`, which `ReplicaReadTrace` replays.
 module ReaderProtocol {
   const stale: bool
   type State = { active: bool, current: bool, live: bool, phase: int,

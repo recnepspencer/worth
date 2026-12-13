@@ -1,18 +1,20 @@
 // Assumptions & Code-Path Map
 // GroupPublication.Safe: one exact measured root per published or recovered
 // source image, including refusal and loss of a process. Rust replay in
-// tests/suite/quint_traces/groups.rs (see GroupSum.md).
+// crates/worth-home/tests/suite/quint_traces/groups.rs (see GroupSum.md).
 // In crates/worth-relational/src (see GroupSum.md for the full ledger):
-// commit/feed.rs feed_indexes, commit/stage.rs stage_commit (LeavesDeparture,
-// KeepsPrice, KeepsEqualPair, EarlyRoot, WalLeaks; witnessSwap, witnessMerge, witnessWaiting).
-// constraints/disclosure.rs check_classes/check_entity (TrustsField,
-// TrustsEdge; witnessField, witnessEdge). home/merging.rs merge_branch
-// (UsesParent; witnessMerge). home/checkpoint.rs open_manifest and
-// home/open.rs rebuild (DropsTail, TornRoot; witnessRecovery, witnessWal).
-// Assume authenticated durable prefixes, fixed installed declaration, one
-// granted class, no aggregate rule. Branch selection and release: GroupPin.
-// Omitted: page internals, wire/arithmetic bounds, writer races, effects.
-// Ghost expected is the last admitted source image. No tree feeds it.
+// crates/worth-relational/src/commit/feed.rs feed_indexes,
+// crates/worth-relational/src/commit/stage.rs stage_commit (LeavesDeparture,
+// KeepsPrice, KeepsEqualPair, EarlyRoot, WalLeaks; witnessSwap, witnessMerge,
+// witnessWaiting). crates/worth-relational/src/constraints/disclosure.rs
+// check_classes/check_entity (TrustsField, TrustsEdge; witnessField, witnessEdge).
+// crates/worth-home/src/merging.rs merge_branch (UsesParent; witnessMerge).
+// crates/worth-home/src/checkpoint.rs open_manifest and
+// crates/worth-home/src/open.rs rebuild (DropsTail, TornRoot; witnessRecovery,
+// witnessWal). Assume authenticated durable prefixes, fixed installed declaration,
+// one granted class, no aggregate rule. Branch selection and release: GroupPin.
+// Omitted: page internals, wire/arithmetic bounds, writer races, effects. Ghost
+// expected is the last admitted source image. No tree feeds it.
 module GroupSum {
   const defect: str
 

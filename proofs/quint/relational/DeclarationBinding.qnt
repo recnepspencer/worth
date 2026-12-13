@@ -1,10 +1,10 @@
 // Assumptions & Code-Path Map
 // Safe: only a matching installation can open a durable prefix. Each open
 // includes crash/drop of the old process. A refusal leaves that prefix alone.
-// worth-relational/src/home/open.rs rebuild checks the first WAL
+// crates/worth-home/src/open.rs rebuild checks the first WAL
 // record and every incarnation (SkipWal, AllowUnbound, witnessWal). A plain
-// suffix inherits home/checkpoint.rs open_manifest's admission (SkipTop,
-// witnessSuffix). Seed and normal checkpoint use the same flush.
+// suffix inherits crates/worth-home/src/checkpoint.rs open_manifest's admission
+// (SkipTop, witnessSuffix). Seed and normal checkpoint use the same flush.
 // Declarations::installed binds the checked ProgramDecl::name from
 // Lowered::lower or the distinct unnamed schema. "program" changes only
 // that identity (IgnoreProgram, witnessProgram). Compatible versions map

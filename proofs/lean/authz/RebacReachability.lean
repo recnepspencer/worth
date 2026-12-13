@@ -18,11 +18,11 @@ Deny dominance (`crates/worth-authz/src/rebac/tally.rs`, `Tally::decide`) is
 the walk is proved equivalent in the sibling `RebacEarlyExit.lean`.
 
 Conformance: `closureVector` is the closure the Rust suite
-(`tests/suite/lean_conformance.rs`) must find in a `ClosureIndex` built from
-`fixtureEdges` and then given the delta `fixtureDropped`/`fixtureFresh`;
-`closure_vector` proves the executable model computes the same list from the
-post-delta edges, and `apply_delta_exact` proves the maintained result equals
-that fresh closure.
+(`crates/worth-authz/tests/suite/lean_conformance.rs`) must find in a
+`ClosureIndex` built from `fixtureEdges` and then given the delta
+`fixtureDropped`/`fixtureFresh`; `closure_vector` proves the executable model
+computes the same list from the post-delta edges, and `apply_delta_exact` proves
+the maintained result equals that fresh closure.
 -/
 
 /- Assumptions & Code-Path Map
@@ -36,7 +36,7 @@ Assumptions:
      `ClosureIndex::sources_through` and `rederive`
      (crates/worth-authz/src/closure/maintain.rs).
   A2 A fresh edge closes over reaching sources with production's pruning:
-     `ClosureIndex::close_over_edge` (closure/maintain.rs).
+     `ClosureIndex::close_over_edge` (crates/worth-authz/src/closure/maintain.rs).
   A3 Deny, else allow, else not granted: `Tally::decide`
      (crates/worth-authz/src/rebac/tally.rs).
   Reachability: `closure_vector`, `diamond_survives_one_revocation` and
@@ -44,15 +44,17 @@ Assumptions:
   proofs/quint/Rebac.qnt witnesses a diamond revocation decided by a deny.
 
 Modeled Rust paths: crates/worth-authz/src/closure/maintain.rs
-  (ClosureIndex::apply rederive branch), closure/index.rs (reachable_from,
-  reaching), rebac/tally.rs (Tally::decide), rebac/authorizer.rs
-  (groups_of with a closure).
+  (ClosureIndex::apply rederive branch), crates/worth-authz/src/closure/index.rs
+  (reachable_from, reaching), crates/worth-authz/src/rebac/tally.rs
+  (Tally::decide), crates/worth-authz/src/rebac/authorizer.rs (groups_of with a
+  closure).
 
 Unmodeled Rust paths: the rebuild branch over the rederive budget
   (ClosureIndex::rebuild), edge multiplicity and refused deltas
-  (closure/delta.rs, tests/suite/closure_maintenance.rs), traversal without a
-  closure (rebac/traversal.rs), inheritance closures over resource
-  hierarchies.
+  (crates/worth-authz/src/closure/delta.rs,
+  crates/worth-authz/tests/suite/closure_maintenance.rs), traversal without a
+  closure (crates/worth-authz/src/rebac/traversal.rs), inheritance closures over
+  resource hierarchies.
 -/
 
 namespace RebacReachability

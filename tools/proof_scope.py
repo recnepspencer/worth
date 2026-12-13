@@ -6,6 +6,7 @@ Usage:
   python3 tools/proof_scope.py --diff <base> [<head>]   # tracks a git diff touches
   python3 tools/proof_scope.py --paths <path>...        # tracks these paths touch
   python3 tools/proof_scope.py --check                  # only the self-check
+  python3 tools/proof_scope.py --selftest               # plant drift; it must be refused
   ... [--summary <file>]                                # append a Markdown table
 
 Prints GitHub step outputs on stdout:
@@ -35,7 +36,10 @@ track, every `.lean` source under `proofs/lean/` to exactly one project,
 every file a track names exists, every kernel root exists with a resolvable
 module closure, and every `crates/worth-<name>` a proof names is a crate in
 the tree. Split tracks must agree with their runners on the part list, and
-the relational parts must cover each full-table call exactly once.
+the relational parts must cover each full-table call exactly once. Every
+proof must open with an `Assumptions & Code-Path Map` ledger, and every Rust
+file and item a proof cites must exist (`tools/proof_ledger.py`), so a change
+that moves or deletes modelled Rust must repair the proofs that name it.
 """
 
 from __future__ import annotations
@@ -48,6 +52,8 @@ import pathlib
 import re
 import subprocess
 import sys
+
+import proof_ledger
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CRATE_RE = re.compile(r"crates/(worth-[a-z0-9]+(?:-[a-z0-9]+)*)")
@@ -179,6 +185,13 @@ def lean_owners(path: str, projects: list[str]) -> list[str]:
     return [project for project in projects if path.startswith(f"{LEAN_ROOT}{project}/")]
 
 
+def proof_texts() -> dict[str, str]:
+    """Every Lean source and Quint model, by repository-relative path."""
+    models = [path for claims in QUINT_TRACKS.values() for path in track_files(claims) if path.exists()]
+    return {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8")
+            for path in lean_sources() + models if path.suffix in (".lean", ".qnt")}
+
+
 def drift() -> list[str]:
     """Every way the tree has drifted from this selector's tables."""
     problems: list[str] = []
@@ -237,7 +250,7 @@ def drift() -> list[str]:
     for crate in sorted(named_crates(proof_files)):
         if not (ROOT / crate).is_dir():
             problems.append(f"a proof names `{crate}`, which is not a crate in the tree")
-    return problems
+    return problems + proof_ledger.ledger_drift(proof_texts(), proof_ledger.Tree.read(ROOT))
 
 
 def touches(changed: list[str], prefixes: tuple[str, ...] | list[str] | set[str]) -> bool:
@@ -300,8 +313,12 @@ def main(argv: list[str]) -> int:
     scope.add_argument("--diff", nargs="+", metavar="REV")
     scope.add_argument("--paths", nargs="+", metavar="PATH")
     scope.add_argument("--check", action="store_true")
+    scope.add_argument("--selftest", action="store_true")
     parser.add_argument("--summary", type=pathlib.Path)
     options = parser.parse_args(argv[1:])
+    if options.selftest:
+        import proof_ledger_selftest
+        return proof_ledger_selftest.run()
 
     problems = drift()
     for problem in problems:

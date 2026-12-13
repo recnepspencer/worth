@@ -20,17 +20,18 @@
 //
 // Assumptions:
 //   A1 An undo takes the head's whole undo group: `Home::undo`
-//      (crates/worth-relational/src/home/git.rs) over `BranchRef::undo_group`
-//      (git/branch_ref.rs); mutant `UndoesPartOfAGroup`.
+//      (crates/worth-home/src/git.rs) over `BranchRef::undo_group`
+//      (crates/worth-relational/src/git/branch_ref.rs); mutant
+//      `UndoesPartOfAGroup`.
 //   A2 An undo refuses when an effect of the group may have been sent, and
 //      cancels its pending effects in the same delta: `Home::undo` through
-//      `undo_span` and `cancel_effects` (home/git.rs); mutants
+//      `undo_span` and `cancel_effects` (crates/worth-home/src/git.rs); mutants
 //      `UndoesSentEffects`, `KeepsUndoneEffectsPending`.
 //   A3 A redo re-enqueues what the undo cancelled: `Home::redo`
-//      (home/git.rs); mutant `RedoLeavesEffectsCancelled`.
+//      (crates/worth-home/src/git.rs); mutant `RedoLeavesEffectsCancelled`.
 //   A4 Environment: driving sends every pending effect at once
-//      (`Home::drive_effects`, home/effects.rs, with an always-accepting
-//      sink); two groups; at most one effect per commit.
+//      (`Home::drive_effects`, crates/worth-home/src/publish/driving.rs, with an
+//      always-accepting sink); two groups; at most one effect per commit.
 //   Reachability: `witnessRedoReenqueues` (an undo cancels a pending effect
 //   and the redo re-enqueues it) and `witnessSentEffectFencesUndo` (an undo
 //   refused because its group's effect was sent) are witnessed by
@@ -38,20 +39,21 @@
 //   SemanticGitVerify.qnt (`witnessRewoundCommitFenced`).
 //
 // Modeled Rust paths:
-//   crates/worth-relational/src/home/git.rs: Home::undo (undo_span,
+//   crates/worth-home/src/git.rs: Home::undo (undo_span,
 //     cancel_effects), Home::redo
-//   crates/worth-relational/src/home/effects.rs: Home::drive_effects
-//   crates/worth-relational/src/home/mod.rs: Home::commit (undo groups,
+//   crates/worth-home/src/publish/driving.rs: Home::drive_effects
+//   crates/worth-home/src/session.rs: Home::commit (undo groups,
 //     enqueued effects)
-//   (driven by crates/worth-relational/tests/suite/quint_traces.rs, whose
+//   (driven by crates/worth-home/tests/suite/quint_traces.rs, whose
 //   trace `WorkspaceUndoTrace` replays from `conformance/workspace_undo.itf.json`)
 //
 // Unmodeled Rust paths (outside this model's boundary):
 //   effect delivery failures, retries and partial sends; effects of forks
-//   and merges; undo across a reopen; `Home::cherry_pick` (home/replay.rs);
-//   redo-stack truncation by concurrent writers (SemanticGitVerify.qnt).
+//   and merges; undo across a reopen; `Home::cherry_pick`
+//   (crates/worth-home/src/replay.rs); redo-stack truncation by concurrent writers
+//   (SemanticGitVerify.qnt).
 //
-// Conformance: `tests/suite/quint_traces.rs` in worth-relational drives a
+// Conformance: `crates/worth-home/tests/suite/quint_traces.rs` drives a
 // real home through a fixed script and requires its ITF trace to equal
 // `conformance/workspace_undo.itf.json`; `run_quint.py trace` replays that
 // file through `WorkspaceUndoTrace`.

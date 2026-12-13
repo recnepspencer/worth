@@ -3,11 +3,13 @@ System guarantee: group_range_eq_source relates a successful measured read
 to exactly the live source rows, after any sequence of published actions.
 
 Modeled Rust paths in crates/worth-relational/src and assumptions:
-* commit/seal.rs::seal, commit/feed.rs::feed_indexes and commit/stage.rs::
-  stage_commit supply complete before/after images of touched identities.
-  The old head partitions into old and kept. Both sides are unique by
-  full entity id (indexes/group.rs::collect_side) and the new head fits
-  u64. These are explicit inputs, including on replay of a WAL suffix.
+* crates/worth-relational/src/commit/seal.rs::seal,
+  crates/worth-relational/src/commit/feed.rs::feed_indexes and
+  crates/worth-relational/src/commit/stage.rs::stage_commit supply complete
+  before/after images of touched identities. The old head partitions into old and
+  kept. Both sides are unique by full entity id
+  (crates/worth-relational/src/indexes/group.rs::collect_side) and the new head
+  fits u64. These are explicit inputs, including on replay of a WAL suffix.
   A missing image violates the partition. The stale-key and value-only
   mutants attack GroupSlot::update after collection. Removing all old keys
   includes the overwrite implicit in a same-key Put. Untouched identities
@@ -15,13 +17,16 @@ Modeled Rust paths in crates/worth-relational/src and assumptions:
 * Root reuse abstracts equal output, memo writes and placement changes.
   Other authored fields, physical order and stamps are invisible here.
   Whole snapshot selection selects an already reachable head.
-* indexes/wire.rs::SlotWire::GroupSum, pages/codec.rs::{put_tree,take_tree},
-  indexes/group.rs::Measure::{unwire,validate_length} and indexes/mod.rs::
-  IndexSet::check_slots. One slot after arity and kind checking. Nat names
-  the digest (including position and unit), assumed collision free. The
-  binding mutant accepts a different digest. Only empty trees omit the link.
-  Authenticated links restore exactly the saved entries and shape. Envelope
-  checks alone cannot detect substitutions within the permitted sum range.
+* crates/worth-relational/src/indexes/wire.rs::SlotWire::GroupSum,
+  crates/worth-relational/src/pages/codec.rs::{put_tree,take_tree},
+  crates/worth-relational/src/indexes/group.rs::Measure::{unwire,validate_length}
+  and
+  crates/worth-relational/src/indexes/mod.rs::IndexSet::check_slots. One slot after
+  arity and kind checking. Nat names the digest (including position and unit),
+  assumed collision free. The binding mutant accepts a different digest. Only empty
+  trees omit the link. Authenticated links restore exactly the saved entries and
+  shape. Envelope checks alone cannot detect substitutions within the permitted sum
+  range.
 * GroupTree states the tree and scalar assumptions. GroupVectors exercises
   build, feed, reuse, replay and retained pins against production.
 Unmodeled Rust paths: physical row collection and sorting, raw byte framing,

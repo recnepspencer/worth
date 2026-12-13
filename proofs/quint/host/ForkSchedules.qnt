@@ -2,13 +2,15 @@
 // PausedIsInert: no new frontier or local intent while paused, even if an
 // attempt saw Running before the pause. One due AtOrAfter, one inherited
 // intent, fixed clock, successful local handler and provider (environment).
-// seed: home/effects.rs prepare_child replaces BOTH tags. pause/resume and
-// enable serialize in Home::publish_home. restart: home/open.rs replay_prefix
-// retains the row and frontier, discarding attempts. claim: home/driving.rs
-// checks effect authority independently, inherited records never dispatch.
-// tick: home/schedules.rs fire_due, split into begin and finish to expose
-// commit/fence.rs admit_prepared validating the draft home read. stale is
-// ghost state for a changed row stamp. SkipPostureFence drops that check.
+// seed: crates/worth-home/src/effects.rs prepare_child replaces BOTH tags.
+// pause/resume and enable serialize in Home::publish_home. restart:
+// crates/worth-home/src/open.rs replay_prefix retains the row and frontier,
+// discarding attempts. claim: crates/worth-home/src/publish/driving.rs checks
+// effect authority independently, inherited records never dispatch. tick:
+// crates/worth-home/src/schedules.rs fire_due, split into begin and finish to
+// expose crates/worth-relational/src/commit/fence.rs admit_prepared validating the
+// draft home read. stale is ghost state for a changed row stamp. SkipPostureFence
+// drops that check.
 // Unmodeled: time progression, other branches, auth refusals, repeated
 // schedules, multiple workers, provider failures and torn media. ITF maps
 // tick to the atomic case, begin/finish to a blocked handler and its return.

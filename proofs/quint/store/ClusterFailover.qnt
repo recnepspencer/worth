@@ -1,36 +1,37 @@
 // Assumptions & Code-Path Map
 // Joint Safe: OneLeaderPerTerm, CommittedPrefixNeverChanges,
 // SuccessSurvivesElection, DispatchRequiresCommittedClaim, NoSecondAcceptance.
-// ProbeSafe, CustodySafe: cluster/election.rs begin_pre_vote/pre_vote/campaign
-// use distinct verified voters and the durable tip. probe observes expiry
-// (step_down), current leadership and append contact. BumpTermOnPreVote,
-// IgnoreLeaderWindow and StaleProbe negate these guards. Ghost flags
-// retain observations for traces and witnesses. cluster/witness.rs bind,
-// verify and publish require separately locked non-rollback custody. Recover
-// one member with absent custody or a genesis copy vs a later sealed ballot.
-// restore tries a captured one-slot disk against the same ballot after
-// replacement. PositionOnlyWitness drops the content identity bound by
-// manifest/voter.rs and checked in cluster/log.rs. ReplySafe covers peer
-// on stale append and pre-vote refusals (HideAppendTerm, HideProbeTerm).
-// AllowCopiedBackupVote and AllowRollback negate genesis checks. Rust fault
-// tests cover the two-device prepare/replace/seal cuts, not modeled here.
-// worth-store/src/cluster/election.rs campaign/vote/win: durable self + peer
-// election linearized at last vote. A crash before persistence loses a vote
-// only in VoteBeforePersist. RepeatedVoter counts self twice. SnapshotVote
-// forgets a compacted tip. replication.rs append/commit: term identifies
-// unique content at a slot; represent a claim and a later incarnation barrier
-// by first and tip (collapse intermediate barriers). Copy the full matching
-// prefix in one request. OldCommit skips current term; ScanPublishes models
-// bypass through cluster/mod.rs open. Delayed full append and delayed sends
-// can span elections. Reply loss leaves the ghost success ledger untouched.
-// Provider is an external atomic stable-key deduper with monotone fence
-// (NoFence omits term check), not a Store implementation. Non-Byzantine
-// authenticated identities, full sync and collision-free hashes.
-// Outside model: byte corruption, partial trims, staged object transfer,
-// read pins, transport, simultaneous active workers and host claim admission.
-// Four terms, three voters, one contested first slot, five macro-steps.
-// Break initial symmetry (A campaigns with B). A win may immediately
-// append its barrier. Registration may immediately queue a send.
+// ProbeSafe, CustodySafe: crates/worth-store/src/cluster/election.rs
+// begin_pre_vote/pre_vote/campaign use distinct verified voters and the durable
+// tip. probe observes expiry (step_down), current leadership and append contact.
+// BumpTermOnPreVote, IgnoreLeaderWindow and StaleProbe negate these guards. Ghost
+// flags retain observations for traces and witnesses.
+// crates/worth-store/src/cluster/witness.rs bind, verify and publish require
+// separately locked non-rollback custody. Recover one member with absent custody
+// or a genesis copy vs a later sealed ballot. restore tries a captured one-slot
+// disk against the same ballot after replacement. PositionOnlyWitness drops the
+// content identity bound by crates/worth-store/src/manifest/voter.rs and checked
+// in crates/worth-store/src/cluster/log.rs. ReplySafe covers peer on stale append
+// and pre-vote refusals (HideAppendTerm, HideProbeTerm). AllowCopiedBackupVote and
+// AllowRollback negate genesis checks. Rust fault tests cover the two-device
+// prepare/replace/seal cuts, not modeled here.
+// crates/worth-store/src/cluster/election.rs campaign/vote/win: durable self +
+// peer election linearized at last vote. A crash before persistence loses a vote
+// only in VoteBeforePersist. RepeatedVoter counts self twice. SnapshotVote forgets
+// a compacted tip. crates/worth-store/src/cluster/replication.rs append/commit:
+// term identifies unique content at a slot; represent a claim and a later
+// incarnation barrier by first and tip (collapse intermediate barriers). Copy the
+// full matching prefix in one request. OldCommit skips current term; ScanPublishes
+// models bypass through crates/worth-store/src/cluster/mod.rs open. Delayed full
+// append and delayed sends can span elections. Reply loss leaves the ghost success
+// ledger untouched. Provider is an external atomic stable-key deduper with
+// monotone fence (NoFence omits term check), not a Store implementation.
+// Non-Byzantine authenticated identities, full sync and collision-free hashes.
+// Outside model: byte corruption, partial trims, staged object transfer, read
+// pins, transport, simultaneous active workers and host claim admission. Four
+// terms, three voters, one contested first slot, five macro-steps. Break initial
+// symmetry (A campaigns with B). A win may immediately append its barrier.
+// Registration may immediately queue a send.
 module ClusterFailover {
   const bug: str
   type Log = { first: int, tip: int, snap: int }

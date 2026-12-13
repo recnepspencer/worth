@@ -4,15 +4,18 @@ tree computation to a predicate on authored rows. GroupSum.group_range_eq_source
 uses both on every reachable head.
 
 Modeled Rust paths (crates/worth-relational/src unless qualified):
-* schema/group.rs::contribution and indexes/group.rs::collect_side see one
-  complete live child per identity. Missing or mistyped fields fail before
-  publication. Entity ids denote ranks in the full 128-bit tuple order.
-* indexes/ordered.rs::entity_bounds and IndexSet::group_total select both
-  endpoints. worth-ptree/src/query.rs::summarize combines leaves and covered
-  subtrees. A Shape is the binary bracketing of those folds, including empty
-  fragments. We allow even arbitrary permutations of entries across fragments.
-* indexes/group.rs::Measure::combine checks u64 and i128. None absorbs an
-  overflow. The saturation mutant narrows a successful addition to i64.
+* crates/worth-schema/src/group.rs::contribution and
+  crates/worth-relational/src/indexes/group.rs::collect_side see one complete live
+  child per identity. Missing or mistyped fields fail before publication. Entity
+  ids denote ranks in the full 128-bit tuple order.
+* crates/worth-relational/src/indexes/ordered.rs::entity_bounds and
+  IndexSet::group_total select both endpoints.
+  crates/worth-ptree/src/query.rs::summarize combines leaves and covered subtrees.
+  A Shape is the binary bracketing of those folds, including empty fragments. We
+  allow even arbitrary permutations of entries across fragments.
+* crates/worth-relational/src/indexes/group.rs::Measure::combine checks u64 and
+  i128. None absorbs an overflow. The saturation mutant narrows a successful
+  addition to i64.
 
 Assumptions: the underlying PTree supplies its entries once, and its ordered
 separators identify complete subtrees correctly. We model coverage by the

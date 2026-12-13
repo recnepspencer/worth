@@ -1,7 +1,8 @@
 /-
 Why `worth-authz` may stop a decision at the first covering ancestor.
 
-`Access::decide` (`crates/worth-authz/src/rebac/early_exit.rs`): when the
+`Access::decide` (`crates/worth-authz/src/rebac/access.rs`) hands the decision to
+`decide_deny_free` (`crates/worth-authz/src/rebac/early_exit.rs`): when the
 reader vouches that no subject holds a live deny, the allows of the targets a
 request reaches are folded nearest first and the walk stops at the first
 target where they cover the needed rights. `early_exit_equivalence` proves
@@ -9,9 +10,9 @@ that under the voucher this answers exactly what the complete walk with deny
 dominance answers; `early_exit_needs_the_guard` shows the voucher cannot be
 dropped.
 
-Conformance: `tests/suite/lean_conformance.rs` builds the fixture below in a
-fact world and requires production to decide `earlyExitVector` without denies
-and `denyVector` with the deep deny. Mutants: `mutants.py`.
+Conformance: `crates/worth-authz/tests/suite/lean_conformance.rs` builds the
+fixture below in a fact world and requires production to decide `earlyExitVector`
+without denies and `denyVector` with the deep deny. Mutants: `mutants.py`.
 -/
 
 /- Assumptions & Code-Path Map
@@ -22,24 +23,28 @@ decides exactly what the complete walk with deny dominance decides
 
 Assumptions:
   A1 The early exit runs only when the reader vouched that no subject holds
-     a live deny: `Access::decide` checks `Standing::deny_free`, set from
-     `FactReader::subjects_have_any_deny` (crates/worth-authz/src/rebac/
-     access.rs, authorizer.rs, facts/reader.rs; the default answer is `true`,
-     i.e. no voucher).
+     a live deny: `Access::decide` (crates/worth-authz/src/rebac/access.rs)
+     checks `Standing::deny_free`, which `Authorizer::access`
+     (crates/worth-authz/src/rebac/authorizer.rs) sets from
+     `FactReader::subjects_have_any_deny`
+     (crates/worth-authz/src/facts/reader.rs). The default answer is `true`,
+     i.e. no voucher.
   A2 Ancestors are folded nearest first and the walk stops at the first
-     covering target: `Access::decide_deny_free` (rebac/early_exit.rs).
+     covering target: `Access::decide_deny_free`
+     (crates/worth-authz/src/rebac/early_exit.rs).
   A3 Environment: the reader's voucher is truthful (a `FactReader`
      obligation; the relational snapshot implements it).
   Reachability: `early_exit_vector` and `deny_vector` are concrete runs of
-  both paths, replayed by tests/suite/lean_conformance.rs.
+  both paths, replayed by crates/worth-authz/tests/suite/lean_conformance.rs.
 
 Modeled Rust paths: crates/worth-authz/src/rebac/early_exit.rs
-  (decide_deny_free, search_ancestors), rebac/access.rs (Access::decide),
-  rebac/tally.rs (Tally::decide).
+  (decide_deny_free, search_ancestors), crates/worth-authz/src/rebac/access.rs
+  (Access::decide), crates/worth-authz/src/rebac/tally.rs (Tally::decide).
 
 Unmodeled Rust paths: grant expiry windows, conflict-of-interest rules,
-  partition and branch targets (rebac/access.rs tally paths), the inherited
-  memo (rebac/inherited.rs), and traversal budgets (rebac/traversal.rs).
+  partition and branch targets (crates/worth-authz/src/rebac/access.rs tally
+  paths), the inherited memo (crates/worth-authz/src/rebac/inherited.rs), and
+  traversal budgets (crates/worth-authz/src/rebac/traversal.rs).
 -/
 
 namespace RebacEarlyExit

@@ -3,12 +3,12 @@
 // InertHasNoExternalCall, RenewalPreservesOwner and NoSecondAcceptance.
 // Model one standalone Home and provider, one key and two generations.
 // Home::drive_effects, AdmittedDriver::run, Dispatch::renew and
-// Home::finish_probe in crates/worth-relational/src/home/driving.rs
-// implement send, renew and questions. EffectRecord::reserve and schedule
-// in effects/transition.rs never reclaim expired sends (ExpiryResends).
-// Home::may_dispatch checks active origin and posture (SkipOrigin).
-// Renewal uses the same live claim (RenewTransfers). The writer and durable
-// sync are atomic at this abstraction. Crash loses the live worker and
+// Home::finish_probe in crates/worth-home/src/publish/driving.rs
+// implement send, renew and questions. reserve_effect and schedule_effect
+// in crates/worth-relational/src/effects/transition.rs never reclaim expired sends
+// (ExpiryResends). Home::may_dispatch checks active origin and posture
+// (SkipOrigin). Renewal uses the same live claim (RenewTransfers). The writer and
+// durable sync are atomic at this abstraction. Crash loses the live worker and
 // preserves durable attempts. A delayed packet is independent of its task.
 // The environment authenticates replies, deduplicates the operation and
 // atomically closes generations including queued sends (late send witness).

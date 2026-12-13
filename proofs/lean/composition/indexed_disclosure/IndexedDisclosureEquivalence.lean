@@ -47,20 +47,26 @@ Assumptions:
   A1 The read narrows only when the field is open, decided from the schema:
      `ReadView::narrows` (crates/worth-relational/src/view/query.rs).
   A2 Candidates are projected through disclosure and kept only when their
-     disclosed fields match: `ReadView::probe` (view/probe.rs, view/query.rs)
-     over `Disclosure::project` (crates/worth-authz/src/disclosure/engine.rs).
+     disclosed fields match: `ReadView::probe`
+     (crates/worth-relational/src/view/query.rs) over `Disclosure::project`
+     (crates/worth-authz/src/disclosure/engine.rs).
   A3 Environment: the index returns every row whose stored value lies in the
      range (index correctness is worth-ptree's).
   Reachability: `queryVector`/`answerVector` cover both the narrowed and the
-  fallback path, replayed by courts/cad-graph-court/tests/suite/
-  indexed_disclosure.rs.
+  fallback path, replayed by
+  courts/cad-graph-court/tests/suite/indexed_disclosure.rs.
 
-Modeled Rust paths: crates/worth-relational/src/view/{query,probe}.rs
-  (ReadView::ordered, spatial, probe, narrows), worth-authz disclosure.
+Modeled Rust paths: crates/worth-relational/src/view/query.rs
+  (ReadView::ordered, spatial, probe, narrows),
+  crates/worth-relational/src/view/probe.rs (stab_fields, probe_fields,
+  neighbor_fields, which narrow through the same ReadView::probe), and
+  crates/worth-authz/src/disclosure/engine.rs (Disclosure::project).
 
-Unmodeled Rust paths: the index structures themselves (crates/worth-ptree
-  spatial.rs, interval.rs), multi-field predicates, the count of projected
-  rows on the open narrowed path (stated as observable), and ordering.
+Unmodeled Rust paths: the index structures themselves (worth-ptree,
+  crates/worth-relational/src/indexes/spatial.rs,
+  crates/worth-relational/src/indexes/interval.rs), multi-field predicates, the
+  count of projected rows on the open narrowed path (stated as observable), and
+  ordering.
 -/
 
 namespace IndexedDisclosureEquivalence

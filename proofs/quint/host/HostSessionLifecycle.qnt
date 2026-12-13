@@ -62,64 +62,74 @@
 //      reads: Alice's grant rows and the window boundaries her grants have
 //      reached, never Bob's; `ReadView::posture` and `posture_of`
 //      (crates/worth-relational/src/view/posture.rs) over the authority
-//      lanes carried through commits (constraints/authority_lanes.rs), the
-//      window flags from crates/worth-relational/src/kernel/posture.rs.
-//      Mutant `GlobalPostureEpochLeak` folds a home-wide authority counter;
+//      lanes carried through commits
+//      (crates/worth-relational/src/constraints/authority_lanes.rs), the window
+//      flags from crates/worth-relational/src/kernel/posture.rs. Mutant
+//      `GlobalPostureEpochLeak` folds a home-wide authority counter;
 //      `WindowExpiryUntracked` drops the window boundaries.
 //   A2 Under a relation-bound policy the posture names the head's relation
 //      epoch, which only a commit moving a disclosure-deciding edge or an
-//      existing placement advances (`relation_epoch`, crates/worth-relational/
-//      src/commit/stage.rs; `ReadView::relation_epoch`, view/mod.rs); a
-//      data commit or a newly placed row leaves it. So a relation move
-//      re-decides the memo, the aggregate, a watch and a snapshot pinned
-//      before it, and an edit re-decides only what its row version keys:
-//      `Core::fenced_read` and `Core::posture` (crates/worth-query-host/
-//      src/home/fenced.rs), `Pinned::posture` (disclose/pinned.rs). Mutant
-//      `RelationMoveSkipsWatchOrPin` leaves the epoch out and keeps the
-//      pinned commit's edges.
+//      existing placement advances (`relation_epoch`,
+//      crates/worth-relational/src/commit/relation.rs; `ReadView::relation_epoch`,
+//      crates/worth-relational/src/view/mod.rs); a data commit or a newly placed
+//      row leaves it. So a relation move re-decides the memo, the aggregate, a
+//      watch and a snapshot pinned before it, and an edit re-decides only what its
+//      row version keys: `Core::open_view`
+//      (crates/worth-query-host/src/home/fenced.rs), `Pinned::posture`
+//      (crates/worth-query-host/src/disclose/pinned.rs). Mutant
+//      `RelationMoveSkipsWatchOrPin` leaves the epoch out and keeps the pinned
+//      commit's edges.
 //   A3 The posture is derived from the very rows the served view reads, with
-//      no host shadow record (`Core::fenced_read` returns both from one
-//      root), so an authority write whose commit outcome is unknown moves
+//      no host shadow record (`Core::open_view` in
+//      crates/worth-query-host/src/home/fenced.rs returns both from one root), so an authority write whose commit outcome is unknown moves
 //      the posture exactly when the served view holds it, and a reopen
 //      settles both as the commit landed. Mutant
 //      `IndeterminateSkipsPostureAdvance` keeps the posture apart from the
 //      view. It trusts hits under the last committed posture even when
-//      Home::check_health (worth-relational/src/home/release.rs) refuses
+//      Home::check_health (crates/worth-home/src/release.rs) refuses
 //      to issue the view needed by PinnedSnapshot::produce_memo.
 //   A4 A live page evaluates nothing before its first poll, and a poll after
 //      its principal's posture moved evaluates at once whatever the pace holds:
-//      `Live::poll` and `Live::now` (crates/worth-query-host/src/live/
-//      page.rs), `Pacer::moved` (live/pacer.rs); the pace's gate
-//      is worth-signal's `Temporal::decide` (crates/worth-signal/src/time/
-//      temporal.rs). Mutants `WatchPreRevocationReadyCache` (the first page
-//      is evaluated when the watch opens) and `WatchHoldsPostureMove` (a
-//      posture move waits for the policy).
-//   A5 A live fold folds the view its posture was read with: `evaluate`
-//      (live/page.rs) reads the posture with `Pinned::disclosed` and
-//      `FoldTree::update` (live/fold.rs) reads through the same pinned
-//      snapshot; an evaluation the posture moved under is discarded
-//      (`admit_page`) and its fold rebuilt. The model splits that read into
-//      `aggBegin` (the posture) and `aggEnd` (the view) with any step
-//      between them, as the evaluation may interleave. Mutant
-//      `AggregateViewBeforePosture` reads the view first.
+//      `Live::poll` (crates/worth-query-host/src/live/page.rs) plans the poll
+//      with `plan_poll` (crates/worth-query-host/src/kernel/pacer_kernel.rs) and
+//      `Demand::poll` (crates/worth-query-host/src/live/demand.rs) carries the
+//      plan out; the pace's gate is worth-signal's `Temporal::decide`
+//      (crates/worth-signal/src/time/temporal.rs). Mutants
+//      `WatchPreRevocationReadyCache` (the first page is evaluated when the watch
+//      opens) and `WatchHoldsPostureMove` (a posture move waits for the policy).
+//   A5 A live fold folds the view its posture was read with: `advance`
+//      (crates/worth-query-host/src/live/page.rs) pins one snapshot, takes the
+//      posture from it and hands both to `Admitted::update`
+//      (crates/worth-query-host/src/live/admitted.rs), which keeps, patches or
+//      rebuilds the `FoldTree` (crates/worth-query-host/src/live/fold.rs); an
+//      evaluation the posture moved under is discarded (`admit_page`,
+//      crates/worth-query-host/src/kernel/pacer_kernel.rs) and its fold rebuilt. The model splits that read into `aggBegin` (the
+//      posture) and `aggEnd` (the view) with any step between them, as the
+//      evaluation may interleave. Mutant `AggregateViewBeforePosture` reads the
+//      view first.
 //   A6 A keyed run with no receipt whose key was issued behind the watermark
 //      is unknown, never run; an unbounded key is never behind it; a
 //      retirement deletes the receipts behind the new watermark with their
-//      effect ids: a keyed `Session::act` (write/keyed.rs), `HomeStorage::
-//      retire_keyed_runs` (home/storage.rs), crates/worth-relational/src/
-//      home/keyed.rs. Mutants `RetiredWindowedKeyReexecutes`,
+//      effect ids: a keyed `Session::act`
+//      (crates/worth-query-host/src/session/mod.rs) through `run`
+//      (crates/worth-query-host/src/write/keyed.rs),
+//      `HomeStorage::retire_keyed_runs`
+//      (crates/worth-query-host/src/home/storage.rs),
+//      crates/worth-home/src/keyed.rs. Mutants `RetiredWindowedKeyReexecutes`,
 //      `UnboundedKeyRetired`, `KeyedEffectsUnprunedResurrection`.
 //   A7 Only a pending effect is claimed, and reconciling an uncertain one
-//      as still uncertain keeps it uncertain: `EffectLedger::claim_effect`,
-//      `EffectLedger::reconcile_effect` (effects.rs), the report table of
-//      crates/worth-relational/src/effects/inbound.rs. Mutant
+//      as still uncertain keeps it uncertain: `HomeEffectLedger::drive_effects`
+//      and `HomeEffectLedger::report` (crates/worth-query-host/src/effects.rs)
+//      over `reserve` (crates/worth-home/src/publish/driving.rs), and the report
+//      table of crates/worth-relational/src/effects/inbound.rs. Mutant
 //      `StillUncertainRedispatches` sends it back to pending.
 //   A8 A schedule is stored per branch and name with its definer, fires as
 //      that definer, and a refused firing spends its occurrence while the
 //      branch's other schedules still fire: `Home::tick_schedules`
-//      (schedule.rs). Mutants `ScheduleOwnerGlobalOverwrite` (one definer
-//      per name, whatever the branch) and `ScheduleHandlerFailureJamsBranch`
-//      (a refusal stops the tick and leaves its occurrence due).
+//      (crates/worth-query-host/src/schedule.rs). Mutants
+//      `ScheduleOwnerGlobalOverwrite` (one definer per name, whatever the branch)
+//      and `ScheduleHandlerFailureJamsBranch` (a refusal stops the tick and leaves
+//      its occurrence due).
 //   A9 Environment: a disclosure fingerprint is a collision-resistant
 //      digest of the posture (SHA-256), so equal postures are equal
 //      fingerprints and unequal ones differ; an authority commit moves no
@@ -135,20 +145,24 @@
 //
 // Modeled Rust paths:
 //   crates/worth-query-host/src/home/governance.rs: grant, revoke
-//   crates/worth-query-host/src/home/fenced.rs: Core::fenced_read, posture
+//   crates/worth-query-host/src/home/fenced.rs: Core::open_view
 //   crates/worth-relational/src/view/posture.rs: ReadView::posture
-//   crates/worth-relational/src/commit/stage.rs: relation_epoch
-//   crates/worth-query-host/src/disclose/pinned.rs: PinnedSnapshot reads
+//   crates/worth-relational/src/commit/relation.rs: relation_epoch
+//   crates/worth-query-host/src/disclose/pinned.rs: Pinned::posture, view
 //   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce
 //   crates/worth-query-host/src/memo/store.rs: MemoStore hit and record
-//   crates/worth-query-host/src/live/fold.rs: FoldTree::update
-//   crates/worth-query-host/src/live/{page,pacer}.rs: Live::poll
-//   crates/worth-query-host/src/write/keyed.rs: run, the keyed
-//     `Session::act`
+//   crates/worth-query-host/src/live/admitted.rs: Admitted::update
+//   crates/worth-query-host/src/live/fold.rs: FoldTree
+//   crates/worth-query-host/src/live/page.rs: Live::poll
+//   crates/worth-query-host/src/live/demand.rs: Demand::poll
+//   crates/worth-query-host/src/session/mod.rs: Session::act
+//   crates/worth-query-host/src/write/keyed.rs: run
 //   crates/worth-query-host/src/home/storage.rs: retire_keyed_runs
-//   crates/worth-query-host/src/effects.rs: claim, settle, reconcile, due
+//   crates/worth-query-host/src/effects.rs: drive_effects, report,
+//     due_effects
+//   crates/worth-home/src/publish/driving.rs: reserve, finish_send
 //   crates/worth-query-host/src/schedule.rs: tick_schedules
-//   crates/worth-relational/src/home/keyed.rs, effects/inbound.rs
+//   crates/worth-home/src/keyed.rs, crates/worth-relational/src/effects/inbound.rs
 //   (driven by crates/worth-query-host/tests/suite/host_quint_trace.rs,
 //   whose traces replay through `HostSessionTrace` from
 //   proofs/quint/host/*.itf.json)
@@ -156,16 +170,17 @@
 // Unmodeled Rust paths (outside this model's boundary):
 //   groups, delegation chains and branch-scoped lanes (proved in
 //   proofs/lean/HostSoundness/PostureSoundness.lean); memo budget eviction
-//   (crates/worth-query-host/src/memo/store.rs `MemoStore::evict`, which
-//   only drops entries); footprint diffing past `DIFF_LIMIT`
-//   (read/memo/mod.rs); window delivery (separate WatchDelivery projection below); field-level
-//   withholding and secrets; tier-one producers (proved in Tier1Exposure.lean);
-//   merges beyond a preview of Alice's own draft; effect leases, retries and
-//   the driver's own crash (worth-relational effects/transition.rs); interval
-//   schedules other than collapse-to-one, and the schedule definitions a
-//   fork carries from its parent (Bob's branch forks before main defines any); the close fence and holder census
-//   (WholeSystemLifecycle.qnt); crash recovery of watches, aggregates and pins,
-//   which a reopened home opens afresh.
+//   (`MemoStore::record` in crates/worth-query-host/src/memo/store.rs, which
+//   only drops entries past the budget); footprint diffing past `DIFF_LIMIT`
+//   (crates/worth-query-host/src/read/memo/mod.rs); window delivery (separate
+//   WatchDelivery projection below); field-level withholding and secrets; tier-one
+//   producers (proved in Tier1Exposure.lean); merges beyond a preview of Alice's
+//   own draft; effect leases, retries and the driver's own crash
+//   (crates/worth-relational/src/effects/transition.rs); interval schedules other
+//   than collapse-to-one, and the schedule definitions a fork carries from its
+//   parent (Bob's branch forks before main defines any); the close fence and
+//   holder census (WholeSystemLifecycle.qnt); crash recovery of watches,
+//   aggregates and pins, which a reopened home opens afresh.
 //
 // Conformance: crates/worth-query-host/tests/suite/host_quint_trace.rs
 // drives real homes (`Home` and `Session` over RAM media and a manual clock)
@@ -573,7 +588,7 @@ module HostSessionLifecycle {
 
   pure def effectsOf(w: World, raw: int): Set[int] = w.keyIdx.filter(p => p._1 == raw).map(p => p._2)
 
-  // `run_action_with_key` on main sending `n` effects (A6).
+  // A keyed `Session::act` on main sending `n` effects (A6).
   pure def keyed(w: World, who: int, raw: int, mode: int, n: int): World = {
     val issued = issuedOf(w, mode)
     val found = w.receipts.filter(r => r.raw == raw)
@@ -624,9 +639,10 @@ module HostSessionLifecycle {
       say(after, "retire", "ok", gone.size(), 0)
     }
 
-  // A9: commit/splice.rs binds the immutable origin at enqueue.
-  // effects/record.rs gates release. FOCUS 7 plants InertClaim by
-  // omitting this gate in the effect family. The operator stays live.
+  // A9: crates/worth-relational/src/commit/splice.rs binds the immutable origin at
+  // enqueue. crates/worth-relational/src/effects/record.rs gates release. FOCUS 7
+  // plants InertClaim by omitting this gate in the effect family. The operator
+  // stays live.
   // A held intent keeps its enqueue origin, even when the host is live.
   pure def heldIntent(w: World): World =
     if (w.crashed or w.nextEffect >= 6) say(w,"held","refused",0,0)
@@ -653,7 +669,8 @@ module HostSessionLifecycle {
     }
 
   // A provider's report (0 confirmed, 1 still uncertain, 2 proven not
-  // executed), by the report table of `effects/inbound.rs` (A7).
+  // executed), by the report table of
+  // `crates/worth-relational/src/effects/inbound.rs` (A7).
   pure def reconcile(w: World, e: int, k: int): World = {
     val s = w.effects.get(e)
     val open = s == INFLIGHT or s == UNCERTAIN
@@ -918,27 +935,28 @@ module HostSessionLifecycle {
 // One arbitrary fresh registration. Home::watch or Subscription::share
 // followed by on_dirty opens it. Other interests, quiet lookups and silent
 // adoption stutter. A closed id is never reused (Home::watch in
-// worth-relational/src/home/live.rs and Subscription::share in
-// home/live/interest.rs reserve sequential ids under the live lock).
-// Capacity one exposes overflow with two visible changes. Predicate routing
+// crates/worth-home/src/live.rs and Subscription::share in
+// crates/worth-home/src/live/interest.rs reserve sequential ids under the live
+// lock). Capacity one exposes overflow with two visible changes. Predicate routing
 // and visibility are inputs (Lean LiveFootprint). The surrounding host model
 // checks the paced page rebuilt on resync. This projection checks that no
 // old window item escapes and no grant-era delivery becomes current again.
 // Home::notify_live and Home::live_postures_moved capture wakes under lock.
 // Wakes::notify raises them later, even after close. DirtySignal uses
-// Signal::raise and Signal::run (worth-signal/src/delivery/signal.rs) for
+// Signal::raise and Signal::run (crates/worth-signal/src/delivery/signal.rs) for
 // both window subscribers and invalidation-only listeners. The latter
 // stutter on retained data and use the same callback projection. A run returns
 // normally (progress assumption). Ignore callback panic, thread fairness,
 // allocation, clock failures before admission and subscriber replacement.
-// DeliveryWindow::publish/poll (worth-signal/src/delivery/window.rs) own the
-// cursor. Interest::drain (worth-relational/src/home/live/interest.rs) must
+// DeliveryWindow::publish/poll (crates/worth-signal/src/delivery/window.rs) own the
+// cursor. Interest::drain (crates/worth-home/src/live/interest.rs) must
 // consume the retained tail on lag (WatchLeavesTail). Watch::repost in
-// home/live/posture.rs invalidates continuous_posture independently of poll
-// (WatchRestoresAuthority). Bypassing Signal::raise on interrupt
-// (WatchDirectInterrupt) nests callbacks. Ghost counters observe entry,
+// crates/worth-home/src/live/posture.rs invalidates continuous_posture
+// independently of poll (WatchRestoresAuthority). Bypassing Signal::raise on
+// interrupt (WatchDirectInterrupt) nests callbacks. Ghost counters observe entry,
 // the last publication epoch, overflow resync and the next wake. Rust
-// host_quint_trace/delivery.rs checks the concrete registration projection.
+// crates/worth-query-host/tests/suite/host_quint_trace/delivery.rs checks the
+// concrete registration projection.
 module WatchDelivery {
   const DRAIN_TAIL: bool
   const SERIALIZE: bool

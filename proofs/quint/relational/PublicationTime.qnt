@@ -1,14 +1,17 @@
 // Assumptions & Code-Path Map
 // Compose one serialized decision with a separate reply and provider handoff.
-// home/clock.rs and home/open.rs accept the greater of wall and recovered
-// coverage. Store supplies an intact prefix. commit/observations.rs owns the
-// last lock (wait), commit/logged.rs finishes only after this check. An
-// install can preserve or revoke a grant. Home::can_release (home/release.rs)
-// decides whether write/act.rs may return the installed answer. Safe requires
-// exactly one installation and the right reply in both cases. The Rust trace
-// observes the relational fence and WAL advances, not the host enum mapping.
-// Home::may_dispatch (home/driving.rs) checks the covered reservation before
-// Dispatch::issue calls out (home/publish/cut/provider.rs). The finite walls 5/10/7
+// crates/worth-home/src/clock.rs and crates/worth-home/src/open.rs accept the
+// greater of wall and recovered coverage. Store supplies an intact prefix.
+// crates/worth-relational/src/commit/observations.rs owns the last lock (wait),
+// crates/worth-relational/src/commit/logged.rs finishes only after this check. An
+// install can preserve or revoke a grant. Home::can_release
+// (crates/worth-home/src/release.rs) decides whether
+// crates/worth-query-host/src/write/act.rs may return the installed answer. Safe
+// requires exactly one installation and the right reply in both cases. The Rust
+// trace observes the relational fence and WAL advances, not the host enum mapping.
+// Home::may_dispatch (crates/worth-home/src/publish/driving.rs) checks the covered
+// reservation before Dispatch::issue calls out
+// (crates/worth-home/src/publish/cut/provider.rs). The finite walls 5/10/7
 // straddle one exclusive lease/grant end. Abstract away row payloads, queue
 // scheduling and WAL framing, checked by their own models and Rust traces.
 module PublicationTime {

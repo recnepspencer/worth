@@ -3,12 +3,14 @@
 // publication, including a home intent. Progress requires a lawful disjoint
 // rebase to land even when the prefix differs from its base.
 // crates/worth-relational/src/commit/group.rs Tx::group_total (read, restore,
-// witnessTwoReads), probes.rs probes_hold (IgnoreEmpty, CompareCandidate,
-// DropDeparture), fence.rs admit_prepared (SkipHome). See group_draft ITF.
-// Assume exact measured roots (GroupSum), one owner, branch and schema,
-// and committed grant stamps for L. R has stable authority. Omit page faults, WAL, expiry and rewinds.
-// Teller L edits B. Teller R reads then atomically stages and publishes
-// a disjoint change to A or C while L is open. No intervening third writer.
+// witnessTwoReads), crates/worth-relational/src/commit/probes.rs probes_hold
+// (IgnoreEmpty, CompareCandidate, DropDeparture),
+// crates/worth-relational/src/commit/fence.rs admit_prepared (SkipHome). See
+// group_draft ITF. Assume exact measured roots (GroupSum), one owner, branch and
+// schema, and committed grant stamps for L. R has stable authority. Omit page
+// faults, WAL, expiry and rewinds. Teller L edits B. Teller R reads then
+// atomically stages and publishes a disjoint change to A or C while L is open. No
+// intervening third writer.
 // At most two L reads per attempt. Ghost before/effectsBefore capture the
 // pre-publication state. Reads retain their actual prefix through rollback.
 module GroupDraft {

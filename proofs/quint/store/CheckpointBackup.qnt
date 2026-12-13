@@ -3,7 +3,7 @@
 // copy and orders immutable part sync before completion. LostStaysAbsent bars
 // confirmation from recreating a descriptor lost to a crash.
 // Modeled Rust paths and assumptions:
-// A1 Home::pinned_inventory (crates/worth-relational/src/home/blob_gc.rs) owns the
+// A1 Home::pinned_inventory (crates/worth-home/src/blob_gc.rs) owns the
 //    root and reader pins across the unlocked copy. Retirement abstracts a
 //    later checkpoint and sweep (DropsBackupPin, witnessRetiredMidCopy).
 // A2 BackupParts::finish (crates/worth-store/src/archive/mod.rs) syncs the parts
@@ -20,7 +20,7 @@
 // Unmodeled Rust paths: byte and digest checks (BackupArchive::check_parts in
 // crates/worth-store/src/archive/verify.rs), OS rename and flush outcomes
 // (FsMedia::atomic_replace in crates/worth-store/src/media/fs_media.rs), and
-// inspect_checkpoint in crates/worth-relational/src/home/backup.rs.
+// inspect_checkpoint in crates/worth-home/src/backup.rs.
 module CheckpointBackup {
   const HOLD: bool
   const SYNC_FIRST: bool

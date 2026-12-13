@@ -4,7 +4,25 @@
 // the home answered. Bob's operations reach only the second world, every
 // other reaches both, and the second world is the one observed. A trace
 // starts with `open`, which picks the program (`a` = 1: relation-bound).
-// Recorded by crates/worth-query-host/tests/suite/host_quint_trace.rs.
+//
+// Assumptions & Code-Path Map
+//
+// System guarantee: `matches`. After every operation the model answers what
+// the recorded home answered, and `Model::safe` still holds.
+//
+// Assumptions:
+//   A1 The flags below are the production ones of HostSessionLifecycle.qnt;
+//      that ledger maps each to the Rust that fixes it.
+//   A2 One recorded state is one whole host operation. A refresh another
+//      operation overlaps is recorded as `aggBegin` and `aggEnd`.
+//   A3 An unknown operation name answers `unknown-op`, which no recorded
+//      state carries, so a drifting recorder fails the replay.
+//
+// Modeled Rust paths: those of HostSessionLifecycle.qnt, reached through the
+//   recorder crates/worth-query-host/tests/suite/host_quint_trace.rs, which
+//   drives real homes and requires its traces to equal the committed files.
+//
+// Unmodeled Rust paths: those HostSessionLifecycle.qnt lists.
 module HostSessionTrace {
   import HostSessionLifecycle(
     GLOBAL_EPOCH = false, TRACK_WINDOWS = true, BIND_EPOCH = true, POSTURE_OF_VIEW = true,

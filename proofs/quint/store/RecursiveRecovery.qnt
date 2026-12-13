@@ -7,13 +7,15 @@
 // by completions, not wall time. Atomic replacement has old/new outcomes.
 // crates/worth-store/src/recovery/mod.rs: inspect and PendingRecovery::admit
 // (DeletesBeforeAdmission), retry after failure (StallsAfterFailure), reserve (ReusesReservation), stale WAL cleanup.
-// blob/index_file.rs::load and blob/recover.rs::BlobRepair::apply settle
-// the adopted name (DropsNamespace). store.rs::commit publishes the next
-// strict receipt. Crashes discard all process state, obligations are derived
+// crates/worth-store/src/blob/index_file.rs::load and
+// crates/worth-store/src/blob/recover.rs::BlobRepair::apply settle the adopted
+// name (DropsNamespace). crates/worth-store/src/store.rs::commit publishes the
+// next strict receipt. Crashes discard all process state, obligations are derived
 // from the current files. prior, early, cuts and elapsed are ghost observations.
-// tests/suite/recursive_recovery.rs records the ITF replay. See DoubleCrashRecovery
-// for prefix loss, stamps and corruption. No byte codec, concurrency, GC or
-// relational replay here. Witnesses exercise distinct cuts and failed cleanup.
+// crates/worth-store/tests/suite/recursive_recovery.rs records the ITF replay. See
+// DoubleCrashRecovery for prefix loss, stamps and corruption. No byte codec,
+// concurrency, GC or relational replay here. Witnesses exercise distinct cuts and
+// failed cleanup.
 module RecursiveRecovery {
   const defect: str
   type State = {

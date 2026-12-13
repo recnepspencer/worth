@@ -1,15 +1,18 @@
 /- Assumptions & Code-Path Map
 System guarantee: covered_heads_respect_floor for an arbitrary selected ref
 under one fixed program digest. GroupSum.Reachable supplies root exactness.
-constraints/floor.rs::decide checks both ends, never parent balances.
-commit/group.rs and commit/probes.rs::probes_hold supply the read partition
-and pair equality. commit/seal.rs and commit/stage.rs carry the actual
-coverage bit. home/merging.rs, replay.rs and transition.rs supply final
-resolved source images or a full check. Environment assumes collision-free
-binding and complete source edits. Unmodeled: principal admission, physical
-media and choice of field winners. GroupFloor.qnt and formal_vectors replay
-the blind race, old-group and combined debit cases. Mutants drop departures,
-add parent balances, omit the old group or upgrade a historical ref.
+crates/worth-relational/src/constraints/floor.rs::decide checks both ends, never
+parent balances. crates/worth-relational/src/commit/group.rs and
+crates/worth-relational/src/commit/probes.rs::probes_hold supply the read partition
+and pair equality. crates/worth-relational/src/commit/seal.rs and
+crates/worth-relational/src/commit/stage.rs carry the actual coverage bit.
+crates/worth-home/src/merging.rs, crates/worth-home/src/replay.rs and
+crates/worth-relational/src/git/transition.rs supply final resolved source images
+or a full check. Environment assumes collision-free binding and complete source
+edits. Unmodeled: principal admission, physical media and choice of field winners.
+GroupFloor.qnt and formal_vectors replay the blind race, old-group and combined
+debit cases. Mutants drop departures, add parent balances, omit the old group or
+upgrade a historical ref.
 -/
 import CommitExactness
 

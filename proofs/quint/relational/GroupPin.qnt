@@ -1,17 +1,20 @@
 // Assumptions & Code-Path Map
 // GroupReads.Safe: only a head-issued pin on a continuous branch can
 // disclose the selected snapshot's pair. No denied probe. Discard even
-// errors on a release race. Rust replay in tests/suite/quint_traces/groups.rs.
-// crates/worth-query-host/src/disclose/pinned.rs Pinned::disclosed/refenced
-// and worth-relational/src/commit/root.rs branch_commit: reachability is
-// weaker than origin (RetroactivePin, witnessSecond, witnessTip).
-// git/transition.rs transition and commit/stage.rs stage: rewinds include
-// fast-forward (AllowsABA, witnessABA). rows/space.rs range_stamp and
-// view/mod.rs ReadView::disclose_commit: CheckCountOnly (witnessReplacement),
-// CheckNewestOnly (witnessOlderDeletion), OldPlacement, ProbeHidden,
-// SelectedOnly, LatestValue (witnessScope, witnessHidden, witnessMovedOut,
-// witnessRetained). view/posture.rs ReadView::posture is only part of the
-// required release check (MissesGeneration, MissesRevocation, witnessRace,
+// errors on a release race. Rust replay in
+// crates/worth-home/tests/suite/quint_traces/groups.rs.
+// crates/worth-query-host/src/disclose/pinned.rs Pinned::disclosed/refenced and
+// crates/worth-relational/src/commit/root.rs branch_commit: reachability is weaker
+// than origin (RetroactivePin, witnessSecond, witnessTip).
+// crates/worth-relational/src/git/transition.rs transition and
+// crates/worth-relational/src/commit/stage.rs stage: rewinds include fast-forward
+// (AllowsABA, witnessABA). crates/worth-relational/src/rows/space.rs range_stamp
+// and crates/worth-relational/src/view/mod.rs ReadView::disclose_commit:
+// CheckCountOnly (witnessReplacement), CheckNewestOnly (witnessOlderDeletion),
+// OldPlacement, ProbeHidden, SelectedOnly, LatestValue (witnessScope,
+// witnessHidden, witnessMovedOut, witnessRetained).
+// crates/worth-relational/src/view/posture.rs ReadView::posture is only part of
+// the required release check (MissesGeneration, MissesRevocation, witnessRace,
 // witnessRevoked). See GroupSum.md for assumptions, paths and omissions.
 // Environment: authenticated principal, exact immutable snapshot handles
 // from GroupPublication, fixed owner/branch identity until removal, one

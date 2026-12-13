@@ -15,8 +15,8 @@ may have observed it before the crash.
 Conformance: `traceVector` is the exact output `worth_store::Store` produces
 for `traceOps` (0: a `MemoryOnly` commit, 1: a `StrictFullSync` commit,
 2: power loss and reopen). The worth-store suite
-(`tests/suite/formal_vectors.rs`) replays the ops and compares, and
-`trace_vector_conforms` proves this model produces the same numbers through
+(`crates/worth-store/tests/suite/formal_vectors.rs`) replays the ops and compares,
+and `trace_vector_conforms` proves this model produces the same numbers through
 steps of the relation the theorems are about (`run_is_reachable`).
 -/
 
@@ -38,11 +38,13 @@ Assumptions:
   the relation the theorems quantify over.
 
 Modeled Rust paths: crates/worth-store/src/store.rs (Store::open, commit),
-  wal/group_commit.rs, recovery/mod.rs, durability.rs.
+  crates/worth-store/src/wal/group_commit.rs,
+  crates/worth-store/src/recovery/mod.rs, crates/worth-store/src/durability.rs.
 
-Unmodeled Rust paths: torn frames and checksums (recovery/scan.rs,
-  wal/frame.rs), segment rolls and checkpoints (Quint UnifiedCheckpoint.qnt),
-  barrier and checkpoint-sync tiers, concurrency of group commit.
+Unmodeled Rust paths: torn frames and checksums
+  (crates/worth-store/src/recovery/scan.rs, crates/worth-store/src/wal/frame.rs),
+  segment rolls and checkpoints (Quint UnifiedCheckpoint.qnt), barrier and
+  checkpoint-sync tiers, concurrency of group commit.
 -/
 
 namespace SealedWalReceipt

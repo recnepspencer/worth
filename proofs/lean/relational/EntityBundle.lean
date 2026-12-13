@@ -24,7 +24,7 @@ abstract partial map `aspect ⇀ (stamp × cell)` of one entity:
 Conformance: `bundleVector` lists puts and removals on two entities with,
 after each, the entity's two aspects as read, which of them `diff_from`
 reports and which step's stamp is the entity's newest.
-`crates/worth-relational/tests/suite/formal_vectors.rs` replays the steps
+`crates/worth-home/tests/suite/formal_vectors.rs` replays the steps
 through `Tx::put`/`Tx::remove` and requires production to read, diff and
 stamp exactly as listed.
 -/

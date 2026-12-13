@@ -1,8 +1,39 @@
-// Relative to the verified, installed checkpoint in worth-store/src/replica.
-// An object step includes file and namespace sync. WAL sync includes the
-// prepared manifest. Restart can certify a fully synced prepared successor.
-// Abstracts byte validation, media errors, storage bounds and pinned readers.
-// The replica court observes receive and restart around a lost apply.
+// One read replica importing its source's WAL extensions, counted from the
+// verified checkpoint it installed.
+//
+// Assumptions & Code-Path Map
+//
+// System guarantee: `AppliedWithinDurablePrefix`. A replica acknowledges only
+// what its WAL holds, its WAL names only objects it holds, it applies only
+// what it acknowledged, and it never appends records of its own.
+//
+// Assumptions:
+//   A1 An import makes an extension's objects durable, then its WAL frame,
+//      and only then moves the durable point it acknowledges:
+//      `ReplicaStore::commit_import` (crates/worth-store/src/replica/mod.rs).
+//      An object step includes file and namespace sync; a WAL step includes
+//      the prepared manifest. Mutant `AckBeforeBlobSync` acknowledges first.
+//   A2 A restart certifies a fully synced prepared extension and replays the
+//      WAL to it: `ReplicaStore::restart`
+//      (crates/worth-store/src/replica/mod.rs).
+//   A3 Opening a replica starts no writer incarnation, so nothing local is
+//      ever appended. Mutant `LocalIncarnationAppend` does both.
+//   A4 Environment: two extensions past the checkpoint, a crash between any
+//      two steps; `apply` installs every acknowledged extension at once.
+//   Reachability: `witnessRecovery` (a restart applies an extension that was
+//   acknowledged but not yet applied).
+//
+// Modeled Rust paths:
+//   crates/worth-store/src/replica/mod.rs: ReplicaStore::receive,
+//     ReplicaStore::commit_import, ReplicaStore::restart
+//
+// Unmodeled Rust paths: base install, byte validation and divergence
+//   (crates/worth-store/src/replica/transfer.rs), media errors, storage bounds
+//   and pinned readers.
+//
+// Conformance: crates/worth-net/tests/suite/replica.rs crashes a real replica
+// between receive and apply, reopens it and requires its trace to equal
+// `replica.itf.json`, which `ReplicaImportTrace` replays.
 module ImportProtocol {
   const defect: str
   type State = { objects: int, wal: int, ack: int, applied: int, local: int, recovered: bool }

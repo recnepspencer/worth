@@ -55,7 +55,7 @@ fn statement<'a>(lean: &'a str, name: &str) -> &'a str {
 }
 
 /// The right-hand side of the equation theorem `name` states.
-fn vector<'a>(lean: &'a str, name: &str) -> &'a str {
+pub(super) fn vector<'a>(lean: &'a str, name: &str) -> &'a str {
     let stated = statement(lean, name);
     stated[stated.rfind(" =").expect("an equation") + 2..].trim()
 }
@@ -69,7 +69,7 @@ pub(super) fn numbers(text: &str) -> Vec<u64> {
 }
 
 /// The comma-separated items of the bracketed Lean literal `text`.
-fn items(text: &str) -> Vec<&str> {
+pub(super) fn items(text: &str) -> Vec<&str> {
     let text = text.trim();
     let inner = &text[text.chars().next().map_or(0, char::len_utf8)..];
     let inner = &inner[..inner.len() - text.chars().last().map_or(0, char::len_utf8)];

@@ -17,58 +17,63 @@
 // Assumptions:
 //   A1 An abort drops the lease, never its chunks: `BlobWriter::abort` and
 //      `BlobStore::abort_staged` (crates/worth-store/src/blob/writer.rs,
-//      blob/store.rs); mutant `AbortDeletesChunks`.
+//      crates/worth-store/src/blob/store.rs); mutant `AbortDeletesChunks`.
 //   A2 Collection keeps every chunk an open or resumable lease names (the
 //      chunks its log records, and those a flush in flight appended but
 //      has not logged yet): the `obligations` of
-//      `BlobStore::reclaim_within_budget` (blob/gc.rs); mutant `IgnoresLeases`.
+//      `BlobStore::reclaim_within_budget` (crates/worth-store/src/blob/gc.rs);
+//      mutant `IgnoresLeases`.
 //   A3 Collection spares every blob committed since the last checkpoint:
 //      `state.young` checked in `reclaim_within_budget`, filled by
 //      `BlobWriter::commit`, cleared by `Store::checkpoint` through
 //      `BlobStore::checkpointed`; mutant `CollectsYoungBlobs`.
 //   A4 A staged chunk survives a crash: a flush syncs the segment its
 //      chunk frames went to before the lease log names them, and syncs the
-//      log (blob/writer.rs `flush`); a commit syncs its object frame before
-//      it returns (`commit`); a collection pass persists the index entries
-//      it dropped (blob/index_file.rs `persist`), and every open recovers
-//      the index (`load`); `young` lives in memory. A model `stage` is one
-//      flushed batch: the trace runs with one-chunk batches
-//      (`StoreConfig::with_blob_batch_bytes`).
+//      log (crates/worth-store/src/blob/writer.rs `flush`); a commit syncs its
+//      object frame before it returns (`commit`); a collection pass persists the
+//      index entries it dropped (crates/worth-store/src/blob/index_file.rs
+//      `persist`), and every open recovers the index (`load`); `young` lives in
+//      memory. A model `stage` is one flushed batch: the trace runs with one-chunk
+//      batches (`StoreConfig::with_blob_batch_bytes`).
 //   A5 Opening a reader takes a BlobPin before loading the object.
-//      BlobPin::drop releases it (blob/reader.rs), and blob/gc.rs
-//      includes pins in live_keys. Mutant IgnoresReaders, witness
-//      witnessReaderAlone. Model first open and last close per object.
+//      BlobPin::drop releases it (crates/worth-store/src/blob/reader.rs), and
+//      crates/worth-store/src/blob/gc.rs includes pins in live_keys. Mutant
+//      IgnoresReaders, witness witnessReaderAlone. Model first open and last close
+//      per object.
 //   A6 Environment: callers pass as `live` every blob they reference, and
 //      reference only blobs committed since the last checkpoint (the model's
 //      `reference` guard); two writers, three chunks, two blobs.
 //   Reachability: `witnessLeaseSurvivesSweep` (a sweep that deletes chunks
 //   while a lease holds a chunk no object needs) is witnessed by
 //   `run_quint.py witness`. Conformance: `BlobStagingGcTrace` replays
-//   `blob_gc.itf.json`, recorded by crates/worth-store/tests/suite/
-//   quint_traces.rs from a real store on a crashing `RamDisk`.
+//   `blob_gc.itf.json`, recorded by
+//   crates/worth-store/tests/suite/quint_traces.rs from a real store on a crashing
+//   `RamDisk`.
 //
 // Modeled Rust paths:
 //   crates/worth-store/src/blob/store.rs: BlobStore::writer, resume,
-//     abort_staged, contains
+//     abort_staged
+//   crates/worth-store/src/blob/read.rs: BlobStore::contains
 //   crates/worth-store/src/blob/writer.rs: BlobWriter::push (flush),
 //     commit, abort
-//   crates/worth-store/src/blob/recover.rs: BlobStore::open, and
-//     blob/index_file.rs: load (index recovery)
+//   crates/worth-store/src/blob/recover.rs: BlobStore::scan, and
+//     crates/worth-store/src/blob/index_file.rs: load (index recovery)
 //   crates/worth-store/src/blob/gc.rs: BlobStore::reclaim_within_budget
 //     with `ReclaimLimits::UNBOUNDED`
 //   crates/worth-store/src/checkpoint.rs: Store::checkpoint (young release)
 //
 // Unmodeled Rust paths (outside this model's boundary):
-//   blob/gc.rs: budget-limited passes (`ReclaimLimits` below unbounded,
-//     `more_remaining`) and the verified kernel's `plan_reclaim_intent`
-//     itself (Verus, crates/worth-store/src/kernel) — the Lean model
-//     proofs/lean/store/ReclamationSafety.lean covers the budget
+//   crates/worth-store/src/blob/gc.rs: budget-limited passes (`ReclaimLimits`
+//     below unbounded, `more_remaining`) and the verified kernel's
+//     `plan_reclaim_intent` itself (Verus, crates/worth-store/src/kernel) — the
+//     Lean model proofs/lean/store/ReclamationSafety.lean covers the budget
 //   Relational custody and retained history supply refs outside the model.
-//   blob/store.rs: lease TTL reaping on reopen (`with_lease_ttl_epochs`);
-//     here a reap is `abort_staged` of a resumable lease
-//   blob/scrub.rs (scrub_step, verify), reader seeks, partial (short) last
-//     chunks, concurrent writers racing one object record, and media faults
-//     during staging (tests/suite/blob_staging.rs)
+//   crates/worth-store/src/blob/store.rs: lease TTL reaping on reopen
+//     (`with_lease_ttl_epochs`); here a reap is `abort_staged` of a resumable lease
+//   crates/worth-store/src/blob/scrub.rs (scrub_step, verify), reader seeks,
+//     partial (short) last chunks, concurrent writers racing one object record,
+//     and media faults during staging
+//     (crates/worth-store/tests/suite/blob_staging.rs)
 module BlobStagingGc {
   // Whether an abort deletes the lease's chunks as well as the lease.
   const ABORT_DELETES_CHUNKS: bool

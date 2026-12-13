@@ -20,16 +20,19 @@
 //
 // Assumptions:
 //   A1 The writer fence re-validates every read stamp at commit:
-//      `Home::commit` (crates/worth-relational/src/home/mod.rs) through the
-//      commit fence (commit/fence.rs); mutant `AdmitsStaleReads`.
+//      `Home::commit` (crates/worth-home/src/session.rs) through the
+//      commit fence (crates/worth-relational/src/commit/fence.rs); mutant
+//      `AdmitsStaleReads`.
 //   A2 Undo, redo and fast-forward move the branch's rewind counter
-//      (`BranchRef::rewinds`, git/branch_ref.rs) and a transaction prepared
-//      before a rewind is refused by the commit fence (commit/fence.rs,
-//      commit/tx.rs): `Home::undo`, `Home::redo` (home/git.rs); mutant
-//      `IgnoresRewinds`.
+//      (`BranchRef::rewinds`, crates/worth-relational/src/git/branch_ref.rs) and a
+//      transaction prepared before a rewind is refused by the commit fence
+//      (crates/worth-relational/src/commit/fence.rs,
+//      crates/worth-relational/src/commit/tx.rs): `Home::undo`, `Home::redo`
+//      (crates/worth-home/src/git.rs); mutant `IgnoresRewinds`.
 //   A3 A merge is three-way against the recorded merge base and surfaces a
 //      conflict when both sides changed a key differently:
-//      `Home::merge_branch` (home/merging.rs); mutant `MergesOverConflicts`.
+//      `Home::merge_branch` (crates/worth-home/src/merging.rs); mutant
+//      `MergesOverConflicts`.
 //   A4 Environment: two keys, two transactions, one fork; values are
 //      counters, so "changed" is value inequality against the base.
 //   Reachability: `witnessThreeWayMerge`, `witnessMergeConflict`,
@@ -37,24 +40,26 @@
 //   witnessed by `run_quint.py witness`.
 //
 // Modeled Rust paths:
-//   crates/worth-relational/src/home/mod.rs: Home::commit
+//   crates/worth-home/src/session.rs: Home::commit
 //   crates/worth-relational/src/commit/fence.rs: the read-stamp and rewind
 //     fence
-//   crates/worth-relational/src/home/git.rs: Home::fork, undo, redo
-//   crates/worth-relational/src/home/merging.rs: Home::merge_branch
-//   (driven by crates/worth-relational/tests/suite/quint_traces.rs, whose
+//   crates/worth-home/src/git.rs: Home::undo, Home::redo
+//   crates/worth-home/src/noted.rs: Home::fork
+//   crates/worth-home/src/merging.rs: Home::merge_branch
+//   (driven by crates/worth-home/tests/suite/quint_traces.rs, whose
 //   trace `SemanticGitTrace` replays from `conformance/semantic_git.itf.json`)
 //
 // Unmodeled Rust paths (outside this model's boundary):
 //   rebase: worth-relational exposes no rebase; the closest path,
-//   `Home::cherry_pick` (home/replay.rs), is unmodeled, as are
-//   `Home::commit_expected` (home/git.rs), `Home::fork_under`, structural
-//   (schema, index, derived) merges beyond two counter keys, branch
-//   protection and merge governance (crates/worth-authz/src/governance/**),
+//   `Home::cherry_pick` (crates/worth-home/src/replay.rs), is unmodeled, as are
+//   head-expecting commits (`Tx::expect_head`,
+//   crates/worth-relational/src/commit/expect.rs), protected and environment forks,
+//   structural (schema, index, derived) merges beyond two counter keys, branch
+//   protection and merge governance (crates/worth-authz/src/governance),
 //   durability policies and persistence across reopen, and authorization of
 //   the writer.
 //
-// Conformance: `tests/suite/quint_traces.rs` in worth-relational drives a
+// Conformance: `crates/worth-home/tests/suite/quint_traces.rs` drives a
 // real home through a fixed script and requires its ITF trace to equal
 // `conformance/semantic_git.itf.json`; `run_quint.py trace` replays that
 // file through `SemanticGitTrace`.
@@ -258,13 +263,15 @@ module SemanticGitTrace {
 // moves a row. Scopes 0 and 1 share cluster 0, scope 2 uses cluster 1.
 // Each nonempty bundle holds presence, one authored and one derived row.
 // Environment: one fork at base, no deletion, fixed schema and authority.
-// Tx::move_scope (commit/tx_scope.rs) removes every old row (LeavesOldRows).
-// Placements::decide (git/placement.rs) refuses a concurrent edit only
+// Tx::move_scope (crates/worth-relational/src/commit/tx_scope.rs) removes every
+// old row (LeavesOldRows). Placements::decide
+// (crates/worth-relational/src/git/placement.rs) refuses a concurrent edit only
 // across clusters (IgnoresPlacement, RefusesLocalEdit). merge_rows in
-// git/merge.rs takes the source directory and keeps the target edit.
-// ScopeMoveTrace replays the observations of tests/suite/quint_traces/scope_move.rs.
-// Both merge witnesses and the move witness exercise these rules. The
-// model excludes manual resolutions, other field policies and recovery.
+// crates/worth-relational/src/git/merge.rs takes the source directory and keeps
+// the target edit. ScopeMoveTrace replays the observations of
+// crates/worth-home/tests/suite/quint_traces/scope_move.rs. Both merge witnesses
+// and the move witness exercise these rules. The model excludes manual
+// resolutions, other field policies and recovery.
 module ScopeMoveVerify {
   const CLEAR_OLD: bool
   const CHECK_PLACEMENT: bool

@@ -34,7 +34,7 @@ O(1) base-versus-side stamp skip sound, using `keepTarget` from this file.
 Conformance: `mergeVector` lists two-field rows `[b1, b2, t1, t2, s1, s2,
 m1, m2, c1, c2]` (cell `0` Absent, `1` Clear, `v ≥ 2` Present `v`) with a
 source-side resolution on field 1 and none on field 2.
-`crates/worth-relational/tests/suite/field_merge_vectors.rs` replays each
+`crates/worth-home/tests/suite/field_merge_vectors.rs` replays each
 row through a real branch merge and requires the listed merged cells and
 conflicts.
 -/
@@ -53,11 +53,11 @@ Assumptions:
      (crates/worth-relational/src/git/merge.rs). Killed by the mutant that
      applies one field's side to the whole row.
   A2 The per-key decision is the three-way rule `threeWay`, with a side
-     resolution consulted only for a conflict: `decide` and `kept` in
-     crates/worth-relational/src/git/merge.rs. Production compares target
-     and source by value (`cell_of(target) == cell_of(source)`), never by
-     stamp. Killed by the mutant that keeps the target when only the
-     target is unchanged.
+     resolution consulted only for a conflict: `decide`
+     (crates/worth-relational/src/git/decision.rs) over `agree` and `kept`
+     (crates/worth-relational/src/git/laws.rs). Production compares target
+     and source by cell, never by stamp (`agree`). Killed by the mutant that
+     keeps the target when only the target is unchanged.
   A3 Clear is a cell value: the write of a merged Clear is a tombstone atom
      (crates/worth-relational/src/rows/bundle.rs stores an empty cell, not
      a removal). Killed by the mutant that stores a Clear as a removal.
@@ -73,14 +73,16 @@ Assumptions:
      whenever the merged cell is the target's, is refuted there by
      `naive_keep_breaks_lamport`. A base and a source that both lack the
      key are not `unchanged`: the source may have written and removed the
-     key since (crates/worth-relational/src/git/merge.rs `keeps_target`).
+     key since (crates/worth-relational/src/git/decision.rs `keeps_target`).
   Reachability: `merge_vector_conforms` evaluates the model by `decide` on
   concrete rows covering one-sided edits, equal edits, Clear against an
   untouched side, Absent-versus-Clear conflicts and refusal.
 
 Modeled Rust paths: crates/worth-relational/src/git/merge.rs (`merge_rows`,
-  `decide`, `kept`, `Resolutions::choice`), crates/worth-relational/src/rows/bundle.rs
-  (a Clear cell is an atom with an empty cell).
+  `Resolutions::choice`), crates/worth-relational/src/git/decision.rs (`decide`,
+  `keeps_target`), crates/worth-relational/src/git/laws.rs (`agree`, `kept`),
+  crates/worth-relational/src/rows/bundle.rs (a Clear cell is an atom with an
+  empty cell).
 
 Unmodeled Rust paths: the aspect laws other than ThreeWay (counters,
   last-writer-wins, additive sets, prefer-richer: Verus-proved in
