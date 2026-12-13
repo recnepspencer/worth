@@ -215,19 +215,14 @@ impl<P: 'static> HomeWork<P> {
         for job in self.plan(driver.is_some(), on_error)? {
             let home = self.home.clone();
             let driver = driver.clone();
-            let task = job.task;
-            let run = move || match task {
+            let run = move || match job.task {
                 HomeTask::Schedules => {
                     let mut failures = Vec::new();
                     let result = home.tick_schedules(worth_home::ScheduleTick {
                         branch: MAIN,
                         on_error: Some(&mut |id, error| failures.push((id, error))),
                     });
-                    if failures.is_empty() {
-                        result.map(drop)
-                    } else {
-                        Err(Error::ScheduleFailures(failures))
-                    }
+                    super::Core::schedule_result(result, failures)
                 }
                 HomeTask::Effect => home
                     .effects()
@@ -373,6 +368,7 @@ impl<P: 'static> HomeWork<P> {
         result: Result<(), Error>,
         on_error: &dyn Fn(&Error),
     ) -> Result<(), Error> {
+        let backoff = needs_backoff(result, on_error)?;
         let now = tick_of(self.home.clock()?);
         let mut batch = Batch::new();
         batch.advance_clock(now);
@@ -381,7 +377,7 @@ impl<P: 'static> HomeWork<P> {
             .iter_mut()
             .find(|(task, _)| *task == job.task)
             .ok_or(Error::LiveClosed)?;
-        let outcome = if needs_backoff(result, on_error)? {
+        let outcome = if backoff {
             Completion::Failed
         } else {
             // Even when the next effect has the identical due instant it

@@ -191,3 +191,63 @@ fn an_operation_panic_completes_the_worker_ticket_and_reports_the_failure() {
     assert!(reported.try_recv().unwrap());
     assert_eq!(worker.step().unwrap(), 0);
 }
+
+fn check_fatal_variant(nested: bool) {
+    let (home, session) = opened(&clock());
+    let [first, second, _, _] = simultaneous(&session);
+    let (started, calls) = mpsc::channel();
+    let _registered = home
+        .worker()
+        .on_schedule::<Notify>(move |_, occurrence| {
+            started.send(occurrence.schedule()).unwrap();
+            let crash = Error::from(worth_store::Error::Crashed);
+            Err(if nested {
+                Error::ScheduleFailures(vec![(second, crash)])
+            } else {
+                crash
+            })
+        })
+        .build()
+        .unwrap();
+    let check = |error: Error| {
+        let cause = if nested {
+            let Error::ScheduleFailures(mut failures) = error else {
+                panic!("{error:?}")
+            };
+            assert_eq!(failures.len(), 1);
+            let (id, error) = failures.pop().unwrap();
+            assert_eq!(id, second);
+            error
+        } else {
+            error
+        };
+        assert!(
+            matches!(cause, Error::Store(ref e) if matches!(**e, worth_store::Error::Crashed)),
+            "{cause:?}"
+        );
+    };
+    let result = home.tick_schedules(MAIN);
+    assert_eq!(calls.try_iter().collect::<Vec<_>>(), [first]);
+    check(result.unwrap_err());
+    let mut seen = Vec::new();
+    let result = home.tick_schedules(worth_query_host::ScheduleTick {
+        branch: MAIN,
+        on_error: Some(&mut |id, error| {
+            seen.push(id);
+            check(error);
+        }),
+    });
+    assert_eq!(seen, [first]);
+    assert_eq!(calls.try_iter().collect::<Vec<_>>(), [first]);
+    check(result.unwrap_err());
+}
+
+#[test]
+fn a_store_crash_preserves_the_fatal_variant_and_stops_siblings() {
+    check_fatal_variant(false);
+}
+
+#[test]
+fn a_nested_crash_preserves_the_fatal_variant_and_stops_siblings() {
+    check_fatal_variant(true);
+}

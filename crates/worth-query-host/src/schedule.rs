@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use worth_home::{Fired, Receipt, ScheduleTick};
-use worth_id::BranchId;
+use worth_id::{BranchId, EntityId};
 use worth_query_decl::WorthAction;
 use worth_relational::{Occurrence, SchedulePosture};
 use worth_signal::Tick;
@@ -75,12 +75,47 @@ impl Core {
         Ok(guard)
     }
 
-    fn handler_error(&self, error: worth_relational::Error) -> Error {
+    fn take_fault(&self, error: worth_relational::Error) -> Error {
         self.fault
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .take()
             .unwrap_or_else(|| error.into())
+    }
+
+    fn report_schedule(
+        &self,
+        tick: &mut ScheduleTick<'_, Error>,
+        first: &mut Option<Error>,
+        id: EntityId,
+        error: worth_relational::Error,
+    ) {
+        if error.is_fatal() {
+            // A fatal error also ends the tick. Keep the original for its caller.
+            if let Some(on_error) = &mut tick.on_error {
+                let fault = self.fault.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                on_error(id, fault.unwrap_or_else(|| error.into()));
+            }
+            return;
+        }
+        let cause = self.take_fault(error);
+        if let Some(on_error) = &mut tick.on_error {
+            on_error(id, cause);
+        } else {
+            first.get_or_insert(cause);
+        }
+    }
+
+    pub(crate) fn schedule_result(
+        result: Result<Vec<Fired>, Error>,
+        failures: Vec<(EntityId, Error)>,
+    ) -> Result<(), Error> {
+        if failures.is_empty() {
+            result.map(drop)
+        } else {
+            // Fatal definitions are already the last identified failure.
+            Err(Error::ScheduleFailures(failures))
+        }
     }
 }
 
@@ -114,24 +149,18 @@ impl<P> Home<P> {
         // A publication wake can re-enter. Only the outer turn may consume
         // handler faults. The mutex protects no data that a panic can spoil.
         let _ticking = self.core.begin_tick()?;
-        let ScheduleTick {
-            branch,
-            mut on_error,
-        } = tick.into();
+        let mut tick = tick.into();
         let mut first = None;
-        let fired = self.core.rel.fire_due(ScheduleTick {
-            branch,
-            on_error: Some(&mut |schedule, error: worth_relational::Error| {
-                // Consume the handler's original refusal before the next
-                // definition, even when both use the same action.
-                let cause = self.core.handler_error(error);
-                if let Some(on_error) = &mut on_error {
-                    on_error(schedule, cause);
-                } else {
-                    first.get_or_insert(cause);
-                }
-            }),
-        })?;
+        let fired = self
+            .core
+            .rel
+            .fire_due(ScheduleTick {
+                branch: tick.branch,
+                on_error: Some(&mut |id, error| {
+                    self.core.report_schedule(&mut tick, &mut first, id, error)
+                }),
+            })
+            .map_err(|error| self.core.take_fault(error))?;
         if fired.is_empty()
             && let Some(error) = first
         {
@@ -149,6 +178,27 @@ impl<P> Home<P> {
 }
 
 impl Error {
+    /// Propagate the actual fatal leaf through the spine while keeping
+    /// the host's entire error, including nested schedule identities.
+    pub(crate) fn fatal_schedule_cause(&self) -> Option<worth_relational::Error> {
+        if let Self::ScheduleFailures(failures) = self {
+            return failures
+                .iter()
+                .find_map(|(_, cause)| cause.fatal_schedule_cause());
+        }
+        if let Self::Store(error) = self
+            && self.is_fatal()
+        {
+            return Some(worth_relational::Error::Store((**error).clone()));
+        }
+        if let Self::Relational(error) = self
+            && error.is_fatal()
+        {
+            return Some((**error).clone());
+        }
+        None
+    }
+
     /// Both transactional conflicts and contention are retryable.
     /// Schedule failures back off even when the cause is a conflict.
     pub fn is_conflict(&self) -> bool {

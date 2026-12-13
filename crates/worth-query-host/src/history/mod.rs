@@ -22,7 +22,7 @@ use worth_relational::{DurabilityPolicy, ForkGrantCeiling};
 pub(crate) use lines::{bookmark, bookmarks, lines, remove_bookmark, truncated};
 pub use lines::{Bookmark, HistoryLine};
 
-use crate::home::Core;
+use crate::home::{Core, Standing};
 use crate::{Error, Unknown};
 use worth_home::{DeleteNote, ForkNote, RecordChange};
 
@@ -75,14 +75,15 @@ pub(crate) fn undo(core: &Core, branch: BranchId, by: EntityId) -> Result<Receip
         }
     };
     if let Some((line, to)) = keeper {
-        let at = core.rel.branch(branch)?.head();
-        if at != to {
+        if let Ok(current) = core.rel.branch(branch)
+            && current.head() != to
+        {
             // A commit raced in between: the line shares the head the
             // undo actually reached.
-            core.rel.change_records(RecordChange::MoveLineIfPresent {
+            drop(core.rel.change_records(RecordChange::MoveLineIfPresent {
                 line,
-                forked_at: at,
-            })?;
+                forked_at: current.head(),
+            }));
         }
         drop(retain(core, &[line, branch]));
     }
@@ -106,14 +107,17 @@ fn keeps(core: &Core, branch: BranchId, head: CommitId) -> Result<bool, Error> {
 /// Forks a line from `source` under `parent` for a session to continue
 /// on, recording it in the fork's own delta.
 pub(crate) fn fork_line(
-    core: &Core,
+    core: &std::sync::Arc<Core>,
     source: BranchId,
     parent: BranchId,
     durability: DurabilityPolicy,
-) -> Result<BranchId, Error> {
+) -> Result<Standing, Error> {
+    let pending = core.occupied.reserve_fork();
     let line = record_line(core, source, (parent, None), durability)?;
+    let target = Standing::on(core, line);
+    drop(pending);
     drop(retain(core, &[line, parent]));
-    Ok(line)
+    Ok(target)
 }
 
 /// Forks a line of `source`'s history registered under `parent`, sharing

@@ -27,7 +27,7 @@ pub enum CursorRefusal {
 }
 
 /// Why a front-door operation refused.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Error {
     /// A disclosed group exceeds the exact measure representation.
     AggregateOverflow {
