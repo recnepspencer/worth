@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use worth_authz::{GrantTarget, Rights};
 use worth_home::Occurrence;
-use worth_home::OpenReport;
+use worth_home::{LaterAuthority, OpenReport, Restored};
 use worth_query_decl::{
     Declares, EntityRef, WorthAction, WorthEntity, WorthProducer, WorthProgram,
 };
@@ -75,6 +75,7 @@ pub struct HomeBuilder<P> {
     schedules: ScheduleRegistry,
     owner: Result<Option<InitialOwner>, Error>,
     recovery: Option<(HomeId, [u8; 32])>,
+    later: LaterAuthority,
     program: PhantomData<fn() -> P>,
 }
 
@@ -94,6 +95,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             schedules: ScheduleRegistry::default(),
             owner: Ok(None),
             recovery: None,
+            later: LaterAuthority::default(),
             program: PhantomData,
         }
     }
@@ -247,7 +249,17 @@ impl<P: WorthProgram> HomeBuilder<P> {
         self
     }
 
-    /// Seed exactly the checkpoint, with no later WAL records.
+    /// Decides what a restore does when the archive withdraws access after
+    /// its point, which would otherwise return: undecided, it answers
+    /// [`Error::RevokedLater`] and publishes nothing.
+    #[must_use]
+    pub fn later_authority(mut self, decision: LaterAuthority) -> Self {
+        self.later = decision;
+        self
+    }
+
+    /// Seed exactly the checkpoint, with no later WAL records. A checkpoint
+    /// alone cannot tell what its Home revoked after it.
     pub fn restore_isolated(
         self,
         source: VerifiedBase<'_>,
@@ -260,27 +272,8 @@ impl<P: WorthProgram> HomeBuilder<P> {
         self,
         source: VerifiedPrefix<'_>,
     ) -> Result<(IsolatedHome<P>, RestoreReport), Error> {
-        let RecoveryProgram {
-            program,
-            lowered,
-            config,
-            identity,
-        } = self.isolated_program()?;
-        let (rel, prefix) = worth_home::Home::restore(
-            self.source,
-            lowered.schema.clone(),
-            config,
-            identity,
-            (source.chain, source.point, source.limits),
-        )
-        .map_err(|error| restore_error(error, source.point))?;
-        let report = RestoreReport {
-            prefix,
-            destination: self.config.home,
-            destination_epoch: rel.epoch().get(),
-            release: identity.2,
-        };
-        let core = Core::attach(rel, program, Arc::new(lowered), self.config)?;
+        let program = self.isolated_program()?;
+        let (core, report) = restore(self.source, self.config, program, (source, self.later))?;
         Ok((IsolatedHome::new(core), report))
     }
 
@@ -327,6 +320,41 @@ impl<P: WorthProgram> HomeBuilder<P> {
             identity: (parent, deployment, release),
         })
     }
+}
+
+fn restore(
+    destination: StoreSource,
+    home: HomeConfig,
+    recovery: RecoveryProgram,
+    (source, later): (VerifiedPrefix<'_>, LaterAuthority),
+) -> Result<(Arc<Core>, RestoreReport), Error> {
+    let RecoveryProgram {
+        program,
+        lowered,
+        config,
+        identity,
+    } = recovery;
+    let restored = worth_home::Home::restore(
+        destination,
+        lowered.schema.clone(),
+        config,
+        identity,
+        (source.chain, source.point, source.limits),
+        later,
+    )
+    .map_err(|error| restore_error(error, source.point))?;
+    let (rel, prefix) = match restored {
+        Restored::Child(child, prefix) => (*child, prefix),
+        Restored::RevokedLater(found) => return Err(Error::RevokedLater(found)),
+    };
+    let report = RestoreReport {
+        prefix,
+        destination: home.home,
+        destination_epoch: rel.epoch().get(),
+        release: identity.2,
+    };
+    let core = Core::attach(rel, program, Arc::new(lowered), home)?;
+    Ok((core, report))
 }
 
 fn restore_error(error: worth_relational::Error, point: crate::RecoveryPoint) -> Error {

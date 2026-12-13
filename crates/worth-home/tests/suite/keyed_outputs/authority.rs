@@ -2,9 +2,9 @@
 
 use super::*;
 use crate::suite::fixture::lifecycle;
-use crate::suite::governed::{distinct, govern, POLICY, REVIEW};
+use crate::suite::governed::{distinct, govern_merges, POLICY, REVIEW};
 use worth_authz::{Grant, GrantTarget, Rights};
-use worth_home::{ForkNote, MergeOptions, ReplayAs};
+use worth_home::{ForkNote, MergeOptions, ReplayActor, ReplayAs};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, DurabilityPolicy, NameSpec, NamingBatch,
@@ -200,8 +200,8 @@ fn a_pick_can_recompute_unreadable_children_from_a_readable_parent() {
         .1
         .commit()
         .unwrap();
-    home.cherry_pick(MAIN, edit, Some(ReplayAs { actor, source }), None)
-        .unwrap();
+    let by = ReplayActor::Principal(ReplayAs { actor, source });
+    home.cherry_pick(MAIN, edit, by, None).unwrap();
     assert_eq!(
         home.begin(MAIN, None).unwrap().get(order, SECOND).unwrap(),
         Some(vec![Value::UInt(5)])
@@ -316,7 +316,8 @@ fn replaying_a_retraction_checks_source_access_to_the_detached_edge() {
         .commit()
         .unwrap();
     let head = home.branch(MAIN).unwrap().head();
-    let result = home.cherry_pick(MAIN, edit, Some(ReplayAs { actor, source }), None);
+    let by = ReplayActor::Principal(ReplayAs { actor, source });
+    let result = home.cherry_pick(MAIN, edit, by, None);
     assert!(
         matches!(result, Err(Error::Authz(worth_authz::Error::RowsOutOfReach {
         ability: Ability::Read, branch, ..
@@ -374,7 +375,7 @@ fn merging_a_retraction_requires_rights_to_detach_a_target_edge() {
 fn detaching_a_target_edge_during_settlement_needs_the_endpoint_tables_approval() {
     let (home, source, actor) = joint_retraction(2);
     admit(&home, actor, SCOPE, &[Ability::Read, Ability::Write]);
-    govern(&home, MAIN);
+    govern_merges(&home, MAIN);
     let head = home.branch(MAIN).unwrap().head();
     let options = MergeOptions {
         actor: Some(actor),

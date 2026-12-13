@@ -1,3 +1,5 @@
+mod withdrawn_access;
+
 use super::super::{
     directory_open::in_directory,
     effects_and_schedules::intent,
@@ -123,17 +125,27 @@ fn inspect(path: &Path, lsn: u64, head: CommitId, stage: &str) {
         )
     };
     let owner = worth_query_decl::EntityRef::<Account>::new(id("owner")).unwrap();
-    let builder = Home::<Bank>::directory(
-        path.with_extension(format!("child-{stage}")),
-        DirectoryMode::CreateOnly,
-        HomeConfig::new(
+    let child = |name: &str| {
+        let path = path.with_extension(format!("child-{name}"));
+        let config = HomeConfig::new(
             worth_query_host::HomeId::from_bytes([8; 16]),
             Arc::new(Wall(AtomicI64::new(0))),
             CursorKey::new([8; 32]),
-        ),
-    )
-    .recovery_source(HOME, [3; 32]);
-    let (child, restored) = builder.restore_through(verified).unwrap();
+        );
+        let builder = Home::<Bank>::directory(&path, DirectoryMode::CreateOnly, config);
+        (builder.recovery_source(HOME, [3; 32]), path)
+    };
+    let (builder, _) = child(stage);
+    let (child, restored) = if stage == "base" {
+        withdrawn_access::stays_withdrawn_unless_acknowledged(
+            (|| coverage.select(point).unwrap(), report),
+            child,
+            (id("clerk"), owner),
+        )
+    } else {
+        assert!(report.later_revocations.is_empty());
+        builder.restore_through(verified).unwrap()
+    };
     assert_eq!(restored.point(), point);
     assert_eq!(restored.prefix, report);
     let teller = child.inspect(id("teller")).unwrap();

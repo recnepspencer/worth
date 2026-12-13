@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use worth_home::{CommitOutcome, Dispatch, EffectDriver, HomeConfig, Probe};
+use worth_home::{CommitOutcome, Dispatch, EffectDriver, HomeConfig, Probe, ReplayActor};
 use worth_id::HomeId;
 use worth_relational::{
     ConflictReason, DriverOutcome, EffectIntent, EffectPayload, EffectState, Error, IdempotencyKey,
@@ -215,7 +215,9 @@ fn reverting_a_commit_whose_effect_was_sent_is_refused_and_lands_nothing() {
     home.drive_effects(&provider(DriverOutcome::Accepted), 10)
         .unwrap();
     let head = home.branch(MAIN).unwrap().head();
-    let refused = home.revert_commit(MAIN, commit, None, None).unwrap_err();
+    let refused = home
+        .revert_commit(MAIN, commit, ReplayActor::System, None)
+        .unwrap_err();
     assert!(
         matches!(refused, Error::ExternalEffectCannotRewind { commit: c, effect: e } if c == commit && e == effect),
         "{refused:?}"
@@ -236,7 +238,7 @@ fn an_effect_sent_while_its_commit_is_being_reverted_refuses_the_revert() {
             .map(drop)
     };
     let refused = home
-        .revert_commit(MAIN, commit, None, Some(&mut race))
+        .revert_commit(MAIN, commit, ReplayActor::System, Some(&mut race))
         .unwrap_err();
     assert!(
         matches!(refused, Error::ExternalEffectCannotRewind { commit: c, effect: e } if c == commit && e == effect),
@@ -250,7 +252,8 @@ fn an_effect_sent_while_its_commit_is_being_reverted_refuses_the_revert() {
 fn reverting_a_commit_whose_effect_was_never_sent_lands() {
     let home = home();
     let (commit, effect) = effect_commit(&home, 1);
-    home.revert_commit(MAIN, commit, None, None).unwrap();
+    home.revert_commit(MAIN, commit, ReplayActor::System, None)
+        .unwrap();
     assert_ne!(home.branch(MAIN).unwrap().head(), commit);
     assert_eq!(home.effect(effect).unwrap().state(), EffectState::Pending);
 }
@@ -268,7 +271,8 @@ fn cherry_picking_a_commit_whose_effect_was_sent_is_admitted() {
     let (commit, _) = effect_commit(&home, 1);
     home.drive_effects(&provider(DriverOutcome::Accepted), 10)
         .unwrap();
-    home.cherry_pick(fork, commit, None, None).unwrap();
+    home.cherry_pick(fork, commit, ReplayActor::System, None)
+        .unwrap();
 }
 
 #[test]

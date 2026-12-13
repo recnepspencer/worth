@@ -4,8 +4,10 @@
 
 use std::sync::Arc;
 
-use worth_authz::{Ability, DisclosedField, GrantTarget};
-use worth_id::{EntityId, SchemaAspectId};
+use worth_authz::{
+    Ability, DisclosedField, FreshAuthAdmission, FreshAuthRefusal, GrantTarget, IntentDigest,
+};
+use worth_id::{EntityId, SchemaAspectId, Stamp};
 use worth_value::{
     reveal_secret, KeyProvider, KmsScope, RevealedSecret, SecretBinding, SecretEnvelope,
     WorthBinaryValue,
@@ -14,6 +16,7 @@ use zeroize::Zeroize;
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
+use crate::constraints::nonce_key;
 use crate::Error;
 
 /// Which secret field to reveal, and the binding it was sealed under.
@@ -28,20 +31,48 @@ pub struct RevealRequest<'a> {
     pub kms: &'a KmsScope,
 }
 
+/// Leave to reveal one field once. Only
+/// [`ReadView::authorize_reveal`] makes one, from a step-up proof the
+/// caller's own commit spent.
+pub struct RevealAuthorization<'v, 'a> {
+    view: &'v ReadView,
+    request: RevealRequest<'a>,
+}
+
 impl ReadView {
+    /// Leave for this view's principal to reveal `request`, for which the
+    /// single-use `admission` was issued as `intent` and spent by the
+    /// commit published at `spent`.
+    pub fn authorize_reveal<'v, 'a>(
+        &'v self,
+        request: RevealRequest<'a>,
+        (admission, intent): (FreshAuthAdmission, IntentDigest),
+        spent: Stamp,
+    ) -> Result<RevealAuthorization<'v, 'a>, Error> {
+        let principal = self.audience.principal();
+        admission.deadline(principal, intent)?;
+        let key = admission.spends().map(|nonce| nonce_key(principal, nonce));
+        let row = key.map(|key| self.root.home_rows.get(&key)).transpose()?;
+        if row.flatten().is_none_or(|row| row.stamp() != spent) {
+            return Err(worth_authz::Error::from(FreshAuthRefusal::NotSpent).into());
+        }
+        Ok(RevealAuthorization {
+            view: self,
+            request,
+        })
+    }
+
     /// The plaintext of a sealed field, decoded as the type it was sealed
     /// as; a plaintext of another type refuses as tampered.
     pub fn reveal_field<T: WorthBinaryValue + Zeroize>(
-        &self,
-        request: &RevealRequest<'_>,
+        RevealAuthorization { view, request }: RevealAuthorization<'_, '_>,
         provider: &dyn KeyProvider,
     ) -> Result<RevealedSecret<T>, Error> {
-        if !self.root.reference(self.branch)?.is_live() {
-            return Err(Error::EffectPosture {
-                branch: self.branch,
-            });
+        let branch = view.branch;
+        if !view.root.reference(branch)?.is_live() {
+            return Err(Error::EffectPosture { branch });
         }
-        let (binding, envelope) = self.revealable(request)?;
+        let (binding, envelope) = view.revealable(&request)?;
         Ok(reveal_secret(provider, binding, &envelope)?)
     }
 

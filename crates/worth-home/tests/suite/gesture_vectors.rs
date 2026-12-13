@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use worth_authz::Ability;
-use worth_home::{DeleteNote, ForkNote, Home};
+use worth_home::{DeleteNote, ForkNote, Home, ReplayActor};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{DurabilityPolicy, Error, MAIN};
 use worth_store::RamDisk;
@@ -108,7 +108,7 @@ impl World {
             2 | 5 => drop(on(&self.home, branch, &format!("row {at}"))),
             3 => drop(self.home.delete_branch(branch, None, DeleteNote::None)?),
             4 => self.branches.push(self.home.begin_gesture(branch)?),
-            6 => drop(self.home.adopt_gesture(branch, None, None)?),
+            6 => drop(self.home.adopt_gesture(branch, ReplayActor::System, None)?),
             7 => drop(self.home.cancel_gesture(branch)?),
             8 => self.reopen(b == 1),
             DISPATCH => {

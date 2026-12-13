@@ -60,7 +60,7 @@ pub use posture::{next_boundary, posture_lanes, posture_of, relation_bound, upco
 type ViewFacts<'a> = Facts<'a, RowCursor<'a>, RowCursor<'a>>;
 pub use query::Select;
 pub use reader::Reader;
-pub use reveal::RevealRequest;
+pub use reveal::{RevealAuthorization, RevealRequest};
 
 /// A consistent, audience-scoped read of one commit of one branch.
 #[derive(Clone)]

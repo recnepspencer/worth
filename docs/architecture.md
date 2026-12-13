@@ -178,25 +178,25 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,330 | 1,500 | 172,062 |
-| `worth-value` | 4,129 | 12,000 | 131,735 |
-| `worth-expr` | 12,267 | 16,000 | 57,678 |
-| `worth-ptree` | 3,218 | 8,000 | 129,133 |
-| `worth-exec` | 3,229 | 7,000 | 108,330 |
-| `worth-merge` | 4,954 | 8,500 | 101,789 |
-| `worth-signal` | 10,576 | 20,000 | 105,101 |
-| `worth-store` | 16,822 | 42,000 | 111,347 |
-| `worth-authz` | 8,632 | 10,000 | 115,339 |
-| `worth-schema` | 2,310 | 5,000 | 96,835 |
-| `worth-relational` | 43,661 | 44,000 | 94,525 |
-| `worth-home` | 15,325 | 20,000 | 50,864 |
-| `worth-macros` | 3,427 | 10,000 | 48,838 |
-| `worth-query-decl` | 9,872 | 10,000 | 45,411 |
-| `worth-query-host` | 22,303 | 24,000 | 35,539 |
-| `worth-http` | 6,495 | 8,000 | 9,471 |
+| `worth-id` | 1,330 | 1,500 | 173,875 |
+| `worth-value` | 4,298 | 12,000 | 133,548 |
+| `worth-expr` | 12,267 | 16,000 | 58,017 |
+| `worth-ptree` | 3,218 | 8,000 | 130,777 |
+| `worth-exec` | 3,236 | 7,000 | 109,946 |
+| `worth-merge` | 4,954 | 8,500 | 103,409 |
+| `worth-signal` | 10,576 | 20,000 | 106,710 |
+| `worth-store` | 16,822 | 42,000 | 112,956 |
+| `worth-authz` | 8,635 | 10,000 | 116,983 |
+| `worth-schema` | 2,321 | 5,000 | 98,455 |
+| `worth-relational` | 44,031 | 48,000 | 96,134 |
+| `worth-home` | 16,246 | 20,000 | 52,103 |
+| `worth-macros` | 3,427 | 10,000 | 49,177 |
+| `worth-query-decl` | 9,893 | 10,000 | 45,750 |
+| `worth-query-host` | 22,592 | 24,000 | 35,857 |
+| `worth-http` | 6,503 | 8,000 | 9,479 |
 | `worth-net` | 2,976 | 4,000 | 2,976 |
-| `worth-devtools` | 3,765 | 7,000 | 3,765 |
-| **total** | **175,291** | 257,000 | |
+| `worth-devtools` | 3,786 | 7,000 | 3,786 |
+| **total** | **177,111** | 261,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -859,6 +859,13 @@ undo and redo history, and settled derived rows. Restore runs no actions,
 new producer work, observers, drivers or schedule pumps. A speculative
 point remains inspectable offline. Activation refuses that exact point.
 
+Replaying an earlier point brings back the authority of that moment. After
+rebuilding it, the spine compares every principal, membership, grant and
+nonce row written by the rest of the archive with the rebuilt root. If any
+access was withdrawn, nothing reaches the destination until the operator
+applies the withdrawals or acknowledges the exact report. A checkpoint
+verified alone has no suffix to compare, and reports none.
+
 The child copies the retained blob closure and clears upload custody.
 Store reserves a log floor above the source stamps and publishes the
 checkpoint atomically with its inert MAIN, paused schedules, inert effect
@@ -918,7 +925,7 @@ inventory, SHA-256 chunks and blob identities, and follows the original
 `WRTRNGE1` descriptors through its normal strict WAL reader. Relational
 decodes each original `LoggedDelta` with its stock budget and checks the
 canonical encoding and direct blob references. This includes Home changes,
-movements, unreachable branches and records with no account. Neither a
+movements, logged effects, unreachable branches and records with no account. Neither a
 checkpoint nor an export adds a publication.
 
 `WRTEXAM1` uses little-endian version 1 (u16), zero flags (u16) and object

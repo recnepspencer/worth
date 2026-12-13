@@ -6,7 +6,7 @@
 //! actor's own write and lands like any other.
 
 use worth_authz::{Ability, Error as AuthzError, GrantTarget};
-use worth_home::{Home, MergeOptions};
+use worth_home::{Home, MergeOptions, ReplayActor};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{BranchPolicyDecl, Error, ManualField, Resolutions, Side, Tx, MAIN};
 use worth_value::Value;
@@ -138,7 +138,8 @@ fn reverting_a_commit_that_changed_a_manual_field_escalates_nothing() {
         .act(MAIN, |tx| tx.put(node, PRICE, vec![Value::Int(12)]))
         .unwrap();
     let commit = repriced.commit().expect("the reprice committed");
-    home.revert_commit(MAIN, commit, None, None).unwrap();
+    home.revert_commit(MAIN, commit, ReplayActor::System, None)
+        .unwrap();
     assert_eq!(read(&home, node, PRICE), Some(vec![Value::Int(10)]));
 }
 
@@ -151,6 +152,7 @@ fn cherry_picking_a_commit_that_changed_a_manual_field_escalates_nothing() {
         .act(FEATURE, |tx| tx.put(node, PRICE, vec![Value::Int(12)]))
         .unwrap();
     let commit = repriced.commit().expect("the reprice committed");
-    home.cherry_pick(MAIN, commit, None, None).unwrap();
+    home.cherry_pick(MAIN, commit, ReplayActor::System, None)
+        .unwrap();
     assert_eq!(read(&home, node, PRICE), Some(vec![Value::Int(12)]));
 }

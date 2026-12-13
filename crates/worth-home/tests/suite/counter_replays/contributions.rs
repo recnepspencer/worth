@@ -7,6 +7,7 @@ use super::{
     fork, merge, set, start, BranchId, CommitId, EntityId, Home, MergeOptions, Resolutions, Value,
     MAIN,
 };
+use worth_home::ReplayActor;
 use worth_relational::{ConflictKind, Side};
 use worth_store::RamDisk;
 
@@ -38,7 +39,8 @@ fn histories(scenario: impl Fn(Home, &dyn Fn(Home) -> Home)) {
 }
 
 fn pick(home: &Home, branch: BranchId, id: CommitId) -> CommitId {
-    home.cherry_pick(branch, id, None, None).unwrap();
+    home.cherry_pick(branch, id, ReplayActor::System, None)
+        .unwrap();
     head(home, branch)
 }
 
@@ -135,7 +137,8 @@ fn a_reverted_pick_can_be_picked_again() {
         let (row, a) = start(&home, 0);
         let event = set(&home, a, row, 5);
         let picked = pick(&home, MAIN, event);
-        home.revert_commit(MAIN, picked, None, None).unwrap();
+        home.revert_commit(MAIN, picked, ReplayActor::System, None)
+            .unwrap();
         let home = reopen(home);
         assert_eq!(total(&home, row), 0);
         pick(&home, MAIN, event);
@@ -150,8 +153,10 @@ fn reverting_the_original_and_its_pick_cancels_the_same_increment() {
         let (row, a) = start(&home, 10);
         let event = set(&home, a, row, 15);
         let picked = pick(&home, MAIN, event);
-        home.revert_commit(MAIN, picked, None, None).unwrap();
-        home.revert_commit(a, event, None, None).unwrap();
+        home.revert_commit(MAIN, picked, ReplayActor::System, None)
+            .unwrap();
+        home.revert_commit(a, event, ReplayActor::System, None)
+            .unwrap();
         merge(&reopen(home), MAIN, a, row, 10);
     });
 }
@@ -198,7 +203,8 @@ fn adoption_preserves_a_picked_increment_after_the_gesture_closes() {
         let event = set(&home, a, row, 5);
         let gesture = home.begin_gesture(MAIN).unwrap();
         pick(&home, gesture, event);
-        home.adopt_gesture(gesture, None, None).unwrap();
+        home.adopt_gesture(gesture, ReplayActor::System, None)
+            .unwrap();
         assert_eq!(total(&home, row), 5);
         merge(&reopen(home), MAIN, a, row, 5);
     });
@@ -215,7 +221,8 @@ fn reapplying_an_undone_merge_keeps_a_subsequent_pick() {
         home.undo(MAIN, None).unwrap();
         pick(&home, MAIN, event);
         let home = reopen(home);
-        home.reapply_undone_merge(MAIN, joined, None, None).unwrap();
+        home.reapply_undone_merge(MAIN, joined, ReplayActor::System, None)
+            .unwrap();
         assert_eq!(total(&home, row), 7);
     });
 }
@@ -253,7 +260,8 @@ fn reverting_an_ancestor_restores_its_eligibility_for_a_pick() {
     histories(|home, reopen| {
         let (row, _) = start(&home, 0);
         let event = set(&home, MAIN, row, 5);
-        home.revert_commit(MAIN, event, None, None).unwrap();
+        home.revert_commit(MAIN, event, ReplayActor::System, None)
+            .unwrap();
         let home = reopen(home);
         assert_eq!(total(&home, row), 0);
         pick(&home, MAIN, event);
@@ -268,7 +276,8 @@ fn matching_inverses_of_an_increment_in_the_base_apply_once() {
         let event = set(&home, MAIN, row, 5);
         let other = fork(&home, MAIN);
         for branch in [MAIN, other] {
-            home.revert_commit(branch, event, None, None).unwrap();
+            home.revert_commit(branch, event, ReplayActor::System, None)
+                .unwrap();
         }
         merge(&reopen(home), MAIN, other, row, 0);
     });
@@ -335,7 +344,7 @@ fn a_forwarded_pick_carries_each_counter_independently() {
         home.cherry_pick(
             relay,
             first_pick,
-            None,
+            ReplayActor::System,
             Some(&mut |tx| tx.put(second, super::SCORE, vec![Value::Int(0)])),
         )
         .unwrap();

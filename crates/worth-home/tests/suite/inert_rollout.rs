@@ -5,7 +5,7 @@ mod review;
 use super::effect_ledger::{intent, provider};
 use super::fixture::{clock, label, open, principal, schema};
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
-use worth_home::{ForkNote, ForkPlan, ForkProtection};
+use worth_home::{ForkNote, ForkPlan, ForkProtection, ReplayActor};
 use worth_relational::{
     DriverOutcome, DurabilityPolicy, EffectPosture, Error, ForkGrantCeiling, MAIN,
 };
@@ -260,7 +260,7 @@ fn production_timers_and_secrets_follow_head_merge_and_pick_but_stay_inert() {
         home.act(diverged, |tx| tx.get(entity, PRIVATE)).unwrap().0,
         None
     );
-    home.reapply_undone_merge(diverged, merge, None, None)
+    home.reapply_undone_merge(diverged, merge, ReplayActor::System, None)
         .unwrap();
     let mut tamper = |tx: &mut worth_relational::Tx| {
         let mut altered = fields.clone();
@@ -268,10 +268,15 @@ fn production_timers_and_secrets_follow_head_merge_and_pick_but_stay_inert() {
         tx.put(entity, PRIVATE, altered)
     };
     assert!(matches!(
-        home.cherry_pick(pick, receipt.commit().unwrap(), None, Some(&mut tamper)),
+        home.cherry_pick(
+            pick,
+            receipt.commit().unwrap(),
+            ReplayActor::System,
+            Some(&mut tamper)
+        ),
         Err(Error::EffectPosture { .. })
     ));
-    home.cherry_pick(pick, receipt.commit().unwrap(), None, None)
+    home.cherry_pick(pick, receipt.commit().unwrap(), ReplayActor::System, None)
         .unwrap();
     drop(home);
     let home = open(&disk, schema(), &time);

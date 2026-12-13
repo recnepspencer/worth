@@ -8,9 +8,10 @@ use std::num::NonZeroU8;
 
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
-    BranchGateDecl, BranchPolicyDecl, BranchProtection, FieldDecl, Landing, MergeLaw, ProgramDecl,
-    ProgramParts, QuorumExpr, RebacPolicy, ScopeSelect, WorthAbilities, WorthBranch,
-    WorthBranchPolicy, WorthEntity, WorthProgram, WorthRow, WorthSchema,
+    BranchGateDecl, BranchPattern, BranchPolicyDecl, BranchProtection, BranchRuleDecl, FieldDecl,
+    Landing, MergeLaw, ProgramDecl, ProgramParts, QuorumExpr, RebacPolicy, ScopeSelect,
+    WorthAbilities, WorthBranch, WorthBranchPolicy, WorthEntity, WorthProgram, WorthRow,
+    WorthSchema,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -57,7 +58,7 @@ impl WorthBranchPolicy for Release {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Release)]
+#[worth(branch = "main", policy = Release, forbid_direct_writes)]
 pub struct Main;
 
 worth_program! {
@@ -102,6 +103,29 @@ const ITEMS: ProgramParts = ProgramParts::new()
 fn a_branch_rule_naming_an_undeclared_policy_is_refused() {
     let refused = refusal(&ITEMS.branches(&[Main::RULE]));
     assert!(refused.contains("shop.release"), "{refused}");
+}
+
+#[test]
+fn a_policy_asking_for_approvals_must_close_its_branch_to_direct_writes() {
+    const fn main(protection: BranchProtection) -> BranchRuleDecl {
+        BranchRuleDecl::new(BranchPattern::Exact("main"), protection).policy("shop.release")
+    }
+    const OPEN: BranchRuleDecl = main(BranchProtection::open());
+    const MERGES_ONLY: BranchRuleDecl = main(BranchProtection::open().forbid_direct_writes());
+    let refused = refusal(&ITEMS.branches(&[OPEN]).policies(&[Release::POLICY]));
+    assert!(
+        refused.contains("must also forbid direct writes"),
+        "{refused}"
+    );
+    // Gates judge a direct write too, so a policy of gates alone leaves
+    // its branch open to them.
+    const GATED: BranchPolicyDecl = BranchPolicyDecl::new("shop.release", &[PRICED], &[]);
+    for safe in [
+        ITEMS.branches(&[MERGES_ONLY]).policies(&[Release::POLICY]),
+        ITEMS.branches(&[OPEN]).policies(&[GATED]),
+    ] {
+        ProgramDecl::assemble("shop.reviewed", 1, &safe).unwrap();
+    }
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Placement changes preserve identity, graph laws and per-scope indexes.
 
 use worth_authz::{Ability, GrantTarget, RebacPolicy};
-use worth_home::{ForkNote, Home, MergeOptions};
+use worth_home::{ForkNote, Home, MergeOptions, ReplayActor};
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{
     cluster_of, ConflictKind, DurabilityPolicy, Error, MergeDecision, NameSpec, ReadView,
@@ -52,7 +52,7 @@ fn adopting_a_move_rechecks_the_original_visibility_and_both_writes() {
         for scope in [SCOPE, dest] {
             admit(&home, writer, scope, &[Ability::Read]);
             assert!(matches!(
-                home.adopt_gesture(gesture, Some(writer), None),
+                home.adopt_gesture(gesture, ReplayActor::Principal(writer), None),
                 Err(Error::Authz(worth_authz::Error::RowsOutOfReach {
                     ability: Ability::Write,
                     ..
@@ -64,11 +64,12 @@ fn adopting_a_move_rechecks_the_original_visibility_and_both_writes() {
         admit(&home, writer, SCOPE, &[Ability::Write]);
         let mut direct = home.begin(MAIN, Some(writer)).unwrap();
         assert_eq!(direct.move_scope(row, dest), Err(Error::UnknownEntity(row)));
-        let adopted = home.adopt_gesture(gesture, Some(writer), None);
+        let adopted = home.adopt_gesture(gesture, ReplayActor::Principal(writer), None);
         assert_eq!(adopted.unwrap_err(), Error::UnknownEntity(row));
         assert_eq!(home.branch(MAIN).unwrap().head(), head);
         admit(&home, writer, SCOPE, edit);
-        home.adopt_gesture(gesture, Some(writer), None).unwrap();
+        home.adopt_gesture(gesture, ReplayActor::Principal(writer), None)
+            .unwrap();
         let mut landed = home.begin(MAIN, None).unwrap();
         assert_eq!(landed.scope_of(row).unwrap(), Some(dest));
     }
@@ -97,7 +98,7 @@ fn adopting_a_move_into_a_write_only_scope_preserves_the_optional_name() {
         tx.move_scope(row, LOWER).unwrap();
         home.commit(tx).into_result().unwrap();
         assert_eq!(home.branch(MAIN).unwrap().head(), before.commit());
-        let adoption = home.adopt_gesture(gesture, Some(writer), None);
+        let adoption = home.adopt_gesture(gesture, ReplayActor::Principal(writer), None);
         assert!(adoption.is_ok(), "named={named}: {adoption:?}");
         assert!(!home.view(MAIN, writer, None).unwrap().exists(row).unwrap());
         let moved = home.view(MAIN, reader, None).unwrap();

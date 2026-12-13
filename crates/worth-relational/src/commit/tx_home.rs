@@ -2,7 +2,7 @@
 //! memberships and grants; global records and the references branches hold
 //! to them; and schedule definitions.
 
-use worth_authz::{Grant, GrantTarget};
+use worth_authz::{FreshAuthAdmission, FreshAuthRefusal, Grant, GrantTarget, IntentDigest};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_value::{InlineBytes, Value};
 
@@ -156,8 +156,7 @@ impl Tx {
     }
 
     fn put_record_fields(&mut self, record: EntityId, fields: Vec<Value>) -> Result<(), Error> {
-        if self.actor.or(self.observer).is_some()
-            && fields.iter().any(|v| matches!(v, Value::Blob(_)))
+        if self.actor.or(self.observer).is_some() && fields.iter().any(|v| v.held_blob().is_some())
         {
             return Err(super::unavailable());
         }
@@ -271,28 +270,20 @@ impl Tx {
     pub fn spend_fresh_auth(
         &mut self,
         principal: EntityId,
-        intent: worth_authz::IntentDigest,
-        admission: worth_authz::FreshAuthAdmission,
+        intent: IntentDigest,
+        admission: FreshAuthAdmission,
     ) -> Result<(), Error> {
         let end = admission.deadline(self.actor().unwrap_or(principal), intent)?;
         if self.actor().is_some_and(|actor| actor != principal) {
-            return Err(worth_authz::Error::FreshAuthRefused {
-                refusal: worth_authz::FreshAuthRefusal::WrongPrincipal,
-            }
-            .into());
+            return Err(worth_authz::Error::from(FreshAuthRefusal::WrongPrincipal).into());
         }
         self.observations.fresh_until = self.observations.fresh_until.into_iter().chain(end).min();
         let Some(nonce) = admission.spends() else {
             return Ok(());
         };
         let key = crate::constraints::nonce_key(principal, nonce);
-        self.spend_nonce(
-            key,
-            worth_authz::Error::FreshAuthRefused {
-                refusal: worth_authz::FreshAuthRefusal::AlreadySpent,
-            }
-            .into(),
-        )
+        let spent = worth_authz::Error::from(FreshAuthRefusal::AlreadySpent);
+        self.spend_nonce(key, spent.into())
     }
 
     pub(crate) fn spend_nonce(&mut self, key: RowKey, spent: Error) -> Result<(), Error> {

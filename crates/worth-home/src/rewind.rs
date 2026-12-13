@@ -87,7 +87,8 @@ impl Home {
         let head = &root.head(branch)?.snapshot.rows;
         let destination = &root.commit(to)?.snapshot.rows;
         let facts = Facts::new(&root.home_rows, head);
-        let protection = facts.protection(branch, reference.sharing.protection());
+        let schema = &self.shared.schema;
+        let protection = schema.enforced(facts.protection(branch, reference.sharing.protection()));
         let admitted = match by {
             None => Ok(()),
             Some(actor) => {

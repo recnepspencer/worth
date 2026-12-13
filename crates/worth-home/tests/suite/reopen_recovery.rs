@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_authz::FieldPolicy;
-use worth_home::ForkNote;
+use worth_home::{ForkNote, ReplayActor};
 use worth_id::SchemaAspectId;
 use worth_relational::{AspectDecl, DurabilityPolicy, Error, Schema, MAIN};
 use worth_store::RamDisk;
@@ -112,7 +112,8 @@ fn replay_lands_an_adoption_after_checkpoint_and_keeps_ordinary_speculative_fork
     let adopted = home.begin_gesture(MAIN).unwrap();
     let (node, _) = home.act(adopted, |tx| Ok(label(tx, "kept", 2))).unwrap();
     home.checkpoint().unwrap();
-    home.adopt_gesture(adopted, None, None).unwrap();
+    home.adopt_gesture(adopted, ReplayActor::System, None)
+        .unwrap();
     let head = home.branch(MAIN).unwrap().head();
     drop(home);
     disk.crash();
@@ -188,7 +189,7 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     use super::effect_ledger::intent;
     use super::fixture::{admit, config, principal};
     use worth_authz::{Ability, GrantTarget};
-    use worth_home::{KeyedOutcome, KeyedRun};
+    use worth_home::{KeyedOutcome, KeyedRun, ReplayActor};
     use worth_relational::EffectState;
 
     let (disk, clock) = (RamDisk::new(), clock());
@@ -213,7 +214,8 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     let gesture = home.begin_gesture(MAIN).unwrap();
     let (node, _) = home.act(gesture, |tx| Ok(label(tx, "adopted", 2))).unwrap();
     let cut = home.checkpoint().unwrap();
-    home.adopt_gesture(gesture, None, None).unwrap();
+    home.adopt_gesture(gesture, ReplayActor::System, None)
+        .unwrap();
     let head = home.branch(MAIN).unwrap().head();
     let abandoned = home.begin_gesture(MAIN).unwrap();
     let (discard, _) = home
@@ -256,7 +258,7 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     assert_eq!(home.effects().unwrap(), effects);
     let next = home.begin_gesture(MAIN).unwrap();
     home.act(next, |tx| Ok(label(tx, "next", 4))).unwrap();
-    home.adopt_gesture(next, None, None).unwrap();
+    home.adopt_gesture(next, ReplayActor::System, None).unwrap();
     // The adoption from before the crash still rewinds to its parent.
     home.undo(MAIN, None).unwrap();
     assert_eq!(home.undo(MAIN, None).unwrap().commit(), Some(parent));

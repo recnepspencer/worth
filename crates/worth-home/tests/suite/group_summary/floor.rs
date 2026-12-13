@@ -4,7 +4,7 @@ use super::{
     PRICE, SCOPE, SHEET, SUM,
 };
 use worth_authz::{Grant, GrantTarget, Rights};
-use worth_home::{CommitOutcome, ForkNote, MergeOptions};
+use worth_home::{CommitOutcome, ForkNote, MergeOptions, ReplayActor};
 use worth_id::SchemaAspectId;
 use worth_relational::InvariantDecl;
 use worth_relational::{DurabilityPolicy, IndexDecl, Resolutions};
@@ -173,8 +173,8 @@ fn replay_adoption_and_reverting_spent_credit_check_the_target() {
     let gesture = home.begin_gesture(MAIN).unwrap();
     home.act(gesture, |tx| price(tx, right, -60)).unwrap();
     home.act(MAIN, |tx| price(tx, left, -60)).unwrap();
-    refused(home.cherry_pick(MAIN, debit, None, None));
-    refused(home.adopt_gesture(gesture, None, None));
+    refused(home.cherry_pick(MAIN, debit, ReplayActor::System, None));
+    refused(home.adopt_gesture(gesture, ReplayActor::System, None));
     home.cancel_gesture(gesture).unwrap();
     assert_eq!(total(&home, owner, 7), (3, 40));
     let raise = home
@@ -183,8 +183,9 @@ fn replay_adoption_and_reverting_spent_credit_check_the_target() {
         .1
         .commit()
         .unwrap();
-    home.cherry_pick(MAIN, debit, None, None).unwrap();
-    refused(home.revert_commit(MAIN, raise, None, None));
+    home.cherry_pick(MAIN, debit, ReplayActor::System, None)
+        .unwrap();
+    refused(home.revert_commit(MAIN, raise, ReplayActor::System, None));
     assert_eq!(total(&home, owner, 7), (3, 30));
 }
 
@@ -203,7 +204,7 @@ fn reapplying_an_undone_merge_rechecks_the_depleted_parent() {
         .unwrap();
     home.undo(MAIN, None).unwrap();
     home.act(MAIN, |tx| price(tx, left, -60)).unwrap();
-    refused(home.reapply_undone_merge(MAIN, merge, None, None));
+    refused(home.reapply_undone_merge(MAIN, merge, ReplayActor::System, None));
     assert_eq!(total(&home, owner, 7), (3, 40));
 }
 

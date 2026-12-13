@@ -23,7 +23,7 @@ impl Home {
         aspect: SchemaAspectId,
         fields: Option<Vec<Value>>,
     ) -> Result<u64, Error> {
-        if fields.iter().flatten().any(|v| matches!(v, Value::Blob(_))) {
+        if fields.iter().flatten().any(|v| v.held_blob().is_some()) {
             return Err(worth_relational::unavailable());
         }
         let mut volatile = self.shared.volatile.write().map_err(|_| Error::Poisoned)?;

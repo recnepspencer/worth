@@ -1,6 +1,6 @@
 //! The same counter change can reach both heads through different commits.
 
-use worth_home::{ForkNote, Home, MergeOptions};
+use worth_home::{ForkNote, Home, MergeOptions, ReplayActor};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{ConflictKind, DurabilityPolicy, Error, Resolutions, MAIN};
 use worth_store::RamDisk;
@@ -55,8 +55,10 @@ fn equal_independent_increments_add_and_only_picked_deltas_are_shared() {
     let plus = set(&home, source, row, 17);
     set(&home, source, row, 22);
     let minus = set(&home, source, row, 19);
-    home.cherry_pick(MAIN, plus, None, None).unwrap();
-    home.cherry_pick(MAIN, minus, None, None).unwrap();
+    home.cherry_pick(MAIN, plus, ReplayActor::System, None)
+        .unwrap();
+    home.cherry_pick(MAIN, minus, ReplayActor::System, None)
+        .unwrap();
     set(&home, MAIN, row, 19);
     // Two independent +5s, one +7 and one -3.
     merge(&home, MAIN, source, row, 24);
@@ -68,7 +70,8 @@ fn a_pick_and_an_offsetting_edit_can_return_either_head_to_the_base() {
         let home = home();
         let (row, source) = start(&home, 20);
         let change = set(&home, source, row, 25);
-        home.cherry_pick(MAIN, change, None, None).unwrap();
+        home.cherry_pick(MAIN, change, ReplayActor::System, None)
+            .unwrap();
         set(&home, source, row, 20);
         let (into, from) = if reverse {
             (source, MAIN)
@@ -87,7 +90,8 @@ fn bounds_apply_to_the_union_including_negative_picks_after_reopen() {
         let home = open(&disk, schema(), &clock);
         let (row, source) = start(&home, initial);
         let change = set(&home, source, row, limit);
-        home.cherry_pick(MAIN, change, None, None).unwrap();
+        home.cherry_pick(MAIN, change, ReplayActor::System, None)
+            .unwrap();
         // Recover one pick from its commit page and the other from the log.
         if limit == 100 {
             home.checkpoint().unwrap();
@@ -105,7 +109,8 @@ fn a_shared_delta_cannot_mask_a_real_range_conflict() {
         let home = home();
         let (row, source) = start(&home, initial);
         let change = set(&home, source, row, picked);
-        home.cherry_pick(MAIN, change, None, None).unwrap();
+        home.cherry_pick(MAIN, change, ReplayActor::System, None)
+            .unwrap();
         set(&home, source, row, head);
         set(&home, MAIN, row, head);
         let preview = home
@@ -130,7 +135,8 @@ fn distinct_criss_cross_bases_count_each_shared_increment_once() {
     merge(&home, MAIN, right, row, 15);
     merge(&home, right, left, row, 15);
     let change = set(&home, right, row, 20);
-    home.cherry_pick(MAIN, change, None, None).unwrap();
+    home.cherry_pick(MAIN, change, ReplayActor::System, None)
+        .unwrap();
     merge(&home, MAIN, right, row, 20);
 }
 
@@ -141,12 +147,14 @@ fn picking_a_pick_and_repeating_the_original_share_one_increment() {
     let relay = fork(&home, MAIN);
     let original = set(&home, source, row, 5);
     let forwarded = home
-        .cherry_pick(relay, original, None, None)
+        .cherry_pick(relay, original, ReplayActor::System, None)
         .unwrap()
         .commit()
         .unwrap();
-    home.cherry_pick(MAIN, forwarded, None, None).unwrap();
-    home.cherry_pick(MAIN, original, None, None).unwrap();
+    home.cherry_pick(MAIN, forwarded, ReplayActor::System, None)
+        .unwrap();
+    home.cherry_pick(MAIN, original, ReplayActor::System, None)
+        .unwrap();
     merge(&home, MAIN, source, row, 5);
 }
 
@@ -155,7 +163,8 @@ fn a_pick_already_carried_by_both_criss_cross_bases_stays_in_the_base() {
     let home = home();
     let (row, right) = start(&home, 10);
     let change = set(&home, right, row, 15);
-    home.cherry_pick(MAIN, change, None, None).unwrap();
+    home.cherry_pick(MAIN, change, ReplayActor::System, None)
+        .unwrap();
     let left = fork(&home, MAIN);
     merge(&home, MAIN, right, row, 15);
     merge(&home, right, left, row, 15);
@@ -173,7 +182,8 @@ fn a_picked_merge_carries_its_first_parent_delta() {
     set(&home, right, row, 13);
     merge(&home, left, right, row, 15);
     let joined = home.branch(left).unwrap().head();
-    home.cherry_pick(MAIN, joined, None, None).unwrap();
+    home.cherry_pick(MAIN, joined, ReplayActor::System, None)
+        .unwrap();
     merge(&home, MAIN, left, row, 15);
 }
 

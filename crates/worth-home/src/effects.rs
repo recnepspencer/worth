@@ -4,10 +4,11 @@
 //! uncertain. An environment fork inherits the ledger non-dispatchable.
 
 use crate::ledger::{check_pin, record, rewrite};
-use crate::EffectPin;
+use crate::{EffectPin, ProbeResumption};
 use std::sync::Arc;
 
 use worth_store::Media;
+use worth_value::Timestamp;
 
 use super::checkpoint::seed;
 use super::lanes::LaneSet;
@@ -19,8 +20,7 @@ use worth_relational::{
     admit, EnvironmentForkOp, ReportEffectOp, ResumeProbeOp, SetEffectPostureOp,
 };
 use worth_relational::{
-    inherit, ledger_range, report, EffectIntent, EffectPayload, EffectRetry, EffectState, Inbound,
-    ReconcileOutcome, AUDIT_DESTINATION,
+    inherit, ledger_range, report, EffectRetry, EffectState, Inbound, ReconcileOutcome,
 };
 use worth_relational::{posture_key, EffectPosture, HomePosture, LoggedWrite, SchedulePosture};
 use worth_relational::{
@@ -106,18 +106,17 @@ impl Home {
             {
                 return Err(Error::EffectState { effect: id });
             }
-            let mut audit = b"resume_probe".to_vec();
-            for field in [id, expected_generation, row.revision(), self.effect_time()?] {
-                audit.extend(field.to_le_bytes())
-            }
-            revise_effect(&mut row, EffectRevision::ResumeProbe(self.effect_time()?))?;
+            let resumed = self.effect_time()?;
+            let audit = ProbeResumption {
+                effect: id,
+                generation: expected_generation,
+                revision: row.revision(),
+                resumed: Timestamp::from_unix_micros(i64::try_from(resumed).unwrap_or(i64::MAX)),
+            };
+            revise_effect(&mut row, EffectRevision::ResumeProbe(resumed))?;
             let mut delta = rewrite(&row);
             if let RootDelta::Home { effects, .. } = &mut delta {
-                effects.push(EffectIntent {
-                    destination: AUDIT_DESTINATION,
-                    operation: id,
-                    payload: EffectPayload::Inline(worth_value::InlineBytes::try_new(audit)?),
-                });
+                effects.push(audit.intent()?);
             }
             Ok(Some((delta, None)))
         })?

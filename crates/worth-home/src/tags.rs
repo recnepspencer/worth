@@ -84,7 +84,8 @@ impl Home {
         let now = self.now()?;
         let actor = Audience::new(reader.principal(), branch, now);
         limits.grant(root, actor)?;
-        let write = WriteRequest::new(actor, root.protection(branch)?, &[]);
+        let protection = self.shared.schema.enforced(root.protection(branch)?);
+        let write = WriteRequest::new(actor, protection, &[]);
         let admitted = auth
             .authorize_source_read(&facts, reader.on(branch, now), &[])
             .and_then(|()| auth.authorize_write(&facts, &write));

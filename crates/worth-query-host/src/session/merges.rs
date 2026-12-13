@@ -10,7 +10,7 @@
 //! is attempted, failing closed.
 
 use worth_authz::{Ability, BranchOperation, GrantTarget};
-use worth_home::{Divergence, MergeOptions, MergeReadiness, Receipt, ReplayAs};
+use worth_home::{Divergence, MergeOptions, MergeReadiness, Receipt, ReplayActor, ReplayAs};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 use worth_relational::{Reader, Resolutions};
@@ -189,7 +189,7 @@ impl<P> SessionBranches<'_, P> {
         };
         let (core, actor) = (self.core(), self.session.reader());
         let principal = actor.principal();
-        let by = Some(ReplayAs {
+        let by = ReplayActor::Principal(ReplayAs {
             actor: principal,
             source,
         });

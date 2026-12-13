@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use worth_authz::{BranchPolicyId, Bypass, GateId, QuorumExpr, RuleId};
+use worth_authz::{BranchPolicyId, BranchProtection, Bypass, GateId, QuorumExpr, RuleId};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, ScopeKey, TableId};
 
 use super::invariant::{InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow};
@@ -309,6 +309,17 @@ impl BranchPolicyDecl {
 
     pub fn approvals(&self) -> &[ApprovalDecl] {
         &self.approvals
+    }
+
+    /// `recorded` as this policy enforces it. Only a merge gathers
+    /// approvals, so a policy that asks for any also closes the branch to
+    /// every change that lands without one.
+    pub fn enforced(&self, recorded: BranchProtection) -> BranchProtection {
+        if self.approvals.is_empty() {
+            recorded
+        } else {
+            recorded.forbid_direct_writes()
+        }
     }
 }
 

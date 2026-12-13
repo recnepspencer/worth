@@ -1,8 +1,11 @@
-use super::{backup, blob_gc::Reachability, declarations::Declarations, open::replay_prefix, Home};
+use super::{
+    backup, blob_gc::Reachability, declarations::Declarations, later_revocations::LaterRevocations,
+    open::replay_prefix, Home,
+};
 use worth_id::{usize_to_u64, CommitId, HomeId};
 use worth_relational::{DbRoot, MAIN};
 use worth_relational::{EffectState, Error, Schema};
-use worth_relational::{RowKey, Scope, SystemCluster};
+use worth_relational::{RowChange, RowKey, Scope, SystemCluster};
 use worth_store::{
     ArchiveEnd, ArchiveId, ArchiveStatus, BackupArchive, BlobCharges, RecoveryLimits,
     RecoveryPoint, VerifiedChain,
@@ -86,6 +89,9 @@ pub struct PrefixReport {
     pub home_grants: u64,
     pub effects: RetainedEffects,
     pub unknown_later_provider_history: bool,
+    /// Access the archive withdraws after `point`, which a restore there
+    /// would bring back.
+    pub later_revocations: LaterRevocations,
 }
 
 fn home_facts(root: &DbRoot, report: &mut PrefixReport) -> Result<(), Error> {
@@ -146,9 +152,11 @@ pub fn inspect_prefix(
     schema: &Schema,
     limits: RecoveryLimits,
 ) -> Result<PrefixReport, Error> {
-    reconstruct(chain, point, home, identity, schema, limits).map(|(_, report)| report)
+    reconstruct(chain, point, home, identity, schema, limits).map(|(_, report, _)| report)
 }
 
+/// The state at `point`, what it holds, and the rows that would withdraw
+/// from it the access the rest of `chain` revokes.
 pub(super) fn reconstruct(
     chain: &VerifiedChain,
     point: RecoveryPoint,
@@ -156,7 +164,7 @@ pub(super) fn reconstruct(
     identity: ([u8; 32], [u8; 32]),
     schema: &Schema,
     limits: RecoveryLimits,
-) -> Result<(DbRoot, PrefixReport), Error> {
+) -> Result<(DbRoot, PrefixReport, Vec<RowChange>), Error> {
     chain.admit(limits)?;
     let selected = chain.selected(point)?;
     let (base, report) = backup::load_base(
@@ -211,6 +219,7 @@ pub(super) fn reconstruct(
             return Err(Error::Corrupt("selected blob length"));
         }
     }
+    let (later_revocations, withdrawals) = LaterRevocations::after(&root, chain, point)?;
     let mut result = PrefixReport {
         point,
         applied: usize_to_u64(selected.len()),
@@ -228,7 +237,8 @@ pub(super) fn reconstruct(
         home_grants: 0,
         effects: RetainedEffects::default(),
         unknown_later_provider_history: true,
+        later_revocations,
     };
     home_facts(&root, &mut result)?;
-    Ok((root, result))
+    Ok((root, result, withdrawals))
 }

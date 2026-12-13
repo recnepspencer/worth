@@ -1,21 +1,21 @@
 //! Read views disclose rows by the audience's rights: scopes, sensitive
-//! and secret fields, explicit reveal, and history fenced by the head's
+//! and secret fields, and history fenced by the head's
 //! rights; queries, ranking and index probes never count hidden rows.
 
 use worth_authz::{
     Ability, Aggregate, AggregateValue, DisclosedField, GrantTarget, RowOrder, SortDirection,
 };
-use worth_id::{HomeId, ScopeKey};
+use worth_id::ScopeKey;
 use worth_ptree::Aabb;
-use worth_relational::{RevealRequest, Select, MAIN};
-use worth_value::{seal_secret, KmsScope, LocalKmsProvider, SecretBinding, SecretInput, Value};
+use worth_relational::{Select, MAIN};
+use worth_value::Value;
 
 use super::fixture::{
-    admit, home, label, labelled, principal, text, BOUNDS, LABEL, NODE, NOTE, PRIVATE, READINGS,
-    SCOPE,
+    admit, home, label, labelled, principal, text, BOUNDS, LABEL, NODE, NOTE, READINGS, SCOPE,
 };
 
 mod ordered;
+pub(super) mod secrets;
 
 const ELSEWHERE: ScopeKey = ScopeKey::new(2);
 
@@ -37,143 +37,6 @@ fn rows_outside_the_audiences_scopes_are_hidden() {
     assert!(view.get(seen, LABEL).unwrap().is_some());
     assert!(view.get(hidden, LABEL).unwrap().is_none());
     assert!(!view.exists(hidden).unwrap());
-}
-
-#[test]
-fn secret_fields_require_reveal_ability_and_remain_sealed_on_isolated_restore() {
-    let home = home();
-    let provider = LocalKmsProvider::from_master_key([5; 32]);
-    let kms = KmsScope::new("suite").unwrap();
-    let node = labelled(&home, "keeper", 1);
-    let binding = SecretBinding {
-        home: HomeId::from_bytes([9; 16]),
-        entity: node,
-        aspect: "private",
-        field: "secret",
-        scope: &kms,
-    };
-    let envelope = seal_secret(
-        &provider,
-        binding,
-        &SecretInput::new(&"hunter2".to_string()).unwrap(),
-    )
-    .unwrap();
-    home.act(MAIN, |tx| {
-        tx.put(
-            node,
-            PRIVATE,
-            vec![Value::Int(1), Value::Int(2), Value::secret(envelope)],
-        )
-    })
-    .unwrap();
-    let (plain, revealer) = (principal(2), principal(3));
-    admit(&home, plain, SCOPE, &[Ability::Read]);
-    admit(
-        &home,
-        revealer,
-        SCOPE,
-        &[Ability::Read, Ability::ReadSensitive, Ability::Reveal],
-    );
-    let row = home
-        .view(MAIN, plain, None)
-        .unwrap()
-        .get(node, PRIVATE)
-        .unwrap()
-        .unwrap();
-    assert_eq!(row.field(1), Some(&DisclosedField::Withheld));
-    assert!(matches!(row.field(2), Some(DisclosedField::Redacted(_))));
-    let request = RevealRequest {
-        entity: node,
-        aspect: PRIVATE,
-        field: 2,
-        aspect_name: "private",
-        field_name: "secret",
-        kms: &kms,
-    };
-    assert!(home
-        .view(MAIN, plain, None)
-        .unwrap()
-        .reveal_field::<String>(&request, &provider)
-        .is_err());
-    let revealed = home
-        .view(MAIN, revealer, None)
-        .unwrap()
-        .reveal_field::<String>(&request, &provider)
-        .unwrap();
-    assert_eq!(revealed.expose(), "hunter2");
-    isolated_effects_and_secrets(&home, revealer, &request, &provider);
-}
-
-fn isolated_effects_and_secrets(
-    home: &worth_home::Home,
-    revealer: worth_id::EntityId,
-    request: &RevealRequest<'_>,
-    provider: &LocalKmsProvider,
-) {
-    use super::{effect_ledger, fixture};
-    use std::sync::Arc;
-    use worth_home::{Home, HomeConfig};
-    use worth_relational::{DriverOutcome, EffectPosture, Error};
-    use worth_store::{
-        BackupArchive, BackupRequest, DirectoryMode, RamDisk, RamMedia, RecoveryLimits, StoreSource,
-    };
-    let id = effect_ledger::enqueue(home, 17);
-    let original = home.effect(id).unwrap();
-    let mut archive = BackupArchive::on_media(
-        Arc::new(RamMedia::new(&RamDisk::new())),
-        DirectoryMode::CreateOnly,
-    )
-    .unwrap();
-    let limits = RecoveryLimits::default();
-    let base = home
-        .backup(
-            &mut archive,
-            BackupRequest {
-                attempt: [1; 32],
-                deployment: [2; 32],
-                limits,
-            },
-            [3; 32],
-        )
-        .unwrap();
-    let chain = archive.verify_base(base.id, limits).unwrap();
-    let disk = RamDisk::new();
-    let config = || HomeConfig::new(HomeId::from_bytes([53; 16]), fixture::clock());
-    let media = || StoreSource::Shared(Arc::new(RamMedia::new(&disk)));
-    let identity = (base.cut.home, [2; 32], [3; 32]);
-    let (first, _) = Home::restore(
-        media(),
-        fixture::schema(),
-        config(),
-        identity,
-        (&chain, chain.point(base.cut.through).unwrap(), limits),
-    )
-    .unwrap();
-    let driver = effect_ledger::provider(DriverOutcome::Completed);
-    let check = |child: Home| {
-        assert!(!child.branch(MAIN).unwrap().is_live());
-        assert_eq!(child.effect(id).unwrap(), original);
-        assert_eq!(child.effect_posture().unwrap(), EffectPosture::Inert);
-        assert!(matches!(
-            child.set_effect_posture(EffectPosture::Live),
-            Err(Error::EffectPosture { branch: MAIN })
-        ));
-        assert!(matches!(
-            child.drive_effects(&driver, 1),
-            Err(Error::EffectPosture { branch: MAIN })
-        ));
-        assert!(matches!(
-            child
-                .view(MAIN, revealer, None)
-                .unwrap()
-                .reveal_field::<String>(request, provider),
-            Err(Error::EffectPosture { branch: MAIN })
-        ));
-    };
-    check(first);
-    disk.crash();
-    check(Home::open_isolated(media(), fixture::schema(), config(), identity).unwrap());
-    assert!(driver.sent.lock().unwrap().is_empty());
 }
 
 #[test]

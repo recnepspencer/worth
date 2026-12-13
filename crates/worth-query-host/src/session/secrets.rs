@@ -6,10 +6,12 @@
 //! proof never opens a plaintext — and rotated to a new key version
 //! without exposing the plaintext to the host.
 
-use worth_authz::{Ability, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights};
-use worth_id::{Derivation, Domain, EntityId};
+use worth_authz::{
+    Ability, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights,
+};
+use worth_id::{Derivation, Domain, EntityId, Stamp};
 use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
-use worth_relational::{RevealRequest, StepUp};
+use worth_relational::{ReadView, RevealAuthorization, RevealRequest, StepUp};
 use worth_value::{KeyProvider, KmsScope, RevealedSecret};
 
 use super::Session;
@@ -74,23 +76,44 @@ impl<'s, P> SessionSecrets<'s, P> {
             field_name: field.name(),
             intent: reveal_intent(id, field),
         };
-        let (request, deadline) = self.spend_for(&cell, proof, kms)?;
+        let (admission, spent) = self.spend_for(&cell, proof)?;
+        let deadline = admission.deadline(self.session.principal(), cell.intent)?;
         let view = self.session.pin()?.pinned().view()?;
-        let answer = view.reveal_field(&request, keys);
+        let authorized = self.authorize(&view, (&cell, kms), (admission, spent))?;
+        let answer = ReadView::reveal_field(authorized, keys);
         if !self.session.core.rel.can_release(&[&view], deadline)? {
             return Err(Error::ReleaseUnavailable);
         }
         Ok(answer?)
     }
 
+    /// Leave to reveal `cell` on `view`, which shows its proof spent.
+    fn authorize<'v, 'k>(
+        &self,
+        view: &'v ReadView,
+        (cell, kms): (&Cell, &'k KmsScope),
+        (admission, spent): (FreshAuthAdmission, Stamp),
+    ) -> Result<RevealAuthorization<'v, 'k>, Error> {
+        let lowered = &self.session.core.lowered;
+        let (aspect, field) = lowered.field_cell(cell.entity.table(), cell.field)?;
+        let request = RevealRequest {
+            entity: cell.entity,
+            aspect,
+            field,
+            aspect_name: cell.aspect_name,
+            field_name: cell.field_name,
+            kms,
+        };
+        Ok(view.authorize_reveal(request, (admission, cell.intent), spent)?)
+    }
+
     /// Admits the step-up for `cell` and spends its proof in a durable
-    /// commit, answering what to reveal once it is spent.
-    fn spend_for<'k>(
+    /// commit, answering the admission and the stamp it was spent at.
+    fn spend_for(
         &self,
         cell: &Cell,
         proof: &FreshAuthProof,
-        kms: &'k KmsScope,
-    ) -> Result<(RevealRequest<'k>, Option<worth_value::Timestamp>), Error> {
+    ) -> Result<(FreshAuthAdmission, Stamp), Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::Secrets)?;
         let refused = Error::StepUpRequired(cell.entity);
@@ -118,27 +141,14 @@ impl<'s, P> SessionSecrets<'s, P> {
             .spend_fresh_auth(self.session.principal(), cell.intent, admission)
             .and_then(|()| core.rel.commit(tx).into_result());
         match spent {
-            Ok(_) => {}
+            Ok(receipt) => Ok((admission, receipt.stamp())),
             // A spent proof, or a race to spend it, refuses like a missing
             // one: it opens nothing.
             Err(
                 worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused { .. })
                 | worth_relational::Error::Conflict(_),
-            ) => return Err(Error::StepUpRequired(cell.entity)),
-            Err(other) => return Err(other.into()),
+            ) => Err(Error::StepUpRequired(cell.entity)),
+            Err(other) => Err(other.into()),
         }
-        let (aspect, position) = core.lowered.field_cell(cell.entity.table(), cell.field)?;
-        let deadline = admission.deadline(self.session.principal(), cell.intent)?;
-        Ok((
-            RevealRequest {
-                entity: cell.entity,
-                aspect,
-                field: position,
-                aspect_name: cell.aspect_name,
-                field_name: cell.field_name,
-                kms,
-            },
-            deadline,
-        ))
     }
 }

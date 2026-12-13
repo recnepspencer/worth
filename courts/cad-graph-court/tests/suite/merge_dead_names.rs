@@ -5,7 +5,7 @@
 //! removal of an edge the branch named since included), and one preview
 //! shows every conflict a delete meets.
 
-use worth_home::{MergeOptions, Receipt};
+use worth_home::{MergeOptions, Receipt, ReplayActor};
 use worth_id::EntityId;
 use worth_relational::{
     ConflictKind, Error, NameInput, NameSelection, NameSpec, NamingBatch, OfEntity, OfRelation,
@@ -71,7 +71,7 @@ fn cherry_picking_a_name_onto_a_deleted_entity_is_a_conflict() {
     conflicted(
         parts
             .home
-            .cherry_pick(MAIN, named.commit().unwrap(), None, None),
+            .cherry_pick(MAIN, named.commit().unwrap(), ReplayActor::System, None),
         1,
     );
 }
@@ -92,7 +92,7 @@ fn reverting_a_retire_after_its_holder_was_deleted_is_a_conflict() {
     conflicted(
         parts
             .home
-            .revert_commit(MAIN, retire.commit().unwrap(), None, None),
+            .revert_commit(MAIN, retire.commit().unwrap(), ReplayActor::System, None),
         1,
     );
     assert!(retired(&parts, name));
@@ -108,7 +108,7 @@ fn naming_an_edge_against_a_deleted_endpoint_conflicts_in_a_merge_and_a_cherry_p
     conflicted(
         parts
             .home
-            .cherry_pick(MAIN, named.commit().unwrap(), None, None),
+            .cherry_pick(MAIN, named.commit().unwrap(), ReplayActor::System, None),
         1,
     );
     let merged = parts
@@ -182,7 +182,11 @@ fn replayed_removal(
 fn cherry_picking_an_unrelate_onto_a_named_edge_is_a_conflict() {
     replayed_removal(
         |parts, side, from, to| on(parts, side, |tx| tx.unrelate(LINK, from, to)),
-        |parts, commit| parts.home.cherry_pick(MAIN, commit, None, None),
+        |parts, commit| {
+            parts
+                .home
+                .cherry_pick(MAIN, commit, ReplayActor::System, None)
+        },
     );
 }
 
@@ -190,7 +194,11 @@ fn cherry_picking_an_unrelate_onto_a_named_edge_is_a_conflict() {
 fn cherry_picking_an_endpoint_delete_onto_a_named_edge_is_a_conflict() {
     replayed_removal(
         |parts, side, _, to| delete(parts, side, to),
-        |parts, commit| parts.home.cherry_pick(MAIN, commit, None, None),
+        |parts, commit| {
+            parts
+                .home
+                .cherry_pick(MAIN, commit, ReplayActor::System, None)
+        },
     );
 }
 
@@ -205,7 +213,7 @@ fn reverting_the_relate_of_an_edge_named_since_is_a_conflict() {
     conflicted(
         parts
             .home
-            .revert_commit(MAIN, related.commit().unwrap(), None, None),
+            .revert_commit(MAIN, related.commit().unwrap(), ReplayActor::System, None),
         1,
     );
     assert!(!retired(&parts, name), "a refused revert changed nothing");
@@ -224,9 +232,10 @@ fn reapplying_an_undone_merge_that_named_an_edge_since_unrelated_is_a_conflict()
         .unwrap();
     parts.home.undo(MAIN, None).unwrap();
     on(&parts, MAIN, |tx| tx.unrelate(LINK, from, to));
-    let reapplied = parts
-        .home
-        .reapply_undone_merge(MAIN, merged.commit().unwrap(), None, None);
+    let reapplied =
+        parts
+            .home
+            .reapply_undone_merge(MAIN, merged.commit().unwrap(), ReplayActor::System, None);
     conflicted(reapplied, 1);
     let mut tx = parts.home.begin(MAIN, None).unwrap();
     assert_eq!(tx.targets(LINK, from).unwrap(), Vec::new());

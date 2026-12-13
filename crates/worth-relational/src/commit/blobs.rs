@@ -111,8 +111,7 @@ impl Tx {
         aspect: SchemaAspectId,
         fields: Vec<Value>,
     ) -> Result<(), Error> {
-        if self.actor.or(self.observer).is_some()
-            && fields.iter().any(|v| matches!(v, Value::Blob(_)))
+        if self.actor.or(self.observer).is_some() && fields.iter().any(|v| v.held_blob().is_some())
         {
             let [Value::Blob(blob)] = fields.as_slice() else {
                 return Err(unavailable());
@@ -215,8 +214,8 @@ impl Tx {
     ) -> Result<(), Error> {
         for write in writes.iter().chain(home) {
             for field in write.after.as_deref().unwrap_or_default() {
-                if let Value::Blob(blob) = field {
-                    self.blobs.retain(store, **blob)?;
+                if let Some(blob) = field.held_blob() {
+                    self.blobs.retain(store, *blob)?;
                 }
             }
         }

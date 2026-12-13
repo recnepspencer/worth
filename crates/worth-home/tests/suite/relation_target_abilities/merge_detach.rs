@@ -5,11 +5,11 @@ use super::super::fixture::{
     admit, as_actor, clock, open, principal, text, ACTOR, LABEL, NODE, OTHER, SCOPE,
 };
 use super::super::governed::{
-    act_as, distinct, fork, govern, grant, plan, BOB, CAROL, POLICY, REVIEW,
+    act_as, distinct, fork, govern_merges, grant, plan, BOB, CAROL, POLICY, REVIEW,
 };
 use super::{CATALOG, EDIT, LINK_PART};
 use worth_authz::{Ability, Error as AuthzError, FieldPolicy, GrantTarget};
-use worth_home::{Home, ReplayAs};
+use worth_home::{Home, ReplayActor, ReplayAs};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
     ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, Error, RelationDecl, Resolutions,
@@ -107,7 +107,7 @@ fn concurrent(delete: bool, approve: bool) {
         })
         .unwrap();
         if approve {
-            govern(&home, MAIN);
+            govern_merges(&home, MAIN);
             assert_eq!(approval_count(&home, source), 1);
             let refused = home.merge_branch(MAIN, source, &as_actor(), None);
             assert!(
@@ -161,7 +161,7 @@ fn governed_twins(touch: ApprovalTouch) {
         let home = shop(Schema::builder(), touch);
         let (part, _) = orders(&home, linked);
         let source = delete_part(&home, part);
-        govern(&home, MAIN);
+        govern_merges(&home, MAIN);
         assert_eq!(approval_count(&home, source), 0);
         home.merge_branch(MAIN, source, &as_actor(), None).unwrap();
     }
@@ -195,7 +195,7 @@ fn approval_aspect_ignores_colliding_link_creation() {
     let (part, rows) = orders(&home, false);
     let source = fork(&home);
     act_as(&home, (source, ACTOR), |tx| tx.relate(USES, rows[0], part)).unwrap();
-    govern(&home, MAIN);
+    govern_merges(&home, MAIN);
     assert_eq!(approval_count(&home, source), 0);
     home.merge_branch(MAIN, source, &as_actor(), None).unwrap();
 }
@@ -215,7 +215,7 @@ fn direct_edits_still_trigger_each_approval() {
             tx.put(rows[0], LABEL, vec![text("approved")])
         })
         .unwrap();
-        govern(&home, MAIN);
+        govern_merges(&home, MAIN);
         assert_eq!(approval_count(&home, source), 1);
         let result = home.merge_branch(MAIN, source, &as_actor(), None);
         assert!(
@@ -249,7 +249,7 @@ fn replay_detach_with_an_unrelated_floor() {
     home.cherry_pick(
         MAIN,
         commit,
-        Some(ReplayAs {
+        ReplayActor::Principal(ReplayAs {
             actor: principal(ACTOR),
             source,
         }),

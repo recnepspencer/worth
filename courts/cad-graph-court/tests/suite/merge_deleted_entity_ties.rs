@@ -4,7 +4,7 @@
 //! a dead entity, whichever keys the replayed commit wrote. Resolving that
 //! conflict toward the modifying side restores the entity whole.
 
-use worth_home::{ForkNote, MergeOptions, Receipt};
+use worth_home::{ForkNote, MergeOptions, Receipt, ReplayActor};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
     ConflictKind, DurabilityPolicy, Error, NameSelection, NameSpec, Resolutions, ResolvedName,
@@ -106,7 +106,7 @@ fn reverting_a_create_and_cherry_picking_a_delete_take_the_derived_output() {
     on(&parts, MAIN, |tx| tx.put(other, SHAPE, vec![Value::Int(3)]));
     parts
         .home
-        .revert_commit(MAIN, created.commit().unwrap(), None, None)
+        .revert_commit(MAIN, created.commit().unwrap(), ReplayActor::System, None)
         .unwrap();
     assert_eq!(rows(&parts, 1), 0, "a reverted create left its output");
 
@@ -116,7 +116,7 @@ fn reverting_a_create_and_cherry_picking_a_delete_take_the_derived_output() {
     on(&parts, MAIN, |tx| tx.put(other, SHAPE, vec![Value::Int(4)]));
     parts
         .home
-        .cherry_pick(MAIN, deleted.commit().unwrap(), None, None)
+        .cherry_pick(MAIN, deleted.commit().unwrap(), ReplayActor::System, None)
         .unwrap();
     assert_eq!(rows(&parts, 1), 1, "a cherry-picked delete left its output");
 }
@@ -132,7 +132,7 @@ fn cherry_picking_a_delete_onto_an_added_aspect_is_a_conflict() {
     boxed(&parts, MAIN, doomed);
     let picked = parts
         .home
-        .cherry_pick(MAIN, deleted.commit().unwrap(), None, None);
+        .cherry_pick(MAIN, deleted.commit().unwrap(), ReplayActor::System, None);
     assert!(
         matches!(picked, Err(Error::MergeConflicts { conflicts: 1 })),
         "the delete left the added aspect behind: {picked:?}"
@@ -150,7 +150,7 @@ fn cherry_picking_an_added_aspect_onto_a_delete_is_a_conflict() {
     delete(&parts, MAIN, doomed);
     let picked = parts
         .home
-        .cherry_pick(MAIN, added.commit().unwrap(), None, None);
+        .cherry_pick(MAIN, added.commit().unwrap(), ReplayActor::System, None);
     assert!(
         matches!(picked, Err(Error::MergeConflicts { conflicts: 1 })),
         "the aspect landed on a deleted entity: {picked:?}"

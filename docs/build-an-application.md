@@ -1818,6 +1818,12 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   Pass `TagChange::Create(commit)`, `Move { expected, to }` or
   `Delete { expected }` to `branches().change_tag(branch, slot, change)`.
   Reads require entry. Changes also require direct commit authority.
+- **Approvals.** Only a merge gathers approvals. A policy that asks for them
+  must also declare `forbid_direct_writes` or the program is refused. That
+  closes direct commits, cherry-picks, reverts, reapplied merges, gesture
+  adoption, undo and redo. Protecting a branch under such a policy without
+  it is refused with `Error::ApprovalsBypassed`, and a branch recorded open
+  before the policy asked for approvals is treated as closed.
   Re-read after `REL_TAG_MOVED`.
 - **Divergence.** `branches().divergence(other)` returns the merge bases and
   how many commits the current branch is `ahead` of `other` and `behind` it.
@@ -2194,6 +2200,10 @@ Pending effects include work held on inert previews. Selecting a point
 after preview deletion shows that work as cancelled.
 Later provider history remains unknown. Reconcile with the provider in
 the original system. Inspection exposes no writable Home.
+`later_revocations` counts access in force at the point that the archive
+withdraws after it: suspended principals, ended memberships, revoked or
+rewritten grants and spent nonces. The counts compare the point with the
+archive's end, so access withdrawn and then returned is not counted.
 
 ### Restore an isolated child for governed inspection
 
@@ -2226,6 +2236,22 @@ let (child, report) = Home::<Bank>::directory(&incident_path, DirectoryMode::Cre
 assert_eq!(report.point(), point);
 child.close()?;
 ```
+
+If the archive withdraws access after the point, the restore publishes
+nothing and answers `Error::RevokedLater` with the inspection. Decide on
+the builder, then select the point again.
+
+- `.later_authority(LaterAuthority::Apply)` publishes the point with those
+  withdrawals made. A grant rewritten since takes the form it has at the
+  archive's end. New access granted after the point is not added.
+- `.later_authority(LaterAuthority::Acknowledge(report))` gives the access
+  back, for example to reproduce what a suspended principal could see. It
+  admits only the exact inspection passed to it. Read the new one if the
+  archive has grown.
+
+A checkpoint verified without its later ranges cannot show what was revoked
+after it. Use `restore_through` with the latest trusted tip when that
+matters.
 
 `RestoreReport` identifies the destination and its epoch. Its `prefix`
 reports applied frames, authority floor, MAIN, retained keyed receipts,
@@ -2299,8 +2325,13 @@ IDs (32 bytes each) and the exclusive base and inclusive last LSN (u64 each).
 Use little-endian integers. Never reconstruct these inputs from the package.
 
 `AuditVerifier::verify` returns a history only after exact EOF and complete
-admission. Read `records()` and `original_payload(lsn)` in custody. Missing
-accounts remain `Unattributed`. Use `gate_evidence` with the exact landing,
+admission. Read `records()` and `original_payload(lsn)` in custody. Each
+record's `effects` lists what it asked to send and the operator audits it
+logged: `AuditEffect::Elevated` carries a break-glass principal, rights,
+times and reason, and `AuditEffect::ProbeResumed` the effect resumed. A
+break-glass commit is accounted to the principal that elevated, as
+`RecordedAccount::Elevated`. Other publications without an account remain
+`Unattributed`. Use `gate_evidence` with the exact landing,
 row key, expected scope, source, bases and your trusted application decoder.
 The landing records the target and source head. Supply merge bases from
 independent review. The verifier compares them with the decoded evidence

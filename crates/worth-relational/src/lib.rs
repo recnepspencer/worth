@@ -92,7 +92,7 @@ pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
     AuthorityPosture, CausalField, CommitLog, DerivedCauseTree, DisclosedCommit, DisclosedFields,
     EntityLineage, FieldMerge, ImpactReport, LandedEdge, LandedRow, ReadView, Reader,
-    RevealRequest, RowDiff, Select, StepUp, WatchFootprint,
+    RevealAuthorization, RevealRequest, RowDiff, Select, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;

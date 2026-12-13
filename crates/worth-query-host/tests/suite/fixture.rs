@@ -26,7 +26,9 @@ mod plan;
 pub(crate) mod shop;
 
 pub use drive::{Doc, Docs, Drive, DriveEdit, FiledIn, Folder, SeenSize};
-pub use grants::{entrant, grant, principal, rights_on, EDITED_ELSEWHERE, EDITOR, OWNER, VIEWER};
+pub use grants::{
+    entrant, grant, principal, rights_on, seeded, EDITED_ELSEWHERE, EDITOR, OWNER, VIEWER,
+};
 pub use live::{Held, Seen};
 pub use memo::{observed, Memo};
 pub use plan::{

@@ -5,7 +5,7 @@
 //! source and write the target lands it; no other row reads a source.
 
 use worth_authz::{Ability, Error as Denied, GrantTarget};
-use worth_home::ReplayAs;
+use worth_home::{ReplayActor, ReplayAs};
 use worth_id::BranchId;
 use worth_relational::{CommitLifecycle, Error, HomeLifecycle, SourceRead, MAIN};
 
@@ -97,9 +97,12 @@ fn a_principal_replay_of_a_commit_outside_the_named_source_history_is_refused() 
         actor: GRANTED,
         source: world.spare,
     };
-    let picked = world
-        .home
-        .cherry_pick(MAIN, world.feature_commit, Some(from_spare), None);
+    let picked = world.home.cherry_pick(
+        MAIN,
+        world.feature_commit,
+        ReplayActor::Principal(from_spare),
+        None,
+    );
     assert!(
         matches!(picked, Err(Error::UnknownCommit(commit)) if commit == world.feature_commit),
         "{picked:?}"
@@ -108,9 +111,12 @@ fn a_principal_replay_of_a_commit_outside_the_named_source_history_is_refused() 
         actor: GRANTED,
         source: world.feature,
     };
-    let reverted = world
-        .home
-        .revert_commit(MAIN, world.main_commit, Some(from_feature), None);
+    let reverted = world.home.revert_commit(
+        MAIN,
+        world.main_commit,
+        ReplayActor::Principal(from_feature),
+        None,
+    );
     assert!(
         matches!(reverted, Err(Error::UnknownCommit(_))),
         "{reverted:?}"

@@ -7,7 +7,8 @@
 //! quorum or bypass names is declared. Gate and rule names are unique
 //! within a policy, by digest too, as commits record them by digest. A
 //! manual field's condition admits over its kind and its resolution
-//! ability is declared.
+//! ability is declared. A branch rule under a policy with approvals forbids
+//! direct writes, so nothing lands on the branch without gathering them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -56,6 +57,22 @@ pub(super) fn check_policies(catalog: &Catalog<'_>, declared: Rights) -> Result<
                 missing: policy.to_owned(),
                 list: "policies",
             });
+        }
+        // Approvals bind merges. A branch that also admits direct writes
+        // would let a commit, replay, adoption or undo land without them.
+        let named =
+            (parts.policies.iter()).find(|policy| Some(policy.name()) == rule.policy_name());
+        if let Some(policy) = named
+            && !policy.approvals().is_empty()
+            && !rule.protection().forbids_direct_writes()
+        {
+            return Err(Error::invalid(
+                policy.name(),
+                format!(
+                    "the policy asks for approvals, which only a merge gathers; {:?} must also forbid direct writes",
+                    rule.pattern()
+                ),
+            ));
         }
     }
     for entity in parts.entities {

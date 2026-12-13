@@ -22,6 +22,7 @@ mod suite {
 
     mod access_reuse;
     mod actuator_recovery;
+    mod approval_bypass;
     mod approval_evidence;
     mod authority_clock;
     mod authority_posture;
@@ -78,9 +79,11 @@ mod suite {
     mod graph_laws;
     mod group_summary;
     mod hidden_claims;
+    mod history_line_retention;
     mod index_batches;
     mod inherited_rights;
     mod keyed_outputs;
+    mod later_revocations;
     mod law_parity;
     mod live_and_naming;
     mod live_footprints;

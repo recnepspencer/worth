@@ -4,7 +4,7 @@
 //! its author only what the model says each author is told.
 
 use worth_authz::{Ability, FieldPolicy, Grant, GrantTarget, RebacPolicy, Rights};
-use worth_home::{ForkNote, Home, MergeOptions, Receipt};
+use worth_home::{ForkNote, Home, MergeOptions, Receipt, ReplayActor};
 use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
     AspectDecl, DurabilityPolicy, Error, Reader, Resolutions, Schema, Side, MAIN,
@@ -135,7 +135,7 @@ fn land(
         _ => Some(&mut write),
     };
     if door == 1 {
-        return home.adopt_gesture(side, Some(principal(who)), note);
+        return home.adopt_gesture(side, ReplayActor::Principal(principal(who)), note);
     }
     let mut resolutions = Resolutions::new();
     if choice > 0 {

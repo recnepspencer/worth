@@ -230,14 +230,14 @@ impl<P, A> EditStage<'_, P, A> {
         } else {
             for (index, slot) in after.0.iter().enumerate() {
                 if written.contains(index)
-                    && let Some(Value::Blob(blob)) = slot
+                    && let Some(blob) = slot.as_ref().and_then(Value::held_blob)
                 {
                     // Check disclosure first. Matching a withheld value must
                     // have exactly the same outcome as guessing it wrong.
                     let unchanged_slot = disclosed(index)? && before.0.get(index) == Some(slot);
                     if !unchanged_slot {
                         self.tx
-                            .check_blob_field(entity, layout.aspect_of(index)?, **blob)?;
+                            .check_blob_field(entity, layout.aspect_of(index)?, *blob)?;
                     }
                 }
             }

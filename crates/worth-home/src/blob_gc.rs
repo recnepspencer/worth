@@ -34,7 +34,7 @@ pub(super) struct Reachability {
 impl Reachability {
     fn mark(&mut self, fields: &[Value]) -> Result<(), Error> {
         for field in fields {
-            if let Value::Blob(blob) = field {
+            if let Some(blob) = field.held_blob() {
                 let id = BlobId::from_bytes(blob.chunk_root());
                 self.live.insert(id);
                 if let Some(retained) = &mut self.retained {
@@ -71,11 +71,17 @@ impl Reachability {
         // when the branch itself is deleted later in the same suffix.
         self.tips.extend(staged.commit);
         for step in &staged.steps {
-            if let Step::Home {
-                writes, effects, ..
-            } = step
-            {
-                self.home_writes(writes, effects)?;
+            match step {
+                Step::Home {
+                    writes, effects, ..
+                } => self.home_writes(writes, effects)?,
+                // What a branch holds is reached through `commit` above.
+                Step::DropPlane(_)
+                | Step::Graph(_)
+                | Step::Ref(..)
+                | Step::Derived(..)
+                | Step::Fork(..)
+                | Step::Incarnation(_) => {}
             }
         }
         Ok(())
@@ -101,11 +107,11 @@ impl Reachability {
             }
         }
         for effect in effects {
-            if let EffectPayload::Blob(blob) = effect.payload {
-                self.mark(&[Value::blob(blob)])?;
+            match effect.payload {
+                EffectPayload::Blob(blob) => self.mark(&[Value::blob(blob)])?,
+                EffectPayload::Inline(_) => {}
             }
         }
-
         Ok(())
     }
 

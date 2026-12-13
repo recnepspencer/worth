@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use worth_authz::{Ability, Bypass, Grant, GrantTarget, RebacPolicy, Rights};
-use worth_home::{CommitOutcome, Home};
+use worth_home::{CommitOutcome, Home, ReplayActor};
 use worth_id::{EntityId, TableId};
 use worth_relational::{
     BranchPolicyDecl, ConflictReason, Error, GateDecl, GateLanding, InvariantScope, RefMove,
@@ -153,7 +153,8 @@ fn a_gate_learns_who_moves_the_ref_and_tells_a_revert_from_a_commit_and_an_undo(
     tx.put(items[0], NAME, vec![Value::text("renamed")])
         .unwrap();
     let commit = home.commit(tx).into_result().unwrap().commit().unwrap();
-    home.revert_commit(MAIN, commit, None, None).unwrap();
+    home.revert_commit(MAIN, commit, ReplayActor::System, None)
+        .unwrap();
     home.undo(MAIN, Some(principal(ALICE))).unwrap();
     let moves: Vec<_> = (seen.lock().unwrap().iter())
         .map(|(landing, _)| (landing.movement, landing.actor))

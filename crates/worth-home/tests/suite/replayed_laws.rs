@@ -5,7 +5,7 @@
 //! left it, the same write, replays under its law like any other. None
 //! escalates a manual field (see `manual_resolution`).
 
-use worth_home::{ForkNote, Home, Receipt};
+use worth_home::{ForkNote, Home, Receipt, ReplayActor};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{DurabilityPolicy, Error, MAIN};
 use worth_value::GraphBreach;
@@ -57,7 +57,7 @@ fn a_cherry_pick_closing_a_cycle_on_its_target_is_refused() {
     let feature = fork(&home);
     let picked = owns(&home, feature, (a, b), true);
     let head = owns(&home, MAIN, (b, a), true);
-    let outcome = home.cherry_pick(MAIN, picked, None, None);
+    let outcome = home.cherry_pick(MAIN, picked, ReplayActor::System, None);
     refused_as_a_cycle(&home, outcome, head);
 }
 
@@ -68,7 +68,7 @@ fn a_revert_restoring_an_edge_that_closes_a_cycle_is_refused() {
     owns(&home, MAIN, (a, b), true);
     let unrelated = owns(&home, MAIN, (a, b), false);
     let head = owns(&home, MAIN, (b, a), true);
-    let outcome = home.revert_commit(MAIN, unrelated, None, None);
+    let outcome = home.revert_commit(MAIN, unrelated, ReplayActor::System, None);
     refused_as_a_cycle(&home, outcome, head);
 }
 
@@ -79,7 +79,7 @@ fn adopting_a_gesture_that_closes_a_cycle_with_its_branch_is_refused() {
     let gesture = home.begin_gesture(MAIN).unwrap();
     owns(&home, gesture, (a, b), true);
     let head = owns(&home, MAIN, (b, a), true);
-    let outcome = home.adopt_gesture(gesture, None, None);
+    let outcome = home.adopt_gesture(gesture, ReplayActor::System, None);
     refused_as_a_cycle(&home, outcome, head);
 }
 
@@ -101,7 +101,8 @@ fn reverting_a_last_writer_wins_insert_removes_the_row_it_wrote() {
     let home = law_parity::home();
     let (node, inserted) = latest(&home);
     put(&home, MAIN, node, FILLER, ints(&[1]));
-    home.revert_commit(MAIN, inserted, None, None).unwrap();
+    home.revert_commit(MAIN, inserted, ReplayActor::System, None)
+        .unwrap();
     assert!(!holds_latest(&home, node));
 }
 
@@ -112,6 +113,7 @@ fn cherry_picking_a_last_writer_wins_removal_removes_the_row_still_held() {
     let feature = fork(&home);
     home.act(feature, |tx| tx.remove(node, LATEST)).unwrap();
     let removed = home.branch(feature).unwrap().head();
-    home.cherry_pick(MAIN, removed, None, None).unwrap();
+    home.cherry_pick(MAIN, removed, ReplayActor::System, None)
+        .unwrap();
     assert!(!holds_latest(&home, node));
 }

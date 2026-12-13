@@ -1,6 +1,6 @@
 //! Naming an edge must preserve its relation's target and cleanup rules.
 use worth_authz::Ability;
-use worth_home::{Home, ReplayAs};
+use worth_home::{Home, ReplayActor, ReplayAs};
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{
     NameInput, NameSpec, NamingBatch, NamingScheme, OfRelation, RelationDecl, RelationEdge,
@@ -87,7 +87,7 @@ fn replaying_a_named_link_target_move_needs_no_write_on_the_source() {
     let dest = ScopeKey::new(3);
     admit(&home, curator, dest, &[Ability::Read, Ability::Write]);
     admit(&home, curator, SCOPE, &[Ability::Read]);
-    let by = Some(ReplayAs {
+    let by = ReplayActor::Principal(ReplayAs {
         actor: curator,
         source: MAIN,
     });
@@ -311,7 +311,7 @@ fn adoption_requires_prior_source_write_to_transfer_a_name_during_detach() {
     })
     .unwrap();
     let head = home.branch(MAIN).unwrap().head();
-    let result = home.adopt_gesture(gesture, Some(curator), None);
+    let result = home.adopt_gesture(gesture, ReplayActor::Principal(curator), None);
     assert!(
         matches!(result, Err(worth_relational::Error::Authz(_))),
         "{result:?}"

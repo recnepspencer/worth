@@ -23,8 +23,8 @@ pub(crate) use lines::{bookmark, bookmarks, lines, remove_bookmark, truncated};
 pub use lines::{Bookmark, HistoryLine};
 
 use crate::home::{Core, Standing};
-use crate::{Error, Unknown};
-use worth_home::{DeleteNote, ForkNote, RecordChange};
+use crate::Error;
+use worth_home::{ForkNote, LineRetirement};
 
 /// Where one history move left the session.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -90,50 +90,33 @@ fn record_line(
         .fork(source, plan, ForkNote::HistoryLine { parent, forked_at })?)
 }
 
-/// Deletes `line` with its record; `truncating` raises the truncation
-/// boundary to it. Answers whether it is gone: a line some branch still
-/// references, or whose protection forbids deleting it, stays.
-fn forget(core: &Core, line: BranchId, truncating: bool) -> Result<bool, Error> {
-    let deleted = core
-        .rel
-        .delete_branch(line, None, DeleteNote::HistoryLine { truncating })
-        .map_err(Error::from);
-    use worth_relational::Error::{GestureActive, StillReferencedByBranches};
-    match deleted {
-        Ok(_) => Ok(true),
-        Err(refused) if Unknown::Branch.says(&refused) => {
-            core.rel
-                .change_records(RecordChange::ForgetMissingLine { line, truncating })?;
-            Ok(true)
-        }
-        Err(Error::Relational(refused))
-            if matches!(
-                *refused,
-                StillReferencedByBranches { .. } | GestureActive(_)
-            ) =>
-        {
-            Ok(false)
-        }
-        Err(Error::Authz(_)) => Ok(false),
-        Err(other) => Err(other),
-    }
-}
-
 /// Best effort after publication. Cleanup cannot undo a landed move.
 /// Truncates the oldest lines past `RecentSteps(n)`: never one in `keep`,
-/// one a live session stands on, or one a gesture is open over.
+/// one a live session stands on, or one a gesture is open over. Each
+/// deletion counts the lines again as it publishes, so passes that overlap
+/// never leave fewer than `n`.
 fn retain(core: &Core, keep: &[BranchId]) -> Result<(), Error> {
-    let live = lines::lines(core)?;
-    let mut excess = live.len().saturating_sub(core.config.recent_steps);
-    for line in live {
-        if excess == 0 {
-            break;
-        }
-        if keep.contains(&line.line()) || core.occupied.is_occupied(line.line()) {
+    let recorded = lines::lines(core)?;
+    let steps = core.config.recent_steps;
+    if recorded.len() <= steps {
+        return Ok(());
+    }
+    for line in recorded.iter().map(HistoryLine::line) {
+        if keep.contains(&line) {
             continue;
         }
-        if forget(core, line.line(), true)? {
-            excess -= 1;
+        // Held until the deletion has landed: no session can step onto the
+        // line between this check and its end.
+        let Some(_vacant) = core.occupied.retire(line) else {
+            continue;
+        };
+        use worth_relational::Error::{Authz, GestureActive};
+        match core.rel.retire_history_line(line, steps) {
+            Ok(LineRetirement::Retired | LineRetirement::AlreadyGone) => {}
+            Ok(LineRetirement::WithinRetention) => break,
+            // A gesture is open over it, or its protection keeps it.
+            Err(GestureActive(_) | Authz(_)) => {}
+            Err(other) => return Err(other.into()),
         }
     }
     Ok(())

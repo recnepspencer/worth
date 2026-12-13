@@ -8,7 +8,7 @@ use cad_graph_court::READER;
 use worth_authz::BranchProtection;
 use worth_home::{
     EffectDriver, ForkNote, ForkPlan, ForkProtection, Home, HomeConfig, KeyedOutcome, KeyedRun,
-    MergeOptions, ReplayAs,
+    MergeOptions, ReplayActor, ReplayAs,
 };
 use worth_id::{BranchId, EntityId, HomeId, TableId};
 use worth_relational::{
@@ -128,15 +128,20 @@ pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
         }
         CommitLifecycle::CherryPick => {
             let by = replay_as(world, op);
-            done(home.cherry_pick(MAIN, world.feature_commit, Some(by), None))
+            done(home.cherry_pick(MAIN, world.feature_commit, ReplayActor::Principal(by), None))
         }
         CommitLifecycle::RevertCommit => {
             let by = replay_as(world, op);
-            done(home.revert_commit(MAIN, world.main_commit, Some(by), None))
+            done(home.revert_commit(MAIN, world.main_commit, ReplayActor::Principal(by), None))
         }
         CommitLifecycle::ReapplyMerge => {
             let by = replay_as(world, op);
-            done(home.reapply_undone_merge(MAIN, world.undone_merge, Some(by), None))
+            done(home.reapply_undone_merge(
+                MAIN,
+                world.undone_merge,
+                ReplayActor::Principal(by),
+                None,
+            ))
         }
         CommitLifecycle::Undo => done(home.undo(MAIN, Some(world.who))),
         CommitLifecycle::Redo => done(redo(world)),
@@ -185,7 +190,7 @@ fn adopt(world: &mut World) -> Result<(), Error> {
     }
     let adopted = world
         .home
-        .adopt_gesture(world.gesture, Some(world.who), None);
+        .adopt_gesture(world.gesture, ReplayActor::Principal(world.who), None);
     adopted.map(drop)
 }
 

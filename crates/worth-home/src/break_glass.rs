@@ -124,7 +124,11 @@ impl BreakGlassAudit {
     /// The elevation `record` audits, or `None` for any other effect.
     /// A malformed elevation is corruption, never an absent audit.
     pub fn of(record: &EffectRecord) -> Result<Option<Self>, Error> {
-        let intent = record.intent();
+        Self::read(record.intent())
+    }
+
+    /// [`of`](Self::of) for an intent as it was logged.
+    pub(crate) fn read(intent: &EffectIntent) -> Result<Option<Self>, Error> {
         if intent.destination != AUDIT_DESTINATION || intent.operation != ELEVATE {
             return Ok(None);
         }

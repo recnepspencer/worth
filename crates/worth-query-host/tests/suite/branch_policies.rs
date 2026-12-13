@@ -22,7 +22,7 @@ use worth_query_host::{
     Resolutions, Run, ScopeKey, Session, Side, Value, MAIN,
 };
 
-use super::fixture::{clock, grant, text, HOME};
+use super::fixture::{clock, grant, seeded, text, HOME};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "shop.abilities")]
@@ -81,13 +81,25 @@ impl WorthBranchPolicy for Release {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Release)]
+#[worth(branch = "main", policy = Release, forbid_direct_writes)]
 pub struct Main;
+
+/// The release policy's gate alone: a branch that asks for no approval
+/// may stay open to direct writes.
+pub struct Pricing;
+
+impl WorthBranchPolicy for Pricing {
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("shop.pricing", &[PRICED], &[]);
+}
+
+#[derive(WorthBranch)]
+#[worth(branch = "draft", policy = Pricing)]
+pub struct Draft;
 
 worth_program! {
     pub struct Shop;
     name: "shop", entities: [Item], actions: [Stock], abilities: [ShopAbility],
-    branches: [Main], policies: [Release],
+    branches: [Main, Draft], policies: [Release, Pricing],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -185,7 +197,7 @@ fn a_merge_lands_once_its_approval_rule_and_gate_are_satisfied() {
         &[Ability::Read],
         &[Ability::Approve, Ability::Read],
     );
-    let bolt = stock(&alice, "bolt", 5).unwrap();
+    let bolt = seeded(&home, || stock(&alice, "bolt", 5)).unwrap();
     // A raise is no cut: the manual price merges itself.
     let source = feature(&alice, |alice| reprice(alice, bolt, 7));
     let request = landing(source, Resolutions::new());
@@ -220,6 +232,12 @@ fn a_merge_lands_once_its_approval_rule_and_gate_are_satisfied() {
 fn a_gate_refuses_a_commit_unless_its_bypass_holder_lands_it_on_the_record() {
     let home = home();
     let alice = member(&home, "alice", STOCKER, STOCKER);
+    let overriding = [STOCKER, &[ShopAbility::Override.ability()]].concat();
+    let carol = member(&home, "carol", STOCKER, &overriding);
+    let draft = alice.branches().create("draft").unwrap();
+    for session in [&alice, &carol] {
+        session.branches().switch(draft).unwrap();
+    }
     let refused = stock(&alice, "loss leader", -1);
     assert!(
         matches!(&refused, Err(Error::Relational(rel)) if matches!(**rel, worth_relational::Error::GateRefused { .. })),
@@ -228,8 +246,6 @@ fn a_gate_refuses_a_commit_unless_its_bypass_holder_lands_it_on_the_record() {
     let refusal = refused.map(drop).unwrap_err();
     assert_eq!(refusal.kind(), RefusalKind::Gate);
     assert_eq!(refusal.gate(), Some(PRICED.id()));
-    let overriding = [STOCKER, &[ShopAbility::Override.ability()]].concat();
-    let carol = member(&home, "carol", STOCKER, &overriding);
     stock(&carol, "loss leader", -1).unwrap();
     let log = carol.commit_log(None, 1).unwrap();
     assert_eq!(log.records()[0].bypassed(), [PRICED.id()]);
@@ -247,7 +263,7 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
     );
     let pricing = [STOCKER, &[ShopAbility::Pricing.ability()]].concat();
     let carol = member(&home, "carol", &pricing, STOCKER);
-    let bolt = stock(&alice, "bolt", 5).unwrap();
+    let bolt = seeded(&home, || stock(&alice, "bolt", 5)).unwrap();
     let source = feature(&alice, |alice| reprice(alice, bolt, 3));
     let review = alice
         .branches()
@@ -278,7 +294,7 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
 fn a_label_added_beside_the_first_triggers_the_label_rule() {
     let home = home();
     let alice = member(&home, "alice", STOCKER, STOCKER);
-    let bolt = stock(&alice, "bolt", 5).unwrap();
+    let bolt = seeded(&home, || stock(&alice, "bolt", 5)).unwrap();
     let labels = BTreeSet::from([text("alpha"), text("zeta")]);
     let source = feature(&alice, |alice| {
         alice

@@ -5,7 +5,7 @@
 
 use dst_court::Trace;
 use worth_authz::{Ability, BranchProtection, Rights};
-use worth_home::{ForkNote, MergeOptions};
+use worth_home::{ForkNote, MergeOptions, ReplayActor};
 use worth_id::{BranchId, CommitId};
 use worth_relational::{DurabilityPolicy, Error, ForkGrantCeiling, Sharing, MAIN};
 
@@ -343,9 +343,11 @@ pub(super) fn replay(
         after.advance(branch, UNSEEN, merged.rows.clone(), Vec::new(), None, None);
     }
     let result = if reverse {
-        sim.home().revert_commit(branch, commit, None, None)
+        sim.home()
+            .revert_commit(branch, commit, ReplayActor::System, None)
     } else {
-        sim.home().cherry_pick(branch, commit, None, None)
+        sim.home()
+            .cherry_pick(branch, commit, ReplayActor::System, None)
     };
     match attempt_after(result, &after)? {
         Err(Error::ExternalEffectCannotRewind {

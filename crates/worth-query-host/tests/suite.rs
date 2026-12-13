@@ -109,6 +109,7 @@ mod suite {
     mod relation_target_abilities;
     mod renamed_views;
     mod reparenting;
+    mod retention_races;
     mod same_branch_rebase;
     mod schedule_definers;
     mod schedule_reads;

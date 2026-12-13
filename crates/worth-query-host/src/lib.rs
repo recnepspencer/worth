@@ -110,8 +110,9 @@ pub use worth_exec::{
 };
 pub use worth_home::EffectPin;
 pub use worth_home::{
-    ApprovalProgress, AuditEvent, AuditPublication, AuditWrite, BlobUpload, CheckpointReport,
-    MergeReadiness, PrefixReport, RecordedAccount, ReplicaStatus, RetainedEffects,
+    ApprovalProgress, AuditEffect, AuditEvent, AuditPublication, AuditWrite, BlobUpload,
+    CheckpointReport, LaterAuthority, LaterRevocations, MergeReadiness, PrefixReport,
+    ProbeResumption, RecordedAccount, ReplicaStatus, RetainedEffects,
 };
 pub use worth_home::{
     BreakGlassAudit, BreakGlassReason, BreakGlassRequest, Divergence, Elevation, OpenReport,

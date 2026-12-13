@@ -9,7 +9,7 @@ use super::co_disclosure_world::{CELL, CELLS, HIDDEN, SHEET};
 use super::fixture::{admit, clock, config, open, principal, SCOPE};
 use std::sync::Arc;
 use worth_authz::{Ability, FieldPolicy, RebacPolicy};
-use worth_home::{Home, HomeConfig};
+use worth_home::{Home, HomeConfig, ReplayActor};
 use worth_id::{EntityId, HomeId, SchemaAspectId};
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, Error, IndexDecl, ReadView, Schema, SchemaBuilder, Tx,
@@ -230,16 +230,18 @@ fn replay_adoption_and_environment_copy_all_follow_source_fields() {
         .unwrap();
     assert_eq!(total(&home, owner, 7), (1, 100));
     let adopted = home
-        .adopt_gesture(gesture, None, None)
+        .adopt_gesture(gesture, ReplayActor::System, None)
         .unwrap()
         .commit()
         .unwrap();
     assert_eq!(total(&home, owner, 8), (1, 100));
     home.act(MAIN, |tx| tx.put(row, PRICE, vec![Value::Int(70)]))
         .unwrap();
-    home.revert_commit(MAIN, adopted, None, None).unwrap();
+    home.revert_commit(MAIN, adopted, ReplayActor::System, None)
+        .unwrap();
     assert_eq!(total(&home, owner, 7), (1, 70));
-    home.cherry_pick(MAIN, adopted, None, None).unwrap();
+    home.cherry_pick(MAIN, adopted, ReplayActor::System, None)
+        .unwrap();
     let fork = home
         .environment_fork(
             Arc::new(RamMedia::new(&RamDisk::new())),

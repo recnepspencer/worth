@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_home::{
-    BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ForkNote, Home, HomeConfig,
+    BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ForkNote, Home, HomeConfig, ReplayActor,
 };
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_relational::{
@@ -213,7 +213,9 @@ fn no_undo_or_revert_passes_an_elevations_audit() {
         matches!(undone, Error::EffectAlreadySent { effect: e } if e == *effect),
         "{undone:?}"
     );
-    let reverted = home.revert_commit(MAIN, commit, None, None).unwrap_err();
+    let reverted = home
+        .revert_commit(MAIN, commit, ReplayActor::System, None)
+        .unwrap_err();
     assert!(
         matches!(reverted, Error::ExternalEffectCannotRewind { commit: c, .. } if c == commit),
         "{reverted:?}"

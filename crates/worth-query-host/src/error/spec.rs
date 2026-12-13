@@ -25,6 +25,7 @@ impl Error {
             Self::Relational(error) => error.spec(),
             Self::Store(error) => error.spec(),
             Self::SpeculativeCut { .. } => ErrorSpec::new("HOST_SPECULATIVE_CUT", Validation, FINAL, ORACLE, 409, "Inspect this point offline or select a durable point explicitly."),
+            Self::RevokedLater(_) => ErrorSpec::new("HOST_REVOKED_LATER", Validation, FINAL, ORACLE, 409, "Apply the later revocations, or acknowledge the reported ones, with later_authority."),
             Self::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.spec(),
             Self::ArchiveBehind => worth_store::Error::ArchiveBehind.spec(),
             Self::ArchivePressure => worth_store::Error::ArchivePressure.spec(),

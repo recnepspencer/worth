@@ -18,7 +18,7 @@ use worth_query_host::{
     Run, ScopeKey, Session, MAIN,
 };
 
-use super::fixture::{clock, grant, text, HOME};
+use super::fixture::{clock, grant, seeded, text, HOME};
 
 #[derive(WorthSchema)]
 #[worth(entity = "desk.ticket")]
@@ -47,7 +47,7 @@ impl WorthBranchPolicy for Triage {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Triage)]
+#[worth(branch = "main", policy = Triage, forbid_direct_writes)]
 pub struct Main;
 
 worth_program! {
@@ -268,7 +268,9 @@ fn divergence_counts_each_sides_commits_since_their_merge_base() {
     let desks = desks();
     let base = desks.alice.pin().unwrap().commit();
     let source = feature(&desks.alice, "feature", &["printer jam", "toner low"]);
-    file(&desks.alice, ScopeKey::new(0), "on main");
+    seeded(&desks.home, || {
+        file(&desks.alice, ScopeKey::new(0), "on main")
+    });
     let diverged = desks.alice.branches().divergence(source).unwrap();
     assert_eq!((diverged.ahead, diverged.behind), (1, 2));
     assert_eq!(diverged.bases, [base]);

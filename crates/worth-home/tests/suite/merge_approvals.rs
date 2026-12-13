@@ -6,18 +6,18 @@
 //! approver. Approvals are home rows: they survive a reopen, count for
 //! nothing once the plan moves, and stop counting once revoked.
 
-use worth_authz::{Ability, GrantTarget};
+use worth_authz::{Ability, BranchProtection, GrantTarget};
 use worth_authz::{DisclosedField, Error as AuthzError};
-use worth_home::{ApprovalProgress, Home, ReplayAs};
+use worth_home::{ApprovalProgress, Home, ReplayActor, ReplayAs};
 use worth_id::BranchId;
-use worth_relational::{BranchPolicyDecl, Error, Resolutions, MAIN};
+use worth_relational::{BranchPolicyDecl, Error, Resolutions, Sharing, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
 use super::fixture::{clock, open, principal, SCOPE};
 use super::governed::{
-    act_as, as_principal, distinct, fork, govern, grant, item, newest, plan, review, schema, ALICE,
-    BOB, CAROL, DAVE, POLICY, REVIEW,
+    act_as, as_principal, distinct, fork, govern_merges, grant, item, newest, plan, review, schema,
+    ALICE, BOB, CAROL, DAVE, POLICY, REVIEW,
 };
 
 const FEATURE: BranchId = BranchId::new(1);
@@ -52,7 +52,7 @@ fn world(home: &Home) {
         grant(home, approver, &[Ability::Enter], source);
     }
     act_as(home, (FEATURE, ALICE), |tx| item(tx, "good", 1).map(drop)).unwrap();
-    govern(home, MAIN);
+    govern_merges(home, MAIN);
 }
 
 fn reviewed() -> worth_relational::Schema {
@@ -217,6 +217,9 @@ fn a_revoked_approver_no_longer_counts() {
 fn a_cherry_pick_never_launders_its_original_author_into_an_approver() {
     let home = governed();
     let replay = fork(&home);
+    // The fork is born closed, as main is; the pick needs it open.
+    let open = Sharing::Shared(BranchProtection::open());
+    home.set_sharing(replay, open, None).unwrap();
     grant(
         &home,
         BOB,
@@ -242,7 +245,8 @@ fn a_cherry_pick_never_launders_its_original_author_into_an_approver() {
         actor: principal(BOB),
         source: FEATURE,
     };
-    home.cherry_pick(replay, written, Some(by), None).unwrap();
+    home.cherry_pick(replay, written, ReplayActor::Principal(by), None)
+        .unwrap();
     // Bob replayed Alice's commit: both are its authors.
     approve(&home, replay, ALICE).unwrap();
     approve(&home, replay, CAROL).unwrap();

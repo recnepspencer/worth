@@ -5,7 +5,7 @@
 //! schema names one. A branch's own gesture adopts with no escalation.
 
 use worth_authz::{Ability, Error as AuthzError, GrantTarget};
-use worth_home::{Home, MergeOptions};
+use worth_home::{Home, MergeOptions, ReplayActor};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
     BranchPolicyDecl, ConflictKind, Error, ManualField, ManualSides, Resolutions, Side, MAIN,
@@ -158,6 +158,7 @@ fn adopting_a_branchs_own_gesture_escalates_no_manual_field() {
     let node = home.act(MAIN, |tx| item(tx, "kept", 10)).unwrap().0;
     let gesture = home.begin_gesture(MAIN).unwrap();
     reprice(&home, gesture, node, 12);
-    home.adopt_gesture(gesture, None, None).unwrap();
+    home.adopt_gesture(gesture, ReplayActor::System, None)
+        .unwrap();
     assert_eq!(price(&home, node), Some(vec![Value::Int(12)]));
 }

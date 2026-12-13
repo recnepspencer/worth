@@ -16,8 +16,8 @@ use worth_value::Value;
 
 use super::fixture::{principal, NODE, SCOPE};
 use super::governed::{
-    as_principal, builder, distinct, fork, govern, grant, home, item, item_in, no_bad_in_scope,
-    no_bad_row, schema, ALICE, HIDDEN, NAME, NO_BAD, POLICY, PRICE, REVIEW,
+    as_principal, builder, distinct, fork, govern_merges, grant, home, item, item_in,
+    no_bad_in_scope, no_bad_row, schema, ALICE, HIDDEN, NAME, NO_BAD, POLICY, PRICE, REVIEW,
 };
 
 /// The naming scheme of the suite's persistent names.
@@ -117,7 +117,7 @@ fn world_on(schema: Schema, secret: Secret, (main, renamed): (Main, bool)) -> (H
         }
     })
     .unwrap();
-    govern(&home, MAIN);
+    govern_merges(&home, MAIN);
     (home, shown)
 }
 

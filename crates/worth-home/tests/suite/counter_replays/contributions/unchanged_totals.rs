@@ -6,6 +6,7 @@ use super::{
     fork, head, histories, merge, merge_with_choice, pick, set, start, total, CommitId, EntityId,
     Home, Resolutions, Side, Value, MAIN, NOTE,
 };
+use worth_home::ReplayActor;
 use worth_id::ScopeKey;
 use worth_relational::{cluster_of, ConflictReason, Error};
 
@@ -36,7 +37,8 @@ fn reverting_a_balanced_pick_frees_both_origins() {
         let picked = pick(&home, MAIN, joined);
         assert_eq!(total(&home, row), 0);
         let home = reopen(home);
-        home.revert_commit(MAIN, picked, None, None).unwrap();
+        home.revert_commit(MAIN, picked, ReplayActor::System, None)
+            .unwrap();
         let home = reopen(home);
         pick(&home, MAIN, plus);
         assert_eq!(total(&home, row), 5);
@@ -52,9 +54,11 @@ fn reapplying_a_join_that_kept_the_target_preserves_a_later_revert() {
         merge(&home, MAIN, source, row, 5);
         let joined = head(&home, MAIN);
         home.undo(MAIN, None).unwrap();
-        home.revert_commit(MAIN, picked, None, None).unwrap();
+        home.revert_commit(MAIN, picked, ReplayActor::System, None)
+            .unwrap();
         let home = reopen(home);
-        home.reapply_undone_merge(MAIN, joined, None, None).unwrap();
+        home.reapply_undone_merge(MAIN, joined, ReplayActor::System, None)
+            .unwrap();
         assert_eq!(total(&home, row), 0);
         let home = reopen(home);
         pick(&home, MAIN, plus);
@@ -70,9 +74,9 @@ fn a_balanced_pick_fences_a_concurrent_pick_of_one_of_its_origins() {
         let raced = home.cherry_pick(
             MAIN,
             plus,
-            None,
+            ReplayActor::System,
             Some(&mut |_| {
-                home.cherry_pick(MAIN, joined, None, None)?;
+                home.cherry_pick(MAIN, joined, ReplayActor::System, None)?;
                 Ok(())
             }),
         );
@@ -136,7 +140,8 @@ fn a_pick_with_only_balanced_counter_events_makes_a_replayable_commit() {
         let home = reopen(home);
         pick(&home, MAIN, plus);
         assert_eq!(total(&home, row), 0);
-        home.revert_commit(MAIN, picked, None, None).unwrap();
+        home.revert_commit(MAIN, picked, ReplayActor::System, None)
+            .unwrap();
         pick(&home, MAIN, plus);
         assert_eq!(total(&home, row), 5);
     });
@@ -168,7 +173,9 @@ fn a_balanced_revert_follows_the_counter_across_clusters() {
         assert_ne!(cluster_of(SCOPE), cluster_of(other));
         home.act(MAIN, |tx| tx.move_scope(row, other)).unwrap();
         let home = reopen(home);
-        let receipt = home.revert_commit(MAIN, picked, None, None).unwrap();
+        let receipt = home
+            .revert_commit(MAIN, picked, ReplayActor::System, None)
+            .unwrap();
         assert!(receipt.commit().is_some());
         assert_eq!(
             home.begin(MAIN, None).unwrap().scope_of(row).unwrap(),
@@ -198,7 +205,8 @@ fn merge_new_counter(home: &Home) -> (EntityId, super::BranchId, CommitId) {
 fn a_source_revert_reaches_a_counter_introduced_by_merge() {
     histories(|home, reopen| {
         let (row, source, plus) = merge_new_counter(&home);
-        home.revert_commit(source, plus, None, None).unwrap();
+        home.revert_commit(source, plus, ReplayActor::System, None)
+            .unwrap();
         merge(&reopen(home), MAIN, source, row, 10);
     });
 }
@@ -228,7 +236,8 @@ fn restoring_a_deleted_counter_from_source_keeps_its_increment() {
         assert_eq!(total(&home, row), 15);
         pick(&home, MAIN, plus);
         assert_eq!(total(&home, row), 15);
-        home.revert_commit(source, plus, None, None).unwrap();
+        home.revert_commit(source, plus, ReplayActor::System, None)
+            .unwrap();
         merge(&reopen(home), MAIN, source, row, 10);
     });
 }
@@ -244,7 +253,7 @@ fn a_balanced_revert_fences_an_edit_at_the_new_placement() {
         let raced = home.revert_commit(
             MAIN,
             picked,
-            None,
+            ReplayActor::System,
             Some(&mut |_| {
                 set(&home, MAIN, row, 7);
                 Ok(())
@@ -285,7 +294,7 @@ fn a_replayed_value_change_still_conflicts_with_a_cross_cluster_move() {
             .unwrap();
         let home = reopen(home);
         assert!(matches!(
-            home.cherry_pick(MAIN, plus, None, None),
+            home.cherry_pick(MAIN, plus, ReplayActor::System, None),
             Err(Error::MergeConflicts { conflicts: 1 })
         ));
         assert_eq!(total(&home, row), 0);

@@ -6,7 +6,7 @@
 //! merge and in a gesture adoption alike.
 
 use worth_authz::FieldPolicy;
-use worth_home::{ForkNote, Home, MergeOptions};
+use worth_home::{ForkNote, Home, MergeOptions, ReplayActor};
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{
     AspectDecl, AspectMerge, ConflictKind, DurabilityPolicy, Error, Resolutions, Schema, Side, MAIN,
@@ -161,7 +161,8 @@ fn a_gesture_adoption_merges_field_by_field_with_its_moved_parent() {
     let gesture = home.begin_gesture(MAIN).unwrap();
     put(&home, gesture, node, TITLE, vec![int(8)]);
     put(&home, MAIN, node, RANK, vec![int(7)]);
-    home.adopt_gesture(gesture, None, None).unwrap();
+    home.adopt_gesture(gesture, ReplayActor::System, None)
+        .unwrap();
     assert_eq!(read(&home, node, TITLE), Some(vec![int(8)]));
     assert_eq!(read(&home, node, RANK), Some(vec![int(7)]));
 }
@@ -292,7 +293,8 @@ fn a_reapplied_merge_restamps_a_kept_target_as_the_merge_did() {
     merge(&home, writer, Resolutions::new());
     let merged = home.branch(MAIN).unwrap().head();
     home.undo(MAIN, None).unwrap();
-    home.reapply_undone_merge(MAIN, merged, None, None).unwrap();
+    home.reapply_undone_merge(MAIN, merged, ReplayActor::System, None)
+        .unwrap();
     assert_eq!(read(&home, node, MEMO), Some(vec![int(9)]));
     // The reapplied merge joins the writer's history again: against the
     // remembered [5], main's [9] is still a change, not the base.

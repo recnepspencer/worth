@@ -6,7 +6,7 @@
 //! when it reconciles.
 
 use worth_authz::FieldPolicy;
-use worth_home::{ForkNote, Home, MergeOptions};
+use worth_home::{ForkNote, Home, MergeOptions, ReplayActor};
 use worth_id::{EntityId, SchemaAspectId, ScopeKey};
 use worth_relational::{AspectDecl, DurabilityPolicy, Error, Schema, MAIN};
 use worth_store::{RamDisk, RamMedia};
@@ -166,7 +166,7 @@ fn a_cherry_pick_landing_a_reference_next_to_its_targets_move_away_is_refused() 
     let home = open(&RamDisk::new(), true);
     let (_, naming) = named_and_moved_apart(&home);
     let head = home.branch(MAIN).unwrap().head();
-    let refused = home.cherry_pick(MAIN, naming, None, None);
+    let refused = home.cherry_pick(MAIN, naming, ReplayActor::System, None);
     assert!(crosses(&refused), "{refused:?}");
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
 }

@@ -7,8 +7,9 @@ use crate::Error;
 
 /// A principal's status row.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
 pub struct PrincipalRow {
-    pub(crate) active: bool,
+    pub active: bool,
 }
 
 impl PrincipalRow {

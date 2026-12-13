@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::suite::fixture::lifecycle;
-use crate::suite::governed::{as_principal, distinct, fork, govern, grant, POLICY, REVIEW};
+use crate::suite::governed::{as_principal, distinct, fork, govern_merges, grant, POLICY, REVIEW};
 use worth_authz::GrantTarget;
 use worth_home::{ForkNote, MergeOptions};
 use worth_id::BranchId;
@@ -85,7 +85,7 @@ fn keeping_a_retired_split_child_requires_its_last_scope_and_approval() {
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
 
     admit(&home, principal(1), HIDDEN, EDIT);
-    govern(&home, MAIN);
+    govern_merges(&home, MAIN);
     let head = home.branch(MAIN).unwrap().head();
     let result = home.merge_branch(MAIN, source, &options, None);
     assert!(

@@ -123,6 +123,7 @@ impl Error {
             Self::EffectDispatchHeld { .. } => ErrorSpec::new("REL_EFFECT_DISPATCH_HELD", Protection, FINAL, SAFE, 409, "Set the home's effect posture to admit the effect's destination."),
             Self::EnvironmentForkSharesHome { .. } => ErrorSpec::new("REL_ENVIRONMENT_FORK_SHARES_HOME", Validation, FINAL, SAFE, 400, "Open the environment fork under a home id distinct from its parent's."),
             Self::UnknownBranchPolicy(_) => ErrorSpec::new("REL_UNKNOWN_BRANCH_POLICY", Validation, FINAL, SAFE, 409, "Declare the policy the branch's protection names, or protect the branch with a declared one."),
+            Self::ApprovalsBypassed(_) => ErrorSpec::new("REL_APPROVALS_BYPASSED", Validation, FINAL, SAFE, 409, "Forbid direct writes on a branch whose policy asks for approvals."),
             Self::GateRefused { reason, .. } => ErrorSpec { gate_reason: *reason, ..ErrorSpec::new("REL_GATE_REFUSED", Gate, FINAL, SAFE, 409, "Make the gate hold over the rows the movement leaves, or land it as a principal holding its bypass ability.") },
         }
     }

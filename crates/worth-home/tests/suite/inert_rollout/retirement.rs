@@ -2,6 +2,7 @@
 //! Running the three on one root could hide the scan behind a warm cache.
 use super::*;
 use std::io::Write;
+use worth_home::ReplayActor;
 use worth_relational::EffectState;
 
 #[derive(Clone, Copy, Debug)]
@@ -44,7 +45,7 @@ fn loads(size: u64, operation: Retirement) -> u64 {
     match operation {
         Retirement::Delete => home.delete_branch(branch, None, worth_home::DeleteNote::None),
         Retirement::Cancel => home.cancel_gesture(branch),
-        Retirement::Adopt => home.adopt_gesture(branch, None, None),
+        Retirement::Adopt => home.adopt_gesture(branch, ReplayActor::System, None),
     }
     .unwrap();
     let work = home.tree_loads().unwrap() - start;
