@@ -141,3 +141,48 @@ fn completion_reports_each_failure_before_sampling_a_broken_clock() {
         "completion consumed a clock reading"
     );
 }
+
+#[test]
+fn a_retry_deadline_precedes_the_observers_clock_advance() {
+    let time = super::clock();
+    let home = scheduled_home(time.clone());
+    let mut work = home.home_work(|| {}).unwrap();
+    let (job, run) = work
+        .advance(None, &|_| unreachable!())
+        .unwrap()
+        .pop()
+        .unwrap();
+    let failure = run();
+    assert!(matches!(failure, Err(Error::ScheduleFailures(_))));
+    work.complete(job, failure, &|_| {
+        time.advance(Duration::from_micros(249_999)).unwrap()
+    })
+    .unwrap();
+    assert!(work.advance(None, &|_| unreachable!()).unwrap().is_empty());
+    time.advance(Duration::from_micros(1)).unwrap();
+    assert_eq!(work.advance(None, &|_| unreachable!()).unwrap().len(), 1);
+}
+
+#[test]
+fn a_completion_clock_failure_still_reports_the_recoverable_refusal() {
+    let time = Arc::new(Interrupt(super::clock(), false.into()));
+    let home = scheduled_home(time.clone());
+    let mut work = home.home_work(|| {}).unwrap();
+    let (job, run) = work
+        .advance(None, &|_| unreachable!())
+        .unwrap()
+        .pop()
+        .unwrap();
+    let failure = run();
+    let reports = std::cell::Cell::new(0);
+    time.1.store(true, Ordering::SeqCst);
+    let result = work.complete(job, failure, &|error| {
+        assert!(matches!(error, Error::ScheduleFailures(_)));
+        assert!(!time.1.load(Ordering::SeqCst));
+        reports.set(reports.get() + 1);
+    });
+    assert!(
+        matches!(result, Err(Error::Relational(e)) if matches!(*e, worth_relational::Error::TimeUnavailable))
+    );
+    assert_eq!(reports.get(), 1);
+}
