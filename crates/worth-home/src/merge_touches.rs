@@ -10,7 +10,7 @@ use worth_authz::{Ability, Rights, RowRef};
 use super::merge_inputs::MergeInputs;
 use crate::Error;
 use worth_relational::Schema;
-use worth_relational::{is_lineage_row, NameHolder, NameState, Record};
+use worth_relational::{is_lineage_row, NameHolder, Record};
 use worth_relational::{Cell, ClusterSpec, Draft, Edge, RowKey, RowRead, RowSpace};
 use worth_relational::{Destination, Tx};
 
@@ -82,8 +82,8 @@ impl<'a> Changes<'a> {
 }
 
 impl MergeInputs {
-    /// A target-only edge and its live name may just take the merge clock.
-    /// Choosing a split still requires admission for every selected holder.
+    /// A target-only row may take the merge clock without changing value.
+    /// Source writes and explicit decisions always require admission.
     pub(crate) fn landing_keys(
         &self,
         tx: &Tx,
@@ -96,14 +96,6 @@ impl MergeInputs {
                 && !tx.decided(&key)
                 && let Some(before) = tx.branch_draft().base().get(&key)?
                 && tx.branch_draft().peek(&key)?.as_ref() == Some(before.cell())
-                && (Edge::from_row_or_name(&key).is_some()
-                    || (is_lineage_row(&key)
-                        && matches!(
-                            Record::decode(before.cell())?.state,
-                            NameState::Live {
-                                holder: NameHolder::Relation(_)
-                            }
-                        )))
             {
                 restamped.push((key, Some(before.cell().clone())));
             } else {
@@ -111,6 +103,30 @@ impl MergeInputs {
             }
         }
         Ok((written, restamped))
+    }
+
+    /// Attempts every removal of an adopted gesture that the parent made
+    /// too. Nothing is left to delete, but it stays the actor's own write
+    /// for seal to judge. Automatic cleanup is no write of theirs.
+    pub(super) fn attempt_removals(&self, tx: &mut Tx) -> Result<(), Error> {
+        let changes = Changes::merging(self, Some(tx.branch_draft()));
+        let mut removed = Vec::new();
+        for key in changes
+            .authority_keys(tx.schema(), &self.source_keys)?
+            .iter()
+        {
+            if self.source.get(key)?.is_none()
+                && tx.branch_draft().base().get(key)?.is_none()
+                && tx.branch_draft().peek(key)?.is_none()
+                && tx.schema().needs_admission(key, false)?
+            {
+                removed.push(*key);
+            }
+        }
+        for key in removed {
+            tx.edit_draft().delete(key)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn touched(
@@ -123,6 +139,21 @@ impl MergeInputs {
         let judged = Changes::merging(self, landing).authority_keys(schema, keys)?;
         touched_rows(&judged, [head, &self.source])
     }
+}
+
+/// Even a note writing the target's existing value is an attempted write.
+pub(super) fn note_landing(
+    tx: &mut Tx,
+    note: Option<&mut dyn FnMut(&mut Tx) -> Result<(), Error>>,
+    restamped: &mut Vec<(RowKey, Option<Cell>)>,
+) -> Result<(), Error> {
+    if let Some(note) = note {
+        tx.edit_draft().begin_stage();
+        note(tx)?;
+        let attempted = tx.edit_draft().end_stage();
+        restamped.retain(|(key, _)| !attempted.contains_key(key));
+    }
+    Ok(())
 }
 
 pub(crate) fn touched_rows<const N: usize>(

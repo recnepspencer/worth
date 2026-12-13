@@ -131,9 +131,14 @@ impl MergeSides<'_> {
             });
         }
         let law = law_of(schema, key);
+        let adopted = self.adopts(&bases, &source);
         let finish = |resolution: Resolution, reason, shared: &SharedCounters| {
             let resolution = match resolution {
-                Ok(None) if shared.touches(key) || !keeps_target(&bases, &target, &source) => {
+                Ok(None)
+                    if adopted
+                        || shared.touches(key)
+                        || !keeps_target(&bases, &target, &source) =>
+                {
                     Ok(cell_of(&target).map(Some))
                 }
                 other => other,

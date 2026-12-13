@@ -143,6 +143,11 @@ impl BranchRef {
         self.gesture
     }
 
+    /// Whether this reference itself is a gesture over another branch.
+    pub fn is_gesture(&self) -> bool {
+        self.gesture_of.is_some()
+    }
+
     /// The rule set this branch's rows are known to keep. An undo, redo or
     /// checkout restores the stamp of the commit it moves to.
     pub fn reconciled_invariants(&self) -> InvariantSetDigest {

@@ -80,14 +80,8 @@ impl<P> Home<P> {
         self.core.admit(FrontDoorOp::Read)?;
         let branch = session.branch()?;
         let view = self.core.open_view(branch, session.reader(), None)?;
-        let mut until = view.view.access_boundary()?;
-        let catalog = session.branches().list("")?;
-        for (_, id) in &catalog {
-            if *id != branch {
-                let named = self.core.open_view(*id, session.reader(), None)?;
-                until = until.into_iter().chain(named.view.access_boundary()?).min();
-            }
-        }
+        self.core.admit(FrontDoorOp::Branches)?;
+        let (catalog, until) = worth_home::HomeRecords::inspection_catalog(&view.view)?;
         Ok(InspectionRevision {
             catalog,
             branch,

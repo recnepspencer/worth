@@ -15,7 +15,7 @@
 
 mod lines;
 
-use worth_home::{ForkPlan, ForkProtection, Receipt};
+use worth_home::{ForkPlan, ForkProtection, Receipt, UndoTarget};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{DurabilityPolicy, ForkGrantCeiling};
 
@@ -51,57 +51,76 @@ pub(crate) fn history_plan(durability: DurabilityPolicy) -> ForkPlan {
 /// Undoes `branch`'s newest undo group for `by`, first forking a line
 /// that keeps its head when no line keeps it yet.
 pub(crate) fn undo(core: &Core, branch: BranchId, by: EntityId) -> Result<Receipt, Error> {
-    let reference = core.rel.branch(branch)?;
-    let head = reference.head();
-    let kept = reference.redo_tip().is_some() || keeps(core, branch, head)?;
-    let keeper = match kept {
-        true => None,
-        false => {
-            let to = core.rel.undo_target(branch)?;
-            let line = record_line(core, branch, (branch, Some(to)), reference.durability())?;
-            Some((line, to))
-        }
-    };
-    let receipt = match core.rel.undo(branch, Some(by)) {
-        Ok(receipt) => receipt,
-        // Recovery may find the undo. Its keeper must survive with it.
-        Err(unknown @ worth_relational::Error::OutcomeUnknown(_)) => return Err(unknown.into()),
-        Err(refused) => {
-            if let Some((line, _)) = keeper {
-                // Cleanup cannot change the refusal the caller received.
-                drop(forget(core, line, false));
+    const ATTEMPTS: u8 = 8;
+    for _ in 0..ATTEMPTS {
+        let pending = core.occupied.reserve_fork();
+        let reference = core.rel.branch(branch)?;
+        let head = reference.head();
+        let landing = core.rel.undo_target(branch)?;
+        let mut created = None;
+        let line = if reference.redo_tip().is_some() {
+            None
+        } else if let Some(line) = keeper(core, branch, head, landing)? {
+            Some(line)
+        } else {
+            created = Some(record_line(
+                core,
+                branch,
+                (branch, Some(landing)),
+                reference.durability(),
+            )?);
+            created
+        };
+        // The writer checks both heads and the landing together. A later
+        // publication can never change the fork point of this line.
+        let target = UndoTarget::Kept {
+            branch,
+            head,
+            landing,
+            line,
+        };
+        let result = core.rel.undo(target, Some(by));
+        drop(pending);
+        match result {
+            Ok(receipt) => {
+                if let Some(line) = line {
+                    drop(retain(core, &[line, branch]));
+                }
+                return Ok(receipt);
             }
-            return Err(refused.into());
+            // Recovery may find the undo. Its keeper must survive with it.
+            Err(unknown @ worth_relational::Error::OutcomeUnknown(_)) => return Err(unknown.into()),
+            Err(refused) => {
+                if let Some(line) = created {
+                    drop(forget(core, line, false));
+                }
+                if !matches!(refused, worth_relational::Error::HeadMoved { .. }) {
+                    return Err(refused.into());
+                }
+            }
         }
-    };
-    if let Some((line, to)) = keeper {
-        if let Ok(current) = core.rel.branch(branch)
-            && current.head() != to
-        {
-            // A commit raced in between: the line shares the head the
-            // undo actually reached.
-            drop(core.rel.change_records(RecordChange::MoveLineIfPresent {
-                line,
-                forked_at: current.head(),
-            }));
-        }
-        drop(retain(core, &[line, branch]));
     }
-    Ok(receipt)
+    Err(Error::Contended { attempts: ATTEMPTS })
 }
 
 /// Whether a live line forked from `branch` already holds `head`.
-fn keeps(core: &Core, branch: BranchId, head: CommitId) -> Result<bool, Error> {
+fn keeper(
+    core: &Core,
+    branch: BranchId,
+    head: CommitId,
+    landing: CommitId,
+) -> Result<Option<BranchId>, Error> {
     for line in lines::lines(core)? {
         if line.parent() == branch
+            && line.forked_at() == landing
             && let Some(reference) =
                 Unknown::Branch.absent(core.rel.branch(line.line()).map_err(Error::from))?
             && reference.head() == head
         {
-            return Ok(true);
+            return Ok(Some(line.line()));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 /// Forks a line from `source` under `parent` for a session to continue

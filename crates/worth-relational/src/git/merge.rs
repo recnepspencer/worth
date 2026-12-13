@@ -36,7 +36,7 @@ use worth_value::encode_column;
 use super::manual::ManualMerge;
 use super::{MergeDecision, SharedCounters};
 use crate::naming::is_lineage_row;
-use crate::rows::{Cell, RowKey, RowSpace, Scope};
+use crate::rows::{Atom, Cell, RowKey, RowSpace, Scope};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -177,6 +177,19 @@ pub struct MergeSides<'a> {
     pub target_descends: bool,
     /// Picks, reverts and adoptions carry changes without joining histories.
     pub single_parent: bool,
+}
+
+impl MergeSides<'_> {
+    /// Whether an adopted gesture holds its own write here. An adoption
+    /// lands as the actor's direct write and seal judges only what reaches
+    /// the draft, so one atom on both sides must still be written: two
+    /// commits can share a stamp, and the write would land unjudged.
+    pub(super) fn adopts(&self, bases: &[Option<Atom>], source: &Option<Atom>) -> bool {
+        self.single_parent
+            && self.target_descends
+            && source.is_some()
+            && bases.iter().any(|base| base != source)
+    }
 }
 
 /// Merges `keys` (every key either side changed since a base). Each key is

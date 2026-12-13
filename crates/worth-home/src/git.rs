@@ -21,6 +21,25 @@ use worth_relational::{fork_plane, protection_key, ForkGrantCeiling};
 use worth_relational::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
 use worth_relational::{DbRoot, Move, RootDelta, Tx, Validity};
 
+/// A bare branch rewinds its current head. History clients also bind the
+/// rewind to the future they have preserved and its expected landing.
+pub enum UndoTarget {
+    Current(BranchId),
+    Kept {
+        branch: BranchId,
+        head: CommitId,
+        landing: CommitId,
+        /// None when the branch already holds its future on the redo tip.
+        line: Option<BranchId>,
+    },
+}
+
+impl From<BranchId> for UndoTarget {
+    fn from(branch: BranchId) -> Self {
+        Self::Current(branch)
+    }
+}
+
 fn memo_key(key: EntityId, aspect: SchemaAspectId) -> RowKey {
     RowKey::system(SystemCluster::Memo, key, aspect)
 }
@@ -199,10 +218,39 @@ impl Home {
     /// undone commits wrote directly, under the branch's protection; any
     /// undo is refused unless every gate of the branch's policy holds over
     /// the head it rewinds to.
-    pub fn undo(&self, branch: BranchId, by: Option<EntityId>) -> Result<Receipt, Error> {
+    pub fn undo(
+        &self,
+        target: impl Into<UndoTarget>,
+        by: Option<EntityId>,
+    ) -> Result<Receipt, Error> {
+        self.undo_fenced(target.into(), by)
+    }
+
+    fn undo_fenced(&self, target: UndoTarget, by: Option<EntityId>) -> Result<Receipt, Error> {
         let pass = admit::<UndoOp>(&self.shared.admission)?;
-        self.moved(&pass, &[branch], |root, limits| {
+        let (branch, keeper) = match target {
+            UndoTarget::Current(branch) => (branch, None),
+            UndoTarget::Kept { branch, line, .. } => (branch, line),
+        };
+        let mut lanes = vec![branch];
+        lanes.extend(keeper);
+        self.moved(&pass, &lanes, |root, limits| {
+            if let UndoTarget::Kept { head, line, .. } = target {
+                let current = root.reference(branch)?;
+                let kept = match line {
+                    Some(id) => root.branches.get(&id).is_some_and(|r| r.head == head),
+                    None => current.redo_tip.is_some(),
+                };
+                if current.head != head || !kept {
+                    return Err(Error::HeadMoved { branch });
+                }
+            }
             let (undone, to) = undo_span(root, branch)?;
+            if let UndoTarget::Kept { landing, .. } = target
+                && landing != to
+            {
+                return Err(Error::HeadMoved { branch });
+            }
             self.rewind_admits(
                 root,
                 (branch, by),

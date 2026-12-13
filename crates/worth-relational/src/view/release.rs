@@ -4,13 +4,30 @@ use super::{posture_of, ReadView};
 use crate::{commit::DbRoot, Error};
 use std::sync::Arc;
 use worth_authz::{Rights, RowRef};
-use worth_id::BranchId;
+use worth_id::{BranchId, EntityId};
+use worth_value::Value;
 
 impl ReadView {
     pub(super) fn note_rights(&self, row: RowRef, needed: Rights) {
         if let Some(observed) = &self.observed {
             observed.require(self.branch, row, needed);
         }
+    }
+
+    /// Every branch of the root this view reads.
+    pub fn branches(&self) -> impl Iterator<Item = BranchId> + '_ {
+        self.root.branches.keys().copied()
+    }
+
+    /// The fields of global record `record` on this view's own root, so a
+    /// join with it needs no second pin. Undisclosed, as home records are.
+    pub fn home_record(&self, record: EntityId) -> Result<Option<Vec<Value>>, Error> {
+        let key = crate::commit::record_key(record);
+        Ok(self
+            .root
+            .home_rows
+            .get(&key)?
+            .map(|row| row.cell().to_vec()))
     }
 
     pub fn answer_on(&self, branch: BranchId) -> Result<Self, Error> {

@@ -94,7 +94,10 @@ impl<'s, P> SessionUndo<'s, P> {
         self.may_move(line)?;
         let receipt = history::undo(&self.session.core, line, self.session.principal())?;
         self.moved(TransactionKind::Undo, line, &receipt);
-        self.at()
+        let head = receipt
+            .commit()
+            .ok_or(worth_relational::Error::Corrupt("undo without head"))?;
+        Ok(HistoryStep::At { line, head })
     }
 
     /// Every line whose next step continues from the session's head.

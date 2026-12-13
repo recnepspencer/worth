@@ -319,11 +319,15 @@ impl Home {
         if !matches!(&result, Ok(conflicts) if conflicts.is_empty()) {
             // S8: whether conflicts remain, and how many, is told only to
             // an actor admitted to merge every row they and the merge touch.
-            let mut judged = keys.clone();
-            judged.extend(tx.schema().admission_keys(tx.branch_draft())?);
+            let (mut judged, restamped) = inputs.landing_keys(&tx)?;
             match &result {
                 Ok(conflicts) => judged.extend(conflicts.iter().map(|c| c.row_key())),
-                Err(_) => judged.extend(&inputs.keys),
+                Err(_) => {
+                    judged.extend(&inputs.keys);
+                    for (key, _) in restamped {
+                        judged.remove(&key);
+                    }
+                }
             }
             let source_ref = *tx.opening_root().reference(source)?;
             let reference = tx.opening_ref();
@@ -347,12 +351,7 @@ impl Home {
         };
         self.admit_landing(&mut tx, source, &inputs, &written, options, &evidence)?;
         tx.record_landing(from, bases);
-        if let Some(note) = note {
-            tx.edit_draft().begin_stage();
-            note(&mut tx)?;
-            let attempted = tx.edit_draft().end_stage();
-            restamped.retain(|(key, _)| !attempted.contains_key(key));
-        }
+        super::merge_touches::note_landing(&mut tx, note, &mut restamped)?;
         tx.reconcile(carried)?;
         use super::publish::group::FenceCheck;
         let check = if fence_source {
@@ -362,7 +361,7 @@ impl Home {
         };
         // A line may survive on both heads and retract only on the landing.
         // Judge the expanded set together so every approval still counts.
-        let merge = MergeSeal {
+        let merge = MergeSeal::Branch {
             source,
             restamped,
             readmit: &mut |tx, refreshed| {

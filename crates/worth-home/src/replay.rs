@@ -299,9 +299,10 @@ impl Home {
             .reference(gesture)?
             .gesture_of
             .ok_or(Error::NotAGesture(gesture))?;
-        let (into, from) = (root.reference(parent)?.head, root.reference(gesture)?.head);
-        let inputs = merge_inputs(&root, (into, from), &root.graph.merge_bases(into, from)?)?;
         let mut tx = self.begin_tx(&pass, parent, by)?;
+        let root = tx.opening_root();
+        let (into, from) = (tx.opening_ref().head, root.reference(gesture)?.head);
+        let inputs = merge_inputs(root, (into, from), &root.graph.merge_bases(into, from)?)?;
         if let Some(actor) = by
             && tx.schema().has_floors()
         {
@@ -328,16 +329,31 @@ impl Home {
             decided,
             super::merge_inputs::Planning::Compute,
         )?;
+        let (mut judged, mut restamped) = inputs.landing_keys(&tx)?;
         if !conflicts.is_empty() {
+            if let Some(actor) = by {
+                judged.extend(conflicts.iter().map(|c| c.row_key()));
+                let target = tx.branch_draft().base().clone();
+                let rows =
+                    inputs.touched(tx.schema(), &judged, &target, Some(tx.branch_draft()))?;
+                let reader = Audience::new(actor, parent, self.now()?);
+                read_source(&mut tx, reader, &target, &rows)?;
+                read_source(&mut tx, reader.on_branch(gesture), &inputs.source, &rows)?;
+            }
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),
             });
         }
-        if let Some(note) = note {
-            note(&mut tx)?;
-        }
-        self.commit_checked(&pass, tx, super::publish::group::FenceCheck::Ordinary)
-            .into_result()
+        inputs.attempt_removals(&mut tx)?;
+        super::merge_touches::note_landing(&mut tx, note, &mut restamped)?;
+        let seal = worth_relational::MergeSeal::Gesture { restamped };
+        self.commit_with(
+            &pass,
+            tx,
+            Some(seal),
+            super::publish::group::FenceCheck::Ordinary,
+        )
+        .into_result()
     }
 }
 

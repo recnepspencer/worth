@@ -17,7 +17,9 @@
 mod coverage;
 mod crash;
 mod delivery;
+mod gesture_interleavings;
 mod hidden;
+mod history_interleavings;
 mod history_targets;
 mod keyed;
 mod merge_pacing;

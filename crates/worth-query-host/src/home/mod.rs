@@ -126,7 +126,7 @@ impl Core {
         let reference = self.rel.branch(branch)?;
         Ok(
             reference.durability() == worth_relational::DurabilityPolicy::MemoryOnly
-                || reference.gesture().is_some(),
+                || reference.is_gesture(),
         )
     }
 

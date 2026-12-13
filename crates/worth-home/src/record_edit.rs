@@ -63,7 +63,6 @@ impl Bookmark {
 }
 
 pub enum RecordChange {
-    MoveLineIfPresent { line: BranchId, forked_at: CommitId },
     ForgetMissingLine { line: BranchId, truncating: bool },
     RemoveBookmarkIfPinned { name: String, pin: BranchId },
     PutCheckpoint { job: [u8; 32], state: BlobRef },
@@ -94,14 +93,27 @@ impl HomeRecords {
             .transpose()
     }
 
-    pub fn branch_names(&self) -> Result<Vec<(String, BranchId)>, Error> {
-        let mut names = Vec::new();
-        for id in self.branches() {
-            if let Some(row) = self.fields(LABEL, &id.get().to_le_bytes())? {
-                names.push((label(&row)?.to_owned(), id));
+    /// The named branches `viewer` may enter and the earliest instant its
+    /// own or their access can change, all read from the viewer's root. A
+    /// concurrent publication can neither tear nor refuse the answer.
+    pub fn inspection_catalog(
+        viewer: &worth_relational::ReadView,
+    ) -> Result<(Vec<(String, BranchId)>, Option<worth_value::Timestamp>), Error> {
+        let mut until = viewer.access_boundary()?;
+        let mut catalog = Vec::new();
+        for (name, branch) in branch_names(viewer.branches(), |id| viewer.home_record(id))? {
+            let named = viewer.answer_on(branch)?;
+            if named.allows_on_branch(worth_authz::Ability::Enter)? {
+                until = until.into_iter().chain(named.access_boundary()?).min();
+                catalog.push((name, branch));
             }
         }
-        Ok(names)
+        catalog.sort();
+        Ok((catalog, until))
+    }
+
+    pub fn branch_names(&self) -> Result<Vec<(String, BranchId)>, Error> {
+        branch_names(self.branches(), |id| self.get(id))
     }
 
     pub fn history_lines(&self) -> Result<Vec<HistoryLine>, Error> {
@@ -180,6 +192,21 @@ pub(super) fn branch(row: &[Value]) -> Result<BranchId, Error> {
         return Err(Error::Corrupt("branch name"));
     };
     Ok(BranchId::new(*id))
+}
+
+/// Joins `ids` to their labels, both read from one root.
+fn branch_names(
+    ids: impl Iterator<Item = BranchId>,
+    get: impl Fn(EntityId) -> Result<Option<Vec<Value>>, Error>,
+) -> Result<Vec<(String, BranchId)>, Error> {
+    let mut names = Vec::new();
+    for id in ids {
+        let key = id.get().to_le_bytes();
+        if let Some(row) = fields(get(HomeRecords::record_id(LABEL, &key))?, &key)? {
+            names.push((label(&row)?.to_owned(), id));
+        }
+    }
+    Ok(names)
 }
 
 pub(super) fn label(row: &[Value]) -> Result<&str, Error> {
@@ -338,22 +365,6 @@ impl<'a> Records<'a> {
 
     pub(super) fn change(&mut self, root: &DbRoot, change: RecordChange) -> Result<(), Error> {
         match change {
-            RecordChange::MoveLineIfPresent {
-                line: id,
-                forked_at,
-            } => {
-                let key = id.get().to_le_bytes();
-                if root.branches.contains_key(&id)
-                    && let Some(row) = self.get(LINE, &key)?
-                {
-                    let parent = line(id, &row)?.parent;
-                    self.write(
-                        LINE,
-                        &key,
-                        Some(vec![Value::UInt(parent.get()), at(forked_at)]),
-                    )?;
-                }
-            }
             RecordChange::ForgetMissingLine { line, truncating } => {
                 if !root.branches.contains_key(&line) {
                     self.forget_line(line, truncating)?;

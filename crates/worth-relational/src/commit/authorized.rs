@@ -123,15 +123,13 @@ pub(super) fn authorize<'t>(
     // would, or its silent success would confirm a guessed value.
     let (mut written, mut linked) = (BTreeSet::new(), BTreeSet::new());
     for key in tx.schema.admission_keys(&tx.rows)? {
-        if tx.cleanup_only(&key)? {
+        // Maintenance only changes a holder's recorded scope or advances
+        // a target-only row's clock. Seal rechecks the cell after settlement.
+        if refreshed.contains(&key) || tx.cleanup_only(&key)? {
             continue;
         }
         if crate::naming::is_lineage_row(&key) {
-            // A scope refresh follows the directory write checked below.
-            // It edits neither the name nor a relation's other endpoint.
-            if !refreshed.contains(&key) {
-                authorize_holders(tx, &key, &mut written, &mut linked)?;
-            }
+            authorize_holders(tx, &key, &mut written, &mut linked)?;
             continue;
         }
         let needed = row_needs(tx, &key);

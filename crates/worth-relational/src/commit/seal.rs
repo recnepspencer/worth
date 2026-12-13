@@ -72,11 +72,25 @@ pub struct Advancing {
 
 /// Admission of the complete merge, including any cleanup discovered
 /// only when the merged inputs settle. The gate reads tracked facts.
-// v2-guard: plain-data
-pub struct MergeSeal<'a> {
-    pub source: BranchId,
-    pub restamped: Vec<(RowKey, Option<Cell>)>,
-    pub readmit: &'a mut dyn FnMut(&mut Tx, &BTreeSet<RowKey>) -> Result<(), Error>,
+pub enum MergeSeal<'a> {
+    Branch {
+        source: BranchId,
+        restamped: Vec<(RowKey, Option<Cell>)>,
+        readmit: &'a mut dyn FnMut(&mut Tx, &BTreeSet<RowKey>) -> Result<(), Error>,
+    },
+    /// Adoption remains a direct write. It has no second parent or merge gate.
+    Gesture {
+        restamped: Vec<(RowKey, Option<Cell>)>,
+    },
+}
+
+impl MergeSeal<'_> {
+    pub fn source(&self) -> Option<BranchId> {
+        match self {
+            Self::Branch { source, .. } => Some(*source),
+            Self::Gesture { .. } => None,
+        }
+    }
 }
 
 /// Following an identified edge can change a restamped row, and settlement
@@ -104,7 +118,9 @@ pub(crate) fn seal(
     follow_identified_edges(&mut tx)?;
     let track = tx.actor.is_some() || merge.is_some();
     let mut maintenance = match &merge {
-        Some(merge) => unchanged_keys(&tx, &merge.restamped)?,
+        Some(MergeSeal::Branch { restamped, .. } | MergeSeal::Gesture { restamped }) => {
+            unchanged_keys(&tx, restamped)?
+        }
         None => BTreeSet::new(),
     };
     maintenance.extend(tx.refresh_scopes(&tx.rows.changes()?, track)?);
@@ -124,10 +140,13 @@ pub(crate) fn seal(
     let authorized = authorize(&mut tx, &unchanged)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     let (settled, checked) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
-    let merge_from = if let Some(merge) = merge {
+    let merge_from = if let Some(MergeSeal::Branch {
+        source, readmit, ..
+    }) = merge
+    {
         let unchanged = unchanged_keys(&tx, &refreshed)?;
-        (merge.readmit)(&mut tx, &unchanged)?;
-        Some(merge.source)
+        readmit(&mut tx, &unchanged)?;
+        Some(source)
     } else {
         None
     };

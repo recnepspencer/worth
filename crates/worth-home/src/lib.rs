@@ -54,6 +54,7 @@ mod inventory;
 mod ledger;
 pub use ledger::EffectPin;
 mod git;
+pub use git::UndoTarget;
 mod home_records;
 mod keyed;
 mod lanes;
