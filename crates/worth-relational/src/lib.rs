@@ -92,13 +92,13 @@ pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
 pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
 pub use schema::{
-    ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangedRow,
-    DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, FollowHop, GateDecl,
-    GateLanding, GateReads, GateRefusal, IndexDecl, InvariantDecl, InvariantFollow,
-    InvariantRefusal, InvariantScope, InvariantSetDigest, ManualField, ManualSides, NamingScheme,
-    OwnerEdge, Producer, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder,
-    ScopedRow, SplitLabel, UniqueDecl, Unproduced, WalkDirection, MAX_FOLLOW_HOPS,
-    MAX_FOLLOW_NODES,
+    ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangeInputs,
+    ChangedRow, DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, FollowHop,
+    GateDecl, GateLanding, GateReads, GateRefusal, IndexDecl, InvariantChanges, InvariantDecl,
+    InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest, ManualField,
+    ManualSides, NamingScheme, OwnerEdge, Producer, RefMove, RelationDecl, RolloutPosture,
+    RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl, Unproduced, WalkDirection,
+    MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{

@@ -7,6 +7,10 @@
 //! the transaction's tracked draft, so the writer fence re-proves every
 //! row a rule relied on before it rebases the commit onto a moved head.
 
+mod changes;
+pub(crate) use changes::ChangeCheck;
+pub use changes::{ChangeInputs, InvariantChanges};
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
@@ -168,6 +172,10 @@ pub struct InvariantDecl {
 
 #[derive(Clone)]
 pub(crate) enum InvariantInput {
+    Changes {
+        inputs: ChangeInputs,
+        check: ChangeCheck,
+    },
     Rows {
         prepare: ScopePrepare,
         check: ScopeCheck,
@@ -256,6 +264,25 @@ impl InvariantDecl {
         };
         if !tables.contains(&self.table) {
             return Err(Error::UnknownTable(self.table));
+        }
+        if let InvariantInput::Changes { inputs, .. } = &self.input {
+            if self.owner.is_some() || !self.follows.is_empty() {
+                return Err(Error::Schema("a changed-row rule declares its own watches"));
+            }
+            for (&table, reads) in inputs.watched.iter().chain(&inputs.reads) {
+                if !tables.contains(&table) {
+                    return Err(Error::UnknownTable(table));
+                }
+                reads_of(table, reads)?;
+            }
+            for (&kind, &endpoints) in &inputs.links {
+                let relation = relations.get(&kind).ok_or(Error::UnknownRelation(kind))?;
+                if (relation.from, relation.to) != endpoints {
+                    return Err(Error::Schema(
+                        "changed links must match the declared endpoints",
+                    ));
+                }
+            }
         }
         reads_of(self.table, &self.reads)?;
         if let Some(owner) = self.owner {

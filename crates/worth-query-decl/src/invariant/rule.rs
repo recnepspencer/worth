@@ -5,6 +5,7 @@ use std::fmt;
 use super::follow::{Follow, FollowDecl};
 use super::rows::{ScopeRows, StoredRow};
 use super::scope::{ChangedKey, KeyChange, Scope, ScopeSelect};
+use super::{RuleChanges, Watch, WorthRule};
 use crate::{Error, FieldRef, FieldType, WorthEntity, WorthRow};
 
 /// Why a rule refused a candidate, and the declared fields that witness it.
@@ -128,6 +129,11 @@ pub struct RuleDecl {
 /// A row callback never receives a measured value.
 #[derive(Clone, Copy, Debug)]
 pub enum RuleInput {
+    Changes {
+        watch: &'static [Watch],
+        reads: &'static [crate::EntityDecl],
+        check: fn(&RuleChanges<'_>) -> Result<(), Violation>,
+    },
     Rows {
         follows: fn() -> Vec<FollowDecl>,
         prepare: fn(&KeyChange) -> Result<ScopeSelect, Error>,
@@ -139,16 +145,44 @@ pub enum RuleInput {
     },
 }
 
+impl<I: WorthInvariant> WorthRule for I {
+    const RULE: RuleDecl = RuleDecl {
+        name: I::NAME,
+        entity: <I::Entity as crate::WorthRow>::ROW_NAME,
+        table: <I::Entity as WorthEntity>::ENTITY.table(),
+        input: RuleInput::Rows {
+            follows: follows::<I>,
+            prepare: prepare::<I>,
+            check: check::<I>,
+        },
+    };
+}
+
 impl RuleDecl {
-    pub const fn of<I: WorthInvariant>() -> Self {
+    pub const fn of<I: WorthRule>() -> Self {
+        I::RULE
+    }
+
+    /// Check net edits to one or more row types or relations. The first
+    /// watch supplies the program catalog's subject (a link's source).
+    /// Only the listed reads may be loaded by `RuleChanges::candidate`.
+    /// As with scoped rules, use a public refusal message without row values.
+    pub const fn changes<const N: usize>(
+        name: &'static str,
+        watch: &'static [Watch; N],
+        reads: &'static [crate::EntityDecl],
+        check: fn(&RuleChanges<'_>) -> Result<(), Violation>,
+    ) -> Self {
+        const { assert!(N > 0, "a changed-row rule needs at least one watch") }
+        let first = watch[0].entity();
         Self {
-            name: I::NAME,
-            entity: <I::Entity as crate::WorthRow>::ROW_NAME,
-            table: <I::Entity as WorthEntity>::ENTITY.table(),
-            input: RuleInput::Rows {
-                follows: follows::<I>,
-                prepare: prepare::<I>,
-                check: check::<I>,
+            name,
+            entity: first.name(),
+            table: first.table(),
+            input: RuleInput::Changes {
+                watch,
+                reads,
+                check,
             },
         }
     }
@@ -176,7 +210,7 @@ impl RuleDecl {
     /// Declared dependency for rule inspection.
     pub fn measure(&self) -> Option<crate::IndexDecl> {
         match self.input {
-            RuleInput::Rows { .. } => None,
+            RuleInput::Rows { .. } | RuleInput::Changes { .. } => None,
             RuleInput::Nonnegative { index, .. } => Some(index),
         }
     }
@@ -200,7 +234,7 @@ impl RuleDecl {
     pub fn follows(&self) -> Vec<FollowDecl> {
         match self.input {
             RuleInput::Rows { follows, .. } => follows(),
-            RuleInput::Nonnegative { .. } => Vec::new(),
+            RuleInput::Nonnegative { .. } | RuleInput::Changes { .. } => Vec::new(),
         }
     }
 
@@ -208,6 +242,10 @@ impl RuleDecl {
     pub fn prepare(&self, change: &KeyChange) -> Result<ScopeSelect, Error> {
         match self.input {
             RuleInput::Rows { prepare, .. } => prepare(change),
+            RuleInput::Changes { .. } => Err(Error::invalid(
+                self.name,
+                "a changed-row rule has no row scope",
+            )),
             RuleInput::Nonnegative { .. } => Err(Error::invalid(
                 self.name,
                 "a measured rule has no row scope",
@@ -219,6 +257,10 @@ impl RuleDecl {
     pub fn check(&self, scope: ScopeSelect, rows: &[StoredRow]) -> Result<(), Error> {
         match self.input {
             RuleInput::Rows { check, .. } => check(scope, rows),
+            RuleInput::Changes { .. } => Err(Error::invalid(
+                self.name,
+                "a changed-row rule requires deltas",
+            )),
             RuleInput::Nonnegative { .. } => Err(Error::invalid(
                 self.name,
                 "a measured rule requires an installed index",

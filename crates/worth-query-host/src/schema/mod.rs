@@ -147,7 +147,9 @@ impl Lowered {
         let (mut builder, mut indexes) =
             index::lower_indexes(program.indexes(), &layouts, builder)?;
         for rule in rules {
-            builder = builder.invariant(rule::lower_rule(*rule, &layouts, &kinds, &indexes)?);
+            builder = builder.invariant(rule::lower_rule(
+                *rule, program, &layouts, &kinds, &indexes,
+            )?);
         }
         for declared in policies {
             builder = builder.branch_policy(policy::lower_policy(
