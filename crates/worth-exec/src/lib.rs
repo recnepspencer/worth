@@ -47,6 +47,7 @@ mod ordered;
 mod reduction;
 mod speculate;
 mod work;
+mod worker;
 
 pub use budget::{ExecutionBudget, ExecutionRequestPolicy};
 pub use cancellation::{CancellationSource, CancellationToken};
@@ -56,3 +57,4 @@ pub use reduction::{
     CanonicalBytes, DensityAdaptive, PartitionId, Reduce, ReductionTree, Rereduced,
 };
 pub use work::Work;
+pub use worker::BackgroundWorker;

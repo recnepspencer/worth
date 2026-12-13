@@ -11,6 +11,54 @@ use super::super::fixture::{clock, grant, principal, HOME, SCOPE};
 use super::{Eco, Edit, ReleaseEco, Restricted, Review, INPUT, QA};
 
 #[test]
+fn only_durable_branches_can_spend_a_dual_approved_plan() {
+    use worth_query_host::{DurabilityPolicy, ForkGrantCeiling};
+    use DurabilityPolicy::{MemoryOnly, PowerLossDurable};
+
+    for durability in [Some(MemoryOnly), None, Some(PowerLossDurable)] {
+        let mut r = Review::new(&RamDisk::new());
+        let branches = r.author.branches();
+        let gesture = durability
+            .is_none()
+            .then(|| r.author.begin_gesture().unwrap());
+        let branch = match &gesture {
+            Some(open) => open.branch(),
+            None => branches
+                .fork(
+                    "release",
+                    durability.unwrap(),
+                    ForkGrantCeiling::inherit_all(),
+                )
+                .unwrap(),
+        };
+        branches.switch(branch).unwrap();
+        for reviewer in &r.qa {
+            reviewer.branches().switch(branch).unwrap();
+        }
+        r.plan = r.author.preview_action(r.eco.id(), INPUT).unwrap();
+        r.approve_pair();
+        assert_eq!(r.readiness().verdict, GateReadiness::Pass);
+        if durability != Some(PowerLossDurable) {
+            assert!(matches!(r.release(Run::Fresh), Err(Error::Relational(e))
+                if matches!(*e, worth_relational::Error::EffectPosture { branch: b } if b == branch)));
+            assert_eq!(r.readiness().verdict, GateReadiness::Pass);
+        } else {
+            assert!(matches!(
+                r.release(super::KEYED).unwrap(),
+                Acted::Executed(..)
+            ));
+            assert!(matches!(
+                r.release(super::KEYED).unwrap(),
+                Acted::Replayed { .. }
+            ));
+            assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 7);
+        }
+        branches.switch(MAIN).unwrap();
+        assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 0);
+    }
+}
+
+#[test]
 fn a_branch_ability_never_substitutes_for_subject_read_access() {
     let r = Review::new(&RamDisk::new());
     r.approve_pair();

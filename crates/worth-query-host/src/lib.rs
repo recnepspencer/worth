@@ -64,17 +64,17 @@ pub use compute::{JobContext, ManagedComputeJob};
 pub use config::{CursorKey, HomeConfig};
 pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
 pub use disclose::{DisclosedEntity, FieldRevision, IndexProbe};
-pub use effects::HomeEffectLedger;
+pub use effects::{HomeEffectLedger, HomeWorkerBuilder, WorthEffect};
 pub(crate) use error::Unknown;
 pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{
     audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint, Governance,
-    Home, HomeStorage, HomeTask, HomeWork, InspectionRevision, InstalledRelease, IsolatedHome,
-    IssuedWork, ObservedValue, PrincipalId, ReadReplica, ReplicaConnection, ReplicaSite,
-    ReplicaSource, ReportConnection, ReportStatus, RestoreReport, TimeSelection, VerifiedBase,
-    VerifiedPrefix,
+    Home, HomeStorage, HomeTask, HomeTurn, HomeWork, HomeWorker, InspectionRevision,
+    InstalledRelease, IsolatedHome, IssuedWork, ObservedValue, PrincipalId, ReadReplica,
+    ReplicaConnection, ReplicaSite, ReplicaSource, ReportConnection, ReportStatus, RestoreReport,
+    RunningHomeWorker, TimeSelection, VerifiedBase, VerifiedPrefix,
 };
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
@@ -109,7 +109,8 @@ pub use worth_exec::{
     WorkLedger,
 };
 pub use worth_id::{
-    BranchId, CommitId, Derivation, Domain, EntityId, HomeId, ScopeKey, Stamp, TableId,
+    BranchId, CommitId, CommitSeq, Derivation, Domain, EntityId, HomeId, RecoveryEpoch, ScopeKey,
+    Stamp, TableId,
 };
 pub use worth_merge::MergePlanDigest;
 pub use worth_query_decl::{ActionPlanDigest, ProgramDecl};
@@ -139,7 +140,11 @@ pub use worth_relational::{
 pub use worth_relational::{
     InvariantSetDigest, PostureChange, Reconciled, ReconciliationStatus, RolloutPosture,
 };
-pub use worth_signal::{DeliveryCursor, MissedTicks, SharedWindow, Temporal, Tick, TickSpan};
+pub use worth_signal::{
+    AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor,
+    Error as SignalError, Graph, MissedTicks, NodeId, RetryLimit, RetryPolicy, Serving,
+    SharedWindow, Signal, Temporal, Tick, TickSpan, Wakes,
+};
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,
     AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, BlobReader, CacheStats,

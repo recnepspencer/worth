@@ -43,7 +43,7 @@ pub(crate) use graph::{
 };
 pub use key::RESERVED_CLUSTERS;
 pub use key::{cluster_of, PRESENCE};
-pub(crate) use key::{key_entities, RowKey, Scope, SystemCluster, NO_ITEM};
+pub(crate) use key::{key_entities, InertWrite, RowKey, Scope, SystemCluster, NO_ITEM};
 pub(crate) use lease_expiry::expiry_key;
 pub(crate) use read::{Committed, RowCursor, RowRead};
 pub(crate) use space::{aspect_of, RangeStamp, RowChange, RowSpace};

@@ -12,8 +12,8 @@ use crate::constraints::{
     principal_key,
 };
 use crate::rows::{
-    cell, CustodyRow, Edge, LoggedWrite, ReferenceMarkerRow, RowKey, SystemCluster, NO_ITEM,
-    PRESENCE, RECORD_REFERENCE,
+    cell, CustodyRow, Edge, InertWrite, LoggedWrite, ReferenceMarkerRow, RowKey, SystemCluster,
+    NO_ITEM, PRESENCE, RECORD_REFERENCE,
 };
 use crate::time::{schedule_key, Definition, ScheduleSpec};
 use crate::Error;
@@ -51,22 +51,37 @@ fn reference_marker(record: EntityId, branch: BranchId) -> RowKey {
     ))
 }
 
-/// Only the lifecycle marker owned by this branch can accompany a
-/// reference. It fences deletion without changing the referenced record.
-pub(super) fn local_write(key: RowKey, branch: BranchId) -> bool {
-    key.cluster() == SystemCluster::KeyedRuns.id() || key == reference_marker(key.entity(), branch)
+fn inert_write(key: RowKey) -> InertWrite {
+    SystemCluster::of(key.cluster())
+        .map(SystemCluster::spec)
+        .map_or(InertWrite::Forbidden, |spec| spec.inert_write)
 }
 
-/// Before authorization, only `local_write` keys may be present. After
-/// authorization `consume_blobs` can additionally spend an upload ticket
-/// for the settled field. Permit just that receipt at seal and replay,
-/// never a custody reservation, finished upload or deletion.
+/// The keyed owner binds receipts to the branch. Only this branch's
+/// reference marker can fence deletion of a shared record.
+pub(super) fn local_write(tx: &Tx, key: RowKey, durable: bool) -> Result<bool, Error> {
+    Ok(match inert_write(key) {
+        InertWrite::Forbidden | InertWrite::AttachedCustody => false,
+        InertWrite::KeyedReceipt => true,
+        InertWrite::BranchReferenceMarker => key == reference_marker(key.entity(), tx.branch),
+        InertWrite::DurableNonceSpend => durable && tx.home.peek(&key)?.is_some(),
+    })
+}
+
+/// After authorization, consume_blobs can additionally spend an upload
+/// ticket for a settled field. Seal and replay admit just that receipt.
 pub(super) fn local_commit_write(write: &LoggedWrite, branch: BranchId) -> bool {
-    local_write(write.key, branch)
-        || (write.key.cluster() == SystemCluster::BlobCustody.id()
-            && write.after.as_deref().is_some_and(|fields| {
-                matches!(CustodyRow::decode(fields), Ok(CustodyRow::Attached(_)))
-            }))
+    match inert_write(write.key) {
+        InertWrite::Forbidden => false,
+        InertWrite::KeyedReceipt => true,
+        InertWrite::BranchReferenceMarker => {
+            write.key == reference_marker(write.key.entity(), branch)
+        }
+        InertWrite::DurableNonceSpend => write.after.is_some(),
+        InertWrite::AttachedCustody => write.after.as_deref().is_some_and(|fields| {
+            matches!(CustodyRow::decode(fields), Ok(CustodyRow::Attached(_)))
+        }),
+    }
 }
 
 impl Tx {

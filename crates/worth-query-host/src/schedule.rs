@@ -45,10 +45,13 @@ impl ScheduleRegistry {
     /// home's own registry never keeps it open.
     pub(crate) fn install(&self, core: &Arc<Core>) -> Result<(), Error> {
         for (&id, (_, handler)) in &self.handlers {
-            let handler = handler.clone();
+            let handler = Arc::downgrade(handler);
             let home = Arc::downgrade(core);
             core.rel.register_action(id, move |tx, occurrence| {
                 let core = home.upgrade().ok_or(worth_relational::Error::HomeClosed)?;
+                let handler = handler
+                    .upgrade()
+                    .ok_or(worth_relational::Error::UnknownAction(id))?;
                 handler(&core, tx, occurrence).map_err(|error| core.schedule_fault(id, error))
             })?;
         }
@@ -103,7 +106,9 @@ impl<P> Home<P> {
 }
 
 impl Error {
-    /// A due occurrence may be retried on the very next driver turn.
+    /// Both transactional conflicts and contention are retryable.
+    /// `HomeWork` retries a transaction conflict on the next turn and
+    /// applies fixed backoff to `Contended`.
     pub fn is_conflict(&self) -> bool {
         matches!(self, Self::Relational(e) if matches!(**e, worth_relational::Error::Conflict(_)))
             || matches!(self, Self::Contended { .. })

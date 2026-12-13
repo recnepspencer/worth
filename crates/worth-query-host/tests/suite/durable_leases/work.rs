@@ -1,14 +1,14 @@
-use super::{office, Duration, Error, TTL};
+use super::super::effects_and_schedules::{enroll, File, Ops};
+use super::{office, CursorKey, Duration, Error, Home, HomeConfig, RamDisk, RamMedia, HOME, TTL};
+use std::sync::Arc;
+use worth_query_host::{Clock, HomeTask, Run, Temporal, Tick};
 
 #[test]
 fn the_driver_tracks_the_lease_successor_without_issuing_a_send() {
     let o = office();
     let mut work = o.home.home_work(|| {}).unwrap();
     let mut turn = || {
-        assert!(work
-            .advance(|| Ok(None), || Ok(None), &|_| unreachable!())
-            .unwrap()
-            .is_empty());
+        assert!(work.advance(None, &|_| unreachable!()).unwrap().is_empty());
         work.next_wake().unwrap().get()
     };
     let maintenance = turn();
@@ -21,53 +21,84 @@ fn the_driver_tracks_the_lease_successor_without_issuing_a_send() {
     assert_eq!(o.state(), Some(grant));
 }
 
+fn scheduled_home(time: Arc<dyn Clock>) -> Home<Ops> {
+    let config = HomeConfig::new(HOME, time, CursorKey::new([7; 32]));
+    let (home, _) = Home::<Ops>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let who = enroll(&home, "author");
+    home.session(who)
+        .unwrap()
+        .act::<File, _>(Run::Fresh, who, None, |w| {
+            w.schedule::<File>(b"ready", Temporal::AtOrAfter(Tick::ZERO))
+        })
+        .unwrap()
+        .executed()
+        .unwrap();
+    home
+}
+
 #[test]
 fn planning_io_failures_report_and_retry_without_issuing_a_partial_plan() {
+    use super::{ManualClock, Timestamp};
     use std::cell::Cell;
-    use worth_query_host::{HomeTask, Tick};
-    let o = office();
-    let mut work = o.home.home_work(|| {}).unwrap();
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct Interrupt(Arc<ManualClock>, AtomicBool);
+    impl Clock for Interrupt {
+        fn monotonic(&self) -> worth_value::MonotonicInstant {
+            self.0.monotonic()
+        }
+        fn wall(&self) -> Result<Timestamp, worth_value::Error> {
+            if self.1.swap(false, Ordering::SeqCst) {
+                return Err(worth_value::Error::OutOfRange { what: "clock" });
+            }
+            self.0.wall()
+        }
+    }
+    let time = Arc::new(Interrupt(super::clock(), false.into()));
+    let home = scheduled_home(time.clone());
+    let mut work = home.home_work(|| {}).unwrap();
     let reports = Cell::new(0);
     let report = |error: &Error| {
         assert!(!error.is_fatal());
         reports.set(reports.get() + 1);
     };
-    let failure = || {
-        Err(Error::from(worth_store::Error::Media {
-            op: worth_store::MediaOp::Read,
-            name: "cold page".into(),
-            kind: std::io::ErrorKind::Other,
-            detail: "file handle limit".into(),
-        }))
-    };
-    let start = o.home.clock().unwrap().unix_micros();
-    let ready = || Ok(Some(Tick::ZERO));
-    assert!(work.advance(ready, failure, &report).unwrap().is_empty());
+    let start = home.clock().unwrap().unix_micros();
+    time.1.store(true, Ordering::SeqCst);
+    assert!(work.advance(None, &report).unwrap().is_empty());
     assert_eq!(reports.get(), 1);
     let retry = work.next_wake().unwrap();
     assert_eq!(retry.get(), u64::try_from(start).unwrap() + 250_000);
-    o.acquire(None).unwrap();
-    o.time.advance(Duration::from_micros(249_999)).unwrap();
-    assert!(work
-        .advance(|| unreachable!(), || unreachable!(), &report)
-        .unwrap()
-        .is_empty());
+    enroll(&home, "another");
+    time.0.advance(Duration::from_micros(249_999)).unwrap();
+    assert!(work.advance(None, &report).unwrap().is_empty());
     assert_eq!(work.next_wake(), Some(retry));
-    o.time.advance(Duration::from_micros(1)).unwrap();
-    let jobs = work.advance(ready, || Ok(None), &report).unwrap();
+    time.0.advance(Duration::from_micros(1)).unwrap();
+    let jobs = work.advance(None, &report).unwrap();
     assert_eq!(jobs.len(), 1);
-    assert_eq!(jobs[0].task(), HomeTask::Schedules);
+    assert_eq!(jobs[0].0.task(), HomeTask::Schedules);
     assert_eq!(reports.get(), 1);
 }
 
 #[test]
-fn a_dead_store_during_planning_is_terminal() {
+fn a_home_closed_before_planning_is_refused() {
     let o = office();
     let mut work = o.home.home_work(|| {}).unwrap();
-    let result = work.advance(
-        || Err(Error::from(worth_store::Error::Crashed)),
-        || unreachable!(),
-        &|_| unreachable!(),
-    );
+    drop(o.admin);
+    o.home.close().unwrap();
+    let result = work.advance(None, &|_| unreachable!());
     assert!(result.is_err_and(|e| e.is_fatal()));
+}
+
+#[test]
+fn a_crashed_store_ends_an_issued_schedule_without_reporting_or_retrying() {
+    let home = scheduled_home(super::clock());
+    let mut work = home.home_work(|| {}).unwrap();
+    let mut jobs = work.advance(None, &|_| unreachable!()).unwrap();
+    let (job, _) = jobs.pop().unwrap();
+    assert_eq!(job.task(), HomeTask::Schedules);
+    let before = work.next_wake();
+    let crash = Error::from(worth_store::Error::Crashed);
+    let result = work.complete(job, Err(crash), &|_| unreachable!());
+    assert!(matches!(result, Err(Error::Store(e)) if matches!(*e, worth_store::Error::Crashed)));
+    assert_eq!(work.next_wake(), before);
 }

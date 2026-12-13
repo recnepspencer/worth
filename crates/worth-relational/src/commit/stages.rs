@@ -35,24 +35,25 @@ pub enum CommitStage {
 /// effects are declared once it is adopted. Only an auditing operation
 /// may record to the audit destination.
 pub(super) fn check_effect_posture(tx: &Tx) -> Result<(), Error> {
+    let durable = tx.reference.durability == DurabilityPolicy::PowerLossDurable
+        && tx.reference.gesture_of.is_none();
+    let refused = || Error::EffectPosture { branch: tx.branch };
     if !tx.reference.is_live() {
-        // The keyed owner hashes the branch into the receipt key. Review
-        // and lifecycle writes go through their own movement doors.
-        use crate::rows::SystemCluster;
-        if tx
-            .home
-            .written()
-            .iter()
-            .any(|k| !super::tx_home::local_write(*k, tx.branch))
-            || (tx.advancing.merge_source.is_none()
-                && tx.kind != crate::git::CommitKind::CherryPick
-                && tx
-                    .rows
-                    .written()
-                    .iter()
-                    .any(|k| k.cluster() == SystemCluster::Schedules.id()))
+        // Single-use proofs and plan digests outlive the branch. Only a
+        // durable commit outside a gesture may consume them.
+        for (key, _) in tx.home.attempts() {
+            if !super::tx_home::local_write(tx, key, durable)? {
+                return Err(refused());
+            }
+        }
+        if tx.advancing.merge_source.is_none()
+            && tx.kind != crate::git::CommitKind::CherryPick
+            && tx
+                .rows
+                .attempts()
+                .any(|(key, _)| key.cluster() == crate::rows::SystemCluster::Schedules.id())
         {
-            return Err(Error::EffectPosture { branch: tx.branch });
+            return Err(refused());
         }
     }
     if tx.effects.is_empty() {
@@ -62,11 +63,8 @@ pub(super) fn check_effect_posture(tx: &Tx) -> Result<(), Error> {
     if !tx.audits && tx.effects.iter().any(forged) {
         return Err(Error::BreakGlass("the audit destination is reserved"));
     }
-    let reference = &tx.reference;
-    if reference.gesture_of.is_some() || reference.durability == DurabilityPolicy::MemoryOnly {
-        return Err(Error::EffectPosture {
-            branch: reference.id,
-        });
+    if !durable {
+        return Err(refused());
     }
     Ok(())
 }

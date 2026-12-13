@@ -59,7 +59,17 @@ fn earlier_schedule_wakes_listener_without_network_activity() -> Test {
     let worker = std::thread::spawn(move || daemon.serve(listener));
     assert_eq!(std::io::Read::read(&mut ready, &mut [0])?, 0);
     schedule(&w, b"early", 1_000_000)?;
-    let fired = rx.recv_timeout(Duration::from_secs(5));
+    // The daemon can contend with the subscription's tick and start its
+    // backoff after the clock advances. Keep the five-second wait bounded.
+    let step = Duration::from_millis(250);
+    let mut fired = rx.recv_timeout(step);
+    for _ in 1..20 {
+        if fired != Err(mpsc::RecvTimeoutError::Timeout) {
+            break;
+        }
+        let _result = w.clock.advance(step);
+        fired = rx.recv_timeout(step);
+    }
     stop.request()?;
     worker.join().map_err(|_| "daemon stopped")??;
     fired?;

@@ -1,15 +1,16 @@
 //! The Home is the permanent reader of durable work. Only the transient
 //! execution of one turn is an obligation. A start confers no authority
 //! to send, fire or renew: those checks still run at the durable cut.
-use super::{Error, FrontDoorOp, Home};
+use super::{Error, FrontDoorOp, Home, MAIN};
+use std::sync::Arc;
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
-use worth_relational::tick_of;
+use worth_relational::{tick_of, EffectDriver, WorkDue};
 use worth_signal::{
     AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor, Graph,
     NodeId, RetryLimit, RetryPolicy, Signal, Tick, TickSpan,
 };
-use worth_value::Timestamp;
+use worth_store::ReclaimLimits;
 
 const MINUTE: u64 = 60_000_000;
 const RETRY: TickSpan = match TickSpan::new(250_000) {
@@ -47,6 +48,18 @@ struct Lane {
 
 fn signal(error: worth_signal::Error) -> Error {
     worth_relational::Error::Signal(error).into()
+}
+
+fn needs_backoff(result: Result<(), Error>, on_error: &dyn Fn(&Error)) -> Result<bool, Error> {
+    let Err(error) = result else {
+        return Ok(false);
+    };
+    if error.is_fatal() {
+        return Err(error);
+    }
+    on_error(&error);
+    // A reentrant schedule turn cannot acquire the gate until its caller returns.
+    Ok(!error.is_conflict() || matches!(error, Error::Contended { .. }))
 }
 
 impl Lane {
@@ -100,11 +113,11 @@ impl Deadline {
 }
 
 /// One graph, one authority clock and one earliest wake for the driver.
-pub struct HomeWork {
+pub struct HomeWork<P> {
     graph: Graph<u64, Input>,
     work: Work,
     roots: DeliveryCursor<()>,
-    core: std::sync::Arc<super::Core>,
+    pub(super) home: Home<P>,
     lanes: [(HomeTask, Lane); 3],
     lease: Deadline,
     retry: Deadline,
@@ -114,7 +127,7 @@ pub struct HomeWork {
 impl<P> Home<P> {
     /// Subscribe before sampling, including on cold restart. The callback
     /// only interrupts the edge's wait and never runs durable work.
-    pub fn home_work(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<HomeWork, Error> {
+    pub fn home_work(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<HomeWork<P>, Error> {
         self.core.admit(FrontDoorOp::Schedules)?;
         let roots = self.core.rel.work_revisions();
         roots
@@ -124,13 +137,13 @@ impl<P> Home<P> {
                 )));
             })
             .map_err(signal)?;
-        HomeWork::new(self.core.clone(), roots)
+        HomeWork::new(self.clone(), roots)
     }
 }
 
-impl HomeWork {
-    fn new(core: std::sync::Arc<super::Core>, roots: DeliveryCursor<()>) -> Result<Self, Error> {
-        let now = tick_of(core.rel.clock()?);
+impl<P> HomeWork<P> {
+    fn new(home: Home<P>, roots: DeliveryCursor<()>) -> Result<Self, Error> {
+        let now = tick_of(home.clock()?);
         let mut graph = Graph::new();
         let lanes = [
             (HomeTask::Schedules, Lane::declare(&mut graph, None)?),
@@ -148,7 +161,7 @@ impl HomeWork {
             lanes,
             lease,
             retry,
-            core,
+            home,
             refresh: true,
             work: Work::new(
                 ExecutionRequestPolicy::Serial,
@@ -157,7 +170,15 @@ impl HomeWork {
             ),
         })
     }
+}
 
+/// A completion ticket paired with its single-use operation.
+pub type HomeTurn<'a> = (
+    IssuedWork,
+    Box<dyn FnOnce() -> Result<(), Error> + Send + 'a>,
+);
+
+impl<P: 'static> HomeWork<P> {
     pub fn next_wake(&self) -> Option<Tick> {
         if self.refresh {
             Some(self.graph.clock())
@@ -179,16 +200,36 @@ impl HomeWork {
         Ok(())
     }
 
-    /// Re-read enabled indexes on publication or completion, never on an
-    /// unrelated socket event. Normalize overdue facts to one stable value
-    /// so an unrelated publication cannot reset a failed request's backoff.
-    pub fn advance(
+    /// Bind each graph start to its operation on this Home. An adapter
+    /// runs it once, inline or on a worker, and returns the ticket to complete.
+    pub fn advance<'a>(
         &mut self,
-        schedules: impl FnOnce() -> Result<Option<Tick>, Error>,
-        effects: impl FnOnce() -> Result<Option<Timestamp>, Error>,
+        driver: Option<Arc<dyn EffectDriver + 'a>>,
         on_error: &dyn Fn(&Error),
-    ) -> Result<Vec<IssuedWork>, Error> {
-        self.core.admit(FrontDoorOp::Schedules)?;
+    ) -> Result<Vec<HomeTurn<'a>>, Error> {
+        let mut turns: Vec<HomeTurn<'a>> = Vec::new();
+        for job in self.plan(driver.is_some(), on_error)? {
+            let home = self.home.clone();
+            let driver = driver.clone();
+            let task = job.task;
+            let run = move || match task {
+                HomeTask::Schedules => home.tick_schedules(MAIN).map(drop),
+                HomeTask::Effect => home
+                    .effects()
+                    .drive_effects(driver.as_deref().ok_or(Error::LiveClosed)?, 1)
+                    .map(drop),
+                HomeTask::Maintenance => home
+                    .storage()
+                    .reclaim_within_budget(ReclaimLimits::new(64, 4 * 1024 * 1024))
+                    .map(drop),
+            };
+            turns.push((job, Box::new(run)));
+        }
+        Ok(turns)
+    }
+
+    fn plan(&mut self, effects: bool, on_error: &dyn Fn(&Error)) -> Result<Vec<IssuedWork>, Error> {
+        self.home.core.admit(FrontDoorOp::Schedules)?;
         let changed = self.roots.changed().map_err(signal)?;
         let mut batch = Batch::new();
         let retry = self
@@ -202,12 +243,13 @@ impl HomeWork {
             }
             batch.set(self.retry.input, (None, 0));
         }
-        if (self.refresh || changed || retry.is_some())
-            && let Err(error) = self.sample(&mut batch, schedules, effects)
-        {
-            return self.failed_plan(error, on_error);
+        if self.refresh || changed || retry.is_some() {
+            if let Err(error) = self.sample(&mut batch, effects) {
+                return self.failed_plan(error, on_error);
+            }
+        } else {
+            batch.advance_clock(tick_of(self.home.clock()?));
         }
-        batch.advance_clock(tick_of(self.core.rel.clock()?));
         self.commit(batch)?;
         self.issue()
     }
@@ -216,7 +258,7 @@ impl HomeWork {
     // neither issue stale work nor shorten the delay.
     fn retry_ready(&mut self, at: Tick) -> Result<bool, Error> {
         let mut batch = Batch::new();
-        batch.advance_clock(tick_of(self.core.rel.clock()?));
+        batch.advance_clock(tick_of(self.home.clock()?));
         self.commit(batch)?;
         let ready = self
             .graph
@@ -230,11 +272,8 @@ impl HomeWork {
         error: Error,
         on_error: &dyn Fn(&Error),
     ) -> Result<Vec<IssuedWork>, Error> {
-        if error.is_fatal() {
-            return Err(error);
-        }
-        on_error(&error);
-        let now = tick_of(self.core.rel.clock()?);
+        let backoff = needs_backoff(Err(error), on_error)?;
+        let now = tick_of(self.home.clock()?);
         let mut batch = Batch::new();
         batch.advance_clock(now);
         // Discard the entire failed read. Existing claims still own their
@@ -245,11 +284,7 @@ impl HomeWork {
             }
         }
         batch.set(self.lease.input, (None, 0));
-        let deadline = if error.is_conflict() {
-            None
-        } else {
-            now.after(RETRY)
-        };
+        let deadline = if backoff { now.after(RETRY) } else { None };
         batch.set(self.retry.input, (deadline, 0));
         self.commit(batch)?;
         let jobs = self.issue()?;
@@ -257,38 +292,40 @@ impl HomeWork {
         Ok(jobs)
     }
 
-    fn sample(
-        &self,
-        batch: &mut Batch<u64, Input>,
-        schedules: impl FnOnce() -> Result<Option<Tick>, Error>,
-        effects: impl FnOnce() -> Result<Option<Timestamp>, Error>,
-    ) -> Result<(), Error> {
+    fn sample(&self, batch: &mut Batch<u64, Input>, enabled: bool) -> Result<(), Error> {
         let [(_, timers), (_, provider), _] = &self.lanes;
-        let schedule = (!timers.issued).then(schedules).transpose()?;
-        let effect = (!provider.issued).then(effects).transpose()?;
-        let (now, expiry) = self.core.rel.work_clock()?;
-        let now = tick_of(now);
-        batch.set(self.lease.input, (expiry.map(tick_of), 0));
-        for (lane, due) in [
-            (timers, schedule),
-            (provider, effect.map(|v| v.map(tick_of))),
-        ] {
-            if let Some(at) = due {
-                let prior = self
-                    .graph
-                    .peek(lane.input)
-                    .map_err(signal)?
-                    .copied()
-                    .unwrap_or_default();
-                let due = at.map(|t| {
-                    if t <= now {
-                        prior.0.filter(|old| *old <= now).unwrap_or(Tick::ZERO)
-                    } else {
-                        t
-                    }
-                });
-                batch.set(lane.input, (due, prior.1));
+        let WorkDue {
+            now,
+            schedules,
+            effects,
+            lease,
+        } = self
+            .home
+            .core
+            .rel
+            .work_due(MAIN, enabled && !provider.issued)?;
+        batch.advance_clock(now);
+        batch.set(self.lease.input, (lease, 0));
+        for (lane, at) in [(timers, schedules), (provider, effects)] {
+            if lane.issued {
+                continue;
             }
+            let prior = self
+                .graph
+                .peek(lane.input)
+                .map_err(signal)?
+                .copied()
+                .unwrap_or_default();
+            // Keep overdue inputs stable across unrelated publications so
+            // they cannot reset an outstanding request's backoff.
+            let due = at.map(|t| {
+                if t <= now {
+                    prior.0.filter(|old| *old <= now).unwrap_or(Tick::ZERO)
+                } else {
+                    t
+                }
+            });
+            batch.set(lane.input, (due, prior.1));
         }
         Ok(())
     }
@@ -320,31 +357,23 @@ impl HomeWork {
         Ok(jobs)
     }
 
-    /// A conflict retries on the next turn. Every other recoverable
-    /// failure goes through the graph's fixed backoff.
+    /// A transactional conflict retries on the next turn. Contention and
+    /// other recoverable failures use the graph's fixed backoff.
     pub fn complete(
         &mut self,
         job: IssuedWork,
         result: Result<(), Error>,
         on_error: &dyn Fn(&Error),
     ) -> Result<(), Error> {
-        let now = tick_of(self.core.rel.clock()?);
+        let now = tick_of(self.home.clock()?);
         let mut batch = Batch::new();
         batch.advance_clock(now);
         let (_, lane) = self
             .lanes
-            .iter()
+            .iter_mut()
             .find(|(task, _)| *task == job.task)
             .ok_or(Error::LiveClosed)?;
-        let failed = match result {
-            Ok(()) => false,
-            Err(error) if error.is_fatal() => return Err(error),
-            Err(error) => {
-                on_error(&error);
-                !error.is_conflict()
-            }
-        };
-        let outcome = if failed {
+        let outcome = if needs_backoff(result, on_error)? {
             Completion::Failed
         } else {
             // Even when the next effect has the identical due instant it
@@ -354,43 +383,9 @@ impl HomeWork {
             Completion::Succeeded((None, 0))
         };
         batch.complete(lane.request, job.token, outcome);
+        lane.issued = false;
         self.commit(batch)?;
-        for (task, lane) in &mut self.lanes {
-            if *task == job.task {
-                lane.issued = false;
-            }
-        }
         self.refresh = true;
         Ok(())
-    }
-}
-
-/// One authorized journal head, visible branch names and their next invalidation.
-// v2-guard: plain-data
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InspectionRevision {
-    pub catalog: Vec<(String, worth_id::BranchId)>,
-    pub branch: worth_id::BranchId,
-    pub head: worth_id::CommitId,
-    pub access: super::DisclosureFingerprint,
-    pub until: Option<Timestamp>,
-}
-
-impl InspectionRevision {
-    /// Journal growth alone does not invalidate an authorized snapshot.
-    pub fn same_authority(&self, other: &Self) -> bool {
-        self.branch == other.branch
-            && self.access == other.access
-            && self.until == other.until
-            && self.catalog == other.catalog
-    }
-
-    /// Clock time participates in the same invalidation as journal changes.
-    pub fn elapsed(&self, now: Timestamp) -> bool {
-        self.until.is_some_and(|until| {
-            let tick = |time: Timestamp| Tick::new(time.unix_micros().cast_unsigned() ^ (1 << 63));
-            let gate = worth_signal::Temporal::AtOrAfter(tick(until));
-            gate.decide(Default::default(), false, tick(now)).gate() == worth_signal::Gate::Eligible
-        })
     }
 }

@@ -1867,6 +1867,56 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 
 ## 9. Effects and schedules
 
+For a local process, declare a typed message and send it from an
+`effect = external` action with `draft.send(&DispatchPo { order: 42 })?`.
+Include a business identifier in the payload. Identical payloads at the
+same destination and operation share a provider key within a Home.
+
+```rust
+use worth_query_decl::{Declares, WorthBinaryValue};
+use worth_query_host::WorthEffect;
+
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "orders.dispatch")]
+struct DispatchPo { order: u64 }
+impl WorthEffect for DispatchPo {
+    const DESTINATION: u64 = 7;
+    const OPERATION: u64 = 1;
+}
+impl Declares<DispatchPo> for Orders {}
+
+let worker = home.worker()
+    .on_effect::<DispatchPo>(|send, po| provider_send(send, po))
+    .on_reconcile::<DispatchPo>(|probe, po| provider_status(probe, po))
+    .on_schedule::<ExpireQuotes>(|draft, occurrence| expire(draft, occurrence))
+    .on_error(|err| eprintln!("{err}"))
+    .spawn()?;
+```
+
+The handlers return `DriverOutcome`, `ReconcileOutcome` and
+`Result<(), Error>`, respectively. The worker drives schedules on
+`MAIN` and reads the original message from `probe.intent()` for status
+questions. A worker with only schedule handlers leaves pending effects
+untouched. Registering either typed handler reserves both dispatch and
+reconciliation for inline messages on that route. Use `.fallback(&driver)`
+for unregistered routes and blob payloads.
+A borrowed driver must live for the whole worker lifetime, including a
+`'static` lifetime for a spawned thread. Missing handlers and malformed
+typed payloads report an error and leave the operation uncertain.
+
+Use `.build()?` for manual control. Call `step()?` for one turn or
+`drain_due()?` to reach the next future deadline, then check `next_wake()`.
+The spawned thread wakes on publication and deadlines. Call `worker.wake()`
+after advancing a manual clock. Give provider I/O a timeout because
+`worker.stop()?` and dropping the handle both wait for it before returning.
+Stop the worker before closing the Home. One worker at a time can supply
+additional schedule handlers. Its registrations expire when it stops.
+
+For process-local requests, import `Graph`, `Signal`, `AsyncPolicy`,
+`Batch`, `Command` and `Completion` from `worth_query_host`. A
+`Signal::request` supplies a completion token for each start. Use the
+durable ledger below for provider operations that must survive restart.
+
 - **Sending.** An `effect = external` action calls `draft.send_effect(intent)`.
   The effect becomes a pending row of the home effect ledger in the same
   commit, and is dispatched only once that commit is durable.
@@ -1932,7 +1982,10 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   After a lost reply, check `session.branches().lookup("rollout")?` before
   retrying. Every non-genesis branch is permanently inert. A durable preview
   may enqueue held effects, but cannot dispatch, reveal secrets, change
-  schedules or write shared application records or governance. Use domain
+  schedules or write shared application records or governance. A durable
+  named branch can consume a single-use proof or approved action plan
+  in its commit. Memory-only branches and gestures refuse that spend.
+  Use domain
   actions and synthetic inputs to rehearse a change. Shared Home data
   remains visible under the current disclosure policy.
 - **Replay a preview.** Only the trusted Home operator can inspect or set

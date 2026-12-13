@@ -90,6 +90,7 @@ pub use close::SessionHold;
 pub use config::HomeConfig;
 pub use divergence::Divergence;
 pub use driving::{DriveReport, EffectDriver, ProviderFence};
+pub use due::WorkDue;
 pub use home_records::HomeRecords;
 pub use keyed::{KeyedOutcome, KeyedRun};
 pub use live::{EntryWatch, LiveChange, Polled, Subscription};

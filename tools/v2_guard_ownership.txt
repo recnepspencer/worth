@@ -28,15 +28,12 @@ crates/worth-net/src/client.rs client::WorthNetClient ReportStatus
 crates/worth-net/src/client.rs client::WorthNetClient::report report
 crates/worth-net/src/client.rs client::WorthNetClient::take_report_status ReportStatus
 crates/worth-net/src/client.rs reference ReportStatus
-crates/worth-net/src/daemon.rs daemon::Deadlines Deadlines
-crates/worth-net/src/daemon.rs daemon::Deadlines::step next_wake tick_schedules
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon Deadlines Worker WorthNetDaemon
+crates/worth-net/src/daemon.rs daemon::WorthNetDaemon Worker WorthNetDaemon
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::drain Worker
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::new Deadlines
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::serve pump
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::set_effect_driver set_effect_driver
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::work Worker drive_effects next_due
-crates/worth-net/src/daemon.rs reference Deadlines Worker WorthNetDaemon
+crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::work Worker
+crates/worth-net/src/daemon.rs reference Worker WorthNetDaemon
 crates/worth-net/src/daemon/worker.rs daemon::worker::Worker Worker
 crates/worth-net/src/daemon/worker.rs reference Worker
 crates/worth-net/src/lib.rs reference ReportStatus WorthNetDaemon
@@ -257,10 +254,9 @@ crates/worth-relational/src/commit/splice.rs reference EffectRecord EffectState 
 crates/worth-relational/src/commit/stage.rs commit::stage::retire_reviews retire_reviews
 crates/worth-relational/src/commit/stage.rs commit::stage::stage retire_reviews
 crates/worth-relational/src/commit/stage.rs commit::stage::stage_commit EffectPosture retire_reviews
-crates/worth-relational/src/commit/stages.rs commit::stages::check_effect_posture EffectPosture EffectPosture
+crates/worth-relational/src/commit/stages.rs commit::stages::check_effect_posture EffectPosture
 crates/worth-relational/src/commit/stages.rs commit::stages::check_preview_changes EffectPosture
 crates/worth-relational/src/commit/tx.rs commit::tx::Tx Observations
-crates/worth-relational/src/commit/tx_home.rs commit::tx_home::local_write KeyedRuns
 crates/worth-relational/src/effects/inbound.rs effects::inbound::EffectPin::new EffectRecord
 crates/worth-relational/src/effects/inbound.rs effects::inbound::Inbound EffectState
 crates/worth-relational/src/effects/inbound.rs effects::inbound::check_pin EffectRecord
@@ -320,7 +316,7 @@ crates/worth-relational/src/home/driving.rs reference AdmittedDriver EffectPostu
 crates/worth-relational/src/home/due.rs home::due::Home::bind_effect_policy EffectRetry
 crates/worth-relational/src/home/due.rs home::due::Home::dead_letters EffectRecord dead_key dead_key dead_letters
 crates/worth-relational/src/home/due.rs home::due::Home::due_effects EffectRecord due_effects due_key due_key
-crates/worth-relational/src/home/due.rs home::due::Home::next_due EffectPosture EffectPosture EffectPosture EffectPosture next_due
+crates/worth-relational/src/home/due.rs home::due::Home::next_due next_due
 crates/worth-relational/src/home/due.rs home::due::first due_key due_key flight_key flight_key
 crates/worth-relational/src/home/due.rs home::due::lanes EffectPosture EffectPosture EffectPosture EffectPosture
 crates/worth-relational/src/home/due.rs reference EffectPosture EffectRecord EffectRetry dead_key due_key flight_key
@@ -432,9 +428,8 @@ crates/worth-relational/src/home/replica/grant.rs home::replica::grant::Replica:
 crates/worth-relational/src/home/replica/grant.rs home::replica::grant::ReplicaGrant ReplicaGrant
 crates/worth-relational/src/home/replica/grant.rs reference ReplicaGrant
 crates/worth-relational/src/home/schedules.rs home::schedules::Home::definitions SchedulePosture
-crates/worth-relational/src/home/schedules.rs home::schedules::Home::fire_due CommitOutcome::Committed SchedulePosture fire_due frontier frontier frontier frontier frontier
-crates/worth-relational/src/home/schedules.rs home::schedules::Home::next_wake frontier frontier frontier next_wake
-crates/worth-relational/src/home/schedules.rs home::schedules::frontier frontier frontier frontier frontier
+crates/worth-relational/src/home/schedules.rs home::schedules::Home::fire_due CommitOutcome::Committed SchedulePosture fire_due frontier
+crates/worth-relational/src/home/schedules.rs home::schedules::Home::next_wake next_wake
 crates/worth-relational/src/home/schedules.rs reference SchedulePosture
 crates/worth-relational/src/lib.rs reference EffectPosture EffectRecord EffectRetry EffectState EntryWatch KeyedOutcome KeyedRun LeaseState LeaseState ObservationRevision ReconciliationStatus ReplicaGrant SchedulePosture Subscription audit_publications
 crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::ALL KeyedRun

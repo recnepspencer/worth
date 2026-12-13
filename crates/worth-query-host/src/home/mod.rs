@@ -14,6 +14,7 @@ pub use replica::{ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource};
 mod standing;
 mod storage;
 mod work;
+mod worker;
 
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
@@ -33,14 +34,15 @@ pub use backup::{
     audit_publications, inspect_audit, BackupArchive, Coverage, InstalledRelease, TimeSelection,
     VerifiedBase, VerifiedPrefix,
 };
-pub use fenced::DisclosureFingerprint;
 pub(crate) use fenced::{discloses_alike, Fenced, Mark};
+pub use fenced::{DisclosureFingerprint, InspectionRevision};
 pub use governance::{Governance, PrincipalId};
 pub use observed::{ObservedValue, ReportConnection, ReportStatus};
 pub(crate) use records::{corrupt, program_space};
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
-pub use work::{HomeTask, HomeWork, InspectionRevision, IssuedWork};
+pub use work::{HomeTask, HomeTurn, HomeWork, IssuedWork};
+pub use worker::{HomeWorker, RunningHomeWorker};
 
 use crate::config::HomeConfig;
 use crate::diagnostics::{Diagnostics, TransactionLog};
@@ -70,6 +72,7 @@ pub(crate) struct Core {
     pub(crate) footprints: Mutex<FootprintClock>,
     /// Serializes schedule ticks, so `fault` belongs to the tick running.
     pub(crate) ticking: Mutex<()>,
+    worker_schedules: Mutex<std::sync::Weak<ScheduleRegistry>>,
     /// The front-door refusal a schedule handler raised in this tick.
     pub(crate) fault: Mutex<Option<Error>>,
 }
@@ -308,6 +311,7 @@ impl Core {
             memo: Mutex::new(MemoStore::new(config.memo_budget)),
             footprints: Mutex::new(FootprintClock::default()),
             ticking: Mutex::new(()),
+            worker_schedules: Mutex::default(),
             fault: Mutex::new(None),
             rel,
             program,
