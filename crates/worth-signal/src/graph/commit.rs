@@ -225,10 +225,22 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             if tick > self.branch.clock {
                 break;
             }
-            self.branch.wakes.remove((tick, node));
-            if let Some(slot) = self.branch.slots.get_mut(node) {
-                slot.gates().wake = None;
+            let now = self.branch.clock;
+            let mut next = None;
+            if let Some(o) = self.branch.obligations.get(node) {
+                if o.record.expired(now)
+                    || o.record.due(now).is_some()
+                    || o.view.effective(now) != o.view
+                {
+                    std::sync::Arc::make_mut(&mut self.branch.obligations).track(node);
+                }
+                // A lazy gate can stay dirty until read. Keep the later
+                // obligation alarm live without evaluating the gate.
+                if self.branch.dependents.of(node).next().is_some() {
+                    next = o.record.wake(now).filter(|wake| *wake > now);
+                }
             }
+            self.retime(node, next);
             seeds.push(node);
         }
     }

@@ -1,16 +1,13 @@
 //! A live query's pacing, apart from the query it paces: the subscription and
 //! authority posture that say something changed, and the worth-signal
-//! graph that, for a temporal policy, decides when a change may be re-evaluated. Every observed
-//! change bumps the graph's input, a node gated by the policy's combinator
-//! passes it on, and an async node, demanded by the node serving its
-//! result, turns each pass into one evaluation obligation.
+//! graph that prepares and paces the request read by the serving node.
 
 use std::sync::Arc;
 
 use worth_exec::{CancellationSource, ExecutionBudget, Work};
 use worth_id::{BranchId, CommitSeq, RecoveryEpoch, Stamp};
 use worth_relational::{tick_of, Reader};
-use worth_signal::{AsyncNode, AsyncPolicy, Batch, Command, Completion, Condition, FreshNode};
+use worth_signal::{AsyncPolicy, Batch, Command, Completion, Signal};
 use worth_signal::{Graph, NodeId, Serving, Temporal, Tick};
 
 use super::cursor::LiveCursor;
@@ -137,12 +134,11 @@ impl Schedule {
     fn new(temporal: Temporal) -> Result<Self, Error> {
         let mut graph: Graph<u64, u64> = Graph::new();
         let changes = graph.add_input(0).map_err(signal)?;
-        let gate = FreshNode::new(move |reads| Ok(*reads.get(changes)?));
-        let gate = gate.gated(Condition::Temporal(temporal));
-        let passed = graph.add(gate).map_err(signal)?;
-        let evaluation = AsyncNode::new(AsyncPolicy::once(), move |reads| Ok(*reads.get(passed)?));
+        let evaluation =
+            Signal::request(AsyncPolicy::once(), move |reads| Ok(*reads.get(changes)?))
+                .pace(temporal);
         let evaluation = graph.add(evaluation).map_err(signal)?;
-        let served = FreshNode::new(move |reads| match reads.serving(evaluation)? {
+        let served = Signal::derive(move |reads| match reads.serving(evaluation)? {
             Serving::Ready(version) | Serving::StaleWhileRevalidating(version) => Ok(*version),
             Serving::Loading | Serving::Failed => Ok(0),
         });
@@ -178,7 +174,7 @@ impl Schedule {
         self.commit(batch)?;
         let settled = self.graph.settle_eager(&work).map_err(signal)?;
         for command in settled.commands().to_vec() {
-            let Command::Start { attempt, .. } = command else {
+            let Command::Start { token, .. } = command else {
                 continue;
             };
             *evaluations += 1;
@@ -188,7 +184,7 @@ impl Schedule {
                 Ok(()) => Completion::Succeeded(self.bumps),
                 Err(_) => Completion::Failed,
             };
-            done.complete(self.evaluation, attempt, completion);
+            done.complete(self.evaluation, token, completion);
             self.commit(done)?;
             self.graph.settle_eager(&work).map_err(signal)?;
             result?;

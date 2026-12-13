@@ -33,6 +33,7 @@ pub(crate) struct Undo<K, V> {
     marked: bool,
     value: Option<Option<V>>,
     anchor: Option<Option<V>>,
+    prior: Option<Arc<V>>,
     deps: Option<Recorded<K>>,
 }
 
@@ -99,6 +100,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             marked: self.branch.marks[node],
             value: None,
             anchor: None,
+            prior: slot.prior().cloned(),
             deps: None,
         };
         self.branch.scratch.undo.push(undo);
@@ -154,6 +156,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             }
             if let Some(value) = undo.value {
                 slot.value = value;
+            }
+            if undo.prior.is_some() || slot.prior().is_some() {
+                slot.gates().prior = undo.prior;
             }
             if let Some(anchor) = undo.anchor {
                 slot.gates().anchor = anchor;

@@ -2,7 +2,7 @@
 //! reader's place in the hot node's dependents by index, so the readers
 //! leave in near-linear total time rather than one scan of the list each.
 
-use worth_signal::{Batch, FreshNode, NodeId};
+use worth_signal::{Batch, NodeId, Signal};
 
 use crate::{alone, optimized, per_run, serial, stamp, PerRun, RowGraph, RowReads};
 
@@ -19,7 +19,7 @@ impl Crowd {
         let hot = graph.add_input(1).expect("hot");
         let flag = graph.add_input(0).expect("flag");
         for _ in 0..readers {
-            let reader = FreshNode::new(move |reads: &mut RowReads| match *reads.get(flag)? {
+            let reader = Signal::derive(move |reads: &mut RowReads| match *reads.get(flag)? {
                 0 => Ok(*reads.get(hot)?),
                 _ => Ok(0),
             });

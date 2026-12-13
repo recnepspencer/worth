@@ -8,6 +8,9 @@ use crate::Error;
 pub(crate) fn signal(error: worth_signal::Error<Error>) -> Error {
     use worth_signal::Error as Signal;
     Error::Signal(match error {
+        Signal::DuplicateGate => Signal::DuplicateGate,
+        Signal::TimeOverflow => Signal::TimeOverflow,
+        Signal::AttemptExhausted => Signal::AttemptExhausted,
         Signal::SourceRead(store) => return store,
         Signal::Work(stop) => return Error::Exec(stop),
         Signal::UnknownNode { node } => Signal::UnknownNode { node },

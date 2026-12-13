@@ -13,8 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use worth_exec::ExecutionRequestPolicy;
 use worth_ptree::{CountAndMaxStamp, Edit, Node, NodeStore, PTree};
 use worth_signal::{
-    AsyncNode, AsyncPolicy, Batch, Error, FreshNode, Graph, NodeId, Pending, Reads, RowChange,
-    SourceId,
+    AsyncPolicy, Batch, Error, Graph, NodeId, Pending, Reads, RowChange, Signal, SourceId,
 };
 
 use crate::{policies, stamp, work, Cell};
@@ -122,8 +121,8 @@ pub fn cold(rows: &Rows) -> Rows {
 
 pub fn fresh(
     compute: impl Fn(&mut FaultyReads<'_>) -> Result<i64, Pending> + Send + Sync + 'static,
-) -> FreshNode<u64, i64, Cell, Faulty> {
-    FreshNode::new(compute)
+) -> Signal<u64, i64, Cell, Faulty> {
+    Signal::derive(compute)
 }
 
 pub fn value(reads: &mut FaultyReads<'_>, source: SourceId, key: u64) -> Result<i64, Pending> {
@@ -150,7 +149,7 @@ impl World {
         let source = graph.add_source(rows.clone()).expect("source");
         // The async node applies first, so a later failed load must undo
         // the request it took.
-        let fetch = AsyncNode::new(AsyncPolicy::once(), move |reads: &mut FaultyReads<'_>| {
+        let fetch = Signal::request(AsyncPolicy::once(), move |reads: &mut FaultyReads<'_>| {
             value(reads, source, 3)
         });
         let mut nodes = vec![graph.add(fetch).expect("fetch")];

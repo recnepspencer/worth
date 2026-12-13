@@ -4,23 +4,30 @@
 
 use worth_exec::ExecutionRequestPolicy;
 use worth_signal::{
-    AsyncNode, AsyncPolicy, AttemptId, Batch, Command, Completion, Error, FreshNode, Graph, NodeId,
-    ObligationParts, Phase, Tick, TickSpan,
+    AsyncPolicy, AttemptId, Batch, Command, Completion, Error, Graph, NodeId, ObligationParts,
+    Phase, Signal, Tick, TickSpan,
 };
 
-use crate::{policies, serial, set_inputs, shown, stamp, work, Fetch, Seed};
+use crate::{issued, policies, serial, set_inputs, shown, stamp, work, Fetch, Seed};
 
-fn start(node: NodeId, attempt: u64, request: i64) -> Command<i64> {
+fn start(commands: &[Command<i64>], node: NodeId, attempt: u64, request: i64) -> Command<i64> {
     Command::Start {
+        token: issued(commands, node, attempt),
         node,
         attempt: AttemptId::new(attempt),
         request,
     }
 }
 
-fn complete(graph: &mut Graph<u64, i64>, seq: u64, node: NodeId, attempt: u64, result: i64) {
+fn complete(
+    graph: &mut Graph<u64, i64>,
+    seq: u64,
+    node: NodeId,
+    token: worth_signal::CompletionToken,
+    result: i64,
+) {
     let mut batch = Batch::new();
-    batch.complete(node, AttemptId::new(attempt), Completion::Succeeded(result));
+    batch.complete(node, token, Completion::Succeeded(result));
     graph.commit(stamp(seq), batch).expect("complete");
 }
 
@@ -29,12 +36,12 @@ fn input_edit_restarts_the_async_node_and_its_result_settles_the_sync_reader() {
     let mut graph: Graph<u64, i64> = Graph::new();
     let price = graph.add_input(10).expect("price");
     let quote = graph
-        .add(AsyncNode::new(AsyncPolicy::once(), move |reads| {
+        .add(Signal::request(AsyncPolicy::once(), move |reads| {
             Ok(*reads.get(price)?)
         }))
         .expect("quote");
     let total = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             let quoted = shown(reads.serving(quote)?);
             Ok(if quoted < 0 {
                 quoted
@@ -44,9 +51,15 @@ fn input_edit_restarts_the_async_node_and_its_result_settles_the_sync_reader() {
         }))
         .expect("total");
     let report = graph.settle_eager(&serial()).expect("settle");
-    assert_eq!(report.commands(), [start(quote, 0, 10)]);
+    assert_eq!(report.commands(), [start(report.commands(), quote, 0, 10)]);
     assert_eq!(graph.peek(total), Ok(Some(&-1)));
-    complete(&mut graph, 1, quote, 0, 100);
+    complete(
+        &mut graph,
+        1,
+        quote,
+        issued(report.commands(), quote, 0),
+        100,
+    );
     let report = graph.settle_eager(&serial()).expect("settle");
     assert_eq!(
         (report.changed(), report.commands()),
@@ -56,9 +69,15 @@ fn input_edit_restarts_the_async_node_and_its_result_settles_the_sync_reader() {
     // The total never pairs the new price with the old quote.
     set_inputs(&mut graph, 2, &[(price, 11)]);
     let report = graph.settle_eager(&serial()).expect("settle");
-    assert_eq!(report.commands(), [start(quote, 1, 11)]);
+    assert_eq!(report.commands(), [start(report.commands(), quote, 1, 11)]);
     assert_eq!(graph.peek(total), Ok(Some(&-1)));
-    complete(&mut graph, 3, quote, 1, 110);
+    complete(
+        &mut graph,
+        3,
+        quote,
+        issued(report.commands(), quote, 1),
+        110,
+    );
     graph.settle_eager(&serial()).expect("settle");
     assert_eq!(graph.peek(total), Ok(Some(&121)));
 }
@@ -91,31 +110,35 @@ fn branch_switch_cancels_the_branch_left_and_starts_the_branch_taken() {
     let mut graph: Graph<u64, i64> = Graph::new();
     let flag = graph.add_input(1).expect("flag");
     let left = graph
-        .add(AsyncNode::new(AsyncPolicy::once(), |_| Ok(10)))
+        .add(Signal::request(AsyncPolicy::once(), |_| Ok(10)))
         .expect("left");
     let right = graph
-        .add(AsyncNode::new(AsyncPolicy::once(), |_| Ok(20)))
+        .add(Signal::request(AsyncPolicy::once(), |_| Ok(20)))
         .expect("right");
     let either = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             let branch = if *reads.get(flag)? == 1 { left } else { right };
             Ok(shown(reads.serving(branch)?))
         }))
         .expect("either");
     let report = graph.settle_eager(&serial()).expect("settle");
-    assert_eq!(report.commands(), [start(left, 0, 10)]);
+    assert_eq!(report.commands(), [start(report.commands(), left, 0, 10)]);
+    let old = issued(report.commands(), left, 0);
     set_inputs(&mut graph, 1, &[(flag, 0)]);
     let report = graph.settle_eager(&serial()).expect("settle");
     let cancel = Command::Cancel {
         node: left,
         attempt: AttemptId::new(0),
     };
-    assert_eq!(report.commands(), [cancel, start(right, 0, 20)]);
-    complete(&mut graph, 2, right, 0, 7);
+    assert_eq!(
+        report.commands(),
+        [cancel, start(report.commands(), right, 0, 20)]
+    );
+    complete(&mut graph, 2, right, issued(report.commands(), right, 0), 7);
     graph.settle_eager(&serial()).expect("settle");
     assert_eq!(graph.peek(either), Ok(Some(&7)));
     let mut late = Batch::new();
-    late.complete(left, AttemptId::new(0), Completion::Succeeded(1));
+    late.complete(left, old, Completion::Succeeded(1));
     let refused = Error::StaleAttempt {
         current: None,
         presented: 0,
@@ -126,13 +149,13 @@ fn branch_switch_cancels_the_branch_left_and_starts_the_branch_taken() {
 #[test]
 fn start_cancelled_in_the_same_settlement_is_never_reported() {
     let mut f = Fetch::new(AsyncPolicy::once(), 1);
-    // The new request restarts the attempt as the only reader leaves.
+    // The only reader leaves before the replacement can take an identity.
     let mut batch = Batch::new();
     batch.set(f.query, 2).set(f.flags[0], 0);
     assert_eq!(f.commit(batch), Ok(vec![f.cancel(0)]));
     assert_eq!(
         (f.phase(), f.obligation().next_attempt),
-        (Phase::Cancelled, 2)
+        (Phase::Cancelled, 1)
     );
 }
 
@@ -148,7 +171,7 @@ fn switching(policy: ExecutionRequestPolicy) -> Run {
         .map(|at| graph.add_input(at).expect("input"))
         .collect();
     let fetch =
-        |input: NodeId| AsyncNode::new(AsyncPolicy::once(), move |reads| Ok(*reads.get(input)?));
+        |input: NodeId| Signal::request(AsyncPolicy::once(), move |reads| Ok(*reads.get(input)?));
     let fetches: Vec<NodeId> = inputs
         .iter()
         .map(|&input| graph.add(fetch(input)).expect("fetch"))
@@ -157,7 +180,7 @@ fn switching(policy: ExecutionRequestPolicy) -> Run {
         .map(|at| {
             let (switch, odd, even) =
                 (inputs[at % 8], fetches[(at + 1) % 8], fetches[(at + 3) % 8]);
-            let node = FreshNode::new(move |reads| {
+            let node = Signal::derive(move |reads| {
                 let branch = if *reads.get(switch)? % 2 == 1 {
                     odd
                 } else {
@@ -178,9 +201,10 @@ fn switching(policy: ExecutionRequestPolicy) -> Run {
                     node,
                     attempt,
                     request,
-                } => running.push((*node, *attempt, *request)),
+                    token,
+                } => running.push((*node, *attempt, *request, token.clone())),
                 Command::Cancel { node, attempt } => {
-                    running.retain(|(n, a, _)| (n, a) != (node, attempt))
+                    running.retain(|(n, a, _, _)| (n, a) != (node, attempt))
                 }
             }
         }
@@ -188,9 +212,9 @@ fn switching(policy: ExecutionRequestPolicy) -> Run {
         let mut batch = Batch::new();
         batch.set(inputs[seed.below(8) as usize], seed.below(100) as i64);
         if seed.below(3) > 0 && !running.is_empty() {
-            let (node, attempt, request) =
+            let (node, _, request, token) =
                 running.remove(seed.below(running.len() as u64) as usize);
-            batch.complete(node, attempt, Completion::Succeeded(request * 10));
+            batch.complete(node, token, Completion::Succeeded(request * 10));
         }
         graph.commit(stamp(seq), batch).expect("commit");
     }
@@ -220,7 +244,14 @@ fn switching_readers_over_async_nodes_settle_bit_identically_under_every_policy(
 
 /// `either` reads `left` while `flag` is set, else `right`; `left` serves
 /// stale results for three ticks. Settled once, so `left` runs attempt 0.
-fn branches() -> (Graph<u64, i64>, NodeId, NodeId, NodeId, NodeId) {
+fn branches() -> (
+    Graph<u64, i64>,
+    NodeId,
+    NodeId,
+    NodeId,
+    NodeId,
+    worth_signal::CompletionToken,
+) {
     let mut graph: Graph<u64, i64> = Graph::new();
     let flag = graph.add_input(1).expect("flag");
     let query = graph.add_input(1).expect("query");
@@ -229,44 +260,51 @@ fn branches() -> (Graph<u64, i64>, NodeId, NodeId, NodeId, NodeId) {
         ..AsyncPolicy::once()
     };
     let left = graph
-        .add(AsyncNode::new(window, move |reads| Ok(*reads.get(query)?)))
+        .add(Signal::request(window, move |reads| Ok(*reads.get(query)?)))
         .expect("left");
     let right = graph
-        .add(AsyncNode::new(AsyncPolicy::once(), |_| Ok(20)))
+        .add(Signal::request(AsyncPolicy::once(), |_| Ok(20)))
         .expect("right");
     let either = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             let branch = if *reads.get(flag)? == 1 { left } else { right };
             Ok(shown(reads.serving(branch)?))
         }))
         .expect("either");
-    graph.settle_eager(&serial()).expect("settle");
-    (graph, flag, query, left, either)
+    let report = graph.settle_eager(&serial()).expect("settle");
+    (
+        graph,
+        flag,
+        query,
+        left,
+        either,
+        issued(report.commands(), left, 0),
+    )
 }
 
 #[test]
 fn reading_away_from_an_async_node_whose_result_arrived_unsettled_keeps_it_consistent() {
-    let (mut graph, flag, _, left, either) = branches();
+    let (mut graph, flag, _, left, either, token) = branches();
     let mut batch = Batch::new();
-    batch.complete(left, AttemptId::new(0), Completion::Succeeded(5));
+    batch.complete(left, token, Completion::Succeeded(5));
     batch.set(flag, 0);
     graph.commit(stamp(1), batch).expect("commit");
     // The pull settles `either` before `left` has taken its result.
     assert_eq!(graph.get(either, &serial()), Ok(Some(&-1)));
     let report = graph.settle_eager(&serial()).expect("settle");
     let right = graph.export_obligations()[1].node;
-    assert_eq!(report.commands(), [start(right, 0, 20)]);
+    assert_eq!(report.commands(), [start(report.commands(), right, 0, 20)]);
     assert_eq!(graph.serving(left), Ok(worth_signal::Serving::Ready(&5)));
     assert_eq!(graph.export_obligations()[0].waiters, []);
 }
 
 #[test]
 fn reading_away_as_a_stale_window_closes_cancels_and_reports_on_the_next_settlement() {
-    let (mut graph, flag, query, left, either) = branches();
-    complete(&mut graph, 1, left, 0, 5);
+    let (mut graph, flag, query, left, either, token) = branches();
+    complete(&mut graph, 1, left, token, 5);
     set_inputs(&mut graph, 2, &[(query, 2)]);
     let report = graph.settle_eager(&serial()).expect("settle");
-    assert_eq!(report.commands(), [start(left, 1, 2)]);
+    assert_eq!(report.commands(), [start(report.commands(), left, 1, 2)]);
     assert_eq!(graph.peek(either), Ok(Some(&1005)));
     let mut batch = Batch::new();
     batch.advance_clock(Tick::new(3)).set(flag, 0);
@@ -280,7 +318,10 @@ fn reading_away_as_a_stale_window_closes_cancels_and_reports_on_the_next_settlem
         node: left,
         attempt: AttemptId::new(1),
     };
-    assert_eq!(report.commands(), [cancel, start(right, 0, 20)]);
+    assert_eq!(
+        report.commands(),
+        [cancel, start(report.commands(), right, 0, 20)]
+    );
     assert_eq!(graph.serving(left), Ok(worth_signal::Serving::Loading));
     assert_eq!(graph.next_wake(), None);
 }
@@ -290,33 +331,39 @@ fn async_node_requesting_from_another_waits_on_it_and_starts_once_it_is_ready() 
     let mut graph: Graph<u64, i64> = Graph::new();
     let query = graph.add_input(1).expect("query");
     let first = graph
-        .add(AsyncNode::new(AsyncPolicy::once(), move |reads| {
+        .add(Signal::request(AsyncPolicy::once(), move |reads| {
             Ok(*reads.get(query)?)
         }))
         .expect("first");
     // No request until `first` has a result to send.
     let second = graph
-        .add(AsyncNode::new(AsyncPolicy::once(), move |reads| {
+        .add(Signal::request(AsyncPolicy::once(), move |reads| {
             Ok(*reads.get(first)?)
         }))
         .expect("second");
     let reader = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             Ok(shown(reads.serving(second)?))
         }))
         .expect("reader");
     let report = graph.settle_eager(&serial()).expect("settle");
-    assert_eq!(report.commands(), [start(first, 0, 1)]);
-    complete(&mut graph, 1, first, 0, 7);
+    assert_eq!(report.commands(), [start(report.commands(), first, 0, 1)]);
+    complete(&mut graph, 1, first, issued(report.commands(), first, 0), 7);
     let report = graph.settle_eager(&serial()).expect("settle");
-    assert_eq!(report.commands(), [start(second, 0, 7)]);
-    complete(&mut graph, 2, second, 0, 70);
+    assert_eq!(report.commands(), [start(report.commands(), second, 0, 7)]);
+    complete(
+        &mut graph,
+        2,
+        second,
+        issued(report.commands(), second, 0),
+        70,
+    );
     graph.settle_eager(&serial()).expect("settle");
     assert_eq!(graph.peek(reader), Ok(Some(&70)));
     // A new query leaves `second` without a request until `first` answers.
     set_inputs(&mut graph, 3, &[(query, 2)]);
     let report = graph.settle_eager(&serial()).expect("settle");
-    assert_eq!(report.commands(), [start(first, 1, 2)]);
+    assert_eq!(report.commands(), [start(report.commands(), first, 1, 2)]);
     let parts = graph.export_obligations();
     assert_eq!((parts[1].request, parts[1].waiters.len()), (None, 0));
     assert_eq!(graph.peek(reader), Ok(Some(&-1)));
@@ -337,19 +384,4 @@ fn leaving_an_async_node_whose_timeout_just_fell_due_never_reschedules_a_past_wa
     assert_eq!(f.graph.next_wake(), None);
     assert_eq!(f.settle(), [f.cancel(0)]);
     assert_eq!(f.phase(), Phase::Failed { tries: 1 });
-}
-
-#[test]
-fn start_of_an_attempt_that_ended_before_any_settlement_is_never_reported() {
-    let mut graph: Graph<u64, i64> = Graph::new();
-    let fetch = graph
-        .add(AsyncNode::new(AsyncPolicy::once(), |_| Ok(1)))
-        .expect("fetch");
-    let lazy = FreshNode::new(move |reads| Ok(shown(reads.serving(fetch)?))).lazy();
-    let lazy = graph.add(lazy).expect("lazy");
-    assert_eq!(graph.get(lazy, &serial()), Ok(Some(&-1)));
-    complete(&mut graph, 1, fetch, 0, 9);
-    let report = graph.settle_eager(&serial()).expect("settle");
-    assert_eq!(report.commands(), []);
-    assert_eq!(graph.get(lazy, &serial()), Ok(Some(&9)));
 }

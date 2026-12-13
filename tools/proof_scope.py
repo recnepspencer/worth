@@ -65,6 +65,7 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
     "async": (
         "proofs/quint/AsyncAndTemporalLifecycle.qnt",
         "proofs/quint/conformance/obligation_lifecycle.itf.json",
+        "proofs/quint/conformance/serialized_rerun.itf.json",
         "proofs/quint/conformance/debounce_burst.itf.json",
     ),
     "rebac": (

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use dst_court::{Fault, FaultNodeStore, Rng};
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, Stamped};
-use worth_signal::{FreshNode, NodeId, Reads, SourceId};
+use worth_signal::{NodeId, Reads, Signal, SourceId};
 
 pub const KEYS: u64 = 16;
 
@@ -181,8 +181,8 @@ pub fn node(
     formula: Formula,
     ids: Arc<Vec<NodeId>>,
     source: SourceId,
-) -> FreshNode<u64, i64, Cell, Store> {
-    FreshNode::new(move |reads: &mut SignalReads<'_>| {
+) -> Signal<u64, i64, Cell, Store> {
+    Signal::derive(move |reads: &mut SignalReads<'_>| {
         eval(
             &formula,
             &mut SignalEnv {

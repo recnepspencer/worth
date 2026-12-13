@@ -223,25 +223,4 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let rows = &self.source_state(source)?.rows;
         rows.range_summary(low..=high).map_err(Error::SourceRead)
     }
-
-    /// `dep` observed again now, as if read without evaluating.
-    pub(super) fn reobserved(&self, dep: &Dep<K>) -> Result<Dep<K>, Error<N::Error>> {
-        Ok(match dep {
-            Dep::Node { node, tolerant, .. } => Dep::Node {
-                node: *node,
-                seen: self.change_stamp(*node, *tolerant),
-                tolerant: *tolerant,
-            },
-            Dep::Row { source, key, .. } => Dep::Row {
-                source: *source,
-                key: key.clone(),
-                seen: self.row_stamp(*source, key)?,
-            },
-            Dep::Range { source, keys, .. } => Dep::Range {
-                source: *source,
-                keys: keys.clone(),
-                seen: self.range_summary(*source, &keys.low, &keys.high)?,
-            },
-        })
-    }
 }

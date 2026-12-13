@@ -14,6 +14,7 @@ proofs/quint/relational/*.itf.json text eol=lf
 proofs/quint/conformance/debounce_burst.itf.json text eol=lf
 proofs/quint/conformance/gesture_recovery.itf.json text eol=lf
 proofs/quint/conformance/obligation_lifecycle.itf.json text eol=lf
+proofs/quint/conformance/serialized_rerun.itf.json text eol=lf
 proofs/quint/conformance/semantic_git.itf.json text eol=lf
 proofs/quint/conformance/workspace_undo.itf.json text eol=lf
 proofs/quint/conformance/group_sum.itf.json text eol=lf

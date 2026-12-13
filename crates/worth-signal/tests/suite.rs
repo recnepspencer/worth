@@ -12,15 +12,18 @@ mod suite {
     mod async_hydration;
     mod async_lifecycle;
     mod composition_vectors;
+    mod declaration;
     mod delivery_byte_bound;
     mod delivery_window;
     mod dirty_cone;
     mod early_cutoff;
     mod explain_causes;
+    mod joint;
     mod lean_scheduler_vectors;
     mod lean_vectors;
     mod marked_nodes;
     mod node_lifecycle;
+    mod paced_requests;
     mod parallel_waves;
     pub(crate) mod plant;
     mod produced_key_relinking;
@@ -49,8 +52,8 @@ use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Wo
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, NodeStore, PTree, Stamped};
 use worth_signal::{
-    AsyncNode, AsyncPolicy, AttemptId, Batch, Command, Completion, Error, FreshNode, Graph, NodeId,
-    ObligationParts, Pending, Phase, Reads, RowChange, Serving, SourceId, Tick,
+    AsyncPolicy, AttemptId, Batch, Command, Completion, Error, Graph, NodeId, ObligationParts,
+    Pending, Phase, Reads, RowChange, Serving, Signal, SourceId, Temporal, Tick,
 };
 
 pub fn stamp(seq: u64) -> Stamp {
@@ -75,11 +78,11 @@ pub type CellGraph = Graph<u64, i64, Cell>;
 
 /// A fresh node reading [`Cell`] rows: naming the row type lets the
 /// computation read row fields.
-pub fn over_cells<F>(compute: F) -> FreshNode<u64, i64, Cell>
+pub fn over_cells<F>(compute: F) -> Signal<u64, i64, Cell>
 where
     F: Fn(&mut Reads<'_, u64, i64, Cell>) -> Result<i64, Pending> + Send + Sync + 'static,
 {
-    FreshNode::new(compute)
+    Signal::derive(compute)
 }
 
 /// The store side of one source: the row tree the store owns, edited the
@@ -234,6 +237,7 @@ pub struct Fetch {
     pub readers: Vec<NodeId>,
     /// The commands the first settlement owed.
     pub first: Vec<Command<i64>>,
+    tokens: std::collections::BTreeMap<u64, worth_signal::CompletionToken>,
     /// The tick the next commit moves the clock to.
     pub now: u64,
     seq: u64,
@@ -249,15 +253,21 @@ impl Fetch {
 
     /// Declared but never settled, as a graph is rebuilt after a restart.
     pub fn declare(policy: AsyncPolicy, readers: usize) -> Self {
+        Self::with_pace(policy, readers, None)
+    }
+
+    fn with_pace(policy: AsyncPolicy, readers: usize, pace: Option<Temporal>) -> Self {
         let mut graph = Graph::new();
         let query = graph.add_input(1).expect("query");
-        let fetch = graph
-            .add(AsyncNode::new(policy, move |reads| Ok(*reads.get(query)?)))
-            .expect("fetch");
+        let mut spec = Signal::request(policy, move |reads| Ok(*reads.get(query)?));
+        if let Some(pace) = pace {
+            spec = spec.pace(pace);
+        }
+        let fetch = graph.add(spec).expect("fetch");
         let (mut flags, mut nodes) = (Vec::new(), Vec::new());
         for _ in 0..readers {
             let flag = graph.add_input(1).expect("flag");
-            let reader = FreshNode::new(move |reads| match *reads.get(flag)? {
+            let reader = Signal::derive(move |reads| match *reads.get(flag)? {
                 0 => Ok(0),
                 _ => Ok(shown(reads.serving(fetch)?)),
             });
@@ -271,6 +281,7 @@ impl Fetch {
             flags,
             readers: nodes,
             first: Vec::new(),
+            tokens: Default::default(),
             seq: 0,
             now: 0,
         }
@@ -295,11 +306,18 @@ impl Fetch {
     }
 
     pub fn settle(&mut self) -> Vec<Command<i64>> {
-        self.graph
+        let commands = self
+            .graph
             .settle_eager(&serial())
             .expect("settle")
             .commands()
-            .to_vec()
+            .to_vec();
+        for cmd in &commands {
+            if let Command::Start { attempt, token, .. } = cmd {
+                self.tokens.insert(attempt.get(), token.clone());
+            }
+        }
+        commands
     }
 
     pub fn set(&mut self, input: NodeId, value: i64) -> Vec<Command<i64>> {
@@ -315,7 +333,7 @@ impl Fetch {
         completion: Completion<i64>,
     ) -> Result<Vec<Command<i64>>, Error> {
         let mut batch = Batch::new();
-        batch.complete(self.fetch, AttemptId::new(attempt), completion);
+        batch.complete(self.fetch, self.tokens[&attempt].clone(), completion);
         self.commit(batch)
     }
 
@@ -347,6 +365,7 @@ impl Fetch {
 
     pub fn start(&self, attempt: u64, request: i64) -> Command<i64> {
         Command::Start {
+            token: self.tokens[&attempt].clone(),
             node: self.fetch,
             attempt: AttemptId::new(attempt),
             request,
@@ -359,4 +378,19 @@ impl Fetch {
             attempt: AttemptId::new(attempt),
         }
     }
+}
+
+fn issued(commands: &[Command<i64>], target: NodeId, number: u64) -> worth_signal::CompletionToken {
+    commands
+        .iter()
+        .find_map(|cmd| match cmd {
+            Command::Start {
+                node,
+                attempt,
+                token,
+                ..
+            } if *node == target && attempt.get() == number => Some(token.clone()),
+            Command::Start { .. } | Command::Cancel { .. } => None,
+        })
+        .expect("issued attempt")
 }

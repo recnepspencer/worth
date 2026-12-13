@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_signal::{Batch, Condition, Error, NodeId, SourceId, Temporal, Tick, TickSpan};
+use worth_signal::{Batch, Error, NodeId, SourceId, Temporal, Tick, TickSpan};
 
 use crate::{over_cells, serial, stamp, Cell, CellGraph, Table};
 
@@ -31,7 +31,7 @@ fn source_of_fifty() -> (CellGraph, SourceId) {
     (graph, source)
 }
 
-fn row_reader(source: SourceId) -> worth_signal::FreshNode<u64, i64, Cell> {
+fn row_reader(source: SourceId) -> worth_signal::Signal<u64, i64, Cell> {
     over_cells(move |reads| Ok(reads.row(source, &5)?.map_or(0, |row| row.value)))
 }
 
@@ -71,9 +71,7 @@ fn recomputed_reader_left_equal_is_cut_off_and_wakes_nothing_below() {
         leading: true,
     };
     let gated = over_cells(move |reads| Ok(*reads.get(parity)? + 2));
-    let gated = graph
-        .add(gated.gated(Condition::Temporal(throttle)))
-        .expect("gated");
+    let gated = graph.add(gated.pace(throttle)).expect("gated");
     graph.settle_eager(&serial()).expect("settle");
     runs.store(0, Ordering::Relaxed);
 
@@ -143,9 +141,7 @@ fn pending_debounce_restarts_its_quiet_span_when_a_producer_takes_its_key_over()
         let row = reads.row(source, &5)?;
         Ok(row.map_or(0, |row| row.value) + *reads.get(bump)?)
     });
-    let reader = graph
-        .add(reader.gated(Condition::Temporal(debounce)))
-        .expect("reader");
+    let reader = graph.add(reader.pace(debounce)).expect("reader");
     graph.settle_eager(&serial()).expect("settle");
     tick(&mut graph, 2, 5, &[]);
     let shown = |graph: &CellGraph| graph.peek(reader).expect("peek").copied();

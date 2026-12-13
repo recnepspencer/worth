@@ -8,20 +8,20 @@
 //! ```
 //! use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
 //! use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
-//! use worth_signal::{AsyncNode, AsyncPolicy, Batch, Command, Completion, FreshNode, Graph, Serving};
+//! use worth_signal::{Signal, AsyncPolicy, Batch, Command, Completion, Graph, Serving};
 //!
 //! let work = Work::new(ExecutionRequestPolicy::Serial, ExecutionBudget::new(None, None), CancellationSource::new().token());
 //! let mut graph: Graph<u64, i64> = Graph::new();
 //! let price = graph.add_input(10)?;
-//! let quote = graph.add(AsyncNode::new(AsyncPolicy::once(), move |reads| Ok(reads.get(price)? * 2)))?;
-//! let shown = graph.add(FreshNode::new(move |reads| match reads.serving(quote)? {
+//! let quote = graph.add(Signal::request(AsyncPolicy::once(), move |reads| Ok(reads.get(price)? * 2)))?;
+//! let shown = graph.add(Signal::derive(move |reads| match reads.serving(quote)? {
 //!     Serving::Ready(quoted) => Ok(*quoted),
 //!     _ => Ok(-1),
 //! }))?;
-//! let [Command::Start { attempt, request: 20, .. }] = *graph.settle_eager(&work)?.commands() else { panic!() };
-//!
+//! let report = graph.settle_eager(&work)?;
+//! let [Command::Start { token, request: 20, .. }] = report.commands() else { panic!() };
 //! let mut batch = Batch::new();
-//! batch.complete(quote, attempt, Completion::Succeeded(25));
+//! batch.complete(quote, token.clone(), Completion::Succeeded(25));
 //! graph.commit(Stamp::new(RecoveryEpoch::FIRST, CommitSeq::new(1)), batch)?;
 //! assert_eq!(graph.settle_eager(&work)?.changed(), [quote, shown]);
 //! assert_eq!(graph.peek(shown)?, Some(&25));
@@ -37,11 +37,11 @@ mod time;
 pub use delivery::{Delivery, DeliveryWindow, DirtySignal, SubscriberId, Wakes};
 pub use error::Error;
 pub use graph::{
-    AsyncNode, AsyncPolicy, AttemptId, Backoff, Batch, CausalBudget, Cause, Command, Completion,
-    Condition, EvaluationMode, Explanation, FreshNode, Graph, GraphKey, GraphRow, GraphStore,
-    GraphValue, HistoryNode, Impact, ImpactSeed, Invalidation, InvalidationCost, NodeId, NodeSpec,
-    ObligationParts, Pending, Phase, Reading, Reads, RetryPolicy, RowChange, Serving, SettleReport,
-    SettledNode, SettledParts, SettledRead, SettledShape, Settlement, SourceId, SourceLayout,
-    Supersede,
+    AsyncPolicy, AttemptId, Backoff, Batch, CausalBudget, Cause, Command, Completion,
+    CompletionToken, EvaluationMode, Explanation, External, Graph, GraphKey, GraphRow, GraphStore,
+    GraphValue, History, Impact, ImpactSeed, Invalidation, InvalidationCost, NodeId, NodeSpec,
+    ObligationParts, Pending, Phase, Pure, ReadRole, Reading, Reads, RetryLimit, RetryPolicy,
+    RowChange, Serving, SettleReport, SettledNode, SettledParts, SettledRead, SettledShape,
+    Settlement, Signal, SourceId, SourceLayout, Supersede,
 };
 pub use time::{Decision, Gate, MissedTicks, Temporal, TemporalState, Tick, TickSpan};

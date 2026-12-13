@@ -9,7 +9,7 @@ use worth_exec::{CancellationToken, ExecutionBudget, ExecutionRequestPolicy, Wor
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::{CountAndMaxStamp, Edit, PTree, Stamped};
 use worth_relational::{Error, Incoming, Outgoing, PageCodec, PagedTreeStore};
-use worth_signal::{Batch, FreshNode, Graph, RowChange};
+use worth_signal::{Batch, Graph, RowChange, Signal};
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 
 use super::vector;
@@ -101,7 +101,7 @@ fn range_vector_replays_through_a_signal_graph_over_store_pages() {
         let evaluations = Arc::new(AtomicU64::new(0));
         let counter = Arc::clone(&evaluations);
         graph
-            .add(FreshNode::new(move |reads| {
+            .add(Signal::derive(move |reads| {
                 counter.fetch_add(1, Ordering::Relaxed);
                 reads.scan(source, &lo..=&high, |_, _| {})
             }))

@@ -1,10 +1,4 @@
-//! Node identities and the specifications derived nodes are declared from.
-//!
-//! A [`FreshNode`] is a pure function of its reads. A [`HistoryNode`] also
-//! sees its own previous output, so its output is a fact about its history,
-//! not its inputs. An [`AsyncNode`] computes a request from its reads; its
-//! output is the result the host reports for that request. The type of the
-//! builder enforces the split.
+//! Node identities and the declarations installed in the shared graph schema.
 
 use std::fmt;
 use std::sync::Arc;
@@ -77,29 +71,17 @@ pub enum EvaluationMode {
     Async,
 }
 
-/// What must hold before a derived node evaluates.
-pub enum Condition<V> {
-    /// Evaluate only while `holds` accepts the value of `node`; otherwise
-    /// keep the last output and ignore every other input until it does.
-    When { node: NodeId, holds: fn(&V) -> bool },
-    /// Evaluate only when the temporal combinator lets the clock through.
-    Temporal(Temporal),
+pub(super) type Predicate<V> = (NodeId, fn(&V) -> bool);
+
+pub(super) enum Timing<V> {
+    Fixed(Temporal),
+    At(NodeId, fn(&V) -> crate::Tick),
 }
 
-impl<V> Clone for Condition<V> {
+impl<V> Copy for Timing<V> {}
+impl<V> Clone for Timing<V> {
     fn clone(&self) -> Self {
         *self
-    }
-}
-
-impl<V> Copy for Condition<V> {}
-
-impl<V> fmt::Debug for Condition<V> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::When { node, .. } => write!(formatter, "When({node})"),
-            Self::Temporal(temporal) => write!(formatter, "Temporal({temporal:?})"),
-        }
     }
 }
 
@@ -141,7 +123,8 @@ where
     pub(crate) compute: Compute<K, V, R, N>,
     pub(crate) settlement: Settlement,
     pub(crate) within: Option<fn(&V, &V) -> bool>,
-    pub(crate) condition: Option<Condition<V>>,
+    pub(super) predicate: Option<Predicate<V>>,
+    pub(super) temporal: Option<Timing<V>>,
     /// The policy of an async node, whose computation makes its request.
     pub(crate) asynchronous: Option<AsyncPolicy>,
     /// The rows this node produces, shared by every fork of the schema.
@@ -154,7 +137,8 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Derived<K, V, R, N
             compute: self.compute.clone(),
             settlement: self.settlement,
             within: self.within,
-            condition: self.condition,
+            predicate: self.predicate,
+            temporal: self.temporal,
             asynchronous: self.asynchronous,
             produces: Arc::clone(&self.produces),
         }
@@ -172,139 +156,132 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Derived<K, V, R, N> {
 }
 
 /// A derived node, ready to add to a graph.
-pub struct NodeSpec<K, V, R = Stamp, N = HeapNodeStore>(pub(crate) Derived<K, V, R, N>)
+pub struct NodeSpec<K, V, R = Stamp, N = HeapNodeStore>(pub(super) Option<Derived<K, V, R, N>>)
 where
     N: NodeStore<K, R, CountAndMaxStamp>;
 
-/// A pure derived node: its output is a function of what it reads.
-pub struct FreshNode<K, V, R = Stamp, N = HeapNodeStore>(Derived<K, V, R, N>)
-where
-    N: NodeStore<K, R, CountAndMaxStamp>;
+/// A declaration computed solely from tracked inputs.
+pub enum Pure {}
+/// A declaration that also reads its last published value.
+pub enum History {}
+/// A declaration preparing owned requests for the host.
+pub enum External {}
 
-/// A derived node that also sees its own previous output.
-pub struct HistoryNode<K, V, R = Stamp, N = HeapNodeStore>(Derived<K, V, R, N>)
-where
-    N: NodeStore<K, R, CountAndMaxStamp>;
-
-/// A node whose output comes from outside the graph. Its computation makes
-/// a request from its reads; while any node reads it, the graph asks the
-/// host to run attempts on that request under its policy, and serves the
-/// result the host reports. Readers see it through
-/// [`Reads::serving`](crate::Reads::serving).
-pub struct AsyncNode<K, V, R = Stamp, N = HeapNodeStore>(Derived<K, V, R, N>)
-where
-    N: NodeStore<K, R, CountAndMaxStamp>;
-
-macro_rules! node_builder {
-    ($builder:ident) => {
-        impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> $builder<K, V, R, N> {
-            /// Settle only when read, not after every commit.
-            pub fn lazy(mut self) -> Self {
-                self.0.settlement = Settlement::Lazy;
-                self
-            }
-
-            /// Treat outputs `within` accepts against the last output beyond
-            /// tolerance as unchanged for readers that ask for tolerance.
-            /// Exact readers still see every change.
-            pub fn within(mut self, within: fn(&V, &V) -> bool) -> Self {
-                self.0.within = Some(within);
-                self
-            }
-
-            /// Evaluate only when `condition` lets it.
-            pub fn gated(mut self, condition: Condition<V>) -> Self {
-                self.0.condition = Some(condition);
-                self
-            }
-
-            /// Produces the row at `key` of `source`: `row` makes it from
-            /// this node's settled output and the stamp that output last
-            /// changed at, `None` for no row. Every read of that key, by
-            /// [`Reads::row`] or within a [`Reads::scan`], reads this node
-            /// instead of the source's snapshot: it waits while this node
-            /// is dirty and sees its output the moment it settles, so a
-            /// chain of producers of any depth settles in one pass. Adding
-            /// the node refuses a key another node already produces with
-            /// [`Error::DuplicateObligation`](crate::Error::DuplicateObligation).
-            pub fn produces(
-                mut self,
-                source: SourceId,
-                key: K,
-                row: fn(&V, Stamp) -> Option<R>,
-            ) -> Self {
-                // A builder owns its declaration alone until it is added.
-                if let Some(produces) = Arc::get_mut(&mut self.0.produces) {
-                    produces.push(Produce { source, key, row });
-                }
-                self
-            }
-        }
-
-        impl<K, V, R, N> From<$builder<K, V, R, N>> for NodeSpec<K, V, R, N>
-        where
-            N: NodeStore<K, R, CountAndMaxStamp>,
-        {
-            fn from(builder: $builder<K, V, R, N>) -> Self {
-                NodeSpec(builder.0)
-            }
-        }
-    };
-}
-
-node_builder!(FreshNode);
-node_builder!(HistoryNode);
-
-fn derived<K, V, R, N>(compute: Compute<K, V, R, N>) -> Derived<K, V, R, N>
+/// A computed signal. Pick [derive](Self::derive), [history](Self::history)
+/// or [request](Self::request) and add the declaration with [Graph::add](crate::Graph::add).
+///
+/// One [predicate](Self::when) and one [pace](Self::pace) or [boundary](Self::at)
+/// can be combined in either order. Repeating an axis causes [Error::DuplicateGate](crate::Error::DuplicateGate)
+/// at registration. Closing the predicate drops the body reads and resets
+/// relative time. While pacing, the evaluator may run to track reads before
+/// the graph publishes a value or issues a request.
+pub struct Signal<K, V, R = Stamp, N = HeapNodeStore, M = Pure>
 where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
-    Derived {
-        compute,
-        settlement: Settlement::Eager,
-        within: None,
-        condition: None,
-        asynchronous: None,
-        produces: Arc::new(Vec::new()),
-    }
+    spec: Derived<K, V, R, N>,
+    duplicate: bool,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> FreshNode<K, V, R, N> {
-    pub fn new<F>(compute: F) -> Self
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Signal<K, V, R, N> {
+    pub fn derive<F>(compute: F) -> Self
     where
         F: Fn(&mut Reads<'_, K, V, R, N>) -> Result<V, Pending> + Send + Sync + 'static,
     {
-        Self(derived(Compute::Fresh(Arc::new(compute))))
+        Signal::new(Compute::Fresh(Arc::new(compute)), None)
     }
-}
 
-impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> HistoryNode<K, V, R, N> {
-    /// `compute` receives the node's previous output, if any.
-    pub fn new<F>(compute: F) -> Self
+    pub fn history<F>(compute: F) -> Signal<K, V, R, N, History>
     where
         F: Fn(&mut Reads<'_, K, V, R, N>, Option<&V>) -> Result<V, Pending> + Send + Sync + 'static,
     {
-        Self(derived(Compute::History(Arc::new(compute))))
+        Signal::new(Compute::History(Arc::new(compute)), None)
     }
-}
 
-impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> AsyncNode<K, V, R, N> {
-    pub fn new<F>(policy: AsyncPolicy, request: F) -> Self
+    /// Prepare synchronously. Only an owned request crosses the driver boundary.
+    pub fn request<F>(policy: AsyncPolicy, compute: F) -> Signal<K, V, R, N, External>
     where
         F: Fn(&mut Reads<'_, K, V, R, N>) -> Result<V, Pending> + Send + Sync + 'static,
     {
-        Self(Derived {
-            asynchronous: Some(policy),
-            ..derived(Compute::Fresh(Arc::new(request)))
-        })
+        Signal::new(Compute::Fresh(Arc::new(compute)), Some(policy))
     }
 }
 
-impl<K, V, R, N> From<AsyncNode<K, V, R, N>> for NodeSpec<K, V, R, N>
-where
-    N: NodeStore<K, R, CountAndMaxStamp>,
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, M> Signal<K, V, R, N, M> {
+    fn new(compute: Compute<K, V, R, N>, asynchronous: Option<AsyncPolicy>) -> Self {
+        Self {
+            spec: Derived {
+                compute,
+                asynchronous,
+                settlement: Settlement::Eager,
+                within: None,
+                predicate: None,
+                temporal: None,
+                produces: Arc::new(Vec::new()),
+            },
+            duplicate: false,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    /// Observe this exact read before any timing or body reads.
+    pub fn when(mut self, node: NodeId, holds: fn(&V) -> bool) -> Self {
+        self.duplicate |= self.spec.predicate.replace((node, holds)).is_some();
+        self
+    }
+
+    /// Apply one temporal policy alongside the optional predicate.
+    pub fn pace(self, policy: Temporal) -> Self {
+        self.timed(Timing::Fixed(policy))
+    }
+
+    /// Follow a changing absolute boundary. Shares the time axis with pace.
+    pub fn at(self, source: NodeId, extract: fn(&V) -> crate::Tick) -> Self {
+        self.timed(Timing::At(source, extract))
+    }
+
+    fn timed(mut self, timing: Timing<V>) -> Self {
+        self.duplicate |= self.spec.temporal.replace(timing).is_some();
+        self
+    }
+
+    /// Settle only when read, not after every commit.
+    pub fn lazy(mut self) -> Self {
+        self.spec.settlement = Settlement::Lazy;
+        self
+    }
+
+    /// Treat outputs `within` accepts against the last output beyond
+    /// tolerance as unchanged for readers that ask for tolerance.
+    /// Exact readers still see every change.
+    pub fn within(mut self, within: fn(&V, &V) -> bool) -> Self {
+        self.spec.within = Some(within);
+        self
+    }
+
+    /// Produces the row at `key` of `source`: `row` makes it from
+    /// this node's settled output and the stamp that output last
+    /// changed at, `None` for no row. Every read of that key, by
+    /// [`Reads::row`] or within a [`Reads::scan`], reads this node
+    /// instead of the source's snapshot: it waits while this node
+    /// is dirty and sees its output the moment it settles, so a
+    /// chain of producers of any depth settles in one pass. Adding
+    /// the node refuses a key another node already produces with
+    /// [`Error::DuplicateObligation`](crate::Error::DuplicateObligation).
+    pub fn produces(mut self, source: SourceId, key: K, row: fn(&V, Stamp) -> Option<R>) -> Self {
+        // A builder owns its declaration alone until it is added.
+        if let Some(produces) = Arc::get_mut(&mut self.spec.produces) {
+            produces.push(Produce { source, key, row });
+        }
+        self
+    }
+}
+
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, M> From<Signal<K, V, R, N, M>>
+    for NodeSpec<K, V, R, N>
 {
-    fn from(node: AsyncNode<K, V, R, N>) -> Self {
-        NodeSpec(node.0)
+    fn from(signal: Signal<K, V, R, N, M>) -> Self {
+        Self((!signal.duplicate).then_some(signal.spec))
     }
 }

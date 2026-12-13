@@ -1,6 +1,6 @@
 //! Explanations come from recorded reads and their change stamps alone.
 
-use worth_signal::{CausalBudget, Cause, FreshNode, Graph, ImpactSeed, Reading};
+use worth_signal::{CausalBudget, Cause, Graph, ImpactSeed, Reading, Signal};
 
 use crate::{over_cells, serial, set_inputs, stamp, CellGraph, Table};
 
@@ -10,12 +10,12 @@ fn why_changed_follows_the_newest_read_down_to_the_input_written() {
     let quiet = graph.add_input(1).expect("quiet");
     let busy = graph.add_input(1).expect("busy");
     let sum = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             Ok(reads.get(quiet)? + reads.get(busy)?)
         }))
         .expect("sum");
     let top = graph
-        .add(FreshNode::new(move |reads| Ok(reads.get(sum)? * 2)))
+        .add(Signal::derive(move |reads| Ok(reads.get(sum)? * 2)))
         .expect("top");
     graph.settle_eager(&serial()).expect("settle");
     set_inputs(&mut graph, 1, &[(quiet, 2)]);
@@ -124,7 +124,7 @@ fn larger_budgets_extend_the_same_prefix_for_permuted_seeds() {
     let inputs = [1, 2, 3].map(|n| graph.add_input(n).unwrap());
     let outputs = inputs.map(|input| {
         graph
-            .add(FreshNode::new(move |reads| reads.get(input).copied()))
+            .add(Signal::derive(move |reads| reads.get(input).copied()))
             .unwrap()
     });
     graph.settle_eager(&serial()).unwrap();

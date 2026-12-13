@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use worth_ptree::{CountAndMaxStamp, Edit, Node, NodeBody, NodeStore, PTree};
-use worth_signal::{Batch, Error, FreshNode, Graph, NodeId, RowChange};
+use worth_signal::{Batch, Error, Graph, NodeId, RowChange, Signal};
 
 use super::storage_faults::Injected;
 use crate::{over_cells, serial, set_inputs, stamp, Cell, CellGraph, Table};
@@ -255,7 +255,7 @@ fn fault_vector_replays_as_fail_closed_settlements() {
         let nodes: Vec<NodeId> = readers
             .iter()
             .map(|&key| {
-                let reader = FreshNode::new(
+                let reader = Signal::derive(
                     move |reads: &mut worth_signal::Reads<'_, u64, i64, Cell, FailingKeys>| {
                         Ok(2 * reads.row(source, &key)?.map_or(-100, |row| row.value) + 1)
                     },

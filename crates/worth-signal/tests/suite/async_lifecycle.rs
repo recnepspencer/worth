@@ -5,8 +5,7 @@
 use std::num::NonZeroU32;
 
 use worth_signal::{
-    AsyncPolicy, AttemptId, Backoff, Batch, Completion, Error, Phase, RetryPolicy, Supersede, Tick,
-    TickSpan,
+    AsyncPolicy, Backoff, Batch, Completion, Error, Phase, RetryPolicy, Supersede, Tick, TickSpan,
 };
 
 use crate::Fetch;
@@ -17,7 +16,7 @@ fn span(ticks: u64) -> TickSpan {
 
 fn retry(tries: u32, backoff: Backoff) -> RetryPolicy {
     RetryPolicy {
-        max_attempts: NonZeroU32::new(tries).expect("nonzero"),
+        limit: worth_signal::RetryLimit::Attempts(NonZeroU32::new(tries).expect("nonzero")),
         backoff,
     }
 }
@@ -155,6 +154,7 @@ fn exported_attempt_keeps_running_in_a_rebuilt_graph_until_its_result_arrives() 
     let mut rebuilt = Fetch::declare(policy, 2);
     assert_eq!(rebuilt.hydrate(parts.clone()), Ok(vec![]));
     assert_eq!(rebuilt.graph.export_obligations(), parts);
+    rebuilt.tokens = f.tokens.clone();
     assert_eq!(rebuilt.complete(0, Completion::Succeeded(3)), Ok(vec![]));
     assert_eq!((rebuilt.shown(0), rebuilt.shown(1)), (3, 3));
     // A request the reads no longer make is superseded on the first
@@ -162,8 +162,8 @@ fn exported_attempt_keeps_running_in_a_rebuilt_graph_until_its_result_arrives() 
     let mut moved = parts;
     moved[0].request = Some(99);
     for mut target in [Fetch::declare(policy, 2), Fetch::new(policy, 2)] {
-        let superseded = vec![target.cancel(0), target.start(1, 1)];
-        assert_eq!(target.hydrate(moved.clone()), Ok(superseded));
+        let actual = target.hydrate(moved.clone());
+        assert_eq!(actual, Ok(vec![target.cancel(0), target.start(1, 1)]));
     }
 }
 
@@ -209,7 +209,7 @@ fn contradictory_or_foreign_obligation_records_are_refused_with_no_effect() {
         assert_eq!(target.graph.export_obligations(), before);
     }
     let mut batch = Batch::new();
-    batch.complete(f.query, AttemptId::new(0), Completion::Succeeded(1));
+    batch.complete(f.query, f.tokens[&0].clone(), Completion::Succeeded(1));
     assert_eq!(target.commit(batch), Err(Error::NotAsync { node: f.query }));
 }
 
@@ -246,4 +246,61 @@ fn failure_of_a_new_request_is_served_as_failed_and_only_a_newer_request_retries
     assert_eq!(f.set(f.query, 4), []);
     assert_eq!(f.phase(), Phase::Cancelled);
     assert_eq!(f.set(f.flags[1], 1), [f.start(4, 4)]);
+}
+
+#[test]
+fn a_lazy_reader_keeps_backoff_and_timeout_actionable_between_pulls() {
+    use crate::{issued, serial, stamp};
+    use worth_signal::{Command, Graph, Signal};
+    let policy = AsyncPolicy {
+        timeout: Some(span(5)),
+        retry: retry(2, Backoff::Fixed(span(2))),
+        ..AsyncPolicy::once()
+    };
+    let mut graph: Graph<u64, i64> = Graph::new();
+    let request = graph
+        .add(Signal::request(policy, |_| Ok(7)).lazy())
+        .unwrap();
+    let reader = graph
+        .add(Signal::derive(move |r| Ok(*r.get(request)?)).lazy())
+        .unwrap();
+    graph.get(reader, &serial()).unwrap();
+    let first = graph.settle_eager(&serial()).unwrap();
+    let mut failure = Batch::new();
+    failure.complete(request, issued(first.commands(), request, 0), FAILED);
+    graph.commit(stamp(1), failure).unwrap();
+    assert!(graph.settle_eager(&serial()).unwrap().commands().is_empty());
+    assert_eq!(graph.next_wake(), Some(Tick::new(2)));
+    let mut retry = Batch::new();
+    retry.advance_clock(Tick::new(2));
+    graph.commit(stamp(2), retry).unwrap();
+    let next = graph.settle_eager(&serial()).unwrap();
+    assert!(matches!(next.commands(), [Command::Start { attempt, .. }] if attempt.get() == 1));
+    assert_eq!(graph.next_wake(), Some(Tick::new(7)));
+    let mut timeout = Batch::new();
+    timeout.advance_clock(Tick::new(7));
+    graph.commit(stamp(3), timeout).unwrap();
+    let last = graph.settle_eager(&serial()).unwrap();
+    assert!(matches!(last.commands(), [Command::Cancel { attempt, .. }] if attempt.get() == 1));
+    assert_eq!(graph.next_wake(), None);
+    assert_eq!(graph.is_current(reader), Ok(false));
+}
+
+#[test]
+fn a_serialized_rerun_losing_its_last_reader_never_takes_an_attempt_id() {
+    for outcome in [Completion::Succeeded(42), FAILED] {
+        let policy = AsyncPolicy {
+            supersede: Supersede::AfterCurrent,
+            ..AsyncPolicy::once()
+        };
+        let mut f = Fetch::new(policy, 1);
+        assert_eq!(f.set(f.query, 2), []);
+        let mut edit = Batch::new();
+        edit.complete(f.fetch, f.tokens[&0].clone(), outcome)
+            .set(f.flags[0], 0);
+        assert_eq!(f.commit(edit), Ok(vec![]));
+        assert_eq!(f.obligation().next_attempt, 1);
+        assert_eq!(f.graph.next_wake(), None);
+        assert_eq!(f.set(f.flags[0], 1), [f.start(1, 2)]);
+    }
 }

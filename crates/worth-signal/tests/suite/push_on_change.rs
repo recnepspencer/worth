@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
-use worth_signal::{Batch, Condition, Error, FreshNode, Graph, NodeId, Reading};
+use worth_signal::{Batch, Error, Graph, NodeId, Reading, Signal};
 
 use crate::{over_cells, serial, set_inputs, stamp, Cell, CellGraph, Table};
 
@@ -26,14 +26,14 @@ fn behind_a_clamp() -> Counted {
     let mut graph: Graph<u64, i64> = Graph::new();
     let input = graph.add_input(20).expect("input");
     let clamp = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             Ok(i64::min(*reads.get(input)?, 10))
         }))
         .expect("clamp");
     let runs = Arc::new(AtomicUsize::new(0));
     let counted = |runs: &Arc<AtomicUsize>, upstream: NodeId| {
         let runs = Arc::clone(runs);
-        FreshNode::new(move |reads| {
+        Signal::derive(move |reads| {
             runs.fetch_add(1, Ordering::Relaxed);
             Ok(*reads.get(upstream)? + 1)
         })
@@ -81,13 +81,13 @@ fn dynamic_edge_recreated_after_a_missed_write_binds_to_the_current_change() {
     let a = graph.add_input(1).expect("a");
     let b = graph.add_input(2).expect("b");
     let chosen = graph
-        .add(FreshNode::new(move |reads| match *reads.get(flag)? {
+        .add(Signal::derive(move |reads| match *reads.get(flag)? {
             1 => Ok(*reads.get(a)?),
             _ => Ok(*reads.get(b)?),
         }))
         .expect("chosen");
     let below = graph
-        .add(FreshNode::new(move |reads| Ok(*reads.get(chosen)? * 10)))
+        .add(Signal::derive(move |reads| Ok(*reads.get(chosen)? * 10)))
         .expect("below");
     graph.settle_eager(&serial()).expect("settle");
     set_inputs(&mut graph, 1, &[(flag, 0)]);
@@ -122,7 +122,7 @@ fn chain(links: usize) -> (Graph<u64, i64>, NodeId, Vec<NodeId>) {
     let mut upstream = input;
     for _ in 0..links {
         let node = graph
-            .add(FreshNode::new(move |reads| Ok(*reads.get(upstream)? + 1)))
+            .add(Signal::derive(move |reads| Ok(*reads.get(upstream)? + 1)))
             .expect("link");
         nodes.push(node);
         upstream = node;
@@ -166,13 +166,13 @@ fn change_pulled_on_demand_still_reaches_eager_readers_at_the_next_settlement() 
     let mut graph: Graph<u64, i64> = Graph::new();
     let input = graph.add_input(1).expect("input");
     let lazy = graph
-        .add(FreshNode::new(move |reads| Ok(*reads.get(input)? * 2)).lazy())
+        .add(Signal::derive(move |reads| Ok(*reads.get(input)? * 2)).lazy())
         .expect("lazy");
     let mid = graph
-        .add(FreshNode::new(move |reads| Ok(*reads.get(lazy)? + 1)).lazy())
+        .add(Signal::derive(move |reads| Ok(*reads.get(lazy)? + 1)).lazy())
         .expect("mid");
     let eager = graph
-        .add(FreshNode::new(move |reads| Ok(*reads.get(mid)? * 10)))
+        .add(Signal::derive(move |reads| Ok(*reads.get(mid)? * 10)))
         .expect("eager");
     graph.settle_eager(&serial()).expect("settle");
     assert_eq!(graph.peek(eager).expect("peek"), Some(&30));
@@ -192,19 +192,16 @@ fn closed_when_gates_behind_a_cut_off_predicate_are_swept_eager_and_lazy() {
         let mut graph: Graph<u64, i64> = Graph::new();
         let level = graph.add_input(1).expect("level");
         let value = graph.add_input(5).expect("value");
-        let open = FreshNode::new(move |reads| Ok(i64::from(*reads.get(level)? > 100)));
+        let open = Signal::derive(move |reads| Ok(i64::from(*reads.get(level)? > 100)));
         let open = graph.add(open).expect("open");
         let gated =
-            FreshNode::new(move |reads| Ok(*reads.get(value)? * 10)).gated(Condition::When {
-                node: open,
-                holds: |open| *open == 1,
-            });
+            Signal::derive(move |reads| Ok(*reads.get(value)? * 10)).when(open, |open| *open == 1);
         let gated = graph
             .add(if lazy { gated.lazy() } else { gated })
             .expect("gated");
         // A lazy gated node is settled only through an eager reader.
         let reader = graph
-            .add(FreshNode::new(move |reads| Ok(*reads.get(gated)? + 1)))
+            .add(Signal::derive(move |reads| Ok(*reads.get(gated)? + 1)))
             .expect("reader");
         graph.settle_eager(&serial()).expect("settle");
         assert!(graph.explain(gated).expect("explain").held, "lazy: {lazy}");

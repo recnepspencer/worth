@@ -1,7 +1,7 @@
 //! A tolerance comparator holds back small changes from tolerant readers
 //! only; exact readers see every change.
 
-use worth_signal::{FreshNode, Graph};
+use worth_signal::{Graph, Signal};
 
 use crate::{serial, set_inputs};
 
@@ -11,15 +11,15 @@ fn drift_reaches_exact_readers_every_time_and_tolerant_readers_past_the_band() {
     let input = graph.add_input(0).expect("input");
     let level = graph
         .add(
-            FreshNode::new(move |reads| Ok(*reads.get(input)?))
+            Signal::derive(move |reads| Ok(*reads.get(input)?))
                 .within(|anchor: &i64, next: &i64| (anchor - next).abs() < 5),
         )
         .expect("level");
     let exact = graph
-        .add(FreshNode::new(move |reads| Ok(*reads.get(level)?)))
+        .add(Signal::derive(move |reads| Ok(*reads.get(level)?)))
         .expect("exact");
     let tolerant = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             Ok(*reads.get_within_tolerance(level)?)
         }))
         .expect("tolerant");
@@ -56,7 +56,7 @@ fn explanation_reports_exact_and_tolerant_change_stamps_apart() {
     let input = graph.add_input(0).expect("input");
     let level = graph
         .add(
-            FreshNode::new(move |reads| Ok(*reads.get(input)?))
+            Signal::derive(move |reads| Ok(*reads.get(input)?))
                 .within(|anchor: &i64, next: &i64| (anchor - next).abs() < 5),
         )
         .expect("level");

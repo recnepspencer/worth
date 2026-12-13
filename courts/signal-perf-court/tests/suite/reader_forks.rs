@@ -5,7 +5,7 @@
 //! though the write moves a watcher onto a new upstream node.
 
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree};
-use worth_signal::{Batch, FreshNode, RowChange, SourceId};
+use worth_signal::{Batch, RowChange, Signal, SourceId};
 
 use crate::{
     alone, before_persistent_indexes as before, optimized, per_run, serial, stamp, PerRun, Row,
@@ -30,11 +30,11 @@ impl Readers {
         let source = graph.add_source(empty.clone()).expect("source");
         let flag = graph.add_input(10).expect("flag");
         for key in 0..readers {
-            let reader = FreshNode::new(move |reads: &mut RowReads| {
+            let reader = Signal::derive(move |reads: &mut RowReads| {
                 Ok(reads.row(source, &key)?.map_or(0, |row| row.value))
             });
             let reader = graph.add(reader).expect("reader");
-            let watcher = FreshNode::new(move |reads: &mut RowReads| {
+            let watcher = Signal::derive(move |reads: &mut RowReads| {
                 let seen = *reads.get(reader)?;
                 Ok(if seen > 1 {
                     seen + reads.get(flag)?

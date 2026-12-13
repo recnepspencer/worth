@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_signal::{FreshNode, Graph};
+use worth_signal::{Graph, Signal};
 
 use crate::{serial, set_inputs};
 
@@ -16,7 +16,7 @@ fn branch_switch_to_an_equal_value_still_refreshes_recorded_reads() {
     let x = graph.add_input(7).expect("x");
     let y = graph.add_input(7).expect("y");
     let chosen = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             if *reads.get(flag)? == 1 {
                 Ok(*reads.get(x)?)
             } else {
@@ -27,7 +27,7 @@ fn branch_switch_to_an_equal_value_still_refreshes_recorded_reads() {
     let runs = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&runs);
     let below = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             counter.fetch_add(1, Ordering::Relaxed);
             Ok(reads.get(chosen)? * 10)
         }))
@@ -67,7 +67,7 @@ fn cut_off_node_sweeps_its_100_readers_without_evaluating_them() {
     let mut graph: Graph<u64, i64> = Graph::new();
     let input = graph.add_input(20).expect("input");
     let clamped = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             Ok(i64::min(*reads.get(input)?, 10))
         }))
         .expect("clamp");
@@ -77,7 +77,7 @@ fn cut_off_node_sweeps_its_100_readers_without_evaluating_them() {
         let counter = Arc::clone(&runs);
         let parent = previous;
         previous = graph
-            .add(FreshNode::new(move |reads| {
+            .add(Signal::derive(move |reads| {
                 counter.fetch_add(1, Ordering::Relaxed);
                 Ok(reads.get(parent)? + 1)
             }))

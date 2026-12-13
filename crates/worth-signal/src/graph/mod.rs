@@ -41,6 +41,7 @@ mod batch;
 mod bounds;
 mod branch;
 mod commit;
+mod demand;
 mod dependency;
 mod dependents;
 mod edges;
@@ -85,15 +86,13 @@ use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
 
 pub use batch::{Batch, RowChange};
 pub use bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
-pub use explain::{Cause, Explanation, Reading};
+pub use explain::{Cause, Explanation, ReadRole, Reading};
 pub use impact::{CausalBudget, Impact, ImpactSeed};
 pub use layout::SourceLayout;
-pub use node::{
-    AsyncNode, Condition, EvaluationMode, FreshNode, HistoryNode, NodeId, NodeSpec, Settlement,
-};
+pub use node::{EvaluationMode, External, History, NodeId, NodeSpec, Pure, Settlement, Signal};
 pub use obligation::{
-    AsyncPolicy, AttemptId, Backoff, Command, Completion, ObligationParts, Phase, RetryPolicy,
-    Serving, Supersede,
+    AsyncPolicy, AttemptId, Backoff, Command, Completion, CompletionToken, ObligationParts, Phase,
+    RetryLimit, RetryPolicy, Serving, Supersede,
 };
 pub use reads::{Pending, Reads};
 pub use report::{Invalidation, InvalidationCost, SettleReport};
@@ -164,11 +163,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         &mut self,
         spec: impl Into<NodeSpec<K, V, R, N>>,
     ) -> Result<NodeId, Error<N::Error>> {
-        self.add_derived(spec.into().0)
+        self.add_derived(spec.into().0.ok_or(Error::DuplicateGate)?)
     }
 
     fn add_derived(&mut self, derived: Derived<K, V, R, N>) -> Result<NodeId, Error<N::Error>> {
-        if let Some(Condition::When { node, .. }) = derived.condition {
+        if let Some((node, _)) = derived.predicate {
+            self.check(node)?;
+        }
+        if let Some(node::Timing::At(node, _)) = derived.temporal {
             self.check(node)?;
         }
         self.admit_produces(&derived.produces)?;
@@ -222,8 +224,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// The current output of `node`, settling it and whatever it reads
-    /// first. Commands this owes the host are reported by the next
-    /// [`Graph::settle_eager`]. A row read that fails refuses the call and
+    /// first. A pull can establish demand, but only the next
+    /// [`Graph::settle_eager`] issues attempts. A row read that fails refuses the call and
     /// leaves every node as it was.
     pub fn get(
         &mut self,
@@ -234,12 +236,16 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let mut report = SettleReport::default();
         let savepoint = self.savepoint();
         let result = self.with_scratch(|graph, buffers| {
-            graph.pull(node.index(), work, &mut report, &mut buffers.stack)
+            graph.pull(node.index(), work, &mut report, &mut buffers.stack)?;
+            // A partial pull cannot know the final set of eager readers.
+            if graph.branch.eager_marked.is_empty() {
+                graph.settle_waits(None)?;
+            }
+            Ok(())
         });
         let result = self.conclude(savepoint, result);
         result?;
         self.assert_structure();
-        let slot = self.branch.slots.get(node.index());
-        Ok(slot.ok_or(Error::UnknownNode { node })?.value.as_ref())
+        self.peek(node)
     }
 }

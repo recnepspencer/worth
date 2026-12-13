@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, PTree};
-use worth_signal::{AsyncNode, AsyncPolicy, Batch, Condition, NodeId, Reads};
+use worth_signal::{AsyncPolicy, Batch, NodeId, Reads, Signal};
 
 use crate::{over_cells, serial, shown, stamp, Cell, CellGraph, Table};
 
@@ -82,14 +82,12 @@ impl Plant {
             run();
             Ok(value)
         });
-        let open = Condition::When {
-            node: flag,
-            holds: |flag: &i64| *flag != 0,
-        };
-        let gated = graph.add(gated.gated(open)).expect("gated");
+        let gated = graph
+            .add(gated.when(flag, |flag: &i64| *flag != 0))
+            .expect("gated");
         let request = move |reads: &mut Reads<'_, u64, i64, Cell>| Ok(*reads.get(rate)?);
         let fetch = graph
-            .add(AsyncNode::new(AsyncPolicy::once(), request))
+            .add(Signal::request(AsyncPolicy::once(), request))
             .expect("fetch");
         let served = graph
             .add(over_cells(move |reads| Ok(shown(reads.serving(fetch)?))))

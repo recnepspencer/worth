@@ -2,7 +2,7 @@
 //! the unchanged part of every reader's dependencies must cost nothing.
 use signal_perf_court::allocations_during;
 use worth_ptree::HeapNodeStore;
-use worth_signal::{Batch, FreshNode, RowChange, SettledRead};
+use worth_signal::{Batch, RowChange, SettledRead, Signal};
 
 use crate::{alone, optimized, serial, stamp, Row, RowGraph, RowReads, Rows};
 
@@ -12,7 +12,7 @@ fn retained_fanout(width: u64) -> u64 {
     let source = graph.add_source(rows.clone()).unwrap();
     let mut readers = Vec::new();
     for child in 1..=32 {
-        let reader = FreshNode::new(move |reads: &mut RowReads| {
+        let reader = Signal::derive(move |reads: &mut RowReads| {
             let mut sum = 0;
             for key in 0..width {
                 sum += reads.row(source, &key)?.map_or(0, |row| row.value);
