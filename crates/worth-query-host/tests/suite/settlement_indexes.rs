@@ -91,6 +91,7 @@ worth_program! {
 }
 
 mod dependencies;
+mod first_neighbor;
 mod linked_spans;
 mod ownership;
 mod sibling_stages;
@@ -107,22 +108,43 @@ fn open_with_events(
     calls: Calls,
     events: Calls,
 ) -> Home<Timetable> {
+    timetable(disk, workers, calls, events, false)
+}
+
+fn timetable(
+    disk: &RamDisk,
+    workers: usize,
+    calls: Calls,
+    events: Calls,
+    first: bool,
+) -> Home<Timetable> {
+    let illegal_probe = move |reads: &mut worth_query_host::ProducerReads<'_, '_, '_>,
+                              track,
+                              start| {
+        if first {
+            let _caught = reads.probe_owned_first::<Starts>(
+                track,
+                &IndexProbe::pred([Value::Int(start), Value::UInt(0)]),
+            );
+        } else {
+            let _caught = reads.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(start)));
+        }
+    };
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     Home::<Timetable>::builder(RamMedia::new(disk), config().workers(policy))
-        .produce::<Early, Booking>(|reads, id| {
+        .produce::<Early, Booking>(move |reads, id| {
             if reads.rank()? == Some(u64::MAX) {
                 let track = reads.field(id, Booking::TRACK)?;
-                let _caught = reads.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(0)));
+                illegal_probe(reads, track, 0);
             }
             Ok(0)
         })
-        .produce_rows::<Assign, Booking>(|reads, id, rows| {
+        .produce_rows::<Assign, Booking>(move |reads, id, rows| {
             let track = reads.field(id, Booking::TRACK)?;
             let position = reads.field(id, Booking::POSITION)?;
             let start = reads.field(id, Booking::START)?;
             if position == 0 {
-                let _caught =
-                    reads.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(start)));
+                illegal_probe(reads, track, start);
             }
             if reads.field(id, Booking::MARKER)? {
                 rows.put(&start.to_le_bytes(), Marker { track, time: start })?;
@@ -147,6 +169,7 @@ fn open_with_events(
             let track = reads.field(id, Booking::TRACK)?;
             let query = IndexProbe::overlapping(reads.field(id, Booking::AREA)?).unwrap();
             calls.lock().unwrap().push(reads.rank()?.unwrap());
+            assert!(reads.probe_owned_first::<Areas>(track, &query).is_err());
             let hits = reads.probe_owned::<Areas>(track, &query)?;
             Ok(hits.len() as u64)
         })
@@ -285,8 +308,14 @@ fn private_roots_feed_ranked_and_terminal_readers_across_history() {
 
 #[test]
 fn same_stage_and_forward_reads_cannot_be_caught_even_on_an_empty_index() {
-    for rank in [0, u64::MAX] {
-        let home = open(&RamDisk::new(), 1, Calls::default());
+    for (rank, first) in [(0, false), (u64::MAX, false), (0, true), (u64::MAX, true)] {
+        let home = timetable(
+            &RamDisk::new(),
+            1,
+            Calls::default(),
+            Calls::default(),
+            first,
+        );
         let who = principal(&home, "editor", EDITOR);
         let s = home.session(who).unwrap();
         let before = s.pin().unwrap().commit();
@@ -298,7 +327,7 @@ fn same_stage_and_forward_reads_cannot_be_caught_even_on_an_empty_index() {
             d.insert(booking(track, rank, 0, 10, 0.0))
         });
         assert!(
-            matches!(result, Err(Error::ProducerRefused { .. })),
+            matches!(&result, Err(Error::ProducerRefused { reason }) if reason.contains("strict predecessor order")),
             "{result:?}"
         );
         assert_eq!(s.pin().unwrap().commit(), before);

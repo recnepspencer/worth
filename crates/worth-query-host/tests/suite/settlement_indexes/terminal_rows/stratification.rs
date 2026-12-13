@@ -8,6 +8,7 @@ enum Read {
     PriorLink,
     PriorOutput,
     Index,
+    FirstNeighbor,
     Link,
     Output,
     Reduction,
@@ -38,6 +39,10 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
                 Read::Index => {
                     let _caught =
                         r.probe_owned::<Times>(track, &IndexProbe::succ([Value::Int(-5)]));
+                }
+                Read::FirstNeighbor => {
+                    let _caught =
+                        r.probe_owned_first::<Times>(track, &IndexProbe::succ([Value::Int(-5)]));
                 }
                 Read::Link => {
                     let _caught = r.neighbors::<Gap>(id);
@@ -194,6 +199,7 @@ fn ranked_readers_cannot_catch_reads_of_terminal_rows_links_or_outputs() {
         Read::Field,
         Read::Existence,
         Read::Index,
+        Read::FirstNeighbor,
         Read::Link,
         Read::Output,
     ] {
@@ -207,6 +213,7 @@ fn terminal_writers_cannot_feed_back_their_outputs_or_downstream_reductions() {
         Read::Field,
         Read::Existence,
         Read::Index,
+        Read::FirstNeighbor,
         Read::Link,
         Read::Output,
         Read::Reduction,

@@ -15,13 +15,12 @@ use super::probes::probes_hold;
 use super::record::{Advance, CommitRecord, RootDelta};
 use super::root::DbRoot;
 use super::seal::Prepared;
-use std::collections::BTreeSet;
 
-use crate::derived::{rebase_holds, Target};
+use crate::derived::rebase_holds;
 use crate::git::{BranchRef, Snapshot};
 use crate::kernel::{admit_commit, disjoint_deltas, Dependency, Verdict};
 use crate::rows::{RangeStamp, ReadCheck, ReadSet, RowKey, RowSpace};
-use crate::schema::{InvariantSetDigest, Schema};
+use crate::schema::InvariantSetDigest;
 use crate::{ConflictReason, Error};
 
 fn word(stamp: Option<Stamp>) -> u128 {
@@ -199,13 +198,7 @@ pub(crate) fn admit_prepared(
                 &now.home_rows,
                 at,
             )?;
-            derived_holds(
-                now,
-                (&prepared.probes.1, &prepared.settled),
-                record,
-                current,
-                &head.snapshot.rows,
-            )?;
+            derived_holds(now, prepared, record, current, &head.snapshot)?;
             let target = prepared.probes.1.invariant_digest();
             let reconciled = restamped(record.reconciled, (&prepared.seen, current), target)?;
             let mut delta = delta;
@@ -262,24 +255,37 @@ fn restamped(
 /// itself, or when no state of the head was kept to tell.
 fn derived_holds(
     now: &DbRoot,
-    (schema, settled): (&Schema, &BTreeSet<Target>),
+    prepared: &Prepared,
     record: &CommitRecord,
     current: &BranchRef,
-    rows: &RowSpace,
+    head: &Snapshot,
 ) -> Result<(), Error> {
+    let (probes, schema) = &prepared.probes;
+    let rows = &head.rows;
     if schema.derived().is_empty() {
         return Ok(());
     }
     let changes = changes_of(rows, &record.writes)?;
-    if now
-        .derived
-        .stays_cold(schema, record.branch, current.head, &changes)?
+    let mut displaced = super::probes::displaced_winners(probes).peekable();
+    if displaced.peek().is_none()
+        && now
+            .derived
+            .stays_cold(schema, record.branch, current.head, &changes)?
     {
         return Ok(());
     }
     let clock = now.next_clock(current, record.merge_source())?;
     let mut after = rows.clone();
     after.apply_phased(&changes, clock)?;
+    if displaced.peek().is_some() {
+        let indexes =
+            super::feed::feed_indexes(schema, head.indexes.clone(), (rows, &after), &changes)?;
+        for watch in displaced {
+            if watch.first_changed(&watch.observe(schema, &indexes, &after)?) {
+                return Err(Error::Conflict(ConflictReason::ReadSetChanged));
+            }
+        }
+    }
     let holds = match now.derived.get(&record.branch).map_or(Ok(None), |slot| {
         slot.for_changes(
             schema,
@@ -291,7 +297,7 @@ fn derived_holds(
         )
         .map(Some)
     })? {
-        Some(state) => rebase_holds(state, schema, rows, (&changes, clock), settled)?,
+        Some(state) => rebase_holds(state, schema, rows, (&changes, clock), &prepared.settled)?,
         None => false,
     };
     if holds {

@@ -36,7 +36,18 @@ pub(crate) enum ProducerFailure {
     Store(Arc<worth_store::Error>),
 }
 
-type Probe<'a> = dyn FnMut(EntityId, SchemaAspectId, super::IndexQuery, u64) -> Result<Vec<EntityId>, crate::Error>
+pub(crate) enum ProbeRows<'a> {
+    All(&'a mut Vec<EntityId>),
+    First(&'a mut Option<EntityId>),
+}
+
+type Probe<'a> = dyn FnMut(
+        EntityId,
+        SchemaAspectId,
+        super::IndexQuery,
+        u64,
+        ProbeRows<'_>,
+    ) -> Result<(), crate::Error>
     + 'a;
 type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
 

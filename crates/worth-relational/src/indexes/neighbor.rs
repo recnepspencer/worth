@@ -7,6 +7,20 @@ use worth_id::{EntityId, SchemaAspectId};
 
 type Entry = (Vec<u8>, EntityId);
 
+pub(super) fn search(query: &IndexQuery) -> Result<(KeyRange, bool), Error> {
+    let IndexQuery::Neighbor {
+        key,
+        end,
+        predecessor,
+        inclusive,
+    } = query
+    else {
+        return Err(Error::Schema("expected ordered neighbor"));
+    };
+    let range = KeyRange::gap(key.clone(), end.clone(), *predecessor, *inclusive);
+    Ok((range, *predecessor))
+}
+
 impl IndexSet {
     pub(super) fn ordered_entries(
         &self,
@@ -37,9 +51,10 @@ impl IndexSet {
             return Err(Error::Corrupt("expected ordered index"));
         };
         let mut failure = Ok(());
+        let entries = range.entries(super::ordered::entity_bounds());
         index
             .0
-            .visit_while(range.entries(), reverse, |entry, ()| match visit(entry) {
+            .visit_while(entries, reverse, |entry, ()| match visit(entry) {
                 Ok(more) => more,
                 Err(e) => {
                     failure = Err(e);
@@ -59,39 +74,55 @@ impl IndexSet {
         query: &IndexQuery,
         mut visible: impl FnMut(EntityId) -> Result<bool, Error>,
     ) -> Result<(Vec<EntityId>, KeyRange), Error> {
-        let IndexQuery::Neighbor {
-            key,
-            end,
-            predecessor,
-            inclusive,
-        } = query
-        else {
-            return Err(Error::Schema("expected ordered neighbor"));
-        };
-        let range = |end| KeyRange::gap(key.clone(), end, *predecessor, *inclusive);
+        let (mut range, predecessor) = search(query)?;
         let mut hit = None;
         let mut ids = Vec::new();
-        self.ordered_entries(
-            schema,
-            aspect,
-            owner,
-            &range(end.clone()),
-            *predecessor,
-            |(key, id)| {
-                if hit.as_ref().is_some_and(|found| found != key) {
-                    return Ok(false);
-                }
-                if visible(*id)? {
-                    hit.get_or_insert_with(|| key.clone());
-                    ids.push(*id);
-                }
-                Ok(true)
-            },
-        )?;
-        if *predecessor {
+        self.ordered_entries(schema, aspect, owner, &range, predecessor, |(key, id)| {
+            if hit.as_ref().is_some_and(|found| found != key) {
+                return Ok(false);
+            }
+            if visible(*id)? {
+                hit.get_or_insert_with(|| key.clone());
+                ids.push(*id);
+            }
+            Ok(true)
+        })?;
+        if predecessor {
             ids.reverse();
         }
-        Ok((ids, range(hit.or_else(|| end.clone()))))
+        if let Some(key) = hit {
+            range.contract(predecessor, key);
+        }
+        Ok((ids, range))
+    }
+
+    /// A reverse cursor finds the greatest visible ID at the winning
+    /// key. Seek forward at that key to break ties by minimum ID.
+    pub(super) fn nearest_first(
+        &self,
+        schema: &Schema,
+        rows: &crate::rows::RowSpace,
+        (owner, aspect): (EntityId, SchemaAspectId),
+        limit: u64,
+        (range, predecessor): (&KeyRange, bool),
+    ) -> Result<Option<(u64, EntityId, Vec<u8>)>, Error> {
+        let seek = |range: &KeyRange, reverse| {
+            let mut hit = None;
+            self.ordered_entries(schema, aspect, Some(owner), range, reverse, |(key, id)| {
+                let rank = super::rank_of(schema, rows, *id)?;
+                if rank > limit {
+                    return Ok(true);
+                }
+                hit = Some((rank, *id, key.clone()));
+                Ok(false)
+            })?;
+            Ok(hit)
+        };
+        let hit = seek(range, predecessor)?;
+        if predecessor && let Some((_, _, key)) = hit {
+            return seek(&KeyRange::gap(key.clone(), Some(key), false, true), false);
+        }
+        Ok(hit)
     }
 
     /// Compare the opening and receiving roots over the *candidate* gap.

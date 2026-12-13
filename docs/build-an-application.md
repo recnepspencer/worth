@@ -810,9 +810,14 @@ A ranked reader sees emitted spans through its rank from earlier stages.
 A probe of a same-stage or later writer refuses even when empty. A final
 unranked reduction sees all accepted ranks. Stabs include both endpoints
 and return hits in rank order. Neighbor subscriptions stop at the nearest
-key, including ties. Box subscriptions use the original coordinates. Empty
-answers also fence publication. Read fields of the returned rows separately
-when the output depends on their values as well as their identities.
+key, including ties. When only one row is needed, use
+`reads.probe_owned_first::<Starts>(track, &left)?`. For either predecessor
+or successor it returns an optional reference to the lowest visible entity
+ID at the nearest key. Higher-ID ties at that key neither fill a result
+vector nor wake the reader. Other probe kinds are refused. Box subscriptions
+use the original coordinates. Empty answers also fence publication. Read
+fields of the returned rows separately when the output depends on their
+values as well as their identities.
 
 A trusted `WorthGate` with `Scope::changed()` can enforce a rule on a
 governed branch. Iterate `rows.iter()` and use `row.before()?` even when

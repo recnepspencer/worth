@@ -7,9 +7,9 @@ mod point;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
-use super::{DerivedReads, Unproduced};
+use super::{DerivedReads, ProbeRows, Unproduced};
 use crate::rows::{RowKey, Scope};
-use crate::schema::{AspectDecl, DerivedDecl, DerivedOutput, Order};
+use crate::schema::{AspectDecl, DerivedDecl, DerivedOutput, IndexQuery, Order};
 
 fn projection(field: SchemaAspectId) -> SchemaAspectId {
     let digest = worth_id::derive(
@@ -200,8 +200,37 @@ impl DerivedReads<'_, '_> {
         &mut self,
         owner: EntityId,
         aspect: SchemaAspectId,
-        query: crate::schema::IndexQuery,
+        query: IndexQuery,
     ) -> Result<Vec<EntityId>, Unproduced> {
+        let mut ids = Vec::new();
+        self.read_partition(owner, aspect, query, ProbeRows::All(&mut ids))?;
+        Ok(ids)
+    }
+
+    /// The lowest visible ID at the nearest key, or no row in the gap.
+    pub fn probe_owned_first(
+        &mut self,
+        owner: EntityId,
+        aspect: SchemaAspectId,
+        query: IndexQuery,
+    ) -> Result<Option<EntityId>, Unproduced> {
+        if !matches!(query, IndexQuery::Neighbor { .. }) {
+            return Err(Unproduced::refused(
+                "expected an ordered predecessor or successor",
+            ));
+        }
+        let mut first = None;
+        self.read_partition(owner, aspect, query, ProbeRows::First(&mut first))?;
+        Ok(first)
+    }
+
+    fn read_partition(
+        &mut self,
+        owner: EntityId,
+        aspect: SchemaAspectId,
+        query: IndexQuery,
+        rows: ProbeRows<'_>,
+    ) -> Result<(), Unproduced> {
         self.admit_fields(aspect)?;
         let index = self
             .schema
@@ -219,7 +248,7 @@ impl DerivedReads<'_, '_> {
             return Err(Unproduced::refused("incorrect index partition"));
         }
         if self.subject_discloser()? != Some(owner) {
-            return Ok(Vec::new());
+            return Ok(());
         }
         // A physical key may itself be a settled scalar, or a fixed
         // projection over several earlier-stage scalar outputs.
@@ -258,8 +287,8 @@ impl DerivedReads<'_, '_> {
             .probe
             .as_mut()
             .ok_or_else(|| Unproduced::refused("index outside settlement"))?;
-        match probe(owner, aspect, query, limit) {
-            Ok(ids) => Ok(ids),
+        match probe(owner, aspect, query, limit, rows) {
+            Ok(()) => Ok(()),
             Err(crate::Error::Store(e)) => Err(self.unavailable(std::sync::Arc::new(e))),
             Err(error) => {
                 self.forward_read = true;

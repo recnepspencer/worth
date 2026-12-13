@@ -54,6 +54,20 @@ pub(super) fn selection(
         .collect()
 }
 
+/// If our edits displaced the opening winner, it can still be first on
+/// both unedited heads while a concurrent edit changes its replacement.
+/// Recheck those answers after applying our edits to the receiving head.
+pub(super) fn displaced_winners(
+    probes: &[IndexProbe],
+) -> impl Iterator<Item = &crate::indexes::Watch> {
+    probes.iter().filter_map(|probe| {
+        let IndexProbe::Producer { watch, seen } = probe else {
+            return None;
+        };
+        watch.displaced(seen).then_some(watch)
+    })
+}
+
 /// Refuses when any probe answers differently on `now`.
 pub(super) fn probes_hold(
     schema: &Schema,

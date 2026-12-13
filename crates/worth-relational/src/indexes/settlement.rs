@@ -4,7 +4,7 @@ use super::{IndexProbe, IndexQuery, IndexSet, KeyRange};
 use crate::rows::{
     aspect_key, directory_key, source_record, DirectoryRow, EmissionSource, RowSpace,
 };
-use crate::schema::Schema;
+use crate::schema::{ProbeRows, Schema};
 use crate::Error;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::Aabb;
@@ -14,6 +14,7 @@ use worth_value::Value;
 pub(crate) enum Extent {
     Point(Value),
     Gap(KeyRange),
+    First(KeyRange, bool, Option<(Vec<u8>, EntityId)>),
     Box(Aabb, ([u64; 3], [u64; 3])),
 }
 
@@ -23,6 +24,24 @@ pub struct Watch {
     pub(crate) aspect: SchemaAspectId,
     pub(crate) limit: u64,
     pub(crate) extent: Extent,
+}
+
+type Entry = (u64, EntityId, Vec<u8>);
+
+/// A first-row fence holds its answer inline, even on a large tie.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Observation {
+    First(Option<Entry>),
+    All(Vec<Entry>),
+}
+
+impl Observation {
+    fn entries(&self) -> &[Entry] {
+        match self {
+            Self::First(hit) => hit.as_slice(),
+            Self::All(entries) => entries,
+        }
+    }
 }
 
 /// Keep exact wire identity in history, including signed zero.
@@ -64,23 +83,45 @@ impl Watch {
         schema: &Schema,
         indexes: &IndexSet,
         rows: &RowSpace,
-        owner: EntityId,
-        aspect: SchemaAspectId,
+        (owner, aspect): (EntityId, SchemaAspectId),
         query: IndexQuery,
         limit: u64,
-    ) -> Result<(Self, Vec<EntityId>), Error> {
-        let mut found = None;
-        let extent = match query {
-            IndexQuery::Stab(p) => Extent::Point(p),
-            IndexQuery::Overlap(grid, (lo, hi)) => {
-                Extent::Box(grid, (lo.map(f64::to_bits), hi.map(f64::to_bits)))
+        output: ProbeRows<'_>,
+    ) -> Result<Self, Error> {
+        let watch = |extent| Self {
+            owner,
+            aspect,
+            limit,
+            extent,
+        };
+        let ids = match output {
+            ProbeRows::First(first) => {
+                let (mut range, predecessor) = super::neighbor::search(&query)?;
+                let index = (owner, aspect);
+                let search = (&range, predecessor);
+                let entry = indexes.nearest_first(schema, rows, index, limit, search)?;
+                let hit = entry.map(|(_, id, key)| (key, id));
+                if let Some((key, id)) = &hit {
+                    range.contract(predecessor, key.clone());
+                    *first = Some(*id);
+                }
+                return Ok(watch(Extent::First(range, predecessor, hit)));
             }
+            ProbeRows::All(ids) => ids,
+        };
+        let selected = match query {
+            IndexQuery::Stab(p) => watch(Extent::Point(p)),
+            IndexQuery::Overlap(grid, (lo, hi)) => watch(Extent::Box(
+                grid,
+                (lo.map(f64::to_bits), hi.map(f64::to_bits)),
+            )),
             IndexQuery::Neighbor { .. } => {
-                let (ids, range) = indexes.nearest(schema, aspect, Some(owner), &query, |id| {
-                    Ok(rank_of(schema, rows, id)? <= limit)
-                })?;
-                found = Some(ids);
-                Extent::Gap(range)
+                let (found, range) =
+                    indexes.nearest(schema, aspect, Some(owner), &query, |id| {
+                        Ok(rank_of(schema, rows, id)? <= limit)
+                    })?;
+                *ids = found;
+                return Ok(watch(Extent::Gap(range)));
             }
             IndexQuery::Exact(_)
             | IndexQuery::All(_)
@@ -92,21 +133,9 @@ impl Watch {
                 ))
             }
         };
-        let watch = Self {
-            owner,
-            aspect,
-            limit,
-            extent,
-        };
-        let ids = match found {
-            Some(ids) => ids,
-            None => watch
-                .observe(schema, indexes, rows)?
-                .into_iter()
-                .map(|(_, id, _)| id)
-                .collect(),
-        };
-        Ok((watch, ids))
+        let seen = selected.observe(schema, indexes, rows)?;
+        ids.extend(seen.entries().iter().map(|(_, id, _)| *id));
+        Ok(selected)
     }
 
     /// Use the candidate gap on both opening and receiving roots, even
@@ -116,28 +145,29 @@ impl Watch {
         schema: &Schema,
         indexes: &IndexSet,
         rows: &RowSpace,
-    ) -> Result<Vec<(u64, EntityId, Vec<u8>)>, Error> {
+    ) -> Result<Observation, Error> {
         let owner = Some(self.owner);
         let mut found = Vec::new();
         let query = match &self.extent {
             Extent::Point(p) => IndexQuery::Stab(p.clone()),
             Extent::Box(grid, bits) => IndexQuery::Overlap(*grid, corners(*bits)),
+            Extent::First(range, predecessor, _) => {
+                let index = (self.owner, self.aspect);
+                let search = (range, *predecessor);
+                return indexes
+                    .nearest_first(schema, rows, index, self.limit, search)
+                    .map(Observation::First);
+            }
             Extent::Gap(range) => {
-                indexes.ordered_entries(
-                    schema,
-                    self.aspect,
-                    owner,
-                    range,
-                    false,
-                    |(key, id)| {
-                        let rank = rank_of(schema, rows, *id)?;
-                        if rank <= self.limit {
-                            found.push((rank, *id, key.clone()));
-                        }
-                        Ok(true)
-                    },
-                )?;
-                return Ok(found);
+                let aspect = self.aspect;
+                indexes.ordered_entries(schema, aspect, owner, range, false, |(key, id)| {
+                    let rank = rank_of(schema, rows, *id)?;
+                    if rank <= self.limit {
+                        found.push((rank, *id, key.clone()));
+                    }
+                    Ok(true)
+                })?;
+                return Ok(Observation::All(found));
             }
         };
         for id in indexes.answer(schema, &query, self.aspect, owner)? {
@@ -152,7 +182,21 @@ impl Watch {
             }
         }
         found.sort_unstable();
-        Ok(found)
+        Ok(Observation::All(found))
+    }
+
+    /// A locally removed winner can hide a concurrent change to the row
+    /// that replaces it. Only a first-row observation can mask such a change.
+    pub(crate) fn displaced(&self, seen: &Observation) -> bool {
+        matches!(seen, Observation::First(Some(_))) && self.first_changed(seen)
+    }
+
+    pub(crate) fn first_changed(&self, observed: &Observation) -> bool {
+        let Extent::First(_, _, hit) = &self.extent else {
+            return false;
+        };
+        let first = observed.entries().first().map(|(_, id, key)| (key, id));
+        first != hit.as_ref().map(|(key, id)| (key, id))
     }
 
     pub(crate) fn fence(

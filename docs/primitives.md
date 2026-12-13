@@ -203,7 +203,7 @@ Undo cannot restore the deleted records.
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|
 | Column codec | `worth-value/src/codec/column.rs::encode_column` | The canonical little-endian bytes of a stored value; not ordered. |
-| Ordered keys | `worth-value/src/codec/ordered.rs::encode_key` | Key bytes that sort as their values sort; `Value::ordered_key` tags them by kind for every index. |
+| Ordered keys | `worth-value/src/codec/ordered.rs::encode_key` | Key bytes sort as their values sort. `Value::ordered_key` tags them by kind. `worth-value/src/key_range.rs::KeyRange` encodes range endpoints and includes all tied IDs at closed bounds. |
 | Admitted decode | `worth-value/src/codec/column.rs::decode_admitted` | The only decoder of stored values, under a `DecodeBudget`. |
 | Column writer | `worth-value/src/codec/column.rs::ColumnWriter` | Typed writes that refuse what no reader admits. |
 | Row keys | `worth-relational/src/rows/key.rs::RowKey` | Scope, cluster, entity and aspect order of every row. |

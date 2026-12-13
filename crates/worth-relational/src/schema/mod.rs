@@ -26,7 +26,7 @@ pub use index::{ExtractInput, Extractor};
 pub(crate) use invariant::{ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
 pub use invariant::{InvariantChanges, InvariantDecl};
 pub(crate) use producer_reads::{
-    row_layout, Emissions, Local, PlannedName, Produced, ProducerFailure, RowStore,
+    row_layout, Emissions, Local, PlannedName, ProbeRows, Produced, ProducerFailure, RowStore,
 };
 pub use producer_reads::{DerivedReads, EmittedEndpoint, Unproduced};
 pub(crate) use worth_schema::{contribution, ActionSubject, CoDisclosure, PartitionRule};
