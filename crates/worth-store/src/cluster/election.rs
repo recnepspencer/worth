@@ -44,9 +44,14 @@ impl PreVoteRequest {
 pub struct PreVote {
     request: PreVoteRequest,
     member: MemberKey,
+    term: u64,
     granted: bool,
 }
 impl PreVote {
+    /// The respondent's durable term, including on a denial.
+    pub fn term(self) -> u64 {
+        self.term
+    }
     pub fn granted(self) -> bool {
         self.granted
     }
@@ -142,7 +147,7 @@ impl ClusterStore {
     }
 
     fn fresh(&self, last: LogCoord, term: u64) -> bool {
-        let here = self.last();
+        let here = self.durable.last;
         last.term < term && ((last.term, last.lsn) > (here.term, here.lsn) || last == here)
     }
 
@@ -161,7 +166,7 @@ impl ClusterStore {
             config: self.durable.config.digest,
             candidate: self.durable.config.local,
             next_term,
-            last: self.last(),
+            last: self.durable.last,
             generation: self.durable.lease_epoch,
             id,
         })
@@ -177,28 +182,33 @@ impl ClusterStore {
         Ok(PreVote {
             request,
             member: self.durable.config.local,
+            term: self.durable.term,
             granted: !self.leader_active()
                 && request.next_term > self.durable.term
                 && self.fresh(request.last, request.next_term),
         })
     }
 
-    /// Self plus one distinct authenticated grant is a fixed majority.
+    /// Process every reply, including denials. A higher durable term cancels
+    /// the probe, allowing a retry from that term. Only a grant from a
+    /// distinct authenticated peer completes the fixed majority.
     pub fn campaign(
         &mut self,
         authenticated: MemberKey,
         reply: PreVote,
     ) -> Result<RequestVote, Error> {
         let r = reply.request;
-        self.authenticate(authenticated, reply.member, r.config)?;
+        if r.candidate != self.durable.config.local {
+            return Err(Error::ForeignCommit);
+        }
+        self.peer(authenticated, reply.member, r.config, reply.term)?;
         let term = r.next_term;
         if !reply.granted
             || self.leader_active()
-            || r.candidate != self.durable.config.local
             || r.generation != self.durable.lease_epoch
             || self.probe != Some(r.id)
             || self.durable.term.checked_add(1) != Some(term)
-            || self.last() != r.last
+            || self.durable.last != r.last
         {
             return Err(Error::ForeignCommit);
         }
@@ -212,7 +222,7 @@ impl ClusterStore {
             term,
             candidate,
             config: self.durable.config.digest,
-            last: self.last(),
+            last: self.durable.last,
         })
     }
     pub fn vote(&mut self, authenticated: MemberKey, request: RequestVote) -> Result<Vote, Error> {

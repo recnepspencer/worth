@@ -72,7 +72,7 @@ pub use cache::{
 };
 pub use checkpoint::{ArchiveStart, CheckpointReceipt};
 pub use cluster::{
-    AppendRequest, ClusterLeaderToken, ClusterSnapshot, ClusterStatus, ClusterStore, DurableMatch,
+    AppendReply, AppendRequest, ClusterLeaderToken, ClusterSnapshot, ClusterStatus, ClusterStore,
     PreVote, PreVoteRequest, QuorumCommitted, ReadIndex, RequestVote, Vote,
 };
 pub use config::StoreConfig;

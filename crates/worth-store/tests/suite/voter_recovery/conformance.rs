@@ -14,7 +14,14 @@ fn vote_replay_conflict_and_snapshot_decisions_match_lean() {
     b.append(A, &a.heartbeat(&t, 0).unwrap()).unwrap();
     let active = b.pre_vote(C, c.begin_pre_vote().unwrap()).unwrap();
     b.step_down();
-    let old = b.pre_vote(C, node(C).begin_pre_vote().unwrap()).unwrap();
+    let mut lagging_term = node(C);
+    let old = b
+        .pre_vote(C, lagging_term.begin_pre_vote().unwrap())
+        .unwrap();
+    assert!(lagging_term.campaign(B, old).is_err());
+    let renewed = b
+        .pre_vote(C, lagging_term.begin_pre_vote().unwrap())
+        .unwrap();
     let point = a.barrier(&t, 7, b"first", &[]).unwrap();
     agree(&mut a, &mut b, &t);
 
@@ -60,9 +67,9 @@ fn vote_replay_conflict_and_snapshot_decisions_match_lean() {
         first.granted(),
         retry.granted(),
         rival.granted(),
-        wrong.is_ok(),
-        replay.is_ok(),
-        conflict.is_ok(),
+        wrong.is_ok_and(|reply| reply.point().is_some()),
+        replay.is_ok_and(|reply| reply.point().is_some()),
+        conflict.is_ok_and(|reply| reply.point().is_some()),
         held.is_ok(),
         admitted.is_ok(),
         stale.granted(),
@@ -74,6 +81,7 @@ fn vote_replay_conflict_and_snapshot_decisions_match_lean() {
         pre_vote,
         vote,
         campaign,
+        renewed.granted(),
     ]
     .map(u8::from);
     let lean = include_str!("../../../../../proofs/lean/store/ClusterQuorum.lean");
@@ -146,7 +154,8 @@ fn observation(
 #[test]
 fn superseded_append_and_compaction_follow_the_quint_trace() {
     let disk = Disks::default();
-    let (mut a, mut b, mut c) = (node(A), create(&disk, B), node(C));
+    let original = Disks::default();
+    let (mut a, mut b, mut c) = (create(&original, A), create(&disk, B), node(C));
     let mut states = vec![observation("init", false, &a, &b, &c)];
     let grant = b.pre_vote(A, a.begin_pre_vote().unwrap()).unwrap();
     states.push(observation("probeA", grant.granted(), &a, &b, &c));
@@ -154,6 +163,9 @@ fn superseded_append_and_compaction_follow_the_quint_trace() {
     let old = a.win(B, b.vote(A, ballot).unwrap()).unwrap();
     let abandoned = a.barrier(&old, 1, b"minority", &[]).unwrap();
     states.push(observation("electA", grant.granted(), &a, &b, &c));
+    let learn = a.pre_vote(C, c.begin_pre_vote().unwrap()).unwrap();
+    assert!(c.campaign(A, learn).is_err());
+    states.push(observation("learnC", learn.granted(), &a, &b, &c));
     let stale = a.pre_vote(B, b.begin_pre_vote().unwrap()).unwrap();
     states.push(observation("probeB", stale.granted(), &a, &b, &c));
     let new = elect(&mut b, &mut c);
@@ -161,10 +173,24 @@ fn superseded_append_and_compaction_follow_the_quint_trace() {
     assert_eq!(abandoned.lsn, point.lsn);
     assert_ne!(abandoned.term, point.term);
     states.push(observation("electB", stale.granted(), &a, &b, &c));
+    let refusal = b.append(A, &a.heartbeat(&old, 0).unwrap()).unwrap();
+    a.observe_append(B, refusal).unwrap();
+    states.push(observation(
+        "rejectA",
+        refusal.point().is_some(),
+        &a,
+        &b,
+        &c,
+    ));
+    let backup = custody::copy_data(&original);
     agree(&mut b, &mut a, &new);
     assert!(a.publish(&old, 3, b"stale", &[]).is_err());
     assert_eq!(a.committed_record(1).unwrap(), b"replacement");
     states.push(observation("commitA", stale.granted(), &a, &b, &c));
+    drop(a);
+    let restored = ClusterStore::open(backup.media(), original.witness(), settings(), member(A));
+    let mut a = reopen(&original, A);
+    states.push(observation("restoreA", restored.is_ok(), &a, &b, &c));
     let snap = a.snapshot(point, b"snapshot").unwrap();
     a.install(A, snap).unwrap();
     states.push(observation("snapshot", stale.granted(), &a, &b, &c));

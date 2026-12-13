@@ -100,7 +100,7 @@ fn interruption_of_trim_or_replacement_never_promotes_a_private_suffix() {
         assert_eq!(a.committed_record(1).unwrap(), b"retained");
         assert!(a.committed_record(2).is_err());
         let ack = a.append(B, &packet).unwrap();
-        assert_eq!(ack.point(), next);
+        assert_eq!(ack.point(), Some(next));
         b.commit(&new, A, ack).unwrap();
         a.append(B, &b.heartbeat(&new, 2).unwrap()).unwrap();
         assert_eq!(a.committed_record(2).unwrap(), b"replacement");
@@ -210,10 +210,15 @@ fn role_and_identity_are_checked_before_repair_with_no_implicit_upgrade() {
     assert!(Store::open(disk.media(), settings()).is_err());
     assert!(ClusterStore::open(disk.media(), disk.witness(), settings(), member(C)).is_err());
     assert_eq!(disk.data.contents("manifest").unwrap(), bytes);
-    bytes[80] = 9;
-    replace(&disk, bytes);
-    assert!(Store::open(disk.media(), settings()).is_err());
-    assert!(ClusterStore::open(disk.media(), disk.witness(), settings(), member(B)).is_err());
+    for tag in [1, 9] {
+        bytes[80] = tag;
+        replace(&disk, bytes.clone());
+        assert!(Store::open(disk.media(), settings()).is_err());
+        assert!(matches!(
+            ClusterStore::open(disk.media(), disk.witness(), settings(), member(B)),
+            Err(Error::Corrupt { .. })
+        ));
+    }
 }
 
 #[test]
@@ -285,8 +290,8 @@ fn a_checksumming_peer_cannot_acknowledge_a_different_digest_at_the_same_positio
     let point = a.barrier(&good, 1, b"one", &[]).unwrap();
     twin.barrier(&fork, 1, b"two", &[]).unwrap();
     let wrong = other.append(A, &twin.replicate(&fork, 0).unwrap()).unwrap();
-    assert_eq!(point.lsn, wrong.point().lsn);
-    assert_ne!(point.digest, wrong.point().digest);
+    assert_eq!(point.lsn, wrong.point().unwrap().lsn);
+    assert_ne!(point.digest, wrong.point().unwrap().digest);
     assert!(a.commit(&good, B, wrong).is_err());
     assert_eq!(a.status().unwrap().committed.lsn, 0);
     other.step_down();
@@ -370,15 +375,16 @@ fn even_a_checksummed_trim_cannot_cut_below_commit_or_snapshot() {
             .collect();
         assert!(!before.is_empty());
         let mut bytes = disk.data.contents("manifest").unwrap();
-        // The final two option tags precede the CRC. Replace just the
-        // absent trim with the fully matching genesis point.
+        // Set the trim flag and both the durable LSN and the full tip to genesis.
         let trim = bytes.len() - 6;
         assert_eq!(&bytes[trim..trim + 2], &[0, 0]);
-        let mut marker = vec![1];
+        bytes[36..44].copy_from_slice(&genesis.lsn.to_le_bytes());
+        let mut marker = Vec::new();
         marker.extend(genesis.lsn.to_le_bytes());
         marker.extend(genesis.term.to_le_bytes());
         marker.extend(genesis.digest);
-        bytes.splice(trim..=trim, marker);
+        bytes[trim - 48..trim].copy_from_slice(&marker);
+        bytes[trim] = 1;
         replace(&disk, bytes);
         let invalid = disk.data.contents("manifest").unwrap();
         assert!(matches!(

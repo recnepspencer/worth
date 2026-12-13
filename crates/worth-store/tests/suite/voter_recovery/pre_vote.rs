@@ -94,3 +94,74 @@ fn heartbeat_cancels_outstanding_probes_until_the_window_expires() {
     assert!(b.campaign(C, grant).is_err());
     assert_eq!(elect(&mut b, &mut c).term(), 2);
 }
+
+#[test]
+fn newer_log_learns_the_survivors_term_and_wins_on_retry() {
+    let disk = Disks::default();
+    let (mut a, mut b, mut c) = (node(A), node(B), create(&disk, C));
+    let first = elect(&mut b, &mut c);
+    b.barrier(&first, 1, b"x1", &[]).unwrap();
+    agree(&mut b, &mut c, &first);
+    b.step_down();
+    assert_eq!(elect(&mut b, &mut a).term(), 2);
+    drop(b);
+    c.step_down();
+    let stale = a.begin_pre_vote().unwrap();
+    assert_eq!(stale.next_term(), 3);
+    assert!(!c.pre_vote(A, stale).unwrap().granted());
+    let request = c.begin_pre_vote().unwrap();
+    assert_eq!(request.next_term(), 2);
+    let denied = a.pre_vote(C, request).unwrap();
+    assert!(!denied.granted());
+    assert_eq!(denied.term(), 2);
+    assert!(c.campaign(B, denied).is_err());
+    assert_eq!(c.status().unwrap().term, 1);
+    assert!(c.campaign(A, denied).is_err());
+    disk.crash();
+    drop(c);
+    let mut c = reopen(&disk, C);
+    let learned = c.status().unwrap();
+    assert_eq!((learned.term, learned.voted_for), (2, None));
+    let new = elect(&mut c, &mut a);
+    assert_eq!(new.term(), 3);
+    c.barrier(&new, 2, b"next", &[]).unwrap();
+    a.append(C, &c.replicate(&new, 0).unwrap()).unwrap();
+    agree(&mut c, &mut a, &new);
+    assert_eq!(a.committed_record(1).unwrap(), b"x1");
+}
+
+#[test]
+fn restarted_candidate_reports_its_higher_term_to_the_old_leader() {
+    let disk = Disks::default();
+    let (mut a, mut b, mut c) = (node(A), node(B), create(&disk, C));
+    elect(&mut a, &mut b);
+    a.step_down();
+    let leader = elect(&mut a, &mut b);
+    c.append(A, &a.heartbeat(&leader, 0).unwrap()).unwrap();
+    c.step_down();
+    assert_eq!(campaign(&mut c, &b).term(), 3);
+    disk.crash();
+    drop(c);
+    let mut c = reopen(&disk, C);
+    b.append(A, &a.heartbeat(&leader, 0).unwrap()).unwrap();
+    let req = c.begin_pre_vote().unwrap();
+    assert!(!b.pre_vote(C, req).unwrap().granted());
+    let heartbeat = a.heartbeat(&leader, 0).unwrap();
+    let reply = c.append(A, &heartbeat).unwrap();
+    assert_eq!((reply.term(), reply.point()), (3, None));
+    assert!(a.observe_append(B, reply).is_err());
+    assert!(a.status().unwrap().leader);
+    a.observe_append(C, reply).unwrap();
+    assert!(a.heartbeat(&leader, 0).is_err());
+    let learned = a.status().unwrap();
+    assert_eq!((learned.term, learned.voted_for), (3, None));
+    let new = elect(&mut a, &mut c);
+    assert_eq!(new.term(), 4);
+    let point = a.barrier(&new, 1, b"rejoined", &[]).unwrap();
+    assert!(a.commit(&new, C, reply).is_err());
+    agree(&mut a, &mut c, &new);
+    b.append(A, &a.replicate(&new, 0).unwrap()).unwrap();
+    for voter in [a, b, c] {
+        assert_eq!(voter.status().unwrap().committed, point);
+    }
+}

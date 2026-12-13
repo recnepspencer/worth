@@ -7,7 +7,8 @@ and both witnesses (campaign_requires_support, decisions_conform).
 Pre-votes leave no grant. Reachable overapproximates real grants by
 admitting any verified ballot, even without a prior probe. Its term is
 the last winning term. Individual terms and expiry are inputs to pre-vote.
-Quint and Rust cover retries and crash cuts outside this abstraction.
+peer adopts the durable reply term on pre-vote and append refusals.
+Quint and Rust cover transport and crash cuts outside this abstraction.
 cluster/election.rs campaign/vote/win: preserve the grant history across
 crashes. Failed campaigns may leave grants in skipped terms. Recheck
 eligibility at the election cut. A win includes the local barrier write.
@@ -72,6 +73,12 @@ def Eligible (s : State) (p c : V) :=
 
 def preVoteDecision (s : State) (v : V) (here next : Nat) (c : V) (verified active : Bool) :=
   verified && !active && decide (here < next) && decide (Fresh (s.atV c) (s.atV v))
+
+def observeTerm (localTerm durable : Nat) := max localTerm durable
+
+theorem retry_after_refusal (localTerm durable : Nat) (higher : localTerm < durable) :
+    observeTerm localTerm durable + 1 = durable + 1 := by
+  simp [observeTerm, Nat.max_eq_right (Nat.le_of_lt higher)]
 
 def campaignDecision (s : State) (c v : V) (localTerm here : Nat)
     (own peer active : Bool) :=
@@ -366,8 +373,9 @@ def decisions := [
   preVoteDecision published .b 1 2 .third true false,
   preVoteDecision init .b 0 1 .a false false,
   voteDecision init .b 1 .a false,
-  campaignDecision init .a .b 0 0 false true false]
-def decisionVector : List Nat := [1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]
+  campaignDecision init .a .b 0 0 false true false,
+  preVoteDecision voted .b 1 (observeTerm 0 1 + 1) .third true false]
+def decisionVector : List Nat := [1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1]
 theorem decisions_conform : decisions.map Bool.toNat = decisionVector := by decide
 #print axioms leader_completeness
 #print axioms vote_uniqueness

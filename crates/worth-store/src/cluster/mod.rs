@@ -10,7 +10,7 @@ mod witness;
 use witness::Witness;
 
 pub use election::{ClusterLeaderToken, PreVote, PreVoteRequest, RequestVote, Vote};
-pub use replication::{AppendRequest, DurableMatch, QuorumCommitted, ReadIndex};
+pub use replication::{AppendReply, AppendRequest, QuorumCommitted, ReadIndex};
 pub use snapshot::ClusterSnapshot;
 
 use crate::manifest::{Manifest, VoterState, MANIFEST_NAME};
@@ -168,7 +168,7 @@ impl ClusterStore {
             term: d.term,
             voted_for: d.voted_for,
             committed: d.committed,
-            last_durable: self.last(),
+            last_durable: d.last,
             snapshot_boundary: d.snapshot_boundary,
             authority_floor: d.authority_floor,
             archived: d.archived,
@@ -176,12 +176,6 @@ impl ClusterStore {
         })
     }
 
-    fn last(&self) -> LogCoord {
-        self.coords
-            .back()
-            .copied()
-            .unwrap_or(self.durable.snapshot_boundary)
-    }
     fn coord(&self, lsn: u64) -> Result<LogCoord, Error> {
         let base = self.durable.snapshot_boundary;
         if lsn == base.lsn {
@@ -200,7 +194,7 @@ impl ClusterStore {
             epoch: epoch(self.durable.term)?,
             wal_first_segment: self.first,
             checkpoint_lsn: self.durable.snapshot_boundary.lsn,
-            durable_through: self.durable.pending_trim.unwrap_or_else(|| self.last()).lsn,
+            durable_through: self.durable.last.lsn,
             ..Manifest::fresh(self.config.home)
         })
     }
@@ -220,7 +214,7 @@ impl ClusterStore {
     }
     fn reload(&mut self, mut m: Manifest) -> Result<(), Error> {
         let (tip, coords) = self.checked(log::recover(self.media.as_ref(), &mut m, &self.blobs))?;
-        if self.durable.pending_trim.is_some() {
+        if self.durable.trimming {
             self.publish_manifest(&m)?;
         }
         self.wal.reset_tip(tip);
