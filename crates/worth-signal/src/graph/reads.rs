@@ -122,6 +122,16 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
         slot.value.as_ref().ok_or(Pending(Wait::Unavailable))
     }
 
+    /// Borrows the producing node's value before projection into a row.
+    /// The caller must know that this key is produced. An unbound key
+    /// has no node dependency and is not a read of the source row.
+    pub fn producer_value(&mut self, source: SourceId, key: &K) -> Result<Option<&'g V>, Pending> {
+        match self.source(source)?.producer_of(key) {
+            Some((node, _)) => self.get(self.graph.id(node)).map(Some),
+            None => Ok(None),
+        }
+    }
+
     /// The row at `key`, if any, lent in place: the whole entry holding
     /// it, as the source's [`SourceLayout`](crate::SourceLayout) says, for
     /// the reader to take its part from. The read depends on `key` alone:

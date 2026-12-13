@@ -8,7 +8,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, evaluation, output, reads(..), memo(..), required, coupled(..), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, evaluation, output, reads(..), memo(..), required, rank, owner, stage, coupled(..), reproducibility, require_fresh_occurrence";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -104,6 +104,25 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     if attrs.flag("required")? {
         decl.extend(quote!(.required()));
+    }
+    match (
+        attrs.take("rank")?,
+        attrs.take("owner")?,
+        attrs.take("stage")?,
+    ) {
+        (None, None, None) => {}
+        (Some(rank), Some(owner), Some(stage)) => {
+            let rank = rank.path()?;
+            let owner = owner.path()?;
+            let stage = stage.int::<u16>()?;
+            decl.extend(quote!(.ranked(#rank, #owner, #stage)));
+        }
+        _ => {
+            return Err(Error::new(
+                attrs.span(),
+                "declare rank = Row::ORDER, owner = Row::OWNER and stage = 0 together",
+            ))
+        }
     }
     if let Some(entry) = attrs.take("coupled")? {
         let partners = entry.names()?;

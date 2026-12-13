@@ -99,19 +99,12 @@ fn work_branch(w: &World) -> Test<World> {
 }
 
 #[test]
-fn a_preview_refuses_multipart_uploads_before_staging() -> Test {
+fn a_named_branch_isolates_multipart_uploads_from_main() -> Test {
     let w = world()?;
     let fork = work_branch(&w)?;
-    let upload = request(
-        "POST",
-        "/file",
-        "owner",
-        FORM,
-        &[PART, b"blocked", END].concat(),
-    );
-    exchange(&fork, &upload, 422)?;
+    post(&fork, b"branch-only")?;
     assert_eq!(w.home.census()?.blob_staging_leases, 0);
-    get(&fork, "", 404)?;
+    assert_eq!(split(&get(&fork, "", 200)?)?.1, b"branch-only");
     get(&w, "", 404)?;
     Ok(())
 }

@@ -45,3 +45,56 @@ fn a_fork_keeps_committed_drawings_after_the_parent_closes_and_the_fork_reopens(
     let reopened = open_on(RamMedia::new(&disk), config());
     check(reopened.session(who).unwrap());
 }
+
+#[test]
+fn named_branch_spends_only_its_attachment_ticket() {
+    attachment_on_fork(false);
+}
+
+#[test]
+fn environment_preview_spends_only_its_attachment_ticket() {
+    attachment_on_fork(true);
+}
+
+fn attachment_on_fork(preview: bool) {
+    use super::super::fixture::{config, principal, OWNER};
+    use super::attach;
+    use worth_query_host::{EffectPosture, Run, MAIN};
+
+    let disk = RamDisk::new();
+    let reopen = || open_on(RamMedia::new(&disk), config());
+    let home = reopen();
+    let owner = principal(&home, "owner", OWNER);
+    let session = home.session(owner).unwrap();
+    let record = vault_with(&session, upload(&session, b"original"));
+    let branch = if preview {
+        home.fork_environment(&session, "preview").unwrap()
+    } else {
+        session.branches().create("draft").unwrap()
+    };
+    session.branches().switch(branch).unwrap();
+    let ticket = upload(&session, b"revision");
+    attach(&session, record, ticket, Run::Fresh)
+        .unwrap()
+        .executed()
+        .unwrap();
+    assert_eq!(read_all(&session, record), b"revision");
+    assert_eq!(
+        session.branches().effect_posture().unwrap(),
+        EffectPosture::Inert
+    );
+    drop(session);
+    drop(home);
+
+    let home = reopen();
+    let session = home.session(owner).unwrap();
+    assert_eq!(session.branch().unwrap(), MAIN);
+    assert_eq!(read_all(&session, record), b"original");
+    assert!(attach(&session, record, ticket, Run::Fresh).is_err());
+    session.branches().switch(branch).unwrap();
+    assert_eq!(read_all(&session, record), b"revision");
+    session.history().undo().unwrap();
+    assert_eq!(read_all(&session, record), b"original");
+    session.history().redo().unwrap();
+    assert_eq!(read_all(&session, record), b"revision");
+}

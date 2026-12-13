@@ -1,0 +1,153 @@
+mod previews;
+use super::{
+    config, entry, open, principal, Account, Entry, Ledger, Link, Posted, Statement, Write, EDITOR,
+};
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthProducer};
+use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run};
+
+#[derive(Clone, Copy)]
+enum Peer {
+    Exists,
+    Out,
+    In,
+}
+
+fn cross_boundary(read: Peer) {
+    let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce::<Posted, Entry>(move |r, id| {
+            if let Some(target) = r.field(id, Entry::CARRY)? {
+                let visible = match read {
+                    Peer::Exists => r.exists(target)?,
+                    Peer::Out => r.neighbors::<Link>(id)?.contains(&target),
+                    Peer::In => r.neighbors_in::<Link>(id)?.contains(&target),
+                };
+                return Ok(u64::from(visible));
+            }
+            Ok(0)
+        })
+        .produce::<Statement, Entry>(|_, _| Ok(Vec::new()))
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "writer", EDITOR);
+    let session = home.session(who).unwrap();
+    let ((subject, other), _) = session
+        .act::<Write, _>(Run::Fresh, who, None, |d| {
+            let account = d.insert(Account { number: 1 })?;
+            let subject = d.insert(entry(account, 10, 1))?;
+            let other = d.insert(entry(account, 5, 1))?;
+            d.set(subject, Entry::CARRY, Some(other))?;
+            match read {
+                Peer::Out => d.relate::<Link>(subject, other)?,
+                Peer::In => d.relate::<Link>(other, subject)?,
+                Peer::Exists => {}
+            }
+            Ok((subject, other))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let pin = session.pin().unwrap();
+    assert_eq!(pin.produced::<Posted, _>(subject).unwrap(), Some(1));
+    let moved =
+        session.act::<Write, _>(Run::Fresh, who, None, |d| d.set(other, Entry::POSITION, 20));
+    assert!(
+        matches!(moved, Err(Error::ProducerRefused { .. })),
+        "{moved:?}"
+    );
+}
+
+#[test]
+fn existence_tracks_the_peers_rank() {
+    cross_boundary(Peer::Exists);
+}
+#[test]
+fn outgoing_links_cannot_cross_a_forward_rank() {
+    cross_boundary(Peer::Out);
+}
+#[test]
+fn incoming_links_cannot_cross_a_forward_rank() {
+    cross_boundary(Peer::In);
+}
+
+// Same persisted names and field layouts, opposite stage order.
+#[derive(WorthProducer)]
+#[worth(producer = "ledger.posted", evaluation = fresh, output = u64, reads(Entry), required,
+        rank = Entry::POSITION, owner = Entry::ACCOUNT, stage = 1)]
+pub struct Balance;
+#[derive(WorthProducer)]
+#[worth(producer = "ledger.statement", evaluation = fresh, output = Vec<u64>, reads(Entry), required,
+        rank = Entry::POSITION, owner = Entry::ACCOUNT, stage = 0)]
+pub struct Amounts;
+
+worth_program! {
+    pub struct Reversed;
+    name: "ledger.program",
+    entities: [Account, Entry],
+    relations: [Link],
+    actions: [Write],
+    producers: [Balance, Amounts],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn reversed(disk: &RamDisk) -> Result<Home<Reversed>, Error> {
+    Home::<Reversed>::builder(RamMedia::new(disk), config())
+        .produce::<Balance, Entry>(|r, id| {
+            // The reader is declared first. Catching a blocked read must
+            // never turn the temporary zero into its committed value.
+            Ok(r.produced::<Amounts, _>(id)
+                .unwrap_or_default()
+                .unwrap_or_default()
+                .iter()
+                .sum())
+        })
+        .produce::<Amounts, Entry>(|r, id| Ok(vec![r.field(id, Entry::AMOUNT)?]))
+        .open()
+        .map(|(home, _)| home)
+}
+
+#[test]
+fn a_caught_pending_output_still_waits_for_its_producer() {
+    let home = reversed(&RamDisk::new()).unwrap();
+    let who = principal(&home, "writer", EDITOR);
+    let session = home.session(who).unwrap();
+    let (id, _) = session
+        .act::<Write, _>(Run::Fresh, who, None, |d| {
+            let account = d.insert(Account { number: 1 })?;
+            d.insert(entry(account, 10, 7))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(
+        session.pin().unwrap().produced::<Balance, _>(id).unwrap(),
+        Some(7)
+    );
+    session
+        .act::<Write, _>(Run::Fresh, who, None, |d| d.set(id, Entry::AMOUNT, 9))
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(
+        session.pin().unwrap().produced::<Balance, _>(id).unwrap(),
+        Some(9)
+    );
+}
+
+#[test]
+fn persisted_stages_cannot_be_reversed_on_reopen() {
+    let disk = RamDisk::new();
+    let home = open(&disk, 1);
+    let who = principal(&home, "writer", EDITOR);
+    home.session(who)
+        .unwrap()
+        .act::<Write, _>(Run::Fresh, who, None, |d| {
+            let account = d.insert(Account { number: 1 })?;
+            d.insert(entry(account, 10, 7))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    home.checkpoint().unwrap();
+    drop(home);
+    assert!(
+        matches!(reversed(&disk), Err(Error::Relational(inner)) if matches!(*inner, worth_relational::Error::Schema("incompatible index or derived declarations")))
+    );
+    drop(open(&disk, 1));
+}

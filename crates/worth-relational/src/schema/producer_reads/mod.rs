@@ -20,6 +20,8 @@
 //! earlier settlement left, so a chain of outputs settles in one pass.
 
 mod disclosure;
+mod logical;
+mod rank;
 
 use std::ops::RangeInclusive;
 use std::sync::Arc;
@@ -30,17 +32,25 @@ use worth_value::Value;
 
 use worth_ptree::CountAndMaxStamp;
 
-use super::{DerivedOutput, Schema};
+use self::logical::LogicalRows;
+use super::{DerivedDecl, DerivedOutput, Schema};
 use crate::pages::PagedTreeStore;
 use crate::rows::{
-    aspect_key, aspect_of, directory_key, Cell, DirectoryRow, EntityBundle, RowKey, RowVersion,
-    Scope, NO_ITEM, RESERVED_CLUSTERS,
+    aspect_key, directory_key, Cell, DirectoryRow, RowKey, RowVersion, Scope, NO_ITEM,
+    RESERVED_CLUSTERS,
 };
 
 /// The paged row tree a producer reads.
 pub(crate) type RowStore = PagedTreeStore<RowKey, RowVersion, CountAndMaxStamp>;
 /// A producer's answer: its output, or why it refused its inputs.
-pub(crate) type Produced = Result<DerivedOutput, String>;
+pub(crate) type Produced = Result<DerivedOutput, ProducerFailure>;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum ProducerFailure {
+    Refused(String),
+    Store(Arc<worth_store::Error>),
+}
+
 type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
 
 /// Why a producer did not return an output.
@@ -69,7 +79,7 @@ impl Unproduced {
     pub(crate) fn into_output(self) -> Result<Produced, Pending> {
         match self.0 {
             Fault::Pending(pending) => Err(pending),
-            Fault::Refused(reason) => Ok(Err(reason)),
+            Fault::Refused(reason) => Ok(Err(ProducerFailure::Refused(reason))),
         }
     }
 }
@@ -117,6 +127,11 @@ pub struct DerivedReads<'r, 'g> {
     // The first lookup records the directory dependency for this
     // evaluation. All the subject's other aspects share that placement.
     subject_placement: Option<Option<DirectoryRow>>,
+    position: Option<rank::Position>,
+    forward_read: bool,
+    pending: Option<Pending>,
+    deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
+    fault: Option<Arc<worth_store::Error>>,
 }
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
@@ -125,6 +140,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         source: SourceId,
         (subject, output): (EntityId, SchemaAspectId),
         schema: &'r Schema,
+        deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
     ) -> Self {
         Self {
             reads,
@@ -134,7 +150,35 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             schema,
             discloser_of_subject: None,
             subject_placement: None,
+            position: None,
+            forward_read: false,
+            pending: None,
+            deferred,
+            fault: None,
         }
+    }
+
+    /// An incomplete read cannot justify any output, even if the callback
+    /// catches the error. Return the wait to the graph before accepting it.
+    pub(crate) fn evaluate(mut self, decl: &DerivedDecl) -> Result<Produced, Pending> {
+        let result = self.run(decl);
+        if let Some(wait) = self.pending {
+            return Err(wait);
+        }
+        if let Some(fault) = self.fault {
+            return Ok(Err(ProducerFailure::Store(fault)));
+        }
+        match result {
+            Ok(output) => Ok(Ok(output)),
+            Err(error) => error.into_output(),
+        }
+    }
+
+    fn record<T>(&mut self, read: Result<T, Pending>) -> Result<T, Unproduced> {
+        read.map_err(|wait| {
+            self.pending.get_or_insert(wait);
+            wait.into()
+        })
     }
 
     /// Where `entity` lives on the branch, or `None` if it does not exist.
@@ -157,7 +201,14 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
 
     /// Whether `entity` exists on the branch.
     pub fn exists(&mut self, entity: EntityId) -> Result<bool, Unproduced> {
-        Ok(self.disclosed_with_subject(entity)? && self.placement(entity)?.is_some())
+        if !self.disclosed_with_subject(entity)? {
+            return Ok(false);
+        }
+        let Some(place) = self.placement(entity)? else {
+            return Ok(false);
+        };
+        self.check_order(entity, place, None)?;
+        Ok(true)
     }
 
     /// The fields of `aspect` of `entity`, or `None` when the entity or
@@ -176,7 +227,49 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         let Some(placement) = self.placement(entity)? else {
             return Ok(None);
         };
+        if self.position.is_some() {
+            let derived = self.schema.derived().iter().any(|d| d.output() == aspect);
+            self.check_order(entity, placement, derived.then_some(aspect))?;
+        }
         self.tracked(&aspect_key(placement, entity, aspect))
+    }
+
+    /// The settled value behind an output row, including bytes that will
+    /// only reach the blob store when the transaction materializes. Missing
+    /// and undisclosed entities both answer absent. A missing producer on
+    /// an existing entity cannot supply an authoritative value.
+    pub fn produced(
+        &mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+    ) -> Result<Option<&'g DerivedOutput>, Unproduced> {
+        self.admit_fields(aspect)?;
+        if !self.disclosed_with_subject(entity)? {
+            return Ok(None);
+        }
+        let Some(place) = self.placement(entity)? else {
+            return Ok(None);
+        };
+        self.check_order(entity, place, Some(aspect))?;
+        let key = aspect_key(place, entity, aspect);
+        let read = self.reads.producer_value(self.source, &key);
+        match self.record(read)? {
+            Some(Ok(DerivedOutput::Absent)) => Ok(None),
+            Some(Ok(output)) => Ok(Some(output)),
+            Some(Err(ProducerFailure::Refused(reason))) => Err(Unproduced::refused(reason)),
+            Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable(Arc::clone(fault))),
+            // A live producer always takes precedence over the reopen
+            // snapshot. Only a disclosed, still undeclared target can fail here.
+            None => match (self.deferred)(key) {
+                Some(fault) => Err(self.unavailable(Arc::new(fault))),
+                None => Err(Unproduced::refused("no producer for this row aspect")),
+            },
+        }
+    }
+
+    fn unavailable(&mut self, fault: Arc<worth_store::Error>) -> Unproduced {
+        self.fault.get_or_insert(fault);
+        Unproduced::refused("a producer input could not be loaded")
     }
 
     /// The entity `aspect` of `entity` points to through its field
@@ -214,7 +307,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             .reads
             .scan(self.source, &start..=range.end(), |key, row| {
                 rows.push(key, row, &mut shown);
-            })?;
+            });
+        let count = self.record(count)?;
         rows.flush(&mut shown);
         Ok(count)
     }
@@ -222,7 +316,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     /// A tracked read of the logical row at `key`, present or absent,
     /// consuming only that row of its tree entry.
     pub(crate) fn tracked(&mut self, key: &RowKey) -> Result<Option<Arc<[Value]>>, Unproduced> {
-        let row = self.reads.row(self.source, key)?;
+        let read = self.reads.row(self.source, key);
+        let row = self.record(read)?;
         Ok(row.and_then(|row| row.cell_of(key.aspect()).map(Arc::clone)))
     }
 
@@ -259,6 +354,16 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         if !self.admit_cluster(cluster)? {
             return Ok(0);
         }
+        if self.position.is_some()
+            && (self.schema.derived().iter().any(|d| d.output() == aspect)
+                || self
+                    .schema
+                    .aspect(aspect)
+                    .is_ok_and(|a| a.table() == self.subject.table()))
+        {
+            self.forward_read = true;
+            return Err(Unproduced::refused("use earlier to scan ranked subjects"));
+        }
         let range = RowKey::cluster_range(Scope::Branch, cluster);
         let part = RowKey::new(Scope::Branch, cluster, NO_ITEM, aspect);
         let mut matched = 0;
@@ -269,69 +374,16 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
                 each(key.entity(), cell);
             }
         };
-        self.reads.scan_part(
+        let read = self.reads.scan_part(
             self.source,
             range.start()..=range.end(),
             &part,
             |key, row| {
                 rows.push(key, row, &mut shown);
             },
-        )?;
+        );
+        self.record(read)?;
         rows.flush(&mut shown);
         Ok(matched)
-    }
-}
-
-/// The logical rows of a scan in key order. A produced aspect of an entity
-/// follows the entity's bundle in the scan and stands in place of the
-/// bundle's own row of that aspect, so the bundle is held back until every
-/// aspect produced for its entity has been seen.
-#[derive(Default)]
-struct LogicalRows {
-    held: Option<(RowKey, Arc<EntityBundle>)>,
-    produced: Vec<(SchemaAspectId, Cell)>,
-}
-
-impl LogicalRows {
-    fn push(&mut self, key: &RowKey, row: &RowVersion, each: &mut dyn FnMut(&RowKey, &Cell)) {
-        match row {
-            RowVersion::Cell { cell, .. }
-                if key.bundled()
-                    && self
-                        .held
-                        .as_ref()
-                        .is_some_and(|(entry, _)| *entry == key.physical()) =>
-            {
-                self.produced.push((key.aspect(), Arc::clone(cell)));
-            }
-            RowVersion::Cell { cell, .. } => {
-                self.flush(each);
-                each(key, cell);
-            }
-            RowVersion::Bundle(bundle) => {
-                self.flush(each);
-                self.held = Some((*key, Arc::clone(bundle)));
-            }
-        }
-    }
-
-    /// Shows the held bundle's aspects, each produced one in its place.
-    fn flush(&mut self, each: &mut dyn FnMut(&RowKey, &Cell)) {
-        let Some((entry, bundle)) = self.held.take() else {
-            return;
-        };
-        let mut produced = std::mem::take(&mut self.produced).into_iter().peekable();
-        for (aspect, atom) in bundle.atoms() {
-            while let Some((made, cell)) = produced.next_if(|(made, _)| *made < aspect) {
-                each(&aspect_of(&entry, made), &cell);
-            }
-            match produced.next_if(|(made, _)| *made == aspect) {
-                Some((_, cell)) => each(&aspect_of(&entry, aspect), &cell),
-                None => each(&aspect_of(&entry, aspect), atom.cell()),
-            }
-        }
-        for (made, cell) in produced {
-            each(&aspect_of(&entry, made), &cell);
-        }
     }
 }

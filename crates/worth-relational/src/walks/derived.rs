@@ -36,6 +36,18 @@ impl Adjacency for Tracked<'_, '_, '_> {
 }
 
 impl DerivedReads<'_, '_> {
+    /// Only the adjacent rows, including a self-edge. Records the
+    /// adjacency range even when the last edge disappears.
+    pub fn neighbors(
+        &mut self,
+        relation: u32,
+        direction: WalkDirection,
+        from: EntityId,
+    ) -> Result<Vec<EntityId>, Unproduced> {
+        let found = super::adjacent(&mut Tracked(self), (relation, direction), from, usize::MAX)?;
+        Ok(found.into_steps().into_iter().map(|(_, id)| id).collect())
+    }
+
     /// [`ReadView::walk`](crate::ReadView::walk) from `from` over the
     /// branch's rows, unbounded, tracking every entity and adjacency range
     /// it reads.
