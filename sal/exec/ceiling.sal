@@ -1,0 +1,73 @@
+record Scope
+  limit: Option<UInt64>
+  remaining: Option<UInt64>
+end
+
+function within(inner: Option<UInt64>, outer: Option<UInt64>) returns Bool
+  return isNone(outer) or (isSome(inner) and unwrapOr(inner, 0) <= unwrapOr(outer, 0))
+end
+
+function tighter(outer: Option<UInt64>, inner: Option<UInt64>) returns Option<UInt64>
+  ensures within(result, outer) and within(result, inner)
+  ensures result == outer or result == inner
+  ensures isNone(result) == (isNone(outer) and isNone(inner))
+  if within(inner, outer)
+    return inner
+  end
+  return outer
+end
+
+function openScope(outer: Option<UInt64>, left: Option<UInt64>, limit: Option<UInt64>) returns Scope
+  requires within(left, outer)
+  ensures result.limit == tighter(outer, limit)
+  ensures result.remaining == tighter(left, limit)
+  ensures within(result.remaining, result.limit)
+  return Scope(limit: tighter(outer, limit), remaining: tighter(left, limit))
+end
+
+function remainingBudget(limit: UInt64, spent: UInt64) returns UInt64
+  ensures result <= limit
+  ensures spent > limit or result == limit - spent
+  ensures spent <= limit or result == 0
+  if spent > limit
+    return 0
+  end
+  return limit - spent
+end
+
+function leftAfter(limit: Option<UInt64>, spent: UInt64) returns Option<UInt64>
+  ensures isNone(result) == isNone(limit)
+  ensures within(result, limit)
+  ensures isNone(limit) or result == Some(remainingBudget(unwrapOr(limit, 0), spent))
+  return match limit
+    case Some(capacity)
+      Some(remainingBudget(capacity, spent))
+    case None
+      None
+  end
+end
+
+function fits(limit: Option<UInt64>, spent: UInt64) returns Bool
+  ensures result == (isNone(limit) or spent <= unwrapOr(limit, 0))
+  return isNone(limit) or spent <= unwrapOr(limit, 0)
+end
+
+function fitsMore(limit: Option<UInt64>, held: UInt64, more: UInt64) returns Bool
+  ensures result == (fits(limit, held) and fits(leftAfter(limit, held), more))
+  return match limit
+    case Some(capacity)
+      held <= capacity and more <= capacity - held
+    case None
+      true
+  end
+end
+
+function accrue(total: UInt64, more: UInt64) returns UInt64
+  ensures result >= total and result >= more
+  ensures total > 0xFFFFFFFFFFFFFFFF - more or result == total + more
+  ensures total <= 0xFFFFFFFFFFFFFFFF - more or result == 0xFFFFFFFFFFFFFFFF
+  if total > 0xFFFFFFFFFFFFFFFF - more
+    return 0xFFFFFFFFFFFFFFFF
+  end
+  return total + more
+end

@@ -1,0 +1,11 @@
+function outranks(priority: UInt64, other: UInt64, keyGreater: Bool) returns Bool
+  ensures result == (priority > other or (priority == other and keyGreater))
+  ensures not result or priority >= other
+  return priority > other or (priority == other and keyGreater)
+end
+
+function subtreeLen(left: UInt64, right: UInt64) returns UInt64
+  requires left < 0xFFFFFFFFFFFFFFFF - right
+  ensures result == left + 1 + right
+  return left + 1 + right
+end

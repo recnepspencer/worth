@@ -1,0 +1,36 @@
+-- Stack entries are SAL slice offsets. Links use the full tagged u64 ABI.
+function topYields(oldPriority: UInt64, incoming: UInt64) returns Bool
+  ensures result == (oldPriority <= incoming)
+  -- Every live stack entry precedes the incoming key.
+  return not outranks(oldPriority, incoming, false)
+end
+
+function popYielding(priorities: Slice<UInt64>, spine: Slice<Int>, depth: Int, at: Int) returns Int
+  requires 0 <= depth and depth <= at and at < sliceLength(priorities)
+  requires depth <= sliceLength(spine)
+  ensures 0 <= result and result <= depth
+  ensures result == 0 or not topYields(sliceGet(priorities, sliceGet(spine, result - 1)), sliceGet(priorities, at))
+  var kept = depth
+  while kept > 0 and topYields(sliceGet(priorities, sliceGet(spine, kept - 1)), sliceGet(priorities, at))
+    kept = kept - 1
+  end
+  return kept
+end
+
+-- Output cells are initialized as they become live; scratch may be dirty.
+function cartesian(priorities: Slice<UInt64>, edit left: Slice<Option<UInt64>>, edit right: Slice<Option<UInt64>>, edit spine: Slice<Int>) returns Option<UInt64>
+  requires sliceLength(priorities) >= 0
+  requires sliceLength(left) == sliceLength(priorities)
+  requires sliceLength(right) == sliceLength(priorities)
+  requires sliceLength(spine) >= sliceLength(priorities)
+  ensures isNone(result) == (sliceLength(priorities) == 0)
+  ensures isNone(result) or unwrapOr(result, 0) < (sliceLength(priorities) as UInt64)
+  var depth = 0
+  for at in 0..sliceLength(priorities)
+    depth = shapeStep(priorities, edit left, edit right, edit spine, depth, at)
+  end
+  if depth == 0
+    return None
+  end
+  return Some(sliceGet(spine, 0) as UInt64)
+end
