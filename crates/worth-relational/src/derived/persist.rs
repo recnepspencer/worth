@@ -1,31 +1,25 @@
-//! A branch head's derived state as plain data: every target, and for each
-//! settled one its output, change stamps and exactly what it last read.
-//! Hydrating declares the targets afresh and hands the settled ones to
-//! `worth-signal`, whose admission checks each read against the rows once,
-//! so a healthy head comes back with no producer run; parts the rows
-//! contradict are refused by the graph and its nodes simply settle again.
+//! A persisted target includes the output, change stamps and exact reads.
+//! Admission checks these against the head before settlement can use them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_signal::{EvaluationMode, NodeId};
-use worth_signal::{SettledNode, SettledParts, SettledRead, SettledShape};
+use worth_signal::{EvaluationMode, NodeId, SettledNode, SettledParts, SettledRead, SettledShape};
 
-use super::parts::{Dirty, PartsTree};
 use super::state::{DerivedState, Target};
 use crate::rows::{RowKey, RowSpace};
 use crate::schema::{Produced, Schema};
 use crate::Error;
 
 /// Every target of a head and the settled state of those that had one.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DerivedParts {
     pub(super) revision: Stamp,
     pub(super) nodes: Vec<(Target, Option<Settled>)>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Settled {
     pub(super) value: Produced,
     pub(super) changed: Stamp,
@@ -38,6 +32,7 @@ pub(crate) struct Settled {
 /// Only the settled part is persisted. A later reopen retries the read.
 #[derive(Clone)]
 pub(super) struct Deferred {
+    pub(super) output: Option<RowKey>,
     pub(super) settled: Settled,
     pub(super) fault: worth_store::Error,
 }
@@ -46,7 +41,7 @@ pub(super) struct Deferred {
 /// returned and its stamp then, `None` if absent; a read of another output
 /// names that output's target and row, and the change stamp it saw; a
 /// range read names the aspect it scanned, if it scanned one.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Read {
     Row {
         key: RowKey,
@@ -66,10 +61,6 @@ pub(crate) enum Read {
         newest: Option<Stamp>,
     },
 }
-
-/// The parts tree a hydrated head stands on and the targets that differ
-/// from it, kept only when the graph admits every hydrated part.
-pub(super) type Base = Option<(PartsTree, Dirty)>;
 
 impl DerivedState {
     /// The settled state of each of `nodes` the graph can export, judged
@@ -104,33 +95,30 @@ impl DerivedState {
         }
     }
 
-    /// The head over `rows` that `parts` describe, standing on `base`:
+    /// Full admission for a view checking disclosure against the head:
     /// every target declared, the settled ones hydrated, each read checked
     /// once, by the graph's admission. Only when a read's page cannot be
     /// loaded is each settled target checked alone, and one whose reads
     /// cannot all be loaded deferred undeclared: its output still stands,
-    /// and it settles again once a commit touches what it read. Parts the
-    /// graph refuses leave every node to settle again, on no base.
+    /// and the view can report its fault only if disclosed.
     pub(crate) fn hydrated(
         schema: &Schema,
         rows: &RowSpace,
         parts: &DerivedParts,
-        base: Base,
     ) -> Result<Self, Error> {
-        match Self::hydrate(schema, rows, parts, base.clone(), BTreeMap::new()) {
+        match Self::hydrate(schema, rows, parts, BTreeMap::new()) {
             Err(Error::Store(_)) => {
                 let faults = input_faults(rows, parts)?;
-                Self::hydrate(schema, rows, parts, base, faults)
+                Self::hydrate(schema, rows, parts, faults)
             }
             hydrated => hydrated,
         }
     }
 
-    fn hydrate(
+    pub(super) fn hydrate(
         schema: &Schema,
         rows: &RowSpace,
         parts: &DerivedParts,
-        base: Base,
         mut faults: BTreeMap<Target, worth_store::Error>,
     ) -> Result<Self, Error> {
         let mut state = Self::fresh(rows)?;
@@ -139,13 +127,18 @@ impl DerivedState {
         if !faults.is_empty() {
             let deferred = Arc::make_mut(&mut state.deferred);
             for (target, part) in &parts.nodes {
-                if let Some(fault) = faults.remove(target)
-                    && let Some(settled) = part
-                {
+                if let (Some(fault), Some(settled)) = (faults.remove(target), part) {
+                    let output = match super::subset::output(schema, rows, *target) {
+                        Ok(key) => Some(key),
+                        Err(Error::Store(_)) => None,
+                        Err(err) => return Err(err),
+                    };
+                    let settled = settled.clone();
                     deferred.insert(
                         *target,
                         Deferred {
-                            settled: settled.clone(),
+                            output,
+                            settled,
                             fault,
                         },
                     );
@@ -153,7 +146,6 @@ impl DerivedState {
             }
         }
         let mut kept = Vec::with_capacity(parts.nodes.len());
-        let mut unsettled = Vec::new();
         for (target, settled) in &parts.nodes {
             match settled {
                 Some(settled) => {
@@ -165,16 +157,23 @@ impl DerivedState {
                 }
                 None => {
                     state.declare(schema, rows, *target)?;
-                    unsettled.push(*target);
                 }
             }
         }
         let fallen = fallen_readers(&kept);
+        if !fallen.is_empty() && state.deferred.is_empty() {
+            return Err(Error::Corrupt("missing upstream derived target"));
+        }
         let mut nodes = Vec::with_capacity(kept.len());
         for (target, node, settled) in kept {
-            if fallen.contains(&target) {
-                unsettled.push(target);
-            } else {
+            if !fallen.contains(&target) {
+                for read in &settled.reads {
+                    if let Read::Output { target, row, .. } = read
+                        && state.node_of(*target).and_then(|id| state.output_of(id)) != Some(*row)
+                    {
+                        return Err(Error::Corrupt("derived edge key"));
+                    }
+                }
                 nodes.extend(state.settled_parts(node, settled));
             }
         }
@@ -182,13 +181,15 @@ impl DerivedState {
             revision: parts.revision,
             nodes,
         };
-        let admitted = parts.revision >= state.revision()
-            && match state.graph.hydrate_settled(settled) {
-                Ok(()) => true,
-                Err(worth_signal::Error::SourceRead(store)) => return Err(store),
-                Err(_refused_parts_settle_again) => false,
-            };
-        state.stand_on(admitted.then_some(base).flatten(), unsettled);
+        if parts.revision < state.revision() {
+            return Err(Error::Corrupt("stale derived revision"));
+        }
+        match state.graph.hydrate_settled_subset(settled) {
+            Ok(()) => {}
+            Err(worth_signal::Error::SourceRead(store)) => return Err(store),
+            Err(_) => return Err(Error::Corrupt("derived target stamps or edges")),
+        }
+        state.changed_targets.clear();
         Ok(state)
     }
 
@@ -265,7 +266,7 @@ impl DerivedState {
 
     /// `settled` as the parts of `node`, each output it read named by the
     /// node now computing it; `None` if one has none.
-    fn settled_parts(
+    pub(super) fn settled_parts(
         &self,
         node: NodeId,
         settled: &Settled,
@@ -317,7 +318,7 @@ impl DerivedState {
 }
 
 impl Settled {
-    fn inputs(&self) -> impl Iterator<Item = Target> + '_ {
+    pub(super) fn inputs(&self) -> impl Iterator<Item = Target> + '_ {
         self.reads.iter().filter_map(|read| match read {
             Read::Output { target, .. } => Some(*target),
             Read::Row { .. } | Read::Range { .. } => None,

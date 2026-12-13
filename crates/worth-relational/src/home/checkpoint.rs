@@ -21,7 +21,7 @@ use super::declarations::Declarations;
 use super::{Home, Writer};
 use crate::commit::{resplice, DbRoot, DeclarationBinding, LogPosition, Staged};
 use crate::constraints::{AuthorityLanes, MembershipClosure};
-use crate::derived::{put_heads, repointed, take_heads, DerivedHeads, HeadWire};
+use crate::derived::{put_heads, take_heads, DerivedHeads, HeadWire};
 use crate::git::{BranchRef, CommitGraph};
 use crate::lifecycle::{admit, CheckpointOp};
 use crate::pages::{
@@ -365,8 +365,7 @@ impl Home {
             None => store.checkpoint(&[top], lsn)?,
         };
         let opened = open_manifest(&base.pages, top, self.shared.declarations, None)?;
-        let rows_of = |head| Ok(opened.graph.get(head)?.snapshot.rows.clone());
-        let derived = repointed(&base.derived.checkpoint_heads(), rows_of, &opened.derived)?.into();
+        let derived = opened.derived.into();
         let cold = DbRoot {
             home_rows: opened.home_rows,
             graph: opened.graph,

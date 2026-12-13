@@ -4,6 +4,8 @@
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct DerivedReport {
+    /// Distinct checkpoint targets brought into the settlement graph.
+    pub loaded_targets: u64,
     /// Producer evaluations.
     pub evaluated: u64,
     /// Evaluations whose output came out equal, stopping propagation.

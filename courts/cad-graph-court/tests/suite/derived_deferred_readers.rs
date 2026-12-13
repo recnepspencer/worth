@@ -322,10 +322,9 @@ fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it()
 fn checkpointed_deferred_reads_are_retried_even_on_an_unrelated_edit() {
     let name = "deferred-checkpoint";
     let (home, source, copier) = reopen_damaged(name, CopyFrom::Point);
-    // FALLBACK is read by the copier, but on its own entity. Hydrate
-    // without waking the copier, so its fault survives the checkpoint.
-    home.act(MAIN, |tx| tx.put(source, FALLBACK, int(0)))
-        .unwrap();
+    // Removing the zero source VALUE leaves DOUBLED at 0, hydrating the
+    // copier's cone and recording its deferred fault without waking it.
+    home.act(MAIN, |tx| tx.remove(source, VALUE)).unwrap();
     check_deferred(
         &home.view(MAIN, READER, None).unwrap(),
         source,

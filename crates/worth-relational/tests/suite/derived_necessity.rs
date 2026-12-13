@@ -1,7 +1,7 @@
 //! Only what a commit changed is evaluated: across a thousand accounts, a
 //! write to a field no output reads evaluates nothing, and a change that an
-//! output absorbs stops there, evaluating nothing below it. An undo past a
-//! checkpoint settles again only the outputs standing on what it moved.
+//! output absorbs stops there, evaluating nothing below it. An undo across
+//! a checkpoint restores the exact settled reads.
 
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId, TableId};
@@ -83,7 +83,7 @@ fn thousand_accounts(home: &Home) -> Vec<EntityId> {
 }
 
 #[test]
-fn an_undo_past_a_checkpoint_settles_again_only_the_outputs_standing_on_what_it_moved() {
+fn an_undo_past_a_checkpoint_leaves_every_chain_settled() {
     let home = accounts_home();
     let accounts = thousand_accounts(&home);
     home.act(MAIN, |tx| tx.put(accounts[500], BALANCE, int(2_501)))
@@ -91,9 +91,7 @@ fn an_undo_past_a_checkpoint_settles_again_only_the_outputs_standing_on_what_it_
     home.checkpoint().expect("checkpoint");
     home.undo(MAIN, None).expect("the transfer is undone");
 
-    // The undo moved the balance and the available credit read from it;
-    // the band reads a moved output, the alert stands on the band and the
-    // notice on the alert, so those four settle again, and no other.
+    // The unrelated edit must not pay for validating the undone chain.
     let (_, relabelled) = home
         .act(MAIN, |tx| {
             tx.put(accounts[7], LABEL, vec![Value::text("renamed")])
@@ -101,7 +99,7 @@ fn an_undo_past_a_checkpoint_settles_again_only_the_outputs_standing_on_what_it_
         .expect("a relabel commits");
     assert_eq!(
         relabelled.derived().evaluated,
-        4,
+        0,
         "{:?}",
         relabelled.derived()
     );

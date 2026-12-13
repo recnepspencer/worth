@@ -32,6 +32,7 @@ pub(crate) struct StagedNode {
     pub(crate) kind: CommitKind,
     pub(crate) undo_group: u64,
     pub(crate) writes: Spilled<Vec<LoggedWrite>>,
+    pub(crate) derived_delta: Option<Spilled<crate::derived::DerivedDelta>>,
     pub(crate) snapshot: Snapshot,
     pub(crate) reconciled: InvariantSetDigest,
     pub(crate) relation_epoch: CommitId,
@@ -42,6 +43,7 @@ pub(crate) struct StagedNode {
 pub(crate) enum Node {
     Staged(Box<StagedNode>),
     Built(Arc<CommitNode>),
+    Retain(Arc<CommitNode>),
 }
 
 /// One insertion a splice makes, in order.
@@ -201,6 +203,9 @@ pub(crate) fn resplice(
                 }
                 apply_home(root, &plane, &[], (*branch, 0), at)?;
             }
+            Step::Graph(Node::Retain(node)) => {
+                root.graph.by_ordinal = root.graph.by_ordinal.insert(node.ordinal, node.clone())?;
+            }
             Step::Graph(Node::Built(node)) => {
                 root.graph.insert_shared(node.clone())?;
             }
@@ -242,6 +247,7 @@ fn build(root: &DbRoot, staged: &StagedNode, effects: &[u64]) -> Result<CommitNo
         kind: staged.kind,
         undo_group: staged.undo_group,
         writes: staged.writes.clone(),
+        derived_delta: staged.derived_delta.clone(),
         effects: effects.to_vec(),
         snapshot: staged.snapshot.clone(),
         reconciled: staged.reconciled,

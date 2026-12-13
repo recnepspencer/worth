@@ -169,7 +169,7 @@ pub(crate) fn seal(
         true => target,
         false => tx.reference.reconciled,
     };
-    let snapshot = if commits {
+    let mut snapshot = if commits {
         let mut snapshot = tx.candidate(materialized)?;
         snapshot.derived = state;
         if governs {
@@ -179,9 +179,20 @@ pub(crate) fn seal(
     } else {
         None
     };
-    let delta = if let Some(candidate) = &snapshot {
+    let delta = if let Some(candidate) = &mut snapshot {
         Some(RootDelta::Commit(
             CommitRecord {
+                derived: crate::derived::DerivedDelta::capture(
+                    candidate.derived.as_mut(),
+                    tx.base
+                        .derived
+                        .entry(tx.branch)
+                        .filter(|entry| entry.head() == tx.reference.head),
+                    &tx.schema,
+                    (tx.rows.base(), &candidate.rows),
+                    &writes,
+                    tx.commit_clock()?,
+                )?,
                 branch: tx.branch,
                 kind: tx.kind,
                 advance: tx.advancing.advance,

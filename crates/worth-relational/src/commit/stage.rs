@@ -81,22 +81,22 @@ pub(crate) fn stage(
             });
             staged.steps.push(Step::Ref(*branch, Some(moved)));
             staged.changes = before.move_changes(&after.snapshot.rows)?;
-            if moved.head != reference.head {
-                let mut scratch = base.derived.scratch(*branch);
-                match after.snapshot.derived.as_ref() {
-                    Some(kept) => scratch.set(*branch, moved.head, kept.clone()),
-                    None if schema.derived().is_empty() => scratch.forget(*branch),
-                    None => scratch.rewound(
+            if moved.head != reference.head && !schema.derived().is_empty() {
+                let entry = match movement {
+                    Move::FastForward { source, .. } => base
+                        .derived
+                        .entry(*source)
+                        .filter(|entry| entry.head() == moved.head)
+                        .cloned(),
+                    Move::Undo { .. } | Move::Redo { .. } | Move::Share(_) => base.move_derived(
                         schema,
                         *branch,
-                        (reference.head, moved.head),
-                        (&before, &after.snapshot.rows),
-                        &staged.changes,
+                        moved.head,
+                        matches!(movement, Move::Redo { .. }),
+                        |node| staged.steps.push(Step::Graph(Node::Retain(node))),
                     )?,
-                }
-                staged
-                    .steps
-                    .push(Step::Derived(*branch, scratch.entry(*branch).cloned()));
+                };
+                staged.steps.push(Step::Derived(*branch, entry));
             }
             // Graph reads observe stamps even when a value changed back.
             // Only publish the rows whose fields actually differ.
@@ -159,7 +159,11 @@ pub(crate) fn stage(
                 staged.footprint.push(*parent);
             }
             staged.steps.push(Step::Fork(*from, *branch, *ceiling));
-            if let Some(entry) = base.derived.entry(*from) {
+            if let Some(entry) = base
+                .derived
+                .entry(*from)
+                .filter(|entry| entry.head() == source.head)
+            {
                 staged
                     .steps
                     .push(Step::Derived(*branch, Some(entry.clone())));
@@ -268,6 +272,7 @@ fn stage_commit(
     if !reference.is_live() || source.is_some() {
         super::stages::check_transfer(base, commit, source, &changes)?;
     }
+    let on_original_head = sealed.is_some();
     let mut snapshot = match sealed {
         Some(snapshot) => snapshot,
         None => {
@@ -286,24 +291,55 @@ fn stage_commit(
             }
         }
     };
+    let mut derived_delta = None;
     if !schema.derived().is_empty() {
-        let mut scratch = base.derived.scratch(commit.branch);
-        match &snapshot.derived {
-            Some(settled) => scratch.set(commit.branch, id, settled.clone()),
-            None => {
-                snapshot.derived = scratch.advanced(
-                    schema,
-                    commit.branch,
-                    (reference.head, id),
-                    &head.snapshot.rows,
-                    (&changes, clock),
-                )?
+        use crate::derived::BranchDerived;
+        let previous = base
+            .derived
+            .entry(commit.branch)
+            .filter(|entry| entry.head() == reference.head);
+        let before = &head.snapshot.rows;
+        let delta = if on_original_head {
+            commit.derived.clone()
+        } else {
+            commit.derived.receiving(
+                previous,
+                schema,
+                (before, &snapshot.rows),
+                &commit.writes,
+                clock,
+            )?
+        };
+        let settled_deferred = snapshot.derived.as_ref().map(|state| state.has_deferred());
+        let entry = match snapshot.derived.take() {
+            Some(state) if !matches!(previous, Some(BranchDerived::Cold { .. })) => {
+                Some(BranchDerived::Live { head: id, state })
             }
-        }
-        staged.steps.push(Step::Derived(
-            commit.branch,
-            scratch.entry(commit.branch).cloned(),
-        ));
+            _ if previous.is_none() && head.clock != 0 => None,
+            _ => {
+                let phase = changes
+                    .iter()
+                    .map(|change| change.phase)
+                    .max()
+                    .unwrap_or_default();
+                let mut entry = BranchDerived::advanced(
+                    previous,
+                    schema,
+                    before,
+                    &base.pages,
+                    &delta,
+                    (id, crate::rows::phase_stamp(clock, phase)),
+                )?;
+                if let Some(deferred) = settled_deferred
+                    && let BranchDerived::Cold { parts, .. } = &mut entry
+                {
+                    parts.deferred = deferred;
+                }
+                Some(entry)
+            }
+        };
+        derived_delta = delta.retain(before, &commit.writes)?;
+        staged.steps.push(Step::Derived(commit.branch, entry));
     }
     let mut writes = commit.home.clone();
     if let Some(source) = source {
@@ -325,6 +361,7 @@ fn stage_commit(
             kind: commit.kind,
             undo_group: commit.undo_group,
             writes: Spilled::new(commit.writes.clone()),
+            derived_delta,
             snapshot,
             reconciled: commit.reconciled,
             relation_epoch: relation_epoch(schema, &changes, (id, head.relation_epoch)),

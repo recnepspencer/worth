@@ -1,18 +1,6 @@
-//! Settling a transaction's derived outputs on its branch head's long-lived
-//! graph, off the writer lock.
-//!
-//! The head's graph forks in O(1). The authored phase commits the action's
-//! own writes; every node whose recorded reads they touched is marked
-//! through the graph's reverse indexes, and only those settle, in one
-//! eager pass for scalar chains. Each writer's complete set changes the
-//! source and declares or removes downstream subjects through commit_phase.
-//! The acyclic table graph bounds these additional phases. Every phase
-//! remains private until the whole transaction passes the writer fence.
-//! A reader a reopen deferred, because a page it read could not be loaded,
-//! settles in a further pass of the same commit when an output it read
-//! changed, before anything is materialized.
-//! A cycle through outputs refuses the commit with nothing written; a page
-//! that fails to load refuses it with the store's own error.
+//! Settle against the live head or its affected checkpoint targets.
+//! Each emission phase can declare subjects and reach new readers.
+//! All phases stay private until the transaction passes the writer fence.
 
 mod reads;
 
@@ -66,18 +54,22 @@ pub(super) fn settle_derived(
         return Ok(None);
     }
     let base = tx.rows.base().clone();
-    let mut state = tx
-        .base
-        .derived
-        .state_at(&schema, tx.branch, tx.reference.head, &base)?;
     let clock = tx.commit_clock()?;
     let authored = phase_rows(&base, &changes, clock)?;
+    let mut state = tx.base.derived.scratch(tx.branch).for_changes(
+        &schema,
+        tx.branch,
+        tx.reference.head,
+        (&base, &authored),
+        &changes,
+        &tx.base.pages,
+    )?;
     let previewer = tx.previewer.clone();
     let observes = |entity, field| match &previewer {
         Some(sees) => sees(entity, Observation::Field(field, None)),
         None => Ok(true),
     };
-    commit_phase(
+    let (_, refreshed) = commit_phase(
         &mut state,
         &schema,
         &authored,
@@ -85,6 +77,7 @@ pub(super) fn settle_derived(
         phase_stamp(clock, AUTHORED),
         &observes,
     )?;
+    fence_reads(tx, &state, &refreshed)?;
     let mut targets = BTreeSet::new();
     let mut report = DerivedReport::default();
     let mut materialized = (changes, authored);
@@ -107,7 +100,7 @@ pub(super) fn settle_derived(
         let (mut touched, changed) = settle_passes(
             &mut state,
             &schema,
-            &materialized.1,
+            (&materialized.1, &materialized.0, clock),
             work,
             &observes,
             &mut report,
@@ -146,6 +139,7 @@ pub(super) fn settle_derived(
         result?;
         advance_outputs(tx, &mut state, &mut materialized, phase, &observes)?;
     }
+    report.loaded_targets = state.loaded_targets();
     Ok(Some(Settlement {
         state,
         report,
@@ -162,7 +156,7 @@ fn next_phase(phase: u16) -> Result<u16, Error> {
 }
 
 fn advance_outputs(
-    tx: &Tx,
+    tx: &mut Tx,
     state: &mut DerivedState,
     materialized: &mut (Vec<RowChange>, crate::rows::RowSpace),
     phase: u16,
@@ -175,7 +169,14 @@ fn advance_outputs(
     }
     let clock = tx.commit_clock()?;
     let rows = phase_rows(tx.rows.base(), &changes, clock)?;
-    commit_phase(
+    state.admit_outputs(
+        &tx.schema,
+        (&materialized.1, &rows),
+        (&materialized.0, &outputs),
+        clock,
+        observes,
+    )?;
+    let (_, refreshed) = commit_phase(
         state,
         &tx.schema,
         &rows,
@@ -183,6 +184,7 @@ fn advance_outputs(
         phase_stamp(clock, phase),
         observes,
     )?;
+    fence_reads(tx, state, &refreshed)?;
     *materialized = (changes, rows);
     Ok(true)
 }
@@ -195,15 +197,12 @@ pub(crate) fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> R
     settle_derived(tx, &work, None).map(drop)
 }
 
-/// Settles every node waiting on the head, in one pass unless a reader the
-/// reopen deferred reads an output that pass produced: each such reader is
-/// declared over `authored`, the rows as the action left them, and
-/// settles in a further pass, before any output is materialized. Answers
-/// every node settled, those whose output changed, and the counts.
+/// Resolve any new dependencies discovered while settling before
+/// fencing the final read sets and materializing their outputs.
 fn settle_passes(
     state: &mut DerivedState,
     schema: &Schema,
-    authored: &crate::rows::RowSpace,
+    (authored, changes, clock): (&crate::rows::RowSpace, &[RowChange], u64),
     work: &Work,
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
     report: &mut DerivedReport,
@@ -220,7 +219,10 @@ fn settle_passes(
         report.verified += settled.verified();
         report.range_checks += settled.range_checks();
         report.phases += 1;
-        let woken = state.wake_readers_of(unsettled.iter().chain(settled.changed()).copied());
+        if state.expand(schema, changes, &unsettled, clock, observes)? {
+            continue;
+        }
+        let woken = state.wake_readers_of(settled.changed().iter().copied());
         touched.extend(unsettled);
         changed.extend_from_slice(settled.changed());
         if woken.is_empty() {

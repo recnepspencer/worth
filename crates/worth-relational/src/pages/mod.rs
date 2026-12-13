@@ -59,6 +59,7 @@ type PendingReader = Box<dyn FnOnce(&Pages, Arc<RootPin>) + Send>;
 struct PagesShared {
     backing: Backing,
     loads: AtomicU64,
+    rows: AtomicU64,
     persists: AtomicU64,
     memo: Mutex<Option<Memo>>,
     readers: Mutex<Vec<PendingReader>>,
@@ -106,6 +107,7 @@ impl Pages {
                 decoded: Arc::new(Ledger::new(bytes / DECODED_SHARE)),
                 backing,
                 loads: AtomicU64::new(0),
+                rows: AtomicU64::new(0),
                 persists: AtomicU64::new(0),
                 memo: Mutex::new(None),
                 readers: Mutex::default(),
@@ -247,6 +249,10 @@ impl Pages {
         }
     }
 
+    pub(crate) fn decoded_rows(&self) -> u64 {
+        self.shared.rows.load(Ordering::Relaxed)
+    }
+
     fn loaded(&self) {
         self.shared.loads.fetch_add(1, Ordering::Relaxed);
     }
@@ -373,6 +379,12 @@ where
             return Ok(node);
         }
         let (node, body) = node::load(&self.pages, *handle)?;
+        if let worth_ptree::NodeBody::Leaf(entries) = node.body() {
+            self.pages
+                .shared
+                .rows
+                .fetch_add(worth_id::usize_to_u64(entries.len()), Ordering::Relaxed);
+        }
         Ok(self.decoded.keep(*handle, node, body))
     }
 

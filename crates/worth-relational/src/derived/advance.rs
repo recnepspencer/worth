@@ -1,8 +1,7 @@
 //! Committing one phase of a branch commit to its derived graph: the rows
 //! as of that phase, every key the phase changed, and the targets the
-//! commit created, deleted or overwrote. Nothing evaluates here; the seal
-//! settles afterwards, and replay leaves the marked nodes for the next
-//! settlement.
+//! commit created, deleted or overwrote. The seal settles afterwards.
+//! Replay applies the resulting records directly.
 
 use std::collections::BTreeSet;
 
@@ -42,7 +41,7 @@ pub(crate) fn commit_phase(
     changes: &[&RowChange],
     stamp: Stamp,
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
-) -> Result<Vec<NodeId>, Error> {
+) -> Result<(Vec<NodeId>, Vec<NodeId>), Error> {
     let mut targets = target_changes(state, schema, changes)?;
     targets.declare.extend(state.wake(schema, changes));
     targets.declare.sort_unstable();
@@ -74,14 +73,18 @@ pub(crate) fn commit_phase(
     } else {
         declared.extend_from_slice(invalidation.entered());
     }
-    if state.base.is_some() {
-        for node in &declared {
-            if let Some(target) = state.target_of(*node) {
-                state.touch(target);
-            }
+    let refreshed = state.graph.take_refreshed_ranges();
+    for node in &refreshed {
+        if let Some(target) = state.target_of(*node) {
+            state.touch(target);
         }
     }
-    Ok(declared)
+    for node in &declared {
+        if let Some(target) = state.target_of(*node) {
+            state.touch(target);
+        }
+    }
+    Ok((declared, refreshed))
 }
 
 /// What `changes` did, each to its own logical row: the graph keys an
@@ -96,25 +99,14 @@ fn keyed(changes: &[&RowChange]) -> Vec<Change<RowKey>> {
         .collect()
 }
 
-/// `state` advanced over a commit at branch clock `clock` from `head`,
-/// phase by phase, as the writer committed it; nothing is settled.
-pub(crate) fn advance(
-    state: DerivedState,
-    schema: &Schema,
-    head: &RowSpace,
-    changes: &[RowChange],
-    clock: u64,
-) -> Result<DerivedState, Error> {
-    Ok(advance_marking(state, schema, head, changes, clock)?.0)
-}
-
-/// [`advance`], also answering every target the commit left to settle.
+/// Advance the marked subset, phase by phase, without evaluation.
 pub(super) fn advance_marking(
     mut state: DerivedState,
     schema: &Schema,
     head: &RowSpace,
     changes: &[RowChange],
     clock: u64,
+    observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
 ) -> Result<(DerivedState, BTreeSet<Target>), Error> {
     let mut marked = BTreeSet::new();
     let mut phases: Vec<_> = changes.iter().map(|change| change.phase).collect();
@@ -132,15 +124,20 @@ pub(super) fn advance_marking(
             .iter()
             .filter(|change| change.phase == phase)
             .collect();
-        let nodes = commit_phase(
+        let (nodes, refreshed) = commit_phase(
             &mut state,
             schema,
             &rows,
             &named,
             phase_stamp(clock, phase),
-            &|_, _| Ok(true),
+            observes,
         )?;
-        marked.extend(nodes.into_iter().filter_map(|node| state.target_of(node)));
+        marked.extend(
+            nodes
+                .into_iter()
+                .chain(refreshed)
+                .filter_map(|node| state.target_of(node)),
+        );
     }
     Ok((state, marked))
 }

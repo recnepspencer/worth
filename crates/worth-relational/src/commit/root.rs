@@ -61,6 +61,7 @@ impl DbRoot {
             kind: CommitKind::Root,
             undo_group: 0,
             writes: Spilled::new(Vec::new()),
+            derived_delta: None,
             effects: Vec::new(),
             snapshot: Snapshot {
                 rows: RowSpace::new(pages),
@@ -215,5 +216,87 @@ impl From<DerivedHeads> for BranchCatalog<DerivedHeads> {
             .entries()
             .map(|(&branch, _)| (branch, heads.only(branch)))
             .collect()
+    }
+}
+
+impl DbRoot {
+    /// Undo walks first parents; redo traverses the same path in reverse.
+    /// A forward move to another branch uses its already-settled head.
+    pub(crate) fn move_derived(
+        &self,
+        schema: &Schema,
+        branch: BranchId,
+        to: CommitId,
+        redo: bool,
+        mut retain: impl FnMut(Arc<CommitNode>),
+    ) -> Result<Option<BranchDerived>, Error> {
+        let from = self.reference(branch)?.head;
+        let from_node = self.commit(from)?;
+        let entry = match self.derived.entry(branch) {
+            Some(entry) if entry.head() == from => Some(entry),
+            None if from_node.clock == 0 => None,
+            _ => return Ok(None),
+        };
+        let mut parts = BranchDerived::cold(entry, schema, &from_node.snapshot.rows, &self.pages)?;
+        let (mut at, stop) = if redo { (to, from) } else { (from, to) };
+        let mut path = Vec::new();
+        while at != stop {
+            let node = self.commit(at)?;
+            at = *node
+                .parents
+                .first()
+                .ok_or(Error::Corrupt("derived history parent"))?;
+            path.push((node, at));
+        }
+        if redo {
+            path.reverse();
+        }
+        for (node, parent) in path {
+            let stamp = crate::rows::phase_stamp(node.clock, crate::rows::REPOINTED);
+            let revision = parts.revision.max(stamp);
+            if let Some(delta) = &node.derived_delta {
+                let delta = delta.load()?;
+                if !redo && delta.missing_prior(&self.commit(parent)?.snapshot.rows)? {
+                    return Ok(None);
+                }
+                delta.apply(&mut parts, redo, revision)?;
+            } else {
+                let writes = node.writes.load()?;
+                let parent_rows = &self.commit(parent)?.snapshot.rows;
+                for w in writes.iter().filter(|w| {
+                    w.key.scope() == crate::rows::Scope::Branch
+                        && w.key.cluster() == crate::rows::SystemCluster::Directory.id()
+                }) {
+                    let has_derived = schema
+                        .derived()
+                        .iter()
+                        .any(|d| schema.derived_table(d).ok() == Some(w.key.entity().table()));
+                    if has_derived && (redo || parent_rows.get(&w.key)?.is_some()) {
+                        return Ok(None);
+                    }
+                }
+                if !redo {
+                    let delta = crate::derived::DerivedDelta::reverse_birth(
+                        &parts,
+                        schema,
+                        (parent_rows, &node.snapshot.rows),
+                        &writes,
+                    )?;
+                    if delta.has_changes() {
+                        delta.apply(&mut parts, false, revision)?;
+                        let mut captured = (*node).clone();
+                        captured.derived_delta = Some(Spilled::new(delta));
+                        retain(Arc::new(captured));
+                    }
+                }
+            }
+        }
+        let to_clock = self.commit(to)?.clock;
+        parts.revision = if to_clock == 0 {
+            worth_id::Stamp::ZERO
+        } else {
+            crate::rows::phase_stamp(to_clock, crate::rows::REPOINTED)
+        };
+        Ok(Some(BranchDerived::Cold { head: to, parts }))
     }
 }

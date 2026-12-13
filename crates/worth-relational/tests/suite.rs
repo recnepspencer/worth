@@ -41,6 +41,8 @@ mod suite {
     mod co_disclosure_reads;
     mod co_disclosure_rollout;
     mod co_disclosure_schemas;
+    mod cold_derived_missing_head;
+    mod cold_derived_transitions;
     mod cold_history;
     mod commit_accounts;
     mod commit_fence;
@@ -53,6 +55,7 @@ mod suite {
     mod derived_chains;
     mod derived_moves;
     mod derived_necessity;
+    mod derived_recovery;
     mod derived_rollups;
     mod disclosed_counts;
     mod disclosed_lineage;

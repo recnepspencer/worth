@@ -87,6 +87,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     Arc::make_mut(&mut slot.deps.targets).get_mut(at)
             {
                 *seen = now;
+                self.branch.scratch.refreshed.push(node);
             }
         }
     }
