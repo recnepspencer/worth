@@ -86,3 +86,23 @@ fn a_diff_from_another_principals_view_is_refused() {
     let view = home.view(MAIN, principal(READER), None).unwrap();
     assert_eq!(view.diff_from(&other).map(drop), Err(Error::ForeignView));
 }
+
+#[test]
+fn a_revision_stays_within_the_pinned_commits_ancestry() {
+    let home = home();
+    let reader = principal(READER);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let ancestor = head(&home, MAIN);
+    labelled(&home, "pinned", 1);
+    let pinned = head(&home, MAIN);
+    labelled(&home, "later", 2);
+    let descendant = head(&home, MAIN);
+
+    let view = home.view(MAIN, reader, Some(pinned)).unwrap();
+    assert_eq!(view.revision(pinned).unwrap().commit(), pinned);
+    assert_eq!(view.revision(ancestor).unwrap().commit(), ancestor);
+    assert_eq!(
+        view.revision(descendant).map(drop),
+        Err(Error::UnknownCommit(descendant))
+    );
+}
