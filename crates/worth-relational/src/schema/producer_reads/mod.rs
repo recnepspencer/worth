@@ -204,14 +204,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
 
     /// Whether `entity` exists on the branch.
     pub fn exists(&mut self, entity: EntityId) -> Result<bool, Unproduced> {
-        if !self.disclosed_with_subject(entity)? {
-            return Ok(false);
-        }
-        let Some(place) = self.placement(entity)? else {
-            return Ok(false);
-        };
-        self.check_order(entity, place, None)?;
-        Ok(true)
+        Ok(self.read_placement(entity, None)?.is_some())
     }
 
     /// The fields of `aspect` of `entity`, or `None` when the entity or
@@ -224,16 +217,11 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         aspect: SchemaAspectId,
     ) -> Result<Option<Arc<[Value]>>, Unproduced> {
         self.admit_fields(aspect)?;
-        if !self.disclosed_with_subject(entity)? {
-            return Ok(None);
-        }
-        let Some(placement) = self.placement(entity)? else {
+        let derived =
+            self.position.is_some() && self.schema.derived().iter().any(|d| d.output() == aspect);
+        let Some(placement) = self.read_placement(entity, derived.then_some(aspect))? else {
             return Ok(None);
         };
-        if self.position.is_some() {
-            let derived = self.schema.derived().iter().any(|d| d.output() == aspect);
-            self.check_order(entity, placement, derived.then_some(aspect))?;
-        }
         self.tracked(&aspect_key(placement, entity, aspect))
     }
 
@@ -247,13 +235,9 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         aspect: SchemaAspectId,
     ) -> Result<Option<&'g DerivedOutput>, Unproduced> {
         self.admit_fields(aspect)?;
-        if !self.disclosed_with_subject(entity)? {
-            return Ok(None);
-        }
-        let Some(place) = self.placement(entity)? else {
+        let Some(place) = self.read_placement(entity, Some(aspect))? else {
             return Ok(None);
         };
-        self.check_order(entity, place, Some(aspect))?;
         let key = aspect_key(place, entity, aspect);
         let read = self.reads.producer_value(self.source, &key);
         match self.record(read)? {
@@ -357,15 +341,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         if !self.admit_cluster(cluster)? {
             return Ok(0);
         }
-        if self.position.is_some()
-            && (self.schema.derived().iter().any(|d| d.output() == aspect)
-                || self.schema.aspect(aspect).is_ok_and(|a| {
-                    self.schema.emitted(a.table()) || self.schema.rank_field(a.table()).is_some()
-                }))
-        {
-            self.forward_read = true;
-            return Err(Unproduced::refused("use earlier to scan ranked subjects"));
-        }
+        self.check_scan_order(aspect)?;
         let range = RowKey::cluster_range(Scope::Branch, cluster);
         let part = RowKey::new(Scope::Branch, cluster, NO_ITEM, aspect);
         let mut matched = 0;

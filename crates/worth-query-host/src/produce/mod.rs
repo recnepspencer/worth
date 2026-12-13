@@ -35,11 +35,18 @@ type Run = Arc<
         + Sync,
 >;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Production {
+    Scalar,
+    Rows,
+    TerminalRows,
+}
+
 struct Registration {
     decl: ProducerDecl,
     subject: (&'static str, TableId),
     run: Run,
-    keyed: bool,
+    production: Production,
 }
 
 /// One shared order per subject table. Its owner is the table's
@@ -66,12 +73,12 @@ impl ProducerRegistry {
             + Sync
             + 'static,
     ) {
-        self.register_rows::<W, E>(false, move |reads, id, _| produce(reads, id));
+        self.register_rows::<W, E>(Production::Scalar, move |reads, id, _| produce(reads, id));
     }
 
     pub(crate) fn register_rows<W: WorthProducer, E: WorthEntity>(
         &mut self,
-        keyed: bool,
+        production: Production,
         produce: impl Fn(
                 &mut ProducerReads<'_, '_, '_>,
                 EntityRef<E>,
@@ -98,7 +105,7 @@ impl ProducerRegistry {
             decl: W::PRODUCER,
             subject,
             run,
-            keyed,
+            production,
         };
         self.registered.insert(W::NAME, registration);
     }
@@ -207,11 +214,13 @@ impl ProducerRegistry {
             decl,
             subject,
             run,
-            keyed,
+            production,
         } = registration;
         let name = decl.name();
         self.admit(program, decl, *subject)?;
-        if !program.parts().producers.contains(decl) || *keyed != decl.emitted().next().is_some() {
+        if !program.parts().producers.contains(decl)
+            || (*production == Production::Scalar) != decl.emitted().next().is_none()
+        {
             return Err(Error::unsupported(
                 name,
                 "use produce_rows for a declared row writer and produce for a scalar producer",
@@ -290,6 +299,9 @@ impl ProducerRegistry {
             let mut reads = ProducerReads::new(reads, &read, (name, entity));
             run(&mut reads, entity)
         });
+        if *production == Production::TerminalRows {
+            derived = derived.terminal_rows();
+        }
         if dynamic_index {
             derived = derived.reads_indexes();
         } else if authored_index {

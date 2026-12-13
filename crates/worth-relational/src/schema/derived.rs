@@ -28,6 +28,7 @@ pub struct DerivedDecl {
     pub(crate) producer: Producer,
     pub(crate) fixed: Option<Fixed>,
     pub(crate) order: Order,
+    pub(crate) terminal: bool,
     pub(crate) emits: Vec<TableId>,
     pub(crate) links: Vec<u32>,
     pub(crate) disclose: bool,
@@ -44,6 +45,10 @@ impl DerivedDecl {
     }
     pub fn discloses_emissions(&self) -> bool {
         self.disclose
+    }
+    /// Terminal writers and ordinary writers can both have unranked order.
+    pub fn is_terminal(&self) -> bool {
+        self.terminal
     }
     pub fn order(&self) -> Order {
         self.order
@@ -90,6 +95,7 @@ impl DerivedDecl {
             producer: Arc::new(producer),
             fixed: None,
             order: Order::Unranked,
+            terminal: false,
             emits: Vec::new(),
             links: Vec::new(),
             disclose: false,
@@ -102,6 +108,14 @@ impl DerivedDecl {
     #[must_use]
     pub fn emits(mut self, table: TableId) -> Self {
         self.emits.push(table);
+        self
+    }
+
+    /// Keep this keyed writer unranked even on a ranked emitted subject.
+    /// It runs after ranked settlement and before terminal reductions.
+    #[must_use]
+    pub fn terminal_rows(mut self) -> Self {
+        self.terminal = true;
         self
     }
 
@@ -153,9 +167,7 @@ impl Schema {
     pub(super) fn stage(&self, output: SchemaAspectId) -> Option<u16> {
         self.0.stages.get(&output).copied()
     }
-}
 
-impl Schema {
     pub(crate) fn rank_field(&self, table: TableId) -> Option<SchemaAspectId> {
         self.0.ranks.get(&table).copied()
     }
@@ -170,9 +182,9 @@ impl Schema {
     }
 
     pub(crate) fn staged_indexes(&self) -> bool {
-        self.derived()
-            .iter()
-            .any(|d| d.indexed > 0 || (d.keyed() && matches!(d.order, Order::Ranked { .. })))
+        self.derived().iter().any(|d| {
+            d.terminal || d.indexed > 0 || (d.keyed() && matches!(d.order, Order::Ranked { .. }))
+        })
     }
 
     pub fn disclosure_owner_table(&self, table: TableId) -> bool {
