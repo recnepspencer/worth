@@ -91,6 +91,7 @@ worth_program! {
 }
 
 mod dependencies;
+mod linked_spans;
 mod ownership;
 mod sibling_stages;
 mod subscriptions;

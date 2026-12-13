@@ -278,4 +278,5 @@ fn a_caught_same_stage_probe_cannot_publish_an_emitted_cycle() {
 }
 
 mod events;
+mod links;
 mod prefix;

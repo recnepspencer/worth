@@ -170,8 +170,9 @@ impl Schema {
     }
 
     pub(crate) fn staged_indexes(&self) -> bool {
-        self.derived().iter().any(|d| d.indexed > 0)
-            || self.0.ranks.keys().any(|&table| self.emitted(table))
+        self.derived()
+            .iter()
+            .any(|d| d.indexed > 0 || (d.keyed() && matches!(d.order, Order::Ranked { .. })))
     }
 
     pub fn disclosure_owner_table(&self, table: TableId) -> bool {
@@ -183,7 +184,11 @@ impl Schema {
     }
 
     pub fn emitted_link(&self, kind: u32) -> bool {
-        self.0.emitted_links.contains_key(&kind)
+        self.link_emitter(kind).is_some()
+    }
+
+    pub(super) fn link_emitter(&self, kind: u32) -> Option<SchemaAspectId> {
+        self.0.emitted_links.get(&kind).copied()
     }
 
     pub fn emitted(&self, table: TableId) -> bool {

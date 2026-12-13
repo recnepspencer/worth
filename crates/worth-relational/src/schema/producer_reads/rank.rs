@@ -145,6 +145,25 @@ impl DerivedReads<'_, '_> {
             .map_err(|_| Unproduced::refused("invalid inherited rank"))
     }
 
+    /// The endpoints constrain the rank, but the link can be written
+    /// later than either endpoint. Its stage also governs an empty range.
+    pub(crate) fn check_link_order(&mut self, kind: u32) -> Result<(), Unproduced> {
+        self.check_range_writer(self.schema.link_emitter(kind))
+    }
+
+    fn check_range_writer(&mut self, writer: Option<SchemaAspectId>) -> Result<(), Unproduced> {
+        if let (Some(position), Some(output)) = (&self.position, writer)
+            && self
+                .schema
+                .stage(output)
+                .is_none_or(|stage| stage >= position.stage)
+        {
+            self.forward_read = true;
+            return Err(Unproduced::refused(OUT_OF_ORDER));
+        }
+        Ok(())
+    }
+
     /// Read a declared index inside the output's disclosure partition.
     /// Reject an illegal stage even on an empty root or a caught error.
     pub fn probe_owned(
@@ -193,15 +212,8 @@ impl DerivedReads<'_, '_> {
             }
         }
         let writer = self.schema.emitter(table);
+        self.check_range_writer(writer)?;
         let limit = if let Some(position) = &self.position {
-            if writer.is_some_and(|output| {
-                self.schema
-                    .stage(output)
-                    .is_none_or(|stage| stage >= position.stage)
-            }) {
-                self.forward_read = true;
-                return Err(Unproduced::refused(OUT_OF_ORDER));
-            }
             position.rank
         } else {
             // A terminal reduction sees every ranked stage. An unordered
