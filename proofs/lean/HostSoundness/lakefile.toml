@@ -1,6 +1,6 @@
 name = "host_soundness"
 version = "0.1.0"
-defaultTargets = ["PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency"]
+defaultTargets = ["PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation"]
 
 [[lean_lib]]
 name = "PostureSoundness"
@@ -13,3 +13,9 @@ name = "Tier1Exposure"
 
 [[lean_lib]]
 name = "WatermarkIdempotency"
+
+[[lean_lib]]
+name = "HistoryInterleaving"
+
+[[lean_lib]]
+name = "GestureAndWorkIsolation"
