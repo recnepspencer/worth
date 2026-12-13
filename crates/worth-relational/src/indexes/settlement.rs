@@ -185,12 +185,6 @@ impl Watch {
         Ok(Observation::All(found))
     }
 
-    /// A locally removed winner can hide a concurrent change to the row
-    /// that replaces it. Only a first-row observation can mask such a change.
-    pub(crate) fn displaced(&self, seen: &Observation) -> bool {
-        matches!(seen, Observation::First(Some(_))) && self.first_changed(seen)
-    }
-
     pub(crate) fn first_changed(&self, observed: &Observation) -> bool {
         let Extent::First(_, _, hit) = &self.extent else {
             return false;

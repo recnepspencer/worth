@@ -6,7 +6,7 @@ use worth_id::{CommitSeq, HomeId, RecoveryEpoch, SchemaAspectId, ScopeKey, Stamp
 use worth_relational::{
     admit, apply, ActOp, Admission, AspectDecl, ConflictReason, DbRoot, DerivedDecl, DerivedOutput,
     Error, Fence, Holder, IndexDecl, IndexQuery, LogPosition, Pages, Prepared, RelationDecl, Role,
-    Schema, Tx, MAIN,
+    Schema, SchemaBuilder, SnapshotPins, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 use worth_value::{GraphLaw, Value};
@@ -16,27 +16,25 @@ const MEMBER: TableId = TableId::new(21);
 const OWNER: SchemaAspectId = SchemaAspectId::new(21);
 const SCORE: SchemaAspectId = SchemaAspectId::new(22);
 const WINNER: SchemaAspectId = SchemaAspectId::new(23);
+const RANK: SchemaAspectId = SchemaAspectId::new(24);
+const TAG: SchemaAspectId = SchemaAspectId::new(25);
 const VIA: u32 = 20;
 
-fn schema(predecessor: bool) -> Schema {
-    let elect = DerivedDecl::tracked(WINNER, move |reads, team| {
-        let query = IndexQuery::Neighbor {
-            key: Value::Int(0).ordered_key().unwrap(),
-            end: None,
-            inclusive: true,
-            predecessor,
-        };
-        let hit = reads.probe_owned_first(team, SCORE, query)?;
-        Ok(DerivedOutput::Inline(vec![Value::UInt(
-            hit.map_or(0, |id| id.slot()),
-        )]))
-    });
+fn neighbor(predecessor: bool) -> IndexQuery {
+    IndexQuery::Neighbor {
+        key: Value::Int(0).ordered_key().unwrap(),
+        end: None,
+        inclusive: true,
+        predecessor,
+    }
+}
+
+fn members() -> SchemaBuilder {
     Schema::builder()
         .table(TEAM)
         .table(MEMBER)
         .aspect(AspectDecl::field(OWNER, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(SCORE, MEMBER, FieldPolicy::Open))
-        .aspect(AspectDecl::field(WINNER, TEAM, FieldPolicy::Open))
         .relation(RelationDecl::new(VIA, MEMBER, TEAM).laws(&[
             GraphLaw::Cardinality {
                 max_out: Some(1),
@@ -51,41 +49,88 @@ fn schema(predecessor: bool) -> Schema {
             field: 0,
         })
         .partition_index(SCORE, OWNER)
+}
+
+fn schema(predecessor: bool) -> Schema {
+    let elect = DerivedDecl::tracked(WINNER, move |reads, team| {
+        let hit = reads.probe_owned_first(team, SCORE, neighbor(predecessor))?;
+        Ok(DerivedOutput::Inline(vec![Value::UInt(
+            hit.map_or(0, |id| id.slot()),
+        )]))
+    });
+    members()
+        .aspect(AspectDecl::field(WINNER, TEAM, FieldPolicy::Open))
         .derived(elect.reads_authored_indexes())
         .build()
         .unwrap()
 }
 
-fn race(predecessor: bool) {
-    let home = HomeId::from_bytes([7; 16]);
-    let (store, _) = Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home)).unwrap();
-    let pages = Pages::recovering(store.checkpoint_reader().unwrap());
-    let schema = schema(predecessor);
-    let admission = Arc::new(Admission::default());
-    let pins = Arc::default();
-    let begin = |root: &Arc<DbRoot>, nonce| {
-        let pass = admit::<ActOp>(&admission).unwrap();
-        let holder =
-            Holder::admit(&admission, Role::Session, Fence::SessionThenPublication).unwrap();
+struct Race {
+    schema: Schema,
+    store: Store,
+    admission: Arc<Admission>,
+    pins: Arc<SnapshotPins>,
+    genesis: Arc<DbRoot>,
+}
+
+impl Race {
+    fn new(schema: Schema) -> Self {
+        let home = HomeId::from_bytes([7; 16]);
+        let (store, _) =
+            Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home)).unwrap();
+        let pages = Pages::recovering(store.checkpoint_reader().unwrap());
+        let genesis = Arc::new(DbRoot::genesis(&schema, home, &pages).unwrap());
+        Self {
+            schema,
+            store,
+            admission: Arc::default(),
+            pins: Arc::default(),
+            genesis,
+        }
+    }
+
+    fn begin(&self, root: &Arc<DbRoot>, nonce: u64) -> Tx {
+        let pass = admit::<ActOp>(&self.admission).unwrap();
+        let holder = Holder::admit(
+            &self.admission,
+            Role::Session,
+            Fence::SessionThenPublication,
+        )
+        .unwrap();
         Tx::new(
-            schema.clone(),
+            self.schema.clone(),
             root.clone(),
             MAIN,
             None,
             (&pass, nonce),
-            (holder, &pins),
+            (holder, &self.pins),
         )
         .unwrap()
-    };
-    let seal =
-        |tx| Prepared::seal_tx(tx, None, ExecutionRequestPolicy::Serial, store.blobs()).unwrap();
-    let publish = |root: &DbRoot, tx, lsn| {
-        let (delta, snapshot) = seal(tx).admit_on_root(root, None).unwrap().unwrap();
+    }
+
+    fn seal(&self, tx: Tx) -> Prepared {
+        Prepared::seal_tx(tx, None, ExecutionRequestPolicy::Serial, self.store.blobs()).unwrap()
+    }
+
+    fn publish(&self, root: &DbRoot, prepared: &Prepared, lsn: u64) -> Arc<DbRoot> {
+        let (delta, snapshot) = prepared.admit_on_root(root, None).unwrap().unwrap();
         let stamp = Stamp::new(RecoveryEpoch::new(1), CommitSeq::new(lsn));
-        apply(root, &schema, &delta, LogPosition { lsn, stamp }, snapshot).unwrap()
-    };
-    let genesis = Arc::new(DbRoot::genesis(&schema, home, &pages).unwrap());
-    let mut seed = begin(&genesis, 1);
+        Arc::new(
+            apply(
+                root,
+                &self.schema,
+                &delta,
+                LogPosition { lsn, stamp },
+                snapshot,
+            )
+            .unwrap(),
+        )
+    }
+}
+
+fn race(predecessor: bool) {
+    let db = Race::new(schema(predecessor));
+    let mut seed = db.begin(&db.genesis, 1);
     let team = seed.create_owner(TEAM, ScopeKey::new(1)).unwrap();
     let mut members = Vec::new();
     for _ in 0..4 {
@@ -98,15 +143,15 @@ fn race(predecessor: bool) {
     for (&id, distance) in members.iter().zip([10, 0, 5, 10]) {
         seed.put(id, SCORE, score(distance)).unwrap();
     }
-    let base = Arc::new(publish(&genesis, seed, 1));
+    let base = db.publish(&db.genesis, &db.seal(seed), 1);
     // Removing the opening winner exposes the row at distance five.
-    let mut local = begin(&base, 2);
+    let mut local = db.begin(&base, 2);
     local.put(members[1], SCORE, score(20)).unwrap();
-    let prepared = seal(local);
+    let prepared = db.seal(local);
     let concurrent = |i: usize, distance| {
-        let mut tx = begin(&base, 3);
+        let mut tx = db.begin(&base, 3);
         tx.put(members[i], SCORE, score(distance)).unwrap();
-        publish(&base, tx, 2)
+        db.publish(&base, &db.seal(tx), 2)
     };
     // The opening winner masks every one of these edits before our move.
     assert!(prepared.admit_on_root(&concurrent(3, 5), None).is_ok());
@@ -122,4 +167,90 @@ fn race(predecessor: bool) {
 fn moving_the_opening_winner_cannot_mask_a_concurrent_change_to_its_replacement() {
     race(false);
     race(true);
+}
+
+fn ranked_schema() -> Schema {
+    let (projection, index) = DerivedDecl::rank_index(MEMBER, RANK, FieldPolicy::Open);
+    let elect = DerivedDecl::tracked(WINNER, |reads, subject| {
+        if reads.get(subject, TAG)?.is_none() {
+            return Ok(DerivedOutput::Absent);
+        }
+        let team = reads.follow(subject, OWNER, 0)?.unwrap();
+        let hit = reads.probe_owned_first(team, SCORE, neighbor(false))?;
+        Ok(DerivedOutput::Inline(vec![Value::UInt(
+            hit.map_or(0, |id| id.slot()),
+        )]))
+    });
+    members()
+        .aspect(AspectDecl::field(RANK, MEMBER, FieldPolicy::Open))
+        .aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open))
+        .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
+        .aspect(projection)
+        .derived(index)
+        .derived(elect.ranked(RANK, OWNER, 1).reads_authored_indexes())
+        .build()
+        .unwrap()
+}
+
+fn rank_race(score: i64, moved: i64, retag: bool) {
+    let db = Race::new(ranked_schema());
+    let mut seed = db.begin(&db.genesis, 1);
+    let team = seed.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+    let mut member = |rank| {
+        let id = seed.create_child(MEMBER, team).unwrap();
+        seed.put(id, OWNER, vec![Value::Entity(team)]).unwrap();
+        seed.put(id, RANK, vec![Value::UInt(rank)]).unwrap();
+        id
+    };
+    let a = member(20);
+    let b = member(6);
+    let reader = member(10);
+    seed.put(a, SCORE, vec![Value::Int(score)]).unwrap();
+    seed.put(b, SCORE, vec![Value::Int(50)]).unwrap();
+    let tag = if retag {
+        Value::UInt(1)
+    } else {
+        Value::Bool(true)
+    };
+    seed.put(reader, TAG, vec![tag]).unwrap();
+    let base = db.publish(&db.genesis, &db.seal(seed), 1);
+    let winner = |root: &Arc<DbRoot>| db.begin(root, 4).get(reader, WINNER).unwrap().unwrap();
+    assert_eq!(winner(&base), [Value::UInt(b.slot())]);
+
+    let mut local = db.begin(&base, 2);
+    local.put(a, RANK, vec![Value::UInt(5)]).unwrap();
+    if retag {
+        // Force the reader to settle even though B still wins locally.
+        local.put(reader, TAG, vec![Value::UInt(2)]).unwrap();
+    }
+    let prepared = db.seal(local);
+    let elected = if score < 50 { a } else { b };
+    assert_eq!(
+        winner(&db.publish(&base, &prepared, 2)),
+        [Value::UInt(elected.slot())]
+    );
+
+    // A is above the reader's rank on both unedited heads.
+    let mut concurrent = db.begin(&base, 3);
+    concurrent.put(a, SCORE, vec![Value::Int(moved)]).unwrap();
+    let head = db.publish(&base, &db.seal(concurrent), 2);
+    assert_eq!(winner(&head), [Value::UInt(b.slot())]);
+    let refusal = prepared
+        .admit_on_root(&head, None)
+        .err()
+        .expect("admitted a stale winner");
+    assert!(matches!(
+        refusal,
+        Error::Conflict(ConflictReason::ReadSetChanged)
+    ));
+}
+
+#[test]
+fn lowering_rank_cannot_elect_a_row_that_concurrently_left_the_empty_opening_gap() {
+    rank_race(10, 100, false);
+}
+
+#[test]
+fn lowering_rank_cannot_preserve_the_opening_winner_when_a_closer_row_moves_in() {
+    rank_race(100, 10, true);
 }

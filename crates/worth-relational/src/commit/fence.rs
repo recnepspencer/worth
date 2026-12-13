@@ -266,8 +266,8 @@ fn derived_holds(
         return Ok(());
     }
     let changes = changes_of(rows, &record.writes)?;
-    let mut displaced = super::probes::displaced_winners(probes).peekable();
-    if displaced.peek().is_none()
+    let mut first_watches = super::probes::first_watches(probes).peekable();
+    if first_watches.peek().is_none()
         && now
             .derived
             .stays_cold(schema, record.branch, current.head, &changes)?
@@ -277,10 +277,10 @@ fn derived_holds(
     let clock = now.next_clock(current, record.merge_source())?;
     let mut after = rows.clone();
     after.apply_phased(&changes, clock)?;
-    if displaced.peek().is_some() {
+    if first_watches.peek().is_some() {
         let indexes =
             super::feed::feed_indexes(schema, head.indexes.clone(), (rows, &after), &changes)?;
-        for watch in displaced {
+        for watch in first_watches {
             if watch.first_changed(&watch.observe(schema, &indexes, &after)?) {
                 return Err(Error::Conflict(ConflictReason::ReadSetChanged));
             }
