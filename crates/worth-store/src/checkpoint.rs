@@ -103,6 +103,11 @@ impl Store {
         Self::check_hold(&*self.manifest.lock()?, through)
     }
 
+    /// Refuse a blocked replica seed before it allocates checkpoint pages.
+    pub fn try_check_checkpoint(&self, through: Lsn) -> Result<(), Error> {
+        Self::check_hold(&*self.checkpoint_manifest(true)?, through)
+    }
+
     fn check_hold(manifest: &Manifest, through: Lsn) -> Result<(), Error> {
         if let Some(archive) = manifest.archive.filter(|a| a.live())
             && archive.ack.is_none_or(|ack| through.get() > ack.through())

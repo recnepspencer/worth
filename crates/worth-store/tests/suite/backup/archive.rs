@@ -223,11 +223,15 @@ fn conflicting_descriptor_is_never_repaired_by_overwrite() {
         .unwrap();
     let mut bytes = sink.contents(&name).unwrap();
     assert_eq!(&bytes[..8], b"WRTRNGE1");
-    *bytes.last_mut().unwrap() ^= 1;
-    assert!(sink.corrupt(&name, 0, &bytes));
-    let mut dst = reopen(&sink);
-    assert_eq!(step(&mut dst, &store, 2), Err(Error::ArchiveDiverged));
-    assert_eq!(sink.contents(&name).unwrap(), bytes);
+    // Damage the interval digest and the local predecessor trailer independently.
+    for at in [331, bytes.len() - 1] {
+        bytes[at] ^= 1;
+        assert!(sink.corrupt(&name, 0, &bytes));
+        let mut dst = reopen(&sink);
+        assert_eq!(step(&mut dst, &store, 2), Err(Error::ArchiveDiverged));
+        assert_eq!(sink.contents(&name).unwrap(), bytes);
+        bytes[at] ^= 1;
+    }
     assert_eq!(
         store
             .end_archive([8; 32], ArchiveEnd::BreakCoverage)

@@ -293,6 +293,51 @@ fn replica_binding(deployment: [u8; 32]) -> worth_store::ReplicaBinding {
 }
 
 #[test]
+fn lagging_archive_refuses_replica_seeds_before_allocating_checkpoint_pages() {
+    let disk = RamDisk::new();
+    let home = crate::suite::fixture::open(&disk, schema(), &clock());
+    let deployment = [2; 32];
+    let binding = replica_binding(deployment);
+    let plan = ArchivePlan {
+        archive_id: [4; 32],
+        request: BackupRequest {
+            attempt: [5; 32],
+            deployment,
+            limits: RecoveryLimits::default(),
+        },
+        hold_bytes_cap: 1 << 20,
+        max_frames_per_range: 16,
+    };
+    let mut dst = BackupArchive::on_media(
+        Arc::new(RamMedia::new(&RamDisk::new())),
+        DirectoryMode::CreateOnly,
+    )
+    .unwrap();
+    let base = home.start_archive(&mut dst, plan, binding.release).unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
+    home.act(MAIN, |tx| tx.set_principal(principal(1), true))
+        .unwrap();
+    assert_eq!(home.last_lsn().get(), base.cut.through + 1);
+
+    let slots = disk.contents("pages/slots.dat").unwrap();
+    let cache = home.cache_pool().stats();
+    let media = home.media_counters();
+    for _ in 0..32 {
+        assert!(matches!(
+            home.replica_base(binding, deployment),
+            Err(Error::Store(Storage::ArchiveBehind))
+        ));
+    }
+    assert_eq!(home.cache_pool().stats().frames, cache.frames);
+    assert_eq!(home.cache_pool().stats().dirty_bytes, cache.dirty_bytes);
+    assert_eq!(home.media_counters(), media);
+    assert_eq!(disk.contents("pages/slots.dat").unwrap(), slots);
+    home.archive_step(&mut dst, 1).unwrap();
+    let (_, seed) = home.replica_base(binding, deployment).unwrap();
+    assert_eq!(seed.point().lsn(), base.cut.through + 1);
+}
+
+#[test]
 fn replica_seed_yields_to_a_strict_commit_during_or_after_checkpoint_flush() {
     for after_publish in [false, true] {
         let gate = Arc::new(Gate::default());

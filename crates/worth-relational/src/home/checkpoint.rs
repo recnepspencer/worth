@@ -300,8 +300,7 @@ impl Home {
         )
     }
 
-    /// Capture the suffix throughout both the flush and the off-lane trace.
-    /// Finish under the same writer hold that takes and resplices the log.
+    /// Capture the suffix during flush and trace, then resplice and finish under the writer.
     pub(super) fn checkpoint_locked<T, R>(
         &self,
         mut writer: MutexGuard<'_, Writer>,
@@ -315,12 +314,14 @@ impl Home {
                 branch: crate::MAIN,
             });
         }
-        if !poll {
-            self.store().check_checkpoint(self.store().last_lsn())?;
+        let lsn = self.store().last_lsn();
+        if poll {
+            self.store().try_check_checkpoint(lsn)?;
+        } else {
+            self.store().check_checkpoint(lsn)?;
         }
         writer.since_checkpoint = Some(Vec::new());
         let base = Arc::clone(&writer.root);
-        let lsn = self.shared.store.last_lsn();
         drop(writer);
         let cold = self
             .cold_root(&base, lsn, poll, start.as_mut())
