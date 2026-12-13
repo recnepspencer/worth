@@ -1,5 +1,3 @@
--- ════ LAWS BEGIN ════════════════════════════════════════════════════════════
-
 -- All loop-free laws are selected for kernel proofs. Laws suffixed Scan
 -- exercise loops via sal test.
 
@@ -236,6 +234,3 @@ law aShortTailYieldsNoFrameScan(a: UInt8, b: UInt8, c: UInt8)
   ensures scanOfThree(a, b, c).count == 0
   ensures scanOfThree(a, b, c).steps == 1
 end
-
--- ════ LAWS END ══════════════════════════════════════════════════════════════
-

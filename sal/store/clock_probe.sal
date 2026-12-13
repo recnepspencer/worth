@@ -1,29 +1,3 @@
--- Native SAL port of Worth v2 `crates/worth-store/src/kernel/`
--- (clock_probe.rs, generation_guard.rs, journal_chunks.rs, pin_table.rs,
--- pin_transitions.rs, reclamation.rs, wal_scan.rs): the decisions every
--- storage path goes through. Pure `effects none` throughout, with checked
--- arithmetic and no heap.
---
--- Contracts: the quantifier-free Verus `requires` / `ensures` are runtime
--- contracts here. Only checks certified by signed facts are elided.
--- The quantified ones (`spec_drained`, `spec_disjoint`,
--- `spec_well_formed`, "every pin kept") are executable checkers
--- (`pinsKept`, `allPinned`, `pinTableWellFormed`, ...) that the tests, the
--- laws and the differential oracle run.
---
--- Ring entries, pin slots and frame ends are caller-owned slices. Only the
--- test fixtures and benchmarks choose concrete array sizes.
---
--- Layout of this file (line counts in the report are taken between markers):
---   PORT     the kernel itself, one section per Rust module
---   LAWS     properties, proved by Lean where loop-free, property-tested by `sal test`
---   SUPPORT  empty values, executable spec checkers, the shared xorshift generator
---   ADAPTERS C-ABI integer adapters for the oracle and the benchmarks
---   TESTS    native `test` blocks
-
--- ════ PORT BEGIN ════════════════════════════════════════════════════════════
-
--- ── clock_probe.rs ──────────────────────────────────────────────────────────
 -- The bounded CLOCK hand. One probe walks a shard's ring at most twice from
 -- the hand: the first lap ages reference bits and takes the first unpinned
 -- cold probation frame, the second takes any unpinned frame, and an
@@ -51,10 +25,14 @@ function position(hand: Int, step: Int, len: Int) returns Int
   ensures result >= 0 and result < len
   ensures hand + step >= len or result == hand + step
   ensures hand + step < len or result == hand + step - len
-  if step < len - hand
-    return hand + step
+  -- Both candidates fit Int under the ring bound, even before selection.
+  let sum = hand + step
+  let wrapped = sum - len
+  return if sum < len
+    sum
+  else
+    wrapped
   end
-  return step - (len - hand)
 end
 
 -- The first-lap aging of one unpinned frame that is not cold: a re-referenced
@@ -85,6 +63,7 @@ function firstLap(edit ring: Slice<ClockEntry>, hand: Int) returns ClockProbe
   requires hand >= 0
   requires hand < sliceLength(ring)
   requires sliceLength(ring) <= 0xFFFFFFFF
+  ensures sliceLength(ring) == old(sliceLength(ring))
   ensures result.probes <= sliceLength(ring)
   ensures victimUnpinned(ring, result.victim)
   let len = sliceLength(ring)
@@ -102,14 +81,14 @@ function firstLap(edit ring: Slice<ClockEntry>, hand: Int) returns ClockProbe
   return ClockProbe(victim: None, probes: len)
 end
 
--- The second lap: take any unpinned frame, or prove every frame pinned.
+-- The second lap takes any unpinned frame. clockProbe checks allPinned
+-- once on failure, rather than rescanning the whole ring in both functions.
 function secondLap(ring: Slice<ClockEntry>, hand: Int) returns ClockProbe
   requires hand >= 0
   requires hand < sliceLength(ring)
   requires sliceLength(ring) <= 0xFFFFFFFF
   ensures result.probes <= sliceLength(ring)
   ensures victimUnpinned(ring, result.victim)
-  ensures isSome(result.victim) or allPinned(ring)
   let len = sliceLength(ring)
   for step in 0..len
     let at = position(hand, step, len)
@@ -136,4 +115,3 @@ function clockProbe(edit ring: Slice<ClockEntry>, hand: Int) returns ClockProbe
   let second = secondLap(ring, hand)
   return ClockProbe(victim: second.victim, probes: first.probes + second.probes)
 end
-

@@ -1,4 +1,3 @@
--- ── wal_scan.rs ─────────────────────────────────────────────────────────────
 -- Cutting a WAL segment into frames by their declared lengths. Total: each
 -- step consumes one whole frame or stops, and every frame consumes at least
 -- a header. Positions are `UInt64` (Rust `usize`).
@@ -34,6 +33,7 @@ end
 function frameEnd(at: UInt64, total: UInt64, payload: UInt32) returns Option<UInt64>
   ensures isNone(result) or (at <= total and total - at >= 24)
   ensures isNone(result) or unwrapOr(result, 0) <= total
+  ensures isNone(result) or unwrapOr(result, 0) == at + 24 + (payload as UInt64)
   ensures isSome(result) or at > total or total - at < 24 or (payload as UInt64) > 16777216 or (payload as UInt64) > total - at - 24
   let bytes = payload as UInt64
   if at > total or total - at < 24
@@ -48,6 +48,15 @@ function frameEnd(at: UInt64, total: UInt64, payload: UInt32) returns Option<UIn
   return None
 end
 
+-- Append exactly one end and return the new output length.
+function recordEnd(edit ends: Slice<UInt64>, count: Int, stop: UInt64) returns Int
+  requires count >= 0 and count < sliceLength(ends)
+  ensures result == count + 1 and result <= sliceLength(ends)
+  ensures sliceGet(ends, count) == stop
+  sliceSet(edit ends, count, stop)
+  return count + 1
+end
+
 -- Write whole frame ends in order. If a valid frame will not fit in ends,
 -- outputFull is true and stop is the byte offset to resume from.
 function frameSpans(bytes: Slice<UInt8>, start: UInt64, edit ends: Slice<UInt64>) returns FrameSpans
@@ -60,30 +69,26 @@ function frameSpans(bytes: Slice<UInt8>, start: UInt64, edit ends: Slice<UInt64>
   ensures result.count == 0 or sliceGet(ends, result.count - 1) == result.stop
   let total = sliceLength(bytes) as UInt64
   var spans = FrameSpans(count: 0, outputFull: false, stop: start, steps: 0)
-  var at = start
-  var open = true
-  while open and at < total
-    if total - at < 24
-      open = false
-    else
-      let found = frameEnd(at, total, readU32(bytes, at as Int))
-      if isSome(found) and spans.count == sliceLength(ends)
-        spans.outputFull = true
-        open = false
-      else if isSome(found)
-        let frameStop = unwrapOr(found, 0)
-        sliceSet(edit ends, spans.count, frameStop)
-        spans.count = spans.count + 1
-        at = frameStop
-      else
-        open = false
-      end
-    end
+  while spans.stop < total
+    invariant start <= spans.stop and spans.stop <= total
+    invariant spans.count >= 0 and spans.count <= sliceLength(ends)
+    invariant spans.steps == (spans.count as UInt64)
+    invariant spans.steps * 24 <= spans.stop - start
+    decreases (total - spans.stop) as Int
     spans.steps = spans.steps + 1
+    if total - spans.stop < 24
+      break
+    end
+    let found = frameEnd(spans.stop, total, readU32(bytes, spans.stop as Int))
+    if isNone(found)
+      break
+    end
+    if spans.count == sliceLength(ends)
+      spans.outputFull = true
+      break
+    end
+    spans.stop = unwrapOr(found, 0)
+    spans.count = recordEnd(edit ends, spans.count, spans.stop)
   end
-  spans.stop = at
   return spans
 end
-
--- ════ PORT END ══════════════════════════════════════════════════════════════
-

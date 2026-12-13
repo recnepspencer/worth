@@ -1,4 +1,3 @@
--- ── generation_guard.rs ─────────────────────────────────────────────────────
 -- The page-slot generation fence: reuse only after a completed retirement,
 -- with no overlapping writeback in flight, at a generation above every
 -- overlapping one seen; a frame serves only its exact identity (no ABA).
@@ -71,4 +70,3 @@ end
 function frameLookupMatches(frame: GuardIdentity, request: GuardIdentity) returns Bool
   return frame == request
 end
-

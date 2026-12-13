@@ -1,4 +1,3 @@
--- ── reclamation.rs ──────────────────────────────────────────────────────────
 -- A candidate is admitted exactly when none of its spans meets the protected
 -- reach, a canonical successor covers it, and no unresolved obligation meets
 -- it. Spans are opaque coordinates.
@@ -87,4 +86,3 @@ function budgetAdmits(selectedArtifacts: UInt64, selectedBytes: UInt64, nextByte
     and selectedBytes <= budget.maxBytes
     and nextBytes <= budget.maxBytes - selectedBytes
 end
-

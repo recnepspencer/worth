@@ -1,5 +1,3 @@
--- ════ SUPPORT BEGIN ═════════════════════════════════════════════════════════
-
 function one(flag: Bool) returns Int
   return if flag
     1
@@ -18,12 +16,14 @@ end
 
 -- `allPinned`: the second lap's failure certificate.
 function allPinned(ring: Slice<ClockEntry>) returns Bool
+  var pinned = true
   for k in 0..sliceLength(ring)
     if not sliceGet(ring, k).pinned
-      return false
+      pinned = false
+      break
     end
   end
-  return true
+  return pinned
 end
 
 -- "Every pin bit kept": the probe's quantified frame condition.
@@ -60,10 +60,8 @@ function pinTableWellFormed(table: Slice<PinRecord>, count: Int) returns Bool
     if entry.state == Expired and (entry.activeReaderLoans != 0 or entry.liveChildPins != 0)
       return false
     end
-    for j in (i + 1)..count
-      if sliceGet(table, j).pinId == entry.pinId
-        return false
-      end
+    if isSome(findIndex(table, i, entry.pinId))
+      return false
     end
   end
   return true
@@ -158,6 +156,3 @@ function nextRandom(edit prng: Prng) returns UInt64
   prng.state = xorshift(prng.state)
   return prng.state
 end
-
--- ════ SUPPORT END ═══════════════════════════════════════════════════════════
-

@@ -1,4 +1,3 @@
--- ── pin_table.rs ────────────────────────────────────────────────────────────
 -- Root pins: `Active -> Expiring -> Expired`, never `Expired` while a reader
 -- loan or a child pin is live (`StoreGCPinSafety`, `LeaseExpiryNoReaderLoss`).
 
@@ -44,11 +43,22 @@ function isRootProtected(table: Slice<PinRecord>, count: Int, rootId: UInt64) re
   requires count >= 0 and count <= sliceLength(table)
   for i in 0..count
     let entry = sliceGet(table, i)
-    if entry.rootId == rootId and entry.state != Expired
-      return true
+    if entry.rootId == rootId
+      if entry.state != Expired
+        return true
+      end
     end
   end
   return false
+end
+
+-- Close the gap left by a removed pin without disturbing insertion order.
+function shiftLeft(edit table: Slice<PinRecord>, idx: Int, last: Int)
+  requires idx >= 0 and idx <= last and last < sliceLength(table)
+  ensures sliceLength(table) == old(sliceLength(table))
+  for k in idx..last
+    sliceSet(edit table, k, sliceGet(table, k + 1))
+  end
 end
 
 -- Forgets `pinId` once it has expired (`Vec::remove`: later entries shift
@@ -65,10 +75,7 @@ function forgetExpired(edit table: Slice<PinRecord>, edit count: Int, pinId: UIn
     return false
   end
   let last = count - 1
-  for k in idx..last
-    sliceSet(edit table, k, sliceGet(table, k + 1))
-  end
+  shiftLeft(edit table, idx, last)
   count = last
   return true
 end
-

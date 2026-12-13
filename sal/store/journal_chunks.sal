@@ -1,18 +1,20 @@
--- ── journal_chunks.rs ───────────────────────────────────────────────────────
 -- Segment `i` holds the LSNs `[firsts[i], firsts[i + 1])`; the last segment
 -- is the open one.
 
 -- Whether segment first LSNs ascend strictly.
 function segmentsAscend(firsts: Slice<UInt64>) returns Bool
-  for i in 1..sliceLength(firsts)
-    if sliceGet(firsts, i - 1) >= sliceGet(firsts, i)
+  var previous: UInt64 = 0
+  for i in 0..sliceLength(firsts)
+    let current = sliceGet(firsts, i)
+    if i > 0 and previous >= current
       return false
     end
+    previous = current
   end
   return true
 end
 
--- `first <= cutoff + 1` in unbounded arithmetic (Rust widens to `u128`).
+-- Independent UInt64 specification of the widened loop comparison.
 function withinCutoff(first: UInt64, cutoff: UInt64) returns Bool
   return first <= cutoff or first - cutoff == 1
 end
@@ -22,10 +24,20 @@ function retirableSegments(firsts: Slice<UInt64>, cutoff: UInt64) returns Int
   ensures result >= 0
   ensures result == 0 or result < sliceLength(firsts)
   ensures result + 1 >= sliceLength(firsts) or not withinCutoff(sliceGet(firsts, result + 1), cutoff)
+  return sealedPrefix(firsts, (cutoff as UInt128) + 1)
+end
+
+function sealedPrefix(firsts: Slice<UInt64>, limit: UInt128) returns Int
+  ensures result >= 0 and (result == 0 or result < sliceLength(firsts))
+  ensures result + 1 >= sliceLength(firsts) or (sliceGet(firsts, result + 1) as UInt128) > limit
   var count = 0
-  while count + 1 < sliceLength(firsts) and withinCutoff(sliceGet(firsts, count + 1), cutoff)
+  while count + 1 < sliceLength(firsts)
+    invariant count >= 0 and (count == 0 or count < sliceLength(firsts))
+    decreases sliceLength(firsts) - count
+    if (sliceGet(firsts, count + 1) as UInt128) > limit
+      break
+    end
     count = count + 1
   end
   return count
 end
-
