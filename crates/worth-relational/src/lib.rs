@@ -100,7 +100,7 @@ pub use schema::{
     RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl, Unproduced, WalkDirection,
     MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
-pub use time::{Occurrence, ScheduleSpec};
+pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
     AuthorityPosture, CausalField, CommitLog, DerivedCauseTree, DisclosedCommit, DisclosedFields,
     EntityLineage, FieldMerge, ImpactReport, LandedEdge, LandedRow, ReadView, Reader,
