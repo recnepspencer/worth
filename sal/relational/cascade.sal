@@ -33,11 +33,15 @@ function validEndpoints(src: Int, dst: Int, n: Int) returns Bool
 end
 
 function validCascade(edges: Slice<CascadeEdge>, n: Int) returns Bool
-  for i in 0..sliceLength(edges)
+  var i = 0
+  while i < sliceLength(edges)
+    invariant 0 <= i and i <= sliceLength(edges)
+    decreases sliceLength(edges) - i
     let e = sliceGet(edges, i)
     if not validEndpoints(e.source, e.target, n)
       return false
     end
+    i = i + 1
   end
   return true
 end

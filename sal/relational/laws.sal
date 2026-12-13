@@ -1,10 +1,10 @@
-law stableStamp(count: UInt64, stamp: Stamp128)
+law stableStamp(count: UInt64, stamp: UInt128)
   ensures holds(Dependency(seenCount: count, seenNewest: stamp, nowCount: count, nowNewest: stamp))
 end
 
-law highWordMatters(a: UInt64, b: UInt64, lo: UInt64)
+law distinctStamps(a: UInt128, b: UInt128)
   requires a != b
-  ensures not holds(Dependency(seenCount: 1, seenNewest: Stamp128(hi: a, lo: lo), nowCount: 1, nowNewest: Stamp128(hi: b, lo: lo)))
+  ensures not holds(Dependency(seenCount: 1, seenNewest: a, nowCount: 1, nowNewest: b))
 end
 
 law reverseOwnership(a: Bool, b: Bool)

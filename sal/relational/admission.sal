@@ -1,13 +1,8 @@
-record Stamp128
-  hi: UInt64
-  lo: UInt64
-end
-
 record Dependency
   seenCount: UInt64
-  seenNewest: Stamp128
+  seenNewest: UInt128
   nowCount: UInt64
-  nowNewest: Stamp128
+  nowNewest: UInt128
 end
 
 record Verdict
@@ -16,16 +11,20 @@ record Verdict
 end
 
 function holds(d: Dependency) returns Bool
-  ensures result == (d.seenCount == d.nowCount and d.seenNewest.hi == d.nowNewest.hi and d.seenNewest.lo == d.nowNewest.lo)
-  return d.seenCount == d.nowCount and d.seenNewest.hi == d.nowNewest.hi and d.seenNewest.lo == d.nowNewest.lo
+  ensures result == (d.seenCount == d.nowCount and d.seenNewest == d.nowNewest)
+  return d.seenCount == d.nowCount and d.seenNewest == d.nowNewest
 end
 
 function stablePrefix(ds: Slice<Dependency>, count: Int) returns Bool
   requires count >= 0 and count <= sliceLength(ds)
-  for i in 0..count
+  var i = 0
+  while i < count
+    invariant 0 <= i and i <= count
+    decreases count - i
     if not holds(sliceGet(ds, i))
       return false
     end
+    i = i + 1
   end
   return true
 end
@@ -38,19 +37,31 @@ function admitCommit(ds: Slice<Dependency>, rewound: Bool) returns Verdict
   if rewound
     return Verdict(rewound: true, changed: None)
   end
-  for i in 0..sliceLength(ds)
+  return firstChange(ds)
+end
+
+function firstChange(ds: Slice<Dependency>) returns Verdict
+  var i = 0
+  while i < sliceLength(ds)
+    invariant 0 <= i and i <= sliceLength(ds)
+    decreases sliceLength(ds) - i
     if not holds(sliceGet(ds, i))
       return Verdict(rewound: false, changed: Some(i))
     end
+    i = i + 1
   end
   return Verdict(rewound: false, changed: None)
 end
 
 function ascending(keys: Slice<UInt64>) returns Bool
-  for i in 1..sliceLength(keys)
+  var i = 1
+  while i < sliceLength(keys)
+    invariant 1 <= i
+    decreases sliceLength(keys) - i
     if sliceGet(keys, i - 1) >= sliceGet(keys, i)
       return false
     end
+    i = i + 1
   end
   return true
 end
