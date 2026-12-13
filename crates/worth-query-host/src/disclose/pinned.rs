@@ -64,10 +64,7 @@ impl<T> FieldRevision<T> {
 pub(crate) struct Pinned {
     pub(crate) core: Arc<Core>,
     pub(crate) reader: Reader,
-    /// Whether a posture moved at the head discloses the commit afresh;
-    /// never inside a write attempt, which answers under the authority it
-    /// began with and is fenced by the transaction instead.
-    follows_head: bool,
+    fence: Fence,
     // Immutable acquisition evidence, never replaced by a refenced view.
     origin: Arc<ReadView>,
     current: Mutex<Disclosed>,
@@ -75,37 +72,77 @@ pub(crate) struct Pinned {
     disclosed_before: AtomicU64,
 }
 
+enum Fence {
+    Head,
+    Attempt,
+    // The snapshot owns refencing and counts every disclosed row. The
+    // confined producer keeps separate evidence for its single answer.
+    Confined(Arc<Pinned>),
+}
+
 /// The view a posture discloses the pinned commit through.
 struct Disclosed {
     posture: DisclosureFingerprint,
     view: Arc<ReadView>,
+    earlier: Vec<Arc<ReadView>>,
 }
 
 impl Pinned {
     /// Pins the view `fenced` holds, disclosed under its posture until
     /// the principal's posture at the head moves.
     pub(crate) fn new(core: Arc<Core>, fenced: Fenced, reader: Reader) -> Self {
-        Self::fenced_by(core, fenced, reader, true)
+        let Fenced { posture, view } = fenced;
+        Self::fenced_by(core, reader, Fence::Head, posture, Arc::new(view))
     }
 
     /// Pins a write attempt's view of the head it began on, disclosed
     /// under the authority the attempt began with for as long as it lives:
     /// the attempt's transaction, not the head, fences that authority.
     pub(crate) fn in_attempt(core: Arc<Core>, fenced: Fenced, reader: Reader) -> Self {
-        Self::fenced_by(core, fenced, reader, false)
+        let Fenced { posture, view } = fenced;
+        Self::fenced_by(core, reader, Fence::Attempt, posture, Arc::new(view))
     }
 
-    fn fenced_by(core: Arc<Core>, fenced: Fenced, reader: Reader, follows_head: bool) -> Self {
-        let Fenced { posture, view } = fenced;
-        let view = Arc::new(view);
+    fn fenced_by(
+        core: Arc<Core>,
+        reader: Reader,
+        fence: Fence,
+        posture: DisclosureFingerprint,
+        view: Arc<ReadView>,
+    ) -> Self {
         Self {
             core,
             reader,
-            follows_head,
+            fence,
             origin: view.clone(),
-            current: Mutex::new(Disclosed { posture, view }),
+            current: Mutex::new(Disclosed {
+                posture,
+                view,
+                earlier: Vec::new(),
+            }),
             disclosed_before: AtomicU64::new(0),
         }
+    }
+
+    pub(crate) fn for_producer(
+        self: &Arc<Self>,
+        posture: DisclosureFingerprint,
+        view: &Arc<ReadView>,
+    ) -> Self {
+        Self::fenced_by(
+            self.core.clone(),
+            self.reader,
+            Fence::Confined(self.clone()),
+            posture,
+            view.for_answer(),
+        )
+    }
+
+    pub(crate) fn producer_views(&self) -> Result<Vec<Arc<ReadView>>, Error> {
+        let current = self.current.lock()?;
+        let mut views = current.earlier.clone();
+        views.push(current.view.clone());
+        Ok(views)
     }
 
     /// Fence the entire observation, including errors, against a fresh head.
@@ -120,7 +157,7 @@ impl Pinned {
         let stale = || Error::SnapshotStale {
             commit: self.origin.commit(),
         };
-        if !self.follows_head {
+        if matches!(self.fence, Fence::Attempt) {
             return Err(stale());
         }
         let open = || {
@@ -162,7 +199,7 @@ impl Pinned {
     /// when the policy reads relation edges, since the head's edges fence
     /// the pinned commit. A deleted branch leaves nothing to fence it by.
     pub(crate) fn posture(&self) -> Result<DisclosureFingerprint, Error> {
-        if !self.follows_head {
+        if matches!(self.fence, Fence::Attempt) {
             let current = self.current.lock()?;
             return Ok(current.posture);
         }
@@ -173,7 +210,7 @@ impl Pinned {
     }
 
     pub(crate) fn releases(&self, view: &ReadView) -> Result<bool, Error> {
-        Ok(!self.follows_head || self.core.rel.can_release(&[view], None)?)
+        Ok(matches!(self.fence, Fence::Attempt) || self.core.rel.can_release(&[view], None)?)
     }
 
     /// Keep a repeatable answer (including a refusal) private until handoff.
@@ -199,15 +236,23 @@ impl Pinned {
     }
 
     pub(crate) fn answer(&self) -> Result<(DisclosureFingerprint, Arc<ReadView>), Error> {
-        let (posture, view) = self.disclosed()?;
-        Ok((
-            posture,
-            if self.follows_head {
-                view.for_answer()
-            } else {
-                view
-            },
-        ))
+        match &self.fence {
+            Fence::Attempt => self.disclosed(),
+            Fence::Head => {
+                let (posture, view) = self.disclosed()?;
+                Ok((posture, view.for_answer()))
+            }
+            Fence::Confined(source) => {
+                let (posture, view) = source.disclosed()?;
+                let mut current = self.current.lock()?;
+                if current.posture != posture {
+                    let retired = std::mem::replace(&mut current.view, view.for_answer());
+                    current.earlier.push(retired);
+                    current.posture = posture;
+                }
+                Ok((current.posture, current.view.clone()))
+            }
+        }
     }
 
     /// The view every read is answered through, with the posture it was
@@ -274,7 +319,7 @@ impl Pinned {
             .aspect_of(field.index())?;
         // The source branch's grants may move independently of this pin's
         // target posture. Refresh the root before disclosing its identity.
-        if !self.follows_head {
+        if matches!(self.fence, Fence::Attempt) {
             return Ok(self.held().why_merged(entity, aspect)?);
         }
         for _ in 0..2 {
@@ -303,7 +348,6 @@ impl Pinned {
             .get(field.index())
             .ok_or(Error::unsupported(layout.name, "a declared field"))?;
         self.read(|view| {
-            let posture = view.posture()?.into();
             let mut revisions = Vec::new();
             if limit == 0 || !view.allows_on_branch(crate::Ability::Read)? {
                 return Ok(revisions);
@@ -318,7 +362,7 @@ impl Pinned {
                 let commits = at.why_changed(entity, slot.aspect, count)?;
                 let exhausted = commits.len() < count;
                 for commit in commits.into_iter().skip(skip) {
-                    at = self.revision_view(view, posture, commit)?;
+                    at = view.revision(commit)?;
                     let Some(account) = at.commit_meta()? else {
                         continue;
                     };
@@ -343,23 +387,5 @@ impl Pinned {
             }
             Ok(revisions)
         })
-    }
-
-    fn revision_view(
-        &self,
-        view: &ReadView,
-        posture: DisclosureFingerprint,
-        commit: CommitId,
-    ) -> Result<ReadView, Error> {
-        // Never combine revisions fenced by different branch rights.
-        let opened = self
-            .core
-            .try_open_view(view.branch(), self.reader, Some(commit))?;
-        opened
-            .filter(|at| at.posture == posture)
-            .map(|at| at.view)
-            .ok_or(Error::SnapshotStale {
-                commit: view.commit(),
-            })
     }
 }

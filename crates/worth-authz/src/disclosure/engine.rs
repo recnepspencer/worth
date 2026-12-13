@@ -153,36 +153,62 @@ impl<'a> Disclosure<'a> {
         });
         match (selected, head) {
             (PartitionAccess::Hidden, _) | (_, PartitionAccess::Hidden) => PartitionAccess::Hidden,
-            (PartitionAccess::Whole, PartitionAccess::Whole) => PartitionAccess::Whole,
+            (PartitionAccess::Whole, PartitionAccess::Whole) => {
+                if let Some(observed) = self.observed {
+                    observed.note(self.audience().branch(), Requirement::Whole(scope), needs);
+                }
+                PartitionAccess::Whole
+            }
             _ => PartitionAccess::PerRow,
         }
     }
 }
 
-/// Positive row decisions used by one answer. A Home row can depend on
+/// A whole-partition summary depends on every contributing row, including
+/// matches outside a ranked page and the inputs to a merge gate.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Requirement {
+    Row(RowRef),
+    Whole(ScopeKey),
+}
+
+/// Positive disclosure decisions used by one answer. A Home row can depend on
 /// MAIN even when the answer was requested from a different branch.
 #[derive(Debug, Default)]
-pub struct DisclosureReads(Mutex<BTreeMap<(BranchId, RowRef), Rights>>);
+pub struct DisclosureReads(Mutex<BTreeMap<(BranchId, Requirement), Rights>>);
 
 impl DisclosureReads {
     /// Include an explicit requirement such as an action's subject ability.
     pub fn require(&self, branch: BranchId, row: RowRef, needed: Rights) {
+        self.note(branch, Requirement::Row(row), needed);
+    }
+
+    fn note(&self, branch: BranchId, requirement: Requirement, needed: Rights) {
         if !needed.is_empty() {
-            let mut rows = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            let rights = rows.entry((branch, row)).or_default();
+            let mut reads = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let rights = reads.entry((branch, requirement)).or_default();
             *rights = rights.union(needed);
         }
     }
 
     /// Re-decide only the dependencies of this branch, outside the lock.
     pub fn still_allowed(&self, head: &Disclosure<'_>) -> Result<bool, Error> {
-        let rows = self
+        let reads = self
             .0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        for ((branch, row), needed) in rows {
-            if branch == head.audience().branch() && !head.allows(row, needed)? {
+        for ((branch, requirement), needed) in reads {
+            if branch != head.audience().branch() {
+                continue;
+            }
+            let allowed = match requirement {
+                Requirement::Row(row) => head.allows(row, needed)?,
+                Requirement::Whole(scope) => {
+                    head.partition_access(scope, needed) == PartitionAccess::Whole
+                }
+            };
+            if !allowed {
                 return Ok(false);
             }
         }

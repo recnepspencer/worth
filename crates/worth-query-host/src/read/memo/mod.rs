@@ -71,61 +71,81 @@ impl<P> PinnedSnapshot<P> {
         let pinned = self.pinned();
         let memo = &pinned.core.memo;
         let mut refreshed = false;
-        let (output, encoded, disclosure) = loop {
+        let (disclosure, publication) = loop {
             let (key, disclosure) = memo_key(pinned, decl, &reading)?;
             let lookup = (!decl.requires_fresh_occurrence())
                 .then(|| MemoStore::acquire(memo, FlightKey::Produce(key)))
                 .transpose()?;
             // Reopening a footprint or waiting for another producer can
             // cross a revocation. Refresh before invoking the FnOnce.
-            if !disclosure.current(pinned)? {
-                if refreshed {
-                    return Err(Error::ReleaseUnavailable);
+            if disclosure.current(pinned)? {
+                let value = match lookup {
+                    Some(Lookup::Resident(value)) => value,
+                    Some(Lookup::Retry) => continue,
+                    Some(Lookup::Shared(value)) => {
+                        memo.lock()?.shared_hit();
+                        value
+                    }
+                    Some(Lookup::Lead(leader)) => break (disclosure, Some((key, Some(leader)))),
+                    None => break (disclosure, Some((key, None))),
+                };
+                let output = decode_atomic(&value)?;
+                if let Some(slot) = slot {
+                    slot.save(pinned, decl, &reading, &disclosure, &value)?;
                 }
-                refreshed = true;
-                continue;
-            }
-            let leader = match lookup {
-                Some(Lookup::Resident(value)) => break (decode_atomic(&value)?, value, disclosure),
-                Some(Lookup::Retry) => continue,
-                Some(Lookup::Shared(value)) => {
-                    memo.lock()?.shared_hit();
-                    break (decode_atomic(&value)?, value, disclosure);
+                // A hit has no read evidence. A stale hit leaves the
+                // producer unused, so it can still answer a fresh key.
+                if disclosure.current(pinned)? {
+                    return Ok(output);
                 }
-                Some(Lookup::Lead(leader)) => Some(leader),
-                None => None,
-            };
-            let output = produce(&Confined {
-                snapshot: self,
-                reading: decl.name(),
-                reads: decl.read_set(),
-                rows: reading.rows,
-                fields: decl.memo_footprint().map(|footprint| footprint.fields()),
-            })?;
-            let encoded = Arc::new(encode_atomic(&output)?);
-            if !disclosure.current(pinned)? {
-                return Err(Error::ReleaseUnavailable);
             }
+            if refreshed {
+                // The key moved twice. Compute directly without a cache write.
+                break (MemoDisclosure::capture(pinned)?, None);
+            }
+            refreshed = true;
+        };
+        let snapshot = Self {
+            pinned: Arc::new(
+                self.pinned
+                    .for_producer(disclosure.posture, &disclosure.view),
+            ),
+            program: self.program,
+        };
+        let output = produce(&Confined {
+            snapshot: &snapshot,
+            reading: decl.name(),
+            reads: decl.read_set(),
+            rows: reading.rows,
+            fields: decl.memo_footprint().map(|footprint| footprint.fields()),
+        });
+        let encoded = output.as_ref().ok().map(encode_atomic).transpose()?;
+        let views = snapshot.pinned().producer_views()?;
+        // A temporary grant can vanish, restoring the original fingerprint.
+        // Never publish a reading that crossed postures under either key.
+        if let (Some(encoded), Some((key, leader))) = (encoded, publication)
+            && views.len() == 1
+            && disclosure.current(pinned)?
+        {
+            let encoded = Arc::new(encoded);
             match leader {
                 Some(leader) => leader.publish(Arc::clone(&encoded)),
                 None => memo.lock()?.record(key, Arc::clone(&encoded)),
             }
-            break (output, encoded, disclosure);
-        };
-        if let Some(slot) = slot {
-            slot.save(pinned, decl, &reading, &disclosure, &encoded)?;
+            if let Some(slot) = slot {
+                slot.save(pinned, decl, &reading, &disclosure, &encoded)?;
+            }
         }
-        if !disclosure.current(pinned)? {
+        let evidence: Vec<_> = views.iter().map(Arc::as_ref).collect();
+        if !pinned.core.rel.can_release(&evidence, None)? {
             return Err(Error::ReleaseUnavailable);
         }
-        Ok(output)
+        output
     }
 }
 
-/// A temporary grant can disappear before publication, restoring the
-/// original fingerprint. A read under that grant replaces the pin's view.
-/// Retaining the original Arc makes that replacement observable even after
-/// revocation. View identity is local to this call and never enters the key.
+/// The exact view used for a cache key. Only a newly computed answer
+/// carries enough evidence to survive a change in disclosure posture.
 struct MemoDisclosure {
     posture: DisclosureFingerprint,
     view: Arc<ReadView>,

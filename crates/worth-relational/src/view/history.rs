@@ -33,6 +33,15 @@ fn observed_change(before: Option<&DisclosedRow>, after: Option<&DisclosedRow>) 
 }
 
 impl ReadView {
+    /// Select a revision on this answer's root. Keep the same head fence,
+    /// audience and disclosure evidence throughout the history walk.
+    pub fn revision(&self, commit: CommitId) -> Result<Self, Error> {
+        Ok(Self {
+            selected: self.root.branch_commit(self.branch, commit)?,
+            ..self.clone()
+        })
+    }
+
     /// The commits on this view's first-parent history whose write changed
     /// `aspect` of `entity` as the audience sees it, newest first, at most
     /// `limit`. A write that changes only withheld fields is not listed,
