@@ -70,7 +70,8 @@ pub struct Session<P> {
 }
 
 impl<P> Home<P> {
-    /// Read journal identity and authority from a single admitted view.
+    /// Read the selected journal and the earliest access boundary of
+    /// every branch name the inspector can display.
     pub fn inspection_revision(&self, session: &Session<P>) -> Result<InspectionRevision, Error> {
         if !std::sync::Arc::ptr_eq(&self.core, &session.core) {
             return Err(Error::ForeignView);
@@ -78,11 +79,20 @@ impl<P> Home<P> {
         self.core.admit(FrontDoorOp::Read)?;
         let branch = session.branch()?;
         let view = self.core.open_view(branch, session.reader(), None)?;
+        let mut until = view.view.access_boundary()?;
+        let catalog = session.branches().list("")?;
+        for (_, id) in &catalog {
+            if *id != branch {
+                let named = self.core.open_view(*id, session.reader(), None)?;
+                until = until.into_iter().chain(named.view.access_boundary()?).min();
+            }
+        }
         Ok(InspectionRevision {
+            catalog,
             branch,
             head: view.view.commit(),
             access: view.posture,
-            until: view.view.access_boundary()?,
+            until,
         })
     }
 

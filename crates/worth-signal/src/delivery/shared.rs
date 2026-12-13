@@ -34,7 +34,10 @@ impl<T> SharedWindow<T> {
 
     /// Capture the owed wakes. Notify only after releasing publication locks.
     pub fn publish(&self, item: T) -> Wakes {
-        self.lock().publish(item)
+        let (wakes, retired) = self.lock().publish_deferred(item);
+        // A payload may own another cursor on this very window.
+        drop(retired);
+        wakes
     }
 }
 

@@ -115,6 +115,19 @@ impl Home {
     /// Install a root and enqueue its ordered transitions under the same
     /// lock as subscription. Notify only after leaving the writer lane.
     pub(super) fn install(&self, next: Publication, wakes: &mut Vec<Wakes>) -> Result<(), Error> {
+        // Cold class-grant reads are observer work. A failed read must
+        // neither poison an appended write nor hold either reader lock.
+        // A cursor may subscribe up to publication, so check demand there.
+        let cleared: Vec<_> = next
+            .transitions
+            .iter()
+            .filter(|step| step.reconcile)
+            .filter_map(|step| {
+                self.reconciled_between(&step.before, &step.after)
+                    .ok()
+                    .flatten()
+            })
+            .collect();
         let mut live = if next.transitions.is_empty() {
             None
         } else {
@@ -131,23 +144,14 @@ impl Home {
         }
         {
             let mut published = self.shared.published.write().map_err(|_| Error::Poisoned)?;
-            // Finish all fallible reads before installing the root or
-            // exposing any of the batch's transitions.
-            let mut cleared = Vec::new();
-            for step in &next.transitions {
-                if step.reconcile
-                    && self.shared.reconciliation.observed()
-                    && let Some(edge) = self.reconciled_between(&step.before, &step.after)?
-                {
-                    cleared.push(edge);
-                }
-            }
             for (branch, lsn) in next.rewinds {
                 self.shared.lanes.note_rewind(branch, lsn)?;
             }
             *published = next.root;
-            for edge in cleared {
-                wakes.push(self.shared.reconciliation.publish(edge));
+            if !cleared.is_empty() && self.shared.reconciliation.observed() {
+                for edge in cleared {
+                    wakes.push(self.shared.reconciliation.publish(edge));
+                }
             }
             for transition in next.transitions {
                 if let Some(change) = transition.change

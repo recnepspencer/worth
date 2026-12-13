@@ -333,3 +333,19 @@ fn exact_and_rebuilding_cursors_rearm_independently_after_lag() {
     drop(latest);
     assert!(!window.observed());
 }
+
+#[test]
+fn eviction_can_retire_a_cursor_on_the_same_shared_window() {
+    struct Payload {
+        _reader: Option<worth_signal::DeliveryCursor<Payload>>,
+    }
+    let window = worth_signal::SharedWindow::new(NonZeroUsize::MIN);
+    window
+        .publish(Payload {
+            _reader: Some(window.cursor()),
+        })
+        .notify();
+    assert!(window.observed());
+    window.publish(Payload { _reader: None }).notify();
+    assert!(!window.observed());
+}

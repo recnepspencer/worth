@@ -91,6 +91,7 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
         let driver = self.driver.clone();
         let jobs = self.deadlines.step(
             home,
+            self.report.as_ref(),
             || {
                 driver
                     .as_ref()
@@ -299,10 +300,13 @@ impl Deadlines {
     fn step<P: WorthProgram>(
         &mut self,
         home: &Home<P>,
+        on_error: &dyn Fn(&HostError),
         effects: impl FnOnce() -> Result<Option<Timestamp>, HostError>,
         dispatch: impl Fn(Home<P>) -> Operation,
     ) -> Result<Vec<(IssuedWork, Operation)>, HostError> {
-        let ready = self.graph.advance(|| home.next_wake(MAIN), effects)?;
+        let ready = self
+            .graph
+            .advance(|| home.next_wake(MAIN), effects, on_error)?;
         Ok(ready
             .into_iter()
             .map(|job| {
