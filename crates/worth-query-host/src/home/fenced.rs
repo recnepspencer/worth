@@ -10,6 +10,8 @@ use worth_relational::{AuthorityPosture, ReadView, Reader};
 
 use super::Core;
 use crate::{Error, Unknown};
+use worth_signal::Tick;
+use worth_value::Timestamp;
 
 /// Whether `error` is the refusal [`Core::open_view`] and
 /// [`Core::require`] give for `ability` on `branch`.
@@ -245,5 +247,35 @@ impl Core {
         branch: BranchId,
     ) -> Result<DisclosureFingerprint, Error> {
         Ok(self.rel.posture(branch, reader)?.into())
+    }
+}
+
+/// One authorized journal head, visible branch names and their next invalidation.
+// v2-guard: plain-data
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InspectionRevision {
+    pub catalog: Vec<(String, BranchId)>,
+    pub branch: BranchId,
+    pub head: CommitId,
+    pub access: DisclosureFingerprint,
+    pub until: Option<Timestamp>,
+}
+
+impl InspectionRevision {
+    /// Journal growth alone does not invalidate an authorized snapshot.
+    pub fn same_authority(&self, other: &Self) -> bool {
+        self.branch == other.branch
+            && self.access == other.access
+            && self.until == other.until
+            && self.catalog == other.catalog
+    }
+
+    /// Clock time participates in the same invalidation as journal changes.
+    pub fn elapsed(&self, now: Timestamp) -> bool {
+        self.until.is_some_and(|until| {
+            let tick = |time: Timestamp| Tick::new(time.unix_micros().cast_unsigned() ^ (1 << 63));
+            let gate = worth_signal::Temporal::AtOrAfter(tick(until));
+            gate.decide(Default::default(), false, tick(now)).gate() == worth_signal::Gate::Eligible
+        })
     }
 }

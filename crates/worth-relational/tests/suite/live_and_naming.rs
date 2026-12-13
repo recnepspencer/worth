@@ -184,9 +184,15 @@ fn a_global_record_cannot_be_deleted_while_a_branch_references_it() {
         .fork(
             MAIN,
             worth_relational::DurabilityPolicy::PowerLossDurable,
-            ForkNote::None,
+            ForkNote::Name("holder".to_owned()),
         )
         .unwrap();
+    for refused in [
+        home.act(fork, |tx| tx.set_principal(holder, true)),
+        home.act(fork, |tx| tx.put_record(record, vec![text("changed")])),
+    ] {
+        assert!(matches!(refused, Err(Error::EffectPosture { branch }) if branch == fork));
+    }
     home.act(fork, |tx| tx.reference_record(holder, record))
         .unwrap();
     assert!(matches!(

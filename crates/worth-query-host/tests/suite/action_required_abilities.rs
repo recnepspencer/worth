@@ -209,6 +209,59 @@ worth_query_decl::worth_program! {
 pub struct CreateOrder {}
 
 #[test]
+fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
+    use super::fixture::{issuer, principal, EDITOR};
+    use worth_query_host::{action_intent, DurabilityPolicy, ForkGrantCeiling, MAIN};
+    let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
+        .action_issuer::<Certify, _>(issuer());
+    let (home, _) = Home::<Certification>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let who = principal(&home, "certifier", &[EDITOR, &[APPROVE_PO]].concat());
+    let session = home.session(who).unwrap();
+    let (po, _) = session
+        .act::<CreateOrder, _>(Run::Fresh, who, None, |w| {
+            w.insert(PurchaseOrder { approved: false })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let proof = issuer()
+        .issue(
+            &17,
+            who,
+            action_intent::<Certify>(po.id()),
+            [GrantTarget::Entity(po.id())],
+        )
+        .unwrap();
+    let branches = session.branches();
+    let durable = branches.create("certified").unwrap();
+    let preview = branches
+        .fork(
+            "preview",
+            DurabilityPolicy::MemoryOnly,
+            ForkGrantCeiling::inherit_all(),
+        )
+        .unwrap();
+    let gesture = session.begin_gesture().unwrap();
+    let result = gesture.act::<Certify, _>(Run::Fresh, po.id(), Some(&proof), |_| Ok(()));
+    assert!(matches!(result, Err(Error::Relational(e))
+        if matches!(*e, worth_relational::Error::EffectPosture { branch } if branch == gesture.branch())));
+    gesture.cancel().unwrap();
+    let certify = || {
+        session.act::<Certify, _>(Run::Fresh, po.id(), Some(&proof), |w| {
+            w.set(po, PurchaseOrder::APPROVED, true)
+        })
+    };
+    branches.switch(preview).unwrap();
+    assert!(matches!(certify(), Err(Error::Relational(e))
+        if matches!(*e, worth_relational::Error::EffectPosture { branch } if branch == preview)));
+    branches.switch(durable).unwrap();
+    certify().and_then(Acted::executed).unwrap();
+    assert!(session.pin().unwrap().view(po).unwrap().approved);
+    branches.switch(MAIN).unwrap();
+    assert!(matches!(certify(), Err(Error::StepUpRequired(_))));
+    assert!(!session.pin().unwrap().view(po).unwrap().approved);
+}
+
+#[test]
 fn action_requires_step_up_checks_the_declared_ability_without_write() {
     use super::fixture::{issuer, principal, EDITOR};
     use worth_query_host::{action_intent, Ability};

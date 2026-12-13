@@ -152,7 +152,8 @@ that owner; a second implementation is a review blocker. Paths are under
 | Durable review drafts | `worth-relational/src/home/merge_review.rs::Home::save_merge_review_choices` | Rechecks both heads, branch rights and conflict disclosure. `resume_merge_review` returns only the current reader's choices and digest. |
 | Approval rows | `worth-relational/src/constraints/approvals.rs::approvals_at` | Current and stale approvals for a merge or action in the home-tier `Approvals` cluster. |
 | Action plan digest | `worth-relational/src/home/action_plan.rs::ActionPlan` | Binds the typed input and stored subject fields to the home, branch and versioned action. |
-| Single-use nonces | `worth-relational/src/commit/tx_home.rs::Tx::spend_nonce` | Checks and records fresh authentication and action plan spends in distinct `SpentNonces` keys under the publish fence. |
+| Single-use nonces | `worth-relational/src/commit/tx_home.rs::Tx::spend_nonce` | Checks and records fresh authentication and action plan spends in distinct `SpentNonces` keys under the publish fence. Only durable commits outside gestures may spend them. |
+| Inert branch writes | `worth-relational/src/rows/key.rs::system_clusters!` | Each cluster declares its `InertWrite` law. The commit stages admit branch-keyed receipts, the branch's own record markers and durable nonce inserts. Seal and replay also admit settled attachment receipts. |
 
 **Backup and point-in-time recovery for review drafts.** Include the ordinary
 Home `Records` cluster in the checkpoint and replay its Home writes and
@@ -243,6 +244,8 @@ Undo cannot restore the deleted records.
 | Live queries | `worth-query-host/src/live/page.rs::Session::live` | `WatchFootprint`, `changed_rows_within`, `DensityAdaptive`. |
 | Live evaluation budget | `worth-query-host/src/live/admitted.rs::Admitted::update` | One `worth-exec` `Work` per evaluation under `HomeConfig::execution_budget`, shared by candidate projection and reduction trees. |
 | Trusted effect driver | `worth-query-host/src/effects.rs::HomeEffectLedger::drive_effects` | A durable reservation authorizes one scoped send or question. Expiry and ambiguity lead only to probes. A retry requires atomic provider closure through every issued generation. |
+| Home work | `worth-query-host/src/home/work.rs::HomeWork::advance` | `worth-relational/src/home/due.rs::Home::work_due` samples one published root. The graph issues each operation with a completion ticket. Local and Net adapters execute those same turns. |
+| Typed provider calls | `worth-query-host/src/effects.rs::HomeWorkerBuilder` | `Draft::send` encodes a declared message. Send and probe handlers decode its original intent using the destination, operation and column type. Missing routes retain uncertainty. |
 | Provider evidence | `worth-query-host/src/effects.rs::HomeEffectLedger::report` | The trusted adapter pins the operation before I/O and authenticates the response. A stale negative cannot release a newer attempt. Contradictions quarantine delivery. |
 | Emergency hold | `worth-query-host/src/effects.rs::HomeEffectLedger::set_effect_posture` and `worth-query-host/src/schedule.rs::Home::set_schedule_posture` | Inert stops new sends, renewals and probes without recalling work already released. Scoped enables selected destinations. Paused independently freezes schedule frontiers. |
 | Dead letters | `worth-query-host/src/effects.rs::HomeEffectLedger::dead_letters` | Inspect exhausted or contradictory work by id. Audited `resume_probe` compares the generation and grants only new questions. An exhausted send budget requires a new business decision. |
@@ -309,7 +312,7 @@ data with the current schema. No compatibility decoder or parallel writer.
 | Re-evaluation and delivery | Relational `Interest` and `WatchIndex`, host `Watches` and `LiveCursor` | Tracked demand, earliest wake, existing bounded delivery window |
 | Shared reads | Host `SharedPage`, replica read `Lane` | Demand shared only across equivalent authorized readers |
 | Keyed decisions and publication | Relational `InFlight`, `KeyedReceiptRow` and retention watermark, caller head checks and provisional `CommitOutcome` | Writer admission and installed root evidence |
-| Effects, schedules, leases and reports | Posture switches, due indexes, `ReportConnection` and `Observations` | `HomeWork` binds durable facts and lease expiry to graph demand and temporal gates. Net executes issued turns under the dispatch and grant fences. |
+| Effects, schedules, leases and reports | Posture switches, due indexes, `ReportConnection` and `Observations` | `HomeWork` binds durable facts and lease expiry to graph demand and temporal gates. Both adapters execute issued turns under the dispatch and grant fences. |
 | Archive and replica progress | Archive status, operator pump and peer polling | Verified cut, transfer credit and tracked remaining work |
 
 Run `python3 -B tools/v2_guard.py` and `python3 -B tools/v2_guard_selftest.py --ownership`.
@@ -319,6 +322,11 @@ file, a qualified item and its dependencies. Repeated names count separately.
 A `reference` row covers uses outside extracted items. Delete one occurrence
 for each removed dependency and delete empty rows. A new caller or extra
 occurrence cannot spend a removal elsewhere.
+
+The shared executor in `HomeWork::advance` owns one call each to
+`tick_schedules` and `drive_effects`. The ownership guard permits these two
+calls there and counts any additional references. Adapters only schedule
+the operations they receive and return the corresponding tickets.
 
 Local checks compare against HEAD. Use `--ownership-base <revision>` to
 check the complete change. CI uses the PR base or previous push head.

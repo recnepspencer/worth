@@ -45,10 +45,13 @@ impl ScheduleRegistry {
     /// home's own registry never keeps it open.
     pub(crate) fn install(&self, core: &Arc<Core>) -> Result<(), Error> {
         for (&id, (_, handler)) in &self.handlers {
-            let handler = handler.clone();
+            let handler = Arc::downgrade(handler);
             let home = Arc::downgrade(core);
             core.rel.register_action(id, move |tx, occurrence| {
                 let core = home.upgrade().ok_or(worth_relational::Error::HomeClosed)?;
+                let handler = handler
+                    .upgrade()
+                    .ok_or(worth_relational::Error::UnknownAction(id))?;
                 handler(&core, tx, occurrence).map_err(|error| core.schedule_fault(id, error))
             })?;
         }

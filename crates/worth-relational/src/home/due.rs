@@ -2,10 +2,24 @@
 //! the reservation delta, including when a worker dies before release.
 use super::{effects::record, Home};
 use crate::commit::{DbRoot, RootDelta};
+use crate::lifecycle::{admit, FireScheduleOp};
 use crate::rows::{cell, dead_key, due_key, flight_key, turn_key, LoggedWrite};
 use crate::rows::{ALL_DESTINATIONS, MAX_DESTINATIONS};
 use crate::{EffectPosture, EffectRecord, EffectRetry, Error};
+use worth_id::BranchId;
+use worth_signal::Tick;
 use worth_value::{Timestamp, Value};
+
+/// A single published root sampled at one authority instant. A deadline
+/// is a hint to try work, never permission to fire or dispatch.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorkDue {
+    pub now: Tick,
+    pub schedules: Option<Tick>,
+    pub effects: Option<Tick>,
+    pub lease: Option<Tick>,
+}
 
 /// A global deadline outside the bounded page is a fallback. Taking it
 /// must advance past the page just searched, not restart at the fallback.
@@ -36,10 +50,12 @@ pub(super) fn decode_turn(fields: &[Value]) -> Result<(u64, u64), Error> {
     }
 }
 
-pub(super) fn lanes(root: &DbRoot) -> Result<Page, Error> {
+/// A deadline read needs only the two global indexes when all providers
+/// are enabled. Only a reservation needs the persisted turn.
+pub(super) fn lanes(root: &DbRoot, rotate: bool) -> Result<Page, Error> {
     let rows = &root.home_rows;
     let posture = EffectPosture::of(rows)?;
-    let last = if let Some(turn) = rows.get(&turn_key())? {
+    let last = if rotate && let Some(turn) = rows.get(&turn_key())? {
         Some(decode_turn(turn.cell())?)
     } else {
         None
@@ -52,6 +68,12 @@ pub(super) fn lanes(root: &DbRoot) -> Result<Page, Error> {
             .filter(|dest| *dest != ALL_DESTINATIONS)
             .collect(),
         EffectPosture::Live => {
+            if !rotate {
+                return Ok(Page {
+                    lanes: vec![(ALL_DESTINATIONS, 0), (ALL_DESTINATIONS, 1)],
+                    scanned: None,
+                });
+            }
             let start = last.map_or(0, |(dest, lane)| {
                 if lane == 0 {
                     dest
@@ -171,23 +193,33 @@ impl Home {
         self.shared.revisions.cursor()
     }
 
-    /// An expired grant is no longer a dispatch authority. At this
-    /// boundary the driver must read the successor from the live root.
-    pub fn work_clock(&self) -> Result<(Timestamp, Option<Timestamp>), Error> {
+    /// Observe deadlines on one root, skipping the provider indexes when
+    /// the caller has no driver or its provider lane is occupied.
+    pub fn work_due(&self, branch: BranchId, with_effects: bool) -> Result<WorkDue, Error> {
+        admit::<FireScheduleOp>(&self.shared.admission)?;
+        let root = self.root()?;
         let now = self.now()?;
-        Ok((now, self.root()?.home_rows.lease_expiry(now)?))
+        let tick = crate::tick_of(now);
+        Ok(WorkDue {
+            now: tick,
+            schedules: Self::schedule_deadline(&root, branch, tick)?,
+            effects: if with_effects {
+                Self::effect_deadline(&root)?.map(crate::tick_of)
+            } else {
+                None
+            },
+            lease: root.home_rows.lease_expiry(now)?.map(crate::tick_of),
+        })
     }
 
     pub fn next_due(&self) -> Result<Option<Timestamp>, Error> {
-        let root = self.root()?;
+        Self::effect_deadline(&*self.root()?)
+    }
+
+    fn effect_deadline(root: &DbRoot) -> Result<Option<Timestamp>, Error> {
         let mut earliest = None;
-        let enabled = match EffectPosture::of(&root.home_rows)? {
-            EffectPosture::Live => vec![(ALL_DESTINATIONS, 0), (ALL_DESTINATIONS, 1)],
-            EffectPosture::Inert => return Ok(None),
-            EffectPosture::Scoped(_) => lanes(&root)?.lanes,
-        };
-        for (d, l) in enabled {
-            if let Some((time, _)) = first(&root, d, l, u64::MAX)? {
+        for (d, l) in lanes(root, false)?.lanes {
+            if let Some((time, _)) = first(root, d, l, u64::MAX)? {
                 earliest = Some(earliest.map_or(time, |v: u64| v.min(time)));
                 if time == 0 {
                     break;
@@ -217,7 +249,7 @@ impl Home {
         }
         let root = self.root()?;
         let now = self.effect_time()?;
-        for (dest, lane) in lanes(&root)?.lanes {
+        for (dest, lane) in lanes(&root, true)?.lanes {
             if lane != 0 {
                 continue;
             }

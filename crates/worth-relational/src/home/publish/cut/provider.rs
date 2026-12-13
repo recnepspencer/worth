@@ -57,8 +57,13 @@ impl Dispatch<'_> {
 /// A status-only question. It has no send or renewal operation.
 pub struct Probe<'a> {
     pin: &'a EffectPin,
+    intent: &'a EffectIntent,
 }
 impl Probe<'_> {
+    /// The original intent from the same durable reservation as this pin.
+    pub fn intent(&self) -> &EffectIntent {
+        self.intent
+    }
     pub fn key(&self) -> &IdempotencyKey {
         &self.pin.key
     }
@@ -131,7 +136,7 @@ impl Home {
     ) -> Result<bool, Error> {
         let released = self.release_home(pass, LaneSet::none(), |root, _, _| {
             let now = self.effect_time()?;
-            let page = due::lanes(root)?;
+            let page = due::lanes(root, true)?;
             for (index, &(dest, lane)) in page.lanes.iter().enumerate() {
                 let Some((_, id)) = due::first(root, dest, lane, now)? else {
                     continue;
@@ -175,7 +180,10 @@ impl<'a> Dispatch<'a> {
             return allowed.map(|_| true);
         }
         if probe {
-            invoke(ProviderCall::Probe(Probe { pin: &pin }))?;
+            invoke(ProviderCall::Probe(Probe {
+                pin: &pin,
+                intent: &row.intent,
+            }))?;
         } else {
             invoke(ProviderCall::Send(
                 Self {

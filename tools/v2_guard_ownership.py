@@ -81,6 +81,9 @@ def entrances(item):
 
 def entries(ws):
     for u in ws.units:
+        # HomeWork binds one operation per graph start for both local and
+        # network drivers. Only this owner gets one call of each kind.
+        operations = {"drive_effects", "tick_schedules"}
         watched = FROZEN | LOCAL.get(u.rel.removeprefix("crates/"), set())
         if u.crate in {"worth-query-host", "worth-net"}:
             watched |= {"take_request"}
@@ -100,6 +103,10 @@ def entries(ws):
             if kind != "id" or not u.src.live(i):
                 continue
             qual = items.get(line, "reference")
+            if (u.rel == "crates/worth-query-host/src/home/work.rs"
+                    and qual == "home::work::HomeWork::advance" and name in operations):
+                operations.remove(name)
+                continue
             prev = tokens[i - 1][1] if i else None
             owner = tokens[i - 2][1] if i >= 2 and prev == "::" else None
             if name == "Keyed" and (owner == "RecordPlacement" or qual.endswith("::RecordPlacement")):

@@ -5,6 +5,7 @@
 //! sleeping anywhere.
 
 mod posture;
+mod worker;
 
 #[test]
 fn callers_can_consume_but_cannot_issue_publication_or_dispatch_evidence() {

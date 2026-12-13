@@ -8,7 +8,7 @@
 
 use worth_id::EntityId;
 
-use super::key::{RowKey, Scope, SystemCluster, RESERVED_CLUSTERS};
+use super::key::{InertWrite, RowKey, Scope, SystemCluster, RESERVED_CLUSTERS};
 use crate::Error;
 
 /// Where a cluster's rows are stored, and what may drop them.
@@ -129,6 +129,7 @@ pub(crate) struct ClusterSpec {
     pub(crate) referential: ReferentialRule,
     pub(crate) endpoints: RowEndpoints,
     pub(crate) disclosure: DisclosureInput,
+    pub(crate) inert_write: InertWrite,
 }
 
 impl ClusterSpec {
@@ -141,6 +142,7 @@ impl ClusterSpec {
         referential: ReferentialRule::PlacedInCluster,
         endpoints: RowEndpoints::Entity,
         disclosure: DisclosureInput::Inert,
+        inert_write: InertWrite::Forbidden,
     };
 
     /// The laws of `cluster`, if it is an application cluster or a

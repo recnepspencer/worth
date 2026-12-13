@@ -73,7 +73,7 @@ pub use home::{
     KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview, MergeReadiness, OpenReport,
     Polled, PostureChange, PrefixReport, Probe, ProviderAttempt, ProviderFence, ReadinessReason,
     Receipt, Reconciled, ReconciliationStatus, RecordChange, RecordedAccount, ReplayAs, Replica,
-    ReplicaGrant, ReplicaStatus, RetainedEffects, SessionHold, Subscription,
+    ReplicaGrant, ReplicaStatus, RetainedEffects, SessionHold, Subscription, WorkDue,
     MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::{Arena, IndexQuery, KeyProbe};

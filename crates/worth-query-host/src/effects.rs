@@ -4,14 +4,230 @@
 //! ended. The ledger is the home's own state, for the trusted driver of
 //! the home rather than a principal.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use worth_query_decl::{Declares, WorthAction, WorthBinaryValue};
 use worth_relational::{
-    DriveReport, EffectDriver, EffectPin, EffectPosture, EffectRecord, Inbound, Receipt,
-    ReconcileOutcome,
+    Dispatch, DriveReport, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, EffectPin,
+    EffectPosture, EffectRecord, Inbound, Occurrence, Probe, Receipt, ReconcileOutcome,
 };
 
-use crate::home::{Core, Home};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, TypeFingerprint};
+
+use crate::home::{Core, Home, HomeWorker, RunningHomeWorker, ScheduleRegistry};
 use crate::lifecycle::FrontDoorOp;
-use crate::Error;
+use crate::{Draft, Error};
+
+/// An inline provider message. Declare the payload with `WorthBinaryValue`
+/// and implement `Declares<Message>` for the program that sends it.
+/// Include an operation-specific identifier in the payload when identical
+/// messages must have distinct idempotency keys.
+// v2-guard: law-trait
+pub trait WorthEffect: WorthBinaryValue + 'static {
+    const DESTINATION: u64;
+    const OPERATION: u64;
+}
+
+impl<P, A> Draft<'_, P, A> {
+    /// Enqueue a typed inline message through the ordinary effect fence.
+    pub fn send<E: WorthEffect>(&mut self, message: &E) -> Result<(), Error>
+    where
+        P: Declares<E>,
+    {
+        let bytes = InlineBytes::try_new(encode_column(message)?.into_vec())?;
+        self.send_effect(EffectIntent {
+            destination: E::DESTINATION,
+            operation: E::OPERATION,
+            payload: EffectPayload::Inline(bytes),
+        })
+    }
+}
+
+type SendHandler = dyn Fn(&Dispatch<'_>, &[u8]) -> Result<DriverOutcome, Error> + Send + Sync;
+type ProbeHandler = dyn Fn(&Probe<'_>, &[u8]) -> Result<ReconcileOutcome, Error> + Send + Sync;
+
+struct Route {
+    layout: TypeFingerprint,
+    send: Option<Box<SendHandler>>,
+    probe: Option<Box<ProbeHandler>>,
+}
+
+struct Router<'a> {
+    routes: BTreeMap<(u64, u64), Route>,
+    fallback: Option<&'a dyn EffectDriver>,
+    on_error: Arc<dyn Fn(&Error) + Send + Sync>,
+}
+
+impl Router<'_> {
+    fn inline<'i>(&self, intent: &'i EffectIntent) -> Option<(&Route, &'i [u8])> {
+        let EffectPayload::Inline(bytes) = &intent.payload else {
+            return None;
+        };
+        let route = self.routes.get(&(intent.destination, intent.operation))?;
+        Some((route, bytes.as_bytes()))
+    }
+}
+
+impl EffectDriver for Router<'_> {
+    fn dispatch(&self, send: &Dispatch<'_>, intent: &EffectIntent) -> DriverOutcome {
+        let error = if let Some((route, bytes)) = self.inline(intent)
+            && let Some(handler) = &route.send
+        {
+            match handler(send, bytes) {
+                Ok(outcome) => return outcome,
+                Err(error) => error,
+            }
+        } else if let Some(driver) = self.fallback {
+            return driver.dispatch(send, intent);
+        } else {
+            Error::unsupported("effect", "no dispatch handler for this intent")
+        };
+        (self.on_error)(&error);
+        DriverOutcome::Uncertain
+    }
+
+    fn reconcile(&self, probe: &Probe<'_>) -> ReconcileOutcome {
+        let error = if let Some((route, bytes)) = self.inline(probe.intent())
+            && let Some(handler) = &route.probe
+        {
+            match handler(probe, bytes) {
+                Ok(outcome) => return outcome,
+                Err(error) => error,
+            }
+        } else if let Some(driver) = self.fallback {
+            return driver.reconcile(probe);
+        } else {
+            Error::unsupported("effect", "no reconciliation handler for this intent")
+        };
+        (self.on_error)(&error);
+        ReconcileOutcome::StillUncertain
+    }
+}
+
+/// Typed provider routes and schedule handlers for one local driver.
+#[must_use]
+pub struct HomeWorkerBuilder<'a, P> {
+    home: Home<P>,
+    schedules: ScheduleRegistry,
+    router: Router<'a>,
+    collision: bool,
+}
+
+impl<P> Home<P> {
+    /// Configure a manual or single-threaded driver on this open Home.
+    pub fn worker<'a>(&self) -> HomeWorkerBuilder<'a, P> {
+        HomeWorkerBuilder {
+            home: self.clone(),
+            schedules: ScheduleRegistry::default(),
+            router: Router {
+                routes: BTreeMap::new(),
+                fallback: None,
+                on_error: Arc::new(|error| {
+                    use std::io::Write;
+                    let _result = writeln!(std::io::stderr(), "Home worker failed: {error}");
+                }),
+            },
+            collision: false,
+        }
+    }
+}
+
+impl<'a, P: 'static> HomeWorkerBuilder<'a, P> {
+    fn route<E: WorthEffect>(&mut self) -> &mut Route {
+        let route = self
+            .router
+            .routes
+            .entry((E::DESTINATION, E::OPERATION))
+            .or_insert(Route {
+                layout: E::FINGERPRINT,
+                send: None,
+                probe: None,
+            });
+        self.collision |= route.layout != E::FINGERPRINT;
+        route
+    }
+
+    /// Decode the committed inline payload before releasing a send.
+    pub fn on_effect<E: WorthEffect>(
+        mut self,
+        handler: impl Fn(&Dispatch<'_>, &E) -> DriverOutcome + Send + Sync + 'static,
+    ) -> Self
+    where
+        P: Declares<E>,
+    {
+        let old = self.route::<E>().send.replace(Box::new(move |send, bytes| {
+            let message = decode_admitted(bytes, DecodeBudget::STORED)?;
+            Ok(handler(send, &message))
+        }));
+        self.collision |= old.is_some();
+        self
+    }
+
+    /// Decode the original message for a status question. Only proof of
+    /// closure through the probe generation permits a resend.
+    pub fn on_reconcile<E: WorthEffect>(
+        mut self,
+        handler: impl Fn(&Probe<'_>, &E) -> ReconcileOutcome + Send + Sync + 'static,
+    ) -> Self
+    where
+        P: Declares<E>,
+    {
+        let old = self
+            .route::<E>()
+            .probe
+            .replace(Box::new(move |probe, bytes| {
+                let message = decode_admitted(bytes, DecodeBudget::STORED)?;
+                Ok(handler(probe, &message))
+            }));
+        self.collision |= old.is_some();
+        self
+    }
+
+    /// Use the raw driver for blobs and missing routes. A malformed typed
+    /// message always fails closed, even with a fallback.
+    pub fn fallback(mut self, driver: &'a dyn EffectDriver) -> Self {
+        self.router.fallback = Some(driver);
+        self
+    }
+
+    /// Register an action through the same admission as HomeBuilder.
+    pub fn on_schedule<A: WorthAction>(
+        mut self,
+        handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
+    ) -> Self
+    where
+        P: Declares<A>,
+    {
+        let prior = self.schedules.handlers.len();
+        self.schedules.register::<P, A>(handler);
+        self.collision |= self.schedules.handlers.len() == prior;
+        self
+    }
+
+    pub fn on_error(mut self, handler: impl Fn(&Error) + Send + Sync + 'static) -> Self {
+        self.router.on_error = Arc::new(handler);
+        self
+    }
+
+    /// Subscribe before the first sample. No thread is started.
+    pub fn build(self) -> Result<HomeWorker<'a, P>, Error> {
+        if self.collision {
+            return Err(Error::unsupported(
+                "worker",
+                "duplicate handler or conflicting effect layout",
+            ));
+        }
+        let on_error = self.router.on_error.clone();
+        HomeWorker::new(self.home, self.schedules, Arc::new(self.router), on_error)
+    }
+}
+
+impl<P: 'static> HomeWorkerBuilder<'static, P> {
+    /// Start one joinable thread. Provider calls must use bounded I/O.
+    pub fn spawn(self) -> Result<RunningHomeWorker, Error> {
+        self.build()?.start()
+    }
+}
 
 /// The home effect ledger.
 pub struct HomeEffectLedger<'h> {

@@ -97,8 +97,8 @@ impl Home {
                 }
                 let key = frontier_key(definition.spec.id, branch);
                 let seen = tx.home.get(&key)?;
-                let (frontier, activated) = frontier(&definition, seen, now)?;
-                match due(&definition, &frontier, now)? {
+                let (decision, activation) = definition.timing(seen, now)?;
+                match decision {
                     Due::Fire {
                         occurrence,
                         frontier: next,
@@ -146,8 +146,8 @@ impl Home {
                         });
                     }
                     Due::Wait(_) => {
-                        if activated {
-                            tx.home.put(key, frontier.cell())?;
+                        if let Some(origin) = activation {
+                            tx.home.put(key, origin.cell())?;
                             self.commit_checked(&pass, tx, super::session::FenceCheck::Ordinary)
                                 .into_result()?;
                         }
@@ -181,24 +181,28 @@ impl Home {
     pub fn next_wake(&self, branch: BranchId) -> Result<Option<Tick>, Error> {
         admit::<FireScheduleOp>(&self.shared.admission)?;
         let root = self.root()?;
-        let definitions = Self::definitions(&root, branch)?;
-        if definitions.is_empty() {
-            return Ok(None);
-        }
-        let now = tick_of(self.now()?);
+        Self::schedule_deadline(&root, branch, tick_of(self.now()?))
+    }
+
+    pub(super) fn schedule_deadline(
+        root: &DbRoot,
+        branch: BranchId,
+        now: Tick,
+    ) -> Result<Option<Tick>, Error> {
+        let definitions = Self::definitions(root, branch)?;
         let mut earliest: Option<Tick> = None;
         for definition in definitions {
             let stored = root
                 .home_rows
                 .get(&frontier_key(definition.spec.id, branch))?
                 .map(|row| row.cell().clone());
-            let (frontier, fresh) = frontier(&definition, stored, now)?;
+            let (decision, activation) = definition.timing(stored, now)?;
             // Activation writes the durable origin. Waiting for the first
             // period before doing that would slide the origin on every read.
-            if fresh {
+            if activation.is_some() {
                 return Ok(Some(now));
             }
-            let wake = match due(&definition, &frontier, now)? {
+            let wake = match decision {
                 Due::Fire { .. } => Some(now),
                 Due::Wait(until) => until,
             };
@@ -211,16 +215,17 @@ impl Home {
     }
 }
 
-/// The stored frontier of `definition`, or a fresh one activated now when
-/// none is stored or the schedule was redefined since; `true` when fresh.
-fn frontier(
-    definition: &Definition,
-    stored: Option<Cell>,
-    now: Tick,
-) -> Result<(Frontier, bool), Error> {
-    let stored = stored.map(|cell| Frontier::decode(&cell)).transpose()?;
-    Ok(match stored {
-        Some(frontier) if frontier.generation == definition.generation => (frontier, false),
-        _ => (Frontier::activated(definition, now), true),
-    })
+impl Definition {
+    /// Both planning and firing decide from the same generation. A new
+    /// definition also needs its origin persisted if it does not fire yet.
+    fn timing(&self, stored: Option<Cell>, now: Tick) -> Result<(Due, Option<Frontier>), Error> {
+        if let Some(cell) = stored {
+            let prior = Frontier::decode(&cell)?;
+            if prior.generation == self.generation {
+                return Ok((due(self, &prior, now)?, None));
+            }
+        }
+        let origin = Frontier::activated(self, now);
+        Ok((due(self, &origin, now)?, Some(origin)))
+    }
 }

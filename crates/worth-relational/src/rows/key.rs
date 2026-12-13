@@ -43,12 +43,22 @@ pub const fn cluster_of(scope: worth_id::ScopeKey) -> u64 {
     scope.get() % RESERVED_CLUSTERS
 }
 
+/// Home writes an inert branch can contribute to its own commit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum InertWrite {
+    Forbidden,
+    KeyedReceipt,
+    BranchReferenceMarker,
+    AttachedCustody,
+    DurableNonceSpend,
+}
+
 /// Declares the reserved clusters once: the enum, each one's id, its laws
 /// and the list of all of them, so neither the list nor any law can miss
 /// one.
 macro_rules! system_clusters {
     ($($(#[$doc:meta])* $name:ident = $at:literal => $tier:ident, $merge:ident,
-        $delete:ident, $referential:ident, $endpoints:ident, $disclosure:ident;)*) => {
+        $delete:ident, $referential:ident, $endpoints:ident, $disclosure:ident, $inert:ident;)*) => {
         /// The reserved clusters, one per kind of row relational keeps itself.
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         pub(crate) enum SystemCluster {
@@ -75,6 +85,7 @@ macro_rules! system_clusters {
                         referential: ReferentialRule::$referential,
                         endpoints: RowEndpoints::$endpoints,
                         disclosure: DisclosureInput::$disclosure,
+                        inert_write: InertWrite::$inert,
                     },)*
                 }
             }
@@ -83,100 +94,100 @@ macro_rules! system_clusters {
 }
 
 // Columns: id => storage tier, merge policy, on delete, referential rule,
-// row endpoints, disclosure input.
+// row endpoints, disclosure input, inert Home write.
 system_clusters! {
     /// Entity -> its cluster and disclosure scope.
     Directory = 0 =>
-        AuthoritativeBranch, Raw, Authored, Directory, Entity, DecidesOnBranch;
+        AuthoritativeBranch, Raw, Authored, Directory, Entity, DecidesOnBranch, Forbidden;
     /// `(from, relation, to)` edges.
     RelationOut = 1 =>
-        AuthoritativeBranch, Raw, DerivedCleanup, HalfEdge, EntityAndItem, DecidesOnBranch;
+        AuthoritativeBranch, Raw, DerivedCleanup, HalfEdge, EntityAndItem, DecidesOnBranch, Forbidden;
     /// The same edges keyed by their target.
     RelationIn = 2 =>
-        AuthoritativeBranch, Raw, DerivedCleanup, HalfEdge, EntityAndItem, DecidesOnBranch;
+        AuthoritativeBranch, Raw, DerivedCleanup, HalfEdge, EntityAndItem, DecidesOnBranch, Forbidden;
     /// Unique-key claims.
     Unique = 3 =>
-        AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert;
+        AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden;
     /// Writer subject + output + child id -> exact local key, and
     /// (child, presence) -> subject and optional inherited position.
     Emissions = 4 =>
-        AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert;
+        AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden;
     /// Persistent naming lineage.
     Names = 5 =>
-        AuthoritativeBranch, Raw, DerivedCleanup, Lineage, NoEntity, Inert;
+        AuthoritativeBranch, Raw, DerivedCleanup, Lineage, NoEntity, Inert, Forbidden;
     /// Schedule definitions.
     Schedules = 6 =>
-        AuthoritativeBranch, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeBranch, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     /// Principals and their status.
     Principals = 7 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides, Forbidden;
     /// Group memberships and relation facts.
     Memberships = 8 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides, Forbidden;
     /// Home-wide grants.
     HomeGrants = 9 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides, Forbidden;
     /// Global records branches may reference.
     Records = 10 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, BranchReferenceMarker;
     /// The effect ledger.
     Effects = 11 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     /// Schedule frontiers.
     Frontiers = 12 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     /// Tags and durable frontier pins.
     Tags = 13 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     /// The tier-two memo slice.
     Memo = 14 =>
-        EvictableMemo, Raw, Authored, Unchecked, NoEntity, Inert;
+        EvictableMemo, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     /// Each branch's protection, never rewound with the branch.
     BranchProtections = 15 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides, Forbidden;
     /// Principal-bound idempotency receipts of keyed runs.
     KeyedRuns = 16 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, KeyedReceipt;
     /// Entity -> the name it holds.
     NameHolders = 17 =>
-        AuthoritativeBranch, Rebuild, DerivedCleanup, EntityHolderIndex, Entity, Inert;
+        AuthoritativeBranch, Rebuild, DerivedCleanup, EntityHolderIndex, Entity, Inert, Forbidden;
     /// Relation edge -> the name it holds.
     EdgeNames = 18 =>
-        AuthoritativeBranch, Rebuild, DerivedCleanup, EdgeHolderIndex, EntityAndItem, Inert;
+        AuthoritativeBranch, Rebuild, DerivedCleanup, EdgeHolderIndex, EntityAndItem, Inert, Forbidden;
     /// Spent single-use authentication nonces and action plan digests.
     SpentNonces = 19 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, DurableNonceSpend;
     /// The home's effect posture: which effects it may dispatch.
     EffectPosture = 20 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     /// Recorded merge and action approvals, never rewound with a branch.
     Approvals = 21 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     /// Expiring, principal-owned uploads in deadline order.
     BlobCustody = 22 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, AttachedCustody;
     /// One durable generation high-water per lease subject.
     Leases = 23 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     /// Unreleased leases ordered by deadline and subject.
     LeaseExpiries = 24 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     EffectPolicy = 25 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     EffectDue = 26 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     EffectDead = 27 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     EffectTurn = 28 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     EffectFlight = 29 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     /// The one ledger owner of a provider operation, including its retries.
     EffectOperation = 30 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     /// Deferred duplicates by stable operation anchor, then ledger id.
     EffectWait = 31 =>
-        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
 }
 
 impl SystemCluster {
