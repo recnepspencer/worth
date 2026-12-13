@@ -74,7 +74,7 @@ pub(super) fn settle_derived(
     let authored = phase_rows(&base, &changes, clock)?;
     let previewer = tx.previewer.clone();
     let observes = |entity, field| match &previewer {
-        Some(sees) => sees(entity, Observation::Field(field)),
+        Some(sees) => sees(entity, Observation::Field(field, None)),
         None => Ok(true),
     };
     commit_phase(
@@ -294,7 +294,14 @@ fn materialize(
             (Ok(output), _) => output,
             // A refusal a previewing reader may not observe never decides
             // its preview: the output is left as it stands.
-            (Err(_), Some(observes)) if !observes(entity, Observation::Field(aspect))? => continue,
+            (Err(_), Some(observes))
+                if !observes(
+                    entity,
+                    Observation::Field(aspect, locate(&mut tx.rows, entity)?),
+                )? =>
+            {
+                continue
+            }
             (Err(ProducerFailure::Store(fault)), _) => return Err(Error::Store((**fault).clone())),
             (Err(ProducerFailure::Refused(reason)), _) => {
                 return Err(Error::Producer(reason.clone()))

@@ -2,6 +2,7 @@
 
 mod inherited_rank;
 mod ownership;
+mod previews;
 
 use super::fixture::{config, principal, EDITOR};
 use worth_query_decl::{

@@ -8,11 +8,11 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_authz::{DisclosedOptional, RowRef, RowShape};
+use worth_authz::{DisclosedOptional, FieldAccess, RowRef, RowShape};
 use worth_id::{BranchId, EntityId};
 
 use super::merge_inputs::Planning;
-use super::merge_preview::Merge;
+use super::merge_preview::{Blocked, Merge};
 use super::Home;
 use crate::commit::{DbRoot, Tx};
 use crate::constraints::{Observation, Observes};
@@ -33,15 +33,22 @@ impl Home {
         &self,
         merge: &Merge<'_>,
         resolutions: &Resolutions,
-        conflicts: Vec<MergeConflict>,
+        (conflicts, placement): Blocked,
         (into, from): &(ReadView, ReadView),
     ) -> Result<(Vec<MergeConflict>, Option<Tx>), Error> {
         let (mut seen, mut unseen) = (Vec::new(), Resolutions::new());
         for conflict in conflicts {
             let visible = if is_lineage_row(&conflict.key) {
                 lineage_visible(&conflict.key, [into, from], true)?
+            } else if into.exists(conflict.entity())? || from.exists(conflict.entity())? {
+                true
+            } else if let (Some(at), Some(observe)) = (placement, &merge.observes) {
+                observe(
+                    conflict.entity(),
+                    Observation::Field(crate::rows::PRESENCE, Some(at)),
+                )?
             } else {
-                into.exists(conflict.entity())? || from.exists(conflict.entity())?
+                false
             };
             match visible {
                 true => seen.push(conflict),
@@ -160,8 +167,8 @@ pub(super) fn observing(
 ) -> Observes {
     let sides = [(into.clone(), head.clone()), (from.clone(), source.clone())];
     Arc::new(move |entity, input| {
-        let aspect = match input {
-            Observation::Field(aspect) => aspect,
+        let (aspect, placement) = match input {
+            Observation::Field(aspect, placement) => (aspect, placement),
             Observation::Class(candidate) => {
                 for (view, rows) in &sides {
                     if !readable(view, rows, entity)? {
@@ -186,7 +193,26 @@ pub(super) fn observing(
                 _ => return Ok(false),
             }
         }
-        Ok(stands)
+        // Three-way settlement allocates fresh ids for new keys. Only
+        // these rows may use the landing placement instead of the heads.
+        let [(target, _), _] = &sides;
+        if stands || !target.schema.emitted(entity.table()) {
+            return Ok(stands);
+        }
+        let Some(at) = placement else {
+            return Ok(false);
+        };
+        let shape = target.shape(aspect)?;
+        target.disclose(|disclosure| {
+            let access = disclosure.row(RowRef::new(entity, at.scope), &shape)?;
+            Ok(access.is_visible()
+                && (0..shape.len()).all(|i| {
+                    !matches!(
+                        access.field_access(i),
+                        FieldAccess::Withheld | FieldAccess::Sealed
+                    )
+                }))
+        })
     })
 }
 

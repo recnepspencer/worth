@@ -10,7 +10,7 @@ use super::Tx;
 use crate::constraints::{check_shape, deletion_set};
 use crate::rows::{
     aspect_key, cluster_of, directory_key, locate, ownership, rank_record, require, Cell,
-    DirectoryRow, OwnershipRow, RootRank, RowChange, RowKey,
+    DirectoryRow, OwnershipRow, RootRank, RowChange, RowKey, PRESENCE,
 };
 use crate::schema::{DerivedDecl, Emissions, Order};
 use crate::Error;
@@ -123,6 +123,20 @@ pub(super) fn materialize(
                 let before = require(&mut tx.rows, child)?;
                 if before != place {
                     relocate(tx, child, before, place)?;
+                }
+                if before.cluster == place.cluster {
+                    // The image replaces all writer fields. Outputs of
+                    // downstream producers still belong to their nodes.
+                    for (prior, _) in tx.rows.entity_rows(child, place)? {
+                        let aspect = prior.aspect();
+                        if aspect != PRESENCE
+                            && !fields.contains_key(&aspect.get())
+                            && !tx.schema.derived().iter().any(|d| d.output() == aspect)
+                        {
+                            tx.note_endpoints(aspect);
+                            tx.rows.delete(prior)?;
+                        }
+                    }
                 }
                 child
             }

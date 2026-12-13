@@ -81,3 +81,74 @@ fn forged_action_markers_cannot_edit_even_an_unchanged_line() {
     .unwrap();
     assert_eq!(s.pin().unwrap().commit(), before.commit());
 }
+
+#[derive(WorthSchema)]
+#[worth(entity = "billing.private")]
+pub struct Private {
+    #[worth(sensitive)]
+    pub price: u64,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "billing.publish", evaluation = fresh, output = u64, reads(Private), required, emits(Line))]
+pub struct Publish;
+
+#[derive(WorthSchema)]
+#[worth(entity = "billing.note", disclosed_with = Line)]
+pub struct Note {
+    pub line: EntityRef<Line>,
+}
+
+#[derive(worth_query_decl::WorthRecord)]
+#[worth(record = "billing.state", aspect_of = Line)]
+pub struct State {
+    pub value: u64,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "billing.annotate", writes(State))]
+pub struct Annotate {}
+
+worth_program! {
+    pub struct Gated;
+    name: "billing.gated",
+    entities: [Private, Line],
+    producers: [Publish],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+worth_program! {
+    pub struct Shared;
+    name: "billing.shared",
+    entities: [Invoice, Line, Note],
+    producers: [Itemize],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+worth_program! {
+    pub struct Annotated;
+    name: "billing.annotated",
+    entities: [Invoice, Line],
+    records: [State],
+    actions: [Annotate],
+    producers: [Itemize],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn private_inputs_cannot_determine_row_existence() {
+    let error = Gated::declaration().err().unwrap();
+    assert!(error.to_string().contains("open inputs"), "{error}");
+}
+
+#[test]
+fn an_emitted_row_cannot_own_a_disclosure_class() {
+    let error = Shared::declaration().err().unwrap();
+    assert!(error.to_string().contains("disclosure"), "{error}");
+}
+
+#[test]
+fn an_action_cannot_write_an_aspect_record_of_an_emitted_row() {
+    let error = Annotated::declaration().err().unwrap();
+    assert!(error.to_string().contains("cannot write"), "{error}");
+}

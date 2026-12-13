@@ -98,9 +98,7 @@ impl Home {
             // Claims and holder indexes are rebuilt from the merged rows;
             // derived outputs are recomputed by the seal.
             let output = key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect());
-            if (key.bundled() || *key == crate::rows::directory_key(key.entity()))
-                && schema.emitted(key.entity().table())
-            {
+            if schema.emitted_row(key) {
                 continue;
             }
             if ClusterSpec::of(key)?.merge == RowMergeMode::Raw && !output {
@@ -331,7 +329,7 @@ impl Home {
             // S8: whether conflicts remain, and how many, is told only to
             // an actor admitted to merge every row they and the merge touch.
             let mut judged = keys.clone();
-            judged.extend(tx.rows.written());
+            judged.extend(tx.rows.authored_written());
             judged.extend(conflicts.iter().map(|conflict| conflict.key));
             let source_ref = *tx.base.reference(source)?;
             let reference = tx.reference;
@@ -349,7 +347,7 @@ impl Home {
         let (reference, head) = (tx.reference, tx.rows.base().clone());
         let source_ref = *tx.base.reference(source)?;
         let mut written = keys.clone();
-        written.extend(tx.rows.written());
+        written.extend(tx.rows.authored_written());
         let evidence = MergeEvidence {
             writes: Writes::landing(&tx, &inputs, &written)?,
             digest,

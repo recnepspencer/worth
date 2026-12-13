@@ -35,8 +35,19 @@ pub(super) fn check_uses(
             if !emitted.insert(name) {
                 return Err(Error::invalid(name, "one producer owns an emitted table"));
             }
+            if entity.disclosure_owner().is_some()
+                || parts.entities.iter().any(|other| {
+                    other
+                        .disclosure_owner()
+                        .is_some_and(|class| class.owner() == name)
+                })
+            {
+                return Err(Error::invalid(
+                    name,
+                    "an emitted row cannot belong to a disclosure class",
+                ));
+            }
             if entity.owner().is_some()
-                || entity.disclosure_owner().is_some()
                 || parts.relations.iter().any(|r| {
                     (r.to() == name && r.has(worth_value::GraphLaw::Owned))
                         || (r.from() == name && r.on_delete() == worth_value::DeleteRule::Cascade)
@@ -47,6 +58,14 @@ pub(super) fn check_uses(
                     "cascade deletion cannot own a producer's rows",
                 ));
             }
+        }
+    }
+    // An aspect record writes its owning entity's bundle.
+    for record in parts.records {
+        if let crate::RecordPlacement::Aspect { of } = record.placement()
+            && emitted.contains(of)
+        {
+            emitted.insert(record.name());
         }
     }
     for action in parts.actions {

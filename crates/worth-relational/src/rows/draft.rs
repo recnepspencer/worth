@@ -229,6 +229,10 @@ impl Draft {
         self.candidate.written()
     }
 
+    pub(crate) fn authored_written(&self) -> Vec<RowKey> {
+        self.candidate.authored_written()
+    }
+
     /// Makes every later write take `phase` of the commit.
     pub(crate) fn enter_phase(&mut self, phase: Phase) {
         Arc::make_mut(&mut self.candidate).enter_phase(phase);

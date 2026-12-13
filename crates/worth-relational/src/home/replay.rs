@@ -146,7 +146,8 @@ impl Home {
             .ok_or(Error::Schema("the root commit changes nothing"))?;
         let parent = root.commit(parent)?;
         let (before, after) = (&parent.snapshot.rows, &node.snapshot.rows);
-        let mut keys = node.writes.load()?.iter().map(|write| write.key).collect();
+        let writes = node.writes.load()?;
+        let mut keys = writes.iter().map(|write| write.key).collect();
         let shared = SharedCounters::replay(
             &root.graph,
             tx.reference.head,
@@ -163,7 +164,14 @@ impl Home {
             } else {
                 [before, after]
             };
-            let judged = Changes::between(sides).authority_keys(&tx.schema, &keys)?;
+            // Keep the complete delta for reconciliation. Only the
+            // authored inputs and shared counters need source admission.
+            let mut judged = Changes::between(sides).authority_keys(&tx.schema, &keys)?;
+            for write in writes.iter().filter(|w| w.phase != crate::rows::AUTHORED) {
+                if judged.contains(&write.key) {
+                    judged.to_mut().remove(&write.key);
+                }
+            }
             let rows = touched_rows(&judged, sides)?;
             let reader = Audience::new(by.actor, by.source, self.now()?);
             read_source(&mut tx, reader, &root.head(by.source)?.snapshot.rows, &rows)?;

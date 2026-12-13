@@ -73,7 +73,7 @@ impl<'a> Changes<'a> {
     ) -> Result<Cow<'k, BTreeSet<RowKey>>, Error> {
         let mut judged = Cow::Borrowed(keys);
         for key in keys {
-            if self.cleanup(schema, key)? {
+            if schema.emitted_row(key) || self.cleanup(schema, key)? {
                 judged.to_mut().remove(key);
             }
         }

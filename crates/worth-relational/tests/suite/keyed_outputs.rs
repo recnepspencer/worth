@@ -1,5 +1,8 @@
 //! Exclusive writers, branch placement and declaration identity.
 
+mod authority;
+mod images;
+
 use worth_authz::{Ability, FieldPolicy};
 use worth_id::{SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{

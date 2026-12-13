@@ -220,6 +220,13 @@ impl Schema {
         self.0.emitted.contains_key(&table)
     }
 
+    /// Only the child bundle and its placement are written exclusively
+    /// by settlement. An authored edge still needs both endpoints.
+    pub(crate) fn emitted_row(&self, key: &crate::rows::RowKey) -> bool {
+        (key.bundled() || *key == crate::rows::directory_key(key.entity()))
+            && self.emitted(key.entity().table())
+    }
+
     /// Check action ownership before preparing even a no-op field edit.
     pub fn require_authored(&self, table: TableId) -> Result<(), Error> {
         if self.emitted(table) {
