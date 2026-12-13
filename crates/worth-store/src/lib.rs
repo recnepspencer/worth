@@ -53,7 +53,7 @@ mod pages;
 mod recovery;
 mod replica;
 pub use enrollment::replica::{ReplicaBinding, ReplicaPoint};
-pub use replica::{ReplicaStore, ReplicaTransfer, ReseedReason};
+pub use replica::{ExportCursor, ReplicaStore, ReplicaTransfer, ReseedReason};
 mod store;
 mod wal;
 
@@ -87,7 +87,7 @@ pub use media::{
 };
 pub use pages::{PageRef, PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES};
 pub use recovery::{RecoveredRecord, Recovery, RecoveryReader, RecoveryReport};
-pub use store::{ArchiveControl, DurableRange, Store, StoreSource};
+pub use store::{ArchiveControl, CoveredRange, DurableRange, Store, StoreSource};
 pub use wal::WalGroupCommitPolicy;
 pub type BlobCharges = std::collections::BTreeMap<BlobId, u64>;
 pub(crate) type PinnedBlobs = std::collections::BTreeMap<BlobId, (u64, BlobPin)>;

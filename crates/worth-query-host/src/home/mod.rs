@@ -60,7 +60,7 @@ pub(crate) struct Core {
     pub(crate) volatile: AtomicU64,
     observations: observed::Channels,
     pub(crate) released_rows: AtomicU64,
-    pub(crate) replica: Mutex<std::sync::Weak<replica::Route>>,
+    pub(crate) replica: Mutex<replica::Routes>,
     pub(crate) transactions: Arc<Mutex<TransactionLog>>,
     /// Where live sessions stand.
     pub(crate) occupied: Occupancy,

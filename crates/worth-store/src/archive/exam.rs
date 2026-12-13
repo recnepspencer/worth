@@ -7,9 +7,8 @@ use super::{
     RecoveryLimits, SignedAnchor, VerifiedChain, HEADER,
 };
 use crate::little_endian::LeReader;
-use crate::{BackupId, DirectoryMode, Error, MediaOp, RamDisk, RamMedia};
+use crate::{BackupId, Error, MediaOp};
 use std::io::Read;
-use std::sync::Arc;
 use worth_id::usize_to_u64;
 
 type Sink<'a> = dyn FnMut(&[u8]) -> std::io::Result<()> + 'a;
@@ -57,6 +56,95 @@ fn inventory(
 }
 
 impl BackupArchive {
+    pub(crate) fn pack_base(
+        &self,
+        receipt: BackupReceipt,
+        out: &mut crate::little_endian::LeWriter,
+        limits: RecoveryLimits,
+    ) -> Result<u64, Error> {
+        let open = receipt
+            .source
+            .filter(|_| receipt.issued == Some((receipt.id, receipt.cut)))
+            .ok_or(Error::ReplicaRole)?;
+        check(receipt.parts, limits.max_parts)?;
+        self.pack_inventory(
+            &hex(&receipt.id.attempt),
+            receipt.parts,
+            Some(receipt.id),
+            out,
+            limits,
+        )?;
+        Ok(open)
+    }
+
+    pub(super) fn pack_inventory(
+        &self,
+        ns: &str,
+        count: u64,
+        base: Option<BackupId>,
+        out: &mut crate::little_endian::LeWriter,
+        limits: RecoveryLimits,
+    ) -> Result<(), Error> {
+        let mut sink = |bytes: &[u8]| {
+            out.bytes(bytes);
+            Ok(())
+        };
+        let mut output = Output {
+            dst: &mut sink,
+            left: limits.max_bytes,
+        };
+        if let Some(id) = base {
+            self.send_base(id, &mut output)?;
+        }
+        self.send_inventory(ns, count, &mut output)
+    }
+
+    pub(crate) fn unpack_base(
+        mut src: &[u8],
+        limits: RecoveryLimits,
+    ) -> Result<VerifiedChain, Error> {
+        let archive = Self::scratch()?;
+        let mut input = Input {
+            src: &mut src,
+            left: limits.max_bytes,
+            objects: 1,
+            tag: None,
+        };
+        let base = input.base(&archive)?;
+        archive.unpack_inventory(&hex(&base.id.attempt), base.parts, src, limits)?;
+        archive.verify_base(base.id, limits)
+    }
+
+    pub(super) fn unpack_inventory(
+        &self,
+        ns: &str,
+        count: u64,
+        mut src: &[u8],
+        limits: RecoveryLimits,
+    ) -> Result<(), Error> {
+        check(count, limits.max_parts)?;
+        let mut input = Input {
+            src: &mut src,
+            left: limits.max_bytes,
+            objects: count + 1,
+            tag: None,
+        };
+        input.receive_inventory(self, ns, count)?;
+        if !src.is_empty() {
+            return Err(bad("trailing inventory objects"));
+        }
+        Ok(())
+    }
+
+    fn send_inventory(&self, ns: &str, count: u64, out: &mut Output<'_>) -> Result<(), Error> {
+        inventory(ns, count, |path, len| {
+            check(len, out.left)?;
+            let bytes = self.read(path, size(len)?)?;
+            out.object(PART, &bytes)?;
+            Ok(bytes)
+        })
+    }
+
     /// Emit bounded chunks of a canonical package. Host owns the writer
     /// and custody. This method cannot authenticate external endorsements.
     pub fn export_audit(
@@ -113,17 +201,15 @@ impl BackupArchive {
             bytes.extend_from_slice(&range.digest);
             output.object(RANGE, &bytes)?;
         }
-        let mut part = |path: &str, len| {
-            check(len, output.left)?;
-            let bytes = self.read(path, size(len)?)?;
-            output.object(PART, &bytes)?;
-            Ok(bytes)
-        };
-        inventory(&hex(&base.id.attempt), base.parts, &mut part)?;
+        self.send_inventory(&hex(&base.id.attempt), base.parts, &mut output)?;
         for (prev, range) in selected {
             let ns = format!("r-{}", hex(&range::namespace(*prev, range.through)));
-            part(&format!("{ns}-frames"), range.frame_bytes)?;
-            inventory(&ns, range.parts, &mut part)?;
+            check(range.frame_bytes, output.left)?;
+            output.object(
+                PART,
+                &self.read(&format!("{ns}-frames"), size(range.frame_bytes)?)?,
+            )?;
+            self.send_inventory(&ns, range.parts, &mut output)?;
         }
         Ok(tip.clone())
     }
@@ -187,6 +273,18 @@ impl Input<'_> {
         }
         Ok(buf)
     }
+    fn receive_inventory(
+        &mut self,
+        archive: &BackupArchive,
+        ns: &str,
+        count: u64,
+    ) -> Result<(), Error> {
+        inventory(ns, count, |path, len| {
+            let bytes = self.object(PART, Some(len))?;
+            archive.write(path, &bytes)?;
+            Ok(bytes)
+        })
+    }
     fn base(&mut self, archive: &BackupArchive) -> Result<BackupReceipt, Error> {
         let bytes = self.object(BASE, Some(usize_to_u64(HEADER + 32)))?;
         let (attempt, body) = bytes
@@ -222,10 +320,7 @@ impl AuditPackage {
         }
         input.objects = u64::from_le_bytes(input.read()?);
         check(input.objects, limits.max_parts)?;
-        let archive = BackupArchive::on_media(
-            Arc::new(RamMedia::new(&RamDisk::new())),
-            DirectoryMode::CreateOnly,
-        )?;
+        let archive = BackupArchive::scratch()?;
         let base = input.base(&archive)?;
         let mut anchors = Vec::new();
         while input.peek()? == Some(ANCHOR) {
@@ -246,7 +341,10 @@ impl AuditPackage {
             let range =
                 Interval::decode(&bytes, base, prev).map_err(|_| invalid_range(prev.through))?;
             check(range.through - base.cut.through, limits.max_entries)?;
-            archive.write(&range::path(range::key(prev)), &bytes)?;
+            archive.write(
+                &range::path(range::key(prev)),
+                &range::stored(bytes, prev.range),
+            )?;
             parts.push((
                 prev.through,
                 format!("r-{}", hex(&range::namespace(prev, range.through))),
@@ -255,22 +353,25 @@ impl AuditPackage {
             ));
             prev = range.receipt(prev);
         }
-        let mut part = |path: &str, len| {
-            let bytes = input.object(PART, Some(len))?;
-            archive.write(path, &bytes)?;
-            Ok(bytes)
-        };
-        inventory(&hex(&base.id.attempt), base.parts, &mut part)?;
+        input.receive_inventory(&archive, &hex(&base.id.attempt), base.parts)?;
         for (after, ns, frames, count) in parts {
-            part(&format!("{ns}-frames"), frames).map_err(|_| invalid_range(after))?;
-            inventory(&ns, count, &mut part).map_err(|_| invalid_range(after))?;
+            let bytes = input
+                .object(PART, Some(frames))
+                .map_err(|_| invalid_range(after))?;
+            archive
+                .write(&format!("{ns}-frames"), &bytes)
+                .map_err(|_| invalid_range(after))?;
+            input
+                .receive_inventory(&archive, &ns, count)
+                .map_err(|_| invalid_range(after))?;
         }
         if input.objects != 0 || !matches!(input.src.read(&mut [0]), Ok(0)) {
             return Err(bad("trailing audit data"));
         }
         let mut after = None;
-        let chain = archive
-            .check_chain(prev, limits, &mut after)
+        let mut chain = archive.start_chain(prev.base, Some(prev.archive), limits)?;
+        archive
+            .check_chain(prev, &mut chain, &mut after)
             .map_err(|error| after.map_or(error, invalid_range))?;
         Ok(Self {
             anchors,

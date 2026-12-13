@@ -1,5 +1,5 @@
-//! One staged object and one credit per admitted peer. The source cursor
-//! and every object loan are gone before the first byte waits on a socket.
+//! One staged object and one credit per admitted peer. All object
+//! loans are gone before the first byte waits on a socket.
 use super::{Peer, Service};
 use crate::{
     lease,
@@ -35,22 +35,27 @@ impl Shipping {
         self.principal == principal && self.route.current().unwrap_or(false)
     }
     fn receive<P>(&mut self, source: ReplicaSource<'_, P>, packet: &[u8]) -> Result<(), Error> {
+        if self.retired {
+            return Err(Error::Invalid);
+        }
         let msg = self.sealed.open(packet)?;
         match msg.kind {
-            RESUME if self.resume.is_none() => {
-                self.route
-                    .acknowledge(&source, &msg.data, None)
-                    .map_err(|_| Error::Unauthorized)?;
+            RESUME | ACK
+                if (msg.kind == RESUME && self.resume.is_none())
+                    || (msg.kind == ACK
+                        && self.pending.is_some()
+                        && !self.credit
+                        && self.object.is_empty()) =>
+            {
+                match self.route.acknowledge(&source, &msg.data, self.pending) {
+                    Ok(()) => {}
+                    Err(worth_query_host::Error::OutsideCoverage) => self.retired = true,
+                    Err(_) => return Err(Error::Unauthorized),
+                }
+                if self.pending.take().is_some() {
+                    self.handle = self.handle.checked_add(1).ok_or(Error::Invalid)?;
+                }
                 self.resume = Some(msg.data);
-                self.credit = true;
-            }
-            ACK if self.pending.is_some() && !self.credit && self.object.is_empty() => {
-                self.route
-                    .acknowledge(&source, &msg.data, self.pending)
-                    .map_err(|_| Error::Unauthorized)?;
-                self.resume = Some(msg.data);
-                self.pending = None;
-                self.handle = self.handle.checked_add(1).ok_or(Error::Invalid)?;
                 self.credit = true;
             }
             CREDIT if !self.credit && !self.object.is_empty() && msg.data.is_empty() => {
@@ -71,7 +76,8 @@ impl Shipping {
             return Ok(None);
         };
         if self.retired {
-            return Ok(None);
+            self.resume = None;
+            return self.sealed.control(RESEED, &[]).map(Some);
         }
         // An unacknowledged extension can advance the follower past the grant.
         if self.pending.is_none()
@@ -83,7 +89,7 @@ impl Shipping {
             return Ok(None);
         }
         if self.pending.is_none() {
-            match source.next(self.principal, resume) {
+            match self.route.next(&source, resume) {
                 Ok(Some((point, bytes))) => {
                     self.pending = Some(point);
                     self.object = bytes;
@@ -96,7 +102,10 @@ impl Shipping {
                 }
                 Ok(None) => return Ok(None),
                 Err(worth_query_host::Error::OutsideCoverage) => {
-                    self.route.acknowledge(&source, &[], None)?;
+                    if resume.is_empty() {
+                        return Ok(None);
+                    }
+                    self.resume = None;
                     self.retired = true;
                     return self.sealed.control(RESEED, &[]).map(Some);
                 }

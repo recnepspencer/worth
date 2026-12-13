@@ -153,6 +153,11 @@ impl Batch {
                 // nevertheless have permanently disabled this Store.
                 if matches!(error, StoreError::Crashed | StoreError::Poisoned) {
                     home.poison_writer(&mut writer);
+                } else if self.charges.is_some() {
+                    // A refused reservation can leave a full hold with no room
+                    // for a future strict write. Promote the prior shown tail.
+                    drop(writer);
+                    home.cover_held_tail().map_err(Failure::Rejected)?;
                 }
                 return Err(Failure::Rejected(error.into()));
             }

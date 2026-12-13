@@ -47,8 +47,12 @@ impl ArchiveStart<'_> {
         if std::mem::replace(&mut self.attempted, true) {
             return Err(Error::ArchiveState);
         }
-        self.store
-            .checkpoint_inner(roots, Lsn::new(self.enrollment.cut), Some(self.enrollment))
+        self.store.checkpoint_inner(
+            roots,
+            Lsn::new(self.enrollment.cut),
+            Some(self.enrollment),
+            false,
+        )
     }
 }
 
@@ -96,7 +100,16 @@ impl Store {
     }
 
     pub fn check_checkpoint(&self, through: Lsn) -> Result<(), Error> {
-        if let Some(archive) = self.manifest.lock()?.archive.filter(|a| a.live())
+        Self::check_hold(&*self.manifest.lock()?, through)
+    }
+
+    /// Refuse a blocked replica seed before it allocates checkpoint pages.
+    pub fn try_check_checkpoint(&self, through: Lsn) -> Result<(), Error> {
+        Self::check_hold(&*self.checkpoint_manifest(true)?, through)
+    }
+
+    fn check_hold(manifest: &Manifest, through: Lsn) -> Result<(), Error> {
+        if let Some(archive) = manifest.archive.filter(|a| a.live())
             && archive.ack.is_none_or(|ack| through.get() > ack.through())
         {
             return Err(Error::ArchiveBehind);
@@ -112,7 +125,30 @@ impl Store {
             .checkpoints
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.checkpoint_inner(roots, through, None)
+        self.checkpoint_inner(roots, through, None, false)
+    }
+
+    /// Replica seed polls must yield to an in-flight checkpoint or strict
+    /// receipt, including a replacement that starts during page flush.
+    pub fn try_checkpoint(
+        &self,
+        roots: &[PageRef],
+        through: Lsn,
+    ) -> Result<CheckpointReceipt, Error> {
+        let _checkpoint = match self.checkpoints.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::WouldBlock) => return Err(Error::OutsideCoverage),
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        };
+        self.checkpoint_inner(roots, through, None, true)
+    }
+
+    fn checkpoint_manifest(&self, poll: bool) -> Result<MutexGuard<'_, Manifest>, Error> {
+        if poll {
+            self.manifest.try_snapshot()?.ok_or(Error::OutsideCoverage)
+        } else {
+            self.manifest.lock()
+        }
     }
 
     fn checkpoint_inner(
@@ -120,9 +156,10 @@ impl Store {
         roots: &[PageRef],
         through: Lsn,
         start: Option<Enrollment>,
+        poll: bool,
     ) -> Result<CheckpointReceipt, Error> {
-        self.check_checkpoint(through)?;
-        let manifest = self.manifest.lock()?;
+        let manifest = self.checkpoint_manifest(poll)?;
+        Self::check_hold(&manifest, through)?;
         let last = self.wal.last_lsn();
         if through.get() > last {
             return Err(Error::CheckpointAhead {
@@ -149,6 +186,7 @@ impl Store {
             sealed,
             wal_first_segment,
             start,
+            poll,
         ) {
             Ok(index) => index,
             Err(error) => {
@@ -182,9 +220,10 @@ impl Store {
         sealed: u64,
         wal_first_segment: u64,
         start: Option<Enrollment>,
+        poll: bool,
     ) -> Result<u64, Error> {
         // Recheck health and preserve every receipt published since sealing.
-        let mut manifest = self.manifest.lock()?;
+        let mut manifest = self.checkpoint_manifest(poll)?;
         let next = Manifest {
             archive: start.or(manifest.archive),
             durable_through: manifest.durable_through.max(sealed).max(through.get()),

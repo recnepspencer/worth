@@ -38,6 +38,10 @@ impl BackupReceipt {
 }
 
 impl Store {
+    pub fn archive_control(&self) -> ArchiveControl<'_> {
+        ArchiveControl { store: self }
+    }
+
     pub fn prepare_archive(
         &self,
         plan: ArchivePlan,
@@ -86,9 +90,6 @@ impl Store {
     fn publish_archive(&self, m: &mut Manifest, a: Enrollment) -> Result<(), Error> {
         let next = Manifest {
             archive: Some(a),
-            durable_through: m
-                .durable_through
-                .max(a.ack.map_or(a.cut, RangeReceipt::through)),
             ..m.clone()
         };
         self.media.atomic_replace(MANIFEST_NAME, &next.encode()?)?;
@@ -164,6 +165,9 @@ impl Store {
             ack: Some(next),
             ..expected
         };
+        if next.through > m.durable_through {
+            return Err(Error::OutsideCoverage);
+        }
         if m.archive == Some(expected) {
             self.publish_archive(&mut m, a)?;
             self.wal.acknowledged(next.through);

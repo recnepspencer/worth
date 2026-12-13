@@ -45,14 +45,13 @@ impl<P> Session<P> {
         let branch = self.branch()?;
         let actor = self.reader();
         let admitted = core.open_view(branch, actor, None)?;
-        let route = core.replica.lock()?.upgrade();
+        let route = core.replica.lock()?.connection.upgrade();
         if let Some(route) = route
-            && route.current(core)
-            && let Some((row, expiry)) = route.request(core, &admitted, id)
+            && let Some((row, expiry, point)) = route.request(core, &admitted, id)
             && let Some(slots) = decode(row, core.lowered.layout(id.table())?.slots.len())
-            && route.current(core)
             && self.branch()? == branch
             && core.releases(&admitted, actor, expiry)
+            && route.eligible(core, &admitted, point)
         {
             core.released_rows
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);

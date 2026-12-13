@@ -1,9 +1,6 @@
-use super::{
-    encode_inventory, hex, inventory_digest, sync_full, BackupArchive, BackupParts, BackupReceipt,
-    BackupRequest, Digest, Inventory, RecoveryLimits,
-};
+use super::{hex, sync_full, BackupArchive, BackupReceipt, Digest, RecoveryLimits};
 use crate::little_endian::{LeReader, LeWriter};
-use crate::wal::Need;
+use crate::CoveredRange;
 use crate::{
     ArchiveState, ArchiveStatus, BlobCharges, Error, RangeReceipt, RecoveredRecord, Store,
 };
@@ -11,6 +8,14 @@ use worth_id::{usize_to_u64, Derivation, Domain};
 
 const MAGIC: &[u8] = b"WRTRNGE1\x01\0\0\0";
 pub(super) const HEADER: usize = 332;
+// A local descriptor also carries the predecessor hash. Signed audit
+// packages already supply it through the preceding interval.
+pub(super) const STORED: usize = HEADER + 32;
+
+pub(super) fn stored(mut descriptor: Vec<u8>, predecessor: Digest) -> Vec<u8> {
+    descriptor.extend_from_slice(&predecessor);
+    descriptor
+}
 
 pub(super) fn key(prev: RangeReceipt) -> Digest {
     Derivation::new(Domain::RecoveryRange)
@@ -44,15 +49,19 @@ pub(super) struct Interval {
 }
 
 impl Interval {
-    fn header(base: BackupReceipt, prev: RangeReceipt) -> LeWriter {
+    pub(super) fn binding(base: BackupReceipt) -> LeWriter {
         let mut out = LeWriter::default();
         out.bytes(MAGIC)
             .bytes(&base.cut.home.to_bytes())
             .bytes(&base.cut.lineage)
             .bytes(&base.cut.release)
-            .bytes(&prev.base.to_bytes())
-            .u64(prev.through)
-            .bytes(&prev.prefix);
+            .bytes(&base.id.to_bytes());
+        out
+    }
+
+    fn header(base: BackupReceipt, prev: RangeReceipt) -> LeWriter {
+        let mut out = Self::binding(base);
+        out.u64(prev.through).bytes(&prev.prefix);
         out
     }
 
@@ -68,12 +77,10 @@ impl Interval {
         out.finish()
     }
 
-    pub(super) fn hash(&self, base: BackupReceipt, prev: RangeReceipt, frames: &[u8]) -> Digest {
+    pub(super) fn hash(&self, base: BackupReceipt, prev: RangeReceipt) -> Derivation {
         Derivation::new(Domain::RecoveryRange)
             .fixed(&prev.range)
             .fixed(&self.encode(base, prev))
-            .fixed(frames)
-            .finish()
     }
 
     pub(super) fn receipt(&self, prev: RangeReceipt) -> RangeReceipt {
@@ -123,10 +130,13 @@ impl BackupArchive {
         let name = path(key(prev));
         match self.media.stat(&name)? {
             None => Ok(None),
-            Some(n) if n == usize_to_u64(HEADER) => {
-                let bytes = self.media.read_range(&name, 0, HEADER)?;
+            Some(n) if n == usize_to_u64(STORED) => {
+                let bytes = self.media.read_range(&name, 0, STORED)?;
+                let header = bytes
+                    .strip_suffix(&prev.range)
+                    .ok_or(Error::ArchiveDiverged)?;
                 Ok(Some(
-                    Interval::decode(&bytes, base, prev).map_err(|_| Error::ArchiveDiverged)?,
+                    Interval::decode(header, base, prev).map_err(|_| Error::ArchiveDiverged)?,
                 ))
             }
             Some(_) => Err(Error::ArchiveDiverged),
@@ -157,62 +167,52 @@ impl BackupArchive {
     /// operation interprets payloads, never raw WAL or archive framing.
     pub fn archive_step<E: From<Error>>(
         &mut self,
-        store: &Store,
+        covered: &CoveredRange<'_>,
         limit: u64,
         references: impl FnOnce(&[RecoveredRecord]) -> Result<BlobCharges, E>,
     ) -> Result<ArchiveStatus, E> {
-        let Some(pending) = self.prepare(store, limit)? else {
-            return Store::archive_status(store.archive_control())?
-                .ok_or_else(|| Error::ArchiveState.into());
+        let store = covered.store();
+        let Some(pending) = self.prepare(covered, limit)? else {
+            let a = covered.enrollment().ok_or(Error::ArchiveState)?;
+            return Ok(a.status(store.wal.held().unwrap_or_default()));
         };
         let blobs = references(&pending.records)?;
         Ok(self.finish_range(store, pending, blobs)?)
     }
 
-    fn prepare<'a>(&self, store: &'a Store, limit: u64) -> Result<Option<Pending<'a>>, Error> {
-        let a = store
-            .manifest
-            .lock()?
-            .archive
+    fn prepare<'a>(
+        &self,
+        covered: &CoveredRange<'a>,
+        limit: u64,
+    ) -> Result<Option<Pending<'a>>, Error> {
+        let a = covered
+            .enrollment()
             .filter(|a| a.state == ArchiveState::Active)
             .ok_or(Error::ArchiveState)?;
         let prev = a.ack.ok_or(Error::ArchiveState)?;
-        let bytes = self.descriptor(prev.base.attempt)?;
-        if crate::BackupId::bind(prev.base.attempt, &bytes) != prev.base {
-            return Err(Error::ArchiveDiverged);
+        if prev.through > covered.through() {
+            return Err(Error::OutsideCoverage);
         }
-        let base = super::Header::decode(&bytes)?.receipt(prev.base);
-        if prev.through != base.cut.through
-            && !self.read(&path(prev.key), HEADER)?.ends_with(&prev.range)
-        {
-            return Err(Error::ArchiveDiverged);
-        }
+        let base = self.check_tail(covered, a)?;
         let existing = self.successor(base, prev)?;
-        let last = store.last_lsn().get();
+        let last = covered.through();
         let count = match &existing {
-            Some(range)
-                if range.through > store.wal.synced_through() || range.count > a.max_frames =>
-            {
+            Some(range) if range.through > last || range.count > a.max_frames => {
                 return Err(Error::ArchiveDiverged)
             }
             Some(range) => range.count,
             None if last == prev.through => return Ok(None),
-            None => last
-                .checked_sub(prev.through)
-                .ok_or(Error::ArchiveDiverged)?
-                .min(a.max_frames)
-                .min(limit.max(1)),
+            None => (last - prev.through).min(a.max_frames).min(limit.max(1)),
         };
         if count > limit {
             return Err(Error::ArchiveLimit { required: count });
         }
         let end = prev.through.checked_add(count).ok_or(Error::Exhausted)?;
-        store.wal.drive(end, Need::Durable)?;
-        let cursor = store.read_durable_range(prev.through, end)?;
+        let cursor = covered.read(prev.through, end)?;
         let mut bundle = LeWriter::default();
         let mut prefix = prev.prefix;
         let mut records = Vec::new();
-        for (bytes, record) in cursor.frames()? {
+        for (bytes, record) in cursor.original_frames()? {
             bundle.u64(usize_to_u64(bytes.len())).bytes(&bytes);
             prefix = base
                 .stream()
@@ -228,7 +228,7 @@ impl BackupArchive {
             count,
             prefix,
             records,
-            bundle,
+            bundle: bundle.finish(),
             _loan: cursor,
         }))
     }
@@ -243,91 +243,67 @@ impl BackupArchive {
             a,
             prev,
             base,
-            existing,
             end,
             count,
             prefix,
-            bundle,
             ..
         } = pending;
-        let frame_bytes = bundle.finish();
+        let retry = pending.existing.is_some();
+        let (parts, bytes, inventory) = self.write_dependencies(
+            store.blobs(),
+            blobs,
+            namespace(prev, end),
+            retry,
+            RecoveryLimits {
+                // The hold bounds source bytes. External chunk descriptors
+                // add metadata even at an exact fit.
+                max_parts: u64::MAX,
+                max_bytes: u64::MAX,
+                max_logical_bytes: a.cap,
+                max_entries: a.max_frames,
+                max_depth: 0,
+            },
+        )?;
+        let frame_bytes = usize_to_u64(pending.bundle.len());
         let mut range = Interval {
             through: end,
             prefix,
             count,
-            inventory: [0; 32],
-            total: 0,
-            parts: 0,
-            frame_bytes: usize_to_u64(frame_bytes.len()),
+            inventory,
+            total: bytes.checked_add(frame_bytes).ok_or(Error::Exhausted)?,
+            parts,
+            frame_bytes,
             digest: [0; 32],
         };
-        let retry = existing.is_some();
-        let namespace = namespace(prev, end);
-        let mut parts = BackupParts {
-            archive: self,
-            request: BackupRequest {
-                attempt: namespace,
-                deployment: [0; 32],
-                limits: RecoveryLimits {
-                    max_parts: u64::MAX,
-                    // The hold bounds source bytes. The external chunk
-                    // descriptors add metadata even at an exact fit.
-                    max_bytes: u64::MAX,
-                    max_logical_bytes: a.cap,
-                    ..RecoveryLimits::default()
-                },
-            },
-            parts: Inventory::new(),
-            bytes: 0,
-            logical: 0,
-            pins: Vec::new(),
-            range_retry: Some(retry),
-        };
-        for (id, len) in blobs {
-            let reader = store.blobs().reader(id)?;
-            if reader.len() != len {
-                return Err(Error::ArchiveDiverged);
-            }
-            parts.blob(reader)?;
-        }
-        let inventory = encode_inventory(&parts.parts);
-        range.parts = usize_to_u64(parts.parts.len());
-        range.inventory = inventory_digest(range.parts, &inventory);
-        range.total = parts
-            .bytes
-            .checked_add(range.frame_bytes)
-            .ok_or(Error::Exhausted)?;
-        range.digest = range.hash(base, prev, &frame_bytes);
-        if existing.is_some_and(|old| {
+        range.digest = range.hash(base, prev).fixed(&pending.bundle).finish();
+        if pending.existing.as_ref().is_some_and(|old| {
             old.encode(base, prev) != range.encode(base, prev) || old.digest != range.digest
         }) {
             return Err(Error::ArchiveDiverged);
         }
-        let next = range.receipt(prev);
-        parts
-            .archive
-            .publish_range(&range, base, prev, &inventory, &frame_bytes, retry)?;
-        store.acknowledge(a, next)
+        self.publish_range(store, &pending, &range)?;
+        store.acknowledge(a, range.receipt(prev))
     }
 
     fn publish_range(
         &self,
+        store: &Store,
+        pending: &Pending<'_>,
         range: &Interval,
-        base: BackupReceipt,
-        prev: RangeReceipt,
-        inventory: &[u8],
-        frames: &[u8],
-        retry: bool,
     ) -> Result<(), Error> {
-        let namespace = format!("r-{}", hex(&namespace(prev, range.through)));
-        self.range_part(&format!("{namespace}-inventory"), inventory, retry)?;
-        self.range_part(&format!("{namespace}-frames"), frames, retry)?;
+        let prev = pending.prev;
+        let name = format!("r-{}-frames", hex(&namespace(prev, range.through)));
+        let retry = pending.existing.is_some();
+        self.range_part(&name, &pending.bundle, retry)?;
         if !retry {
             self.media.sync_namespace("")?;
         }
-        let mut bytes = range.encode(base, prev);
+        let mut bytes = range.encode(pending.base, prev);
         bytes.extend_from_slice(&range.digest);
-        self.publish_descriptor(&path(key(prev)), &bytes)
+        if store.manifest.lock()?.archive != Some(pending.a) {
+            return Err(Error::ArchiveDiverged);
+        }
+        self.publish_descriptor(&path(key(prev)), &stored(bytes, prev.range))
     }
 }
 
@@ -340,6 +316,6 @@ struct Pending<'a> {
     count: u64,
     prefix: Digest,
     records: Vec<RecoveredRecord>,
-    bundle: LeWriter,
+    bundle: Vec<u8>,
     _loan: crate::DurableRange<'a>,
 }

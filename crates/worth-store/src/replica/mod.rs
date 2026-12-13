@@ -11,7 +11,7 @@ use crate::{
     RecoveryReader, ReplicaBinding, ReplicaPoint, Store, StoreConfig, StoreSource, VerifiedChain,
 };
 use std::sync::Arc;
-pub use transfer::ReplicaTransfer;
+pub use transfer::{ExportCursor, ReplicaTransfer};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReseedReason {
@@ -207,7 +207,7 @@ impl ReplicaStore {
         if kind != 1 || self.reseed().is_some() {
             return Err(Error::ReplicaRole);
         }
-        let chain = transfer::unpack(input)?;
+        let chain = crate::BackupArchive::unpack_base(input.rest(), ReplicaTransfer::limits())?;
         let base = chain.base();
         let receipt = base.receipt();
         let cut = receipt.cut;
@@ -218,11 +218,7 @@ impl ReplicaStore {
         {
             return Err(Error::ReplicaRole);
         }
-        let point = ReplicaPoint {
-            lsn: cut.through,
-            epoch: cut.epoch,
-            digest: receipt.base_prefix(),
-        };
+        let point = receipt.replica_point();
         if self.point().is_some() {
             if self.state.base == point {
                 return Ok(None);
@@ -241,14 +237,7 @@ impl ReplicaStore {
         let base = chain.base();
         let cut = base.receipt().cut;
         for &id in base.blobs().keys() {
-            let mut writer = self.blobs.writer()?;
-            chain
-                .blobs()
-                .reader(id)?
-                .visit_chunks(|bytes| writer.push(bytes))?;
-            if writer.commit()? != id {
-                return Err(Error::ArchiveDiverged);
-            }
+            chain.blobs().copy_blob(id, &self.blobs)?;
         }
         let _pins = self.blobs.pin_charges(base.blobs())?;
         self.blobs.persist_index()?;
@@ -300,8 +289,11 @@ impl ReplicaStore {
         if kind != 2 || self.state.role != Role::Replica {
             return Err(Error::ReplicaRole);
         }
-        let ext =
-            transfer::Extension::decode(input, self.state.binding.stream(self.manifest.home))?;
+        let ext = transfer::Extension::decode(
+            input,
+            self.state.binding.stream(self.manifest.home),
+            self.manifest.home,
+        )?;
         if ext.point.lsn <= self.state.durable.lsn {
             if self.known_point(ext.point.lsn)? == ext.point {
                 return Ok(None);
@@ -341,10 +333,8 @@ impl ReplicaStore {
         ext: transfer::Extension<'_>,
         token: [u8; 32],
     ) -> Result<(), Error> {
-        for (id, bytes) in ext.objects {
-            if self.blobs.put(bytes)? != id {
-                return Err(Error::ArchiveDiverged);
-            }
+        for &id in ext.refs.keys() {
+            ext.objects.blobs().copy_blob(id, &self.blobs)?;
         }
         let _pins = self.blobs.pin_charges(&ext.refs)?;
         self.publish(ReplicaEnrollment {

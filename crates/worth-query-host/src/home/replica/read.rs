@@ -53,7 +53,7 @@ impl<P> ReplicaSource<'_, P> {
             wake: Box::new(wake),
         });
         let core = &self.home.core;
-        *core.replica.lock()? = Arc::downgrade(&route);
+        core.replica.lock()?.replace(&route, self.binding)?;
         Ok(ReplicaConnection {
             core: Arc::downgrade(core),
             route,
@@ -75,24 +75,46 @@ impl ReplicaConnection {
         receipt: &[u8],
         expected: Option<ReplicaPoint>,
     ) -> Result<(), Error> {
-        if self.route.channel != source.channel() || !self.route.current(&source.home.core) {
-            return Err(Error::ReplicaRole);
-        }
+        source.authorize(self.route.principal)?;
         let point = source.resume(receipt)?;
-        if expected.is_some() && expected != point {
+        let mut routes = source.home.core.replica.lock()?;
+        if self.route.channel != source.channel() || !routes.active(&self.route) {
             return Err(Error::ReplicaRole);
         }
-        self.route.lane.lock()?.applied = point;
+        let mut lane = self.route.lane.lock()?;
+        lane.applied = None;
+        lane.pending = None;
+        if let Some(point) = point {
+            routes.confirm(source.binding, point, expected)?;
+            lane.applied = Some(point);
+        } else if expected.is_none() {
+            routes.reset()?;
+        } else {
+            return Err(Error::ReplicaRole);
+        }
         Ok(())
     }
+
+    pub fn next<P>(
+        &self,
+        source: &ReplicaSource<'_, P>,
+        resume: &[u8],
+    ) -> Result<Option<(ReplicaPoint, Vec<u8>)>, Error> {
+        if self.route.channel != source.channel() {
+            return Err(Error::ReplicaRole);
+        }
+        source.offer(self.route.principal, resume, Some(&self.route))
+    }
+
     pub fn take_request(&self) -> Result<Option<Vec<u8>>, Error> {
-        Ok(self
-            .route
-            .lane
-            .lock()?
-            .pending
-            .as_mut()
-            .and_then(|p| p.request.take()))
+        let core = self.core.upgrade().ok_or(Error::ReplicaRole)?;
+        let routes = core.replica.lock()?;
+        let mut lane = self.route.lane.lock()?;
+        if !routes.active(&self.route) || !lane.applied.is_some_and(|p| routes.delegates(p)) {
+            lane.pending = None;
+            return Ok(None);
+        }
+        Ok(lane.pending.as_mut().and_then(|p| p.request.take()))
     }
     pub fn answer(&self, bytes: &[u8]) -> Result<(), Error> {
         let (digest, response) = bytes.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
@@ -112,53 +134,84 @@ impl Drop for ReplicaConnection {
     fn drop(&mut self) {
         if let Some(core) = self.core.upgrade()
             && let Ok(mut route) = core.replica.lock()
-            && route.ptr_eq(&Arc::downgrade(&self.route))
+            && route.active(&self.route)
         {
-            *route = Weak::new();
+            route.connection = Weak::new();
         }
-        if let Ok(mut slot) = self.route.lane.lock() {
-            slot.pending = None;
-            slot.applied = None;
-        }
+        drop(self.route.clear());
     }
 }
 impl Route {
+    pub(super) fn clear(&self) -> Result<(), Error> {
+        let mut lane = self.lane.lock()?;
+        lane.pending = None;
+        lane.applied = None;
+        Ok(())
+    }
     pub(crate) fn current(self: &Arc<Self>, core: &Core) -> bool {
-        core.replica
-            .lock()
-            .is_ok_and(|r| r.ptr_eq(&Arc::downgrade(self)))
+        core.replica.lock().is_ok_and(|r| r.active(self))
             && self.site.authorize(core, self.principal).is_ok()
     }
-    pub(crate) fn request(&self, core: &Core, fenced: &Fenced, id: EntityId) -> Option<(Row, i64)> {
-        let shown = core.rel.shown_prefix(&fenced.view).ok()??;
+    pub(crate) fn eligible(
+        self: &Arc<Self>,
+        core: &Core,
+        fenced: &Fenced,
+        point: ReplicaPoint,
+    ) -> bool {
+        self.current(core)
+            && core.rel.shown_prefix(&fenced.view).ok().flatten() == Some(point.lsn())
+            && core.replica.lock().is_ok_and(|routes| {
+                routes.active(self)
+                    && routes.delegates(point)
+                    && self
+                        .lane
+                        .lock()
+                        .is_ok_and(|lane| lane.applied == Some(point))
+            })
+    }
+
+    pub(crate) fn request(
+        self: &Arc<Self>,
+        core: &Core,
+        fenced: &Fenced,
+        id: EntityId,
+    ) -> Option<(Row, i64, ReplicaPoint)> {
+        let point = self.lane.lock().ok()?.applied?;
+        if !self.eligible(core, fenced, point) {
+            return None;
+        }
         let audience = fenced.view.audience();
         let at = audience.at().unix_micros();
         let expiry = at.saturating_add(2_000_000);
         let (send, receive) = sync_channel(1);
-        let digest = {
-            let mut lane = self.lane.lock().ok()?;
-            let point = lane.applied.filter(|p| p.lsn() == shown)?;
+        let sequence = {
+            let lane = self.lane.lock().ok()?;
             if lane.pending.is_some() {
                 return None;
             }
-            lane.sequence = lane.sequence.checked_add(1)?;
-            let data = ReplicaGrant::encode(
-                &fenced.view,
-                point,
-                self.connection,
-                lane.sequence,
-                id,
-                expiry,
-            )
+            lane.sequence.checked_add(1)?
+        };
+        let data = ReplicaGrant::encode(&fenced.view, point, self.connection, sequence, id, expiry)
             .ok()?;
-            let digest = self.site.tag(b"single read", &self.channel, &data);
+        let digest = self.site.tag(b"single read", &self.channel, &data);
+        {
+            let routes = core.replica.lock().ok()?;
+            let mut lane = self.lane.lock().ok()?;
+            if !routes.active(self)
+                || !routes.delegates(point)
+                || lane.applied != Some(point)
+                || lane.pending.is_some()
+                || lane.sequence >= sequence
+            {
+                return None;
+            }
+            lane.sequence = sequence;
             lane.pending = Some(Pending {
                 digest,
                 request: Some([digest.as_slice(), &data].concat()),
                 send,
             });
-            digest
-        };
+        }
         (self.wake)();
         let Ok(bytes) = receive.recv_timeout(Duration::from_millis(500)) else {
             let mut lane = self.lane.lock().ok()?;
@@ -171,7 +224,11 @@ impl Route {
         if *tag != self.site.tag(b"disclosed response", &digest, row) {
             return None;
         }
-        Some((decode_admitted(row, DecodeBudget::STORED).ok()?, expiry))
+        Some((
+            decode_admitted(row, DecodeBudget::STORED).ok()?,
+            expiry,
+            point,
+        ))
     }
 }
 

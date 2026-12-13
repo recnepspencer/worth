@@ -10,7 +10,7 @@ use worth_id::CommitId;
 use worth_store::{BlobId, BlobReader, BlobStore, ReclaimLimits, ReclaimReport, RootPin};
 use worth_value::Value;
 
-use super::backup::{durable_main, PublishedCut};
+use super::backup::{durable_main, Inventory, PublishedCut};
 use super::Home;
 use crate::commit::{DbRoot, LoggedDelta, RootDelta, Staged, Step};
 use crate::effects::EffectPayload;
@@ -208,14 +208,14 @@ impl Home {
         &self,
         read: impl FnOnce(u64, &RootPin, &BTreeSet<BlobId>, &BTreeSet<CommitId>) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        self.pinned_inventory(false, None, |cut, reach, _, _| {
+        self.pinned_inventory(Inventory::Trace, None, |cut, reach, _, _| {
             read(cut.lsn, &cut.pin, &reach.live, &reach.seen)
         })
     }
 
     pub(super) fn pinned_inventory<R>(
         &self,
-        backup: bool,
+        mode: Inventory,
         archive: Option<(worth_store::ArchivePlan, [u8; 32], [u8; 32])>,
         read: impl FnOnce(
             PublishedCut,
@@ -226,13 +226,30 @@ impl Home {
     ) -> Result<R, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
         let _held = self.hold(&pass, Role::PinnedSnapshot)?;
-        let guard = self.checkpoint_guard()?;
-        let writer = self.writer()?;
+        let poll = mode == Inventory::Replica;
+        let guard = if poll {
+            self.shared.checkpointing.try_lock().map_err(|e| match e {
+                std::sync::TryLockError::WouldBlock => worth_store::Error::OutsideCoverage.into(),
+                std::sync::TryLockError::Poisoned(_) => Error::Poisoned,
+            })?
+        } else {
+            self.checkpoint_guard()?
+        };
+        let writer = if mode == Inventory::Backup {
+            self.await_all_shown()?
+        } else {
+            self.writer()?
+        };
+        if poll && !writer.shown.is_empty() {
+            return Err(worth_store::Error::OutsideCoverage.into());
+        }
+        let backup = mode != Inventory::Trace;
         pass.recheck(&self.shared.admission)?;
         let main = backup.then(|| durable_main(&writer.root)).transpose()?;
         let incarnation = writer.root.incarnation.get();
         let (cut, reach) = self.checkpoint_locked(
             writer,
+            poll,
             archive
                 .map(|(plan, lineage, release)| {
                     self.store().prepare_archive(plan, lineage, release)
@@ -258,6 +275,7 @@ impl Home {
             readers.push(reader);
         }
         drop(guard);
+        pass.recheck(&self.shared.admission)?;
         read(cut, reach, readers, (main, incarnation))
     }
 
@@ -276,6 +294,7 @@ impl Home {
         let pending: Vec<_> = writer.shown.pending().cloned().collect();
         self.checkpoint_locked(
             writer,
+            false,
             None,
             |cut| {
                 let mut reach = Reachability::trace(&root)?;
@@ -325,12 +344,7 @@ impl Home {
 /// through verified readers, never staging tickets or abandoned uploads.
 pub(super) fn seed_blobs(root: &DbRoot, from: &BlobStore, to: &BlobStore) -> Result<(), Error> {
     for id in Reachability::trace(root)?.live {
-        let reader = from.reader(id)?;
-        let mut writer = to.writer()?;
-        reader.visit_chunks(|chunk| writer.push(chunk))?;
-        if writer.commit()? != id {
-            return Err(Error::Corrupt("forked blob digest"));
-        }
+        from.copy_blob(id, to)?;
     }
     Ok(())
 }
