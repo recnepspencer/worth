@@ -21,11 +21,11 @@ impl EffectPin {
     }
     pub(crate) fn new(home: HomeId, row: &worth_relational::EffectRecord) -> Self {
         Self {
-            key: row.intent.key(home),
-            branch: row.origin,
+            key: row.intent().key(home),
+            branch: row.origin(),
             incarnation: row.origin_incarnation(),
-            effect: row.id,
-            generation: row.claims,
+            effect: row.id(),
+            generation: row.generation(),
             revision: Some(row.revision()),
         }
     }
@@ -37,10 +37,10 @@ pub(crate) fn check_pin(
     home: HomeId,
     pin: &EffectPin,
 ) -> Result<(), Error> {
-    let answers = pin.key == record.intent.key(home)
+    let answers = pin.key == record.intent().key(home)
         && record.is_dispatchable()
-        && pin.effect == record.id
-        && pin.branch == record.origin
+        && pin.effect == record.id()
+        && pin.branch == record.origin()
         && pin.incarnation == record.origin_incarnation();
     if answers {
         Ok(())
@@ -54,7 +54,7 @@ pub(super) fn record(root: &DbRoot, id: u64) -> Result<worth_relational::EffectR
         .home_rows
         .get(&effect_key(id))?
         .ok_or(Error::UnknownEffect(id))?;
-    worth_relational::EffectRecord::decode(row.cell())
+    worth_relational::decode_effect(row.cell())
 }
 
 pub(super) fn rewrite(record: &worth_relational::EffectRecord) -> RootDelta {
@@ -66,8 +66,8 @@ pub(super) fn rewrite_with(
     mut writes: Vec<LoggedWrite>,
 ) -> RootDelta {
     writes.push(LoggedWrite::authored(
-        effect_key(record.id),
-        Some(record.cell()),
+        effect_key(record.id()),
+        Some(worth_relational::encode_effect(record)),
     ));
     writes.sort_by_key(|write| write.key);
     RootDelta::Home {

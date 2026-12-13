@@ -10,11 +10,11 @@ crates/worth-devtools/src/live.rs reference LiveReport
 crates/worth-devtools/src/refusal.rs refusal::refusal_code ArchivePressure ArchiveState BackupIndeterminate
 crates/worth-home/src/archive.rs archive::Home::archive_step ArchiveStatus archive_step archive_step
 crates/worth-home/src/archive.rs archive::Home::end_archive ArchiveStatus end_archive end_archive
-crates/worth-home/src/archive.rs archive::home_facts EffectRecord EffectState EffectState EffectState EffectState EffectState EffectState EffectState InFlight KeyedRuns KeyedRuns
+crates/worth-home/src/archive.rs archive::home_facts EffectState EffectState EffectState EffectState EffectState EffectState EffectState InFlight KeyedRuns KeyedRuns
 crates/worth-home/src/archive.rs reference ArchiveStatus EffectState
 crates/worth-home/src/audit.rs audit::audit_publications audit_publications
 crates/worth-home/src/backup.rs backup::Home::start_archive start_archive
-crates/worth-home/src/backup/rows.rs backup::rows::system_cell EffectDead EffectDead EffectDue EffectFlight EffectPosture EffectRecord EffectRetry EffectRetry EffectWait KeyedRuns LeaseExpiries LeaseState
+crates/worth-home/src/backup/rows.rs backup::rows::system_cell EffectDead EffectDead EffectDue EffectFlight EffectPosture EffectRetry EffectRetry EffectWait KeyedRuns LeaseExpiries LeaseState
 crates/worth-home/src/break_glass.rs break_glass::BreakGlassAudit::of EffectRecord
 crates/worth-home/src/break_glass.rs reference EffectRecord
 crates/worth-home/src/checkpoint.rs checkpoint::Home::checkpoint_locked EffectPosture
@@ -32,7 +32,6 @@ crates/worth-home/src/effects.rs effects::Home::effect EffectRecord
 crates/worth-home/src/effects.rs effects::Home::effect_pin effect_pin
 crates/worth-home/src/effects.rs effects::Home::effect_posture EffectPosture EffectPosture effect_posture
 crates/worth-home/src/effects.rs effects::Home::effects EffectRecord
-crates/worth-home/src/effects.rs effects::Home::forked EffectRecord
 crates/worth-home/src/effects.rs effects::Home::report EffectRetry
 crates/worth-home/src/effects.rs effects::Home::resume_probe EffectState EffectState resume_probe
 crates/worth-home/src/effects.rs effects::Home::schedule_posture SchedulePosture schedule_posture
@@ -40,12 +39,11 @@ crates/worth-home/src/effects.rs effects::Home::set_effect_posture EffectPosture
 crates/worth-home/src/effects.rs effects::Home::set_schedule_posture SchedulePosture set_schedule_posture
 crates/worth-home/src/effects.rs effects::Home::update_posture EffectPosture
 crates/worth-home/src/effects.rs effects::adjudicate EffectRecord EffectRecord EffectState EffectState report
-crates/worth-home/src/effects.rs effects::effects_in EffectRecord EffectRecord
+crates/worth-home/src/effects.rs effects::effects_in EffectRecord
 crates/worth-home/src/effects.rs reference EffectPosture EffectRecord EffectRetry EffectState SchedulePosture
 crates/worth-home/src/git.rs git::Home::commit_at expect_head
-crates/worth-home/src/git.rs git::Home::redo EffectRecord EffectState
-crates/worth-home/src/git.rs git::cancel_effects EffectRecord
-crates/worth-home/src/git.rs reference EffectRecord EffectState
+crates/worth-home/src/git.rs git::Home::redo EffectState
+crates/worth-home/src/git.rs reference EffectState
 crates/worth-home/src/keyed.rs keyed::Claim Claim InFlight
 crates/worth-home/src/keyed.rs keyed::Home::idempotency_retention_watermark idempotency_retention_watermark
 crates/worth-home/src/keyed.rs keyed::Home::retire_keyed_runs retire_keyed_runs
@@ -65,7 +63,7 @@ crates/worth-home/src/leases.rs leases::Home::renew_lease renew_lease
 crates/worth-home/src/leases.rs leases::single_subject LeaseExpiries
 crates/worth-home/src/ledger.rs ledger::EffectPin::new EffectRecord
 crates/worth-home/src/ledger.rs ledger::check_pin EffectRecord
-crates/worth-home/src/ledger.rs ledger::record EffectRecord EffectRecord
+crates/worth-home/src/ledger.rs ledger::record EffectRecord
 crates/worth-home/src/ledger.rs ledger::rewrite EffectRecord
 crates/worth-home/src/ledger.rs ledger::rewrite_with EffectRecord
 crates/worth-home/src/lib.rs Home::expected_head expected_head
@@ -107,7 +105,7 @@ crates/worth-home/src/operation.rs operation::admit EffectRecord EffectState Eff
 crates/worth-home/src/operation.rs operation::can_handoff EffectRecord EffectState
 crates/worth-home/src/operation.rs operation::operation_key EffectRecord
 crates/worth-home/src/operation.rs operation::owns_key EffectRecord
-crates/worth-home/src/operation.rs operation::quarantine EffectRecord EffectRecord
+crates/worth-home/src/operation.rs operation::quarantine EffectRecord
 crates/worth-home/src/operation.rs operation::release EffectRecord wait_key wait_key
 crates/worth-home/src/operation.rs reference EffectRecord EffectState
 crates/worth-home/src/posture.rs posture::Home::next_posture_boundary next_posture_boundary
@@ -115,23 +113,21 @@ crates/worth-home/src/posture.rs posture::Home::watch_posture watch_posture
 crates/worth-home/src/publish/cut.rs publish::cut::Home::publish_group publish_group
 crates/worth-home/src/publish/cut.rs publish::cut::changes LeaseExpiries
 crates/worth-home/src/publish/driving.rs publish::driving::AdmittedDriver AdmittedDriver
-crates/worth-home/src/publish/driving.rs publish::driving::Dispatch::renew EffectRetry EffectState InFlight
+crates/worth-home/src/publish/driving.rs publish::driving::Dispatch::renew EffectRetry
 crates/worth-home/src/publish/driving.rs publish::driving::Home::drive_effects AdmittedDriver drive_effects
 crates/worth-home/src/publish/driving.rs publish::driving::Home::finish_probe EffectRetry EffectState report
-crates/worth-home/src/publish/driving.rs publish::driving::Home::finish_send EffectRetry EffectState EffectState EffectState InFlight
+crates/worth-home/src/publish/driving.rs publish::driving::Home::finish_send EffectRetry EffectState InFlight
 crates/worth-home/src/publish/driving.rs publish::driving::Home::may_dispatch EffectPosture
 crates/worth-home/src/publish/driving.rs publish::driving::Reservation EffectRecord
 crates/worth-home/src/publish/driving.rs publish::driving::current EffectPosture EffectRecord EffectState EffectState InFlight
 crates/worth-home/src/publish/driving.rs publish::driving::eligible EffectRecord
-crates/worth-home/src/publish/driving.rs publish::driving::reserve EffectRecord EffectRetry EffectState EffectState InFlight
+crates/worth-home/src/publish/driving.rs publish::driving::reserve EffectRetry EffectState EffectState InFlight
 crates/worth-home/src/publish/driving.rs reference AdmittedDriver EffectPosture EffectRecord EffectRetry EffectState
 crates/worth-home/src/publish/group.rs publish::group::Home::admit_group publish_group
 crates/worth-home/src/reconcile.rs reconcile::Home::reconciliation_status ReconciliationStatus reconciliation_status
 crates/worth-home/src/reconcile.rs reconcile::Home::watch_reconciliation watch_reconciliation
 crates/worth-home/src/reconcile.rs reconcile::ReconciliationStatus ReconciliationStatus
 crates/worth-home/src/reconcile.rs reconcile::status_of ReconciliationStatus ReconciliationStatus
-crates/worth-home/src/replay.rs reference EffectRecord
-crates/worth-home/src/replay.rs replay::custody_admits EffectRecord
 crates/worth-home/src/replica.rs reference ReplicaGrant
 crates/worth-home/src/replica/grant.rs reference ReplicaGrant
 crates/worth-home/src/replica/grant.rs replica::grant::Replica::admit ReplicaGrant ReplicaGrant
@@ -394,26 +390,28 @@ crates/worth-relational/src/effects/inbound.rs effects::inbound::report EffectRe
 crates/worth-relational/src/effects/inbound.rs reference EffectRecord EffectState
 crates/worth-relational/src/effects/mod.rs effects::EffectRecord EffectRecord EffectState
 crates/worth-relational/src/effects/mod.rs effects::EffectRecord::cell EffectRecord
-crates/worth-relational/src/effects/mod.rs effects::dispose EffectRecord EffectState
+crates/worth-relational/src/effects/mod.rs effects::dispose EffectState
 crates/worth-relational/src/effects/mod.rs reference EffectRecord EffectRetry EffectState
 crates/worth-relational/src/effects/record.rs effects::record::EffectRecord EffectRecord EffectState
-crates/worth-relational/src/effects/record.rs effects::record::EffectRecord::decode EffectState
+crates/worth-relational/src/effects/record.rs effects::record::EffectRecord::bump EffectState
 crates/worth-relational/src/effects/record.rs effects::record::EffectRecord::next_due next_due
 crates/worth-relational/src/effects/record.rs effects::record::EffectRecord::state EffectState
 crates/worth-relational/src/effects/record.rs effects::record::EffectState EffectState InFlight
 crates/worth-relational/src/effects/record.rs effects::record::EffectState::fields InFlight
 crates/worth-relational/src/effects/record.rs effects::record::EffectState::from_fields InFlight
+crates/worth-relational/src/effects/record.rs effects::record::decode_effect EffectRecord EffectRecord EffectState
+crates/worth-relational/src/effects/record.rs effects::record::encode_effect EffectRecord EffectRecord
 crates/worth-relational/src/effects/record.rs reference EffectRecord EffectState
 crates/worth-relational/src/effects/retry.rs effects::retry::EffectRetry EffectRetry
 crates/worth-relational/src/effects/retry.rs reference EffectRetry EffectRetry
 crates/worth-relational/src/effects/transition.rs effects::transition::DriverOutcome::state EffectState EffectState EffectState EffectState EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::EffectRecord::bump EffectState
-crates/worth-relational/src/effects/transition.rs effects::transition::EffectRecord::reserve EffectRetry EffectState EffectState EffectState EffectState EffectState EffectState InFlight
-crates/worth-relational/src/effects/transition.rs effects::transition::EffectRecord::schedule EffectRetry EffectState
 crates/worth-relational/src/effects/transition.rs effects::transition::cancel EffectRecord EffectRecord EffectState EffectState EffectState EffectState EffectState EffectState EffectState EffectState InFlight
 crates/worth-relational/src/effects/transition.rs effects::transition::inherit EffectRecord EffectRecord
 crates/worth-relational/src/effects/transition.rs effects::transition::reinstate EffectRecord EffectRecord EffectState EffectState
-crates/worth-relational/src/effects/transition.rs reference EffectRecord EffectRecord EffectRetry EffectState
+crates/worth-relational/src/effects/transition.rs effects::transition::reserve_effect EffectRecord EffectRetry EffectState EffectState EffectState EffectState EffectState EffectState InFlight
+crates/worth-relational/src/effects/transition.rs effects::transition::revise_effect EffectRecord EffectState EffectState InFlight
+crates/worth-relational/src/effects/transition.rs effects::transition::schedule_effect EffectRecord EffectRetry EffectState EffectState
+crates/worth-relational/src/effects/transition.rs reference EffectRecord EffectRetry EffectState
 crates/worth-relational/src/error/mod.rs error::Error EffectPosture EffectState
 crates/worth-relational/src/error/mod.rs error::Error::fmt EffectPosture EffectState
 crates/worth-relational/src/error/spec.rs error::spec::Error::spec EffectPosture EffectState

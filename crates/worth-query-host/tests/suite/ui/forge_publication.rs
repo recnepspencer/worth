@@ -1,5 +1,5 @@
+use worth_home::{Dispatch, Home, Probe, Receipt};
 use worth_query_host::Committed;
-use worth_home::{Dispatch,Home,Probe,Receipt};
 
 fn forge(home: &Home, mut receipt: Receipt, mut action: Committed, send: &mut Dispatch<'_>, probe: &mut Probe<'_>) {
     receipt.stamp = action.stamp();

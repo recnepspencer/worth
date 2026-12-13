@@ -4,7 +4,6 @@ use crate::EffectPin;
 use crate::{
     due,
     lanes::LaneSet,
-    ledger::rewrite_with,
     publish::driving::{reserve, Reservation},
     Home, ProviderFence,
 };
@@ -142,9 +141,8 @@ impl Home {
                 let Some((_, id)) = due::first(root, dest, lane, now)? else {
                     continue;
                 };
-                let mut additions = vec![page.turn(index, (dest, lane))];
-                let (row, job) = reserve(root, dest, lane, now, id, &mut additions)?;
-                let delta = rewrite_with(&row, additions);
+                let additions = vec![page.turn(index, (dest, lane))];
+                let (delta, job) = reserve(root, dest, lane, now, id, additions)?;
                 return Ok::<_, Error>((Some((delta, None)), job));
             }
             Ok((None, None))
@@ -183,7 +181,7 @@ impl<'a> Dispatch<'a> {
         if probe {
             invoke(ProviderCall::Probe(Probe {
                 pin: &pin,
-                intent: &row.intent,
+                intent: row.intent(),
             }))?;
         } else {
             invoke(ProviderCall::Send(
@@ -192,7 +190,7 @@ impl<'a> Dispatch<'a> {
                     pin,
                     revision: Cell::new(row.revision()),
                 },
-                &row.intent,
+                row.intent(),
             ))?;
         }
         Ok(true)

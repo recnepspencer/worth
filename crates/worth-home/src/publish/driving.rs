@@ -1,6 +1,7 @@
 //! A reservation is durable before the sole provider call site consumes
 //! it. Renewals and replies compare the current revision under the writer.
 //! No writer, lifecycle or publication lock crosses provider I/O.
+use crate::ledger::rewrite_with;
 use crate::EffectPin;
 use crate::{due, publish::ProviderCall};
 use crate::{
@@ -8,9 +9,12 @@ use crate::{
     ledger::{record, rewrite},
     Dispatch, Home, Probe,
 };
-use worth_relational::DbRoot;
 use worth_relational::{admit, DriveEffectsOp, GatePass, ReportEffectOp};
 use worth_relational::{deadline, report};
+use worth_relational::{
+    reserve_effect, revise_effect, schedule_effect, DbRoot, EffectRevision, EffectSchedule,
+    RootDelta,
+};
 use worth_relational::{
     DriverOutcome, EffectIntent, EffectPosture, EffectRecord, EffectRetry, EffectState, Error,
     Inbound, ReconcileOutcome,
@@ -34,7 +38,7 @@ pub enum ProviderFence {}
 // status questions for issued attempts. Branch ids never recycle.
 fn eligible(root: &DbRoot, row: &EffectRecord, probe: bool) -> bool {
     row.is_dispatchable()
-        && match root.branches.get(&row.origin) {
+        && match root.branches.get(&row.origin()) {
             Some(branch) => {
                 branch.is_live()
                     && branch.gesture_of.is_none()
@@ -51,20 +55,20 @@ fn current(
     probe: bool,
 ) -> Result<Option<u64>, Error> {
     if !(eligible(root, row, probe)
-        && row.progress.disposition == worth_relational::EffectDisposition::Waiting
+        && row.disposition() == worth_relational::EffectDisposition::Waiting
         && EffectPin::new(root.home, row) == *pin
-        && EffectPosture::of(&root.home_rows)?.admits(row.intent.destination))
+        && EffectPosture::of(&root.home_rows)?.admits(row.intent().destination))
     {
         return Ok(None);
     }
     if probe {
-        return Ok((row.state == EffectState::Uncertain).then_some(row.progress.reserved));
+        return Ok((row.state() == EffectState::Uncertain).then_some(row.reserved_until_micros()));
     }
     if let EffectState::InFlight {
         incarnation,
         claim,
         lease_until,
-    } = row.state
+    } = row.state()
         && incarnation == root.incarnation
         && claim == pin.generation
     {
@@ -86,19 +90,19 @@ pub(crate) fn reserve(
     lane: u32,
     now: u64,
     id: u64,
-    writes: &mut Vec<worth_relational::LoggedWrite>,
-) -> Result<(EffectRecord, Option<Reservation>), Error> {
+    mut writes: Vec<worth_relational::LoggedWrite>,
+) -> Result<(RootDelta, Option<Reservation>), Error> {
     let mut row = record(root, id)?;
     let probe = lane == 1;
     let abandoned = matches!(
-        row.state,
+        row.state(),
         EffectState::InFlight { incarnation, .. } if incarnation != root.incarnation
     );
-    if row.progress.disposition.parked()
-        || (row.progress.due > now && !abandoned)
-        || row.intent.destination != dest
-        || probe == (row.state == EffectState::Pending)
-        || row.state.is_terminal()
+    if row.disposition().parked()
+        || (row.due_micros() > now && !abandoned)
+        || row.intent().destination != dest
+        || probe == (row.state() == EffectState::Pending)
+        || row.state().is_terminal()
     {
         return Err(Error::Corrupt("inconsistent effect index"));
     }
@@ -107,27 +111,29 @@ pub(crate) fn reserve(
             return Err(Error::Corrupt("inactive origin in effect probe index"));
         }
         if row.generation() == 0 && !crate::operation::owns_key(root, &row)? {
-            row.bump()?;
-            row.dispatchable = false;
+            revise_effect(&mut row, EffectRevision::Hold)?;
         } else {
             // A successor may already hold the key before its first claim.
             row = worth_relational::cancel(row)?;
-            crate::operation::release(root, &row, &Default::default(), writes)?;
+            crate::operation::release(root, &row, &Default::default(), &mut writes)?;
         }
-        return Ok((row, None));
+        return Ok((rewrite_with(&row, writes), None));
     }
-    if !probe && !crate::operation::admit(root, &mut row, now, writes)? {
-        return Ok((row, None));
-    }
+    let generation = if probe {
+        row.generation()
+    } else if let Some(generation) = crate::operation::admit(root, &mut row, now, &mut writes)? {
+        generation
+    } else {
+        return Ok((rewrite_with(&row, writes), None));
+    };
     let policy = EffectRetry::load(&root.home_rows, row.policy_revision())?;
-    let job = row
-        .reserve(root.incarnation, now, policy)?
-        .then(|| Reservation {
+    let job =
+        reserve_effect(&mut row, generation, root.incarnation, now, policy)?.then(|| Reservation {
             pin: EffectPin::new(root.home, &row),
             row: row.clone(),
             probe,
         });
-    Ok((row, job))
+    Ok((rewrite_with(&row, writes), job))
 }
 
 impl Home {
@@ -143,7 +149,7 @@ impl Home {
         // The writer may already include a posture edit that still awaits
         // sync. Never release on an unshown enable, or past a pending hold.
         let shown = self.root()?;
-        if !EffectPosture::of(&shown.home_rows)?.admits(row.intent.destination) {
+        if !EffectPosture::of(&shown.home_rows)?.admits(row.intent().destination) {
             return Ok(false);
         }
         let end = current(root, &row, pin, probe)?;
@@ -163,7 +169,7 @@ impl Home {
                 incarnation,
                 lease_until,
                 claim,
-            } = row.state
+            } = row.state()
             else {
                 return Ok(None);
             };
@@ -176,8 +182,7 @@ impl Home {
             // a probe. An expired or superseded worker cannot settle a fact.
             let mut flight = row.clone();
             let mut retire = move || {
-                flight.bump()?;
-                flight.state = EffectState::Uncertain;
+                revise_effect(&mut flight, EffectRevision::RetireFlight)?;
                 Ok::<_, Error>(rewrite(&flight))
             };
             if EffectPin::new(root.home, &row) != pin {
@@ -186,9 +191,14 @@ impl Home {
             if outcome.is_some() {
                 expiry.retire_at(due::timestamp(lease_until)?, retire);
             }
-            row.state = outcome.map_or(EffectState::Pending, DriverOutcome::state);
             let policy = EffectRetry::load(&root.home_rows, row.policy_revision())?;
-            row.schedule(root.home, now, policy)?;
+            schedule_effect(
+                &mut row,
+                EffectSchedule::Send(outcome),
+                root.home,
+                now,
+                policy,
+            )?;
             Ok(Some(rewrite(&row)))
         })
     }
@@ -202,7 +212,7 @@ impl Home {
                 return Ok(None);
             }
             // The reservation already left the row uncertain.
-            expiry.ignore_at(due::timestamp(row.progress.reserved)?);
+            expiry.ignore_at(due::timestamp(row.reserved_until_micros())?);
             let mut next = match report(row.clone(), outcome)? {
                 Inbound::Recorded(next) => next,
                 Inbound::AlreadyRecorded => row,
@@ -210,10 +220,13 @@ impl Home {
                     return Err(Error::EffectState { effect: pin.effect })
                 }
             };
-            next.schedule(
+            let policy = EffectRetry::load(&root.home_rows, next.policy_revision())?;
+            schedule_effect(
+                &mut next,
+                EffectSchedule::Reconciled,
                 root.home,
                 now,
-                EffectRetry::load(&root.home_rows, next.policy_revision())?,
+                policy,
             )?;
             Ok(Some(rewrite(&next)))
         })
@@ -248,18 +261,18 @@ impl Dispatch<'_> {
             if now >= until {
                 return Err(stale());
             }
-            let ceiling = deadline(row.progress.start, policy.max_runtime)?;
-            let end = deadline(now, policy.lease.min(ceiling.saturating_sub(now)))?;
-            if end <= row.progress.due {
+            let ceiling = deadline(row.claim_start_micros(), policy.max_runtime())?;
+            let end = deadline(now, policy.lease().min(ceiling.saturating_sub(now)))?;
+            if end <= row.due_micros() {
                 return Err(stale());
             }
-            row.bump()?;
-            row.progress.due = end;
-            row.state = EffectState::InFlight {
-                incarnation: root.incarnation,
-                claim: row.claims,
-                lease_until: end,
-            };
+            revise_effect(
+                &mut row,
+                EffectRevision::RenewFlight {
+                    owner: root.incarnation,
+                    until: end,
+                },
+            )?;
             Ok((rewrite(&row), (EffectPin::new(root.home, &row), end)))
         })?;
         if !home.may_dispatch(&pass, &pin, false)? {

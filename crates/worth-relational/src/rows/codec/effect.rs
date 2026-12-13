@@ -54,18 +54,17 @@ impl EffectDisposition {
 
 /// Durable attempt accounting. Zero reservation means no probe owns this row.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-// v2-guard: plain-data
-pub struct EffectProgress {
+pub(crate) struct EffectProgress {
     pub(crate) sends: u32,
-    pub probes: u32,
+    pub(crate) probes: u32,
     pub(crate) revision: u64,
-    pub start: u64,
-    pub due: u64,
-    pub reserved: u64,
+    pub(crate) start: u64,
+    pub(crate) due: u64,
+    pub(crate) reserved: u64,
     pub(crate) policy: u64,
-    pub disposition: EffectDisposition,
+    pub(crate) disposition: EffectDisposition,
     /// Stable queue prefix while another row holds this provider key.
-    pub waiting_on: Option<u64>,
+    pub(crate) waiting_on: Option<u64>,
 }
 
 /// A ledger row: id, destination, operation, payload, origin branch and

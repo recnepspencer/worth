@@ -115,7 +115,7 @@ fn home_facts(root: &DbRoot, report: &mut PrefixReport) -> Result<(), Error> {
                 report.home_grants += 1;
             } else {
                 let effects = &mut report.effects;
-                match worth_relational::EffectRecord::decode(row.cell()) {
+                match worth_relational::decode_effect(row.cell()) {
                     Err(error) => valid = Err(error),
                     Ok(record) => match record.state() {
                         EffectState::Pending => effects.pending += 1,

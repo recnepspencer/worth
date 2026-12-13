@@ -15,7 +15,6 @@ use super::open::OpenReport;
 use super::publish::Receipt;
 use super::{Home, HomeConfig};
 use crate::Error;
-use worth_relational::EffectRecord;
 use worth_relational::{
     admit, EnvironmentForkOp, ReportEffectOp, ResumeProbeOp, SetEffectPostureOp,
 };
@@ -24,18 +23,22 @@ use worth_relational::{
     ReconcileOutcome, AUDIT_DESTINATION,
 };
 use worth_relational::{posture_key, EffectPosture, HomePosture, LoggedWrite, SchedulePosture};
+use worth_relational::{
+    revise_effect, schedule_effect, EffectRecord, EffectRevision, EffectSchedule,
+};
 use worth_relational::{DbRoot, RootDelta};
 
 /// Every effect record in `root`'s ledger.
 pub(super) fn effects_in(root: &DbRoot) -> Result<Vec<EffectRecord>, Error> {
     let mut records = Vec::new();
     let mut failed = None;
-    root.home_rows.scan(&ledger_range(), |_, row| {
-        match EffectRecord::decode(row.cell()) {
+    root.home_rows.scan(
+        &ledger_range(),
+        |_, row| match worth_relational::decode_effect(row.cell()) {
             Ok(record) => records.push(record),
             Err(error) => failed = Some(error),
-        }
-    })?;
+        },
+    )?;
     failed.map_or(Ok(records), Err)
 }
 
@@ -51,29 +54,29 @@ fn adjudicate(
     if pin.revision.is_none() && outcome != ReconcileOutcome::Confirmed {
         return Err(Error::EffectPinMismatch { effect: pin.effect });
     }
-    if outcome == ReconcileOutcome::ProvenNotExecuted && pin.generation < found.claims {
+    if outcome == ReconcileOutcome::ProvenNotExecuted && pin.generation < found.generation() {
         // A newer release already required closure through this generation.
         return Ok(Inbound::AlreadyRecorded);
     }
-    let exact = pin.generation == found.claims && pin.revision == Some(found.revision());
+    let exact = pin.generation == found.generation() && pin.revision == Some(found.revision());
     let confirmed = outcome == ReconcileOutcome::Confirmed;
     let contradiction = confirmed
-        && found.claims > 0
-        && (found.state == EffectState::Pending
-            || pin.generation != found.claims && !found.state.is_terminal());
-    if outcome == ReconcileOutcome::StillUncertain && found.state == EffectState::Uncertain {
+        && found.generation() > 0
+        && (found.state() == EffectState::Pending
+            || pin.generation != found.generation() && !found.state().is_terminal());
+    if outcome == ReconcileOutcome::StillUncertain && found.state() == EffectState::Uncertain {
         return Ok(Inbound::AlreadyRecorded);
     }
-    if !exact && !confirmed && !found.state.is_terminal() {
+    if !exact && !confirmed && !found.state().is_terminal() {
         return Err(Error::StaleClaim { effect: pin.effect });
     }
     Ok(
         if contradiction
-            || found.progress.disposition == worth_relational::EffectDisposition::Contradictory
-                && !found.state.is_terminal()
+            || found.disposition() == worth_relational::EffectDisposition::Contradictory
+                && !found.state().is_terminal()
         {
             Inbound::ConflictingReport {
-                recorded: found.state,
+                recorded: found.state(),
             }
         } else {
             report(found.clone(), outcome)?
@@ -97,9 +100,9 @@ impl Home {
         self.publish_home(&pass, LaneSet::none(), |root, _| {
             let mut row = record(root, id)?;
             if !row.is_dispatchable()
-                || row.claims != expected_generation
-                || row.progress.disposition != worth_relational::EffectDisposition::ProbeExhausted
-                || row.state != EffectState::Uncertain
+                || row.generation() != expected_generation
+                || row.disposition() != worth_relational::EffectDisposition::ProbeExhausted
+                || row.state() != EffectState::Uncertain
             {
                 return Err(Error::EffectState { effect: id });
             }
@@ -107,11 +110,7 @@ impl Home {
             for field in [id, expected_generation, row.revision(), self.effect_time()?] {
                 audit.extend(field.to_le_bytes())
             }
-            row.bump()?;
-            row.progress.probes = 0;
-            row.progress.reserved = 0;
-            row.progress.due = self.effect_time()?;
-            row.progress.disposition = worth_relational::EffectDisposition::Runnable;
+            revise_effect(&mut row, EffectRevision::ResumeProbe(self.effect_time()?))?;
             let mut delta = rewrite(&row);
             if let RootDelta::Home { effects, .. } = &mut delta {
                 effects.push(EffectIntent {
@@ -209,13 +208,18 @@ impl Home {
                 match decision {
                     Inbound::Recorded(mut next) => {
                         let policy = EffectRetry::load(&root.home_rows, found.policy_revision())?;
-                        next.schedule(root.home, self.effect_time()?, policy)?;
+                        schedule_effect(
+                            &mut next,
+                            EffectSchedule::Reconciled,
+                            root.home,
+                            self.effect_time()?,
+                            policy,
+                        )?;
                         Ok::<_, Error>(Some((rewrite(&next), None)))
                     }
                     Inbound::ConflictingReport { recorded } => {
                         answer = Some(Inbound::ConflictingReport { recorded });
-                        if found.progress.disposition
-                            == worth_relational::EffectDisposition::Contradictory
+                        if found.disposition() == worth_relational::EffectDisposition::Contradictory
                         {
                             return Ok(None);
                         }
@@ -282,20 +286,21 @@ impl Home {
         let mut changes = Vec::new();
         let mut undecodable = Ok(());
         let mut newest = 0;
-        root.home_rows.scan(&ledger_range(), |key, row| {
-            match EffectRecord::decode(row.cell()) {
+        root.home_rows.scan(
+            &ledger_range(),
+            |key, row| match worth_relational::decode_effect(row.cell()) {
                 Ok(record) => {
                     newest = newest.max(record.id() >> 16);
                     changes.push(worth_relational::RowChange {
                         key: *key,
                         before: Some(row.clone()),
-                        after: Some(inherit(record).cell()),
+                        after: Some(worth_relational::encode_effect(&inherit(record))),
                         phase: worth_relational::AUTHORED,
                     });
                 }
                 Err(error) => undecodable = Err(error),
-            }
-        })?;
+            },
+        )?;
         undecodable?;
         // The fork's first commit takes the LSN after the floor; every id
         // it numbers lies above every inherited one.

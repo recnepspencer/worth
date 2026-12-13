@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use worth_id::{Derivation, Domain, HomeId, SchemaAspectId};
 use worth_relational::{cell, key_entities, LoggedWrite, RowKey, SystemCluster};
 use worth_relational::{effect_key, EffectState};
+use worth_relational::{revise_effect, EffectRecord, EffectRevision, Error};
 use worth_relational::{DbRoot, RootDelta};
-use worth_relational::{EffectDisposition, EffectRecord, Error};
 use worth_value::Value;
 
 /// The provider sees a logical operation, independent of enqueue row and
@@ -40,7 +40,7 @@ pub(super) fn check_owner(root: &DbRoot, key: RowKey) -> Result<(), Error> {
     let owner = Owner::load(root, key)?.ok_or(Error::Corrupt("missing effect owner"))?;
     let current = record(root, owner.current)?;
     if key.aspect().get() != 0
-        || (current.dispatchable && operation_key(root.home, &current) != key)
+        || (current.dispatch_enabled() && operation_key(root.home, &current) != key)
         || record(root, owner.anchor)?.intent() != current.intent()
     {
         return Err(Error::Corrupt("effect operation owner"));
@@ -105,7 +105,7 @@ pub(super) fn admit(
     row: &mut EffectRecord,
     now: u64,
     writes: &mut Vec<LoggedWrite>,
-) -> Result<bool, Error> {
+) -> Result<Option<u64>, Error> {
     let key = operation_key(root.home, row);
     let Some(owner) = Owner::load(root, key)? else {
         if row.generation() != 0 {
@@ -115,37 +115,32 @@ pub(super) fn admit(
             key,
             Some(cell(vec![Value::UInt(row.id())])),
         ));
-        return Ok(true);
+        return Ok(Some(row.generation()));
     };
     if owner.current == row.id() {
-        row.claims = row.claims.max(owner.floor);
-        return Ok(true);
+        return Ok(Some(row.generation().max(owner.floor)));
     }
     let previous = record(root, owner.current)?;
     if previous.intent() != row.intent() {
         return Err(Error::Corrupt("effect owner key"));
     }
     if can_handoff(&previous) {
-        if previous.progress.due > now {
-            row.bump()?;
-            row.progress.due = previous.progress.due;
-            row.progress.disposition = EffectDisposition::Waiting;
-            return Ok(false);
+        if previous.due_micros() > now {
+            revise_effect(row, EffectRevision::WaitUntil(previous.due_micros()))?;
+            return Ok(None);
         }
-        row.claims = owner.transfer(key, &previous, row.id(), writes);
-        return Ok(true);
+        return Ok(Some(owner.transfer(key, &previous, row.id(), writes)));
     }
-    row.bump()?;
-    if matches!(
+    let revision = if matches!(
         previous.state(),
         EffectState::Completed | EffectState::Failed
     ) {
-        row.dispatchable = false;
+        EffectRevision::Hold
     } else {
-        row.progress.disposition = EffectDisposition::Waiting;
-        row.progress.waiting_on = Some(owner.anchor);
-    }
-    Ok(false)
+        EffectRevision::WaitFor(owner.anchor)
+    };
+    revise_effect(row, revision)?;
+    Ok(None)
 }
 
 /// Wake at most one standing duplicate in the withdrawal delta. Skip any
@@ -179,14 +174,15 @@ pub(super) fn release(
     )?;
     if let Some(id) = successor {
         let mut next = record(root, id)?;
-        if next.progress.waiting_on != Some(owner.anchor) || next.intent() != row.intent() {
+        if next.waiting_on() != Some(owner.anchor) || next.intent() != row.intent() {
             return Err(Error::Corrupt("effect operation waiter"));
         }
-        next.bump()?;
-        next.progress.waiting_on = None;
-        next.progress.due = next.progress.due.max(row.progress.due);
+        revise_effect(&mut next, EffectRevision::WakeAfter(row.due_micros()))?;
         owner.transfer(key, row, id, writes);
-        writes.push(LoggedWrite::authored(effect_key(id), Some(next.cell())));
+        writes.push(LoggedWrite::authored(
+            effect_key(id),
+            Some(worth_relational::encode_effect(&next)),
+        ));
     }
     Ok(())
 }
@@ -194,24 +190,17 @@ pub(super) fn release(
 /// A late confirmation can contradict a fence after a handoff. Park the
 /// current operation in the same publication as the disputed former row.
 pub(super) fn quarantine(root: &DbRoot, row: &mut EffectRecord) -> Result<RootDelta, Error> {
-    fn park(row: &mut EffectRecord) -> Result<(), Error> {
-        row.bump()?;
-        row.progress.waiting_on = None;
-        row.progress.disposition = EffectDisposition::Contradictory;
-        row.progress.reserved = 0;
-        Ok(())
-    }
-    park(row)?;
+    revise_effect(row, EffectRevision::Quarantine)?;
     let mut writes = Vec::new();
     if row.generation() != 0
         && let Some(owner) = Owner::load(root, operation_key(root.home, row))?
         && owner.current != row.id()
     {
         let mut current = record(root, owner.current)?;
-        park(&mut current)?;
+        revise_effect(&mut current, EffectRevision::Quarantine)?;
         writes.push(LoggedWrite::authored(
             effect_key(current.id()),
-            Some(current.cell()),
+            Some(worth_relational::encode_effect(&current)),
         ));
     }
     Ok(rewrite_with(row, writes))

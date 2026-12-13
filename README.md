@@ -190,7 +190,7 @@ Correctness is checked at four independent layers. See
 
 ## Workspace layout
 
-The workspace is a single strictly acyclic Cargo DAG of 16 core packages.
+The workspace is a single strictly acyclic Cargo DAG of 17 core packages.
 `tools/v2_guard.py` enforces the dependency edges, the LOC ceilings and the
 banned tokens on every PR.
 
@@ -205,7 +205,8 @@ banned tokens on every PR.
 | | `worth-signal` | Pure, zero-I/O reactive graph: glitch-free settle, early cutoff, async nodes, `why_changed` | 8.5k |
 | | `worth-store` | WAL with group commit, recovery epochs, unified checkpoint, paged cache, blobs, `Media` | 7.9k |
 | | `worth-authz` | ReBAC authorization and S8 disclosure over a borrowed `FactReader` | 7.2k |
-| | `worth-relational` | The MVCC spine: rows under branches, laws, indexes, naming, effects, history, read views | 27.7k |
+| | `worth-relational` | The MVCC spine: rows under branches, laws, indexes, naming, effects, history, read views | 43.3k |
+| | `worth-home` | Home runtime, commit publication, recovery, subscriptions, effect dispatch and schedules | 15.3k |
 | | `worth-macros` | Declaration derives and `worth_program!` | 2.8k |
 | | `worth-query-decl` | **Consumer facade:** declarations as types | 5.8k |
 | | `worth-query-host` | **Consumer facade:** `Home`, `Session`, the write/read/live doors | 10.9k |

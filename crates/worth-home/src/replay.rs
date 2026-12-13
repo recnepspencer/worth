@@ -18,9 +18,9 @@ use super::merge_touches::{touched_rows, Changes};
 use super::publish::Receipt;
 use super::Home;
 use crate::Error;
+use worth_relational::decode_effect;
 use worth_relational::directory_key;
 use worth_relational::effect_key;
-use worth_relational::EffectRecord;
 use worth_relational::{
     admit, AdoptGestureOp, CherryPickOp, CommitOp, GatePass, ReapplyMergeOp, RevertCommitOp,
 };
@@ -58,13 +58,13 @@ pub(super) fn custody_admits(
         let Some(row) = root.home_rows.get(&effect_key(*effect))? else {
             continue;
         };
-        let record = EffectRecord::decode(row.cell())?;
-        match check_effect_rewind(reverting, record.state.was_sent()) {
+        let record = decode_effect(row.cell())?;
+        match check_effect_rewind(reverting, record.state().was_sent()) {
             CustodyVerdict::Admitted => {}
             CustodyVerdict::ExternalEffectCannotRewind => {
                 return Err(Error::ExternalEffectCannotRewind {
                     commit: node.id,
-                    effect: record.id,
+                    effect: record.id(),
                 })
             }
         }

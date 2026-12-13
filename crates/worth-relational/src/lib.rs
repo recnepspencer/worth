@@ -52,7 +52,7 @@ pub use commit::{
 };
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::DerivedReport;
-pub use effects::record::{EffectRecord, ReplayEffects};
+pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
 pub use effects::{
     DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectState, IdempotencyKey, Inbound,
     ReconcileOutcome, AUDIT_DESTINATION,
@@ -113,6 +113,7 @@ pub use constraints::{
 };
 pub use derived::{decl_numbers, put_heads, take_heads, DerivedHeads, HeadWire};
 pub use effects::{cancel, deadline, effect_key, inherit, ledger_range, reinstate, report};
+pub use effects::{reserve_effect, revise_effect, schedule_effect, EffectRevision, EffectSchedule};
 pub use git::{
     commit_id, merge_rows, only_holder_scopes, reconcile_holders, settle_dead_name, CommitGraph,
     CommitNode, Execution, MergeOutcome, MergeSides, SharedCounters, Snapshot,

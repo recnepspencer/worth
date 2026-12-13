@@ -45,12 +45,12 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
             Ok(())
         }
         SystemCluster::Effects if *key == worth_relational::effect_key(key.entity().slot()) => {
-            let record = worth_relational::EffectRecord::decode(fields)?;
+            let record = worth_relational::decode_effect(fields)?;
             if *key != worth_relational::effect_key(record.id()) {
                 return Err(Error::Corrupt("effect ledger key"));
             }
             crate::BreakGlassAudit::of(&record)?;
-            if record.dispatchable {
+            if record.dispatch_enabled() {
                 worth_relational::EffectRetry::load(&root.home_rows, record.policy_revision())?;
             }
             for projection in worth_relational::EffectRow::decode(fields)?

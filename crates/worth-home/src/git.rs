@@ -10,7 +10,7 @@ use worth_value::Value;
 use super::publish::{CommitOutcome, Receipt};
 use super::Home;
 use crate::Error;
-use worth_relational::EffectRecord;
+use worth_relational::decode_effect;
 use worth_relational::{
     admit, BeginGestureOp, CancelGestureOp, GatePass, GatedOp, MemoPutOp, RedoOp, SetSharingOp,
     UndoOp,
@@ -61,8 +61,8 @@ fn cancel_effects(
         let Some(row) = root.home_rows.get(&effect_key(*effect))? else {
             continue;
         };
-        let record = EffectRecord::decode(row.cell())?;
-        if record.origin != branch {
+        let record = decode_effect(row.cell())?;
+        if record.origin() != branch {
             continue;
         }
         let cancelled = cancel(record)?;
@@ -71,7 +71,7 @@ fn cancel_effects(
         }
         writes.push(LoggedWrite::authored(
             effect_key(*effect),
-            Some(cancelled.cell()),
+            Some(worth_relational::encode_effect(&cancelled)),
         ));
     }
     writes.sort_by_key(|write| write.key);
@@ -257,11 +257,11 @@ impl Home {
             let mut home = Vec::new();
             for effect in redone.iter().flat_map(|commit| commit.effects.iter()) {
                 if let Some(row) = root.home_rows.get(&effect_key(*effect))? {
-                    let record = EffectRecord::decode(row.cell())?;
-                    if record.origin == branch && record.state == EffectState::Cancelled {
+                    let record = decode_effect(row.cell())?;
+                    if record.origin() == branch && record.state() == EffectState::Cancelled {
                         home.push(LoggedWrite::authored(
                             effect_key(*effect),
-                            Some(reinstate(record)?.cell()),
+                            Some(worth_relational::encode_effect(&reinstate(record)?)),
                         ));
                     }
                 }

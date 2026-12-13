@@ -146,19 +146,18 @@ use crate::EffectDisposition;
 
 /// One ledger row, decoded.
 #[derive(Clone, Debug, Eq, PartialEq)]
-// v2-guard: plain-data
 pub struct EffectRecord {
-    pub id: u64,
-    pub intent: EffectIntent,
-    pub origin: BranchId,
+    pub(crate) id: u64,
+    pub(crate) intent: EffectIntent,
+    pub(crate) origin: BranchId,
     /// The branch clock of the commit that enqueued it.
     pub(crate) origin_clock: u64,
     /// The incarnation of the origin branch when the effect was enqueued.
     pub(crate) origin_incarnation: HomeIncarnation,
-    pub state: EffectState,
-    pub claims: u64,
-    pub progress: crate::rows::EffectProgress,
-    pub dispatchable: bool,
+    pub(crate) state: EffectState,
+    pub(crate) claims: u64,
+    pub(crate) progress: crate::rows::EffectProgress,
+    pub(crate) dispatchable: bool,
 }
 
 /// The ledger cells selected by a bound receipt, on the receipt's own root.
@@ -170,12 +169,21 @@ pub struct ReplayEffects {
 }
 
 impl EffectRecord {
+    pub(super) fn bump(&mut self) -> Result<(), Error> {
+        self.progress.revision = self
+            .progress
+            .revision
+            .checked_add(1)
+            .ok_or(Error::EffectState { effect: self.id })?;
+        Ok(())
+    }
+
     pub fn replayed(effects: ReplayEffects) -> Result<Vec<Self>, Error> {
         effects
             .rows
             .into_iter()
             .map(|(id, cell)| {
-                let record = Self::decode(&cell)?;
+                let record = decode_effect(&cell)?;
                 if record.id != id || record.origin != effects.branch {
                     return Err(Error::Corrupt("foreign receipt effect"));
                 }
@@ -231,6 +239,27 @@ impl EffectRecord {
         self.origin
     }
 
+    /// Whether this ledger owns the effect, including queued duplicates.
+    pub fn dispatch_enabled(&self) -> bool {
+        self.dispatchable
+    }
+
+    pub fn waiting_on(&self) -> Option<u64> {
+        self.progress.waiting_on
+    }
+
+    pub fn due_micros(&self) -> u64 {
+        self.progress.due
+    }
+
+    pub fn claim_start_micros(&self) -> u64 {
+        self.progress.start
+    }
+
+    pub fn reserved_until_micros(&self) -> u64 {
+        self.progress.reserved
+    }
+
     /// Whether the ledger permits driving this row. Inherited effects and
     /// duplicate operations owned by another ledger row stay inactive.
     pub fn is_dispatchable(&self) -> bool {
@@ -243,70 +272,70 @@ impl EffectRecord {
         }
         Ok(())
     }
+}
 
-    pub fn cell(&self) -> Cell {
-        let Self {
-            id,
-            intent:
-                EffectIntent {
-                    destination,
-                    operation,
-                    payload,
-                },
-            origin,
-            origin_clock,
-            origin_incarnation,
-            state,
-            claims,
-            progress,
-            dispatchable,
-        } = self;
-        EffectRow {
-            id: *id,
-            destination: *destination,
-            operation: *operation,
-            payload: payload.cell(),
-            origin: origin.get(),
-            origin_clock: *origin_clock,
-            claims: *claims,
-            progress: *progress,
-            dispatchable: *dispatchable,
-            state: state.fields(),
-            origin_incarnation: origin_incarnation.get(),
-        }
-        .cell()
-    }
-
-    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
-        let EffectRow {
-            id,
-            destination,
-            operation,
-            payload,
-            origin,
-            origin_clock,
-            claims,
-            progress,
-            dispatchable,
-            state,
-            origin_incarnation,
-        } = EffectRow::decode(fields)?;
-        Ok(Self {
-            id,
-            intent: EffectIntent {
+pub fn encode_effect(record: &EffectRecord) -> Cell {
+    let EffectRecord {
+        id,
+        intent:
+            EffectIntent {
                 destination,
                 operation,
-                payload: EffectPayload::of_cell(payload),
+                payload,
             },
-            origin: BranchId::new(origin),
-            origin_clock,
-            origin_incarnation: HomeIncarnation::new(origin_incarnation),
-            claims,
-            progress,
-            dispatchable,
-            state: EffectState::from_fields(state)?,
-        })
+        origin,
+        origin_clock,
+        origin_incarnation,
+        state,
+        claims,
+        progress,
+        dispatchable,
+    } = record;
+    EffectRow {
+        id: *id,
+        destination: *destination,
+        operation: *operation,
+        payload: payload.cell(),
+        origin: origin.get(),
+        origin_clock: *origin_clock,
+        claims: *claims,
+        progress: *progress,
+        dispatchable: *dispatchable,
+        state: state.fields(),
+        origin_incarnation: origin_incarnation.get(),
     }
+    .cell()
+}
+
+pub fn decode_effect(fields: &[Value]) -> Result<EffectRecord, Error> {
+    let EffectRow {
+        id,
+        destination,
+        operation,
+        payload,
+        origin,
+        origin_clock,
+        claims,
+        progress,
+        dispatchable,
+        state,
+        origin_incarnation,
+    } = EffectRow::decode(fields)?;
+    Ok(EffectRecord {
+        id,
+        intent: EffectIntent {
+            destination,
+            operation,
+            payload: EffectPayload::of_cell(payload),
+        },
+        origin: BranchId::new(origin),
+        origin_clock,
+        origin_incarnation: HomeIncarnation::new(origin_incarnation),
+        claims,
+        progress,
+        dispatchable,
+        state: EffectState::from_fields(state)?,
+    })
 }
 
 pub fn effect_key(id: u64) -> RowKey {

@@ -8,14 +8,13 @@ use worth_id::{Derivation, Domain};
 use worth_value::Value;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-// v2-guard: plain-data
 pub struct EffectRetry {
     base: u64,
     cap: u64,
     pub(crate) sends: u32,
     pub(crate) probes: u32,
-    pub lease: u64,
-    pub max_runtime: u64,
+    pub(crate) lease: u64,
+    pub(crate) max_runtime: u64,
 }
 impl Default for EffectRetry {
     fn default() -> Self {
@@ -61,6 +60,16 @@ impl EffectRetry {
             max_runtime: micros(max_runtime)?,
         })
     }
+    /// Length of one dispatch lease, in microseconds.
+    pub fn lease(self) -> u64 {
+        self.lease
+    }
+
+    /// Maximum duration of a claim, including renewals, in microseconds.
+    pub fn max_runtime(self) -> u64 {
+        self.max_runtime
+    }
+
     /// Check both possible scheduling horizons against the authority clock.
     pub fn validate_at(self, now: worth_value::Timestamp) -> Result<(), Error> {
         let micros = u64::try_from(now.unix_micros()).unwrap_or(0);

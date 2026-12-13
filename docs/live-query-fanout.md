@@ -227,7 +227,7 @@ For internal counts use a disposable source copy with that fixture:
 2. In `worth-home/src/live.rs`, count each branch-matched watch
    and each inner loop entry **before** `matched.candidates`. Count
    nonempty slices, calls to `disclosed_change` and window publications
-   separately. In `home/live/range.rs` count groups at `hits.route` and
+   separately. In `crates/worth-home/src/live/range.rs` count groups at `hits.route` and
    unique IDs in `hits.by_watch`. In `indexes/inverse.rs` record the
    return value of `IntervalIndex::stab` and the length of its hit vector.
    Wrap the edit in `signal_perf_court::allocations_during` in the court.

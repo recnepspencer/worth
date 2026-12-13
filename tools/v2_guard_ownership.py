@@ -137,6 +137,44 @@ def home_location(path, item, name, occurrence):
     """Move one pre-split allowance to exactly one owner, never copy it."""
     engine = "crates/worth-relational/src/"
     home = "crates/worth-home/src/"
+    # Move ledger codec references from the former method calls to the
+    # engine's free functions. No caller retains a moved occurrence.
+    record = engine + "effects/record.rs"
+    if path == record and item == "effects::record::EffectRecord::decode":
+        return record, "effects::record::decode_effect"
+    if name == "EffectRecord":
+        if (path, item, occurrence) in {
+            (engine + "effects/mod.rs", "effects::dispose", 0),
+            (engine + "home/effects.rs", "home::effects::record", 1),
+        }:
+            return record, "effects::record::decode_effect"
+        if path == engine + "home/git.rs" and item in {"home::git::cancel_effects", "home::git::Home::redo"}:
+            return record, "effects::record::encode_effect"
+    # The former public record methods now take a row in the engine.
+    # Map the impl receiver and the Home-side mutations exactly once.
+    transition = engine + "effects/transition.rs"
+    if path == transition:
+        if item == "effects::transition::EffectRecord::bump":
+            return engine + "effects/record.rs", "effects::record::EffectRecord::bump"
+        if item == "reference" and name == "EffectRecord" and occurrence == 1:
+            return transition, "effects::transition::schedule_effect"
+        return transition, {
+            "effects::transition::EffectRecord::reserve": "effects::transition::reserve_effect",
+            "effects::transition::EffectRecord::schedule": "effects::transition::schedule_effect",
+        }.get(item, item)
+    if path == engine + "home/driving.rs":
+        if (item, name) == ("home::driving::reserve", "EffectRecord"):
+            return transition, "effects::transition::reserve_effect"
+        if item == "home::driving::Dispatch::renew" and name in {"EffectState", "InFlight"}:
+            return transition, "effects::transition::revise_effect"
+        if item == "home::driving::Home::finish_send" and name == "EffectState":
+            if occurrence == 1:
+                return transition, "effects::transition::revise_effect"
+            if occurrence == 2:
+                return transition, "effects::transition::schedule_effect"
+    if (path == engine + "home/operation.rs" and item == "home::operation::quarantine"
+            and name == "EffectRecord" and occurrence == 1):
+        return transition, "effects::transition::revise_effect"
     if path == engine + "effects/inbound.rs" and item in {
         "effects::inbound::EffectPin::new", "effects::inbound::check_pin"
     }:

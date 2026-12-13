@@ -316,6 +316,30 @@
       "why": "seals or admits a transaction outside the closed submission path; every commit runs the full stage pipeline (edits, expectations, effect posture, derived settling, fence) through the one commit door"
     },
     {
+      "id": "effect-ledger-codec",
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "match": {"kind": "reference", "names": ["decode_effect", "encode_effect"]},
+      "allow": [
+        {"dir": "crates/worth-relational/src/effects"},
+        {"file": "crates/worth-relational/src/lib.rs", "fn": null},
+        {"crate": "worth-home"}
+      ],
+      "why": "only the engine and Home can construct or encode ledger rows from raw cells"
+    },
+    {
+      "id": "home-effect-transitions",
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "match": {"kind": "reference", "names": ["reserve_effect", "schedule_effect", "revise_effect"]},
+      "allow": [
+        {"file": "crates/worth-relational/src/effects/mod.rs", "fn": null},
+        {"file": "crates/worth-relational/src/lib.rs", "fn": null},
+        {"file": "crates/worth-home/src/publish/driving.rs"},
+        {"file": "crates/worth-home/src/effects.rs"},
+        {"file": "crates/worth-home/src/operation.rs"}
+      ],
+      "why": "only the Home writer may revise effect records through the engine's exported transitions"
+    },
+    {
       "id": "home-engine-open",
       "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "path", "paths": [["Tx", "new"], ["ReadView", "at"]]},
@@ -507,6 +531,30 @@
      "why": "the output aspect whose field policies bound a producer's reads is fixed when its reads are built"},
     {"id": "commit-admit", "file": "crates/worth-relational/src/commit/fence.rs", "item": "admit_prepared", "max": "pub(crate)",
      "why": "fence admission is the spine's own pipeline stage"},
+    {"id": "effect-retry-lease", "file": "crates/worth-relational/src/effects/retry.rs", "item": "EffectRetry.lease", "max": "pub(crate)",
+     "why": "only validated durations may reach the durable retry policy"},
+    {"id": "effect-retry-max-runtime", "file": "crates/worth-relational/src/effects/retry.rs", "item": "EffectRetry.max_runtime", "max": "pub(crate)",
+     "why": "only validated durations may reach the durable retry policy"},
+    {"id": "effect-record-id", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.id", "max": "pub(crate)",
+     "why": "applications can inspect ledger evidence but cannot rewrite it"},
+    {"id": "effect-record-intent", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.intent", "max": "pub(crate)",
+     "why": "applications can inspect ledger evidence but cannot rewrite it"},
+    {"id": "effect-record-origin", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.origin", "max": "pub(crate)",
+     "why": "applications can inspect ledger evidence but cannot rewrite it"},
+    {"id": "effect-record-origin-clock", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.origin_clock", "max": "pub(crate)",
+     "why": "applications can inspect ledger evidence but cannot rewrite it"},
+    {"id": "effect-record-origin-incarnation", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.origin_incarnation", "max": "pub(crate)",
+     "why": "applications can inspect ledger evidence but cannot rewrite it"},
+    {"id": "effect-record-state", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.state", "max": "pub(crate)",
+     "why": "applications can inspect ledger evidence but cannot rewrite it"},
+    {"id": "effect-record-claims", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.claims", "max": "pub(crate)",
+     "why": "applications can inspect ledger evidence but cannot rewrite it"},
+    {"id": "effect-record-progress", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.progress", "max": "pub(crate)",
+     "why": "applications can inspect ledger evidence but cannot rewrite it"},
+    {"id": "effect-record-dispatchable", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.dispatchable", "max": "pub(crate)",
+     "why": "applications can inspect ledger evidence but cannot rewrite it"},
+    {"id": "effect-revision-bump", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord::bump", "max": "pub(super)",
+     "why": "only ledger transitions can advance the recorded revision"},
     {"id": "live-footprint-aspects", "file": "crates/worth-relational/src/view/footprint.rs", "item": "WatchFootprint.aspects", "max": "private",
      "why": "a footprint watches only what `WatchFootprint::with` added; no caller reads or rewrites its set around it"},
     {"id": "live-footprint-judged", "file": "crates/worth-home/src/live/footprint.rs", "item": "judged", "max": "pub(super)",
