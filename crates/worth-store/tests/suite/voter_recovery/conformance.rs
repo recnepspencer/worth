@@ -182,15 +182,29 @@ fn superseded_append_and_compaction_follow_the_quint_trace() {
         &b,
         &c,
     ));
+    let before = a.status().unwrap();
     let backup = custody::copy_data(&original);
-    agree(&mut b, &mut a, &new);
+    // Keep A's commit point fixed until the witness has rejected the old tip.
+    let ack = a.append(B, &b.replicate(&new, 0).unwrap()).unwrap();
+    assert_eq!(b.commit(&new, A, ack).unwrap().point(), point);
+    let after = a.status().unwrap();
+    assert_eq!(
+        (before.last_durable, after.last_durable),
+        (abandoned, point)
+    );
+    assert_eq!(
+        (after.term, after.voted_for, after.committed),
+        (before.term, before.voted_for, before.committed)
+    );
     assert!(a.publish(&old, 3, b"stale", &[]).is_err());
-    assert_eq!(a.committed_record(1).unwrap(), b"replacement");
     states.push(observation("commitA", stale.granted(), &a, &b, &c));
     drop(a);
     let restored = ClusterStore::open(backup.media(), original.witness(), settings(), member(A));
+    assert!(matches!(restored, Err(Error::InvalidConfig { .. })));
     let mut a = reopen(&original, A);
     states.push(observation("restoreA", restored.is_ok(), &a, &b, &c));
+    a.append(B, &b.heartbeat(&new, point.lsn).unwrap()).unwrap();
+    assert_eq!(a.committed_record(1).unwrap(), b"replacement");
     let snap = a.snapshot(point, b"snapshot").unwrap();
     a.install(A, snap).unwrap();
     states.push(observation("snapshot", stale.granted(), &a, &b, &c));
