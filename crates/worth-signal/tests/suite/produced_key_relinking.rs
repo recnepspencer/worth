@@ -5,8 +5,8 @@
 
 use worth_id::Stamp;
 use worth_signal::{
-    AsyncNode, AsyncPolicy, AttemptId, Batch, Command, Completion, Condition, Error, NodeId, Reads,
-    SettledRead, SourceId, Temporal, Tick, TickSpan,
+    AsyncPolicy, Batch, Command, Completion, Error, NodeId, Reads, SettledRead, Signal, SourceId,
+    Temporal, Tick, TickSpan,
 };
 
 use crate::{over_cells, serial, shown, stamp, Cell, CellGraph, Table};
@@ -19,7 +19,7 @@ fn cell(value: &i64, stamp: Stamp) -> Option<Cell> {
 }
 
 /// A node summing the rows of `source` in `0..=9`.
-fn sum_of(source: SourceId) -> worth_signal::FreshNode<u64, i64, Cell> {
+fn sum_of(source: SourceId) -> worth_signal::Signal<u64, i64, Cell> {
     over_cells(move |reads| {
         let mut sum = 0;
         reads.scan(source, &0..=&9, |_, row| sum += row.value)?;
@@ -39,15 +39,15 @@ fn tick(graph: &mut CellGraph, seq: u64, now: u64, writes: &[(NodeId, i64)]) {
 
 #[test]
 fn temporally_gated_readers_move_onto_a_new_producer_once_their_gate_lets_them_run() {
-    let after = || Condition::Temporal(Temporal::After(TickSpan::new(5).expect("span")));
+    let after = || Temporal::After(TickSpan::new(5).expect("span"));
     let mut graph = CellGraph::new();
     let mut rows = Table::new(&mut graph);
     let source = rows.source;
     rows.put(5, 50);
     rows.commit(&mut graph, 1).expect("rows");
     let row = over_cells(move |reads| Ok(reads.row(source, &5)?.map_or(0, |row| row.value)));
-    let row = graph.add(row.gated(after())).expect("row reader");
-    let scan = graph.add(sum_of(source).gated(after())).expect("scan");
+    let row = graph.add(row.pace(after())).expect("row reader");
+    let scan = graph.add(sum_of(source).pace(after())).expect("scan");
     let shown = |graph: &CellGraph| {
         let peek = |node| graph.peek(node).expect("peek").copied();
         (peek(row), peek(scan))
@@ -96,9 +96,7 @@ fn producer_declared_between_commits_reaches_readers_of_its_readers() {
         leading: true,
     };
     let late = over_cells(move |reads| Ok(*reads.get(reader)? + 1));
-    let late = graph
-        .add(late.gated(Condition::Temporal(throttle)))
-        .expect("late");
+    let late = graph.add(late.pace(throttle)).expect("late");
     let shown = |graph: &CellGraph| {
         let peek = |node| graph.peek(node).expect("peek").copied();
         (peek(reader), peek(down), peek(late))
@@ -129,7 +127,7 @@ fn async_request_retaken_between_commits_reaches_its_readers() {
     let source = rows.source;
     rows.put(5, 50);
     rows.commit(&mut graph, 1).expect("rows");
-    let fetch = AsyncNode::new(
+    let fetch = Signal::request(
         AsyncPolicy::once(),
         move |reads: &mut Reads<'_, u64, i64, Cell>| {
             Ok(reads.row(source, &5)?.map_or(0, |row| row.value))
@@ -142,7 +140,11 @@ fn async_request_retaken_between_commits_reaches_its_readers() {
     let started = graph.settle_eager(&serial()).expect("settle");
     assert_eq!(started.commands().len(), 1);
     let mut batch = Batch::new();
-    batch.complete(fetch, AttemptId::new(0), Completion::Succeeded(500));
+    batch.complete(
+        fetch,
+        crate::issued(started.commands(), fetch, 0),
+        Completion::Succeeded(500),
+    );
     graph.commit(stamp(2), batch).expect("complete");
     graph.settle_eager(&serial()).expect("ready");
     assert_eq!(graph.peek(reader).expect("peek"), Some(&500));
@@ -208,4 +210,34 @@ fn hydration_refuses_a_settled_scan_that_does_not_read_a_producer_inside_its_ran
     );
     cold.hydrate_settled(parts).expect("hydrate");
     assert_eq!(cold.peek(scan).expect("peek"), Some(&44));
+}
+
+#[test]
+fn a_ranked_producer_is_an_exact_body_read_after_both_gate_operands() {
+    use worth_signal::{ReadRole, Reading};
+
+    let mut g = CellGraph::new();
+    let source = Table::new(&mut g).source;
+    let enabled = g.add_input(1).unwrap();
+    let at = g.add_input(2).unwrap();
+    let value = g.add_input(7).unwrap();
+    let producer = g
+        .add(over_cells(move |r| Ok(*r.get(value)?)).produces(source, 5, cell))
+        .unwrap();
+    let consumer = g
+        .add(
+            over_cells(move |r| Ok(r.producer_value(source, &5)?.copied().unwrap_or_default()))
+                .when(enabled, |v| *v > 0)
+                .at(at, |v| Tick::new(u64::try_from(*v).unwrap())),
+        )
+        .unwrap();
+    tick(&mut g, 1, 2, &[]);
+    assert_eq!(g.peek(consumer), Ok(Some(&7)));
+    assert!(matches!(g.explain(consumer).unwrap().readings.as_slice(), [
+        Reading::Node { role: ReadRole::Predicate, .. },
+        Reading::Node { role: ReadRole::Boundary, .. },
+        Reading::Node { role: ReadRole::Body, node, tolerant: false, .. },
+    ] if *node == producer));
+    tick(&mut g, 2, 3, &[(value, 9)]);
+    assert_eq!(g.peek(consumer), Ok(Some(&9)));
 }

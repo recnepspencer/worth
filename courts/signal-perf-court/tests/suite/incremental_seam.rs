@@ -6,7 +6,7 @@
 //! grows with them.
 
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree};
-use worth_signal::{Batch, FreshNode, NodeId, RowChange, Settlement};
+use worth_signal::{Batch, NodeId, RowChange, Settlement, Signal};
 
 use crate::{alone, optimized, per_run, serial, stamp, PerRun, Row, RowGraph, RowReads};
 
@@ -32,7 +32,7 @@ impl Wide {
         let empty: Rows = PTree::new(HeapNodeStore::new());
         let source = graph.add_source(empty.clone()).expect("source");
         let hot = graph.add_input(0).expect("hot");
-        let target = FreshNode::new(move |reads: &mut RowReads| {
+        let target = Signal::derive(move |reads: &mut RowReads| {
             let row = reads.row(source, &7)?;
             Ok(reads.get(hot)? + row.map_or(0, |row| row.value))
         });
@@ -43,7 +43,7 @@ impl Wide {
         let target = target.expect("target");
         let still = graph.add_input(1).expect("still");
         for at in 0..bystanders as i64 {
-            let bystander = FreshNode::new(move |reads: &mut RowReads| Ok(reads.get(still)? + at));
+            let bystander = Signal::derive(move |reads: &mut RowReads| Ok(reads.get(still)? + at));
             graph.add(bystander).expect("bystander");
         }
         let at = stamp(1);

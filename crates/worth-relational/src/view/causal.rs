@@ -276,7 +276,10 @@ impl ReadView {
                     .iter()
                     .any(|a| project(table, *a).is_some_and(|id| touched.contains(&(table, id))))
             };
-            if reads(rule.table, &rule.reads)
+            let changes = matches!(&rule.input, crate::schema::InvariantInput::Changes { inputs, .. }
+                if inputs.watched.iter().chain(&inputs.reads).any(|(table, fields)| reads(*table, fields)));
+            if changes
+                || reads(rule.table, &rule.reads)
                 || rule
                     .follows
                     .iter()

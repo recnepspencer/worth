@@ -17,14 +17,14 @@ pub enum MissedTicks {
 impl MissedTicks {
     /// The next due tick after firing for `due` at `now`, and how many
     /// periods that skips.
-    pub(super) fn successor(self, period: TickSpan, due: Tick, now: Tick) -> (Tick, u64) {
-        let elapsed = now.get().saturating_sub(due.get()) / period.get();
+    pub(super) fn successor(self, period: TickSpan, due: Tick, now: Tick) -> Option<(Tick, u64)> {
+        let elapsed = now.elapsed_since(due) / period.get();
         let skipped = match self {
             Self::CatchUpAll => 0,
             Self::SkipToLatest => elapsed.saturating_sub(1),
             Self::CollapseToOne => elapsed,
         };
-        let next = due.after(period.times(skipped.saturating_add(1)));
-        (next, skipped)
+        let span = TickSpan::new(period.get().checked_mul(skipped.checked_add(1)?)?)?;
+        Some((due.after(span)?, skipped))
     }
 }

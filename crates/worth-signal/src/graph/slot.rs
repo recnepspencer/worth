@@ -6,11 +6,13 @@
 use super::recorded::Recorded;
 use crate::time::{TemporalState, Tick};
 
-/// Only tolerant and temporal nodes need this state. Keep it off the
+/// Only tolerant, temporal and pending history nodes need this state. Keep it off the
 /// pages copied when a branch updates ordinary formula outputs.
 #[derive(Clone)]
 pub(super) struct Gates<V> {
     pub(super) anchor: Option<V>,
+    /// Last publication while history has no current output.
+    pub(super) prior: Option<std::sync::Arc<V>>,
     pub(super) timing: TemporalState,
     pub(super) wake: Option<Tick>,
 }
@@ -21,10 +23,10 @@ pub(crate) struct Slot<K, V> {
     gates: Option<Box<Gates<V>>>,
     /// The reads of the last evaluation, in read order.
     pub(super) deps: Recorded<K>,
-    /// The node has computed and keeps that output: early cutoff compares
-    /// against it.
+    /// The evaluator has observed the current body, including a candidate
+    /// whose publication is still waiting for time.
     pub(crate) evaluated: bool,
-    /// A closed `When` gate is holding back a change.
+    /// A closed predicate or a held upstream limits this output to display.
     pub(crate) held: bool,
     /// The next evaluation must recompute whatever its reads' stamps say:
     /// what it read changed without a stamp it could see moving (a key
@@ -42,10 +44,30 @@ impl<K, V> Slot<K, V> {
         self.gates.get_or_insert_with(|| {
             Box::new(Gates {
                 anchor: None,
+                prior: None,
                 timing: TemporalState::default(),
                 wake: None,
             })
         })
+    }
+
+    pub(super) fn prior(&self) -> Option<&std::sync::Arc<V>> {
+        self.gates.as_ref()?.prior.as_ref()
+    }
+
+    /// Only a new publication replaces history. While a read is pending
+    /// retain the prior value separately from the visible output.
+    pub(super) fn update_history(&mut self, publishing: bool)
+    where
+        V: Clone,
+    {
+        if publishing {
+            if let Some(gates) = self.gates.as_mut() {
+                gates.prior = None;
+            }
+        } else if let Some(last) = self.value.clone() {
+            self.gates().prior = Some(std::sync::Arc::new(last));
+        }
     }
 
     pub(super) fn anchor(&self) -> Option<&V> {
@@ -54,6 +76,12 @@ impl<K, V> Slot<K, V> {
 
     pub(super) fn wake(&self) -> Option<Tick> {
         self.gates.as_ref()?.wake
+    }
+
+    /// Ordinary formulas may display a held output. A new request,
+    /// produced key or serving read needs a current publication.
+    pub(super) fn withheld(&self) -> bool {
+        self.held || self.timing().pending_since().is_some()
     }
 
     pub(super) fn timing(&self) -> TemporalState {

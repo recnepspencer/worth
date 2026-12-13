@@ -16,6 +16,9 @@ use crate::time::Tick;
 /// heap rows never sees one, so its errors are plain `Error`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error<E = Infallible> {
+    DuplicateGate,
+    TimeOverflow,
+    AttemptExhausted,
     UnknownNode {
         node: NodeId,
     },
@@ -91,6 +94,9 @@ impl<E> From<worth_exec::Error> for Error<E> {
 impl<E: fmt::Display> fmt::Display for Error<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::DuplicateGate => formatter.write_str("a signal allows one predicate and one time policy"),
+            Self::TimeOverflow => formatter.write_str("the next clock boundary is not representable"),
+            Self::AttemptExhausted => formatter.write_str("no attempt identities remain"),
             Self::UnknownNode { node } => write!(formatter, "{node} is not in this graph; use an id this graph returned"),
             Self::UnknownSource { source } => {
                 write!(formatter, "source {source:?} is not in this graph; use an id this graph returned")

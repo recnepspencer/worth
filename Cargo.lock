@@ -1942,6 +1942,7 @@ dependencies = [
 name = "worth-signal"
 version = "0.1.0"
 dependencies = [
+ "trybuild",
  "worth-exec",
  "worth-id",
  "worth-ptree",

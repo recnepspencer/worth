@@ -15,5 +15,8 @@ worth-id.workspace = true
 worth-ptree.workspace = true
 worth-exec.workspace = true
 
+[dev-dependencies]
+trybuild.workspace = true
+
 [lints]
 workspace = true

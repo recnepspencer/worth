@@ -2,8 +2,7 @@
 //! gated nodes in a graph driven only by the clock it is handed.
 
 use worth_signal::{
-    Batch, Condition, FreshNode, Gate, Graph, MissedTicks, NodeId, Temporal, TemporalState, Tick,
-    TickSpan,
+    Batch, Gate, Graph, MissedTicks, NodeId, Signal, Temporal, TemporalState, Tick, TickSpan,
 };
 
 use crate::{serial, stamp};
@@ -144,10 +143,7 @@ fn debounced_node_in_a_graph_settles_once_after_a_burst_goes_quiet() {
     let mut graph: Graph<u64, i64> = Graph::new();
     let input = graph.add_input(1).expect("input");
     let quiet = graph
-        .add(
-            FreshNode::new(move |reads| Ok(*reads.get(input)?))
-                .gated(Condition::Temporal(Temporal::Debounce(span(10)))),
-        )
+        .add(Signal::derive(move |reads| Ok(*reads.get(input)?)).pace(Temporal::Debounce(span(10))))
         .expect("quiet");
     graph.settle_eager(&serial()).expect("settle");
     assert_eq!(
@@ -176,12 +172,9 @@ fn closed_when_gate_holds_the_output_and_ignores_other_inputs_until_it_opens() {
     let mut graph: Graph<u64, i64> = Graph::new();
     let enabled = graph.add_input(1).expect("enabled");
     let value = graph.add_input(5).expect("value");
-    let shown = FreshNode::new(move |reads| Ok(reads.get(value)? * 10));
+    let shown = Signal::derive(move |reads| Ok(reads.get(value)? * 10));
     let shown = graph
-        .add(shown.gated(Condition::When {
-            node: enabled,
-            holds: |flag| *flag == 1,
-        }))
+        .add(shown.when(enabled, |flag| *flag == 1))
         .expect("shown");
     graph.settle_eager(&serial()).expect("settle");
 

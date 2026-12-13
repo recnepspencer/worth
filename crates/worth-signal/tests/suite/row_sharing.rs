@@ -8,7 +8,7 @@ use std::sync::Arc;
 use worth_exec::ExecutionRequestPolicy;
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree, Stamped};
-use worth_signal::{Batch, FreshNode, Graph, NodeId, Pending, Reads, RowChange, SourceId};
+use worth_signal::{Batch, Graph, NodeId, Pending, Reads, RowChange, Signal, SourceId};
 
 use crate::{policies, stamp, work};
 
@@ -52,8 +52,8 @@ type CountedGraph = Graph<u64, i64, Counted>;
 
 fn node(
     compute: impl Fn(&mut Reads<'_, u64, i64, Counted>) -> Result<i64, Pending> + Send + Sync + 'static,
-) -> FreshNode<u64, i64, Counted> {
-    FreshNode::new(compute)
+) -> Signal<u64, i64, Counted> {
+    Signal::derive(compute)
 }
 
 /// The store side: a 5,000-row tree it edits in place, and the row-copy

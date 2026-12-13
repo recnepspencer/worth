@@ -2,7 +2,7 @@
 //! branch-switch scenario, its commits and its expected outputs are parsed
 //! from the model file and replayed through the production graph.
 
-use worth_signal::{FreshNode, Graph};
+use worth_signal::{Graph, Signal};
 
 use crate::{serial, set_inputs};
 
@@ -52,7 +52,7 @@ fn branch_switch_replay_matches_the_lean_model_vector() {
     let x = graph.add_input(7).expect("x");
     let y = graph.add_input(7).expect("y");
     let chosen = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             if *reads.get(flag)? == 1 {
                 Ok(*reads.get(x)?)
             } else {
@@ -61,7 +61,7 @@ fn branch_switch_replay_matches_the_lean_model_vector() {
         }))
         .expect("chosen");
     let below = graph
-        .add(FreshNode::new(move |reads| Ok(reads.get(chosen)? * 10)))
+        .add(Signal::derive(move |reads| Ok(reads.get(chosen)? * 10)))
         .expect("below");
     graph.settle_eager(&serial()).expect("settle");
 

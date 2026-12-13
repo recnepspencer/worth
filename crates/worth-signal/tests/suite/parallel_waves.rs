@@ -4,7 +4,7 @@
 
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work, WorkLedger};
 use worth_ptree::Stamped;
-use worth_signal::{Batch, Error, Explanation, FreshNode, Graph, NodeId, SettleReport};
+use worth_signal::{Batch, Error, Explanation, Graph, NodeId, SettleReport, Signal};
 
 use crate::{over_cells, policies, set_inputs, work, CellGraph, Seed, Table};
 
@@ -39,7 +39,7 @@ fn wide(seed: u64) -> Wide {
                 .collect();
             let sideways =
                 (column % 5 == 4).then(|| layer[seed.below(layer.len() as u64) as usize]);
-            let node = FreshNode::new(move |reads| {
+            let node = Signal::derive(move |reads| {
                 let mut fold = 0;
                 for parent in &parents {
                     fold = (fold * 31 + reads.get(*parent)?) % 97;
@@ -250,7 +250,7 @@ fn every_kind_of_read_settles_bit_identically_under_every_policy() {
         let mut table = Table::new(&mut graph);
         let rows = table.source;
         let input = graph.add_input(0).expect("input");
-        let level = FreshNode::new(move |reads| Ok(*reads.get(input)?))
+        let level = Signal::derive(move |reads| Ok(*reads.get(input)?))
             .within(|anchor: &i64, next: &i64| (anchor - next).abs() < 50);
         let level = graph.add(level).expect("level");
         let mut nodes = vec![level];

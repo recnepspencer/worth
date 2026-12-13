@@ -4,7 +4,7 @@
 //! hot row and node must stay flat as the readers grow tenfold.
 
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree};
-use worth_signal::{Batch, FreshNode, NodeId, RowChange};
+use worth_signal::{Batch, NodeId, RowChange, Signal};
 
 use crate::{alone, optimized, per_run, serial, stamp, PerRun, Row, RowGraph, RowReads};
 
@@ -40,9 +40,9 @@ impl HotSpot {
         };
         let build = per_run(1, |_| {
             for _ in 0..readers {
-                graph.add(FreshNode::new(hot_reads)).expect("reader");
+                graph.add(Signal::derive(hot_reads)).expect("reader");
             }
-            let switch = FreshNode::new(move |reads: &mut RowReads| match *reads.get(flag)? {
+            let switch = Signal::derive(move |reads: &mut RowReads| match *reads.get(flag)? {
                 0 => Ok(0),
                 _ => hot_reads(reads),
             });

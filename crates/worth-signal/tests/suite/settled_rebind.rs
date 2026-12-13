@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use worth_signal::{Batch, Condition, Error, FreshNode, Graph, NodeId};
+use worth_signal::{Batch, Error, Graph, NodeId, Signal};
 
 use super::settled_reopen::{exporting, Ledger};
 use crate::{serial, stamp};
@@ -18,7 +18,7 @@ fn churned() -> (Graph<u64, i64>, Ledger, NodeId) {
     let mut graph = Graph::new();
     let scratch = graph.add_input(0).expect("scratch");
     let reader = graph
-        .add(FreshNode::new(move |reads| Ok(reads.get(scratch)? + 1)))
+        .add(Signal::derive(move |reads| Ok(reads.get(scratch)? + 1)))
         .expect("reader");
     let ledger = Ledger::declare(&mut graph);
     graph.settle_eager(&serial()).expect("settle");
@@ -35,7 +35,7 @@ fn churned() -> (Graph<u64, i64>, Ledger, NodeId) {
 fn late(graph: &mut Graph<u64, i64>, ledger: &Ledger) -> NodeId {
     let level = ledger.level;
     graph
-        .add(FreshNode::new(move |reads| Ok(reads.get(level)? * 3)))
+        .add(Signal::derive(move |reads| Ok(reads.get(level)? * 3)))
         .expect("late")
 }
 
@@ -109,16 +109,12 @@ fn export_leaves_out_a_deep_chain_under_a_held_head_in_one_walk() {
     let mut graph: Graph<u64, i64> = Graph::new();
     let gate = graph.add_input(1).expect("gate");
     let base = graph.add_input(1).expect("base");
-    let head = FreshNode::new(move |reads| Ok(*reads.get(base)?));
-    let open = Condition::When {
-        node: gate,
-        holds: |gate| *gate != 0,
-    };
-    let mut last = graph.add(head.gated(open)).expect("head");
+    let head = Signal::derive(move |reads| Ok(*reads.get(base)?));
+    let mut last = graph.add(head.when(gate, |gate| *gate != 0)).expect("head");
     for _ in 0..DEPTH {
         let upstream = last;
         last = graph
-            .add(FreshNode::new(move |reads| Ok(reads.get(upstream)? + 1)))
+            .add(Signal::derive(move |reads| Ok(reads.get(upstream)? + 1)))
             .expect("link");
     }
     graph.settle_eager(&serial()).expect("settle");

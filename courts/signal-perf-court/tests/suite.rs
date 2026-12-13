@@ -22,7 +22,7 @@ use signal_perf_court::{allocations_during, Allocations};
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree, Stamped};
-use worth_signal::{Batch, FreshNode, Graph, NodeId, Reads, RowChange};
+use worth_signal::{Batch, Graph, NodeId, Reads, RowChange, Signal};
 use worth_value::{Clock, SystemClock};
 
 /// A stored row: its value and the commit that wrote it.
@@ -79,7 +79,7 @@ impl Drag {
         for at in 0..400u64 {
             let input = inputs[at as usize % INPUTS];
             let key = at * band;
-            let cell = FreshNode::new(move |reads: &mut RowReads| {
+            let cell = Signal::derive(move |reads: &mut RowReads| {
                 let row = reads.row(source, &key)?.map_or(0, |row| row.value);
                 Ok(reads.get(input)? + row)
             });
@@ -88,7 +88,7 @@ impl Drag {
         let mut bands = Vec::new();
         for at in 0..400u64 {
             let (low, high) = (at * band, at * band + band - 1);
-            let node = FreshNode::new(move |reads: &mut RowReads| {
+            let node = Signal::derive(move |reads: &mut RowReads| {
                 let mut sum = 0;
                 reads.scan(source, &low..=&high, |_, row| sum += row.value)?;
                 Ok(sum)
@@ -97,7 +97,7 @@ impl Drag {
         }
         for at in 0..200usize {
             let parts = [cells[at], cells[at + 200], bands[at], bands[at + 200]];
-            let sum = FreshNode::new(move |reads| {
+            let sum = Signal::derive(move |reads| {
                 let mut total = 0;
                 for part in parts {
                     total += reads.get(part)?;

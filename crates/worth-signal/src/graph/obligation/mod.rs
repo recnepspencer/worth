@@ -8,13 +8,14 @@
 //! and the clock; the graph turns what it owes into [`Command`]s for the
 //! host. Records export as plain data and hydrate back after validation.
 
+mod command;
 mod policy;
 mod record;
 mod table;
 mod transfer;
 
-pub use policy::{AsyncPolicy, AttemptId, Backoff, RetryPolicy, Supersede};
+pub use command::{Command, Completion, CompletionToken, ObligationParts, Serving};
+pub use policy::{AsyncPolicy, AttemptId, Backoff, RetryLimit, RetryPolicy, Supersede};
 pub use record::Phase;
 pub(crate) use record::{Event, Record};
-pub use table::{Command, Completion, ObligationParts, Serving};
 pub(crate) use table::{ObligationTable, View};

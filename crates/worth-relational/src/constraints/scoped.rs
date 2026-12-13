@@ -16,9 +16,9 @@ use worth_id::{EntityId, ScopeKey, TableId};
 use worth_value::Value;
 
 use super::followed::{self, Touched};
-use super::FloorCheck;
+use super::{changes, FloorCheck};
 use crate::rows::{
-    aspect_key, directory_key, directory_range, locate, targets, DirectoryRow, Draft,
+    aspect_key, directory_key, directory_range, locate, targets, DirectoryRow, Draft, Edge,
 };
 use crate::schema::{ChangedRow, InvariantDecl, InvariantScope, OwnerEdge, Schema, ScopedRow};
 use crate::schema::{InvariantInput, ScopeCheck, ScopePrepare};
@@ -36,6 +36,21 @@ pub(super) fn check_scoped(
     for invariant in schema.invariants() {
         let (select, check) = match &invariant.input {
             InvariantInput::Rows { prepare, check } => (prepare, check),
+            InvariantInput::Changes { inputs, check } => {
+                let edges = touched
+                    .added
+                    .iter()
+                    .map(|e| (*e, true))
+                    .chain(touched.removed.iter().map(|e| (*e, false)));
+                changes::decide(
+                    (invariant.name, inputs, check),
+                    draft,
+                    touched.rows.iter().copied(),
+                    edges,
+                    false,
+                )?;
+                continue;
+            }
             InvariantInput::Nonnegative(aspect) => {
                 floors.decide(schema, invariant, *aspect, draft, false)?;
                 continue;
@@ -63,10 +78,22 @@ pub(super) fn check_every_scope(
     schema: &Schema,
     draft: &mut Draft,
     mut floors: FloorCheck<'_>,
+    entities: &[EntityId],
+    edges: &[Edge],
 ) -> Result<(), Error> {
     for invariant in schema.invariants() {
         let (select, check) = match &invariant.input {
             InvariantInput::Rows { prepare, check } => (prepare, check),
+            InvariantInput::Changes { inputs, check } => {
+                changes::decide(
+                    (invariant.name, inputs, check),
+                    draft,
+                    entities.iter().copied(),
+                    edges.iter().map(|e| (*e, true)),
+                    true,
+                )?;
+                continue;
+            }
             InvariantInput::Nonnegative(aspect) => {
                 floors.decide(schema, invariant, *aspect, draft, true)?;
                 continue;

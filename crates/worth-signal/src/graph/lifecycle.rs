@@ -114,7 +114,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
         self.forget_reads(node);
         self.unregister_produces(node);
-        self.settle_waits(node);
+        self.release_removed(node);
         if !self.branch.obligations.is_empty() {
             Arc::make_mut(&mut self.branch.obligations).unregister(node);
         }
@@ -147,6 +147,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// Unlinks every read `node` recorded and makes its next evaluation
     /// recompute, whatever it read.
     fn forget_reads(&mut self, node: usize) {
+        self.track_demand(node);
         self.relink(node, Vec::new());
         // Only live nodes forget their reads, so the slot is always found.
         if let Some(slot) = self.branch.slots.get_mut(node) {

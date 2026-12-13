@@ -2,7 +2,8 @@
 //!
 //! A gated node is registered by its first decision: registration counts as
 //! its first change, so every combinator but a leading-edge throttle waits
-//! before the node's first evaluation too.
+//! before the node's first publication. Evaluating a candidate while
+//! waiting lets the graph observe changes before publication.
 
 use crate::time::{Gate, MissedTicks, Tick, TickSpan};
 
@@ -58,9 +59,15 @@ pub struct Decision {
     state: TemporalState,
     wake: Option<Tick>,
     skipped: u64,
+    overflow: bool,
 }
 
 impl Decision {
+    /// An unrepresentable successor refuses the transition, preserving the prior state.
+    pub fn overflowed(&self) -> bool {
+        self.overflow
+    }
+
     pub fn gate(&self) -> Gate {
         self.gate
     }
@@ -90,9 +97,9 @@ impl Temporal {
         if changed || registering {
             next.pending_since.get_or_insert(now);
         }
-        match *self {
+        let decision = match *self {
             Self::After(delay) => wait_from_first_change(next, delay, now),
-            Self::AtOrAfter(at) => at_or_after(next, at, now),
+            Self::AtOrAfter(at) => Some(at_or_after(next, at, now)),
             Self::Debounce(quiet) => debounce(next, quiet, changed || registering, now),
             Self::Throttle {
                 window,
@@ -104,7 +111,11 @@ impl Temporal {
             } => leading_throttle(next, window, now),
             Self::StaleAfter(age) => stale_after(next, age, registered, now),
             Self::Interval { period, missed } => interval(next, period, missed, registered, now),
-        }
+        };
+        decision.unwrap_or_else(|| Decision {
+            overflow: true,
+            ..suppress(state)
+        })
     }
 }
 
@@ -112,6 +123,7 @@ fn fire(mut state: TemporalState, now: Tick, wake: Option<Tick>, skipped: u64) -
     state.pending_since = None;
     state.last_fired = Some(now);
     Decision {
+        overflow: false,
         gate: Gate::Eligible,
         state,
         wake,
@@ -121,6 +133,7 @@ fn fire(mut state: TemporalState, now: Tick, wake: Option<Tick>, skipped: u64) -
 
 fn defer(state: TemporalState, until: Tick) -> Decision {
     Decision {
+        overflow: false,
         gate: Gate::Deferred { until },
         state,
         wake: Some(until),
@@ -130,6 +143,7 @@ fn defer(state: TemporalState, until: Tick) -> Decision {
 
 fn suppress(state: TemporalState) -> Decision {
     Decision {
+        overflow: false,
         gate: Gate::Suppressed,
         state,
         wake: None,
@@ -139,16 +153,16 @@ fn suppress(state: TemporalState) -> Decision {
 
 /// `After` and the trailing throttle: due a fixed span after the first
 /// pending change, which later changes do not move.
-fn wait_from_first_change(state: TemporalState, span: TickSpan, now: Tick) -> Decision {
+fn wait_from_first_change(state: TemporalState, span: TickSpan, now: Tick) -> Option<Decision> {
     let Some(since) = state.pending_since else {
-        return suppress(state);
+        return Some(suppress(state));
     };
-    let due = since.after(span);
-    if now >= due {
+    let due = since.after(span)?;
+    Some(if now >= due {
         fire(state, now, None, 0)
     } else {
         defer(state, due)
-    }
+    })
 }
 
 fn at_or_after(state: TemporalState, at: Tick, now: Tick) -> Decision {
@@ -161,39 +175,49 @@ fn at_or_after(state: TemporalState, at: Tick, now: Tick) -> Decision {
     }
 }
 
-fn debounce(mut state: TemporalState, quiet: TickSpan, changed: bool, now: Tick) -> Decision {
+fn debounce(
+    mut state: TemporalState,
+    quiet: TickSpan,
+    changed: bool,
+    now: Tick,
+) -> Option<Decision> {
     if state.pending_since.is_none() {
-        return suppress(state);
+        return Some(suppress(state));
     }
     if changed {
-        state.due = Some(now.after(quiet));
+        state.due = Some(now.after(quiet)?);
     }
     let due = state.due.unwrap_or(now);
-    if now >= due {
+    Some(if now >= due {
         state.due = None;
         fire(state, now, None, 0)
     } else {
         defer(state, due)
-    }
+    })
 }
 
-fn leading_throttle(state: TemporalState, window: TickSpan, now: Tick) -> Decision {
+fn leading_throttle(state: TemporalState, window: TickSpan, now: Tick) -> Option<Decision> {
     if state.pending_since.is_none() {
-        return suppress(state);
+        return Some(suppress(state));
     }
-    match state.last_fired.map(|fired| fired.after(window)) {
-        Some(open) if now < open => defer(state, open),
+    Some(match state.last_fired {
+        Some(fired) if now < fired.after(window)? => defer(state, fired.after(window)?),
         _ => fire(state, now, None, 0),
-    }
+    })
 }
 
-fn stale_after(state: TemporalState, age: TickSpan, registered: Tick, now: Tick) -> Decision {
-    let due = state.last_fired.unwrap_or(registered).after(age);
-    if now >= due {
-        fire(state, now, Some(now.after(age)), 0)
+fn stale_after(
+    state: TemporalState,
+    age: TickSpan,
+    registered: Tick,
+    now: Tick,
+) -> Option<Decision> {
+    let due = state.last_fired.unwrap_or(registered).after(age)?;
+    Some(if now >= due {
+        fire(state, now, Some(now.after(age)?), 0)
     } else {
         defer(state, due)
-    }
+    })
 }
 
 fn interval(
@@ -202,12 +226,13 @@ fn interval(
     missed: MissedTicks,
     registered: Tick,
     now: Tick,
-) -> Decision {
-    let due = *state.due.get_or_insert(registered.after(period));
+) -> Option<Decision> {
+    let due = state.due.unwrap_or(registered.after(period)?);
+    state.due = Some(due);
     if now < due {
-        return defer(state, due);
+        return Some(defer(state, due));
     }
-    let (next, skipped) = missed.successor(period, due, now);
+    let (next, skipped) = missed.successor(period, due, now)?;
     state.due = Some(next);
-    fire(state, now, Some(next), skipped)
+    Some(fire(state, now, Some(next), skipped))
 }

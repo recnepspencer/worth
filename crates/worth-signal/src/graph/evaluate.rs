@@ -7,12 +7,13 @@
 
 use super::recorded::Recorded;
 use super::wave::Wave;
+use super::Serving;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::{Dep, Holds};
-use crate::graph::node::{Compute, Condition, Derived};
+use crate::graph::node::{Compute, Timing};
 use crate::graph::reads::{Pending, Reads, Wait};
 use crate::graph::Graph;
-use crate::time::{Gate, TemporalState, Tick};
+use crate::time::{Gate, Temporal, TemporalState, Tick};
 use crate::Error;
 
 /// What evaluating a node decided. Applying it is a separate, serial step.
@@ -25,15 +26,40 @@ pub(crate) struct Outcome<K, V> {
 
 pub(crate) enum Verdict<K, V> {
     /// Every dependency held: the output stands as it is.
-    Clean,
+    Clean(Option<Recorded<K>>),
     /// A gate kept the output back. `deps` replaces the recorded reads
     /// when the gate re-observed them.
     Held {
-        deps: Option<Vec<Dep<K>>>,
-        closed: bool,
+        deps: Option<Recorded<K>>,
+        hold: Hold,
     },
     /// The computation ran.
-    Computed { value: Option<V>, deps: Recorded<K> },
+    Computed {
+        value: Option<V>,
+        deps: Recorded<K>,
+        refresh: bool,
+        inherited_hold: bool,
+    },
+}
+
+pub(crate) enum Hold {
+    /// Predicate or boundary unavailable. Forget the entire request.
+    Closed,
+    /// Body unavailable or a restored request awaiting validation.
+    Withdraw,
+    /// New candidate. Preserve the supersession and stale policies.
+    Defer,
+    /// A held input can be displayed but cannot advance history.
+    Inherited,
+    /// No new candidate on this clock or predicate observation.
+    Unchanged,
+}
+
+#[derive(Default)]
+struct Verification {
+    changed: bool,
+    predicate_changed: bool,
+    range_checks: u64,
 }
 
 /// Why evaluation stopped before deciding.
@@ -64,94 +90,122 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             })?;
         let Some(derived) = self.schema.derived(node) else {
             return Ok(Outcome {
-                verdict: Verdict::Clean,
+                verdict: Verdict::Clean(None),
                 timing: None,
                 range_checks: 0,
             });
         };
-        let mut gate_dep = None;
-        if let Some(Condition::When {
-            node: predicate,
-            holds,
-        }) = derived.condition
-        {
-            self.check(predicate)?;
-            let index = predicate.index();
-            if self.branch.marks[index] {
-                return Err(Interrupt::Blocked(index));
-            }
-            let dep = Dep::Node {
-                node: index,
-                seen: self.change_stamp(index, false),
-                tolerant: false,
-            };
-            // `check` found the predicate's slot; a missing one would read
-            // as a closed gate.
-            let predicate_value = self
-                .branch
-                .slots
-                .get(index)
-                .and_then(|slot| slot.value.as_ref());
-            if !predicate_value.is_some_and(holds) {
-                let verdict = Verdict::Held {
-                    deps: Some(vec![dep]),
-                    closed: true,
-                };
-                return Ok(Outcome {
-                    verdict,
-                    timing: None,
-                    range_checks: 0,
-                });
-            }
-            gate_dep = Some(dep);
-        }
-        let temporal = match derived.condition {
-            Some(Condition::Temporal(temporal)) => Some(temporal),
-            _ => None,
+        // The declaration determines the exact prefix: predicate, then
+        // dynamic boundary, then the evaluator's own ordered reads.
+        let mut reads = Reads::new(self, &slot.deps, derived.asynchronous.is_some(), wave);
+        let predicate = match derived.predicate {
+            Some((id, holds)) => operand(&mut reads, id)?.is_some_and(holds),
+            None => true,
         };
-        let (changed, range_checks) = self.verify(&slot.deps, temporal.is_some(), wave)?;
-        let must_run = !slot.evaluated || slot.held || slot.recompute || changed;
+        let temporal = match (predicate, derived.temporal) {
+            (false, _) => None,
+            (true, Some(Timing::At(id, extract))) => {
+                operand(&mut reads, id)?.map(|v| Temporal::AtOrAfter(extract(v)))
+            }
+            (true, Some(Timing::Fixed(policy))) => Some(policy),
+            (true, None) => None,
+        };
+        if !predicate || (derived.temporal.is_some() && temporal.is_none()) {
+            return Ok(Outcome {
+                verdict: Verdict::Held {
+                    deps: Some(reads.finish().map_err(Error::SourceRead)?),
+                    hold: Hold::Closed,
+                },
+                timing: derived.temporal.map(|_| (TemporalState::default(), None)),
+                range_checks: 0,
+            });
+        }
+
+        let restored = derived.asynchronous.is_some()
+            && self
+                .branch
+                .obligations
+                .get(node)
+                .is_some_and(|o| o.needs_validation);
+        let Verification {
+            changed,
+            predicate_changed,
+            range_checks,
+        } = if restored || !slot.evaluated || slot.recompute {
+            Verification {
+                changed: true,
+                ..Verification::default()
+            }
+        } else {
+            self.verify(node, &slot.deps, wave)?
+        };
         let mut timing = None;
-        if let Some(temporal) = temporal {
-            // Reads invalidated after the node ran (a producer took over a
-            // key it read, an upstream changed without its stamp moving, an
-            // upstream was removed) are a change for its gate, once: the
-            // gate absorbing it clears `recompute`. A node never evaluated
-            // registers as pending once; asking again while it is pending
-            // would restart a debounce for ever.
-            let changed = changed
-                || slot.recompute
-                || (!slot.evaluated && slot.timing().pending_since().is_none());
-            let decision = temporal.decide(slot.timing(), changed, self.branch.clock);
+        let mut refresh = false;
+        let mut deferred = false;
+        if let Some(policy) = temporal {
+            let decision = policy.decide(slot.timing(), changed, self.branch.clock);
+            if decision.overflowed() {
+                return Err(Error::TimeOverflow.into());
+            }
             timing = Some((decision.state(), decision.wake()));
-            if decision.gate() != Gate::Eligible {
-                let deps = match changed {
-                    true => Some(
-                        slot.deps
-                            .observed()
-                            .map(|dep| self.reobserved(&dep))
-                            .collect::<Result<_, _>>()?,
-                    ),
-                    false => None,
-                };
-                let verdict = Verdict::Held {
-                    deps,
-                    closed: false,
-                };
+            deferred = decision.gate() != Gate::Eligible;
+            refresh = matches!(policy, Temporal::Interval { .. } | Temporal::StaleAfter(_));
+            if deferred && !changed {
                 return Ok(Outcome {
-                    verdict,
+                    verdict: Verdict::Held {
+                        deps: predicate_changed.then(|| reads.retain_suffix(&slot.deps)),
+                        hold: Hold::Unchanged,
+                    },
                     timing,
                     range_checks,
                 });
             }
-        } else if !must_run {
+        } else if !changed {
             return Ok(Outcome {
-                verdict: Verdict::Clean,
+                verdict: Verdict::Clean(predicate_changed.then(|| reads.retain_suffix(&slot.deps))),
                 timing,
                 range_checks,
             });
         }
-        let verdict = self.recompute(node, derived, gate_dep, &slot.deps, wave)?;
+
+        // Even before the first publication, observe the candidate's reads.
+        // A later change can then restart debounce or replace the selected path.
+        let result = match &derived.compute {
+            Compute::Fresh(compute) => compute(&mut reads),
+            Compute::History(compute) => compute(
+                &mut reads,
+                slot.value
+                    .as_ref()
+                    .or_else(|| slot.prior().map(AsRef::as_ref)),
+            ),
+        };
+        // A failed row read refuses the evaluation, whatever the
+        // computation made of the `Pending` it was handed.
+        let inherited_hold = reads.inherited_hold;
+        let deps = reads.finish().map_err(Error::SourceRead)?;
+        let value = resolve(result)?;
+        let verdict = if deferred {
+            Verdict::Held {
+                deps: Some(deps),
+                hold: if restored || value.is_none() {
+                    Hold::Withdraw
+                } else {
+                    Hold::Defer
+                },
+            }
+        } else if inherited_hold && matches!(derived.compute, Compute::History(_)) {
+            Verdict::Held {
+                deps: Some(deps),
+                hold: Hold::Inherited,
+            }
+        } else {
+            Verdict::Computed {
+                value,
+                deps,
+                refresh,
+                inherited_hold,
+            }
+        };
         Ok(Outcome {
             verdict,
             timing,
@@ -159,73 +213,51 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         })
     }
 
-    /// Whether any recorded read changed, and how many range summaries were
-    /// consulted. Stops at the first change unless every read must be
-    /// settled, as a gate re-observing them needs.
     fn verify(
         &self,
+        node: usize,
         deps: &Recorded<K>,
-        exhaustive: bool,
         wave: Option<&Wave<'_, K, R>>,
-    ) -> Result<(bool, u64), Interrupt<N::Error>> {
-        let (mut changed, mut range_checks) = (false, 0);
+    ) -> Result<Verification, Interrupt<N::Error>> {
+        let mut result = Verification::default();
         for (at, dep) in deps.observed().enumerate() {
             if matches!(*dep, Dep::Range { .. }) {
-                range_checks += 1;
+                result.range_checks += 1;
             }
             match self.holds(&dep, wave, at)? {
                 Holds::Yes => {}
+                Holds::No if at == 0 && self.read_role(node, at) == super::ReadRole::Predicate => {
+                    result.predicate_changed = true;
+                }
                 Holds::No => {
-                    changed = true;
-                    if !exhaustive {
-                        break;
-                    }
+                    result.changed = true;
+                    break;
                 }
                 Holds::After(upstream) => return Err(Interrupt::Blocked(upstream)),
             }
         }
-        Ok((changed, range_checks))
+        Ok(result)
     }
+}
 
-    fn recompute<'g>(
-        &'g self,
-        node: usize,
-        derived: &Derived<K, V, R, N>,
-        gate_dep: Option<Dep<K>>,
-        previous: &'g Recorded<K>,
-        wave: Option<&'g Wave<'g, K, R>>,
-    ) -> Result<Verdict<K, V>, Interrupt<N::Error>> {
-        let mut reads = Reads::new(self, previous, wave, gate_dep);
-        let result = match &derived.compute {
-            Compute::Fresh(compute) => compute(&mut reads),
-            Compute::History(compute) => {
-                // `evaluate` found the slot; a missing one would mean no
-                // history.
-                let previous = self
-                    .branch
-                    .slots
-                    .get(node)
-                    .and_then(|slot| slot.value.as_ref());
-                compute(&mut reads, previous)
-            }
-        };
-        // A failed row read refuses the evaluation, whatever the
-        // computation made of the `Pending` it was handed.
-        let deps = reads.finish().map_err(Error::SourceRead)?;
-        let value = match result {
-            Ok(value) => Some(value),
-            Err(Pending(Wait::Unavailable)) => None,
-            // Every row read of this evaluation answered, so this `Pending`
-            // was kept from another evaluation: it stands for no output.
-            Err(Pending(Wait::SourceRead)) => None,
-            Err(Pending(Wait::Blocked(upstream))) => return Err(Interrupt::Blocked(upstream)),
-            Err(Pending(Wait::UnknownNode(missing))) => {
-                return Err(Interrupt::Failed(Error::UnknownNode { node: missing }))
-            }
-            Err(Pending(Wait::UnknownSource(source))) => {
-                return Err(Interrupt::Failed(Error::UnknownSource { source }))
-            }
-        };
-        Ok(Verdict::Computed { value, deps })
-    }
+fn operand<'a, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>>(
+    reads: &mut Reads<'a, K, V, R, N>,
+    id: super::NodeId,
+) -> Result<Option<&'a V>, Interrupt<N::Error>> {
+    Ok(match resolve(reads.serving(id))? {
+        Some(Serving::Ready(value)) => Some(value),
+        _ => None,
+    })
+}
+
+fn resolve<V, E>(result: Result<V, Pending>) -> Result<Option<V>, Interrupt<E>> {
+    Ok(match result {
+        Ok(value) => Some(value),
+        Err(Pending(Wait::Unavailable | Wait::SourceRead)) => None,
+        Err(Pending(Wait::Blocked(upstream))) => return Err(Interrupt::Blocked(upstream)),
+        Err(Pending(Wait::UnknownNode(node))) => return Err(Error::UnknownNode { node }.into()),
+        Err(Pending(Wait::UnknownSource(source))) => {
+            return Err(Error::UnknownSource { source }.into())
+        }
+    })
 }

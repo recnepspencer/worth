@@ -4,9 +4,10 @@
 //! other than the program declares, and one followed the same way twice.
 
 use worth_query_decl::{
-    ChangedKey, DisclosedField, EntityDecl, Error, FieldDecl, Follow, GraphLaw, Openness,
-    ProgramDecl, ProgramParts, RelationDecl, RowScope, RuleDecl, Scope, ScopeRows, TableId, Value,
-    Violation, WorthEntity, WorthInvariant, WorthRelation, WorthRow, WorthSchema,
+    worth_program, BranchAuthorization, ChangedKey, DisclosedField, EntityDecl, Error, FieldDecl,
+    Follow, GraphLaw, Openness, ProgramDecl, ProgramParts, RebacPolicy, RelationDecl, RowScope,
+    RuleDecl, Scope, ScopeRows, TableId, Value, Violation, Watch, WorthEntity, WorthInvariant,
+    WorthProgram, WorthRelation, WorthRow, WorthRule, WorthSchema,
 };
 
 use super::relation_rules::{BlockedBy, Milestone, PartOf, Task, TaskIntegrity};
@@ -217,4 +218,100 @@ fn a_rule_reaching_a_table_other_than_the_program_declares_is_refused() {
         "plan.misplaced_rule",
         "another table than the program declares",
     );
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "plan.cursor", scope = volatile)]
+pub struct Cursor {
+    pub position: u32,
+}
+
+// All programs have a valid first watch. Change only the second input.
+macro_rules! declaration {
+    ($watch:expr, $reads:expr) => {{
+        struct Changes;
+        impl WorthRule for Changes {
+            const RULE: RuleDecl = RuleDecl::changes(
+                "plan.changes",
+                &[Watch::rows::<Task>(), $watch],
+                $reads,
+                |_| Ok(()),
+            );
+        }
+        worth_program! {
+            struct Plan;
+            name: "plan.program",
+            entities: [Task, Ledger, Cursor],
+            rules: [Changes],
+            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        }
+        Plan::declaration()
+    }};
+}
+
+#[test]
+fn changed_row_rules_require_every_watched_table_to_be_registered() {
+    assert!(matches!(
+        declaration!(Watch::rows::<Milestone>(), &[]),
+        Err(Error::Undeclared { by, missing, list: "entities" })
+            if by == "plan.changes" && missing == "plan.milestone"
+    ));
+}
+
+#[test]
+fn changed_row_rules_require_exact_branch_entities_for_watches_and_reads() {
+    declaration!(Watch::rows::<Task>(), &[Task::ENTITY]).unwrap();
+    for result in [
+        declaration!(Watch::rows::<Ledger>(), &[]),
+        declaration!(Watch::rows::<Cursor>(), &[]),
+        declaration!(Watch::rows::<Task>(), &[Ledger::ENTITY]),
+        declaration!(Watch::rows::<Task>(), &[Cursor::ENTITY]),
+        declaration!(Watch::rows::<MisplacedTask>(), &[]),
+        declaration!(Watch::rows::<Task>(), &[MisplacedTask::ENTITY]),
+    ] {
+        assert!(
+            matches!(result, Err(Error::InvalidDeclaration { item, .. }) if item == "plan.changes")
+        );
+    }
+}
+
+#[test]
+fn changed_links_require_the_declared_relation_and_exact_branch_endpoints() {
+    const BASE: ProgramParts = ProgramParts::new().entities(ENTITIES).relations(&[
+        PartOf::RELATION,
+        Forged::RELATION,
+        Misplaced::RELATION,
+        BilledTo::RELATION,
+    ]);
+    const VALID: ProgramParts = BASE.rules(&[RuleDecl::changes(
+        "plan.changes",
+        &[Watch::links::<PartOf>()],
+        &[Task::ENTITY, Milestone::ENTITY],
+        |_| Ok(()),
+    )]);
+    ProgramDecl::assemble("plan.program", 1, &VALID).unwrap();
+    const FORGED: ProgramParts = BASE.rules(&[RuleDecl::changes(
+        "plan.changes",
+        &[Watch::links::<Forged>()],
+        &[],
+        |_| Ok(()),
+    )]);
+    const MISPLACED: ProgramParts = BASE.rules(&[RuleDecl::changes(
+        "plan.changes",
+        &[Watch::links::<Misplaced>()],
+        &[],
+        |_| Ok(()),
+    )]);
+    const HOME: ProgramParts = BASE.rules(&[RuleDecl::changes(
+        "plan.changes",
+        &[Watch::links::<BilledTo>()],
+        &[],
+        |_| Ok(()),
+    )]);
+    const DIFFERENT: ProgramParts =
+        VALID.relations(&[PartOf::RELATION.laws(&[GraphLaw::CrossContext])]);
+    for parts in [FORGED, MISPLACED, HOME, DIFFERENT] {
+        assert!(matches!(ProgramDecl::assemble("plan.program", 1, &parts),
+            Err(Error::InvalidDeclaration { item, .. }) if item == "plan.changes"));
+    }
 }

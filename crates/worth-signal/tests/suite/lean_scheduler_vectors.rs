@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_signal::{Error, FreshNode, Graph, NodeId, Pending, Reads, SourceId};
+use worth_signal::{Error, Graph, NodeId, Pending, Reads, Signal, SourceId};
 
 use crate::{over_cells, serial, set_inputs, Cell, CellGraph, Table};
 
@@ -52,7 +52,7 @@ fn early_cutoff_evaluates_exactly_the_nodes_the_lean_frontier_reaches() {
         let runs: Arc<Vec<AtomicU64>> = Arc::new((0..4).map(|_| AtomicU64::new(0)).collect());
         let counted = Arc::clone(&runs);
         let mut upstream = graph
-            .add(FreshNode::new(move |reads| {
+            .add(Signal::derive(move |reads| {
                 counted[0].fetch_add(1, Ordering::Relaxed);
                 Ok(i64::min(*reads.get(input)?, 10))
             }))
@@ -60,7 +60,7 @@ fn early_cutoff_evaluates_exactly_the_nodes_the_lean_frontier_reaches() {
         for at in 1..4 {
             let (counted, parent) = (Arc::clone(&runs), upstream);
             upstream = graph
-                .add(FreshNode::new(move |reads| {
+                .add(Signal::derive(move |reads| {
                     counted[at].fetch_add(1, Ordering::Relaxed);
                     Ok(*reads.get(parent)? + 1)
                 }))
@@ -171,7 +171,7 @@ fn recreated_edge_replay_matches_the_lean_resubscribe_vector() {
     let runs = Arc::new(AtomicU64::new(0));
     let counted = Arc::clone(&runs);
     let chosen = graph
-        .add(FreshNode::new(move |reads| {
+        .add(Signal::derive(move |reads| {
             counted.fetch_add(1, Ordering::Relaxed);
             match *reads.get(flag)? {
                 1 => Ok(*reads.get(x)?),

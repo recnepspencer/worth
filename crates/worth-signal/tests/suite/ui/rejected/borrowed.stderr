@@ -1,0 +1,31 @@
+error[E0521]: borrowed data escapes outside of closure
+ --> tests/suite/ui/rejected/borrowed.rs:5:9
+  |
+4 |     let _ = Signal::<u64,u64>::request(AsyncPolicy::once(), |r| {
+  |                                                              -
+  |                                                              |
+  |                                                              `r` is a reference that is only valid in the closure body
+  |                                                              has type `&'1 mut Reads<'_, u64, u64>`
+5 |         std::thread::spawn(move || drop(r));
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |         |
+  |         `r` escapes the closure body here
+  |         argument requires that `'1` must outlive `'static`
+
+error[E0521]: borrowed data escapes outside of closure
+ --> tests/suite/ui/rejected/borrowed.rs:5:9
+  |
+4 |     let _ = Signal::<u64,u64>::request(AsyncPolicy::once(), |r| {
+  |                                                              -
+  |                                                              |
+  |                                                              `r` is a reference that is only valid in the closure body
+  |                                                              has type `&mut Reads<'2, u64, u64>`
+5 |         std::thread::spawn(move || drop(r));
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |         |
+  |         `r` escapes the closure body here
+  |         argument requires that `'2` must outlive `'static`
+  |
+  = note: requirement occurs because of a mutable reference to `Reads<'_, u64, u64>`
+  = note: mutable references are invariant over their type parameter
+  = help: see <https://doc.rust-lang.org/nomicon/subtyping.html> for more information about variance

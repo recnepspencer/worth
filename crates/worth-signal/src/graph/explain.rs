@@ -13,11 +13,20 @@ use crate::graph::source::SourceId;
 use crate::graph::Graph;
 use crate::Error;
 
+/// Where a node read occurred in the declaration.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadRole {
+    Predicate,
+    Boundary,
+    Body,
+}
+
 // v2-guard: plain-data
 /// One read of a node's last evaluation, beside what its target holds now.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Reading<K> {
     Node {
+        role: ReadRole,
         node: NodeId,
         tolerant: bool,
         seen: Stamp,
@@ -51,7 +60,7 @@ pub struct Explanation<K> {
     /// When the output last changed exactly, and beyond tolerance.
     pub changed_at: Stamp,
     pub tolerant_changed_at: Stamp,
-    /// A closed `When` gate is holding a change back.
+    /// A closed predicate or a held upstream limits the value to display.
     pub held: bool,
     pub readings: Vec<Reading<K>>,
 }
@@ -84,6 +93,23 @@ pub enum Cause<K> {
 }
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+    /// Gate operands are an ordered prefix, even if the body reads the same node.
+    pub(super) fn read_role(&self, node: usize, at: usize) -> ReadRole {
+        let Some(spec) = self.schema.derived(node) else {
+            return ReadRole::Body;
+        };
+        let predicate = spec.predicate.is_some();
+        if predicate && at == 0 {
+            ReadRole::Predicate
+        } else if at == usize::from(predicate)
+            && matches!(spec.temporal, Some(super::node::Timing::At(..)))
+        {
+            ReadRole::Boundary
+        } else {
+            ReadRole::Body
+        }
+    }
+
     pub fn explain(&self, node: NodeId) -> Result<Explanation<K>, Error<N::Error>> {
         self.check(node)?;
         let slot = self
@@ -94,7 +120,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let readings = slot
             .deps
             .observed()
-            .map(|dep| self.reading(&dep))
+            .enumerate()
+            .map(|(at, dep)| self.reading(&dep, self.read_role(node.index(), at)))
             .collect::<Result<_, _>>()?;
         Ok(Explanation {
             node,
@@ -194,13 +221,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         })
     }
 
-    fn reading(&self, dep: &Dep<K>) -> Result<Reading<K>, Error<N::Error>> {
+    fn reading(&self, dep: &Dep<K>, role: ReadRole) -> Result<Reading<K>, Error<N::Error>> {
         Ok(match dep {
             Dep::Node {
                 node,
                 tolerant,
                 seen,
             } => Reading::Node {
+                role,
                 node: self.id(*node),
                 tolerant: *tolerant,
                 seen: *seen,

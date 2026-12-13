@@ -6,7 +6,8 @@
 //! [`frontier`](super::frontier)): a dirty eager node there evaluates, and
 //! if its output moves past early cutoff its dirty readers join the
 //! frontier; a dirty lazy node there is not evaluated, but its dirtiness is
-//! pushed on to its readers once and it stays dirty until read. When the
+//! pushed on to its readers once. Reads and outstanding obligations
+//! pull lazy requests before the final demand pass. When the
 //! frontier is empty, every dirty eager node left was reached by no change:
 //! each of its reads still holds, so its mark is cleared with no
 //! evaluation, and so is the mark of every dirty lazy node above it that no
@@ -35,7 +36,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     ) -> Result<(), Error<N::Error>> {
         work.checkpoint()?;
         let mut fed = 0;
-        let result = self.drain_frontier(work, report, buffers, &mut fed);
+        let result = self
+            .drain_frontier(work, report, buffers, &mut fed)
+            .and_then(|()| self.settle_waits(Some((work, report))));
         match &result {
             Ok(()) => {
                 self.branch.frontier.clear();
@@ -71,7 +74,18 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             self.feed(levels, fed);
             ready.clear();
             if !levels.pop(ready) {
-                return Ok(());
+                // Settle demanded requests touched by a completion, timer
+                // or reader change. A pull can change demand upstream.
+                ready.extend(self.branch.obligations.unconfirmed().filter(|&node| {
+                    self.branch.marks[node] && self.branch.dependents.of(node).next().is_some()
+                }));
+                if ready.is_empty() {
+                    return Ok(());
+                }
+                for &node in ready.iter() {
+                    self.pull(node, work, report, stack)?;
+                }
+                continue;
             }
             ready.retain(|node| self.visit(*node));
             // A failed evaluation fails the level before anything of it
@@ -92,7 +106,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     continue;
                 }
                 match outcome {
-                    Ok(outcome) => self.apply(*node, outcome, report),
+                    Ok(outcome) => self.apply(*node, outcome, report)?,
                     Err(upstream) => {
                         self.raise_height(*node, upstream);
                         self.pull(*node, work, report, stack)?;
@@ -151,7 +165,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             };
             // Every node is reached once when declared, so a swept node has
             // settled before: computed, or held back by its gate (a closed
-            // `When`, or a temporal gate that has decided).
+            // `when`, or a temporal gate that has decided).
             debug_assert!(
                 slot.evaluated || slot.held || slot.timing() != TemporalState::default(),
                 "swept {node}, which never settled"

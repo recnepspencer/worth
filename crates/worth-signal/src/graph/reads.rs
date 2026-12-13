@@ -47,6 +47,8 @@ where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
     graph: &'g Graph<K, V, R, N>,
+    external: bool,
+    pub(super) inherited_hold: bool,
     deps: Recording<'g, K>,
     wave: Option<&'g Wave<'g, K, R>>,
     /// The first row read that failed. Once set, every row read fails and
@@ -58,19 +60,22 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     pub(super) fn new(
         graph: &'g Graph<K, V, R, N>,
         previous: &'g Recorded<K>,
+        external: bool,
         wave: Option<&'g Wave<'g, K, R>>,
-        gate: Option<Dep<K>>,
     ) -> Self {
-        let mut deps = Recording::new(previous);
-        if let Some(dep) = gate {
-            deps.push(dep);
-        }
+        let deps = Recording::new(previous);
         Self {
             graph,
+            external,
+            inherited_hold: false,
             wave,
             deps,
             failure: None,
         }
+    }
+
+    pub(super) fn retain_suffix(self, previous: &Recorded<K>) -> Recorded<K> {
+        self.deps.retain_suffix(previous)
     }
 
     /// The recorded reads, or the store error that refuses them.
@@ -92,25 +97,35 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     /// failed result from a ready or stale one. Reading an async node makes
     /// the reader wait on it: the graph asks the host to run it.
     pub fn serving(&mut self, node: NodeId) -> Result<Serving<'g, V>, Pending> {
-        match self.node(node, false) {
-            Ok(_) | Err(Pending(Wait::Unavailable)) => Ok(self.graph.served(node.index())),
-            Err(pending) => Err(pending),
-        }
+        self.observe(node, false)?;
+        Ok(self.graph.served(node.index()))
     }
 
     /// The current output of `node`, re-evaluating the reader only when the
     /// node moves beyond its declared tolerance.
     pub fn get_within_tolerance(&mut self, node: NodeId) -> Result<&'g V, Pending> {
-        self.node(node, true)
+        self.node(node, !self.external)
     }
 
     fn node(&mut self, node: NodeId, tolerant: bool) -> Result<&'g V, Pending> {
+        self.observe(node, tolerant)?;
+        let (value, held) = self
+            .graph
+            .displayed(node.index())
+            .ok_or(Pending(Wait::Unavailable))?;
+        if held && self.external {
+            return Err(Pending(Wait::Unavailable));
+        }
+        self.inherited_hold |= held;
+        Ok(value)
+    }
+
+    fn observe(&mut self, node: NodeId, tolerant: bool) -> Result<(), Pending> {
         let index = node.index();
         let graph = self.graph;
-        let slot = match graph.branch.slots.get(index) {
-            Some(slot) if graph.check(node).is_ok() => slot,
-            _ => return Err(Pending(Wait::UnknownNode(node))),
-        };
+        graph
+            .check(node)
+            .map_err(|_| Pending(Wait::UnknownNode(node)))?;
         if graph.branch.marks[index] {
             return Err(Pending(Wait::Blocked(index)));
         }
@@ -119,7 +134,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
             seen: graph.change_stamp(index, tolerant),
             tolerant,
         });
-        slot.value.as_ref().ok_or(Pending(Wait::Unavailable))
+        Ok(())
     }
 
     /// Borrows the producing node's value before projection into a row.
@@ -137,7 +152,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     /// the reader to take its part from. The read depends on `key` alone:
     /// writes to other keys of the same entry do not re-evaluate it.
     ///
-    /// A key a node [produces](crate::FreshNode::produces) is read from
+    /// A key a node [produces](crate::Signal::produces) is read from
     /// that node instead: the read waits while the producer is dirty and
     /// re-evaluates the reader whenever its output changes.
     pub fn row(

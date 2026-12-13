@@ -1,6 +1,6 @@
 //! Produced keys: rows a derived node's output stands for.
 //!
-//! A node declared with [`produces`](crate::FreshNode::produces) owns its
+//! A node declared with [`produces`](crate::Signal::produces) owns its
 //! keys: each source maps them, in a persistent tree a fork shares whole,
 //! to the producer's slot. A read of a produced key is a dependency on the
 //! producer, so it waits while the producer is dirty (`Blocked`) and is
@@ -38,7 +38,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .derived(node)?
             .produces
             .get(worth_id::u32_to_usize(ordinal))?;
-        let value = self.branch.slots.get(node)?.value.as_ref()?;
+        let super::Serving::Ready(value) = self.served(node) else {
+            return None;
+        };
         (produce.row)(value, self.stamps(node).exact)
     }
 
