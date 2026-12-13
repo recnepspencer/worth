@@ -117,11 +117,10 @@ impl Home {
     pub(super) fn install(&self, next: Publication, wakes: &mut Vec<Wakes>) -> Result<(), Error> {
         // Cold class-grant reads are observer work. A failed read must
         // neither poison an appended write nor hold either reader lock.
-        // A cursor may subscribe up to publication, so check demand there.
         let cleared: Vec<_> = next
             .transitions
             .iter()
-            .filter(|step| step.reconcile)
+            .filter(|step| step.reconcile && self.shared.reconciliation.observed())
             .filter_map(|step| {
                 self.reconciled_between(&step.before, &step.after)
                     .ok()

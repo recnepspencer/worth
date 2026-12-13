@@ -152,9 +152,6 @@ impl<P> DevToolsDock<P> {
         {
             return Err(worth_query_host::Error::SnapshotStale { commit: basis.head }.into());
         }
-        if current.head != basis.head {
-            self.invalidate();
-        }
         self.revision = Some(basis);
         self.model.generation += 1;
         Ok(true)

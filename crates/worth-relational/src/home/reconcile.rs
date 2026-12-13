@@ -74,7 +74,8 @@ impl Home {
 
     /// Observe each transition from some pending branches to none.
     pub fn watch_reconciliation(&self) -> Result<DeliveryCursor<Reconciled>, Error> {
-        let _published = self.shared.published.read().map_err(|_| Error::Poisoned)?;
+        // Join before the writer checks demand or after it installs the root.
+        let _writer = self.writer()?;
         Ok(self.shared.reconciliation.cursor())
     }
 
