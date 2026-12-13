@@ -82,11 +82,21 @@ impl RowKey {
     }
 }
 
-const OUT_OF_ORDER: &str = "a ranked producer read outside its strict predecessor order";
+const OUT_OF_ORDER: &str = "a producer read outside its strict predecessor order";
 
-pub(super) struct Position {
-    rank: u64,
-    stage: u16,
+#[derive(Clone, Copy)]
+pub(super) enum Position {
+    Ranked { rank: u64, stage: u16 },
+    Terminal,
+}
+
+impl Position {
+    fn accepts_stage(self, stage: u16) -> bool {
+        match self {
+            Self::Ranked { stage: at, .. } => stage < at,
+            Self::Terminal => true,
+        }
+    }
 }
 
 fn authored_rank(cell: Option<&[Value]>) -> Result<u64, Unproduced> {
@@ -110,7 +120,9 @@ impl DerivedReads<'_, '_> {
     pub(super) fn run(&mut self, decl: &DerivedDecl) -> Result<DerivedOutput, Unproduced> {
         if let Order::Ranked { field, stage, .. } = decl.order {
             let rank = self.subject_rank(field)?;
-            self.position = Some(Position { rank, stage });
+            self.position = Some(Position::Ranked { rank, stage });
+        } else if decl.terminal {
+            self.position = Some(Position::Terminal);
         }
         if decl.keyed() {
             // Even a constant writer must move its children with its scope
@@ -127,8 +139,8 @@ impl DerivedReads<'_, '_> {
 
     /// The writer's authored position, inherited through emitted subjects.
     pub fn rank(&mut self) -> Result<Option<u64>, Unproduced> {
-        if let Some(position) = &self.position {
-            return Ok(Some(position.rank));
+        if let Some(Position::Ranked { rank, .. }) = self.position {
+            return Ok(Some(rank));
         }
         if !self.schema.emitted(self.subject.table()) {
             return Ok(None);
@@ -168,12 +180,33 @@ impl DerivedReads<'_, '_> {
         self.check_range_writer(Some(writer))
     }
 
+    pub(super) fn check_scan_order(&mut self, aspect: SchemaAspectId) -> Result<(), Unproduced> {
+        let Some(position) = self.position else {
+            return Ok(());
+        };
+        let table = self
+            .schema
+            .aspect(aspect)
+            .map_err(|_| Unproduced::refused("unknown aspect"))?
+            .table();
+        let derived = self.schema.derived().iter().any(|d| d.output() == aspect);
+        if matches!(position, Position::Terminal) {
+            self.check_range_writer(self.schema.emitter(table))?;
+            return self.check_range_writer(derived.then_some(aspect));
+        }
+        if derived || self.schema.emitted(table) || self.schema.rank_field(table).is_some() {
+            self.forward_read = true;
+            return Err(Unproduced::refused("use earlier to scan ranked subjects"));
+        }
+        Ok(())
+    }
+
     fn check_range_writer(&mut self, writer: Option<SchemaAspectId>) -> Result<(), Unproduced> {
         if let (Some(position), Some(output)) = (&self.position, writer)
             && self
                 .schema
                 .stage(output)
-                .is_none_or(|stage| stage >= position.stage)
+                .is_none_or(|stage| !position.accepts_stage(stage))
         {
             self.forward_read = true;
             return Err(Unproduced::refused(OUT_OF_ORDER));
@@ -217,9 +250,7 @@ impl DerivedReads<'_, '_> {
                 || index.index_sources().contains(&d.output)
         }) {
             let accepted = match input.order {
-                Order::Ranked { stage, .. } => {
-                    self.position.as_ref().is_none_or(|p| stage < p.stage)
-                }
+                Order::Ranked { stage, .. } => self.position.is_none_or(|p| p.accepts_stage(stage)),
                 Order::Unranked => input.fixed.is_some(),
                 Order::Index(_) => false,
             };
@@ -230,8 +261,8 @@ impl DerivedReads<'_, '_> {
         }
         let writer = self.schema.emitter(table);
         self.check_range_writer(writer)?;
-        let limit = if let Some(position) = &self.position {
-            position.rank
+        let limit = if let Some(Position::Ranked { rank, .. }) = self.position {
+            rank
         } else {
             // A terminal reduction sees every ranked stage. An unordered
             // writer must not form a cycle via the index it is building.
@@ -264,7 +295,7 @@ impl DerivedReads<'_, '_> {
     /// Read the strict prefix, including gaps before, between and after
     /// the returned subjects. Rank zero has no possible predecessor.
     pub fn earlier(&mut self) -> Result<Vec<EntityId>, Unproduced> {
-        let Some(Position { rank, .. }) = self.position else {
+        let Some(Position::Ranked { rank, .. }) = self.position else {
             return Err(Unproduced::refused("earlier requires a ranked producer"));
         };
         let Some(last) = rank.checked_sub(1) else {
@@ -303,10 +334,15 @@ impl DerivedReads<'_, '_> {
         place: DirectoryRow,
         output: Option<SchemaAspectId>,
     ) -> Result<(), Unproduced> {
-        let Some(position) = &self.position else {
-            return Ok(());
+        let (current, stage) = match self.position {
+            None => return Ok(()),
+            Some(Position::Terminal) => {
+                self.check_range_writer(self.schema.emitter(id.table()))?;
+                return self.check_range_writer(output);
+            }
+            Some(Position::Ranked { rank, stage }) => (rank, stage),
         };
-        let limit = (position.rank, Some(position.stage));
+        let limit = (current, Some(stage));
         if let Some(writer) = self.schema.emitter(id.table()) {
             // The row itself settles at its writer. An output on that row
             // settles at its own stage, even when it shares the same rank.
@@ -321,7 +357,7 @@ impl DerivedReads<'_, '_> {
             let stage = output.and_then(|key| self.schema.stage(key));
             if output.is_none() || stage.is_some() {
                 let rank = if id == self.subject {
-                    position.rank
+                    current
                 } else {
                     authored_rank(self.tracked(&aspect_key(place, id, field))?.as_deref())?
                 };

@@ -23,6 +23,13 @@ fn local_orders(catalog: &mut Catalog) -> Result<BTreeMap<TableId, Vec<usize>>, 
         let output = aspect(&decl.output)?;
         let table = output.table();
         subjects.entry(table).or_default().push(n);
+        if decl.terminal
+            && (!decl.keyed() || decl.fixed.is_some() || !matches!(decl.order, Order::Unranked))
+        {
+            return Err(Error::Schema(
+                "terminal rows require an unstaged keyed producer",
+            ));
+        }
         if let Order::Index(field) = decl.order {
             if catalog.classes.child(table).is_none()
                 || !stored(field, table)
@@ -67,10 +74,10 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
     let mut pending: Vec<_> = subjects
         .keys()
         .filter(|t| !catalog.emitted.contains_key(t))
-        .map(|&table| (table, Order::Unranked))
+        .map(|&table| (table, Order::Unranked, false))
         .collect();
     let mut projections = Vec::new();
-    while let Some((table, parent)) = pending.pop() {
+    while let Some((table, parent, terminal_parent)) = pending.pop() {
         let Some(outputs) = subjects.get(&table) else {
             continue;
         };
@@ -79,6 +86,19 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
                 .derived
                 .get_mut(n)
                 .ok_or(Error::Schema("unknown writer"))?;
+            if decl.terminal
+                && catalog.emitted.contains_key(&table)
+                && !matches!(parent, Order::Ranked { .. })
+            {
+                return Err(Error::Schema(
+                    "terminal subjects require a ranked emitting writer",
+                ));
+            }
+            if terminal_parent && decl.keyed() {
+                return Err(Error::Schema(
+                    "only scalar reductions may follow terminal rows",
+                ));
+            }
             let next = if catalog.emitted.contains_key(&table) {
                 inherit(decl, parent, catalog.ranks.get(&table).copied())?
             } else {
@@ -91,7 +111,7 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
                     projections.push(DerivedDecl::inherited_index(table, field));
                 }
             }
-            pending.extend(decl.emits.iter().map(|&child| (child, next)));
+            pending.extend(decl.emits.iter().map(|&child| (child, next, decl.terminal)));
         }
     }
     for (aspect, index) in projections {
@@ -106,8 +126,8 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
     Ok(())
 }
 
-/// A keyed writer feeds the next generation. A scalar without a stage
-/// stays a terminal reduction over the entire settled partition.
+/// Only ordinary keyed writers inherit the next stage. Terminal readers
+/// keep the root provenance of their subjects without a rank ceiling.
 fn inherit(
     decl: &mut DerivedDecl,
     parent: Order,
@@ -139,7 +159,7 @@ fn inherit(
             }
             at
         }
-        Order::Unranked if decl.keyed() => {
+        Order::Unranked if decl.keyed() && !decl.terminal => {
             let next = stage
                 .checked_add(1)
                 .ok_or(Error::Schema("no stage after emitting writer"))?;

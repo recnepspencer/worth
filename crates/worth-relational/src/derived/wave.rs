@@ -33,7 +33,7 @@ impl DerivedState {
                 Order::Ranked { stage, .. } => (1, rank_of(schema, rows, target.1)?, stage),
                 Order::Index(_) => (0, 0, 0),
                 Order::Unranked if decl.fixed.is_some() => (0, 0, 0),
-                Order::Unranked if !decl.emits.is_empty() => (2, 0, 0),
+                Order::Unranked if decl.terminal || !decl.emits.is_empty() => (2, 0, 0),
                 Order::Unranked => (3, 0, 0),
             };
             buckets

@@ -357,15 +357,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         if !self.admit_cluster(cluster)? {
             return Ok(0);
         }
-        if self.position.is_some()
-            && (self.schema.derived().iter().any(|d| d.output() == aspect)
-                || self.schema.aspect(aspect).is_ok_and(|a| {
-                    self.schema.emitted(a.table()) || self.schema.rank_field(a.table()).is_some()
-                }))
-        {
-            self.forward_read = true;
-            return Err(Unproduced::refused("use earlier to scan ranked subjects"));
-        }
+        self.check_scan_order(aspect)?;
         let range = RowKey::cluster_range(Scope::Branch, cluster);
         let part = RowKey::new(Scope::Branch, cluster, NO_ITEM, aspect);
         let mut matched = 0;
