@@ -57,3 +57,36 @@ fn live_cost_is_independent_of_history_and_the_verified_base_closure() {
     assert_eq!(chain.records().len(), 32);
     assert_eq!(chain.base().blobs().get(&id), Some(&(256 << 10)));
 }
+
+#[test]
+fn damaged_acknowledged_inventory_prevents_the_next_ack() {
+    let (store, _) = open_ram(&RamDisk::new(), config(1));
+    let sink = RamDisk::new();
+    let mut dst = archive(&sink);
+    let base = start(&store, &mut dst, 1 << 20);
+    Store::activate_archive(store.archive_control(), &base).unwrap();
+    append(&store, 3);
+    step(&mut dst, &store, 1).unwrap();
+    let media = RamMedia::new(&sink);
+    let first = media.list("").unwrap();
+    let prior = step(&mut dst, &store, 1).unwrap();
+    let name = media
+        .list("")
+        .unwrap()
+        .into_iter()
+        .find(|n| n.ends_with("-range") && !first.contains(n))
+        .unwrap();
+    let mut bytes = sink.contents(&name).unwrap();
+    // Inventory digest precedes three u64s and both interval digests.
+    let inventory = bytes.len() - (32 + 3 * 8 + 2 * 32);
+    bytes[inventory] ^= 1;
+    assert!(sink.corrupt(&name, 0, &bytes));
+    assert_eq!(step(&mut dst, &store, 1), Err(Error::ArchiveDiverged));
+    assert_eq!(
+        Store::archive_status(store.archive_control()).unwrap(),
+        Some(prior)
+    );
+    assert!(dst
+        .verify_chain(prior.acknowledged.unwrap(), RecoveryLimits::default())
+        .is_err());
+}

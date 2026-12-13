@@ -126,7 +126,7 @@ impl VerifiedChain {
         mut point: RecoveryPoint,
     ) -> Result<RecoveryPoint, Error> {
         let base = self.base.receipt();
-        if interval.hash(base, prev, frames) != interval.digest {
+        if interval.hash(base, prev).fixed(frames).finish() != interval.digest {
             return Err(Error::ArchiveDiverged);
         }
         let mut input = LeReader::new("archive frames", frames);

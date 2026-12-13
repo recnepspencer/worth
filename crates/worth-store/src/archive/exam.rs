@@ -341,7 +341,10 @@ impl AuditPackage {
             let range =
                 Interval::decode(&bytes, base, prev).map_err(|_| invalid_range(prev.through))?;
             check(range.through - base.cut.through, limits.max_entries)?;
-            archive.write(&range::path(range::key(prev)), &bytes)?;
+            archive.write(
+                &range::path(range::key(prev)),
+                &range::stored(bytes, prev.range),
+            )?;
             parts.push((
                 prev.through,
                 format!("r-{}", hex(&range::namespace(prev, range.through))),

@@ -124,17 +124,7 @@ fn neither_device_sync_nor_manifest_replacement_substitutes_for_showing() {
             deployment: [2; 32],
             limits: RecoveryLimits::default(),
         };
-        let binding = worth_store::ReplicaBinding {
-            lineage: worth_relational::recovery_lineage(
-                HomeId::from_bytes([9; 16]),
-                request.deployment,
-            ),
-            release: [3; 32],
-            member: [4; 32],
-            generation: 1,
-            channel: [7; 32],
-            authority: [8; 32],
-        };
+        let binding = replica_binding(request.deployment);
         let (mut cursor, seed) = home.replica_base(binding, request.deployment).unwrap();
         cursor.resume(seed.point()).unwrap();
         let mut archive = BackupArchive::on_media(
@@ -165,11 +155,11 @@ fn neither_device_sync_nor_manifest_replacement_substitutes_for_showing() {
         // Explicit drain waits for the manifest. Polls above must complete
         // while it is parked. A concurrent commit may become shown first.
         let other = home.clone();
-        let mut drain = spawn(move || {
+        let drain = spawn(move || {
             let status = other.archive_step(&mut archive, 16);
             (archive, status)
         });
-        assert!(!drain.finished());
+        drain.assert_pending();
         gate.release();
         assert!(worker.finish("publication").is_committed());
         let (mut archive, status) = drain.finish("archive snapshot");
@@ -230,7 +220,7 @@ fn explicit_base_survives_replacement_after_checkpoint_publication() {
         // is durable, before the pinned inventory leaves the checkpoint.
         media.retirement.arm();
         let other = home.clone();
-        let mut export = spawn(move || {
+        let export = spawn(move || {
             let receipt = if enroll {
                 other.start_archive(&mut dst, plan, [3; 32])
             } else {
@@ -241,7 +231,7 @@ fn explicit_base_survives_replacement_after_checkpoint_publication() {
         media.retirement.await_parked();
         let strict = pause(&home, &gate);
         media.retirement.release();
-        assert!(!export.finished());
+        export.assert_pending();
         gate.release();
         assert!(strict.finish("concurrent strict commit").is_committed());
         let (receipt, mut dst) = export.finish("pinned base");
@@ -267,7 +257,7 @@ fn explicit_backup_waits_for_a_pending_strict_cut() {
     let through = home.last_lsn().get();
     let (begun, ready) = sync_channel(0);
     let other = home.clone();
-    let mut backup = spawn(move || {
+    let backup = spawn(move || {
         let mut dst = BackupArchive::on_media(
             Arc::new(RamMedia::new(&RamDisk::new())),
             DirectoryMode::CreateOnly,
@@ -285,8 +275,56 @@ fn explicit_backup_waits_for_a_pending_strict_cut() {
         )
     });
     ready.recv_timeout(DEADLOCK).unwrap();
-    assert!(!backup.finished());
+    backup.assert_pending();
     gate.release();
     assert!(leader.finish("strict publication").is_committed());
     assert_eq!(backup.finish("backup").unwrap().cut.through, through);
+}
+
+fn replica_binding(deployment: [u8; 32]) -> worth_store::ReplicaBinding {
+    worth_store::ReplicaBinding {
+        lineage: worth_relational::recovery_lineage(HomeId::from_bytes([9; 16]), deployment),
+        release: [3; 32],
+        member: [4; 32],
+        generation: 1,
+        channel: [7; 32],
+        authority: [8; 32],
+    }
+}
+
+#[test]
+fn replica_seed_yields_to_a_strict_commit_during_or_after_checkpoint_flush() {
+    for after_publish in [false, true] {
+        let gate = Arc::new(Gate::default());
+        let media = GatedMedia::new(&RamDisk::new(), Gated::Manifest, &gate);
+        let (home, _) = Home::open_shared(media.clone(), schema(), config(&clock())).unwrap();
+        let barrier = if after_publish {
+            home.checkpoint().unwrap();
+            &media.retirement
+        } else {
+            &media.pages
+        };
+        let deployment = [2; 32];
+        let binding = replica_binding(deployment);
+        let owner = home.clone();
+        barrier.arm();
+        let (sent, result) = sync_channel(1);
+        let poll = spawn(move || {
+            sent.send(owner.replica_base(binding, deployment).map(|_| ()))
+                .unwrap();
+        });
+        barrier.await_parked();
+        let strict = pause(&home, &gate);
+        barrier.release();
+        let during = result.recv_timeout(Duration::from_secs(5));
+        gate.release();
+        assert!(matches!(
+            during,
+            Ok(Err(Error::Store(Storage::OutsideCoverage)))
+        ));
+        poll.finish("replica poll");
+        assert!(strict.finish("strict publication").is_committed());
+        let (_, retry) = home.replica_base(binding, deployment).unwrap();
+        assert_eq!(retry.point().lsn(), home.last_lsn().get());
+    }
 }

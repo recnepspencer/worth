@@ -8,6 +8,14 @@ use worth_id::{usize_to_u64, Derivation, Domain};
 
 const MAGIC: &[u8] = b"WRTRNGE1\x01\0\0\0";
 pub(super) const HEADER: usize = 332;
+// A local descriptor also carries the predecessor hash. Signed audit
+// packages already supply it through the preceding interval.
+pub(super) const STORED: usize = HEADER + 32;
+
+pub(super) fn stored(mut descriptor: Vec<u8>, predecessor: Digest) -> Vec<u8> {
+    descriptor.extend_from_slice(&predecessor);
+    descriptor
+}
 
 pub(super) fn key(prev: RangeReceipt) -> Digest {
     Derivation::new(Domain::RecoveryRange)
@@ -69,12 +77,10 @@ impl Interval {
         out.finish()
     }
 
-    pub(super) fn hash(&self, base: BackupReceipt, prev: RangeReceipt, frames: &[u8]) -> Digest {
+    pub(super) fn hash(&self, base: BackupReceipt, prev: RangeReceipt) -> Derivation {
         Derivation::new(Domain::RecoveryRange)
             .fixed(&prev.range)
             .fixed(&self.encode(base, prev))
-            .fixed(frames)
-            .finish()
     }
 
     pub(super) fn receipt(&self, prev: RangeReceipt) -> RangeReceipt {
@@ -124,10 +130,13 @@ impl BackupArchive {
         let name = path(key(prev));
         match self.media.stat(&name)? {
             None => Ok(None),
-            Some(n) if n == usize_to_u64(HEADER) => {
-                let bytes = self.media.read_range(&name, 0, HEADER)?;
+            Some(n) if n == usize_to_u64(STORED) => {
+                let bytes = self.media.read_range(&name, 0, STORED)?;
+                let header = bytes
+                    .strip_suffix(&prev.range)
+                    .ok_or(Error::ArchiveDiverged)?;
                 Ok(Some(
-                    Interval::decode(&bytes, base, prev).map_err(|_| Error::ArchiveDiverged)?,
+                    Interval::decode(header, base, prev).map_err(|_| Error::ArchiveDiverged)?,
                 ))
             }
             Some(_) => Err(Error::ArchiveDiverged),
@@ -266,7 +275,7 @@ impl BackupArchive {
             frame_bytes,
             digest: [0; 32],
         };
-        range.digest = range.hash(base, prev, &pending.bundle);
+        range.digest = range.hash(base, prev).fixed(&pending.bundle).finish();
         if pending.existing.as_ref().is_some_and(|old| {
             old.encode(base, prev) != range.encode(base, prev) || old.digest != range.digest
         }) {
@@ -294,7 +303,7 @@ impl BackupArchive {
         if store.manifest.lock()?.archive != Some(pending.a) {
             return Err(Error::ArchiveDiverged);
         }
-        self.publish_descriptor(&path(key(prev)), &bytes)
+        self.publish_descriptor(&path(key(prev)), &stored(bytes, prev.range))
     }
 }
 

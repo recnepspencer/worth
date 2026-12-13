@@ -302,6 +302,15 @@ impl<T> Running<T> {
         result
     }
 
+    /// Give a worker released from a known barrier time to expose a premature return.
+    pub(crate) fn assert_pending(&self) {
+        assert!(self.result.is_none());
+        assert!(matches!(
+            self.done.recv_timeout(Duration::from_millis(100)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ));
+    }
+
     /// Whether the work finished already, without waiting.
     pub(crate) fn finished(&mut self) -> bool {
         if self.result.is_none() {

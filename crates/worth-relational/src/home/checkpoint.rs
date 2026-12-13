@@ -293,6 +293,7 @@ impl Home {
         let _one = self.checkpoint_guard()?;
         self.checkpoint_locked(
             self.writer()?,
+            false,
             None,
             |_| Ok(()),
             |cut, (), _, _| Ok(cut.lsn),
@@ -304,6 +305,7 @@ impl Home {
     pub(super) fn checkpoint_locked<T, R>(
         &self,
         mut writer: MutexGuard<'_, Writer>,
+        poll: bool,
         mut start: Option<worth_store::ArchiveStart<'_>>,
         trace: impl FnOnce(&DbRoot) -> Result<T, Error>,
         finish: impl FnOnce(PublishedCut, T, &DbRoot, &[(Arc<Staged>, LogPosition)]) -> Result<R, Error>,
@@ -313,13 +315,15 @@ impl Home {
                 branch: crate::MAIN,
             });
         }
-        self.store().check_checkpoint(self.store().last_lsn())?;
+        if !poll {
+            self.store().check_checkpoint(self.store().last_lsn())?;
+        }
         writer.since_checkpoint = Some(Vec::new());
         let base = Arc::clone(&writer.root);
         let lsn = self.shared.store.last_lsn();
         drop(writer);
         let cold = self
-            .cold_root(&base, lsn, start.as_mut())
+            .cold_root(&base, lsn, poll, start.as_mut())
             .map(|root| (root, trace(&base)));
         let mut writer = self.writer()?;
         // Roll back a failed reservation only between writer cuts.
@@ -344,6 +348,7 @@ impl Home {
         &self,
         base: &DbRoot,
         lsn: worth_store::Lsn,
+        poll: bool,
         start: Option<&mut worth_store::ArchiveStart<'_>>,
     ) -> Result<(DbRoot, PublishedCut), Error> {
         let store = &self.shared.store;
@@ -358,6 +363,7 @@ impl Home {
         let top = write_body(store.pages(), &body, &links)?;
         let receipt = match start {
             Some(reserved) => reserved.publish_held(&[top])?,
+            None if poll => store.try_checkpoint(&[top], lsn)?,
             None => store.checkpoint(&[top], lsn)?,
         };
         let opened = open_manifest(&base.pages, top, self.shared.declarations, None)?;

@@ -18,6 +18,13 @@ use worth_store::{
 };
 use worth_value::Value;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Inventory {
+    Trace,
+    Backup,
+    Replica,
+}
+
 pub(super) struct PublishedCut {
     pub lsn: u64,
     pub pin: Arc<RootPin>,
@@ -98,7 +105,7 @@ impl Home {
         request: BackupRequest,
         release: [u8; 32],
     ) -> Result<BackupReceipt, Error> {
-        self.export(dst, request, release, None)
+        self.export(dst, request, release, Inventory::Backup, None)
     }
 
     pub fn start_archive(
@@ -107,14 +114,15 @@ impl Home {
         plan: worth_store::ArchivePlan,
         release: [u8; 32],
     ) -> Result<BackupReceipt, Error> {
-        self.export(dst, plan.request, release, Some(plan))
+        self.export(dst, plan.request, release, Inventory::Backup, Some(plan))
     }
 
-    fn export(
+    pub(super) fn export(
         &self,
         dst: &mut BackupArchive,
         request: BackupRequest,
         release: [u8; 32],
+        mode: Inventory,
         start: Option<worth_store::ArchivePlan>,
     ) -> Result<BackupReceipt, Error> {
         self.shared
@@ -122,11 +130,16 @@ impl Home {
             .check_release(request.deployment, release)?;
         let lineage = recovery_lineage(self.store().home(), request.deployment);
         self.pinned_inventory(
-            true,
+            mode,
             start.map(|plan| (plan, lineage, release)),
             |published, _, readers, (main, incarnation)| {
                 let store = self.store();
-                let covered = self.shown_range(published.lsn)?;
+                let covered = if mode == Inventory::Replica {
+                    self.available_range()?
+                        .ok_or(worth_store::Error::OutsideCoverage)?
+                } else {
+                    self.shown_range(published.lsn)?
+                };
                 if published.lsn > covered.through() {
                     return Err(worth_store::Error::OutsideCoverage.into());
                 }

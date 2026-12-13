@@ -1,7 +1,7 @@
 //! Live maintenance trusts the manifest ACK, not an archive-supplied tip.
 //! Check the binding and the last interval only. Restore verifies the full
 //! descriptor chain and every object closure under its caller's limits.
-use super::range::{namespace, path, Interval, HEADER};
+use super::range::{namespace, path, Interval, STORED};
 use super::{hex, BackupArchive, BackupReceipt, Header};
 use crate::enrollment::Enrollment;
 use crate::kernel::{FRAME_HEADER_BYTES, MAX_FRAME_PAYLOAD};
@@ -35,12 +35,16 @@ impl BackupArchive {
         }
         // The ACK key commits the exclusive start and its prefix. Its end
         // commits the original stamps and payloads, even after retirement.
-        let bytes = self.read(&path(ack.key), HEADER)?;
-        let mut input = LeReader::new("acknowledged range", &bytes);
+        let stored = self.read(&path(ack.key), STORED)?;
+        let (bytes, predecessor) = stored
+            .split_last_chunk::<32>()
+            .ok_or(Error::ArchiveDiverged)?;
+        let mut input = LeReader::new("acknowledged range", bytes);
         input.expect(&Interval::binding(base).finish(), "range binding")?;
         before.through = input.u64()?;
         before.prefix = input.array()?;
-        let interval = Interval::decode(&bytes, base, before)?;
+        before.range = *predecessor;
+        let interval = Interval::decode(bytes, base, before)?;
         if before.through < a.cut
             || interval.count > a.max_frames
             || interval.receipt(before) != ack
@@ -51,11 +55,13 @@ impl BackupArchive {
         if self.media.stat(&name)? != Some(interval.frame_bytes) {
             return Err(Error::ArchiveDiverged);
         }
+        let mut hash = interval.hash(base, before);
         let mut offset = 0;
         let mut prefix = before.prefix;
         let mut epoch = base.cut.epoch;
         for lsn in before.through + 1..=ack.through {
             let bytes = self.tail_frame(&name, &mut offset)?;
+            hash = hash.framed(&bytes);
             let record: RecoveredRecord =
                 crate::wal::strict_frame(&bytes, lsn, epoch, covered.store().epoch().get())?.into();
             epoch = record.stamp().epoch().get();
@@ -75,7 +81,7 @@ impl BackupArchive {
                 }
             }
         }
-        if offset != interval.frame_bytes || prefix != ack.prefix {
+        if offset != interval.frame_bytes || prefix != ack.prefix || hash.finish() != ack.range {
             return Err(Error::ArchiveDiverged);
         }
         Ok(base)
