@@ -1,22 +1,24 @@
 //! One home on a crashing disk, its previews, and the provider its
 //! effects go to.
 
+mod driving;
+
 use std::sync::Arc;
 use std::time::Duration;
 
 use dst_court::{Rng, Trace};
 use worth_authz::FieldPolicy;
-use worth_home::{DeleteNote, EffectPin, ForkNote, Home, HomeConfig, MergeOptions};
+use worth_home::{DeleteNote, ForkNote, Home, HomeConfig, MergeOptions};
 use worth_id::{BranchId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
     AspectDecl, DurabilityPolicy, EffectDisposition, EffectIntent, EffectPayload, EffectRecord,
-    EffectRetry, EffectState, Error, IdempotencyKey, Inbound, ReconcileOutcome, Schema, Tx, MAIN,
+    EffectRetry, EffectState, Error, IdempotencyKey, Schema, Tx, MAIN,
 };
 use worth_store::{Error as StoreError, FaultEffect, FaultPlan, RamDisk, RamMedia};
 use worth_value::{InlineBytes, ManualClock, Timestamp, Value};
 
 use super::oracle::Ledger;
-use super::provider::{Network, Script};
+use super::provider::Network;
 use super::Tally;
 
 const ITEM: TableId = TableId::new(1);
@@ -116,7 +118,8 @@ impl World {
                 Ok((home, _)) => {
                     let live = home.branches().expect("lists the branches");
                     self.previews.retain(|preview| {
-                        live.iter().any(|branch| branch.id == *preview && branch.is_live())
+                        live.iter()
+                            .any(|branch| branch.id == *preview && branch.is_live())
                     });
                     self.home = Some(home);
                     return;
@@ -171,7 +174,10 @@ impl World {
     }
 
     pub(super) fn step(&mut self, step: usize, trace: &mut Trace) {
-        match self.rng.weighted(&[4, 5, 3, 1, 1, 5, 3, 9, 8, 3, 3, 2, 1, 1, 1]) {
+        match self
+            .rng
+            .weighted(&[4, 5, 3, 1, 1, 5, 3, 9, 8, 3, 3, 2, 1, 1, 1])
+        {
             0 => self.enqueue(MAIN, true, step, trace),
             1 => self.enqueue(MAIN, false, step, trace),
             2 => self.enqueue_on_preview(step, trace),
@@ -316,113 +322,5 @@ impl World {
             Some(Ok(_)) => self.tally.note("redo"),
             Some(Err(error)) => panic!("redo: {error:?}"),
         }
-    }
-
-    fn wait(&mut self, step: usize, trace: &mut Trace) {
-        trace.op(step, "wait for the next deadline");
-        let due = self.read(Home::next_due);
-        let now = self.read(Home::clock);
-        let wait = due.map_or(1, |due| due.unix_micros() - now.unix_micros());
-        self.clock
-            .advance(Duration::from_micros(wait.max(0) as u64))
-            .expect("the clock runs");
-    }
-
-    fn drive(&mut self, step: usize, trace: &mut Trace) {
-        for _ in 0..self.rng.range(1, 4) {
-            let script = Script::draw(&mut self.rng, self.lies);
-            trace.op(step, format_args!("drive, {script:?}"));
-            self.network.follow(script);
-            let network = self.network.clone();
-            match self.must(|home| home.drive_effects(&*network, 1)) {
-                Some(report) => trace.note(format_args!("{report:?}")),
-                None => return,
-            }
-            self.check(trace);
-        }
-    }
-
-    /// Whether the home recorded that this send can no longer execute.
-    fn closed(&mut self, generation: u64, pin: &EffectPin) -> bool {
-        let row = self.read(|home| home.effect(pin.effect()));
-        row.generation() > generation
-            || matches!(row.state(), EffectState::Pending | EffectState::Cancelled)
-    }
-
-    /// The provider volunteers a completion: a true one for a send it
-    /// executed, or a false one for a send the home recorded as closed.
-    fn report(&mut self, step: usize, trace: &mut Trace) {
-        let mut claims = Vec::new();
-        for (key, operation) in self.network.operations() {
-            for (generation, pin) in &operation.sent {
-                let executed = operation.executed.contains(generation);
-                if executed || self.closed(*generation, pin) && self.rng.chance(1, 8) {
-                    claims.push((key, *generation, *pin, executed, operation.clone()));
-                }
-            }
-        }
-        let Some((key, generation, pin, executed, operation)) = self.rng.pick(&claims).cloned()
-        else {
-            return;
-        };
-        trace.op(
-            step,
-            format_args!(
-                "report {} generation {generation}, executed: {executed}",
-                key.operation
-            ),
-        );
-        let reported = self.must(|home| home.report(pin, ReconcileOutcome::Confirmed));
-        let Some(answer) = reported else { return };
-        trace.note(format_args!("{answer:?}"));
-        let disputed = matches!(answer, Inbound::ConflictingReport { .. });
-        if executed && operation.barred.is_none() && !operation.lied {
-            assert!(!disputed, "a true completion was disputed");
-            self.tally.note("completion reported");
-        }
-        if !executed && operation.barred.is_none() {
-            assert!(disputed, "a completion of a closed send was believed");
-            self.tally.note("false completion disputed");
-        }
-        if executed && disputed && operation.lied {
-            self.tally.note("lie exposed by a completion");
-        }
-        if disputed {
-            // The dispute is durable before the report returns.
-            self.network.bar(key, "its evidence is contradictory");
-        }
-    }
-
-    /// An operator allows more questions about a parked operation.
-    pub(super) fn resume(&mut self, step: usize, trace: &mut Trace) {
-        let letters = self.read(|home| home.dead_letters(None, 64));
-        for row in letters {
-            if row.disposition() == EffectDisposition::ProbeExhausted {
-                trace.op(step, format_args!("resume questions about {}", row.id()));
-                self.tally.note("questions resumed");
-                let resumed = self.must(|home| home.resume_probe(row.id(), row.generation()));
-                if resumed.is_none() {
-                    return;
-                }
-            }
-        }
-    }
-
-    /// The network heals and every deadline passes.
-    pub(super) fn settle(&mut self, step: usize, trace: &mut Trace) {
-        self.open(false);
-        let mut rng = self.rng.split();
-        self.network.deliver(&mut rng, (1, 1));
-        self.network.follow(Script::RELIABLE);
-        let network = self.network.clone();
-        for _ in 0..64 {
-            self.resume(step, trace);
-            self.must(|home| home.drive_effects(&*network, 64));
-            if self.read(Home::next_due).is_none() {
-                return;
-            }
-            self.wait(step, trace);
-        }
-        panic!("the ledger never finished its work");
     }
 }
