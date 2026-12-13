@@ -21,7 +21,7 @@ use worth_relational::{
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{ManualClock, Timestamp};
 
-struct Adapter<S, Q>(S, Q);
+pub(super) struct Adapter<S, Q>(pub(super) S, pub(super) Q);
 impl<S, Q> EffectDriver for Adapter<S, Q>
 where
     S: Fn(&Dispatch<'_>) -> Sent + Send + Sync,
@@ -46,7 +46,7 @@ fn advance_to(clock: &ManualClock, home: &Home, due: Timestamp) {
         .advance(Duration::from_micros(delta.try_into().unwrap()))
         .unwrap();
 }
-fn advance(clock: &ManualClock, home: &Home) {
+pub(super) fn advance(clock: &ManualClock, home: &Home) {
     advance_to(clock, home, home.next_due().unwrap().unwrap())
 }
 

@@ -30,6 +30,7 @@ H = "HistoryInterleaving.lean"
 G = "GestureAndWorkIsolation.lean"
 R = "RefusalNonInterference.lean"
 V = "Governance.lean"
+A = "AuditProjection.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
     ("posture: the reach walks memberships from group to member", P,
      "  | group {m g : Nat} : Reach A P m → A.groups m g = true → Reach A P g",
@@ -271,6 +272,37 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "def lasting : List Nat := [breakGlass, 2, 3, 4]"),
     ("governance: an elevation never ends", V,
      "(⟨who, ·, f.now, some (f.now + ttl)⟩) }\n  else none", "(⟨who, ·, f.now, none⟩) }\n  else none"),
+    ("audit: an elevation is tried before the resumption", A,
+     "  | .resumption effect generation =>\n"
+     "    if effect = i.operation then .ok (.probeResumed effect generation) else .error .resumption\n",
+     "  | .resumption effect generation =>\n"
+     "    if i.operation = elevate then .error .elevation else\n"
+     "    if effect = i.operation then .ok (.probeResumed effect generation) else .error .resumption\n"),
+    ("audit: a resumption filed under another effect is believed", A,
+     "    if effect = i.operation then .ok (.probeResumed effect generation) else .error .resumption\n",
+     "    .ok (.probeResumed effect generation)\n"),
+    ("audit: an unknown operator audit passes as an ordinary effect", A,
+     "    if i.operation = elevate then .error .elevation else .error .unknown\n",
+     "    if i.operation = elevate then .error .elevation else .ok (.outbound i)\n"),
+    ("audit: an audit nobody can read is passed over", A,
+     "  let effects ← said.intents.mapM read\n",
+     "  let effects ← pure (said.intents.filterMap fun i => (read i).toOption)\n"),
+    ("audit: a commit's home rows are dropped", A,
+     "      rows := writes ++ home,\n", "      rows := writes,\n"),
+    ("audit: a move's home rows are dropped", A,
+     "      own := none,\n      rows := home,\n", "      own := none,\n      rows := [],\n"),
+    ("audit: a move's effects are dropped", A,
+     "      rows := home,\n      intents := effects }", "      rows := home,\n      intents := [] }"),
+    ("audit: a home write's effects are dropped", A,
+     "⟨.home, none, none, none, writes, effects⟩", "⟨.home, none, none, none, writes, []⟩"),
+    ("audit: an elevation is nobody's doing", A,
+     "  | .unattributed, .elevated principal => .elevated principal\n", ""),
+    ("audit: an elevation takes a commit from its own account", A,
+     "  | .unattributed, .elevated principal => .elevated principal\n",
+     "  | _, .elevated principal => .elevated principal\n"),
+    ("audit: a replayed commit's source passes for a merged branch", A,
+     "      source := if advance = .merge then source else none,\n", "      source := source,\n"),
+    ("audit: a redo is told as an undo", A, "        | .redo => .redo,\n", "        | .redo => .undo,\n"),
 ]
 
 

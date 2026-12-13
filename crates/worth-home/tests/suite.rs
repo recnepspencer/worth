@@ -24,6 +24,7 @@ mod suite {
     mod actuator_recovery;
     mod approval_bypass;
     mod approval_evidence;
+    mod audit_vectors;
     mod authority_clock;
     mod authority_posture;
     mod blob_reachability;
