@@ -14,27 +14,37 @@ mod reads;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_id::{EntityId, TableId};
+use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
-    encode_atomic, EntityDecl, EntityRef, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
+    EntityDecl, EntityRef, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
 };
 use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Unproduced};
-use worth_value::Value;
+use worth_value::{encode_column, InlineBytes, Value};
 
 pub use reads::ProducerReads;
 
-use crate::schema::{aspect_id, EntityLayout, ProducedOutput};
+use crate::schema::{aspect_id, ClassSide, EntityLayout, ProducedOutput};
 use crate::Error;
 
 /// One producer's implementation, its output type and subject erased.
 type Run = Arc<
-    dyn Fn(&mut ProducerReads<'_, '_, '_>, EntityId) -> Result<Value, Unproduced> + Send + Sync,
+    dyn Fn(&mut ProducerReads<'_, '_, '_>, EntityId) -> Result<DerivedOutput, Unproduced>
+        + Send
+        + Sync,
 >;
 
 struct Registration {
     decl: ProducerDecl,
     subject: (&'static str, TableId),
     run: Run,
+}
+
+/// One shared order per subject table. Its owner is the table's
+/// disclosure owner, already bound to one cluster by the spine.
+struct Order {
+    field: SchemaAspectId,
+    owner: SchemaAspectId,
+    index: ProducedOutput,
 }
 
 /// The producer implementations a home is opened with, by name.
@@ -55,7 +65,14 @@ impl ProducerRegistry {
     ) {
         let run: Run = Arc::new(move |reads, entity| {
             let id = EntityRef::<E>::new(entity).map_err(refusal)?;
-            encode_atomic(&produce(reads, id)?).map_err(refusal)
+            let bytes = encode_column(&produce(reads, id)?)
+                .map_err(refusal)?
+                .into_vec();
+            if bytes.len() > worth_store::MAX_PAGE_BYTES {
+                return Ok(DerivedOutput::Blob(bytes));
+            }
+            let inline = InlineBytes::try_new(bytes).map_err(refusal)?;
+            Ok(DerivedOutput::Inline(vec![Value::Bytes(inline)]))
         });
         let subject = (E::ROW_NAME, E::ENTITY.table());
         let registration = Registration {
@@ -80,9 +97,76 @@ impl ProducerRegistry {
                 });
             }
         }
-        (self.registered.values())
-            .map(|registration| self.output(program, layouts, registration))
-            .collect()
+        let orders = self.orders(layouts)?;
+        let mut outputs = Vec::new();
+        for registration in self.registered.values() {
+            let mut output = self.output(program, layouts, registration)?;
+            if let Some(order) = orders.get(&output.table)
+                && let Some((_, _, stage)) = registration.decl.rank()
+            {
+                output.derived = output.derived.ranked(order.field, order.owner, stage);
+            }
+            outputs.push(output);
+        }
+        outputs.extend(orders.into_values().map(|order| order.index));
+        Ok(outputs)
+    }
+
+    fn orders(
+        &self,
+        layouts: &BTreeMap<TableId, EntityLayout>,
+    ) -> Result<BTreeMap<TableId, Order>, Error> {
+        let mut orders = BTreeMap::new();
+        for registration in self.registered.values() {
+            let Some((rank, owner, _)) = registration.decl.rank() else {
+                continue;
+            };
+            let (subject, table) = registration.subject;
+            let name = registration.decl.name();
+            let layout = layouts
+                .get(&table)
+                .ok_or(Error::unsupported(name, "unknown rank subject"))?;
+            let Some(source) = layout.fields.get(rank.index()) else {
+                return Err(Error::unsupported(name, "unknown rank field"));
+            };
+            if rank.row() != subject
+                || owner.row() != subject
+                || !matches!(layout.class, Some(ClassSide::Child { via, .. }) if via == owner.index())
+                || source.derivation().is_some()
+                || source.formula().is_some()
+                || source.identity() != <u64 as worth_query_decl::FieldType>::IDENTITY
+            {
+                return Err(Error::unsupported(
+                    name,
+                    "rank requires an authored u64 and the subject's disclosure owner",
+                ));
+            }
+            let field = layout.aspect_of(rank.index())?;
+            let owner = layout.aspect_of(owner.index())?;
+            let order = orders.entry(table).or_insert_with(|| {
+                let (aspect, derived) =
+                    DerivedDecl::rank_index(table, field, source.shape().policy());
+                // Program names are unique across entities and producers.
+                let index = ProducedOutput {
+                    producer: subject,
+                    table,
+                    aspect,
+                    derived,
+                };
+                Order {
+                    field,
+                    owner,
+                    index,
+                }
+            });
+            if order.field != field {
+                return Err(Error::unsupported(
+                    name,
+                    "all stages of one subject use the same rank field",
+                ));
+            }
+        }
+        Ok(orders)
     }
 
     fn output(
@@ -113,10 +197,19 @@ impl ProducerRegistry {
             "only a required producer settles in the commit",
         ))?;
         let aspect = aspect_id(name, "produced", 0);
-        let (read, run) = (Arc::new(read), run.clone());
+        let read = reads::Inputs {
+            layouts: read,
+            relations: program.parts().relations,
+            outputs: self
+                .registered
+                .iter()
+                .map(|(&name, r)| (name, r.subject.1))
+                .collect(),
+        };
+        let run = run.clone();
         let derived = DerivedDecl::tracked(aspect, move |reads, entity| {
             let mut reads = ProducerReads::new(reads, &read, (name, entity));
-            Ok(DerivedOutput::Inline(vec![run(&mut reads, entity)?]))
+            run(&mut reads, entity)
         });
         Ok(ProducedOutput {
             producer: name,

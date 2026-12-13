@@ -19,8 +19,8 @@ use super::fault::signal;
 use super::parts::{Dirty, PartsTree};
 use super::persist::{Base, Deferred, Read, Settled};
 use crate::rows::{
-    aspect_key, directory_key, DirectoryRow, RowChange, RowKey, RowSpace, RowVersion, Scope,
-    SystemCluster, AUTHORED, RESERVED_CLUSTERS,
+    directory_key, DirectoryRow, RowChange, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
+    AUTHORED, RESERVED_CLUSTERS,
 };
 use crate::schema::{row_layout, DerivedOutput, DerivedReads, Produced, RowStore, Schema};
 use crate::Error;
@@ -140,15 +140,13 @@ impl DerivedState {
             .map(|atom| DirectoryRow::decode(atom.cell()))
             .transpose()?
             .ok_or(Error::UnknownEntity(entity))?;
-        let output = aspect_key(placement, entity, declared.output);
-        let (producer, source) = (declared.producer.clone(), self.source);
-        let (schema, written) = (schema.clone(), declared.output);
+        let output = super::advance::output_key(rows, declared, placement, entity)?;
+        let (producer, source, schema) = (declared.clone(), self.source, schema.clone());
+        let deferred = Arc::clone(&self.deferred);
         let node = FreshNode::new(move |reads: &mut GraphReads<'_>| {
-            let mut tracked = DerivedReads::new(reads, source, (entity, written), &schema);
-            match producer(&mut tracked, entity) {
-                Ok(output) => Ok(Ok(output)),
-                Err(error) => error.into_output(),
-            }
+            let fault = |key| deferred_fault(&deferred, &schema, key);
+            DerivedReads::new(reads, source, (entity, producer.output), &schema, &fault)
+                .evaluate(&producer)
         });
         let node = self
             .graph
@@ -211,20 +209,12 @@ impl DerivedState {
         unsettled.into_iter().for_each(|target| self.touch(target));
     }
 
-    pub(super) fn defer(&mut self, target: Target, held: Deferred) {
-        Arc::make_mut(&mut self.deferred).insert(target, held);
-    }
-
     /// Only a disclosed input can ask whether its producer was deferred.
     pub(crate) fn check_producer(&self, schema: &Schema, key: RowKey) -> Result<(), Error> {
-        if !self.deferred.is_empty()
-            && let Some((decl, _)) =
-                decl_numbers(schema.derived()).find(|(_, d)| d.output() == key.aspect())
-            && let Some(held) = self.deferred.get(&(decl, key.entity()))
-        {
-            return Err(Error::Store(held.fault.clone()));
+        match deferred_fault(&self.deferred, schema, key) {
+            Some(fault) => Err(Error::Store(fault)),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     /// Readers missing from the reverse indexes. The view must check
@@ -278,10 +268,7 @@ impl DerivedState {
             })
             .map(|(target, _)| *target)
             .collect();
-        let deferred = Arc::make_mut(&mut self.deferred);
-        woken
-            .iter()
-            .for_each(|target| drop(deferred.remove(target)));
+        let woken = self.take_with_inputs(woken);
         let mut declare = Vec::with_capacity(woken.len());
         for target in woken {
             self.touch(target);
@@ -312,12 +299,9 @@ impl DerivedState {
             })
             .map(|(target, _)| *target)
             .collect();
-        let deferred = Arc::make_mut(&mut self.deferred);
-        woken
-            .iter()
-            .for_each(|target| drop(deferred.remove(target)));
+        let woken = self.take_with_inputs(woken);
         woken.iter().for_each(|target| self.touch(*target));
-        woken
+        woken.into_iter().collect()
     }
 
     /// Forgets `node` once a commit removed it from the graph; a node
@@ -334,6 +318,19 @@ impl DerivedState {
             self.nodes = nodes;
         }
     }
+}
+
+fn deferred_fault(
+    held: &BTreeMap<Target, Deferred>,
+    schema: &Schema,
+    key: RowKey,
+) -> Option<worth_store::Error> {
+    if held.is_empty() {
+        return None;
+    }
+    let (decl, _) = decl_numbers(schema.derived()).find(|(_, d)| d.output() == key.aspect())?;
+    held.get(&(decl, key.entity()))
+        .map(|part| part.fault.clone())
 }
 
 /// Invalidation wakes every scan of the bundle. Inspection matches

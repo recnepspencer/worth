@@ -25,6 +25,7 @@ use worth_id::{SchemaAspectId, TableId};
 
 pub(crate) use aspect::PartitionRule;
 pub use aspect::{AspectDecl, AspectMerge};
+pub(crate) use derived::Order;
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
 pub(crate) use disclosure::{ActionSubject, CoDisclosure};
 pub(crate) use group::contribution;
@@ -39,7 +40,7 @@ pub use policy::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateReads, GateRefusal,
     IndexQuery, RefMove,
 };
-pub(crate) use producer_reads::{row_layout, Produced, RowStore};
+pub(crate) use producer_reads::{row_layout, Produced, ProducerFailure, RowStore};
 pub use producer_reads::{DerivedReads, Unproduced};
 pub use relation::{RelationDecl, WalkDirection};
 pub use rollout::{InvariantSetDigest, RolloutPosture};
@@ -62,6 +63,7 @@ struct Catalog {
     one_of: Vec<Vec<SchemaAspectId>>,
     invariants: Vec<InvariantDecl>,
     derived: Vec<DerivedDecl>,
+    stages: BTreeMap<SchemaAspectId, u16>,
     indexes: Vec<IndexDecl>,
     index_owners: BTreeMap<SchemaAspectId, SchemaAspectId>,
     extractors: BTreeMap<SchemaAspectId, Extractor>,
@@ -232,6 +234,9 @@ impl SchemaBuilder {
     }
 
     pub fn derived(mut self, derived: DerivedDecl) -> Self {
+        if let Order::Ranked { stage, .. } = derived.order {
+            self.0.stages.insert(derived.output(), stage);
+        }
         self.0.derived.push(derived);
         self
     }
@@ -383,6 +388,7 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
             return Err(Error::Schema("two derived outputs write one aspect"));
         }
     }
+    derived::validate_orders(catalog, &aspect)?;
     index::validate(catalog)?;
     authority::validate(catalog, &aspect)?;
     for aspect in catalog.extractors.keys() {

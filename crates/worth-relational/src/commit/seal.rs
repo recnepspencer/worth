@@ -96,7 +96,7 @@ pub(crate) fn seal(
     if !tx.reference.is_live()
         && home
             .iter()
-            .any(|w| !super::tx_home::local_write(w.key, tx.branch))
+            .any(|w| !super::tx_home::local_commit_write(w, tx.branch))
     {
         return Err(Error::EffectPosture { branch: tx.branch });
     }

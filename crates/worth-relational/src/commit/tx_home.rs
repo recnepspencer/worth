@@ -12,7 +12,8 @@ use crate::constraints::{
     principal_key,
 };
 use crate::rows::{
-    cell, Edge, ReferenceMarkerRow, RowKey, SystemCluster, NO_ITEM, PRESENCE, RECORD_REFERENCE,
+    cell, CustodyRow, Edge, LoggedWrite, ReferenceMarkerRow, RowKey, SystemCluster, NO_ITEM,
+    PRESENCE, RECORD_REFERENCE,
 };
 use crate::time::{schedule_key, Definition, ScheduleSpec};
 use crate::Error;
@@ -54,6 +55,18 @@ fn reference_marker(record: EntityId, branch: BranchId) -> RowKey {
 /// reference. It fences deletion without changing the referenced record.
 pub(super) fn local_write(key: RowKey, branch: BranchId) -> bool {
     key.cluster() == SystemCluster::KeyedRuns.id() || key == reference_marker(key.entity(), branch)
+}
+
+/// Before authorization, only `local_write` keys may be present. After
+/// authorization `consume_blobs` can additionally spend an upload ticket
+/// for the settled field. Permit just that receipt at seal and replay,
+/// never a custody reservation, finished upload or deletion.
+pub(super) fn local_commit_write(write: &LoggedWrite, branch: BranchId) -> bool {
+    local_write(write.key, branch)
+        || (write.key.cluster() == SystemCluster::BlobCustody.id()
+            && write.after.as_deref().is_some_and(|fields| {
+                matches!(CustodyRow::decode(fields), Ok(CustodyRow::Attached(_)))
+            }))
 }
 
 impl Tx {

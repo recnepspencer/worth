@@ -138,6 +138,16 @@ its commit settles it, and settles absent when it fails to evaluate
 (dividing by zero, say), so the commit lands whatever the values it read.
 A required producer (`ProducerReads::field`) may also read fields of rows
 disclosed with its subject's owner, when its `reads(..)` names them.
+Use `reads.neighbors::<Link>(id)?` or `reads.neighbors_in::<Link>(id)?`
+for the direct endpoints of a declared relation without independent edge
+rows. Declare both endpoint types in `reads(..)`. An empty set is tracked.
+For example, a message can sum the lengths of linked bodies by calling
+`reads.produced::<Body, _>(target)?` on each target. This reads the settled
+output of the target in the same commit. Propagate pending reads with `?`.
+Rows outside the subject's co-disclosure class appear absent, and the
+consuming output must protect all fields the upstream output protects.
+Required outputs whose encoded columns exceed one store page materialize
+as blobs. Both producer and snapshot reads return the declared output type.
 
 For an entity with derived fields, `WorthSchema` generates a `New<Entity>`
 input with just the authored fields, including any formula sources. For
@@ -923,6 +933,10 @@ inspection.
 Completion leaves the ticket available to its principal until attachment,
 `session.blobs().abort_staged(id)?` or expiry. Retry a keyed action with
 the same key and request digest.
+
+A named branch or preview can stage and attach its principal's uploads.
+Attachment spends the ticket once, even if the branch is discarded or
+the edit is undone. The branch still cannot dispatch external effects.
 
 If you selected the row with `pin.view(vault)?`, use
 `pin.open_blob(vault, Vault::DRAWING)?` to read that revision even after
