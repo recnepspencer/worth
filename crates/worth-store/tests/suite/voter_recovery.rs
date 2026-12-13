@@ -73,8 +73,8 @@ fn agree(a: &mut ClusterStore, b: &mut ClusterStore, token: &ClusterLeaderToken)
     let packet = a.replicate(token, after).unwrap();
     let ack = b.append(key, &packet).unwrap();
     let committed = a.commit(token, peer, ack).unwrap();
-    assert_eq!(committed.point(), ack.point());
-    let heartbeat = a.heartbeat(token, ack.point().lsn).unwrap();
+    assert_eq!(Some(committed.point()), ack.point());
+    let heartbeat = a.heartbeat(token, committed.point().lsn).unwrap();
     b.append(key, &heartbeat).unwrap();
 }
 
@@ -146,7 +146,7 @@ fn a_short_heartbeat_proves_only_its_prefix_and_never_trims_the_private_tail() {
     let tail = a.publish(&t, 5, b"unacknowledged", &[]).unwrap();
     b.append(A, &a.replicate(&t, 1).unwrap()).unwrap();
     let ack = b.append(A, &a.heartbeat(&t, 1).unwrap()).unwrap();
-    assert_eq!(ack.point(), first);
+    assert_eq!(ack.point(), Some(first));
     assert_eq!(b.status().unwrap().last_durable, tail);
     assert_eq!(b.status().unwrap().committed, first);
     assert!(b.committed_record(2).is_err());
@@ -168,7 +168,7 @@ fn dependencies_are_required_before_ack_and_survive_cold_recovery() {
     assert!(b.append(A, &packet).is_err());
     assert_eq!(b.status().unwrap().last_durable.lsn, 0);
     assert_eq!(b.stage(b"content").unwrap(), id);
-    assert_eq!(b.append(A, &packet).unwrap().point(), p);
+    assert_eq!(b.append(A, &packet).unwrap().point(), Some(p));
     disk.crash();
     drop(b);
     let b = reopen(&disk, B);

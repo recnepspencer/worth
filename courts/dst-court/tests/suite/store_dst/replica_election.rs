@@ -88,7 +88,11 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
         let req = b.campaign(kc, support).expect("successor");
         let vote = c.vote(kb, req).expect("vote");
         let new = b.win(kc, vote).expect("win");
-        assert!(c.append(ka, &delayed).is_err());
+        let refusal = c.append(ka, &delayed).expect("stale append reply");
+        assert_eq!(refusal.point(), None);
+        assert_eq!(refusal.term(), new.term());
+        a.observe_append(kc, refusal).expect("observe higher term");
+        assert!(a.heartbeat(&old, 0).is_err());
         b.barrier(&new, 2, b"new", &[]).expect("barrier");
         let end = 1 + u64::from(reached);
         for i in 0..end {

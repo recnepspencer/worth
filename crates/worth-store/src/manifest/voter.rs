@@ -114,7 +114,10 @@ pub(crate) struct VoterState {
     pub(crate) image: Option<BlobId>,
     pub(crate) snapshot_floor: u64,
     pub(crate) authority_floor: u64,
-    pub(crate) pending_trim: Option<LogCoord>,
+    // During suffix replacement this is the retained prefix. The trim bit
+    // tells recovery to discard anything beyond that exact coordinate.
+    pub(crate) last: LogCoord,
+    pub(crate) trimming: bool,
     pub(crate) archive_cap: u64,
     pub(crate) archived: Option<LogCoord>,
 }
@@ -132,7 +135,8 @@ impl VoterState {
             image: None,
             snapshot_floor: 0,
             authority_floor: 0,
-            pending_trim: None,
+            last: origin,
+            trimming: false,
             archive_cap: 0,
             archived: None,
         }
@@ -159,11 +163,11 @@ impl VoterState {
         w.u64(self.snapshot_floor)
             .u64(self.authority_floor)
             .u64(self.archive_cap);
-        for coord in [self.pending_trim, self.archived] {
-            w.u8(u8::from(coord.is_some()));
-            if let Some(point) = coord {
-                point.write(w);
-            }
+        self.last.write(w);
+        w.u8(u8::from(self.trimming))
+            .u8(u8::from(self.archived.is_some()));
+        if let Some(point) = self.archived {
+            point.write(w);
         }
     }
     pub(super) fn read(r: &mut LeReader<'_>, home: HomeId) -> Result<Self, Error> {
@@ -192,23 +196,28 @@ impl VoterState {
         let snapshot_floor = r.u64()?;
         let authority_floor = r.u64()?;
         let archive_cap = r.u64()?;
-        let mut optional = || match r.u8()? {
-            0 => Ok(None),
-            1 => Ok(Some(LogCoord::read(r)?)),
-            _ => Err(bad()),
+        let last = LogCoord::read(r)?;
+        let trimming = match r.u8()? {
+            0 => false,
+            1 => true,
+            _ => return Err(bad()),
         };
-        let pending_trim = optional()?;
-        let archived = optional()?;
+        let archived = match r.u8()? {
+            0 => None,
+            1 => Some(LogCoord::read(r)?),
+            _ => return Err(bad()),
+        };
         if archived.is_some() != (archive_cap > 0)
             || snapshot_floor > authority_floor
             || voted_for.is_some_and(|v| !g.members.contains(&v))
             || snapshot_boundary.lsn > committed.lsn
             || snapshot_boundary.term > committed.term
-            || committed.term > term
+            || committed.lsn > last.lsn
+            || committed.term > last.term
+            || last.term > term
+            || (committed.lsn == last.lsn && committed != last)
             || snapshot_boundary.term < u64::from(g.epoch_floor)
             || (snapshot_boundary.lsn == 0 && snapshot_boundary != config.origin())
-            || pending_trim
-                .is_some_and(|p| p.lsn < committed.lsn || p.term < committed.term || p.term > term)
             || archived.is_some_and(|p| p.lsn < snapshot_boundary.lsn || p.lsn > committed.lsn)
         {
             return Err(bad());
@@ -223,7 +232,8 @@ impl VoterState {
             image,
             snapshot_floor,
             authority_floor,
-            pending_trim,
+            last,
+            trimming,
             archive_cap,
             archived,
         })

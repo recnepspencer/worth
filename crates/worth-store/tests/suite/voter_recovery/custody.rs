@@ -140,3 +140,76 @@ fn interrupted_witness_updates_never_release_an_unrecorded_ballot() {
         }
     }
 }
+
+#[test]
+fn replacing_a_private_suffix_at_the_same_length_invalidates_the_old_disk() {
+    let disk = Disks::default();
+    let (mut a, mut b, mut c) = (create(&disk, A), node(B), node(C));
+    let old = elect(&mut a, &mut b);
+    a.barrier(&old, 1, b"base", &[]).unwrap();
+    agree(&mut a, &mut b, &old);
+    let x = a.publish(&old, 2, b"x2", &[]).unwrap();
+    b.step_down();
+    let new = elect(&mut b, &mut c);
+    a.append(B, &b.heartbeat(&new, 1).unwrap()).unwrap();
+    let before = a.status().unwrap();
+    assert_eq!((before.term, before.last_durable), (2, x));
+    let old_disk = copy_data(&disk);
+    let y = b.barrier(&new, 2, b"y2", &[]).unwrap();
+    let ack = a.append(B, &b.replicate(&new, 1).unwrap()).unwrap();
+    assert_eq!(b.commit(&new, A, ack).unwrap().point(), y);
+    assert_eq!(x.lsn, y.lsn);
+    assert_ne!(x.digest, y.digest);
+    let after = a.status().unwrap();
+    assert_eq!(
+        (after.term, after.voted_for, after.committed),
+        (before.term, before.voted_for, before.committed)
+    );
+    drop(a);
+    drop(b);
+    let restored = ClusterStore::open(old_disk.media(), disk.witness(), settings(), member(A));
+    assert!(
+        matches!(restored, Err(Error::InvalidConfig { .. })),
+        "old private suffix regained voting custody"
+    );
+    // Even the current manifest paired with the old WAL must fail before repair.
+    let current = disk.data.contents("manifest").unwrap();
+    old_disk
+        .media()
+        .atomic_replace("manifest", &current)
+        .unwrap();
+    assert!(matches!(
+        ClusterStore::open(old_disk.media(), disk.witness(), settings(), member(A)),
+        Err(Error::ArchiveDiverged)
+    ));
+    assert_eq!(old_disk.data.contents("manifest").unwrap(), current);
+    let mut a = reopen(&disk, A);
+    let successor = elect(&mut a, &mut c);
+    assert_eq!(successor.term(), 3);
+    assert_eq!(a.status().unwrap().last_durable, y);
+}
+
+#[test]
+fn recovery_compares_the_prefix_digest_even_with_a_longer_valid_tail() {
+    let disk = Disks::default();
+    let mut a = create(&disk, A);
+    let leader = elect(&mut a, &mut node(B));
+    a.barrier(&leader, 1, b"real", &[]).unwrap();
+    drop(a);
+
+    let fork = Disks::default();
+    let (mut other, mut peer) = (create(&fork, A), node(B));
+    let token = elect(&mut other, &mut peer);
+    other.barrier(&token, 1, b"fork", &[]).unwrap();
+    agree(&mut other, &mut peer, &token);
+    other.publish(&token, 2, b"extra", &[]).unwrap();
+    drop(other);
+    let name = "wal/0000000000000001.wal";
+    let bytes = fork.data.contents(name).unwrap();
+    disk.media().atomic_replace(name, &bytes).unwrap();
+    assert!(matches!(
+        ClusterStore::open(disk.media(), disk.witness(), settings(), member(A)),
+        Err(Error::ArchiveDiverged)
+    ));
+    assert_eq!(disk.data.contents(name).unwrap(), bytes);
+}

@@ -80,8 +80,8 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
     let trim = manifest
         .voter
         .as_ref()
-        .and_then(|v| v.pending_trim)
-        .map(|p| p.lsn);
+        .filter(|v| v.trimming)
+        .map(|v| v.last.lsn);
     for (position, &index) in kept.iter().enumerate() {
         if trim.is_some_and(|lsn| scan.last_lsn >= lsn) {
             scan.stale.push(index);

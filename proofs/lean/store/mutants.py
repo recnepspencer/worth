@@ -21,6 +21,8 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("voter: discard higher reply term", "ClusterQuorum.lean",
+     "max localTerm durable", "min localTerm durable"),
     ("voter: probe during active lease", "ClusterQuorum.lean",
      "verified && !active", "verified && true"),
     ("voter: copied pre-vote", "ClusterQuorum.lean",

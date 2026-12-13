@@ -16,16 +16,20 @@ pub struct AppendRequest {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct DurableMatch {
+pub struct AppendReply {
     config: [u8; 32],
     member: MemberKey,
     leader: MemberKey,
     term: u64,
     id: u64,
-    point: LogCoord,
+    point: Option<LogCoord>,
 }
-impl DurableMatch {
-    pub fn point(self) -> LogCoord {
+impl AppendReply {
+    pub fn term(self) -> u64 {
+        self.term
+    }
+    /// A stale leader receives the durable term without a match.
+    pub fn point(self) -> Option<LogCoord> {
         self.point
     }
 }
@@ -102,7 +106,7 @@ impl ClusterStore {
         objects: &[BlobId],
     ) -> Result<LogCoord, Error> {
         self.authorize(token)?;
-        let prev = self.last();
+        let prev = self.durable.last;
         if self.pending.is_some()
             || barrier != (prev.term < token.term())
             || (!barrier && self.durable.committed != prev)
@@ -169,11 +173,21 @@ impl ClusterStore {
         &mut self,
         authenticated: MemberKey,
         request: &AppendRequest,
-    ) -> Result<DurableMatch, Error> {
+    ) -> Result<AppendReply, Error> {
         let r = request;
         self.peer(authenticated, r.leader, r.config, r.term)?;
-        if r.term != self.durable.term
-            || matches!(self.role, Role::Leader(_))
+        let mut reply = AppendReply {
+            member: self.durable.config.local,
+            leader: r.leader,
+            term: self.durable.term,
+            config: r.config,
+            id: r.id,
+            point: None,
+        };
+        if r.term < self.durable.term {
+            return Ok(reply);
+        }
+        if matches!(self.role, Role::Leader(_))
             || matches!(self.role, Role::Follower(Some(key)) if key != r.leader)
         {
             return Err(Error::ForeignCommit);
@@ -200,14 +214,21 @@ impl ClusterStore {
         if r.term != self.durable.term || self.wal.synced_through() < point.lsn {
             return Err(Error::ForeignCommit);
         }
-        Ok(DurableMatch {
-            member: self.durable.config.local,
-            leader: r.leader,
-            term: r.term,
-            config: r.config,
-            id: r.id,
-            point,
-        })
+        reply.point = Some(point);
+        Ok(reply)
+    }
+
+    /// Process heartbeat and catch-up replies even without a pending commit
+    /// or read. A refusal can revoke the local leader generation.
+    pub fn observe_append(
+        &mut self,
+        authenticated: MemberKey,
+        reply: AppendReply,
+    ) -> Result<(), Error> {
+        if reply.leader != self.durable.config.local {
+            return Err(Error::ForeignCommit);
+        }
+        self.peer(authenticated, reply.member, reply.config, reply.term)
     }
     fn advance(&mut self, point: LogCoord) -> Result<(), Error> {
         let floor = log::decode(&self.frame(point.lsn)?)?.floor;
@@ -222,36 +243,36 @@ impl ClusterStore {
         &mut self,
         token: &ClusterLeaderToken,
         authenticated: MemberKey,
-        ack: DurableMatch,
+        ack: AppendReply,
         expected: Option<(u64, LogCoord)>,
-    ) -> Result<(), Error> {
-        self.peer(authenticated, ack.member, ack.config, ack.term)?;
+    ) -> Result<LogCoord, Error> {
+        self.observe_append(authenticated, ack)?;
         self.authorize(token)?;
+        let point = ack.point.ok_or(Error::ForeignCommit)?;
         if ack.term != token.term()
-            || ack.leader != self.durable.config.local
-            || expected != Some((ack.id, ack.point))
-            || self.coord(ack.point.lsn)? != ack.point
-            || self.wal.synced_through() < ack.point.lsn
+            || expected != Some((ack.id, point))
+            || self.coord(point.lsn)? != point
+            || self.wal.synced_through() < point.lsn
         {
             return Err(Error::ForeignCommit);
         }
-        Ok(())
+        Ok(point)
     }
     pub fn commit(
         &mut self,
         token: &ClusterLeaderToken,
         authenticated: MemberKey,
-        ack: DurableMatch,
+        ack: AppendReply,
     ) -> Result<QuorumCommitted, Error> {
-        self.confirm(token, authenticated, ack, self.pending)?;
-        if ack.point.term != token.term() || ack.point.lsn <= self.durable.committed.lsn {
+        let point = self.confirm(token, authenticated, ack, self.pending)?;
+        if point.term != token.term() || point.lsn <= self.durable.committed.lsn {
             return Err(Error::ForeignCommit);
         }
-        self.advance(ack.point)?;
+        self.advance(point)?;
         self.pending = None;
         self.read = None;
         Ok(QuorumCommitted {
-            point: ack.point,
+            point,
             config: ack.config,
         })
     }
@@ -271,14 +292,14 @@ impl ClusterStore {
         &mut self,
         token: &ClusterLeaderToken,
         authenticated: MemberKey,
-        ack: DurableMatch,
+        ack: AppendReply,
     ) -> Result<ReadIndex, Error> {
-        self.confirm(token, authenticated, ack, self.read)?;
+        let point = self.confirm(token, authenticated, ack, self.read)?;
         self.read = None;
         Ok(ReadIndex {
             term: ack.term,
             id: ack.id,
-            point: ack.point,
+            point,
         })
     }
 }
