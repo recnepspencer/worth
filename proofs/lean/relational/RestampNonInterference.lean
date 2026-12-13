@@ -13,39 +13,58 @@ a merge of one branch into another or the adoption of a gesture.
   differ only in what others wrote to rows the author cannot read, however
   those writes interleave with commits, forks and landings.
 * `authored_writes_remain_confined`: a key whose cell differs from the
-  target's, or that the source, a resolution or a note touched, is charged;
-  so an admitted landing changes only rows its author may write.
+  target's, or that the source changed, both sides disputed or a note wrote,
+  is charged; so an admitted landing changes only rows its author may write.
+* `conflicts_told_only_to_cleared`: an author hears that conflicts remain
+  only when a merge would admit them, or when they read every row an
+  adoption charges.
 * `charging_restamp_leaks_hidden_rows` refutes charging restamps: one hidden
   row turns an admitted landing into a refusal that counts it.
 
 Assumptions:
   R1 A landing charges its author for the written keys and for no restamped
-     key, whatever kind of row it is. VIOLATED at e16973b for merges by
-     `landing_keys` in crates/worth-home/src/merge_touches.rs, which exempts
-     only edges and live relation names and charges any other restamped row,
-     and for gestures by `adopt_gesture` in crates/worth-home/src/replay.rs,
-     which commits with no exemption at all. Killed by the mutants that
-     exempt nothing at either door.
+     key, whatever kind of row it is. `MergeInputs::landing_keys` in
+     crates/worth-home/src/merge_touches.rs splits the two for both doors:
+     `merge_branch` in crates/worth-home/src/merging.rs hands the restamped
+     rows to the seal as `MergeSeal::Branch`, `adopt_gesture` in
+     crates/worth-home/src/replay.rs as `MergeSeal::Direct`. The log keeps
+     the split as `LoggedWrite.restamped`
+     (crates/worth-relational/src/rows/codec/wire.rs), so `rewind_touches` in
+     crates/worth-home/src/rewind.rs charges an undo or a redo no restamp
+     either. Before #1285 a merge exempted only edges and live relation names
+     and an adoption nothing. Killed by the mutants that exempt nothing at
+     either door.
   R2 Every key the source changed since the base is charged, even when its
      cell ends equal to the target's (`source_keys` in
      crates/worth-home/src/merge_inputs.rs). Killed by the mutant that
      charges only changed cells.
-  R3 A resolved key and a key a note wrote are charged (`decided` and the
-     note stage of `merge_branch` in crates/worth-home/src/merging.rs).
-     Killed by the mutants that leave each out.
-  R4 A restamped key is exempt only while its landed cell equals the
+  R3 A resolution decides only a key both sides changed (`MergeSides::resolve`
+     in crates/worth-relational/src/git/decision.rs), so R2 charges it
+     (`disputed_touched`). Killed by the mutant that applies a resolution to
+     a row nobody disputes.
+  R4 A key a note wrote is charged, even at the value it had (`note_landing`
+     in crates/worth-home/src/merge_touches.rs takes it off the restamped
+     rows). Killed by the mutant that leaves it out.
+  R5 A restamped key is exempt only while its landed cell equals the
      target's (`landing_keys`; `unchanged_keys` in
-     crates/worth-relational/src/commit/seal.rs). With R2 and R3 in force no
+     crates/worth-relational/src/commit/seal.rs). With R2 and R4 in force no
      other key can change (`written_eq_touched`), so this check is the second
      guard on a note's writes. Killed by the mutant that drops both guards.
-  R5 A merged key keeps the target's atom only as FieldMerge's `keepTarget`
-     says, and a rewrite carries the landing's clock, above both heads and
-     the base (FieldMerge.lean and FieldMergeClock.lean map the enforcing
-     paths). Killed by the mutants that clock the landing from the target
-     alone and that write the source's cell.
-  R6 Adoption takes no resolutions and refuses on any conflict
+  R6 A merged key keeps the target's atom only as FieldMerge's `keepTarget`
+     says, and a rewrite carries the landing's clock: a merge's above both
+     heads and the base, an adoption's the parent's next (`next_clock` in
+     crates/worth-relational/src/commit/root.rs; FieldMerge.lean and
+     FieldMergeClock.lean map the other enforcing paths). Killed by the
+     mutants that clock a merge from the target alone, that leave an
+     adoption at its parent's clock and that write the source's cell.
+  R7 Adoption takes no resolutions and refuses on any conflict
      (`adopt_gesture`). Killed by the mutant that resolves at that door.
-  R7 What an author may read and write is an arbitrary function of the key,
+  R8 Conflicts are told after admission: `admit_before_conflicts` in
+     crates/worth-home/src/merge_gate.rs admits the author to the whole merge
+     first, and `adopt_gesture` first reads every charged row for them
+     (`read_source` in crates/worth-home/src/source_read.rs). Killed by the
+     mutants that tell either door's conflicts to anyone.
+  R9 What an author may read and write is an arbitrary function of the key,
      fixed while one landing is judged. Environment assumption; a hidden key
      the source itself changed is charged by R2, so the histories compared
      here require the source to leave hidden keys alone.
@@ -54,24 +73,28 @@ Assumptions:
   resolved, noted and deleted ones; `charging_restamp_leaks_hidden_rows` is a
   pair of runs from the initial home.
 
-Modeled Rust paths: crates/worth-home/src/merge_touches.rs (`landing_keys`),
-  crates/worth-home/src/merging.rs (`merge_branch`: plan, admission, note and
-  the readmission of keys that stopped being restamps),
+Modeled Rust paths: crates/worth-home/src/merge_touches.rs (`landing_keys`,
+  `note_landing`), crates/worth-home/src/merging.rs (`merge_branch`: plan,
+  admission, note and the readmission of keys that stopped being restamps),
   crates/worth-home/src/replay.rs (`adopt_gesture`),
   crates/worth-home/src/merge_inputs.rs (base, sides and `source_keys`),
   crates/worth-relational/src/commit/seal.rs (`unchanged_keys`).
 
 Unmodeled Rust paths: which grants give an audience its keys, protections,
-  approvals and merge evidence, the disclosure of conflicts before admission,
-  automatic cleanup keys (`authority_keys`), derived rows beyond the ones a
-  note stands for, relation and name rows' own merge laws (TypedSplit.lean,
-  PersistentNaming.lean), the retirement of an adopted gesture's branch (see
-  GestureAndWorkIsolation in proofs/lean/HostSoundness), and the clock value
-  itself as a channel.
+  approvals and merge evidence, automatic cleanup keys (`authority_keys`),
+  derived rows beyond the ones a note stands for, relation and name rows' own
+  merge laws with the split choices `Tx::decided` charges (TypedSplit.lean,
+  PersistentNaming.lean), the replay of an undone merge (`restamp_again` in
+  crates/worth-home/src/merge_touches.rs), the retirement of an adopted
+  gesture's branch (see GestureAndWorkIsolation in proofs/lean/HostSoundness),
+  and the clock value itself as a channel.
 
 Conformance: `restampVector` lists single-key landings with what each must
-  charge, store and answer. No Rust test replays it yet, so the tie to
-  production is by reading, not by execution.
+  charge, store and answer. crates/worth-home/tests/suite/restamp_vectors.rs
+  replays each against `Home::merge_branch` and `Home::adopt_gesture` for
+  three authors, and charges an undo and a redo of each landing to all three.
+  The last column, what an overcharging door would answer, is the model's
+  alone.
 -/
 
 import FieldMergeClock
@@ -83,7 +106,7 @@ Why a landing must not charge its author for rows it only restamps.
 source rows, resolutions and a note. `landed` is the row table it stores,
 by FieldMerge's `mergedAtom`. What the author answers for is `charged`, whose
 treatment of restamped keys is a parameter (`Exemption`), so the sound rule
-and the ones in production run on the same machine. `run` composes commits,
+and an overcharging one run on the same machine. `run` composes commits,
 forks and landings from FieldMergeClock's initial home.
 -/
 
@@ -128,9 +151,14 @@ def landed (door : Door) (σ : Nat) (m : Landing) (k : Nat) : Option Atom :=
 
 def sourceTouched (m : Landing) (k : Nat) : Bool := decide (m.base k ≠ m.source k)
 
-/-- The source changed the key, the author resolved it, or the note wrote it. -/
-def touched (door : Door) (m : Landing) (k : Nat) : Bool :=
-  sourceTouched m k || (sideOf door m k).isSome || (noted m k).isSome
+/-- The source changed the key, or the note wrote it. A resolution alone
+touches nothing: it decides only a key both sides changed. -/
+def touched (m : Landing) (k : Nat) : Bool :=
+  sourceTouched m k || (noted m k).isSome
+
+/-- Both sides changed the key and no law settles it, so a resolution acts. -/
+def disputed (m : Landing) (k : Nat) : Bool :=
+  (threeWay (cellOf (m.base k)) (cellOf (m.target k)) (cellOf (m.source k))).isConflict
 
 /-- The landing left the key's cell as the target has it. -/
 def sameCell (door : Door) (σ : Nat) (m : Landing) (k : Nat) : Bool :=
@@ -138,11 +166,11 @@ def sameCell (door : Door) (σ : Nat) (m : Landing) (k : Nat) : Bool :=
 
 /-- The key was rewritten, untouched and with its cell unchanged. -/
 def restamped (door : Door) (σ : Nat) (m : Landing) (k : Nat) : Bool :=
-  !touched door m k && sameCell door σ m k && decide (landed door σ m k ≠ m.target k)
+  !touched m k && sameCell door σ m k && decide (landed door σ m k ≠ m.target k)
 
 /-- The keys the author answers for. -/
 def written (door : Door) (σ : Nat) (m : Landing) (k : Nat) : Bool :=
-  touched door m k || !sameCell door σ m k
+  touched m k || !sameCell door σ m k
 
 /-- Which restamped keys a door does not charge. -/
 abbrev Exemption := Door → Nat → Bool
@@ -150,7 +178,7 @@ abbrev Exemption := Door → Nat → Bool
 /-- The sound rule: no restamp is charged, at either door. -/
 def exemptAll : Exemption := fun _ _ => true
 
-/-- The rule at e16973b: a merge exempts relation rows only, `isEdge`, and an
+/-- An overcharging rule: a merge exempts relation rows only, `isEdge`, and an
 adoption exempts nothing. -/
 def exemptEdges (isEdge : Nat → Bool) : Exemption := fun door k =>
   match door with
@@ -174,11 +202,22 @@ inductive Verdict where
   | refused (keys : List Nat)
   deriving DecidableEq, Repr
 
+/-- The charged keys whose conflicts the author may not be told of: a merge
+tells only an author it would admit, an adoption one who reads them. -/
+def untold (rule : Exemption) (keys : List Nat) (door : Door) (σ : Nat) (m : Landing)
+    (who : Audience) : List Nat :=
+  match door with
+  | .merge => denied rule keys door σ m who
+  | .adopt => keys.filter fun k => charged rule door σ m k && !who.mayRead k
+
 /-- What the author is told, over the home's `keys`. -/
 def verdict (rule : Exemption) (keys : List Nat) (door : Door) (σ : Nat) (m : Landing)
     (who : Audience) : Verdict :=
   match keys.filter (conflicted door m) with
-  | k :: rest => .conflicts (k :: rest)
+  | c :: clash =>
+    match untold rule keys door σ m who with
+    | k :: rest => .refused (k :: rest)
+    | [] => .conflicts (c :: clash)
   | [] =>
     match denied rule keys door σ m who with
     | k :: rest => .refused (k :: rest)
@@ -186,58 +225,101 @@ def verdict (rule : Exemption) (keys : List Nat) (door : Door) (σ : Nat) (m : L
 
 /-! ## One landing -/
 
-theorem untouched_parts {door : Door} {m : Landing} {k : Nat} (h : touched door m k = false) :
-    m.base k = m.source k ∧ sideOf door m k = none ∧ noted m k = none := by
+theorem untouched_parts {m : Landing} {k : Nat} (h : touched m k = false) :
+    m.base k = m.source k ∧ noted m k = none := by
   simp only [touched, sourceTouched, Bool.or_eq_false_iff, decide_eq_false_iff_not, ne_eq,
     Decidable.not_not, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+  exact h
 
 /-- A key nothing touched lands with the target's cell, whatever it is. -/
 theorem untouched_keeps_cell {door : Door} {m : Landing} {k : Nat} (σ : Nat)
-    (h : touched door m k = false) : cellOf (landed door σ m k) = cellOf (m.target k) := by
-  obtain ⟨same, side, quiet⟩ := untouched_parts h
+    (h : touched m k = false) : cellOf (landed door σ m k) = cellOf (m.target k) := by
+  obtain ⟨same, quiet⟩ := untouched_parts h
   simp only [landed, quiet]
   rw [merged_atom_reads, same]
   simp only [resolvedLaw, field_of_source_unchanged _ rfl, Outcome.cellOr]
 
 theorem untouched_not_conflicted {door : Door} {m : Landing} {k : Nat}
-    (h : touched door m k = false) : conflicted door m k = false := by
-  obtain ⟨same, _, _⟩ := untouched_parts h
+    (h : touched m k = false) : conflicted door m k = false := by
+  obtain ⟨same, _⟩ := untouched_parts h
   simp only [conflicted, same, field_of_source_unchanged _ rfl, Outcome.isConflict]
+
+/-- A resolution acts only on a key its source changed, so it is charged. -/
+theorem disputed_touched {m : Landing} {k : Nat} (h : disputed m k = true) : touched m k = true := by
+  cases t : touched m k with
+  | true => rfl
+  | false =>
+    have settled := untouched_not_conflicted (door := .adopt) t
+    unfold conflicted sideOf mergeField at settled
+    unfold disputed at h
+    split at settled <;> simp_all
 
 /-- The written keys are the touched ones: no hidden row can enter. -/
 theorem written_eq_touched (door : Door) (σ : Nat) (m : Landing) (k : Nat) :
-    written door σ m k = touched door m k := by
-  cases h : touched door m k with
+    written door σ m k = touched m k := by
+  cases h : touched m k with
   | true => simp [written, h]
   | false => simp [written, sameCell, h, untouched_keeps_cell σ h]
 
 theorem charged_exempt_all (door : Door) (σ : Nat) (m : Landing) (k : Nat) :
-    charged exemptAll door σ m k = touched door m k := by
+    charged exemptAll door σ m k = touched m k := by
   simp [charged, exemptAll, written_eq_touched]
 
 /-- Landings touched alike and conflicting alike answer alike. -/
 theorem verdict_congr {keys : List Nat} {door : Door} {σ1 σ2 : Nat} {m1 m2 : Landing}
-    (who : Audience) (touch : ∀ k, touched door m1 k = touched door m2 k)
+    (who : Audience) (touch : ∀ k, touched m1 k = touched m2 k)
     (clash : ∀ k, conflicted door m1 k = conflicted door m2 k) :
     verdict exemptAll keys door σ1 m1 who = verdict exemptAll keys door σ2 m2 who ∧
     denied exemptAll keys door σ1 m1 who = denied exemptAll keys door σ2 m2 who := by
   have d : denied exemptAll keys door σ1 m1 who = denied exemptAll keys door σ2 m2 who := by
     simp only [denied, charged_exempt_all, touch]
   have c : conflicted door m1 = conflicted door m2 := funext clash
-  exact ⟨by simp only [verdict, d, c], d⟩
+  have u : untold exemptAll keys door σ1 m1 who = untold exemptAll keys door σ2 m2 who := by
+    cases door <;> simp only [untold, d, charged_exempt_all, touch]
+  exact ⟨by simp only [verdict, d, c, u], d⟩
 
 theorem admitted_charges {rule : Exemption} {keys : List Nat} {door : Door} {σ : Nat} {m : Landing}
     {who : Audience} (h : verdict rule keys door σ m who = .admitted) {k : Nat} (hk : k ∈ keys)
     (c : charged rule door σ m k = true) : who.mayWrite k = true := by
   unfold verdict at h
   split at h
-  · simp at h
+  · split at h <;> simp at h
   · split at h
     · simp at h
     · next none_denied =>
       have := (List.filter_eq_nil_iff.mp none_denied) k hk
       simpa [c] using this
+
+/-- **Conflicts are told only to the cleared.** An author told that conflicts
+remain may write every key a merge charges, and read every key an adoption
+charges, the conflicting ones included. Anyone else is refused, whether or
+not there are conflicts. -/
+theorem conflicts_told_only_to_cleared {rule : Exemption} {keys clash : List Nat} {door : Door}
+    {σ : Nat} {m : Landing} {who : Audience}
+    (h : verdict rule keys door σ m who = .conflicts clash) :
+    clash = keys.filter (conflicted door m) ∧
+    ∀ k ∈ keys, (conflicted door m k = true ∨ charged rule door σ m k = true) →
+      match door with
+      | .merge => who.mayWrite k = true
+      | .adopt => who.mayRead k = true := by
+  have clear : untold rule keys door σ m who = [] ∧ clash = keys.filter (conflicted door m) := by
+    unfold verdict at h
+    split at h
+    · next c rest found =>
+      split at h
+      · simp at h
+      · next none_untold => exact ⟨none_untold, by simpa [found] using h.symm⟩
+    · split at h <;> simp at h
+  refine ⟨clear.2, fun k hk told => ?_⟩
+  have c : charged rule door σ m k = true := by
+    rcases told with clashed | c
+    · cases t : touched m k with
+      | true => simp [charged, written, t]
+      | false => simp [untouched_not_conflicted t] at clashed
+    · exact c
+  cases door with
+  | merge => simpa [c] using (List.filter_eq_nil_iff.mp clear.1) k hk
+  | adopt => simpa [c] using (List.filter_eq_nil_iff.mp clear.1) k hk
 
 /-! ## Reachable homes -/
 
@@ -247,9 +329,12 @@ inductive Act where
   /-- Land branch `b` on branch `a`. -/
   | land (door : Door) (a b : Nat) (res : Resolutions) (note : List (Nat × Cell))
 
-/-- Above both branches and their base. -/
-def landingClock (s : State) (ba bb : Branch) : Nat :=
-  max (max ba.clock bb.clock) (baseClock s (mergeBase s ba.head bb.head)) + 1
+/-- A merge lands above both branches and their base; an adoption is the
+parent's next commit. -/
+def landingClock (s : State) (door : Door) (ba bb : Branch) : Nat :=
+  match door with
+  | .merge => max (max ba.clock bb.clock) (baseClock s (mergeBase s ba.head bb.head)) + 1
+  | .adopt => ba.clock + 1
 
 /-- The landing of head `bb` on head `ba`; a target the source descends from
 is itself the base. -/
@@ -271,8 +356,8 @@ def parentsOf (door : Door) (ba bb : Branch) : List Nat :=
 def landOn (s : State) (door : Door) (a : Nat) (ba bb : Branch) (res : Resolutions)
     (note : List (Nat × Cell)) : State :=
   if isAnc s.commits bb.head ba.head then s
-  else addCommit s ⟨parentsOf door ba bb, landingClock s ba bb,
-    landed door (landingClock s ba bb) (landingOf s ba bb res note)⟩ a
+  else addCommit s ⟨parentsOf door ba bb, landingClock s door ba bb,
+    landed door (landingClock s door ba bb) (landingOf s ba bb res note)⟩ a
 
 def step (s : State) : Act → State
   | .commit a ws => FieldMergeClock.step keepTarget s (.commit a ws)
@@ -313,15 +398,19 @@ theorem inv_land {s : State} (hs : Inv s) (door : Door) (a : Nat) (ba bb : Branc
   unfold landOn
   split
   · exact hs
-  have clkA : ba.clock < landingClock s ba bb := by unfold landingClock; omega
-  have clkB : bb.clock < landingClock s ba bb := by unfold landingClock; omega
-  generalize landingClock s ba bb = σ at clkA clkB
-  have heads : ∀ p ∈ parentsOf door ba bb, p = ba.head ∨ p = bb.head := by
+  have clkA : ba.clock < landingClock s door ba bb := by
+    cases door <;> simp only [landingClock] <;> omega
+  have heads : ∀ p ∈ parentsOf door ba bb, p = ba.head ∨
+      (p = bb.head ∧ bb.clock < landingClock s door ba bb) := by
     intro p hp
-    cases door <;> simp [parentsOf] at hp <;> grind
+    cases door <;> simp only [parentsOf, List.mem_cons, List.not_mem_nil, or_false] at hp
+    · refine hp.imp id fun e => ⟨e, ?_⟩
+      simp only [landingClock]; omega
+    · exact .inl hp
+  generalize landingClock s door ba bb = σ at clkA heads
   have below : ∀ p ∈ parentsOf door ba bb, ∃ pm, s.commits p = some pm ∧ pm.clock < σ := by
     intro p hp
-    rcases heads p hp with rfl | rfl
+    rcases heads p hp with rfl | ⟨rfl, clkB⟩
     · exact ⟨am, hAm, by omega⟩
     · exact ⟨bm, hBm, by omega⟩
   apply inv_addCommit hs
@@ -348,7 +437,7 @@ theorem inv_land {s : State} (hs : Inv s) (door : Door) (a : Nat) (ba bb : Branc
       split at h2
       · rename_i hk
         have hT : atomAt s.commits ba.head k = some a2 := h2
-        rcases heads p hp with rfl | rfl
+        rcases heads p hp with rfl | ⟨rfl, _⟩
         · exact hs.dom k c1 _ hanc a1 a2 h1 hT
         · rcases keep_cases hk with e | ⟨bx, sx, hb, hsx, hst⟩
           · have hS : atomAt s.commits bb.head k = some a2 := e.symm.trans hT
@@ -395,38 +484,38 @@ theorem target_only_restamp_preserves_value_and_clock (acts : List Act) (door : 
     (source : atomAt (run acts).commits bb.head k = none)
     (unresolved : res k = none) (quiet : FieldMergeClock.written note k = none) :
     (run (acts ++ [.land door a b res note])).branches a =
-      some ⟨(run acts).next, landingClock (run acts) ba bb⟩ ∧
+      some ⟨(run acts).next, landingClock (run acts) door ba bb⟩ ∧
     atomAt (run (acts ++ [.land door a b res note])).commits (run acts).next k =
-      some ⟨landingClock (run acts) ba bb, .present v⟩ ∧
-    n < landingClock (run acts) ba bb ∧
+      some ⟨landingClock (run acts) door ba bb, .present v⟩ ∧
+    n < landingClock (run acts) door ba bb ∧
     (∀ c x, Anc (run (acts ++ [.land door a b res note])).commits c (run acts).next →
       atomAt (run (acts ++ [.land door a b res note])).commits c k = some x →
-      x.stamp ≤ landingClock (run acts) ba bb ∧
-        (x.stamp = landingClock (run acts) ba bb → x.cell = .present v)) ∧
-    restamped door (landingClock (run acts) ba bb) (landingOf (run acts) ba bb res note) k = true ∧
-    written door (landingClock (run acts) ba bb) (landingOf (run acts) ba bb res note) k = false := by
+      x.stamp ≤ landingClock (run acts) door ba bb ∧
+        (x.stamp = landingClock (run acts) door ba bb → x.cell = .present v)) ∧
+    restamped door (landingClock (run acts) door ba bb) (landingOf (run acts) ba bb res note) k = true ∧
+    written door (landingClock (run acts) door ba bb) (landingOf (run acts) ba bb res note) k = false := by
   have next : run (acts ++ [.land door a b res note]) =
-      addCommit (run acts) ⟨parentsOf door ba bb, landingClock (run acts) ba bb,
-        landed door (landingClock (run acts) ba bb) (landingOf (run acts) ba bb res note)⟩ a := by
+      addCommit (run acts) ⟨parentsOf door ba bb, landingClock (run acts) door ba bb,
+        landed door (landingClock (run acts) door ba bb) (landingOf (run acts) ba bb res note)⟩ a := by
     rw [run_append]
     simp only [step, ha, hb, landOn, ahead, Bool.false_eq_true, ite_false]
   have side : sideOf door (landingOf (run acts) ba bb res note) k = none := by
     cases door <;> simp [sideOf, landingOf, unresolved]
   have still : noted (landingOf (run acts) ba bb res note) k = none := quiet
-  have stored : landed door (landingClock (run acts) ba bb) (landingOf (run acts) ba bb res note) k =
-      some ⟨landingClock (run acts) ba bb, .present v⟩ := by
+  have stored : landed door (landingClock (run acts) door ba bb) (landingOf (run acts) ba bb res note) k =
+      some ⟨landingClock (run acts) door ba bb, .present v⟩ := by
     simp only [landed, still, side, base]
     simp [landingOf, target, source, mergedAtom, keepTarget, unchanged, resolvedLaw, mergeField,
       threeWay, cellOf, Outcome.cellOr, store]
-  have older : n < landingClock (run acts) ba bb := by
+  have older : n < landingClock (run acts) door ba bb := by
     obtain ⟨hm, hh, hle⟩ := (reachable_inv acts).heads a ba ha
     have : n ≤ hm.clock := (reachable_inv acts).stamps _ _ hh k _ (by simpa [atomAt, hh] using target)
-    unfold landingClock; omega
+    cases door <;> simp only [landingClock] <;> omega
   have atom : atomAt (run (acts ++ [.land door a b res note])).commits (run acts).next k =
-      some ⟨landingClock (run acts) ba bb, .present v⟩ := by
+      some ⟨landingClock (run acts) door ba bb, .present v⟩ := by
     rw [next]; simp [addCommit, atomAt, upd, stored]
-  have free : touched door (landingOf (run acts) ba bb res note) k = false := by
-    simp [touched, sourceTouched, side, still, base]
+  have free : touched (landingOf (run acts) ba bb res note) k = false := by
+    simp [touched, sourceTouched, still, base]
     simp [landingOf, source]
   refine ⟨by rw [next]; simp [addCommit, upd], atom, older, ?_, ?_, ?_⟩
   · intro c x hanc hx
@@ -446,7 +535,7 @@ verdict and one set of denied keys, whatever the hidden rows are and whatever
 they did to the clock, and reads the same cells in what landed. -/
 theorem restamp_exclusion_s8_noninterference (door : Door) (who : Audience) (m : Landing)
     (t1 t2 : Nat → Option Atom) (σ1 σ2 : Nat) (keys : List Nat)
-    (agree : ∀ k, who.mayRead k = true ∨ touched door m k = true → t1 k = t2 k) :
+    (agree : ∀ k, who.mayRead k = true ∨ touched m k = true → t1 k = t2 k) :
     verdict exemptAll keys door σ1 { m with target := t1 } who =
       verdict exemptAll keys door σ2 { m with target := t2 } who ∧
     denied exemptAll keys door σ1 { m with target := t1 } who =
@@ -454,12 +543,12 @@ theorem restamp_exclusion_s8_noninterference (door : Door) (who : Audience) (m :
     ∀ k, who.mayRead k = true →
       cellOf (landed door σ1 { m with target := t1 } k) =
         cellOf (landed door σ2 { m with target := t2 } k) := by
-  have touch : ∀ t k, touched door { m with target := t } k = touched door m k := by
+  have touch : ∀ t k, touched { m with target := t } k = touched m k := by
     intro t k; cases door <;> rfl
   obtain ⟨v, d⟩ := verdict_congr (keys := keys) (σ1 := σ1) (σ2 := σ2) who
     (m1 := { m with target := t1 }) (m2 := { m with target := t2 }) (door := door)
     (fun k => (touch t1 k).trans (touch t2 k).symm) (fun k => by
-      cases h : touched door m k with
+      cases h : touched m k with
       | true =>
         have := agree k (.inr h)
         cases door <;> simp only [conflicted, sideOf, this]
@@ -525,8 +614,9 @@ theorem alike_mergeBase {who : Audience} {s1 s2 : State} (h : Alike who s1 s2) (
     mergeBase s1 x y = mergeBase s2 x y := by
   simp only [mergeBase, h.next, alike_isAnc h]
 
-theorem alike_clock {who : Audience} {s1 s2 : State} (h : Alike who s1 s2) (ba bb : Branch) :
-    landingClock s1 ba bb = landingClock s2 ba bb := by
+theorem alike_clock {who : Audience} {s1 s2 : State} (h : Alike who s1 s2) (door : Door)
+    (ba bb : Branch) :
+    landingClock s1 door ba bb = landingClock s2 door ba bb := by
   have base : ∀ c, baseClock s1 c = baseClock s2 c := by
     intro c
     cases c with
@@ -553,8 +643,8 @@ theorem alike_landing {who : Audience} {s1 s2 : State} (h : Alike who s1 s2) (ba
 theorem alike_landed {who : Audience} {s1 s2 : State} (h : Alike who s1 s2) (door : Door)
     (ba bb : Branch) (res : Resolutions) (note : List (Nat × Cell)) {k : Nat}
     (hk : who.mayRead k = true) :
-    landed door (landingClock s1 ba bb) (landingOf s1 ba bb res note) k =
-      landed door (landingClock s2 ba bb) (landingOf s2 ba bb res note) k := by
+    landed door (landingClock s1 door ba bb) (landingOf s1 ba bb res note) k =
+      landed door (landingClock s2 door ba bb) (landingOf s2 ba bb res note) k := by
   obtain ⟨b, t, s⟩ := alike_landing h ba bb res note hk
   simp only [landed, b, t, s, alike_clock h]
   cases door <;> rfl
@@ -660,27 +750,27 @@ theorem hidden_history_noninterference (who : Audience) (events : List Event)
     (hidden : ∀ e ∈ events, HiddenFrom who e) (door : Door) (ba bb : Branch) (res : Resolutions)
     (note : List (Nat × Cell)) (keys : List Nat)
     (own1 : ∀ k, who.mayRead k = false →
-      touched door (landingOf (run (events.map Event.inFirst)) ba bb res note) k = false)
+      touched (landingOf (run (events.map Event.inFirst)) ba bb res note) k = false)
     (own2 : ∀ k, who.mayRead k = false →
-      touched door (landingOf (run (events.map Event.inSecond)) ba bb res note) k = false) :
-    verdict exemptAll keys door (landingClock (run (events.map Event.inFirst)) ba bb)
+      touched (landingOf (run (events.map Event.inSecond)) ba bb res note) k = false) :
+    verdict exemptAll keys door (landingClock (run (events.map Event.inFirst)) door ba bb)
         (landingOf (run (events.map Event.inFirst)) ba bb res note) who =
-      verdict exemptAll keys door (landingClock (run (events.map Event.inSecond)) ba bb)
+      verdict exemptAll keys door (landingClock (run (events.map Event.inSecond)) door ba bb)
         (landingOf (run (events.map Event.inSecond)) ba bb res note) who ∧
-    denied exemptAll keys door (landingClock (run (events.map Event.inFirst)) ba bb)
+    denied exemptAll keys door (landingClock (run (events.map Event.inFirst)) door ba bb)
         (landingOf (run (events.map Event.inFirst)) ba bb res note) who =
-      denied exemptAll keys door (landingClock (run (events.map Event.inSecond)) ba bb)
+      denied exemptAll keys door (landingClock (run (events.map Event.inSecond)) door ba bb)
         (landingOf (run (events.map Event.inSecond)) ba bb res note) who ∧
     ∀ k, who.mayRead k = true →
-      landed door (landingClock (run (events.map Event.inFirst)) ba bb)
+      landed door (landingClock (run (events.map Event.inFirst)) door ba bb)
           (landingOf (run (events.map Event.inFirst)) ba bb res note) k =
-        landed door (landingClock (run (events.map Event.inSecond)) ba bb)
+        landed door (landingClock (run (events.map Event.inSecond)) door ba bb)
           (landingOf (run (events.map Event.inSecond)) ba bb res note) k := by
   have h : Alike who (run (events.map Event.inFirst)) (run (events.map Event.inSecond)) :=
     alike_run events ⟨rfl, rfl, fun _ => rfl, fun _ _ _ => rfl⟩ hidden
   obtain ⟨v, d⟩ := verdict_congr (keys := keys) (door := door) who
-    (σ1 := landingClock (run (events.map Event.inFirst)) ba bb)
-    (σ2 := landingClock (run (events.map Event.inSecond)) ba bb)
+    (σ1 := landingClock (run (events.map Event.inFirst)) door ba bb)
+    (σ2 := landingClock (run (events.map Event.inSecond)) door ba bb)
     (m1 := landingOf (run (events.map Event.inFirst)) ba bb res note)
     (m2 := landingOf (run (events.map Event.inSecond)) ba bb res note)
     (fun k => by
@@ -712,22 +802,24 @@ among the home's keys, only rows its author may write. -/
 theorem authored_writes_remain_confined :
     (∀ (door : Door) (σ : Nat) (m : Landing) (k : Nat),
       (cellOf (landed door σ m k) ≠ cellOf (m.target k) ∨ m.base k ≠ m.source k ∨
-        (sideOf door m k).isSome = true ∨ (noted m k).isSome = true) →
+        disputed m k = true ∨ (noted m k).isSome = true) →
       written door σ m k = true ∧ charged exemptAll door σ m k = true) ∧
     (∀ (acts : List Act) (door : Door) (who : Audience) (a b : Nat) (res : Resolutions)
       (note : List (Nat × Cell)) (ba bb : Branch) (keys : List Nat),
       (run acts).branches a = some ba → (run acts).branches b = some bb →
-      verdict exemptAll keys door (landingClock (run acts) ba bb)
+      verdict exemptAll keys door (landingClock (run acts) door ba bb)
         (landingOf (run acts) ba bb res note) who = .admitted →
       ∀ k ∈ keys, headCell (run (acts ++ [.land door a b res note])) a k ≠ headCell (run acts) a k →
         who.mayWrite k = true) := by
   have charge : ∀ (door : Door) (σ : Nat) (m : Landing) (k : Nat),
       (cellOf (landed door σ m k) ≠ cellOf (m.target k) ∨ m.base k ≠ m.source k ∨
-        (sideOf door m k).isSome = true ∨ (noted m k).isSome = true) →
+        disputed m k = true ∨ (noted m k).isSome = true) →
       written door σ m k = true ∧ charged exemptAll door σ m k = true := by
     intro door σ m k h
     have w : written door σ m k = true := by
-      rcases h with h | h | h | h <;> simp [written, touched, sourceTouched, sameCell, h]
+      rcases h with h | h | h | h
+      case inr.inr.inl => simp [written, disputed_touched h]
+      all_goals simp [written, touched, sourceTouched, sameCell, h]
     exact ⟨w, by simp [charged, w]⟩
   refine ⟨charge, ?_⟩
   intro acts door who a b res note ba bb keys ha hb admitted k hk changed
@@ -751,13 +843,13 @@ def teamsAtWork (theirs : List (Nat × Cell)) : List Act :=
 /-- The author's landing of branch 1 on main, judged over keys 3 and 7. -/
 def answer (rule : Exemption) (door : Door) (theirs : List (Nat × Cell)) : Option Verdict :=
   match (run (teamsAtWork theirs)).branches 0, (run (teamsAtWork theirs)).branches 1 with
-  | some ba, some bb => some (verdict rule [3, 7] door (landingClock (run (teamsAtWork theirs)) ba bb)
+  | some ba, some bb => some (verdict rule [3, 7] door (landingClock (run (teamsAtWork theirs)) door ba bb)
       (landingOf (run (teamsAtWork theirs)) ba bb (fun _ => none) []) author)
   | _, _ => none
 
 /-- **Charging restamps leaks hidden rows.** Every restamped key a door does
 not exempt, and its author may not write, is denied. So with another team's
-one row on main, which the author cannot read, the rules at e16973b turn both
+one row on main, which the author cannot read, charging restamps turns both
 the merge and the adoption from admitted into a refusal that counts that row,
 though the author's branch is the same in both homes. Exempting the key as a
 relation row repairs the merge door alone; exempting every restamp admits all
@@ -809,47 +901,56 @@ def oneKey (b t s res noteCell : Nat) : Landing where
   res := fun _ => resolutionOf res
   note := if noteCell = 0 then [] else [(1, decodeCell (noteCell - 1))]
 
+def writer : Audience := ⟨fun _ => true, fun _ => true⟩
+def reader : Audience := ⟨fun _ => true, fun _ => false⟩
 def outsider : Audience := ⟨fun _ => false, fun _ => false⟩
 
 /-- `[door, base, target, source, resolution, note]`, then whether the key is
-written and restamped, the cell and stamp that land at clock 4 (stamp 0 for no
-atom), and the answer to an author who may not write it: by the sound rule and
-by the rule at e16973b for a row that is no relation. -/
+written and restamped, the cell and stamp that land (stamp 0 for no atom) when
+the target stands at clock 2 and the source at clock 3, and the answer to an author who writes the key, to one who only reads
+it and to one who does neither. The last number is the answer to that last
+author had the door charged restamps. -/
 def restampRowCheck : List Nat → Bool
-  | [door, b, t, s, res, note, isWritten, isRestamped, cell, stamp, sound, flawed] =>
+  | [door, b, t, s, res, note, isWritten, isRestamped, cell, stamp, writes, reads, neither,
+      overcharged] =>
     let m := oneKey b t s res note
     let d := doorOf door
-    let atom := landed d 4 m 1
-    bit (written d 4 m 1) == isWritten && bit (restamped d 4 m 1) == isRestamped &&
+    let σ := landingClock init d ⟨0, 2⟩ ⟨0, 3⟩
+    let atom := landed d σ m 1
+    let told := fun rule who => verdictCode (verdict rule [1] d σ m who)
+    bit (written d σ m 1) == isWritten && bit (restamped d σ m 1) == isRestamped &&
     encodeCell (cellOf atom) == cell && (atom.map (·.stamp)).getD 0 == stamp &&
-    verdictCode (verdict exemptAll [1] d 4 m outsider) == sound &&
-    verdictCode (verdict (exemptEdges fun _ => false) [1] d 4 m outsider) == flawed
+    told exemptAll writer == writes && told exemptAll reader == reads &&
+    told exemptAll outsider == neither &&
+    told (exemptEdges fun _ => false) outsider == overcharged
   | _ => false
 
 def restampVector : Array Nat :=
-  #[0, 0, 5, 0, 0, 0,  0, 1, 5, 4, 0, 2,
-    1, 0, 5, 0, 0, 0,  0, 1, 5, 4, 0, 2,
-    0, 0, 1, 0, 0, 0,  0, 1, 1, 4, 0, 2,
-    0, 5, 6, 5, 0, 0,  0, 0, 6, 2, 0, 0,
-    1, 5, 5, 5, 0, 0,  0, 0, 5, 1, 0, 0,
-    0, 5, 5, 6, 0, 0,  1, 0, 6, 4, 2, 2,
-    1, 5, 5, 6, 0, 0,  1, 0, 6, 4, 2, 2,
-    0, 5, 6, 6, 0, 0,  1, 0, 6, 4, 2, 2,
-    0, 5, 6, 7, 0, 0,  1, 0, 6, 4, 1, 1,
-    0, 5, 6, 7, 1, 0,  1, 0, 6, 4, 2, 2,
-    0, 5, 6, 7, 2, 0,  1, 0, 7, 4, 2, 2,
-    1, 5, 6, 7, 2, 0,  1, 0, 6, 4, 1, 1,
-    0, 0, 5, 0, 1, 0,  1, 0, 5, 4, 2, 2,
-    0, 0, 5, 0, 0, 6,  1, 0, 5, 4, 2, 2,
-    0, 0, 5, 0, 0, 10, 1, 0, 9, 4, 2, 2,
-    1, 0, 5, 0, 0, 1,  1, 0, 0, 0, 2, 2,
-    0, 0, 0, 8, 0, 0,  1, 0, 8, 4, 2, 2]
+  #[0, 0, 5, 0, 0, 0,  0, 1, 5, 4,  0, 0, 0, 2,
+    1, 0, 5, 0, 0, 0,  0, 1, 5, 3,  0, 0, 0, 2,
+    0, 0, 1, 0, 0, 0,  0, 1, 1, 4,  0, 0, 0, 2,
+    0, 5, 6, 5, 0, 0,  0, 0, 6, 2,  0, 0, 0, 0,
+    1, 5, 5, 5, 0, 0,  0, 0, 5, 1,  0, 0, 0, 0,
+    0, 5, 5, 6, 0, 0,  1, 0, 6, 4,  0, 2, 2, 2,
+    1, 5, 5, 6, 0, 0,  1, 0, 6, 3,  0, 2, 2, 2,
+    0, 5, 6, 6, 0, 0,  1, 0, 6, 4,  0, 2, 2, 2,
+    0, 5, 6, 7, 0, 0,  1, 0, 6, 4,  1, 2, 2, 2,
+    0, 5, 6, 7, 1, 0,  1, 0, 6, 4,  0, 2, 2, 2,
+    0, 5, 6, 7, 2, 0,  1, 0, 7, 4,  0, 2, 2, 2,
+    1, 5, 6, 7, 2, 0,  1, 0, 6, 3,  1, 1, 2, 2,
+    0, 0, 5, 0, 1, 0,  0, 1, 5, 4,  0, 0, 0, 2,
+    0, 0, 5, 0, 2, 0,  0, 1, 5, 4,  0, 0, 0, 2,
+    0, 0, 5, 0, 0, 6,  1, 0, 5, 4,  0, 2, 2, 2,
+    0, 0, 5, 0, 0, 10, 1, 0, 9, 4,  0, 2, 2, 2,
+    1, 0, 5, 0, 0, 2,  1, 0, 1, 3,  0, 2, 2, 2,
+    0, 0, 0, 8, 0, 0,  1, 0, 8, 4,  0, 2, 2, 2]
 
 /-- **Non-vacuity.** Each listed landing stores and charges what the row says:
-a target-only key is restamped at the landing's clock and charged by the rule
-at e16973b alone; every touched key is charged by both. -/
+a target-only key is restamped at the landing's clock and costs its author
+nothing, unless the door charges restamps; every touched key is charged; and
+only an author cleared for it hears of a conflict. -/
 theorem restamp_noninterference_vector :
-    (rows 12 restampVector.toList).all restampRowCheck = true := by
+    (rows 14 restampVector.toList).all restampRowCheck = true := by
   decide +kernel
 
 end RestampNonInterference

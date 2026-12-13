@@ -74,6 +74,7 @@ mod suite {
     mod gate_readiness_twins;
     mod gate_transitions;
     mod gesture_adoption;
+    mod gesture_vectors;
     mod graph_laws;
     mod group_summary;
     mod hidden_claims;
@@ -107,6 +108,7 @@ mod suite {
     mod reopen_recovery;
     mod replay_fencing;
     mod replayed_laws;
+    mod restamp_vectors;
     mod rule_rollout;
     mod schedule_firing;
     mod scope_move;

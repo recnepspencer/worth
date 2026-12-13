@@ -26,28 +26,32 @@ interleave. For every state reachable from a fresh home:
 
 Assumptions:
   A1 One undo, with the fork of the keeper that holds the undone head, is one
-     atomic publication (`undoOn`). NOT enforced by production at e16973b:
-     `undo` in crates/worth-query-host/src/history/mod.rs forks the keeper,
-     undoes and corrects the keeper in three publications. The split machine
-     below (`Flight`) models that order; `late_undo_loses_raced_commit` is
-     the loss it permits. Killed by the mutant that forks no keeper.
-  A2 A keeper's fork point is the undo receipt's landing. Violated at e16973b
-     by the re-read of the branch head after the undo in
-     crates/worth-query-host/src/history/mod.rs (`undo`,
-     `RecordChange::MoveLineIfPresent`). Killed by the mutant that settles
-     from the re-read head and the one that records the undone head.
+     atomic publication (`undoOn`). Enforced by `Home::undo_keeping` in
+     crates/worth-home/src/keeping.rs: one delta, `RootDelta::Move` with
+     `Move::Undo`, moves the branch and opens the keeper, under the branch's
+     lane; `undo` in crates/worth-query-host/src/history/mod.rs calls it.
+     The split machine below (`Flight`) models an undo that forks, rewinds
+     and settles in three publications, and `late_undo_loses_raced_commit`
+     is the loss that order permits. Killed by the mutant that forks no
+     keeper.
+  A2 A keeper's fork point is the undo's own landing. Enforced by the same
+     delta: `undo_keeping` records the landing it moves to in the keeper's
+     `ForkNote::HistoryLine`, written by `history_rows` in
+     crates/worth-home/src/noted.rs. Killed by the mutant that settles from
+     the re-read head and the one that records the undone head.
   A3 An undo forks no keeper only when the branch already has a redo tip or a
-     recorded child line holds its head (`keeps` in
-     crates/worth-query-host/src/history/mod.rs). Killed by the mutant that
-     accepts any recorded child line.
+     recorded child line forked at the landing stands at its head (`kept` in
+     crates/worth-home/src/keeping.rs). Killed by the mutants that accept
+     any recorded child line and a child forked elsewhere.
   A4 A commit ends in-place redo and an undo keeps the furthest tip
      (crates/worth-relational/src/git/transition.rs). Killed by the mutants
      that keep the tip on commit and that replace it on a second undo.
   A5 Retention deletes a line only while more lines are recorded than
      `recent_steps`, oldest first, never a line in `keep`, one a session
      stands on or one a gesture is open over (`retain` and `forget` in
-     crates/worth-query-host/src/history/mod.rs); main is not a recorded
-     line and is never deleted. The model takes the spared lines as an
+     crates/worth-query-host/src/history/mod.rs, run after an undo that
+     answers a keeper and after `fork_line`); main is not a recorded line
+     and is never deleted. The model takes the spared lines as an
      arbitrary list per truncation, so every such choice is covered. Killed
      by the mutants that ignore the limit, the spared list, and main.
   A6 Branch and commit ids are allocated once and never reused, and a commit
@@ -69,29 +73,35 @@ Assumptions:
      go-to asks the origin alone, that govern by the origin only, and that
      skip the check.
   Reachability: `history_interleaving_vector` evaluates the machine by
-  `decide` on one concrete interleaving of a writer and a viewer over
-  several lines that reaches every rule above, truncated origin included;
+  `decide` on one concrete interleaving of a writer, a viewer and a
+  stranger over several lines that reaches every rule above, truncated origin included;
   every counterexample is a concrete run from the initial home.
 
-Modeled Rust paths: crates/worth-query-host/src/history/mod.rs (`undo`,
-  `keeps`, `fork_line`, `retain`, `forget`),
-  crates/worth-query-host/src/history/lines.rs (`bookmark`,
+Modeled Rust paths: crates/worth-home/src/keeping.rs (`undo_keeping`,
+  `kept`), crates/worth-home/src/git.rs (`undo_span`, `undone`, `redo`),
+  crates/worth-query-host/src/history/mod.rs (`undo`, `fork_line`, `retain`,
+  `forget`), crates/worth-query-host/src/history/lines.rs (`bookmark`,
   `remove_bookmark`), crates/worth-query-host/src/session/undo.rs (`undo`,
   `redo_to`, `bookmark`, `goto_bookmark`, `remove_bookmark`, `may_move`,
-  `governs`, `visible_bookmark`), crates/worth-home/src/git.rs (`undo_span`,
-  `undo`, `redo`), crates/worth-relational/src/git/transition.rs (head and
-  redo tip after commit, undo, redo).
+  `governs`, `visible_bookmark`), crates/worth-relational/src/git/transition.rs
+  (head and redo tip after commit, undo, redo).
 
 Unmodeled Rust paths: `redo_choices` (which future is offered), truncation
-  boundaries told to readers (`reachable`), the rewind policy and effect
-  cancellation inside undo, undo-group selection (an undo rewinds any span
-  here), merge and gesture commits (one commit each here, with the first
-  parent only), crash recovery of an unknown outcome, commit garbage
-  collection, branch grants and how a pin inherits them.
+  boundaries told to readers (`reachable`; the model calls a truncated line
+  unknown), the rewind policy (`rewind_admits` in
+  crates/worth-home/src/rewind.rs) and effect cancellation inside undo,
+  undo-group selection (an undo rewinds any span here), merge and gesture
+  commits (one commit each here, with the first parent only), crash recovery
+  of an unknown outcome, commit garbage collection, branch grants and how a
+  pin inherits them.
 
-Conformance: `historyVector` lists events with the refusal, head, redo tip,
-  recorded-line count and newest fork point after each. No Rust test replays
-  it yet, so the tie to production is by reading, not by execution.
+Conformance: `historyVector` lists events with the refusal, main's head and
+  redo tip, the number of recorded lines and three recorded lines after each.
+  crates/worth-query-host/tests/suite/history_vectors.rs takes every step in
+  sessions of a live home and compares the tree. Each undo there spans exactly
+  one undo group. Production truncates within the step that opened a line, so
+  a step the model follows with a truncation is compared after both. A redo
+  tip is compared by its presence, and by its commit where a redo reaches it.
 -/
 
 /-!
@@ -204,9 +214,9 @@ def commitOn (s : State) (l : HistoryLine) : State :=
     nextCommit := s.nextCommit + 1
     lines := setLine s l.id (fun m => { m with head := s.nextCommit, redoTip := none }) }
 
-/-- Whether a recorded line forked from `l` already holds its head. -/
-def keeps (s : State) (l : HistoryLine) : Bool :=
-  (recorded s).any (fun m => m.parent == l.id && m.head == l.head)
+/-- Whether a recorded line forked from `l` at `to` already holds its head. -/
+def keeps (s : State) (l : HistoryLine) (to : Nat) : Bool :=
+  (recorded s).any (fun m => m.parent == l.id && m.forkedAt == to && m.head == l.head)
 
 /-- The head moves back to `to`; the redo tip stays the furthest head. -/
 def rewind (s : State) (l : HistoryLine) (to : Nat) : List HistoryLine :=
@@ -215,7 +225,7 @@ def rewind (s : State) (l : HistoryLine) (to : Nat) : List HistoryLine :=
 /-- One atomic undo to `to`: unless the undone head is already kept, a new
 keeper line holds it, forked at the landing. -/
 def undoOn (s : State) (l : HistoryLine) (to : Nat) : State :=
-  if l.redoTip.isSome || keeps s l then
+  if l.redoTip.isSome || keeps s l to then
     { s with
       lines := rewind s l to
       undone := ⟨l.head, to, none⟩ :: s.undone }
@@ -682,7 +692,7 @@ theorem good_undo {s : State} (g : Good s) {l : HistoryLine} (hl : l ∈ s.lines
       | none =>
         simp only [ht, Option.isSome_none, Bool.false_or, keeps, recorded, List.any_eq_true,
           List.mem_filter, bne_iff_ne, Bool.and_eq_true, beq_iff_eq] at hk
-        obtain ⟨m, ⟨hm, nm⟩, hpar, hhead⟩ := hk
+        obtain ⟨m, ⟨hm, nm⟩, ⟨hpar, _⟩, hhead⟩ := hk
         have : m.id ≠ l.id := by have := g.forks m hm nm; omega
         exact .inl ⟨m, (mem m).mpr (.inr ⟨hm, this⟩), hhead ▸ Anc.refl _ _⟩
     have held := held_rewind g hl (s' := s') rfl rfl rfl
@@ -1126,11 +1136,14 @@ theorem readonly_goto_preserves_history (retention : Nat) (events : List Event) 
     exact ⟨⟨r, rfl⟩, fun _ => rfl, fun _ => rfl, rfl, rfl⟩
 
 /-! Counterexamples for the bookmark rules. Principal `writer` may do
-anything; `viewer` may read everything and move nothing. -/
+anything, `viewer` may read everything and move nothing, and `stranger` may
+do neither. -/
 
 def writer : Principal := ⟨fun _ => true, fun _ => true⟩
 
 def viewer : Principal := ⟨fun _ => false, fun _ => true⟩
+
+def stranger : Principal := ⟨fun _ => false, fun _ => false⟩
 
 def eventsOf (who : Principal) (ops : List Op) : List Event := ops.map (fun op => ⟨who, op⟩)
 
@@ -1611,7 +1624,7 @@ theorem late_undo_loses_raced_commit :
       isAnc (runSplit fromReceipt 9 commitBeforeUndo).state.parentOf 2 l.head = false := by decide
   exact absurd (isAnc_complete ordered h) (by rw [none l hl]; decide)
 
-/-! The vector: a writer and a viewer over several lines, retaining two. -/
+/-! The vector: a writer, a viewer and a stranger over several lines, retaining two. -/
 
 def refusalCode : Option Refusal → Nat
   | none => 0
@@ -1637,20 +1650,31 @@ def optionCode : Option Nat → Nat
   | none => 0
   | some c => c + 1
 
+/-- A recorded line: its id, parent, head, redo tip and fork point. -/
+def lineRow (l : HistoryLine) : List Nat :=
+  [l.id, l.parent, l.head, optionCode l.redoTip, l.forkedAt]
+
 /-- What a row observes: the refusal, main's head and redo tip (`0` for none,
-else the commit plus one), the recorded lines, and the newest line's head and
-fork point. -/
+else the commit plus one), how many lines are recorded, and up to three of
+them, oldest first, padded with zeros. -/
 def observe (r : Step) : List Nat :=
   [refusalCode r.2, (branchHead r.1 MAIN).getD 0, optionCode (redoTip r.1 MAIN),
-    (recorded r.1).length, (r.1.lines.getLast?.map (·.head)).getD 0,
-    (r.1.lines.getLast?.map (·.forkedAt)).getD 0]
+    (recorded r.1).length] ++
+    (((recorded r.1).take 3).flatMap lineRow ++ List.replicate 15 0).take 15
 
-/-- Each row: `[principal (0 writer, 1 viewer), op, a, b, c]` and then the
-observation after it. Commits and branches count from main's root `0`. -/
+def principalOf : Nat → Principal
+  | 0 => writer
+  | 1 => viewer
+  | _ => stranger
+
+/-- Each row: `[principal (0 writer, 1 viewer, 2 stranger), op, a, b, c]` and
+then the observation after it. Commits and branches count from main's root
+`0`. A commit's `b` is the undo group production gives it, `0` for a group of
+its own; the model ignores it, and each undo and redo row spans one group. -/
 def replay : State → List (List Nat) → Bool
   | _, [] => true
   | s, (who :: op :: a :: b :: c :: expected) :: rest =>
-    let r := attempt s ⟨if who = 0 then writer else viewer, opOf op a b c⟩
+    let r := attempt s ⟨principalOf who, opOf op a b c⟩
     observe r == expected && replay r.1 rest
   | _, _ :: _ => false
 
@@ -1663,38 +1687,69 @@ def rows (width : Nat) (flat : List Nat) : List (List Nat) :=
   rowsWithin width flat.length flat
 
 def historyVector : Array Nat :=
-  #[1, 0, 0, 0, 0,  1, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0,  0, 1, 0, 0, 1, 0,
-    0, 0, 0, 0, 0,  0, 2, 0, 0, 2, 0,
-    0, 1, 0, 0, 0,  0, 1, 3, 1, 2, 1,
-    0, 0, 0, 0, 0,  0, 3, 0, 1, 2, 1,
-    0, 1, 0, 1, 0,  0, 0, 4, 2, 3, 0,
-    0, 2, 0, 1, 0,  0, 1, 4, 2, 3, 0,
-    0, 2, 0, 0, 0,  0, 3, 0, 2, 3, 0,
-    0, 1, 0, 0, 0,  0, 1, 4, 2, 3, 0,
-    0, 1, 0, 0, 0,  0, 0, 4, 2, 3, 0,
-    0, 5, 1, 7, 0,  0, 0, 4, 2, 3, 0,
-    0, 5, 0, 7, 0,  6, 0, 4, 2, 3, 0,
-    0, 0, 1, 0, 0,  0, 0, 4, 2, 3, 0,
-    0, 1, 1, 0, 0,  0, 0, 4, 3, 4, 2,
-    0, 3, 1, 1, 0,  0, 0, 4, 3, 4, 2,
-    0, 1, 1, 0, 0,  0, 0, 4, 3, 4, 2,
-    0, 4, 2, 4, 0,  0, 0, 4, 2, 4, 2,
-    1, 6, 7, 0, 0,  1, 0, 4, 2, 4, 2,
-    0, 6, 7, 0, 0,  0, 0, 4, 3, 2, 2,
-    1, 7, 7, 0, 0,  1, 0, 4, 3, 2, 2,
-    0, 7, 7, 0, 0,  0, 0, 4, 3, 2, 2,
-    0, 6, 7, 0, 0,  3, 0, 4, 3, 2, 2,
-    1, 3, 0, 2, 0,  0, 0, 4, 3, 2, 2,
-    0, 1, 1, 0, 0,  2, 0, 4, 3, 2, 2,
-    0, 2, 5, 0, 0,  5, 0, 4, 3, 2, 2,
-    0, 1, 0, 0, 0,  4, 0, 4, 3, 2, 2]
+  #[2, 0, 0, 0, 0,  1, 0, 0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    1, 0, 0, 0, 0,  1, 0, 0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0,  0, 1, 0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0,  0, 2, 0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    0, 0, 0, 5, 0,  0, 3, 0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    0, 0, 0, 5, 0,  0, 4, 0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    0, 1, 0, 1, 0,  0, 2, 5, 1,  1, 0, 4, 0, 2,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,  0, 1, 5, 1,  1, 0, 4, 0, 2,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    0, 2, 0, 2, 0,  0, 2, 5, 1,  1, 0, 4, 0, 2,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,  0, 1, 5, 1,  1, 0, 4, 0, 2,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    0, 2, 0, 2, 0,  0, 2, 5, 1,  1, 0, 4, 0, 2,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    0, 2, 0, 0, 0,  0, 4, 0, 1,  1, 0, 4, 0, 2,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    0, 1, 0, 1, 0,  0, 2, 5, 1,  1, 0, 4, 0, 2,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0,  0, 5, 0, 1,  1, 0, 4, 0, 2,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,  0, 2, 6, 2,  1, 0, 4, 0, 2,  2, 0, 5, 0, 2,  0, 0, 0, 0, 0,
+    1, 2, 0, 0, 0,  1, 2, 6, 2,  1, 0, 4, 0, 2,  2, 0, 5, 0, 2,  0, 0, 0, 0, 0,
+    0, 2, 0, 0, 0,  0, 5, 0, 2,  1, 0, 4, 0, 2,  2, 0, 5, 0, 2,  0, 0, 0, 0, 0,
+    0, 2, 0, 0, 0,  5, 5, 0, 2,  1, 0, 4, 0, 2,  2, 0, 5, 0, 2,  0, 0, 0, 0, 0,
+    0, 5, 0, 7, 0,  0, 5, 0, 2,  1, 0, 4, 0, 2,  2, 0, 5, 0, 2,  0, 0, 0, 0, 0,
+    0, 5, 0, 7, 0,  6, 5, 0, 2,  1, 0, 4, 0, 2,  2, 0, 5, 0, 2,  0, 0, 0, 0, 0,
+    2, 6, 7, 0, 0,  3, 5, 0, 2,  1, 0, 4, 0, 2,  2, 0, 5, 0, 2,  0, 0, 0, 0, 0,
+    1, 6, 7, 0, 0,  1, 5, 0, 2,  1, 0, 4, 0, 2,  2, 0, 5, 0, 2,  0, 0, 0, 0, 0,
+    0, 6, 7, 0, 0,  0, 5, 0, 3,  1, 0, 4, 0, 2,  2, 0, 5, 0, 2,  4, 0, 5, 0, 5,
+    0, 4, 4, 0, 0,  0, 5, 0, 2,  2, 0, 5, 0, 2,  4, 0, 5, 0, 5,  0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0,  0, 6, 0, 2,  2, 0, 5, 0, 2,  4, 0, 5, 0, 5,  0, 0, 0, 0, 0,
+    0, 5, 0, 8, 0,  0, 6, 0, 2,  2, 0, 5, 0, 2,  4, 0, 5, 0, 5,  0, 0, 0, 0, 0,
+    0, 6, 8, 0, 0,  0, 6, 0, 3,  2, 0, 5, 0, 2,  4, 0, 5, 0, 5,  6, 0, 6, 0, 6,
+    0, 4, 6, 0, 0,  0, 6, 0, 2,  4, 0, 5, 0, 5,  6, 0, 6, 0, 6,  0, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,  0, 5, 7, 3,  4, 0, 5, 0, 5,  6, 0, 6, 0, 6,  7, 0, 6, 0, 5,
+    0, 4, 7, 0, 0,  0, 5, 7, 2,  6, 0, 6, 0, 6,  7, 0, 6, 0, 5,  0, 0, 0, 0, 0,
+    0, 5, 6, 9, 0,  0, 5, 7, 2,  6, 0, 6, 0, 6,  7, 0, 6, 0, 5,  0, 0, 0, 0, 0,
+    0, 0, 6, 0, 0,  0, 5, 7, 2,  6, 0, 7, 0, 6,  7, 0, 6, 0, 5,  0, 0, 0, 0, 0,
+    0, 1, 6, 0, 0,  0, 5, 7, 3,  6, 0, 6, 8, 6,  7, 0, 6, 0, 5,  9, 6, 7, 0, 6,
+    0, 4, 9, 6, 0,  0, 5, 7, 2,  6, 0, 6, 8, 6,  9, 6, 7, 0, 6,  0, 0, 0, 0, 0,
+    0, 2, 0, 0, 0,  0, 6, 0, 2,  6, 0, 6, 8, 6,  9, 6, 7, 0, 6,  0, 0, 0, 0, 0,
+    1, 3, 0, 6, 0,  1, 6, 0, 2,  6, 0, 6, 8, 6,  9, 6, 7, 0, 6,  0, 0, 0, 0, 0,
+    0, 3, 0, 6, 0,  0, 6, 0, 2,  6, 0, 7, 0, 6,  9, 6, 7, 0, 6,  0, 0, 0, 0, 0,
+    0, 1, 6, 0, 0,  0, 6, 0, 2,  6, 0, 6, 8, 6,  9, 6, 7, 0, 6,  0, 0, 0, 0, 0,
+    0, 6, 8, 0, 0,  0, 6, 0, 3,  6, 0, 6, 8, 6,  9, 6, 7, 0, 6,  10, 0, 6, 0, 6,
+    0, 4, 10, 0, 0,  0, 6, 0, 2,  9, 6, 7, 0, 6,  10, 0, 6, 0, 6,  0, 0, 0, 0, 0,
+    1, 6, 9, 0, 0,  1, 6, 0, 2,  9, 6, 7, 0, 6,  10, 0, 6, 0, 6,  0, 0, 0, 0, 0,
+    0, 6, 9, 0, 0,  0, 6, 0, 3,  9, 6, 7, 0, 6,  10, 0, 6, 0, 6,  11, 6, 6, 0, 6,
+    0, 4, 11, 6, 0,  0, 6, 0, 2,  10, 0, 6, 0, 6,  11, 6, 6, 0, 6,  0, 0, 0, 0, 0,
+    2, 3, 0, 11, 0,  1, 6, 0, 2,  10, 0, 6, 0, 6,  11, 6, 6, 0, 6,  0, 0, 0, 0, 0,
+    1, 3, 0, 11, 0,  0, 6, 0, 2,  10, 0, 6, 0, 6,  11, 6, 6, 0, 6,  0, 0, 0, 0, 0,
+    1, 7, 9, 0, 0,  1, 6, 0, 2,  10, 0, 6, 0, 6,  11, 6, 6, 0, 6,  0, 0, 0, 0, 0,
+    0, 7, 9, 0, 0,  0, 6, 0, 2,  10, 0, 6, 0, 6,  11, 6, 6, 0, 6,  0, 0, 0, 0, 0,
+    0, 6, 9, 0, 0,  3, 6, 0, 2,  10, 0, 6, 0, 6,  11, 6, 6, 0, 6,  0, 0, 0, 0, 0,
+    0, 1, 6, 0, 0,  2, 6, 0, 2,  10, 0, 6, 0, 6,  11, 6, 6, 0, 6,  0, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,  0, 5, 7, 3,  10, 0, 6, 0, 6,  11, 6, 6, 0, 6,  12, 0, 6, 0, 5,
+    0, 4, 12, 0, 0,  0, 5, 7, 2,  11, 6, 6, 0, 6,  12, 0, 6, 0, 5,  0, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,  0, 2, 7, 2,  11, 6, 6, 0, 6,  12, 0, 6, 0, 5,  0, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,  0, 1, 7, 2,  11, 6, 6, 0, 6,  12, 0, 6, 0, 5,  0, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,  0, 0, 7, 2,  11, 6, 6, 0, 6,  12, 0, 6, 0, 5,  0, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,  4, 0, 7, 2,  11, 6, 6, 0, 6,  12, 0, 6, 0, 5,  0, 0, 0, 0, 0]
 
 /-- **Non-vacuity.** The machine computes every listed observation: undos
-that fork a keeper and undos that need none, redos part way and to the tip,
-a truncation that deletes a bookmark's origin, and each refusal. -/
+that fork a keeper, undos whose keeper already exists, one whose head another
+line holds from a different fork point, redos part way and to the tip, a redo
+along another line, a truncation that deletes a bookmark's origin, and each
+refusal. -/
 theorem history_interleaving_vector :
-    replay (init 2) (rows 11 historyVector.toList) = true := by
+    replay (init 2) (rows 24 historyVector.toList) = true := by
   decide +kernel
 
 end HistoryInterleaving

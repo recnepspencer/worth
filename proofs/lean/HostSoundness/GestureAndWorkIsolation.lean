@@ -21,12 +21,15 @@ For every reachable interleaving:
 
 Assumptions:
   B1 A branch is speculative exactly when it is memory-only or is itself a
-     gesture. Enforced for leases by `lease_for_change` in
-     crates/worth-relational/src/leases.rs. VIOLATED at e16973b for effects
-     by `speculative` in crates/worth-query-host/src/home/mod.rs, which asks
-     `reference.gesture()`, the gesture open over the branch. Killed by the
-     mutants that ask for the open gesture and that let a memory-only branch
-     pass.
+     gesture. Enforced for effects by `speculative` in
+     crates/worth-query-host/src/home/mod.rs, which asks
+     `BranchRef::is_gesture` (crates/worth-relational/src/git/branch_ref.rs)
+     and is asked before an action that sends effects
+     (crates/worth-query-host/src/write/action.rs) and before a durable home
+     row (crates/worth-query-host/src/write/record.rs); for leases by
+     `lease_for_change` in crates/worth-relational/src/leases.rs. Killed by
+     the mutants that ask for the open gesture and that let a memory-only
+     branch pass.
   B2 A gesture branch is created memory-only and carries its parent
      (`begin_gesture` in crates/worth-home/src/git.rs). Killed by the mutants
      that fork it durable and that forget its parent.
@@ -55,6 +58,9 @@ Assumptions:
   B9 `HomeWork::complete` in crates/worth-query-host/src/home/work.rs
      finishes the attempt, which samples the clock and fixes the retry,
      before `report_failure`; a fatal error goes to `report_failure` alone.
+     `plan` in the same file keeps this order for a failed sample:
+     `failed_plan` fixes the retry, then `report_failure` runs, and a fatal
+     error returns with neither.
      Killed by the mutants that notify first and that fix a deadline on the
      fatal path.
   B10 An observer may advance the clock by any amount and does nothing else
@@ -77,14 +83,20 @@ Modeled Rust paths: crates/worth-home/src/git.rs (`begin_gesture`,
 Unmodeled Rust paths: lease authority past the main check, branch liveness
   (`require_live`), adoption conflicts and authorization (see
   RestampNonInterference in proofs/lean/relational), the effect outbox after
-  dispatch, a clock or graph failure inside `finish`, and the planning path:
-  `plan` in crates/worth-query-host/src/home/work.rs reports a failed sample
-  before `failed_plan` fixes its retry, so `complete_anchors_before_notify`
-  says nothing about it. The worker model has one lane.
+  dispatch, what a crash leaves of a memory-only branch that is no gesture
+  (kept here), and a clock or graph failure inside `finish`. The worker model
+  has one lane and no planning event: `plan` in
+  crates/worth-query-host/src/home/work.rs has the order of `complete` but
+  holds its retry for the whole worker, not for a lane, so
+  `complete_anchors_before_notify` covers it by that reading alone.
 
 Conformance: `gestureVector` and `workVector` list operations with the state
-  each must leave. No Rust test replays them yet, so the tie to production is
-  by reading, not by execution.
+  each must leave. crates/worth-home/tests/suite/gesture_vectors.rs replays
+  every gesture row on a live home, refused dispatches by posture alone.
+  crates/worth-query-host/tests/suite/gesture_vectors.rs replays dispatch
+  beside gestures through sessions, where the host refuses it, and
+  crates/worth-query-host/tests/suite/worker_vectors.rs replays `workVector`
+  through `HomeWork`.
 -/
 
 /-!
