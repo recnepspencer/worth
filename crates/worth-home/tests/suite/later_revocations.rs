@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use worth_authz::{Ability, Grant, GrantTarget, Rights};
+use worth_authz::{Ability, Grant, GrantTarget, IntentDigest, RebacPolicy, RelationKind, Rights};
 use worth_home::{
     inspect_prefix, ForkNote, Home, HomeConfig, LaterAuthority, LaterRevocations, PrefixReport,
     Restored,
@@ -14,9 +14,13 @@ use worth_store::{
     ArchivePlan, BackupArchive, BackupReceipt, BackupRequest, DirectoryMode, RamDisk, RamMedia,
     RecoveryLimits, Store, StoreSource, VerifiedChain,
 };
+use worth_value::ManualClock;
 
-use super::disclosed_reads::secrets::{proven, spend};
-use super::fixture::{self, admit, home, labelled, principal, LABEL, SCOPE};
+use super::disclosed_reads::secrets::{proven, spend, ONCE};
+use super::fixture::{self, admit, home, labelled, principal, LABEL, OWNS, SCOPE};
+
+mod applied_withdrawals;
+mod least_access;
 
 const DEPLOYMENT: [u8; 32] = [2; 32];
 const RELEASE: [u8; 32] = [3; 32];
@@ -25,10 +29,19 @@ const RELEASE: [u8; 32] = [3; 32];
 struct Archived {
     archive: BackupArchive,
     base: BackupReceipt,
+    /// The rules the archive is read and restored under: the home's own.
+    policy: RebacPolicy,
 }
 
 impl Archived {
     fn start(home: &Home) -> Self {
+        Self::under(
+            home,
+            RebacPolicy::new().inherit_through(RelationKind::new(OWNS)),
+        )
+    }
+
+    fn under(home: &Home, policy: RebacPolicy) -> Self {
         let media = Arc::new(RamMedia::new(&RamDisk::new()));
         let mut archive = BackupArchive::on_media(media, DirectoryMode::CreateOnly).unwrap();
         let plan = ArchivePlan {
@@ -43,7 +56,11 @@ impl Archived {
         };
         let base = home.start_archive(&mut archive, plan, RELEASE).unwrap();
         Store::activate_archive(home.archive_control(), &base).unwrap();
-        Self { archive, base }
+        Self {
+            archive,
+            base,
+            policy,
+        }
     }
 
     /// Everything `home` has recorded so far.
@@ -61,23 +78,30 @@ impl Archived {
             chain.point(lsn).unwrap(),
             self.base.cut.home,
             (DEPLOYMENT, RELEASE),
-            &fixture::schema(),
+            &fixture::schema_under(self.policy.clone()),
             RecoveryLimits::default(),
         )
         .unwrap()
     }
 
     fn restore(&self, chain: &VerifiedChain, disk: &RamDisk, later: LaterAuthority) -> Restored {
+        let point = self.base.cut.through;
+        self.restore_at((chain, point), disk, &fixture::clock(), later)
+    }
+
+    fn restore_at(
+        &self,
+        (chain, lsn): (&VerifiedChain, u64),
+        disk: &RamDisk,
+        clock: &Arc<ManualClock>,
+        later: LaterAuthority,
+    ) -> Restored {
         Home::restore(
             StoreSource::Shared(Arc::new(RamMedia::new(disk))),
-            fixture::schema(),
-            HomeConfig::new(HomeId::from_bytes([53; 16]), fixture::clock()),
+            fixture::schema_under(self.policy.clone()),
+            HomeConfig::new(HomeId::from_bytes([53; 16]), clock.clone()),
             (self.base.cut.home, DEPLOYMENT, RELEASE),
-            (
-                chain,
-                chain.point(self.base.cut.through).unwrap(),
-                RecoveryLimits::default(),
-            ),
+            (chain, chain.point(lsn).unwrap(), RecoveryLimits::default()),
             later,
         )
         .unwrap()
@@ -126,7 +150,8 @@ fn an_inspection_counts_what_the_archives_end_has_withdrawn_since_the_point() {
         tx.grant(&deny(5, returned, scope))
     });
     change(&home, |tx| tx.set_principal(returned, true));
-    spend(&home, member, proven(&home, member, (6, true))).unwrap();
+    let by = (member, IntentDigest::new([1; 32]));
+    spend(&home, by, proven(&home, by, (6, ONCE))).unwrap();
     // Grants on a branch the point lacks say nothing about its access.
     let fork = (home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)).unwrap();
     change(&home, |tx| {
@@ -144,6 +169,7 @@ fn an_inspection_counts_what_the_archives_end_has_withdrawn_since_the_point() {
             memberships: 1,
             grants: 3,
             spent_nonces: 1,
+            inapplicable: 0,
         }
     );
     // Cut between the suspensions and the return: only the spend is later.

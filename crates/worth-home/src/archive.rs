@@ -219,7 +219,8 @@ pub(super) fn reconstruct(
             return Err(Error::Corrupt("selected blob length"));
         }
     }
-    let (later_revocations, withdrawals) = LaterRevocations::after(&root, chain, point)?;
+    let (later_revocations, withdrawals) =
+        LaterRevocations::after(&root, chain, point, schema.policy())?;
     let mut result = PrefixReport {
         point,
         applied: usize_to_u64(selected.len()),

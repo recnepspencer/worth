@@ -149,7 +149,8 @@ impl<'h> Governance<'h> {
             .collect::<Result<_, _>>()?)
     }
 
-    /// `branch`'s protection as its home row holds it.
+    /// `branch`'s protection as the program's policies enforce what its
+    /// home row holds.
     pub fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
         Ok(self.core.rel.protection(branch)?)
     }

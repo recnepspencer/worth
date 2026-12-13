@@ -6,13 +6,11 @@
 //! proof never opens a plaintext — and rotated to a new key version
 //! without exposing the plaintext to the host.
 
-use worth_authz::{
-    Ability, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights,
-};
-use worth_id::{Derivation, Domain, EntityId, Stamp};
+use worth_authz::{Ability, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights};
+use worth_id::EntityId;
 use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
-use worth_relational::{ReadView, RevealAuthorization, RevealRequest, StepUp};
-use worth_value::{KeyProvider, KmsScope, RevealedSecret};
+use worth_relational::{FreshAuthSpend, ReadView, RevealAuthorization, RevealRequest, StepUp};
+use worth_value::{KeyProvider, KmsScope, RevealedSecret, Timestamp};
 
 use super::Session;
 use crate::lifecycle::FrontDoorOp;
@@ -31,12 +29,7 @@ pub fn reveal_intent<E: WorthEntity, F: FieldType, const I: u16>(
     id: EntityRef<E>,
     field: FieldRef<E, F, I>,
 ) -> IntentDigest {
-    IntentDigest::new(
-        Derivation::new(Domain::Reveal)
-            .fixed(&id.id().to_le_bytes())
-            .u64(worth_id::usize_to_u64(field.index()))
-            .finish(),
-    )
+    IntentDigest::of_reveal(id.id(), E::ROW_NAME, field.name())
 }
 
 /// The secret cell a reveal targets, resolved from its typed handles.
@@ -76,10 +69,9 @@ impl<'s, P> SessionSecrets<'s, P> {
             field_name: field.name(),
             intent: reveal_intent(id, field),
         };
-        let (admission, spent) = self.spend_for(&cell, proof)?;
-        let deadline = admission.deadline(self.session.principal(), cell.intent)?;
+        let (deadline, spend) = self.spend_for(&cell, proof)?;
         let view = self.session.pin()?.pinned().view()?;
-        let authorized = self.authorize(&view, (&cell, kms), (admission, spent))?;
+        let authorized = self.authorize(&view, (&cell, kms), spend)?;
         let answer = ReadView::reveal_field(authorized, keys);
         if !self.session.core.rel.can_release(&[&view], deadline)? {
             return Err(Error::ReleaseUnavailable);
@@ -87,12 +79,13 @@ impl<'s, P> SessionSecrets<'s, P> {
         Ok(answer?)
     }
 
-    /// Leave to reveal `cell` on `view`, which shows its proof spent.
+    /// Leave to reveal `cell` on `view`, which shows its proof spent; one
+    /// that went stale since refuses like a missing one.
     fn authorize<'v, 'k>(
         &self,
         view: &'v ReadView,
         (cell, kms): (&Cell, &'k KmsScope),
-        (admission, spent): (FreshAuthAdmission, Stamp),
+        spend: FreshAuthSpend,
     ) -> Result<RevealAuthorization<'v, 'k>, Error> {
         let lowered = &self.session.core.lowered;
         let (aspect, field) = lowered.field_cell(cell.entity.table(), cell.field)?;
@@ -104,16 +97,24 @@ impl<'s, P> SessionSecrets<'s, P> {
             field_name: cell.field_name,
             kms,
         };
-        Ok(view.authorize_reveal(request, (admission, cell.intent), spent)?)
+        view.authorize_reveal(request, spend).map_err(|error| {
+            if let worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused { .. }) =
+                error
+            {
+                Error::StepUpRequired(cell.entity)
+            } else {
+                error.into()
+            }
+        })
     }
 
     /// Admits the step-up for `cell` and spends its proof in a durable
-    /// commit, answering the admission and the stamp it was spent at.
+    /// commit, answering when it goes stale and its one spend.
     fn spend_for(
         &self,
         cell: &Cell,
         proof: &FreshAuthProof,
-    ) -> Result<(FreshAuthAdmission, Stamp), Error> {
+    ) -> Result<(Option<Timestamp>, FreshAuthSpend), Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::Secrets)?;
         let refused = Error::StepUpRequired(cell.entity);
@@ -136,12 +137,16 @@ impl<'s, P> SessionSecrets<'s, P> {
         if admission.spends().is_none() {
             return Err(Error::StepUpRequired(cell.entity));
         }
+        let principal = self.session.principal();
+        let deadline = admission
+            .deadline(principal, cell.intent)
+            .map_err(worth_authz::Error::from)?;
         let mut tx = core.open_home_tx(FrontDoorOp::Secrets)?;
         let spent = tx
-            .spend_fresh_auth(self.session.principal(), cell.intent, admission)
-            .and_then(|()| core.rel.commit(tx).into_result());
+            .spend_fresh_auth(principal, cell.intent, admission)
+            .and_then(|spend| core.rel.commit(tx).into_result().map(|_| spend));
         match spent {
-            Ok(receipt) => Ok((admission, receipt.stamp())),
+            Ok(spend) => Ok((deadline, spend)),
             // A spent proof, or a race to spend it, refuses like a missing
             // one: it opens nothing.
             Err(

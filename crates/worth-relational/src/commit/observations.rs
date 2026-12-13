@@ -55,6 +55,7 @@ struct Required {
 pub(crate) struct Observations {
     slots: BTreeMap<Key, Required>,
     pub(super) fresh_until: Option<Timestamp>,
+    pub(super) spends: super::PendingSpends,
     pub(crate) validity: Validity,
     /// Replaced on each decision against a new receiving root.
     pub(crate) probe_boundary: std::cell::Cell<Option<Timestamp>>,

@@ -28,6 +28,7 @@ impl Submission {
             derived,
             stages,
             affected,
+            spends: self.prepared.take_spends(),
         }
     }
 

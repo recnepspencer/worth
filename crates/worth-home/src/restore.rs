@@ -56,7 +56,10 @@ pub enum LaterAuthority {
     /// Publish nothing while there is any.
     #[default]
     Refuse,
-    /// Publish the point with those withdrawals made.
+    /// Publish the point with those withdrawals made, so that the child
+    /// opens nothing the point or the archive's end withholds. Publishes
+    /// nothing while any of them is
+    /// [inapplicable](crate::LaterRevocations::inapplicable).
     Apply,
     /// Publish the access as it stood at the point, if the inspection still
     /// reports exactly this.
@@ -66,20 +69,21 @@ pub enum LaterAuthority {
 impl LaterAuthority {
     /// The rows to write over the point, or `None` to publish nothing.
     fn admit(self, found: &PrefixReport, withdrawals: Vec<RowChange>) -> Option<Vec<RowChange>> {
-        let untouched = match self {
-            Self::Apply => return Some(withdrawals),
-            Self::Acknowledge(read) => *read == *found,
-            Self::Refuse => false,
-        };
-        (untouched || withdrawals.is_empty()).then(Vec::new)
+        let later = found.later_revocations;
+        match self {
+            Self::Apply => (later.inapplicable == 0).then_some(withdrawals),
+            Self::Acknowledge(read) => (later.is_empty() || *read == *found).then(Vec::new),
+            Self::Refuse => later.is_empty().then(Vec::new),
+        }
     }
 }
 
 /// What came of a restore.
 pub enum Restored {
     Child(Box<Home>, PrefixReport),
-    /// The archive withdraws access after the point and the caller had not
-    /// decided what to do about it. Nothing reached the destination.
+    /// The archive withdraws access after the point, and the caller had not
+    /// decided what to do about it or asked to apply what cannot be.
+    /// Nothing reached the destination.
     RevokedLater(Box<PrefixReport>),
 }
 

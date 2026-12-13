@@ -56,7 +56,8 @@ pub enum Error {
         gesture: Option<BranchId>,
     },
     /// The archive withdraws access after the point of a restore that had
-    /// not decided on it ([`LaterAuthority`](crate::LaterAuthority)).
+    /// not decided on it ([`LaterAuthority`](crate::LaterAuthority)), or
+    /// that asked to apply a withdrawal no row over the point can make.
     RevokedLater(Box<worth_home::PrefixReport>),
     Authz(Box<worth_authz::Error>),
     /// Work stopped: cancelled, timed out or over budget.

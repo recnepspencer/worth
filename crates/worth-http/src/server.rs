@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 use worth_query_decl::WorthProgram;
-use worth_query_host::{Home, Session};
+use worth_query_host::{Home, PurposeId, Session};
 
 pub struct WorthHttpServer<P> {
     pub(crate) home: Home<P>,
@@ -51,7 +51,10 @@ impl Drop for Permit {
 
 /// A client cannot name the principal directly. Only the hosting credential
 /// verifier and an active directory record can create this value.
-pub(crate) struct Caller(Box<[u8]>);
+pub(crate) struct Caller {
+    key: Box<[u8]>,
+    purpose: Option<PurposeId>,
+}
 
 impl<P: WorthProgram> WorthHttpServer<P> {
     pub fn new(
@@ -111,23 +114,22 @@ impl<P: WorthProgram> WorthHttpServer<P> {
     }
 
     pub(crate) fn authorize(&self, headers: &HeaderMap) -> Result<Caller, Error> {
-        Ok(Caller(authenticate(
-            &self.home,
-            self.auth.as_ref(),
-            headers,
-        )?))
+        Ok(Caller {
+            key: authenticate(&self.home, self.auth.as_ref(), headers)?,
+            purpose: self.auth.purpose(headers),
+        })
     }
 
     pub(crate) fn check_standing(
         &self,
         caller: &Caller,
     ) -> Result<worth_query_host::PrincipalId, Error> {
-        crate::admission::active(&self.home, &caller.0)
+        crate::admission::active(&self.home, &caller.key)
     }
 
     pub(crate) fn open_session(&self, caller: &Caller) -> Result<Session<P>, Error> {
         let principal = self.check_standing(caller)?;
-        Ok(self.home.session(principal)?)
+        Ok(self.home.session(principal)?.with_purpose(caller.purpose))
     }
 
     pub(crate) fn draining(&self) -> bool {

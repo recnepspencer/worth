@@ -5,7 +5,7 @@ use worth_authz::{Ability, AbilityId, Grant, GrantEffect, GrantTarget, PurposeId
 use worth_id::{BranchId, Domain, EntityId, SchemaAspectId, ScopeKey, SystemTable, TableId};
 use worth_value::Value;
 
-use crate::rows::{Cell, GrantRow, RowKey, SystemCluster, NO_ITEM};
+use crate::rows::{Cell, GrantRow, RowKey, RowSpace, Scope, SystemCluster, NO_ITEM};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -117,7 +117,7 @@ pub fn rights_of(mut builtin: u64, mut custom: u64) -> Result<Rights, Error> {
 }
 
 /// A grant as its row.
-pub(crate) fn grant_cell(grant: &Grant) -> Cell {
+pub fn grant_cell(grant: &Grant) -> Cell {
     let (builtin, custom) = rights_masks(grant.rights());
     GrantRow {
         id: grant.id(),
@@ -134,6 +134,32 @@ pub(crate) fn grant_cell(grant: &Grant) -> Cell {
         emergency: grant.emergency_branch().map(BranchId::get),
     }
     .cell()
+}
+
+/// The grant the home grant row `cell` at `key` holds.
+pub fn grant_at(key: RowKey, cell: &[Value]) -> Result<Grant, Error> {
+    decode_grant(target_of(key)?, cell)
+}
+
+/// Every grant in force in `home` and its row's key: on rows and scopes,
+/// and on each branch as its partition holds it, without the ones a branch
+/// shadows.
+pub fn each_grant(home: &RowSpace, mut each: impl FnMut(RowKey, Grant)) -> Result<(), Error> {
+    let range = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
+    home.scan_while(&range, |key, row| {
+        each(*key, grant_at(*key, row.cell())?);
+        Ok(true)
+    })?;
+    for branch in home.grant_branches() {
+        let target = GrantTarget::Branch(branch);
+        let mut rows = Vec::new();
+        home.branch_grants(branch, None, |_, row| rows.push(row))?;
+        for row in rows {
+            let grant = decode_grant(target, row.cell())?;
+            each(grant_key(target, grant.id()), grant);
+        }
+    }
+    Ok(())
 }
 
 /// The grant on `target` a grant row holds, every field of it.

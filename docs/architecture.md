@@ -178,25 +178,25 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,330 | 1,500 | 173,875 |
-| `worth-value` | 4,298 | 12,000 | 133,548 |
-| `worth-expr` | 12,267 | 16,000 | 58,017 |
-| `worth-ptree` | 3,218 | 8,000 | 130,777 |
-| `worth-exec` | 3,236 | 7,000 | 109,946 |
-| `worth-merge` | 4,954 | 8,500 | 103,409 |
-| `worth-signal` | 10,576 | 20,000 | 106,710 |
-| `worth-store` | 16,822 | 42,000 | 112,956 |
-| `worth-authz` | 8,635 | 10,000 | 116,983 |
-| `worth-schema` | 2,321 | 5,000 | 98,455 |
-| `worth-relational` | 44,031 | 48,000 | 96,134 |
-| `worth-home` | 16,246 | 20,000 | 52,103 |
-| `worth-macros` | 3,427 | 10,000 | 49,177 |
-| `worth-query-decl` | 9,893 | 10,000 | 45,750 |
-| `worth-query-host` | 22,592 | 24,000 | 35,857 |
-| `worth-http` | 6,503 | 8,000 | 9,479 |
+| `worth-id` | 1,330 | 1,500 | 174,334 |
+| `worth-value` | 4,298 | 12,000 | 134,007 |
+| `worth-expr` | 12,267 | 16,000 | 58,034 |
+| `worth-ptree` | 3,218 | 8,000 | 131,236 |
+| `worth-exec` | 3,236 | 7,000 | 110,279 |
+| `worth-merge` | 4,954 | 8,500 | 103,742 |
+| `worth-signal` | 10,576 | 20,000 | 107,043 |
+| `worth-store` | 16,822 | 42,000 | 113,289 |
+| `worth-authz` | 8,761 | 10,000 | 117,442 |
+| `worth-schema` | 2,321 | 5,000 | 98,788 |
+| `worth-relational` | 44,138 | 48,000 | 96,467 |
+| `worth-home` | 16,455 | 20,000 | 52,329 |
+| `worth-macros` | 3,427 | 10,000 | 49,194 |
+| `worth-query-decl` | 9,893 | 10,000 | 45,767 |
+| `worth-query-host` | 22,600 | 24,000 | 35,874 |
+| `worth-http` | 6,512 | 8,000 | 9,488 |
 | `worth-net` | 2,976 | 4,000 | 2,976 |
 | `worth-devtools` | 3,786 | 7,000 | 3,786 |
-| **total** | **177,111** | 261,000 | |
+| **total** | **177,570** | 261,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -1152,8 +1152,11 @@ branch lands through the same governed fence as a human change:
 `WorthHttpRouter<P>` requires `P: Declares<Q>` or `P: Declares<A>` at each
 mount. The embedding service checks credentials and origin in
 `HttpAuthenticator`. It returns a stable registration key of at most 256
-bytes. The server requires an active principal before each body chunk
-and again before opening a session. The authenticator never registers users.
+bytes. Its `purpose` may also name what the verified credential acts for;
+every session opened under that credential then acts for that purpose, and
+a live stream is never shared across purposes. The server requires an
+active principal before each body chunk and again before opening a session.
+The authenticator never registers users.
 
 GET reads the disclosed page. The optional `?params=` value is base64url
 JSON without padding. POST uses JSON. A keyed action binds the principal,

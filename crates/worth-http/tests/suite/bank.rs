@@ -11,7 +11,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, CursorKey, Grant, GrantTarget, Grouped, Home, HomeConfig, HomeId, Live, ManualClock,
-    Pace, PrincipalId, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+    Pace, PrincipalId, PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp,
+    MAIN,
 };
 
 pub type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -129,14 +130,20 @@ pub struct Auth;
 impl HttpAuthenticator for Auth {
     fn authenticate(&self, headers: &http::HeaderMap) -> Option<Vec<u8>> {
         match headers.get("authorization")?.as_bytes() {
-            b"Bearer verified" => Some(b"clerk".to_vec()),
+            b"Bearer verified" | b"Bearer auditing" => Some(b"clerk".to_vec()),
             b"Bearer staff" => Some(b"teller".to_vec()),
             b"Bearer unknown" => Some(b"ghost".to_vec()),
             _ => None,
         }
     }
+
+    fn purpose(&self, headers: &http::HeaderMap) -> Option<PurposeId> {
+        (headers.get("authorization")?.as_bytes() == b"Bearer auditing").then_some(AUDIT)
+    }
 }
 
+/// What the clerk's other credential acts for.
+pub const AUDIT: PurposeId = PurposeId::new(3);
 pub const AUTH: &str = "Authorization: Bearer verified\r\n";
 pub const MAIN_SCOPE: ScopeKey = ScopeKey::new(0);
 pub const HIDDEN: ScopeKey = ScopeKey::new(9);

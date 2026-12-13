@@ -47,8 +47,8 @@ pub use action_plan::{
 };
 pub use authors::authors_of;
 pub use commit::{
-    CommitStage, DelegatedChange, FieldReader, FieldWrites, ObservationRevision, StagedBlobId, Tx,
-    MAIN,
+    CommitStage, DelegatedChange, FieldReader, FieldWrites, FreshAuthSpend, ObservationRevision,
+    StagedBlobId, Tx, MAIN,
 };
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::DerivedReport;
@@ -102,14 +102,14 @@ pub use commit::{
     apply, check_preview_changes, diff_rows, expectation_digest, follow_identified_edges, lanes_of,
     moves_relation, record_id, record_key, resplice, settle_unsealed, sharing_fields, sharing_of,
     splice, stage, unavailable, with_bypass, Advance, Advancing, DbRoot, DeclarationBinding,
-    Destination, Expectation, LogPosition, LoggedDelta, MergeSeal, Move, Prepared, PreparedLog,
-    Remap, RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
+    Destination, Expectation, LogPosition, LoggedDelta, MergeSeal, Move, PendingSpends, Prepared,
+    PreparedLog, Remap, RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
 };
 pub use constraints::{
-    approval_key, approvals_of, check_shape, class_grant, fork_plane, gate_scope, preview_sees,
-    principal_key, protection_key, reconcile_by_law, require_gates, rights_masks, rights_of,
-    stands, AuthorityLanes, Facts, FloorCheck, Genesis, Lane, MembershipClosure, Moved,
-    Observation, Observes, Reach,
+    approval_key, approvals_of, check_shape, class_grant, each_grant, fork_plane, gate_scope,
+    grant_at, grant_cell, preview_sees, principal_key, protection_key, reconcile_by_law,
+    require_gates, rights_masks, rights_of, stands, AuthorityLanes, Facts, FloorCheck, Genesis,
+    Lane, MembershipClosure, Moved, Observation, Observes, Reach,
 };
 pub use derived::{decl_numbers, put_heads, take_heads, DerivedHeads, HeadWire};
 pub use effects::{cancel, deadline, effect_key, inherit, ledger_range, reinstate, report};

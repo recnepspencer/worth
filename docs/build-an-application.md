@@ -2201,9 +2201,20 @@ after preview deletion shows that work as cancelled.
 Later provider history remains unknown. Reconcile with the provider in
 the original system. Inspection exposes no writable Home.
 `later_revocations` counts access in force at the point that the archive
-withdraws after it: suspended principals, ended memberships, revoked or
-rewritten grants and spent nonces. The counts compare the point with the
-archive's end, so access withdrawn and then returned is not counted.
+withdraws after it. The counts compare the point with the archive's end, so
+access withdrawn and then returned is not counted.
+
+| Count | What it covers |
+| --- | --- |
+| `principals` | Active at the point and suspended since. |
+| `memberships` | Ended since, where the group held an allow at the point. Begun since, where the group or one above it is denied something. If the policy uses `deny_on_relation` or a `PathRule`, every membership a rule could turn on counts. |
+| `grants` | Allows revoked or narrowed, denials added or widened, and any change to a delegated allow. |
+| `spent_nonces` | Step-up proofs and action approvals spent since. |
+| `inapplicable` | Those of the above that `LaterAuthority::Apply` cannot make. |
+
+Relations and fields that policy rules read are data. The point keeps them
+as they were, and access lost only because that data changed later is not
+counted.
 
 ### Restore an isolated child for governed inspection
 
@@ -2242,8 +2253,14 @@ nothing and answers `Error::RevokedLater` with the inspection. Decide on
 the builder, then select the point again.
 
 - `.later_authority(LaterAuthority::Apply)` publishes the point with those
-  withdrawals made. A grant rewritten since takes the form it has at the
-  archive's end. New access granted after the point is not added.
+  withdrawals made. The child's grants and memberships open nothing that
+  the point or the archive's end withholds. An allow rewritten since
+  narrows to what both versions open, and is deleted if nothing is left or
+  if it is delegated. A denial widens to what either version withholds, and
+  one lifted since stays. New allows are not added. When a withdrawal cannot
+  be made on those terms, `inapplicable` is above zero and the restore
+  still answers `Error::RevokedLater`. For example, someone may have joined
+  one group that is both denied one thing and allowed another.
 - `.later_authority(LaterAuthority::Acknowledge(report))` gives the access
   back, for example to reproduce what a suspended principal could see. It
   admits only the exact inspection passed to it. Read the new one if the

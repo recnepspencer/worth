@@ -130,7 +130,8 @@ impl ActionRun {
             let deadline = self
                 .admission
                 .map(|a| a.deadline(view.audience().principal(), self.intent))
-                .transpose()?
+                .transpose()
+                .map_err(worth_authz::Error::from)?
                 .flatten();
             // A replay relies on admission alone. An execution also relies on
             // every disclosure made by its final attempt, including queries.
@@ -172,7 +173,7 @@ impl ActionRun {
             return Ok(());
         };
         match tx.spend_fresh_auth(principal, self.intent, admission) {
-            Ok(()) => Ok(()),
+            Ok(_) => Ok(()),
             Err(worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused {
                 ..
             })) => Err(Error::StepUpRequired(self.subject)),

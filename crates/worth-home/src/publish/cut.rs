@@ -15,7 +15,7 @@ use crate::{
 use std::sync::Arc;
 use worth_id::{BranchId, CommitId, Stamp};
 use worth_relational::DerivedReport;
-use worth_relational::{CommitStage, DbRoot, LogPosition, Staged};
+use worth_relational::{CommitStage, DbRoot, LogPosition, PendingSpends, Staged};
 use worth_relational::{GatePass, GatedOp};
 
 use crate::Error;
@@ -88,6 +88,8 @@ pub(crate) struct Details {
     pub(crate) derived: DerivedReport,
     pub(crate) stages: Vec<CommitStage>,
     pub(crate) affected: usize,
+    /// Landed with the change, once its cut has flushed.
+    pub(crate) spends: PendingSpends,
 }
 
 struct Change {
@@ -265,7 +267,10 @@ impl<'a, E, T> Cut<'a, E, T> {
                     DecisionValue::Refused(error) => Err(error),
                     DecisionValue::NoEffect(error) => Ok(Released::ProvenNoEffect(error)),
                     DecisionValue::Change(change, answer) => Ok(match &result {
-                        Ok(()) => Released::Applied(receipt(Some(change)), answer),
+                        Ok(()) => {
+                            details.spends.land(change.at.stamp);
+                            Released::Applied(receipt(Some(change)), answer)
+                        }
                         Err(Failure::Rejected(error)) => Released::ProvenNoEffect(error.clone()),
                         Err(Failure::Uncertain(error)) => Released::Indeterminate(error.clone()),
                     }),

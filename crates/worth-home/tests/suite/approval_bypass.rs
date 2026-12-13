@@ -214,11 +214,12 @@ fn a_branch_recorded_open_closes_once_its_policy_asks_for_approvals() {
     govern(&home, MAIN);
     let source = fork(&home);
     let undoable = written(&home, MAIN, "open");
+    assert!(!home.protection(MAIN).unwrap().forbids_direct_writes());
     drop(home);
     // The home's record still admits direct writes; its policy no longer
-    // does.
+    // does, and the policy is what the branch's protection answers.
     let home = open(&disk, reviewed(), &clock());
-    assert!(!home.protection(MAIN).unwrap().forbids_direct_writes());
+    assert!(home.protection(MAIN).unwrap().forbids_direct_writes());
     closed(write(&home, (MAIN, ACTOR), "direct"));
     closed(home.undo(MAIN, ACTOR));
     closed(home.revert_commit(MAIN, undoable, replaying(MAIN), None));

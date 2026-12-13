@@ -361,6 +361,16 @@
       "why": "accesses raw drafts, disclosure inputs or transaction authority outside the engine and Home"
     },
     {
+      "id": "home-fresh-auth-landing",
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "match": {"kind": "method", "names": ["take_spends", "land"]},
+      "allow": [
+        {"file": "crates/worth-home/src/session.rs", "fn": "Submission::details"},
+        {"file": "crates/worth-home/src/publish/cut.rs", "fn": "Cut::resolve"}
+      ],
+      "why": "vouches that a step-up was spent outside the cut that published and flushed the commit spending it"
+    },
+    {
       "id": "home-seal-tx",
       "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "reference", "names": ["seal_tx"]},
@@ -469,8 +479,10 @@
      "why": "only the publication owner may issue evidence or release a decision for this position"},
     {"id": "committed-receipt", "file": "crates/worth-query-host/src/write/act.rs", "item": "Committed.receipt", "max": "private",
      "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "http-caller", "file": "crates/worth-http/src/server.rs", "item": "Caller.0", "max": "private",
+    {"id": "http-caller", "file": "crates/worth-http/src/server.rs", "item": "Caller.key", "max": "private",
      "why": "only a verified active caller can open a session"},
+    {"id": "http-caller-purpose", "file": "crates/worth-http/src/server.rs", "item": "Caller.purpose", "max": "private",
+     "why": "a session acts for a purpose only when the credential verifier says so"},
     {"id": "http-permit", "file": "crates/worth-http/src/server.rs", "item": "Permit.gate", "max": "private",
      "why": "only admission issues the permit that keeps shutdown waiting"},
     {"id": "tx-transition", "file": "crates/worth-relational/src/commit/tx.rs", "item": "Tx.transition", "max": "pub(super)",

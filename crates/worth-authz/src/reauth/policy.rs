@@ -79,12 +79,12 @@ impl FreshAuthAdmission {
         &self,
         principal: EntityId,
         intent: IntentDigest,
-    ) -> Result<Option<Timestamp>, Error> {
+    ) -> Result<Option<Timestamp>, FreshAuthRefusal> {
         if principal != self.principal {
-            return Err(FreshAuthRefusal::WrongPrincipal.into());
+            return Err(FreshAuthRefusal::WrongPrincipal);
         }
         if intent != self.intent {
-            return Err(FreshAuthRefusal::WrongIntent.into());
+            return Err(FreshAuthRefusal::WrongIntent);
         }
         Ok(i64::try_from(self.invalid_at)
             .ok()

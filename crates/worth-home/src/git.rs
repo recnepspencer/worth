@@ -161,9 +161,11 @@ impl Home {
         .into_result()
     }
 
-    /// `branch`'s protection, every flag of it, as its home row holds it.
+    /// `branch`'s protection, every flag of it, as the schema's policies
+    /// enforce what its home row holds.
     pub fn protection(&self, branch: BranchId) -> Result<worth_authz::BranchProtection, Error> {
-        self.root()?.protection(branch)
+        let recorded = self.root()?.protection(branch)?;
+        Ok(self.shared.schema.enforced(recorded))
     }
 
     /// Refuses recording a protection that names a policy with approvals
