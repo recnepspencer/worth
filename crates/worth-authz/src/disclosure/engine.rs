@@ -1,11 +1,13 @@
 //! Disclosure for one audience: rights at the selected snapshot, fenced by
 //! the current head.
 
-use worth_id::ScopeKey;
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+use worth_id::{BranchId, ScopeKey};
 use worth_value::Value;
 
-use super::{DisclosedRow, RowDisclosure, RowShape};
-use crate::facts::{effective_rights, Rights, RowRef};
+use super::{DisclosedRow, FieldPolicy, RowDisclosure, RowShape};
+use crate::facts::{effective_rights, Ability, Rights, RowRef};
 use crate::rebac::{Access, Audience, PartitionAccess};
 use crate::Error;
 
@@ -18,6 +20,7 @@ use crate::Error;
 pub struct Disclosure<'a> {
     selected: Access<'a>,
     head: Option<Access<'a>>,
+    observed: Option<&'a DisclosureReads>,
 }
 
 impl<'a> Disclosure<'a> {
@@ -26,6 +29,7 @@ impl<'a> Disclosure<'a> {
         Self {
             selected: head,
             head: None,
+            observed: None,
         }
     }
 
@@ -41,7 +45,21 @@ impl<'a> Disclosure<'a> {
         Ok(Self {
             selected,
             head: Some(head),
+            observed: None,
         })
+    }
+
+    /// Retain the positive decisions that this answer relies on. Hidden
+    /// candidates contribute nothing, including to an empty query result.
+    pub fn recording(mut self, observed: &'a DisclosureReads) -> Self {
+        self.observed = Some(observed);
+        self
+    }
+
+    fn note(&self, row: RowRef, needed: Rights) {
+        if let Some(observed) = self.observed {
+            observed.require(self.audience().branch(), row, needed);
+        }
     }
 
     pub fn audience(&self) -> Audience {
@@ -51,6 +69,12 @@ impl<'a> Disclosure<'a> {
     /// The rights that govern `row`: [`effective_rights`] of the selected
     /// snapshot and the head.
     pub fn rights(&self, row: RowRef) -> Result<Rights, Error> {
+        let rights = self.effective(row)?;
+        self.note(row, rights);
+        Ok(rights)
+    }
+
+    fn effective(&self, row: RowRef) -> Result<Rights, Error> {
         let selected = self.selected.rights_on_row(row)?;
         match &self.head {
             Some(head) => Ok(effective_rights(selected, head.rights_on_row(row)?)),
@@ -66,15 +90,32 @@ impl<'a> Disclosure<'a> {
         if !self.selected.allows(row, needed)? {
             return Ok(false);
         }
-        match &self.head {
-            Some(head) => head.allows(row, needed),
-            None => Ok(true),
+        if let Some(head) = &self.head
+            && !head.allows(row, needed)?
+        {
+            return Ok(false);
         }
+        self.note(row, needed);
+        Ok(true)
     }
 
     /// The disclosure of a row of `shape`.
     pub fn row(&self, row: RowRef, shape: &RowShape) -> Result<RowDisclosure, Error> {
-        Ok(RowDisclosure::from_rights(self.rights(row)?, shape))
+        let rights = self.effective(row)?;
+        let decision = RowDisclosure::from_rights(rights, shape);
+        if self.observed.is_some() && decision.is_visible() {
+            let mut used = Rights::NONE.with(Ability::Read);
+            for policy in shape.policies() {
+                used = used.with(match policy {
+                    FieldPolicy::Open => continue,
+                    FieldPolicy::Sensitive => Ability::ReadSensitive,
+                    FieldPolicy::Capability(id) => Ability::Custom(*id),
+                    FieldPolicy::Secret => Ability::Reveal,
+                });
+            }
+            self.note(row, used.intersect(rights));
+        }
+        Ok(decision)
     }
 
     /// The row as the audience observes it, or `None` when it is hidden.
@@ -112,8 +153,77 @@ impl<'a> Disclosure<'a> {
         });
         match (selected, head) {
             (PartitionAccess::Hidden, _) | (_, PartitionAccess::Hidden) => PartitionAccess::Hidden,
-            (PartitionAccess::Whole, PartitionAccess::Whole) => PartitionAccess::Whole,
+            (PartitionAccess::Whole, PartitionAccess::Whole) => {
+                if let Some(observed) = self.observed {
+                    observed.note(self.audience().branch(), Requirement::Whole(scope), needs);
+                }
+                PartitionAccess::Whole
+            }
             _ => PartitionAccess::PerRow,
         }
+    }
+}
+
+/// A whole-partition summary depends on every contributing row, including
+/// matches outside a ranked page and the inputs to a merge gate.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Requirement {
+    Row(RowRef),
+    Whole(ScopeKey),
+}
+
+/// Positive disclosure decisions used by one answer. A Home row can depend on
+/// MAIN even when the answer was requested from a different branch.
+#[derive(Debug, Default)]
+pub struct DisclosureReads(Mutex<BTreeMap<(BranchId, Requirement), Rights>>);
+
+impl DisclosureReads {
+    /// Adopt an accepted proposal's decisions without holding both locks.
+    pub fn include(&self, proposal: &Self) {
+        let reads = proposal
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        for ((branch, requirement), needed) in reads {
+            self.note(branch, requirement, needed);
+        }
+    }
+
+    /// Include an explicit requirement such as an action's subject ability.
+    pub fn require(&self, branch: BranchId, row: RowRef, needed: Rights) {
+        self.note(branch, Requirement::Row(row), needed);
+    }
+
+    fn note(&self, branch: BranchId, requirement: Requirement, needed: Rights) {
+        if !needed.is_empty() {
+            let mut reads = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let rights = reads.entry((branch, requirement)).or_default();
+            *rights = rights.union(needed);
+        }
+    }
+
+    /// Re-decide only the dependencies of this branch, outside the lock.
+    pub fn still_allowed(&self, head: &Disclosure<'_>) -> Result<bool, Error> {
+        let reads = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        for ((branch, requirement), needed) in reads {
+            if branch != head.audience().branch() {
+                continue;
+            }
+            let allowed = match requirement {
+                Requirement::Row(row) => head.allows(row, needed)?,
+                Requirement::Whole(scope) => {
+                    head.partition_access(scope, needed) == PartitionAccess::Whole
+                }
+            };
+            if !allowed {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }

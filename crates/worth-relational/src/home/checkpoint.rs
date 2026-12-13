@@ -1,7 +1,8 @@
-//! Checkpoints. `PTree::flush` persists new tree nodes bottom-up, and one
-//! manifest page records incarnation, branches, authority clock, and the
-//! cold roots of home rows and commit graph. Each commit page links its log
-//! and snapshot roots; opening reads only the manifest without replaying.
+//! Checkpoints. `PTree::flush` persists new tree nodes bottom-up. The
+//! manifest records the incarnation, branch references and authority clock
+//! high-water mark and links the cold home rows and commit graph. Retained
+//! commits link their write logs, rows and indexes for reclamation.
+//! Opening reads only the manifest and skips replay of covered commits.
 
 mod reference;
 use reference::{get_reference, put_reference};
@@ -353,7 +354,7 @@ impl Home {
         // mark recorded never runs ahead of what readers were shown.
         let (body, links) = flush(
             base,
-            self.now()?.unix_micros(),
+            self.shared.clock.maintenance_floor(),
             self.shared.declarations,
             None,
         )?;

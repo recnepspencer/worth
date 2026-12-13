@@ -251,7 +251,7 @@ crates/worth-query-host/src/write/act.rs write::act::landed landed
 crates/worth-query-host/src/write/action.rs reference EffectPosture
 crates/worth-query-host/src/write/action.rs write::action::ActionRun::admit Keyed
 crates/worth-query-host/src/write/action.rs write::action::sends_effects EffectPosture
-crates/worth-query-host/src/write/keyed.rs reference EffectRecord KeyedOutcome KeyedRun RunKey
+crates/worth-query-host/src/write/keyed.rs reference KeyedOutcome KeyedRun RunKey
 crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey RunKey
 crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::issued KeyedRun
 crates/worth-query-host/src/write/keyed.rs write::keyed::replayed_effects EffectRecord

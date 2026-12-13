@@ -79,7 +79,21 @@ pub(crate) struct QueryCall<'q> {
 }
 
 pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E>, Error> {
-    let matcher = Matcher::new(pinned, call.decl, &call.params)?;
+    for _ in 0..2 {
+        let matcher = Matcher::new(pinned, call.decl, &call.params)?;
+        let answer = page(pinned, &call, &matcher);
+        if pinned.releases(&matcher.view)? {
+            return answer;
+        }
+    }
+    Err(Error::ReleaseUnavailable)
+}
+
+fn page<E>(
+    pinned: &Pinned,
+    call: &QueryCall<'_>,
+    matcher: &Matcher<'_>,
+) -> Result<QueryPage<E>, Error> {
     let paging = Paging::new(pinned, matcher.decl, &call.params)?;
     let secret = pinned.core.config.cursor_secret();
     let after = (call.after)

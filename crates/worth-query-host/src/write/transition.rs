@@ -37,8 +37,8 @@ impl<P> Home<P> {
         core.admit(FrontDoorOp::Transition)?;
         let actor = (TransactionKind::ProgramTransition, principal);
         let (answer, receipt) = core.rel.with_program_transition(principal, branch, |tx| {
-            let (answer, summary) = super::write_in(core, tx, None, migrate)?;
-            super::note(core, tx, principal, summary)?;
+            let (answer, log, _) = super::write_in(core, tx, None, migrate)?;
+            super::note(core, tx, principal, log.summary)?;
             Ok::<_, Error>(answer)
         })?;
         core.announce(actor, branch, &receipt);

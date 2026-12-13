@@ -4,6 +4,7 @@ mod archive;
 mod direct;
 mod limits;
 mod support;
+mod time;
 mod unwind;
 mod visibility;
 mod wakeups;
@@ -360,15 +361,10 @@ fn failed_flush_never_publishes_a_head_or_wake_and_recovery_decides_the_suffix()
             );
         }
         assert_eq!(home.branch(MAIN).unwrap().head(), head);
-        assert_eq!(
-            home.view(MAIN, principal(1), None)
-                .unwrap()
-                .lease(subject)
-                .unwrap()
-                .unwrap()
-                .revision,
-            1
-        );
+        assert!(matches!(
+            home.view(MAIN, principal(1), None),
+            Err(Error::Poisoned)
+        ));
         assert!(told(&watch).0.is_empty());
         drop(watch);
         disk.crash();

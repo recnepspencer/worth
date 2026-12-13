@@ -70,7 +70,7 @@ fn conditions(decl: &QueryDecl, params: &[QueryParam]) -> Result<Vec<Condition>,
 /// One call's admission of rows.
 pub(crate) struct Matcher<'p> {
     core: &'p Core,
-    view: Arc<ReadView>,
+    pub(super) view: Arc<ReadView>,
     pub(crate) posture: crate::home::DisclosureFingerprint,
     pub(crate) decl: &'p QueryDecl,
     pub(crate) layout: &'p EntityLayout,
@@ -184,7 +184,7 @@ impl<'p> Matcher<'p> {
     ) -> Result<Self, Error> {
         let core = &*pinned.core;
         let (decl, layout, reads, unshown) = reads(core, called, serves)?;
-        let (posture, view) = pinned.disclosed()?;
+        let (posture, view) = pinned.answer()?;
         if let Some(QueryAuthority::Requires(ability)) = decl.authority() {
             view.require_on_branch(ability)?;
         }

@@ -137,5 +137,116 @@ fn publication_evidence_is_consumable_but_cannot_be_issued_by_callers() {
     let cases = trybuild::TestCases::new();
     cases.pass("tests/suite/ui/consume_publication.rs");
     cases.compile_fail("tests/suite/ui/forge_publication.rs");
+    cases.compile_fail("tests/suite/ui/forge_time.rs");
     cases.compile_fail("tests/suite/ui/bypass_home_writer.rs");
 }
+
+#[test]
+fn concurrent_revocation_after_install_withholds_the_reply_without_reexecution() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    use worth_query_host::{Error, RunKey};
+
+    for run in [
+        Run::Fresh,
+        Run::Keyed {
+            key: RunKey::unbounded([42; 32]),
+            request: [19; 32],
+        },
+    ] {
+        let (home, editor) = editor_home();
+        let reader = home.session(principal(&home, "witness", EDITOR)).unwrap();
+        let actor = editor.principal();
+        let (id, _) = editor
+            .act::<Edit, _>(Run::Fresh, actor, None, |w| w.insert(part("bolt", 0, 0)))
+            .and_then(Acted::executed)
+            .unwrap();
+        let once = Arc::new(AtomicBool::new(true));
+        let other = home.clone();
+        let _listener = home
+            .on_due_work(move || {
+                if once.swap(false, Ordering::SeqCst) {
+                    let target = other.clone();
+                    std::thread::spawn(move || target.governance().deactivate_principal(actor))
+                        .join()
+                        .unwrap()
+                        .unwrap();
+                }
+            })
+            .unwrap();
+        let mut attempts = 0;
+        let answer = editor
+            .try_act::<Edit, _, Error>(run, actor, None, |w| {
+                attempts += 1;
+                w.set(id, Part::X, 27)?;
+                Ok(w.row(id)?.x)
+            })
+            .unwrap();
+        assert_eq!(attempts, 1);
+        assert!(matches!(answer, Acted::Withheld));
+        assert!(matches!(answer.executed(), Err(Error::ReleaseUnavailable)));
+        assert_eq!(reader.pin().unwrap().view(id).unwrap().x, 27);
+    }
+}
+
+#[test]
+fn removing_ones_own_disclosure_edge_withholds_the_value_but_keeps_the_edit() {
+    use super::{
+        fixture::{grant, Doc, Docs, DriveEdit, FiledIn, SCOPE},
+        posture_isolation::drive,
+    };
+    use worth_query_host::{Ability, GrantTarget};
+    enum Read {
+        Row,
+        Query,
+        Ordered,
+    }
+    for read in [Read::Row, Read::Query, Read::Ordered] {
+        let (home, editor, reader, (first, _, doc)) = drive();
+        let who = reader.principal();
+        grant(
+            &home,
+            ("write", who),
+            &[Ability::Write],
+            GrantTarget::Scope(SCOPE),
+        );
+        grant(
+            &home,
+            ("commit", who),
+            &[Ability::Write],
+            GrantTarget::Branch(MAIN),
+        );
+        let answer = reader
+            .act::<DriveEdit, _>(Run::Fresh, who, None, |w| {
+                let size = match read {
+                    Read::Row => w.row(doc)?.size,
+                    Read::Query => {
+                        let page = w.query(Docs)?;
+                        i64::try_from(page.rows().len()).unwrap()
+                    }
+                    Read::Ordered => {
+                        let value = std::cell::Cell::new(None);
+                        w.edit_ordered(
+                            &[doc],
+                            |view, &id| view.field(id, Doc::SIZE),
+                            |_, size| {
+                                value.set(size);
+                                Ok(())
+                            },
+                        )?;
+                        value.get().unwrap()
+                    }
+                };
+                w.unrelate::<FiledIn>(doc, first)?;
+                Ok(size)
+            })
+            .unwrap();
+        assert!(matches!(answer, Acted::Withheld));
+        assert!(!reader.pin().unwrap().exists(doc).unwrap());
+        assert!(editor.pin().unwrap().exists(doc).unwrap());
+    }
+}
+
+mod release;

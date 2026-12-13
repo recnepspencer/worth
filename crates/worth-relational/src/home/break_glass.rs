@@ -209,6 +209,8 @@ impl Home {
         let mut tx = self.begin(branch, None)?;
         let policy = tx.schema.policy().clone();
         let audience = Audience::new(principal, branch, activated);
+        tx.fence_group_access(audience)?;
+        tx.retain_boundary(Some(expires));
         let decided = tx.with_facts(|facts| {
             Authorizer::new(facts, &policy)
                 .access(audience)

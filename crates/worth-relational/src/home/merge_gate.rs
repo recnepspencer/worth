@@ -248,6 +248,7 @@ impl Home {
         (target, source): (BranchId, BranchId),
         (source_rows, keys): (&RowSpace, &BTreeSet<RowKey>),
         judged: (&MergeOptions, Option<&GateLanding>),
+        limits: &mut crate::commit::Validity,
     ) -> Result<(), Error> {
         let head = &root.head(target)?.snapshot.rows;
         let facts = Facts::new(&root.home_rows, head);
@@ -261,7 +262,14 @@ impl Home {
         );
         let protection = facts.protection(target, reference.sharing.protection());
         facts.settle()?;
-        admitted?;
+        let admission = admitted?;
+        if let Some(actor) = admission.mover {
+            for who in std::iter::once(actor.principal()).chain(admission.approvers) {
+                for branch in [target, source] {
+                    limits.grant(root, Audience::new(who, branch, actor.at()))?;
+                }
+            }
+        }
         if let (Some(landing), Some(policy)) = (
             judged.1,
             self.shared.schema.branch_policy(protection.policy())?,
@@ -281,11 +289,13 @@ impl Home {
 impl MergeAdmitted {
     /// Keep both sides' authority live through publication of a checked merge.
     pub(super) fn record(self, tx: &mut Tx, source: BranchId) -> Result<(), Error> {
-        if let Some(mover) = self.mover
-            && tx.schema.has_floors()
-        {
+        if let Some(mover) = self.mover {
             tx.fence_group_access(Audience::new(mover.principal(), source, mover.at()))?;
             tx.fence_group_access(mover)?;
+            for &approver in &self.approvers {
+                tx.fence_group_access(Audience::new(approver, mover.branch(), mover.at()))?;
+                tx.fence_group_access(Audience::new(approver, source, mover.at()))?;
+            }
         }
         tx.governed.mover = self.mover;
         tx.governed.approvers = self.approvers;

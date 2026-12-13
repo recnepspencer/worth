@@ -89,6 +89,8 @@ pub enum Error {
     Contended {
         attempts: u8,
     },
+    /// Disclosure of the outcome is unavailable. Do not retry the action.
+    ReleaseUnavailable,
     /// A keyed write ran nothing on this call: it was replayed, is in
     /// flight elsewhere, or its key conflicts.
     NotExecuted {
@@ -207,6 +209,7 @@ impl fmt::Display for Error {
             Self::LeaseChanged => worth_relational::Error::LeaseChanged.fmt(f),
             Self::ForeignView => worth_relational::Error::ForeignView.fmt(f),
             Self::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
+            Self::ReleaseUnavailable => f.write_str("release unavailable"),
             Self::NotExecuted { outcome } => write!(f, "the keyed write ran nothing on this call ({outcome}); match on Acted to read the outcome"),
             Self::UnknownBookmark => f.write_str("no bookmark has that name; list them with SessionUndo::bookmarks"),
             Self::BranchName { exists: true } => f.write_str("a branch already has that name; pick another"),
@@ -263,6 +266,7 @@ impl Error {
             | Self::LeaseChanged
             | Self::ForeignView
             | Self::Contended { .. }
+            | Self::ReleaseUnavailable
             | Self::NotExecuted { .. }
             | Self::UnknownBookmark
             | Self::BranchName { .. }
@@ -331,6 +335,7 @@ impl Error {
             | Self::LeaseChanged
             | Self::ForeignView
             | Self::Contended { .. }
+            | Self::ReleaseUnavailable
             | Self::NotExecuted { .. }
             | Self::UnknownBookmark
             | Self::BranchName { .. }

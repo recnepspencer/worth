@@ -46,10 +46,11 @@ impl Home {
         let key = MergeReviewRow::base(pair).with_item(reader.principal());
         let row = draft.cell()?;
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
-        self.publish_home(&pass, self.lanes(&[])?, |now| {
-            if heads(now, pair)? != draft.heads
-                || !self.can_review(now, pair, reader, &draft.choices)?
-            {
+        self.publish_home(&pass, self.lanes(&[])?, |now, limits| {
+            let views = self.views_of(now, pair, reader)?;
+            limits.grant(now, views.0.audience())?;
+            limits.grant(now, views.1.audience())?;
+            if heads(now, pair)? != draft.heads || !self.can_review(now, &views, &draft.choices)? {
                 return Err(Error::MergePlanChanged);
             }
             Ok(Some((
@@ -129,13 +130,15 @@ impl Home {
             return Ok(None);
         };
         let draft = MergeReviewRow::decode(row.cell())?;
-        if heads(&root, pair)? != draft.heads
-            || !self.can_review(&root, pair, reader, &draft.choices)?
-        {
+        let views = self.views_of(&root, pair, reader)?;
+        if heads(&root, pair)? != draft.heads || !self.can_review(&root, &views, &draft.choices)? {
             return Ok(None);
         }
         let choices = resolutions(&draft.choices);
         let (_, _, _, digest) = self.plan(&root, pair.0, pair.1, &choices)?;
+        if !self.can_release(&[&views.0, &views.1], None)? {
+            return Ok(None);
+        }
         Ok(Some((choices, digest)))
     }
 
@@ -143,7 +146,7 @@ impl Home {
     pub fn discard_merge_review(&self, pair: Pair, reviewer: EntityId) -> Result<Receipt, Error> {
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
         let key = MergeReviewRow::base(pair).with_item(reviewer);
-        self.publish_home(&pass, self.lanes(&[])?, |root| {
+        self.publish_home(&pass, self.lanes(&[])?, |root, _| {
             if root.home_rows.get(&key)?.is_none() {
                 return Ok::<_, Error>(None);
             }
@@ -161,12 +164,10 @@ impl Home {
     fn can_review(
         &self,
         root: &Arc<DbRoot>,
-        pair: Pair,
-        reader: Reader,
+        (target, source): &(ReadView, ReadView),
         choices: &Choices,
     ) -> Result<bool, Error> {
-        let (target, source) = self.views_of(root, pair, reader)?;
-        for view in [&target, &source] {
+        for view in [target, source] {
             if !view.allows_on_branch(Ability::Enter)? || !view.allows_on_branch(Ability::Read)? {
                 return Ok(false);
             }
@@ -181,7 +182,7 @@ impl Home {
             return Ok(false);
         }
         for (key, _) in choices {
-            if !visible([&target, &source], key)? {
+            if !visible([target, source], key)? {
                 return Ok(false);
             }
         }

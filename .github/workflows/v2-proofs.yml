@@ -368,6 +368,9 @@ jobs:
       - name: Store models, witnesses, mutants and trace replays
         if: matrix.track == 'store'
         run: python3 proofs/quint/store/check_models.py
+      - name: Typecheck publication time
+        if: matrix.track == 'relational publication-time'
+        run: quint typecheck proofs/quint/relational/PublicationTime.qnt
       - name: Relational models, witnesses, mutants and trace replays (one part)
         if: startsWith(matrix.track, 'relational ')
         env:

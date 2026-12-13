@@ -181,6 +181,10 @@ impl Tx {
                 Ok(auth.require_quorum(facts, &request)?)
             })
         })??;
+        for &approver in &approvers {
+            let voter = Audience::new(approver, actor.branch(), actor.at());
+            self.observations.validity.grant(&self.base, voter)?;
+        }
         self.governed.approvers = approvers;
         self.governed.bypassed = bypassed;
         Ok(())

@@ -23,6 +23,7 @@ pub(super) struct Submission {
     pub prepared: Box<Prepared>,
     pub published: Option<Arc<DbRoot>>,
     pub expected: Option<crate::git::ExpectedHeadToken>,
+    pub requires_time: bool,
     pub lease_deadline: Option<Timestamp>,
     pub fence: Fence,
     pub check: FenceCheck,

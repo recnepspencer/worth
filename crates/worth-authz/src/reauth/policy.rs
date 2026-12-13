@@ -57,10 +57,35 @@ pub enum FreshAuthRefusal {
 #[must_use = "a single-use admission's nonce must be retired with the action it authorizes"]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct FreshAuthAdmission {
+    principal: EntityId,
+    intent: IntentDigest,
+    invalid_at: i128,
     spends: Option<u64>,
 }
 
 impl FreshAuthAdmission {
+    /// The first microsecond outside the inclusive maximum age. None means
+    /// the first invalid instant is beyond the Timestamp domain.
+    pub fn deadline(
+        &self,
+        principal: EntityId,
+        intent: IntentDigest,
+    ) -> Result<Option<Timestamp>, Error> {
+        if principal != self.principal {
+            return Err(Error::FreshAuthRefused {
+                refusal: FreshAuthRefusal::WrongPrincipal,
+            });
+        }
+        if intent != self.intent {
+            return Err(Error::FreshAuthRefused {
+                refusal: FreshAuthRefusal::WrongIntent,
+            });
+        }
+        Ok(i64::try_from(self.invalid_at)
+            .ok()
+            .map(Timestamp::from_unix_micros))
+    }
+
     /// The nonce to retire, when the policy is single-use.
     pub fn spends(&self) -> Option<u64> {
         self.spends
@@ -214,7 +239,14 @@ impl AuthChallengePolicy {
             Err(FreshAuthRefusal::AlreadySpent)
         } else {
             let spends = self.single_use.then_some(proof.nonce());
-            Ok(FreshAuthAdmission { spends })
+            Ok(FreshAuthAdmission {
+                principal: binding.principal,
+                intent: binding.intent,
+                invalid_at: i128::from(proof.issued_at().unix_micros())
+                    + i128::from(self.max_age_micros)
+                    + 1,
+                spends,
+            })
         }
     }
 }

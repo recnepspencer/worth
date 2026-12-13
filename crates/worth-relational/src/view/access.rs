@@ -47,19 +47,19 @@ impl AccessCache {
     /// is the grant boundaries of the very lanes used by next_boundary.
     /// Never hold the slot lock across a page read. A concurrent replacement
     /// can receive the result only if it covers this exact snapshot and time.
-    pub(crate) fn posture(
+    pub(crate) fn posture_window(
         &self,
         root: &Arc<DbRoot>,
         policy: &RebacPolicy,
         audience: Audience,
         head: &CommitNode,
-    ) -> Result<AuthorityPosture, Error> {
+    ) -> Result<(AuthorityPosture, Option<Timestamp>), Error> {
         if let Ok(slot) = self.slot.lock()
             && let Some(seed) = slot.as_ref()
             && seed.covers(root, audience)
             && let Some(posture) = seed.posture
         {
-            return Ok(posture);
+            return Ok((posture, seed.until));
         }
         let (posture, reached) = posture_lanes(root, policy, audience, head)?;
         let until = upcoming(root.authority.of(&root.home_rows)?, &reached, audience.at());
@@ -73,7 +73,7 @@ impl AccessCache {
             seed.until = until;
             seed.posture = Some(posture);
         }
-        Ok(posture)
+        Ok((posture, until))
     }
 
     pub(crate) fn resolutions(&self) -> u64 {

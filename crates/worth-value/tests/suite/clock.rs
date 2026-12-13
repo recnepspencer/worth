@@ -22,3 +22,27 @@ fn a_manual_clock_moves_only_when_advanced() {
         Duration::from_secs(3_600)
     );
 }
+
+#[test]
+fn elapsed_deadlines_are_checked_and_positive_waits_round_up() {
+    let instant = worth_value::MonotonicInstant::from_nanos;
+    let origin = instant(0);
+    let end = instant(u64::MAX);
+    assert_eq!(origin.checked_duration_since(end), None);
+    assert_eq!(
+        end.checked_duration_since(origin),
+        Some(Duration::from_nanos(u64::MAX))
+    );
+    assert_eq!(origin.checked_add(Duration::MAX), None);
+    assert_eq!(end.checked_add(Duration::from_nanos(1)), None);
+    assert_eq!(origin.remaining_micros(end), Some(18_446_744_073_709_552));
+    for (now, wait) in [
+        (0, Some(2)),
+        (1, Some(1)),
+        (1000, Some(1)),
+        (1001, None),
+        (1002, None),
+    ] {
+        assert_eq!(instant(now).remaining_micros(instant(1001)), wait);
+    }
+}

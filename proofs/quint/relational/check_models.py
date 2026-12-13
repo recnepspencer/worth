@@ -120,8 +120,10 @@ GROUP_PIN = HERE / "GroupPin.qnt"
 GROUP_DRAFT = HERE / "GroupDraft.qnt"
 GROUP_FLOOR = HERE / "GroupFloor.qnt"
 GROUP_MODELS = (GROUP_FLOOR, GROUP_SUM, GROUP_PIN, GROUP_DRAFT)
-BOUNDS = {BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
+TIME = HERE / "PublicationTime.qnt"
+BOUNDS = {TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
 TRACES.extend([
+    (TIME, "PublicationTrace", HERE / "publication_time.itf.json"),
     (GROUP_FLOOR, "GroupFloorTrace", CONFORMANCE / "group_floor.itf.json"),
     (GROUP_DRAFT, "GroupDraftTrace", CONFORMANCE / "group_draft.itf.json"),
     (GROUP_SUM, "GroupSumTrace", CONFORMANCE / "group_sum.itf.json"),
@@ -129,6 +131,9 @@ TRACES.extend([
 ])
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
+    (TIME, "Publication",
+     ("SampleBeforeWait", "EncodeEarly", "WithholdAuthorized", "RetryWithheld", "ReusePermit"),
+     ("LateLock", "ReadCrash", "CoveredCrash", "Executed", "Revoked", "LateDriver")),
     (GROUP_FLOOR, "FloorMoves",
      ("DestinationOnly", "AddParents", "Blind", "StampHistory", "SplitRoot"),
      ("Parents", "Resolution", "Adoption", "Departure", "History", "RecoveredZero")),
@@ -150,12 +155,13 @@ for model, clean, defects, scenarios in (
     WITNESSES.extend((model, clean, f"witness{name}") for name in scenarios)
 
 
-PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads")
+PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time")
 PART_MODELS = {
     "owner-binding": (OWNER, BINDING, EFFECTS),
     "git-undo": (GIT, UNDO),
     "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
+    "publication-time": (TIME,),
 }
 
 

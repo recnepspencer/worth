@@ -170,7 +170,7 @@ impl Home {
         let admission = &self.shared.admission;
         for branch in speculative {
             let lanes = self.lanes(&[branch])?;
-            let discarded = self.publish_home(pass, lanes, |root| {
+            let discarded = self.publish_home(pass, lanes, |root, _| {
                 if admission.state() >= HomeLifecycle::Sealed
                     || !root.branches.contains_key(&branch)
                     || root.protection(branch)?.forbids_delete()

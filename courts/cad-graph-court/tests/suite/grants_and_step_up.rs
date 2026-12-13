@@ -221,12 +221,14 @@ fn a_single_use_step_up_admits_once_and_its_spent_nonce_refuses_a_second_spend()
     else {
         panic!("a fresh, bound, covering proof is admitted");
     };
-    parts.act(|tx| tx.spend_fresh_auth(BOB, first));
+    parts.act(|tx| tx.spend_fresh_auth(BOB, intent, first));
     assert_eq!(
         decide(BOB, Some(&bob)),
         denied(DenialReason::FreshAuthRequired)
     );
-    let again = parts.home.act(MAIN, |tx| tx.spend_fresh_auth(BOB, second));
+    let again = parts
+        .home
+        .act(MAIN, |tx| tx.spend_fresh_auth(BOB, intent, second));
     assert!(matches!(
         again,
         Err(Error::Authz(worth_authz::Error::FreshAuthRefused {

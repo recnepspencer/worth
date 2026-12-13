@@ -20,6 +20,9 @@ use crate::Error;
 /// What a draft depended on.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ReadSet {
+    /// Positive decisions for the reply. Speculative forks start empty and
+    /// contribute their evidence only when their reads are adopted.
+    pub(crate) release: std::sync::OnceLock<Arc<worth_authz::DisclosureReads>>,
     /// Disclosure can change with time even if no row stamp moves.
     pub(crate) disclosure: bool,
     // Fanout fences arrive in increasing entity order. Put those inserts
@@ -106,6 +109,9 @@ impl Draft {
     }
 
     pub(crate) fn adopt(&mut self, observed: ReadSet) {
+        if let Some(reads) = observed.release.into_inner() {
+            self.reads.release.get_or_init(Arc::default).include(&reads);
+        }
         self.reads.disclosure |= observed.disclosure;
         self.reads.points.extend(observed.points);
         self.reads.ranges.extend(observed.ranges);

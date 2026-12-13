@@ -23,7 +23,15 @@ impl<P> PinnedSnapshot<P> {
         let fenced = pinned
             .core
             .open_view(self.branch(), pinned.reader, Some(self.commit()))?;
-        Ok(fenced.view.lease(subject)?)
+        let answer = fenced.view.lease(subject);
+        if !pinned
+            .core
+            .rel
+            .can_release_across(&fenced.view, crate::MAIN)?
+        {
+            return Err(Error::ReleaseUnavailable);
+        }
+        Ok(answer?)
     }
 
     /// The full row, or `None` if absent or invisible. For entities with
@@ -32,7 +40,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<E>,
     {
-        self.disclosed(id)?.map(|row| row.decode()).transpose()
+        self.with_row(id, |row| row.map(|row| row.decode()).transpose())
     }
 
     /// The full row, or [`Error::NotFound`] if absent or invisible.
@@ -51,19 +59,24 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<E>,
     {
-        self.disclosed(id)?.ok_or(Error::NotFound(id.id()))?.view()
+        self.with_row(id, |row| row.ok_or(Error::NotFound(id.id()))?.view())
     }
 
     /// Row `id` field by field as disclosed.
-    pub(crate) fn disclosed<E: WorthEntity>(
+    pub(crate) fn with_row<E: WorthEntity, T>(
         &self,
         id: EntityRef<E>,
-    ) -> Result<Option<DisclosedEntity<E>>, Error> {
+        mut read: impl FnMut(Option<DisclosedEntity<E>>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         let pinned = self.pinned();
         let layout = pinned.core.lowered.layout(E::ENTITY.table())?;
-        Ok(disclose_rows(&*pinned.view()?, layout, &[id.id()])?
-            .pop()
-            .map(|(row, slots)| DisclosedEntity::new(row.entity(), slots)))
+        pinned.read(|view| {
+            read(
+                disclose_rows(view, layout, &[id.id()])?
+                    .pop()
+                    .map(|(row, slots)| DisclosedEntity::new(row.entity(), slots)),
+            )
+        })
     }
 
     /// Whether row `id` exists and is visible to the reader.
@@ -71,7 +84,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<E>,
     {
-        Ok(self.pinned().view()?.exists(id.id())?)
+        self.pinned().read(|view| Ok(view.exists(id.id())?))
     }
 
     /// The newest stamp of row `id`, for an action's
@@ -81,7 +94,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<E>,
     {
-        Ok(self.pinned().view()?.stamp(id.id())?)
+        self.pinned().read(|view| Ok(view.stamp(id.id())?))
     }
 
     /// Aspect record `R` of row `entity` as the reader observes it; `None`
@@ -95,14 +108,15 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<R>,
     {
         let pinned = self.pinned();
-        let view = pinned.view()?;
-        if !view.exists(entity.id())? {
-            return Err(Error::NotFound(entity.id()));
-        }
-        let aspect = pinned.core.lowered.aspect(R::ROW_NAME)?;
-        Ok(view
-            .get(entity.id(), aspect.aspect)?
-            .map(|row| DisclosedEntity::new(entity.id(), record_slots(aspect.fields, &row))))
+        pinned.read(|view| {
+            if !view.exists(entity.id())? {
+                return Err(Error::NotFound(entity.id()));
+            }
+            let aspect = pinned.core.lowered.aspect(R::ROW_NAME)?;
+            Ok(view
+                .get(entity.id(), aspect.aspect)?
+                .map(|row| DisclosedEntity::new(entity.id(), record_slots(aspect.fields, &row))))
+        })
     }
 
     /// Required producer `W`'s output on row `entity`, settled in the
@@ -118,18 +132,20 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<W> + Declares<E>,
     {
         let pinned = self.pinned();
-        match read_output(pinned, entity.id(), W::NAME)? {
-            Some(worth_value::Value::Blob(blob)) => {
-                let id = worth_store::BlobId::from_bytes(blob.chunk_root());
-                let bytes = pinned.core.rel.blobs().read_all(id)?;
-                Ok(Some(worth_value::decode_admitted(
-                    &bytes,
-                    worth_value::DecodeBudget::STORED,
-                )?))
-            }
-            Some(value) => Ok(Some(decode_atomic(&value)?)),
-            None => Ok(None),
-        }
+        pinned.read(
+            |view| match read_output(pinned, view, entity.id(), W::NAME)? {
+                Some(worth_value::Value::Blob(blob)) => {
+                    let id = worth_store::BlobId::from_bytes(blob.chunk_root());
+                    let bytes = pinned.core.rel.blobs().read_all(id)?;
+                    Ok(Some(worth_value::decode_admitted(
+                        &bytes,
+                        worth_value::DecodeBudget::STORED,
+                    )?))
+                }
+                Some(value) => Ok(Some(decode_atomic(&value)?)),
+                None => Ok(None),
+            },
+        )
     }
 
     /// The first page of declared query `Q`.
@@ -188,7 +204,7 @@ impl<P> PinnedSnapshot<P> {
 
     /// The persistent name `entity` holds, if it is visible and named.
     pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
-        Ok(self.pinned().view()?.name_of(entity)?)
+        self.pinned().read(|view| Ok(view.name_of(entity)?))
     }
 
     /// What `name` names now, through splits, merges and retirement.
@@ -197,7 +213,8 @@ impl<P> PinnedSnapshot<P> {
         name: EntityName,
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<EntityId>, Error> {
-        Ok(self.pinned().view()?.resolve(name, selection)?)
+        self.pinned()
+            .read(|view| Ok(view.resolve(name, selection)?))
     }
 
     /// Select a direct child by its role and complete typed label, then
@@ -224,12 +241,13 @@ impl<P> PinnedSnapshot<P> {
 
     /// The entity name `bytes` encode, if the reader may see it.
     pub fn verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
-        Ok(self.pinned().view()?.verify_name(bytes)?)
+        self.pinned().read(|view| Ok(view.verify_name(bytes)?))
     }
 }
 
 fn read_output(
     pinned: &disclose::Pinned,
+    view: &worth_relational::ReadView,
     entity: EntityId,
     name: &'static str,
 ) -> Result<Option<worth_value::Value>, Error> {
@@ -240,7 +258,6 @@ fn read_output(
             "the producer settles over the rows of another entity",
         ));
     }
-    let view = pinned.view()?;
     if !view.exists(entity)? {
         return Err(Error::NotFound(entity));
     }

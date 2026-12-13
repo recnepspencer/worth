@@ -58,9 +58,15 @@ impl<P> SessionBranches<'_, P> {
     /// one does.
     pub fn divergence(&self, other: BranchId) -> Result<Divergence, Error> {
         let branch = self.session.branch()?;
-        self.require(branch, Ability::Enter)?;
-        self.require(other, Ability::Enter)?;
-        Ok(self.core().rel.divergence((branch, other))?)
+        let core = self.core();
+        let reader = self.session.reader();
+        let left = core.open_view(branch, reader, None)?;
+        let right = core.open_view(other, reader, None)?;
+        let answer = core.rel.divergence((branch, other));
+        if !core.rel.can_release(&[&left.view, &right.view], None)? {
+            return Err(Error::ReleaseUnavailable);
+        }
+        Ok(answer?)
     }
 
     /// The disclosed review of merging `source` into the session's branch,

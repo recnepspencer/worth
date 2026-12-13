@@ -54,7 +54,8 @@ struct Required {
 #[derive(Default)]
 pub(crate) struct Observations {
     slots: BTreeMap<Key, Required>,
-    pub(crate) valid_until: Option<Timestamp>,
+    pub(super) fresh_until: Option<Timestamp>,
+    pub(crate) validity: Validity,
     /// Replaced on each decision against a new receiving root.
     pub(crate) probe_boundary: std::cell::Cell<Option<Timestamp>>,
 }
@@ -91,9 +92,35 @@ impl Tx {
     }
 }
 
+/// The earliest exclusive boundary of a prepared decision. A branch
+/// vote is indexed by time, so retain its exact question instead of
+/// walking unrelated grant history to discover a scalar deadline.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Validity {
+    until: Option<Timestamp>,
+    pub(crate) branch: Option<(worth_authz::Audience, worth_authz::Ability)>,
+}
+
+impl Validity {
+    pub(crate) fn retain(&mut self, until: Option<Timestamp>) {
+        self.until = self.until.into_iter().chain(until).min();
+    }
+
+    pub(crate) fn check(self, at: Timestamp) -> Result<Timestamp, Error> {
+        if self.until.is_some_and(|end| at >= end) {
+            return Err(Error::Conflict(ConflictReason::ReadSetChanged));
+        }
+        Ok(at)
+    }
+}
+
 impl Observations {
     pub(crate) fn is_empty(&self) -> bool {
-        self.slots.is_empty() && self.valid_until.is_none() && self.probe_boundary.get().is_none()
+        self.slots.is_empty()
+            && self.validity.until.is_none()
+            && self.validity.branch.is_none()
+            && self.fresh_until.is_none()
+            && self.probe_boundary.get().is_none()
     }
 
     /// Lock once per slot in channel/subject order. Sample the authority
@@ -101,30 +128,35 @@ impl Observations {
     pub(crate) fn check_fresh(
         &self,
         now: impl FnOnce() -> Result<Timestamp, Error>,
-    ) -> Result<(), Error> {
+        lease: Option<Timestamp>,
+    ) -> Result<Timestamp, Error> {
         let mut held = Vec::with_capacity(self.slots.len());
-        let mut earliest = self
-            .valid_until
-            .into_iter()
-            .chain(self.probe_boundary.get())
-            .min();
+        let mut earliest = self.validity;
+        earliest.retain(self.probe_boundary.get());
         for required in self.slots.values() {
             let revision = required.slot.sequence.lock().map_err(|_| Error::Poisoned)?;
             if *revision != required.sequence {
                 return Err(unavailable());
             }
-            earliest = Some(required.deadline.min(earliest.unwrap_or(required.deadline)));
+            earliest.retain(Some(required.deadline));
             held.push(revision);
         }
-        if let Some(deadline) = earliest
-            && now()? >= deadline
-        {
-            return Err(if self.slots.is_empty() {
-                Error::Conflict(ConflictReason::ReadSetChanged)
+        let at = now()?;
+        if self.fresh_until.is_some_and(|end| at >= end) {
+            return Err(worth_authz::Error::FreshAuthRefused {
+                refusal: worth_authz::FreshAuthRefusal::Stale,
+            }
+            .into());
+        }
+        if lease.is_some_and(|end| at >= end) {
+            return Err(Error::LeaseChanged);
+        }
+        earliest.check(at).map_err(|error| {
+            if self.slots.is_empty() {
+                error
             } else {
                 unavailable()
-            });
-        }
-        Ok(())
+            }
+        })
     }
 }

@@ -42,6 +42,8 @@ pub enum Acted<R> {
     InFlight,
     /// The principal, action, subject or request differs from the original.
     Conflict,
+    /// No part of the outcome can be disclosed. Terminal even for a fresh run.
+    Withheld,
     /// The commit reached the WAL but its outcome is left to recovery.
     Indeterminate(Error),
 }
@@ -58,6 +60,7 @@ impl<R> Acted<R> {
     pub fn executed(self) -> Result<(R, Committed), Error> {
         match self {
             Self::Executed(answer, committed) => Ok((answer, committed)),
+            Self::Withheld => Err(Error::ReleaseUnavailable),
             Self::Indeterminate(error) => Err(error),
             Self::Replayed { .. } => Err(Error::NotExecuted {
                 outcome: "replayed",

@@ -111,7 +111,7 @@ fn a_spatial_probe_never_matches_a_box_its_reader_may_not_see() {
 }
 
 #[test]
-fn a_probe_checks_the_pinned_posture_once_for_all_matching_entities() {
+fn a_probe_checks_posture_on_entry_and_release_for_the_entire_page() {
     use super::fixture::{clock, config_at, open_on, EDITOR};
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
@@ -142,6 +142,6 @@ fn a_probe_checks_the_pinned_posture_once_for_all_matching_entities() {
         .probe::<RegionsByTag>(&IndexProbe::Exact(Value::text("steel")))
         .unwrap();
     assert_eq!(rows.len(), 3);
-    assert_eq!(clock.1.load(Ordering::Relaxed), 1);
+    assert_eq!(clock.1.load(Ordering::Relaxed), 2);
     assert_eq!(pin.rows_projected(), 3);
 }

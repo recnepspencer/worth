@@ -31,6 +31,7 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::HeadMoved { .. } => "worth.head_moved",
         HostError::ForeignView => "worth.foreign_view",
         HostError::Contended { .. } => "worth.contended",
+        HostError::ReleaseUnavailable => "worth.release_unavailable",
         HostError::NotExecuted { .. } => "worth.not_executed",
         HostError::UnknownBookmark => "worth.unknown_bookmark",
         HostError::BranchName { .. } => "worth.branch_name",

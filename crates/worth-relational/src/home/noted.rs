@@ -124,7 +124,7 @@ impl Home {
         plan: ForkPlan,
         note: ForkNote,
     ) -> Result<BranchId, Error> {
-        self.publish_change(pass, self.lanes(&[from])?, |root| {
+        self.publish_change(pass, self.lanes(&[from])?, |root, limits| {
             pass.clear(from, root.protection(from)?)?;
             if let ForkProtection::Environment(_, reader) = plan.protection {
                 if plan.by != Some(reader.principal())
@@ -132,14 +132,11 @@ impl Home {
                 {
                     return Err(Error::Schema("environment fork binding"));
                 }
-                require_branch_right(
-                    root,
-                    &self.shared.schema,
-                    Some(reader.on(from, self.now()?)),
-                    Ability::Fork,
-                )?;
+                let audience = reader.on(from, self.now()?);
+                limits.branch = Some((audience, Ability::Fork));
+                require_branch_right(root, &self.shared.schema, Some(audience), Ability::Fork)?;
             } else {
-                self.require_right(root, (from, plan.by), Ability::Fork)?;
+                self.require_right(root, (from, plan.by), Ability::Fork, limits)?;
             }
             let branch = BranchId::new(root.next_branch);
             let ceiling = match plan.protection {
@@ -199,10 +196,10 @@ impl Home {
         let pass = admit::<DeleteBranchOp>(&self.shared.admission)?;
         let mut branches = vec![branch];
         branches.extend(self.root()?.reference(branch)?.gesture_of);
-        self.moved_with(&pass, &branches, |root| {
+        self.moved_with(&pass, &branches, |root, limits| {
             deletable(root, branch)?;
             pass.clear(branch, root.protection(branch)?)?;
-            self.require_right(root, (branch, by), Ability::Delete)?;
+            self.require_right(root, (branch, by), Ability::Delete, limits)?;
             let mut records = Records::new(root);
             records.delete(note, branch, by.is_none())?;
             Ok::<_, Error>(RootDelta::Delete {
@@ -220,11 +217,13 @@ impl Home {
         root: &DbRoot,
         (branch, by): (BranchId, Option<EntityId>),
         ability: Ability,
+        limits: &mut crate::commit::Validity,
     ) -> Result<(), Error> {
         let actor = match by {
             Some(by) => Some(Audience::new(by, branch, self.now()?)),
             None => None,
         };
+        limits.branch = actor.map(|audience| (audience, ability));
         require_branch_right(root, &self.shared.schema, actor, ability)
     }
 
@@ -345,7 +344,7 @@ impl Records<'_> {
 impl Home {
     pub fn change_records(&self, change: RecordChange) -> Result<Receipt, Error> {
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
-        self.publish_home(&pass, super::lanes::LaneSet::none(), |root| {
+        self.publish_home(&pass, super::lanes::LaneSet::none(), |root, _| {
             let mut records = Records::new(root);
             records.change(root, change)?;
             let writes = records.settled(Vec::new())?;

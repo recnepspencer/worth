@@ -317,3 +317,70 @@ fn unrepresentable_ttls_never_create_or_extend_a_lease() {
     }
     assert_eq!(o.state(), Some(first));
 }
+
+#[test]
+fn a_pin_cannot_extend_a_lease_at_its_deadline() {
+    let o = office();
+    let first = o.acquire(None).unwrap();
+    let pin = o.admin.pin().unwrap();
+    let subject = o.subject.id();
+    assert_eq!(pin.lease(subject).unwrap(), Some(first));
+    o.time.advance(TTL).unwrap();
+    changed(organize(&o.admin, |w| {
+        w.renew_lease(subject, first.generation, TTL)
+    }));
+    assert_eq!(o.state(), Some(first));
+    let next = o.acquire(Some(first.generation)).unwrap();
+    assert_eq!(next.generation, first.generation + 1);
+    assert_eq!(pin.lease(subject).unwrap(), Some(next));
+}
+
+#[test]
+fn a_renewal_behind_the_writer_loses_at_exact_equality() {
+    use super::{bookmark_races::race_clock, fixture::config_at};
+    use std::sync::Barrier;
+
+    let clock = race_clock();
+    let home = Home::open(RamMedia::new(&RamDisk::new()), config_at(clock.clone()))
+        .unwrap()
+        .0;
+    let admin = home
+        .session(staff(&home, "admin", &[Ability::Read, Ability::Write]))
+        .unwrap();
+    let subject = place(&home, &admin, "unassigned").id();
+    let other = place(&home, &admin, "other");
+    let holder = staff(&home, "holder", &[Ability::Read]);
+    let first = organize(&admin, |w| w.acquire_lease(subject, holder, None, TTL)).unwrap();
+    let pin = admin.pin().unwrap();
+    let gate = Arc::new(Barrier::new(2));
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            organize(&admin, |w| {
+                w.set(other, Employee::NAME, text("changed"))?;
+                // Skip seal refresh and park at the decision under the writer.
+                let gate = gate.clone();
+                let time = clock.clone();
+                clock.arm(1, move || {
+                    gate.wait();
+                    gate.wait();
+                    time.advance(TTL);
+                });
+                Ok(())
+            })
+        });
+        gate.wait();
+        changed(organize(&admin, |w| {
+            let renewal = w.renew_lease(subject, first.generation, TTL * 2)?;
+            // The draft was admitted while the first writer held the lane.
+            // Let that writer advance time before handing the lane over.
+            let gate = gate.clone();
+            clock.arm(0, move || {
+                gate.wait();
+            });
+            Ok(renewal)
+        }));
+        writer.join().unwrap().unwrap();
+    });
+    assert!(clock.ran());
+    assert_eq!(pin.lease(subject).unwrap(), Some(first));
+}

@@ -37,7 +37,9 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<E>,
     {
-        let lineage = self.pinned().view()?.lineage_of(entity.id())?;
+        let lineage = self
+            .pinned()
+            .read(|view| Ok(view.lineage_of(entity.id())?))?;
         Ok(lineage.map(|lineage| EntityLineage {
             entity,
             name: lineage.name,
@@ -64,11 +66,9 @@ impl<P> PinnedSnapshot<P> {
             let field = field_of(core, table, aspect)?;
             (value_aspect(core, table, field.index()).ok()? == aspect).then_some(field)
         };
-        Ok(self.pinned().view()?.why_derived(
-            entity.id(),
-            CausalField::new(aspect, &project),
-            budget,
-        )?)
+        self.pinned().read(|view| {
+            Ok(view.why_derived(entity.id(), CausalField::new(aspect, &project), budget)?)
+        })
     }
 
     /// Disclosed downstream fields and the static rules reading them or
@@ -85,9 +85,8 @@ impl<P> PinnedSnapshot<P> {
         let core = &self.pinned().core;
         let aspect = value_aspect(core, E::ENTITY.table(), field.index())?;
         let project = |table, aspect| field_of(core, table, aspect);
-        Ok(self
-            .pinned()
-            .view()?
-            .impact(entity.id(), CausalField::new(aspect, &project), budget)?)
+        self.pinned().read(|view| {
+            Ok(view.impact(entity.id(), CausalField::new(aspect, &project), budget)?)
+        })
     }
 }

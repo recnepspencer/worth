@@ -24,6 +24,10 @@ pub(super) struct RaceClock {
 }
 
 impl RaceClock {
+    pub(super) fn advance(&self, elapsed: std::time::Duration) {
+        self.time.advance(elapsed).unwrap();
+    }
+
     pub(super) fn arm(&self, nth: usize, race: impl FnOnce() + Send + 'static) {
         let armed = (thread::current().id(), nth, Box::new(race) as Race);
         *self.armed.lock().unwrap_or_else(PoisonError::into_inner) = Some(armed);

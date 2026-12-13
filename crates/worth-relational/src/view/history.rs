@@ -6,6 +6,7 @@ use std::ops::ControlFlow;
 
 use worth_authz::{DisclosedRow, Disclosure, FieldAccess, RowRef};
 use worth_id::{CommitId, EntityId, SchemaAspectId};
+use worth_merge::MergeAdvance;
 
 use super::lookup::DisclosedLookup;
 use super::{ReadView, WatchFootprint};
@@ -33,6 +34,22 @@ fn observed_change(before: Option<&DisclosedRow>, after: Option<&DisclosedRow>) 
 }
 
 impl ReadView {
+    /// Select this commit or an ancestor, sharing the answer's head fence
+    /// and disclosure evidence. The snapshot pin retains blobs only along
+    /// this history, even if the branch later disappears.
+    pub fn revision(&self, commit: CommitId) -> Result<Self, Error> {
+        if commit == self.commit() {
+            return Ok(self.clone());
+        }
+        if self.root.graph.advance(self.commit(), commit)?.0 != MergeAdvance::UpToDate {
+            return Err(Error::UnknownCommit(commit));
+        }
+        Ok(Self {
+            selected: self.root.commit(commit)?,
+            ..self.clone()
+        })
+    }
+
     /// The commits on this view's first-parent history whose write changed
     /// `aspect` of `entity` as the audience sees it, newest first, at most
     /// `limit`. A write that changes only withheld fields is not listed,

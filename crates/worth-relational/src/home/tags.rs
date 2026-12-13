@@ -89,9 +89,9 @@ impl Home {
         by: Option<(BranchId, Reader)>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<TagFrontierOp>(&self.shared.admission)?;
-        self.moved(&pass, &[], |root| {
+        self.moved(&pass, &[], |root, limits| {
             let current = if let Some((branch, reader)) = by {
-                self.admit_tag(root, branch, reader)?;
+                self.admit_tag(root, branch, reader, limits)?;
                 if let Some(id) = target {
                     root.branch_commit(branch, id)?;
                 }
@@ -113,12 +113,19 @@ impl Home {
         })
     }
 
-    fn admit_tag(&self, root: &DbRoot, branch: BranchId, reader: Reader) -> Result<(), Error> {
+    fn admit_tag(
+        &self,
+        root: &DbRoot,
+        branch: BranchId,
+        reader: Reader,
+        limits: &mut crate::commit::Validity,
+    ) -> Result<(), Error> {
         let head = root.head(branch)?;
         let facts = Facts::new(&root.home_rows, &head.snapshot.rows);
         let auth = BranchAuthorization::all_from(self.shared.schema.policy().clone());
         let now = self.now()?;
         let actor = Audience::new(reader.principal(), branch, now);
+        limits.grant(root, actor)?;
         let write = WriteRequest::new(actor, root.protection(branch)?, &[]);
         let admitted = auth
             .authorize_source_read(&facts, reader.on(branch, now), &[])

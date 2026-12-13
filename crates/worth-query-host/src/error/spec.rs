@@ -46,6 +46,7 @@ impl Error {
             Self::LeaseChanged => worth_relational::Error::LeaseChanged.spec(),
             Self::ForeignView => worth_relational::Error::ForeignView.spec(),
             Self::Contended { .. } => ErrorSpec::new("HOST_CONTENDED", Conflict, RETRY, SAFE, 409, "Retry the write later."),
+            Self::ReleaseUnavailable => ErrorSpec::new("HOST_RELEASE_UNAVAILABLE", Unavailable, FINAL, SAFE, 403, ""),
             Self::NotExecuted { .. } => ErrorSpec::new("HOST_NOT_EXECUTED", Conflict, FINAL, SAFE, 409, "Match on Acted: the keyed run was replayed, is in flight or conflicts."),
             Self::UnknownBookmark => ErrorSpec::new("HOST_UNKNOWN_BOOKMARK", NotFound, FINAL, SAFE, 404, "List the bookmarks and name one of them."),
             Self::BranchName { exists: true } => ErrorSpec::new("HOST_BRANCH_NAME_TAKEN", Conflict, FINAL, ORACLE, 409, "Pick another branch name, or list the branches."),

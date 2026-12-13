@@ -296,8 +296,9 @@ impl Home {
         let schema = self.schema();
         let auth = BranchAuthorization::all_from(schema.policy().clone());
         let mut outcome = None;
-        self.moved(&pass, &[], |root| {
+        self.moved(&pass, &[], |root, limits| {
             let at = self.now()?;
+            limits.grant(root, Audience::new(approver, branch, at))?;
             let actor = Audience::new(approver, branch, at);
             let rows = &root.head(branch)?.snapshot.rows;
             let placement = rows

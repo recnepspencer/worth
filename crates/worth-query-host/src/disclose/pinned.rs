@@ -64,10 +64,7 @@ impl<T> FieldRevision<T> {
 pub(crate) struct Pinned {
     pub(crate) core: Arc<Core>,
     pub(crate) reader: Reader,
-    /// Whether a posture moved at the head discloses the commit afresh;
-    /// never inside a write attempt, which answers under the authority it
-    /// began with and is fenced by the transaction instead.
-    follows_head: bool,
+    fence: Fence,
     // Immutable acquisition evidence, never replaced by a refenced view.
     origin: Arc<ReadView>,
     current: Mutex<Disclosed>,
@@ -75,37 +72,77 @@ pub(crate) struct Pinned {
     disclosed_before: AtomicU64,
 }
 
+enum Fence {
+    Head,
+    Attempt,
+    // The snapshot owns refencing and counts every disclosed row. The
+    // confined producer keeps separate evidence for its single answer.
+    Confined(Arc<Pinned>),
+}
+
 /// The view a posture discloses the pinned commit through.
 struct Disclosed {
     posture: DisclosureFingerprint,
     view: Arc<ReadView>,
+    earlier: Vec<Arc<ReadView>>,
 }
 
 impl Pinned {
     /// Pins the view `fenced` holds, disclosed under its posture until
     /// the principal's posture at the head moves.
     pub(crate) fn new(core: Arc<Core>, fenced: Fenced, reader: Reader) -> Self {
-        Self::fenced_by(core, fenced, reader, true)
+        let Fenced { posture, view } = fenced;
+        Self::fenced_by(core, reader, Fence::Head, posture, Arc::new(view))
     }
 
     /// Pins a write attempt's view of the head it began on, disclosed
     /// under the authority the attempt began with for as long as it lives:
     /// the attempt's transaction, not the head, fences that authority.
     pub(crate) fn in_attempt(core: Arc<Core>, fenced: Fenced, reader: Reader) -> Self {
-        Self::fenced_by(core, fenced, reader, false)
+        let Fenced { posture, view } = fenced;
+        Self::fenced_by(core, reader, Fence::Attempt, posture, Arc::new(view))
     }
 
-    fn fenced_by(core: Arc<Core>, fenced: Fenced, reader: Reader, follows_head: bool) -> Self {
-        let Fenced { posture, view } = fenced;
-        let view = Arc::new(view);
+    fn fenced_by(
+        core: Arc<Core>,
+        reader: Reader,
+        fence: Fence,
+        posture: DisclosureFingerprint,
+        view: Arc<ReadView>,
+    ) -> Self {
         Self {
             core,
             reader,
-            follows_head,
+            fence,
             origin: view.clone(),
-            current: Mutex::new(Disclosed { posture, view }),
+            current: Mutex::new(Disclosed {
+                posture,
+                view,
+                earlier: Vec::new(),
+            }),
             disclosed_before: AtomicU64::new(0),
         }
+    }
+
+    pub(crate) fn for_producer(
+        self: &Arc<Self>,
+        posture: DisclosureFingerprint,
+        view: &Arc<ReadView>,
+    ) -> Self {
+        Self::fenced_by(
+            self.core.clone(),
+            self.reader,
+            Fence::Confined(self.clone()),
+            posture,
+            view.for_answer(),
+        )
+    }
+
+    pub(crate) fn producer_views(&self) -> Result<Vec<Arc<ReadView>>, Error> {
+        let current = self.current.lock()?;
+        let mut views = current.earlier.clone();
+        views.push(current.view.clone());
+        Ok(views)
     }
 
     /// Fence the entire observation, including errors, against a fresh head.
@@ -120,7 +157,7 @@ impl Pinned {
         let stale = || Error::SnapshotStale {
             commit: self.origin.commit(),
         };
-        if !self.follows_head {
+        if matches!(self.fence, Fence::Attempt) {
             return Err(stale());
         }
         let open = || {
@@ -128,18 +165,17 @@ impl Pinned {
                 .try_open_view(self.origin.branch(), self.reader, None)?
                 .ok_or_else(stale)
         };
-        let mut head = open()?;
-        loop {
+        for _ in 0..2 {
+            let head = open()?;
             let result = head.view.group_total(&self.origin, slot, owner, bucket);
-            let release = open()?;
-            if head.posture == release.posture && head.view.same_movement(&release.view)? {
+            if self.core.rel.can_release_head(&head.view)? {
                 if matches!(result, Err(worth_relational::Error::AggregateOverflow)) {
                     return Err(Error::AggregateOverflow { index });
                 }
                 return result.map_err(Error::from);
             }
-            head = release;
         }
+        Err(Error::ReleaseUnavailable)
     }
 
     /// The held view, read even through a poisoned lock: every critical
@@ -163,7 +199,7 @@ impl Pinned {
     /// when the policy reads relation edges, since the head's edges fence
     /// the pinned commit. A deleted branch leaves nothing to fence it by.
     pub(crate) fn posture(&self) -> Result<DisclosureFingerprint, Error> {
-        if !self.follows_head {
+        if matches!(self.fence, Fence::Attempt) {
             let current = self.current.lock()?;
             return Ok(current.posture);
         }
@@ -173,10 +209,50 @@ impl Pinned {
         })
     }
 
+    pub(crate) fn releases(&self, view: &ReadView) -> Result<bool, Error> {
+        Ok(matches!(self.fence, Fence::Attempt) || self.core.rel.can_release(&[view], None)?)
+    }
+
+    /// Keep a repeatable answer (including a refusal) private until handoff.
+    /// A write attempt has its own transaction fence and must never refresh.
+    pub(crate) fn read<T>(
+        &self,
+        mut read: impl FnMut(&ReadView) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        for _ in 0..2 {
+            let view = self.view()?;
+            let answer = read(&view);
+            if self.releases(&view)? {
+                return answer;
+            }
+        }
+        Err(Error::ReleaseUnavailable)
+    }
+
     /// The view every read is answered through: the pinned commit under
     /// the principal's authority now.
     pub(crate) fn view(&self) -> Result<Arc<ReadView>, Error> {
-        Ok(self.disclosed()?.1)
+        Ok(self.answer()?.1)
+    }
+
+    pub(crate) fn answer(&self) -> Result<(DisclosureFingerprint, Arc<ReadView>), Error> {
+        match &self.fence {
+            Fence::Attempt => self.disclosed(),
+            Fence::Head => {
+                let (posture, view) = self.disclosed()?;
+                Ok((posture, view.for_answer()))
+            }
+            Fence::Confined(source) => {
+                let (posture, view) = source.disclosed()?;
+                let mut current = self.current.lock()?;
+                if current.posture != posture {
+                    let retired = std::mem::replace(&mut current.view, view.for_answer());
+                    current.earlier.push(retired);
+                    current.posture = posture;
+                }
+                Ok((current.posture, current.view.clone()))
+            }
+        }
     }
 
     /// The view every read is answered through, with the posture it was
@@ -217,8 +293,18 @@ impl Pinned {
 
 impl Pinned {
     pub(crate) fn snapshot_diff(&self, earlier: &Self) -> Result<Vec<RowDiff>, Error> {
-        let from = earlier.view()?;
-        Ok(self.view()?.diff_from(&from)?)
+        for _ in 0..2 {
+            let from = earlier.view()?;
+            let to = self.view()?;
+            let answer = to.diff_from(&from);
+            if !Arc::ptr_eq(&self.core, &earlier.core) {
+                return Err(Error::ForeignView);
+            }
+            if self.core.rel.can_release(&[&from, &to], None)? {
+                return Ok(answer?);
+            }
+        }
+        Err(Error::ReleaseUnavailable)
     }
 
     pub(crate) fn field_merge(
@@ -233,11 +319,21 @@ impl Pinned {
             .aspect_of(field.index())?;
         // The source branch's grants may move independently of this pin's
         // target posture. Refresh the root before disclosing its identity.
-        let view = self.view()?;
-        if self.follows_head {
-            return Ok(self.refenced(&view)?.view.why_merged(entity, aspect)?);
+        if matches!(self.fence, Fence::Attempt) {
+            return Ok(self.held().why_merged(entity, aspect)?);
         }
-        Ok(view.why_merged(entity, aspect)?)
+        for _ in 0..2 {
+            let view = self.refenced(&self.held())?.view;
+            let answer = view.why_merged(entity, aspect)?;
+            let source = answer
+                .as_ref()
+                .and_then(|field| field.source_branch)
+                .unwrap_or(view.branch());
+            if self.core.rel.can_release_across(&view, source)? {
+                return Ok(answer);
+            }
+        }
+        Err(Error::ReleaseUnavailable)
     }
 
     pub(crate) fn revisions<T: FieldType>(
@@ -251,62 +347,45 @@ impl Pinned {
             .slots
             .get(field.index())
             .ok_or(Error::unsupported(layout.name, "a declared field"))?;
-        let (posture, view) = self.disclosed()?;
-        let mut revisions = Vec::new();
-        if limit == 0 || !view.allows_on_branch(crate::Ability::Read)? {
-            return Ok(revisions);
-        }
-        // The relational history includes changes to revealable envelopes.
-        // Only typed revisions consume the limit. Continue from the last
-        // candidate, skipping that commit because the walk is inclusive.
-        let mut at = view.as_ref().clone();
-        let mut skip = 0;
-        while revisions.len() < limit {
-            let count = (limit - revisions.len()).saturating_add(skip);
-            let commits = at.why_changed(entity, slot.aspect, count)?;
-            let exhausted = commits.len() < count;
-            for commit in commits.into_iter().skip(skip) {
-                at = self.revision_view(&view, posture, commit)?;
-                let Some(account) = at.commit_meta()? else {
-                    continue;
-                };
-                let Some((_, fields)) = at.fields(entity, &[slot.aspect])? else {
-                    continue;
-                };
-                let Some(verdict) = fields.into_iter().next() else {
-                    continue;
-                };
-                let after = match super::observed(slot.disclosed(verdict)?.as_ref())? {
-                    crate::Disclosed::Present(value) => Some(value),
-                    crate::Disclosed::Absent => None,
-                    crate::Disclosed::Withheld => continue,
-                };
-                let decision = at.why_merged(entity, slot.aspect)?.map(|m| m.decision);
-                revisions.push(FieldRevision::from_account(account, after, decision));
+        self.read(|view| {
+            let mut revisions = Vec::new();
+            if limit == 0 || !view.allows_on_branch(crate::Ability::Read)? {
+                return Ok(revisions);
             }
-            if exhausted {
-                break;
+            // The relational history includes changes to revealable envelopes.
+            // Only typed revisions consume the limit. Continue from the last
+            // candidate, skipping that commit because the walk is inclusive.
+            let mut at = view.clone();
+            let mut skip = 0;
+            while revisions.len() < limit {
+                let count = (limit - revisions.len()).saturating_add(skip);
+                let commits = at.why_changed(entity, slot.aspect, count)?;
+                let exhausted = commits.len() < count;
+                for commit in commits.into_iter().skip(skip) {
+                    at = view.revision(commit)?;
+                    let Some(account) = at.commit_meta()? else {
+                        continue;
+                    };
+                    let Some((_, fields)) = at.fields(entity, &[slot.aspect])? else {
+                        continue;
+                    };
+                    let Some(verdict) = fields.into_iter().next() else {
+                        continue;
+                    };
+                    let after = match super::observed(slot.disclosed(verdict)?.as_ref())? {
+                        crate::Disclosed::Present(value) => Some(value),
+                        crate::Disclosed::Absent => None,
+                        crate::Disclosed::Withheld => continue,
+                    };
+                    let decision = at.why_merged(entity, slot.aspect)?.map(|m| m.decision);
+                    revisions.push(FieldRevision::from_account(account, after, decision));
+                }
+                if exhausted {
+                    break;
+                }
+                skip = 1;
             }
-            skip = 1;
-        }
-        Ok(revisions)
-    }
-
-    fn revision_view(
-        &self,
-        view: &ReadView,
-        posture: DisclosureFingerprint,
-        commit: CommitId,
-    ) -> Result<ReadView, Error> {
-        // Never combine revisions fenced by different branch rights.
-        let opened = self
-            .core
-            .try_open_view(view.branch(), self.reader, Some(commit))?;
-        opened
-            .filter(|at| at.posture == posture)
-            .map(|at| at.view)
-            .ok_or(Error::SnapshotStale {
-                commit: view.commit(),
-            })
+            Ok(revisions)
+        })
     }
 }

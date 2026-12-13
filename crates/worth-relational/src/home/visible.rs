@@ -51,7 +51,11 @@ impl Home {
     pub(super) fn await_shown(&self, ready: impl Fn(&Shown) -> bool) -> Result<(), Error> {
         let mut writer = self.shared.writer.lock().map_err(|_| Error::Poisoned)?;
         loop {
-            if writer.poisoned {
+            if self
+                .shared
+                .poisoned
+                .load(std::sync::atomic::Ordering::Acquire)
+            {
                 return Err(Error::Poisoned);
             }
             if ready(&writer.shown) {
@@ -71,7 +75,11 @@ impl Home {
     pub(super) fn await_all_shown(&self) -> Result<MutexGuard<'_, Writer>, Error> {
         let mut writer = self.shared.writer.lock().map_err(|_| Error::Poisoned)?;
         loop {
-            if writer.poisoned {
+            if self
+                .shared
+                .poisoned
+                .load(std::sync::atomic::Ordering::Acquire)
+            {
                 return Err(Error::Poisoned);
             }
             if writer.shown.is_empty() {
@@ -88,7 +96,9 @@ impl Home {
     /// Fence admission before unlocking. Recovery owns the suffix, while
     /// readers retain the visible head including independent speculative work.
     pub(super) fn poison_writer(&self, writer: &mut Writer) {
-        writer.poisoned = true;
+        self.shared
+            .poisoned
+            .store(true, std::sync::atomic::Ordering::Release);
         if let Ok(visible) = self.root() {
             writer.root = visible;
             writer.shown = Shown::default();

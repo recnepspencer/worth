@@ -17,6 +17,7 @@ mod blind;
 mod blob_gc;
 mod break_glass;
 mod checkpoint;
+mod clock;
 mod close;
 mod config;
 mod declarations;
@@ -47,6 +48,7 @@ mod readiness;
 mod receipt;
 mod reconcile;
 mod record_edit;
+mod release;
 mod replay;
 mod replica;
 mod restore;
@@ -62,7 +64,7 @@ mod visible;
 mod volatile;
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
 
 use worth_id::BranchId;
@@ -118,7 +120,6 @@ pub(crate) struct Writer {
     pub(crate) home_version: u64,
     /// Appended deltas readers cannot see yet.
     pub(crate) shown: shown::Shown,
-    pub(crate) poisoned: bool,
     /// While a checkpoint flushes off every lane: the deltas spliced since
     /// its snapshot, spliced again onto the cold root it opens.
     pub(crate) since_checkpoint: Option<Vec<(Arc<Staged>, LogPosition)>>,
@@ -149,8 +150,8 @@ pub(crate) struct Shared {
     pub(crate) begun: AtomicU64,
     pub(crate) actions: RwLock<BTreeMap<u64, Action>>,
     pub(crate) live: Mutex<live::Live>,
-    /// The latest authority-clock reading handed out, in unix micros.
-    pub(crate) latest: AtomicI64,
+    clock: clock::AuthorityClock,
+    poisoned: AtomicBool,
     /// Observed channels and their sequence; never logged.
     pub(crate) volatile: RwLock<(RowSpace, u64)>,
     /// Keyed runs executing now.
@@ -189,7 +190,7 @@ impl Home {
     /// [`enter_writer`](Self::enter_writer), past the close fence.
     pub(crate) fn writer(&self) -> Result<MutexGuard<'_, Writer>, Error> {
         let writer = self.shared.writer.lock().map_err(|_| Error::Poisoned)?;
-        if writer.poisoned {
+        if self.shared.poisoned.load(Ordering::Acquire) {
             return Err(Error::Poisoned);
         }
         Ok(writer)
@@ -213,9 +214,7 @@ impl Home {
     /// across crashes and restarts too. Reads write nothing: a reading
     /// taken after the last durable write is lost with a crash.
     pub(crate) fn now(&self) -> Result<Timestamp, Error> {
-        let wall = self.shared.config.clock.wall()?.unix_micros();
-        let latched = self.shared.latest.fetch_max(wall, Ordering::SeqCst);
-        Ok(Timestamp::from_unix_micros(latched.max(wall)))
+        Ok(self.shared.clock.sample()?.timestamp())
     }
 
     /// The home's clock now: the instant grant validity windows, live
@@ -298,6 +297,7 @@ impl Home {
         let audience = reader.into().on(branch, self.now()?);
         // Register the snapshot before a ref move can retire its root.
         let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
+        self.check_health()?;
         ReadView::at(self.shared.schema.clone(), root.clone(), audience, at)
             .and_then(|view| view.held(held, &self.shared.pins, self.shared.access.clone()))
     }

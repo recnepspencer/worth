@@ -356,3 +356,23 @@ fn a_step_up_reports_coverage_and_freshness_only_to_an_entitled_audience() {
         );
     }
 }
+
+#[test]
+fn every_admission_binds_the_challenge_and_first_invalid_microsecond() {
+    let who = principal(1);
+    let challenge = AuthChallenge::new(who, SIGN, subject());
+    let presented = proof(1, SIGN, subject(), 5);
+    for policy in [trusted(10), trusted(10).single_use()] {
+        let allowed = policy
+            .admit(&presented, &challenge, at(15), |_| false)
+            .expect("the proof is within its inclusive age");
+        assert_eq!(allowed.deadline(who, SIGN), Ok(Some(at(16))));
+        assert!(allowed.deadline(principal(2), SIGN).is_err());
+        assert!(allowed.deadline(who, REVEAL).is_err());
+        assert_eq!(admit(policy, &presented, 16), Err(FreshAuthRefusal::Stale));
+    }
+    let allowed = trusted(u64::MAX)
+        .admit(&presented, &challenge, at(i64::MAX), |_| false)
+        .expect("the proof is within its inclusive age");
+    assert_eq!(allowed.deadline(who, SIGN), Ok(None));
+}

@@ -132,7 +132,7 @@ pub(super) fn visibility<'a>(
             prefix: None,
         };
         Ok(reader
-            .opening_aspects(id, &[aspect])?
+            .opening_aspects(id, &[aspect], None)?
             .is_some_and(|bits| bits == [true]))
     }
 }

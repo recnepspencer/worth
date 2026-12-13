@@ -58,6 +58,10 @@ impl ReadView {
                     .decide(&access, at.row(), step.needed, step.intent, proof, spent)
             });
         facts.settle()?;
-        Ok(decided?)
+        let decision = decided?;
+        if matches!(decision, FreshAuthDecision::Allowed(_)) {
+            self.note_rights(at.row(), step.needed);
+        }
+        Ok(decision)
     }
 }

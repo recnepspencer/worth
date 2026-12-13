@@ -58,11 +58,10 @@ fn writer(path: &Path, after: bool) -> ! {
     home.checkpoint().unwrap();
     armed.store(true, Ordering::SeqCst);
     let lost = reserve(&teller, owner);
-    assert!(matches!(lost, Acted::Indeterminate(_)));
+    assert!(matches!(lost, Acted::Withheld));
     assert!(matches!(
         lost.executed(),
-        Err(worth_query_host::Error::Relational(error))
-            if matches!(*error, worth_relational::Error::OutcomeUnknown(_))
+        Err(worth_query_host::Error::ReleaseUnavailable)
     ));
     assert!(after && !armed.load(Ordering::SeqCst));
     process::exit(42)
