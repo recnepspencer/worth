@@ -1,5 +1,5 @@
 //! Fixed-width signed measures over a typed prefix of an ordered tree.
-use super::{ordered::entity_bounds, IndexSet, IndexSlot, IndexedChange};
+use super::{ordered::entity_bounds, IndexProbe, IndexSet, IndexSlot, IndexedChange};
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
 use crate::schema::Schema;
 use crate::Error;
@@ -128,22 +128,22 @@ impl GroupSlot {
             collect_side(old, entity, change.before)?;
             collect_side(new, entity, change.after)?;
         }
-        self.apply_members(members.into_values())
+        let edits = members
+            .into_values()
+            .filter_map(|pair| IndexSet::project_group(pair, None));
+        self.apply_members(edits)
     }
 
     /// Both settlement and the draft supply one normalized pair per subject.
     fn apply_members(&mut self, members: impl Iterator<Item = GroupEdit>) -> Result<(), Error> {
         let (mut edits, mut puts) = (Vec::new(), Vec::new());
-        for (old, new) in members {
-            if old == new {
-                continue;
-            }
-            if let Some((key, _)) = old
-                && !new.is_some_and(|(next, _)| next == key)
+        for (before, after) in members {
+            if let Some((key, _)) = before
+                && !after.is_some_and(|(next, _)| next == key)
             {
                 edits.push(Edit::Remove(key));
             }
-            if let Some((key, value)) = new {
+            if let Some((key, value)) = after {
                 puts.push(Edit::Put(key, value))
             }
         }
@@ -165,6 +165,19 @@ impl GroupSlot {
 }
 
 impl IndexSet {
+    /// A single-bucket read sees only its side of a move. Floors and
+    /// settlement retain both sides. Restamps never change a measure.
+    pub(crate) fn project_group(
+        (before, after): GroupEdit,
+        group: Option<Group>,
+    ) -> Option<GroupEdit> {
+        let keep =
+            |&((owner, bucket, _), _): &Contribution| group.is_none_or(|g| g == (owner, bucket));
+        let before = before.filter(keep);
+        let after = after.filter(keep);
+        (before != after).then_some((before, after))
+    }
+
     pub(crate) fn group_total(
         &self,
         schema: &Schema,
@@ -172,16 +185,6 @@ impl IndexSet {
         group: Group,
     ) -> Result<(u64, i128), Error> {
         self.measured_slot(schema, position)?.total(group)
-    }
-
-    pub(crate) fn prefix_total(
-        &self,
-        schema: &Schema,
-        position: usize,
-        group: Group,
-        changes: Vec<GroupEdit>,
-    ) -> Result<(u64, i128), Error> {
-        self.group_prefix(schema, position, changes)?(group)
     }
 
     /// One persistent scratch root per measured slot, regardless of group count.
@@ -202,5 +205,21 @@ impl IndexSet {
             return Err(Error::Schema("expected measured index"));
         };
         Ok(index)
+    }
+}
+
+impl IndexProbe {
+    pub(crate) fn group_seen(&self, aspect: SchemaAspectId) -> Option<(Group, (u64, i128))> {
+        if let Self::Group {
+            aspect: a,
+            owner,
+            bucket,
+            seen,
+        } = self
+            && *a == aspect
+        {
+            return Some(((*owner, *bucket), *seen));
+        }
+        None
     }
 }

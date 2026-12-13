@@ -52,14 +52,22 @@ impl FloorCheck<'_> {
         whole: bool,
     ) -> Result<(), Error> {
         let slot = schema.group_slot(aspect)?;
-        let (base, changes) = match self {
-            Self::Draft { base, edits, .. } => (
+        let (base, changes, mut probes, review) = match self {
+            Self::Draft {
+                base,
+                edits,
+                probes,
+                preview,
+            } => (
                 *base,
                 edits
                     .remove(&aspect)
                     .ok_or(Error::Schema("unprepared floor"))?,
+                Some(probes),
+                preview.as_ref().map(|(reader, rows)| (*reader, rows)),
             ),
-            Self::Selected(base) | Self::Review(base, ..) => (*base, Vec::new()),
+            Self::Selected(base) => (*base, Vec::new(), None, None),
+            Self::Review(base, reader, rows) => (*base, Vec::new(), None, Some((*reader, *rows))),
         };
         let mut groups = BTreeSet::new();
         for (before, after) in &changes {
@@ -75,43 +83,28 @@ impl FloorCheck<'_> {
         }
         let candidate = base.group_prefix(schema, slot, changes)?;
         let mut recorded = BTreeSet::new();
-        if let Self::Draft { probes, .. } = self {
-            for probe in probes.iter() {
-                if let IndexProbe::Group {
-                    aspect: a,
-                    owner,
-                    bucket,
-                    ..
-                } = probe
-                    && *a == aspect
-                {
-                    recorded.insert((*owner, *bucket));
-                }
-            }
+        if let Some(probes) = &probes {
+            recorded.extend(
+                probes
+                    .iter()
+                    .filter_map(|p| p.group_seen(aspect).map(|(g, _)| g)),
+            );
         }
         for group @ (owner, bucket) in groups {
-            if let Self::Review(_, observes, rows) = self
+            if let Some((observes, rows)) = review
                 && !observes(owner, Observation::Class(rows))?
             {
                 continue;
             }
-            if let Self::Draft {
-                probes, preview, ..
-            } = self
+            if let Some(probes) = &mut probes
+                && !recorded.contains(&group)
             {
-                if let Some((observes, rows)) = preview
-                    && !observes(owner, Observation::Class(rows))?
-                {
-                    continue;
-                }
-                if !recorded.contains(&group) {
-                    probes.push(IndexProbe::Group {
-                        aspect,
-                        owner,
-                        bucket,
-                        seen: base.group_total(schema, slot, group)?,
-                    });
-                }
+                probes.push(IndexProbe::Group {
+                    aspect,
+                    owner,
+                    bucket,
+                    seen: base.group_total(schema, slot, group)?,
+                });
             }
             if candidate(group)?.1 < 0 {
                 return Err(Error::RuleViolated {

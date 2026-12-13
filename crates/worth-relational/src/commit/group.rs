@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use super::{authorized::admit_writes, probes::IndexProbe, Tx};
 use crate::constraints::{owner_of, FloorEdits};
-use crate::indexes::{Contribution, GroupEdit};
+use crate::indexes::{Contribution, GroupEdit, IndexSet};
 use crate::rows::{
     aspect_key, directory_key, locate, out_range, presence_key, DirectoryRow, Edge, RowKey,
     PRESENCE, RESERVED_CLUSTERS,
@@ -55,13 +55,29 @@ impl Tx {
             return Err(Error::Schema("wrong group owner"));
         }
         self.admit_group_owner(owner)?;
-        let changes = plan.changes(self, Purpose::Read(owner, bucket))?;
-        let seen = self.group_base(slot, aspect, owner, bucket)?;
+        let group = (owner, bucket);
+        let changes = plan.changes(self, Some(group))?;
+        let probes = self.probes.get_mut();
+        let prior = probes
+            .iter()
+            .filter_map(|p| p.group_seen(aspect))
+            .find(|(key, _)| *key == group);
+        let seen = if let Some((_, seen)) = prior {
+            seen
+        } else {
+            let seen = self.indexes.group_total(&self.schema, slot, group)?;
+            probes.push(IndexProbe::Group {
+                aspect,
+                owner,
+                bucket,
+                seen,
+            });
+            seen
+        };
         if changes.is_empty() {
             return Ok(seen);
         }
-        self.indexes
-            .prefix_total(&self.schema, slot, (owner, bucket), changes)
+        self.indexes.group_prefix(&self.schema, slot, changes)?(group)
     }
 
     /// Authorize *every* touched class before any measured verdict. This
@@ -71,7 +87,7 @@ impl Tx {
         for rule in self.schema.clone().invariants() {
             if let InvariantInput::Nonnegative(aspect) = rule.input {
                 let (_, plan) = Projection::installed(&self.schema, aspect)?;
-                edits.insert(aspect, plan.changes(self, Purpose::Floor)?);
+                edits.insert(aspect, plan.changes(self, None)?);
             }
         }
         Ok(edits)
@@ -173,38 +189,6 @@ impl Tx {
         result?
     }
 
-    fn group_base(
-        &mut self,
-        slot: usize,
-        aspect: SchemaAspectId,
-        owner: EntityId,
-        bucket: i64,
-    ) -> Result<(u64, i128), Error> {
-        let probes = self.probes.get_mut();
-        for probe in probes.iter() {
-            if let IndexProbe::Group {
-                aspect: a,
-                owner: o,
-                bucket: b,
-                seen,
-            } = probe
-                && (*a, *o, *b) == (aspect, owner, bucket)
-            {
-                return Ok(*seen);
-            }
-        }
-        let seen = self
-            .indexes
-            .group_total(&self.schema, slot, (owner, bucket))?;
-        probes.push(IndexProbe::Group {
-            aspect,
-            owner,
-            bucket,
-            seen,
-        });
-        Ok(seen)
-    }
-
     fn admit_group_owner(&mut self, owner: EntityId) -> Result<(), Error> {
         let actor = self.group_audience()?;
         let old = self.committed_placement(owner)?;
@@ -230,11 +214,6 @@ impl Tx {
         }
         Ok(())
     }
-}
-
-enum Purpose {
-    Read(EntityId, i64),
-    Floor,
 }
 
 impl Projection {
@@ -271,7 +250,12 @@ impl Projection {
         .then_some(id)
     }
 
-    fn changes(&self, tx: &mut Tx, purpose: Purpose) -> Result<Vec<GroupEdit>, Error> {
+    /// A read selects one group. A floor admits every affected class first.
+    fn changes(
+        &self,
+        tx: &mut Tx,
+        group: Option<(EntityId, i64)>,
+    ) -> Result<Vec<GroupEdit>, Error> {
         let ids: BTreeSet<_> = tx
             .rows
             .written()
@@ -286,31 +270,26 @@ impl Projection {
                 new: locate(&mut tx.rows, id)?,
             });
         }
-        if let Purpose::Floor = purpose {
+        if group.is_none() {
             tx.admit_floor(self.via, &subjects)?;
         }
         let mut changes = Vec::new();
         for Subject { id, old, new } in subjects {
             let before = old.map(|at| self.project(tx, id, at, true)).transpose()?;
             let after = new.map(|at| self.project(tx, id, at, false)).transpose()?;
-            let pair = match purpose {
-                Purpose::Read(owner, bucket) => {
-                    let matches = |((o, b, _), _): &Contribution| (*o, *b) == (owner, bucket);
-                    // A staged link cannot disclose an invisible original child.
-                    if let Some(((prior, _, _), _)) = before
-                        && prior != owner
-                        && after.as_ref().is_some_and(matches)
-                        && !tx.visible(id)?
-                    {
-                        return Err(Error::UnknownEntity(id));
-                    }
-                    (before.filter(matches), after.filter(matches))
-                }
-                Purpose::Floor => (before, after),
+            let Some(edit) = IndexSet::project_group((before, after), group) else {
+                continue;
             };
-            if pair.0 != pair.1 {
-                changes.push(pair);
+            // A staged link cannot disclose an invisible original child.
+            if let Some((owner, _)) = group
+                && let Some(((prior, _, _), _)) = before
+                && prior != owner
+                && edit.1.is_some()
+                && !tx.visible(id)?
+            {
+                return Err(Error::UnknownEntity(id));
             }
+            changes.push(edit);
         }
         Ok(changes)
     }
@@ -336,18 +315,16 @@ impl Projection {
         let (owner, bucket, amount) =
             contribution(self.owner, [a?.as_deref(), b?.as_deref(), c?.as_deref()])
                 .map_err(Error::Corrupt)?;
-        if base {
+        let matches = if base {
             // A deletion has no candidate edge left to read.
             let mut targets = Vec::new();
             tx.rows
                 .scan_committed(&out_range(id, self.via), |key, _| targets.push(key.item()))?;
-            if targets != [owner] {
-                return Err(Error::Law {
-                    law: GraphBreach::SamePartition,
-                    entity: id,
-                });
-            }
-        } else if owner_of(&mut tx.rows, id, self.via, at)? != owner {
+            targets == [owner]
+        } else {
+            owner_of(&mut tx.rows, id, self.via, at)? == owner
+        };
+        if !matches {
             return Err(Error::Law {
                 law: GraphBreach::SamePartition,
                 entity: id,

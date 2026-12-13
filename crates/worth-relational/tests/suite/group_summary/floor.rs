@@ -329,8 +329,12 @@ fn equal_total_does_not_preserve_a_reviewed_source_head() {
     let fork = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
-    home.act(fork, |tx| price(tx, right, -40)).unwrap();
+    home.act(fork, |tx| price(tx, right, -41)).unwrap();
     home.act(MAIN, |tx| price(tx, left, -60)).unwrap();
+    refused(home.preview_merge(MAIN, fork, &Resolutions::new()));
+    refused(home.merge_branch(MAIN, fork, &MergeOptions::default(), None));
+    assert_eq!(total(&home, owner, 7), (3, 40));
+    home.act(fork, |tx| price(tx, right, -40)).unwrap();
     let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
     home.act(fork, |tx| {
         price(tx, credit, 110)?;
