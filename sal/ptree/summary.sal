@@ -1,25 +1,8 @@
--- Worth ptree summary monoids: 128-bit optional timestamps (two UInt64 limbs,
--- no sentinel consuming a valid stamp) and saturating UInt64 entry counts.
-
-record Stamp
-  hi: UInt64
-  lo: UInt64
-end
-
-function atLeast(a: Stamp, b: Stamp) returns Bool
-  return a.hi > b.hi or (a.hi == b.hi and a.lo >= b.lo)
-end
-
-function leftNewer(a: Option<Stamp>, b: Option<Stamp>) returns Bool
-  let zero = Stamp(hi: 0, lo: 0)
-  return isSome(a) and (isNone(b) or atLeast(unwrapOr(a, zero), unwrapOr(b, zero)))
-end
-
-function stampMax(a: Option<Stamp>, b: Option<Stamp>) returns Option<Stamp>
-  ensures isNone(a) or isSome(b) or result == a
+function stampMax(a: Option<UInt128>, b: Option<UInt128>) returns Option<UInt128>
+  ensures isSome(b) or result == a
   ensures isSome(a) or result == b
-  ensures isNone(a) or isNone(b) or (result == a and leftNewer(a, b)) or (result == b and not leftNewer(a, b))
-  if leftNewer(a, b)
+  ensures isNone(a) or isNone(b) or result == Some(max(unwrapOr(a, 0), unwrapOr(b, 0)))
+  if isSome(a) and unwrapOr(a, 0) >= unwrapOr(b, 0)
     return a
   end
   return b

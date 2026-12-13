@@ -1,5 +1,3 @@
--- Formal support functions and algebraic laws for the ptree kernel.
-
 -- Closed form of the first k widths. Applies even to arbitrary partitions.
 function prefix(n: UInt64, chunks: UInt64, k: UInt64) returns UInt64
   requires chunks > 0 and k <= chunks
@@ -42,7 +40,7 @@ law heightBoundsEveryTree(len: UInt64)
   ensures forall h in 1..17 => minEntries(h) > len or h <= (heightCeiling(len) as Int)
 end
 
-law stampMonoid(a: Option<Stamp>, b: Option<Stamp>, c: Option<Stamp>)
+law stampMonoid(a: Option<UInt128>, b: Option<UInt128>, c: Option<UInt128>)
   ensures stampMax(stampMax(a, b), c) == stampMax(a, stampMax(b, c))
   ensures stampMax(a, b) == stampMax(b, a)
   ensures stampMax(a, None) == a

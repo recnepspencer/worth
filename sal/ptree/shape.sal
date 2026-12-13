@@ -1,6 +1,3 @@
--- Worth ptree shape kernel (64-bit usize): balanced chunk counts, widths,
--- node admission, and exact bit-length height ceiling via leadingZeros.
-
 function chunkCount(n: UInt64) returns UInt64
   requires n > 0
   ensures result >= 1
