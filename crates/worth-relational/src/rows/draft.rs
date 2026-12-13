@@ -1,7 +1,5 @@
-//! A candidate that remembers what it read. Every point read records the
-//! version its base held, and every range read records the range's count
-//! and newest stamp, so the writer fence can prove later, without re-running
-//! the action, that nothing it depended on changed.
+//! A candidate that records base versions of point reads and count/newest
+//! stamps of range reads so the writer fence can prove inputs unchanged.
 
 use std::cmp::Reverse;
 use std::collections::{btree_map::Entry, BTreeMap};
@@ -25,9 +23,7 @@ pub(crate) struct ReadSet {
     pub(crate) release: std::sync::OnceLock<Arc<worth_authz::DisclosureReads>>,
     /// Disclosure can change with time even if no row stamp moves.
     pub(crate) disclosure: bool,
-    // Fanout fences arrive in increasing entity order. Put those inserts
-    // at the start of each B-tree node's linear search, then iterate in
-    // canonical order when checking the fence.
+    // Fanout fences arrive in entity order; reverse keys keep node inserts fast.
     points: BTreeMap<Reverse<RowKey>, Option<Stamp>>,
     ranges: BTreeMap<Reverse<(RowKey, RowKey)>, RangeStamp>,
 }
