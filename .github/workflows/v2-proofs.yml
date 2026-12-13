@@ -365,6 +365,40 @@ jobs:
           refute proofs/quint/WholeSystemLifecycle.qnt RestoresGestures noRecoveredGesture --verify 3
           trace proofs/quint/WholeSystemLifecycle.qnt proofs/quint/conformance/gesture_recovery.itf.json --module Production
           EOF
+      - name: Effect custody across owners and providers, with the home ITF trace replay
+        if: matrix.track == 'effect-ownership'
+        # Every bounded check runs to 4 steps from its start. The After*
+        # modules start 4 to 6 events deep, so together they reach 10. Each
+        # mutant dies within its stated bound.
+        run: |
+          python3 tools/quint/run_batch.py <<'EOF'
+          check proofs/quint/EffectOwnership.qnt OwnedEffects Safe --samples 20000 --steps 24 --verify 4
+          check proofs/quint/EffectOwnership.qnt OneSendEach Safe --samples 20000 --steps 24 --verify 4
+          check proofs/quint/EffectOwnership.qnt AfterHandoff Safe --samples 20000 --steps 24 --verify 4
+          check proofs/quint/EffectOwnership.qnt AfterRetry Safe --samples 20000 --steps 24 --verify 4
+          check proofs/quint/EffectOwnership.qnt AfterUnfencedHandoff HomeSafe --samples 20000 --steps 24 --verify 4
+          witness proofs/quint/EffectOwnership.qnt OwnedEffects witnessHandoff --samples 200000 --steps 16
+          witness proofs/quint/EffectOwnership.qnt OwnedEffects witnessWaiterWithdrawn --samples 200000 --steps 16
+          witness proofs/quint/EffectOwnership.qnt OwnedEffects witnessFencedArrival --samples 200000 --steps 16
+          witness proofs/quint/EffectOwnership.qnt OwnedEffects witnessAbsorbed --samples 200000 --steps 16
+          witness proofs/quint/EffectOwnership.qnt OwnedEffects witnessRetried --samples 200000 --steps 16
+          witness proofs/quint/EffectOwnership.qnt OwnedEffects witnessPreviewDeleted --samples 200000 --steps 16
+          witness proofs/quint/EffectOwnership.qnt OneSendEach witnessSpentStays --samples 200000 --steps 16
+          witness proofs/quint/EffectOwnership.qnt AfterUnfencedHandoff witnessQuarantine --samples 20000 --steps 8 --verify 2
+          refute proofs/quint/EffectOwnership.qnt UnfencedProvider AtMostOnce --verify 6
+          refute proofs/quint/EffectOwnership.qnt HandsOffUnsettled Safe --verify 5
+          refute proofs/quint/EffectOwnership.qnt ForgetsFloor Safe --verify 5
+          refute proofs/quint/EffectOwnership.qnt RefillsBudget Safe --verify 5
+          refute proofs/quint/EffectOwnership.qnt ResendsCompleted Safe --verify 2
+          refute proofs/quint/EffectOwnership.qnt ReleasesUnowned Safe --verify 6
+          refute proofs/quint/EffectOwnership.qnt WakesWithdrawn Safe --verify 6
+          refute proofs/quint/EffectOwnership.qnt RecordsAfterSend Safe --verify 4
+          refute proofs/quint/EffectOwnership.qnt ResumeResends Safe --verify 6
+          refute proofs/quint/EffectOwnership.qnt PreviewSends Safe --verify 4
+          refute proofs/quint/EffectOwnership.qnt QuarantinesOneRow HomeSafe --verify 3
+          refute proofs/quint/EffectOwnership.qnt ReplyClearsDispute HomeSafe --verify 3
+          trace proofs/quint/EffectOwnership.qnt proofs/quint/conformance/effect_ownership.itf.json --module EffectOwnershipTrace
+          EOF
       - name: Store models, witnesses, mutants and trace replays
         if: matrix.track == 'store'
         run: python3 proofs/quint/store/check_models.py

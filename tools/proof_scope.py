@@ -82,6 +82,10 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
         "proofs/quint/WholeSystemLifecycle.qnt",
         "proofs/quint/conformance/gesture_recovery.itf.json",
     ),
+    "effect-ownership": (
+        "proofs/quint/EffectOwnership.qnt",
+        "proofs/quint/conformance/effect_ownership.itf.json",
+    ),
     "store": ("proofs/quint/store/",),
     "relational": (
         "proofs/quint/relational/",
