@@ -6,8 +6,9 @@ use crate::suite::governed::{as_principal, distinct, fork, govern, grant, POLICY
 use worth_authz::GrantTarget;
 use worth_id::BranchId;
 use worth_relational::{
-    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, ConflictKind, MergeOptions, NameInput, NameSpec,
-    NamingBatch, NamingScheme, OfRelation, Reader, RelationEdge, Resolutions, Side, SplitPosture,
+    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, ConflictKind, DurabilityPolicy, ForkNote,
+    MergeOptions, NameInput, NameSpec, NamingBatch, NamingScheme, OfRelation, Reader, RelationEdge,
+    Resolutions, Side, SplitPosture,
 };
 use worth_value::WorthBinaryValue;
 
@@ -168,4 +169,124 @@ fn keeping_a_reviewed_relation_split_requires_both_endpoints_of_its_target_only_
     admit(&home, actor, HIDDEN, EDIT);
     options.expected = None;
     home.merge_branch(MAIN, source, &options, None).unwrap();
+}
+
+#[test]
+fn keeping_a_criss_cross_relation_split_requires_its_hidden_child_in_either_base_order() {
+    let mut saw_target_base_first = false;
+    let mut saw_source_base_first = false;
+    for salt in 1u64..32 {
+        if saw_target_base_first && saw_source_base_first {
+            break;
+        }
+        let home = open(
+            &RamDisk::new(),
+            builder()
+                .relation(RelationDecl::new(1, ORDER, RECEIPT).law(GraphLaw::CrossContext))
+                .naming(NamingScheme::new(1).split_into(&[1, 2, 3, 4]))
+                .build()
+                .unwrap(),
+            &clock(),
+        );
+        let ((order, parent, r_a, r_b, r_c, hidden), _) = home
+            .act(MAIN, |tx| {
+                let order = tx.create(ORDER, 4, SCOPE)?;
+                let root = tx.create(RECEIPT, 4, SCOPE)?;
+                tx.relate(1, order, root)?;
+                let mut names = NamingBatch::<OfRelation>::new();
+                names.birth(RelationEdge::new(1, order, root), NameSpec::new(1, b"root"));
+                Ok((
+                    order,
+                    tx.name(&names)?[0][0],
+                    tx.create(RECEIPT, 4, SCOPE)?,
+                    tx.create(RECEIPT, 4, SCOPE)?,
+                    tx.create(RECEIPT, 4, SCOPE)?,
+                    tx.create(RECEIPT, 4, HIDDEN)?,
+                ))
+            })
+            .unwrap();
+        let source = fork(&home);
+        let b0 = home
+            .act(MAIN, |tx| tx.put(order, SECOND, vec![Value::UInt(salt)]))
+            .unwrap()
+            .1
+            .commit();
+        let b1 = home
+            .act(source, |tx| {
+                tx.relate(1, order, r_a)?;
+                tx.relate(1, order, r_b)?;
+                let mut split = NamingBatch::<OfRelation>::new();
+                split.split(
+                    NameInput::Existing(parent),
+                    SplitPosture::KeepParent { keep: 0 },
+                    &[
+                        (1, RelationEdge::new(1, order, r_a)),
+                        (2, RelationEdge::new(1, order, r_b)),
+                    ],
+                );
+                tx.name(&split)
+            })
+            .unwrap()
+            .1
+            .commit();
+        let target_base_first = b0 < b1;
+        if (target_base_first && saw_target_base_first)
+            || (!target_base_first && saw_source_base_first)
+        {
+            continue;
+        }
+        let snapshot_b0 = fork(&home);
+        let snapshot_b1 = home
+            .fork(source, DurabilityPolicy::PowerLossDurable, ForkNote::None)
+            .unwrap();
+        let plain = MergeOptions::default();
+        home.merge_branch(MAIN, snapshot_b1, &plain, None).unwrap();
+        home.merge_branch(source, snapshot_b0, &plain, None)
+            .unwrap();
+        let b1_branch = source;
+        home.act(MAIN, |tx| {
+            tx.relate(1, order, r_c)?;
+            tx.relate(1, order, hidden)?;
+            let mut split = NamingBatch::<OfRelation>::new();
+            split.split(
+                NameInput::Existing(parent),
+                SplitPosture::MintNew,
+                &[
+                    (3, RelationEdge::new(1, order, r_c)),
+                    (4, RelationEdge::new(1, order, hidden)),
+                ],
+            );
+            tx.name(&split)
+        })
+        .unwrap();
+
+        let preview = home
+            .preview_merge(MAIN, b1_branch, &Resolutions::new())
+            .unwrap();
+        assert_eq!(preview.conflicts.len(), 1);
+        assert_eq!(preview.conflicts[0].kind(), ConflictKind::BasesDisagree);
+        let actor = principal(1);
+        admit(&home, actor, SCOPE, EDIT);
+        grant(&home, 1, &[Ability::Merge], GrantTarget::Branch(MAIN));
+        home.act(MAIN, |tx| lifecycle(tx, actor, b1_branch))
+            .unwrap();
+        let mut options = as_principal(1);
+        options
+            .resolutions
+            .choose(&preview.conflicts[0], Side::Target);
+
+        let head = home.branch(MAIN).unwrap().head();
+        let result = home.merge_branch(MAIN, b1_branch, &options, None);
+        assert!(matches!(result, Err(Error::Authz(_))), "{result:?}");
+        assert_eq!(home.branch(MAIN).unwrap().head(), head);
+
+        admit(&home, actor, HIDDEN, EDIT);
+        home.merge_branch(MAIN, b1_branch, &options, None).unwrap();
+        if target_base_first {
+            saw_target_base_first = true;
+        } else {
+            saw_source_base_first = true;
+        }
+    }
+    assert!(saw_target_base_first && saw_source_base_first);
 }
