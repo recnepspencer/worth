@@ -1,8 +1,8 @@
 //! Bookmarks under a racing writer: removing a bookmark never destroys
 //! one recreated under its name meanwhile, and listing bookmarks or lines
-//! while another session removes one reads one consistent root. Each race
-//! is forced at a fixed clock reading inside the operation under test, so
-//! it interleaves the same way on every run.
+//! while another session removes one reads one consistent root. Bookmark
+//! races use a fixed clock reading. Retention also races independent
+//! branches because line lookup does not consult the clock.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, ThreadId};
@@ -147,4 +147,179 @@ fn listing_bookmarks_and_lines_while_they_are_removed_reads_one_consistent_root(
     }
     remover.join().unwrap();
     assert!(tested.history().bookmarks().unwrap().is_empty());
+}
+
+#[test]
+fn undo_tolerates_a_keeper_deleted_by_another_branch_during_the_scan() {
+    use std::sync::Barrier;
+    let home = open_on(
+        RamMedia::new(&RamDisk::new()),
+        super::fixture::config().recent_steps(1),
+    );
+    let actor = principal(&home, "editor", EDITOR);
+    let main = home.session(actor).unwrap();
+    let other = home.session(actor).unwrap();
+    let fork = other.branches().create("other").unwrap();
+    other.branches().switch(fork).unwrap();
+    // Only retention crosses branches. Each undo can retire the line
+    // the other session just listed, but neither can move the other's head.
+    let start = Barrier::new(2);
+    let race = |session: Session<Cad>| {
+        start.wait();
+        for y in 1..=32 {
+            let prior = session.pin().unwrap().commit();
+            edit(&session, y);
+            let result = session.history().undo();
+            let arrived = session.pin().unwrap().commit();
+            assert!(
+                matches!(result, Ok(HistoryStep::At { head, .. }) if head == prior),
+                "{result:?}"
+            );
+            assert_eq!(arrived, prior);
+        }
+    };
+    thread::scope(|scope| {
+        let contender = scope.spawn(|| race(other));
+        race(main);
+        contender.join().unwrap();
+    });
+}
+
+#[test]
+fn closing_at_publication_cannot_turn_a_landed_history_move_into_a_refusal() {
+    for returning in [false, true] {
+        let (home, editor, _) = raced_home(&race_clock());
+        edit(&editor, 1);
+        editor.history().bookmark("start").unwrap();
+        let saved = editor.pin().unwrap().commit();
+        edit(&editor, 2);
+        let closing = home.clone();
+        let try_close = move || {
+            drop(closing.close());
+        };
+        let result = if returning {
+            let _wake = home.home_work(try_close).unwrap();
+            editor.history().goto_bookmark("start")
+        } else {
+            let changes = editor.changes().unwrap();
+            changes.on_dirty(try_close).unwrap();
+            editor.history().undo()
+        };
+        assert!(
+            matches!(result, Ok(HistoryStep::At { head, .. }) if head == saved),
+            "{result:?}"
+        );
+        assert!(home
+            .session(editor.principal())
+            .is_err_and(|e| e.is_fatal()));
+    }
+}
+
+#[test]
+fn a_truncated_origin_leaves_the_bookmark_governed_by_its_pin() {
+    use super::fixture::VIEWER;
+    let home = open_on(
+        RamMedia::new(&RamDisk::new()),
+        super::fixture::config().recent_steps(1),
+    );
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
+    let history = editor.history();
+    let main = editor.branch().unwrap();
+    edit(&editor, 1);
+    let saved = editor.pin().unwrap().commit();
+    history.undo().unwrap();
+    let origin = history.lines().unwrap()[0].line();
+    history.checkout_history(origin).unwrap();
+    history.bookmark("saved").unwrap();
+    history.checkout_history(main).unwrap();
+    edit(&editor, 2);
+    history.undo().unwrap();
+    assert_eq!(
+        history.checkout_history(origin).unwrap(),
+        HistoryStep::TruncatedBoundary
+    );
+    assert_eq!(viewer.history().bookmarks().unwrap().len(), 1);
+    assert!(matches!(
+        viewer.history().goto_bookmark("saved"),
+        Err(Error::Authz(_))
+    ));
+    assert!(matches!(
+        viewer.history().remove_bookmark("saved"),
+        Err(Error::Authz(_))
+    ));
+    history.goto_bookmark("saved").unwrap();
+    assert_eq!(
+        history.lines().unwrap().len(),
+        1,
+        "pruning resumed after publication"
+    );
+    assert_eq!(editor.pin().unwrap().commit(), saved);
+    history.remove_bookmark("saved").unwrap();
+    assert!(history.bookmarks().unwrap().is_empty());
+}
+
+#[test]
+fn a_bookmark_return_is_occupied_even_during_its_publication_wake() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let home = open_on(
+        RamMedia::new(&RamDisk::new()),
+        super::fixture::config().recent_steps(1),
+    );
+    let actor = principal(&home, "editor", EDITOR);
+    let editor = home.session(actor).unwrap();
+    let other = home.session(actor).unwrap();
+    edit(&editor, 1);
+    editor.history().bookmark("saved").unwrap();
+    let saved = editor.pin().unwrap().commit();
+    let once = AtomicBool::new(true);
+    let (send, receive) = std::sync::mpsc::channel();
+    let _listen = home
+        .home_work(move || {
+            if once.swap(false, Ordering::SeqCst) {
+                send.send(other.history().goto_bookmark("saved")).unwrap();
+            }
+        })
+        .unwrap();
+    let outer = editor.history().goto_bookmark("saved");
+    let inner = receive.try_recv().unwrap().unwrap();
+    let outer = outer.unwrap();
+    assert_ne!(outer, inner);
+    assert_eq!(editor.pin().unwrap().commit(), saved);
+    assert_eq!(editor.history().lines().unwrap().len(), 2);
+}
+
+#[test]
+fn a_racing_head_and_close_cannot_refuse_an_already_published_undo() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (home, editor, racer) = raced_home(&race_clock());
+    edit(&editor, 1);
+    let expected = editor.pin().unwrap().commit();
+    edit(&editor, 2);
+    let changes = editor.changes().unwrap();
+    let once = AtomicBool::new(true);
+    let (send, receive) = std::sync::mpsc::channel();
+    let closing = home.clone();
+    changes
+        .on_dirty(move || {
+            if once.swap(false, Ordering::SeqCst) {
+                let landed = racer.pin().unwrap().commit();
+                edit(&racer, 3);
+                send.send((landed, racer.pin().unwrap().commit())).unwrap();
+                drop(closing.close());
+            }
+        })
+        .unwrap();
+
+    let result = editor.history().undo();
+    let (landed, raced) = receive.try_recv().unwrap();
+    assert_eq!(landed, expected);
+    assert_ne!(raced, expected);
+    assert!(home
+        .session(editor.principal())
+        .is_err_and(|e| e.is_fatal()));
+    assert!(
+        matches!(result, Ok(HistoryStep::At { head, .. }) if head == raced),
+        "{result:?}"
+    );
 }

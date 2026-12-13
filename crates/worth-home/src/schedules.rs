@@ -9,19 +9,19 @@
 //! nothing else is written, and the branch's other schedules still fire.
 
 use worth_authz::Audience;
-use worth_id::BranchId;
+use worth_id::{BranchId, EntityId};
 use worth_signal::Tick;
 
 use super::publish::{CommitOutcome, Receipt};
 use super::Home;
 use crate::Error;
-use worth_relational::DbRoot;
 use worth_relational::{admit, FireScheduleOp, GatePass};
 use worth_relational::{
     due, frontier_key, schedule_key, schedules_range, tick_of, Definition, Due, Frontier,
     Occurrence,
 };
 use worth_relational::{posture_key, Cell, HomePosture, SchedulePosture};
+use worth_relational::{DbRoot, Tx};
 
 /// Bounds one call's catch-up firings of one schedule.
 const MAX_CATCH_UP: usize = 1024;
@@ -36,6 +36,24 @@ pub struct Fired {
     /// authorization refusal, or an entity it may no longer see); its
     /// receipt then records only the advanced frontier.
     pub refused: Option<Error>,
+}
+
+/// A branch to tick, optionally reporting each schedule failure.
+/// A fatal failure is also returned immediately to the caller.
+/// With a bare branch, landed receipts take precedence over the first error.
+// v2-guard: plain-data
+pub struct ScheduleTick<'a, E> {
+    pub branch: BranchId,
+    pub on_error: Option<&'a mut dyn FnMut(EntityId, E)>,
+}
+
+impl<E> From<BranchId> for ScheduleTick<'_, E> {
+    fn from(branch: BranchId) -> Self {
+        Self {
+            branch,
+            on_error: None,
+        }
+    }
 }
 
 impl Home {
@@ -63,108 +81,171 @@ impl Home {
     /// reads the definition and the frontier through its own transaction,
     /// so it decides from one snapshot and a racing firing of the same
     /// occurrence conflicts with it.
-    pub fn fire_due(&self, branch: BranchId) -> Result<Vec<Fired>, Error> {
-        // The fence comes before the schedules are even listed, so a
-        // closing or closed home refuses every call with `HomeClosed`,
-        // whether or not the branch has anything to fire. Listing publishes
-        // nothing, so this pass is spent here; each firing below is
-        // admitted again on its own.
-        admit::<FireScheduleOp>(&self.shared.admission)?;
-        let definitions = Self::definitions(&*self.root()?, branch)?;
-        let now = tick_of(self.now()?);
-        if definitions.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut fired = Vec::new();
-        for listed in definitions {
-            for _ in 0..MAX_CATCH_UP {
-                // Each firing is one operation, admitted on its own.
-                let pass = admit::<FireScheduleOp>(&self.shared.admission)?;
-                let mut tx = self.begin_tx(&pass, branch, None)?;
-                // Draft::get records the stamp (including absence). The ordinary
-                // home read fence in admit_prepared rejects even pause/resume
-                // between admission and publication, including activation.
-                let posture =
-                    HomePosture::from_cell(tx.schedule_draft().get(&posture_key())?.as_ref())?;
-                if posture.schedules == SchedulePosture::Paused {
-                    return Ok(fired);
-                }
-                let Some(stored) = tx.edit_draft().get(&schedule_key(listed.spec.id()))? else {
-                    break;
-                };
-                let definition = Definition::decode(listed.spec.id(), &stored)?;
-                if let Some(actor) = definition.actor {
-                    tx.bind_schedule(Audience::new(actor, branch, self.now()?));
-                }
-                let key = frontier_key(definition.spec.id(), branch);
-                let seen = tx.schedule_draft().get(&key)?;
-                let (decision, activation) = timing(&definition, seen, now)?;
-                match decision {
-                    Due::Fire {
-                        occurrence,
-                        frontier: next,
-                        ..
-                    } => {
-                        let action = self
-                            .shared
-                            .actions
-                            .read()
-                            .map_err(|_| Error::Poisoned)?
-                            .get(&definition.spec.action())
-                            .cloned();
-                        let action =
-                            action.ok_or(Error::UnknownAction(definition.spec.action()))?;
-                        tx.schedule_draft().put(key, next.cell())?;
-                        let base = tx.opening_root().clone();
-                        let outcome = match action(&mut tx, &occurrence) {
-                            Ok(()) => self.commit_checked(
-                                &pass,
-                                tx,
-                                super::publish::group::FenceCheck::Ordinary,
-                            ),
-                            // The definer's rights refused the handler itself:
-                            // a row it may no longer see or a write it may no
-                            // longer make proves nothing happened, as a commit
-                            // those rights refuse does.
-                            Err(refused @ (Error::Authz(_) | Error::UnknownEntity(_))) => {
-                                drop(tx);
-                                CommitOutcome::ProvenNoEffect(refused)
-                            }
-                            Err(other) => return Err(other),
-                        };
-                        let (receipt, refused) = match outcome {
-                            CommitOutcome::ProvenNoEffect(
-                                refused @ (Error::Authz(_) | Error::UnknownEntity(_)),
-                            ) => {
-                                let receipt = self.refuse(&pass, base, branch, key, &next)?;
-                                (receipt, Some(refused))
-                            }
-                            outcome @ (CommitOutcome::Committed(_)
-                            | CommitOutcome::ProvenNoEffect(_)
-                            | CommitOutcome::Indeterminate(_)) => (outcome.into_result()?, None),
-                        };
-                        fired.push(Fired {
-                            occurrence,
-                            receipt,
-                            refused,
-                        });
+    pub fn fire_due<'a>(
+        &self,
+        tick: impl Into<ScheduleTick<'a, Error>>,
+    ) -> Result<Vec<Fired>, Error> {
+        self.fire_listed(tick.into(), &|pass, mut tx, id, now| {
+            // Read posture through the transaction so even a pause and
+            // resume between admission and publication invalidates it.
+            let posture =
+                HomePosture::from_cell(tx.schedule_draft().get(&posture_key())?.as_ref())?;
+            if posture.schedules == SchedulePosture::Paused {
+                return Ok(None);
+            }
+            let Some((action, decision, activation)) = self.read_schedule(&mut tx, id, now)? else {
+                return Ok(None);
+            };
+            match decision {
+                Due::Fire {
+                    occurrence,
+                    frontier: next,
+                } => self.fire_once(pass, tx, action, occurrence, next).map(Some),
+                Due::Wait(_) => {
+                    if let Some(origin) = activation {
+                        self.activate(pass, tx, id, origin)?;
                     }
-                    Due::Wait(_) => {
-                        if let Some(origin) = activation {
-                            tx.schedule_draft().put(key, origin.cell())?;
-                            self.commit_checked(
-                                &pass,
-                                tx,
-                                super::publish::group::FenceCheck::Ordinary,
-                            )
-                            .into_result()?;
+                    Ok(None)
+                }
+            }
+        })
+    }
+
+    /// List once, then admit each attempt independently. Only the failed
+    /// definition stops catching up after a recoverable refusal.
+    fn fire_listed(
+        &self,
+        mut tick: ScheduleTick<'_, Error>,
+        fire: &dyn Fn(
+            &GatePass<FireScheduleOp>,
+            Tx,
+            EntityId,
+            Tick,
+        ) -> Result<Option<Fired>, Error>,
+    ) -> Result<Vec<Fired>, Error> {
+        admit::<FireScheduleOp>(&self.shared.admission)?;
+        let definitions = Self::definitions(&*self.root()?, tick.branch)?;
+        let now = tick_of(self.now()?);
+        let mut fired = Vec::new();
+        let mut first = None;
+        for listed in definitions {
+            let id = listed.spec.id();
+            let attempt = || {
+                let pass = admit::<FireScheduleOp>(&self.shared.admission)?;
+                let tx = self.begin_tx(&pass, tick.branch, None)?;
+                fire(&pass, tx, id, now)
+            };
+            for _ in 0..MAX_CATCH_UP {
+                match attempt() {
+                    Ok(Some(receipt)) => fired.push(receipt),
+                    Ok(None) => break,
+                    Err(error) => {
+                        if error.is_fatal() {
+                            if let Some(on_error) = &mut tick.on_error {
+                                on_error(id, error.clone());
+                            }
+                            return Err(error);
+                        }
+                        if let Some(on_error) = &mut tick.on_error {
+                            on_error(id, error);
+                        } else {
+                            first.get_or_insert(error);
                         }
                         break;
                     }
                 }
             }
         }
+        if fired.is_empty()
+            && let Some(error) = first
+        {
+            return Err(error);
+        }
         Ok(fired)
+    }
+
+    fn read_schedule(
+        &self,
+        tx: &mut Tx,
+        id: EntityId,
+        now: Tick,
+    ) -> Result<Option<(u64, Due, Option<Frontier>)>, Error> {
+        let Some(stored) = tx.edit_draft().get(&schedule_key(id))? else {
+            return Ok(None);
+        };
+        let definition = Definition::decode(id, &stored)?;
+        let branch = tx.branch();
+        if let Some(actor) = definition.actor {
+            tx.bind_schedule(Audience::new(actor, branch, self.now()?));
+        }
+        let seen = tx.schedule_draft().get(&frontier_key(id, branch))?;
+        let (decision, activation) = timing(&definition, seen, now)?;
+        Ok(Some((definition.spec.action(), decision, activation)))
+    }
+
+    fn activate(
+        &self,
+        pass: &GatePass<FireScheduleOp>,
+        mut tx: Tx,
+        id: EntityId,
+        origin: Frontier,
+    ) -> Result<(), Error> {
+        let key = frontier_key(id, tx.branch());
+        tx.schedule_draft().put(key, origin.cell())?;
+        self.commit_checked(pass, tx, super::publish::group::FenceCheck::Ordinary)
+            .into_result()
+            .map(drop)
+    }
+
+    fn fire_once(
+        &self,
+        pass: &GatePass<FireScheduleOp>,
+        mut tx: Tx,
+        action: u64,
+        occurrence: Occurrence,
+        next: Frontier,
+    ) -> Result<Fired, Error> {
+        let branch = tx.branch();
+        let key = frontier_key(occurrence.schedule(), branch);
+        tx.schedule_draft().put(key, next.cell())?;
+        let base = tx.opening_root().clone();
+        let outcome = self.run_action(pass, tx, action, &occurrence)?;
+        let (receipt, refused) = if let CommitOutcome::ProvenNoEffect(
+            refused @ (Error::Authz(_) | Error::UnknownEntity(_)),
+        ) = outcome
+        {
+            (self.refuse(pass, base, branch, key, &next)?, Some(refused))
+        } else {
+            (outcome.into_result()?, None)
+        };
+        Ok(Fired {
+            occurrence,
+            receipt,
+            refused,
+        })
+    }
+
+    /// A handler refusal drops the entire draft. Only a refusal of the
+    /// definer's rights will advance the frontier in a separate transaction.
+    fn run_action(
+        &self,
+        pass: &GatePass<FireScheduleOp>,
+        mut tx: Tx,
+        id: u64,
+        occurrence: &Occurrence,
+    ) -> Result<CommitOutcome, Error> {
+        let action = self
+            .shared
+            .actions
+            .read()
+            .map_err(|_| Error::Poisoned)?
+            .get(&id)
+            .cloned()
+            .ok_or(Error::UnknownAction(id))?;
+        Ok(match action(&mut tx, occurrence) {
+            Ok(()) => self.commit_checked(pass, tx, super::publish::group::FenceCheck::Ordinary),
+            Err(error) => CommitOutcome::ProvenNoEffect(error),
+        })
     }
 
     /// Discard the refused edits but retain the attempt's original snapshot.

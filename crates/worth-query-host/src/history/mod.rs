@@ -22,7 +22,7 @@ use worth_relational::{DurabilityPolicy, ForkGrantCeiling};
 pub(crate) use lines::{bookmark, bookmarks, lines, remove_bookmark, truncated};
 pub use lines::{Bookmark, HistoryLine};
 
-use crate::home::Core;
+use crate::home::{Core, Standing};
 use crate::{Error, Unknown};
 use worth_home::{DeleteNote, ForkNote, RecordChange};
 
@@ -75,16 +75,17 @@ pub(crate) fn undo(core: &Core, branch: BranchId, by: EntityId) -> Result<Receip
         }
     };
     if let Some((line, to)) = keeper {
-        let at = core.rel.branch(branch)?.head();
-        if at != to {
+        if let Ok(current) = core.rel.branch(branch)
+            && current.head() != to
+        {
             // A commit raced in between: the line shares the head the
             // undo actually reached.
-            core.rel.change_records(RecordChange::MoveLineIfPresent {
+            drop(core.rel.change_records(RecordChange::MoveLineIfPresent {
                 line,
-                forked_at: at,
-            })?;
+                forked_at: current.head(),
+            }));
         }
-        retain(core, &[line, branch])?;
+        drop(retain(core, &[line, branch]));
     }
     Ok(receipt)
 }
@@ -92,7 +93,11 @@ pub(crate) fn undo(core: &Core, branch: BranchId, by: EntityId) -> Result<Receip
 /// Whether a live line forked from `branch` already holds `head`.
 fn keeps(core: &Core, branch: BranchId, head: CommitId) -> Result<bool, Error> {
     for line in lines::lines(core)? {
-        if line.parent() == branch && core.rel.branch(line.line())?.head() == head {
+        if line.parent() == branch
+            && let Some(reference) =
+                Unknown::Branch.absent(core.rel.branch(line.line()).map_err(Error::from))?
+            && reference.head() == head
+        {
             return Ok(true);
         }
     }
@@ -102,14 +107,17 @@ fn keeps(core: &Core, branch: BranchId, head: CommitId) -> Result<bool, Error> {
 /// Forks a line from `source` under `parent` for a session to continue
 /// on, recording it in the fork's own delta.
 pub(crate) fn fork_line(
-    core: &Core,
+    core: &std::sync::Arc<Core>,
     source: BranchId,
     parent: BranchId,
     durability: DurabilityPolicy,
-) -> Result<BranchId, Error> {
+) -> Result<Standing, Error> {
+    let pending = core.occupied.reserve_fork();
     let line = record_line(core, source, (parent, None), durability)?;
-    retain(core, &[line, parent])?;
-    Ok(line)
+    let target = Standing::on(core, line);
+    drop(pending);
+    drop(retain(core, &[line, parent]));
+    Ok(target)
 }
 
 /// Forks a line of `source`'s history registered under `parent`, sharing
@@ -134,7 +142,7 @@ fn forget(core: &Core, line: BranchId, truncating: bool) -> Result<bool, Error> 
         .rel
         .delete_branch(line, None, DeleteNote::HistoryLine { truncating })
         .map_err(Error::from);
-    use worth_relational::Error::StillReferencedByBranches;
+    use worth_relational::Error::{GestureActive, StillReferencedByBranches};
     match deleted {
         Ok(_) => Ok(true),
         Err(refused) if Unknown::Branch.says(&refused) => {
@@ -142,7 +150,12 @@ fn forget(core: &Core, line: BranchId, truncating: bool) -> Result<bool, Error> 
                 .change_records(RecordChange::ForgetMissingLine { line, truncating })?;
             Ok(true)
         }
-        Err(Error::Relational(refused)) if matches!(*refused, StillReferencedByBranches { .. }) => {
+        Err(Error::Relational(refused))
+            if matches!(
+                *refused,
+                StillReferencedByBranches { .. } | GestureActive(_)
+            ) =>
+        {
             Ok(false)
         }
         Err(Error::Authz(_)) => Ok(false),
@@ -150,6 +163,7 @@ fn forget(core: &Core, line: BranchId, truncating: bool) -> Result<bool, Error> 
     }
 }
 
+/// Best effort after publication. Cleanup cannot undo a landed move.
 /// Truncates the oldest lines past `RecentSteps(n)`: never one in `keep`,
 /// one a live session stands on, or one a gesture is open over.
 fn retain(core: &Core, keep: &[BranchId]) -> Result<(), Error> {
@@ -160,11 +174,6 @@ fn retain(core: &Core, keep: &[BranchId]) -> Result<(), Error> {
             break;
         }
         if keep.contains(&line.line()) || core.occupied.is_occupied(line.line()) {
-            continue;
-        }
-        if let Ok(reference) = core.rel.branch(line.line())
-            && reference.gesture().is_some()
-        {
             continue;
         }
         if forget(core, line.line(), true)? {

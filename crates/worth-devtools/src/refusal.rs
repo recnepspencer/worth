@@ -50,6 +50,7 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::LiveClosed => "worth.live_closed",
         HostError::ObservationUnavailable => "worth.observation_unavailable",
         HostError::InvalidReport => "worth.invalid_report",
+        HostError::ScheduleFailures(_) => "worth.schedule_failures",
         HostError::ObservationCapacity => "worth.observation_capacity",
     }
 }

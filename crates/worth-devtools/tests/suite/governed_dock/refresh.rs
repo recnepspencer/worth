@@ -172,3 +172,44 @@ fn a_hidden_commit_during_refresh_leaves_the_dock_idle() -> Test {
     assert_eq!(disclosed(&dock), before);
     Ok(())
 }
+
+#[test]
+fn a_catalog_change_during_refresh_clears_disclosure_but_keeps_waking() -> Test {
+    let edit = Edit::default();
+    let home =
+        super::super::fixture::open_on(DuringRefresh(RamMedia::new(&RamDisk::new()), edit.clone()));
+    let editor = owner(&home);
+    let original = insert_in(&editor, PUBLIC, "original", task("original", 1));
+    let (mut dock, wakes) = counted_dock(&home);
+    dock.refresh(&editor)?;
+    dock.inspect(row_view(&editor, original));
+    let writer = home.session(editor.principal())?;
+    *edit.lock().expect("edit lock") = Some(Box::new(move || {
+        writer
+            .branches()
+            .create("during walk")
+            .expect("create racing branch");
+    }));
+    dock.invalidate();
+    assert!(
+        matches!(dock.refresh(&editor), Err(worth_devtools::Error::Host(error))
+        if matches!(*error, worth_query_host::Error::SnapshotStale { .. }))
+    );
+    assert!(dock.model().view.is_none());
+    assert!(dock.model().health.is_none());
+    assert!(wakes.load(Ordering::SeqCst) > 0);
+    let before = wakes.load(Ordering::SeqCst);
+    insert_in(&editor, PUBLIC, "after race", task("after race", 2));
+    assert!(wakes.load(Ordering::SeqCst) > before);
+    assert!(dock.refresh(&editor)?);
+    assert!(disclosed(&dock).contains("during walk"));
+    assert!(disclosed(&dock).contains("after race"));
+    assert!(dock
+        .model()
+        .view
+        .as_ref()
+        .expect("reloaded view")
+        .rows
+        .is_empty());
+    Ok(())
+}

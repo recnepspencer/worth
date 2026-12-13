@@ -110,7 +110,9 @@ impl<'a, P: 'static> HomeWorker<'a, P> {
             if self.interrupt.flags.lock()?.stop {
                 break;
             }
-            self.work.complete(job, operation(), &*self.on_error)?;
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation))
+                .unwrap_or_else(|_| Err(worth_exec::Error::WorkerPanicked { index: 0 }.into()));
+            self.work.complete(job, result, &*self.on_error)?;
             count += 1;
         }
         Ok(count)
@@ -191,6 +193,11 @@ pub struct RunningHomeWorker {
 }
 
 impl RunningHomeWorker {
+    /// True while the worker thread is alive, including while it waits.
+    pub fn is_running(&self) -> bool {
+        self.thread.is_running()
+    }
+
     pub fn wake(&self) {
         self.interrupt.signal(false);
     }

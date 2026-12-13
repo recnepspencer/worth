@@ -27,6 +27,13 @@ impl<T: Send + 'static> BackgroundWorker<T> {
 }
 
 impl<T> BackgroundWorker<T> {
+    /// Whether the driver thread has yet to finish.
+    pub fn is_running(&self) -> bool {
+        self.handle
+            .as_ref()
+            .is_some_and(|handle| !handle.is_finished())
+    }
+
     /// Interrupt the driver and collect its result.
     pub fn stop(mut self) -> Result<T, crate::Error> {
         self.shutdown()?.ok_or(crate::Error::Cancelled)

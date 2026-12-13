@@ -98,7 +98,7 @@ impl Home {
             Timestamp::from_unix_micros(now.saturating_add(DAY_MICROS)),
         );
         if let Err(error) = self.change_upload(id, owner, Change::Start) {
-            writer.abort()?;
+            drop(writer.abort());
             return Err(error);
         }
         Ok(BlobUpload {

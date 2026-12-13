@@ -79,15 +79,17 @@ fn merges_cherry_picks_reverts_and_adopted_gestures_carry_their_account() {
 #[test]
 fn the_actor_is_withheld_from_a_reader_without_read_sensitive() {
     let (home, editor) = editor_home();
-    let (_, committed) = editor
+    let (hidden, committed) = editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.summary("add bolt");
-            w.insert(part("bolt", 0, 0))
+            w.in_scope(super::fixture::EDITED_ELSEWHERE[0])
+                .insert(part("bolt", 0, 0))
         })
         .and_then(Acted::executed)
         .unwrap();
     let commit = committed.commit().unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
+    assert!(!viewer.pin().unwrap().exists(hidden).unwrap());
     let seen = viewer.commit_info(commit).unwrap().unwrap();
     assert_eq!(seen.actor(), &DisclosedField::Withheld);
     assert_eq!(seen.summary(), "add bolt");

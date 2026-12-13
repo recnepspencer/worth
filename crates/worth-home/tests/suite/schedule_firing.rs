@@ -364,3 +364,32 @@ fn seeded_posture_changes_preserve_due_work_across_rewinds_and_crashes() {
         }
     }
 }
+
+#[test]
+fn a_missing_handler_preserves_receipts_on_both_sides_of_the_failure() {
+    let time = clock();
+    let home = open(&RamDisk::new(), schema(), &time);
+    home.register_action(TICKER, |tx, occurrence| {
+        label(tx, &format!("timer {}", occurrence.schedule().slot()), 1);
+        Ok(())
+    })
+    .unwrap();
+    home.act(MAIN, |tx| {
+        tx.define_schedule(every_second(1, TICKER))?;
+        tx.define_schedule(every_second(2, 99))?;
+        tx.define_schedule(every_second(3, TICKER))
+    })
+    .unwrap();
+    home.fire_due(MAIN).unwrap();
+    time.advance(Duration::from_secs(1)).unwrap();
+    let fired = home.fire_due(MAIN).unwrap();
+    assert_eq!(
+        fired
+            .iter()
+            .map(|f| f.occurrence.schedule().slot())
+            .collect::<Vec<_>>(),
+        [1, 3]
+    );
+    assert!(fired.iter().all(|f| f.receipt.commit().is_some()));
+    assert_eq!(home.fire_due(MAIN), Err(Error::UnknownAction(99)));
+}

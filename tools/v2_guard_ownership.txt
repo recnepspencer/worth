@@ -134,7 +134,7 @@ crates/worth-home/src/replica/grant.rs replica::grant::Replica::admit ReplicaGra
 crates/worth-home/src/replica/grant.rs replica::grant::ReplicaGrant ReplicaGrant
 crates/worth-home/src/schedules.rs reference SchedulePosture
 crates/worth-home/src/schedules.rs schedules::Home::definitions SchedulePosture
-crates/worth-home/src/schedules.rs schedules::Home::fire_due CommitOutcome::Committed SchedulePosture fire_due frontier
+crates/worth-home/src/schedules.rs schedules::Home::fire_due SchedulePosture fire_due frontier
 crates/worth-home/src/schedules.rs schedules::Home::next_wake next_wake
 crates/worth-http/src/lib.rs reference LiveStreamController
 crates/worth-http/src/live.rs live::Peer Peer

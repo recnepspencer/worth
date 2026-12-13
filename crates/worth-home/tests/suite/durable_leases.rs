@@ -215,3 +215,36 @@ fn a_takeover_prepared_on_a_faster_home_cannot_commit_on_another_instance() {
     );
     assert_eq!(b.next_lease_expiry().unwrap(), Some(live.expires_at));
 }
+
+#[test]
+fn a_gesture_only_bars_leases_on_its_own_branch() {
+    let home = home();
+    let subject = labelled(&home, "subject", 0);
+    let actor = principal(1);
+    admit(&home, actor, SCOPE, &[Ability::Read, Ability::Write]);
+    home.act(MAIN, |tx| tx.set_principal(subject, true))
+        .unwrap();
+    let gesture = home.begin_gesture(MAIN).unwrap();
+    let ttl = Duration::from_secs(1);
+    let mut child = home.begin(gesture, Some(actor)).unwrap();
+    assert_eq!(
+        home.acquire_lease(&mut child, subject, actor, None, ttl),
+        Err(Error::EffectPosture { branch: gesture })
+    );
+    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let lease = home
+        .acquire_lease(&mut tx, subject, actor, None, ttl)
+        .unwrap();
+    home.commit(tx).into_result().unwrap();
+    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let renewed = home
+        .renew_lease(&mut tx, subject, lease.generation, ttl * 2)
+        .unwrap();
+    home.commit(tx).into_result().unwrap();
+    assert!(renewed.expires_at > lease.expires_at);
+    assert_eq!(home.next_lease_expiry().unwrap(), Some(renewed.expires_at));
+    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    tx.release_lease(subject, renewed.generation).unwrap();
+    home.commit(tx).into_result().unwrap();
+    assert_eq!(home.next_lease_expiry().unwrap(), None);
+}

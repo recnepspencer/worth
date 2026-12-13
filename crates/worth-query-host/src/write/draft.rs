@@ -53,7 +53,8 @@ impl<'a, P, A> Draft<'a, P, A> {
         self
     }
 
-    /// The summary the commit's account carries.
+    /// Every branch reader can see this summary, even when the changed
+    /// rows are hidden. Keep private row contents out of it.
     pub fn summary(&mut self, summary: impl Into<String>) -> &mut Self {
         self.log.summary = Some(summary.into());
         self

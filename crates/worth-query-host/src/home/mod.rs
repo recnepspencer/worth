@@ -165,6 +165,10 @@ impl Core {
     /// schedules fire; any other front-door refusal is kept for the tick
     /// to answer.
     pub(crate) fn schedule_fault(&self, id: u64, error: Error) -> worth_relational::Error {
+        if let Some(fatal) = error.fatal_schedule_cause() {
+            *self.fault.lock().unwrap_or_else(|p| p.into_inner()) = Some(error);
+            return fatal;
+        }
         if let Error::Relational(error) = error {
             return *error;
         }

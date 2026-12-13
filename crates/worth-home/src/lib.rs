@@ -131,7 +131,7 @@ pub use readiness::{ApprovalProgress, MergeReadiness};
 pub use reconcile::{Reconciled, ReconciliationStatus};
 pub use record_edit::{Bookmark, HistoryLine, RecordChange};
 pub use replay::{CommitNote, ReplayAs};
-pub use schedules::Fired;
+pub use schedules::{Fired, ScheduleTick};
 pub use shown::PostureChange;
 pub use uploads::BlobUpload;
 

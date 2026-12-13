@@ -245,3 +245,53 @@ fn coverage_delay_is_charged_to_the_provider_lease() {
         assert_eq!(provider.sent.lock().unwrap().len(), report.dispatched);
     }
 }
+
+#[test]
+fn upload_refusal_survives_a_lease_already_aborted_at_publication() {
+    use std::sync::Mutex;
+    use worth_store::LeaseId;
+
+    struct Interrupted(Arc<ManualClock>, Mutex<Option<(Home, LeaseId)>>);
+    impl Clock for Interrupted {
+        fn monotonic(&self) -> MonotonicInstant {
+            self.0.monotonic()
+        }
+        fn wall(&self) -> Result<Timestamp, worth_value::Error> {
+            let mut pending = self.1.lock().unwrap();
+            if pending
+                .as_ref()
+                .is_some_and(|(home, _)| home.blobs().open_leases() > 0)
+            {
+                let (home, lease) = pending.take().unwrap();
+                home.blobs().abort_staged(lease).unwrap();
+                return Err(worth_value::Error::OutOfRange { what: "wall" });
+            }
+            self.0.wall()
+        }
+    }
+
+    let time = Arc::new(Interrupted(clock(), Mutex::new(None)));
+    let cfg = HomeConfig::new(HomeId::from_bytes([9; 16]), time.clone());
+    let home = Home::open(RamMedia::new(&RamDisk::new()), schema(), cfg)
+        .unwrap()
+        .0;
+    let prior = home.stage_blob().unwrap();
+    let next = LeaseId::new(prior.lease().get() + 1);
+    prior.abort().unwrap();
+    *time.1.lock().unwrap() = Some((home.clone(), next));
+    assert!(matches!(
+        home.begin_upload(principal(1)),
+        Err(Error::TimeUnavailable)
+    ));
+    assert!(time.1.lock().unwrap().is_none());
+    assert_eq!(home.blobs().open_leases(), 0);
+}
+
+#[test]
+fn staging_after_close_reports_the_fence_and_releases_the_writer() {
+    let (home, _) = setup();
+    home.close().unwrap();
+    assert!(matches!(home.stage_blob(), Err(Error::HomeClosed)));
+    assert_eq!(home.blobs().open_leases(), 0);
+    assert_eq!(home.blobs().active_holders(), 0);
+}

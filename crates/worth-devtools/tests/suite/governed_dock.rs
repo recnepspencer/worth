@@ -380,6 +380,7 @@ fn access_expiry_at_equality_clears_parked_history() -> Result<(), Box<dyn std::
     clock.advance(std::time::Duration::from_micros(10))?;
     assert!(dock.refresh(&viewer).is_err());
     assert!(dock.model().view.is_none());
+    assert_eq!(home.census()?.live_subscriptions, 0);
     assert!(!dock.render_html().contains("private history"));
     Ok(())
 }

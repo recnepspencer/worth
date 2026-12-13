@@ -109,7 +109,6 @@ impl Tx {
     ) -> Result<Option<LeaseState>, Error> {
         if self.reference.durability == DurabilityPolicy::MemoryOnly
             || self.reference.gesture_of.is_some()
-            || self.reference.gesture.is_some()
         {
             return Err(Error::EffectPosture {
                 branch: self.branch,

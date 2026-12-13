@@ -214,6 +214,18 @@ fn an_elevation_on_one_branch_never_follows_its_holder_onto_another() {
         ttl: Duration::from_secs(60),
         reason: BreakGlassReason::new("incident 8: on-call needs the sealed part").unwrap(),
     };
+    grant(
+        &home,
+        ("feature emergency", responder),
+        &[Ability::BreakGlass],
+        GrantTarget::Branch(feature),
+    );
+    let preview = BreakGlassRequest {
+        branch: feature,
+        ..request.clone()
+    };
+    assert!(home.governance().activate_break_glass(&preview).is_err());
+    assert!(home.governance().break_glass_audits().unwrap().is_empty());
     home.governance().activate_break_glass(&request).unwrap();
     assert_eq!(count(&mut aggregate), 2, "elevated on MAIN");
     session.branches().switch(feature).unwrap();

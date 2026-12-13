@@ -147,18 +147,18 @@ pub(super) fn check_transfer(
     source: Option<worth_id::BranchId>,
     changes: &[crate::rows::RowChange],
 ) -> Result<(), Error> {
-    let production = if source == Some(super::MAIN) {
-        commit
-            .merge_source()
-            .map(|id| base.commit(id))
-            .transpose()?
-    } else if commit.kind == crate::git::CommitKind::CherryPick
-        && let Some(id) = commit.source
-    {
-        Some(base.commit(id)?).filter(|node| node.branch == super::MAIN)
+    // A live merge is governed by its source branch. A preview can
+    // share a MAIN head without gaining permission to export secrets.
+    // Replays have no live source, so check the recorded input's origin.
+    let recorded = if commit.kind == crate::git::CommitKind::CherryPick {
+        commit.source
     } else {
-        None
+        commit.merge_source()
     };
+    let production = recorded
+        .map(|id| base.commit(id))
+        .transpose()?
+        .filter(|node| source.unwrap_or(node.branch) == super::MAIN);
     check_preview_changes(
         commit.branch,
         changes,
