@@ -211,3 +211,33 @@ fn hydration_refuses_a_settled_scan_that_does_not_read_a_producer_inside_its_ran
     cold.hydrate_settled(parts).expect("hydrate");
     assert_eq!(cold.peek(scan).expect("peek"), Some(&44));
 }
+
+#[test]
+fn a_ranked_producer_is_an_exact_body_read_after_both_gate_operands() {
+    use worth_signal::{ReadRole, Reading};
+
+    let mut g = CellGraph::new();
+    let source = Table::new(&mut g).source;
+    let enabled = g.add_input(1).unwrap();
+    let at = g.add_input(2).unwrap();
+    let value = g.add_input(7).unwrap();
+    let producer = g
+        .add(over_cells(move |r| Ok(*r.get(value)?)).produces(source, 5, cell))
+        .unwrap();
+    let consumer = g
+        .add(
+            over_cells(move |r| Ok(r.producer_value(source, &5)?.copied().unwrap_or_default()))
+                .when(enabled, |v| *v > 0)
+                .at(at, |v| Tick::new(u64::try_from(*v).unwrap())),
+        )
+        .unwrap();
+    tick(&mut g, 1, 2, &[]);
+    assert_eq!(g.peek(consumer), Ok(Some(&7)));
+    assert!(matches!(g.explain(consumer).unwrap().readings.as_slice(), [
+        Reading::Node { role: ReadRole::Predicate, .. },
+        Reading::Node { role: ReadRole::Boundary, .. },
+        Reading::Node { role: ReadRole::Body, node, tolerant: false, .. },
+    ] if *node == producer));
+    tick(&mut g, 2, 3, &[(value, 9)]);
+    assert_eq!(g.peek(consumer), Ok(Some(&9)));
+}
