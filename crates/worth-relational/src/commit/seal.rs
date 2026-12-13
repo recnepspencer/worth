@@ -184,7 +184,10 @@ pub(crate) fn seal(
             CommitRecord {
                 derived: crate::derived::DerivedDelta::capture(
                     candidate.derived.as_mut(),
-                    tx.base.derived.entry(tx.branch),
+                    tx.base
+                        .derived
+                        .entry(tx.branch)
+                        .filter(|entry| entry.head() == tx.reference.head),
                     &tx.schema,
                     (tx.rows.base(), &candidate.rows),
                     &writes,

@@ -61,6 +61,14 @@ impl DerivedDelta {
     pub(crate) fn has_changes(&self) -> bool {
         !self.changes.is_empty()
     }
+    pub(crate) fn missing_prior(&self, parent: &RowSpace) -> Result<bool, Error> {
+        for (target, (before, _)) in self.changes.iter() {
+            if before.is_none() && parent.get(&directory_key(target.1))?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
     pub(crate) fn write(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
         let updates: Updates = self
             .changes

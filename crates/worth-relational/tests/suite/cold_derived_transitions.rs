@@ -107,10 +107,9 @@ fn a_concurrent_write_into_a_refreshed_range_does_not_corrupt_cold_parts() {
     assert_eq!(sum, Some(vec![Value::Int(17)]));
 }
 
-#[test]
-fn undo_followed_by_fast_forward_leaves_the_target_branch_writable() {
+fn doubled_schema() -> Schema {
     let open_f = FieldPolicy::Open;
-    let schema = Schema::builder()
+    Schema::builder()
         .table(PARENT)
         .aspect(AspectDecl::field(FIELD_X, PARENT, open_f))
         .aspect(AspectDecl::field(OUT_A, PARENT, open_f))
@@ -124,11 +123,14 @@ fn undo_followed_by_fast_forward_leaves_the_target_branch_writable() {
             Ok(DerivedOutput::Inline(vec![Value::Int(v * 2)]))
         }))
         .build()
-        .unwrap();
+        .unwrap()
+}
 
+#[test]
+fn undo_followed_by_fast_forward_leaves_the_target_branch_writable() {
     let disk = RamDisk::new();
     let clock = clock();
-    let home = open(&disk, schema, &clock);
+    let home = open(&disk, doubled_schema(), &clock);
     let (item, _) = home
         .act(MAIN, |tx| {
             let id = tx.create(PARENT, 0, SCOPE)?;
@@ -322,4 +324,72 @@ fn a_cold_disclosed_merge_preview_expanding_dynamic_inputs_hides_withheld_rank_c
     };
 
     assert_eq!(run(true), run(false));
+}
+
+#[test]
+fn overwriting_a_cluster_scanning_derived_field_after_slot_reuse_recomputes_cleanly() {
+    let open_f = FieldPolicy::Open;
+    let builder = Schema::builder()
+        .table(GROUP.owner)
+        .table(GROUP.child)
+        .policy(GROUP.inherited(RebacPolicy::new()));
+    let schema = GROUP
+        .declare(builder)
+        .aspect(AspectDecl::field(FIELD_X, GROUP.child, open_f))
+        .aspect(AspectDecl::field(OUT_A, GROUP.owner, open_f))
+        .derived(DerivedDecl::tracked(OUT_A, |r, id| {
+            let mut sum = 0;
+            r.scan_cluster(id.slot(), FIELD_X, |_, fields| {
+                if let [Value::Int(v)] = fields {
+                    sum += *v;
+                }
+            })?;
+            Ok(DerivedOutput::Inline(vec![Value::Int(sum)]))
+        }))
+        .build()
+        .unwrap();
+
+    let disk = RamDisk::new();
+    let clock = clock();
+    let home = open(&disk, schema, &clock);
+    let ((e0, e1), _) = home
+        .act(MAIN, |tx| {
+            let e0 = GROUP.owner_of(1);
+            tx.insert(e0, 1, SCOPE)?;
+            let e1 = GROUP.owner_of(2);
+            tx.insert(e1, 2, SCOPE)?;
+            let c1 = GROUP.create(tx, 2, SCOPE)?;
+            tx.put(c1, FIELD_X, vec![Value::Int(10)])?;
+            Ok((e0, e1))
+        })
+        .unwrap();
+    home.act(MAIN, |tx| tx.delete(e0)).unwrap();
+    home.act(MAIN, |tx| tx.put(e1, OUT_A, vec![Value::Int(999)]))
+        .unwrap();
+    assert_eq!(
+        home.begin(MAIN, None).unwrap().get(e1, OUT_A).unwrap(),
+        Some(vec![Value::Int(10)])
+    );
+}
+
+#[test]
+fn an_empty_gesture_after_history_move_never_leaves_derived_outputs_stale() {
+    let disk = RamDisk::new();
+    let clock = clock();
+    let home = open(&disk, doubled_schema(), &clock);
+    let (item, _) = home
+        .act(MAIN, |tx| {
+            let id = tx.create(PARENT, 0, SCOPE)?;
+            tx.put(id, FIELD_X, vec![Value::Int(2)])?;
+            Ok(id)
+        })
+        .unwrap();
+    let gesture = home.begin_gesture(MAIN).unwrap();
+    home.adopt_gesture(gesture, None, None).unwrap();
+    home.act(MAIN, |tx| tx.put(item, FIELD_X, vec![Value::Int(50)]))
+        .unwrap();
+    assert_eq!(
+        home.begin(MAIN, None).unwrap().get(item, OUT_A).unwrap(),
+        Some(vec![Value::Int(100)])
+    );
 }

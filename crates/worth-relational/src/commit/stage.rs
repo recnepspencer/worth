@@ -294,7 +294,10 @@ fn stage_commit(
     let mut derived_delta = None;
     if !schema.derived().is_empty() {
         use crate::derived::BranchDerived;
-        let previous = base.derived.entry(commit.branch);
+        let previous = base
+            .derived
+            .entry(commit.branch)
+            .filter(|entry| entry.head() == reference.head);
         let before = &head.snapshot.rows;
         let delta = if on_original_head {
             commit.derived.clone()
@@ -309,26 +312,27 @@ fn stage_commit(
         };
         let entry = match snapshot.derived.take() {
             Some(state) if !matches!(previous, Some(BranchDerived::Cold { .. })) => {
-                BranchDerived::Live { head: id, state }
+                Some(BranchDerived::Live { head: id, state })
             }
+            _ if previous.is_none() && head.clock != 0 => None,
             _ => {
                 let phase = changes
                     .iter()
                     .map(|change| change.phase)
                     .max()
                     .unwrap_or_default();
-                BranchDerived::advanced(
+                Some(BranchDerived::advanced(
                     previous,
                     schema,
                     before,
                     &base.pages,
                     &delta,
                     (id, crate::rows::phase_stamp(clock, phase)),
-                )?
+                )?)
             }
         };
         derived_delta = delta.retain(&commit.writes);
-        staged.steps.push(Step::Derived(commit.branch, Some(entry)));
+        staged.steps.push(Step::Derived(commit.branch, entry));
     }
     let mut writes = commit.home.clone();
     if let Some(source) = source {

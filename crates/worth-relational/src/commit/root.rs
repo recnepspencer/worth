@@ -255,13 +255,34 @@ impl DbRoot {
             let stamp = crate::rows::phase_stamp(node.clock, crate::rows::REPOINTED);
             let revision = parts.revision.max(stamp);
             if let Some(delta) = &node.derived_delta {
-                delta.load()?.apply(&mut parts, redo, revision)?;
+                let delta = delta.load()?;
+                if !redo && delta.missing_prior(&self.commit(parent)?.snapshot.rows)? {
+                    return Ok(None);
+                }
+                delta.apply(&mut parts, redo, revision)?;
             } else if !redo {
+                let writes = node.writes.load()?;
+                let mut deleted = Vec::new();
+                for w in writes.iter().filter(|w| {
+                    w.key.cluster() == crate::rows::SystemCluster::Directory.id()
+                        && w.after.is_none()
+                }) {
+                    if schema
+                        .derived()
+                        .iter()
+                        .any(|d| schema.derived_table(d).ok() == Some(w.key.entity().table()))
+                    {
+                        deleted.push(w.key.entity());
+                    }
+                }
+                if !deleted.is_empty() {
+                    return Ok(None);
+                }
                 let delta = crate::derived::DerivedDelta::reverse_birth(
                     &parts,
                     schema,
                     (&self.commit(parent)?.snapshot.rows, &node.snapshot.rows),
-                    &node.writes.load()?,
+                    &writes,
                 )?;
                 if delta.has_changes() {
                     delta.apply(&mut parts, false, revision)?;

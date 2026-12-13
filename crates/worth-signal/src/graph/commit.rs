@@ -174,6 +174,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         if removed {
             let schema = &self.schema;
             seeds.retain(|node| !schema.is_removed(*node));
+            self.branch
+                .scratch
+                .refreshed
+                .retain(|node| !schema.is_removed(*node));
         }
     }
 
