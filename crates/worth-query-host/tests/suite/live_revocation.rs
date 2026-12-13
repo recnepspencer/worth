@@ -177,7 +177,7 @@ fn elapsed_time_alone_releases_a_paced_reader_and_retries_its_failed_refresh() {
     assert_eq!(slow.stats().evaluations, 1);
     time.nanos.store(5_001, SeqCst);
     time.fail_at.store(5_001, SeqCst);
-    assert!(slow.poll().is_err());
+    assert!(matches!(slow.poll().unwrap(), Frame::Pending { until } if until.get() == 1_006));
     assert_eq!(slow.next_wake().unwrap().get(), 1_006);
     time.nanos.store(1_005_000, SeqCst);
     assert!(matches!(slow.poll().unwrap(), Frame::Pending { .. }));
@@ -238,7 +238,7 @@ fn backoff_starts_at_failure_even_when_a_gate_opens_during_the_read_or_backoff()
         let (time, _home, editor) = split_clock();
         let mut page = live(&editor, Pace::debounce(span(window)));
         time.fail_at.store(5_000_000, SeqCst);
-        assert!(page.try_poll().is_err());
+        assert_eq!(page.poll(), Seen::Pending);
         assert_eq!(page.stats().evaluations, 1);
         assert_eq!(
             page.next_wake().unwrap().get(),
