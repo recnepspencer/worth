@@ -5,7 +5,6 @@ use crate::derived::{blob_ref, signal, DerivedState};
 use crate::rows::{aspect_key, locate, Cell, Scope};
 use crate::schema::{DerivedOutput, ProducerFailure};
 use crate::Error;
-use worth_id::u32_to_usize;
 use worth_signal::NodeId;
 use worth_store::BlobStore;
 use worth_value::{BlobRef, Value};
@@ -36,10 +35,7 @@ pub(super) fn materialize(
             .peek(*node)
             .map_err(signal)?
             .ok_or_else(|| Error::Producer("a settled output is missing".into()))?;
-        let declared = schema
-            .derived()
-            .get(u32_to_usize(decl))
-            .ok_or(Error::Schema("a derived target names no declaration"))?;
+        let declared = schema.numbered(decl)?;
         let aspect = declared.output;
         if (declared.keyed() || produced.is_err())
             && let Some(observes) = &tx.previewer

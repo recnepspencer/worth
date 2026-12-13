@@ -807,9 +807,10 @@ let covering = reads.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(
 
 Each accepted stage updates private indexes before later callbacks run.
 A ranked reader sees emitted spans through its rank from earlier stages.
-A probe of a same-stage or later writer refuses even when empty. A final
-unranked reduction sees all accepted ranks. Stabs include both endpoints
-and return hits in rank order. Neighbor subscriptions stop at the nearest
+From its own stage it sees only strictly lower ranks, so the first rank
+sees none. A probe of a later stage refuses even when empty, and catching
+the refusal does not save the commit. A final unranked reduction sees all
+accepted ranks. Stabs include both endpoints and return hits in rank order. Neighbor subscriptions stop at the nearest
 key, including ties. When only one row is needed, use
 `reads.probe_owned_first::<Starts>(track, &left)?`. For either predecessor
 or successor it returns an optional reference to the lowest visible entity
@@ -818,6 +819,33 @@ vector nor wake the reader. Other probe kinds are refused. Box subscriptions
 use the original coordinates. Empty answers also fence publication. Read
 fields of the returned rows separately when the output depends on their
 values as well as their identities.
+
+To emit rows from the whole rank range, register a keyed writer with
+`produce_terminal_rows::<W, E>(stage, callback)`. Terminal stages run in
+order once every rank has settled. Suppose `Cut` turns each span into
+`Piece` rows at stage 0. `Fill`, whose subject is an authored `Tile`, can
+then probe the pieces of every span at stage 1 and sum them into buckets.
+
+```rust,ignore
+builder
+    .produce_terminal_rows::<Cut, Span>(0, cut)
+    .produce_terminal_rows::<Fill, Tile>(1, |reads, tile, rows| {
+        let track = reads.field(tile, Tile::TRACK)?;
+        let time = reads.field(tile, Tile::START)?;
+        let at = IndexProbe::Stab(Value::Int(time));
+        let pieces = reads.probe_owned::<PieceWindows>(track, &at)?;
+        rows.put(b"bucket", Bucket { track, time, pieces: pieces.len() as u64 })?;
+        Ok(1)
+    })
+```
+
+A terminal writer may read ranked rows and strictly earlier terminal
+stages. Reading its own stage or a later one refuses the commit. Its
+subject may be authored, or emitted by a ranked writer or an earlier
+terminal stage. Opening the home refuses any other order. A changed piece
+wakes only the tiles whose probes or row reads it touches. Changing a
+writer's stage changes its declaration, so a checkpoint refuses to reopen
+under another stage.
 
 A trusted `WorthGate` with `Scope::changed()` can enforce a rule on a
 governed branch. Iterate `rows.iter()` and use `row.before()?` even when

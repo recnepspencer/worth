@@ -1,0 +1,377 @@
+//! A booking publishes a ranked span. Once every rank has settled, each
+//! span cuts a piece. Later stages cap every piece and sort the pieces of
+//! all spans into the fixed buckets of separately authored tiles.
+use super::*;
+use std::sync::OnceLock;
+use worth_query_decl::{WorthNameRole, WorthNamingScheme};
+use worth_query_host::{Draft, HomeBuilder, NamePlan, ProducerReads, RowSet, Unproduced};
+
+#[derive(WorthSchema)]
+#[worth(entity="tiling.tile",disclosed_with=Track)]
+pub struct Tile {
+    pub track: EntityRef<Track>,
+    pub start: i64,
+    pub end: i64,
+    pub area: SpatialBox<2>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity="tiling.piece",disclosed_with=Track)]
+pub struct Piece {
+    pub track: EntityRef<Track>,
+    pub start: i64,
+    pub end: i64,
+    pub area: SpatialBox<2>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity="tiling.cap",disclosed_with=Track)]
+pub struct Cap {
+    pub track: EntityRef<Track>,
+    pub time: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity="tiling.bucket",disclosed_with=Track)]
+pub struct Bucket {
+    pub track: EntityRef<Track>,
+    pub time: i64,
+    pub pieces: u64,
+    pub length: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity="tiling.summary",disclosed_with=Track)]
+pub struct Summary {
+    pub track: EntityRef<Track>,
+    pub length: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation="tiling.capped",from=Piece,to=Cap)]
+pub struct Capped;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(namespace = "tiling.roles")]
+#[repr(u16)]
+pub enum Role {
+    Side = 1,
+}
+#[derive(WorthNamingScheme)]
+#[worth(scheme="tiling.names",entity=Cap,role=Role)]
+pub struct Names;
+
+#[derive(WorthManagedIndex)]
+#[worth(index="tiling.piece_windows",on=Piece,interval(start,end))]
+pub struct PieceWindows;
+#[derive(WorthManagedIndex)]
+#[worth(index="tiling.piece_starts",on=Piece,ordered(start))]
+pub struct PieceStarts;
+#[derive(WorthMultikeyIndex)]
+#[worth(index="tiling.piece_areas",on=Piece,spatial(area))]
+pub struct PieceAreas;
+#[derive(WorthManagedIndex)]
+#[worth(index="tiling.bucket_times",on=Bucket,ordered(time))]
+pub struct BucketTimes;
+
+#[derive(WorthProducer)]
+#[worth(producer="tiling.place",evaluation=fresh,output=u64,reads(Booking,Piece,Bucket),required,
+ emits(Span),rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+pub struct Place;
+#[derive(WorthProducer)]
+#[worth(producer="tiling.cut",evaluation=fresh,output=u64,reads(Span,Piece,Bucket),required,
+ emits(Piece))]
+pub struct Cut;
+#[derive(WorthProducer)]
+#[worth(producer="tiling.seal",evaluation=fresh,output=u64,reads(Piece),required,
+ emits(Cap,Capped))]
+pub struct Seal;
+/// Pieces overlapping the tile, then the first start from its left edge.
+#[derive(WorthProducer)]
+#[worth(producer="tiling.fill",evaluation=fresh,output=Vec<u64>,reads(Tile,Piece,Bucket),required,
+ emits(Bucket))]
+pub struct Fill;
+#[derive(WorthProducer)]
+#[worth(producer="tiling.roll",evaluation=fresh,output=i64,reads(Track,Piece,Cap,Bucket),required,
+ emits(Summary))]
+pub struct Roll;
+#[derive(WorthProducer)]
+#[worth(producer="tiling.caps",evaluation=fresh,output=i64,reads(Piece,Cap),required)]
+pub struct Caps;
+#[derive(WorthProducer)]
+#[worth(producer="tiling.counted",evaluation=fresh,output=u64,reads(Track,Bucket),required)]
+pub struct Counted;
+
+#[derive(WorthAction)]
+#[worth(action = "tiling.arrange", writes(Booking, Track, Tile))]
+pub struct Arrange {}
+#[derive(WorthQuery)]
+#[worth(query="tiling.pieces",from=Piece,public,order_by(start))]
+pub struct Pieces;
+#[derive(WorthQuery)]
+#[worth(query="tiling.all_caps",from=Cap,public,order_by(time))]
+pub struct AllCaps;
+#[derive(WorthQuery)]
+#[worth(query="tiling.buckets",from=Bucket,public,order_by(time))]
+pub struct Buckets;
+
+worth_program! {
+    pub struct Tiling;
+    name:"tiling",
+    entities:[Track,Booking,Span,Tile,Piece,Cap,Bucket,Summary],
+    relations:[Capped],
+    indexes:[PieceWindows,PieceStarts,PieceAreas,BucketTimes],
+    actions:[Arrange],
+    producers:[Place,Cut,Seal,Fill,Roll,Caps,Counted],
+    queries:[Pieces,AllCaps,Buckets],
+    naming:[Names],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+type Attempt = fn(&mut ProducerReads<'_, '_, '_>, EntityRef<Track>);
+type Runs = Arc<Mutex<Vec<(Writer, i64)>>>;
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Writer {
+    Place,
+    Cut,
+    Seal,
+    Fill,
+    Roll,
+}
+
+/// The terminal stage of every writer, and the runs each world records.
+#[derive(Clone)]
+struct Plan {
+    cut: u16,
+    seal: u16,
+    fill: u16,
+    roll: u16,
+    runs: Runs,
+    /// A read whose refusal the named writer swallows.
+    attempt: Option<(Writer, Attempt)>,
+    /// The owner that attempt probes in place of the writer's own.
+    foreign: Arc<OnceLock<EntityRef<Track>>>,
+}
+
+impl Plan {
+    fn staged() -> Self {
+        Self {
+            cut: 0,
+            seal: 1,
+            fill: 1,
+            roll: 2,
+            runs: Runs::default(),
+            attempt: None,
+            foreign: Arc::default(),
+        }
+    }
+
+    fn run(
+        &self,
+        writer: Writer,
+        reads: &mut ProducerReads<'_, '_, '_>,
+        (track, at): (EntityRef<Track>, i64),
+    ) {
+        self.runs.lock().unwrap().push((writer, at));
+        if let Some((named, attempt)) = self.attempt
+            && named == writer
+        {
+            attempt(reads, self.foreign.get().copied().unwrap_or(track));
+        }
+    }
+
+    /// Every writer that ran since the last call, in order.
+    fn woken(&self) -> Vec<(Writer, i64)> {
+        let mut runs = std::mem::take(&mut *self.runs.lock().unwrap());
+        runs.sort_unstable();
+        runs
+    }
+}
+
+fn fill(
+    r: &mut ProducerReads<'_, '_, '_>,
+    (id, track): (EntityRef<Tile>, EntityRef<Track>),
+    rows: &mut RowSet<Fill>,
+) -> Result<Vec<u64>, Unproduced> {
+    let (start, end) = (r.field(id, Tile::START)?, r.field(id, Tile::END)?);
+    let half = (end - start) / 2;
+    for (key, time) in [(b"left", start), (b"next", start + half)] {
+        let middle = IndexProbe::Stab(Value::Int(time + half / 2));
+        let hits = r.probe_owned::<PieceWindows>(track, &middle)?;
+        let mut length = 0;
+        for &piece in &hits {
+            length += r.field(piece, Piece::END)? - r.field(piece, Piece::START)?;
+        }
+        rows.put(
+            key,
+            Bucket {
+                track,
+                time,
+                pieces: hits.len() as u64,
+                length,
+            },
+        )?;
+    }
+    let overlap = IndexProbe::overlapping(r.field(id, Tile::AREA)?).unwrap();
+    let next = IndexProbe::succ([Value::Int(start - 1)]);
+    let first = match r.probe_owned_first::<PieceStarts>(track, &next)? {
+        Some(piece) => r.field(piece, Piece::START)?,
+        None => 0,
+    };
+    let overlapping = r.probe_owned::<PieceAreas>(track, &overlap)?.len();
+    Ok(vec![overlapping as u64, first as u64])
+}
+
+fn buckets(
+    r: &mut ProducerReads<'_, '_, '_>,
+    track: EntityRef<Track>,
+) -> Result<Vec<EntityRef<Bucket>>, Unproduced> {
+    let mut all = Vec::new();
+    let mut after = i64::MIN;
+    // One bucket per time, so each strict successor is the next bucket.
+    while let Some(bucket) =
+        r.probe_owned_first::<BucketTimes>(track, &IndexProbe::succ([Value::Int(after)]))?
+    {
+        after = r.field(bucket, Bucket::TIME)?;
+        all.push(bucket);
+    }
+    Ok(all)
+}
+
+fn ranked(disk: &RamDisk, workers: usize, plan: &Plan) -> HomeBuilder<Tiling> {
+    let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
+    let plan = plan.clone();
+    Home::<Tiling>::builder(RamMedia::new(disk), config().workers(policy))
+        .produce_rows::<Place, Booking>(move |r, id, rows| {
+            let track = r.field(id, Booking::TRACK)?;
+            let start = r.field(id, Booking::START)?;
+            plan.run(Writer::Place, r, (track, start));
+            let span = Span {
+                track,
+                start,
+                end: r.field(id, Booking::END)?,
+                label: r.field(id, Booking::POSITION)?,
+                area: r.field(id, Booking::AREA)?,
+            };
+            rows.put(b"span", span)?;
+            Ok(0)
+        })
+        .produce::<Caps, Piece>(|r, id| {
+            let mut total = 0;
+            for cap in r.neighbors::<Capped>(id)? {
+                total += r.field(cap, Cap::TIME)?;
+            }
+            Ok(total)
+        })
+        .produce::<Counted, Track>(|r, id| {
+            let mut pieces = 0;
+            for bucket in buckets(r, id)? {
+                pieces += r.field(bucket, Bucket::PIECES)?;
+            }
+            Ok(pieces)
+        })
+}
+
+fn seal(
+    plan: &Plan,
+    r: &mut ProducerReads<'_, '_, '_>,
+    id: EntityRef<Piece>,
+    rows: &mut RowSet<Seal>,
+) -> Result<u64, Unproduced> {
+    let track = r.field(id, Piece::TRACK)?;
+    let (start, end) = (r.field(id, Piece::START)?, r.field(id, Piece::END)?);
+    plan.run(Writer::Seal, r, (track, start));
+    for (key, time) in [(b"start", start), (b"final", end)] {
+        let cap = rows.put(key, Cap { track, time })?;
+        rows.link::<Capped>(id.into(), cap.clone().into())?;
+        let mut occurrence = id.id().to_le_bytes().to_vec();
+        occurrence.extend_from_slice(key);
+        rows.name(cap, NamePlan::birth::<Names>(&occurrence))?;
+    }
+    Ok(2)
+}
+
+fn terminals(builder: HomeBuilder<Tiling>, plan: &Plan) -> HomeBuilder<Tiling> {
+    let (cut, tiles, roll) = (plan.clone(), plan.clone(), plan.clone());
+    builder
+        .produce_terminal_rows::<Cut, Span>(plan.cut, move |r, id, rows| {
+            let track = r.field(id, Span::TRACK)?;
+            let (start, end) = (r.field(id, Span::START)?, r.field(id, Span::END)?);
+            cut.run(Writer::Cut, r, (track, start));
+            let area = r.field(id, Span::AREA)?;
+            let piece = Piece {
+                track,
+                start,
+                end,
+                area,
+            };
+            rows.put(b"piece", piece)?;
+            Ok(1)
+        })
+        .produce_terminal_rows::<Fill, Tile>(plan.fill, move |r, id, rows| {
+            let track = r.field(id, Tile::TRACK)?;
+            let at = (track, r.field(id, Tile::START)?);
+            tiles.run(Writer::Fill, r, at);
+            fill(r, (id, track), rows)
+        })
+        .produce_terminal_rows::<Roll, Track>(plan.roll, move |r, track, rows| {
+            roll.run(Writer::Roll, r, (track, 0));
+            let mut length = 0;
+            for bucket in buckets(r, track)? {
+                length += r.field(bucket, Bucket::LENGTH)?;
+            }
+            rows.put(b"sum", Summary { track, length })?;
+            Ok(length)
+        })
+}
+
+fn tiling(disk: &RamDisk, workers: usize, plan: &Plan) -> Result<Home<Tiling>, Error> {
+    let capped = plan.clone();
+    terminals(ranked(disk, workers, plan), plan)
+        .produce_terminal_rows::<Seal, Piece>(plan.seal, move |r, id, rows| {
+            seal(&capped, r, id, rows)
+        })
+        .open()
+        .map(|(home, _)| home)
+}
+
+fn arrange<T>(
+    s: &Session<Tiling>,
+    change: impl Fn(&mut Draft<'_, Tiling, Arrange>) -> Result<T, Error>,
+) -> Result<T, Error> {
+    s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| change(d))
+        .and_then(Acted::executed)
+        .map(|(value, _)| value)
+}
+
+fn track(s: &Session<Tiling>, support: u64) -> EntityRef<Track> {
+    arrange(s, |d| {
+        d.insert(Track {
+            calendar: 1,
+            support,
+        })
+    })
+    .unwrap()
+}
+
+fn tile(track: EntityRef<Track>, start: i64, x: f64) -> Tile {
+    Tile {
+        track,
+        start,
+        end: start + 40,
+        area: area(x),
+    }
+}
+
+/// The pieces and total length of each bucket, by time.
+fn filled(s: &Session<Tiling>) -> Vec<(i64, u64, i64)> {
+    let pin = s.pin().unwrap();
+    let rows = pin.query(Buckets).unwrap();
+    let rows = rows.rows().iter().map(|row| row.decode().unwrap());
+    rows.map(|b| (b.time, b.pieces, b.length)).collect()
+}
+
+mod history;
+mod isolation;
+mod refusals;

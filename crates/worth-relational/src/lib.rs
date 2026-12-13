@@ -80,13 +80,13 @@ pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
 pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
 pub use schedule::{schedule_key, schedules_range, Definition, ScheduleSpec};
 pub use schema::{
-    ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangeInputs,
-    ChangedRow, DerivedDecl, DerivedOutput, DerivedReads, EmittedEndpoint, ExtractInput, Extractor,
-    FollowHop, GateDecl, GateLanding, GateReads, GateRefusal, IndexDecl, InvariantChanges,
-    InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest,
-    ManualField, ManualSides, NamingScheme, OwnerEdge, RefMove, RelationDecl, RolloutPosture,
-    RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl, Unproduced, WalkDirection,
-    MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
+    decl_numbers, ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl,
+    ChangeInputs, ChangedRow, DerivedDecl, DerivedOutput, DerivedReads, EmittedEndpoint,
+    ExtractInput, Extractor, FollowHop, GateDecl, GateLanding, GateReads, GateRefusal, IndexDecl,
+    InvariantChanges, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
+    InvariantSetDigest, ManualField, ManualSides, NamingScheme, OwnerEdge, RefMove, RelationDecl,
+    RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl,
+    Unproduced, WalkDirection, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
@@ -111,7 +111,7 @@ pub use constraints::{
     stands, AuthorityLanes, Facts, FloorCheck, Genesis, Lane, MembershipClosure, Moved,
     Observation, Observes, Reach,
 };
-pub use derived::{decl_numbers, put_heads, take_heads, DerivedHeads, HeadWire};
+pub use derived::{put_heads, take_heads, DerivedHeads, HeadWire};
 pub use effects::{cancel, deadline, effect_key, inherit, ledger_range, reinstate, report};
 pub use effects::{reserve_effect, revise_effect, schedule_effect, EffectRevision, EffectSchedule};
 pub use git::{

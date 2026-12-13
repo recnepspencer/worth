@@ -121,7 +121,7 @@ fn edited(
         .chain(after.iter())
         .flat_map(|bundle| bundle.aspects().iter());
     for &aspect in aspects {
-        if aspect == PRESENCE || schema.derived().iter().any(|decl| decl.output == aspect) {
+        if aspect == PRESENCE || schema.produces(aspect) {
             continue;
         }
         let law = law_of(schema, &aspect_key(old, entity, aspect));

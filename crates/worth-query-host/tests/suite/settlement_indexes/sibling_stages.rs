@@ -107,7 +107,11 @@ fn schedule(
                 return Ok(r.earlier::<Inspection>()?.len() as u64);
             }
             if time < 0 {
-                let _caught = r.probe_owned::<Cover>(track, &IndexProbe::Stab(Value::Int(time)));
+                // One long segment each, so siblings would overlap if seen.
+                let hits = r.probe_owned::<Cover>(track, &IndexProbe::Stab(Value::Int(time)))?;
+                let (start, end) = (-100, 0);
+                rows.put(b"segment", Segment { track, start, end })?;
+                return Ok(hits.len() as u64);
             }
             let count = r
                 .probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?
@@ -254,7 +258,7 @@ fn keyed_siblings_track_prefix_gaps_after_reopen() {
 }
 
 #[test]
-fn a_caught_same_stage_probe_cannot_publish_an_emitted_cycle() {
+fn siblings_of_one_rank_stay_hidden_from_each_others_same_stage_probes() {
     let home = schedule(
         &RamDisk::new(),
         1,
@@ -263,18 +267,30 @@ fn a_caught_same_stage_probe_cannot_publish_an_emitted_cycle() {
         false,
     );
     let (s, track) = start(&home);
-    let before = s.pin().unwrap().commit();
-    let refused = s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
-        d.insert(Booking {
-            start: -1,
-            ..marker(track, 3, 0.1)
+    for rank in [5, 3, 4] {
+        s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+            d.insert(Booking {
+                start: -30,
+                ..marker(track, rank, 0.1)
+            })
         })
-    });
-    assert!(
-        matches!(refused, Err(Error::ProducerRefused { .. })),
-        "{refused:?}"
-    );
-    assert_eq!(s.pin().unwrap().commit(), before);
+        .and_then(Acted::executed)
+        .unwrap();
+    }
+    let pin = s.pin().unwrap();
+    let mut seen: Vec<_> = pin
+        .query(Checks)
+        .unwrap()
+        .rows()
+        .iter()
+        .map(|row| (row.decode().unwrap(), row.id().unwrap()))
+        .filter(|(check, _)| check.time < 0)
+        .map(|(check, id)| (check.position, pin.produced::<Inspect, _>(id).unwrap()))
+        .collect();
+    seen.sort_unstable();
+    // Each rank sees both segments of every lower rank, never its sibling's.
+    let expected = [(3, 0), (3, 0), (4, 2), (4, 2), (5, 4), (5, 4)];
+    assert_eq!(seen, expected.map(|(rank, hits)| (rank, Some(hits))));
 }
 
 mod events;

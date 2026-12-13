@@ -94,7 +94,9 @@ mod dependencies;
 mod first_neighbor;
 mod linked_spans;
 mod ownership;
+mod post_terminal;
 mod sibling_stages;
+mod strict_prefix;
 mod subscriptions;
 mod terminal_rows;
 type Calls = Arc<Mutex<Vec<u64>>>;
@@ -118,9 +120,8 @@ fn timetable(
     events: Calls,
     first: bool,
 ) -> Home<Timetable> {
-    let illegal_probe = move |reads: &mut worth_query_host::ProducerReads<'_, '_, '_>,
-                              track,
-                              start| {
+    let later_probe = move |reads: &mut worth_query_host::ProducerReads<'_, '_, '_>, track| {
+        let start = 0;
         if first {
             let _caught = reads.probe_owned_first::<Starts>(
                 track,
@@ -133,9 +134,9 @@ fn timetable(
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     Home::<Timetable>::builder(RamMedia::new(disk), config().workers(policy))
         .produce::<Early, Booking>(move |reads, id| {
-            if reads.rank()? == Some(u64::MAX) {
+            if matches!(reads.rank()?, Some(0 | u64::MAX)) {
                 let track = reads.field(id, Booking::TRACK)?;
-                illegal_probe(reads, track, 0);
+                later_probe(reads, track);
             }
             Ok(0)
         })
@@ -143,9 +144,6 @@ fn timetable(
             let track = reads.field(id, Booking::TRACK)?;
             let position = reads.field(id, Booking::POSITION)?;
             let start = reads.field(id, Booking::START)?;
-            if position == 0 {
-                illegal_probe(reads, track, start);
-            }
             if reads.field(id, Booking::MARKER)? {
                 rows.put(&start.to_le_bytes(), Marker { track, time: start })?;
             } else {
@@ -307,7 +305,7 @@ fn private_roots_feed_ranked_and_terminal_readers_across_history() {
 }
 
 #[test]
-fn same_stage_and_forward_reads_cannot_be_caught_even_on_an_empty_index() {
+fn later_stage_reads_cannot_be_caught_even_on_an_empty_index() {
     for (rank, first) in [(0, false), (u64::MAX, false), (0, true), (u64::MAX, true)] {
         let home = timetable(
             &RamDisk::new(),

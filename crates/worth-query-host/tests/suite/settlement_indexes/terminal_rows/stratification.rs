@@ -65,7 +65,7 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
             }
             Ok(0)
         })
-        .produce_terminal_rows::<Partition, Marker>(move |r, id, rows| {
+        .produce_terminal_rows::<Partition, Marker>(0, move |r, id, rows| {
             if terminal {
                 attempt(r, id)?;
             }

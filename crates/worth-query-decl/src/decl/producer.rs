@@ -191,7 +191,8 @@ impl ProducerDecl {
     /// fields directly. Its stage must follow its writer. Without an explicit
     /// stage a keyed writer inherits the next stage by default. Register
     /// it with `HomeBuilder::produce_terminal_rows` to see all settled ranks
-    /// instead. Unordered scalar reductions can read the terminal rows.
+    /// instead. An indexed probe sees earlier stages through the subject's
+    /// own rank, and its own stage only for strictly lower ranks.
     pub const fn ranked<E, O, const R: u16, const P: u16>(
         self,
         rank: FieldRef<E, u64, R>,

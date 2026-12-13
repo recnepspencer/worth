@@ -81,7 +81,7 @@ fn scalar_feeds_an_unranked_writer_before_the_index_is_read() {
         .is_empty());
 }
 
-fn checkpoint_writer_mode(terminal: bool) {
+fn checkpoint_writer_mode(declared: Option<u16>, reopened: Option<u16>) {
     fn allocate(
         reads: &mut worth_query_host::ProducerReads<'_, '_, '_>,
         track: EntityRef<Track>,
@@ -102,21 +102,21 @@ fn checkpoint_writer_mode(terminal: bool) {
     }
 
     let disk = RamDisk::new();
-    let open = |terminal| {
+    let open = |terminal: Option<u16>| {
         let builder = Home::<Calendar>::builder(RamMedia::new(&disk), config())
             .produce::<Length, Track>(|reads, id| reads.field(id, Track::SUPPORT))
             .produce::<Count, Track>(|reads, id| {
                 let hits = reads.probe_owned::<Windows>(id, &IndexProbe::Stab(Value::Int(7)))?;
                 Ok(hits.len() as u64)
             });
-        if terminal {
-            builder.produce_terminal_rows::<Allocate, Track>(allocate)
+        if let Some(stage) = terminal {
+            builder.produce_terminal_rows::<Allocate, Track>(stage, allocate)
         } else {
             builder.produce_rows::<Allocate, Track>(allocate)
         }
         .open()
     };
-    let (home, _) = open(terminal).unwrap();
+    let (home, _) = open(declared).unwrap();
     let who = principal(&home, "editor", EDITOR);
     let (track, _) = home
         .session(who)
@@ -132,10 +132,10 @@ fn checkpoint_writer_mode(terminal: bool) {
     home.checkpoint().unwrap();
     drop(home);
     assert!(matches!(
-        open(!terminal),
+        open(reopened),
         Err(Error::Relational(inner)) if matches!(*inner, worth_relational::Error::Schema("incompatible index or derived declarations"))
     ));
-    let (home, _) = open(terminal).unwrap();
+    let (home, _) = open(declared).unwrap();
     let pin = home.session(who).unwrap().pin().unwrap();
     assert_eq!(pin.produced::<Allocate, _>(track).unwrap(), Some(8));
     assert_eq!(pin.produced::<Count, _>(track).unwrap(), Some(1));
@@ -143,12 +143,18 @@ fn checkpoint_writer_mode(terminal: bool) {
 
 #[test]
 fn checkpoint_refuses_an_ordinary_writer_reopened_as_terminal() {
-    checkpoint_writer_mode(false);
+    checkpoint_writer_mode(None, Some(0));
 }
 
 #[test]
 fn checkpoint_refuses_a_terminal_writer_reopened_as_ordinary() {
-    checkpoint_writer_mode(true);
+    checkpoint_writer_mode(Some(0), None);
+}
+
+#[test]
+fn checkpoint_refuses_a_terminal_writer_reopened_at_another_stage() {
+    checkpoint_writer_mode(Some(0), Some(1));
+    checkpoint_writer_mode(Some(0x100), Some(1));
 }
 
 #[derive(WorthManagedIndex)]

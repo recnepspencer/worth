@@ -7,6 +7,14 @@ use std::collections::{btree_map::Entry, BTreeMap};
 use std::sync::Arc;
 use worth_id::{SchemaAspectId, TableId};
 
+/// When a producer's output settles. Every rank of every ranked stage
+/// settles before the first terminal stage.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Phase {
+    Ranked(u16),
+    Terminal(u16),
+}
+
 fn local_orders(catalog: &mut Catalog) -> Result<BTreeMap<TableId, Vec<usize>>, Error> {
     let aspect = |id: &SchemaAspectId| catalog.aspects.get(id).ok_or(Error::UnknownAspect(*id));
     let stored = |field, table| {
@@ -23,7 +31,7 @@ fn local_orders(catalog: &mut Catalog) -> Result<BTreeMap<TableId, Vec<usize>>, 
         let output = aspect(&decl.output)?;
         let table = output.table();
         subjects.entry(table).or_default().push(n);
-        if decl.terminal
+        if decl.terminal.is_some()
             && (!decl.keyed() || decl.fixed.is_some() || !matches!(decl.order, Order::Unranked))
         {
             return Err(Error::Schema(
@@ -74,7 +82,7 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
     let mut pending: Vec<_> = subjects
         .keys()
         .filter(|t| !catalog.emitted.contains_key(t))
-        .map(|&table| (table, Order::Unranked, false))
+        .map(|&table| (table, Order::Unranked, None))
         .collect();
     let mut projections = Vec::new();
     while let Some((table, parent, terminal_parent)) = pending.pop() {
@@ -86,17 +94,18 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
                 .derived
                 .get_mut(n)
                 .ok_or(Error::Schema("unknown writer"))?;
-            if decl.terminal
+            if decl.keyed() && terminal_parent.is_some() && decl.terminal <= terminal_parent {
+                return Err(Error::Schema(
+                    "a writer on a terminal row requires a later terminal stage",
+                ));
+            }
+            if decl.terminal.is_some()
+                && terminal_parent.is_none()
                 && catalog.emitted.contains_key(&table)
                 && !matches!(parent, Order::Ranked { .. })
             {
                 return Err(Error::Schema(
                     "terminal subjects require a ranked emitting writer",
-                ));
-            }
-            if terminal_parent && decl.keyed() {
-                return Err(Error::Schema(
-                    "only scalar reductions may follow terminal rows",
                 ));
             }
             let next = if catalog.emitted.contains_key(&table) {
@@ -105,11 +114,15 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
                 decl.order
             };
             if let Order::Ranked { field, stage, .. } = next {
-                catalog.stages.insert(decl.output, stage);
+                catalog.phases.insert(decl.output, Phase::Ranked(stage));
                 if let Entry::Vacant(slot) = catalog.ranks.entry(table) {
                     slot.insert(field);
                     projections.push(DerivedDecl::inherited_index(table, field));
                 }
+            }
+            if let Some(stage) = decl.terminal {
+                let phase = Phase::Terminal(stage);
+                catalog.phases.insert(decl.output, phase);
             }
             pending.extend(decl.emits.iter().map(|&child| (child, next, decl.terminal)));
         }
@@ -159,7 +172,7 @@ fn inherit(
             }
             at
         }
-        Order::Unranked if decl.keyed() && !decl.terminal => {
+        Order::Unranked if decl.keyed() && decl.terminal.is_none() => {
             let next = stage
                 .checked_add(1)
                 .ok_or(Error::Schema("no stage after emitting writer"))?;

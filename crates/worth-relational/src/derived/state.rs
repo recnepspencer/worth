@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_id::{u32_to_usize, EntityId, Stamp};
+use worth_id::{EntityId, Stamp};
 use worth_ptree::{Count, HeapNodeStore, PTree};
 use worth_signal::{Batch, Graph, NodeId, Reads, Signal, SourceId};
 use worth_value::Value;
@@ -21,7 +21,7 @@ use crate::rows::{
     directory_key, DirectoryRow, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
 };
 use crate::schema::{
-    row_layout, DerivedOutput, DerivedReads, ProbeRows, Produced, RowStore, Schema,
+    decl_numbers, row_layout, DerivedOutput, DerivedReads, ProbeRows, Produced, RowStore, Schema,
 };
 use crate::Error;
 
@@ -30,11 +30,6 @@ type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
 
 /// One output: the index of its declaration and the entity it belongs to.
 pub(crate) type Target = (u32, EntityId);
-
-/// Each derived declaration with its number, the `u32` a target names it by.
-pub fn decl_numbers<T>(decls: &[T]) -> impl Iterator<Item = (u32, &T)> {
-    (0..=u32::MAX).zip(decls)
-}
 
 type NodesByTarget = PTree<Target, NodeId, Count, HeapNodeStore>;
 /// Each node's target and the output row it produces.
@@ -150,10 +145,7 @@ impl DerivedState {
         target: Target,
     ) -> Result<NodeId, Error> {
         let (decl, entity) = target;
-        let declared = schema
-            .derived()
-            .get(u32_to_usize(decl))
-            .ok_or(Error::Schema("a derived target names no declaration"))?;
+        let declared = schema.numbered(decl)?;
         let placement = rows
             .get(&directory_key(entity))?
             .map(|atom| DirectoryRow::decode(atom.cell()))
@@ -243,7 +235,7 @@ pub(super) fn deferred_fault(
     if held.is_empty() {
         return None;
     }
-    let (decl, _) = decl_numbers(schema.derived()).find(|(_, d)| d.output() == key.aspect())?;
+    let (decl, _) = schema.producer(key.aspect())?;
     held.get(&(decl, key.entity()))
         .map(|part| part.fault.clone())
 }

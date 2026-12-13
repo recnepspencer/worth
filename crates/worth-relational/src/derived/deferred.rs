@@ -4,7 +4,7 @@ use super::state::{deferred_fault, DerivedState, Target};
 use crate::rows::{RowChange, RowKey, Scope, SystemCluster, AUTHORED, RESERVED_CLUSTERS};
 use crate::schema::Schema;
 use crate::Error;
-use worth_id::{u32_to_usize, EntityId};
+use worth_id::EntityId;
 use worth_signal::NodeId;
 
 use std::collections::BTreeSet;
@@ -77,7 +77,7 @@ impl DerivedState {
             })
         };
         let overwritten = |(decl, entity): Target| {
-            let output = schema.derived().get(u32_to_usize(decl)).map(|d| d.output);
+            let output = schema.numbered(decl).ok().map(|d| d.output);
             changes.iter().any(|change| {
                 branch(change, entity)
                     && change.phase == AUTHORED

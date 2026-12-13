@@ -10,12 +10,12 @@ use worth_signal::{Batch, NodeId, RowChange as Change};
 use worth_value::Value;
 
 use super::fault::signal;
-use super::state::{decl_numbers, DerivedState, Target};
+use super::state::{DerivedState, Target};
 use crate::rows::{
     aspect_key, phase_stamp, source_record, DirectoryRow, EmissionSource, RowChange, RowKey,
     RowSpace, Scope, SystemCluster, AUTHORED,
 };
-use crate::schema::Schema;
+use crate::schema::{decl_numbers, Schema};
 use crate::Error;
 
 /// How one commit changes the set of targets.

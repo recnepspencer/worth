@@ -32,7 +32,7 @@ fn election(
 fn ranked_and_terminal_readers_elect_the_minimum_id_at_their_nearest_visible_key() {
     let home = builder(&RamDisk::new(), 8)
         .produce::<Label, Marker>(|reads, id| election(reads, id, [10, 20]))
-        .produce_terminal_rows::<Partition, Marker>(|reads, id, _| {
+        .produce_terminal_rows::<Partition, Marker>(0, |reads, id, _| {
             if reads.field(id, Marker::TIME)? == 15 {
                 let track = reads.field(id, Marker::TRACK)?;
                 assert!(reads

@@ -42,24 +42,12 @@ fn instant(at: Option<Timestamp>) -> Value {
 }
 
 fn instant_of(value: &Value) -> Result<Option<Timestamp>, Error> {
-    match *value {
-        Value::Timestamp(at) => Ok(Some(at)),
-        Value::Bool(false) => Ok(None),
-        Value::Bool(true)
-        | Value::Int(_)
-        | Value::UInt(_)
-        | Value::Float(_)
-        | Value::Decimal(_)
-        | Value::BigInt(_)
-        | Value::Text(_)
-        | Value::Bytes(_)
-        | Value::Date(_)
-        | Value::Entity(_)
-        | Value::Name(_)
-        | Value::Blob(_)
-        | Value::Secret(_)
-        | Value::Stamp(_) => Err(Error::Corrupt("grant row")),
-    }
+    absent_or(value, |value| {
+        let Value::Timestamp(at) = *value else {
+            return None;
+        };
+        Some(at)
+    })
 }
 
 impl GrantRow {
@@ -102,24 +90,12 @@ impl GrantRow {
         else {
             return Err(Error::Corrupt("grant row"));
         };
-        let parent = match *parent {
-            Value::Entity(parent) => Some(parent),
-            Value::Bool(false) => None,
-            Value::Bool(true)
-            | Value::Int(_)
-            | Value::UInt(_)
-            | Value::Float(_)
-            | Value::Decimal(_)
-            | Value::BigInt(_)
-            | Value::Text(_)
-            | Value::Bytes(_)
-            | Value::Date(_)
-            | Value::Timestamp(_)
-            | Value::Name(_)
-            | Value::Blob(_)
-            | Value::Secret(_)
-            | Value::Stamp(_) => return Err(Error::Corrupt("grant row")),
-        };
+        let parent = absent_or(parent, |value| {
+            let Value::Entity(parent) = *value else {
+                return None;
+            };
+            Some(parent)
+        })?;
         let purpose = absent_or(purpose, |value| {
             let Value::UInt(raw) = *value else {
                 return None;

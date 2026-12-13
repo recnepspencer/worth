@@ -9,6 +9,7 @@ use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
+use super::ranks::Phase;
 use super::{DerivedOutput, DerivedReads, Order, RelationDecl, Schema, Unproduced};
 use crate::Error;
 
@@ -28,7 +29,7 @@ pub struct DerivedDecl {
     pub(crate) producer: Producer,
     pub(crate) fixed: Option<Fixed>,
     pub(crate) order: Order,
-    pub(crate) terminal: bool,
+    pub(crate) terminal: Option<u16>,
     pub(crate) emits: Vec<TableId>,
     pub(crate) links: Vec<u32>,
     pub(crate) disclose: bool,
@@ -47,7 +48,7 @@ impl DerivedDecl {
         self.disclose
     }
     /// Terminal writers and ordinary writers can both have unranked order.
-    pub fn is_terminal(&self) -> bool {
+    pub fn terminal_stage(&self) -> Option<u16> {
         self.terminal
     }
     pub fn order(&self) -> Order {
@@ -95,7 +96,7 @@ impl DerivedDecl {
             producer: Arc::new(producer),
             fixed: None,
             order: Order::Unranked,
-            terminal: false,
+            terminal: None,
             emits: Vec::new(),
             links: Vec::new(),
             disclose: false,
@@ -111,11 +112,11 @@ impl DerivedDecl {
         self
     }
 
-    /// Keep this keyed writer unranked even on a ranked emitted subject.
-    /// It runs after ranked settlement and before terminal reductions.
+    /// Run this keyed writer after every rank has settled. It may read the
+    /// rows of ranked writers and of strictly earlier terminal stages.
     #[must_use]
-    pub fn terminal_rows(mut self) -> Self {
-        self.terminal = true;
+    pub fn terminal_rows(mut self, stage: u16) -> Self {
+        self.terminal = Some(stage);
         self
     }
 
@@ -163,9 +164,28 @@ impl DerivedDecl {
     }
 }
 
+/// Each derived declaration with its number, the `u32` a target names it by.
+pub fn decl_numbers<T>(decls: &[T]) -> impl Iterator<Item = (u32, &T)> {
+    (0..=u32::MAX).zip(decls)
+}
+
 impl Schema {
-    pub(super) fn stage(&self, output: SchemaAspectId) -> Option<u16> {
-        self.0.stages.get(&output).copied()
+    pub(super) fn phase(&self, output: SchemaAspectId) -> Option<Phase> {
+        self.0.phases.get(&output).copied()
+    }
+
+    /// The producer of `output`, with the number its targets carry.
+    pub(crate) fn producer(&self, output: SchemaAspectId) -> Option<(u32, &DerivedDecl)> {
+        decl_numbers(self.derived()).find(|(_, d)| d.output == output)
+    }
+
+    pub(crate) fn numbered(&self, decl: u32) -> Result<&DerivedDecl, Error> {
+        (self.derived().get(worth_id::u32_to_usize(decl)))
+            .ok_or(Error::Schema("a derived target names no declaration"))
+    }
+
+    pub(crate) fn produces(&self, aspect: SchemaAspectId) -> bool {
+        self.producer(aspect).is_some()
     }
 
     pub(crate) fn rank_field(&self, table: TableId) -> Option<SchemaAspectId> {
@@ -183,7 +203,9 @@ impl Schema {
 
     pub(crate) fn staged_indexes(&self) -> bool {
         self.derived().iter().any(|d| {
-            d.terminal || d.indexed > 0 || (d.keyed() && matches!(d.order, Order::Ranked { .. }))
+            d.terminal.is_some()
+                || d.indexed > 0
+                || (d.keyed() && matches!(d.order, Order::Ranked { .. }))
         })
     }
 
@@ -254,7 +276,7 @@ impl Schema {
         }
         Ok(ClusterSpec::of(key)?.merge != RowMergeMode::Rebuild
             && !self.emitted_row(key)
-            && !(key.bundled() && self.derived().iter().any(|d| d.output == key.aspect())))
+            && !(key.bundled() && self.produces(key.aspect())))
     }
 
     /// Check action ownership before preparing even a no-op field edit.

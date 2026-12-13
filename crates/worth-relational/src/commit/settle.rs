@@ -11,7 +11,7 @@ use materialize::materialize;
 use std::collections::BTreeSet;
 
 use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
-use worth_id::{u32_to_usize, EntityId, SchemaAspectId};
+use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::NodeId;
 use worth_store::BlobStore;
 
@@ -315,7 +315,7 @@ fn settle_passes(
 fn refusal(state: &DerivedState, schema: &Schema, error: worth_signal::Error<Error>) -> Error {
     if let worth_signal::Error::Cycle { node } = error
         && let Some((decl, entity)) = state.target_of(node)
-        && let Some(declared) = schema.derived().get(u32_to_usize(decl))
+        && let Ok(declared) = schema.numbered(decl)
     {
         return Error::DerivedCycle {
             entity,
