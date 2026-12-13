@@ -344,8 +344,7 @@ impl Home {
                 conflicts: conflicts.len(),
             });
         }
-        let mut written = keys.clone();
-        written.extend(tx.schema.admission_keys(&tx.rows)?);
+        let (mut written, mut restamped) = inputs.landing_keys(&tx)?;
         let mut evidence = MergeEvidence {
             writes: Writes::landing(&tx, &inputs, &written)?,
             digest,
@@ -356,7 +355,10 @@ impl Home {
         tx.governed.landing = Some((from, bases));
         tx.kind = CommitKind::Merge;
         if let Some(note) = note {
+            tx.rows.begin_stage();
             note(&mut tx)?;
+            let attempted = tx.rows.end_stage();
+            restamped.retain(|(key, _)| !attempted.contains_key(key));
         }
         tx.reconcile(carried)?;
         use super::session::FenceCheck;
@@ -369,9 +371,11 @@ impl Home {
         // Judge the expanded set together so every approval still counts.
         let merge = MergeSeal {
             source,
-            readmit: &mut |tx| {
+            restamped,
+            readmit: &mut |tx, refreshed| {
                 let previous = written.len();
-                written.extend(tx.schema.admission_keys(&tx.rows)?);
+                let keys = tx.schema.admission_keys(&tx.rows)?;
+                written.extend(keys.into_iter().filter(|key| !refreshed.contains(key)));
                 if written.len() == previous {
                     return Ok(());
                 }

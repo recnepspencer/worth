@@ -10,7 +10,7 @@ use worth_authz::{Ability, Rights, RowRef};
 use super::super::merge_inputs::MergeInputs;
 use crate::commit::{Destination, Tx};
 use crate::naming::{is_lineage_row, NameHolder, Record};
-use crate::rows::{ClusterSpec, Draft, Edge, RowKey, RowRead, RowSpace};
+use crate::rows::{Cell, ClusterSpec, Draft, Edge, RowKey, RowRead, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -82,6 +82,30 @@ impl<'a> Changes<'a> {
 }
 
 impl MergeInputs {
+    /// A target-only edge and its name can take the merge clock even
+    /// though the source never touched them. Keep the stamps, but judge
+    /// the holders only if the merge actually changes their rows.
+    pub(in crate::home) fn landing_keys(
+        &self,
+        tx: &Tx,
+    ) -> Result<(BTreeSet<RowKey>, Vec<(RowKey, Option<Cell>)>), Error> {
+        let mut written = self.source_keys.clone();
+        let mut restamped = Vec::new();
+        for key in tx.schema.admission_keys(&tx.rows)? {
+            if !self.source_keys.contains(&key)
+                && self.keys.contains(&key)
+                && (Edge::from_row_or_name(&key).is_some() || is_lineage_row(&key))
+                && let Some(before) = tx.rows.base().get(&key)?
+                && tx.rows.peek(&key)?.as_ref() == Some(before.cell())
+            {
+                restamped.push((key, Some(before.cell().clone())));
+            } else {
+                written.insert(key);
+            }
+        }
+        Ok((written, restamped))
+    }
+
     pub(in crate::home) fn touched(
         &self,
         schema: &Schema,

@@ -16,7 +16,7 @@ use super::merge_preview::{Blocked, Merge};
 use super::Home;
 use crate::commit::{DbRoot, Tx};
 use crate::constraints::{Observation, Observes};
-use crate::git::{MergeConflict, Resolutions, Side};
+use crate::git::{ConflictKind, MergeConflict, Resolutions, Side};
 use crate::naming::{is_lineage_row, LineageSource, Record};
 use crate::rows::{
     directory_key, source_record, ClusterSpec, DirectoryRow, Draft, EmissionSource, RowKey,
@@ -26,8 +26,8 @@ use crate::view::{ReadView, Reader};
 use crate::Error;
 
 impl Home {
-    /// Keep unseen conflicts on the target. An emitted row's visibility
-    /// was decided while the candidate and its ancestry were available.
+    /// Keep unseen conflicts on the target. Only law conflicts on emitted
+    /// rows were judged with the candidate and its ancestry available.
     pub(super) fn unseen_kept(
         &self,
         merge: &Merge<'_>,
@@ -39,7 +39,9 @@ impl Home {
         for conflict in conflicts {
             let visible = if is_lineage_row(&conflict.key) {
                 lineage_visible(&conflict.key, [into, from], true)?
-            } else if into.schema.emitted(conflict.entity().table()) {
+            } else if conflict.kind == ConflictKind::Law
+                && into.schema.emitted(conflict.entity().table())
+            {
                 disclosed == Some(conflict.entity())
             } else {
                 into.exists(conflict.entity())? || from.exists(conflict.entity())?

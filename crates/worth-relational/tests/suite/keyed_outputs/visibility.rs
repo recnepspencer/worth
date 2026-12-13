@@ -5,7 +5,8 @@ use crate::suite::fixture::lifecycle;
 use worth_authz::{Grant, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    DurabilityPolicy, ForkNote, MergeLanding, MergeReadiness, Resolutions, UniqueDecl, Unproduced,
+    ConflictKind, DurabilityPolicy, ForkNote, MergeLanding, MergeReadiness, NameSpec, NamingScheme,
+    Resolutions, UniqueDecl, Unproduced,
 };
 
 const PRICE: SchemaAspectId = SchemaAspectId::new(4);
@@ -160,4 +161,42 @@ fn an_order_deny_hides_collisions_on_a_standing_receipt() {
 #[test]
 fn an_order_deny_hides_refusals_on_a_standing_receipt() {
     same_preview(0, true, |_, order| GrantTarget::Entity(order));
+}
+
+#[test]
+fn a_reader_sees_competing_names_for_a_standing_line() {
+    let schema = builder()
+        .derived(writer(OUTPUT, LINE))
+        .naming(NamingScheme::new(1))
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    let reader = principal(1);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    home.act(MAIN, |tx| tx.create(ORDER, 4, SCOPE)).unwrap();
+    let line = home
+        .view(MAIN, reader, None)
+        .unwrap()
+        .entities(LINE, None)
+        .unwrap()[0];
+    let source = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
+        .unwrap();
+    home.act(MAIN, |tx| {
+        lifecycle(tx, reader, source)?;
+        tx.name_entity(line, &NameSpec::new(1, b"target"))
+    })
+    .unwrap();
+    home.act(source, |tx| {
+        tx.name_entity(line, &NameSpec::new(1, b"source"))
+    })
+    .unwrap();
+    let (review, _) = home
+        .review_merge((MAIN, source), &Resolutions::new(), (reader.into(), reader))
+        .unwrap();
+    assert_eq!(review.preview.conflicts.len(), 1);
+    let conflict = review.preview.conflicts[0];
+    assert_eq!(conflict.kind(), ConflictKind::HolderCollision);
+    assert_eq!(conflict.entity(), line);
+    assert!(review.landed.is_none());
 }

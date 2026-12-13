@@ -7,7 +7,7 @@ use worth_authz::{Grant, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, DurabilityPolicy, ForkNote, MergeOptions,
-    ReplayAs,
+    NameSpec, NamingBatch, OfRelation, RelationEdge, ReplayAs,
 };
 
 const RESERVE: SchemaAspectId = SchemaAspectId::new(5);
@@ -32,6 +32,7 @@ fn orders() -> (Home, EntityId, EntityId) {
             .aspect(AspectDecl::field(RESERVE, ORDER, FieldPolicy::Open))
             .relation(RelationDecl::new(1, ORDER, LINE))
             .relation(RelationDecl::new(2, LINE, RECEIPT))
+            .relation(RelationDecl::new(4, ORDER, RECEIPT).law(GraphLaw::CrossContext))
             .relation(
                 RelationDecl::new(3, RECEIPT, LINE)
                     .law(GraphLaw::OnDelete(worth_value::DeleteRule::Detach)),
@@ -144,6 +145,48 @@ fn a_merge_can_carry_the_parent_without_a_grant_to_read_its_outputs() {
         home.begin(MAIN, None).unwrap().get(order, SECOND).unwrap(),
         Some(vec![Value::UInt(5)])
     );
+}
+
+#[test]
+fn merging_an_order_move_can_refresh_a_named_edge_to_an_unreadable_receipt() {
+    let (home, order, actor) = orders();
+    let destination = ScopeKey::new(3);
+    for scope in [SCOPE, destination] {
+        admit(&home, actor, scope, &[Ability::Read, Ability::Write]);
+    }
+    let receipt = home
+        .act(MAIN, |tx| tx.create(RECEIPT, 4, ScopeKey::new(2)))
+        .unwrap()
+        .0;
+    let source = fork(&home, actor);
+    let (names, _) = home
+        .act(MAIN, |tx| {
+            tx.relate(4, order, receipt)?;
+            let mut batch = NamingBatch::<OfRelation>::new();
+            batch.birth(
+                RelationEdge::new(4, order, receipt),
+                NameSpec::new(1, b"receipt"),
+            );
+            tx.name(&batch)
+        })
+        .unwrap();
+    home.act(source, |tx| tx.move_scope(order, destination))
+        .unwrap();
+    let options = MergeOptions {
+        actor: Some(actor),
+        ..MergeOptions::default()
+    };
+    // Explicitly rewriting the same edge is still an attempted edit.
+    let head = home.branch(MAIN).unwrap().head();
+    let mut rewrite = |tx: &mut worth_relational::Tx| tx.relate(4, order, receipt);
+    let result = home.merge_branch(MAIN, source, &options, Some(&mut rewrite));
+    assert!(matches!(result, Err(Error::Authz(_))), "{result:?}");
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+    home.merge_branch(MAIN, source, &options, None).unwrap();
+    let mut landed = home.begin(MAIN, None).unwrap();
+    assert_eq!(landed.scope_of(order).unwrap(), Some(destination));
+    assert_eq!(landed.targets(4, order).unwrap(), [receipt]);
+    assert!(landed.lineage(names[0][0]).unwrap().is_live());
 }
 
 #[test]
