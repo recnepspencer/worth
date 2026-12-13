@@ -67,16 +67,14 @@ pub(super) fn check_uses(
                     ));
                 }
             }
-            if entity.disclosure_owner().is_some()
-                || parts.entities.iter().any(|other| {
-                    other
-                        .disclosure_owner()
-                        .is_some_and(|class| class.owner() == name)
-                })
-            {
+            if parts.entities.iter().any(|other| {
+                other
+                    .disclosure_owner()
+                    .is_some_and(|class| class.owner() == name)
+            }) {
                 return Err(Error::invalid(
                     name,
-                    "an emitted row cannot belong to a disclosure class",
+                    "an emitted row cannot own a disclosure class",
                 ));
             }
             if entity.owner().is_some()

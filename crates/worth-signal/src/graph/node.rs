@@ -85,7 +85,8 @@ impl<V> Clone for Timing<V> {
     }
 }
 
-type FreshFn<K, V, R, N> = dyn Fn(&mut Reads<'_, K, V, R, N>) -> Result<V, Pending> + Send + Sync;
+pub(super) type FreshFn<K, V, R, N> =
+    dyn Fn(&mut Reads<'_, K, V, R, N>) -> Result<V, Pending> + Send + Sync;
 type HistoryFn<K, V, R, N> =
     dyn Fn(&mut Reads<'_, K, V, R, N>, Option<&V>) -> Result<V, Pending> + Send + Sync;
 

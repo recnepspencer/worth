@@ -37,13 +37,18 @@ struct TargetChanges {
 pub(crate) fn commit_phase(
     state: &mut DerivedState,
     schema: &Schema,
-    rows: &RowSpace,
+    (before, rows): (&RowSpace, &RowSpace),
     changes: &[&RowChange],
     stamp: Stamp,
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
 ) -> Result<(Vec<NodeId>, Vec<NodeId>), Error> {
+    let affected = state
+        .subscriptions
+        .affected(schema, (before, rows), changes)?;
     let mut targets = target_changes(state, schema, changes)?;
-    targets.declare.extend(state.wake(schema, changes));
+    targets
+        .declare
+        .extend(state.wake(schema, changes, &affected));
     targets.declare.sort_unstable();
     targets.declare.dedup();
     let mut batch = Batch::new();
@@ -55,7 +60,7 @@ pub(crate) fn commit_phase(
     for node in targets.remove {
         state.forget(node);
     }
-    let mut declared = Vec::with_capacity(targets.declare.len());
+    let mut declared = state.invalidate(affected)?;
     let mut posted = false;
     for target in &targets.declare {
         let Some(node) = state.declare_for_phase(schema, rows, *target, observes)? else {
@@ -109,29 +114,27 @@ pub(super) fn advance_marking(
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
 ) -> Result<(DerivedState, BTreeSet<Target>), Error> {
     let mut marked = BTreeSet::new();
-    let mut phases: Vec<_> = changes.iter().map(|change| change.phase).collect();
-    phases.sort_unstable();
-    phases.dedup();
-    for phase in phases {
-        let through: Vec<RowChange> = changes
-            .iter()
-            .filter(|change| change.phase <= phase)
-            .cloned()
-            .collect();
-        let mut rows = head.clone();
-        rows.apply_phased(&through, clock)?;
-        let named: Vec<&RowChange> = changes
-            .iter()
-            .filter(|change| change.phase == phase)
-            .collect();
+    let mut phases = std::collections::BTreeMap::new();
+    for change in changes {
+        phases
+            .entry(change.phase)
+            .or_insert_with(Vec::new)
+            .push(change.clone());
+    }
+    let mut before = head.clone();
+    for (phase, edits) in phases {
+        let mut rows = before.clone();
+        rows.apply_phased(&edits, clock)?;
+        let named: Vec<_> = edits.iter().collect();
         let (nodes, refreshed) = commit_phase(
             &mut state,
             schema,
-            &rows,
+            (&before, &rows),
             &named,
             phase_stamp(clock, phase),
             observes,
         )?;
+        before = rows;
         marked.extend(
             nodes
                 .into_iter()

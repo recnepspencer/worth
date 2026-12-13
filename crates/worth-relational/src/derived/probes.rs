@@ -1,4 +1,7 @@
-//! Index-shaped probes inside a derived producer: boxes meeting a query,
+//! Ad hoc cluster scans for arbitrary bounds, including unindexed rows.
+//! For declared indexes, use [`DerivedReads::probe_owned`] to subscribe
+//! to the exact owner, rank and extent in the accepted settlement roots.
+//! These scans find boxes meeting a query,
 //! and intervals stabbed by a point, within one cluster. Each records one tracked dependency on the whole cluster's
 //! count and newest stamp — recorded when nothing matches and when every
 //! candidate is filtered out, just as when something does — so inserting a

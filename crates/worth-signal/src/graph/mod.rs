@@ -76,6 +76,7 @@ mod settled_acyclic;
 mod shadowed;
 mod slot;
 mod source;
+mod stage;
 mod staging;
 mod wave;
 

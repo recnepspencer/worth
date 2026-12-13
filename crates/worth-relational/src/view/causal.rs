@@ -121,7 +121,19 @@ impl ReadView {
                 ExecutionBudget::new(Some(units), None),
                 CancellationToken::never(),
             );
-            state.graph.settle_eager(&work).map_err(signal)?;
+            if self.schema.staged_indexes() {
+                while state.graph.has_marked() {
+                    state.settle_stage(
+                        &self.schema,
+                        self.rows(),
+                        &self.selected.snapshot.indexes,
+                        &work,
+                        &mut Default::default(),
+                    )?;
+                }
+            } else {
+                state.graph.settle_eager(&work).map_err(signal)?;
+            }
         }
         Ok(state)
     }

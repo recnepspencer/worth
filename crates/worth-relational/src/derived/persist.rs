@@ -26,6 +26,7 @@ pub struct Settled {
     pub(super) tolerant: Stamp,
     pub(super) anchor: Option<Produced>,
     pub(super) reads: Vec<Read>,
+    pub(super) watches: Vec<crate::indexes::Watch>,
 }
 
 /// A materialized target whose inputs could not be checked on reopen.
@@ -134,6 +135,9 @@ impl DerivedState {
                         Err(err) => return Err(err),
                     };
                     let settled = settled.clone();
+                    state
+                        .subscriptions
+                        .replace(*target, settled.watches.clone());
                     deferred.insert(
                         *target,
                         Deferred {
@@ -174,6 +178,7 @@ impl DerivedState {
                         return Err(Error::Corrupt("derived edge key"));
                     }
                 }
+                state.subscriptions.replace(target, settled.watches.clone());
                 nodes.extend(state.settled_parts(node, settled));
             }
         }
@@ -191,23 +196,6 @@ impl DerivedState {
         }
         state.changed_targets.clear();
         Ok(state)
-    }
-
-    /// A reader waking before its inputs must retry their producers in
-    /// the same graph. Otherwise an unavailable output looks undeclared.
-    pub(super) fn take_with_inputs(&mut self, mut pending: Vec<Target>) -> BTreeSet<Target> {
-        let mut reached = BTreeSet::new();
-        if pending.is_empty() {
-            return reached;
-        }
-        let deferred = Arc::make_mut(&mut self.deferred);
-        while let Some(target) = pending.pop() {
-            if let Some(held) = deferred.remove(&target) {
-                reached.insert(target);
-                pending.extend(held.settled.inputs());
-            }
-        }
-        reached
     }
 
     fn by_node(&self, parts: SettledParts<RowKey, Produced>) -> BTreeMap<NodeId, Settled> {
@@ -256,6 +244,7 @@ impl DerivedState {
             })
             .collect::<Option<Vec<_>>>()?;
         Some(Settled {
+            watches: self.watches(node.node),
             value: node.value?,
             changed: node.changed,
             tolerant: node.changed_beyond_tolerance,

@@ -81,6 +81,18 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         node: usize,
         wave: Option<&'g Wave<'g, K, R>>,
     ) -> Result<Outcome<K, V>, Interrupt<N::Error>> {
+        self.evaluate_with(node, wave, |compute, reads| compute(reads))
+    }
+
+    pub(super) fn evaluate_with<'g>(
+        &'g self,
+        node: usize,
+        wave: Option<&'g Wave<'g, K, R>>,
+        fresh: impl FnOnce(
+            &super::node::FreshFn<K, V, R, N>,
+            &mut Reads<'g, K, V, R, N>,
+        ) -> Result<V, Pending>,
+    ) -> Result<Outcome<K, V>, Interrupt<N::Error>> {
         let slot = self
             .branch
             .slots
@@ -171,7 +183,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         // Even before the first publication, observe the candidate's reads.
         // A later change can then restart debounce or replace the selected path.
         let result = match &derived.compute {
-            Compute::Fresh(compute) => compute(&mut reads),
+            Compute::Fresh(compute) => fresh(compute.as_ref(), &mut reads),
             Compute::History(compute) => compute(
                 &mut reads,
                 slot.value

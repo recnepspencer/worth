@@ -9,17 +9,15 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-use worth_id::{u32_to_usize, usize_to_u64, EntityId, Stamp};
+use worth_id::{u32_to_usize, EntityId, Stamp};
 use worth_ptree::{Count, HeapNodeStore, PTree};
 use worth_signal::{Batch, Graph, NodeId, Reads, Signal, SourceId};
-use worth_value::{BlobRef, Value};
+use worth_value::Value;
 
 use super::fault::signal;
-use super::persist::{Deferred, Read, Settled};
+use super::persist::Deferred;
 use crate::rows::{
-    directory_key, DirectoryRow, RowChange, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
-    AUTHORED, RESERVED_CLUSTERS,
+    directory_key, DirectoryRow, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
 };
 use crate::schema::{row_layout, DerivedOutput, DerivedReads, Produced, RowStore, Schema};
 use crate::Error;
@@ -37,11 +35,20 @@ pub fn decl_numbers<T>(decls: &[T]) -> impl Iterator<Item = (u32, &T)> {
 
 type NodesByTarget = PTree<Target, NodeId, Count, HeapNodeStore>;
 /// Each node's target and the output row it produces.
-type TargetsByNode = PTree<NodeId, (Target, RowKey), Count, HeapNodeStore>;
+type TargetsByNode = PTree<NodeId, (Target, RowKey, Bound), Count, HeapNodeStore>;
+type Bound = Arc<
+    dyn Fn(
+            &mut GraphReads<'_>,
+            Option<(&RowSpace, &crate::indexes::IndexSet)>,
+        ) -> Result<(Produced, Vec<crate::indexes::Watch>), worth_signal::Pending>
+        + Send
+        + Sync,
+>;
 
 #[derive(Clone)]
 pub struct DerivedState {
     pub(crate) graph: DerivedGraph,
+    pub(super) subscriptions: super::subscriptions::Subscriptions,
     pub(crate) source: SourceId,
     nodes: NodesByTarget,
     targets: TargetsByNode,
@@ -64,6 +71,7 @@ impl DerivedState {
             .map_err(signal)?;
         Ok(Self {
             graph,
+            subscriptions: Default::default(),
             source,
             nodes: PTree::new(HeapNodeStore::new()),
             targets: PTree::new(HeapNodeStore::new()),
@@ -102,6 +110,13 @@ impl DerivedState {
     pub(crate) fn target_of(&self, node: NodeId) -> Option<Target> {
         let Ok(found) = self.targets.get(&node);
         found.map(|found| found.0)
+    }
+
+    pub(super) fn bound(&self, node: NodeId) -> Result<Bound, Error> {
+        let Ok(found) = self.targets.get(&node);
+        found
+            .map(|entry| entry.2.clone())
+            .ok_or(Error::Corrupt("unbound producer"))
     }
 
     /// The output row `node` produces.
@@ -144,17 +159,37 @@ impl DerivedState {
         let output = super::advance::output_key(rows, declared, placement, entity)?;
         let (producer, source, schema) = (declared.clone(), self.source, schema.clone());
         let deferred = Arc::clone(&self.deferred);
-        let node = Signal::derive(move |reads: &mut GraphReads<'_>| {
+        // Both lanes use the same bound subject. A wave supplies only the
+        // accepted roots and receives the completed predicate observations.
+        let bound: Bound = Arc::new(move |reads, roots| {
             let fault = |key| deferred_fault(&deferred, &schema, key);
-            DerivedReads::new(reads, source, (entity, producer.output), &schema, &fault)
-                .evaluate(&producer)
+            let reader =
+                DerivedReads::new(reads, source, (entity, producer.output), &schema, &fault);
+            let mut watches = Vec::new();
+            let value = if let Some((rows, indexes)) = roots.filter(|_| producer.indexed > 0) {
+                let mut probe = |owner, aspect, query, limit| {
+                    let (watch, ids) = crate::indexes::Watch::select(
+                        &schema, indexes, rows, owner, aspect, query, limit,
+                    )?;
+                    watches.push(watch);
+                    Ok(ids)
+                };
+                reader.with_probe(&mut probe).evaluate(&producer)?
+            } else {
+                reader.evaluate(&producer)?
+            };
+            Ok((value, watches))
+        });
+        let compute = bound.clone();
+        let node = Signal::derive(move |reads: &mut GraphReads<'_>| {
+            compute(reads, None).map(|pair| pair.0)
         });
         let node = self
             .graph
             .add(node.produces(source, output, output_row))
             .map_err(signal)?;
         let Ok(nodes) = self.nodes.insert(target, node);
-        let Ok(targets) = self.targets.insert(node, (target, output));
+        let Ok(targets) = self.targets.insert(node, (target, output, bound));
         (self.nodes, self.targets) = (nodes, targets);
         // A declared target settles from its node, never from a deferred
         // state.
@@ -173,107 +208,12 @@ impl DerivedState {
     }
 
     /// Whether any node waits for the next settlement: one comparison.
-    pub(super) fn has_unsettled(&self) -> bool {
+    pub(crate) fn has_unsettled(&self) -> bool {
         self.graph.has_marked()
     }
 
     pub(crate) fn touch(&mut self, target: Target) {
         self.changed_targets.insert(target);
-    }
-
-    /// Only a disclosed input can ask whether its producer was deferred.
-    pub(crate) fn check_producer(&self, schema: &Schema, key: RowKey) -> Result<(), Error> {
-        match deferred_fault(&self.deferred, schema, key) {
-            Some(fault) => Err(Error::Store(fault)),
-            None => Ok(()),
-        }
-    }
-
-    /// Readers missing from the reverse indexes. The view must check
-    /// each reader's disclosure before reporting its fault.
-    pub(crate) fn deferred_readers(
-        &self,
-        key: RowKey,
-    ) -> impl Iterator<Item = (Target, &worth_store::Error)> {
-        self.deferred.iter().filter_map(move |(target, held)| {
-            reads_touch(&held.settled, &key, |part| part.aspect() == key.aspect())
-                .then_some((*target, &held.fault))
-        })
-    }
-
-    /// Takes every deferred target `changes` touch, delete or whose output
-    /// they overwrite: those whose entity they delete are dropped, the rest
-    /// answered to declare.
-    pub(super) fn wake(&mut self, schema: &Schema, changes: &[&RowChange]) -> Vec<Target> {
-        if self.deferred.is_empty() {
-            return Vec::new();
-        }
-        let touched = |settled: &Settled| {
-            changes
-                .iter()
-                .any(|change| reads_touch(settled, &change.key, |_| true))
-        };
-        let branch = |change: &&RowChange, entity: EntityId| {
-            change.key.entity() == entity && change.key.scope() == Scope::Branch
-        };
-        let deleted = |entity: EntityId| {
-            changes.iter().any(|change| {
-                branch(change, entity)
-                    && change.after.is_none()
-                    && change.key.cluster() == SystemCluster::Directory.id()
-            })
-        };
-        let overwritten = |(decl, entity): Target| {
-            let output = schema.derived().get(u32_to_usize(decl)).map(|d| d.output);
-            changes.iter().any(|change| {
-                branch(change, entity)
-                    && change.phase == AUTHORED
-                    && change.key.cluster() < RESERVED_CLUSTERS
-                    && output == Some(change.key.aspect())
-            })
-        };
-        let woken: Vec<Target> = self
-            .deferred
-            .iter()
-            .filter(|(target, held)| {
-                touched(&held.settled) || deleted(target.1) || overwritten(**target)
-            })
-            .map(|(target, _)| *target)
-            .collect();
-        let woken = self.take_with_inputs(woken);
-        let mut declare = Vec::with_capacity(woken.len());
-        for target in woken {
-            self.touch(target);
-            if !deleted(target.1) {
-                declare.push(target);
-            }
-        }
-        declare
-    }
-
-    /// Wake deferred targets that read any output of these nodes so they
-    /// settle in the pass that changed it.
-    pub(crate) fn wake_readers_of(&mut self, nodes: impl Iterator<Item = NodeId>) -> Vec<Target> {
-        if self.deferred.is_empty() {
-            return Vec::new();
-        }
-        let outputs: Vec<_> = nodes.filter_map(|node| self.output_of(node)).collect();
-        if outputs.is_empty() {
-            return Vec::new();
-        }
-        let woken: Vec<Target> = self
-            .deferred
-            .iter()
-            .filter(|(_, held)| {
-                outputs
-                    .iter()
-                    .any(|key| reads_touch(&held.settled, key, |_| true))
-            })
-            .map(|(target, _)| *target)
-            .collect();
-        let woken = self.take_with_inputs(woken);
-        woken.iter().for_each(|target| self.touch(*target));
-        woken.into_iter().collect()
     }
 
     /// Forgets `node` once a commit removed it from the graph; a node
@@ -282,6 +222,7 @@ impl DerivedState {
         let Some(target) = self.target_of(node) else {
             return;
         };
+        self.subscriptions.replace(target, Vec::new());
         let Ok(targets) = self.targets.remove(&node);
         self.targets = targets;
         self.touch(target);
@@ -292,7 +233,7 @@ impl DerivedState {
     }
 }
 
-fn deferred_fault(
+pub(super) fn deferred_fault(
     held: &BTreeMap<Target, Deferred>,
     schema: &Schema,
     key: RowKey,
@@ -303,17 +244,6 @@ fn deferred_fault(
     let (decl, _) = decl_numbers(schema.derived()).find(|(_, d)| d.output() == key.aspect())?;
     held.get(&(decl, key.entity()))
         .map(|part| part.fault.clone())
-}
-
-/// Invalidation wakes every scan of the bundle. Inspection matches
-/// only the requested logical part, as the live graph does.
-fn reads_touch(settled: &Settled, key: &RowKey, matches_part: impl Fn(&RowKey) -> bool) -> bool {
-    settled.reads.iter().any(|read| match read {
-        Read::Row { key: read, .. } | Read::Output { row: read, .. } => read == key,
-        Read::Range {
-            low, high, part, ..
-        } => (*low..=*high).contains(key) && part.as_ref().is_none_or(&matches_part),
-    })
 }
 
 /// The row an output's producer shows its readers: what its output aspect
@@ -362,7 +292,8 @@ fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>, Error> {
 /// The reference the commit's blob store answers for `bytes` once it
 /// stores them, without storing them: a blob's id is the SHA-256 of its
 /// bytes.
-pub(crate) fn blob_ref(bytes: &[u8]) -> BlobRef {
+pub(crate) fn blob_ref(bytes: &[u8]) -> worth_value::BlobRef {
+    use sha2::{Digest, Sha256};
     let content: [u8; 32] = Sha256::digest(bytes).into();
-    BlobRef::new(content, content, usize_to_u64(bytes.len()))
+    worth_value::BlobRef::new(content, content, worth_id::usize_to_u64(bytes.len()))
 }

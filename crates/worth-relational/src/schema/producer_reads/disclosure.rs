@@ -84,7 +84,7 @@ impl DerivedReads<'_, '_> {
         }
     }
 
-    fn subject_discloser(&mut self) -> Result<Discloser, Unproduced> {
+    pub(super) fn subject_discloser(&mut self) -> Result<Discloser, Unproduced> {
         if let Some(known) = self.discloser_of_subject {
             return Ok(known);
         }

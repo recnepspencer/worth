@@ -38,7 +38,40 @@ fn previous(tx: &mut Tx, writer: RowKey) -> Result<Owned, Error> {
 
 /// Follow only the departing subjects' ownership ranges. A deleted
 /// subject's node is already gone by the time outputs are reconciled.
-pub(super) fn retract_deleted(tx: &mut Tx, changes: &[RowChange]) -> Result<(), Error> {
+pub(super) fn prepare_children(tx: &mut Tx, changes: &[RowChange]) -> Result<(), Error> {
+    // A writer that moved later must disappear from the old prefix before
+    // any intermediate reader runs. Only visit its own surviving postings.
+    if tx.schema.staged_indexes() {
+        let schema = tx.schema.clone();
+        for change in changes
+            .iter()
+            .filter(|c| c.before.is_some() && c.key.bundled())
+        {
+            let subject = change.key.entity();
+            if !preview_sees(tx.previewer.as_ref(), subject)? {
+                continue;
+            }
+            let Some([Value::UInt(rank)]) = change.after.as_deref() else {
+                continue;
+            };
+            for writer in schema.derived().iter().filter(|d| !d.emits.is_empty()) {
+                if matches!(writer.order, Order::Ranked { field, .. } if field == change.key.aspect())
+                {
+                    let image = EmissionSource {
+                        subject,
+                        rank: Some(RootRank {
+                            root: subject,
+                            rank: *rank,
+                        }),
+                    }
+                    .cell();
+                    for child in previous(tx, ownership(subject, writer.output()))?.into_values() {
+                        tx.rows.put(source_record(child), image.clone())?;
+                    }
+                }
+            }
+        }
+    }
     let deleted = changes
         .iter()
         .filter(|c| c.after.is_none() && c.key == directory_key(c.key.entity()));
@@ -131,7 +164,20 @@ pub(super) fn materialize(
     }
     .cell();
     for ((table, key), fields) in &rows.rows {
-        let place = if tx.schema.disclosed_output(TableId::new(*table)) {
+        let table_id = TableId::new(*table);
+        let place = if tx.schema.disclosed_output(table_id) {
+            if let Some(key) = tx
+                .schema
+                .classes()
+                .child(table_id)
+                .and_then(|c| c.reference)
+                && fields
+                    .get(&key.get())
+                    .and_then(|values| crate::rows::named(values))
+                    != Some(owner)
+            {
+                return Err(Error::Schema("emitted row outside writer partition"));
+            }
             at
         } else {
             DirectoryRow {
@@ -162,7 +208,6 @@ pub(super) fn materialize(
                 child
             }
             None => {
-                let table_id = TableId::new(*table);
                 let local = (*table, key.clone());
                 let child = match names::restored(tx, rows.names.get(&local))?
                     .or_else(|| tx.imported.slots.get(&(writer, local)).copied())

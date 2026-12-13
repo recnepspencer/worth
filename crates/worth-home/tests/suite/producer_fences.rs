@@ -1,0 +1,218 @@
+//! Neither writer reads the other writer's rows. The only conflict is
+//! the empty predicate recorded by the newly enabled reader.
+use super::co_disclosure_world::{tables, CELL, CELLS, PEEK, POINTS, SHEET, VALUE, WALKED};
+use super::fixture::{clock, open, SCOPE};
+use worth_authz::RebacPolicy;
+use worth_home::CommitOutcome;
+use worth_id::EntityId;
+use worth_relational::{
+    ConflictReason, DerivedDecl, DerivedOutput, Error, IndexDecl, IndexQuery, Tx, MAIN,
+};
+use worth_store::RamDisk;
+use worth_value::Value;
+
+fn insert(tx: &mut Tx, sheet: EntityId, n: i64) -> Result<EntityId, Error> {
+    let cell = tx.create_child(CELL, sheet)?;
+    tx.put(cell, POINTS, vec![Value::Entity(sheet)])?;
+    tx.put(cell, VALUE, vec![Value::Int(n)])?;
+    Ok(cell)
+}
+
+fn concurrent_insert(neighbor: bool, n: i64) -> CommitOutcome {
+    let decl = if neighbor {
+        IndexDecl::Ordered {
+            aspect: VALUE,
+            field: 0,
+        }
+    } else {
+        IndexDecl::Interval {
+            aspect: VALUE,
+            low: 0,
+            high: 0,
+        }
+    };
+    let reader = DerivedDecl::tracked(PEEK, move |reads, cell| {
+        let mut count = 0;
+        if reads.get(cell, WALKED)?.is_some()
+            && let Some(sheet) = reads.follow(cell, POINTS, 0)?
+        {
+            let query = if neighbor {
+                IndexQuery::Neighbor {
+                    key: Value::Int(10).ordered_key().unwrap(),
+                    end: None,
+                    predecessor: true,
+                    inclusive: false,
+                }
+            } else {
+                IndexQuery::Stab(Value::Int(7))
+            };
+            count = reads.probe_owned(sheet, VALUE, query)?.len();
+        }
+        Ok(DerivedOutput::Inline(vec![Value::UInt(count as u64)]))
+    })
+    .reads_indexes();
+    let schema = CELLS
+        .declare(tables())
+        .policy(CELLS.inherited(RebacPolicy::new()))
+        .index(decl)
+        .partition_index(VALUE, POINTS)
+        .derived(reader)
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    let ((sheet, cell), _) = home
+        .act(MAIN, |tx| {
+            let sheet = tx.create_owner(SHEET, SCOPE)?;
+            Ok((sheet, insert(tx, sheet, 4)?))
+        })
+        .unwrap();
+    let mut stale = home.begin(MAIN, None).unwrap();
+    stale.put(cell, WALKED, vec![Value::Int(1)]).unwrap();
+    home.act(MAIN, |tx| insert(tx, sheet, n)).unwrap();
+    home.commit(stale)
+}
+
+#[test]
+fn only_an_insert_inside_the_selected_extent_or_gap_refuses_the_writer() {
+    for neighbor in [false, true] {
+        assert!(matches!(
+            concurrent_insert(neighbor, 7),
+            CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged))
+        ));
+        let actual = concurrent_insert(neighbor, 3);
+        assert!(
+            matches!(actual, CommitOutcome::Committed(_)),
+            "{neighbor} {actual:?}"
+        );
+    }
+}
+
+#[test]
+fn interval_projection_waits_for_its_ranked_endpoint() {
+    use super::co_disclosure_world::NAMED;
+    use worth_authz::FieldPolicy;
+    use worth_id::SchemaAspectId;
+    use worth_relational::AspectDecl;
+
+    const WINDOW: SchemaAspectId = SchemaAspectId::new(90);
+    let (rank, order) = DerivedDecl::rank_index(CELL, NAMED, FieldPolicy::Open);
+    let endpoint = DerivedDecl::tracked(WALKED, |reads, id| {
+        let fields = reads.get(id, VALUE)?;
+        let Some([Value::Int(start)]) = fields.as_deref() else {
+            return Ok(DerivedOutput::Absent);
+        };
+        Ok(DerivedOutput::Inline(vec![Value::Int(start + 5)]))
+    })
+    .ranked(NAMED, POINTS, 0);
+    let projection = DerivedDecl::new(WINDOW, &[VALUE, WALKED], |_, inputs| {
+        let [Some([start]), Some([end])] = inputs else {
+            return Ok(DerivedOutput::Absent);
+        };
+        Ok(DerivedOutput::Inline(vec![start.clone(), end.clone()]))
+    });
+    let reader = DerivedDecl::tracked(PEEK, |reads, id| {
+        let sheet = reads.follow(id, POINTS, 0)?.unwrap();
+        let hits = reads.probe_owned(sheet, WINDOW, IndexQuery::Stab(Value::Int(7)))?;
+        Ok(DerivedOutput::Inline(vec![Value::UInt(hits.len() as u64)]))
+    })
+    .reads_indexes();
+    let schema = CELLS
+        .declare(tables())
+        .policy(CELLS.inherited(RebacPolicy::new()))
+        .aspect(rank)
+        .derived(order)
+        .derived(endpoint)
+        .aspect(
+            AspectDecl::fields(WINDOW, CELL, &[FieldPolicy::Open; 2])
+                .projected_from(Box::new([VALUE, WALKED]), None),
+        )
+        .derived(projection)
+        .index(IndexDecl::Interval {
+            aspect: WINDOW,
+            low: 0,
+            high: 1,
+        })
+        .partition_index(WINDOW, POINTS)
+        .derived(reader)
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    let (cell, _) = home
+        .act(MAIN, |tx| {
+            let sheet = tx.create_owner(SHEET, SCOPE)?;
+            let cell = insert(tx, sheet, 3)?;
+            tx.put(cell, NAMED, vec![Value::UInt(1)])?;
+            Ok(cell)
+        })
+        .unwrap();
+    let count = || home.begin(MAIN, None).unwrap().get(cell, PEEK).unwrap();
+    assert_eq!(count(), Some(vec![Value::UInt(1)]));
+    home.act(MAIN, |tx| tx.put(cell, VALUE, vec![Value::Int(10)]))
+        .unwrap();
+    assert_eq!(count(), Some(vec![Value::UInt(0)]));
+}
+
+#[test]
+fn equal_output_switches_the_cold_probe_across_crash_and_history() {
+    let reader = DerivedDecl::tracked(PEEK, |reads, cell| {
+        let sheet = reads.follow(cell, POINTS, 0)?.unwrap();
+        let point = reads.get(cell, WALKED)?.unwrap();
+        let hits = reads.probe_owned(sheet, VALUE, IndexQuery::Stab(point[0].clone()))?;
+        Ok(DerivedOutput::Inline(vec![Value::UInt(hits.len() as u64)]))
+    })
+    .reads_authored_indexes();
+    let schema = CELLS
+        .declare(tables())
+        .policy(CELLS.inherited(RebacPolicy::new()))
+        .index(IndexDecl::Interval {
+            aspect: VALUE,
+            low: 0,
+            high: 0,
+        })
+        .partition_index(VALUE, POINTS)
+        .derived(reader)
+        .build()
+        .unwrap();
+    let (disk, clock) = (RamDisk::new(), clock());
+    let home = open(&disk, schema.clone(), &clock);
+    let ((reader, writer), _) = home
+        .act(MAIN, |tx| {
+            let sheet = tx.create_owner(SHEET, SCOPE)?;
+            let reader = insert(tx, sheet, 0)?;
+            tx.put(reader, WALKED, vec![Value::Int(7)])?;
+            // Force paged postings with unrelated readers in the same partition.
+            for point in 20..64 {
+                let other = insert(tx, sheet, 0)?;
+                tx.put(other, WALKED, vec![Value::Int(point)])?;
+            }
+            let writer = insert(tx, sheet, 0)?;
+            tx.put(writer, WALKED, vec![Value::Int(99)])?;
+            Ok((reader, writer))
+        })
+        .unwrap();
+    home.checkpoint().unwrap();
+    let (_, switched) = home
+        .act(MAIN, |tx| tx.put(reader, WALKED, vec![Value::Int(8)]))
+        .unwrap();
+    assert_eq!(switched.derived().cut_off, 1);
+    disk.crash();
+    drop(home);
+    let home = open(&disk, schema, &clock);
+    let write = |point, loaded, hits| {
+        let (_, receipt) = home
+            .act(MAIN, |tx| tx.put(writer, VALUE, vec![Value::Int(point)]))
+            .unwrap();
+        assert_eq!(receipt.derived().loaded_targets, loaded);
+        assert_eq!(
+            home.begin(MAIN, None).unwrap().get(reader, PEEK).unwrap(),
+            Some(vec![Value::UInt(hits)])
+        );
+    };
+    write(7, 0, 0);
+    write(8, 1, 1);
+    for _ in 0..3 {
+        assert_eq!(home.undo(MAIN, None).unwrap().derived().evaluated, 0);
+    }
+    write(8, 0, 0);
+    write(7, 1, 1);
+}

@@ -5,6 +5,8 @@ use super::delta::{Entry, Replacement};
 use super::parts::ColdParts;
 use super::persist::Read;
 use super::state::Target;
+use super::subscriptions::{Cover, Key};
+use crate::indexes::Watch;
 use crate::pages::{
     put_tree, take_tree, Incoming, Outgoing, PageCodec, PagedTreeStore, Pages, TreeWire,
 };
@@ -20,10 +22,12 @@ type Reverse = IntervalIndex<
     Reader,
     PagedTreeStore<(RowKey, Reader), RowKey, IntervalSummary<RowKey>>,
 >;
+type ProbePostings = PTree<Key, Watch, Cover, PagedTreeStore<Key, Watch, Cover>>;
 type Owners = PTree<RowKey, Target, Count, PagedTreeStore<RowKey, Target, Count>>;
 pub(super) type PostingWire = (
     TreeWire<<IntervalSummary<RowKey> as PageCodec>::Wire>,
     TreeWire<u64>,
+    TreeWire<<Cover as PageCodec>::Wire>,
 );
 
 impl PageCodec for IntervalSummary<RowKey> {
@@ -51,6 +55,7 @@ impl PageCodec for IntervalSummary<RowKey> {
 #[derive(Clone)]
 pub(super) struct Postings {
     reverse: Reverse,
+    pub(super) watches: ProbePostings,
     pub(super) owners: Owners,
 }
 
@@ -58,6 +63,7 @@ impl Postings {
     pub(super) fn new(pages: &Pages) -> Self {
         Self {
             reverse: IntervalIndex::new(PagedTreeStore::over(pages)),
+            watches: PTree::new(PagedTreeStore::over(pages)),
             owners: PTree::new(PagedTreeStore::over(pages)),
         }
     }
@@ -65,15 +71,17 @@ impl Postings {
         Ok((
             put_tree(self.reverse.tree(), out)?,
             put_tree(&self.owners, out)?,
+            put_tree(&self.watches, out)?,
         ))
     }
     pub(super) fn take(
-        (reverse, owners): PostingWire,
+        (reverse, owners, watches): PostingWire,
         input: &mut Incoming<'_>,
     ) -> Result<Self, Error> {
         Ok(Self {
             reverse: IntervalIndex::from_tree(take_tree(reverse, input)?),
             owners: take_tree(owners, input)?,
+            watches: take_tree(watches, input)?,
         })
     }
     pub(super) fn readers(&self, key: RowKey, pending: &mut Vec<Target>) -> Result<(), Error> {
@@ -85,6 +93,7 @@ impl Postings {
     pub(super) fn edit(&mut self, changes: &[Replacement], forward: bool) -> Result<(), Error> {
         let mut reads = Vec::new();
         let mut outputs = Vec::new();
+        let mut watches = Vec::new();
         // Release all old keys before inserting new ones (rank swaps).
         for insert in [false, true] {
             for (target, (before, after)) in changes {
@@ -100,6 +109,16 @@ impl Postings {
                     } else {
                         Edit::Remove(*key)
                     });
+                }
+                for (i, watch) in settled.watches.iter().enumerate() {
+                    if old.as_ref().and_then(|o| o.1.watches.get(i)) != Some(watch) {
+                        let key = watch.key(*target, i);
+                        watches.push(if insert {
+                            Edit::Put(key, watch.clone())
+                        } else {
+                            Edit::Remove(key)
+                        });
+                    }
                 }
                 for (idx, read) in (0..=u32::MAX).zip(&settled.reads) {
                     let bounds = interval(read);
@@ -120,6 +139,7 @@ impl Postings {
                 }
             }
         }
+        self.watches = self.watches.edit_batch(watches)?;
         self.reverse = self.reverse.edit_batch(reads)?;
         self.owners = self.owners.edit_batch(outputs)?;
         Ok(())

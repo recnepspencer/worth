@@ -8,7 +8,7 @@ use worth_id::{EntityId, SchemaAspectId};
 type Entry = (Vec<u8>, EntityId);
 
 impl IndexSet {
-    fn ordered_entries(
+    pub(super) fn ordered_entries(
         &self,
         schema: &Schema,
         aspect: SchemaAspectId,

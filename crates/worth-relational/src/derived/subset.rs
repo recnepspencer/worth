@@ -53,19 +53,30 @@ impl ColdParts {
             loaded: BTreeMap::new(),
             reached: BTreeSet::new(),
         };
-        subset.seed(schema, rows.1, changes.iter())?;
+        subset.seed(schema, rows, &changes.iter().collect::<Vec<_>>())?;
         Box::new(subset).hydrate(schema)
     }
 }
 
 impl Subset {
-    fn seed<'a>(
+    fn seed(
         &mut self,
         schema: &Schema,
-        next: &RowSpace,
-        changes: impl Iterator<Item = &'a RowChange>,
+        rows: (&RowSpace, &RowSpace),
+        changes: &[&RowChange],
     ) -> Result<(), Error> {
-        let mut pending = Vec::new();
+        // The same predicate lookup drives a live invalidation and cold
+        // admission. Include its downstream cone before advancing this phase.
+        let next = rows.1;
+        let mut pending: Vec<_> = super::subscriptions::affected(
+            &self.index.watches,
+            schema,
+            rows,
+            changes,
+            std::convert::identity,
+        )?
+        .into_iter()
+        .collect();
         let mut declared = BTreeSet::new();
         for change in changes {
             let key = change.key;
@@ -182,9 +193,13 @@ impl DerivedState {
             return Ok(());
         };
         let count = subset.loaded.len();
-        subset.seed(schema, after, outputs.iter().copied())?;
+        subset.seed(schema, (before, after), outputs)?;
         if count != subset.loaded.len() {
-            if self.has_unsettled() {
+            // A staged graph can still have pending buckets after a reader
+            // has accepted its rank. Keep the accepted values and declare
+            // the pending nodes from the export at this phase. Replaying
+            // earlier writes would run those readers against later roots.
+            if self.has_unsettled() && !schema.staged_indexes() {
                 let rows = subset.rows.clone();
                 *self = advance_marking(
                     subset.hydrate(schema)?,
@@ -268,6 +283,7 @@ impl DerivedState {
         let old = subset.loaded.len();
         subset.load(wanted.into_iter().collect())?;
         if old == subset.loaded.len() {
+            self.graph.track_unbound_producers();
             self.subset = Some(subset);
             return Ok(false);
         }
