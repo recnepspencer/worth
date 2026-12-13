@@ -171,10 +171,26 @@ fn variants_that_can_reveal_withheld_state_are_marked_s8_unsafe() {
         "REL_IDENTIFIED_EDGE",
         "REL_STILL_REFERENCED",
         "REL_MERGE_CONFLICTS",
+        "REL_GATE_REFUSED",
         "AUTHZ_SECRET_FIELD_NOT_INDEXABLE",
     ] {
         assert!(unsafe_codes.contains(code), "{code} must be S8-unsafe");
     }
+}
+
+/// A gate may judge rows the mover cannot read, so its refusal is told to
+/// the mover only under a tag its author published.
+#[test]
+fn a_gate_refusal_is_safe_only_under_a_declared_public_reason() {
+    let refused = |reason| {
+        let gate = worth_authz::GateId::new(9);
+        Error::GateRefused { gate, reason }.spec()
+    };
+    let (withheld, published) = (refused(None), refused(Some("capped")));
+    assert!(!withheld.s8_oracle_safe && withheld.gate_reason.is_none());
+    assert!(published.s8_oracle_safe);
+    assert_eq!(published.gate_reason, Some("capped"));
+    assert_eq!(published.code, withheld.code);
 }
 
 #[test]

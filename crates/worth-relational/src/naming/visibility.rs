@@ -3,6 +3,7 @@ use super::{NameHolder, Naming, Record};
 use crate::Error;
 use worth_authz::{Audience, RowRef};
 use worth_id::EntityId;
+use worth_value::PersistentNameId;
 
 impl Record {
     pub(crate) fn disclosers(&self) -> Vec<EntityId> {
@@ -12,6 +13,33 @@ impl Record {
 }
 
 impl Naming<'_> {
+    /// `name`'s record as an authored operation may use it: a name whose
+    /// holder the reader may not see answers as one never born, whether it
+    /// lives or is retired.
+    pub(super) fn disclosed(&mut self, name: PersistentNameId) -> Result<Record, Error> {
+        let record = self.record(name)?;
+        self.require_disclosed(&record)?;
+        Ok(record)
+    }
+
+    /// Refuses naming a row the reader may not see exactly as one that does
+    /// not exist, before whether it already holds a name can matter.
+    pub(crate) fn require_holder(&mut self, holder: NameHolder) -> Result<(), Error> {
+        let Some(reader) = self.audience else {
+            return Ok(());
+        };
+        for entity in holder.entities() {
+            let seen = match crate::rows::locate(self.rows, entity)? {
+                Some(at) => (self.visible)(self.rows, reader, RowRef::new(entity, at.scope))?,
+                None => false,
+            };
+            if !seen {
+                return Err(Error::UnknownEntity(entity));
+            }
+        }
+        Ok(())
+    }
+
     /// A guessed occurrence grants no authority to see a prior holder.
     /// Retired names retain their last placement. A group is disclosed
     /// through any visible live member, as in the public read view.

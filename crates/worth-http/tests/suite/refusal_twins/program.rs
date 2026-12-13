@@ -1,0 +1,278 @@
+//! A program whose rules, gates, names and edges all reach a partition the
+//! requester never reads, and the homes that differ only inside it.
+
+use std::sync::Arc;
+
+use worth_query_decl::{
+    worth_program, BlobField, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, ChangedKey,
+    Counter, EntityRef, Landing, RebacPolicy, Scope, ScopeRows, Violation, WorthAction,
+    WorthBranch, WorthBranchPolicy, WorthGate, WorthInvariant, WorthNameRole, WorthNamingScheme,
+    WorthSchema,
+};
+use worth_query_host::{
+    Ability, CursorKey, Draft, ExpectedHeadToken, Grant, GrantTarget, Home, HomeConfig, HomeId,
+    ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+};
+
+pub use super::super::bank::Test;
+
+#[derive(WorthSchema)]
+#[worth(entity = "twin.note")]
+pub struct Note {
+    pub label: i64,
+    #[worth(index(unique_global))]
+    pub code: i64,
+    pub points_to: Option<EntityRef<Note>>,
+    #[worth(sensitive)]
+    pub salary: i64,
+    pub count: Counter,
+    pub file: Option<BlobField<i64>>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "twin.ties", from = Note, to = Note, cross_context, max_in = 1)]
+pub struct Ties;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(namespace = "twin.roles")]
+#[repr(u16)]
+pub enum Role {
+    Main = 1,
+}
+
+#[derive(WorthNamingScheme)]
+#[worth(scheme = "twin.names", entity = Note, role = Role)]
+pub struct Names;
+
+/// The visible label a movement may not set while a hidden row alarms or
+/// freezes the table.
+pub const CONTESTED: i64 = 7;
+const ALARM: i64 = 13;
+const FREEZE: i64 = 14;
+/// Past this the tagged gate refuses, whatever stands elsewhere.
+pub const CAP: i64 = 1000;
+
+fn contested(rows: &ScopeRows<'_, Note>, by: i64) -> Result<bool, Violation> {
+    let (mut asked, mut held) = (false, false);
+    for row in rows.iter().filter(|row| row.exists()) {
+        let label = row.get(Note::LABEL)?;
+        asked |= label == CONTESTED;
+        held |= label == by;
+    }
+    Ok(asked && held)
+}
+
+/// A declared rule over the whole table, hidden rows included.
+pub struct NoAlarm;
+
+impl WorthInvariant for NoAlarm {
+    const NAME: &'static str = "twin.no_alarm";
+    type Entity = Note;
+
+    fn prepare_scope(_: ChangedKey<'_, Note>) -> Scope<Note> {
+        Scope::table()
+    }
+
+    fn check(_: &Scope<Note>, rows: ScopeRows<'_, Note>) -> Result<(), Violation> {
+        match contested(&rows, ALARM)? {
+            true => Err(Violation::new("an alarmed table takes no contested label")),
+            false => Ok(()),
+        }
+    }
+}
+
+/// The same question asked by a gate that declares no public tag.
+pub struct NoFreeze;
+
+impl WorthGate for NoFreeze {
+    const NAME: &'static str = "twin.no_freeze";
+    type Entity = Note;
+
+    fn prepare_scope(_: &Landing) -> Scope<Note> {
+        Scope::table()
+    }
+
+    fn check(_: &Landing, _: &Scope<Note>, rows: ScopeRows<'_, Note>) -> Result<(), Violation> {
+        match contested(&rows, FREEZE)? {
+            true => Err(Violation::new("a frozen table takes no contested label")),
+            false => Ok(()),
+        }
+    }
+}
+
+/// A gate whose author published its rule, decided by the written row.
+pub struct Capped;
+
+impl WorthGate for Capped {
+    const NAME: &'static str = "twin.capped";
+    const REASONS: &'static [&'static str] = &["capped"];
+    type Entity = Note;
+
+    fn prepare_scope(_: &Landing) -> Scope<Note> {
+        Scope::changed()
+    }
+
+    fn check(_: &Landing, _: &Scope<Note>, rows: ScopeRows<'_, Note>) -> Result<(), Violation> {
+        for row in rows.iter().filter(|row| row.exists()) {
+            if row.get(Note::LABEL)? > CAP {
+                return Err(Violation::new("a label stays under the cap").with_reason("capped"));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub struct Guarded;
+
+impl WorthBranchPolicy for Guarded {
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
+        "twin.guarded",
+        &[
+            BranchGateDecl::of::<NoFreeze>(),
+            BranchGateDecl::of::<Capped>(),
+        ],
+        &[],
+    );
+}
+
+#[derive(WorthBranch)]
+#[worth(branch = "main", policy = Guarded)]
+pub struct Main;
+
+#[derive(WorthAction)]
+#[worth(action = "twin.edit", writes(Note, Ties))]
+pub struct Edit {}
+
+worth_program! {
+    pub struct Twin;
+    name: "twin",
+    entities: [Note],
+    relations: [Ties],
+    rules: [NoAlarm],
+    actions: [Edit],
+    branches: [Main], policies: [Guarded],
+    naming: [Names],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new())
+}
+
+/// Read by the clerk.
+pub const OPEN: ScopeKey = ScopeKey::new(0);
+/// Read by the teller alone.
+pub const SEALED: ScopeKey = ScopeKey::new(9);
+/// The unique code and the name occurrence the hidden row holds.
+pub const HIDDEN_CODE: i64 = 500;
+pub const HIDDEN_NAME: &[u8] = b"sealed";
+
+/// What stands in the sealed partition: the only difference between homes.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Sealed {
+    Plain,
+    Alarmed,
+    Frozen,
+    /// The hidden row points at the visible one and ties itself to it.
+    Linked,
+    /// Deleted: its id names nothing, its name is retired.
+    Erased,
+}
+
+pub const SEALED_WORLDS: [Sealed; 5] = [
+    Sealed::Plain,
+    Sealed::Alarmed,
+    Sealed::Frozen,
+    Sealed::Linked,
+    Sealed::Erased,
+];
+
+/// The rows a request may name.
+#[derive(Clone, Copy)]
+pub struct Rows {
+    pub shown: EntityRef<Note>,
+    pub other: EntityRef<Note>,
+    pub hidden: EntityRef<Note>,
+}
+
+pub struct World {
+    pub home: Home<Twin>,
+    pub rows: Rows,
+    /// The head before the sealed partition was written.
+    pub stale: ExpectedHeadToken,
+}
+
+pub fn note(label: i64, code: i64) -> Note {
+    Note {
+        label,
+        code,
+        points_to: None,
+        salary: 40,
+        count: Counter::new(0),
+        file: None,
+    }
+}
+
+pub fn edit<R>(
+    session: &Session<Twin>,
+    write: impl FnMut(&mut Draft<'_, Twin, Edit>) -> Result<R, worth_query_host::Error>,
+) -> Test<R> {
+    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write)?;
+    Ok(acted.executed()?.0)
+}
+
+/// Homes alike in every row the clerk reads; `sealed` says what the teller
+/// left in the partition the clerk cannot.
+pub fn world(sealed: Sealed) -> Test<World> {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
+    let home = HomeId::from_bytes([8; 16]);
+    let config = HomeConfig::new(home, clock, CursorKey::new([4; 32]));
+    let (home, _) = Home::<Twin>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let g = home.governance();
+    let clerk = g.register_principal(b"clerk")?;
+    let teller = g.register_principal(b"teller")?;
+    let all = [Ability::Read, Ability::Write, Ability::ReadSensitive];
+    let enter = [Ability::Enter, Ability::Commit, Ability::Read];
+    for (label, who, rights, target) in [
+        ("clerk.main", clerk, &enter[..], GrantTarget::Branch(MAIN)),
+        ("teller.main", teller, &enter[..], GrantTarget::Branch(MAIN)),
+        ("clerk.open", clerk, &all[..2], GrantTarget::Scope(OPEN)),
+        ("teller.open", teller, &all[..], GrantTarget::Scope(OPEN)),
+        (
+            "teller.sealed",
+            teller,
+            &all[..],
+            GrantTarget::Scope(SEALED),
+        ),
+    ] {
+        let id = g.grant_id(label.as_bytes());
+        g.grant(&Grant::allow(id, who, Rights::of(rights), target))?;
+    }
+    let keeper = home.session(teller)?;
+    let (shown, other) = edit(&keeper, |d| {
+        d.in_scope(OPEN);
+        let shown = d.insert(note(1, 100))?;
+        let other = d.insert(note(2, 200))?;
+        d.name_entity(shown, "twin.names", b"open")?;
+        Ok((shown, other))
+    })?;
+    let stale = keeper.expected_head()?;
+    let hidden = edit(&keeper, |d| {
+        d.in_scope(SEALED);
+        let hidden = d.insert(note(3, HIDDEN_CODE))?;
+        d.name_entity(hidden, "twin.names", HIDDEN_NAME)?;
+        Ok(hidden)
+    })?;
+    edit(&keeper, |d| match sealed {
+        Sealed::Plain => d.set(hidden, Note::SALARY, 41),
+        Sealed::Alarmed => d.set(hidden, Note::LABEL, ALARM),
+        Sealed::Frozen => d.set(hidden, Note::LABEL, FREEZE),
+        Sealed::Linked => {
+            d.set(hidden, Note::POINTS_TO, Some(shown))?;
+            d.relate::<Ties>(hidden, shown)
+        }
+        Sealed::Erased => d.delete(hidden),
+    })?;
+    let rows = Rows {
+        shown,
+        other,
+        hidden,
+    };
+    Ok(World { home, rows, stale })
+}

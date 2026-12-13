@@ -1,0 +1,86 @@
+//! Every refusal the server writes to a principal, compared byte for byte
+//! (status line, headers and body) between homes that differ only in rows
+//! that principal may not read.
+
+use std::collections::BTreeMap;
+
+mod program;
+mod requests;
+
+use program::{world, Sealed, Test, SEALED_WORLDS};
+use requests::{answer, bytes, server, Told, EDITS, EXECUTED, ROUTES};
+
+/// What the server writes for `what`, asked of a fresh home of each kind.
+fn answers(what: &str) -> Test<BTreeMap<Sealed, Vec<u8>>> {
+    let mut answers = BTreeMap::new();
+    for sealed in SEALED_WORLDS {
+        let world = world(sealed)?;
+        let asked = bytes(what, world.rows.hidden);
+        answers.insert(sealed, answer(&server(&world)?, &asked)?);
+    }
+    Ok(answers)
+}
+
+/// The problem code an answer carries, or [`EXECUTED`].
+fn code(answer: &[u8]) -> Test<String> {
+    let text = std::str::from_utf8(answer)?;
+    let (head, body) = text.split_once("\r\n\r\n").ok_or("head")?;
+    if head.starts_with("HTTP/1.1 2") {
+        return Ok(EXECUTED.into());
+    }
+    let problem: serde_json::Value = serde_json::from_str(body)?;
+    Ok(problem["code"].as_str().ok_or("code")?.into())
+}
+
+#[test]
+fn every_answer_is_alike_whatever_stands_in_rows_the_caller_may_not_read() -> Test {
+    for (what, told) in EDITS.iter().chain(ROUTES) {
+        let answers = answers(what)?;
+        let plain = answers.get(&Sealed::Plain).ok_or("plain")?;
+        match told {
+            Told::Alike(expected) => {
+                assert_eq!(code(plain)?, *expected, "{what}");
+                for (sealed, answer) in &answers {
+                    let written = String::from_utf8_lossy(answer);
+                    assert!(answer == plain, "{what} in {sealed:?}: {written}");
+                }
+            }
+            Told::Withheld => {
+                let (mut landed, mut refused) = (Vec::new(), Vec::new());
+                for (sealed, answer) in &answers {
+                    match code(answer)? == EXECUTED {
+                        true => landed.push(answer),
+                        false => refused.push((sealed, answer)),
+                    }
+                }
+                // Both arms are reached, so the comparison is not vacuous.
+                assert!(!landed.is_empty() && !refused.is_empty(), "{what}");
+                let absent = answer_of_an_absent_route()?;
+                for (sealed, answer) in refused {
+                    let written = String::from_utf8_lossy(answer);
+                    assert!(*answer == absent, "{what} in {sealed:?}: {written}");
+                }
+                assert!(landed.windows(2).all(|pair| pair[0] == pair[1]), "{what}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The refusal that says only that something was not found.
+fn answer_of_an_absent_route() -> Test<Vec<u8>> {
+    let world = world(Sealed::Plain)?;
+    let asked = bytes("no such route", world.rows.hidden);
+    answer(&server(&world)?, &asked)
+}
+
+/// A rule and a gate over the same unread row refuse the same write: which
+/// of the two holds is a fact about that row.
+#[test]
+fn a_write_is_refused_alike_by_a_rule_and_by_a_gate_over_unread_rows() -> Test {
+    let answers = answers("contest the table")?;
+    assert_eq!(code(&answers[&Sealed::Alarmed])?, "NOT_FOUND");
+    assert_eq!(answers[&Sealed::Alarmed], answers[&Sealed::Frozen]);
+    assert_eq!(code(&answers[&Sealed::Plain])?, EXECUTED);
+    Ok(())
+}

@@ -230,8 +230,11 @@ impl Tx {
         {
             return Err(Error::UnknownEntity(entity));
         }
-        let (name, born) = self
-            .with_naming(|naming| birth(naming, OfEntity::TAG, spec, NameHolder::Entity(entity)))?;
+        let holder = NameHolder::Entity(entity);
+        let (name, born) = self.with_naming(|naming| {
+            naming.require_holder(holder)?;
+            birth(naming, OfEntity::TAG, spec, holder)
+        })?;
         Ok((PersistentName::minted(name), born))
     }
 

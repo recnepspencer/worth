@@ -1927,7 +1927,10 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   `Err(Violation::new("approved document").with_reason("reopen"))`.
   The gate id remains stable across rules. Only a nonempty listed tag reaches
   `ErrorSpec::gate_reason` and the optional HTTP `gate_reason` field.
-  Other refusals omit the tag. Messages and witnesses stay private.
+  A gate may judge rows the caller cannot read, so a refusal without a
+  listed tag reaches an HTTP caller as `404 NOT_FOUND`, exactly as a refused
+  invariant does. In process, `error.gate()` still names the gate.
+  Messages and witnesses stay private.
   Pick tags that every caller may see. Never select distinct tags based
   on a hidden value, identity or row's existence.
 

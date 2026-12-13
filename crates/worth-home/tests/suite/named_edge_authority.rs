@@ -167,32 +167,29 @@ fn explicit_edits_of_a_named_edge_are_not_detach_cleanup() {
         home.commit(tx).into_result(),
         Err(worth_relational::Error::Authz(_))
     ));
-    // Editing the name is the actor's write even if deletion also
-    // cleans up this edge. Exercise both orders.
-    for delete_first in [false, true] {
-        let mut tx = home.begin(MAIN, Some(curator)).unwrap();
-        let mut batch = NamingBatch::<OfRelation>::new();
-        if delete_first {
-            tx.delete(to).unwrap();
-            let op = batch.birth(
-                RelationEdge::new(LINK, from, to),
-                NameSpec::new(NAMES, b"other"),
-            );
-            batch.retire(NameInput::Minted { op, part: 0 });
-            tx.name(&batch).unwrap();
-        } else {
-            batch.retire(NameInput::Existing(name));
-            tx.name(&batch).unwrap();
-            tx.delete(to).unwrap();
-        }
-        assert!(
-            matches!(
-                home.commit(tx).into_result(),
-                Err(worth_relational::Error::Authz(_))
-            ),
-            "delete first {delete_first}"
-        );
-    }
+    // Editing the name is the actor's write even if deletion also cleans
+    // up this edge: reading the source does not stand in for writing it.
+    admit(&home, curator, SCOPE, &[Ability::Read]);
+    let mut tx = home.begin(MAIN, Some(curator)).unwrap();
+    let mut batch = NamingBatch::<OfRelation>::new();
+    batch.retire(NameInput::Existing(name));
+    tx.name(&batch).unwrap();
+    tx.delete(to).unwrap();
+    assert!(matches!(
+        home.commit(tx).into_result(),
+        Err(worth_relational::Error::Authz(_))
+    ));
+    // Once the target is gone there is no edge left to name.
+    let mut tx = home.begin(MAIN, Some(curator)).unwrap();
+    tx.delete(to).unwrap();
+    let mut batch = NamingBatch::<OfRelation>::new();
+    let other = NameSpec::new(NAMES, b"other");
+    let op = batch.birth(RelationEdge::new(LINK, from, to), other);
+    batch.retire(NameInput::Minted { op, part: 0 });
+    assert!(matches!(
+        tx.name(&batch),
+        Err(worth_relational::Error::UnknownEntity(gone)) if gone == to
+    ));
 }
 
 #[test]

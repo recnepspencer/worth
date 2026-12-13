@@ -107,6 +107,7 @@ mod suite {
     mod quint_traces;
     mod readiness_twins;
     mod recovery_scaling;
+    mod refusal_twins;
     mod relation_target_abilities;
     mod reopen_recovery;
     mod replay_fencing;

@@ -37,7 +37,7 @@ impl Naming<'_> {
     fn members(&mut self, names: &[EntityName]) -> Result<Members, Error> {
         let mut members = Members::new();
         for name in names {
-            if self.record(name.id())?.kind != OfEntity::TAG {
+            if self.disclosed(name.id())?.kind != OfEntity::TAG {
                 return Err(Error::UnknownName(name.id()));
             }
             members.insert(name.id());
@@ -85,11 +85,10 @@ impl Naming<'_> {
     }
 
     fn group(&mut self, group: PersistentNameId) -> Result<Record, Error> {
-        let (record, _) = self.live(group)?;
-        if record.kind != OfGroup::TAG {
+        if self.disclosed(group)?.kind != OfGroup::TAG {
             return Err(Error::UnknownName(group));
         }
-        Ok(record)
+        Ok(self.live(group)?.0)
     }
 
     /// Regroups the members of `groups` into `parts`; answers each part's

@@ -11,6 +11,7 @@ mod suite {
     mod live_sockets;
     mod mounts;
     mod publication;
+    mod refusal_twins;
     mod requests;
     mod transport;
 }
