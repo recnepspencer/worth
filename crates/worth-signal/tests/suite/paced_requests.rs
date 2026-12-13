@@ -1,4 +1,5 @@
 //! Request pacing must compose with demand, freshness and publication.
+mod lazy_wakes;
 mod lifecycle;
 
 use crate::{issued, serial, shown, stamp, Fetch};

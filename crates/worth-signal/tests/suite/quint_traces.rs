@@ -30,7 +30,8 @@ fn obligation_state(
     let part = fetch.obligation();
     // Both traces prepare the query verbatim. Before settlement a new
     // edit has yet to reach the gate, so it cannot have deferred work.
-    let deferred = event != "complete"
+    let deferred = part.request.is_some()
+        && event != "complete"
         && part.request.as_ref() != fetch.graph.peek(fetch.query).expect("query");
     let (phase, running, tries) = match part.phase {
         Phase::Idle => ("Idle", -1, 0),
