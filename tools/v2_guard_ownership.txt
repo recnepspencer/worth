@@ -44,9 +44,8 @@ crates/worth-net/src/daemon/worker.rs reference Worker
 crates/worth-net/src/lib.rs reference ReportStatus WorthNetDaemon
 crates/worth-net/src/projection.rs projection::Open ImmediatePages
 crates/worth-net/src/projection.rs projection::Routes ImmediatePages
-crates/worth-net/src/projection.rs projection::Routes::join Slot Slot immediate_pages live_streams next_posture_boundary pending
-crates/worth-net/src/projection.rs projection::Slot Slot pending
-crates/worth-net/src/projection.rs projection::Slot::evaluate pending pending pending
+crates/worth-net/src/projection.rs projection::Routes::join Slot Slot immediate_pages live_streams next_posture_boundary
+crates/worth-net/src/projection.rs projection::Slot Slot
 crates/worth-net/src/projection.rs projection::Slot::withdrawn assignment_withdrawn
 crates/worth-net/src/projection.rs reference ImmediatePages Slot
 crates/worth-net/src/server.rs reference ReportConnection
@@ -162,7 +161,6 @@ crates/worth-query-host/src/live/changes.rs live::changes::Changes::on_dirty on_
 crates/worth-query-host/src/live/changes.rs live::changes::Session::changes LiveCursor
 crates/worth-query-host/src/live/changes.rs reference LiveCursor
 crates/worth-query-host/src/live/controller.rs live::controller::ImmediatePages ImmediatePages Subscription
-crates/worth-query-host/src/live/controller.rs live::controller::ImmediatePages::evaluate retry retry retry retry
 crates/worth-query-host/src/live/controller.rs live::controller::ImmediatePages::next_posture_boundary next_posture_boundary next_posture_boundary
 crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController LiveStreamController Subscription Watches
 crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController::cursor LiveCursor LiveCursor subscribe
@@ -181,36 +179,21 @@ crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery::posture c
 crates/worth-query-host/src/live/cursor.rs live::cursor::arm Subscription on_dirty
 crates/worth-query-host/src/live/cursor.rs live::cursor::subscribe Subscription subscribe
 crates/worth-query-host/src/live/cursor.rs reference LiveCursor Subscription
-crates/worth-query-host/src/live/delta.rs live::delta::evaluate_page retry
-crates/worth-query-host/src/live/grouped.rs live::grouped::evaluate_groups retry
 crates/worth-query-host/src/live/mod.rs reference ImmediatePages LiveCursor LiveStreamController
-crates/worth-query-host/src/live/pacer.rs live::pacer::Pacer LiveCursor Pacer Schedule
-crates/worth-query-host/src/live/pacer.rs live::pacer::Pacer::cursor LiveCursor
-crates/worth-query-host/src/live/pacer.rs live::pacer::Pacer::cursor_mut LiveCursor
-crates/worth-query-host/src/live/pacer.rs live::pacer::Pacer::open LiveCursor Schedule
-crates/worth-query-host/src/live/pacer.rs live::pacer::Schedule Schedule
-crates/worth-query-host/src/live/pacer.rs live::pacer::Schedule::step LiveCursor
-crates/worth-query-host/src/live/pacer.rs reference LiveCursor Pacer Schedule
-crates/worth-query-host/src/live/page.rs live::page::Live Pacer retry
-crates/worth-query-host/src/live/page.rs live::page::Live::drive plan_poll retry retry retry retry
+crates/worth-query-host/src/live/page.rs live::page::Live::drive plan_poll
 crates/worth-query-host/src/live/page.rs live::page::Live::next_posture_boundary next_posture_boundary next_posture_boundary
 crates/worth-query-host/src/live/page.rs live::page::Live::on_dirty on_dirty on_dirty
-crates/worth-query-host/src/live/page.rs live::page::Live::open LiveCursor Pacer Watches retry shared_page
-crates/worth-query-host/src/live/page.rs live::page::Live::refold retry
-crates/worth-query-host/src/live/page.rs live::page::Live::split Pacer retry retry
+crates/worth-query-host/src/live/page.rs live::page::Live::open LiveCursor Watches shared_page
 crates/worth-query-host/src/live/page.rs live::page::Session::live LiveCursor
-crates/worth-query-host/src/live/page.rs live::page::State retry
-crates/worth-query-host/src/live/page.rs live::page::advance retry
-crates/worth-query-host/src/live/page.rs reference LiveCursor Pacer Watches plan_poll
+crates/worth-query-host/src/live/page.rs reference LiveCursor Watches plan_poll
 crates/worth-query-host/src/memo/mod.rs reference FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::Flight Flight FlightState
+crates/worth-query-host/src/memo/store.rs memo::store::Flight Flight
 crates/worth-query-host/src/memo/store.rs memo::store::FlightKey FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::FlightState FlightState
 crates/worth-query-host/src/memo/store.rs memo::store::Leader FlightKey Leader
-crates/worth-query-host/src/memo/store.rs memo::store::Leader::drop FlightKey FlightState FlightState
+crates/worth-query-host/src/memo/store.rs memo::store::Leader::drop FlightKey
 crates/worth-query-host/src/memo/store.rs memo::store::Lookup Leader
 crates/worth-query-host/src/memo/store.rs memo::store::MemoStore Flight FlightKey FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire Flight FlightKey FlightKey FlightKey FlightState FlightState FlightState FlightState Leader
+crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire Flight FlightKey FlightKey FlightKey Leader
 crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::before_wait FlightKey
 crates/worth-query-host/src/memo/store.rs reference Leader Leader
 crates/worth-query-host/src/read/access.rs read::access::PinnedSnapshot::lease LeaseState

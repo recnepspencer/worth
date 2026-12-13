@@ -18,9 +18,9 @@ mod changes;
 mod controller;
 mod cursor;
 mod delta;
+mod demand;
 mod fold;
 mod grouped;
-mod pacer;
 mod page;
 mod ranked;
 mod reduce;
@@ -47,7 +47,7 @@ pub enum Frame<R, D> {
     Reset(R),
     /// What changed since the last frame.
     Delta(D),
-    /// A change is waiting for the pace to let it through at `until`.
+    /// Poll at `until` on the monotonic microsecond clock for a paced change or retry.
     Pending { until: Tick },
     /// Nothing changed that the handle has not delivered.
     Quiet,

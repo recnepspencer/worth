@@ -115,33 +115,23 @@ impl<P, Q: WorthQuery, K: FieldType + Ord> Live<P, Q, Grouped<K>> {
 /// The buckets `Q` admits at the branch's head as the reader observes it;
 /// the frame, unless no bucket's fold changed since the last frame, or the
 /// reader's posture moved while it ran: then it is discarded and a retry
-/// is owed. An incremental evaluation compares only the buckets it
-/// touched, a rebuild every one; superseding a frame the consumer has not
-/// been handed, it resets.
+/// follows. An incremental evaluation compares only the buckets it
+/// touched, a rebuild every one.
 fn evaluate_groups<P, Q: WorthQuery>(
     audience: &(Arc<Core>, BranchId, Reader),
     state: &mut State<'_>,
-    superseding: bool,
 ) -> Result<Option<Untyped>, Error> {
     let (snapshot, posture, ()) = advance::<P, Q, _>(audience, state, |_, _, _| Ok(()))?;
-    // The fold now stands at the head, so an evaluation refused before its
-    // buckets are compared leaves them to be rebuilt and compared in full.
-    let held = match snapshot.pinned().posture() {
-        Ok(now) => now == posture,
-        Err(refused) => {
-            state.admitted.invalidate();
-            return Err(refused);
-        }
-    };
-    let rebuilt = state.admitted.touched().rebuilt;
+    let held = snapshot.pinned().posture()? == posture;
+    let rebuilt = state.admitted.touched.rebuilt;
     let Some(fold) = state.admitted.fold() else {
         return Err(Error::unsupported("live", "a grouped view folds a field"));
     };
-    let last = match state.held.take() {
+    let last = match &*state.held {
         Some(Held::Groups(last)) => Some(last),
         Some(Held::Page { .. }) | None => None,
     };
-    let changes: Vec<(Bucket, Option<Aggregate>)> = match &last {
+    let changes: Vec<(Bucket, Option<Aggregate>)> = match last {
         None => Vec::new(),
         Some(last) => {
             let compared: Vec<&Bucket> = match rebuilt {
@@ -164,7 +154,7 @@ fn evaluate_groups<P, Q: WorthQuery>(
             let groups: BTreeMap<Bucket, Aggregate> = (fold.groups())
                 .map(|(bucket, aggregate)| (bucket.clone(), aggregate))
                 .collect();
-            let frame = match last.filter(|_| !superseding) {
+            let frame = match last {
                 Some(_) => Frame::Delta(changes),
                 None => Frame::Reset(
                     (groups.iter())
@@ -175,16 +165,8 @@ fn evaluate_groups<P, Q: WorthQuery>(
             *state.held = Some(Held::Groups(groups));
             Ok(Some(frame))
         }
-        PageAdmission::Suppress => {
-            *state.held = last.map(Held::Groups);
-            Ok(None)
-        }
-        PageAdmission::Reevaluate => {
-            *state.held = last.map(Held::Groups);
-            state.admitted.invalidate();
-            *state.retry = true;
-            Ok(None)
-        }
+        PageAdmission::Suppress => Ok(Some(Frame::Quiet)),
+        PageAdmission::Reevaluate => Ok(None),
     }
 }
 

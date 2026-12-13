@@ -130,7 +130,7 @@ fn hidden_rows_branches_and_commits_cannot_change_any_wire_bytes() -> Test {
 
 #[test]
 fn revoked_authority_discards_stalled_frames_even_during_debounce() -> Test {
-    for scenario in ["stalled", "idle", "debounce", "expiry"] {
+    for scenario in ["stalled", "idle", "debounce", "expiry", "regrant"] {
         let pace = if scenario == "debounce" {
             Pace::debounce(TickSpan::new(5000).ok_or("span")?)
         } else {
@@ -153,17 +153,28 @@ fn revoked_authority_discards_stalled_frames_even_during_debounce() -> Test {
         let mut r = w.server.reactor()?;
         let (socket, _) = ws(&mut r)?;
         let (events, _) = sse(&mut r)?;
-        if matches!(scenario, "stalled" | "debounce") {
+        if matches!(scenario, "stalled" | "debounce" | "regrant") {
             w.balance(787878)?;
             for id in [socket, events] {
                 let progress = r.step(id, &[], &mut Stalled)?;
-                assert_eq!(progress.wants_write, scenario == "stalled");
+                assert_eq!(progress.wants_write, scenario != "debounce");
             }
         }
         match scenario {
             "expiry" => {
                 assert_eq!(r.next_timeout()?, Some(Duration::from_micros(500)));
                 w.clock.advance(Duration::from_micros(500))?;
+            }
+            "regrant" => {
+                let id = g.grant_id(b"scope");
+                g.revoke(scope, id)?;
+                g.grant(&Grant::allow(
+                    id,
+                    w.clerk,
+                    Rights::of(&[Ability::Read, Ability::Write]),
+                    scope,
+                ))?;
+                w.balance(42)?;
             }
             "idle" => g.deactivate_principal(w.clerk)?,
             "debounce" => g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"enter"))?,
