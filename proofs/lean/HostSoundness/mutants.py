@@ -26,6 +26,8 @@ P = "PostureSoundness.lean"
 C = "CacheRefinement.lean"
 T = "Tier1Exposure.lean"
 W = "WatermarkIdempotency.lean"
+H = "HistoryInterleaving.lean"
+G = "GestureAndWorkIsolation.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
     ("posture: the reach walks memberships from group to member", P,
      "  | group {m g : Nat} : Reach A P m → A.groups m g = true → Reach A P g",
@@ -117,21 +119,100 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "  if L.effects id = some .pending then\n    ({ L with effects := upd L.effects id (some .inflight)",
      "  if L.effects id = some .pending ∨ L.effects id = some .uncertain then\n"
      "    ({ L with effects := upd L.effects id (some .inflight)"),
+    ("history: an undo forks no keeper for the head it rewinds", H,
+     "  if l.redoTip.isSome || keeps s l to then\n", "  if true then\n"),
+    ("history: a keeper records the undone head as its fork point", H,
+     "      lines := rewind s l to ++ [⟨s.nextBranch, l.id, l.head, none, to⟩]",
+     "      lines := rewind s l to ++ [⟨s.nextBranch, l.id, l.head, none, l.head⟩]"),
+    ("history: a keeper settles from the branch head read again", H,
+     "def fromReceipt : Settlement := fun _ _ landing => landing",
+     "def fromReceipt : Settlement := fun s f landing => (branchHead s f.line).getD landing"),
+    ("history: any recorded child line counts as keeping the head", H,
+     "  (recorded s).any (fun m => m.parent == l.id && m.forkedAt == to && m.head == l.head)",
+     "  (recorded s).any (fun m => m.parent == l.id)"),
+    ("history: a line forked elsewhere counts as keeping the head", H,
+     "  (recorded s).any (fun m => m.parent == l.id && m.forkedAt == to && m.head == l.head)",
+     "  (recorded s).any (fun m => m.parent == l.id && m.head == l.head)"),
+    ("history: a commit keeps the redo tip", H,
+     "    lines := setLine s l.id (fun m => { m with head := s.nextCommit, redoTip := none }) }",
+     "    lines := setLine s l.id (fun m => { m with head := s.nextCommit }) }"),
+    ("history: a second undo replaces the redo tip", H,
+     "  setLine s l.id (fun m => { m with head := to, redoTip := some (l.redoTip.getD l.head) })",
+     "  setLine s l.id (fun m => { m with head := to, redoTip := some l.head })"),
+    ("history: truncation ignores the retention limit", H,
+     "  let split := evict spared (count - s.retention) s.lines",
+     "  let split := evict spared count s.lines"),
+    ("history: truncation ignores the lines it must spare", H,
+     "    if l.id == MAIN || spared.contains l.id then", "    if l.id == MAIN then"),
+    ("history: truncation may delete main", H,
+     "    if l.id == MAIN || spared.contains l.id then", "    if spared.contains l.id then"),
+    ("history: a deletion goes ahead without counting the lines again", H,
+     "def recounted : Recount := fun s => decide (s.retention < (recorded s).length)",
+     "def recounted : Recount := fun _ => true"),
+    ("bookmark: a truncated origin takes its bookmarks with it", H,
+     "    lines := split.1\n",
+     "    lines := split.1\n    bookmarks := s.bookmarks.filter (fun m => split.1.any (·.id == m.origin))\n"),
+    ("bookmark: authority comes from the origin even when it is gone", H,
+     "def governs : Governs := fun s m => if (lineOf s m.origin).isSome then m.origin else m.pin",
+     "def governs : Governs := fun _ m => m.origin"),
+    ("bookmark: go-to asks the origin alone", H,
+     "  onBookmark gov s who name (fun m => forkLine s m.origin m.commit)",
+     "  onBookmark (fun _ m => m.origin) s who name (fun m => forkLine s m.origin m.commit)"),
+    ("bookmark (S8): a move skips the authority check", H,
+     "  else if who.mayMove b then none\n  else some .denied", "  else none"),
+    ("gesture: speculation asks for the gesture open over the branch", G,
+     "def isSpeculative : Rule := fun b => b.durability == .memoryOnly || b.gestureOf.isSome",
+     "def isSpeculative : Rule := fun b => b.durability == .memoryOnly || b.openGesture.isSome"),
+    ("gesture: a memory-only branch passes as settled", G,
+     "def isSpeculative : Rule := fun b => b.durability == .memoryOnly || b.gestureOf.isSome",
+     "def isSpeculative : Rule := fun b => b.gestureOf.isSome"),
+    ("gesture: a gesture branch is forked durable", G,
+     "      s.nextBranch (some ⟨.memoryOnly, none, some b, d.head⟩)",
+     "      s.nextBranch (some ⟨.powerLossDurable, none, some b, d.head⟩)"),
+    ("gesture: a gesture branch forgets its parent", G,
+     "      s.nextBranch (some ⟨.memoryOnly, none, some b, d.head⟩)",
+     "      s.nextBranch (some ⟨.memoryOnly, none, none, d.head⟩)"),
+    ("gesture: a second gesture opens over one branch", G,
+     "      if d.openGesture.isSome then .error .gestureActive else .ok (openOver s b d)",
+     "      .ok (openOver s b d)"),
+    ("gesture: a cancelled gesture stays open on its parent", G,
+     "      else if parent = some x then (s.branches x).map ({ · with openGesture := none })\n", ""),
+    ("gesture: a reopen keeps the old incarnation's gestures", G,
+     "  if d.gestureOf.isSome || (clean && d.durability == .memoryOnly) then none",
+     "  if clean && d.durability == .memoryOnly then none"),
+    ("gesture: adoption leaves the parent memory-only", G,
+     "(some { d with openGesture := none, head := s.nextCommit })) g none",
+     "(some { d with openGesture := none, head := s.nextCommit, durability := .memoryOnly })) g none"),
+    ("gesture: main can be deleted", G,
+     "      if b = MAIN then .error .mainBranch\n      else if", "      if"),
+    ("schedules: a recoverable failure ends the tick", G,
+     "⟨(d.id, n) :: (tick rest).fired, ⟨d.id, false⟩ :: (tick rest).failures⟩",
+     "⟨[(d.id, n)], [⟨d.id, false⟩]⟩"),
+    ("schedules: a failure drops the firings before it", G,
+     "⟨(d.id, n) :: (tick rest).fired, ⟨d.id, false⟩ :: (tick rest).failures⟩",
+     "⟨(d.id, 0) :: (tick rest).fired, ⟨d.id, false⟩ :: (tick rest).failures⟩"),
+    ("schedules: a handler's panic is fatal", G,
+     "    | .panicked => (0, .failed)", "    | .panicked => (0, .fatal)"),
+    ("work: the observer hears of a failure before its retry is fixed", G,
+     "      | .anchorFirst => report obs (settle w fault.needsBackoff) fault",
+     "      | .anchorFirst => settle (report obs w fault) fault.needsBackoff"),
+    ("work: a fatal fault fixes a retry", G,
+     "    if fault.isFatal then report obs w fault", "    if fault.isFatal then report obs (settle w true) fault"),
 ]
 
 
 def build(project: pathlib.Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([str(LAKE), "build"], cwd=project, capture_output=True, text=True)
+    return subprocess.run([str(LAKE), "build"], cwd=project, capture_output=True, encoding="utf-8")
 
 
 def kill(label: str, name: str, production: str, mutant: str) -> tuple[str, bool, int]:
-    source = (HERE / name).read_text()
+    source = (HERE / name).read_text(encoding="utf-8")
     if source.count(production) != 1:
         return f"| {label} | stale: production text occurs {source.count(production)} times |", False, 0
     with tempfile.TemporaryDirectory() as scratch:
         project = pathlib.Path(scratch) / "HostSoundness"
         shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake", "mutants.py", "__pycache__"))
-        (project / name).write_text(source.replace(production, mutant))
+        (project / name).write_text(source.replace(production, mutant), encoding="utf-8")
         result = build(project)
     errors = (result.stdout + result.stderr).count("error:")
     killed = result.returncode != 0 and errors > 0

@@ -58,11 +58,13 @@ mod suite {
     mod followed_path_invariants;
     mod footprint_memo;
     mod front_door_security;
+    mod gesture_vectors;
     mod gestures_and_media;
     mod governance_reads;
     mod graph_and_names;
     mod graph_walks;
     mod history_tree;
+    mod history_vectors;
     mod home_wide_protection;
     mod host_quint_trace;
     mod inherited_catalog;
@@ -122,5 +124,6 @@ mod suite {
     mod undeclared_rows;
     mod whole_reads;
     mod wide_rows;
+    mod worker_vectors;
     mod write_preconditions;
 }

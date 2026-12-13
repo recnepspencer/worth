@@ -21,7 +21,7 @@ const FIRST: SchemaAspectId = SchemaAspectId::new(1);
 const SECOND: SchemaAspectId = SchemaAspectId::new(2);
 
 /// The numbers of the array the Lean file defines as `name`.
-fn lean_vector(lean: &str, name: &str) -> Vec<u64> {
+pub(super) fn lean_vector(lean: &str, name: &str) -> Vec<u64> {
     let start = lean
         .find(&format!("def {name} "))
         .expect("the Lean file defines the vector");
@@ -46,7 +46,7 @@ fn home() -> Home {
 
 /// The model's encoding of one field: `0` absent, `1` the clear
 /// tombstone, any other number a value.
-fn cell(code: u64) -> Option<Vec<Value>> {
+pub(super) fn cell(code: u64) -> Option<Vec<Value>> {
     match code {
         0 => None,
         1 => Some(Vec::new()),
@@ -56,7 +56,7 @@ fn cell(code: u64) -> Option<Vec<Value>> {
     }
 }
 
-fn code(cell: Option<Vec<Value>>) -> u64 {
+pub(super) fn code(cell: Option<Vec<Value>>) -> u64 {
     match cell.as_deref() {
         None => 0,
         Some([]) => 1,
