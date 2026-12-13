@@ -10,7 +10,7 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_signal::{CausalBudget, ImpactSeed, NodeId, Reading};
 
 use super::{DisclosedLookup, ReadView};
-use crate::derived::{decl_numbers, signal, DerivedState};
+use crate::derived::{signal, DerivedState};
 use crate::rows::{RowKey, PRESENCE};
 use crate::Error;
 
@@ -175,9 +175,7 @@ impl ReadView {
     ) -> Result<Option<DerivedCauseTree<F>>, Error> {
         let CausalField { aspect, project } = field.into();
         self.disclose(|disclosure| {
-            let Some((decl, _)) =
-                decl_numbers(self.schema.derived()).find(|(_, d)| d.output() == aspect)
-            else {
+            let Some((decl, _)) = self.schema.producer(aspect) else {
                 return Ok(None);
             };
             let Some(key) = self.disclosed_key((entity, aspect), disclosure)? else {
@@ -321,12 +319,7 @@ impl ReadView {
         disclosure: &Disclosure<'_>,
     ) -> Result<(), Error> {
         for ((decl, entity), fault) in state.deferred_readers(key) {
-            let output = self
-                .schema
-                .derived()
-                .get(worth_id::u32_to_usize(decl))
-                .ok_or(Error::Schema("a deferred reader names no declaration"))?
-                .output();
+            let output = self.schema.numbered(decl)?.output();
             if self.disclosed_key((entity, output), disclosure)?.is_some() {
                 return Err(Error::Store(fault.clone()));
             }

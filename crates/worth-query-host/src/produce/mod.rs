@@ -39,7 +39,7 @@ type Run = Arc<
 pub(crate) enum Production {
     Scalar,
     Rows,
-    TerminalRows,
+    TerminalRows(u16),
 }
 
 struct Registration {
@@ -299,8 +299,8 @@ impl ProducerRegistry {
             let mut reads = ProducerReads::new(reads, &read, (name, entity));
             run(&mut reads, entity)
         });
-        if *production == Production::TerminalRows {
-            derived = derived.terminal_rows();
+        if let Production::TerminalRows(stage) = *production {
+            derived = derived.terminal_rows(stage);
         }
         if dynamic_index {
             derived = derived.reads_indexes();

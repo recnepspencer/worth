@@ -89,8 +89,9 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     }
 
     /// Probe a declared child index within this subject's disclosure owner.
-    /// A ranked reader sees only accepted predecessors. Interval and spatial
-    /// hits sort by rank then id. Ties at the nearest key sort by id.
+    /// A ranked reader sees earlier stages through its own rank, and its own
+    /// stage only for strictly lower ranks. Interval and spatial hits sort by
+    /// rank then id. Ties at the nearest key sort by id.
     /// Even an empty answer tracks its extent or nearest-neighbor gap.
     pub fn probe_owned<I: worth_query_decl::WorthIndex>(
         &mut self,

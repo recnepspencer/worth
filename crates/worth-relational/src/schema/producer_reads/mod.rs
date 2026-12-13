@@ -228,7 +228,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         aspect: SchemaAspectId,
     ) -> Result<Option<Arc<[Value]>>, Unproduced> {
         self.admit_fields(aspect)?;
-        let derived = self.position.is_some() && self.is_produced(aspect);
+        let derived = self.position.is_some() && self.schema.produces(aspect);
         let Some(placement) = self.read_placement(entity, derived.then_some(aspect))? else {
             return Ok(None);
         };
@@ -246,7 +246,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     ) -> Result<Option<&'g DerivedOutput>, Unproduced> {
         self.admit_fields(aspect)?;
         let unproduced = || Unproduced::refused("no producer for this row aspect");
-        if !self.is_produced(aspect) {
+        if !self.schema.produces(aspect) {
             return Err(unproduced());
         }
         let Some(place) = self.read_placement(entity, Some(aspect))? else {

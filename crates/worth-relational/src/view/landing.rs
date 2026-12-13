@@ -101,11 +101,7 @@ impl ReadView {
         let production = source.root.reference(source.branch)?.is_live();
         let sides = (self.rows(), merged);
         let aspects = changed_aspects(sides, keys.iter().copied(), |key| {
-            !self
-                .schema
-                .derived()
-                .iter()
-                .any(|decl| decl.output == key.aspect())
+            !self.schema.produces(key.aspect())
         })?;
         let mut landing = Landing::default();
         self.disclose(|before| {

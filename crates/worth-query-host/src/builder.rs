@@ -165,14 +165,19 @@ impl<P: WorthProgram> HomeBuilder<P> {
         self
     }
 
-    /// Register an unstaged keyed writer after all ranked stages, even when
-    /// its subjects are emitted by a ranked writer. Unlike [`Self::produce_rows`],
-    /// it sees the entire settled rank range within its disclosure partition.
-    /// It may read authored and ranked inputs only. Unstaged scalar reductions
-    /// may then read its complete rows, links and scalar output.
+    /// Register a keyed writer that runs after every rank has settled.
+    /// Unlike [`Self::produce_rows`], it sees the entire rank range within
+    /// its disclosure partition. It may also read the rows, links and
+    /// outputs of strictly earlier terminal stages. A read of its own stage
+    /// or a later one refuses the commit, even if the callback catches it.
+    ///
+    /// Its subject is an authored row, or one emitted by a ranked writer or
+    /// an earlier terminal stage. Opening refuses any other order. Scalar
+    /// reductions may read the rows of every stage.
     #[must_use]
     pub fn produce_terminal_rows<W, E>(
         mut self,
+        stage: u16,
         produce: impl Fn(
                 &mut ProducerReads<'_, '_, '_>,
                 EntityRef<E>,
@@ -188,7 +193,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         P: Declares<W> + Declares<E>,
     {
         self.producers
-            .register_rows::<W, E>(Production::TerminalRows, produce);
+            .register_rows::<W, E>(Production::TerminalRows(stage), produce);
         self
     }
 

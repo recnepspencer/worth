@@ -21,7 +21,7 @@ use worth_id::{SchemaAspectId, TableId};
 
 use crate::rows::PRESENCE;
 use crate::Error;
-pub use derived::DerivedDecl;
+pub use derived::{decl_numbers, DerivedDecl};
 pub use index::{ExtractInput, Extractor};
 pub(crate) use invariant::{ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
 pub use invariant::{InvariantChanges, InvariantDecl};
@@ -54,7 +54,7 @@ struct Catalog {
     derived: Vec<DerivedDecl>,
     emitted: BTreeMap<TableId, SchemaAspectId>,
     emitted_links: BTreeMap<u32, SchemaAspectId>,
-    stages: BTreeMap<SchemaAspectId, u16>,
+    phases: BTreeMap<SchemaAspectId, ranks::Phase>,
     ranks: BTreeMap<TableId, SchemaAspectId>,
     indexes: Vec<IndexDecl>,
     index_owners: BTreeMap<SchemaAspectId, SchemaAspectId>,

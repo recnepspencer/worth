@@ -219,7 +219,7 @@ pub(super) fn materialize(
                         let aspect = prior.aspect();
                         if aspect != PRESENCE
                             && !fields.contains_key(&aspect.get())
-                            && !tx.schema.derived().iter().any(|d| d.output() == aspect)
+                            && !tx.schema.produces(aspect)
                         {
                             tx.note_endpoints(aspect);
                             tx.rows.delete(prior)?;

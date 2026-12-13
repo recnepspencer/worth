@@ -148,9 +148,7 @@ impl DerivedReads<'_, '_> {
         }
         let mut row = BTreeMap::new();
         for (aspect, values) in fields {
-            if self.schema.derived().iter().any(|d| d.output == aspect)
-                || row.insert(aspect.get(), values).is_some()
-            {
+            if self.schema.produces(aspect) || row.insert(aspect.get(), values).is_some() {
                 return Err(Unproduced::refused("duplicate or derived emitted field"));
             }
         }
@@ -178,12 +176,7 @@ impl DerivedReads<'_, '_> {
             .relation(kind)
             .map_err(|_| Unproduced::refused("unknown link"))?;
         let (a, b) = (relation.from(), relation.to());
-        if !self
-            .schema
-            .derived()
-            .iter()
-            .any(|d| d.output == self.output && d.links.contains(&kind))
-        {
+        if self.schema.link_emitter(kind) != Some(self.output) {
             return Err(Unproduced::refused("undeclared emitted link"));
         }
         for (table, endpoint) in [(a, &from), (b, &to)] {

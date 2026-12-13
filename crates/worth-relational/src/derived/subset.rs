@@ -12,14 +12,11 @@ use crate::rows::{directory_key, DirectoryRow, RowChange, RowKey, RowSpace, Scop
 use crate::schema::Schema;
 use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
-use worth_id::{u32_to_usize, usize_to_u64, EntityId, SchemaAspectId};
+use worth_id::{usize_to_u64, EntityId, SchemaAspectId};
 use worth_signal::{NodeId, SettledRead};
 
 pub(super) fn output(schema: &Schema, rows: &RowSpace, target: Target) -> Result<RowKey, Error> {
-    let decl = schema
-        .derived()
-        .get(u32_to_usize(target.0))
-        .ok_or(Error::Schema("unknown derived target"))?;
+    let decl = schema.numbered(target.0)?;
     if schema.derived_table(decl)? != target.1.table() {
         return Err(Error::Schema("derived target table"));
     }
@@ -261,8 +258,7 @@ impl DerivedState {
             for read in self.graph.recorded_reads(node).map_err(signal)? {
                 match read {
                     SettledRead::Row { key, .. }
-                        if key.bundled()
-                            && schema.derived().iter().any(|d| d.output() == key.aspect()) =>
+                        if key.bundled() && schema.produces(key.aspect()) =>
                     {
                         if let Some(target) = subset.index.owners.get(&key)? {
                             wanted.insert(*target);
@@ -271,9 +267,7 @@ impl DerivedState {
                     SettledRead::Range {
                         low, high, part, ..
                     } if low.scope() == Scope::Volatile
-                        || part.is_none_or(|p| {
-                            schema.derived().iter().any(|d| d.output() == p.aspect())
-                        }) =>
+                        || part.is_none_or(|p| schema.produces(p.aspect())) =>
                     {
                         subset.index.demanded(low, high, part, &mut wanted)?;
                     }

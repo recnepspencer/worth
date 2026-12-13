@@ -70,12 +70,7 @@ impl Tx {
                     released.push((member, old, aspect, Some(cell.clone())));
                     if old.cluster != cluster {
                         // Settlement declares each output at its new placement.
-                        if self
-                            .schema
-                            .derived()
-                            .iter()
-                            .any(|decl| decl.output == aspect)
-                        {
+                        if self.schema.produces(aspect) {
                             continue;
                         }
                         rows.put(aspect_key(new, member, aspect), cell.clone())?;

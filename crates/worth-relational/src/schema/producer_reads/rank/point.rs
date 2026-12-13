@@ -5,26 +5,32 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use super::{authored_rank, DerivedReads, Position, Unproduced};
 use crate::rows::{aspect_key, DirectoryRow};
-use crate::schema::WalkDirection;
+use crate::schema::{ranks::Phase, WalkDirection};
 
 impl DerivedReads<'_, '_> {
     /// A later stage can still precede a point read at a higher rank.
-    /// A writer without a ranked stage can never be a predecessor.
-    pub(super) fn point_stage(&mut self, writer: SchemaAspectId) -> Result<u16, Unproduced> {
-        self.schema.stage(writer).ok_or_else(|| self.out_of_order())
+    /// No rank precedes a terminal row, and no writer without a phase is
+    /// ever a predecessor.
+    pub(super) fn point_phase(&mut self, writer: SchemaAspectId) -> Result<Phase, Unproduced> {
+        let end = match self.position {
+            Some(Position::Terminal(stage)) => Phase::Terminal(stage),
+            Some(Position::Ranked { .. }) | None => Phase::Terminal(0),
+        };
+        let phase = self.schema.phase(writer).filter(|at| *at < end);
+        phase.ok_or_else(|| self.out_of_order())
     }
 
     /// What ordering a read of `table` needs from the schema: its writer's
-    /// stage, and for a ranked reader the field its rows are ranked by.
-    fn admit_order(&mut self, table: TableId) -> Result<Option<u16>, Unproduced> {
+    /// phase, and for a ranked reader the field its rows are ranked by.
+    fn admit_order(&mut self, table: TableId) -> Result<Option<Phase>, Unproduced> {
         match (self.position, self.schema.emitter(table)) {
-            (Some(_), Some(writer)) => return self.point_stage(writer).map(Some),
+            (Some(_), Some(writer)) => return self.point_phase(writer).map(Some),
             (Some(Position::Ranked { .. }), None) => {
                 if let Some(field) = self.schema.rank_field(table) {
                     self.admit_fields(field)?;
                 }
             }
-            (Some(Position::Terminal), None) | (None, _) => {}
+            (Some(Position::Terminal(_)), None) | (None, _) => {}
         }
         Ok(None)
     }
@@ -36,9 +42,9 @@ impl DerivedReads<'_, '_> {
         entity: EntityId,
         output: Option<SchemaAspectId>,
     ) -> Result<Option<DirectoryRow>, Unproduced> {
-        let mut stage = self.admit_order(entity.table())?;
+        let mut phase = self.admit_order(entity.table())?;
         if let (Some(_), Some(writer)) = (self.position, output) {
-            stage = Some(self.point_stage(writer)?);
+            phase = Some(self.point_phase(writer)?);
         }
         if !self.disclosed_with_subject(entity)? {
             return Ok(None);
@@ -46,7 +52,7 @@ impl DerivedReads<'_, '_> {
         let Some(place) = self.placement(entity)? else {
             return Ok(None);
         };
-        self.check_rank(entity, place, stage)?;
+        self.check_rank(entity, place, phase)?;
         Ok(Some(place))
     }
 
@@ -54,11 +60,11 @@ impl DerivedReads<'_, '_> {
         &mut self,
         id: EntityId,
         place: DirectoryRow,
-        stage: Option<u16>,
+        phase: Option<Phase>,
     ) -> Result<(), Unproduced> {
         let (current, at) = match self.position {
             Some(Position::Ranked { rank, stage }) => (rank, stage),
-            None | Some(Position::Terminal) => return Ok(()),
+            None | Some(Position::Terminal(_)) => return Ok(()),
         };
         let rank = if self.schema.emitted(id.table()) {
             self.inherited_rank(id)?
@@ -69,12 +75,12 @@ impl DerivedReads<'_, '_> {
             } else {
                 authored_rank(self.tracked(&aspect_key(place, id, field))?.as_deref())?
             }
-        } else if stage.is_none() {
+        } else if phase.is_none() {
             return Ok(());
         } else {
             return Err(self.out_of_order());
         };
-        if (rank, stage) < (current, Some(at)) {
+        if (rank, phase) < (current, Some(Phase::Ranked(at))) {
             return Ok(());
         }
         Err(self.out_of_order())
@@ -108,13 +114,13 @@ impl DerivedReads<'_, '_> {
             (direction, out),
             (WalkDirection::Out, true) | (WalkDirection::In, false)
         ) {
-            let stage = self.point_stage(writer)?;
+            let phase = self.point_phase(writer)?;
             // The schema gives no such link to an endpoint of another table.
             let Some(id) = anchor.filter(|id| id.table() == table) else {
                 return Ok(());
             };
             if let Some(place) = self.placement(id)? {
-                return self.check_rank(id, place, Some(stage));
+                return self.check_rank(id, place, Some(phase));
             }
         }
         self.check_range_writer(Some(writer))

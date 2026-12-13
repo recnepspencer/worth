@@ -8,7 +8,6 @@ use crate::schema::{Order, ProducerFailure, Schema};
 use crate::Error;
 use std::collections::BTreeMap;
 use worth_exec::Work;
-use worth_id::u32_to_usize;
 use worth_signal::NodeId;
 
 impl DerivedState {
@@ -25,16 +24,16 @@ impl DerivedState {
             let target = self
                 .target_of(node)
                 .ok_or(Error::Corrupt("missing producer target"))?;
-            let decl = schema
-                .derived()
-                .get(u32_to_usize(target.0))
-                .ok_or(Error::Corrupt("missing producer"))?;
+            let decl = schema.numbered(target.0)?;
             let order = match decl.order {
                 Order::Ranked { stage, .. } => (1, rank_of(schema, rows, target.1)?, stage),
                 Order::Index(_) => (0, 0, 0),
                 Order::Unranked if decl.fixed.is_some() => (0, 0, 0),
-                Order::Unranked if decl.terminal || !decl.emits.is_empty() => (2, 0, 0),
-                Order::Unranked => (3, 0, 0),
+                Order::Unranked => match decl.terminal {
+                    Some(stage) => (2, u64::from(stage), 0),
+                    None if !decl.emits.is_empty() => (3, 0, 0),
+                    None => (4, 0, 0),
+                },
             };
             buckets
                 .entry(order)
@@ -42,18 +41,18 @@ impl DerivedState {
                 .push((node, target.1, decl));
         }
         let mut cycle = None;
-        let mut ranked = false;
+        let mut ordered = false;
         for ((tier, _, _), bucket) in buckets {
-            // Never pass an unsettled rank/stage to run a later writer.
-            if ranked && tier <= 2 {
+            // Never pass an unsettled rank or stage to run a later writer.
+            if ordered && tier <= 3 {
                 continue;
             }
-            ranked |= tier == 1;
+            ordered |= matches!(tier, 1 | 2);
             // Only scalar dependencies may run ahead of pending writers.
             let blocked = cycle.is_some();
             let mut nodes = Vec::new();
             for (node, entity, decl) in bucket {
-                if tier == 3 && decl.indexed > 1 && blocked {
+                if tier == 4 && decl.indexed > 1 && blocked {
                     continue;
                 }
                 nodes.push(node);

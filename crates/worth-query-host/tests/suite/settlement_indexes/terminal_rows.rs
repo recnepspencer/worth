@@ -82,7 +82,7 @@ fn builder(disk: &RamDisk, workers: usize) -> worth_query_host::HomeBuilder<Cale
 fn calendar(disk: &RamDisk, workers: usize, calls: Calls) -> Home<Calendar> {
     builder(disk, workers)
         .produce::<Label, Marker>(|r, _| Ok(r.rank()?.unwrap()))
-        .produce_terminal_rows::<Partition, Marker>(move |r, id, rows| {
+        .produce_terminal_rows::<Partition, Marker>(0, move |r, id, rows| {
             let track = r.field(id, Marker::TRACK)?;
             let start = r.field(id, Marker::TIME)?;
             calls.lock().unwrap().push(start as u64);
@@ -246,7 +246,7 @@ fn later_insert_splits_only_the_covered_gap_and_isolated_owners_never_wake_it() 
 fn terminal_writers_can_follow_later_ranked_links_and_outputs() {
     let home = builder(&RamDisk::new(), 8)
         .produce::<Label, Marker>(|r, _| Ok(r.rank()?.unwrap()))
-        .produce_terminal_rows::<Partition, Marker>(|r, id, rows| {
+        .produce_terminal_rows::<Partition, Marker>(0, |r, id, rows| {
             let track = r.field(id, Marker::TRACK)?;
             let start = r.field(id, Marker::TIME)?;
             let next = r.probe_owned::<Moments>(track, &IndexProbe::succ([Value::Int(start)]))?;

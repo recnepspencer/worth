@@ -1,0 +1,312 @@
+//! One stage allots every booking. Each allotment resolves the spans that
+//! the same stage already published for strictly lower positions.
+use super::*;
+use worth_query_host::{ProducerReads, RowSet, Unproduced};
+
+#[derive(WorthProducer)]
+#[worth(producer="allotment.allot",evaluation=fresh,output=Vec<u64>,reads(Booking,Span),required,
+ emits(Span),rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+pub struct Allot;
+
+worth_program! {
+    pub struct Allotment;
+    name:"allotment",
+    entities:[Track,Booking,Span],
+    indexes:[Windows,Starts,Areas],
+    actions:[Edit],
+    producers:[Allot],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// Covering count, overlapping count, nearest start before, nearest after.
+fn neighbors(
+    r: &mut ProducerReads<'_, '_, '_>,
+    track: EntityRef<Track>,
+    (start, area): (i64, SpatialBox<2>),
+) -> Result<Vec<u64>, Unproduced> {
+    let covering = r.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(start)))?;
+    let overlap = IndexProbe::overlapping(area).unwrap();
+    let mut result = vec![
+        covering.len() as u64,
+        r.probe_owned::<Areas>(track, &overlap)?.len() as u64,
+    ];
+    for probe in [
+        IndexProbe::pred([Value::Int(start), Value::UInt(0)]),
+        IndexProbe::succ([Value::Int(start), Value::UInt(u64::MAX)]),
+    ] {
+        let first = r.probe_owned_first::<Starts>(track, &probe)?;
+        let all = r.probe_owned::<Starts>(track, &probe)?;
+        assert_eq!(first.map(|id| id.id()), all.first().map(|id| id.id()));
+        result.push(match first {
+            Some(span) => r.field(span, Span::START)? as u64,
+            None => 0,
+        });
+    }
+    Ok(result)
+}
+
+fn allot(
+    r: &mut ProducerReads<'_, '_, '_>,
+    id: EntityRef<Booking>,
+    rows: &mut RowSet<Allot>,
+) -> Result<Vec<u64>, Unproduced> {
+    let track = r.field(id, Booking::TRACK)?;
+    let start = r.field(id, Booking::START)?;
+    let area = r.field(id, Booking::AREA)?;
+    let result = neighbors(r, track, (start, area))?;
+    rows.put(
+        b"span",
+        Span {
+            track,
+            start,
+            end: r.field(id, Booking::END)?,
+            label: r.field(id, Booking::POSITION)?,
+            area,
+        },
+    )?;
+    Ok(result)
+}
+
+fn open_with(
+    disk: &RamDisk,
+    workers: usize,
+    allot: impl Fn(
+            &mut ProducerReads<'_, '_, '_>,
+            EntityRef<Booking>,
+            &mut RowSet<Allot>,
+        ) -> Result<Vec<u64>, Unproduced>
+        + Send
+        + Sync
+        + 'static,
+) -> Home<Allotment> {
+    let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
+    Home::<Allotment>::builder(RamMedia::new(disk), config().workers(policy))
+        .produce_rows::<Allot, Booking>(allot)
+        .open()
+        .unwrap()
+        .0
+}
+
+struct World {
+    home: Home<Allotment>,
+    s: Session<Allotment>,
+    track: EntityRef<Track>,
+    calls: Calls,
+}
+
+fn world(disk: &RamDisk, workers: usize) -> World {
+    let calls = Calls::default();
+    let home = reopen(disk, workers, &calls);
+    let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let track = add_track(&s, 1);
+    World {
+        home,
+        s,
+        track,
+        calls,
+    }
+}
+
+fn reopen(disk: &RamDisk, workers: usize, calls: &Calls) -> Home<Allotment> {
+    let calls = calls.clone();
+    open_with(disk, workers, move |r, id, rows| {
+        calls.lock().unwrap().push(r.rank()?.unwrap());
+        allot(r, id, rows)
+    })
+}
+
+fn add_track(s: &Session<Allotment>, support: u64) -> EntityRef<Track> {
+    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        d.insert(Track {
+            calendar: 1,
+            support,
+        })
+    })
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
+}
+
+fn edit<T>(
+    s: &Session<Allotment>,
+    change: impl Fn(&mut worth_query_host::Draft<'_, Allotment, Edit>) -> Result<T, Error>,
+) -> T {
+    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| change(d))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+}
+
+fn answer(s: &Session<Allotment>, id: EntityRef<Booking>) -> Vec<u64> {
+    s.pin().unwrap().produced::<Allot, _>(id).unwrap().unwrap()
+}
+
+/// Every position that ran since the last call, in order.
+fn woken(calls: &Calls) -> Vec<u64> {
+    let mut values = std::mem::take(&mut *calls.lock().unwrap());
+    values.sort_unstable();
+    values
+}
+
+fn four_ranks(workers: usize) -> Vec<u8> {
+    let disk = RamDisk::new();
+    let w = world(&disk, workers);
+    let ids = edit(&w.s, |d| {
+        // Registered last to first, so entity order cannot supply the prefix.
+        [(3, 13), (2, 12), (1, 11), (0, 10)]
+            .into_iter()
+            .map(|(rank, start)| d.insert(booking(w.track, rank, start, 40, 0.1)))
+            .collect::<Result<Vec<_>, _>>()
+    });
+    let answers = || {
+        ids.iter()
+            .rev()
+            .map(|&id| answer(&w.s, id))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        answers(),
+        [[0, 0, 0, 0], [1, 1, 10, 0], [2, 2, 11, 0], [3, 3, 12, 0]]
+    );
+    // The last rank becomes the first. It now sees nothing, the others it.
+    edit(&w.s, |d| {
+        d.set(ids[3], Booking::POSITION, 9)?;
+        d.set(ids[0], Booking::POSITION, 0)
+    });
+    assert_eq!(
+        answers(),
+        [
+            vec![0, 3, 0, 11],
+            vec![0, 1, 0, 13],
+            vec![1, 2, 11, 13],
+            vec![0, 0, 0, 0],
+        ]
+    );
+    w.s.history().undo().unwrap();
+    assert_eq!(answers()[3], [3, 3, 12, 0]);
+    w.s.history().redo().unwrap();
+    assert_eq!(answers()[3], [0, 0, 0, 0]);
+    w.home.checkpoint().unwrap();
+    disk.contents("pages/slots.dat").unwrap()
+}
+
+#[test]
+fn each_rank_sees_only_strictly_lower_ranks_of_its_own_stage() {
+    assert!(four_ranks(1) == four_ranks(8));
+}
+
+#[test]
+fn only_a_lower_rank_inside_the_extent_wakes_a_same_stage_reader() {
+    let w = world(&RamDisk::new(), 8);
+    let (near, far) = edit(&w.s, |d| {
+        Ok((
+            d.insert(booking(w.track, 10, 100, 110, 0.1))?,
+            d.insert(booking(w.track, 20, 500, 510, 0.7))?,
+        ))
+    });
+    assert_eq!(answer(&w.s, near), [0, 0, 0, 0]);
+    assert_eq!(answer(&w.s, far), [0, 0, 100, 0]);
+    woken(&w.calls);
+    // A later rank inside both extents wakes neither reader.
+    let last = edit(&w.s, |d| d.insert(booking(w.track, 30, 90, 600, 0.1)));
+    assert_eq!(woken(&w.calls), [30]);
+    assert_eq!(answer(&w.s, last), [0, 1, 0, 100]);
+    edit(&w.s, |d| d.delete(last));
+    assert!(woken(&w.calls).is_empty());
+    // Rank five covers the near start only. Its start sits beyond the
+    // nearest key that the far reader selected.
+    let early = edit(&w.s, |d| d.insert(booking(w.track, 5, 95, 105, 0.4)));
+    assert_eq!(woken(&w.calls), [5, 10]);
+    assert_eq!(answer(&w.s, near), [1, 0, 95, 0]);
+    // Its end moves without entering or leaving any extent.
+    edit(&w.s, |d| d.set(early, Booking::END, 106));
+    assert_eq!(woken(&w.calls), [5]);
+    // Raised above the near reader but below the far one.
+    edit(&w.s, |d| d.set(early, Booking::POSITION, 15));
+    assert_eq!(woken(&w.calls), [10, 15]);
+    assert_eq!(answer(&w.s, near), [0, 0, 0, 0]);
+    assert_eq!(answer(&w.s, early), [0, 0, 0, 100]);
+    edit(&w.s, |d| d.set(early, Booking::POSITION, 4));
+    assert_eq!(woken(&w.calls), [4, 10]);
+    edit(&w.s, |d| d.delete(early));
+    assert_eq!(woken(&w.calls), [10]);
+    assert_eq!(answer(&w.s, near), [0, 0, 0, 0]);
+    assert_eq!(answer(&w.s, far), [0, 0, 100, 0]);
+}
+
+#[test]
+fn same_stage_gaps_survive_a_checkpoint_and_a_crash() {
+    for crash in [false, true] {
+        let disk = RamDisk::new();
+        let w = world(&disk, 1);
+        let late = edit(&w.s, |d| {
+            d.insert(booking(w.track, 1, 900, 910, 0.8))?;
+            d.insert(booking(w.track, 7, 50, 60, 0.1))
+        });
+        w.home.checkpoint().unwrap();
+        // This commit is only in the log.
+        edit(&w.s, |d| d.insert(booking(w.track, 2, 40, 45, 0.6)));
+        assert_eq!(answer(&w.s, late), [0, 0, 40, 900]);
+        let who = w.s.principal();
+        let World { home, s, calls, .. } = w;
+        drop(s);
+        if crash {
+            disk.crash();
+        }
+        drop(home);
+        woken(&calls);
+        let home = reopen(&disk, 1, &calls);
+        let s = home.session(who).unwrap();
+        assert_eq!(answer(&s, late), [0, 0, 40, 900]);
+        assert!(woken(&calls).is_empty());
+        edit(&s, |d| d.insert(booking(w.track, 8, 45, 55, 0.1)));
+        assert_eq!(woken(&calls), [8]);
+        edit(&s, |d| d.insert(booking(w.track, 3, 45, 55, 0.1)));
+        assert_eq!(woken(&calls), [3, 7, 8]);
+        assert_eq!(answer(&s, late), [1, 1, 45, 900]);
+    }
+}
+
+/// What a same-stage reader learns from probing another owner.
+fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, Vec<u64>) {
+    let foreign = Arc::new(std::sync::OnceLock::<EntityRef<Track>>::new());
+    let retained = foreign.clone();
+    let calls = Calls::default();
+    let runs = calls.clone();
+    let home = open_with(&RamDisk::new(), 1, move |r, id, rows| {
+        let position = r.rank()?.unwrap();
+        let mut seen = allot(r, id, rows)?;
+        if position == 50 {
+            runs.lock().unwrap().push(position);
+            seen = neighbors(r, *retained.get().unwrap(), (10, area(0.1)))?;
+        }
+        Ok(seen)
+    });
+    let s = home
+        .session(principal(&home, "editor", super::super::fixture::OWNER))
+        .unwrap();
+    let (track, hidden) = (add_track(&s, 1), add_track(&s, 2));
+    assert!(foreign.set(hidden).is_ok());
+    let other = populated.then(|| edit(&s, |d| d.insert(booking(hidden, 1, 5, 20, 0.1))));
+    if !existing {
+        edit(&s, |d| d.delete(hidden));
+    }
+    let reader = edit(&s, |d| d.insert(booking(track, 50, 10, 20, 0.1)));
+    woken(&calls);
+    if existing {
+        edit(&s, |d| d.insert(booking(hidden, 2, 10, 20, 0.1)));
+        if let Some(other) = other {
+            edit(&s, |d| d.set(other, Booking::START, 8));
+        }
+    }
+    (answer(&s, reader), woken(&calls))
+}
+
+#[test]
+fn another_owners_lower_ranks_look_the_same_as_an_absent_owner() {
+    let absent = foreign_view(false, false);
+    assert_eq!(absent, (vec![0, 0, 0, 0], Vec::new()));
+    assert_eq!(foreign_view(false, true), absent);
+    assert_eq!(foreign_view(true, true), absent);
+    assert_eq!(foreign_view(true, false), absent);
+}

@@ -212,13 +212,7 @@ impl ReadView {
             return Ok(None);
         };
         let decl = self.schema.aspect(aspect)?;
-        if decl.table() != entity.table()
-            || self
-                .schema
-                .derived()
-                .iter()
-                .any(|output| output.output == aspect)
-        {
+        if decl.table() != entity.table() || self.schema.produces(aspect) {
             return Ok(None);
         }
         let visible = self.disclose(|disclosure| {

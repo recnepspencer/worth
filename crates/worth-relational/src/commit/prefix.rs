@@ -30,7 +30,7 @@ impl FieldReader<'_> {
             .as_mut()
             .ok_or(Error::Schema("probe outside ordered evaluation"))?;
         let decl = self.schema.aspect(aspect)?;
-        let derived = |id| self.schema.derived().iter().any(|d| d.output() == id);
+        let derived = |id| self.schema.produces(id);
         if (decl.index_sources().is_empty() && derived(aspect))
             || decl.index_sources().iter().copied().any(derived)
         {
@@ -162,10 +162,8 @@ impl IndexSet {
                     next.push(value);
                 }
                 let project = schema
-                    .derived()
-                    .iter()
-                    .find(|d| d.output() == key.aspect())
-                    .and_then(|d| d.fixed.as_ref())
+                    .producer(key.aspect())
+                    .and_then(|(_, d)| d.fixed.as_ref())
                     .ok_or(Error::Schema("missing index projection"))?;
                 let image = |cells: Vec<Option<Cell>>| {
                     let fields = cells.iter().map(|c| c.as_deref()).collect::<Vec<_>>();

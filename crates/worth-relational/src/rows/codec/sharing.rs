@@ -1,7 +1,7 @@
 //! A branch's sharing protection, every flag of it and the branch policy it
 //! names: the one codec of a protection for its home row, the WAL and the
-//! checkpoint alike. Each encoding names every flag, so a flag added here
-//! is a compile error in each until it is stored.
+//! checkpoint alike. Both encodings take [`BranchSharingRow::flags`], which
+//! names every flag, so a flag added here fails to compile until stored.
 
 use worth_authz::{BranchPolicyId, BranchProtection};
 use worth_value::Value;
@@ -85,9 +85,8 @@ impl BranchSharingRow {
         }
     }
 
-    /// The home row: one boolean field per flag, then the policy id, or
-    /// `false` when the protection names none.
-    pub fn cell(self) -> Cell {
+    /// Every flag in the order both encodings store them.
+    fn flags(self) -> [bool; 7] {
         let Self {
             forbids_direct_writes,
             requires_distinct_approver,
@@ -96,9 +95,9 @@ impl BranchSharingRow {
             forbids_merge_into,
             forbids_branch_from,
             shares_workspace,
-            policy,
+            policy: _,
         } = self;
-        let mut fields: Vec<Value> = [
+        [
             forbids_direct_writes,
             requires_distinct_approver,
             forbids_delete,
@@ -107,10 +106,16 @@ impl BranchSharingRow {
             forbids_branch_from,
             shares_workspace,
         ]
-        .into_iter()
-        .map(Value::Bool)
-        .collect();
-        fields.push(policy.map_or(Value::Bool(false), |id| Value::UInt(u64::from(id))));
+    }
+
+    /// The home row: one boolean field per flag, then the policy id, or
+    /// `false` when the protection names none.
+    pub fn cell(self) -> Cell {
+        let mut fields: Vec<Value> = self.flags().into_iter().map(Value::Bool).collect();
+        fields.push(
+            self.policy
+                .map_or(Value::Bool(false), |id| Value::UInt(u64::from(id))),
+        );
         cell(fields)
     }
 
@@ -153,29 +158,12 @@ impl BranchSharingRow {
     /// The WAL and checkpoint form: one bit per flag, in declaration order,
     /// then [`POLICY_BIT`] and the policy id above it when one is named.
     pub(crate) fn bits(self) -> u64 {
-        let Self {
-            forbids_direct_writes,
-            requires_distinct_approver,
-            forbids_delete,
-            forbids_merge_as_source,
-            forbids_merge_into,
-            forbids_branch_from,
-            shares_workspace,
-            policy,
-        } = self;
-        let flags = [
-            forbids_direct_writes,
-            requires_distinct_approver,
-            forbids_delete,
-            forbids_merge_as_source,
-            forbids_merge_into,
-            forbids_branch_from,
-            shares_workspace,
-        ]
-        .into_iter()
-        .enumerate()
-        .fold(0, |bits, (at, on)| bits | u64::from(on) << at);
-        match policy {
+        let flags = self
+            .flags()
+            .into_iter()
+            .enumerate()
+            .fold(0, |bits, (at, on)| bits | u64::from(on) << at);
+        match self.policy {
             Some(id) => flags | POLICY_BIT | u64::from(id) << 8,
             None => flags,
         }

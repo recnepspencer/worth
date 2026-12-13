@@ -4,7 +4,7 @@
 use super::heads::BranchDerived;
 use super::parts::ColdParts;
 use super::persist::{Read, Settled};
-use super::state::{decl_numbers, DerivedState, Target};
+use super::state::{DerivedState, Target};
 use super::subset::output;
 use crate::pages::{Incoming, Outgoing, PageCodec, Pages};
 use crate::rows::{
@@ -280,9 +280,7 @@ fn implicit(
         .iter()
         .filter(|w| w.phase == OUTPUTS && w.key.bundled())
     {
-        if let Some((id, _)) =
-            decl_numbers(schema.derived()).find(|(_, d)| d.output() == w.key.aspect())
-        {
+        if let Some((id, _)) = schema.producer(w.key.aspect()) {
             targets.insert((id, w.key.entity()), w);
         }
     }
