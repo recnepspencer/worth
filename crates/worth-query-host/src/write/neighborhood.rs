@@ -1,0 +1,157 @@
+//! Disclosed entities over the tracked prefix of one ordered edit.
+use worth_authz::DisclosedOptional;
+use worth_id::EntityId;
+use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthIndex, WorthRelation};
+use worth_relational::WalkDirection;
+
+use super::EditView;
+use crate::{DisclosedEntity, Error, Walk};
+
+impl<P, A> EditView<'_, P, A> {
+    /// Probe a declared index on the accepted prefix. Empty predicates
+    /// are tracked too. Only visible hits may spend the caller's allowance.
+    pub fn probe<I: WorthIndex>(
+        &mut self,
+        probe: &crate::IndexProbe,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    where
+        P: Declares<I>,
+        I::On: WorthEntity,
+    {
+        self.select::<I>(None, probe)
+    }
+
+    /// Probe just one parent's index partition, including a newly created parent.
+    pub fn probe_owned<I: WorthIndex>(
+        &mut self,
+        owner: EntityRef<<I::On as worth_query_decl::WorthOwned>::Parent>,
+        probe: &crate::IndexProbe,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    where
+        P: Declares<I>,
+        I::On: worth_query_decl::WorthOwned,
+    {
+        self.select::<I>(Some(owner.id()), probe)
+    }
+
+    fn select<I: WorthIndex>(
+        &mut self,
+        owner: Option<EntityId>,
+        probe: &crate::IndexProbe,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    where
+        I::On: WorthEntity,
+    {
+        let name = I::INDEX.name();
+        let index = self.fields.core.lowered.index(name)?;
+        let predicate = crate::schema::Predicate::new(name, index.plan, probe)?;
+        let aspect = predicate.aspect;
+        self.work().charge(1, worth_exec::ChargedBytes::ZERO)?;
+        if let Some(id) = owner
+            && self.fields.tx.disclosed_aspects(id, &[])?.is_none()
+        {
+            return Ok(Vec::new());
+        }
+        let ids = self
+            .fields
+            .tx
+            .probe(aspect, predicate.query.clone(), owner)?;
+        let mut hits = Vec::new();
+        for id in ids {
+            if let Some(row) = self.disclosed(id)?
+                && row.matches(&predicate)
+            {
+                self.work().charge(1, worth_exec::ChargedBytes::ZERO)?;
+                hits.push(row);
+            }
+        }
+        Ok(hits)
+    }
+
+    /// At most `limit` visible outgoing neighbors, in entity order.
+    /// Check [`Walk::truncated`] before treating this as the whole adjacency.
+    pub fn neighbors<R: WorthRelation>(
+        &mut self,
+        from: EntityRef<R::From>,
+        limit: usize,
+    ) -> Result<Walk<R::To>, Error>
+    where
+        P: Declares<R>,
+    {
+        self.adjacent::<R, _>(from.id(), WalkDirection::Out, limit)
+    }
+
+    /// Outgoing neighbors and their fields as they stood when the attempt opened.
+    pub fn neighbors_before<R: WorthRelation>(
+        &mut self,
+        from: EntityRef<R::From>,
+        limit: usize,
+    ) -> Result<Walk<R::To>, Error>
+    where
+        P: Declares<R>,
+    {
+        self.before()?.neighbors::<R>(from, limit)
+    }
+
+    /// Incoming neighbors and their fields on the opening basis.
+    pub fn neighbors_in_before<R: WorthRelation>(
+        &mut self,
+        to: EntityRef<R::To>,
+        limit: usize,
+    ) -> Result<Walk<R::From>, Error>
+    where
+        P: Declares<R>,
+    {
+        self.before()?.neighbors_in::<R>(to, limit)
+    }
+
+    /// Incoming neighbors under the same bound and opening authority.
+    pub fn neighbors_in<R: WorthRelation>(
+        &mut self,
+        to: EntityRef<R::To>,
+        limit: usize,
+    ) -> Result<Walk<R::From>, Error>
+    where
+        P: Declares<R>,
+    {
+        self.adjacent::<R, _>(to.id(), WalkDirection::In, limit)
+    }
+
+    fn adjacent<R: WorthRelation, E: WorthEntity>(
+        &mut self,
+        from: EntityId,
+        direction: WalkDirection,
+        limit: usize,
+    ) -> Result<Walk<E>, Error> {
+        let kind = self.fields.core.lowered.relation(R::RELATION.name())?;
+        self.work().charge(1, worth_exec::ChargedBytes::ZERO)?;
+        let walked = self.fields.tx.adjacent((kind, direction), from, limit)?;
+        self.work().charge(
+            worth_id::usize_to_u64(walked.steps().len()),
+            worth_exec::ChargedBytes::ZERO,
+        )?;
+        let rows = walked
+            .steps()
+            .iter()
+            .map(|&(_, id)| self.disclosed(id)?.ok_or(Error::NotFound(id)))
+            .collect::<Result<Vec<_>, _>>()?;
+        Walk::from_rows(walked, rows)
+    }
+
+    pub(super) fn disclosed<E: WorthEntity>(
+        &mut self,
+        id: EntityId,
+    ) -> Result<Option<DisclosedEntity<E>>, Error> {
+        let fields: Vec<_> = (0..E::FIELDS.len()).collect();
+        let Some(values) = self.fields.verdicts((E::ENTITY.table(), id), &fields)? else {
+            return Ok(None);
+        };
+        Ok(Some(DisclosedEntity::new(
+            id,
+            values
+                .into_iter()
+                .map(DisclosedOptional::into_field)
+                .collect(),
+        )))
+    }
+}

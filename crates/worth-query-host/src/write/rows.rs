@@ -20,21 +20,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<E>,
         A: Writes<E>,
     {
-        let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        if layout.owner.is_some() {
-            return Err(Error::unsupported(
-                E::ROW_NAME,
-                "an owned row is inserted with insert_owned under its parent",
-            ));
-        }
-        if E::ENTITY.is_principal() {
-            return Err(Error::unsupported(
-                E::ROW_NAME,
-                "a principal's row is placed with place_principal under the id it was registered as",
-            ));
-        }
-        let entity = self.create(layout, row.into_slots()?, None)?;
-        Ok(EntityRef::new(entity)?)
+        self.field_stage().insert(row)
     }
 
     /// Places registered principal `principal` on the branch as `row` of
@@ -61,7 +47,7 @@ impl<P, A> Draft<'_, P, A> {
         {
             return Err(Error::NotFound(principal));
         }
-        let entity = self.born(
+        let entity = self.field_stage().born(
             layout,
             row.into_slots()?,
             None,
@@ -81,15 +67,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<E>,
         A: Writes<E>,
     {
-        self.visible(parent.id())?;
-        let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let owner = layout.owner.ok_or(Error::unsupported(
-            E::ROW_NAME,
-            "the entity declares no owner",
-        ))?;
-        let entity = self.create(layout, row.into_slots()?, Some(parent.id()))?;
-        self.tx.relate(owner.relation, parent.id(), entity)?;
-        Ok(EntityRef::new(entity)?)
+        self.field_stage().insert_owned(parent, row)
     }
 
     /// Moves owned row `id` under `parent` in one write: its owner edge
@@ -294,10 +272,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<E>,
         A: Writes<E>,
     {
-        self.visible(id.id())?;
-        self.tx.delete(id.id())?;
-        self.log.wrote(E::ROW_NAME);
-        Ok(())
+        self.field_stage().delete(id)
     }
 
     /// Adds the `R` edge `from` → `to`. Refused for an identifiable
@@ -312,8 +287,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<R>,
         A: Writes<R>,
     {
-        let relation = self.anonymous_edge::<R>((from.id(), to.id()))?;
-        Ok(self.tx.relate(relation, from.id(), to.id())?)
+        self.field_stage().relate::<R>(from, to)
     }
 
     /// Removes the `R` edge `from` → `to`.
@@ -329,25 +303,6 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<R>,
         A: Writes<R>,
     {
-        let relation = self.anonymous_edge::<R>((from.id(), to.id()))?;
-        Ok(self.tx.unrelate(relation, from.id(), to.id())?)
-    }
-
-    /// The kind of `R`, an edge keyed by its endpoints alone, both of
-    /// which the writer must see.
-    fn anonymous_edge<R: WorthRelation>(
-        &mut self,
-        (from, to): (EntityId, EntityId),
-    ) -> Result<u32, Error> {
-        if R::RELATION.is_identifiable() {
-            return Err(Error::unsupported(
-                R::RELATION.name(),
-                "an identified edge follows its row: write it with relate_identified, rewire or unrelate_identified",
-            ));
-        }
-        self.visible(from)?;
-        self.visible(to)?;
-        self.log.wrote(R::RELATION.name());
-        self.core.lowered.relation(R::RELATION.name())
+        self.field_stage().unrelate::<R>(from, to)
     }
 }

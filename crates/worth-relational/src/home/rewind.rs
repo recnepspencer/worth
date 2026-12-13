@@ -120,6 +120,12 @@ impl Home {
             source_head: None,
             bases: Vec::new(),
         };
-        require_gates(policy, &landing, (head, destination))
+        require_gates(
+            policy,
+            &landing,
+            (head, destination),
+            &self.shared.schema,
+            &root.commit(to)?.snapshot.indexes,
+        )
     }
 }

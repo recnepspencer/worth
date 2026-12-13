@@ -1,6 +1,4 @@
-//! Range summaries and summary-pruned visits. Both decide from a child's
-//! cached key and summary before loading it, so only the nodes they enter
-//! are loaded.
+//! Range summaries and visits prune children before loading them.
 
 use std::borrow::Cow;
 use std::ops::{Bound, Range, RangeBounds, RangeInclusive};
@@ -18,9 +16,7 @@ where
     S: Summary<K, V>,
     N: NodeStore<K, V, S>,
 {
-    /// The summary of the entries whose keys lie in `range`, in O(log N):
-    /// every subtree wholly inside the range answers with its cached summary,
-    /// so only the two boundary paths are loaded.
+    /// Summarize `range` in O(log N), loading only the two boundary paths.
     pub fn range_summary<R: RangeBounds<K>>(&self, range: R) -> Result<S, N::Error> {
         match &self.root {
             Some(root) if !inverted(&range) => summarize(&range, &root.link(), false, &self.store),
@@ -46,11 +42,38 @@ where
         let mut visit = Visit {
             range: &range,
             enter: &mut enter,
-            each: &mut each,
+            each: &mut |k: &K, v: &V| {
+                each(k, v);
+                true
+            },
+            reverse: false,
             entered: 0,
         };
         visit.walk(&root.link(), &self.store)?;
         Ok(visit.entered)
+    }
+
+    /// Walk from either edge, loading no further subtrees once the visitor returns false.
+    pub fn visit_while<R: RangeBounds<K>>(
+        &self,
+        range: R,
+        reverse: bool,
+        mut each: impl FnMut(&K, &V) -> bool,
+    ) -> Result<(), N::Error> {
+        if inverted(&range) {
+            return Ok(());
+        }
+        if let Some(root) = &self.root {
+            Visit {
+                range: &range,
+                enter: &mut |_: &S| true,
+                each: &mut each,
+                reverse,
+                entered: 0,
+            }
+            .walk(&root.link(), &self.store)?;
+        }
+        Ok(())
     }
 }
 
@@ -96,14 +119,11 @@ fn overlapping<'a, K: Ord, V, S, H>(
 fn matching<'a, K: Ord, V>(
     entries: &'a [(K, V)],
     range: &'a impl RangeBounds<K>,
-) -> impl Iterator<Item = &'a (K, V)> {
+) -> impl DoubleEndedIterator<Item = &'a (K, V)> {
     let first = entries.partition_point(|(key, _)| !from_start(key, range.start_bound()));
     let end = range.end_bound();
-    entries
-        .get(first..)
-        .unwrap_or_default()
-        .iter()
-        .take_while(move |(key, _)| !after_end(key, end))
+    let last = entries.partition_point(|(key, _)| !after_end(key, end));
+    entries.get(first..last).unwrap_or_default().iter()
 }
 
 /// The summary of `range` below `link`; `high_inside`: every key below
@@ -153,6 +173,7 @@ struct Visit<'a, R, E, F> {
     range: &'a R,
     enter: &'a mut E,
     each: &'a mut F,
+    reverse: bool,
     entered: usize,
 }
 
@@ -162,34 +183,43 @@ impl<R, E, F> Visit<'_, R, E, F> {
         &mut self,
         link: &Link<K, V, S, N::Handle>,
         store: &N,
-    ) -> Result<(), N::Error>
+    ) -> Result<bool, N::Error>
     where
         K: Ord,
         R: RangeBounds<K>,
         E: FnMut(&S) -> bool,
-        F: FnMut(&K, &V),
+        F: FnMut(&K, &V) -> bool,
         N: NodeStore<K, V, S>,
     {
         let node = link.fetch(store)?;
         self.entered += 1;
         match &node.body {
             Body::Leaf(entries) => {
-                for (key, value) in matching(entries, self.range) {
-                    (self.each)(key, value);
-                }
+                let mut entries = matching(entries, self.range);
+                let each = |(k, v): &(K, V)| (self.each)(k, v);
+                Ok(if self.reverse {
+                    entries.rev().all(each)
+                } else {
+                    entries.all(each)
+                })
             }
             Body::Branch(children) => {
-                for child in overlapping(children, self.range.start_bound()) {
-                    if after_end(child.first(), self.range.end_bound()) {
-                        break;
-                    }
-                    if (self.enter)(child.summary()) {
-                        self.walk(&child.link, store)?;
+                let children = overlapping(children, self.range.start_bound());
+                let end =
+                    children.partition_point(|c| !after_end(c.first(), self.range.end_bound()));
+                let mut children = children.iter().take(end);
+                while let Some(child) = if self.reverse {
+                    children.next_back()
+                } else {
+                    children.next()
+                } {
+                    if (self.enter)(child.summary()) && !self.walk(&child.link, store)? {
+                        return Ok(false);
                     }
                 }
+                Ok(true)
             }
         }
-        Ok(())
     }
 }
 

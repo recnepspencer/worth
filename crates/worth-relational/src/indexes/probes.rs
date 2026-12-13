@@ -23,7 +23,7 @@ pub enum KeyProbe<'a> {
 }
 
 impl IndexSet {
-    fn slot(
+    pub(super) fn slot(
         &self,
         schema: &Schema,
         wanted: impl Fn(&IndexDecl) -> bool,

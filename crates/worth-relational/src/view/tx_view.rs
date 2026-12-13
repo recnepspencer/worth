@@ -211,6 +211,7 @@ impl Tx {
         // Waiting for another writer can cross a boundary even if the
         // action made no volatile observation and sealed immediately.
         self.retain_boundary(boundary);
+        self.refresh_probe_authority(now);
         self.actor = self.actor.map(|actor| actor.as_of(now));
         self.observer = self.observer.map(|observer| observer.as_of(now));
         Ok(())
@@ -230,6 +231,50 @@ impl FieldReader<'_> {
     pub fn visible(&mut self, entity: EntityId) -> Result<bool, Error> {
         self.rows.note_disclosure();
         self.committed_visibility(entity)
+    }
+
+    /// Field decisions on the opening placement. Track the facts behind
+    /// field-specific grants as well as the row's visibility.
+    pub fn disclosed_aspects(
+        &mut self,
+        entity: EntityId,
+        aspects: &[worth_id::SchemaAspectId],
+    ) -> Result<Option<Vec<bool>>, Error> {
+        // A live placement absent on the committed basis is our own birth.
+        if !self.exists(entity)? {
+            return Ok(None);
+        }
+        self.opening_aspects(entity, aspects)
+    }
+
+    // Candidate selection uses isolated evidence. Publication re-discloses
+    // the predicate. Only visible hits reach the caller's tracked row reads.
+    pub(crate) fn opening_aspects(
+        &mut self,
+        entity: EntityId,
+        aspects: &[worth_id::SchemaAspectId],
+    ) -> Result<Option<Vec<bool>>, Error> {
+        self.rows.note_disclosure();
+        let Some(at) = self.rows.get_committed(&directory_key(entity))? else {
+            return Ok(Some(vec![true; aspects.len()]));
+        };
+        let row = RowRef::new(entity, DirectoryRow::decode(&at)?.scope);
+        let (schema, audience) = (self.schema, self.audience);
+        crate::commit::committed_facts(self.home, self.rows, |facts| {
+            let disclosure =
+                Disclosure::at_head(Authorizer::new(facts, schema.policy()).access(audience)?);
+            if !disclosure.row(row, &RowShape::new([]))?.is_visible() {
+                return Ok(None);
+            }
+            let mut allowed = Vec::with_capacity(aspects.len());
+            for &aspect in aspects {
+                let shape = schema.aspect(aspect)?.shape();
+                let grant = disclosure.row(row, &shape)?;
+                allowed
+                    .push((0..shape.len()).all(|i| grant.optional(i, || Some(())).influence_bit()));
+            }
+            Ok(Some(allowed))
+        })?
     }
 
     fn committed_visibility(&mut self, entity: EntityId) -> Result<bool, Error> {

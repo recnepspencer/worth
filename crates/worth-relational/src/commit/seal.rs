@@ -125,9 +125,6 @@ pub(crate) fn seal(
         || tx.reconciles
         || tx.advancing.merge_source.is_some()
         || tx.advancing.advance == Advance::GestureAdopt;
-    if governs {
-        tx.check_policy()?;
-    }
     // Sealing checked every edited row against the program's rules; a
     // branch whose other rows were known to keep them still does.
     let target = tx.schema.invariant_digest();
@@ -138,6 +135,9 @@ pub(crate) fn seal(
     let snapshot = if commits {
         let mut snapshot = tx.candidate(materialized)?;
         snapshot.derived = state;
+        if governs {
+            tx.check_policy(&snapshot.indexes, &work)?;
+        }
         Some(snapshot)
     } else {
         None

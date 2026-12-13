@@ -314,3 +314,70 @@ pub struct Digest {
     #[worth(index(multikey = Trigrams))]
     pub raw: InlineBytes<32>,
 }
+
+#[test]
+fn postings_refuse_extractor_output_outside_the_declared_key_type() {
+    struct Counts;
+    impl WorthExtractor for Counts {
+        const NAME: &'static str = "counts";
+        const KEY: worth_query_decl::FieldShape = <i64 as worth_query_decl::FieldType>::SHAPE;
+        fn extract(content: &[u8]) -> Result<Vec<Value>, Error> {
+            Ok(vec![if content.is_empty() {
+                Value::Int(0)
+            } else {
+                Value::UInt(1)
+            }])
+        }
+    }
+    let counts = ExtractorDecl::of::<Counts>();
+    assert_eq!(counts.extract(b"").unwrap(), [Value::Int(0)]);
+    assert!(matches!(
+        counts.extract(b"x"),
+        Err(Error::InvalidDeclaration { .. })
+    ));
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "bounds.first")]
+pub struct First {
+    pub n: i64,
+}
+#[derive(WorthSchema)]
+#[worth(entity = "bounds.last")]
+pub struct Last {
+    pub n: i64,
+}
+#[derive(WorthSchema)]
+#[worth(entity = "bounds.span")]
+pub struct Span {
+    #[worth(index(interval = end))]
+    pub start: worth_query_decl::EntityRef<First>,
+    pub end: worth_query_decl::EntityRef<Last>,
+}
+
+worth_program! {
+    pub struct Bounds;
+    name: "bounds", entities: [First,Last,Span],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "bounds.window")]
+pub struct Window {
+    #[worth(index(interval = end))]
+    pub start: i64,
+    #[worth(sensitive)]
+    pub end: i64,
+}
+
+#[test]
+fn interval_endpoints_can_have_different_disclosure_policies() {
+    let parts = ProgramParts::new().entities(&[Window::ENTITY]);
+    ProgramDecl::assemble("bounds.windows", 1, &parts).unwrap();
+}
+
+#[test]
+fn interval_endpoints_must_reference_the_same_table() {
+    let error = Bounds::declaration().expect_err("different target tables");
+    assert!(error.to_string().contains("same type"), "{error}");
+}

@@ -76,7 +76,7 @@ pub use home::{
     RecordedAccount, ReplayAs, Replica, ReplicaGrant, ReplicaStatus, RetainedEffects, SessionHold,
     Subscription, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
-pub use indexes::{Arena, KeyProbe};
+pub use indexes::{Arena, IndexQuery, KeyProbe};
 pub use lifecycle::{
     BranchPrecondition, CommitLifecycle, CommitStageSpec, ConflictSurface, EditConflict,
     EntityLifecycle, EntityStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,
@@ -94,7 +94,7 @@ pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
 pub use schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangeInputs,
     ChangedRow, DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, FollowHop,
-    GateDecl, GateLanding, GateRefusal, IndexDecl, InvariantChanges, InvariantDecl,
+    GateDecl, GateLanding, GateReads, GateRefusal, IndexDecl, InvariantChanges, InvariantDecl,
     InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest, ManualField,
     ManualSides, NamingScheme, OwnerEdge, Producer, RefMove, RelationDecl, RolloutPosture,
     RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl, Unproduced, WalkDirection,

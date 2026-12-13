@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use worth_authz::DisclosedOptional;
 use worth_id::{EntityId, SchemaAspectId, ScopeKey};
-use worth_relational::{cluster_of, ReadView, StagedBlobId, Tx};
+use worth_relational::{ReadView, StagedBlobId, Tx};
 use worth_value::Value;
 
 use super::{record::HomeReferences, EditStage, WriteLog};
@@ -71,7 +71,7 @@ impl<'a, P, A> Draft<'a, P, A> {
     /// transaction's read set, so the commit rebases onto a moved head
     /// only while the row stays visible there.
     pub(super) fn visible(&mut self, entity: EntityId) -> Result<(), Error> {
-        match self.log.created.contains(&entity) || self.tx.visible(entity)? {
+        match self.log.fields.created.contains(&entity) || self.tx.visible(entity)? {
             true => Ok(()),
             false => Err(Error::NotFound(entity)),
         }
@@ -82,10 +82,27 @@ impl<'a, P, A> Draft<'a, P, A> {
             self.tx.field_writes(),
             self.core,
             self.view,
-            &self.log.created,
+            self.scope,
             &mut self.log.fields,
             None,
         )
+    }
+}
+
+impl<P, A> EditStage<'_, P, A> {
+    fn created(&self, entity: EntityId) -> bool {
+        self.log.created.contains(&entity)
+            || self
+                .prior
+                .is_some_and(|prior| prior.created.contains(&entity))
+    }
+
+    pub(super) fn visible(&mut self, entity: EntityId) -> Result<(), Error> {
+        if self.created(entity) || self.tx.visible(entity)? {
+            Ok(())
+        } else {
+            Err(Error::NotFound(entity))
+        }
     }
 
     pub(super) fn create(
@@ -126,25 +143,22 @@ impl<'a, P, A> Draft<'a, P, A> {
             Placement::Scoped | Placement::Owner | Placement::Child(_) => None,
         };
         let empty = vec![None; layout.fields.len()];
-        let prepared = self.field_stage().prepare(
+        let prepared = self.prepare(
             (layout, known),
             (&empty, None),
             (&slots, parent),
             Written::All,
         )?;
         let entity = match placement {
-            Placement::Scoped => {
-                self.tx
-                    .create(layout.table, cluster_of(self.scope), self.scope)?
-            }
+            Placement::Scoped => self.tx.create(layout.table, self.scope)?,
             Placement::Owner => self.tx.create_owner(layout.table, self.scope)?,
             Placement::Child(owner) => self.tx.create_child(layout.table, owner)?,
             Placement::Principal(id) => {
-                self.tx.insert(id, cluster_of(self.scope), self.scope)?;
+                self.tx.insert(id, self.scope)?;
                 id
             }
         };
-        self.field_stage().apply(layout, entity, prepared)?;
+        self.apply(layout, entity, prepared)?;
         self.log.created.insert(entity);
         Ok(entity)
     }
@@ -202,7 +216,7 @@ impl<P, A> EditStage<'_, P, A> {
             let Some(entity) = entity else {
                 return Ok(true);
             };
-            Ok(self.created.contains(&entity)
+            Ok(self.created(entity)
                 || self.log.formulas.contains(&(entity, field))
                 || self
                     .prior
@@ -301,9 +315,7 @@ impl<P, A> EditStage<'_, P, A> {
         (entity, field): (EntityId, usize),
         value: Option<Value>,
     ) -> Result<(), Error> {
-        if !self.created.contains(&entity) && !self.tx.visible(entity)? {
-            return Err(Error::NotFound(entity));
-        }
+        self.visible(entity)?;
         self.write_slot(layout, (entity, field), value, Written::One(field))
     }
 

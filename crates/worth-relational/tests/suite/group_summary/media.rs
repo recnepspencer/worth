@@ -66,6 +66,16 @@ fn damaged(change: &str) -> (RamDisk, EntityId, EntityId) {
     drop(home);
     let config = StoreConfig::new(HomeId::from_bytes([9; 16]));
     let (store, recovery) = Store::open(RamMedia::new(&disk), config).unwrap();
+    if change == "manifest" {
+        let pages = store.pages();
+        let root = recovery.roots()[0];
+        let mut bytes = pages.read(root).unwrap().to_vec();
+        assert_eq!(bytes[0], 0, "inline manifest");
+        bytes[8] ^= 1; // Column fingerprint immediately after the page frame.
+        let top = pages.write(&bytes, &pages.children(root).unwrap()).unwrap();
+        store.checkpoint(&[top], store.last_lsn()).unwrap();
+        return (disk, owner, row);
+    }
     let changed = Cell::new(false);
     let binding = descriptor();
     let top = rewritten(store.pages(), recovery.roots()[0], &|_, bytes, links| {
@@ -117,6 +127,8 @@ fn damaged(change: &str) -> (RamDisk, EntityId, EntityId) {
             "zero" => bytes[len..len + 32].fill(0),
             "envelope" => bytes[len + 16..len + 32].copy_from_slice(&i128::MAX.to_le_bytes()),
             "tag" => bytes[at] = 255,
+            // After the eight-byte page frame, before the tree node.
+            "format" => bytes[8] ^= 1,
             "truncated" => bytes.truncate(len + 31),
             "missing" => {
                 links.pop().unwrap();
@@ -160,6 +172,33 @@ fn backup_recomputes_child_sums_even_when_the_parent_total_and_counts_match() {
         ),
         Err(Error::Corrupt("checkpoint subtree measure"))
     );
+}
+
+#[test]
+fn an_incompatible_index_page_is_rejected_only_when_the_lookup_reaches_it() {
+    let (disk, owner, _) = damaged("format");
+    let (home, report) = Home::open(RamMedia::new(&disk), schema(), config(&clock())).unwrap();
+    assert!(report.from_checkpoint);
+    assert_eq!(report.checkpoint_loads, 0);
+    let result = home
+        .view(MAIN, principal(1), None)
+        .and_then(|pin| pin.group_total(&pin, 0, owner, 7));
+    assert!(matches!(
+        result,
+        Err(Error::Value(worth_value::Error::FingerprintMismatch { .. }))
+    ));
+}
+
+#[test]
+fn an_incompatible_manifest_is_rejected_before_recovery_changes_media() {
+    let (disk, _, _) = damaged("manifest");
+    let before = image(&disk, "");
+    let result = Home::open(RamMedia::new(&disk), schema(), config(&clock()));
+    assert!(matches!(
+        result,
+        Err(Error::Value(worth_value::Error::FingerprintMismatch { .. }))
+    ));
+    assert!(before == image(&disk, ""));
 }
 
 #[test]

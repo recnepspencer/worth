@@ -11,11 +11,30 @@ use worth_value::Value;
 
 use super::query::{disclosed, entity_ids};
 use super::{DisclosedFields, ReadView};
-use crate::indexes::{IndexSet, KeyProbe};
+use crate::indexes::{IndexSet, KeyProbe, Wanted};
 use crate::schema::IndexDecl;
 use crate::Error;
 
 impl ReadView {
+    /// Nearest visible key, including every visible entity tied there.
+    pub fn neighbor_fields(
+        &self,
+        aspect: SchemaAspectId,
+        query: &crate::IndexQuery,
+        aspects: &[SchemaAspectId],
+    ) -> Result<Vec<DisclosedFields>, Error> {
+        let shape = self.shape(aspect)?;
+        self.disclose(|disclosure| {
+            let (ids, _) = self
+                .indexes()
+                .nearest(&self.schema, aspect, None, query, |entity| {
+                    let row = self.projected((entity, aspect), &shape, disclosure)?;
+                    Ok(matches!(row, super::lookup::DisclosedLookup::Visible(row) if row.observed()))
+                })?;
+            self.fields_in(disclosure, &ids, None, aspects, None)
+        })
+    }
+
     /// Visible entities whose disclosed interval of `aspect` contains
     /// `point`, in entity order.
     pub fn stab(&self, aspect: SchemaAspectId, point: &Value) -> Result<Vec<EntityId>, Error> {
@@ -149,45 +168,5 @@ impl ReadView {
             let keys: BTreeSet<Vec<u8>> = keys.iter().filter_map(Value::ordered_key).collect();
             Ok(wanted.matches(&keys).then_some(()))
         })
-    }
-}
-
-/// A multikey probe in key bytes.
-enum Wanted {
-    All(Vec<Vec<u8>>),
-    Any(Vec<Vec<u8>>),
-    Range(Vec<u8>, Vec<u8>),
-    Nothing,
-}
-
-impl Wanted {
-    fn of(probe: KeyProbe<'_>) -> Self {
-        let bytes = |keys: &[Value]| {
-            keys.iter()
-                .map(Value::ordered_key)
-                .collect::<Option<Vec<_>>>()
-        };
-        match probe {
-            KeyProbe::Exact(key) => {
-                Value::ordered_key(key).map_or(Self::Nothing, |key| Self::All(vec![key]))
-            }
-            KeyProbe::All(keys) if !keys.is_empty() => bytes(keys).map_or(Self::Nothing, Self::All),
-            KeyProbe::All(_) => Self::Nothing,
-            KeyProbe::Any(keys) => Self::Any(keys.iter().filter_map(Value::ordered_key).collect()),
-            KeyProbe::Range(low, high) => match (Value::ordered_key(low), Value::ordered_key(high))
-            {
-                (Some(low), Some(high)) if low <= high => Self::Range(low, high),
-                _ => Self::Nothing,
-            },
-        }
-    }
-
-    fn matches(&self, keys: &BTreeSet<Vec<u8>>) -> bool {
-        match self {
-            Self::All(wanted) => wanted.iter().all(|key| keys.contains(key)),
-            Self::Any(wanted) => wanted.iter().any(|key| keys.contains(key)),
-            Self::Range(low, high) => keys.range(low.clone()..=high.clone()).next().is_some(),
-            Self::Nothing => false,
-        }
     }
 }

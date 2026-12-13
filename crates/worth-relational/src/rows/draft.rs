@@ -84,6 +84,7 @@ impl ReadSet {
 pub(crate) struct Draft {
     candidate: Arc<RowCandidate>,
     reads: ReadSet,
+    originals: Option<BTreeMap<RowKey, Option<Cell>>>,
 }
 
 impl Draft {
@@ -91,6 +92,7 @@ impl Draft {
         Self {
             candidate: Arc::new(RowCandidate::new(base)),
             reads: ReadSet::default(),
+            originals: None,
         }
     }
 
@@ -99,6 +101,7 @@ impl Draft {
         Self {
             candidate: self.candidate.clone(),
             reads: ReadSet::default(),
+            originals: None,
         }
     }
 
@@ -163,6 +166,24 @@ impl Draft {
         self.candidate.scan(range, each)
     }
 
+    /// Record the entire range before scanning. The callback can use
+    /// the same draft to decide visibility, including on the last item.
+    pub(crate) fn scan_while(
+        &mut self,
+        range: &RangeInclusive<RowKey>,
+        committed: bool,
+        mut each: impl FnMut(&RowKey, &Cell) -> Result<bool, Error>,
+    ) -> Result<(), Error> {
+        self.note_range(range)?;
+        if committed {
+            self.candidate
+                .base()
+                .scan_while(range, |key, row| each(key, row.cell()))
+        } else {
+            self.candidate.scan_while(range, each)
+        }
+    }
+
     /// A short, unedited adjacency on one resident leaf can supply both
     /// the fence summary and its rows in one descent. Cold or split ranges
     /// keep the ordinary fallible summary-before-scan path.
@@ -192,16 +213,35 @@ impl Draft {
         self.candidate.count(range)
     }
 
+    /// Capture each pre-stage cell once, including indirect edge cleanup.
+    pub(crate) fn begin_stage(&mut self) {
+        self.originals = Some(BTreeMap::new());
+    }
+
+    pub(crate) fn end_stage(&mut self) -> BTreeMap<RowKey, Option<Cell>> {
+        self.originals.take().unwrap_or_default()
+    }
+
+    fn note_write(&mut self, key: RowKey) -> Result<(), Error> {
+        self.note_point(&key)?;
+        if let Some(originals) = &mut self.originals
+            && let Entry::Vacant(at) = originals.entry(key)
+        {
+            at.insert(self.candidate.get(&key)?);
+        }
+        Ok(())
+    }
+
     /// Writes `cell` at `key`. A write depends on the version it replaces,
     /// so two commits writing one row never both land on a stale base.
     pub(crate) fn put(&mut self, key: RowKey, cell: Cell) -> Result<(), Error> {
-        self.note_point(&key)?;
+        self.note_write(key)?;
         Arc::make_mut(&mut self.candidate).put(key, cell);
         Ok(())
     }
 
     pub(crate) fn delete(&mut self, key: RowKey) -> Result<(), Error> {
-        self.note_point(&key)?;
+        self.note_write(key)?;
         Arc::make_mut(&mut self.candidate).delete(key);
         Ok(())
     }
@@ -209,7 +249,7 @@ impl Draft {
     /// Writes `cell` at `key` stamped by this commit even when the cell is
     /// unchanged ([`RowCandidate::restamp`]).
     pub(crate) fn restamp(&mut self, key: RowKey, cell: Cell) -> Result<(), Error> {
-        self.note_point(&key)?;
+        self.note_write(key)?;
         Arc::make_mut(&mut self.candidate).restamp(key, cell);
         Ok(())
     }

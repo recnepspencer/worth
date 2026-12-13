@@ -243,7 +243,13 @@ impl Home {
             judged.1,
             self.shared.schema.branch_policy(protection.policy())?,
         ) {
-            require_gates(policy, landing, (head, source_rows))?;
+            require_gates(
+                policy,
+                landing,
+                (head, source_rows),
+                &self.shared.schema,
+                &root.head(source)?.snapshot.indexes,
+            )?;
         }
         Ok(())
     }

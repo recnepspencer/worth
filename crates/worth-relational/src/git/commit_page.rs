@@ -17,6 +17,11 @@ use crate::rows::RowSpace;
 use crate::schema::InvariantSetDigest;
 use crate::Error;
 
+impl super::CommitGraph {
+    pub(crate) const PAGE_FORMAT: TypeFingerprint =
+        crate::pages::PagedTreeStore::<u64, Arc<CommitNode>, worth_ptree::Count>::NODE_FORMAT;
+}
+
 type RowsWire = TreeWire<(u64, Option<Stamp>)>;
 
 pub(crate) struct CommitWire {
@@ -31,11 +36,11 @@ pub(crate) struct CommitWire {
     meta: Attribution,
     writes: u8,
     rows: RowsWire,
-    indexes: Vec<SlotWire>,
+    indexes: (Vec<SlotWire>, TreeWire<u64>),
 }
 
 impl WorthBinaryValue for CommitWire {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_page", 5)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_page", 6)
         .field("id", <[u8; 32]>::FINGERPRINT)
         .field("parents", Vec::<[u8; 32]>::FINGERPRINT)
         .field("reconciled", <[u8; 32]>::FINGERPRINT)
@@ -43,7 +48,7 @@ impl WorthBinaryValue for CommitWire {
         .field("effects", Vec::<u64>::FINGERPRINT)
         .field("meta", Attribution::FINGERPRINT)
         .field("rows", RowsWire::FINGERPRINT)
-        .field("indexes", Vec::<SlotWire>::FINGERPRINT);
+        .field("indexes", <(Vec<SlotWire>, TreeWire<u64>)>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 32 + 40 + 4 + 1 + 32 + 32 + 4 + 1 + 1 + 1 + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {

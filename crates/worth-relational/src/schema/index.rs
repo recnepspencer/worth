@@ -45,6 +45,17 @@ pub enum IndexDecl {
 }
 
 impl IndexDecl {
+    /// Only predicates available in ordered edits have a prefix root.
+    pub(crate) fn probeable(&self) -> bool {
+        matches!(
+            self,
+            Self::Ordered { .. }
+                | Self::Multikey { .. }
+                | Self::Interval { .. }
+                | Self::Spatial { .. }
+        )
+    }
+
     pub fn aspect(&self) -> SchemaAspectId {
         match *self {
             Self::GroupSum { aspect, .. }
@@ -87,17 +98,64 @@ type Extract = dyn Fn(&ExtractInput<'_>) -> Result<Vec<Value>, Error> + Send + S
 /// the same fields and blob bytes, so an index fed incrementally equals
 /// one built afresh.
 #[derive(Clone)]
-pub struct Extractor(Arc<Extract>);
+pub struct Extractor {
+    extract: Arc<Extract>,
+    pub(crate) binding: Option<[u8; 32]>,
+}
 
 impl Extractor {
     pub fn new(
         extract: impl Fn(&ExtractInput<'_>) -> Result<Vec<Value>, Error> + Send + Sync + 'static,
     ) -> Self {
-        Self(Arc::new(extract))
+        Self {
+            extract: Arc::new(extract),
+            binding: None,
+        }
+    }
+
+    /// Bind the front door's declared extractor and output type to stored keys.
+    pub fn with_binding(mut self, binding: [u8; 32]) -> Self {
+        self.binding = Some(binding);
+        self
     }
 
     pub(crate) fn extract(&self, input: &ExtractInput<'_>) -> Result<Vec<Value>, Error> {
-        (self.0)(input)
+        (self.extract)(input)
+    }
+}
+
+impl super::Schema {
+    pub(crate) fn index_owner(&self, aspect: SchemaAspectId) -> Option<SchemaAspectId> {
+        self.0.index_owners.get(&aspect).copied()
+    }
+
+    pub fn indexes(&self) -> &[IndexDecl] {
+        &self.0.indexes
+    }
+
+    /// The extractor feeding `aspect`'s multikey and text indexes, if any.
+    pub(crate) fn extractor(&self, aspect: SchemaAspectId) -> Option<&Extractor> {
+        self.0.extractors.get(&aspect)
+    }
+}
+
+impl super::SchemaBuilder {
+    /// Maintain owner partitions for this index using the row's ownership aspect.
+    pub fn partition_index(mut self, aspect: SchemaAspectId, owner: SchemaAspectId) -> Self {
+        self.0.index_owners.insert(aspect, owner);
+        self
+    }
+
+    pub fn index(mut self, index: IndexDecl) -> Self {
+        self.0.indexes.push(index);
+        self
+    }
+
+    /// Feeds `aspect`'s multikey and text indexes through `extractor`
+    /// instead of its fields as stored.
+    pub fn extract(mut self, aspect: SchemaAspectId, extractor: Extractor) -> Self {
+        self.0.extractors.insert(aspect, extractor);
+        self
     }
 }
 

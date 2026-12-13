@@ -221,7 +221,8 @@ Undo cannot restore the deleted records.
 | Host surface | Canonical owner | Lower owner it reaches |
 |---|---|---|
 | Writes | `worth-query-host/src/home/mod.rs::Core::open_tx` | `worth-relational` `Tx`, the commit fence and seal. |
-| Ordered field edits | `worth-query-host/src/write/ordered.rs::Draft::edit_ordered` | `Tx::edit_fields` gives `Work::speculate_ordered_waves` immutable draft prefixes. Only accepted field reads join the attempt. Serial `FieldWrites` reports the changed cells and rolls back with the host field log on failure. |
+| Ordered edits | `worth-query-host/src/write/ordered.rs::Draft::edit_ordered` | `Tx::edit_fields` supplies immutable prefixes to `Work::speculate_ordered_waves`. `EditView` reads fields, bounded incoming and outgoing neighbors on the basis or prefix, and whole-index or owner-scoped predicates. Only accepted reads fence publication. `EditStage` stages field, row and edge writes with batch rollback. |
+| Changed-row gate lookups | `worth-query-decl/src/invariant/reads.rs::ScopeRows` | A `WorthGate` over `Scope::changed()` sees deletion before-images and prior endpoints. Metered probes read the candidate index roots. An empty predicate still fences a sealing writer. |
 | Uploads and reads | `worth-query-host/src/session/blobs.rs` | `SessionBlobs` stages relational `BlobUpload`s and opens the current head through `PinnedSnapshot::open_blob`, which selects the disclosed field and acquires the store reader. |
 | Attachments | `worth-query-host/src/write/rows.rs::Draft::attach_blob` | `Tx::bind_blob`, normal typed writes, then the commit seal and fence. |
 | Blob GC | `worth-query-host/src/home/storage.rs::HomeStorage::reclaim_within_budget` | Relational `Home::reclaim_blobs` supplies the roots to the store. |

@@ -10,8 +10,9 @@ use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::{BlobRef, Value};
 
-use super::{StagedBlobId, Tx};
-use crate::rows::{aspect_key, locate, require, Cell, Draft, ReadSet, RowKey};
+use super::{prefix::PrefixReader, StagedBlobId, Tx};
+use crate::indexes::{IndexImpact, IndexProbe, IndexSet};
+use crate::rows::{locate, Draft, ReadSet, RowKey};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -23,10 +24,14 @@ struct FieldSnapshot {
     home: Draft,
     schema: Schema,
     audience: Audience,
+    base: IndexSet,
+    current: IndexSet,
 }
 
 /// A point reader of ordinary or speculative draft rows.
 pub struct FieldReader<'a> {
+    pub(super) committed: bool,
+    pub(super) prefix: Option<PrefixReader<'a>>,
     pub(crate) rows: &'a mut Draft,
     pub(crate) home: &'a mut Draft,
     pub(crate) schema: &'a Schema,
@@ -38,27 +43,66 @@ struct FieldReads {
     rows: ReadSet,
     home: ReadSet,
     panicked: bool,
+    basis: ReadSet,
+    probes: Vec<IndexProbe>,
 }
 
 /// Field keys whose cells changed during one successful stage.
-struct FieldChanges(Vec<RowKey>);
+struct FieldChanges {
+    keys: Vec<RowKey>,
+    indexes: Vec<(Option<EntityId>, IndexImpact)>,
+}
 
 impl FieldReads {
-    fn conflicts(&self, prior: &[FieldChanges]) -> bool {
+    fn conflicts(&self, prior: &[FieldChanges], base: &FieldSnapshot) -> bool {
         // Home reads decide authority on the committed basis. A staged
         // record reference cannot affect what the evaluator may read.
         self.panicked
-            || prior
-                .iter()
-                .any(|write| write.0.iter().any(|key| self.rows.observes(key)))
+            || prior.iter().any(|write| {
+                write.keys.iter().any(|key| self.rows.observes(key))
+                    || self.probes.iter().any(|probe| {
+                        write
+                            .indexes
+                            .iter()
+                            .any(|impact| probe.intersects(impact) && base.observable(&impact.1))
+                    })
+            })
     }
 }
 
 impl FieldSnapshot {
+    fn observable(&self, impact: &IndexImpact) -> bool {
+        let (aspect, id) = match *impact {
+            IndexImpact::Ordered(aspect, id, _)
+            | IndexImpact::Keys(aspect, id, _)
+            | IndexImpact::Interval(aspect, id, ..)
+            | IndexImpact::Spatial(aspect, id, _)
+            | IndexImpact::Bounds(aspect, id, _) => (aspect, id),
+        };
+        // A failed disclosure must not certify speculative reuse.
+        let mut visible = super::probes::visibility(
+            &self.schema,
+            Some(self.audience),
+            self.rows.base(),
+            self.home.base(),
+            aspect,
+        );
+        visible(id).unwrap_or(true)
+    }
+
     fn evaluate<D>(&self, run: impl FnOnce(FieldReader<'_>) -> D) -> (Option<D>, FieldReads) {
         let mut rows = self.rows.fork();
         let mut home = self.home.fork();
+        let mut basis = self.rows.fork();
+        let mut probes = Vec::new();
         let reader = FieldReader {
+            committed: false,
+            prefix: Some(PrefixReader {
+                basis: &mut basis,
+                base: &self.base,
+                current: &self.current,
+                probes: &mut probes,
+            }),
             rows: &mut rows,
             home: &mut home,
             schema: &self.schema,
@@ -72,6 +116,8 @@ impl FieldSnapshot {
             answer,
             FieldReads {
                 panicked,
+                basis: basis.into_reads(),
+                probes,
                 rows: rows.into_reads(),
                 home: home.into_reads(),
             },
@@ -81,6 +127,12 @@ impl FieldSnapshot {
 
 impl FieldReader<'_> {
     pub fn exists(&mut self, entity: EntityId) -> Result<bool, Error> {
+        if self.committed {
+            return Ok(self
+                .rows
+                .get_committed(&crate::rows::directory_key(entity))?
+                .is_some());
+        }
         Ok(locate(self.rows, entity)?.is_some())
     }
 
@@ -92,6 +144,15 @@ impl FieldReader<'_> {
         if self.schema.measured(aspect) {
             return Err(Error::UnknownAspect(aspect));
         }
+        if self.committed {
+            let at = self
+                .rows
+                .get_committed(&crate::rows::directory_key(entity))?
+                .ok_or(Error::UnknownEntity(entity))?;
+            let key =
+                crate::rows::aspect_key(crate::rows::DirectoryRow::decode(&at)?, entity, aspect);
+            return Ok(self.rows.get_committed(&key)?.map(|c| c.to_vec()));
+        }
         self.rows.aspect_cell(entity, aspect)
     }
 }
@@ -99,6 +160,8 @@ impl FieldReader<'_> {
 impl Tx {
     pub fn field_reader(&mut self) -> Result<FieldReader<'_>, Error> {
         Ok(FieldReader {
+            committed: false,
+            prefix: None,
             audience: self.audience()?,
             schema: &self.schema,
             rows: &mut self.rows,
@@ -107,51 +170,66 @@ impl Tx {
     }
 }
 
-/// The subset of Tx touched by typed field storage. No access to pins,
-/// schedules, effects, transaction controls or entity creation.
+/// Only row, field and edge storage. No effects or transaction controls.
 pub struct FieldWrites<'a> {
-    tx: &'a mut Tx,
-    before: Option<&'a mut BTreeMap<RowKey, Option<Cell>>>,
+    pub(super) tx: &'a mut Tx,
 }
 
 struct Rollback<'a> {
     tx: &'a mut Tx,
-    saved: Option<(Draft, Draft, bool, usize)>,
+    saved: Option<(Draft, Draft)>,
+    unfollowed: bool,
+    pending: usize,
+    postures: usize,
+    created: u64,
+    edges: BTreeMap<RowKey, super::tx_graph::EdgeOrigin>,
 }
 
 impl Drop for Rollback<'_> {
     fn drop(&mut self) {
-        if let Some((rows, home, unfollowed, pending)) = self.saved.take() {
+        if let Some((rows, home)) = self.saved.take() {
+            self.tx.rows.end_stage();
             self.tx.rows.restore(rows);
             self.tx.home.restore(home);
-            self.tx.unfollowed = unfollowed;
-            self.tx.blobs.pending.truncate(pending);
+            self.tx.unfollowed = self.unfollowed;
+            self.tx.blobs.pending.truncate(self.pending);
+            self.tx.postures.truncate(self.postures);
+            self.tx.created = self.created;
+            self.tx.edges = std::mem::take(&mut self.edges);
         }
     }
 }
 
 impl Tx {
     pub fn field_writes(&mut self) -> FieldWrites<'_> {
-        FieldWrites {
-            tx: self,
-            before: None,
-        }
+        FieldWrites { tx: self }
     }
 
     fn field_checkpoint(&mut self) -> Result<(Rollback<'_>, FieldSnapshot), Error> {
+        self.follow_written_edges()?;
+        let mut current = self.indexes.clone();
+        let original = self
+            .rows
+            .changes()?
+            .into_iter()
+            .map(|c| (c.key, c.before.map(|a| a.cell().clone())))
+            .collect();
+        current.advance_prefix(&self.schema, &mut self.rows, &original)?;
         let base = FieldSnapshot {
+            base: self.indexes.clone(),
+            current,
             rows: self.rows.fork(),
             home: self.home.fork(),
             schema: self.schema.clone(),
             audience: self.audience()?,
         };
         let rollback = Rollback {
-            saved: Some((
-                base.rows.fork(),
-                base.home.fork(),
-                self.unfollowed,
-                self.blobs.pending.len(),
-            )),
+            saved: Some((base.rows.fork(), base.home.fork())),
+            unfollowed: self.unfollowed,
+            pending: self.blobs.pending.len(),
+            postures: self.postures.len(),
+            created: self.created,
+            edges: self.edges.clone(),
             tx: self,
         };
         Ok((rollback, base))
@@ -170,26 +248,21 @@ impl Tx {
         E: From<Error> + From<worth_exec::Error> + Send,
     {
         let (mut rollback, base) = self.field_checkpoint()?;
-        // Workers have no handle to this borrow. A domain refusal is data
-        // until its dependencies have been validated against prior stages.
         let serial = RefCell::new((rollback.tx.field_writes(), &mut stage, 0usize));
         work.speculate_ordered_waves(
             &base,
             items,
             |_, _| true,
             |child, state, item| Ok(state.evaluate(|reader| evaluate(child, reader, item))),
-            |prior, reads| reads.conflicts(prior),
+            |prior, reads| reads.conflicts(prior, &base),
             |state, proposal, reads| {
                 let (writer, apply, index) = &mut *serial.borrow_mut();
-                // Release the last reference to the prior prefix before
-                // staging. Only the first change copies the opening overlay.
-                state.clone_from(&base);
-                writer.apply(state, reads, |tx| {
-                    let value =
-                        proposal.ok_or(worth_exec::Error::WorkerPanicked { index: *index })??;
-                    *index += 1;
-                    apply(tx, value)
-                })
+                writer.begin_stage(state, &base, reads);
+                let value =
+                    proposal.ok_or(worth_exec::Error::WorkerPanicked { index: *index })??;
+                *index += 1;
+                apply(writer.tx.field_writes(), value)?;
+                writer.finish_stage(state).map_err(E::from)
             },
         )?;
         rollback.saved = None;
@@ -198,20 +271,24 @@ impl Tx {
 }
 
 impl FieldWrites<'_> {
-    /// Called only in serial order, after validation.
-    fn apply<E: From<Error>>(
-        &mut self,
-        state: &mut FieldSnapshot,
-        reads: FieldReads,
-        stage: impl FnOnce(FieldWrites<'_>) -> Result<(), E>,
-    ) -> Result<FieldChanges, E> {
+    fn begin_stage(&mut self, state: &mut FieldSnapshot, base: &FieldSnapshot, reads: FieldReads) {
+        // Release the last reference to the prior prefix before staging.
+        // Only the first change copies the opening overlay.
+        state.rows = base.rows.fork();
+        state.home = base.home.fork();
+        self.tx.probes.get_mut().extend(reads.probes);
         self.tx.rows.adopt(reads.rows);
+        self.tx.rows.adopt(reads.basis);
         self.tx.home.adopt(reads.home);
-        let mut originals = BTreeMap::new();
-        stage(FieldWrites {
-            tx: self.tx,
-            before: Some(&mut originals),
-        })?;
+        self.tx.rows.begin_stage();
+    }
+
+    fn finish_stage(&mut self, state: &mut FieldSnapshot) -> Result<FieldChanges, Error> {
+        self.tx.follow_written_edges()?;
+        let originals = self.tx.rows.end_stage();
+        let indexes = state
+            .current
+            .advance_prefix(&state.schema, &mut self.tx.rows, &originals)?;
         let mut changed = Vec::new();
         for (key, before) in originals {
             if self.tx.rows.peek(&key)? != before {
@@ -220,7 +297,10 @@ impl FieldWrites<'_> {
         }
         state.rows = self.tx.rows.fork();
         state.home = self.tx.home.fork();
-        Ok(FieldChanges(changed))
+        Ok(FieldChanges {
+            keys: changed,
+            indexes,
+        })
     }
 
     pub fn visible(&mut self, entity: EntityId) -> Result<bool, Error> {
@@ -235,26 +315,16 @@ impl FieldWrites<'_> {
         self.tx.get(entity, aspect)
     }
 
-    fn note(&mut self, entity: EntityId, aspect: SchemaAspectId) -> Result<(), Error> {
-        if let Some(before) = &mut self.before {
-            let key = aspect_key(require(&mut self.tx.rows, entity)?, entity, aspect);
-            before.entry(key).or_insert(self.tx.rows.peek(&key)?);
-        }
-        Ok(())
-    }
-
     pub fn put(
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
         fields: Vec<Value>,
     ) -> Result<(), Error> {
-        self.note(entity, aspect)?;
         self.tx.put(entity, aspect, fields)
     }
 
     pub fn remove(&mut self, entity: EntityId, aspect: SchemaAspectId) -> Result<(), Error> {
-        self.note(entity, aspect)?;
         self.tx.remove(entity, aspect)
     }
 
@@ -288,7 +358,6 @@ impl FieldWrites<'_> {
         aspect: SchemaAspectId,
         staged: StagedBlobId,
     ) -> Result<(), Error> {
-        self.note(entity, aspect)?;
         self.tx.bind_blob(entity, aspect, staged)
     }
 }

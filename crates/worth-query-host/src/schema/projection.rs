@@ -30,6 +30,8 @@ pub(crate) enum Projection {
     },
     /// The text fields joined, for a text index over several fields.
     Joined(Vec<FieldSlot>),
+    /// The full lexicographic key, omitted when any component is absent.
+    Ordered(Vec<FieldSlot>),
     /// An interval index's two bound fields, side by side.
     Interval([FieldSlot; 2]),
     /// A `SpatialBox` field of `axes` axes as six integer grid corners.
@@ -40,7 +42,7 @@ impl Projection {
     /// The same field order drives tracked reads and durable index identity.
     fn fields(&self) -> &[FieldSlot] {
         match self {
-            Self::Key { fields, .. } | Self::Joined(fields) => fields,
+            Self::Key { fields, .. } | Self::Joined(fields) | Self::Ordered(fields) => fields,
             Self::Interval(bounds) => bounds,
             Self::Corners { field, .. } => std::slice::from_ref(field),
         }
@@ -48,14 +50,31 @@ impl Projection {
 
     pub(super) fn install_index(self, builder: SchemaBuilder, aspect: AspectDecl) -> SchemaBuilder {
         let output = aspect.id();
-        let inputs = self.fields().iter().map(|slot| slot.aspect).collect();
+        let inputs: Box<[_]> = self.fields().iter().map(|slot| slot.aspect).collect();
+        let decode: fn(&Value, u8) -> Option<([f64; 3], [f64; 3])> = super::bounds;
         let spatial_axes = match &self {
-            Self::Corners { axes, .. } => Some(*axes),
-            Self::Key { .. } | Self::Joined(_) | Self::Interval(_) => None,
+            Self::Corners { axes, .. } => Some((*axes, decode)),
+            Self::Key { .. } | Self::Ordered(_) | Self::Joined(_) | Self::Interval(_) => None,
         };
+        // The same fixed-input producer feeds the draft index and the sealed graph.
+        let projection = DerivedDecl::new(output, &inputs, move |_, cells| {
+            let parts = self
+                .fields()
+                .iter()
+                .zip(cells)
+                .map(|(slot, cell)| {
+                    slot.value(cell.unwrap_or_default())
+                        .map_err(|e| e.to_string())
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(self
+                .project_values(parts, None)
+                .map_err(|_| "invalid index projection".to_owned())?
+                .map_or(DerivedOutput::Absent, DerivedOutput::Inline))
+        });
         builder
             .aspect(aspect.projected_from(inputs, spatial_axes))
-            .derived(self.settled_into(output))
+            .derived(projection)
     }
 
     /// The spine's derived output keeping `aspect` this projection of its
@@ -76,18 +95,38 @@ impl Projection {
         reads: &mut DerivedReads<'_, '_>,
         row: EntityId,
     ) -> Result<Option<Vec<Value>>, Unproduced> {
-        let mut parts = self
+        let parts = self
             .fields()
             .iter()
             .map(|slot| value(reads, row, Some(slot)))
             .collect::<Result<Vec<_>, _>>()?;
+        let parent = match self {
+            Self::Key {
+                parent: Some(owner),
+                ..
+            } => Some(reads.get(row, *owner)?),
+            Self::Key { parent: None, .. }
+            | Self::Ordered(_)
+            | Self::Joined(_)
+            | Self::Interval(_)
+            | Self::Corners { .. } => None,
+        };
+        self.project_values(parts, parent.as_ref().map(|cell| cell.as_deref()))
+    }
+
+    fn project_values(
+        &self,
+        mut parts: Vec<Option<Value>>,
+        parent: Option<Option<&[Value]>>,
+    ) -> Result<Option<Vec<Value>>, Unproduced> {
         Ok(match self {
-            Self::Key { parent, .. } => {
-                let parent = match parent {
-                    Some(owner) => Some(reads.get(row, *owner)?),
-                    None => None,
+            Self::Key { .. } => digest(parent, &parts)?,
+            Self::Ordered(_) => {
+                let Some(parts) = parts.into_iter().collect::<Option<Vec<_>>>() else {
+                    return Ok(None);
                 };
-                digest(parent.as_ref().map(|cell| cell.as_deref()), &parts)?
+                Some(vec![ordered_value(&parts)
+                    .ok_or_else(|| Unproduced::refused("invalid ordered key"))?])
             }
             Self::Joined(_) => {
                 let texts: Vec<String> = parts
@@ -132,4 +171,16 @@ fn digest(
     }
     let digest = InlineBytes::from_array(&hash.finish());
     Ok(Some(vec![Value::Bytes(digest)]))
+}
+
+/// Each tagged ordered encoding is self-delimiting, even for text and bytes.
+pub(super) fn ordered_value(parts: &[Value]) -> Option<Value> {
+    if let [single] = parts {
+        return Some(single.clone());
+    }
+    let mut bytes = Vec::new();
+    for part in parts {
+        bytes.extend(part.ordered_key()?);
+    }
+    InlineBytes::try_new(bytes).ok().map(Value::Bytes)
 }

@@ -197,3 +197,39 @@ fn authored(key: &RowKey) -> Result<(), Error> {
         OnDelete::DerivedCleanup => Err(Error::Corrupt("an entity row in a cleanup cluster")),
     }
 }
+
+impl super::FieldWrites<'_> {
+    pub fn create(
+        &mut self,
+        table: worth_id::TableId,
+        scope: worth_id::ScopeKey,
+    ) -> Result<EntityId, Error> {
+        self.tx.create(table, crate::cluster_of(scope), scope)
+    }
+    pub fn create_owner(
+        &mut self,
+        table: worth_id::TableId,
+        scope: worth_id::ScopeKey,
+    ) -> Result<EntityId, Error> {
+        self.tx.create_owner(table, scope)
+    }
+    pub fn create_child(
+        &mut self,
+        table: worth_id::TableId,
+        owner: EntityId,
+    ) -> Result<EntityId, Error> {
+        self.tx.create_child(table, owner)
+    }
+    pub fn insert(&mut self, principal: EntityId, scope: worth_id::ScopeKey) -> Result<(), Error> {
+        self.tx.insert(principal, crate::cluster_of(scope), scope)
+    }
+    pub fn relate(&mut self, kind: u32, from: EntityId, to: EntityId) -> Result<(), Error> {
+        self.tx.relate(kind, from, to)
+    }
+    pub fn unrelate(&mut self, kind: u32, from: EntityId, to: EntityId) -> Result<(), Error> {
+        self.tx.unrelate(kind, from, to)
+    }
+    pub fn delete(&mut self, entity: EntityId) -> Result<(), Error> {
+        self.tx.delete(entity).map(drop)
+    }
+}

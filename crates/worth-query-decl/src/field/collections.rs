@@ -13,12 +13,14 @@ use crate::Error;
 /// by one.
 // v2-guard: law-trait
 pub trait MultikeyField: FieldType {
+    const KEY: FieldShape;
     /// The keys one stored value posts: each element of a set, each key of
     /// a map.
     fn element_keys(value: &Value) -> Result<Vec<Value>, Error>;
 }
 
 impl<T: FieldType + WorthBinaryValue + OrderedKey> MultikeyField for BTreeSet<T> {
+    const KEY: FieldShape = T::SHAPE;
     fn element_keys(value: &Value) -> Result<Vec<Value>, Error> {
         let set: Self = decode_atomic(value)?;
         set.into_iter().map(T::to_value).collect()
@@ -30,6 +32,7 @@ where
     K: FieldType + WorthBinaryValue + OrderedKey,
     V: FieldType + WorthBinaryValue,
 {
+    const KEY: FieldShape = K::SHAPE;
     fn element_keys(value: &Value) -> Result<Vec<Value>, Error> {
         let map: Self = decode_atomic(value)?;
         map.into_keys().map(K::to_value).collect()
@@ -114,6 +117,7 @@ impl fmt::Debug for SetMembers {
 /// with the field's type so the host posts typed elements.
 #[derive(Clone, Copy)]
 pub struct ElementKeys {
+    shape: FieldShape,
     identity: TypeFingerprint,
     keys: fn(&Value) -> Result<Vec<Value>, Error>,
 }
@@ -122,12 +126,17 @@ impl ElementKeys {
     pub const fn of<T: MultikeyField>() -> Self {
         Self {
             identity: T::IDENTITY,
+            shape: T::KEY,
             keys: T::element_keys,
         }
     }
 
     pub const fn identity(&self) -> TypeFingerprint {
         self.identity
+    }
+
+    pub const fn shape(&self) -> FieldShape {
+        self.shape
     }
 
     pub fn keys(&self, value: &Value) -> Result<Vec<Value>, Error> {

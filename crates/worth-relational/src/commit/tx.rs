@@ -14,7 +14,7 @@ use worth_value::Value;
 use super::expect::{Expectation, HeadFence};
 use super::feed::feed_indexes;
 use super::governed::Governed;
-use super::probes::{spatial_answer, IndexProbe, SpatialProbe};
+use super::probes::{IndexProbe, IndexQuery};
 use super::record::Advance;
 use super::root::DbRoot;
 use super::seal::Advancing;
@@ -89,7 +89,7 @@ pub struct Tx {
     pub(super) blobs: super::blobs::Attachments,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
-    created: u64,
+    pub(super) created: u64,
 }
 
 impl Tx {
@@ -323,15 +323,16 @@ impl Tx {
     /// this action's own uncommitted writes. The query is recorded, empty
     /// answer or not, and re-run against the head the commit lands on.
     pub fn spatial(&self, aspect: SchemaAspectId, query: &Aabb) -> Result<Vec<EntityId>, Error> {
-        let seen = spatial_answer(&self.schema, &self.indexes, aspect, query)?;
-        self.probes
-            .borrow_mut()
-            .push(IndexProbe::Spatial(SpatialProbe {
-                aspect,
-                query: *query,
-                seen,
-            }));
-        spatial_answer(&self.schema, &self.candidate(None)?.indexes, aspect, query)
+        let query = IndexQuery::Spatial(*query);
+        let seen = query.answer(&self.schema, &self.indexes, aspect, None)?;
+        self.probes.borrow_mut().push(IndexProbe::Selection {
+            audience: None,
+            owner: None,
+            aspect,
+            query: query.clone(),
+            seen,
+        });
+        query.answer(&self.schema, &self.candidate(None)?.indexes, aspect, None)
     }
 
     /// Share the graph's final row tree only for this transaction's

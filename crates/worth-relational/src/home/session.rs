@@ -73,7 +73,19 @@ impl Submission {
                 super::replay::custody_admits(root, node, *reverting)?;
             }
         }
-        admit_prepared(root, &self.prepared, !self.prepared.observations.is_empty())
+        let observations = &self.prepared.observations;
+        let at = if let Some(actor) = self.prepared.probe_audience() {
+            let now = self.home.now()?;
+            // A grant installed after opening may also cross a boundary
+            // between this decision and the final publication clock sample.
+            observations
+                .probe_boundary
+                .set(crate::view::next_boundary(root, actor.as_of(now))?);
+            Some(now)
+        } else {
+            None
+        };
+        admit_prepared(root, &self.prepared, !observations.is_empty(), at)
     }
 }
 
@@ -209,6 +221,7 @@ impl Home {
                     && expected.is_none()
                     && matches!(check, FenceCheck::Ordinary);
                 let action = Submission {
+                    home: self.clone(),
                     branch: prepared.branch,
                     lease: super::leases::single_subject(prepared.delta.as_ref()),
                     lease_deadline,

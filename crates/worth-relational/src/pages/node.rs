@@ -61,6 +61,11 @@ where
     }
 }
 
+impl<K: PageCodec, V: PageCodec, S: PageCodec> super::PagedTreeStore<K, V, S> {
+    pub(crate) const NODE_FORMAT: TypeFingerprint =
+        NodeWire::<K::Wire, V::Wire, S::Wire>::FINGERPRINT;
+}
+
 /// Writes `node`, whose children are all persisted, and answers its page.
 /// Within a checkpoint a node with the same content as one already
 /// written answers the page it already has.
@@ -120,7 +125,15 @@ where
 {
     let (body, links) = read_body(pages, page)?;
     let wire: NodeWire<K::Wire, V::Wire, S::Wire> = decode_admitted(&body, DecodeBudget::STORED)
-        .map_err(|_| Error::Corrupt("invalid tree node encoding"))?;
+        .map_err(|error| {
+            // The commit node fingerprint includes the index slot format.
+            // Preserve a version mismatch even for an otherwise intact page.
+            if let ValueError::FingerprintMismatch { .. } = error {
+                Error::Value(error)
+            } else {
+                Error::Corrupt("invalid tree node encoding")
+            }
+        })?;
     let mut incoming = Incoming::new(pages, links);
     let node = match wire {
         NodeWire::Leaf(entries) => Node::leaf(
