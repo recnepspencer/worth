@@ -228,8 +228,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         aspect: SchemaAspectId,
     ) -> Result<Option<Arc<[Value]>>, Unproduced> {
         self.admit_fields(aspect)?;
-        let derived =
-            self.position.is_some() && self.schema.derived().iter().any(|d| d.output() == aspect);
+        let derived = self.position.is_some() && self.is_produced(aspect);
         let Some(placement) = self.read_placement(entity, derived.then_some(aspect))? else {
             return Ok(None);
         };
@@ -246,6 +245,10 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         aspect: SchemaAspectId,
     ) -> Result<Option<&'g DerivedOutput>, Unproduced> {
         self.admit_fields(aspect)?;
+        let unproduced = || Unproduced::refused("no producer for this row aspect");
+        if !self.is_produced(aspect) {
+            return Err(unproduced());
+        }
         let Some(place) = self.read_placement(entity, Some(aspect))? else {
             return Ok(None);
         };
@@ -260,7 +263,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             // snapshot. Only a disclosed, still undeclared target can fail here.
             None => match (self.deferred)(key) {
                 Some(fault) => Err(self.unavailable(Arc::new(fault))),
-                None => Err(Unproduced::refused("no producer for this row aspect")),
+                None => Err(unproduced()),
             },
         }
     }
@@ -349,10 +352,10 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             ));
         }
         self.admit_fields(aspect)?;
+        self.check_scan_order(aspect)?;
         if !self.admit_cluster(cluster)? {
             return Ok(0);
         }
-        self.check_scan_order(aspect)?;
         let range = RowKey::cluster_range(Scope::Branch, cluster);
         let part = RowKey::new(Scope::Branch, cluster, NO_ITEM, aspect);
         let mut matched = 0;

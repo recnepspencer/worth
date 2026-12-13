@@ -9,7 +9,7 @@ use worth_value::Value;
 
 use super::{DerivedReads, ProbeRows, Unproduced};
 use crate::rows::{RowKey, Scope};
-use crate::schema::{AspectDecl, DerivedDecl, DerivedOutput, IndexQuery, Order};
+use crate::schema::{AspectDecl, DerivedDecl, DerivedOutput, IndexDecl, IndexQuery, Order};
 
 fn projection(field: SchemaAspectId) -> SchemaAspectId {
     let digest = worth_id::derive(
@@ -159,6 +159,10 @@ impl DerivedReads<'_, '_> {
             .map_err(|_| Unproduced::refused("invalid inherited rank"))
     }
 
+    pub(super) fn is_produced(&self, aspect: SchemaAspectId) -> bool {
+        self.schema.derived().iter().any(|d| d.output() == aspect)
+    }
+
     pub(super) fn check_scan_order(&mut self, aspect: SchemaAspectId) -> Result<(), Unproduced> {
         let Some(position) = self.position else {
             return Ok(());
@@ -168,7 +172,7 @@ impl DerivedReads<'_, '_> {
             .aspect(aspect)
             .map_err(|_| Unproduced::refused("unknown aspect"))?
             .table();
-        let derived = self.schema.derived().iter().any(|d| d.output() == aspect);
+        let derived = self.is_produced(aspect);
         if matches!(position, Position::Terminal) {
             self.check_range_writer(self.schema.emitter(table))?;
             return self.check_range_writer(derived.then_some(aspect));
@@ -195,7 +199,7 @@ impl DerivedReads<'_, '_> {
     }
 
     /// Read a declared index inside the output's disclosure partition.
-    /// Reject an illegal stage even on an empty root or a caught error.
+    /// Reject an illegal stage even on a withheld root or a caught error.
     pub fn probe_owned(
         &mut self,
         owner: EntityId,
@@ -247,8 +251,14 @@ impl DerivedReads<'_, '_> {
         if class.owner != owner.table() || partition.is_none() || partition != class.reference {
             return Err(Unproduced::refused("incorrect index partition"));
         }
-        if self.subject_discloser()? != Some(owner) {
-            return Ok(());
+        let mut indexes = self.schema.indexes().iter();
+        if !indexes.any(|decl| match (decl, &query) {
+            (IndexDecl::Interval { .. }, IndexQuery::Stab(_))
+            | (IndexDecl::Spatial { .. }, IndexQuery::Overlap(..))
+            | (IndexDecl::Ordered { .. }, IndexQuery::Neighbor { .. }) => decl.aspect() == aspect,
+            (..) => false,
+        }) {
+            return Err(Unproduced::refused("probe requires its index"));
         }
         // A physical key may itself be a settled scalar, or a fixed
         // projection over several earlier-stage scalar outputs.
@@ -283,10 +293,14 @@ impl DerivedReads<'_, '_> {
             }
             u64::MAX
         };
+        let disclosed = self.subject_discloser()? == Some(owner);
         let probe = self
             .probe
             .as_mut()
             .ok_or_else(|| Unproduced::refused("index outside settlement"))?;
+        if !disclosed {
+            return Ok(());
+        }
         match probe(owner, aspect, query, limit, rows) {
             Ok(()) => Ok(()),
             Err(crate::Error::Store(e)) => Err(self.unavailable(std::sync::Arc::new(e))),

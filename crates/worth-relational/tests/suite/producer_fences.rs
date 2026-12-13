@@ -1,4 +1,7 @@
-//! Recheck the elected row when a sealed edit lands on a different head.
+//! Recheck producer reads when a sealed edit lands on a different head.
+mod ranked_probes;
+mod unseen_rows;
+
 use std::sync::Arc;
 use worth_authz::{FieldPolicy, RebacPolicy, RelationKind};
 use worth_exec::ExecutionRequestPolicy;
