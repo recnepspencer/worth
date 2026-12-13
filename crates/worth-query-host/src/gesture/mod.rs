@@ -9,7 +9,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_authz::{Ability, BranchOperation, FreshAuthProof};
-use worth_home::Receipt;
+use worth_home::{Receipt, ReplayActor};
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::{Declares, WorthAction};
 use worth_relational::Reader;
@@ -97,7 +97,7 @@ impl<P> WorkspaceGesture<P> {
             .rel
             .adopt_gesture(
                 self.gesture,
-                Some(actor.1),
+                ReplayActor::Principal(actor.1),
                 Some(&mut |tx| crate::write::settle_movement(core, tx, actor.1, &mut refusal)),
             )
             .map_err(|refused| refusal.take().unwrap_or(refused.into()))?;

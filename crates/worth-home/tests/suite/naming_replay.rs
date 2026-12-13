@@ -2,7 +2,7 @@
 //! the holder to which a revert would return it remain significant.
 
 use worth_authz::Ability;
-use worth_home::{ForkNote, Home, MergeOptions};
+use worth_home::{ForkNote, Home, MergeOptions, ReplayActor};
 use worth_id::{BranchId, CommitId, EntityId, ScopeKey};
 use worth_relational::{
     ConflictKind, DurabilityPolicy, EntityName, Error, LineageOp, MergePosture, NameInput,
@@ -53,8 +53,10 @@ fn retire(home: &Home, branch: BranchId, name: EntityName) -> CommitId {
 }
 
 fn pick_inverse(home: &Home, fork: BranchId, change: CommitId) {
-    let inverse = home.revert_commit(fork, change, None, None).unwrap();
-    home.cherry_pick(MAIN, inverse.commit().unwrap(), None, None)
+    let inverse = home
+        .revert_commit(fork, change, ReplayActor::System, None)
+        .unwrap();
+    home.cherry_pick(MAIN, inverse.commit().unwrap(), ReplayActor::System, None)
         .unwrap();
 }
 
@@ -67,7 +69,8 @@ fn pick_deletion(home: &Home, fork: BranchId, node: EntityId, name: EntityName) 
         .1
         .commit()
         .unwrap();
-    home.cherry_pick(MAIN, deletion, None, None).unwrap();
+    home.cherry_pick(MAIN, deletion, ReplayActor::System, None)
+        .unwrap();
     retired(home, fork, name, source);
     retired(home, MAIN, name, landing);
     deletion
@@ -114,7 +117,8 @@ fn independent_explicit_retirements_agree_and_the_inverse_restores_the_name() {
     let change = retire(&home, fork, name);
     retire(&home, MAIN, name);
     on(&home, MAIN, "later");
-    home.cherry_pick(MAIN, change, None, None).unwrap();
+    home.cherry_pick(MAIN, change, ReplayActor::System, None)
+        .unwrap();
     retired(&home, MAIN, name, landing);
     home.merge_branch(MAIN, fork, &MergeOptions::default(), None)
         .unwrap();
@@ -145,7 +149,8 @@ fn picked_name_merge_and_its_inverse_move_both_parent_claims_together() {
     );
     let (names, receipt) = home.act(fork, |tx| tx.name(&batch)).unwrap();
     let change = receipt.commit().unwrap();
-    home.cherry_pick(MAIN, change, None, None).unwrap();
+    home.cherry_pick(MAIN, change, ReplayActor::System, None)
+        .unwrap();
     home.merge_branch(MAIN, fork, &MergeOptions::default(), None)
         .unwrap();
     let merged = names[0][0];
@@ -193,7 +198,7 @@ fn retirement_does_not_hide_a_different_last_holder() {
     naming_conflict(&home, fork);
     let before = home.branch(MAIN).unwrap().head();
     assert!(matches!(
-        home.revert_commit(MAIN, change, None, None),
+        home.revert_commit(MAIN, change, ReplayActor::System, None),
         Err(Error::MergeConflicts { conflicts: 1 })
     ));
     assert_eq!(home.branch(MAIN).unwrap().head(), before);

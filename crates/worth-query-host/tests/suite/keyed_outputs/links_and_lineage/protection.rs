@@ -24,7 +24,7 @@ impl WorthBranchPolicy for Review {
     );
 }
 #[derive(WorthBranch)]
-#[worth(branch="release", policy=Review)]
+#[worth(branch="release", policy=Review,forbid_direct_writes)]
 pub struct Release;
 
 #[test]

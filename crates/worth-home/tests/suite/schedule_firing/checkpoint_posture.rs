@@ -2,7 +2,7 @@
 //! still detect invalid posture tags, including in an otherwise valid archive.
 use super::super::fixture::{checkpoint::corrupt_record, clock, config, open, schema};
 use std::sync::Arc;
-use worth_home::{inspect_checkpoint, Home, HomeConfig};
+use worth_home::{inspect_checkpoint, Home, HomeConfig, LaterAuthority};
 use worth_id::HomeId;
 use worth_relational::{EffectPosture, Error, SchedulePosture, MAIN};
 use worth_store::{
@@ -119,7 +119,8 @@ fn offline_inspection_and_isolated_restore_reject_a_bad_checkpoint_posture() {
             schema(),
             child(),
             identity,
-            (&chain, point, limits)
+            (&chain, point, limits),
+            LaterAuthority::Refuse
         )
         .err(),
         Some(CORRUPT)

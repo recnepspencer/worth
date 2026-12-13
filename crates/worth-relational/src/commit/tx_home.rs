@@ -156,8 +156,7 @@ impl Tx {
     }
 
     fn put_record_fields(&mut self, record: EntityId, fields: Vec<Value>) -> Result<(), Error> {
-        if self.actor.or(self.observer).is_some()
-            && fields.iter().any(|v| matches!(v, Value::Blob(_)))
+        if self.actor.or(self.observer).is_some() && fields.iter().any(|v| v.held_blob().is_some())
         {
             return Err(super::unavailable());
         }
@@ -263,42 +262,5 @@ impl Tx {
 
     pub fn remove_schedule(&mut self, schedule: EntityId) -> Result<(), Error> {
         self.rows.delete(schedule_key(schedule))
-    }
-
-    /// Spends the single-use nonce an allowed step-up carries, in this
-    /// commit: a proof already spent here refuses, and two commits racing
-    /// to spend one proof conflict at the fence.
-    pub fn spend_fresh_auth(
-        &mut self,
-        principal: EntityId,
-        intent: worth_authz::IntentDigest,
-        admission: worth_authz::FreshAuthAdmission,
-    ) -> Result<(), Error> {
-        let end = admission.deadline(self.actor().unwrap_or(principal), intent)?;
-        if self.actor().is_some_and(|actor| actor != principal) {
-            return Err(worth_authz::Error::FreshAuthRefused {
-                refusal: worth_authz::FreshAuthRefusal::WrongPrincipal,
-            }
-            .into());
-        }
-        self.observations.fresh_until = self.observations.fresh_until.into_iter().chain(end).min();
-        let Some(nonce) = admission.spends() else {
-            return Ok(());
-        };
-        let key = crate::constraints::nonce_key(principal, nonce);
-        self.spend_nonce(
-            key,
-            worth_authz::Error::FreshAuthRefused {
-                refusal: worth_authz::FreshAuthRefusal::AlreadySpent,
-            }
-            .into(),
-        )
-    }
-
-    pub(crate) fn spend_nonce(&mut self, key: RowKey, spent: Error) -> Result<(), Error> {
-        if self.home.get(&key)?.is_some() {
-            return Err(spent);
-        }
-        self.home.put(key, cell(Vec::new()))
     }
 }

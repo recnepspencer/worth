@@ -173,12 +173,15 @@ impl<P> Session<P> {
         self.moves.get().is_some_and(|window| window.owns(moves))
     }
 
-    pub(crate) fn move_to(&self, branch: BranchId) -> Result<(), Error> {
+    /// Moves the session to where `target` already stands, so the branch
+    /// cannot be retired on the way.
+    pub(crate) fn settle(&self, target: Standing) -> Result<(), Error> {
+        let branch = target.branch();
         let mut standing = self.standing.lock()?;
         if standing.branch() == branch {
             return Ok(());
         }
-        *standing = Standing::on(&self.core, branch);
+        *standing = target;
         let wakes = self.moves.get().map(|window| window.publish(branch));
         drop(standing);
         if let Some(wakes) = wakes {

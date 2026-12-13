@@ -35,7 +35,6 @@ pub enum ForkNote {
 pub enum DeleteNote {
     None,
     Name(String),
-    HistoryLine { truncating: bool },
     Bookmark(String),
 }
 
@@ -148,6 +147,7 @@ impl Home {
             let protection = match plan.protection {
                 ForkProtection::Inherit => None,
                 ForkProtection::Set(protection) | ForkProtection::Environment(protection, _) => {
+                    self.admit_protection(protection)?;
                     Some(protection)
                 }
                 ForkProtection::HistoryLine => Some(history_protection(root, from)?),
@@ -177,7 +177,8 @@ impl Home {
     /// delta. Bound to a principal by `by`, it is refused unless that
     /// principal holds delete on the branch as the root the deletion
     /// publishes onto holds it. Notes may only retire this branch's name
-    /// or its history entry and the matching index.
+    /// or its bookmark and the matching index. A history line is retired
+    /// by [`Home::retire_history_line`] instead.
     pub fn delete_branch(
         &self,
         branch: BranchId,
@@ -260,7 +261,7 @@ pub(super) fn history_rows(
 
 /// Refuses deleting `branch` when it is main or a gesture is open over it;
 /// its protection is the delete pass's own check.
-fn deletable(root: &DbRoot, branch: BranchId) -> Result<(), Error> {
+pub(super) fn deletable(root: &DbRoot, branch: BranchId) -> Result<(), Error> {
     if branch == worth_relational::MAIN {
         return Err(Error::MainBranch);
     }
@@ -342,13 +343,8 @@ impl Records<'_> {
                 self.write(NAME, name.as_bytes(), None)?;
                 self.write(LABEL, &key, None)
             }
-            DeleteNote::HistoryLine { truncating }
-                if history && self.get(LINE, &key)?.is_some() =>
-            {
-                self.forget_line(id, truncating)
-            }
             DeleteNote::Bookmark(name) if history && self.unpin(&name, id)? => Ok(()),
-            DeleteNote::HistoryLine { .. } | DeleteNote::Bookmark(_) => Err(refused),
+            DeleteNote::Bookmark(_) => Err(refused),
         }
     }
 

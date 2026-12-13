@@ -63,7 +63,6 @@ impl Bookmark {
 }
 
 pub enum RecordChange {
-    ForgetMissingLine { line: BranchId, truncating: bool },
     RemoveBookmarkIfPinned { name: String, pin: BranchId },
     PutCheckpoint { job: [u8; 32], state: BlobRef },
     RemoveCheckpoint { job: [u8; 32] },
@@ -369,11 +368,6 @@ impl<'a> Records<'a> {
 
     pub(super) fn change(&mut self, root: &DbRoot, change: RecordChange) -> Result<(), Error> {
         match change {
-            RecordChange::ForgetMissingLine { line, truncating } => {
-                if !root.branches.contains_key(&line) {
-                    self.forget_line(line, truncating)?;
-                }
-            }
             RecordChange::RemoveBookmarkIfPinned { name, pin } => {
                 if !root.branches.contains_key(&pin) {
                     self.unpin(&name, pin)?;

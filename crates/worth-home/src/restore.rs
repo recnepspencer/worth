@@ -7,9 +7,9 @@ use super::{
 use worth_id::{CommitSeq, Derivation, Domain, HomeId, RecoveryEpoch, Stamp};
 use worth_relational::Execution;
 use worth_relational::HomePosture;
-use worth_relational::Pages;
 use worth_relational::{DbRoot, MAIN};
 use worth_relational::{Error, Schema};
+use worth_relational::{Pages, RowChange};
 use worth_store::{
     DirectoryMode, PageRef, RecoveryLimits, RecoveryPoint, RecoveryReader, Store, StoreSource,
     VerifiedChain,
@@ -50,6 +50,43 @@ fn load(
     Ok((root, clock))
 }
 
+/// What a restore does with access the archive withdraws after its point.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum LaterAuthority {
+    /// Publish nothing while there is any.
+    #[default]
+    Refuse,
+    /// Publish the point with those withdrawals made, so that the child
+    /// opens nothing the point or the archive's end withholds. Publishes
+    /// nothing while any of them is
+    /// [inapplicable](crate::LaterRevocations::inapplicable).
+    Apply,
+    /// Publish the access as it stood at the point, if the inspection still
+    /// reports exactly this.
+    Acknowledge(Box<PrefixReport>),
+}
+
+impl LaterAuthority {
+    /// The rows to write over the point, or `None` to publish nothing.
+    fn admit(self, found: &PrefixReport, withdrawals: Vec<RowChange>) -> Option<Vec<RowChange>> {
+        let later = found.later_revocations;
+        match self {
+            Self::Apply => (later.inapplicable == 0).then_some(withdrawals),
+            Self::Acknowledge(read) => (later.is_empty() || *read == *found).then(Vec::new),
+            Self::Refuse => later.is_empty().then(Vec::new),
+        }
+    }
+}
+
+/// What came of a restore.
+pub enum Restored {
+    Child(Box<Home>, PrefixReport),
+    /// The archive withdraws access after the point, and the caller had not
+    /// decided what to do about it or asked to apply what cannot be.
+    /// Nothing reached the destination.
+    RevokedLater(Box<PrefixReport>),
+}
+
 impl Home {
     pub fn restore(
         destination: StoreSource,
@@ -57,7 +94,8 @@ impl Home {
         config: HomeConfig,
         identity: Identity,
         (chain, point, limits): (&VerifiedChain, RecoveryPoint, RecoveryLimits),
-    ) -> Result<(Self, PrefixReport), Error> {
+        later: LaterAuthority,
+    ) -> Result<Restored, Error> {
         let binding = isolation(&config, identity)?;
         let (parent, deployment, release) = identity;
         if point.home() != parent {
@@ -67,7 +105,7 @@ impl Home {
             }
             .into());
         }
-        let (mut root, report) =
+        let (mut root, report, withdrawals) =
             reconstruct(chain, point, parent, (deployment, release), &schema, limits)?;
         if let Some(parent) = root
             .branches
@@ -77,13 +115,16 @@ impl Home {
             return Err(Error::GestureActive(parent.id));
         }
         crate::inventory::durable_main(&root)?;
+        let Some(changes) = later.admit(&report, withdrawals) else {
+            return Ok(Restored::RevokedLater(Box::new(report)));
+        };
         let mut main = *root.reference(MAIN)?;
         main.execution = Execution::Inert;
         root.branches.insert(MAIN, main);
-        effects::prepare_child(&mut root, &config, Vec::new())?;
-        let declarations = Declarations::installed(&schema)?;
         let epoch = point.epoch().unwrap_or(chain.base().receipt().cut.epoch);
         let floor = Stamp::new(RecoveryEpoch::new(epoch), CommitSeq::new(point.lsn()));
+        effects::prepare_child(&mut root, &config, floor, changes)?;
+        let declarations = Declarations::installed(&schema)?;
         let (store, _) = Store::open_above(destination, config.store(), floor)?;
         let top = checkpoint::seed(
             &store,
@@ -100,7 +141,7 @@ impl Home {
             binding,
         )?;
         let child = Self::assemble(store, schema, config, declarations, root, clock)?;
-        Ok((child, report))
+        Ok(Restored::Child(Box::new(child), report))
     }
 
     pub fn open_isolated(

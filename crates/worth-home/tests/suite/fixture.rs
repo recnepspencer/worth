@@ -187,7 +187,7 @@ pub(crate) fn labelled(home: &Home, name: &str, rank: i64) -> EntityId {
         .0
 }
 
-pub(crate) fn principal(slot: u64) -> EntityId {
+pub(crate) const fn principal(slot: u64) -> EntityId {
     EntityId::new(TableId::new(90), slot, 0)
 }
 

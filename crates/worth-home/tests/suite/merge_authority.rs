@@ -7,7 +7,7 @@
 //! for rights on its rows, and a refused merge lands nothing.
 
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
-use worth_home::{Home, MergeOptions, ReplayAs};
+use worth_home::{Home, MergeOptions, ReplayActor, ReplayAs};
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_relational::{Error, Resolutions, Side, MAIN};
 use worth_value::Value;
@@ -205,7 +205,7 @@ fn a_cherry_pick_of_rows_the_actor_may_not_read_on_the_source_lands_nothing() {
         actor: principal(ACTOR),
         source: fork,
     };
-    let picked = home.cherry_pick(MAIN, edit, Some(by), None);
+    let picked = home.cherry_pick(MAIN, edit, ReplayActor::Principal(by), None);
     assert!(out_of_reach(picked, Ability::Read, fork));
     assert_eq!(label_of(&home, node).unwrap()[0], text("base"));
 }

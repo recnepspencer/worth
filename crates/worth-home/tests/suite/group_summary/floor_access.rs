@@ -7,7 +7,7 @@ use super::{
     Home, RamDisk, Value, BUCKET, CELL, CELLS, MAIN, OWNER, PRICE, SCOPE, SHEET, SUM,
 };
 use worth_authz::{Grant, GrantTarget, Rights};
-use worth_home::{CommitOutcome, ForkNote, ReplayAs};
+use worth_home::{CommitOutcome, ForkNote, ReplayActor, ReplayAs};
 use worth_relational::{
     DurabilityPolicy, EntityName, InvariantDecl, NameSelection, NameSpec, NamingScheme,
     ResolvedName,
@@ -100,7 +100,8 @@ fn adoption_of_a_deleted_child_uses_the_existing_owner_edge() {
     let actor = entity_reader(&home, owner, &[], &[Ability::Read, Ability::Write]);
     let gesture = home.begin_gesture(MAIN).unwrap();
     home.act(gesture, |tx| tx.delete(hold)).unwrap();
-    home.adopt_gesture(gesture, Some(actor), None).unwrap();
+    home.adopt_gesture(gesture, ReplayActor::Principal(actor), None)
+        .unwrap();
     assert_eq!(total(&home, owner, 7), (2, 100));
 }
 
@@ -117,14 +118,14 @@ fn replay_of_a_birth_reads_the_child_only_where_it_exists() {
         .1
         .commit()
         .unwrap();
-    let by = Some(ReplayAs { actor, source });
+    let by = ReplayActor::Principal(ReplayAs { actor, source });
     let picked = home
         .cherry_pick(MAIN, birth, by, None)
         .unwrap()
         .commit()
         .unwrap();
     assert_eq!(total(&home, owner, 7), (4, 150));
-    let by = Some(ReplayAs {
+    let by = ReplayActor::Principal(ReplayAs {
         actor,
         source: MAIN,
     });
@@ -163,7 +164,8 @@ fn named_deletion_adopts_without_reading_a_retired_gesture_holder() {
     let actor = entity_reader(&home, owner, &[], &[Ability::Read, Ability::Write]);
     let gesture = home.begin_gesture(MAIN).unwrap();
     home.act(gesture, |tx| tx.delete(hold)).unwrap();
-    home.adopt_gesture(gesture, Some(actor), None).unwrap();
+    home.adopt_gesture(gesture, ReplayActor::Principal(actor), None)
+        .unwrap();
     let pin = view(&home);
     assert!(!pin.exists(hold).unwrap());
     assert!(matches!(
@@ -195,7 +197,7 @@ fn named_restoration_picks_without_reading_a_retired_parent_holder() {
         .1
         .commit()
         .unwrap();
-    let by = Some(ReplayAs { actor, source });
+    let by = ReplayActor::Principal(ReplayAs { actor, source });
     home.cherry_pick(MAIN, restore, by, None).unwrap();
     assert_eq!(
         view(&home).resolve(name, NameSelection::Exact).unwrap(),

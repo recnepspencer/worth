@@ -69,7 +69,7 @@
 //   A4 A step-up spend writes the nonce row in the spending transaction and
 //      the commit fence re-checks that read, so two commits racing on one
 //      proof conflict: `Tx::spend_fresh_auth`
-//      (crates/worth-relational/src/commit/tx_home.rs) and `ReadView::step_up`
+//      (crates/worth-relational/src/commit/fresh_auth.rs) and `ReadView::step_up`
 //      (crates/worth-relational/src/view/fresh_auth.rs). Mutant `NonceDoubleSpend`
 //      publishes the spend without the re-check.
 //   A5 The spending commit is power-loss durable before it is shown: every
@@ -208,7 +208,7 @@
 //     Home::notify_live, Home::disclosed_change
 //   crates/worth-home/src/live/release.rs: Home::observed_rows
 //   crates/worth-relational/src/view/fresh_auth.rs: ReadView::step_up
-//   crates/worth-relational/src/commit/tx_home.rs: Tx::spend_fresh_auth
+//   crates/worth-relational/src/commit/fresh_auth.rs: Tx::spend_fresh_auth
 //   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce,
 //     memo_key, recipe
 //   crates/worth-query-host/src/memo/store.rs: MemoStore::acquire,

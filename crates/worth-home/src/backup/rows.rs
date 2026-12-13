@@ -137,7 +137,7 @@ pub(super) fn cell(
     }
     if let Some(blobs) = retained {
         for field in fields.iter() {
-            if let Value::Blob(blob) = field
+            if let Some(blob) = field.held_blob()
                 && blobs.get(&BlobId::from_bytes(blob.chunk_root())) != Some(&blob.length())
             {
                 return Err(Error::Corrupt("missing snapshot blob"));

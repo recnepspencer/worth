@@ -17,6 +17,7 @@ mod suite {
     mod action_approvals;
     mod action_required_abilities;
     mod actions_and_producers;
+    mod approvals_declared_later;
     mod atomic_branch_records;
     mod attempt_queries;
     mod backup;
@@ -109,6 +110,7 @@ mod suite {
     mod relation_target_abilities;
     mod renamed_views;
     mod reparenting;
+    mod retention_races;
     mod same_branch_rebase;
     mod schedule_definers;
     mod schedule_reads;

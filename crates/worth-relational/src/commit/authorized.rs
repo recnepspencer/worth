@@ -171,11 +171,11 @@ pub(super) fn admit_writes(
     rows: &[RowRef],
     linked: &[(RowRef, Ability)],
 ) -> Result<(), Error> {
-    let (policy, branch, sharing) = (tx.schema.policy().clone(), tx.branch, tx.reference.sharing);
+    let (schema, branch, sharing) = (tx.schema.clone(), tx.branch, tx.reference.sharing);
     Ok(tx.with_facts(|facts| {
-        let protection = facts.protection(branch, sharing.protection());
+        let protection = schema.enforced(facts.protection(branch, sharing.protection()));
         let request = WriteRequest::new(actor, protection, rows).linking(linked);
-        BranchAuthorization::all_from(policy)
+        BranchAuthorization::all_from(schema.policy().clone())
             .authorize_write(facts, &request)
             .map(|_| ())
     })??)

@@ -5,7 +5,7 @@
 //! recomputes equal to the graph's must still rewrite the row it shows.
 
 use cad_graph_court::reader;
-use worth_home::{CommitOutcome, ForkNote, Home};
+use worth_home::{CommitOutcome, ForkNote, Home, ReplayActor};
 use worth_id::EntityId;
 use worth_relational::{DurabilityPolicy, MAIN};
 use worth_store::RamDisk;
@@ -41,7 +41,7 @@ fn reverting_a_rebased_commit_restores_the_output_it_changed() {
         panic!("a commit disjoint from the moved head rebases")
     };
     assert_eq!(shown(&home, formula, RESULT), 20);
-    home.revert_commit(MAIN, rebased.commit().unwrap(), None, None)
+    home.revert_commit(MAIN, rebased.commit().unwrap(), ReplayActor::System, None)
         .unwrap();
     assert_eq!(shown(&home, a, VALUE), 1, "the revert restored A");
     assert_eq!(shown(&home, formula, RESULT), 1, "the output follows A");
@@ -77,7 +77,7 @@ fn cherry_picking_onto_a_rebased_head_rewrites_the_output_it_restores() {
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let (_, restore) = home.act(fork, |tx| tx.put(a, VALUE, int(1))).unwrap();
-    home.cherry_pick(MAIN, restore.commit().unwrap(), None, None)
+    home.cherry_pick(MAIN, restore.commit().unwrap(), ReplayActor::System, None)
         .unwrap();
     assert_eq!(shown(&home, a, VALUE), 1, "the pick restored A");
     assert_eq!(shown(&home, formula, RESULT), 1, "the output follows A");

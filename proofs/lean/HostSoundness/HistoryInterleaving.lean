@@ -53,28 +53,27 @@ Assumptions:
      that keep the tip on commit and that replace it on a second undo.
   A5 One retention pass is one atomic step: it deletes a line only while more
      lines are recorded than `recent_steps`, oldest first, never a line in
-     `keep`, one a session stands on or one a gesture is open over. PARTLY an
-     environment assumption, not yet enforced by production.
+     `keep`, one a session stands on or one a gesture is open over.
      Enforced: the order and `keep` by `retain` in
      crates/worth-query-host/src/history/mod.rs, run after an undo that
      answers a keeper and after `fork_line`; main and a line under a gesture
      by `deletable`, inside the deletion's delta, in
      crates/worth-home/src/noted.rs.
-     NOT enforced, so assumed of the environment:
-     (a) passes do not overlap. `retain` counts the excess once, from the
-     lines it read first, and deletes each line in a publication of its own
-     (`forget`), and `Home::delete_branch` in crates/worth-home/src/noted.rs
-     counts nothing again. Two overlapping passes each delete the other's
-     keeper: `overlapping_retain_deletes_below_retention`, over the split
-     pass below (`Pass`).
-     (b) no session steps onto a line between the occupancy check in `retain`
-     (`Occupancy::is_occupied` in
-     crates/worth-query-host/src/home/standing.rs) and that line's deletion.
-     `delete_branch` does not know who stands where. No theorem models this
+     Production publishes each deletion on its own, so passes may overlap and
+     sessions may move between two deletions of one pass:
+     (a) overlapping passes. `Home::retire_history_line` in
+     crates/worth-home/src/retention.rs counts the recorded lines again
+     inside the deletion's delta, under the writer lock, and deletes nothing
+     within the limit. `overlapping_retain_deletes_below_retention`, over the
+     split pass below (`Pass`), shows two passes deleting each other's keeper
+     without that recount, and the recount saving the line in the same
+     schedule. No theorem covers every schedule.
+     (b) a session stepping onto a line as it is deleted. `Occupancy::retire`
+     in crates/worth-query-host/src/home/standing.rs reserves a line only
+     while no session stands on it, and `Standing::claim` there refuses a
+     line so reserved until its deletion has ended. No theorem models this
      race; the spared lines of a pass are fixed here when it begins.
-     Closing (a) needs the recorded lines counted again inside the deletion's
-     delta: the same theorem shows this recount saving the line in the same
-     schedule, not in every one. It does not close (b).
+     crates/worth-query-host/tests/suite/retention_races.rs tests it.
      The model takes the spared lines as an arbitrary list per truncation, so
      every such choice is covered. Killed by the mutants that ignore the
      limit, the spared list, and main, and the one whose recount is skipped.
@@ -103,8 +102,9 @@ Assumptions:
 
 Modeled Rust paths: crates/worth-home/src/keeping.rs (`undo_keeping`,
   `kept`), crates/worth-home/src/git.rs (`undo_span`, `undone`, `redo`),
-  crates/worth-query-host/src/history/mod.rs (`undo`, `fork_line`, `retain`,
-  `forget`), crates/worth-query-host/src/history/lines.rs (`bookmark`,
+  crates/worth-query-host/src/history/mod.rs (`undo`, `fork_line`, `retain`),
+  crates/worth-home/src/retention.rs (`Home::retire_history_line`),
+  crates/worth-query-host/src/history/lines.rs (`bookmark`,
   `remove_bookmark`), crates/worth-query-host/src/session/undo.rs (`undo`,
   `redo_to`, `bookmark`, `goto_bookmark`, `remove_bookmark`, `may_move`,
   `governs`, `visible_bookmark`), crates/worth-relational/src/git/transition.rs
@@ -1655,9 +1655,10 @@ theorem late_undo_loses_raced_commit :
       isAnc (runSplit fromReceipt 9 commitBeforeUndo).state.parentOf 2 l.head = false := by decide
   exact absurd (isAnc_complete ordered h) (by rw [none l hl]; decide)
 
-/-! Retention as production runs it: read the lines and count the excess once,
-then delete line by line, each in a publication of its own. Any events, other
-passes included, may fall between. -/
+/-! Retention line by line, as production publishes it: read the lines, then
+delete each in a publication of its own. Any events, other passes included,
+may fall between. A pass here also stops at the excess it counted when it
+began; production has the recount alone to stop it. -/
 
 /-- A retention pass under way: the lines it spares, how many it still means
 to delete, and the lines it read and has not visited yet, oldest first. -/
@@ -1681,10 +1682,10 @@ inductive RetainOp where
 /-- Whether a deletion may still go ahead, asked as it is published. -/
 abbrev Recount := State → Bool
 
-/-- Production: the excess counted when the pass began decides alone. -/
+/-- No recount: the excess counted when the pass began decides alone. -/
 def countedOnce : Recount := fun _ => true
 
-/-- The recorded lines are counted again inside the deletion. -/
+/-- Production: the recorded lines are counted again inside the deletion. -/
 def recounted : Recount := fun s => decide (s.retention < (recorded s).length)
 
 /-- Deletes the line `b`, noting how many lines were recorded as it went. -/
@@ -1696,7 +1697,7 @@ def deleteLine (s : State) (b : Nat) : State :=
       lines := s.lines.filter (·.id != b)
       evicted := ⟨b, l.head, (recorded s).length⟩ :: s.evicted }
 
-/-- A line that is already gone counts as deleted, as production counts it. -/
+/-- A line that is already gone counts against the excess as deleted. -/
 def visitLine (rule : Recount) (s : State) (p : Pass) : State × Pass :=
   match p.queue with
   | [] => (s, p)
@@ -1734,9 +1735,9 @@ def overlappingPasses : List RetainOp :=
 def passesInTurn : List RetainOp :=
   twoKeepers ++ [.read [1, 0], .visit 0, .visit 0, .read [2, 0], .visit 1]
 
-/-- **Retention passes must not overlap.** The home retains one line. Both
-passes read lines 1 and 2 and count one too many; each deletes the keeper the
-other spares. No recorded line is left, and line 1 went while it was the only
+/-- **Overlapping passes need the recount.** The home retains one line. Without
+it both passes read lines 1 and 2 and count one too many; each deletes the
+keeper the other spares. No recorded line is left, and line 1 went while it was the only
 one, so commit 1, which an undo rewound past, is neither recoverable nor past
 retention: `undo_preserves_future` fails, and so does the sparing that
 `truncation_spares_kept` promises the first pass. In turn, the two passes

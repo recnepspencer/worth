@@ -1,12 +1,19 @@
 use crate::Error;
 use http::HeaderMap;
 use std::time::Duration;
-use worth_query_host::{Home, PrincipalId, PrincipalStatus};
+use worth_query_host::{Home, PrincipalId, PrincipalStatus, PurposeId};
 
 /// Verify the credential (including any origin policy) and return its stable
 /// registration key (at most 256 bytes). None means missing or invalid credentials.
 pub trait HttpAuthenticator: Send + Sync + 'static {
     fn authenticate(&self, headers: &HeaderMap) -> Option<Vec<u8>>;
+
+    /// The purpose the credential just verified acts for, in every request
+    /// and stream opened under it. Rights bound to a purpose open only under
+    /// it, so decide it as the key is decided, from what was verified.
+    fn purpose(&self, _headers: &HeaderMap) -> Option<PurposeId> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

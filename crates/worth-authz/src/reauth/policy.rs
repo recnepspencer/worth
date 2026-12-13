@@ -49,6 +49,15 @@ pub enum FreshAuthRefusal {
     IssuedInFuture,
     /// The policy is single-use and the proof's nonce was already spent.
     AlreadySpent,
+    /// The answer needs a proof spent by the caller's own commit, and this
+    /// one was not.
+    NotSpent,
+}
+
+impl From<FreshAuthRefusal> for Error {
+    fn from(refusal: FreshAuthRefusal) -> Self {
+        Self::FreshAuthRefused { refusal }
+    }
 }
 
 /// A proof admitted for one challenge. When the policy is single-use the
@@ -70,16 +79,12 @@ impl FreshAuthAdmission {
         &self,
         principal: EntityId,
         intent: IntentDigest,
-    ) -> Result<Option<Timestamp>, Error> {
+    ) -> Result<Option<Timestamp>, FreshAuthRefusal> {
         if principal != self.principal {
-            return Err(Error::FreshAuthRefused {
-                refusal: FreshAuthRefusal::WrongPrincipal,
-            });
+            return Err(FreshAuthRefusal::WrongPrincipal);
         }
         if intent != self.intent {
-            return Err(Error::FreshAuthRefused {
-                refusal: FreshAuthRefusal::WrongIntent,
-            });
+            return Err(FreshAuthRefusal::WrongIntent);
         }
         Ok(i64::try_from(self.invalid_at)
             .ok()
@@ -166,7 +171,7 @@ impl AuthChallengePolicy {
             at,
         };
         self.check(proof, binding, spent(proof.nonce()))
-            .map_err(|refusal| Error::FreshAuthRefused { refusal })
+            .map_err(Error::from)
     }
 
     /// Whether `access`'s audience may use `needed` on `row` with the step-up

@@ -172,7 +172,7 @@ fn audit_cli_consumes_only_read_only_media_and_external_inputs() {
     let (code, text) = run();
     fs::set_permissions(&package, original).expect("restore");
     assert_eq!(code, 0);
-    assert!(text.contains("publications=18 unattributed=9"));
+    assert!(text.contains("publications=18 unattributed=8"));
     assert!(!text.contains("transfer") && !text.contains("incident"));
     fs::write(&interval, []).expect("lost terminal");
     assert_eq!(run(), (2, String::new()));

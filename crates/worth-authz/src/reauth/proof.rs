@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_id::{BranchId, EntityId};
+use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_value::Timestamp;
 
 use super::issuer::IssuerId;
@@ -17,6 +17,15 @@ pub struct IntentDigest([u8; 32]);
 impl IntentDigest {
     pub const fn new(digest: [u8; 32]) -> Self {
         Self(digest)
+    }
+
+    /// What a step-up to reveal sealed `field` of `entity`'s `aspect` is
+    /// issued for, by the names the field was sealed under.
+    pub fn of_reveal(entity: EntityId, aspect: &str, field: &str) -> Self {
+        Self(derive(
+            Domain::Reveal,
+            &[&entity.to_le_bytes(), aspect.as_bytes(), field.as_bytes()],
+        ))
     }
 
     pub const fn as_bytes(&self) -> &[u8; 32] {

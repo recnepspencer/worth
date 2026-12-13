@@ -1,14 +1,16 @@
 //! Where live sessions stand: how many sessions stand on each branch, so
 //! history retention never truncates a line a session is on. A session's
 //! standing is a guard: it is counted when taken and released when dropped,
-//! on every path, a panic included.
+//! on every path, a panic included. A line being retired admits no session
+//! until its deletion has ended, so neither side acts on a stale answer.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_id::BranchId;
 
 use super::Core;
+use crate::{Error, Unknown};
 
 /// How many live sessions stand on each branch.
 #[derive(Default)]
@@ -17,6 +19,7 @@ pub(crate) struct Occupancy(Mutex<Counts>);
 #[derive(Default)]
 struct Counts {
     branches: BTreeMap<BranchId, usize>,
+    retiring: BTreeSet<BranchId>,
     pending: usize,
 }
 
@@ -25,6 +28,18 @@ struct PendingFork<'a>(&'a Occupancy);
 impl Drop for PendingFork<'_> {
     fn drop(&mut self) {
         self.0.counts().pending -= 1;
+    }
+}
+
+/// One line retention is deleting, released when the deletion has ended.
+pub(crate) struct Retiring<'a> {
+    occupied: &'a Occupancy,
+    line: BranchId,
+}
+
+impl Drop for Retiring<'_> {
+    fn drop(&mut self) {
+        self.occupied.counts().retiring.remove(&self.line);
     }
 }
 
@@ -43,9 +58,19 @@ impl Occupancy {
         PendingFork(self)
     }
 
-    pub(crate) fn is_occupied(&self, branch: BranchId) -> bool {
-        let counts = self.counts();
-        counts.pending != 0 || counts.branches.contains_key(&branch)
+    /// Reserves `line` for deletion, or `None` while a session stands on
+    /// it, a fork has yet to seat its session, or another pass has it.
+    pub(crate) fn retire(&self, line: BranchId) -> Option<Retiring<'_>> {
+        let mut counts = self.counts();
+        if counts.pending != 0 || counts.branches.contains_key(&line) {
+            return None;
+        }
+        // Built only once reserved: dropping a guard releases the line.
+        let reserved = counts.retiring.insert(line);
+        reserved.then(|| Retiring {
+            occupied: self,
+            line,
+        })
     }
 }
 
@@ -56,6 +81,25 @@ pub(crate) struct Standing {
 }
 
 impl Standing {
+    /// A standing on `branch`, or `None` when the branch is gone or being
+    /// retired. Once taken, retention leaves the branch alone.
+    pub(crate) fn claim(core: &Arc<Core>, branch: BranchId) -> Result<Option<Self>, Error> {
+        let mut counts = core.occupied.counts();
+        if counts.retiring.contains(&branch) {
+            return Ok(None);
+        }
+        *counts.branches.entry(branch).or_default() += 1;
+        drop(counts);
+        let standing = Self {
+            core: Arc::clone(core),
+            branch,
+        };
+        let held = core.rel.branch(branch).map_err(Error::from);
+        Ok(Unknown::Branch.absent(held)?.map(|_| standing))
+    }
+
+    /// A standing on a branch retention cannot reach yet: main, or a line
+    /// forked under [`Occupancy::reserve_fork`].
     pub(crate) fn on(core: &Arc<Core>, branch: BranchId) -> Self {
         *core.occupied.counts().branches.entry(branch).or_default() += 1;
         Self {

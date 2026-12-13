@@ -1,4 +1,5 @@
 mod claims;
+mod effects;
 mod retention;
 mod tamper;
 mod vectors;
@@ -60,7 +61,7 @@ fn check_bank(
             summary.publications(),
             summary.unattributed_publications()
         ),
-        (13, 31, 18, 9)
+        (13, 31, 18, 8)
     );
     assert!(summary.semantic_replay().is_none());
     assert_eq!(
@@ -110,15 +111,14 @@ fn check_bank(
                 );
             }
             RecordedAccount::Unattributed => {
-                assert!(matches!(lsn, 14 | 16 | 17 | 20 | 21 | 24 | 28 | 29 | 31))
+                assert!(matches!(lsn, 14 | 16 | 17 | 20 | 21 | 24 | 28 | 31))
+            }
+            RecordedAccount::Elevated(by) => {
+                assert_eq!((lsn, by.to_le_bytes()), (29, CLERK));
             }
         }
     }
-    assert!(verified
-        .original_payload(29)
-        .expect("elevation")
-        .windows(15)
-        .any(|w| w == b"sealed incident"));
+    effects::the_bank_exports_every_effect(&verified);
 }
 
 fn plan() -> ArchivePlan {

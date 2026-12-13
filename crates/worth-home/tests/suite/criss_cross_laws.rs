@@ -4,7 +4,7 @@
 //! creations against the base lacking the counter), and a law that would
 //! land another answer against one of them refuses rather than keep a side.
 
-use worth_home::{ForkNote, Home, MergeOptions};
+use worth_home::{ForkNote, Home, MergeOptions, ReplayActor};
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{ConflictKind, DurabilityPolicy, Error, Resolutions, MAIN};
 use worth_value::Value;
@@ -92,7 +92,8 @@ fn a_picked_increment_agrees_with_the_base_predating_the_counter() {
     let (right, node) = criss_cross(&home, COUNT, &[5]);
     put(&home, right, node, COUNT, ints(&[8]));
     let change = home.branch(right).unwrap().head();
-    home.cherry_pick(MAIN, change, None, None).unwrap();
+    home.cherry_pick(MAIN, change, ReplayActor::System, None)
+        .unwrap();
     // The two 8s are equal creations against R1 and one +3 against L1.
     let preview = home
         .preview_merge(MAIN, right, &Resolutions::new())

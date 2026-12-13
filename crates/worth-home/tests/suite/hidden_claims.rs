@@ -4,7 +4,7 @@
 //! whatever its identity is and whether or not the actor may see it.
 
 use worth_authz::{Ability, FieldPolicy, RebacPolicy};
-use worth_home::{ForkNote, Home};
+use worth_home::{ForkNote, Home, ReplayActor};
 use worth_id::{BranchId, EntityId, ScopeKey};
 use worth_relational::{AspectDecl, DurabilityPolicy, Error, Schema, UniqueDecl, MAIN};
 use worth_store::RamDisk;
@@ -62,7 +62,7 @@ fn named_by_collision(landing: Landing, holder: (EntityId, ScopeKey)) -> EntityI
     let head = home.branch(MAIN).unwrap().head();
     let refused = match landing {
         Landing::Merge => home.merge_branch(MAIN, side, &as_actor(), None),
-        Landing::Adoption => home.adopt_gesture(side, Some(actor), None),
+        Landing::Adoption => home.adopt_gesture(side, ReplayActor::Principal(actor), None),
     };
     assert_eq!(home.branch(MAIN).unwrap().head(), head, "nothing lands");
     match refused {

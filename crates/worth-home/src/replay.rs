@@ -1,7 +1,7 @@
 //! Replaying one change onto a branch: cherry-pick, revert, re-applying an
 //! undone merge and adopting a gesture. Each is a three-way merge of the
 //! change onto the branch head, committed as an ordinary transaction. A
-//! replay bound to a principal (`by: Some(ReplayAs)`) names the branch it
+//! replay bound to a principal (`ReplayActor::Principal`) names the branch it
 //! reads the change from: the lifecycle table's source-read requirement is
 //! cleared for the actor first, the commit must be in that branch's history, and
 //! the replayed writes are admitted on the target as the actor's own.
@@ -44,6 +44,26 @@ pub type CommitNote<'a> = &'a mut dyn FnMut(&mut Tx) -> Result<(), Error>;
 pub struct ReplayAs {
     pub actor: EntityId,
     pub source: BranchId,
+}
+
+/// On whose authority a change is replayed. Always named: a caller that
+/// lost track of its principal cannot replay as the system by leaving it
+/// out.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReplayActor<P = ReplayAs> {
+    /// Admitted as this principal's own reads and writes.
+    Principal(P),
+    /// The home itself: no principal's rights are asked.
+    System,
+}
+
+impl<P> ReplayActor<P> {
+    fn principal(self) -> Option<P> {
+        match self {
+            Self::Principal(principal) => Some(principal),
+            Self::System => None,
+        }
+    }
 }
 
 /// Refuses replaying `node` when the custody gate refuses one of its
@@ -123,9 +143,10 @@ impl Home {
         pass: &GatePass<Op>,
         (branch, commit): (BranchId, CommitId),
         replayed: Replayed,
-        by: Option<ReplayAs>,
+        by: ReplayActor,
         note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
+        let by = by.principal();
         let mut tx = self.begin_tx(pass, branch, by.map(|by| by.actor))?;
         let root = Arc::clone(tx.opening_root());
         let node = match by {
@@ -240,13 +261,12 @@ impl Home {
     /// `branch`'s head, with `note`, when given, written into the picking
     /// commit. Bound to a principal by `by`, it is refused unless the actor
     /// may read `by.source`, whose history holds `commit`, and write every
-    /// row the pick writes on `branch` (see [`ReplayAs`]); with `None` it
-    /// is trusted.
+    /// row the pick writes on `branch` (see [`ReplayAs`]).
     pub fn cherry_pick(
         &self,
         branch: BranchId,
         commit: CommitId,
-        by: Option<ReplayAs>,
+        by: ReplayActor,
         note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<CherryPickOp>(&self.shared.admission)?;
@@ -263,7 +283,7 @@ impl Home {
         &self,
         branch: BranchId,
         commit: CommitId,
-        by: Option<ReplayAs>,
+        by: ReplayActor,
         note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<RevertCommitOp>(&self.shared.admission)?;
@@ -279,7 +299,7 @@ impl Home {
         &self,
         branch: BranchId,
         merge: CommitId,
-        by: Option<ReplayAs>,
+        by: ReplayActor,
         note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<ReapplyMergeOp>(&self.shared.admission)?;
@@ -296,9 +316,10 @@ impl Home {
     pub fn adopt_gesture(
         &self,
         gesture: BranchId,
-        by: Option<EntityId>,
+        by: ReplayActor<EntityId>,
         note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
+        let by = by.principal();
         let pass = admit::<AdoptGestureOp>(&self.shared.admission)?;
         let root = self.root()?;
         let parent = root

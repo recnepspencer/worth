@@ -9,9 +9,13 @@ use mio::Waker;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
-use worth_query_host::{BranchId, DisclosureFingerprint, EntityId, LiveStreamController, Session};
+use worth_query_host::{
+    BranchId, DisclosureFingerprint, EntityId, LiveStreamController, PurposeId, Session,
+};
 
-type Audience = (BranchId, EntityId);
+// Grants bound to a purpose open rights only under it, so one principal acting
+// for two purposes is two audiences.
+type Audience = (BranchId, EntityId, Option<PurposeId>);
 // A route can add a different codec, group or pace to a declared query.
 type Projection = (&'static str, &'static str);
 type Key = (Audience, Projection, Vec<u8>);
@@ -40,7 +44,11 @@ impl<P: 'static> Streams<P> {
         open: impl FnOnce(Arc<LiveStreamController<P>>, Arc<Signal>) -> Result<Source, Error>,
     ) -> Result<Peer, Error> {
         // Check branch access before the route decodes parameters. The slot owns continuity.
-        let audience = (session.pin()?.branch(), session.principal());
+        let audience = (
+            session.pin()?.branch(),
+            session.principal(),
+            session.purpose(),
+        );
         let key = (audience, projection, wire::canonical(params)?);
         self.slots.retain(|_, s| s.strong_count() > 0);
         self.audiences.retain(|_, s| s.strong_count() > 0);

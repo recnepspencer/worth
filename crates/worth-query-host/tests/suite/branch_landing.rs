@@ -18,7 +18,7 @@ use worth_query_host::{
     Rights, Run, ScopeKey, Session, MAIN,
 };
 
-use super::fixture::{clock, grant, text, Held, Seen, HOME};
+use super::fixture::{clock, grant, seeded, text, Held, Seen, HOME};
 
 #[derive(WorthSchema)]
 #[worth(entity = "depot.bin")]
@@ -52,7 +52,7 @@ impl WorthBranchPolicy for Stocktake {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Stocktake)]
+#[worth(branch = "main", policy = Stocktake, forbid_direct_writes)]
 pub struct Main;
 
 worth_program! {
@@ -98,15 +98,18 @@ fn restock(
         .unwrap();
 }
 
-fn bin(session: &Session<Depot>, name: &str) -> EntityRef<Bin> {
+/// A bin `session` stocks on main before main closes to direct writes.
+fn bin(home: &Home<Depot>, session: &Session<Depot>, name: &str) -> EntityRef<Bin> {
     let fresh = Bin {
         name: text(name),
         stock: Counter::new(0),
     };
-    let acted = session.act::<Restock, _>(Run::Fresh, session.principal(), None, |w| {
-        w.insert(Bin {
-            name: fresh.name.clone(),
-            stock: Counter::new(0),
+    let acted = seeded(home, || {
+        session.act::<Restock, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(Bin {
+                name: fresh.name.clone(),
+                stock: Counter::new(0),
+            })
         })
     });
     acted.and_then(Acted::executed).unwrap().0
@@ -155,7 +158,7 @@ fn an_approval_rule_on_a_counter_holds_only_merges_changing_that_counter() {
     let (home, _) = home();
     let alice = member(&home, "alice", KEEPER, KEEPER);
     let bob = member(&home, "bob", READER, &[Ability::Approve, Ability::Read]);
-    let bolts = bin(&alice, "bolts");
+    let bolts = bin(&home, &alice, "bolts");
     let renamed = feature(&alice, "rename", |alice| rename(alice, bolts, "nuts"));
     let outcome = alice.branches().try_land(&landing(renamed));
     assert!(
@@ -187,7 +190,7 @@ fn an_approval_rule_on_a_counter_holds_only_merges_changing_that_counter() {
 fn a_merge_right_lapsed_since_the_review_lands_nothing() {
     let (home, _) = home();
     let alice = member(&home, "alice", KEEPER, KEEPER);
-    let bolts = bin(&alice, "bolts");
+    let bolts = bin(&home, &alice, "bolts");
     let source = feature(&alice, "rename", |alice| rename(alice, bolts, "nuts"));
     let review = alice
         .branches()
@@ -215,7 +218,7 @@ fn an_expired_emergency_merge_right_lands_nothing() {
         &[Ability::Read, Ability::BreakGlass],
     );
     let keeper = member(&home, "keeper", KEEPER, KEEPER);
-    let bolts = bin(&keeper, "bolts");
+    let bolts = bin(&home, &keeper, "bolts");
     let request = BreakGlassRequest {
         principal: alice.principal(),
         branch: MAIN,
@@ -243,7 +246,7 @@ fn a_live_query_on_the_target_sees_what_a_landing_brought() {
     let (home, _) = home();
     let alice = member(&home, "alice", KEEPER, KEEPER);
     let carol = member(&home, "carol", READER, READER);
-    let bolts = bin(&alice, "bolts");
+    let bolts = bin(&home, &alice, "bolts");
     let mut page = Held::new(carol.live(Bins, Pace::immediate()).unwrap());
     assert_eq!(page.poll(), Seen::Rows(1));
     let source = feature(&alice, "rename", |alice| rename(alice, bolts, "nuts"));

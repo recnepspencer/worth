@@ -12,8 +12,8 @@ use worth_value::Value;
 
 use super::fixture::{principal, SCOPE};
 use super::governed::{
-    distinct, fork, govern, grant, home, item, item_in, no_bad_in_scope, schema, ALICE, HIDDEN,
-    NAME, NO_BAD, POLICY, PRICE, REVIEW,
+    distinct, fork, govern_merges, grant, home, item, item_in, no_bad_in_scope, schema, ALICE,
+    HIDDEN, NAME, NO_BAD, POLICY, PRICE, REVIEW,
 };
 
 const FEATURE: BranchId = BranchId::new(1);
@@ -65,7 +65,7 @@ fn a_partition_gate_over_a_row_the_source_moves_in_denied_is_unknown_alike() {
         })
         .unwrap();
         home.act(MAIN, |tx| item(tx, "main", 2).map(drop)).unwrap();
-        govern(&home, MAIN);
+        govern_merges(&home, MAIN);
         readiness(&home).gates
     };
     let unknown = vec![(NO_BAD, GateReadiness::Unknown)];
@@ -93,7 +93,7 @@ fn how_many_commits_the_source_took_never_moves_a_trigger() {
         }
         home.act(FEATURE, |tx| rename(tx, shown, "same")).unwrap();
         home.act(MAIN, |tx| rename(tx, shown, "same")).unwrap();
-        govern(&home, MAIN);
+        govern_merges(&home, MAIN);
         readiness(&home)
     };
     let alone = review(false);

@@ -5,7 +5,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
-use worth_home::{ForkNote, Home};
+use worth_home::{ForkNote, Home, ReplayActor};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{ConflictReason, DurabilityPolicy, Error, MAIN};
 use worth_value::Value;
@@ -69,13 +69,13 @@ fn a_commit_racing_a_cherry_pick_on_a_row_it_left_alone_refuses_it() {
     let picked = both(&home, fork, left, relabelled);
     note(&home, MAIN, left, "1");
     armed.store(true, Ordering::SeqCst);
-    let outcome = home.cherry_pick(MAIN, picked, None, None);
+    let outcome = home.cherry_pick(MAIN, picked, ReplayActor::System, None);
     assert!(!armed.load(Ordering::SeqCst), "the race ran");
     assert!(refused(&outcome), "{outcome:?}");
     assert_eq!(note_on_main(&home, left), Some(vec![text("raced")]));
     assert!(
         matches!(
-            home.cherry_pick(MAIN, picked, None, None),
+            home.cherry_pick(MAIN, picked, ReplayActor::System, None),
             Err(Error::MergeConflicts { conflicts: 1 })
         ),
         "a fresh cherry-pick sees the raced row conflict"
@@ -88,13 +88,13 @@ fn a_commit_racing_a_revert_on_a_row_it_left_alone_refuses_it() {
     let reverted = both(&home, MAIN, left, relabelled);
     note(&home, MAIN, left, "0");
     armed.store(true, Ordering::SeqCst);
-    let outcome = home.revert_commit(MAIN, reverted, None, None);
+    let outcome = home.revert_commit(MAIN, reverted, ReplayActor::System, None);
     assert!(!armed.load(Ordering::SeqCst), "the race ran");
     assert!(refused(&outcome), "{outcome:?}");
     assert_eq!(note_on_main(&home, left), Some(vec![text("raced")]));
     assert!(
         matches!(
-            home.revert_commit(MAIN, reverted, None, None),
+            home.revert_commit(MAIN, reverted, ReplayActor::System, None),
             Err(Error::MergeConflicts { conflicts: 1 })
         ),
         "a fresh revert sees the raced row conflict"

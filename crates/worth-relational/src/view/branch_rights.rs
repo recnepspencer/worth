@@ -180,7 +180,7 @@ fn admits(
         return Ok(false);
     }
     if let Some(operation) = operation
-        && !root.protection(branch)?.decide(operation).is_allowed()
+        && !(schema.enforced(root.protection(branch)?).decide(operation)).is_allowed()
     {
         return Ok(false);
     }

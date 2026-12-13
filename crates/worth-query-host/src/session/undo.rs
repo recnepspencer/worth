@@ -13,6 +13,7 @@ use worth_id::BranchId;
 use super::Session;
 use crate::diagnostics::TransactionKind;
 use crate::history::{self, Bookmark, HistoryLine, HistoryStep};
+use crate::home::Standing;
 use crate::lifecycle::FrontDoorOp;
 use crate::{Error, Unknown};
 use worth_home::ForkNote;
@@ -124,18 +125,20 @@ impl<'s, P> SessionUndo<'s, P> {
             return Ok(boundary);
         }
         let core = &self.session.core;
+        // Keep both lines occupied until the redo has landed.
+        let Some(target) = Standing::claim(core, line)? else {
+            return Ok(HistoryStep::TruncatedBoundary);
+        };
         let head = core.rel.branch(self.session.branch()?)?.head();
         let reference = core.rel.branch(line)?;
         if reference.head() == head && reference.redo_tip().is_some() {
             self.may_move(line)?;
-            // Keep both lines occupied until the redo has landed.
-            let _target = crate::home::Standing::on(core, line);
             let receipt = core.rel.redo(line, Some(self.session.principal()))?;
-            self.session.move_to(line)?;
+            self.session.settle(target)?;
             self.moved(TransactionKind::Redo, line, &receipt);
         } else {
             self.may_read(line)?;
-            self.session.move_to(line)?;
+            self.session.settle(target)?;
         }
         self.at()
     }
@@ -146,7 +149,11 @@ impl<'s, P> SessionUndo<'s, P> {
         if let Some(boundary) = self.reachable(line)? {
             return Ok(boundary);
         }
-        self.session.move_to(line)?;
+        // Retention may have truncated the line since it was found.
+        let Some(target) = Standing::claim(&self.session.core, line)? else {
+            return Ok(HistoryStep::TruncatedBoundary);
+        };
+        self.session.settle(target)?;
         self.at()
     }
 
@@ -221,7 +228,7 @@ impl<'s, P> SessionUndo<'s, P> {
         self.may_move(self.governs(&mark)?)?;
         let durability = core.rel.branch(mark.pin())?.durability();
         let target = history::fork_line(core, mark.pin(), mark.origin(), durability)?;
-        self.session.move_to(target.branch())?;
+        self.session.settle(target)?;
         self.at()
     }
 }

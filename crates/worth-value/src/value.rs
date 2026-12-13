@@ -164,6 +164,29 @@ impl Value {
         Self::Secret(Arc::new(envelope))
     }
 
+    /// The blob this value keeps alive. Every walk that retains, copies or
+    /// reclaims blobs asks here, so a new kind of value decides whether it
+    /// holds one before anything compiles.
+    pub fn held_blob(&self) -> Option<&BlobRef> {
+        match self {
+            Self::Blob(blob) => Some(blob),
+            Self::Bool(_)
+            | Self::Int(_)
+            | Self::UInt(_)
+            | Self::Float(_)
+            | Self::Decimal(_)
+            | Self::BigInt(_)
+            | Self::Text(_)
+            | Self::Bytes(_)
+            | Self::Date(_)
+            | Self::Timestamp(_)
+            | Self::Entity(_)
+            | Self::Name(_)
+            | Self::Secret(_)
+            | Self::Stamp(_) => None,
+        }
+    }
+
     pub fn kind(&self) -> ValueKind {
         match self {
             Self::Bool(_) => ValueKind::Bool,

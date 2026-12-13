@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use worth_home::{ForkNote, Home, MergeOptions};
+use worth_home::{ForkNote, Home, MergeOptions, ReplayActor};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{DurabilityPolicy, Error, MAIN};
 use worth_store::{RamDisk, RamMedia};
@@ -251,7 +251,8 @@ fn adopting_a_gesture_releases_its_lane() {
     for round in 0..4 {
         let gesture = home.begin_gesture(MAIN).unwrap();
         on(&home, gesture, &format!("stroke{round}"));
-        home.adopt_gesture(gesture, None, None).unwrap();
+        home.adopt_gesture(gesture, ReplayActor::System, None)
+            .unwrap();
         assert_eq!(home.branch_lanes(), lanes, "round {round}");
     }
 }

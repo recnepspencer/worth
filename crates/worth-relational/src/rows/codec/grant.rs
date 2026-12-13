@@ -15,7 +15,7 @@ pub struct GrantRow {
     pub(crate) id: EntityId,
     pub(crate) subject: EntityId,
     pub builtin: u64,
-    pub(crate) allow: bool,
+    pub allow: bool,
     pub(crate) expires_at: Option<Timestamp>,
     pub custom: u64,
     pub(crate) valid_from: Option<Timestamp>,

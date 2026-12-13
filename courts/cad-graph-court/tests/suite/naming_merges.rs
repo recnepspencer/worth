@@ -5,7 +5,7 @@
 //! one holder surface as a typed conflict the caller settles by side.
 
 use cad_graph_court::READER;
-use worth_home::{ForkNote, MergeOptions};
+use worth_home::{ForkNote, MergeOptions, ReplayActor};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
     ConflictKind, DurabilityPolicy, EntityName, NameInput, NameSelection, NameSpec, NamingBatch,
@@ -173,7 +173,9 @@ fn a_cherry_picked_retirement_cannot_rebase_past_its_predicted_clock() {
         on(&parts, MAIN, |tx| name(tx, holders[4], "intervening"));
         Ok(())
     };
-    let result = parts.home.cherry_pick(MAIN, picked, None, Some(&mut race));
+    let result = parts
+        .home
+        .cherry_pick(MAIN, picked, ReplayActor::System, Some(&mut race));
     assert!(
         matches!(
             result,
@@ -184,7 +186,10 @@ fn a_cherry_picked_retirement_cannot_rebase_past_its_predicted_clock() {
     let view = parts.home.view(MAIN, READER, None).unwrap();
     assert_eq!(view.name_of(holders[0]).unwrap(), Some(parent));
     assert!(view.name_of(holders[4]).unwrap().is_some());
-    parts.home.cherry_pick(MAIN, picked, None, None).unwrap();
+    parts
+        .home
+        .cherry_pick(MAIN, picked, ReplayActor::System, None)
+        .unwrap();
     assert_eq!(
         parts
             .home

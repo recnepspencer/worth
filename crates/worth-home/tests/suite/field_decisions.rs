@@ -1,7 +1,7 @@
 //! The same decisions are available from resident and checkpointed parents.
 
 use worth_authz::{Ability, FieldPolicy, GrantTarget};
-use worth_home::{Home, MergeOptions};
+use worth_home::{Home, MergeOptions, ReplayActor};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_relational::{
     AspectDecl, AspectMerge, MergeDecision, NameInput, NameSpec, NamingBatch, NamingScheme,
@@ -184,8 +184,10 @@ fn a_reapplied_merge_without_an_account_uses_the_original_delta_after_revert() {
     home.merge_branch(MAIN, branch, &MergeOptions::default(), None)
         .unwrap();
     let merged = home.branch(MAIN).unwrap().head();
-    home.revert_commit(MAIN, merged, None, None).unwrap();
-    home.reapply_undone_merge(MAIN, merged, None, None).unwrap();
+    home.revert_commit(MAIN, merged, ReplayActor::System, None)
+        .unwrap();
+    home.reapply_undone_merge(MAIN, merged, ReplayActor::System, None)
+        .unwrap();
     let check = |home: &Home| {
         let view = home.view(MAIN, principal(READER), None).unwrap();
         assert_eq!(view.commit_meta().unwrap(), None);
@@ -231,7 +233,7 @@ fn reapply(home: &Home, commit: CommitId, recorded: bool) -> CommitId {
         ))
     };
     let account: Option<worth_home::CommitNote<'_>> = if recorded { Some(&mut note) } else { None };
-    home.reapply_undone_merge(MAIN, commit, None, account)
+    home.reapply_undone_merge(MAIN, commit, ReplayActor::System, account)
         .unwrap();
     home.branch(MAIN).unwrap().head()
 }
@@ -261,11 +263,13 @@ fn counter_replay(accounts: [bool; 2], chained: bool) -> CommitId {
     let original = home.branch(MAIN).unwrap().head();
     // The original merge added three to twelve. Both replays add
     // the same delta to fourteen after a local increment.
-    home.revert_commit(MAIN, original, None, None).unwrap();
+    home.revert_commit(MAIN, original, ReplayActor::System, None)
+        .unwrap();
     put(MAIN, 14);
     let first = reapply(&home, original, accounts[0]);
     let replayed = if chained { first } else { original };
-    home.revert_commit(MAIN, replayed, None, None).unwrap();
+    home.revert_commit(MAIN, replayed, ReplayActor::System, None)
+        .unwrap();
     let head = reapply(&home, replayed, accounts[1]);
     let decision = |home: &Home| {
         let view = home.view(MAIN, principal(READER), None).unwrap();
@@ -331,19 +335,22 @@ fn additive_set_replay(accounts: [bool; 2], interleaved: bool) {
     home.merge_branch(MAIN, source, &MergeOptions::default(), None)
         .unwrap();
     let original = home.branch(MAIN).unwrap().head();
-    home.revert_commit(MAIN, original, None, None).unwrap();
+    home.revert_commit(MAIN, original, ReplayActor::System, None)
+        .unwrap();
     put(MAIN, &[1, 2, 4]);
     let first = reapply(&home, original, accounts[0]);
     assert_eq!(read(&home), Some(tags(&[1, 2, 3, 4])));
 
     // The first replay added only 3. Replaying it must leave 2 absent.
-    home.revert_commit(MAIN, first, None, None).unwrap();
+    home.revert_commit(MAIN, first, ReplayActor::System, None)
+        .unwrap();
     if interleaved {
         // The nearest replay added only 2, then its change was undone.
         put(MAIN, &[1, 3, 4]);
         let second = reapply(&home, original, false);
         assert_eq!(read(&home), Some(tags(&[1, 2, 3, 4])));
-        home.revert_commit(MAIN, second, None, None).unwrap();
+        home.revert_commit(MAIN, second, ReplayActor::System, None)
+            .unwrap();
         assert_eq!(read(&home), Some(tags(&[1, 3, 4])));
     }
     put(MAIN, &[1, 4]);

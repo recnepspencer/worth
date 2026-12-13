@@ -255,6 +255,9 @@ pub enum Error {
     /// A branch's protection names a policy the program does not declare;
     /// every movement of the branch refuses until it names one it does.
     UnknownBranchPolicy(BranchPolicyId),
+    /// The policy asks for approvals only a merge gathers, and the
+    /// protection naming it admits direct writes.
+    ApprovalsBypassed(BranchPolicyId),
     /// A quality gate of the target branch's policy refused the rows the
     /// movement would leave. Only its id and a public schema tag may leave.
     GateRefused {
@@ -343,6 +346,7 @@ impl fmt::Display for Error {
             Self::EffectDispatchHeld { effect } => write!(f, "effect {effect} is held back by this environment's effect posture and cannot be dispatched"),
             Self::EnvironmentForkSharesHome { home } => write!(f, "an environment fork cannot run under its parent's home id {home}; give it a home id of its own"),
             Self::UnknownBranchPolicy(policy) => write!(f, "the branch's protection names policy {:08x}, which the program does not declare; declare it or protect the branch with a declared policy", policy.get()),
+            Self::ApprovalsBypassed(policy) => write!(f, "policy {:08x} asks for approvals, which only a merge gathers, but the protection admits direct writes; forbid direct writes on the branch too", policy.get()),
             Self::GateRefused { gate, .. } => write!(f, "{gate} of the target branch's policy refused the movement; make it hold, or land it as a principal holding the gate's bypass ability"),
         }
     }

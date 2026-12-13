@@ -154,11 +154,21 @@ pub(crate) fn home(schema: Schema) -> Home {
     open(&RamDisk::new(), schema, &clock())
 }
 
-/// Puts `MAIN` under `POLICY`.
+/// Puts `branch` under `POLICY`, still open to direct writes.
 pub(crate) fn govern(home: &Home, branch: BranchId) {
-    let governed = BranchProtection::open().governed_by(POLICY);
-    home.set_sharing(branch, Sharing::Shared(governed), None)
-        .unwrap();
+    protect(home, branch, BranchProtection::open());
+}
+
+/// Puts `branch` under `POLICY` and closes it to every change but a merge,
+/// as a policy asking for approvals requires.
+pub(crate) fn govern_merges(home: &Home, branch: BranchId) {
+    let merges_only = BranchProtection::open().forbid_direct_writes();
+    protect(home, branch, merges_only);
+}
+
+fn protect(home: &Home, branch: BranchId, protection: BranchProtection) {
+    let governed = Sharing::Shared(protection.governed_by(POLICY));
+    home.set_sharing(branch, governed, None).unwrap();
 }
 
 /// A label named `name` priced `price`, written by `tx`.

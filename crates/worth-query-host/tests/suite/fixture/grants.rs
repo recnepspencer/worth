@@ -2,7 +2,9 @@
 //! the shared scope, and rights on a branch carry the lifecycle rights they
 //! go with there, never the rows'.
 
-use worth_query_host::{Ability, EntityId, Grant, GrantTarget, Home, Rights, ScopeKey, MAIN};
+use worth_query_host::{
+    Ability, BranchProtection, EntityId, Grant, GrantTarget, Home, Rights, ScopeKey, MAIN,
+};
 
 use super::SCOPE;
 
@@ -92,3 +94,18 @@ pub const OWNER: &[Ability] = &[
 /// edits; every other principal is granted `SCOPE` alone.
 pub const EDITED_ELSEWHERE: [ScopeKey; 2] = [ScopeKey::new(1), ScopeKey::new(2)];
 pub const VIEWER: &[Ability] = &[Ability::Read];
+
+/// Writes main's first rows while it is briefly open, then closes it again
+/// as its program declares: a policy asking for approvals admits merges
+/// only, so nothing else could put them there.
+pub fn seeded<P, R>(home: &Home<P>, seed: impl FnOnce() -> R) -> R {
+    let declared = home
+        .governance()
+        .protection(MAIN)
+        .expect("main is governed");
+    let protect = |protection| home.governance().protect(MAIN, protection);
+    protect(BranchProtection::open()).expect("main opens");
+    let rows = seed();
+    protect(declared).expect("main closes");
+    rows
+}

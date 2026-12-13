@@ -16,7 +16,7 @@ mod rollout;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use worth_authz::{Ability, BranchPolicyId, RebacPolicy};
+use worth_authz::{Ability, BranchPolicyId, BranchProtection, RebacPolicy};
 use worth_id::{SchemaAspectId, TableId};
 
 use crate::rows::PRESENCE;
@@ -160,6 +160,13 @@ impl Schema {
                 .map(Some)
                 .ok_or(Error::UnknownBranchPolicy(id)),
         }
+    }
+
+    /// `recorded` as its policy enforces it, for a branch protected before
+    /// the program gave that policy approvals.
+    pub fn enforced(&self, recorded: BranchProtection) -> BranchProtection {
+        let policy = recorded.policy().and_then(|id| self.0.policies.get(&id));
+        policy.map_or(recorded, |policy| policy.enforced(recorded))
     }
 
     pub fn transition_ability(&self) -> Option<Ability> {

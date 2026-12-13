@@ -55,6 +55,7 @@ struct Required {
 pub(crate) struct Observations {
     slots: BTreeMap<Key, Required>,
     pub(super) fresh_until: Option<Timestamp>,
+    pub(super) spends: super::PendingSpends,
     pub(crate) validity: Validity,
     /// Replaced on each decision against a new receiving root.
     pub(crate) probe_boundary: std::cell::Cell<Option<Timestamp>>,
@@ -144,10 +145,7 @@ impl Observations {
         }
         let at = now()?;
         if self.fresh_until.is_some_and(|end| at >= end) {
-            return Err(worth_authz::Error::FreshAuthRefused {
-                refusal: worth_authz::FreshAuthRefusal::Stale,
-            }
-            .into());
+            return Err(worth_authz::Error::from(worth_authz::FreshAuthRefusal::Stale).into());
         }
         if lease.is_some_and(|end| at >= end) {
             return Err(Error::LeaseChanged);

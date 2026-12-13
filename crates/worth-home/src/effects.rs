@@ -4,10 +4,11 @@
 //! uncertain. An environment fork inherits the ledger non-dispatchable.
 
 use crate::ledger::{check_pin, record, rewrite};
-use crate::EffectPin;
+use crate::{EffectPin, ProbeResumption};
 use std::sync::Arc;
 
 use worth_store::Media;
+use worth_value::Timestamp;
 
 use super::checkpoint::seed;
 use super::lanes::LaneSet;
@@ -19,8 +20,7 @@ use worth_relational::{
     admit, EnvironmentForkOp, ReportEffectOp, ResumeProbeOp, SetEffectPostureOp,
 };
 use worth_relational::{
-    inherit, ledger_range, report, EffectIntent, EffectPayload, EffectRetry, EffectState, Inbound,
-    ReconcileOutcome, AUDIT_DESTINATION,
+    inherit, ledger_range, report, EffectRetry, EffectState, Inbound, ReconcileOutcome,
 };
 use worth_relational::{posture_key, EffectPosture, HomePosture, LoggedWrite, SchedulePosture};
 use worth_relational::{
@@ -106,18 +106,17 @@ impl Home {
             {
                 return Err(Error::EffectState { effect: id });
             }
-            let mut audit = b"resume_probe".to_vec();
-            for field in [id, expected_generation, row.revision(), self.effect_time()?] {
-                audit.extend(field.to_le_bytes())
-            }
-            revise_effect(&mut row, EffectRevision::ResumeProbe(self.effect_time()?))?;
+            let resumed = self.effect_time()?;
+            let audit = ProbeResumption {
+                effect: id,
+                generation: expected_generation,
+                revision: row.revision(),
+                resumed: Timestamp::from_unix_micros(i64::try_from(resumed).unwrap_or(i64::MAX)),
+            };
+            revise_effect(&mut row, EffectRevision::ResumeProbe(resumed))?;
             let mut delta = rewrite(&row);
             if let RootDelta::Home { effects, .. } = &mut delta {
-                effects.push(EffectIntent {
-                    destination: AUDIT_DESTINATION,
-                    operation: id,
-                    payload: EffectPayload::Inline(worth_value::InlineBytes::try_new(audit)?),
-                });
+                effects.push(audit.intent()?);
             }
             Ok(Some((delta, None)))
         })?
@@ -309,7 +308,7 @@ impl Home {
                 "an inherited effect is newer than the fork's log floor",
             ));
         }
-        prepare_child(root, config, changes)?;
+        prepare_child(root, config, floor, changes)?;
         let store = worth_store::Store::open_above(
             worth_store::StoreSource::Shared(media.clone()),
             config.store(),
@@ -328,9 +327,14 @@ impl Home {
 }
 
 /// Upload tickets never cross media. Keep the ledger untouched for inspection.
+///
+/// Writes `changes` at `floor`, the position `root` was taken at: no branch
+/// in it forked later, so a grant written on one is never taken for a grant
+/// the branch inherited, and every commit of the child lands above it.
 pub(super) fn prepare_child(
     root: &mut DbRoot,
     config: &HomeConfig,
+    floor: worth_id::Stamp,
     mut changes: Vec<worth_relational::RowChange>,
 ) -> Result<(), Error> {
     let custody = worth_relational::RowKey::cluster_range(
@@ -351,13 +355,7 @@ pub(super) fn prepare_child(
         after: Some(HomePosture::FORK.cell()),
         phase: worth_relational::AUTHORED,
     });
-    let stamp = root
-        .home_rows
-        .tree()
-        .summary()
-        .max_stamp()
-        .unwrap_or(worth_id::Stamp::ZERO);
-    root.home_rows.apply(&changes, stamp)?;
+    root.home_rows.apply(&changes, floor)?;
     root.home = config.home;
     Ok(())
 }

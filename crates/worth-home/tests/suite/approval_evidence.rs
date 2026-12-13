@@ -8,15 +8,15 @@ use worth_authz::{
     Ability, BranchProtection, Bypass, DisclosedField, Error as AuthzError, GateId, Grant,
     GrantTarget, Rights,
 };
-use worth_home::{Home, MergeOptions, ReplayAs};
+use worth_home::{Home, MergeOptions, ReplayActor, ReplayAs};
 use worth_id::{BranchId, EntityId, TableId};
 use worth_relational::{BranchPolicyDecl, Error, Resolutions, Sharing, MAIN};
 use worth_value::Value;
 
 use super::fixture::{principal, SCOPE};
 use super::governed::{
-    act_as, as_principal, distinct, fork, govern, grant, home, item, newest, plan, review, schema,
-    ALICE, BOB, CAROL, DAVE, OVERRIDE, POLICY, REVIEW,
+    act_as, as_principal, distinct, fork, govern_merges, grant, home, item, newest, plan, review,
+    schema, ALICE, BOB, CAROL, DAVE, OVERRIDE, POLICY, REVIEW,
 };
 
 const FEATURE: BranchId = BranchId::new(1);
@@ -50,7 +50,7 @@ fn reviewed_with(bypass: Bypass, forks: usize) -> (Home, Vec<BranchId>) {
     let home = home(schema(BranchPolicyDecl::new(POLICY).approval(rule), None));
     world(&home);
     let forks = (0..forks).map(|_| fork(&home)).collect();
-    govern(&home, MAIN);
+    govern_merges(&home, MAIN);
     (home, forks)
 }
 
@@ -209,7 +209,7 @@ fn cherry_picking_a_merge_commit_keeps_the_authors_it_merged_in() {
         actor: principal(CAROL),
         source: merged,
     };
-    home.cherry_pick(picked, merge_commit, Some(by), None)
+    home.cherry_pick(picked, merge_commit, ReplayActor::Principal(by), None)
         .unwrap();
     let late = 5;
     grant(&home, late, &[Ability::Approve], GrantTarget::Branch(MAIN));

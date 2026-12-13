@@ -3,7 +3,7 @@
 //! and compare-and-set program transitions.
 
 use worth_authz::{Ability, GrantTarget, RebacPolicy};
-use worth_home::{ForkNote, MergeOptions};
+use worth_home::{ForkNote, MergeOptions, ReplayActor};
 use worth_id::EntityId;
 use worth_relational::{
     BranchPolicyDecl, ConflictKind, DurabilityPolicy, Error, Resolutions, Side, MAIN,
@@ -180,10 +180,12 @@ fn cherry_pick_and_revert_replay_one_commit_forward_and_back() {
         .unwrap();
     set_rank(&home, fork, node, 8);
     let picked = home.branch(fork).unwrap().head();
-    home.cherry_pick(MAIN, picked, None, None).unwrap();
+    home.cherry_pick(MAIN, picked, ReplayActor::System, None)
+        .unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(8)));
     let applied = home.branch(MAIN).unwrap().head();
-    home.revert_commit(MAIN, applied, None, None).unwrap();
+    home.revert_commit(MAIN, applied, ReplayActor::System, None)
+        .unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(1)));
 }
 
@@ -201,7 +203,8 @@ fn an_undone_merge_can_be_reapplied_as_a_merge() {
     let merge = home.branch(MAIN).unwrap().head();
     home.undo(MAIN, None).unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(1)));
-    home.reapply_undone_merge(MAIN, merge, None, None).unwrap();
+    home.reapply_undone_merge(MAIN, merge, ReplayActor::System, None)
+        .unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(4)));
 }
 
@@ -218,7 +221,8 @@ fn an_adopted_gesture_lands_as_one_commit_and_closes() {
         set_rank(&home, gesture, node, rank);
     }
     let before = home.branch(MAIN).unwrap().head();
-    home.adopt_gesture(gesture, None, None).unwrap();
+    home.adopt_gesture(gesture, ReplayActor::System, None)
+        .unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(4)));
     assert!(home.branch(gesture).is_err());
     home.undo(MAIN, None).unwrap();

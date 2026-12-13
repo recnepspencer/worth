@@ -3,6 +3,7 @@
 
 use dst_court::Trace;
 use worth_authz::BranchProtection;
+use worth_home::ReplayActor;
 use worth_id::{BranchId, EntityId};
 use worth_relational::{Error, Sharing, MAIN};
 use worth_value::Value;
@@ -73,7 +74,10 @@ pub(super) fn gesture(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<B
     ));
     let mut after = sim.model.clone();
     after.advance(parent, UNSEEN, merged.rows.clone(), Vec::new(), None, None);
-    match attempt_after(sim.home().adopt_gesture(gesture, None, None), &after)? {
+    match attempt_after(
+        sim.home().adopt_gesture(gesture, ReplayActor::System, None),
+        &after,
+    )? {
         Ok(receipt) if merged.conflicts.is_empty() && merged.orphans == 0 => {
             sim.tally.note("gesture adopt");
             sim.model

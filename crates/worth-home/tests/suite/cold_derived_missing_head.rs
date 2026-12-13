@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use worth_authz::FieldPolicy;
-use worth_home::{ForkNote, Home, MergeOptions};
+use worth_home::{ForkNote, Home, MergeOptions, ReplayActor};
 use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, InvariantDecl, InvariantScope,
@@ -100,7 +100,8 @@ fn main_without_derived_head() -> (Arc<Home>, EntityId) {
 fn an_empty_gesture_after_a_missing_derived_head_still_settles_future_edits() {
     let (home, item) = main_without_derived_head();
     let gesture = home.begin_gesture(MAIN).unwrap();
-    home.adopt_gesture(gesture, None, None).unwrap();
+    home.adopt_gesture(gesture, ReplayActor::System, None)
+        .unwrap();
     home.act(MAIN, |tx| tx.put(item, INPUT, vec![Value::Int(50)]))
         .unwrap();
     assert_eq!(

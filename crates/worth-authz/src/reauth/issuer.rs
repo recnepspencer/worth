@@ -103,11 +103,9 @@ impl<A: FreshAuthenticator> FreshAuthIssuer<A> {
             intent,
             coverage: &coverage,
         };
-        let event = self.authenticator.authenticate(request, credential).ok_or(
-            Error::FreshAuthRefused {
-                refusal: FreshAuthRefusal::NotAuthenticated,
-            },
-        )?;
+        let event = (self.authenticator)
+            .authenticate(request, credential)
+            .ok_or(FreshAuthRefusal::NotAuthenticated)?;
         Ok(FreshAuthProof::issued(
             self.id,
             principal,

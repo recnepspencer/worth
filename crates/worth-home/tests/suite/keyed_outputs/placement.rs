@@ -1,5 +1,5 @@
 use super::*;
-use worth_home::{ForkNote, MergeOptions};
+use worth_home::{ForkNote, MergeOptions, ReplayActor};
 use worth_id::EntityId;
 use worth_relational::{
     ConflictKind, DurabilityPolicy, NameSelection, NameSpec, NamingBatch, NamingScheme, OfRelation,
@@ -199,7 +199,7 @@ fn pick_removal(named: bool) {
         let held = reserve(&home, MAIN, receipt, local, b"reservation");
         let head = home.branch(MAIN).unwrap().head();
         assert!(matches!(
-            home.cherry_pick(MAIN, removal, None, None),
+            home.cherry_pick(MAIN, removal, ReplayActor::System, None),
             Err(Error::MergeConflicts { conflicts: 1 })
         ));
         assert_eq!(home.branch(MAIN).unwrap().head(), head);
@@ -215,7 +215,8 @@ fn pick_removal(named: bool) {
         );
     } else {
         home.act(MAIN, |tx| tx.relate(1, receipt, local)).unwrap();
-        home.cherry_pick(MAIN, removal, None, None).unwrap();
+        home.cherry_pick(MAIN, removal, ReplayActor::System, None)
+            .unwrap();
         assert!(home
             .begin(MAIN, None)
             .unwrap()

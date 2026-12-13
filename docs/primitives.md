@@ -7,7 +7,7 @@ that owner; a second implementation is a review blocker. Paths are under
 
 In the 18-package core, `worth-schema` owns declarations and their laws
 (5,000 production lines maximum). `worth-relational` binds them to tracked
-reads, extractors and commit checks (44,000 lines maximum). The two
+reads, extractors and commit checks (48,000 lines maximum). The two
 application facades remain `worth-query-decl` and `worth-query-host`.
 
 ## 1. Graph traversals and edge scans
@@ -159,9 +159,13 @@ application facades remain `worth-query-decl` and `worth-query-host`.
 | Approval quorums | `worth-authz/src/governance/quorum.rs::quorum_progress` | One tally for `MergeRequest` and `ActionApprovalRequest` via `ApprovalSubject`. Both `quorum_progress` and `require_quorum` use it. |
 | Branch protection | `worth-authz/src/governance/protection.rs::BranchProtection` | Every protection flag and governing policy; `require` is the one refusal for a forbidden operation. |
 | Durable review drafts | `worth-home/src/merge_review.rs::Home::save_merge_review_choices` | Rechecks both heads, branch rights and conflict disclosure. `resume_merge_review` returns only the current reader's choices and digest. |
+| Approvals close direct writes | `worth-schema/src/policy.rs::BranchPolicyDecl::enforced` | A policy with approval rules adds direct-write protection to whatever a branch recorded. Commit, replay, rewind and tag admission all read protection through it, and `Home::protection` answers it to every host door and inspection. |
 | Approval rows | `worth-relational/src/constraints/approvals.rs::approvals_at` | Current and stale approvals for a merge or action in the home-tier `Approvals` cluster. |
 | Action plan digest | `worth-relational/src/action_plan.rs::ActionPlan` | Binds the typed input and stored subject fields to the home, branch and versioned action. |
-| Single-use nonces | `worth-relational/src/commit/tx_home.rs::Tx::spend_nonce` | Checks and records fresh authentication and action plan spends in distinct `SpentNonces` keys under the publish fence. Only durable commits outside gestures may spend them. |
+| Sealed-field reveal | `worth-relational/src/view/reveal.rs::RevealAuthorization` | The only leave to open a sealed field. It takes the one `FreshAuthSpend` of a step-up issued to the view's own principal for that entity, aspect and field, still fresh at the view's instant. |
+| Reveal intents | `worth-authz/src/reauth/proof.rs::IntentDigest::of_reveal` | The one digest a reveal's step-up is issued for and `authorize_reveal` derives again from the request. |
+| Step-up spend witness | `worth-relational/src/commit/fresh_auth.rs::FreshAuthSpend` | Made by the transaction that spends the nonce, worth nothing until `Cut::resolve` lands that same transaction, and consumed by one reveal. |
+| Single-use nonces | `worth-relational/src/commit/fresh_auth.rs::Tx::spend_nonce` | Checks and records fresh authentication and action plan spends in distinct `SpentNonces` keys under the publish fence. Only durable commits outside gestures may spend them. |
 | Inert branch writes | `worth-relational/src/rows/key.rs::system_clusters!` | Each cluster declares its `InertWrite` law. The commit stages admit branch-keyed receipts, the branch's own record markers and durable nonce inserts. Seal and replay also admit settled attachment receipts. |
 
 **Backup and point-in-time recovery for review drafts.** Include the ordinary
@@ -220,6 +224,9 @@ Undo cannot restore the deleted records.
 | Replica export | `worth_store::ExportCursor` | Bind a verified base to its source open and route. Authenticate resumes against its acknowledged point or single outstanding offer, including epoch and prefix digest. Loss of source evidence requires a fresh base. |
 | Prefix commitment | `worth_id::AuditStream` | Freeze the initial base and link each original stamped payload independently of range boundaries. |
 | Witnessed history | `Coverage::{anchor_request, export_audit}`, `AuditVerifier::verify` | Store checks original archive objects, the host interprets logged evidence and offline devtools verifies endorsements against external custody. |
+| Operator audits | `worth-home/src/audit.rs::AuditEffect` | Types every logged effect of an archived publication: an elevation, a resumed probe or an ordinary send. |
+| Later revocations | `worth-home/src/later_revocations.rs::LaterRevocations` | Compares a recovery point with the archive's end under the schema's policy. `PrefixReport` carries the counts and `LaterAuthority` decides whether a restore may publish. `Apply` writes only rows that keep access within both, and publishes nothing while a withdrawal has none. |
+| Grant bounds | `worth-authz/src/facts/grant_bounds.rs::Grant::allowed_by_both` | The widest allow within two versions of one grant; `denied_by_either` is the narrowest denial covering both. Every field is decided, with no rest pattern. |
 | Incident selection | `BackupArchive::coverage`, `Coverage::{at_lsn, at_high_water, select}`, `VerifiedPrefix::inspect` | Verify the trusted tip and replay one exact prefix offline, including preview forks, grant partitions and held effects. Time selection returns the recorded high-water tie span. |
 | Offline inspection | `BackupArchive::verify`, `VerifiedBase::inspect` | Checks the immutable closure, then the installed release and structural invariants in private scratch. Returns a `CheckpointReport`, not a live Home. |
 | Fixed three-voter consensus | `worth-store/src/cluster/mod.rs::ClusterStore` | Requires a fresh pre-vote majority before a durable campaign. Authenticated appends renew the leader window until the driver signals expiry with `step_down`. Pre-vote replies and stale append refusals report the durable term for retry. An independently locked, non-rollback witness outside backups binds the member and manifest, including the exact log tip, across recovery. Missing or divergent custody refuses voter open. The voter owns current-term barriers, durable matches, commits, read rounds, crash repair and snapshot retirement. |
@@ -296,7 +303,7 @@ Undo cannot restore the deleted records.
 | Audience subscription | `worth-query-host/src/live/controller.rs::LiveStreamController` | Share one watch for a fixed branch, principal and purpose. |
 | Shared deliveries | `worth-signal/src/delivery/shared.rs` | `SharedWindow` publishes into a bounded window. Each `DeliveryCursor` can read exact transitions and gaps or acknowledge changes before rebuilding. Evicted payloads and callbacks retire outside the lock. |
 | Query delivery windows | `worth-home/src/live.rs::Home::notify_live` | Streaming queries use `DeliveryWindow::publish` for data and `DeliveryWindow::wake` for disclosure failures and authority changes. `Interest::drain` consumes the retained tail on lag. Rebuild-only queries use `DirtySignal::wake` directly and retain no window. |
-| Live fan-out | `worth-http/src/live.rs::Streams` | Share a typed projection per audience, posture, mount and canonical input. Preserve sparse row and bucket changes. |
+| Live fan-out | `worth-http/src/live.rs::Streams` | Share a typed projection per audience (branch, principal and purpose), posture, mount and canonical input. Preserve sparse row and bucket changes. |
 | WorthBin and cursors | `worth-http/src/wire.rs::WorthBin`, `cursor` | Version and bound frames. Bind ETag, resume and deduplication to the same disclosed page bytes. |
 | Queued output | `worth-http/src/connection/outbound.rs::Outbound` | Bound pending frames, resynchronize lagging consumers and fence unsent bytes on revocation. |
 

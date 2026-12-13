@@ -18,7 +18,7 @@ use worth_id::BranchId;
 use worth_relational::{DurabilityPolicy, ForkGrantCeiling, Sharing};
 
 use super::Session;
-use crate::home::Core;
+use crate::home::{Core, Standing};
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 use worth_home::{DeleteNote, ForkNote};
@@ -174,7 +174,9 @@ impl<'s, P> SessionBranches<'s, P> {
     /// Moves the session to `branch`; the next read and batch use it.
     pub fn switch(&self, branch: BranchId) -> Result<(), Error> {
         self.require(branch, Ability::Enter)?;
-        self.session.move_to(branch)
+        let target = Standing::claim(&self.session.core, branch)?
+            .ok_or(worth_relational::Error::UnknownBranch(branch))?;
+        self.session.settle(target)
     }
 
     /// Deletes the branch named `name` and its name, as a principal

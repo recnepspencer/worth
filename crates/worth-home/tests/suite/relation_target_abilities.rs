@@ -7,7 +7,7 @@ mod merge_detach;
 use worth_authz::{
     Ability, AbilityId, Error as AuthzError, FieldPolicy, Grant, GrantTarget, Rights,
 };
-use worth_home::{ForkNote, Home, MergeOptions, ReplayAs};
+use worth_home::{ForkNote, Home, MergeOptions, ReplayActor, ReplayAs};
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_relational::{
     AspectDecl, DurabilityPolicy, Error, NameSpec, NamingBatch, NamingScheme, OfRelation,
@@ -135,7 +135,7 @@ fn delete_by(movement: Movement, source: bool, links: u32, named: bool) -> Resul
     home.commit(tx).into_result().expect("direct deletion");
     let commit = home.branch(branch).unwrap().head();
     match movement {
-        Movement::Gesture => home.adopt_gesture(branch, Some(actor), None)?,
+        Movement::Gesture => home.adopt_gesture(branch, ReplayActor::Principal(actor), None)?,
         Movement::FastForward => home.merge_branch(MAIN, branch, &as_actor(), None)?,
         Movement::ThreeWay | Movement::Reapply => {
             home.act(MAIN, |tx| tx.create(NODE, 0, scope)).unwrap();
@@ -147,7 +147,7 @@ fn delete_by(movement: Movement, source: bool, links: u32, named: bool) -> Resul
                 home.reapply_undone_merge(
                     MAIN,
                     merged,
-                    Some(ReplayAs {
+                    ReplayActor::Principal(ReplayAs {
                         actor,
                         source: MAIN,
                     }),
@@ -160,7 +160,7 @@ fn delete_by(movement: Movement, source: bool, links: u32, named: bool) -> Resul
         Movement::Pick => home.cherry_pick(
             MAIN,
             commit,
-            Some(ReplayAs {
+            ReplayActor::Principal(ReplayAs {
                 actor,
                 source: branch,
             }),
@@ -256,7 +256,7 @@ fn reverting_a_delete_cannot_reattach_hidden_links() {
             actor: principal(ACTOR),
             source: MAIN,
         };
-        let reverted = home.revert_commit(MAIN, commit, Some(by), None);
+        let reverted = home.revert_commit(MAIN, commit, ReplayActor::Principal(by), None);
         assert!(
             matches!(
                 reverted,

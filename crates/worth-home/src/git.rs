@@ -3,7 +3,7 @@
 //! writes. Each is one root delta decided under the lanes of the branches
 //! it moves; memo writes move none.
 
-use worth_authz::Ability;
+use worth_authz::{Ability, BranchProtection};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_value::Value;
 
@@ -161,9 +161,22 @@ impl Home {
         .into_result()
     }
 
-    /// `branch`'s protection, every flag of it, as its home row holds it.
+    /// `branch`'s protection, every flag of it, as the schema's policies
+    /// enforce what its home row holds.
     pub fn protection(&self, branch: BranchId) -> Result<worth_authz::BranchProtection, Error> {
-        self.root()?.protection(branch)
+        let recorded = self.root()?.protection(branch)?;
+        Ok(self.shared.schema.enforced(recorded))
+    }
+
+    /// Refuses recording a protection that names a policy with approvals
+    /// and still admits the direct writes that would skip them.
+    pub(super) fn admit_protection(&self, asked: BranchProtection) -> Result<(), Error> {
+        match asked.policy() {
+            Some(policy) if self.shared.schema.enforced(asked) != asked => {
+                Err(Error::ApprovalsBypassed(policy))
+            }
+            Some(_) | None => Ok(()),
+        }
     }
 
     /// Shares `branch` as `sharing` says. Bound to a principal by `by`, it
@@ -179,6 +192,7 @@ impl Home {
         self.moved(&pass, &[branch], |root, limits| {
             root.reference(branch)?;
             self.require_right(root, (branch, by), Ability::Protect, limits)?;
+            self.admit_protection(sharing.protection())?;
             let protection = match sharing {
                 Sharing::Private => None,
                 Sharing::Shared(protection) => Some(BranchSharingRow::of(protection).cell()),
