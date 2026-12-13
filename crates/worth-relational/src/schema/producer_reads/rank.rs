@@ -28,12 +28,28 @@ impl DerivedDecl {
     ) -> (AspectDecl, Self) {
         let aspect = AspectDecl::field(projection(field), table, policy)
             .projected_from(Box::new([field]), None);
-        let mut derived = Self::tracked(aspect.id(), move |reads, id| {
-            authored_rank(reads.get(id, field)?.as_deref())?;
+        Self::posting(aspect, field)
+    }
+
+    pub(crate) fn inherited_index(table: TableId, field: SchemaAspectId) -> (AspectDecl, Self) {
+        let aspect = AspectDecl::field(
+            SchemaAspectId::new(worth_id::name_id(
+                "inherited-rank",
+                &table.get().to_string(),
+            )),
+            table,
+            worth_authz::FieldPolicy::Open,
+        );
+        Self::posting(aspect, field)
+    }
+
+    fn posting(aspect: AspectDecl, field: SchemaAspectId) -> (AspectDecl, Self) {
+        let mut index = Self::tracked(aspect.id(), move |reads, id| {
+            reads.subject_rank(field)?;
             Ok(DerivedOutput::Inline(vec![Value::Entity(id)]))
         });
-        derived.order = Order::Index(field);
-        (aspect, derived)
+        index.order = Order::Index(field);
+        (aspect, index)
     }
 
     /// Bind an output to its authored rank, disclosure owner and fixed stage.
@@ -69,7 +85,6 @@ impl RowKey {
 const OUT_OF_ORDER: &str = "a ranked producer read outside its strict predecessor order";
 
 pub(super) struct Position {
-    field: SchemaAspectId,
     rank: u64,
     stage: u16,
 }
@@ -82,10 +97,20 @@ fn authored_rank(cell: Option<&[Value]>) -> Result<u64, Unproduced> {
 }
 
 impl DerivedReads<'_, '_> {
+    fn subject_rank(&mut self, field: SchemaAspectId) -> Result<u64, Unproduced> {
+        if self.schema.emitted(self.subject.table()) {
+            self.admit_fields(field)?;
+            self.inherited_rank(self.subject)?
+                .ok_or_else(|| Unproduced::refused("missing inherited rank"))
+        } else {
+            authored_rank(self.get(self.subject, field)?.as_deref())
+        }
+    }
+
     pub(super) fn run(&mut self, decl: &DerivedDecl) -> Result<DerivedOutput, Unproduced> {
         if let Order::Ranked { field, stage, .. } = decl.order {
-            let rank = authored_rank(self.get(self.subject, field)?.as_deref())?;
-            self.position = Some(Position { field, rank, stage });
+            let rank = self.subject_rank(field)?;
+            self.position = Some(Position { rank, stage });
         }
         if decl.keyed() {
             // Even a constant writer must move its children with its scope
@@ -108,7 +133,11 @@ impl DerivedReads<'_, '_> {
         if !self.schema.emitted(self.subject.table()) {
             return Ok(None);
         }
-        self.tracked(&crate::rows::source_record(self.subject))?
+        self.inherited_rank(self.subject)
+    }
+
+    fn inherited_rank(&mut self, id: EntityId) -> Result<Option<u64>, Unproduced> {
+        self.tracked(&crate::rows::source_record(id))?
             .as_deref()
             .map(crate::rows::EmissionSource::decode)
             .transpose()
@@ -206,7 +235,7 @@ impl DerivedReads<'_, '_> {
     /// Read the strict prefix, including gaps before, between and after
     /// the returned subjects. Rank zero has no possible predecessor.
     pub fn earlier(&mut self) -> Result<Vec<EntityId>, Unproduced> {
-        let Some(Position { field, rank, .. }) = self.position else {
+        let Some(Position { rank, .. }) = self.position else {
             return Err(Unproduced::refused("earlier requires a ranked producer"));
         };
         let Some(last) = rank.checked_sub(1) else {
@@ -219,9 +248,14 @@ impl DerivedReads<'_, '_> {
         if !self.admit_cluster(cluster)? {
             return Ok(Vec::new());
         }
+        let field = self
+            .schema
+            .rank_field(self.subject.table())
+            .ok_or_else(|| Unproduced::refused("missing rank projection"))?;
+        self.admit_fields(field)?;
         let key = |at| RowKey::rank_key(cluster, self.subject.table(), field, at);
         let mut ids = Vec::new();
-        let count = self.scan_keys(&(key(0)..=key(last)), |_, row| {
+        let count = self.scan_keys(&(key(0)..=*key(last).items_range().end()), |_, row| {
             if let [Value::Entity(id)] = row {
                 ids.push(*id);
             }
@@ -243,40 +277,31 @@ impl DerivedReads<'_, '_> {
         let Some(position) = &self.position else {
             return Ok(());
         };
-        let same_table = id.table() == self.subject.table();
+        let limit = (position.rank, Some(position.stage));
         if let Some(writer) = self.schema.emitter(id.table()) {
-            let limit = (position.rank, position.stage);
-            let stage = self.schema.stage(writer);
-            let source = self.tracked(&crate::rows::source_record(id))?;
-            if output.is_none()
-                && let Some(stage) = stage
-                && let Some(source) = source
-                && let Some(rank) = crate::rows::EmissionSource::decode(&source)
-                    .ok()
-                    .and_then(|s| s.rank)
-                && (rank.rank, stage) < limit
+            // The row itself settles at its writer. An output on that row
+            // settles at its own stage, even when it shares the same rank.
+            if let Some(stage) = self.schema.stage(output.unwrap_or(writer))
+                && let Some(rank) = self.inherited_rank(id)?
+                && (rank, Some(stage)) < limit
             {
                 return Ok(());
             }
-            self.forward_read = true;
-            return Err(Unproduced::refused(OUT_OF_ORDER));
-        }
-        if output.is_none() && (!same_table || id == self.subject) {
-            return Ok(());
-        }
-        let limit = (position.rank, Some(position.stage));
-        let stage = output.and_then(|key| self.schema.stage(key));
-        if same_table && (output.is_none() || stage.is_some()) {
-            let rank = if id == self.subject {
-                position.rank
-            } else {
-                // The stage already admitted the rank field on this table.
-                let key = aspect_key(place, id, position.field);
-                authored_rank(self.tracked(&key)?.as_deref())?
-            };
-            if (rank, stage) < limit {
-                return Ok(());
+        } else if let Some(field) = self.schema.rank_field(id.table()) {
+            self.admit_fields(field)?;
+            let stage = output.and_then(|key| self.schema.stage(key));
+            if output.is_none() || stage.is_some() {
+                let rank = if id == self.subject {
+                    position.rank
+                } else {
+                    authored_rank(self.tracked(&aspect_key(place, id, field))?.as_deref())?
+                };
+                if (rank, stage) < limit {
+                    return Ok(());
+                }
             }
+        } else if output.is_none() {
+            return Ok(());
         }
         // A callback cannot turn an illegal dependency into a default by
         // catching the refusal.

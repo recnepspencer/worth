@@ -156,7 +156,7 @@ impl DerivedState {
             .map(|atom| DirectoryRow::decode(atom.cell()))
             .transpose()?
             .ok_or(Error::UnknownEntity(entity))?;
-        let output = super::advance::output_key(rows, declared, placement, entity)?;
+        let output = super::advance::output_key(schema, rows, declared, placement, entity)?;
         let (producer, source, schema) = (declared.clone(), self.source, schema.clone());
         let deferred = Arc::clone(&self.deferred);
         // Both lanes use the same bound subject. A wave supplies only the

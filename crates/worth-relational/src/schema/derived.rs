@@ -9,7 +9,7 @@ use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
-use super::{AspectDecl, Catalog, DerivedOutput, DerivedReads, Order, Schema, Unproduced};
+use super::{DerivedOutput, DerivedReads, Order, Schema, Unproduced};
 use crate::Error;
 
 /// A pure producer: what it reads through [`DerivedReads`] is exactly what
@@ -149,55 +149,6 @@ impl DerivedDecl {
     }
 }
 
-/// Validate the entire order before a home can declare even its first row.
-pub(super) fn validate_orders<'c>(
-    catalog: &'c Catalog,
-    aspect: &impl Fn(&SchemaAspectId) -> Result<&'c AspectDecl, Error>,
-) -> Result<(), Error> {
-    let mut indexes = std::collections::BTreeMap::new();
-    let authored = |field, table| {
-        catalog
-            .aspects
-            .get(&field)
-            .is_some_and(|a| a.table() == table && a.width() == 1)
-            && !catalog.derived.iter().any(|d| d.output == field)
-    };
-    for decl in &catalog.derived {
-        if let Order::Index(field) = decl.order {
-            let aspect = aspect(&decl.output)?;
-            let table = aspect.table();
-            if catalog.classes.child(table).is_none()
-                || !authored(field, table)
-                || aspect.index_sources() != [field]
-            {
-                return Err(Error::Schema(
-                    "rank requires an authored field on an owned table",
-                ));
-            }
-            if indexes.insert(table, field).is_some() {
-                return Err(Error::Schema("one rank index per subject table"));
-            }
-        }
-    }
-    let mut owners = std::collections::BTreeMap::new();
-    for decl in &catalog.derived {
-        if let Order::Ranked { field, owner, .. } = decl.order {
-            let table = aspect(&decl.output)?.table();
-            if indexes.get(&table) != Some(&field)
-                || !authored(owner, table)
-                || owners
-                    .insert(table, owner)
-                    .is_some_and(|prior| prior != owner)
-            {
-                return Err(Error::Schema(
-                    "ranked outputs require one shared index and owner",
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
 impl Schema {
     pub(super) fn stage(&self, output: SchemaAspectId) -> Option<u16> {
         self.0.stages.get(&output).copied()
@@ -206,10 +157,7 @@ impl Schema {
 
 impl Schema {
     pub(crate) fn rank_field(&self, table: TableId) -> Option<SchemaAspectId> {
-        self.derived()
-            .iter()
-            .filter_map(DerivedDecl::rank_input)
-            .find(|field| self.aspect(*field).is_ok_and(|a| a.table() == table))
+        self.0.ranks.get(&table).copied()
     }
 
     /// Whether rows use their disclosure owner's cluster, including emitted children.
@@ -223,6 +171,7 @@ impl Schema {
 
     pub(crate) fn staged_indexes(&self) -> bool {
         self.derived().iter().any(|d| d.indexed > 0)
+            || self.0.ranks.keys().any(|&table| self.emitted(table))
     }
 
     pub fn disclosure_owner_table(&self, table: TableId) -> bool {

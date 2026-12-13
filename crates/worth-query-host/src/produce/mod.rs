@@ -118,13 +118,15 @@ impl ProducerRegistry {
                 });
             }
         }
-        let orders = self.orders(layouts)?;
+        let orders = self.orders(program, layouts)?;
         let mut outputs = Vec::new();
         for registration in self.registered.values() {
             let mut output = self.output(program, layouts, indexes, registration)?;
-            if let Some(order) = orders.get(&output.table)
-                && let Some((_, _, stage)) = registration.decl.rank()
-            {
+            if let Some((rank, _, stage)) = registration.decl.rank() {
+                let order = program
+                    .entity(rank.row())
+                    .and_then(|row| orders.get(&row.table()))
+                    .ok_or(Error::Undeclared { name: rank.row() })?;
                 output.derived = output.derived.ranked(order.field, order.owner, stage);
             }
             outputs.push(output);
@@ -135,6 +137,7 @@ impl ProducerRegistry {
 
     fn orders(
         &self,
+        program: &ProgramDecl,
         layouts: &BTreeMap<TableId, EntityLayout>,
     ) -> Result<BTreeMap<TableId, Order>, Error> {
         let mut orders = BTreeMap::new();
@@ -142,7 +145,11 @@ impl ProducerRegistry {
             let Some((rank, owner, _)) = registration.decl.rank() else {
                 continue;
             };
-            let (subject, table) = registration.subject;
+            let subject = rank.row();
+            let table = program
+                .entity(subject)
+                .ok_or(Error::Undeclared { name: subject })?
+                .table();
             let name = registration.decl.name();
             let layout = layouts
                 .get(&table)
@@ -150,8 +157,7 @@ impl ProducerRegistry {
             let Some(source) = layout.fields.get(rank.index()) else {
                 return Err(Error::unsupported(name, "unknown rank field"));
             };
-            if rank.row() != subject
-                || owner.row() != subject
+            if owner.row() != subject
                 || !matches!(layout.class, Some(ClassSide::Child { via, .. }) if via == owner.index())
                 || source.derivation().is_some()
                 || source.formula().is_some()

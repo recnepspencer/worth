@@ -55,19 +55,17 @@ pub(super) fn prepare_children(tx: &mut Tx, changes: &[RowChange]) -> Result<(),
                 continue;
             };
             for writer in schema.derived().iter().filter(|d| !d.emits.is_empty()) {
-                if matches!(writer.order, Order::Ranked { field, .. } if field == change.key.aspect())
+                if schema.derived_table(writer)? == subject.table()
+                    && matches!(writer.order, Order::Ranked { field, .. } if field == change.key.aspect())
                 {
-                    let image = EmissionSource {
-                        subject,
-                        rank: Some(RootRank {
+                    move_descendants(
+                        tx,
+                        writer.output(),
+                        RootRank {
                             root: subject,
                             rank: *rank,
-                        }),
-                    }
-                    .cell();
-                    for child in previous(tx, ownership(subject, writer.output()))?.into_values() {
-                        tx.rows.put(source_record(child), image.clone())?;
-                    }
+                        },
+                    )?;
                 }
             }
         }
@@ -76,6 +74,29 @@ pub(super) fn prepare_children(tx: &mut Tx, changes: &[RowChange]) -> Result<(),
         .iter()
         .filter(|c| c.after.is_none() && c.key == directory_key(c.key.entity()));
     retract(tx, deleted.map(|c| c.key.entity()).collect())
+}
+
+/// Move the entire existing subtree before any reader can observe a
+/// descendant at its old rank, even across several constant writers.
+fn move_descendants(tx: &mut Tx, writer: SchemaAspectId, root: RootRank) -> Result<(), Error> {
+    let schema = tx.schema.clone();
+    let mut pending = vec![(root.root, writer)];
+    while let Some((parent, output)) = pending.pop() {
+        let image = EmissionSource {
+            subject: parent,
+            rank: Some(root),
+        }
+        .cell();
+        for child in previous(tx, ownership(parent, output))?.into_values() {
+            tx.rows.put(source_record(child), image.clone())?;
+            for next in schema.derived().iter().filter(|d| !d.emits.is_empty()) {
+                if schema.derived_table(next)? == child.table() {
+                    pending.push((child, next.output()));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>) -> Result<(), Error> {
@@ -124,7 +145,13 @@ fn inherited(
     decl: &DerivedDecl,
     at: DirectoryRow,
 ) -> Result<Option<RootRank>, Error> {
-    if let Order::Ranked { field, .. } = decl.order {
+    if tx.schema.emitted(subject.table()) {
+        let cell = tx
+            .rows
+            .get(&source_record(subject))?
+            .ok_or(Error::Corrupt("missing emitted row source"))?;
+        Ok(EmissionSource::decode(&cell)?.rank)
+    } else if let Order::Ranked { field, .. } = decl.order {
         let value = tx.rows.get(&aspect_key(at, subject, field))?;
         let Some([Value::UInt(rank)]) = value.as_deref() else {
             return Err(Error::Corrupt("missing producer rank"));
@@ -133,12 +160,6 @@ fn inherited(
             root: subject,
             rank: *rank,
         }))
-    } else if tx.schema.emitted(subject.table()) {
-        let cell = tx
-            .rows
-            .get(&source_record(subject))?
-            .ok_or(Error::Corrupt("missing emitted row source"))?;
-        Ok(EmissionSource::decode(&cell)?.rank)
     } else {
         Ok(None)
     }

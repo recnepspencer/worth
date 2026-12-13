@@ -10,6 +10,7 @@ mod index;
 mod invariant;
 mod naming;
 mod producer_reads;
+mod ranks;
 mod rollout;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,6 +55,7 @@ struct Catalog {
     emitted: BTreeMap<TableId, SchemaAspectId>,
     emitted_links: BTreeMap<u32, SchemaAspectId>,
     stages: BTreeMap<SchemaAspectId, u16>,
+    ranks: BTreeMap<TableId, SchemaAspectId>,
     indexes: Vec<IndexDecl>,
     index_owners: BTreeMap<SchemaAspectId, SchemaAspectId>,
     extractors: BTreeMap<SchemaAspectId, Extractor>,
@@ -211,9 +213,6 @@ impl SchemaBuilder {
     }
 
     pub fn derived(mut self, derived: DerivedDecl) -> Self {
-        if let Order::Ranked { stage, .. } = derived.order {
-            self.0.stages.insert(derived.output(), stage);
-        }
         self.0.derived.push(derived);
         self
     }
@@ -252,6 +251,7 @@ impl SchemaBuilder {
         group::install(&mut catalog)?;
         group::bind_floors(&mut catalog)?;
         emissions::bind_emissions(&mut catalog)?;
+        ranks::bind(&mut catalog)?;
         validate(&catalog)?;
         let isolated: Vec<SchemaAspectId> = (catalog.aspects.values())
             .filter(|decl| decl.partition() == PartitionRule::Isolated)
@@ -290,7 +290,6 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
             return Err(Error::Schema("two derived outputs write one aspect"));
         }
     }
-    derived::validate_orders(catalog, &aspect)?;
     worth_schema::validate_indexes(&catalog.indexes, &catalog.aspects)?;
     worth_schema::validate_authority(
         catalog.principal,

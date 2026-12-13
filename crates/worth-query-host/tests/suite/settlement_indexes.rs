@@ -92,6 +92,7 @@ worth_program! {
 
 mod dependencies;
 mod ownership;
+mod sibling_stages;
 mod subscriptions;
 type Calls = Arc<Mutex<Vec<u64>>>;
 fn open(disk: &RamDisk, workers: usize, calls: Calls) -> Home<Timetable> {
