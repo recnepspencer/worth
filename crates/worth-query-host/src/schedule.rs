@@ -106,7 +106,9 @@ impl<P> Home<P> {
 }
 
 impl Error {
-    /// A due occurrence may be retried on the very next driver turn.
+    /// Both transactional conflicts and contention are retryable.
+    /// `HomeWork` retries a transaction conflict on the next turn and
+    /// applies fixed backoff to `Contended`.
     pub fn is_conflict(&self) -> bool {
         matches!(self, Self::Relational(e) if matches!(**e, worth_relational::Error::Conflict(_)))
             || matches!(self, Self::Contended { .. })
