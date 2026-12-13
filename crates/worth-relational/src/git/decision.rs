@@ -28,7 +28,7 @@ pub enum MergeDecision {
 pub(crate) struct KeyResult {
     pub(super) key: RowKey,
     pub(super) resolution: Resolution,
-    reason: Option<MergeDecision>,
+    pub(super) reason: Option<MergeDecision>,
 }
 
 impl MergeSides<'_> {

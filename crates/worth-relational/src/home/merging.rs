@@ -1,7 +1,5 @@
-//! Merging branches. A merge builds an ordinary transaction on the target
-//! branch from the three-way merged rows, so laws, derived outputs and the
-//! fence apply exactly as to a hand-written commit. Derived outputs are
-//! never merged: their inputs are, and the seal recomputes them.
+//! A merge commits the three-way result on the target under the ordinary
+//! laws and fence. The seal recomputes derived outputs from merged inputs.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -145,6 +143,7 @@ impl Home {
             tx.rows.note_read(&key)?;
         }
         tx.governed.resolved = outcome.resolved;
+        tx.governed.decided = outcome.decided;
         // Picks and reverts also take a fresh stamp when the set of
         // counter events changes without changing the total.
         let restamp = target_descends || !sides.single_parent;
@@ -186,8 +185,7 @@ impl Home {
         conflicts.extend(settled.conflicts);
         writes.extend(settled.writes);
         tx.governed.counters = Some(Box::new(shared.into_transfer(&settled.restored)));
-        // Claims are decided for a complete merge only; until every conflict
-        // is resolved there is none to commit, only conflicts to report.
+        // Only a conflict-free merge can claim holders and unique values.
         if conflicts.is_empty() {
             tx.note_detachments(&writes)?;
             tx.prepare_merged_placements(&writes)?;
@@ -388,9 +386,7 @@ impl Home {
     }
 }
 
-/// How a merge commit of source head `from` advances its target: its clock
-/// is one past both parents' (the Lamport merge clock), so the rows it
-/// writes are stamped newer than any row either history holds.
+/// The Lamport merge clock stamps writes newer than either parent's history.
 pub(super) fn merge_advancing(from: CommitId) -> Advancing {
     Advancing {
         advance: Advance::Merge,

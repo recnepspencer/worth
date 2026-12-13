@@ -34,7 +34,8 @@ use worth_merge::MergePlan;
 use worth_value::encode_column;
 
 use super::manual::ManualMerge;
-use super::SharedCounters;
+use super::{MergeDecision, SharedCounters};
+use crate::naming::is_lineage_row;
 use crate::rows::{Cell, RowKey, RowSpace, Scope};
 use crate::schema::Schema;
 use crate::Error;
@@ -151,6 +152,8 @@ fn encoded(key: &RowKey) -> Vec<u8> {
 #[derive(Clone, Default)]
 pub(crate) struct MergeOutcome {
     pub(crate) writes: Vec<(RowKey, Option<Cell>)>,
+    /// Split choices require admission even when they keep the target's cells.
+    pub(crate) decided: BTreeSet<RowKey>,
     /// Replayed counters read at the target placement also need a fence.
     pub(crate) relocated_reads: Vec<RowKey>,
     pub(crate) conflicts: Vec<MergeConflict>,
@@ -190,6 +193,12 @@ pub(crate) fn merge_rows(
         super::placement::Placements::decide(schema, sides, keys, resolutions, &mut outcome)?;
     for key in keys {
         let result = sides.resolve(schema, key, &moves, resolutions, &mut outcome, shared)?;
+        if result.reason == Some(MergeDecision::ManualResolution)
+            && is_lineage_row(key)
+            && resolutions.choice(key) == Some(Side::Target)
+        {
+            super::splits::mark_relation_split(sides.target, keys, key, &mut outcome.decided)?;
+        }
         match result.resolution {
             Ok(Some(written)) => outcome.writes.push((result.key, written)),
             Ok(None) => {}

@@ -2,6 +2,7 @@
 
 mod authority;
 mod images;
+mod split_authority;
 mod visibility;
 
 use worth_authz::{Ability, FieldPolicy};

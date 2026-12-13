@@ -7,6 +7,8 @@
 //! replay replays. A commit bound to a principal always records an
 //! account: the caller's, else one the spine writes.
 
+use std::collections::BTreeSet;
+
 use worth_authz::{
     Ability, AbilityId, ActionApprovalRequest, Audience, AuthorSet, Authorizer,
     BranchAuthorization, Bypass, FactReader, GateId, QuorumExpr, RebacPolicy, RowRef, RuleId,
@@ -50,6 +52,8 @@ pub(crate) struct Governed {
     /// Every escalated manual row the merge's resolutions resolved whose
     /// field names the ability its resolution needs.
     pub(crate) resolved: Vec<(RowKey, AbilityId)>,
+    /// Names and edge rows covered by split decisions at merge landing.
+    pub(crate) decided: BTreeSet<RowKey>,
 }
 
 impl Tx {
