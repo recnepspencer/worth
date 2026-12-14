@@ -1,0 +1,172 @@
+//! Which rows a settlement still holds. A row leaves its slot for good only
+//! if nothing claims it before the settlement ends: readers lose it with the
+//! wave, its authored links are swept last.
+use super::names::{continues, held, Pool};
+use super::{source, Error, Local, Tx};
+use crate::constraints::deletion_set;
+use crate::rows::{incident, locate, ownership, targets, Cell, DirectoryRow, OwnershipRow, RowKey};
+use crate::schema::PlannedName;
+use std::collections::{BTreeMap, BTreeSet};
+use worth_id::{EntityId, SchemaAspectId};
+
+#[derive(Default)]
+pub(in crate::commit) struct Pending {
+    pub(super) pools: BTreeMap<(SchemaAspectId, EntityId), Pool>,
+    /// Rows not named yet. One that departs again was never a prior.
+    pub(super) fresh: BTreeSet<EntityId>,
+    /// Rows no set holds. Those still unclaimed when settlement ends are
+    /// gone, and only then do their authored links go. Once readers lost a
+    /// row, its placement and source records are kept here.
+    pub(super) unclaimed: BTreeMap<EntityId, Vec<(RowKey, Cell)>>,
+    /// Slots whose row moved on before their own set omitted them.
+    pub(super) lent: BTreeSet<(RowKey, Local)>,
+}
+
+impl Pending {
+    /// Gives `child` the slot `local` of `writer`; its name is yet to settle.
+    pub(super) fn hold(
+        &mut self,
+        tx: &mut Tx,
+        writer: RowKey,
+        local: &Local,
+        child: EntityId,
+    ) -> Result<(), Error> {
+        self.fresh.insert(child);
+        let slot = OwnershipRow(local.1.clone()).cell();
+        tx.rows.put(writer.with_item(child), slot)
+    }
+
+    /// The unclaimed row that last left the slot `local` of `writer`, if it
+    /// may settle under `plan`: the slot was empty for some waves only.
+    pub(super) fn left(
+        &self,
+        tx: &mut Tx,
+        (writer, owner): (RowKey, EntityId),
+        local: &Local,
+        plan: Option<&PlannedName>,
+    ) -> Result<Option<EntityId>, Error> {
+        let pool = self.pools.get(&(writer.aspect(), owner));
+        let left = pool.and_then(|p| p.departing.get(local)?.get(&writer.entity()));
+        let Some(&child) = left.filter(|id| self.unclaimed.contains_key(id)) else {
+            return Ok(None);
+        };
+        Ok(match (plan, held(tx, child)?) {
+            (Some(plan), Some(name)) => continues(tx, name, plan)?.then_some(child),
+            _ => Some(child),
+        })
+    }
+
+    /// Makes `child` a row of `writer` again, wherever it was.
+    pub(super) fn claim(
+        &mut self,
+        tx: &mut Tx,
+        writer: RowKey,
+        child: EntityId,
+        place: DirectoryRow,
+    ) -> Result<(), Error> {
+        let unclaimed = self.unclaimed.remove(&child);
+        if locate(&mut tx.rows, child)?.is_none() {
+            tx.rows.place(child, None, place)
+        } else if unclaimed.is_some() {
+            Ok(())
+        } else {
+            self.borrow(tx, writer.aspect(), child)
+        }
+    }
+
+    /// Takes a placed row from a slot that must still omit it.
+    fn borrow(
+        &mut self,
+        tx: &mut Tx,
+        output: SchemaAspectId,
+        child: EntityId,
+    ) -> Result<(), Error> {
+        let source = source(tx, child)?.ok_or(Error::Corrupt("missing emitted row source"))?;
+        let writer = ownership(source.subject, output);
+        let slot = tx.rows.get(&writer.with_item(child))?;
+        let slot = slot.ok_or(Error::Corrupt("missing emitted owner"))?;
+        let local = (child.table().get(), OwnershipRow::decode(&slot)?.0);
+        self.lent.insert((writer, local.clone()));
+        self.depart(tx, writer, local, child)?;
+        self.unclaimed.remove(&child);
+        Ok(())
+    }
+
+    /// Whether `entity` goes with an unclaimed row.
+    pub(in crate::commit) fn leaving(
+        &self,
+        tx: &mut Tx,
+        mut entity: EntityId,
+    ) -> Result<bool, Error> {
+        while !self.unclaimed.is_empty() && !self.unclaimed.contains_key(&entity) {
+            match source(tx, entity)? {
+                Some(source) => entity = source.subject,
+                None => return Ok(false),
+            }
+        }
+        Ok(!self.unclaimed.is_empty())
+    }
+
+    /// Frees the slot of `child` and keeps the row to claim again. Reads the
+    /// owner from the child, as its subject may be gone already.
+    pub(super) fn depart(
+        &mut self,
+        tx: &mut Tx,
+        writer: RowKey,
+        local: Local,
+        child: EntityId,
+    ) -> Result<(), Error> {
+        let subject = writer.entity();
+        let owner = match tx.schema.classes().child(child.table()) {
+            Some(class) => targets(&mut tx.rows, child, class.via)?.first().copied(),
+            None => None,
+        };
+        let key = (writer.aspect(), owner.unwrap_or(subject));
+        let pool = self.pools.entry(key).or_default();
+        pool.plans.remove(&subject);
+        if !self.fresh.remove(&child) {
+            (pool.departing.entry(local).or_default()).insert(subject, child);
+        }
+        self.unclaimed.insert(child, Vec::new());
+        tx.rows.delete(writer.with_item(child))
+    }
+
+    /// Drops the authored links of every row still unclaimed, as deleting
+    /// them all at once would. A link may forbid it, and an identified one
+    /// always does: its edge is an authored row.
+    pub(in crate::commit) fn sweep(&mut self, tx: &mut Tx) -> Result<(), Error> {
+        let gone = std::mem::take(&mut self.unclaimed);
+        for &row in gone.keys() {
+            for edge in incident(&mut tx.rows, row)? {
+                let decl = tx.schema.relation(edge.kind).ok();
+                if decl.is_none_or(|d| d.identified().is_none())
+                    && gone.contains_key(&edge.from)
+                    && gone.contains_key(&edge.to)
+                {
+                    tx.drop_edge(edge)?;
+                }
+            }
+        }
+        for &row in gone.keys() {
+            let with = deletion_set(&tx.schema, &mut tx.rows, row, tx.previewer.as_ref());
+            if with.is_err() {
+                // A preview shows the refusal to whoever sees the row there,
+                // which rests on every row it was emitted from.
+                for (key, cell) in gone.values().flatten() {
+                    tx.rows.put(*key, cell.clone())?;
+                }
+            }
+            if with?.len() != 1 {
+                return Err(Error::Schema(
+                    "a producer cannot cascade into another table",
+                ));
+            }
+            if !tx.unlink(row, false)?.is_empty() {
+                return Err(Error::Schema(
+                    "retraction would erase an identified relation",
+                ));
+            }
+        }
+        Ok(())
+    }
+}

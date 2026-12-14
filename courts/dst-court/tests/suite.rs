@@ -17,12 +17,14 @@ mod suite {
     mod clock_dst;
     mod coverage;
     mod cross_branch_dst;
+    mod derived_completeness_dst;
     mod dock_interleavings;
     mod effect_custody_dst;
     mod exec_signal_dst;
     mod governance_court;
     mod governed_home;
     mod host_session_dst;
+    mod index_corpus_dst;
     mod matrix_run;
     mod merge_dst;
     mod pinned_pages_dst;

@@ -181,6 +181,7 @@ impl Home {
             tx.note_detachments(&writes)?;
             tx.prepare_merged_placements(&writes)?;
             tx.reclaim_landing(&writes)?;
+            tx.hold_landed_records(&writes)?;
         }
         Ok(conflicts)
     }

@@ -50,8 +50,9 @@ Assumptions:
      disclosed fields match: `ReadView::probe`
      (crates/worth-relational/src/view/query.rs) over `Disclosure::project`
      (crates/worth-authz/src/disclosure/engine.rs).
-  A3 Environment: the index returns every row whose stored value lies in the
-     range (index correctness is worth-ptree's).
+  A3 The index returns exactly the rows whose stored value lies in the range:
+     `every_history_keeps_the_index` and `a_probe_is_a_scan`
+     (proofs/lean/relational/IndexFeed.lean), over the trees of worth-ptree.
   Reachability: `queryVector`/`answerVector` cover both the narrowed and the
   fallback path, replayed by
   courts/cad-graph-court/tests/suite/indexed_disclosure.rs.
@@ -62,9 +63,10 @@ Modeled Rust paths: crates/worth-relational/src/view/query.rs
   neighbor_fields, which narrow through the same ReadView::probe), and
   crates/worth-authz/src/disclosure/engine.rs (Disclosure::project).
 
-Unmodeled Rust paths: the index structures themselves (worth-ptree,
-  crates/worth-relational/src/indexes/spatial.rs,
-  crates/worth-relational/src/indexes/interval.rs), multi-field predicates, the
+Unmodeled Rust paths: how a spatial or interval tree finds what meets a probe
+  (crates/worth-ptree/src/spatial.rs, crates/worth-ptree/src/interval.rs), whose
+  answers courts/dst-court/tests/suite/index_corpus_dst.rs compares with a scan;
+  text ranking (proofs/lean/relational/TextRanking.lean); multi-field predicates, the
   count of projected rows on the open narrowed path (stated as observable), and
   ordering.
 -/

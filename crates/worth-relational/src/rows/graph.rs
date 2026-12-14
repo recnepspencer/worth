@@ -155,7 +155,7 @@ pub(crate) fn sources(draft: &mut Draft, to: EntityId, kind: u32) -> Result<Vec<
 }
 
 /// The row an identified edge's half names in `fields`, if any.
-pub(crate) fn named(fields: &[Value]) -> Option<EntityId> {
+pub fn named(fields: &[Value]) -> Option<EntityId> {
     match fields {
         [Value::Entity(row)] => Some(*row),
         _ => None,
@@ -213,8 +213,14 @@ impl Edge {
         )
     }
 
+    /// Whether it is a branch row's reference to a home record, which no
+    /// branch places, rather than a relation between two entities.
+    pub fn references_record(self) -> bool {
+        self.kind == RECORD_REFERENCE
+    }
+
     /// Both halves' keys: the forward one, then the reverse one.
-    pub(crate) fn keys(self) -> [RowKey; 2] {
+    pub fn keys(self) -> [RowKey; 2] {
         [
             out_key(self.from, self.kind, self.to),
             in_key(self.from, self.kind, self.to),
@@ -227,7 +233,7 @@ impl Edge {
 
     /// Puts both halves holding `fields`: empty, or the one row an
     /// identified edge follows.
-    pub fn put_cell(self, draft: &mut Draft, fields: Cell) -> Result<(), Error> {
+    pub(crate) fn put_cell(self, draft: &mut Draft, fields: Cell) -> Result<(), Error> {
         draft.put(out_key(self.from, self.kind, self.to), fields.clone())?;
         draft.put(in_key(self.from, self.kind, self.to), fields)
     }

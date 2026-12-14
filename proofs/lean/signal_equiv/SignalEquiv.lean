@@ -60,7 +60,9 @@ Assumptions:
      (crates/worth-signal/src/kernel/check.rs) and relinking in `Graph::apply`
      (crates/worth-signal/src/graph/apply.rs, crates/worth-signal/src/graph/slot.rs
      `Slot` deps).
-  A3 Environment: every commit reports every input it changed;
+  A3 Every commit reports every input it changed: proved for every commit
+     route by `route_reports_every_change` in
+     proofs/lean/composition/relational_signal/RouteWriteSets.lean;
      `unreported_write_is_missed` shows this hypothesis is load-bearing.
   A4 A node's readers are pushed to the frontier only when its output moved
      past early cutoff (crates/worth-signal/src/graph/apply.rs `push_dependents`),

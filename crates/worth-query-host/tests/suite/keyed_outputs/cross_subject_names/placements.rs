@@ -1,0 +1,30 @@
+//! A name that ends as its warehouse moves is disclosed where the warehouse
+//! went, like the parcels that remain.
+use super::*;
+use crate::suite::fixture::{grant, EDITED_ELSEWHERE, SCOPE};
+use worth_query_host::{Grant, GrantTarget, Rights};
+
+#[test]
+fn names_that_end_during_a_move_follow_the_warehouse() {
+    let w = setup(&RamDisk::new(), &["w=first v=second", "", ""]);
+    let (whole, gone) = (w.name(0, "w"), w.name(0, "v"));
+    let there = EDITED_ELSEWHERE[0];
+    let who = w.s.principal();
+    grant(&w.home, ("move", who), OWNER, GrantTarget::Scope(there));
+    w.s.act::<Arrange, _>(Run::Fresh, who, None, |d| {
+        d.move_scope(w.warehouse, there)?;
+        for (shelf, plan) in [(0, ""), (1, "a<w#1"), (2, "b<w#2")] {
+            d.set(w.shelves[shelf], Shelf::PARCELS, text(plan))?;
+        }
+        Ok(())
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+
+    let gov = w.home.governance();
+    let old = GrantTarget::Scope(SCOPE);
+    let deny = Grant::deny(gov.grant_id(b"left"), who, Rights::of(VIEWER), old);
+    gov.grant(&deny).unwrap();
+    assert_eq!(w.now(whole), ["1/a", "2/b"]);
+    assert!(w.now(gone).is_empty());
+}

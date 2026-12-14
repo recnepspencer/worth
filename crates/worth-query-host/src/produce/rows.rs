@@ -58,8 +58,11 @@ impl<E: WorthEntity> From<EntityRef<E>> for Endpoint<E> {
 
 type ApplyName = Box<dyn FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Result<(), Unproduced>>;
 
-/// Births use an authored occurrence. Split and merge inputs are exact
-/// keys in this writer's previous set, confined to the same entity table.
+/// Births use an authored occurrence. Split and merge inputs are keys of
+/// rows of the same table that leave this producer's output in the commit:
+/// first the subject's own row, else the only such row among the subjects
+/// that share its disclosure owner. Each side of one split may come from a
+/// different subject, so a side's discriminator must differ from them all.
 pub struct NamePlan<E: WorthEntity> {
     scheme: Option<NamingSchemeDecl>,
     apply: ApplyName,

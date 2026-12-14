@@ -45,41 +45,22 @@ impl BranchSharingRow {
     }
 
     pub(crate) fn protection(self) -> BranchProtection {
-        let Self {
-            forbids_direct_writes,
-            requires_distinct_approver,
-            forbids_delete,
-            forbids_merge_as_source,
-            forbids_merge_into,
-            forbids_branch_from,
-            shares_workspace,
-            policy,
-        } = self;
-        let set: [(bool, fn(BranchProtection) -> BranchProtection); 7] = [
+        type P = BranchProtection;
+        let set: [(bool, fn(P) -> P); 7] = [
+            (self.forbids_direct_writes, P::forbid_direct_writes),
             (
-                forbids_direct_writes,
-                BranchProtection::forbid_direct_writes,
+                self.requires_distinct_approver,
+                P::require_distinct_approver,
             ),
-            (
-                requires_distinct_approver,
-                BranchProtection::require_distinct_approver,
-            ),
-            (forbids_delete, BranchProtection::forbid_delete),
-            (
-                forbids_merge_as_source,
-                BranchProtection::forbid_merge_as_source,
-            ),
-            (forbids_merge_into, BranchProtection::forbid_merge_into),
-            (forbids_branch_from, BranchProtection::forbid_branch_from),
-            (shares_workspace, BranchProtection::share_workspace),
+            (self.forbids_delete, P::forbid_delete),
+            (self.forbids_merge_as_source, P::forbid_merge_as_source),
+            (self.forbids_merge_into, P::forbid_merge_into),
+            (self.forbids_branch_from, P::forbid_branch_from),
+            (self.shares_workspace, P::share_workspace),
         ];
-        let flags = set
-            .into_iter()
-            .filter(|(on, _)| *on)
-            .fold(BranchProtection::open(), |protection, (_, set)| {
-                set(protection)
-            });
-        match policy {
+        let on = set.into_iter().filter(|(on, _)| *on);
+        let flags = on.fold(P::open(), |to, (_, set)| set(to));
+        match self.policy {
             Some(policy) => flags.governed_by(BranchPolicyId::new(policy)),
             None => flags,
         }
@@ -158,11 +139,8 @@ impl BranchSharingRow {
     /// The WAL and checkpoint form: one bit per flag, in declaration order,
     /// then [`POLICY_BIT`] and the policy id above it when one is named.
     pub(crate) fn bits(self) -> u64 {
-        let flags = self
-            .flags()
-            .into_iter()
-            .enumerate()
-            .fold(0, |bits, (at, on)| bits | u64::from(on) << at);
+        let flags = self.flags().into_iter().enumerate();
+        let flags = flags.fold(0, |bits, (at, on)| bits | u64::from(on) << at);
         match self.policy {
             Some(id) => flags | POLICY_BIT | u64::from(id) << 8,
             None => flags,

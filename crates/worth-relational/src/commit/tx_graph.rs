@@ -152,18 +152,24 @@ impl Tx {
     }
 
     /// Erases `entity`; answers the rows its identified edges followed.
+    /// An emitted row may return before the transaction settles, so only
+    /// the links its producer gave it leave with it.
     pub(super) fn erase(&mut self, entity: EntityId) -> Result<Vec<EntityId>, Error> {
         let Some(placement) = locate(&mut self.rows, entity)? else {
             return Ok(Vec::new());
         };
         // A deleted holder's name retires while the holder is still placed,
-        // so the record keeps the scope it is disclosed by.
-        self.with_naming(|naming| naming.orphan(NameHolder::Entity(entity)))?;
+        // so the record keeps the scope it is disclosed by. An emitted row's
+        // name waits for the subjects that may still split or merge it.
+        let emitted = self.schema.emitted(entity.table());
+        if !emitted {
+            self.with_naming(|naming| naming.orphan(NameHolder::Entity(entity)))?;
+        }
         for (key, before) in self.rows.entity_rows(entity, placement)? {
             authored(&key)?;
             self.note_endpoints(key.aspect());
             // Emitted claims move together from committed to final images.
-            if key.aspect() != PRESENCE && !self.schema.emitted(entity.table()) {
+            if key.aspect() != PRESENCE && !emitted {
                 reclaim(
                     &self.schema,
                     &mut self.rows,
@@ -175,9 +181,25 @@ impl Tx {
             }
             self.rows.delete(key)?;
         }
-        let edges = incident(&mut self.rows, entity)?;
+        let followed = self.unlink(entity, emitted)?;
+        let directory = directory_key(entity);
+        authored(&directory)?;
+        self.rows.delete(directory)?;
+        Ok(followed)
+    }
+
+    /// Drops the edges of `entity`, or only the `emitted` ones; answers the
+    /// rows the identified ones followed.
+    pub(super) fn unlink(
+        &mut self,
+        entity: EntityId,
+        emitted: bool,
+    ) -> Result<Vec<EntityId>, Error> {
         let mut followed = Vec::new();
-        for edge in edges {
+        for edge in incident(&mut self.rows, entity)? {
+            if emitted && !self.schema.emitted_link(edge.kind) {
+                continue;
+            }
             // A record reference is an edge of no declared relation.
             let identified = self.schema.relation(edge.kind).ok();
             let Edge { from, to, .. } = edge;
@@ -191,9 +213,6 @@ impl Tx {
             }
             self.drop_edge(edge)?;
         }
-        let directory = directory_key(entity);
-        authored(&directory)?;
-        self.rows.delete(directory)?;
         Ok(followed)
     }
 }

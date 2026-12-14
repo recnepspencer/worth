@@ -56,6 +56,8 @@ mod suite {
     mod counter_replays;
     mod criss_cross_laws;
     mod criss_cross_merges;
+    mod criss_cross_names;
+    mod criss_cross_vectors;
     mod delegated_governance;
     mod derived_chains;
     mod derived_moves;
@@ -87,7 +89,10 @@ mod suite {
     mod hidden_claims;
     mod history_line_retention;
     mod index_batches;
+    mod index_vectors;
     mod inherited_rights;
+    mod kept_links;
+    mod kept_references;
     mod keyed_outputs;
     mod later_revocations;
     mod law_parity;
@@ -100,6 +105,7 @@ mod suite {
     mod merge_approvals;
     mod merge_authority;
     mod merged_uniqueness;
+    mod moved_entities;
     mod moved_uniqueness;
     mod named_edge_authority;
     mod naming_replay;
@@ -120,6 +126,7 @@ mod suite {
     mod replay_vectors;
     mod replayed_laws;
     mod restamp_vectors;
+    mod route_vectors;
     mod rule_rollout;
     mod schedule_firing;
     mod scope_move;

@@ -1,8 +1,11 @@
 //! A merge writes individual rows. Settle the rest of each delete on
 //! the merged draft. Presence and derived outputs go, but surviving
 //! authored rows, edges and names raise [`ConflictKind::ModifyDelete`].
-//! Keeping a modified application row restores its entity. Removing an
-//! edge takes both halves and its identified row. No name outlives its holder.
+//! Keeping a modified application row, or the directory row of an entity
+//! that moved, restores the entity whole ([`restore`]). Removing an edge
+//! takes both halves and its identified row. No name outlives its holder.
+
+mod restore;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,6 +22,8 @@ use worth_relational::{
 };
 use worth_relational::{stands, Remap, Schema};
 use worth_value::PersistentNameId;
+
+use self::restore::Restored;
 
 /// What settling a merge's deleted entities reads.
 pub(super) struct Deletions<'a> {
@@ -71,20 +76,26 @@ impl Deletions<'_> {
                 }
             }
         }
-        let (mut writes, mut edges) = (Vec::new(), BTreeSet::new());
-        let mut restored = BTreeMap::new();
+        named.retain(|entity, _| !self.schema.emitted(entity.table()));
+        // Every entity kept is whole before any other is cleaned up, so
+        // what goes with a deleted one never depends on their order.
+        let mut restored = Restored::default();
+        for entity in named.keys() {
+            let kept = match locate(rows, *entity)? {
+                Some(_) => self.move_kept_by(*entity)?,
+                None => self.kept_by(*entity, keys)?,
+            };
+            if let Some(side) = kept {
+                self.restore(rows, (*entity, side), &mut restored)?;
+            }
+        }
+        let (mut writes, mut edges) = (restored.writes, BTreeSet::new());
         let mut found = Found {
             conflicts: Vec::new(),
             reported: conflicted.clone(),
         };
         for (entity, mut clusters) in named {
-            if self.schema.emitted(entity.table()) || locate(rows, entity)?.is_some() {
-                continue;
-            }
-            if let Some((side, keeper)) = self.kept_by(entity, keys)? {
-                let remap = (side == Side::Source).then_some(self.remap);
-                writes.extend(restore(rows, keeper, entity, self, remap)?);
-                restored.insert(entity, side);
+            if locate(rows, entity)?.is_some() {
                 continue;
             }
             let sides = self.sides;
@@ -161,18 +172,14 @@ impl Deletions<'_> {
         Ok(Settled {
             writes,
             conflicts: found.conflicts,
-            restored,
+            restored: restored.entities,
         })
     }
 
     /// The side the caller kept `entity` on: one still placing it, chosen
     /// for an application row of the entity that side holds (the row it
     /// modified while the other side deleted the entity).
-    fn kept_by(
-        &self,
-        entity: EntityId,
-        keys: &BTreeSet<RowKey>,
-    ) -> Result<Option<(Side, &RowSpace)>, Error> {
+    fn kept_by(&self, entity: EntityId, keys: &BTreeSet<RowKey>) -> Result<Option<Side>, Error> {
         let rows = keys
             .iter()
             .filter(|key| key.bundled() && key.entity() == entity);
@@ -180,15 +187,35 @@ impl Deletions<'_> {
             let Some(side) = self.resolutions.choice(key) else {
                 continue;
             };
-            let keeper = match side {
-                Side::Target => self.sides.target,
-                Side::Source => self.sides.source,
-            };
+            let keeper = self.rows_on(side);
             if keeper.get(&directory_key(entity))?.is_some() && keeper.get(key)?.is_some() {
-                return Ok(Some((side, keeper)));
+                return Ok(Some(side));
             }
         }
         Ok(None)
+    }
+
+    /// The side the caller kept placed `entity` on over the side that
+    /// deleted it: the one whose directory row was chosen, which it moved.
+    /// Only its directory row is in dispute, so the edges and rows the
+    /// delete took with it are still to be put back.
+    fn move_kept_by(&self, entity: EntityId) -> Result<Option<Side>, Error> {
+        let key = directory_key(entity);
+        let (target, source) = (self.sides.target, self.sides.source);
+        let (side, keeper, other) = match self.resolutions.choice(&key) {
+            Some(Side::Target) => (Side::Target, target, source),
+            Some(Side::Source) => (Side::Source, source, target),
+            None => return Ok(None),
+        };
+        let kept = keeper.get(&key)?.is_some() && other.get(&key)?.is_none();
+        Ok(kept.then_some(side))
+    }
+
+    fn rows_on(&self, side: Side) -> &RowSpace {
+        match side {
+            Side::Target => self.sides.target,
+            Side::Source => self.sides.source,
+        }
     }
 
     /// Removes `entity`'s placement and every row of its entity range, and
@@ -259,49 +286,4 @@ impl Deletions<'_> {
 /// none.
 fn endpoints(key: &RowKey) -> [Option<EntityId>; 2] {
     ClusterSpec::declared(key.cluster()).map_or([None, None], |spec| spec.endpoints.of(key))
-}
-
-/// Puts `entity` back as `keeper` holds it: its placement, every row of
-/// its entity range but its derived outputs, and each edge whose other
-/// endpoint the merge keeps. Answers every row written. Outputs stay as
-/// the target holds them, never merged: the seal settles them from the
-/// rows restored, moving their unique claims with every other output's.
-fn restore(
-    rows: &mut Draft,
-    keeper: &RowSpace,
-    entity: EntityId,
-    merge: &Deletions<'_>,
-    remap: Option<&Remap>,
-) -> Result<Vec<(RowKey, Option<Cell>)>, Error> {
-    let Some(at) = keeper.placement(entity)? else {
-        return Ok(Vec::new());
-    };
-    let mut kept = vec![(directory_key(entity), Some(at.cell()))];
-    rows.place(entity, None, at)?;
-    let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);
-    keeper.scan_while(&range, |key, atom| {
-        if !merge.derived.contains(&key.aspect()) {
-            let mut cell = atom.cell().clone();
-            if let Some(map) = remap {
-                map.fields(&mut cell);
-            }
-            rows.put(*key, cell.clone())?;
-            kept.push((*key, Some(cell)));
-        }
-        Ok(true)
-    })?;
-    for range in all_edges(entity) {
-        keeper.scan_while(&range, |key, atom| {
-            if let Some(edge) = Edge::from_row(key)
-                && !merge.schema.emitted_link(edge.kind)
-                && !merge.remap.is_hidden(key.item())
-                && (merge.schema.emitted(key.item().table()) || locate(rows, key.item())?.is_some())
-            {
-                let local = remap.map_or(edge, |m| m.edge(edge));
-                local.put_cell(rows, atom.cell().clone())?;
-            }
-            Ok(true)
-        })?;
-    }
-    Ok(kept)
 }
