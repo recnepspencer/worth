@@ -212,7 +212,7 @@ fn everywhere(land: impl Fn(&World, &[u64], bool)) {
 #[test]
 fn an_adopted_merge_settles_once_whoever_reads_the_name_it_kept() {
     everywhere(|w, states, moved| {
-        let gesture = w.home.begin_gesture(MAIN).unwrap();
+        let gesture = w.home.begin_gesture(MAIN, None).unwrap();
         w.draft(gesture, states);
         w.diverge(moved);
         let landed = w.home.adopt_gesture(gesture, ReplayActor::System, None);
