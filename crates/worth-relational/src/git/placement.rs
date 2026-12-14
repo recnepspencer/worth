@@ -48,6 +48,7 @@ impl Placements {
             else {
                 continue;
             };
+            let (mut target_moved, mut source_moved) = (false, false);
             for base in sides.bases {
                 let prior = placement(base, key)?;
                 if target == source {
@@ -56,7 +57,12 @@ impl Placements {
                     }
                     continue;
                 }
-                let conflict = if prior != Some(target) && prior != Some(source) {
+                // Bases that each hold a side's own move disagree on where
+                // the whole bundle lives, not on each of its rows.
+                target_moved |= prior == Some(source);
+                source_moved |= prior == Some(target);
+                let divided = target_moved && source_moved && target.cluster != source.cluster;
+                let conflict = if divided || (prior != Some(target) && prior != Some(source)) {
                     true
                 } else if let Some(old) = prior
                     && target.cluster != source.cluster

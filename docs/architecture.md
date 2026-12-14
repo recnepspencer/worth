@@ -914,7 +914,7 @@ base on fresh media and never delays a writer.
 | **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 9 kernels: `value_codec`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
 | **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
 | **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, effect ownership, restore after revocation, whole-system lifecycle |
-| **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, effect custody, restored access, host session, governance |
+| **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, derived completeness, indexes and text corpora, effect custody, restored access, host session, governance |
 
 ### Independent examination of a publication interval
 
@@ -1010,7 +1010,10 @@ proofs are either inline or checked by executable vectors and traces.
   and on any row holding it (a hidden holder never hides a seen one), or
   the output's row, and otherwise the merge alone refuses. A row restored
   by resolving a modify/delete conflict restores its fields, never its
-  outputs, which the merge settles with every other key it moves.
+  outputs, which the merge settles with every other key it moves. Its name,
+  its references to home records and its edges to rows the merge keeps come
+  back too, each identified edge with its own row, all judged as writes of
+  the merge.
 - An isolated aspect (a `partition_isolated` entity's references,
   sets of references included) names only entities placed in its row's
   partition, re-checked when a referenced entity moves partition and over
@@ -1028,6 +1031,10 @@ proofs are either inline or checked by executable vectors and traces.
   A conflict or an override of the automatic value identifies a manual
   resolution. A redundant choice equal to the automatic result is
   indistinguishable from it. Commit pages stay at v4 with no extra bytes.
+- After a criss-cross a key is decided against every maximal common
+  ancestor, and one they disagree on is a conflict. Two records of one name
+  that differ only in the clock of its retirement are no conflict (Lean
+  `CrissCross`).
 - A merge fast-forwards exactly when the target is an ancestor of the
   source through either parent, by worth-merge's proved `merge_advance`
   over the verified merge bases, in previews and merges alike.

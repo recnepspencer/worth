@@ -1,5 +1,5 @@
 {
-  "imports": ["RelationalSignalComposition"],
+  "imports": ["RelationalSignalComposition", "RouteWriteSets"],
   "theorems": [
     {"name": "RelationalSignalComposition.range_stamp_sound",
      "type": "∀ {old : RelationalSignalComposition.Rows} {c : RelationalSignalComposition.Commit} {lo n : Nat}, RelationalSignalComposition.Predates old c.stamp → RelationalSignalComposition.count (c.apply old) lo n = RelationalSignalComposition.count old lo n → RelationalSignalComposition.newest (c.apply old) lo n = RelationalSignalComposition.newest old lo n → ∀ i, i < n → c.apply old (lo + i) = old (lo + i)"},
@@ -20,6 +20,29 @@
     {"name": "RelationalSignalComposition.write_visible",
      "type": "∀ {a : RelationalSignalComposition.Table} {pages : Nat} {s : RelationalSignalComposition.Heap × RelationalSignalComposition.Table} {p o v : Nat}, let s' := RelationalSignalComposition.write a pages s p o v; s'.1.read s'.2 p o = v"},
     {"name": "RelationalSignalComposition.fork_vector_conforms",
-     "type": "RelationalSignalComposition.forkVector.all (fun t => t.result == (t.before, t.after)) = true"}
-  ]
+     "type": "RelationalSignalComposition.forkVector.all (fun t => t.result == (t.before, t.after)) = true"},
+    {"name": "RouteWriteSets.settle_is_scratch",
+     "type": "∀ {p : RouteWriteSets.Program} {before after : RouteWriteSets.Inputs} {written : List Nat}, (∀ n, after n ≠ before n → n ∈ written) → RouteWriteSets.settle p (RouteWriteSets.scratch p before) after written = RouteWriteSets.scratch p after"},
+    {"name": "RouteWriteSets.apply_reports",
+     "type": "∀ (writes : RouteWriteSets.Writes) (inputs : RouteWriteSets.Inputs) (n : Nat), RouteWriteSets.apply inputs writes n ≠ inputs n → n ∈ RouteWriteSets.report writes"},
+    {"name": "RouteWriteSets.merge_writes_every_difference",
+     "type": "∀ {keys : List Nat} {choose : Nat → Bool} {base target source : RouteWriteSets.Inputs}, (∀ k, target k ≠ base k ∨ source k ≠ base k → k ∈ keys) → RouteWriteSets.apply target (RouteWriteSets.threeWay keys choose base target source) = RouteWriteSets.pick choose base target source"},
+    {"name": "RouteWriteSets.route_reports_every_change",
+     "type": "∀ {h : RouteWriteSets.Home} {b head : Nat} {writes : RouteWriteSets.Writes} {memos : RouteWriteSets.Memos} {delta : Option RouteWriteSets.Delta} (n : Nat), ((RouteWriteSets.land h b head writes memos delta).commits h.next).inputs n ≠ (h.commits head).inputs n → n ∈ RouteWriteSets.report writes"},
+    {"name": "RouteWriteSets.rebased_commit_is_scratch",
+     "type": "∀ {p : RouteWriteSets.Program} {base head : RouteWriteSets.Inputs} {writes : RouteWriteSets.Writes}, RouteWriteSets.fenced p base head writes (RouteWriteSets.scratch p head) = true → RouteWriteSets.landed p (RouteWriteSets.scratch p head) (RouteWriteSets.scratch p base) (RouteWriteSets.apply base writes) writes = RouteWriteSets.scratch p (RouteWriteSets.apply head writes)"},
+    {"name": "RouteWriteSets.outputs_always_scratch",
+     "type": "∀ (p : RouteWriteSets.Program) (keys : List Nat) (ops : List RouteWriteSets.Op) (b : Nat) (br : RouteWriteSets.Branch), (RouteWriteSets.play p keys ops).branches b = some br → ((RouteWriteSets.play p keys ops).commits br.head).outputs = RouteWriteSets.values (RouteWriteSets.scratch p ((RouteWriteSets.play p keys ops).commits br.head).inputs) ∧ ∀ memos, RouteWriteSets.entryAt br.entry br.head = some memos → memos = RouteWriteSets.scratch p ((RouteWriteSets.play p keys ops).commits br.head).inputs"},
+    {"name": "RouteWriteSets.dropping_a_write_leaves_a_stale_output",
+     "type": "let before := RouteWriteSets.inputsOf 1 7 5; let writes := [(1, 9), (2, 6)]; RouteWriteSets.outputsOf (RouteWriteSets.settle RouteWriteSets.scenario (RouteWriteSets.scratch RouteWriteSets.scenario before) (RouteWriteSets.apply before writes) (RouteWriteSets.report (writes.drop 1))) = [7, 70] ∧ RouteWriteSets.outputsOf (RouteWriteSets.scratch RouteWriteSets.scenario (RouteWriteSets.apply before writes)) = [9, 90]"},
+    {"name": "RouteWriteSets.state_of_another_head_leaves_a_stale_output",
+     "type": "let other := RouteWriteSets.inputsOf 1 7 5; let head := RouteWriteSets.inputsOf 0 7 5; let writes := [(2, 6)]; RouteWriteSets.outputsOf (RouteWriteSets.settle RouteWriteSets.scenario (RouteWriteSets.scratch RouteWriteSets.scenario other) (RouteWriteSets.apply head writes) (RouteWriteSets.report writes)) = [7, 70] ∧ RouteWriteSets.outputsOf (RouteWriteSets.scratch RouteWriteSets.scenario (RouteWriteSets.apply head writes)) = [6, 60]"},
+    {"name": "RouteWriteSets.unfenced_rebase_leaves_a_stale_output",
+     "type": "let base := RouteWriteSets.inputsOf 1 7 5; let head := RouteWriteSets.inputsOf 0 7 5; let writes := [(2, 6)]; let opened := RouteWriteSets.scratch RouteWriteSets.scenario base; RouteWriteSets.fenced RouteWriteSets.scenario base head writes (RouteWriteSets.scratch RouteWriteSets.scenario head) = false ∧ RouteWriteSets.outputsOf (RouteWriteSets.landed RouteWriteSets.scenario (RouteWriteSets.scratch RouteWriteSets.scenario head) opened (RouteWriteSets.apply base writes) writes) = [5, 50] ∧ RouteWriteSets.outputsOf (RouteWriteSets.scratch RouteWriteSets.scenario (RouteWriteSets.apply head writes)) = [6, 60]"},
+    {"name": "RouteWriteSets.moving_without_the_delta_leaves_a_stale_output",
+     "type": "let before := RouteWriteSets.scratch RouteWriteSets.scenario (RouteWriteSets.inputsOf 1 7 5); let after := RouteWriteSets.scratch RouteWriteSets.scenario (RouteWriteSets.inputsOf 1 9 5); RouteWriteSets.outputsOf (RouteWriteSets.backward (fun _ => none) after) = [9, 90] ∧ RouteWriteSets.outputsOf (RouteWriteSets.backward (RouteWriteSets.capture before after) after) = [7, 70] ∧ RouteWriteSets.outputsOf before = [7, 70]"},
+    {"name": "RouteWriteSets.route_vector_conforms",
+     "type": "RouteWriteSets.conforms (RouteWriteSets.genesis RouteWriteSets.scenario) RouteWriteSets.routeVector = true"}
+  ],
+  "allowed_axioms": []
 }

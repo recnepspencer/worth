@@ -1,7 +1,8 @@
 //! A merge landing discloses each side through its own branch facts
 //! and directory. Insertions and departures follow the visible difference
-//! between the target and proposed head. Edges require both ends to be
-//! visible on the side that holds the edge.
+//! between the target and proposed head. Edges require both ends, and the
+//! row an identified edge follows, to be visible on the side that holds
+//! the edge.
 
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
@@ -11,7 +12,7 @@ use worth_id::{EntityId, SchemaAspectId};
 
 use super::history::changed_aspects;
 use super::ReadView;
-use crate::rows::{RowKey, RowSpace, SystemCluster};
+use crate::rows::{named, RowKey, RowSpace, SystemCluster};
 use crate::Error;
 
 /// One aspect row a merge would change on its target, as the audience
@@ -156,7 +157,12 @@ fn landed_edges(
             continue;
         }
         let added = now.is_some();
-        let (rows, disclosure) = if added { (new, after) } else { (old, before) };
+        let (rows, disclosure, half) = if added {
+            (new, after, now)
+        } else {
+            (old, before, was)
+        };
+        let followed = half.as_ref().and_then(|half| named(half.cell()));
         let reads = |entity| -> Result<bool, Error> {
             let Some(at) = rows.placement(entity)? else {
                 return Ok(false);
@@ -166,7 +172,7 @@ fn landed_edges(
                 .contains(Ability::Read))
         };
         let (from, to) = (key.entity(), key.item());
-        if reads(from)? && reads(to)? {
+        if reads(from)? && reads(to)? && followed.map_or(Ok(true), reads)? {
             edges.push(LandedEdge {
                 from,
                 relation: key.aspect(),

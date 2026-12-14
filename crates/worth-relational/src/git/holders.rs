@@ -1,6 +1,7 @@
 //! Rebuild the holder index from merged lineage records. When two live
 //! names claim one holder, keep the chosen side's name and retire the
-//! other. Compare both sides after translating source identities.
+//! other. A holder kept against its delete keeps its name. Compare both
+//! sides after translating source identities.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -100,6 +101,48 @@ fn retire(rows: &mut Draft, name: PersistentNameId, clock: u64) -> Result<(), Er
     let mut record = lineage_record(rows, name)?.ok_or(Error::UnknownName(name))?;
     record.retire(LineageOp::Retire, clock);
     rows.put(lineage_key(name), record.cell())
+}
+
+/// Puts back the live name `holder` holds on `keeper`, which the other
+/// side's delete of the holder retired, and answers the rows written. Only
+/// that retirement is undone: a name the merge changed otherwise, one the
+/// caller decided, and a holder another name has taken stay as they are.
+pub fn restore_name(
+    rows: &mut Draft,
+    keeper: &RowSpace,
+    remap: &dyn Fn(&mut Cell),
+    holder: NameHolder,
+    resolutions: &Resolutions,
+) -> Result<Vec<(RowKey, Option<Cell>)>, Error> {
+    let Some(index) = holder_key(holder)
+        .map(|index| keeper.row(&index))
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(Vec::new());
+    };
+    let key = lineage_key(NameHolderRow::decode(&index)?.name);
+    let (Some(mut kept), Some(now)) = (keeper.row(&key)?, rows.get(&key)?) else {
+        return Ok(Vec::new());
+    };
+    remap(&mut kept);
+    let (record, now) = (Record::decode(&kept)?, Record::decode(&now)?);
+    let NameState::Live { holder } = record.state else {
+        return Ok(Vec::new());
+    };
+    let mut retired = record.clone();
+    retired.retire(LineageOp::Retire, now.retired);
+    retired.scopes.clone_from(&now.scopes);
+    if retired != now || resolutions.choice(&key).is_some() || held_by(rows, holder)?.is_some() {
+        return Ok(Vec::new());
+    }
+    let index = holder_key(holder).map(|index| (index, NameHolderRow { name: record.name }.cell()));
+    let mut written = Vec::new();
+    for (key, cell) in std::iter::once((key, kept)).chain(index) {
+        rows.put(key, cell.clone())?;
+        written.push((key, Some(cell)));
+    }
+    Ok(written)
 }
 
 /// Only choosing a side that lacks this claim resolves a dead holder's

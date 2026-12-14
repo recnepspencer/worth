@@ -8,6 +8,7 @@
 
 use worth_id::EntityId;
 
+use super::graph::RECORD_REFERENCE;
 use super::key::{InertWrite, RowKey, Scope, SystemCluster, RESERVED_CLUSTERS};
 use crate::Error;
 
@@ -86,15 +87,23 @@ pub enum RowEndpoints {
     NoEntity,
     /// The key's entity.
     Entity,
-    /// The key's entity and its item: both endpoints of an edge.
+    /// The key's entity and its item: both endpoints of an edge, but for
+    /// a record reference's.
     EntityAndItem,
 }
 
 impl RowEndpoints {
     /// The entities `key`, a row of a cluster with these endpoints,
-    /// belongs to.
-    pub const fn of(self, key: &RowKey) -> [Option<EntityId>; 2] {
+    /// belongs to, in key order. A reference to a home record belongs to
+    /// the row that holds it: the record is no entity of the branch.
+    pub fn of(self, key: &RowKey) -> [Option<EntityId>; 2] {
         match self {
+            Self::EntityAndItem if key.aspect().get() == RECORD_REFERENCE => {
+                match key.cluster() == SystemCluster::RelationIn.id() {
+                    true => [None, Some(key.item())],
+                    false => [Some(key.entity()), None],
+                }
+            }
             Self::NoEntity => [None, None],
             Self::Entity => [Some(key.entity()), None],
             Self::EntityAndItem => [Some(key.entity()), Some(key.item())],

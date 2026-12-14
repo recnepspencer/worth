@@ -88,9 +88,9 @@ Modeled Rust paths: crates/worth-relational/src/commit/root.rs (`next_clock`:
   crates/worth-relational/src/rows/bundle.rs (atoms carry their stamp).
 
 Unmodeled Rust paths: phases within a commit (one commit is one stamp
-  here), several merge bases and criss-cross base agreement, derived
-  outputs, counter and CRDT kernels (Verus-proved in worth-merge; here any
-  law), disclosure, undo and redo, branch deletion and refs.
+  here), counter and CRDT kernels (Verus-proved in worth-merge; here any
+  law), disclosure, undo and redo, branch deletion and refs. CrissCross.lean
+  models several merge bases and derived outputs.
 -/
 
 namespace FieldMergeClock

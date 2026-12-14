@@ -21,6 +21,7 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 F = "RelationalSignalComposition.lean"
+W = "RouteWriteSets.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
     ("range: a commit may be stamped no newer than a row it finds", F,
      "def Predates (r : Rows) (s : Nat) : Prop := ∀ k v, r k = some v → v < s",
@@ -67,22 +68,64 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("fork: a vector read is wrong", F,
      "    [0, 1, 2, 3, 10, 11, 99, 13, 20, 21, 22, 23, 30, 31, 32, 33]⟩,",
      "    [0, 1, 2, 3, 10, 11, 12, 13, 20, 21, 22, 23, 30, 31, 32, 33]⟩,"),
+    ("routes: a route reports all but its first write", W,
+     "def report (writes : Writes) : List Nat := writes.map (·.1)",
+     "def report (writes : Writes) : List Nat := (writes.drop 1).map (·.1)"),
+    ("routes: a three-way route visits only the keys its target changed", W,
+     "(keys.filter fun k => target k != base k || source k != base k)",
+     "(keys.filter fun k => target k != base k)"),
+    ("routes: a target is revisited only for written inputs", W,
+     "  | .node i => decide (i < j) && (new i).value != (old i).value",
+     "  | .node _ => false"),
+    ("routes: a reread target keeps its recorded output", W,
+     "    else run (p.nodes j) (envAt inputs memos j)",
+     "    else old j"),
+    ("routes: state kept for another head is used", W,
+     "  entry.bind fun e => if e.head = head then some e.memos else none",
+     "  entry.bind fun e => some e.memos"),
+    ("routes: a cold head settles from nothing", W,
+     "  | none => scratch p after",
+     "  | none => settle p (fun _ => blank) after (report writes)"),
+    ("routes: the recorded replacement keeps the new output twice", W,
+     "  if before j = after j then none else some (before j, after j)",
+     "  if before j = after j then none else some (after j, after j)"),
+    ("routes: a move past a commit with no record keeps the state", W,
+     "    | some memos, some d => some ⟨head, change d memos⟩",
+     "    | some memos, some d => some ⟨head, change d memos⟩\n    | some memos, none => some ⟨head, memos⟩"),
+    ("routes: redo moves the state backward", W,
+     "        h.point b (some (moveBy br to node.delta forward))",
+     "        h.point b (some (moveBy br to node.delta backward))"),
+    ("routes: redo lands on any commit", W,
+     "      if to < h.next ∧ node.parent = br.head then",
+     "      if to < h.next then"),
+    ("routes: the fence skips what a settled target read", W,
+     "      holds (envAt (apply head writes) result j) (own j).trace",
+     "      true"),
+    ("routes: the fence skips the targets a write newly reaches", W,
+     "    else !touched (report writes) kept result j",
+     "    else true"),
+    ("routes: a fast-forward takes the state of any head", W,
+     "        h.point b (some ⟨to, (entryAt from_.entry to).map fun memos => ⟨to, memos⟩⟩)",
+     "        h.point b (some ⟨to, from_.entry.map fun e => ⟨to, e.memos⟩⟩)"),
+    ("routes: a vector output is wrong", W,
+     "  3, 0, 11, 0, 12, 3, 30,",
+     "  3, 0, 11, 0, 12, 6, 60,"),
 ]
 
 
 def build(project: pathlib.Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([str(LAKE), "build"], cwd=project, capture_output=True, text=True)
+    return subprocess.run([str(LAKE), "build"], cwd=project, capture_output=True, text=True, encoding="utf-8")
 
 
 def kill(label: str, name: str, production: str, mutant: str) -> bool:
-    source = (HERE / name).read_text()
+    source = (HERE / name).read_text(encoding="utf-8")
     if source.count(production) != 1:
         print(f"| {label} | stale: production text occurs {source.count(production)} times |")
         return False
     with tempfile.TemporaryDirectory() as scratch:
         project = pathlib.Path(scratch) / "relational_signal"
         shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake", "mutants.py", "theorems.json"))
-        (project / name).write_text(source.replace(production, mutant))
+        (project / name).write_text(source.replace(production, mutant), encoding="utf-8")
         result = build(project)
     errors = (result.stdout + result.stderr).count("error:")
     killed = result.returncode != 0 and errors > 0

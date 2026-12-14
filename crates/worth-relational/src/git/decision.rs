@@ -193,6 +193,14 @@ impl MergeSides<'_> {
         let Some((resolution, reason)) =
             self.agreement((law, key), &bases, (&target, &source), choice, shared)?
         else {
+            // Two records precedence settles as one, such as a retirement
+            // each base landed at its own clock, leave nothing to choose.
+            if is_lineage_row(key) {
+                let ((settled, _), why) = auto_resolve(law, key, (&None, &target, &source))?;
+                if settled.is_ok() {
+                    return Ok(finish(settled, why, shared));
+                }
+            }
             return Ok(manual(ConflictKind::BasesDisagree, choice, shared));
         };
         Ok(finish(resolution, reason, shared))
