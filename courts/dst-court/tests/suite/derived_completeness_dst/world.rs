@@ -163,7 +163,7 @@ impl World {
                 self.coverage.note(shape);
             }
         }
-        if let Some(parting) = outputs.parting(&inputs.from_scratch()) {
+        if let Some(parting) = outputs.parting(&inputs.recomputed()) {
             panic!("{branch:?} at {head} holds what its inputs do not derive: {parting}");
         }
     }
@@ -231,11 +231,11 @@ impl World {
         };
         let (mine, mut theirs) = (self.draw(&inputs), self.draw(&inputs));
         let mut reader_added = false;
-        if self.rng.chance(1, 2) {
-            if let Some(reader) = Edit::new_reader(&mut self.rng, &inputs, &mine) {
-                theirs = vec![reader];
-                reader_added = true;
-            }
+        if self.rng.chance(1, 2)
+            && let Some(reader) = Edit::new_reader(&mut self.rng, &inputs, &mine)
+        {
+            theirs = vec![reader];
+            reader_added = true;
         }
         trace.op(
             step,
