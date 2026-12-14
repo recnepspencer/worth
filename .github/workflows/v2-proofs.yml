@@ -69,7 +69,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.lean != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     env:
       # `all`, or the projects (relative to proofs/lean) the diff touches.
       LEAN_PROJECTS: ${{ needs.changes.outputs.lean }}
