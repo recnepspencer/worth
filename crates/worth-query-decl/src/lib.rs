@@ -101,9 +101,9 @@ pub use worth_value::Error as ValueError;
 pub use worth_value::{
     decode_admitted, decode_key, encode_column, encode_key, BigInt, BlobRef, CanonicalF32,
     CanonicalF64, CivilDate, ColumnReader, ColumnWriter, ContinuityRule, Decimal, DecodeBudget,
-    DeleteRule, GraphLaw, KeyReader, KeyWriter, MergeLaw, OrderedKey, PersistentNameId,
-    SchemaDescriptor, SecretEnvelope, SecretField, Timestamp, TypeFingerprint, Value, ValueKind,
-    WorthBinaryValue,
+    DeleteRule, Footprint, GraphLaw, KeyReader, KeyWriter, MergeLaw, OrderedKey, PersistentNameId,
+    RankedFootprint, SchemaDescriptor, SecretEnvelope, SecretField, Timestamp, TypeFingerprint,
+    Value, ValueKind, WorthBinaryValue,
 };
 
 /// The largest column value: a [`WorthBinaryValue`] whose minimum encoding

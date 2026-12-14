@@ -301,7 +301,10 @@ fn stage_commit(
                 clock,
             )?
         };
-        let settled_deferred = snapshot.derived.as_ref().map(|state| state.has_deferred());
+        let settled = snapshot
+            .derived
+            .as_ref()
+            .map(|state| (state.has_deferred(), state.footprints.clone()));
         let entry = match snapshot.derived.take() {
             Some(state) if !matches!(previous, Some(BranchDerived::Cold { .. })) => {
                 Some(BranchDerived::Live { head: id, state })
@@ -321,10 +324,17 @@ fn stage_commit(
                     &delta,
                     (id, crate::rows::phase_stamp(clock, phase)),
                 )?;
-                if let Some(deferred) = settled_deferred
+                if let Some((deferred, footprints)) = settled
                     && let BranchDerived::Cold { parts, .. } = &mut entry
                 {
                     parts.deferred = deferred;
+                    parts.footprints = footprints;
+                } else if let BranchDerived::Cold { parts, .. } = &mut entry
+                    && schema.has_footprints()
+                {
+                    parts
+                        .footprints
+                        .refresh(schema, &snapshot.rows, &commit.writes)?;
                 }
                 Some(entry)
             }

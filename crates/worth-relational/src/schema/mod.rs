@@ -12,6 +12,7 @@ mod naming;
 mod producer_reads;
 mod ranks;
 mod rollout;
+mod stages;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -259,6 +260,7 @@ impl SchemaBuilder {
         group::bind_floors(&mut catalog)?;
         emissions::bind_emissions(&mut catalog)?;
         ranks::bind(&mut catalog)?;
+        stages::bind(&mut catalog)?;
         validate(&catalog)?;
         let isolated: Vec<SchemaAspectId> = (catalog.aspects.values())
             .filter(|decl| decl.partition() == PartitionRule::Isolated)

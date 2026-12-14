@@ -121,6 +121,7 @@ fn flush(
 ) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
     root.pages.flushing(|| {
         let mut out = Outgoing::new(&root.pages);
+        let heads = root.derived.checkpoint_heads();
         let manifest = Manifest {
             declarations: declarations.binding,
             incarnation: root.incarnation.get(),
@@ -131,7 +132,7 @@ fn flush(
             grants: root.home_rows.put_grants(&mut out)?,
             commit_ids: put_tree(&root.graph.by_id, &mut out)?,
             commits: put_tree(&root.graph.by_ordinal, &mut out)?,
-            derived: put_heads(&root.derived.checkpoint_heads(), &mut out)?,
+            derived: put_heads(&heads, declarations.footprints, &mut out)?,
         };
         // A child carries a distinct wire tag. Live checkpoints and archive
         // bases keep their existing manifest format.
@@ -200,7 +201,8 @@ fn open_manifest(
         by_id: take_tree(manifest.commit_ids.take(), &mut incoming)?,
         by_ordinal: take_tree(manifest.commits.take(), &mut incoming)?,
     };
-    let derived = take_heads(std::mem::take(&mut manifest.derived), &mut incoming)?;
+    let heads = std::mem::take(&mut manifest.derived);
+    let derived = take_heads(heads, declarations.footprints, &mut incoming)?;
     incoming.finish()?;
     Ok(Opened {
         manifest,

@@ -25,6 +25,19 @@ use crate::graph::Graph;
 use crate::Error;
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+    /// Collect only new invalidations caused by adding produced keys.
+    pub fn track_registration_wakes(&mut self) {
+        self.branch.scratch.registration_wakes = Some(Vec::new());
+    }
+
+    pub fn take_registration_wakes(&mut self) -> Vec<NodeId> {
+        self.branch
+            .scratch
+            .registration_wakes
+            .take()
+            .unwrap_or_default()
+    }
+
     /// The producer of `key` in `source`, if a node produces it.
     pub(super) fn producer_of(&self, source: usize, key: &K) -> Option<Producer> {
         self.branch.sources.get(source)?.producer_of(key)
@@ -99,7 +112,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             self.branch.hydrated.forget();
         }
         let revision = self.branch.revision;
-        let _declared = self.mark_seeds(revision, &seeds);
+        let declared = self.mark_seeds(revision, &seeds);
+        if let Some(wakes) = &mut self.branch.scratch.registration_wakes {
+            wakes.extend_from_slice(declared.entered());
+        }
         seeds.clear();
         self.branch.scratch.seeds = seeds;
     }

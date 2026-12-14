@@ -12,8 +12,17 @@ use worth_exec::Work;
 use worth_id::SchemaAspectId;
 use worth_signal::NodeId;
 
+mod dag;
+pub(crate) use dag::{Dag, FootprintIndex, FootprintWire, Item, Projections};
 mod proposal;
 pub(crate) use proposal::Proposal;
+
+pub(crate) type Visible<'a> = dyn Fn(worth_id::EntityId) -> Result<bool, Error> + 'a;
+pub(crate) enum Dispatch<'a> {
+    View,
+    Commit,
+    Preview(&'a Visible<'a>),
+}
 
 pub(crate) type OrderKey = (u8, u64, u16);
 type Buckets<'a> = BTreeMap<OrderKey, Vec<(NodeId, worth_id::EntityId, &'a DerivedDecl)>>;
@@ -55,6 +64,8 @@ impl WakeCauses {
 pub(crate) enum Stage {
     Settled(Vec<NodeId>),
     Ranked(Vec<Bucket>),
+    Dag(Vec<NodeId>),
+    Withheld,
 }
 
 impl DerivedState {
@@ -91,10 +102,43 @@ impl DerivedState {
         roots: (&RowSpace, &IndexSet),
         work: &Work,
         report: &mut DerivedReport,
-        first_blocked: bool,
-        causes: Option<&WakeCauses>,
+        (first_blocked, causes): (bool, Option<&WakeCauses>),
+        dispatch: Dispatch<'_>,
     ) -> Result<Stage, Error> {
-        let buckets = self.buckets(schema, roots.0)?;
+        let mut buckets = self.buckets(schema, roots.0)?;
+        if schema.has_footprints() && !matches!(dispatch, Dispatch::View) {
+            let mut ranked = Vec::new();
+            let mut declared = false;
+            for (key, entries) in &mut buckets {
+                if key.0 > 1 {
+                    break;
+                }
+                if let Dispatch::Preview(sees) = dispatch {
+                    let mut visible = Vec::new();
+                    for (node, id, decl) in std::mem::take(entries) {
+                        let root = self.preview_root(schema, roots.0, node, id)?;
+                        if sees(root)? {
+                            visible.push((node, id, decl))
+                        }
+                    }
+                    *entries = visible;
+                }
+                for &(node, _, decl) in entries.iter() {
+                    declared |= matches!(decl.order, Order::Ranked { .. });
+                    ranked.push(node);
+                }
+            }
+            if declared {
+                return Ok(Stage::Dag(ranked));
+            }
+            buckets.retain(|_, v| !v.is_empty());
+            if matches!(dispatch, Dispatch::Preview(_))
+                && buckets.is_empty()
+                && self.has_unsettled()
+            {
+                return Ok(Stage::Withheld);
+            }
+        }
         let width = work.policy().max_workers().get().min(16);
         if let Some(causes) = causes
             && width > 1

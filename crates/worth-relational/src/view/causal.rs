@@ -135,8 +135,8 @@ impl ReadView {
                         (self.rows(), &self.selected.snapshot.indexes),
                         &work,
                         &mut Default::default(),
-                        false,
-                        None,
+                        (false, None),
+                        crate::derived::wave::Dispatch::View,
                     )?;
                 }
             } else {

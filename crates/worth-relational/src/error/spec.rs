@@ -109,6 +109,8 @@ impl Error {
             Self::IdentifiedEdge { .. } => ErrorSpec::new("REL_IDENTIFIED_EDGE", GraphLaw, FINAL, ORACLE, 409, "Write an identified edge through its row, one row per pair of endpoints."),
             Self::Corrupt(_) => ErrorSpec::new("REL_CORRUPT", Internal, FINAL, SAFE, 500, "Restore the home from a replica."),
             Self::Producer(_) => ErrorSpec::new("REL_PRODUCER", Validation, FINAL, ORACLE, 500, "Fix the derived output producer that refused."),
+            Self::ProducerStageCycle => ErrorSpec::new("REL_STAGE_CYCLE", GraphLaw, FINAL, ORACLE, 422, "Break the producer stage cycle."),
+            Self::FootprintViolation => ErrorSpec::new("REL_FOOTPRINT", GraphLaw, FINAL, ORACLE, 422, "Include the dependency in the ranked footprint."),
             Self::DerivedCycle { .. } => ErrorSpec::new("REL_DERIVED_CYCLE", GraphLaw, FINAL, ORACLE, 422, "Break the cycle: no derived output may read itself through other outputs."),
             Self::CoDisclosedGrant { .. } => ErrorSpec::new("REL_CO_DISCLOSED_GRANT", Validation, FINAL, SAFE, 422, "Grant or deny on the owner the entity is disclosed with."),
             Self::ExpectationFailed { .. } => ErrorSpec::new("REL_EXPECTATION_FAILED", Stale, FINAL, ORACLE, 412, "Re-read the entity and state a precondition that holds."),

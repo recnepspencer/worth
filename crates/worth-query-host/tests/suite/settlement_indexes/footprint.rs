@@ -1,0 +1,273 @@
+//! The last feature probes an earlier feature's emitted spatial posting.
+mod edits;
+mod ownership;
+mod persistence;
+mod preview;
+mod projections;
+mod stages;
+use super::*;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering::SeqCst},
+    Condvar,
+};
+use std::time::Duration;
+use worth_query_decl::Footprint;
+use worth_query_host::DerivedReport;
+
+#[derive(WorthProducer)]
+#[worth(producer="shape.pocket",evaluation=fresh,output=u64,reads(Booking,Span),required,
+ emits(Span),rank=Booking::POSITION,owner=Booking::TRACK)]
+pub struct Pocket;
+
+worth_program! {
+    pub struct Model;
+    name:"shape.model",
+    entities:[Track,Booking,Span],
+    indexes:[Areas],
+    actions:[Edit],
+    producers:[Pocket],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[derive(Default)]
+struct Gate {
+    reached: Mutex<usize>,
+    changed: Condvar,
+}
+impl Gate {
+    fn rendezvous(&self, need: usize) {
+        let mut n = self.reached.lock().unwrap();
+        *n += 1;
+        self.changed.notify_all();
+        let (n, _) = self
+            .changed
+            .wait_timeout_while(n, Duration::from_secs(5), |n| *n < need)
+            .unwrap();
+        assert!(*n >= need, "only {n} simultaneous callbacks");
+    }
+}
+
+#[derive(Default)]
+struct Counts {
+    layers: AtomicUsize,
+    calls: Mutex<Vec<u64>>,
+    gate: Gate,
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Boxes,
+    Omitted,
+    Barrier,
+}
+
+fn model(disk: &RamDisk, workers: usize, mode: Mode, counts: Arc<Counts>) -> Home<Model> {
+    let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
+    let cheap = counts.clone();
+    Home::<Model>::builder(RamMedia::new(disk), config().workers(policy))
+        .footprint(Booking::START, move |x| {
+            cheap.layers.fetch_add(1, SeqCst);
+            match mode {
+                Mode::Barrier if x == 7 => Footprint::All,
+                Mode::Omitted => Footprint::Keys(vec![x as u64]),
+                Mode::Boxes | Mode::Barrier => {
+                    let low = if x == 7 { 1.0 } else { x as f64 };
+                    Footprint::SpatialBox3D {
+                        min: [low, 0., 0.],
+                        max: [low + 0.1, 1., 1.],
+                    }
+                }
+            }
+        })
+        .produce_rows::<Pocket, Booking>(move |r, id, rows| {
+            let track = r.field(id, Booking::TRACK)?;
+            let rank = r.rank()?.unwrap();
+            let area = r.field(id, Booking::AREA)?;
+            let start = r.field(id, Booking::START)?;
+            let end = r.field(id, Booking::END)?;
+            counts.calls.lock().unwrap().push(rank);
+            if workers == 8 && rank <= 6 {
+                counts.gate.rendezvous(4);
+            }
+            let mut answer = rank;
+            if rank == 7 {
+                let probe = IndexProbe::overlapping(area).unwrap();
+                for hit in r.probe_earlier::<Areas>(track, &probe)? {
+                    answer += r.field(hit, Span::LABEL)?;
+                }
+            }
+            rows.put(
+                b"cells",
+                Span {
+                    track,
+                    area,
+                    start,
+                    end,
+                    label: rank,
+                },
+            )?;
+            Ok(answer)
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+fn features(workers: usize, mode: Mode) -> Result<([usize; 5], Vec<u8>), Error> {
+    let disk = RamDisk::new();
+    let counts = Arc::<Counts>::default();
+    let home = model(&disk, workers, mode, counts.clone());
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who)?;
+    let (fillet, receipt) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            let fillet = d.insert(booking(track, 7, 7, 8, 1.0))?;
+            for rank in (1..=6).rev() {
+                d.insert(booking(track, rank, rank as i64, 8, rank as f64))?;
+            }
+            Ok(fillet)
+        })?
+        .executed()?;
+    let report = receipt.derived();
+    assert_eq!(report.speculated_attempted, 0);
+    assert_eq!(report.dag_nodes_executed, 7);
+    assert_eq!(counts.layers.load(SeqCst), 7);
+    let mut calls = counts.calls.lock().unwrap().clone();
+    assert_eq!(calls.last(), Some(&7));
+    calls.sort_unstable();
+    assert_eq!(calls, [1, 2, 3, 4, 5, 6, 7]);
+    let answer = s.pin()?.produced::<Pocket, _>(fillet)?.unwrap();
+    home.checkpoint()?;
+    Ok((
+        [
+            report.dag_waves,
+            report.max_in_flight,
+            calls.len(),
+            report.speculated_rejected,
+            answer as usize,
+        ],
+        disk.contents("pages/slots.dat").unwrap(),
+    ))
+}
+
+#[test]
+fn six_independent_pockets_run_once_before_the_intersecting_fillet() {
+    let (serial, one) = features(1, Mode::Boxes).unwrap();
+    let (parallel, eight) = features(8, Mode::Boxes).unwrap();
+    assert_eq!(serial, [2, 1, 7, 0, 8]);
+    assert_eq!(parallel, [2, 6, 7, 0, 8]);
+    assert_eq!(one, eight);
+    assert_eq!(features(8, Mode::Barrier).unwrap().0, parallel);
+}
+
+#[test]
+fn empty_spatial_probe_cannot_hide_a_same_wave_posting() {
+    assert!(matches!(
+        features(8, Mode::Omitted),
+        Err(Error::FootprintViolation)
+    ));
+}
+
+#[test]
+fn one_edit_projects_only_the_dirty_root_in_a_populated_index() {
+    let counts = Arc::<Counts>::default();
+    let disk = RamDisk::new();
+    let home = model(&disk, 8, Mode::Boxes, counts.clone());
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who).unwrap();
+    let (item, _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            for rank in 10..1034 {
+                d.insert(booking(track, rank, rank as i64, 2000, rank as f64))?;
+            }
+            d.insert(booking(track, 2000, 2000, 2001, 2000.0))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(counts.layers.swap(0, SeqCst), 1025);
+    counts.calls.lock().unwrap().clear();
+    let (_, receipt) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(item, Booking::END, 2002))
+        .and_then(Acted::executed)
+        .unwrap();
+    let DerivedReport {
+        dag_waves,
+        dag_nodes_executed,
+        footprint_updates,
+        ..
+    } = receipt.derived();
+    assert_eq!(
+        (dag_waves, dag_nodes_executed, footprint_updates),
+        (1, 1, 1)
+    );
+    assert_eq!(counts.layers.load(SeqCst), 1);
+    assert_eq!(*counts.calls.lock().unwrap(), [2000]);
+    home.checkpoint().unwrap();
+    drop(s);
+    drop(home);
+    let home = model(&disk, 8, Mode::Boxes, counts.clone());
+    let s = home.session(who).unwrap();
+    counts.calls.lock().unwrap().clear();
+    counts.layers.store(0, SeqCst);
+    let (_, edit) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(item, Booking::END, 2003))
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(edit.derived().footprint_updates, 1);
+    assert_eq!(edit.derived().dag_waves, 1);
+    assert_eq!(counts.layers.load(SeqCst), 1);
+    assert_eq!(*counts.calls.lock().unwrap(), [2000]);
+}
+
+#[test]
+fn recorded_frontier_matches_the_verified_serial_result() {
+    let (values, _) = features(8, Mode::Boxes).unwrap();
+    let refused = usize::from(matches!(
+        features(8, Mode::Omitted),
+        Err(Error::FootprintViolation)
+    ));
+    let fields = [
+        "waves", "width", "calls", "retries", "last", "refused", "layered",
+    ]
+    .iter()
+    .zip(
+        values
+            .into_iter()
+            .chain([refused, stages::layered() as usize]),
+    )
+    .map(|(k, v)| format!(r##""{k}": {{ "#bigint": "{v}" }}"##))
+    .collect::<Vec<_>>()
+    .join(", ");
+    let produced = format!("{{\n  \"#meta\": {{ \"format\": \"ITF\" }},\n  \"vars\": [\"trace\"],\n  \"states\": [\n    {{ \"#meta\": {{ \"index\": 0 }} }},\n    {{ \"#meta\": {{ \"index\": 1 }}, {fields} }}\n  ]\n}}\n");
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/quint/relational/footprint_dag.itf.json"
+    );
+    if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
+        std::fs::write(path, &produced).unwrap();
+    }
+    assert_eq!(produced, std::fs::read_to_string(path).unwrap());
+    let source = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/lean/relational/FootprintDag.lean"
+    ));
+    let vector = source
+        .split_once("def dagVector : List Nat := [")
+        .unwrap()
+        .1
+        .split_once(']')
+        .unwrap()
+        .0
+        .split(',')
+        .map(|s| s.trim().parse::<usize>().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(values.as_slice(), vector);
+}

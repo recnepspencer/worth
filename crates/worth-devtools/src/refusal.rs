@@ -43,6 +43,8 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::UndeclaredWrite { .. } => "worth.undeclared_write",
         HostError::SnapshotStale { .. } => "worth.snapshot_stale",
         HostError::ProducerUnregistered { .. } => "worth.producer_unregistered",
+        HostError::FootprintViolation => "worth.footprint_violation",
+        HostError::ProducerStageCycle => "worth.producer_stage_cycle",
         HostError::ProducerRefused { .. } => "worth.producer_refused",
         HostError::IdempotencyUnknown { .. } => "worth.idempotency_unknown",
         HostError::Formula { .. } => "worth.formula_refused",

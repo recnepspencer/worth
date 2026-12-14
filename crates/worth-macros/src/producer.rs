@@ -8,7 +8,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, evaluation, output, reads(..), emits(..), memo(..), required, rank, owner, stage, coupled(..), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, evaluation, output, reads(..), emits(..), memo(..), required, rank, owner, stage, after(..), coupled(..), reproducibility, require_fresh_occurrence";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -111,18 +111,26 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         attrs.take("stage")?,
     ) {
         (None, None, None) => {}
-        (Some(rank), Some(owner), Some(stage)) => {
+        (Some(rank), Some(owner), stage) => {
             let rank = rank.path()?;
             let owner = owner.path()?;
-            let stage = stage.int::<u16>()?;
-            decl.extend(quote!(.ranked(#rank, #owner, #stage)));
+            if let Some(stage) = stage {
+                let stage = stage.int::<u16>()?;
+                decl.extend(quote!(.ranked(#rank, #owner, #stage)));
+            } else {
+                decl.extend(quote!(.ranked_auto(#rank, #owner)));
+            }
         }
         _ => {
             return Err(Error::new(
                 attrs.span(),
-                "declare rank = Row::ORDER, owner = Row::OWNER and stage = 0 together",
+                "declare rank = Row::ORDER, owner = Row::OWNER together, optionally with stage",
             ))
         }
+    }
+    if let Some(entry) = attrs.take("after")? {
+        let inputs = entry.names()?;
+        decl.extend(quote!(.after(&[#(<#inputs as ::worth_query_decl::WorthProducer>::NAME),*])));
     }
     if let Some(entry) = attrs.take("coupled")? {
         let partners = entry.names()?;

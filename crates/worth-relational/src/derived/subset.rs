@@ -167,6 +167,7 @@ impl Subset {
         };
         let mut state = DerivedState::hydrated(schema, &self.rows, &parts)?;
         state.graph.track_unbound_producers();
+        state.footprints = self.parts.footprints.clone();
         state.subset = Some(self);
         Ok(state)
     }
@@ -213,25 +214,36 @@ impl DerivedState {
                 .0;
                 return Ok(());
             }
-            let mut parts = self.export();
-            parts.nodes.extend(
-                subset
-                    .loaded
-                    .iter()
-                    .filter(|&(t, _)| {
-                        self.node_of(*t).is_none()
-                            && !self.deferred.contains_key(t)
-                            && !self.changed_targets.contains(t)
-                    })
-                    .map(|(t, s)| (*t, Some(s.clone()))),
-            );
-            parts.nodes.sort_unstable_by_key(|(t, _)| *t);
-            let mut expanded = Self::hydrated(schema, before, &parts)?;
-            expanded.changed_targets = std::mem::take(&mut self.changed_targets);
-            *self = expanded;
+            self.extend_at(schema, before, &subset)?;
         }
         self.graph.track_unbound_producers();
         self.subset = Some(subset);
+        Ok(())
+    }
+
+    fn extend_at(
+        &mut self,
+        schema: &Schema,
+        before: &RowSpace,
+        subset: &Subset,
+    ) -> Result<(), Error> {
+        let mut parts = self.export();
+        parts.nodes.extend(
+            subset
+                .loaded
+                .iter()
+                .filter(|&(t, _)| {
+                    self.node_of(*t).is_none()
+                        && !self.deferred.contains_key(t)
+                        && !self.changed_targets.contains(t)
+                })
+                .map(|(t, s)| (*t, Some(s.clone()))),
+        );
+        parts.nodes.sort_unstable_by_key(|(t, _)| *t);
+        let mut expanded = Self::hydrated(schema, before, &parts)?;
+        expanded.footprints = self.footprints.clone();
+        expanded.changed_targets = std::mem::take(&mut self.changed_targets);
+        *self = expanded;
         Ok(())
     }
 
@@ -244,6 +256,7 @@ impl DerivedState {
         &mut self,
         schema: &Schema,
         replay: Option<&[RowChange]>,
+        accepted: Option<&RowSpace>,
         nodes: &[NodeId],
         clock: u64,
         observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
@@ -289,6 +302,16 @@ impl DerivedState {
             return Ok(needed);
         };
         subset.load(wanted.into_iter().collect())?;
+        if let Some(head) = accepted {
+            // Preserve the accepted prefix and rebind only the uncommitted
+            // layer. Node numbers can change, so the caller retains targets.
+            self.graph.invalidate(nodes).map_err(signal)?;
+            self.extend_at(schema, head, &subset)?;
+            self.graph.track_unbound_producers();
+            self.subset = Some(subset);
+            return Ok(true);
+        }
+        subset.parts.footprints = self.footprints.clone();
         let rows = subset.rows.clone();
         *self = advance_marking(
             subset.hydrate(schema)?,

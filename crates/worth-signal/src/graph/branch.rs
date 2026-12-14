@@ -112,6 +112,7 @@ impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
 pub(crate) struct Scratch<K, V> {
     pub(crate) seeds: Vec<usize>,
     pub(super) refreshed: Vec<usize>,
+    pub(super) registration_wakes: Option<Vec<super::NodeId>>,
     // A fork has independent scratch, even at an identical revision.
     pub(super) wave_snapshot: std::sync::OnceLock<Arc<()>>,
     pub(super) wave_owner: std::sync::OnceLock<Arc<()>>,
@@ -128,6 +129,7 @@ impl<K, V> Default for Scratch<K, V> {
         Self {
             seeds: Vec::new(),
             refreshed: Vec::new(),
+            registration_wakes: None,
             wave_snapshot: Default::default(),
             wave_owner: Default::default(),
             unbound: None,

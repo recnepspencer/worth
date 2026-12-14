@@ -1,6 +1,7 @@
 //! An entry can carry a balance from an earlier entry. Selecting the prefix
 //! by scanning emitted amounts would first demand the later entry itself.
 mod boundaries;
+mod footprint;
 use super::{config, principal, EDITOR, VIEWER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,

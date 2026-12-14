@@ -35,6 +35,10 @@ pub struct DerivedDecl {
     pub(crate) disclose: bool,
     pub(super) partitions: Vec<(TableId, SchemaAspectId)>,
     pub(crate) indexed: u8,
+    pub(super) automatic: bool,
+    pub(super) reads: Vec<TableId>,
+    pub(super) inputs: Vec<SchemaAspectId>,
+    pub(super) footprint: Option<super::stages::Binding>,
 }
 
 impl DerivedDecl {
@@ -102,6 +106,10 @@ impl DerivedDecl {
             disclose: false,
             partitions: Vec::new(),
             indexed: 0,
+            automatic: false,
+            reads: Vec::new(),
+            inputs: Vec::new(),
+            footprint: None,
         }
     }
 
@@ -203,7 +211,9 @@ impl Schema {
 
     pub(crate) fn staged_indexes(&self) -> bool {
         self.derived().iter().any(|d| {
-            d.terminal.is_some()
+            d.footprint.is_some()
+                || d.automatic
+                || d.terminal.is_some()
                 || d.indexed > 0
                 || (d.keyed() && matches!(d.order, Order::Ranked { .. }))
         })
@@ -221,7 +231,7 @@ impl Schema {
         self.link_emitter(kind).is_some()
     }
 
-    pub(super) fn link_emitter(&self, kind: u32) -> Option<SchemaAspectId> {
+    pub(crate) fn link_emitter(&self, kind: u32) -> Option<SchemaAspectId> {
         self.0.emitted_links.get(&kind).copied()
     }
 

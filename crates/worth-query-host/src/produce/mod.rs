@@ -9,6 +9,7 @@
 //! output, disclosed with that row, never carries what another row's scope
 //! withholds.
 
+mod ranks;
 mod reads;
 mod rows;
 pub use rows::{Emit, Endpoint, NamePlan, RowSet, Slot};
@@ -60,6 +61,7 @@ struct Order {
 /// The producer implementations a home is opened with, by name.
 #[derive(Default)]
 pub(crate) struct ProducerRegistry {
+    footprints: BTreeMap<TableId, ranks::Binding>,
     registered: BTreeMap<&'static str, Registration>,
 }
 
@@ -134,73 +136,30 @@ impl ProducerRegistry {
                     .entity(rank.row())
                     .and_then(|row| orders.get(&row.table()))
                     .ok_or(Error::Undeclared { name: rank.row() })?;
-                output.derived = output.derived.ranked(order.field, order.owner, stage);
+                output.derived = if registration.decl.automatic_stage() {
+                    let inputs = registration
+                        .decl
+                        .upstream()
+                        .iter()
+                        .map(|name| aspect_id(name, "produced", 0))
+                        .collect::<Vec<_>>();
+                    let tables = registration
+                        .decl
+                        .read_set()
+                        .iter()
+                        .filter_map(|name| program.entity(name).map(|e| e.table()))
+                        .collect::<Vec<_>>();
+                    output
+                        .derived
+                        .ranked_auto(order.field, order.owner, &tables, &inputs)
+                } else {
+                    output.derived.ranked(order.field, order.owner, stage)
+                };
             }
             outputs.push(output);
         }
         outputs.extend(orders.into_values().map(|order| order.index));
         Ok(outputs)
-    }
-
-    fn orders(
-        &self,
-        program: &ProgramDecl,
-        layouts: &BTreeMap<TableId, EntityLayout>,
-    ) -> Result<BTreeMap<TableId, Order>, Error> {
-        let mut orders = BTreeMap::new();
-        for registration in self.registered.values() {
-            let Some((rank, owner, _)) = registration.decl.rank() else {
-                continue;
-            };
-            let subject = rank.row();
-            let table = program
-                .entity(subject)
-                .ok_or(Error::Undeclared { name: subject })?
-                .table();
-            let name = registration.decl.name();
-            let layout = layouts
-                .get(&table)
-                .ok_or(Error::unsupported(name, "unknown rank subject"))?;
-            let Some(source) = layout.fields.get(rank.index()) else {
-                return Err(Error::unsupported(name, "unknown rank field"));
-            };
-            if owner.row() != subject
-                || !matches!(layout.class, Some(ClassSide::Child { via, .. }) if via == owner.index())
-                || source.derivation().is_some()
-                || source.formula().is_some()
-                || source.identity() != <u64 as worth_query_decl::FieldType>::IDENTITY
-            {
-                return Err(Error::unsupported(
-                    name,
-                    "rank requires an authored u64 and the subject's disclosure owner",
-                ));
-            }
-            let field = layout.aspect_of(rank.index())?;
-            let owner = layout.aspect_of(owner.index())?;
-            let order = orders.entry(table).or_insert_with(|| {
-                let (aspect, derived) =
-                    DerivedDecl::rank_index(table, field, source.shape().policy());
-                // Program names are unique across entities and producers.
-                let index = ProducedOutput {
-                    producer: subject,
-                    table,
-                    aspect,
-                    derived,
-                };
-                Order {
-                    field,
-                    owner,
-                    index,
-                }
-            });
-            if order.field != field {
-                return Err(Error::unsupported(
-                    name,
-                    "all stages of one subject use the same rank field",
-                ));
-            }
-        }
-        Ok(orders)
     }
 
     fn output(
@@ -218,6 +177,12 @@ impl ProducerRegistry {
         } = registration;
         let name = decl.name();
         self.admit(program, decl, *subject)?;
+        if !decl.automatic_stage() && !decl.upstream().is_empty() {
+            return Err(Error::unsupported(
+                name,
+                "after requires automatic ranked stages",
+            ));
+        }
         if !program.parts().producers.contains(decl)
             || (*production == Production::Scalar) != decl.emitted().next().is_none()
         {

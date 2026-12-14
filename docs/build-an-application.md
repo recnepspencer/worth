@@ -825,7 +825,75 @@ producer needs the completed outputs of earlier ranks, including their
 later stages. This excludes the current rank at every stage and tracks
 empty answers in the same disclosure partition as `probe_owned`.
 
-With multiple workers, each ranked chain can evaluate against its own
+**Deriving stages.** Omit the stage when declaring a ranked producer to let
+schema assembly choose its earliest layer. For example, suppose a
+producer called `Cells` emits `Span`. The following reader can probe the
+spatial index on the emitted rows, including its own rank.
+
+```rust,ignore
+#[derive(WorthProducer)]
+#[worth(producer = "drawing.mesh", evaluation = fresh, output = u64,
+        reads(Booking, Span), required,
+        rank = Booking::POSITION, owner = Booking::TRACK)]
+pub struct Mesh;
+```
+
+A second reader of those same cells can run alongside `Mesh`. For scalar
+dependencies on the same item add `after(Mesh, MassProperties)` to the
+consumer's attribute and read those outputs with `reads.produced`.
+Reading a producer's own emitted table means reading earlier ranks.
+Open refuses a cycle with `Error::ProducerStageCycle`. Explicit `stage`
+numbers remain available, including for cross-rank reads of later stages.
+
+**Declaring footprints.** Bind a cheap, deterministic projection of one
+open authored field on the ranked root. For a stored `SpatialBox<3>` the
+binding can be as small as this.
+
+```rust,ignore
+use worth_query_decl::Footprint;
+
+let builder = builder.footprint(Feature::BOUNDS, |bounds| {
+    Footprint::SpatialBox3D { min: bounds.min(), max: bounds.max() }
+});
+```
+
+The projection must cover the reads and writes of the entire item,
+including emitted children. Boxes and `Footprint::Interval { low, high }`
+include their endpoints. `Footprint::Keys(vec![key])` groups operations
+using a shared discrete key. These are separate coordinate spaces.
+Use `Footprint::All` when an operation can touch any earlier item.
+For a nonlocal dependency, return
+`extent.referencing([source.id()])` from the projection. References name
+earlier authored roots in the same disclosure partition. For example,
+a projection over an optional reference can return
+`Footprint::Keys(vec![]).referencing(parent.map(|r| r.id()))`.
+
+The closure receives the current field value. WORTH automatically takes
+the union of old and new postings for an edit, including when a box
+moves away from another item or shrinks. A reachable clean item can
+delay a later dirty root without running its producer until it wakes.
+In a mixed pipeline each ranked table without a declaration acts as
+`Footprint::All`. A change to the projection field updates the index
+even when no producer reads that field. Inverted bounds and nonfinite
+coordinates refuse the edit before the checkpoint can retain them.
+
+The checkpoint shares paged postings across forks. When enabling
+footprints or changing the projection field, WORTH rebuilds missing or
+incompatible postings from the branch's committed rows on first use.
+If the closure changes for the same field, call
+`builder.footprint_versioned(Feature::BOUNDS, 2, project)` and increment
+the version with each change. The default version is 1.
+
+Each wave runs all ready roots
+on the current graph and publishes their keyed results in precedence
+order. A sibling dependency missing from the declaration refuses the
+commit with `Error::FootprintViolation`, even for an empty probe or a
+caught pending read. A declaration grants no additional read authority.
+`committed.derived()` reports `footprint_updates`, `dag_waves` and
+`dag_nodes_executed`. These count root projections, ready frontiers and
+root dispatches respectively. Stage batches count separately.
+
+Without a footprint, each ranked chain can use a worker to evaluate against its own
 private emissions. Settlement checks each result in rank and stage order.
 Use `committed.derived()` to inspect `speculated_attempted`,
 `speculated_accepted`, `speculated_rejected`, and `retained_across_rescan`

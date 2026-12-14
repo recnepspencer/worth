@@ -2,6 +2,7 @@
 //! Each emission phase can declare subjects and reach new readers.
 //! All phases stay private until the transaction passes the writer fence.
 
+mod dag;
 mod materialize;
 mod ranked;
 mod reads;
@@ -82,6 +83,8 @@ pub(super) fn settle_derived(
         roots.advance_stage(&schema, &authored, changes.iter())?;
     }
     let mut stages = Stages {
+        entered: None,
+        projected: Default::default(),
         private: false,
         state,
         causes,
@@ -90,6 +93,7 @@ pub(super) fn settle_derived(
         phase: OUTPUTS,
         observes: &observes,
     };
+    stages.restore_footprints(tx)?;
     stages.open(tx, &base, clock)?;
     let mut names = Pending::default();
     let levels = schema.derived().iter().filter(|d| d.keyed()).count();
@@ -113,16 +117,22 @@ pub(super) fn settle_derived(
         };
         let before = cache.before(&stages);
         if let Some(roots) = &stages.indexes {
-            use crate::derived::wave::Stage;
+            use crate::derived::wave::{Dispatch, Stage};
+            let sees = |root| crate::constraints::preview_sees(previewer.as_ref(), root);
             let stage = stages.state.settle_stage(
                 &schema,
                 (&stages.materialized.1, roots),
                 work,
                 publication.report,
-                std::mem::take(&mut first_blocked),
-                stages.causes.as_ref(),
+                (std::mem::take(&mut first_blocked), stages.causes.as_ref()),
+                if previewer.is_some() {
+                    Dispatch::Preview(&sees)
+                } else {
+                    Dispatch::Commit
+                },
             )?;
             match stage {
+                Stage::Withheld => {}
                 Stage::Settled(nodes) => {
                     let advanced = publication.publish(&mut stages, nodes, Vec::new())?;
                     cache.record(before, &stages);
@@ -130,6 +140,10 @@ pub(super) fn settle_derived(
                         cache = ranked::Cache::default();
                         continue;
                     }
+                }
+                Stage::Dag(nodes) => {
+                    cache = ranked::Cache::default();
+                    publication.dag(&mut stages, nodes, work)?;
                 }
                 Stage::Ranked(window) => {
                     first_blocked = publication.ranked(&mut stages, work, &window, &mut cache)?;
@@ -151,16 +165,16 @@ pub(super) fn settle_derived(
                 continue;
             }
         }
-        if !stages.state.has_unsettled() {
+        if !stages.pending(tx)? {
             cache = ranked::Cache::default();
             stages.advance(tx, |tx, _| {
                 names.sweep(tx)?;
                 tx.detach_unplaced()
             })?;
         }
-        if !stages.state.has_unsettled() {
+        if !stages.pending(tx)? {
             stages.advance(tx, |tx, _| names.settle(tx))?;
-            if !stages.state.has_unsettled() {
+            if !stages.pending(tx)? {
                 break;
             }
         }
@@ -176,6 +190,7 @@ pub(super) fn settle_derived(
         stages.materialized.0 = tx.rows.changes()?;
     }
     report.speculated_rejected = report.speculated_attempted - report.speculated_accepted;
+    report.footprint_updates += stages.finish_footprints(tx)?;
     report.loaded_targets = stages.state.loaded_targets();
     Ok(Some(Settlement {
         state: stages.state,
@@ -187,6 +202,8 @@ pub(super) fn settle_derived(
 
 /// The settling graph and the rows every finished stage has shown it.
 struct Stages<'a> {
+    entered: Option<Vec<NodeId>>,
+    projected: crate::derived::wave::Projections,
     /// A worker writes only its own phases and stops at a cold miss.
     private: bool,
     state: DerivedState,
@@ -198,9 +215,8 @@ struct Stages<'a> {
 }
 
 impl Stages<'_> {
-    /// A second settlement (e.g. after postures) opens on the first pass's
-    /// outputs too. Replay their actual stamps in order before publishing any
-    /// new stage. The normal authored-only path shares the materialized root.
+    /// Replay prior settlement outputs in stamp order before the next stage.
+    /// The authored-only path shares the materialized root.
     fn open(&mut self, tx: &mut Tx, base: &RowSpace, clock: u64) -> Result<(), Error> {
         let (changes, head) = &self.materialized;
         let mut mark = |phase, before: &RowSpace, rows: &RowSpace, edits: &[RowChange]| {
@@ -270,7 +286,7 @@ impl Stages<'_> {
             clock,
             self.observes,
         )?;
-        let (_, refreshed) = commit_phase(
+        let (entered, refreshed) = commit_phase(
             &mut self.state,
             &tx.schema,
             (&self.materialized.1, &rows),
@@ -279,6 +295,9 @@ impl Stages<'_> {
             self.observes,
             self.causes.as_mut(),
         )?;
+        if let Some(delta) = &mut self.entered {
+            delta.extend(entered);
+        }
         fence_reads(tx, &self.state, &refreshed)?;
         if let Some(roots) = &mut self.indexes {
             roots.advance_stage(&tx.schema, &rows, outputs.iter())?;
@@ -322,7 +341,7 @@ fn settle_passes(
         report.phases += 1;
         report.settlement_waves += 1;
         report.max_in_flight = report.max_in_flight.max(1);
-        if state.expand(schema, Some(changes), &unsettled, clock, observes)? {
+        if state.expand(schema, Some(changes), None, &unsettled, clock, observes)? {
             continue;
         }
         let woken = state.wake_readers_of(settled.changed().iter().copied());

@@ -21,6 +21,16 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("dag: ignore clean intermediates", "FootprintDag.lean",
+     "blocks u v xs || (edge u w && blocks w v xs)", "blocks u v xs"),
+    ("dag: omit a box collision", "FootprintDag.lean",
+     "overlap u v || v.refs.contains u.rank", "v.refs.contains u.rank"),
+    ("dag: omit a named reference", "FootprintDag.lean",
+     "overlap u v || v.refs.contains u.rank", "overlap u v"),
+    ("dag: skip the publication guard", "FootprintDag.lean",
+     "!(prior.any fun u => u.writes.any fun k => reader.reads.contains k)", "true"),
+    ("dag: install a cyclic schema", "FootprintDag.lean",
+     "(peel xs.length xs).isEmpty", "true"),
     *[(f"waves: omit {field}", "SpeculativeWaves.lean",
        f"a.{field} == b.{field}", "true")
       for field in ("graph", "tolerant", "clock", "skipped", "watches", "subjects", "context")],

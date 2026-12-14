@@ -211,6 +211,7 @@ impl Publication<'_> {
             if state.expand(
                 schema,
                 (!stages.private).then_some(stages.materialized.0.as_slice()),
+                stages.entered.is_some().then_some(&stages.materialized.1),
                 &touched,
                 self.clock,
                 stages.observes,
@@ -218,14 +219,24 @@ impl Publication<'_> {
                 return Ok(false);
             }
             for target in state.wake_readers_of(touched.iter().copied()) {
-                state.declare_for_phase(schema, &stages.materialized.1, target, stages.observes)?;
+                if let Some(node) = state.declare_for_phase(
+                    schema,
+                    &stages.materialized.1,
+                    target,
+                    stages.observes,
+                )? && let Some(delta) = &mut stages.entered
+                {
+                    delta.push(node);
+                }
             }
         }
         fence_reads(self.tx, state, &touched)?;
         // Reconcile even equal results against a rebased or replayed head.
         touched.extend(changed);
-        touched.sort_unstable();
-        touched.dedup();
+        if stages.entered.is_none() {
+            touched.sort_unstable();
+            touched.dedup();
+        }
         for node in touched.iter().copied() {
             if let Some(target) = state.target_of(node) {
                 state.touch(target);
@@ -262,6 +273,8 @@ impl Chain {
         );
         let base = &snapshot.state;
         let mut stages = Stages {
+            entered: None,
+            projected: Default::default(),
             private: true,
             state: base.clone(),
             causes: snapshot.causes.clone(),

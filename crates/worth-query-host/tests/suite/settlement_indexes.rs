@@ -92,6 +92,7 @@ worth_program! {
 
 mod dependencies;
 mod first_neighbor;
+mod footprint;
 mod linked_spans;
 mod ownership;
 mod post_terminal;
