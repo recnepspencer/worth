@@ -24,6 +24,7 @@ mod suite {
     mod governance_court;
     mod governed_home;
     mod host_session_dst;
+    mod index_corpus_dst;
     mod matrix_run;
     mod merge_dst;
     mod power_loss;

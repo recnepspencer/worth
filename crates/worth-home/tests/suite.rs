@@ -86,6 +86,7 @@ mod suite {
     mod hidden_claims;
     mod history_line_retention;
     mod index_batches;
+    mod index_vectors;
     mod inherited_rights;
     mod keyed_outputs;
     mod later_revocations;
