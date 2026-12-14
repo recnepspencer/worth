@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_authz::FieldPolicy;
-use worth_home::{ForkNote, Home, MergeOptions};
+use worth_home::{ForkNote, ForkPlan, ForkProtection, Home, MergeOptions};
 use worth_id::BranchId;
 use worth_relational::{
     AspectDecl, DurabilityPolicy, Error, InvariantDecl, InvariantRefusal, InvariantScope,
@@ -365,4 +365,36 @@ fn a_reconciled_stamp_survives_a_crash_and_a_checkpointed_reopen() {
         vec![left],
         "loaded from the checkpoint"
     );
+}
+
+/// A pin takes no write, so a rollout never waits on one; the branch a
+/// bookmark is continued on is pending like any other.
+#[test]
+fn a_rollout_completes_over_a_bookmark_taken_before_the_rule() {
+    let fleet = Fleet::before_the_rule(&[&[1]]);
+    let branch = fleet.branches[0];
+    let history = || ForkPlan {
+        protection: ForkProtection::HistoryLine,
+        ..DurabilityPolicy::PowerLossDurable.into()
+    };
+    let (media, config) = (RamMedia::new(&fleet.disk), config(&fleet.clock));
+    let before = Home::open(media, program(false, None), config).unwrap().0;
+    let pin = before
+        .fork(branch, history(), ForkNote::Bookmark("mark".into()))
+        .unwrap();
+    before.close().unwrap();
+    drop(before);
+    let home = fleet.open(RolloutPosture::Ratchet, None);
+    let watch = home.watch_reconciliation().unwrap();
+    assert_eq!(pending(&home), vec![branch]);
+    home.reconcile_branch(branch).unwrap();
+    assert!(home.reconciliation_status().unwrap().all_reconciled);
+    let (delivered, _) = watch.poll().unwrap();
+    assert_eq!(delivered.len(), 1);
+    assert_eq!(delivered[0].branches, vec![MAIN, branch]);
+    assert_eq!(home.reconcile_branch(pin), Err(Error::BranchPinned(pin)));
+    let line = home.fork(pin, history(), ForkNote::None).unwrap();
+    assert_eq!(pending(&home), vec![line]);
+    home.reconcile_branch(line).unwrap();
+    assert!(home.reconciliation_status().unwrap().all_reconciled);
 }

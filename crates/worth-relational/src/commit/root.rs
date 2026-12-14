@@ -87,6 +87,7 @@ impl DbRoot {
             rewinds: 0,
             gesture: None,
             gesture_of: None,
+            pinned: false,
             reconciled: InvariantSetDigest::VACUOUS,
         };
         Ok(Self {

@@ -55,7 +55,7 @@ fn named_by_collision(landing: Landing, holder: (EntityId, ScopeKey)) -> EntityI
     admit(&home, actor, SCOPE, &[Ability::Read, Ability::Write]);
     let side = match landing {
         Landing::Merge => fork,
-        Landing::Adoption => home.begin_gesture(MAIN).unwrap(),
+        Landing::Adoption => home.begin_gesture(MAIN, None).unwrap(),
     };
     place(&home, side, (LANDED, SCOPE), "taken");
     place(&home, MAIN, holder, "taken");

@@ -293,7 +293,7 @@ fn adoption_requires_prior_source_write_to_transfer_a_name_during_detach() {
     let curator = principal(2);
     admit(&home, curator, SCOPE, &[Ability::Read]);
     let catalog = ScopeKey::new(2);
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     home.act(gesture, |tx| {
         let from = tx.create(NODE, 0, catalog)?;
         let replacement = tx.create(OTHER, 0, catalog)?;

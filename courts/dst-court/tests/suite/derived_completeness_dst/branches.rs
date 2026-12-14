@@ -232,7 +232,7 @@ impl World {
     /// One to three commits on a gesture, adopted as one or dropped.
     pub(super) fn gesture(&mut self, parent: BranchId, step: usize, trace: &mut Trace) {
         trace.op(step, format_args!("gesture over {parent:?}"));
-        let Some(gesture) = self.must(|home| home.begin_gesture(parent)) else {
+        let Some(gesture) = self.must(|home| home.begin_gesture(parent, None)) else {
             return;
         };
         for _ in 0..self.rng.range(1, 3) {

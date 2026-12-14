@@ -92,6 +92,8 @@ impl Error {
             Self::EffectPinMismatch { .. } => ErrorSpec::new("REL_EFFECT_PIN_MISMATCH", Validation, FINAL, SAFE, 422, "Deliver the report to the home and branch that enqueued the effect."),
             Self::GestureActive(_) => ErrorSpec::new("REL_GESTURE_ACTIVE", Conflict, FINAL, SAFE, 409, "Adopt or cancel the open gesture first."),
             Self::NotAGesture(_) => ErrorSpec::new("REL_NOT_A_GESTURE", Validation, FINAL, SAFE, 422, "Name a gesture branch."),
+            // That a branch is a pin says someone's bookmark stands there.
+            Self::BranchPinned(_) => ErrorSpec::new("REL_BRANCH_PINNED", Protection, FINAL, ORACLE, 409, "Fork from the bookmark to continue, or remove it."),
             Self::MainBranch => ErrorSpec::new("REL_MAIN_BRANCH", Protection, FINAL, SAFE, 422, "Leave `main` in place; act on another branch."),
             Self::MergeConflicts { .. } => ErrorSpec::new("REL_MERGE_CONFLICTS", Conflict, FINAL, ORACLE, 409, "Preview the merge and resolve its conflicts with a plan."),
             Self::StalePlan => ErrorSpec::new("REL_STALE_PLAN", RefusalKind::StalePlan, FINAL, ORACLE, 409, "Preview the current action input and subject again."),

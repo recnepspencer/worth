@@ -143,7 +143,7 @@ fn story(home: &Home, lost: u64) -> Vec<Step> {
     home.set_sharing(MAIN, open, None).unwrap();
     steps.push(recorded_in(SystemCluster::BranchProtections));
 
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     steps.push(wrote(&[]));
     grant(home, ACTOR, &LIFECYCLE, GrantTarget::Branch(gesture));
     steps.push(recorded_in(SystemCluster::HomeGrants));

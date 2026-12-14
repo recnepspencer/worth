@@ -56,7 +56,10 @@ pub enum RootDelta {
         from: BranchId,
         durability: DurabilityPolicy,
         gesture_of: Option<BranchId>,
-        live: bool,
+        /// Whether the new branch is a bookmark's pin, whose head never moves.
+        /// The byte was always written false before pins were fixed, so a signed
+        /// archive keeps its layout and its older pins replay as plain branches.
+        pinned: bool,
         ceiling: (u64, u64),
         home: Vec<LoggedWrite>,
     },
@@ -214,7 +217,7 @@ impl WorthBinaryValue for RootDelta {
                 from,
                 durability,
                 gesture_of,
-                live,
+                pinned,
                 ceiling,
                 home,
             } => {
@@ -222,7 +225,7 @@ impl WorthBinaryValue for RootDelta {
                 put_branch(out, *branch)?;
                 put_branch(out, *from)?;
                 out.write(&(*durability == DurabilityPolicy::PowerLossDurable))?;
-                out.write(live)?;
+                out.write(pinned)?;
                 out.write(ceiling)?;
                 out.write(&gesture_of.map(|parent| parent.get()))?;
                 out.write(home)
@@ -274,7 +277,7 @@ impl WorthBinaryValue for RootDelta {
                 } else {
                     DurabilityPolicy::MemoryOnly
                 },
-                live: input.read()?,
+                pinned: input.read()?,
                 ceiling: input.read()?,
                 gesture_of: input.read::<Option<u64>>()?.map(BranchId::new),
                 home: input.read()?,

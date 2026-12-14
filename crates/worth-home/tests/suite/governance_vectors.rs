@@ -316,7 +316,7 @@ fn code(home: &Home, cell: &Cell, outcome: Result<Receipt, Error>) -> u64 {
 /// refusal leaves the head where it stood.
 fn answered(home: &Home, (route, leaves): (Route, Change), cell: &Cell) -> u64 {
     let gesture = (route == Route::Adopt).then(|| {
-        let gesture = home.begin_gesture(MAIN).unwrap();
+        let gesture = home.begin_gesture(MAIN, None).unwrap();
         // The gate stands over a gesture too: only one who may waive it, on
         // the commit of a merge, leaves there what it refuses.
         let left = match leaves {

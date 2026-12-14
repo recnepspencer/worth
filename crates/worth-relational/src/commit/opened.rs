@@ -14,6 +14,7 @@ pub(super) struct Opened {
     pub from: BranchId,
     pub durability: DurabilityPolicy,
     pub gesture_of: Option<BranchId>,
+    pub pinned: bool,
     pub ceiling: (u64, u64),
 }
 
@@ -41,6 +42,7 @@ impl Opened {
                 rewinds: 0,
                 gesture: None,
                 gesture_of: self.gesture_of,
+                pinned: self.pinned,
                 reconciled: source.reconciled,
             }),
         ));

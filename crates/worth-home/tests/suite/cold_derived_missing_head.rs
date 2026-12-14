@@ -99,7 +99,7 @@ fn main_without_derived_head() -> (Arc<Home>, EntityId) {
 #[test]
 fn an_empty_gesture_after_a_missing_derived_head_still_settles_future_edits() {
     let (home, item) = main_without_derived_head();
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     home.adopt_gesture(gesture, ReplayActor::System, None)
         .unwrap();
     home.act(MAIN, |tx| tx.put(item, INPUT, vec![Value::Int(50)]))

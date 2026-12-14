@@ -18,7 +18,7 @@ use super::{attempt_after, commit_of, landed, must, Crash, Sim, CELL, UNSEEN, VA
 pub(super) fn gesture(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash> {
     let parent = sim.branch();
     trace.op(step, format_args!("begin_gesture over {parent:?}"));
-    let gesture = must(sim.home().begin_gesture(parent), "begin_gesture")?;
+    let gesture = must(sim.home().begin_gesture(parent, None), "begin_gesture")?;
     let mut working = sim.model.clone();
     let head = working.head(parent);
     working.branches.insert(

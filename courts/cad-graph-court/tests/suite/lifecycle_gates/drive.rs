@@ -184,7 +184,7 @@ fn record(home: &Home) -> Result<(), Error> {
 fn adopt(world: &mut World) -> Result<(), Error> {
     if world.home.protection(MAIN)? != BranchProtection::open() {
         world.home.cancel_gesture(world.gesture)?;
-        world.gesture = world.home.begin_gesture(MAIN)?;
+        world.gesture = world.home.begin_gesture(MAIN, None)?;
         let item = world.item;
         world.home.act(world.gesture, |tx| write(tx, item, 9))?;
     }
@@ -236,7 +236,7 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
             done(home.delete_branch(world.spare, None, worth_home::DeleteNote::None))
         }
         HomeOperation::SetSharing => done(home.set_sharing(MAIN, Sharing::Private, None)),
-        HomeOperation::BeginGesture => done(home.begin_gesture(world.feature)),
+        HomeOperation::BeginGesture => done(home.begin_gesture(world.feature, None)),
         HomeOperation::CancelGesture => done(home.cancel_gesture(world.gesture)),
         HomeOperation::TagFrontier => {
             done(home.tag_frontier_expected(tag, None, world.main_commit))

@@ -98,7 +98,7 @@ fn a_closing_home_refuses_new_holders_and_names_every_one_it_waits_for() {
     let tx = parts.home.begin(MAIN, None).unwrap();
     let view = parts.home.view(MAIN, READER, None).unwrap();
     let subscription = parts.home.subscribe(MAIN, READER).unwrap();
-    let gesture = parts.home.begin_gesture(MAIN).unwrap();
+    let gesture = parts.home.begin_gesture(MAIN, None).unwrap();
     let blob = parts.home.stage_blob().unwrap();
     let waiting = HolderCensus {
         sessions: 1,
@@ -126,7 +126,7 @@ fn a_closing_home_refuses_new_holders_and_names_every_one_it_waits_for() {
         Err(Error::HomeClosed)
     ));
     assert!(matches!(
-        parts.home.begin_gesture(MAIN),
+        parts.home.begin_gesture(MAIN, None),
         Err(Error::HomeClosed)
     ));
     assert!(matches!(parts.home.stage_blob(), Err(Error::HomeClosed)));
@@ -306,7 +306,7 @@ fn a_closed_home_publishes_nothing_of_any_kind() {
     );
     refused(parts.home.tag_frontier_expected(target, None, head));
     refused(parts.home.drive_effects(&Untouched, 1));
-    refused(parts.home.begin_gesture(MAIN));
+    refused(parts.home.begin_gesture(MAIN, None));
     refused(parts.home.subscribe(MAIN, READER));
     refused(parts.home.stage_blob());
     refused(parts.home.begin(MAIN, None));

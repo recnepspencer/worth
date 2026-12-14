@@ -96,6 +96,9 @@ pub struct BranchRef {
     pub gesture: Option<BranchId>,
     /// The branch this gesture branch will be adopted into.
     pub gesture_of: Option<BranchId>,
+    /// Whether a bookmark holds its history here. Fixed at creation: a
+    /// pinned head never moves, so what it names stays what was marked.
+    pub pinned: bool,
     /// The rule set the branch's rows are known to keep: its head
     /// commit's, or the program's after a checked fast-forward.
     pub reconciled: InvariantSetDigest,

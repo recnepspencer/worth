@@ -24,6 +24,7 @@ pub(super) fn put_reference(
         reference.gesture.map(BranchId::get),
         reference.gesture_of.map(BranchId::get),
     ))?;
+    out.write(&reference.pinned)?;
     out.write(&reference.reconciled.to_bytes())
 }
 
@@ -47,6 +48,7 @@ pub(super) fn get_reference(
     let redo_tip: Option<[u8; 32]> = input.read()?;
     let (undo_group, (clock, rewinds)): (u64, (u64, u64)) = input.read()?;
     let (gesture, gesture_of): (Option<u64>, Option<u64>) = input.read()?;
+    let pinned = input.read()?;
     let reconciled = InvariantSetDigest::from_bytes(input.read()?);
     Ok(BranchRef {
         id,
@@ -66,6 +68,7 @@ pub(super) fn get_reference(
         rewinds,
         gesture: gesture.map(BranchId::new),
         gesture_of: gesture_of.map(BranchId::new),
+        pinned,
         reconciled,
     })
 }

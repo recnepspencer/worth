@@ -249,7 +249,7 @@ fn adopting_a_gesture_releases_its_lane() {
     on(&home, MAIN, "base");
     let lanes = home.branch_lanes();
     for round in 0..4 {
-        let gesture = home.begin_gesture(MAIN).unwrap();
+        let gesture = home.begin_gesture(MAIN, None).unwrap();
         on(&home, gesture, &format!("stroke{round}"));
         home.adopt_gesture(gesture, ReplayActor::System, None)
             .unwrap();

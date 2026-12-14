@@ -1,6 +1,7 @@
-//! Rust ITF observations for the checkpoint, recursive recovery and blob
-//! GC models in `proofs/quint/store`. Set `WORTH_BLESS_TRACES=1` only to
-//! record intended changes, then replay through `check_models.py`.
+//! Rust ITF observations for the store models. Set `WORTH_BLESS_TRACES=1` only
+//! to record intended changes, then replay them through the models.
+
+mod pinned_pages;
 
 use std::sync::{Arc, Mutex};
 

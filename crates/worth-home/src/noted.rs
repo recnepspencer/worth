@@ -5,11 +5,13 @@
 //! gone. The records are edited against the root the movement publishes
 //! onto.
 
+mod edits;
+
 use worth_authz::{Ability, Audience, BranchOperation, BranchProtection, ProtectionRule};
 use worth_id::{BranchId, CommitId, EntityId};
 
 use super::publish::Receipt;
-use super::record_edit::{at, branch, keys, label, Records, BOOKMARK, INDEX, LABEL, LINE, NAME};
+use super::record_edit::{governing, Records};
 use super::{Home, RecordChange};
 use crate::Error;
 use worth_relational::require_branch_right;
@@ -20,11 +22,13 @@ use worth_relational::{
 use worth_relational::{fork_plane, protection_key, ForkGrantCeiling};
 use worth_relational::{BranchSharingRow, LoggedWrite};
 use worth_relational::{DbRoot, RootDelta};
-use worth_value::Value;
 
 pub enum ForkNote {
     None,
     Name(String),
+    /// A line continuing `parent`: the source itself, or the line a
+    /// bookmark was taken on when the source is its pin. `parent`'s rights
+    /// cover the fork while it stands, and any other parent is refused.
     HistoryLine {
         parent: BranchId,
         forked_at: Option<CommitId>,
@@ -66,7 +70,9 @@ pub struct ForkPlan {
     pub protection: ForkProtection,
     /// The principal forking, who must hold fork on the source as the
     /// root the fork publishes onto holds it; `None` for a fork no
-    /// principal makes.
+    /// principal makes. A history line belongs to whoever may move the
+    /// line it continues, so it needs commit there instead, and is always
+    /// recorded as that line's or as a bookmark.
     pub by: Option<EntityId>,
 }
 
@@ -93,7 +99,7 @@ impl Home {
     /// of either, never reach the other. A history line is its own
     /// lifecycle operation: no protection flag of its source refuses it.
     /// A plan made [`by`](ForkPlan::by) a principal is refused unless it
-    /// holds fork on the source as the root the fork publishes onto holds
+    /// holds its right as the root the fork publishes onto holds
     /// it, so no revocation slips between a front door's check and the
     /// fork. On an inert source the note can only name this new branch
     /// or register its history entry.
@@ -134,6 +140,8 @@ impl Home {
                 let audience = reader.on(from, self.now()?);
                 limits.branch = Some((audience, Ability::Fork));
                 require_branch_right(root, &self.shared.schema, Some(audience), Ability::Fork)?;
+            } else if plan.protection == ForkProtection::HistoryLine {
+                self.require_line(root, (from, &note), plan.by, limits)?;
             } else {
                 self.require_right(root, (from, plan.by), Ability::Fork, limits)?;
             }
@@ -152,7 +160,8 @@ impl Home {
                 }
                 ForkProtection::HistoryLine => Some(history_protection(root, from)?),
             };
-            let history = plan.protection == ForkProtection::HistoryLine && plan.by.is_none();
+            let pinned = matches!(note, ForkNote::Bookmark(_));
+            let history = plan.protection == ForkProtection::HistoryLine;
             let home = opening_rows(
                 root,
                 (from, branch),
@@ -165,7 +174,7 @@ impl Home {
                 from,
                 durability: plan.durability,
                 gesture_of: None,
-                live: false,
+                pinned,
                 ceiling: ceiling.masks(),
                 home,
             };
@@ -176,8 +185,10 @@ impl Home {
     /// Deletes `branch`, writing the records `note` edits in the same
     /// delta. Bound to a principal by `by`, it is refused unless that
     /// principal holds delete on the branch as the root the deletion
-    /// publishes onto holds it. Notes may only retire this branch's name
-    /// or its bookmark and the matching index. A history line is retired
+    /// publishes onto holds it; to remove a bookmark, commit on the line it
+    /// was taken on. Notes may only retire this branch's name
+    /// or its bookmark and the matching index; a bookmark's pin is deleted
+    /// only with its bookmark. A history line is retired
     /// by [`Home::retire_history_line`] instead.
     pub fn delete_branch(
         &self,
@@ -191,14 +202,60 @@ impl Home {
         self.moved_with(&pass, &branches, |root, limits| {
             deletable(root, branch)?;
             pass.clear(branch, root.protection(branch)?)?;
-            self.require_right(root, (branch, by), Ability::Delete, limits)?;
             let mut records = Records::new(root);
-            records.delete(note, branch, by.is_none())?;
+            let (governed, ability) = match &note {
+                DeleteNote::Bookmark(name) => {
+                    let held = records.bookmark(name)?.filter(|mark| mark.pin() == branch);
+                    let taken_on = held.map(|mark| mark.origin());
+                    (governing(root, branch, taken_on), Ability::Commit)
+                }
+                DeleteNote::None | DeleteNote::Name(_) => (branch, Ability::Delete),
+            };
+            self.require_right(root, (governed, by), ability, limits)?;
+            // A pin goes only with the bookmark it holds.
+            if root.reference(branch)?.pinned && !matches!(note, DeleteNote::Bookmark(_)) {
+                return Err(Error::BranchPinned(branch));
+            }
+            records.delete(note, branch)?;
             Ok::<_, Error>(RootDelta::Delete {
                 branch,
                 home: records.settled(Vec::new())?,
             })
         })
+    }
+
+    /// Refuses a history fork of `from` unless `note` says whose history it
+    /// is and `by` may commit to that line. The caller names the line, so it
+    /// is refused on that name's own rights first: a principal without them
+    /// is never told whether `from` belongs to it.
+    fn require_line(
+        &self,
+        root: &DbRoot,
+        (from, note): (BranchId, &ForkNote),
+        by: Option<EntityId>,
+        limits: &mut worth_relational::Validity,
+    ) -> Result<(), Error> {
+        let line = match note {
+            ForkNote::HistoryLine { parent, .. } => governing(root, from, Some(*parent)),
+            ForkNote::None | ForkNote::Name(_) | ForkNote::Bookmark(_) => from,
+        };
+        self.require_right(root, (line, by), Ability::Commit, limits)?;
+        match note {
+            ForkNote::HistoryLine { parent, .. } => {
+                if Records::new(root).line_of(from)? != *parent {
+                    self.require_right(root, (from, by), Ability::Commit, limits)?;
+                    return Err(Error::Schema("a history line continues another branch"));
+                }
+                Ok(())
+            }
+            // It would belong to the pin, whose rights may outlast its line's.
+            ForkNote::Bookmark(_) if root.reference(from)?.pinned => Err(Error::BranchPinned(from)),
+            ForkNote::Bookmark(_) => Ok(()),
+            ForkNote::None if by.is_none() => Ok(()),
+            ForkNote::None | ForkNote::Name(_) => Err(Error::Schema(
+                "a history fork is recorded as a line or a bookmark",
+            )),
+        }
     }
 
     /// Refuses `by`, when a principal is bound, unless it holds `ability`
@@ -271,103 +328,12 @@ pub(super) fn deletable(root: &DbRoot, branch: BranchId) -> Result<(), Error> {
     Ok(())
 }
 
-impl Records<'_> {
-    pub(super) fn fork(
-        &mut self,
-        note: ForkNote,
-        id: BranchId,
-        from: BranchId,
-        head: CommitId,
-        history: bool,
-    ) -> Result<(), Error> {
-        let key = id.get().to_le_bytes();
-        match note {
-            ForkNote::None => Ok(()),
-            ForkNote::Name(name) => {
-                if self.get(NAME, name.as_bytes())?.is_some() {
-                    return Err(Error::NameTaken);
-                }
-                self.write(NAME, name.as_bytes(), Some(vec![Value::UInt(id.get())]))?;
-                self.write(LABEL, &key, Some(vec![Value::Text(name.into())]))
-            }
-            ForkNote::HistoryLine { parent, forked_at } if history => self.indexed(
-                LINE,
-                &key,
-                Some(vec![
-                    Value::UInt(parent.get()),
-                    at(forked_at.unwrap_or(head)),
-                ]),
-            ),
-            ForkNote::Bookmark(name) if history => {
-                if self.get(BOOKMARK, name.as_bytes())?.is_some() {
-                    return Err(Error::NameTaken);
-                }
-                self.indexed(
-                    BOOKMARK,
-                    name.as_bytes(),
-                    Some(vec![
-                        at(head),
-                        Value::UInt(from.get()),
-                        Value::UInt(id.get()),
-                    ]),
-                )
-            }
-            ForkNote::HistoryLine { .. } | ForkNote::Bookmark(_) => {
-                Err(Error::Schema("history note requires a history fork"))
-            }
-        }
-    }
-
-    pub(super) fn delete(
-        &mut self,
-        note: DeleteNote,
-        id: BranchId,
-        history: bool,
-    ) -> Result<(), Error> {
-        let key = id.get().to_le_bytes();
-        let refused = Error::Schema("deletion note does not match the branch");
-        match note {
-            DeleteNote::None => self.discard(id),
-            DeleteNote::Name(name) => {
-                if self
-                    .get(NAME, name.as_bytes())?
-                    .as_deref()
-                    .map(branch)
-                    .transpose()?
-                    != Some(id)
-                    || self.get(LABEL, &key)?.as_deref().map(label).transpose()?
-                        != Some(name.as_str())
-                {
-                    return Err(refused);
-                }
-                self.write(NAME, name.as_bytes(), None)?;
-                self.write(LABEL, &key, None)
-            }
-            DeleteNote::Bookmark(name) if history && self.unpin(&name, id)? => Ok(()),
-            DeleteNote::Bookmark(_) => Err(refused),
-        }
-    }
-
-    pub(super) fn discard(&mut self, id: BranchId) -> Result<(), Error> {
-        if let Some(row) = self.get(LABEL, &id.get().to_le_bytes())? {
-            self.delete(DeleteNote::Name(label(&row)?.to_owned()), id, true)?;
-        }
-        self.forget_line(id, false)?;
-        for key in keys(self.get(BOOKMARK, INDEX)?)? {
-            let name =
-                std::str::from_utf8(key.as_bytes()).map_err(|_| Error::Corrupt("bookmark name"))?;
-            self.unpin(name, id)?;
-        }
-        Ok(())
-    }
-}
-
 impl Home {
     pub fn change_records(&self, change: RecordChange) -> Result<Receipt, Error> {
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
         self.publish_home(&pass, super::lanes::LaneSet::none(), |root, _| {
             let mut records = Records::new(root);
-            records.change(root, change)?;
+            records.change(change)?;
             let writes = records.settled(Vec::new())?;
             Ok::<_, Error>((!writes.is_empty()).then_some({
                 (

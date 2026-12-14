@@ -158,7 +158,7 @@ fn reapplying_an_undone_merge_cannot_skip_the_approvals() {
 #[test]
 fn adopting_a_gesture_cannot_skip_the_approvals() {
     let prepare = |home: &Home| {
-        let gesture = home.begin_gesture(MAIN).unwrap();
+        let gesture = home.begin_gesture(MAIN, None).unwrap();
         written(home, gesture, "gestured");
         gesture
     };

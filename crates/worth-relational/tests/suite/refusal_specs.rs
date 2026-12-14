@@ -85,6 +85,7 @@ every_variant! {
     Error::EffectPinMismatch { .. } => Error::EffectPinMismatch { effect: 1 },
     Error::GestureActive(_) => Error::GestureActive(BranchId::new(2)),
     Error::NotAGesture(_) => Error::NotAGesture(BranchId::new(2)),
+    Error::BranchPinned(_) => Error::BranchPinned(BranchId::new(2)),
     Error::MainBranch => Error::MainBranch,
     Error::MergeConflicts { .. } => Error::MergeConflicts { conflicts: 2 },
     Error::StalePlan => Error::StalePlan,

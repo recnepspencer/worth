@@ -27,6 +27,7 @@ mod suite {
     mod index_corpus_dst;
     mod matrix_run;
     mod merge_dst;
+    mod pinned_pages_dst;
     mod power_loss;
     mod ptree_dst;
     mod relational_home_dst;

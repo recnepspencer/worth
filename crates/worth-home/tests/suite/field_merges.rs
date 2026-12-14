@@ -158,7 +158,7 @@ fn a_cleared_field_stays_cleared_beside_a_sibling_edit() {
 fn a_gesture_adoption_merges_field_by_field_with_its_moved_parent() {
     let home = home();
     let node = node(&home);
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     put(&home, gesture, node, TITLE, vec![int(8)]);
     put(&home, MAIN, node, RANK, vec![int(7)]);
     home.adopt_gesture(gesture, ReplayActor::System, None)

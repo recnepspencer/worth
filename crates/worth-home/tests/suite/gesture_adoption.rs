@@ -38,7 +38,7 @@ fn racing_adoption(
         race(home, gesture, node);
     });
     let node = labelled(&home, "n", 1);
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     set_rank(&home, gesture, node, 2);
     assert!(opened.set((gesture, node)).is_ok());
     armed.store(true, Ordering::SeqCst);
@@ -69,7 +69,7 @@ fn a_gesture_replaced_while_it_is_adopted_is_not_adopted() {
     let opened = reopened.clone();
     let (home, gesture, node, armed) = racing_adoption(move |home, gesture, _| {
         home.cancel_gesture(gesture).unwrap();
-        assert!(opened.set(home.begin_gesture(MAIN).unwrap()).is_ok());
+        assert!(opened.set(home.begin_gesture(MAIN, None).unwrap()).is_ok());
     });
     let refused = home.adopt_gesture(gesture, ReplayActor::System, None);
     assert!(!armed.load(Ordering::SeqCst), "the race ran");
@@ -77,7 +77,7 @@ fn a_gesture_replaced_while_it_is_adopted_is_not_adopted() {
     assert_eq!(rank(&home, node), Some(Value::Int(1)));
     let replacement = *reopened.get().unwrap();
     assert_eq!(
-        home.begin_gesture(MAIN).unwrap_err(),
+        home.begin_gesture(MAIN, None).unwrap_err(),
         Error::GestureActive(replacement),
         "the replacement gesture is still open"
     );

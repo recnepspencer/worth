@@ -7,10 +7,15 @@
 //! | `UserCommit`, `Merge`, `GestureAdopt` | advances | bumps | cleared |
 //! | `Undo` | to the undone group's parent | bumps | kept, or set to the head undone |
 //! | `Redo` | one step toward the redo tip | bumps | consumed when reached |
+//! | `OpenGesture` | unchanged | unchanged | unchanged |
 //! | `SetSharing` | unchanged (refused while a gesture is open) | bumps | cleared |
 //! | `MemoWrite`, `EffectLedgerMaintenance`, `PinUpdate` | unchanged | unchanged | unchanged |
+//!
+//! A pinned reference never moves its head: every movement that would, and
+//! opening a gesture that could only land by moving it, is refused. Its
+//! sharing is policy over the pin, not what it holds, and still changes.
 
-use worth_id::CommitId;
+use worth_id::{BranchId, CommitId};
 
 use super::branch_ref::{BranchRef, Sharing};
 use crate::Error;
@@ -22,16 +27,39 @@ pub enum Movement {
     GestureAdopt { head: CommitId, clock: u64 },
     Undo { to: CommitId },
     Redo { to: CommitId },
+    OpenGesture(BranchId),
     SetSharing(Sharing),
     MemoWrite,
     EffectLedgerMaintenance,
     PinUpdate,
 }
 
+impl Movement {
+    /// Whether the movement changes the history a reference holds, now or
+    /// by the gesture it opens.
+    fn changes_history(self) -> bool {
+        match self {
+            Self::UserCommit { .. }
+            | Self::Merge { .. }
+            | Self::GestureAdopt { .. }
+            | Self::Undo { .. }
+            | Self::Redo { .. }
+            | Self::OpenGesture(_) => true,
+            Self::SetSharing(_)
+            | Self::MemoWrite
+            | Self::EffectLedgerMaintenance
+            | Self::PinUpdate => false,
+        }
+    }
+}
+
 /// The reference after `movement`, or why it may not happen.
 pub fn transition(reference: &BranchRef, movement: Movement) -> Result<BranchRef, Error> {
     // Movement can change the head, never the execution authority of a ref.
     super::Execution::checked(reference.id, reference.is_live())?;
+    if reference.pinned && movement.changes_history() {
+        return Err(Error::BranchPinned(reference.id));
+    }
     let mut next = *reference;
     match movement {
         Movement::UserCommit { head, clock }
@@ -55,6 +83,7 @@ pub fn transition(reference: &BranchRef, movement: Movement) -> Result<BranchRef
             next.movement_generation += 1;
             next.rewinds += 1;
         }
+        Movement::OpenGesture(gesture) => next.gesture = Some(gesture),
         Movement::SetSharing(sharing) => {
             if let Some(gesture) = reference.gesture {
                 return Err(Error::GestureActive(gesture));
