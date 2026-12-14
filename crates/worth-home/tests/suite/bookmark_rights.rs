@@ -200,6 +200,25 @@ fn a_line_from_a_pin_continues_the_line_it_was_taken_on() {
     assert!(matches!(answer, Error::Schema(_)), "{answer:?}");
 }
 
+/// A bookmark of a pin would belong to the pin, so commit kept there would
+/// open lines of a history whose own line has withdrawn it.
+#[test]
+fn a_pin_takes_no_bookmark_of_its_own() {
+    let pinned = |pin| Error::BranchPinned(pin);
+    let asked: [(&[Ability], _, fn(BranchId) -> Error); 3] = [
+        (&[Ability::Commit], Some(WHO), pinned),
+        (&[], None, pinned),
+        (&[], Some(WHO), lacks_commit),
+    ];
+    for (inherited, by, expected) in asked {
+        let marked = Marked::new(inherited);
+        allow(&marked.home, marked.line, &[]);
+        let another = ForkNote::Bookmark("another".into());
+        let answer = refused(&marked.home, by, marked.pin, another);
+        assert_eq!(answer, expected(marked.pin));
+    }
+}
+
 /// A history fork needs no fork right, so it cannot make an ordinary
 /// branch: one with a name, or one no record says is history.
 #[test]

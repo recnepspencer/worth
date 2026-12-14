@@ -248,6 +248,8 @@ impl Home {
                 }
                 Ok(())
             }
+            // It would belong to the pin, whose rights may outlast its line's.
+            ForkNote::Bookmark(_) if root.reference(from)?.pinned => Err(Error::BranchPinned(from)),
             ForkNote::Bookmark(_) => Ok(()),
             ForkNote::None if by.is_none() => Ok(()),
             ForkNote::None | ForkNote::Name(_) => Err(Error::Schema(

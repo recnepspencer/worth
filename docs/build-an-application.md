@@ -1861,7 +1861,7 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Undo and history.** `session.history()` provides `undo`, `redo`,
   `redo_choices`, `checkout_history`, and bookmarks. A bookmark's branch,
   `Bookmark::pin()`, is fixed: you can read it and fork from it, but a commit,
-  merge, undo, gesture or delete there refuses with `REL_BRANCH_PINNED`.
+  merge, undo, gesture, bookmark or delete there refuses with `REL_BRANCH_PINNED`.
   `goto_bookmark` starts a new line from it, and `remove_bookmark` deletes it.
   Taking, returning to or removing a bookmark needs commit access on the line
   it was taken on, held until the change lands.
