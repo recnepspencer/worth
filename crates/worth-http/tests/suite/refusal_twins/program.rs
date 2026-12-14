@@ -166,6 +166,8 @@ pub const HIDDEN_NAME: &[u8] = b"sealed";
 /// What stands in the sealed partition: the only difference between homes.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Sealed {
+    /// Nothing: no row was ever inserted, its name never born.
+    Absent,
     Plain,
     Alarmed,
     Frozen,
@@ -175,7 +177,8 @@ pub enum Sealed {
     Erased,
 }
 
-pub const SEALED_WORLDS: [Sealed; 5] = [
+pub const SEALED_WORLDS: [Sealed; 6] = [
+    Sealed::Absent,
     Sealed::Plain,
     Sealed::Alarmed,
     Sealed::Frozen,
@@ -194,7 +197,7 @@ pub struct Rows {
 pub struct World {
     pub home: Home<Twin>,
     pub rows: Rows,
-    /// The head before the sealed partition was written.
+    /// A head every home has since moved past.
     pub stale: ExpectedHeadToken,
 }
 
@@ -248,18 +251,25 @@ pub fn world(sealed: Sealed) -> Test<World> {
     let (shown, other) = edit(&keeper, |d| {
         d.in_scope(OPEN);
         let shown = d.insert(note(1, 100))?;
-        let other = d.insert(note(2, 200))?;
+        let other = d.insert(note(0, 200))?;
         d.name_entity(shown, "twin.names", b"open")?;
         Ok((shown, other))
     })?;
     let stale = keeper.expected_head()?;
-    let hidden = edit(&keeper, |d| {
-        d.in_scope(SEALED);
-        let hidden = d.insert(note(3, HIDDEN_CODE))?;
-        d.name_entity(hidden, "twin.names", HIDDEN_NAME)?;
-        Ok(hidden)
-    })?;
+    edit(&keeper, |d| d.set(other, Note::LABEL, 2))?;
+    let hidden = if sealed == Sealed::Absent {
+        // Homes mint ids alike, so this names what stands in the others.
+        world(Sealed::Plain)?.rows.hidden
+    } else {
+        edit(&keeper, |d| {
+            d.in_scope(SEALED);
+            let hidden = d.insert(note(3, HIDDEN_CODE))?;
+            d.name_entity(hidden, "twin.names", HIDDEN_NAME)?;
+            Ok(hidden)
+        })?
+    };
     edit(&keeper, |d| match sealed {
+        Sealed::Absent => Ok(()),
         Sealed::Plain => d.set(hidden, Note::SALARY, 41),
         Sealed::Alarmed => d.set(hidden, Note::LABEL, ALARM),
         Sealed::Frozen => d.set(hidden, Note::LABEL, FREEZE),

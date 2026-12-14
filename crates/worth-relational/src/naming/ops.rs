@@ -198,7 +198,16 @@ impl Naming<'_> {
             Some(cell) => !Record::decode(&cell)?.state.is_live(),
             None => false,
         };
-        self.require_disclosed(&old)?;
+        if !self.is_disclosed(&old)? {
+            // Names are unique across scopes, so this refuses where a home
+            // without the hidden holder would not. It says only that, as a
+            // taken `unique_global` key does, and names no hidden holder.
+            return Err(Error::DuplicateBirth {
+                identity: new.name,
+                first: Box::new(holder),
+                second: Box::new(holder),
+            });
+        }
         if old.owner != new.owner {
             return Err(Error::Naming("a restored name keeps its disclosure owner"));
         }

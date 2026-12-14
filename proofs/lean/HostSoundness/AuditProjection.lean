@@ -8,7 +8,7 @@ travels as an effect with a reserved destination, and the export reads it as
 what it is or refuses the whole history.
 
 `nothing_is_left_out` is the claim: what was logged can be read back from what
-was exported. `unattributed_iff_nobody_is_named` is the other half: a
+was exported, but for the fields listed below as dropped. `unattributed_iff_nobody_is_named` is the other half: a
 publication goes unattributed only when its record names no one.
 -/
 
@@ -43,6 +43,17 @@ Modeled Rust paths:
   - crates/worth-relational/src/commit/record.rs (`merge_source`)
 
 Unmodeled Rust paths:
+  - Logged fields the export drops, so nothing here says an auditor sees them
+    (crates/worth-home/src/audit.rs reads past each):
+    - a commit's kind, which tells a revert, a pick, a transition and a
+      reconciliation from an ordinary commit, and the commit a pick took its
+      change from unless the account names it;
+    - a commit's undo group, its counter contributions, its derived rows and
+      the digest of the rules it was checked against;
+    - the commit an undo or redo moved to, and the branch that keeps an undone
+      future;
+    - the branch a fast-forward or a merge came from, the sharing a branch was
+      given, and a fork's source branch, durability and gesture.
   - The blobs a record names must be in the archived range's inventory:
     crates/worth-home/src/audit.rs refuses the export otherwise. It can only
     refuse.

@@ -7,12 +7,14 @@ use worth_home::{Home, ReplayActor, ReplayAs};
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{
     DriverOutcome, EntityName, Error, GroupPart, MergePosture, NameInput, NameSpec, NamingBatch,
-    SplitPosture, MAIN,
+    SplitPosture, Tx, MAIN,
 };
 
 use super::effect_ledger::{intent, provider};
 use super::field_merge_vectors::lean_vector;
 use super::fixture::{admit, home, principal, text, NAMES, NODE, NOTE, SCOPE};
+
+mod names;
 
 const LEAN: &str =
     include_str!("../../../../proofs/lean/HostSoundness/RefusalNonInterference.lean");
@@ -148,6 +150,20 @@ fn naming(
     sealed: Sealed,
     asks: fn(&mut NamingBatch<worth_relational::OfEntity>, &Reach),
 ) -> &'static str {
+    asking(scope, sealed, |tx, reach| {
+        let mut batch = NamingBatch::new();
+        asks(&mut batch, reach);
+        tx.name(&batch).map(drop)
+    })
+}
+
+/// What the actor is told of the action `asks`, the row and its name
+/// standing in `scope`.
+fn asking(
+    scope: ScopeKey,
+    sealed: Sealed,
+    asks: impl FnOnce(&mut Tx, &Reach) -> Result<(), Error>,
+) -> &'static str {
     let home = home();
     let actor = actor(&home);
     let (own, own_name) = born(&home, SCOPE, b"own");
@@ -168,7 +184,6 @@ fn naming(
         }
         Sealed::Deleted => drop(home.act(MAIN, |tx| tx.delete(row)).unwrap()),
     }
-    let mut batch = NamingBatch::new();
     let reach = Reach {
         name,
         row,
@@ -176,10 +191,18 @@ fn naming(
         own,
         free,
     };
-    asks(&mut batch, &reach);
+    answered(&home, actor, |tx| asks(tx, &reach))
+}
+
+/// What `actor` is told of an action it runs and commits.
+fn answered(
+    home: &Home,
+    actor: EntityId,
+    asks: impl FnOnce(&mut Tx) -> Result<(), Error>,
+) -> &'static str {
     let mut tx = home.begin(MAIN, Some(actor)).unwrap();
-    let outcome = match tx.name(&batch) {
-        Ok(_) => home.commit(tx).into_result().map(drop),
+    let outcome = match asks(&mut tx) {
+        Ok(()) => home.commit(tx).into_result().map(drop),
         Err(refused) => Err(refused),
     };
     match outcome {

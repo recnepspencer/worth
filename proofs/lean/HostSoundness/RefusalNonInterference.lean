@@ -9,7 +9,7 @@ is the same in both, so they may differ only in rows, names and commits it
 may not read.
 
 `replay_answers_alike`, `retire_answers_alike`, `birth_answers_alike`: a
-replay's admission and a naming operation answer twins byte for byte alike.
+replay's admission and an operation on a name answer twins byte for byte alike.
 `only_a_withheld_answer_can_differ`: a landing is judged over hidden rows too,
 by the program's own rules, so twins may differ there, and then only in that
 one of them is withheld: no code, status or gate tag ever depends on a hidden
@@ -20,6 +20,7 @@ row unless the gate's author published it.
 System guarantee: `replay_answers_alike`, `retire_answers_alike`,
 `birth_answers_alike`, `ruled_check_answers_alike`,
 `landing_tells_at_most_that_it_withheld`, `alike_once_withheld_alike`,
+`minting_tells_at_most_that_it_withheld`, `a_taken_name_is_withheld`,
 `withheld_is_an_absent_route` and `a_stage_keeps_its_posture`.
 
 Assumptions:
@@ -36,8 +37,12 @@ Assumptions:
      defect and `custodyFirst` its mutant.
   A3 A name is looked up and a row named only through what the caller is shown:
      `disclosed` and `require_holder`
-     (crates/worth-relational/src/naming/visibility.rs). Production
-     once told a retired name from one never born; `raw_lookup_leaks`.
+     (crates/worth-relational/src/naming/visibility.rs), which `lineage` and
+     `split_entity` (crates/worth-relational/src/commit/tx_naming.rs) ask too.
+     Production once told a retired name from one never born;
+     `raw_lookup_leaks`. A retired name is shown to a reader of the scope it
+     was last placed in. A row the request itself creates is its own to name
+     wherever it may write, and is no row of either twin.
   A4 A gate refusal is safe only under a tag its author published:
      `Error::GateRefused` (crates/worth-relational/src/error/spec.rs).
      Production told every gate refusal; `untagged_gate_leaks`.
@@ -52,7 +57,12 @@ Declassified on purpose, so outside the guarantee:
      and `unique_global` indexes
      (crates/worth-query-decl/src/program/assemble.rs) are judged over every
      row, hidden ones included, so a writer learns that one of them refused,
-     never which nor why. Persistent names are unique across scopes alike.
+     never which nor why. Persistent names are unique across scopes alike:
+     minting one a hidden row holds, live or retired, is withheld by
+     `prepare_birth` (crates/worth-relational/src/naming/ops.rs), so whoever
+     guesses a name learns that it is taken and nothing of its holder. The
+     model is `mint`; production told that refusal under a code of its own,
+     `a_told_collision_leaks`.
   D2 A gate's published tag, and that the gate refused under it.
   D3 To a holder of Enter on a branch: that its head moved, that a gesture is
      open, and which commits exist. Commits are named by digest.
@@ -67,6 +77,7 @@ Modeled Rust paths:
   - crates/worth-http/src/error.rs
   - crates/worth-home/src/replay.rs
   - crates/worth-relational/src/naming/visibility.rs
+  - crates/worth-relational/src/naming/ops.rs (`prepare_birth`)
   - crates/worth-relational/src/constraints/gates.rs
 
 Unmodeled Rust paths:
@@ -74,9 +85,14 @@ Unmodeled Rust paths:
     unsafe, so the edge withholds all of them.
   - What a successful read returns: PostureSoundness and Tier1Exposure.
   - In-process callers see the full `Error`; only the edge is bounded.
+  - The codes the HTTP edge answers with on its own, `PRECONDITION_FAILED`,
+    `KEY_CONFLICT` and `UPLOAD_OFFSET` among them
+    (crates/worth-http/src/error.rs): no `ErrorSpec` carries them, so the table
+    below does not rule on them.
 
 Conformance: crates/worth-home/tests/suite/refusal_twins.rs replays
-`revertVector` and `nameVector` through production homes, and
+`revertVector` and `nameVector` through production homes, its module
+crates/worth-home/tests/suite/refusal_twins/names.rs replays `mintVector`, and
 crates/worth-relational/tests/suite/refusal_specs.rs replays `gateVector`.
 The adjudication table is compared with the exact set of safe codes by
 crates/worth-relational/tests/suite/refusal_specs.rs,
@@ -97,6 +113,14 @@ structure Row where
   named : Bool := false
   deriving DecidableEq
 
+/-- A name that was born, on the row that holds it or last did. -/
+structure Name where
+  holder : Nat
+  live : Bool
+  /-- Where its holder stands, or last stood. -/
+  scope : Nat
+  deriving DecidableEq
+
 structure Commit where
   wrote : List Nat
   /-- An external effect it emitted may already have been sent. -/
@@ -109,8 +133,8 @@ structure World where
   /-- Heads, gestures, protection: facts of a branch, of no row. -/
   branch : Nat → Nat
   row : Nat → Option Row
-  /-- Never born, born and retired, or held by a row. -/
-  name : Nat → Option (Option Nat)
+  /-- `none` when it was never born. -/
+  name : Nat → Option Name
   commit : Nat → Option Commit
 
 /-- The scopes a caller reads. -/
@@ -119,9 +143,9 @@ abbrev Caller := Nat → Bool
 def shownRow (c : Caller) (w : World) (r : Nat) : Option Row :=
   (w.row r).filter fun x => c x.scope
 
-/-- The row holding a live name, when the caller is shown that row. -/
-def shownName (c : Caller) (w : World) (n : Nat) : Option Nat :=
-  (w.name n).join.filter fun h => (shownRow c w h).isSome
+/-- A name, live or retired, when the caller reads where it is placed. -/
+def shownName (c : Caller) (w : World) (n : Nat) : Option Name :=
+  (w.name n).filter fun x => c x.scope
 
 /-- A commit, when the caller is shown every row it wrote. -/
 def shownCommit (c : Caller) (w : World) (k : Nat) : Option Commit :=
@@ -131,7 +155,7 @@ structure Seen where
   home : Nat
   branch : Nat → Nat
   row : Nat → Option Row
-  name : Nat → Option Nat
+  name : Nat → Option Name
   commit : Nat → Option Commit
 
 def seen (c : Caller) (w : World) : Seen :=
@@ -143,7 +167,7 @@ def Twin (c : Caller) (w w' : World) : Prop := seen c w = seen c w'
 /-! ## Checks, refusals and answers -/
 
 inductive Code where
-  | enterDenied | unknownEntity | effectCannotRewind | unknownName | naming
+  | enterDenied | unknownEntity | effectCannotRewind | unknownName | naming | nameTaken
   | gateRefused | ruleViolated | notFound | headMoved | stage
   deriving DecidableEq, Repr
 
@@ -367,9 +391,8 @@ def knownName (c : Caller) (n : Nat) : Check := fun w =>
 /-- A retired name takes no further operation. -/
 def live (n : Nat) : Check := fun w =>
   match w.name n with
-  | some none => some ⟨.naming, 422, true, none⟩
+  | some x => if x.live then none else some ⟨.naming, 422, true, none⟩
   | none => some ⟨.unknownName, 404, true, none⟩
-  | some (some _) => none
 
 def shownHolder (c : Caller) (r : Nat) : Check := fun w =>
   match shownRow c w r with
@@ -386,31 +409,43 @@ def retire (c : Caller) (n : Nat) : List Check := [knownName c n, live n]
 
 def birth (c : Caller) (r : Nat) : List Check := [shownHolder c r, unnamed r]
 
-theorem shown_name_is_held {c : Caller} {w : World} {n h : Nat}
-    (shown : shownName c w n = some h) : w.name n = some (some h) := by
-  have joined := (Option.filter_eq_some_iff.mp shown).1
-  cases held : w.name n with
-  | none => simp [held] at joined
-  | some holder => simpa [held] using joined
+/-- Names are unique across every scope: one that lives, or whose last holder
+the caller is not shown, is taken. -/
+def untaken (c : Caller) (n : Nat) : Check := fun w =>
+  match w.name n with
+  | some x => if x.live || !c x.scope then some ⟨.nameTaken, 409, false, none⟩ else none
+  | none => none
+
+/-- A retired name comes back on the row it was last on. -/
+def restores (c : Caller) (r n : Nat) : Check := fun w =>
+  match shownName c w n with
+  | some x => if x.holder = r then none else some ⟨.naming, 422, true, none⟩
+  | none => none
+
+/-- Name row `r` by a name that may have been born before. -/
+def mint (c : Caller) (r n : Nat) : List Check := birth c r ++ [untaken c n, restores c r n]
+
+theorem shown_name_is_the_name {c : Caller} {w : World} {n : Nat} {x : Name}
+    (shown : shownName c w n = some x) : w.name n = some x :=
+  (Option.filter_eq_some_iff.mp shown).1
+
+theorem twins_show_a_name_alike {c : Caller} {w w' : World} (t : Twin c w w') (n : Nat) :
+    shownName c w n = shownName c w' n := congrFun (congrArg Seen.name t) n
 
 theorem retire_answers_alike (c : Caller) (n : Nat) {w w' : World} (t : Twin c w w') :
     respond (retire c n) w = respond (retire c n) w' := by
   suffices exact : Exact (Twin c) (retire c n) from exact_answers_alike exact t
   refine ⟨fun w w' h => ?_, fun w w' h => ?_, trivial⟩
-  · simp [knownName, show shownName c w n = shownName c w' n from congrFun (congrArg Seen.name h) n]
-  · obtain ⟨_, known, known'⟩ := h
-    have passes : ∀ w, knownName c n w = none → live n w = none := by
-      intro w known
-      cases hs : shownName c w n with
-      | none => simp [knownName, hs] at known
-      | some x => simp [live, shown_name_is_held hs]
-    rw [passes w known, passes w' known']
+  · simp [knownName, twins_show_a_name_alike h n]
+  · obtain ⟨t, known, _⟩ := h
+    have same := twins_show_a_name_alike t n
+    cases hs : shownName c w n with
+    | none => simp [knownName, hs] at known
+    | some x => simp [live, shown_name_is_the_name hs, shown_name_is_the_name (same ▸ hs)]
 
-theorem birth_answers_alike (c : Caller) (r : Nat) {w w' : World} (t : Twin c w w') :
-    respond (birth c r) w = respond (birth c r) w' := by
+theorem birth_is_exact (c : Caller) (r : Nat) : Exact (Twin c) (birth c r) := by
   have alike : ∀ {w w'}, Twin c w w' → shownRow c w r = shownRow c w' r :=
     fun h => congrFun (congrArg Seen.row h) r
-  suffices exact : Exact (Twin c) (birth c r) from exact_answers_alike exact t
   refine ⟨fun w w' h => ?_, fun w w' h => ?_, trivial⟩
   · simp [shownHolder, alike h]
   · obtain ⟨t, held, _⟩ := h
@@ -421,6 +456,48 @@ theorem birth_answers_alike (c : Caller) (r : Nat) {w w' : World} (t : Twin c w 
       have here := (Option.filter_eq_some_iff.mp hs).1
       have there := (Option.filter_eq_some_iff.mp (same ▸ hs)).1
       simp [unnamed, here, there]
+
+theorem birth_answers_alike (c : Caller) (r : Nat) {w w' : World} (t : Twin c w w') :
+    respond (birth c r) w = respond (birth c r) w' :=
+  exact_answers_alike (birth_is_exact c r) t
+
+theorem exact_then_sound {cs ds : List Check} : ∀ {T : World → World → Prop},
+    Exact T cs → (∀ T' : World → World → Prop, (∀ w w', T' w w' → T w w') → Sound T' ds) →
+      Sound T (cs ++ ds) := by
+  induction cs with
+  | nil => intro T _ rest; exact rest T fun _ _ t => t
+  | cons c cs ih =>
+    intro T exact rest
+    refine ⟨fun w w' s t refused _ => ?_, ih exact.2 fun T' within => rest T' fun w w' t =>
+      (within w w' t).1⟩
+    rcases t with t | t
+    · rw [← exact.1 w w' t, refused]
+    · rw [exact.1 w' w t, refused]
+
+/-- D1 for names: whether the name is taken by a hidden row is all a caller
+that mints it learns, and never whether it lives. -/
+theorem minting_tells_at_most_that_it_withheld (c : Caller) (r n : Nat) {w w' : World}
+    (t : Twin c w w') :
+    respond (mint c r n) w = respond (mint c r n) w' ∨
+      respond (mint c r n) w = some absentRoute ∨
+        respond (mint c r n) w' = some absentRoute := by
+  refine only_a_withheld_answer_can_differ (exact_then_sound (birth_is_exact c r) ?_) t
+  intro T within
+  refine ⟨fun w w' s _ refused safe => ?_, fun w w' s t refused _ => ?_, trivial⟩
+  · simp only [untaken] at refused
+    split at refused <;> try split at refused
+    all_goals simp at refused
+    simp [← refused] at safe
+  · have same : shownName c w n = shownName c w' n :=
+      t.elim (fun t => twins_show_a_name_alike (within _ _ t.1) n)
+        fun t => (twins_show_a_name_alike (within _ _ t.1) n).symm
+    simpa [restores, same] using refused
+
+/-- A name a hidden row holds is refused alike whether it lives or is retired. -/
+theorem a_hidden_name_is_taken_live_or_retired (c : Caller) (n : Nat) (w : World) (x : Name)
+    (born : w.name n = some x) (hidden : c x.scope = false) :
+    untaken c n w = some ⟨.nameTaken, 409, false, none⟩ := by
+  simp [untaken, born, hidden]
 
 /-! ## Landings: rules and gates judged over every row -/
 
@@ -497,7 +574,7 @@ def plain : World where
   home := 0
   branch := fun _ => 0
   row := fun r => if r = 0 then some ⟨0, 1, false⟩ else if r = 1 then some ⟨9, 3, true⟩ else none
-  name := fun n => if n = 1 then some (some 1) else none
+  name := fun n => if n = 1 then some ⟨1, true, 9⟩ else none
   commit := fun k =>
     if k = 0 then some ⟨[0], false⟩ else if k = 1 then some ⟨[1], false⟩ else
     if k = 2 then some ⟨[0], true⟩ else none
@@ -506,7 +583,7 @@ def plain : World where
 def altered : World :=
   { plain with
     row := fun r => if r = 0 then some ⟨0, 1, false⟩ else if r = 1 then some ⟨9, 13, false⟩ else none
-    name := fun n => if n = 1 then some none else none
+    name := fun n => if n = 1 then some ⟨1, false, 9⟩ else none
     commit := fun k =>
       if k = 0 then some ⟨[0], false⟩ else if k = 1 then some ⟨[1], true⟩ else
       if k = 2 then some ⟨[0], true⟩ else none }
@@ -522,8 +599,7 @@ theorem altered_is_a_twin : Twin clerk plain altered := by
   rw [rows]
   congr 1
   · funext n
-    simp only [shownName, rows]
-    by_cases h : n = 1 <;> simp [plain, altered, h, shownRow, clerk]
+    by_cases h : n = 1 <;> simp [shownName, plain, altered, h, clerk, Option.filter]
   · funext k
     simp only [shownCommit, rows]
     by_cases h : k = 0
@@ -548,6 +624,32 @@ theorem unread_custody_has_no_ruling (r : Ruling) :
 
 /-- A name looked up past the caller's view. -/
 theorem raw_lookup_leaks : respond [live 1] plain ≠ respond [live 1] altered := by decide
+
+/-- The hidden row stands under another name: this one was never born. -/
+def unborn : World := { plain with name := fun _ => none }
+
+theorem unborn_is_a_twin : Twin clerk plain unborn := by
+  simp only [Twin, seen]
+  congr 1
+  funext n
+  by_cases h : n = 1 <;> simp [shownName, plain, unborn, h, clerk]
+
+/-- The collision told under the code of a name never born. -/
+def collisionTold (c : Caller) (n : Nat) : Check := fun w =>
+  match w.name n with
+  | some x => if x.live || !c x.scope then some ⟨.unknownName, 404, true, none⟩ else none
+  | none => none
+
+/-- Neither answer is withheld: the caller reads a hidden name off the code. -/
+theorem a_told_collision_leaks :
+    respond [collisionTold clerk 1] unborn = none ∧
+      respond [collisionTold clerk 1] plain = some ⟨.unknownName, 404, none⟩ := by decide
+
+/-- D1 is a declassification: a hidden name still refuses, as a withheld one. -/
+theorem a_taken_name_is_withheld :
+    respond (mint clerk 0 1) unborn = none ∧
+      respond (mint clerk 0 1) plain = some absentRoute ∧
+      respond (mint clerk 0 1) altered = some absentRoute := by decide
 
 /-- A row named past the caller's view. -/
 theorem raw_holder_leaks : respond [unnamed 1] plain ≠ respond [unnamed 1] altered := by decide
@@ -602,18 +704,27 @@ theorem revert_vector_holds :
     [[9], [9, 0], [0]].flatMap (fun scopes => [false, false, true].map fun sent =>
       tell (replay clerk true 0) (emitting scopes sent)) = revertVector := by decide
 
-def naming (scope : Nat) (name : Option (Option Nat)) : World :=
+/-- Row 1 stands in `scope`; whether name 1 is live on it, retired from it or
+was never born is `held`. Row 0 is shown and has no name. -/
+def naming (scope : Nat) (held : Option Bool) : World :=
   { plain with
-    row := fun r => if r = 1 then some ⟨scope, 3, true⟩ else none
-    name := fun n => if n = 1 then name else none }
+    row := fun r => if r = 0 then some ⟨0, 1, false⟩ else if r = 1 then some ⟨scope, 3, true⟩ else none
+    name := fun n => if n = 1 then held.map (⟨1, ·, scope⟩) else none }
 
 /-- Retiring a name: on a hidden row, then a shown one; the name held, never
 born, then retired. -/
 def nameVector : List Nat := [2, 2, 2, 0, 2, 2]
 
 theorem name_vector_holds :
-    [9, 0].flatMap (fun scope => [some (some 1), none, some none].map fun name =>
-      tell (retire clerk 1) (naming scope name)) = nameVector := by decide
+    [9, 0].flatMap (fun scope => [some true, none, some false].map fun held =>
+      tell (retire clerk 1) (naming scope held)) = nameVector := by decide
+
+/-- Minting that name for another row, over the same six homes. -/
+def mintVector : List Nat := [1, 0, 1, 1, 0, 2]
+
+theorem mint_vector_holds :
+    [9, 0].flatMap (fun scope => [some true, none, some false].map fun held =>
+      tell (mint clerk 0 1) (naming scope held)) = mintVector := by decide
 
 /-- A tripped gate: with no tag, then with one. -/
 def gateVector : List Nat := [1, 2]

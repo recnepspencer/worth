@@ -21,6 +21,8 @@ use super::governed::{
     schema, ALICE, BOB, CAROL, DAVE, NAME, OVERRIDE, POLICY, PRICE, REVIEW,
 };
 
+mod transitions;
+
 const LEAN: &str = include_str!("../../../../proofs/lean/HostSoundness/Governance.lean");
 /// Approves, then may no longer read what it approved.
 const ERIN: u64 = 5;
@@ -337,12 +339,10 @@ fn answered(home: &Home, (route, leaves): (Route, Change), cell: &Cell) -> u64 {
     code
 }
 
-/// A policy asking two reviewers apart from the authors whenever a merge
-/// changes a price.
-fn priced() -> Schema {
-    let rule = ApprovalDecl::new(REVIEW, ApprovalTouch::Aspect(PRICE), distinct(2))
-        .bypassable_by(Bypass::By(OVERRIDE));
-    schema(BranchPolicyDecl::new(POLICY).approval(rule), None)
+/// Asks two reviewers apart from the authors whenever a merge changes a price.
+fn price_review() -> ApprovalDecl {
+    ApprovalDecl::new(REVIEW, ApprovalTouch::Aspect(PRICE), distinct(2))
+        .bypassable_by(Bypass::By(OVERRIDE))
 }
 
 #[test]
@@ -359,7 +359,8 @@ fn every_route_answers_to_an_approval_rule_as_the_lean_model_says() {
                     let home = open(&disk, before, &clock());
                     let cell = prepared(&home, (route, leaves, standing), closed);
                     drop(home);
-                    let home = open(&disk, priced(), &clock());
+                    let reviewing = BranchPolicyDecl::new(POLICY).approval(price_review());
+                    let home = open(&disk, schema(reviewing, None), &clock());
                     reviewed(&home, cell.source, standing);
                     let code = answered(&home, (route, leaves), &cell);
                     let cell = (route, closed, leaves, standing);

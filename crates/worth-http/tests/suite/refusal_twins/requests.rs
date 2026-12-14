@@ -36,7 +36,7 @@ pub const EDITS: &[(&str, Told)] = &[
     ("expect the withheld field", Alike("HOST_WITHHELD")),
     ("take the hidden code", Withheld),
     ("insert the hidden code", Withheld),
-    ("take the hidden name", Alike("REL_UNKNOWN_NAME")),
+    ("take the hidden name", Withheld),
     ("name the hidden row", ABSENT),
     ("read the hidden row", ABSENT),
     ("set the hidden row", ABSENT),

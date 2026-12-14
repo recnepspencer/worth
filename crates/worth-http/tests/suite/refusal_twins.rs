@@ -13,9 +13,11 @@ use requests::{answer, bytes, server, Told, EDITS, EXECUTED, ROUTES};
 /// What the server writes for `what`, asked of a fresh home of each kind.
 fn answers(what: &str) -> Test<BTreeMap<Sealed, Vec<u8>>> {
     let mut answers = BTreeMap::new();
+    let sent = bytes(what, world(Sealed::Plain)?.rows.hidden);
     for sealed in SEALED_WORLDS {
         let world = world(sealed)?;
         let asked = bytes(what, world.rows.hidden);
+        assert_eq!(asked, sent, "every home is asked the same bytes");
         answers.insert(sealed, answer(&server(&world)?, &asked)?);
     }
     Ok(answers)

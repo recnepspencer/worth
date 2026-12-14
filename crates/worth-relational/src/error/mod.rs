@@ -157,8 +157,8 @@ pub enum Error {
     },
     /// A naming operation does not fit the name's lineage.
     Naming(&'static str),
-    /// A birth minted a name that is still live on another holder. The
-    /// holders are boxed to keep every `Result<_, Error>` small.
+    /// A birth minted a taken name. `first` is its live holder, or `second`
+    /// when the actor may not see who holds it. Boxed to keep `Error` small.
     DuplicateBirth {
         identity: PersistentNameId,
         first: Box<NameHolder>,
@@ -322,7 +322,7 @@ impl fmt::Display for Error {
             Self::MergePlanChanged => f.write_str("the merge plan no longer matches the previewed digest; preview again"),
             Self::Stage { stage, cause } => write!(f, "batch stage {stage} refused: {cause}"),
             Self::Naming(why) => write!(f, "naming: {why}"),
-            Self::DuplicateBirth { identity, first, second } => write!(f, "name {} is still live on {}; {} cannot be born with it, so retire it first or give a distinct discriminator", Name(*identity), Holder(**first), Holder(**second)),
+            Self::DuplicateBirth { identity, second, .. } => write!(f, "name {} is taken, so {} cannot be born with it; retire its live holder first or give a distinct discriminator", Name(*identity), Holder(**second)),
             Self::LineagePostureMismatch { identity } => write!(f, "the posture declared for name {} does not match what the commit did to its holders", Name(*identity)),
             Self::InvalidMergeKeeper { keeper } => write!(f, "merge keeper {} is not one of the merged names", Name(*keeper)),
             Self::UnknownName(name) => write!(f, "name {} was never born on this branch", Name(*name)),

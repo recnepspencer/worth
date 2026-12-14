@@ -936,8 +936,9 @@ descendants by their finite discriminator.
 reports `Ambiguous` when multiple live descendants remain, even if only
 one is visible. A missing or withheld side cannot select a sibling. Only
 disclosed candidates appear in the answer. A duplicate occurrence reports
-`DuplicateBirth` only when its existing holder is visible. A withheld name
-returns `UnknownName`. Moving between disclosure scopes does not change
+`DuplicateBirth`. When the existing holder is withheld, the refusal does not
+name it, and over HTTP every `DuplicateBirth` is withheld. An operation on a
+withheld name returns `UnknownName`. Moving between disclosure scopes does not change
 the identity minted from a scheme and occurrence.
 
 Undo, redo, merge and replay check the affected holders even when only

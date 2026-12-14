@@ -144,7 +144,20 @@ impl Tx {
         role: u16,
         parts: &[(&D, EntityId)],
     ) -> Result<Vec<EntityName>, Error> {
-        let record = self.with_naming(|naming| naming.record(parent.id()))?;
+        let holders: Vec<_> = parts.iter().map(|&(_, entity)| entity).collect();
+        let record = self.splitting(parent, scheme, &holders)?;
+        let names = self.with_naming(|naming| naming.split_entity(record, role, parts))?;
+        Ok(names.into_iter().map(PersistentName::minted).collect())
+    }
+
+    /// The record of a name the actor may split over `parts`.
+    fn splitting(
+        &mut self,
+        parent: EntityName,
+        scheme: u32,
+        parts: &[EntityId],
+    ) -> Result<Record, Error> {
+        let record = self.with_naming(|naming| naming.disclosed(parent.id()))?;
         let unknown = Error::UnknownName(parent.id());
         let NameState::Live {
             holder: NameHolder::Entity(owner),
@@ -161,13 +174,13 @@ impl Tx {
         {
             return Err(unknown);
         }
-        for &(_, entity) in parts {
+        for &entity in parts {
             if entity.table() != owner.table() || !self.naming_writer(entity)? {
                 return Err(Error::UnknownEntity(entity));
             }
+            self.with_naming(|naming| naming.require_holder(NameHolder::Entity(entity)))?;
         }
-        let names = self.with_naming(|naming| naming.split_entity(record, role, parts))?;
-        Ok(names.into_iter().map(PersistentName::minted).collect())
+        Ok(record)
     }
 
     /// New placements have no committed audience yet. Their creation,
@@ -184,7 +197,7 @@ impl Tx {
 
     /// The lineage of `name` on this branch as this action sees it.
     pub fn lineage<K: NameKind>(&mut self, name: PersistentName<K>) -> Result<Lineage<K>, Error> {
-        let record = self.with_naming(|naming| naming.record(name.id()))?;
+        let record = self.with_naming(|naming| naming.disclosed(name.id()))?;
         if record.kind != K::TAG {
             return Err(Error::UnknownName(name.id()));
         }
@@ -195,7 +208,8 @@ impl Tx {
     /// earlier commit comes back on the exact entity id it recorded, so
     /// every reference to that id holds again; a name retired earlier in
     /// this commit continues on a new entity; a live name refuses as
-    /// [`Error::DuplicateBirth`] only when the actor can see its holder.
+    /// [`Error::DuplicateBirth`], and so does any name whose holder the
+    /// actor may not see, live or retired, without naming that holder.
     pub fn create_named(
         &mut self,
         table: TableId,
@@ -253,7 +267,11 @@ impl Tx {
         };
         self.with_naming(|n| {
             let current = n.record(name)?;
-            n.require_disclosed(&current)?;
+            // The birth that follows refuses a hidden name as it refuses
+            // any other taken one.
+            if !n.is_disclosed(&current)? {
+                return Ok(None);
+            }
             Ok(match Record::decode(&cell)?.state {
                 NameState::Retired {
                     last_holder: NameHolder::Entity(id),

@@ -1,14 +1,18 @@
 /-!
-# Every way to move a governed branch answers to its policy
+# What each way to move a governed branch answers to
 
 A branch's protection names a policy: quality gates over the rows a movement
-leaves, and approval rules over what a merge changes. This models each route
-that moves a branch, the approval tally that meets a rule, and the bypass that
-sets an unmet rule or a refused gate aside on the record.
+leaves, and approval rules over what a merge changes. This models each route a
+principal moves a branch by, the approval tally that meets a rule, and the
+bypass that sets an unmet rule or a refused gate aside on the record.
 
-`a_triggered_rule_is_met_or_waived_on_a_commit` is the claim: whichever route
-moves the branch, a rule the change triggers is met by approvers who count, or
-set aside by a principal holding its bypass and named on the commit.
+Every route answers to the gates: `a_refused_gate_is_waived_on_a_commit`. Every
+route but one answers to the rules: `a_triggered_rule_is_met_or_waived_on_a_commit`
+says a rule the change triggers is met by approvers who count, or set aside by a
+principal holding its bypass and named on the commit. The one is a program
+transition, which migrates the branch to the program's next version under a
+right of its own. It asks no approval and its commit does not say one was
+missing: `a_transition_never_names_a_rule`.
 -/
 
 /- Assumptions & Code-Path Map
@@ -16,12 +20,16 @@ System guarantee: `a_triggered_rule_is_met_or_waived_on_a_commit`,
 `a_refused_gate_is_waived_on_a_commit`, `a_policy_with_rules_closes_direct_routes`,
 `satisfied_iff_met`, `an_action_is_met_or_waived`, `a_recorded_approver_counted`,
 `a_waiver_names_what_stood_unmet`, `the_seal_decides`,
-`an_elevation_lapses` and `an_elevation_never_approves`.
+`an_elevation_lapses` and `an_elevation_never_approves`. What a transition does
+not answer to: `a_transition_asks_nothing_of_protection_or_rules`,
+`a_transition_never_names_a_rule` and `a_transition_lands_an_unmet_rule`.
 
 Assumptions:
   A1 Gates and rules of one policy share one namespace of ids, refused at
      declaration otherwise: `check_policy`
-     (crates/worth-query-decl/src/program/policy.rs). Hypothesis `OneNamespace`.
+     (crates/worth-query-decl/src/program/policy.rs). Hypothesis `OneNamespace`;
+     `a_shared_id_waives_the_wrong_rule` and `a_gate_sharing_an_id_names_a_rule`
+     are what its two halves keep out.
   A2 A principal-bound replay, adoption, undo or redo and a principal-bound
      commit all ask for the direct-write right under the protection the policy
      enforces: `BranchPolicyDecl::enforced`
@@ -39,7 +47,12 @@ Assumptions:
      the seal.
   A5 A change unbound to any principal is the embedding program's own act. It
      answers to the gates, not to protection; crates/worth-query-host binds a
-     principal to every session.
+     principal to every session. Of the routes a principal takes, only a program
+     transition skips protection: its row in
+     crates/worth-relational/src/lifecycle/commit_table.rs (`ProgramTransition`)
+     is the one that checks a principal and no protection. That is a deliberate
+     trust in whoever holds the right the schema declares for it, modeled as
+     `migrate`. A keyed run and a fired schedule are the route `commit`.
   A6 Approvals are recorded against one exact plan digest, so a changed source
      or resolution has none: crates/worth-home/src/approval.rs. `approvers`
      is who approved this plan.
@@ -53,6 +66,8 @@ Modeled Rust paths:
   - crates/worth-home/src/merge_gate.rs (`admit_merge`, `admit_on_head`)
   - crates/worth-home/src/merge_policy.rs (`lands_by_commit`, `triggered`)
   - crates/worth-home/src/rewind.rs (`rewind_admits`)
+  - crates/worth-home/src/transition.rs (`with_program_transition`,
+    `authorize_transition`)
   - crates/worth-home/src/break_glass.rs (`confined`)
 
 Unmodeled Rust paths:
@@ -64,7 +79,8 @@ Unmodeled Rust paths:
 
 Conformance: crates/worth-home/tests/suite/governance_vectors.rs replays
 `approvalVector` and `gateVector` through production homes, one home for every
-cell; courts/dst-court/tests/suite/approval_revocation.rs races a revocation
+cell; crates/worth-home/tests/suite/governance_vectors/transitions.rs replays
+`transitionVector` the same way; courts/dst-court/tests/suite/approval_revocation.rs races a revocation
 against the merge its approval would have admitted.
 -/
 
@@ -313,6 +329,7 @@ inductive Refusal where
   | authorsUnknown
   | repeated
   | gate (id : Nat)
+  | mayNotMigrate
   | unsettled
   deriving DecidableEq
 
@@ -412,8 +429,12 @@ def moveHead (w : World) : Except Refusal Landing :=
   | .error e => .error e
   | .ok _ => .ok ⟨true, false, [], []⟩
 
+/-- The right the schema declares for moving a branch to the next version. -/
+def migrate : Nat := 6
+
 inductive Route where
-  | commit | cherryPick | revert | reapply | adopt | rewind | merge | fastForward | bookmark
+  | commit | cherryPick | revert | reapply | adopt | rewind | merge | fastForward | transition
+  | bookmark
   deriving DecidableEq
 
 def Route.merges : Route → Bool
@@ -425,7 +446,8 @@ def judgedAs (route : Route) (w : World) : Subject := { w.subject with merge := 
 
 /-- The approvals a route's commit answers to. -/
 def asked (route : Route) (w : World) : List Rule :=
-  if route.merges then demanded w else w.action.toList
+  if route = .transition then []
+  else if route.merges then demanded w else w.action.toList
 
 def land (route : Route) (w : World) : Except Refusal Landing :=
   let byCommit := landCommit w (judgedAs route w) (asked route w)
@@ -434,6 +456,9 @@ def land (route : Route) (w : World) : Except Refusal Landing :=
   | .merge => byCommit
   | .fastForward => if landsByCommit w then byCommit else moveHead w
   | .rewind => if closed w then .error .directWrites else moveHead w
+  | .transition =>
+    if w.facts.active w.subject.lander && w.facts.holds w.subject.lander migrate then byCommit
+    else .error .mayNotMigrate
   | .commit | .cherryPick | .revert | .reapply | .adopt =>
     if closed w then .error .directWrites else byCommit
 
@@ -687,9 +712,9 @@ theorem demanded_ids {w : World} (names : OneNamespace w) : ((demanded w).map (�
   (List.nodup_append.mp names).2.1.sublist (List.filter_sublist.map _)
 
 /-- Only a merge carries approvals, so a policy with any rule closes every
-other route, whatever protection was recorded. -/
+other route but a transition, whatever protection was recorded. -/
 theorem a_policy_with_rules_closes_direct_routes (w : World) (rules : w.policy.rules ≠ []) :
-    ∀ route : Route, route.merges = false → route ≠ .bookmark →
+    ∀ route : Route, route.merges = false → route ≠ .bookmark → route ≠ .transition →
       land route w = .error .directWrites := by
   have shut : closed w = true := by simp [closed, rules]
   intro route; cases route <;> simp [land, shut, Route.merges]
@@ -721,6 +746,10 @@ theorem landings {w : World} {route : Route} {l : Landing} (landed : land route 
     · simp at landed
     · obtain ⟨commit, who, set, gates⟩ := viaHead landed
       exact .inr ⟨commit, who, set, fun _ => ⟨by simp, gates⟩⟩
+  case transition =>
+    split at landed
+    · exact .inl landed
+    · simp at landed
   all_goals
     split at landed
     · simp at landed
@@ -730,14 +759,17 @@ theorem asked_ids {w : World} (names : OneNamespace w) (route : Route) :
     ((asked route w).map (·.id)).Nodup := by
   unfold asked
   split
-  · exact demanded_ids names
-  · cases w.action <;> simp
+  · simp
+  · split
+    · exact demanded_ids names
+    · cases w.action <;> simp
 
-/-- **Approvals.** Whichever route moves the branch, a rule the change triggers
-is met by approvers who count now, or set aside by a lander holding its bypass
-now and named on the commit. -/
+/-- **Approvals.** Whichever route but a transition moves the branch, a rule the
+change triggers is met by approvers who count now, or set aside by a lander
+holding its bypass now and named on the commit. -/
 theorem a_triggered_rule_is_met_or_waived_on_a_commit {w : World} (names : OneNamespace w)
-    {route : Route} {l : Landing} (landed : land route w = .ok l) (moved : l.moved = true) :
+    {route : Route} (lands : route ≠ .transition) {l : Landing}
+    (landed : land route w = .ok l) (moved : l.moved = true) :
     ∀ r ∈ w.policy.rules, w.change.triggers r.id = true →
       route.merges = true ∧ l.commit = true ∧
         (Met w.facts (judgedAs route w) r.quorum ∨
@@ -750,14 +782,14 @@ theorem a_triggered_rule_is_met_or_waived_on_a_commit {w : World} (names : OneNa
       · subst mark
         simp only [land, Except.ok.injEq] at landed
         subst landed; simp at moved
-      · rw [a_policy_with_rules_closes_direct_routes w (List.ne_nil_of_mem hr) route merges mark]
-          at landed
+      · rw [a_policy_with_rules_closes_direct_routes w (List.ne_nil_of_mem hr) route merges mark
+          lands] at landed
         simp at landed
     · rfl
   refine ⟨merges, ?_⟩
   rcases landings landed with ok | ⟨commit, -, -, head⟩
   · obtain ⟨-, commit, each, -⟩ := commit_sound (s := judgedAs route w) rfl (asked_ids names route) ok
-    exact ⟨commit, each r (by simpa [asked, merges] using wanted)⟩
+    exact ⟨commit, each r (by simpa [asked, merges, lands] using wanted)⟩
   · cases route <;> simp only [Route.merges, Bool.false_eq_true] at merges
     case merge =>
       have := (commit_sound (s := judgedAs .merge w) rfl (asked_ids names .merge)
@@ -789,6 +821,47 @@ theorem a_refused_gate_is_waived_on_a_commit {w : World} (names : OneNamespace w
   · obtain ⟨-, commit, -, gates, -⟩ := commit_sound (s := judgedAs route w) rfl (asked_ids names route) ok
     exact ⟨commit, gates g hg failed⟩
   · simpa [failed] using (head moved).2 g hg
+
+/-- **Transitions.** Neither the protection recorded nor any rule of the policy
+changes what a transition answers: it asks for its own right and the gates. -/
+theorem a_transition_asks_nothing_of_protection_or_rules (w : World) (recorded : Bool)
+    (rules : List Rule) (action : Option Rule) :
+    land .transition { w with
+      recorded := recorded, policy := { w.policy with rules := rules }, action := action } =
+      land .transition w := by
+  have gates : ∀ gates : List Gate, passGates { w with
+      recorded := recorded, policy := { w.policy with rules := rules }, action := action }
+        true gates = passGates w true gates := by
+    intro gates
+    induction gates with
+    | nil => rfl
+    | cons g gs ih => simp only [passGates, ih]
+  simp only [land, landCommit, judgedAs, asked, gates, ite_true]
+
+/-- A transition is made by a principal holding its right now, and what its
+commit records of the policy is the gates it waived: no approver, and no rule,
+though every rule it triggered stood unasked. -/
+theorem a_transition_never_names_a_rule {w : World} (names : OneNamespace w) {l : Landing}
+    (landed : land .transition w = .ok l) :
+    w.facts.holds w.subject.lander migrate = true ∧ l.commit = true ∧ l.approvers = [] ∧
+      ∀ r ∈ w.policy.rules, r.id ∉ l.bypassed := by
+  simp only [land] at landed
+  split at landed
+  · rename_i may
+    simp only [Bool.and_eq_true] at may
+    obtain ⟨-, commit, -, -, -, only⟩ :=
+      commit_sound (s := judgedAs .transition w) rfl (asked_ids names .transition) landed
+    refine ⟨may.2, commit, ?_, fun r hr named => ?_⟩
+    · simp only [landCommit, asked, ite_true, settle, judge] at landed
+      repeat' split at landed
+      all_goals simp only [Except.ok.injEq, reduceCtorEq] at landed
+      subst landed
+      simp_all [recordedApprovers]
+    · rcases only r.id named with ⟨_, asks, -⟩ | ⟨g, hg, same, -⟩
+      · simp [asked] at asks
+      · exact (List.nodup_append.mp names).2.2 _ (List.mem_map_of_mem hg) _
+          (List.mem_map_of_mem hr) same
+  · simp at landed
 
 /-- **The record.** What a commit names as bypassed is a rule that stood unmet
 or a gate that refused, never one that held. -/
@@ -949,13 +1022,14 @@ def moves : List Route :=
   [.commit, .cherryPick, .revert, .reapply, .adopt, .rewind, .merge, .fastForward]
 
 /-- `0` closed to direct writes, `1` quorum unmet, `2` authors unknown, `3` a
-gate refuses; else `100` for a commit or `200` for a moved head, ten for each
+gate refuses, `4` no right to migrate; else `100` for a commit or `200` for a moved head, ten for each
 approver recorded and one for each bypass. -/
 def code : Except Refusal Landing → Nat
   | .error .directWrites => 0
   | .error (.unmet _) => 1
   | .error .authorsUnknown => 2
   | .error (.gate _) => 3
+  | .error .mayNotMigrate => 4
   | .error _ => 9
   | .ok l => (if l.commit then 100 else 200) + 10 * l.approvers.length + l.bypassed.length
 
@@ -992,6 +1066,20 @@ def approvalVector : List Nat :=
     200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 1, 1, 120, 1, 1, 1, 1, 1, 2, 101,
     200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 1, 1, 120, 1, 1, 1, 1, 1, 2, 101 ]
 
+/-- A gate and a rule together: Alice holding the transition's right or not,
+then the rule triggered or not, the gate holding or refusing, and its bypass
+held or not. No one approved. -/
+def transitionCells : List Nat :=
+  bits.flatMap fun may => bits.flatMap fun recorded => bits.flatMap fun triggered =>
+    bits.flatMap fun fails => bits.map fun held =>
+      code (land .transition (world ⟨[noBad], [twoReviewers]⟩ recorded triggered fails
+        ⟨[], (if may then [(1, migrate)] else []) ++ (if held then [(1, override)] else []),
+          some [1]⟩))
+
+def transitionVector : List Nat :=
+  [ 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+    100, 100, 3, 101, 100, 100, 3, 101, 100, 100, 3, 101, 100, 100, 3, 101 ]
+
 def gateVector : List Nat :=
   [ 100, 100, 3, 101, 0, 0, 0, 0,
     100, 100, 3, 101, 0, 0, 0, 0,
@@ -1007,6 +1095,8 @@ theorem approval_vector : approvalCells = approvalVector := by decide
 
 theorem gate_vector : gateCells = gateVector := by decide
 
+theorem transition_vector : transitionCells = transitionVector := by decide
+
 /-! ## Why each part is there -/
 
 def approvedWorld : World := world ⟨[], [twoReviewers]⟩ false true false standings[2]
@@ -1020,6 +1110,33 @@ theorem the_recorded_protection_alone_leaks :
 theorem a_bare_fast_forward_leaks :
     let w := world ⟨[], [twoReviewers]⟩ true true false standings[0]
     moveHead w = .ok ⟨true, false, [], []⟩ ∧ land .fastForward w = .error (.unmet 11) := by decide
+
+/-- The change a merge is refused for want of reviewers, a transition lands, and
+its commit says nothing of them: whoever holds `migrate` is trusted with it. -/
+theorem a_transition_lands_an_unmet_rule :
+    let w := world ⟨[], [twoReviewers]⟩ true true false ⟨[], [(1, migrate)], some [1]⟩
+    land .merge w = .error (.unmet 11) ∧ land .commit w = .error .directWrites ∧
+      land .transition w = .ok ⟨true, true, [], []⟩ := by decide
+
+/-- Were two rules to share an id, the bypass of one would set aside the other,
+which no one may. -/
+theorem a_shared_id_waives_the_wrong_rule :
+    let fixed : Rule := ⟨11, .atLeast 1 approve true, none⟩
+    let w := world ⟨[], [twoReviewers, fixed]⟩ true true false
+      ⟨[], [(1, override)], some [1]⟩
+    ¬ OneNamespace w ∧ land .merge w = .ok ⟨true, true, [], [11]⟩ ∧
+      land .merge { w with policy := ⟨[], [fixed]⟩ } = .error (.unmet 11) := by
+  unfold OneNamespace; decide
+
+/-- Were a gate to share a rule's id, waiving the gate would read as waiving the
+rule: this merge met its rule, and this transition was never asked it. -/
+theorem a_gate_sharing_an_id_names_a_rule :
+    let gate : Gate := ⟨11, some override⟩
+    let w := world ⟨[gate], [twoReviewers]⟩ true true true
+      ⟨[2, 3], (1, migrate) :: (1, override) :: reviewers, some [1]⟩
+    ¬ OneNamespace w ∧ land .merge w = .ok ⟨true, true, [2, 3], [11]⟩ ∧
+      land .transition w = .ok ⟨true, true, [], [11]⟩ := by
+  unfold OneNamespace; decide
 
 /-- Approvals counted as the merge opened admit it; at the seal one is gone. -/
 theorem approvals_counted_at_the_opening_leak :
