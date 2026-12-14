@@ -49,9 +49,13 @@
 // crates/worth-home/tests/suite/quint_traces/authority_expiry.rs records
 // authority_expiry.itf.json from a real home; AuthorityExpiryTrace replays it.
 //
-// Unmodeled Rust paths: the other movements, every one of which
-// crates/worth-home/tests/suite/authority_instants.rs lapses at each of its
-// clock readings; which line answers for a bookmark once its own is deleted
+// Unmodeled Rust paths: the other movements, of which
+// crates/worth-home/tests/suite/authority_instants.rs lapses undo, redo,
+// fork, merge, cherry-pick and delete at each of their clock readings, beside
+// the writes, the delegation, the bookmarks and the gesture opened here;
+// adopting a gesture, reverting, reapplying a merge, an undo that keeps its
+// future and a change of sharing are not lapsed there; which line answers for
+// a bookmark once its own is deleted, and which line a history fork may claim
 // (crates/worth-home/tests/suite/bookmark_rights.rs); chains deeper than one
 // link, rights, purposes, ceilings and denials (Lean, proofs/lean); and the
 // one-time use of a step-up. A commit that read rows is also refused when a

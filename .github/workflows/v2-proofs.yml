@@ -444,7 +444,7 @@ jobs:
           check proofs/quint/PinnedPageReuse.qnt AfterRace Safe --samples 20000 --steps 24 --verify 2
           witness proofs/quint/PinnedPageReuse.qnt AfterReclaim witnessOutlived --samples 0 --verify 2
           witness proofs/quint/PinnedPageReuse.qnt AfterReclaim witnessStale --samples 0 --verify 2
-          witness proofs/quint/PinnedPageReuse.qnt AfterReclaim witnessRecovered --samples 0 --verify 4
+          witness proofs/quint/PinnedPageReuse.qnt AfterReclaim witnessRecovered --samples 0 --verify 3
           witness proofs/quint/PinnedPageReuse.qnt PinnedPages witnessRetiring --samples 0 --verify 3
           witness proofs/quint/PinnedPageReuse.qnt AfterRace witnessRaced --samples 0 --verify 1
           refute proofs/quint/PinnedPageReuse.qnt IgnoresPins Safe --verify 2

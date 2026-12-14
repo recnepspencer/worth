@@ -28,7 +28,7 @@ pub enum ForkNote {
     Name(String),
     /// A line continuing `parent`: the source itself, or the line a
     /// bookmark was taken on when the source is its pin. `parent`'s rights
-    /// cover the fork while it stands.
+    /// cover the fork while it stands, and any other parent is refused.
     HistoryLine {
         parent: BranchId,
         forked_at: Option<CommitId>,
@@ -71,7 +71,8 @@ pub struct ForkPlan {
     /// The principal forking, who must hold fork on the source as the
     /// root the fork publishes onto holds it; `None` for a fork no
     /// principal makes. A history line belongs to whoever may move the
-    /// line it continues, so it needs commit there instead.
+    /// line it continues, so it needs commit there instead, and is always
+    /// recorded as that line's or as a bookmark.
     pub by: Option<EntityId>,
 }
 
@@ -140,12 +141,7 @@ impl Home {
                 limits.branch = Some((audience, Ability::Fork));
                 require_branch_right(root, &self.shared.schema, Some(audience), Ability::Fork)?;
             } else if plan.protection == ForkProtection::HistoryLine {
-                let continued = match note {
-                    ForkNote::HistoryLine { parent, .. } => Some(parent),
-                    ForkNote::None | ForkNote::Name(_) | ForkNote::Bookmark(_) => None,
-                };
-                let line = governing(root, from, continued);
-                self.require_right(root, (line, plan.by), Ability::Commit, limits)?;
+                self.require_line(root, (from, &note), plan.by, limits)?;
             } else {
                 self.require_right(root, (from, plan.by), Ability::Fork, limits)?;
             }
@@ -226,6 +222,38 @@ impl Home {
                 home: records.settled(Vec::new())?,
             })
         })
+    }
+
+    /// Refuses a history fork of `from` unless `note` says whose history it
+    /// is and `by` may commit to that line. The caller names the line, so it
+    /// is refused on that name's own rights first: a principal without them
+    /// is never told whether `from` belongs to it.
+    fn require_line(
+        &self,
+        root: &DbRoot,
+        (from, note): (BranchId, &ForkNote),
+        by: Option<EntityId>,
+        limits: &mut worth_relational::Validity,
+    ) -> Result<(), Error> {
+        let line = match note {
+            ForkNote::HistoryLine { parent, .. } => governing(root, from, Some(*parent)),
+            ForkNote::None | ForkNote::Name(_) | ForkNote::Bookmark(_) => from,
+        };
+        self.require_right(root, (line, by), Ability::Commit, limits)?;
+        match note {
+            ForkNote::HistoryLine { parent, .. } => {
+                if Records::new(root).line_of(from)? != *parent {
+                    self.require_right(root, (from, by), Ability::Commit, limits)?;
+                    return Err(Error::Schema("a history line continues another branch"));
+                }
+                Ok(())
+            }
+            ForkNote::Bookmark(_) => Ok(()),
+            ForkNote::None if by.is_none() => Ok(()),
+            ForkNote::None | ForkNote::Name(_) => Err(Error::Schema(
+                "a history fork is recorded as a line or a bookmark",
+            )),
+        }
     }
 
     /// Refuses `by`, when a principal is bound, unless it holds `ability`

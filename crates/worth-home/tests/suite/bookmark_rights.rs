@@ -128,3 +128,86 @@ fn a_line_closed_to_direct_writes_closes_its_bookmarks_and_gestures() {
     let gesture = marked.home.begin_gesture(marked.line, Some(WHO));
     assert!(!allowed(gesture));
 }
+
+/// What [`WHO`], or the system, is answered for a line from `from` said to
+/// continue `parent`, having checked that a refusal lands nothing.
+fn continued(home: &Home, by: Option<EntityId>, from: BranchId, parent: BranchId) -> Error {
+    let note = ForkNote::HistoryLine {
+        parent,
+        forked_at: None,
+    };
+    refused(home, by, from, note)
+}
+
+#[track_caller]
+fn refused(home: &Home, by: Option<EntityId>, from: BranchId, note: ForkNote) -> Error {
+    let before = home.last_lsn();
+    let answer = home.fork(from, history(by), note).unwrap_err();
+    assert_eq!(home.last_lsn(), before, "a refused fork lands nothing");
+    answer
+}
+
+fn lacks_commit(branch: BranchId) -> Error {
+    Error::Authz(worth_authz::Error::MissingRight {
+        principal: WHO,
+        ability: Ability::Commit,
+        target: GrantTarget::Branch(branch),
+    })
+}
+
+/// The right to one line opens none from another: naming a parent does not
+/// make a branch part of its history.
+#[test]
+fn commit_on_one_line_opens_no_line_of_another_branch() {
+    let marked = Marked::new(&[]);
+    let (home, line, pin) = (&marked.home, marked.line, marked.pin);
+    let mine = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
+        .unwrap();
+    allow(home, mine, &[Ability::Commit]);
+    let closed = BranchProtection::open()
+        .forbid_branch_from()
+        .forbid_direct_writes()
+        .forbid_delete();
+    home.set_sharing(line, Sharing::Shared(closed), None)
+        .unwrap();
+    for theirs in [line, pin] {
+        let answer = continued(home, Some(WHO), theirs, mine);
+        assert_eq!(answer, lacks_commit(theirs));
+        let answer = continued(home, None, theirs, mine);
+        assert!(matches!(answer, Error::Schema(_)), "{answer:?}");
+    }
+}
+
+/// Without the right to a line, the refusal is the same whether or not the
+/// branch asked about is its pin.
+#[test]
+fn a_refused_line_does_not_say_whose_pin_a_branch_is() {
+    let marked = Marked::new(&[]);
+    for from in [marked.pin, MAIN] {
+        let answer = continued(&marked.home, Some(WHO), from, marked.line);
+        assert_eq!(answer, lacks_commit(marked.line));
+    }
+}
+
+/// A pin's history is the line's it was taken on, so naming the pin itself
+/// does not let commit on the pin stand in for commit there.
+#[test]
+fn a_line_from_a_pin_continues_the_line_it_was_taken_on() {
+    let marked = Marked::new(&[Ability::Commit]);
+    allow(&marked.home, marked.line, &[]);
+    let answer = continued(&marked.home, Some(WHO), marked.pin, marked.pin);
+    assert!(matches!(answer, Error::Schema(_)), "{answer:?}");
+}
+
+/// A history fork needs no fork right, so it cannot make an ordinary
+/// branch: one with a name, or one no record says is history.
+#[test]
+fn commit_without_fork_opens_no_ordinary_branch() {
+    let marked = Marked::new(&[]);
+    allow(&marked.home, marked.line, &[Ability::Commit]);
+    for note in [ForkNote::Name("named".into()), ForkNote::None] {
+        let answer = refused(&marked.home, Some(WHO), marked.line, note);
+        assert!(matches!(answer, Error::Schema(_)), "{answer:?}");
+    }
+}

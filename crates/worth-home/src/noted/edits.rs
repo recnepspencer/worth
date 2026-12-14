@@ -5,7 +5,9 @@ use worth_id::{BranchId, CommitId};
 use worth_value::Value;
 
 use super::{DeleteNote, ForkNote};
-use crate::record_edit::{at, branch, keys, label, Records, BOOKMARK, INDEX, LABEL, LINE, NAME};
+use crate::record_edit::{
+    at, branch, keys, label, Bookmark, Records, BOOKMARK, INDEX, LABEL, LINE, NAME,
+};
 use crate::Error;
 
 impl Records<'_> {
@@ -85,11 +87,28 @@ impl Records<'_> {
             self.delete(DeleteNote::Name(label(&row)?.to_owned()), id)?;
         }
         self.forget_line(id, false)?;
+        if let Some(mark) = self.pinned_by(id)? {
+            self.unpin(mark.name(), id)?;
+        }
+        Ok(())
+    }
+
+    /// The bookmark whose pin is `branch`.
+    fn pinned_by(&self, branch: BranchId) -> Result<Option<Bookmark>, Error> {
         for key in keys(self.get(BOOKMARK, INDEX)?)? {
             let name =
                 std::str::from_utf8(key.as_bytes()).map_err(|_| Error::Corrupt("bookmark name"))?;
-            self.unpin(name, id)?;
+            let mark = self.bookmark(name)?;
+            if mark.as_ref().is_some_and(|mark| mark.pin() == branch) {
+                return Ok(mark);
+            }
         }
-        Ok(())
+        Ok(None)
+    }
+
+    /// The line whose history `branch` holds: the one a bookmark was taken
+    /// on when `branch` is its pin, and otherwise `branch`.
+    pub(super) fn line_of(&self, branch: BranchId) -> Result<BranchId, Error> {
+        Ok((self.pinned_by(branch)?).map_or(branch, |mark| mark.origin()))
     }
 }

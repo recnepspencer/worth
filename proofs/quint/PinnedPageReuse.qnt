@@ -289,8 +289,12 @@ module PinnedPageReuse {
     val r = s.readers.get(i)
     r.root != noRef and s.pages.get(r.root.slot).live and s.pages.get(r.root.slot).gen > r.root.gen
   })
-  // A crash after a reuse opens on a version in a reused slot.
-  val witnessRecovered = s.crashes == 1 and s.head.gen > 1
+  // A crash opens on the version the manifest names, and one of its pages
+  // is in a slot that was reused before the crash. CI looks three steps past
+  // `reclaimed`: a store that crashed first needs a fourth to reuse a slot
+  // and publish it.
+  val witnessRecovered = s.crashes == 1 and s.head != noRef and s.head == s.index.root
+    and (s.head.gen > 1 or s.pages.get(s.head.slot).child.gen > 1)
   // A page waits for its checkpoint to publish, and is refused to a writer.
   val witnessRetiring = s.planned and s.retiring.exists(k => not(linkable(s, refOf(s, k))))
   // A read comes back after its slot was given to another page.
