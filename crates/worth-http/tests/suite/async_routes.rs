@@ -205,6 +205,9 @@ fn a_handler_counts_as_a_request_until_it_returns() -> Test {
         w.server.shutdown(Duration::ZERO),
         Err(Error::Deadline)
     ));
+    // `shutdown` called `begin_drain()`, which already signalled the reactor's
+    // waker; consume that wake before waiting for the handler's completion.
+    assert!(r.wait(Some(PATIENCE))?);
     call.release()?;
     assert!(r.wait(Some(PATIENCE))?);
     Ok(w.server.shutdown(Duration::ZERO)?)
