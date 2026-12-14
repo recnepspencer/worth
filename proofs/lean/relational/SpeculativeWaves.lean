@@ -16,14 +16,16 @@ constructed on the worker. Publication must still check that the entry
 belongs to the frontier (binding mutant) and that its observations hold.
 The Rust refinement obligations are as follows.
 
-* crates/worth-signal/src/graph/stage.rs Graph::admissible, outcome_holds and
-  binding_holds guard graph bindings and versions, tolerant exact stamps,
-  branch clock and skipped clean nodes.
-  crates/worth-signal/src/graph/reads/replay.rs Reads::replay_exact
-  conservatively refuses tolerant transfers.
-  crates/worth-relational/src/derived/wave/proposal.rs DerivedState::accept runs canonical verification even for
-  skipped slots. Mutants graph, tolerant, clock, skipped. guards_are_needed
-  gives individual counterexamples, including an exact-stamp-only change.
+* crates/worth-signal/src/graph/stage.rs Graph::admissible restricts a wave
+  to its original owner, schema, revision, snapshot, clock and clean skips.
+  crates/worth-signal/src/graph/reads/replay.rs Reads::replay_exact checks
+  bindings, exact stamps and branch clock on transfer. It rejects held and
+  tolerant inputs conservatively. Environment assumption: callbacks do not
+  use Reads::revision, which is absent from the recorded reads.
+  crates/worth-relational/src/derived/wave/proposal.rs DerivedState::accept
+  runs canonical verification even for skipped slots. Mutants graph,
+  tolerant, clock, skipped. guards_are_needed gives individual
+  counterexamples, including an exact-stamp-only change.
 * crates/worth-relational/src/derived/wave/proposal.rs Proposal::capture,
   translate, rebind and reusable cover private phase translation, emitted
   subject identity, watch answers and both images of intervening changes.

@@ -9,7 +9,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'_, K, 
     /// On failure nothing is recorded. The host must establish the same
     /// producer identities and projected keys, including any remapped private
     /// writes, and validate dependencies outside the graph separately.
-    /// Tolerant reads lack the exact value stamp needed for transfer.
+    /// Producers calling [Self::revision] cannot transfer results across
+    /// graphs because the read list omits that observation. Tolerant reads
+    /// lack an exact value stamp. Held values would lose their inherited hold.
     pub fn replay_exact(&mut self, clock: crate::Tick, reads: &[SettledRead<K>]) -> bool {
         if clock != self.graph.clock() || !self.exact_reads_hold(reads) {
             return false;
@@ -27,7 +29,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'_, K, 
         for (at, read) in reads.iter().enumerate() {
             let bound = match read {
                 SettledRead::Node { node, tolerant, .. } => {
-                    !tolerant && self.graph.check(*node).is_ok()
+                    !tolerant
+                        && self.graph.check(*node).is_ok()
+                        && self
+                            .graph
+                            .displayed(node.index())
+                            .is_some_and(|(_, held)| !held)
                 }
                 SettledRead::Row { source, key, .. } => {
                     self.graph.producer_of(source.index(), key).is_none()

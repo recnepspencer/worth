@@ -79,7 +79,7 @@ impl Tx {
 
     /// Only materialization runs here. Share the pin and immutable roots,
     /// never the parent's evidence, effects, blob pins or publication rights.
-    pub(in crate::commit) fn settlement_overlay(&self) -> Result<Self, Error> {
+    pub(in crate::commit) fn settlement_overlay(&self, prefix: &RowSpace) -> Result<Self, Error> {
         let mut tx = Self::start(
             self.schema.clone(),
             self.base.clone(),
@@ -88,7 +88,7 @@ impl Tx {
             (self.transition, self.nonce),
             (self.held.0.snapshot(), self.held.1.clone()),
         )?;
-        tx.rows = self.rows.fork();
+        tx.rows = self.rows.over_prefix(prefix);
         tx.home = self.home.fork();
         tx.indexes = self.indexes.clone();
         tx.created = self.created;

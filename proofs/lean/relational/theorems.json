@@ -2,6 +2,8 @@
   "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "SpeculativeWaves"],
   "theorems": [
     {"name": "SpeculativeWaves.settlement_is_serial", "type": "∀ {σ ν : Type} (p : SpeculativeWaves.Program σ ν) (refill : σ → SpeculativeWaves.Cache p) (n : Nat) (r : SpeculativeWaves.Run p), (SpeculativeWaves.waves p refill n r).state = SpeculativeWaves.serial p n r.state"},
+    {"name": "SpeculativeWaves.publish_exact", "type": "∀ {σ ν : Type} (p : SpeculativeWaves.Program σ ν) (s : σ) (k : SpeculativeWaves.Key) (old : Option (SpeculativeWaves.Proposal p)), (SpeculativeWaves.publish p s k old).1 = SpeculativeWaves.execute p s k"},
+    {"name": "SpeculativeWaves.guards_are_needed", "type": "SpeculativeWaves.distinguish {} = 0 ∧ SpeculativeWaves.changed.all (fun r => !SpeculativeWaves.valid {} r && SpeculativeWaves.distinguish r == 1) = true"},
     {"name": "SpeculativeWaves.private_prefix", "type": "∀ (ready : List SpeculativeWaves.Key) (j k : SpeculativeWaves.Key), j ∈ SpeculativeWaves.predecessors ready k → j.1 = k.1 ∧ j.2 < k.2"},
     {"name": "SpeculativeWaves.pair_conforms", "type": "SpeculativeWaves.observePair false ++ SpeculativeWaves.observePair true = SpeculativeWaves.waveVector"},
     {"name": "Environment.fork_bound", "type": "∀ (s : Environment.Snapshot) (depth : Nat), Environment.descend s depth = s ∧ (Environment.refs (Environment.descend s depth)).length ≤ 3"},

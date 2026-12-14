@@ -3,8 +3,7 @@
 //! still own every node transition.
 
 use super::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
-use super::dependency::{Dep, Holds};
-use super::evaluate::{Interrupt, Outcome, Verdict};
+use super::evaluate::{Interrupt, Outcome};
 use super::{Graph, NodeId, Pending, Reads, SettleReport};
 use crate::Error;
 use std::sync::Arc;
@@ -25,21 +24,9 @@ where
     revision: Stamp,
     clock: crate::time::Tick,
     skipped: Vec<NodeId>,
-    revision_read: bool,
     missing: std::collections::BTreeSet<K>,
     blocked: bool,
     outcomes: Vec<Option<Completed<K, V, T>>>,
-}
-
-impl<K, V, R, N: GraphStore<K, R>, T> EvaluatedWave<K, V, R, N, T> {
-    /// Auxiliary observations of the completed computations, for checking
-    /// host dependencies before the work budget admits this attempt.
-    pub fn records(&self) -> impl Iterator<Item = (NodeId, &T)> {
-        self.outcomes
-            .iter()
-            .flatten()
-            .filter_map(|(index, _, record)| record.as_ref().map(|r| (*index, r)))
-    }
 }
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
@@ -93,11 +80,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         self.apply_wave(outcomes.into_iter().flatten())
     }
 
-    /// As in [Self::settle_wave], but leave the graph untouched. The host
-    /// must validate its auxiliary observations against every intervening
-    /// write, even for equal outputs. Use [Self::wave_holds] to reject a
-    /// stale attempt before admitting its work, then [Self::accept_wave]
-    /// to install it. A fork or rehydration cannot accept this proposal.
+    /// As in [Self::settle_wave], but leave the graph untouched. Only the
+    /// original snapshot can install the wave. A host transferring a pure
+    /// result must separately check its own observations and use
+    /// [Reads::replay_exact] during ordinary settlement on the destination.
     pub fn evaluate_wave<T: Send>(
         &self,
         nodes: &[NodeId],
@@ -117,7 +103,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             revision: self.revision(),
             clock: self.branch.clock,
             skipped,
-            revision_read: observed.revision_read.get().is_some(),
             blocked: observed.blocked.get().is_some(),
             missing: observed
                 .missing
@@ -171,8 +156,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
     }
 
-    /// A blocked attempt cannot justify a later bucket. Validate both the
-    /// path through the previous cutoff and the new dynamic observations.
+    /// All members completed or were already clean on this snapshot.
+    /// A blocked attempt cannot justify evaluating a later bucket.
     pub fn wave_holds<T>(&self, wave: &EvaluatedWave<K, V, R, N, T>) -> bool {
         !wave.blocked && wave.outcomes.iter().all(Option::is_some) && self.admissible(wave)
     }
@@ -195,86 +180,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         {
             return false;
         }
-        let rebound = !Arc::ptr_eq(&self.schema, &wave.schema);
-        if !rebound
+        // Partial progress is safe only on the same immutable snapshot.
+        // A new producer can shadow a point without changing its row.
+        Arc::ptr_eq(&self.schema, &wave.schema)
             && self.revision() == wave.revision
             && scratch
                 .wave_snapshot
                 .get()
                 .is_some_and(|s| Arc::ptr_eq(s, &wave.snapshot))
-        {
-            // Including partial progress in a bucket with blocked siblings.
-            return true;
-        }
-        if wave.blocked
-            || (rebound && !wave.missing.is_empty())
-            || (wave.revision_read && wave.revision != self.revision())
-        {
-            return false;
-        }
-        wave.outcomes.iter().all(|entry| {
-            entry.as_ref().is_some_and(|(node, outcome, _)| {
-                self.outcome_holds(*node, outcome, wave.revision, rebound)
-            })
-        })
-    }
-
-    fn outcome_holds(
-        &self,
-        id: NodeId,
-        outcome: &Outcome<K, V>,
-        base: Stamp,
-        rebound: bool,
-    ) -> bool {
-        let node = id.index();
-        if self.check(id).is_err() || !self.branch.marks[node] {
-            return false;
-        }
-        let Some(slot) = self.branch.slots.get(node) else {
-            return false;
-        };
-        let computed = matches!(outcome.verdict, Verdict::Computed { .. });
-        if slot.evaluated && !slot.recompute {
-            if !self.verify(node, &slot.deps, None).is_ok_and(|check| {
-                check.changed == computed && check.range_checks == outcome.range_checks
-            }) {
-                return false;
-            }
-        } else if !computed || outcome.range_checks != 0 {
-            return false;
-        }
-        match &outcome.verdict {
-            Verdict::Computed { value: None, .. } => false,
-            Verdict::Computed { deps, .. } => deps.observed().enumerate().all(|(at, dep)| {
-                self.binding_holds(&dep, base, rebound)
-                    && matches!(self.holds(&dep, None, at), Ok(Holds::Yes))
-            }),
-            Verdict::Clean(_) => !rebound,
-            Verdict::Held { .. } => false,
-        }
-    }
-
-    fn binding_holds(&self, dep: &Dep<K>, base: Stamp, rebound: bool) -> bool {
-        match dep {
-            // A new binding can shadow a point without a row write.
-            Dep::Row { source, key, .. } => !rebound || self.producer_of(*source, key).is_none(),
-            // An already-current stamp cannot distinguish a second
-            // publication at the same revision, nor a reused slot.
-            // A recomputing tolerant reader still samples the exact value.
-            Dep::Node {
-                node,
-                seen,
-                tolerant,
-            } => {
-                !rebound && *seen != base && (!*tolerant || self.change_stamp(*node, false) < base)
-            }
-            // The row summary excludes virtual keys. Conservatively
-            // retry prefixes containing producers, even across cutoff.
-            Dep::Range { source, keys, .. } => self.source_state(*source).is_ok_and(|state| {
-                let Ok(count) = state.produced.range_summary(&keys.low..=&keys.high);
-                count.get() == 0
-            }),
-        }
     }
 
     /// Install a validated wave through the ordinary journal. The host

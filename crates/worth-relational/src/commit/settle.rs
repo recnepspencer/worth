@@ -82,6 +82,7 @@ pub(super) fn settle_derived(
         roots.advance_stage(&schema, &authored, changes.iter())?;
     }
     let mut stages = Stages {
+        private: false,
         state,
         causes,
         indexes,
@@ -185,8 +186,9 @@ pub(super) fn settle_derived(
 }
 
 /// The settling graph and the rows every finished stage has shown it.
-#[derive(Clone)]
 struct Stages<'a> {
+    /// A worker writes only its own phases and stops at a cold miss.
+    private: bool,
     state: DerivedState,
     causes: Option<WakeCauses>,
     indexes: Option<crate::indexes::IndexSet>,
@@ -320,7 +322,7 @@ fn settle_passes(
         report.phases += 1;
         report.settlement_waves += 1;
         report.max_in_flight = report.max_in_flight.max(1);
-        if state.expand(schema, changes, &unsettled, clock, observes)? {
+        if state.expand(schema, Some(changes), &unsettled, clock, observes)? {
             continue;
         }
         let woken = state.wake_readers_of(settled.changed().iter().copied());

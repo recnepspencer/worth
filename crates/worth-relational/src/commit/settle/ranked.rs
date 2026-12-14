@@ -174,7 +174,7 @@ impl Publication<'_> {
             let fork = tx
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .settlement_overlay();
+                .settlement_overlay(&stages.materialized.1);
             if let Ok(mut overlay) = fork {
                 let mut publication = Publication {
                     tx: &mut overlay,
@@ -210,7 +210,7 @@ impl Publication<'_> {
         if stages.indexes.is_some() {
             if state.expand(
                 schema,
-                &stages.materialized.0,
+                (!stages.private).then_some(stages.materialized.0.as_slice()),
                 &touched,
                 self.clock,
                 stages.observes,
@@ -260,9 +260,16 @@ impl Chain {
             piece.budget(),
             CancellationToken::never(),
         );
-        let mut stages = snapshot.clone();
         let base = &snapshot.state;
-        let offset = stages.materialized.0.len();
+        let mut stages = Stages {
+            private: true,
+            state: base.clone(),
+            causes: snapshot.causes.clone(),
+            indexes: snapshot.indexes.clone(),
+            materialized: (Vec::new(), snapshot.materialized.1.clone()),
+            phase: snapshot.phase,
+            observes: snapshot.observes,
+        };
         let mut bucket = first;
         let mut next;
         let rank = first.order.1;
@@ -299,12 +306,7 @@ impl Chain {
                     bucket.order,
                     Attempt {
                         proposal,
-                        private: stages
-                            .materialized
-                            .0
-                            .get(offset..)
-                            .unwrap_or_default()
-                            .to_vec(),
+                        private: stages.materialized.0.clone(),
                         retained: false,
                     },
                 );

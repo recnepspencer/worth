@@ -238,10 +238,12 @@ impl DerivedState {
     /// A changed pointer or scan can demand outputs absent from the old
     /// read graph. Admit those inputs at the same original revision and
     /// replay the private phases before fencing or exposing any result.
+    /// With no replay log, report the miss only. A speculative worker
+    /// stops here and leaves hydration to the canonical frontier.
     pub(crate) fn expand(
         &mut self,
         schema: &Schema,
-        changes: &[RowChange],
+        replay: Option<&[RowChange]>,
         nodes: &[NodeId],
         clock: u64,
         observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
@@ -278,13 +280,15 @@ impl DerivedState {
                 }
             }
         }
-        let old = subset.loaded.len();
-        subset.load(wanted.into_iter().collect())?;
-        if old == subset.loaded.len() {
+        let needed = wanted
+            .iter()
+            .any(|target| !subset.loaded.contains_key(target));
+        let Some(changes) = replay.filter(|_| needed) else {
             self.graph.track_unbound_producers();
             self.subset = Some(subset);
-            return Ok(false);
-        }
+            return Ok(needed);
+        };
+        subset.load(wanted.into_iter().collect())?;
         let rows = subset.rows.clone();
         *self = advance_marking(
             subset.hydrate(schema)?,
