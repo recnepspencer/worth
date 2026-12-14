@@ -1859,7 +1859,10 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Gestures.** `session.begin_gesture()?` gives a `WorkspaceGesture`: an
   isolated edit you `adopt()` as one undo step, or `cancel()`.
 - **Undo and history.** `session.history()` provides `undo`, `redo`,
-  `redo_choices`, `checkout_history`, and bookmarks.
+  `redo_choices`, `checkout_history`, and bookmarks. A bookmark's branch,
+  `Bookmark::pin()`, is fixed: you can read it and fork from it, but a commit,
+  merge, undo, gesture or delete there refuses with `REL_BRANCH_PINNED`.
+  `goto_bookmark` starts a new line from it, and `remove_bookmark` deletes it.
   `session.branches().reapply_undone_merge(commit)?` reapplies a merge
   retained in the current branch's history or at its redo tip.
 - **Review.** `preview_merge` works out the whole three-way merge in memory.
