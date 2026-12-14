@@ -41,10 +41,11 @@ pub(crate) fn commit_phase(
     changes: &[&RowChange],
     stamp: Stamp,
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
+    causes: Option<&mut super::wave::WakeCauses>,
 ) -> Result<(Vec<NodeId>, Vec<NodeId>), Error> {
     let affected = state
         .subscriptions
-        .affected(schema, (before, rows), changes)?;
+        .affected(schema, (before, rows), changes, causes)?;
     let mut targets = target_changes(state, schema, changes)?;
     targets
         .declare
@@ -133,6 +134,7 @@ pub(super) fn advance_marking(
             &named,
             phase_stamp(clock, phase),
             observes,
+            None,
         )?;
         before = rows;
         marked.extend(

@@ -56,10 +56,10 @@ pub(crate) enum Hold {
 }
 
 #[derive(Default)]
-struct Verification {
-    changed: bool,
+pub(super) struct Verification {
+    pub(super) changed: bool,
     predicate_changed: bool,
-    range_checks: u64,
+    pub(super) range_checks: u64,
 }
 
 /// Why evaluation stopped before deciding.
@@ -225,7 +225,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         })
     }
 
-    fn verify(
+    pub(super) fn verify(
         &self,
         node: usize,
         deps: &Recorded<K>,

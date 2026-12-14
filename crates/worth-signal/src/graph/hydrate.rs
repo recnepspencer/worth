@@ -301,6 +301,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     /// Installs admitted parts; nothing here can fail.
     fn install_settled(&mut self, parts: SettledParts<K, V>) {
+        self.branch.scratch.wave_owner.take();
         let revision = parts.revision;
         self.branch.revision = revision;
         let admitted = parts.nodes.iter().map(|settled| settled.node.index());

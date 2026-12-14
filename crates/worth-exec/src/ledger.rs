@@ -29,6 +29,7 @@ impl WorkLedger {
 
     /// The units along the critical path: what the work would take with
     /// unboundedly many workers.
+    /// A speculative ranked window adds the longest accepted piece's span.
     pub const fn span_units(self) -> u64 {
         self.span_units
     }

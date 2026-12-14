@@ -76,6 +76,7 @@ impl Subset {
             schema,
             rows,
             changes,
+            None,
             std::convert::identity,
         )?
         .into_iter()

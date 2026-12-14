@@ -99,6 +99,7 @@ pub use reads::{Pending, Reads};
 pub use report::{Invalidation, InvalidationCost, SettleReport};
 pub use settled::{SettledNode, SettledParts, SettledRead, SettledShape};
 pub use source::SourceId;
+pub use stage::EvaluatedWave;
 
 use crate::graph::branch::Branch;
 use crate::graph::node::Derived;

@@ -124,6 +124,7 @@ application facades remain `worth-query-decl` and `worth-query-host`.
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|
 | Reactive graph | `worth-signal/src/graph/mod.rs::Graph` | Glitch-free settlement with early cutoff over a head's rows. |
+| Speculative graph settlement | `worth-signal/src/graph/stage.rs::Graph::evaluate_wave` | `evaluate_wave` records provisional results, `wave_holds` checks graph dependencies and `accept_wave` rechecks them before journaled publication. The host validates its own observations. |
 | Structural tree diff | `worth-ptree/src/diff.rs::PTree::diff` | Diffs two roots in `O(k log N)`, skipping shared subtrees. |
 | Derived heads | `worth-relational/src/derived/heads.rs::DerivedHeads` | Each branch head's settled derived graph. |
 | Keyed producer ownership | `worth-relational/src/commit/emissions.rs` | Complete sets per writer and subject. Branch ownership rows bind exact table-local keys to stable entity IDs, and carry rank from the root. |

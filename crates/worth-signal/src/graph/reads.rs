@@ -117,13 +117,16 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     }
 
     fn observe(&mut self, node: NodeId, tolerant: bool) -> Result<(), Pending> {
-        let index = node.index();
-        let graph = self.graph;
-        graph
+        self.graph
             .check(node)
             .map_err(|_| Pending(Wait::UnknownNode(node)))?;
+        self.observe_index(node.index(), tolerant)
+    }
+
+    fn observe_index(&mut self, index: usize, tolerant: bool) -> Result<(), Pending> {
+        let graph = self.graph;
         if graph.branch.marks[index] {
-            return Err(Pending(Wait::Blocked(index)));
+            return Err(self.blocked(index));
         }
         self.deps.push(Dep::Node {
             node: index,
@@ -140,12 +143,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
         match self.source(source)?.producer_of(key) {
             Some((node, _)) => self.get(self.graph.id(node)).map(Some),
             None => {
-                if let Some(missing) = &self.graph.branch.scratch.unbound {
-                    missing
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .insert(key.clone());
-                }
+                self.graph.note_unbound(self.wave, key);
                 Ok(None)
             }
         }
@@ -193,17 +191,8 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     /// The row `producer` makes now, read as a dependency on it; blocked
     /// while it is dirty, so a stale row is never read.
     fn produced(&mut self, producer: Producer) -> Result<Option<R>, Pending> {
-        let (node, _) = producer;
-        let graph = self.graph;
-        if graph.branch.marks[node] {
-            return Err(Pending(Wait::Blocked(node)));
-        }
-        self.deps.push(Dep::Node {
-            node,
-            seen: graph.change_stamp(node, false),
-            tolerant: false,
-        });
-        Ok(graph.produced_row(producer))
+        self.observe_index(producer.0, false)?;
+        Ok(self.graph.produced_row(producer))
     }
 
     /// Calls `each` for every row in `range`, in key order, recording one
@@ -317,8 +306,18 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
         Pending(Wait::SourceRead)
     }
 
+    fn blocked(&self, index: usize) -> Pending {
+        if let Some(observed) = self.wave.and_then(|wave| wave.speculation) {
+            observed.blocked.get_or_init(|| ());
+        }
+        Pending(Wait::Blocked(index))
+    }
+
     /// The revision the reads answer at.
     pub fn revision(&self) -> Stamp {
+        if let Some(observed) = self.wave.and_then(|wave| wave.speculation) {
+            observed.revision_read.get_or_init(|| ());
+        }
         self.graph.branch.revision
     }
 }

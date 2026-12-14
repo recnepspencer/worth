@@ -246,8 +246,16 @@ impl Subscriptions {
         schema: &Schema,
         rows: (&RowSpace, &RowSpace),
         changes: &[&RowChange],
+        causes: Option<&mut super::wave::WakeCauses>,
     ) -> Result<BTreeSet<Target>, Error> {
-        affected(&self.reverse, schema, rows, changes, |never| match never {})
+        affected(
+            &self.reverse,
+            schema,
+            rows,
+            changes,
+            causes,
+            |never| match never {},
+        )
     }
 }
 
@@ -256,6 +264,7 @@ pub(super) fn affected<N: worth_ptree::NodeStore<Key, Watch, Cover>>(
     schema: &Schema,
     rows: (&RowSpace, &RowSpace),
     changes: &[&RowChange],
+    mut causes: Option<&mut super::wave::WakeCauses>,
     fault: impl Fn(N::Error) -> Error,
 ) -> Result<BTreeSet<Target>, Error> {
     let mut wake = BTreeSet::new();
@@ -306,6 +315,14 @@ pub(super) fn affected<N: worth_ptree::NodeStore<Key, Watch, Cover>>(
                                 })
                             {
                                 wake.insert(key.2 .1);
+                                if let Some(causes) = &mut causes {
+                                    causes.note(
+                                        key.2 .1,
+                                        w,
+                                        schema.emitter(index.table()),
+                                        index.index_sources(),
+                                    );
+                                }
                             }
                         },
                     )
