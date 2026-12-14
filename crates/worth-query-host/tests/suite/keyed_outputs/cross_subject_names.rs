@@ -1,9 +1,12 @@
 //! Shelves keep parcels. Each shelf's plan is its whole set, so a parcel can
 //! leave one shelf while its successors land on others in the same commit.
 //!
-//! A plan lists `key`, `key=birth`, `key<parent#side`, `key<left+right` and
-//! `key!` (retire). `~` and `^` keep an entry to the shelf without or with
-//! a crate, which another producer emits a wave earlier.
+//! A plan lists `key`, `key=birth`, `key<parent#side`, `key<left+right` (a
+//! new name), `key<<keeper+absorbed` (the keeper's name) and `key!` (retire).
+//! A birth `key=$birth` has a scheme of its own. `~` and `^` keep an entry to
+//! the shelf without or with a crate, which another producer emits a wave
+//! earlier.
+mod absorptions;
 mod anchors;
 mod branches;
 mod cascades;
@@ -82,6 +85,11 @@ pub struct Side {
 #[worth(scheme = "storage.parcels", entity = Parcel, role = Role, split(Side = Side))]
 pub struct ParcelNames;
 
+/// A second scheme for parcels, whose names never join the others.
+#[derive(WorthNamingScheme)]
+#[worth(scheme = "storage.sealed_parcels", entity = Parcel, role = Role, split(Side = Side))]
+pub struct SealedNames;
+
 #[derive(WorthNamingScheme)]
 #[worth(scheme = "storage.crates", entity = Crate, role = Role, split(Side = Side))]
 pub struct CrateNames;
@@ -110,6 +118,6 @@ worth_program! {
     actions: [Arrange],
     producers: [Stow, Pack],
     queries: [Parcels],
-    naming: [ParcelNames, CrateNames],
+    naming: [ParcelNames, SealedNames, CrateNames],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

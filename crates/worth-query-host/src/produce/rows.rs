@@ -61,8 +61,10 @@ type ApplyName = Box<dyn FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Resul
 /// Births use an authored occurrence. Split and merge inputs are keys of
 /// rows of the same table that leave this producer's output in the commit:
 /// first the subject's own row, else the only such row among the subjects
-/// that share its disclosure owner. Each side of one split may come from a
-/// different subject, so a side's discriminator must differ from them all.
+/// that share its disclosure owner. Only a merge that keeps its own row's
+/// name reads that key from the row itself. Each side of one split may come
+/// from a different subject, so a side's discriminator must differ from
+/// them all.
 pub struct NamePlan<E: WorthEntity> {
     scheme: Option<NamingSchemeDecl>,
     apply: ApplyName,
@@ -133,6 +135,39 @@ impl<E: WorthEntity> NamePlan<E> {
                     return Err(Unproduced::refused("a merge needs distinct prior keys"));
                 }
                 reads.emit_merge(E::ENTITY.table(), key, keys)
+            }),
+            entity: PhantomData,
+        }
+    }
+
+    /// Merge the `absorbed` rows into the name `keeper` holds, which stays
+    /// the same [`EntityName`](crate::EntityName) while theirs retire into it.
+    ///
+    /// Under the row's own key `keeper` is the row itself, which stays.
+    /// Otherwise `keeper` leaves with the others, and its name moves to this
+    /// row, which must have none.
+    ///
+    /// A plan settles once. The row may state the same `keeper` and
+    /// `absorbed` keys in every later commit, and absorbs nothing more,
+    /// whatever leaves under those keys. Any other plan is a new merge: it
+    /// names only rows that leave in its own commit, and only the row's own
+    /// key can be its `keeper`. So is the same plan once the row has stood
+    /// without it.
+    pub fn merge_keeping(keeper: &[u8], absorbed: &[&[u8]]) -> Self {
+        let keeper = InlineBytes::try_new(keeper);
+        let keys = absorbed
+            .iter()
+            .map(|k| InlineBytes::try_new(*k))
+            .collect::<Result<BTreeSet<_>, _>>();
+        let count = absorbed.len();
+        Self {
+            scheme: None,
+            apply: Box::new(move |reads, key| {
+                let (keeper, keys) = (keeper.map_err(refusal)?, keys.map_err(refusal)?);
+                if keys.len() != count || count == 0 || keys.contains(&keeper) {
+                    return Err(Unproduced::refused("a merge needs distinct prior keys"));
+                }
+                reads.emit_merge_keeping(E::ENTITY.table(), key, keeper, keys)
             }),
             entity: PhantomData,
         }

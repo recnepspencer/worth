@@ -9,6 +9,7 @@
 mod batch;
 mod groups;
 mod lineage;
+mod merge;
 mod name;
 mod ops;
 mod posture;

@@ -22,6 +22,8 @@ pub(crate) enum PlannedName {
     Birth(u32, InlineBytes),
     Split(InlineBytes, worth_schema::SplitKey),
     Merge(BTreeSet<InlineBytes>),
+    /// The key whose name stays, then the keys it absorbs.
+    MergeKeeping(InlineBytes, BTreeSet<InlineBytes>),
     Retire,
 }
 
@@ -106,6 +108,11 @@ impl WorthBinaryValue for PlannedName {
                 out.write_tag_u8(2);
                 out.write(keys)
             }
+            Self::MergeKeeping(keeper, absorbed) => {
+                out.write_tag_u8(4);
+                out.write(keeper)?;
+                out.write(absorbed)
+            }
         }
     }
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
@@ -121,6 +128,7 @@ impl WorthBinaryValue for PlannedName {
             )),
             2 => Ok(Self::Merge(input.read()?)),
             3 => Ok(Self::Retire),
+            4 => Ok(Self::MergeKeeping(input.read()?, input.read()?)),
             _ => Err(Error::NonCanonical {
                 reason: "unknown emitted name plan",
             }),
@@ -250,5 +258,15 @@ impl DerivedReads<'_, '_> {
         parents: BTreeSet<InlineBytes>,
     ) -> Result<(), Unproduced> {
         self.plan(table, key, PlannedName::Merge(parents))
+    }
+
+    pub fn emit_merge_keeping(
+        &mut self,
+        table: TableId,
+        key: InlineBytes,
+        keeper: InlineBytes,
+        absorbed: BTreeSet<InlineBytes>,
+    ) -> Result<(), Unproduced> {
+        self.plan(table, key, PlannedName::MergeKeeping(keeper, absorbed))
     }
 }

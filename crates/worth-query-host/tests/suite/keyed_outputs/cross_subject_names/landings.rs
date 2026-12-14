@@ -2,14 +2,21 @@
 //! the lineage the draft gave it, whatever else leaves under the same key.
 use super::*;
 use std::collections::BTreeMap;
+use worth_query_host::Resolutions;
 
-type Plans<'a> = &'a [(usize, &'a str)];
-type Names = BTreeMap<String, EntityName>;
+mod returning;
+
+pub(super) type Plans<'a> = &'a [(usize, &'a str)];
+pub(super) type Names = BTreeMap<String, EntityName>;
 
 /// Drafts `steps` over shelves that hold `plans`, once in an adopted gesture
 /// and once on a merged branch. `check` gets the landed world and the names
 /// after each commit, as `shelf/key`. Every landed name is the draft's.
-fn landings(plans: &[&str], steps: &[(&[usize], Plans<'_>)], check: impl Fn(&World, &[Names])) {
+pub(super) fn landings(
+    plans: &[&str],
+    steps: &[(&[usize], Plans<'_>)],
+    check: impl Fn(&World, &[Names]),
+) {
     let w = setup(&RamDisk::new(), plans);
     let gesture = w.s.begin_gesture().unwrap();
     let mut names = vec![w.names()];
@@ -33,6 +40,64 @@ fn landings(plans: &[&str], steps: &[(&[usize], Plans<'_>)], check: impl Fn(&Wor
     w.land(draft);
     assert_eq!(w.names(), *names.last().unwrap());
     check(&w, &names);
+}
+
+/// Lands what `drafted` made beside what `main` made meanwhile, once from an
+/// adopted gesture and once from a merged branch, whose preview must agree.
+/// `check` gets the names each commit of the draft left, and why it did not
+/// land, if so. Nothing has changed then.
+pub(super) fn beside(
+    start: &[&str],
+    drafted: &[Plans<'_>],
+    main: &[Plans<'_>],
+    check: impl Fn(&World, &[Names], Result<(), &'static str>),
+) {
+    let w = setup(&RamDisk::new(), start);
+    let gesture = w.s.begin_gesture().unwrap();
+    let mut names = vec![w.names()];
+    for plans in drafted {
+        w.redraft(&gesture, &[], plans).unwrap();
+        names.push(named(&gesture.pin().unwrap()));
+    }
+    for plans in main {
+        w.plan(plans).unwrap();
+    }
+    let before = w.s.pin().unwrap().commit();
+    let landed = match gesture.adopt() {
+        Ok(_) => Ok(()),
+        refused => Err(refusal(refused)),
+    };
+    assert_eq!(w.s.pin().unwrap().commit() == before, landed.is_err());
+    check(&w, &names, landed);
+
+    let w = setup(&RamDisk::new(), start);
+    let draft = w.fork();
+    let mut names = vec![w.names()];
+    for plans in drafted {
+        w.plan(plans).unwrap();
+        names.push(w.names());
+    }
+    w.s.branches().switch(MAIN).unwrap();
+    w.diverge();
+    for plans in main {
+        w.plan(plans).unwrap();
+    }
+    let before = w.s.pin().unwrap().commit();
+    let choices = Resolutions::new();
+    let landed = match w.s.branches().preview_merge(draft, &choices) {
+        Ok(_) => {
+            w.land(draft);
+            Ok(())
+        }
+        previewed => {
+            let merged = w.s.branches().merge_branch(draft, &choices, None, None);
+            let previewed = refusal(previewed.map(drop));
+            assert_eq!(previewed, refusal(merged));
+            assert_eq!(w.s.pin().unwrap().commit(), before);
+            Err(previewed)
+        }
+    };
+    check(&w, &names, landed);
 }
 
 #[test]

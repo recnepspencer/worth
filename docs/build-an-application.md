@@ -967,6 +967,34 @@ merge also compares each side with its common ancestor using the recorded
 history. If only the source restored a retired name and retired it again,
 the merge carries that later retirement.
 
+A `produce_rows` producer names its rows with a `NamePlan`. Its split and
+merge inputs are keys of rows that leave the producer's output in the same
+commit. `NamePlan::merge` gives the joined row a new name, and
+`NamePlan::merge_keeping` keeps the name of one input.
+
+```rust,ignore
+// `west` stays in its slot and takes in `east`.
+let slot = rows.put(b"west", west)?;
+rows.name(slot, NamePlan::merge_keeping(b"west", &[b"east"]))?;
+```
+
+`west` keeps its exact `EntityName`, and the name of `east` retires into
+it. Naming another slot moves the kept name there, and `west` must then
+leave too. That slot must not hold another name. Every input must share
+one naming scheme, disclosure owner and producer, and one commit uses each
+input once.
+
+A slot settles its kept merge once. Later commits may state the same keeper
+and absorbed keys, and nothing more is absorbed, even when another subject's
+row leaves under one of those keys. Any other plan is a new merge of rows
+that leave in its own commit. So is the same plan once the slot has gone
+without it.
+
+A draft may take several commits to reach such a merge, and may drop the
+plan or the kept row afterwards. Its names land the same from an adopted
+gesture and a merged branch. A landing is refused with `divergent emitted
+lineage` when the target moved, split or merged one of those names itself.
+
 ### Attach a blob
 
 For a row with an optional `drawing: Option<BlobField<Drawing>>`, insert

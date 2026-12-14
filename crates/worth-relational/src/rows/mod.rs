@@ -26,8 +26,8 @@ pub(crate) use bundle::EntityBundle;
 pub use cell::{cell, Cell, RowVersion, AUTHORED};
 pub(crate) use cell::{phase_stamp, Atom, OUTPUTS, REPOINTED};
 pub(crate) use codec::{
-    ownership, EffectProgress, KeyedReceiptRow, OwnershipRow, PayloadCell, RetentionRow, RootRank,
-    ScheduleRow,
+    ownership, EffectProgress, KeptMerge, KeyedReceiptRow, OwnershipRow, PayloadCell, RetentionRow,
+    RootRank, ScheduleRow,
 };
 pub use codec::{
     source_record, validate_emission, ApprovalRow, BranchSharingRow, CustodyRow, DirectoryRow,

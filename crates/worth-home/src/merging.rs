@@ -81,7 +81,7 @@ impl Home {
         let manual = tx.transition().manual_merge(blind);
         let schema = &self.shared.schema;
         let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output()).collect();
-        tx.import_slots(keys, rows.1)?;
+        tx.import_slots(keys, rows)?;
         let keys = authored::select(
             schema,
             keys,

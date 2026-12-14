@@ -1,8 +1,9 @@
 //! Branch-local ownership. One bounded scan over a writer and subject
 //! returns precisely the previous complete set, including the full keys.
 
+use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
-use worth_value::Value;
+use worth_value::{InlineBytes, PersistentNameId, Value};
 
 use crate::rows::{RowKey, SystemCluster, NO_ITEM, PRESENCE};
 use crate::Error;
@@ -15,18 +16,72 @@ pub fn source_record(child: EntityId) -> RowKey {
     ownership(child, PRESENCE)
 }
 
-pub(crate) struct OwnershipRow(pub(crate) worth_value::InlineBytes);
+/// The merge a slot last settled under a plan that still stands, so the same
+/// plan stated again is told from a new one.
+#[derive(Clone, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
+pub(crate) struct KeptMerge {
+    /// The key whose name stayed.
+    pub(crate) keeper: InlineBytes,
+    /// Each absorbed key, with the name it stood for.
+    pub(crate) absorbed: BTreeMap<InlineBytes, PersistentNameId>,
+}
+
+impl KeptMerge {
+    /// Whether a plan that keeps `keeper` and absorbs `absorbed` is this one.
+    pub(crate) fn states(&self, keeper: &InlineBytes, absorbed: &BTreeSet<InlineBytes>) -> bool {
+        self.keeper == *keeper && self.absorbed.keys().eq(absorbed)
+    }
+}
+
+/// The key a child is emitted under, and what its slot last settled.
+pub(crate) struct OwnershipRow {
+    pub(crate) key: InlineBytes,
+    pub(crate) settled: Option<KeptMerge>,
+}
 
 impl OwnershipRow {
     pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
-        match fields {
-            [Value::Bytes(key)] => Ok(Self(key.clone())),
-            _ => Err(Error::Corrupt("emitted row key")),
-        }
+        let corrupt = || Error::Corrupt("emitted row key");
+        let (key, settled) = match fields {
+            [Value::Bytes(key)] => (key, None),
+            [Value::Bytes(key), Value::Bytes(keeper), rest @ ..] => {
+                let mut absorbed = BTreeMap::new();
+                for pair in rest.chunks(2) {
+                    let [Value::Bytes(key), Value::Name(name)] = pair else {
+                        return Err(corrupt());
+                    };
+                    if absorbed
+                        .last_key_value()
+                        .is_some_and(|(last, _)| last >= key)
+                    {
+                        return Err(corrupt());
+                    }
+                    absorbed.insert(key.clone(), **name);
+                }
+                if absorbed.is_empty() {
+                    return Err(corrupt());
+                }
+                let keeper = keeper.clone();
+                (key, Some(KeptMerge { keeper, absorbed }))
+            }
+            _ => return Err(corrupt()),
+        };
+        Ok(Self {
+            key: key.clone(),
+            settled,
+        })
     }
 
     pub(crate) fn cell(self) -> crate::rows::Cell {
-        [Value::Bytes(self.0)].into()
+        let mut fields = vec![Value::Bytes(self.key)];
+        if let Some(KeptMerge { keeper, absorbed }) = self.settled {
+            fields.push(Value::Bytes(keeper));
+            for (key, name) in absorbed {
+                fields.extend([Value::Bytes(key), Value::name(name)]);
+            }
+        }
+        fields.into()
     }
 }
 

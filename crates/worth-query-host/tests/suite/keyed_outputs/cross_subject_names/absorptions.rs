@@ -1,0 +1,258 @@
+//! A merge may keep the name of one parcel. That parcel stays in its slot or
+//! moves to a new one, and the names it absorbs lead to it from then on.
+use super::landings::{beside, landings, Names, Plans};
+use super::*;
+use worth_query_host::Resolutions;
+
+mod divergence;
+mod dropped_keepers;
+mod histories;
+mod refusals;
+mod settled_plans;
+
+type Steps<'a> = &'a [(&'a [usize], Plans<'a>)];
+
+/// Runs `steps` as commits of one branch, then as a draft that lands from an
+/// adopted gesture and from a merged branch.
+fn everywhere(plans: &[&str], steps: Steps<'_>, check: impl Fn(&World, &[Names])) {
+    let w = setup(&RamDisk::new(), plans);
+    let mut names = vec![w.names()];
+    for (gone, plans) in steps {
+        w.change(gone, plans).unwrap();
+        names.push(w.names());
+    }
+    check(&w, &names);
+    landings(plans, steps, check);
+}
+
+/// Where the parcel that keeps its name ends up.
+const KEPT: [(usize, &str); 3] = [(0, "right"), (0, "m"), (2, "m")];
+
+/// The plans that absorb `l` from shelf `from` into the parcel at `kept`.
+/// The absorbed parcel's shelf is deleted, or left empty.
+fn absorbing(kept: (usize, &str), from: usize, deleted: bool) -> (Vec<usize>, [String; 3]) {
+    let mut plans = [const { String::new() }; 3];
+    plans[kept.0] = format!("{}<<right+l", kept.1);
+    (deleted.then_some(from).into_iter().collect(), plans)
+}
+
+fn borrowed<'a>(plans: &'a [String; 3], gone: &[usize]) -> Vec<(usize, &'a str)> {
+    let plans = plans.iter().map(String::as_str).enumerate();
+    plans.filter(|(shelf, _)| !gone.contains(shelf)).collect()
+}
+
+/// Each place the kept parcel can end up, with each way the other can leave.
+fn each_way(check: impl Fn((usize, &str), usize, &[usize], Plans<'_>)) {
+    for kept in KEPT {
+        for (from, deleted) in [(0, false), (1, false), (1, true)] {
+            let (gone, plans) = absorbing(kept, from, deleted);
+            check(kept, from, &gone, &borrowed(&plans, &gone));
+        }
+    }
+}
+
+#[test]
+fn a_kept_name_absorbs_a_parcel_however_it_leaves_its_shelf() {
+    each_way(|(shelf, key), from, gone, plans| {
+        let start = [["right=r l=l", "right=r"][from], ["", "l=l"][from], ""];
+        let end = format!("{shelf}/{key}");
+        everywhere(&start, &[(gone, plans)], |w, names| {
+            let (first, last) = (&names[0], &names[1]);
+            assert_eq!(last.len(), 1);
+            assert_eq!(last[&end], first["0/right"]);
+            assert_eq!(w.now(first["0/right"]), [&*end]);
+            assert_eq!(w.now(first[&format!("{from}/l")]), [&*end]);
+        });
+    });
+}
+
+/// The draft splits a parcel, splits a half, and absorbs one quarter. The
+/// other follows in a commit of its own.
+#[test]
+fn a_kept_name_absorbs_both_quarters_of_the_other_half_one_by_one() {
+    each_way(|(shelf, key), from, gone, plans| {
+        let apart = [
+            (0, ["right<w#1 l<half#1 rest<half#2", "right<w#1"][from]),
+            (1, ["", "l<half#1 rest<half#2"][from]),
+        ];
+        let rest = ["right<<right+rest l<half#1", "right<<right+rest"][from];
+        let rest = [(0, rest), (1, ["", "l<half#1"][from])];
+        let steps: Steps<'_> = &[
+            (&[], &[(0, "right<w#1 half<w#2")]),
+            (&[], &apart),
+            (&[], &rest),
+            (gone, plans),
+        ];
+        let end = format!("{shelf}/{key}");
+        everywhere(&["w=first", "", ""], steps, |w, names| {
+            let right = names[1]["0/right"];
+            let quarters = ["rest", "l"].map(|key| names[2][&format!("{from}/{key}")]);
+            assert_eq!(names[3]["0/right"], right);
+            assert_eq!(names[4], Names::from([(end.clone(), right)]));
+            for name in [names[0]["0/w"], names[1]["0/half"], right] {
+                assert_eq!(w.now(name), [&*end]);
+            }
+            assert_eq!(quarters.map(|name| w.now(name)), [[&*end], [&*end]]);
+        });
+    });
+}
+
+#[test]
+fn one_merge_absorbs_several_parcels_from_several_shelves() {
+    for (shelf, key) in KEPT {
+        let (gone, mut plans) = absorbing((shelf, key), 1, true);
+        plans[shelf].push_str("+k+j");
+        let start = ["right=r k=k", "l=l", "j=j"];
+        let steps: Steps<'_> = &[(&gone, &borrowed(&plans, &gone))];
+        everywhere(&start, steps, |w, names| {
+            let end = format!("{shelf}/{key}");
+            assert_eq!(names[1], Names::from([(end.clone(), names[0]["0/right"])]));
+            for name in names[0].values() {
+                assert_eq!(w.now(*name), [&*end]);
+            }
+        });
+    }
+}
+
+#[test]
+fn absorbing_one_quarter_leaves_the_other_in_place() {
+    for (kept, plan) in [("right", "right<<right+lr"), ("m", "m<<right+lr")] {
+        let plan = format!("{plan} ll<l#1");
+        let steps: Steps<'_> = &[
+            (&[], &[(0, "w=first")]),
+            (&[], &[(0, "l<w#1 right<w#2")]),
+            (&[], &[(0, "right<w#2 ll<l#1 lr<l#2")]),
+            (&[], &[(0, &plan)]),
+        ];
+        everywhere(&[""], steps, |w, names| {
+            let kept = format!("0/{kept}");
+            assert_eq!(names[4][&kept], names[2]["0/right"]);
+            assert_eq!(names[4]["0/ll"], names[3]["0/ll"]);
+            for whole in [names[1]["0/w"], names[2]["0/l"]] {
+                assert_eq!(w.now(whole), ["0/ll", &*kept]);
+            }
+            assert_eq!(w.now(names[3]["0/lr"]), [&*kept]);
+            assert_eq!(w.now(names[3]["0/ll"]), ["0/ll"]);
+        });
+    }
+}
+
+/// What the kept parcel absorbed follows it through whatever comes next.
+#[test]
+fn an_absorbed_name_follows_the_kept_parcel_through_later_changes() {
+    let settled = "right<<right+l p=p q=q";
+    let cases: [(&[&str], &[&str]); 6] = [
+        (&["a<right#1 b<right#2"], &["0/a", "0/b"]),
+        (&["both<right+p"], &["0/both"]),
+        (&["m<<right+p"], &["0/m"]),
+        (&["m<<right+p q=q", "n<<m+q"], &["0/n"]),
+        (&["p<<p+right"], &["0/p"]),
+        (&[""], &[]),
+    ];
+    for (next, ends) in cases {
+        let plans = std::iter::once(&settled).chain(next);
+        let plans: Vec<_> = plans.map(|plan| [(0, *plan)]).collect();
+        let steps: Vec<_> = plans.iter().map(|plan| (&[][..], &plan[..])).collect();
+        everywhere(&["right=r l=l p=p q=q"], &steps, |w, names| {
+            for key in ["0/right", "0/l"] {
+                assert_eq!(w.now(names[0][key]), ends, "{next:?}");
+            }
+        });
+    }
+    let w = setup(&RamDisk::new(), &["right=r l=l"]);
+    let names = ["right", "l"].map(|key| w.name(0, key));
+    for plan in ["right<<right+l", "right!"] {
+        w.plan(&[(0, plan)]).unwrap();
+    }
+    assert!(names.iter().all(|&name| w.now(name).is_empty()));
+}
+
+/// Once a merge has settled its plan may stay, return to the birth, or say
+/// nothing, and the shelf may run again for another reason.
+#[test]
+fn a_settled_merge_keeps_its_names_whatever_its_plan_says_next() {
+    for next in ["right<<right+l", "right=r", "right"] {
+        let (again, more) = (format!("{next} p=p"), format!("{next} p=p q=q"));
+        let steps: Steps<'_> = &[
+            (&[], &[(0, "right<<right+l"), (1, "")]),
+            (&[], &[(0, &again)]),
+            (&[], &[(0, &more)]),
+        ];
+        everywhere(&["right=r", "l=l"], steps, |w, names| {
+            assert_eq!(names[3]["0/right"], names[0]["0/right"]);
+            assert_eq!(w.now(names[0]["1/l"]), ["0/right"], "{next}");
+        });
+    }
+    for next in ["m<<right+l", "m"] {
+        let again = format!("{next} p=p");
+        let steps: Steps<'_> = &[(&[], &[(0, "m<<right+l"), (1, "")]), (&[], &[(0, &again)])];
+        everywhere(&["right=r", "l=l"], steps, |w, names| {
+            assert_eq!(names[2]["0/m"], names[0]["0/right"]);
+            assert_eq!(w.now(names[0]["1/l"]), ["0/m"], "{next}");
+        });
+    }
+}
+
+/// The parcel itself stays, and so does what others know of it.
+#[test]
+fn a_parcel_that_absorbs_in_place_stays_the_same_parcel() {
+    let steps = ["right<<right+l p=p", "right<<right+p"];
+    let w = setup(&RamDisk::new(), &["right=r l=l p=p"]);
+    let (right, name) = (w.parcel(0, "right"), w.name(0, "right"));
+    for plan in steps {
+        w.plan(&[(0, plan)]).unwrap();
+        assert_eq!(w.parcel(0, "right"), right);
+        let now = w.s.pin().unwrap();
+        let lineage = now.lineage_of(right).unwrap().unwrap();
+        assert!(lineage.parents.is_empty());
+        assert_eq!(w.name(0, "right"), name);
+    }
+    for merged in [false, true] {
+        let w = setup(&RamDisk::new(), &["right=r l=l p=p"]);
+        let right = w.parcel(0, "right");
+        if merged {
+            let draft = w.fork();
+            for plan in steps {
+                w.plan(&[(0, plan)]).unwrap();
+            }
+            w.s.branches().switch(MAIN).unwrap();
+            w.diverge();
+            w.land(draft);
+        } else {
+            let gesture = w.s.begin_gesture().unwrap();
+            for plan in steps {
+                w.redraft(&gesture, &[], &[(0, plan)]).unwrap();
+            }
+            gesture.adopt().unwrap();
+        }
+        assert_eq!(w.parcel(0, "right"), right);
+    }
+}
+
+#[test]
+fn a_side_the_draft_named_keeps_its_name_once_its_plan_says_nothing() {
+    let steps: Steps<'_> = &[(&[], &[(0, "a<w#1 b<w#2 n=new")]), (&[], &[(0, "a b n")])];
+    everywhere(&["w=first"], steps, |w, names| {
+        assert_eq!(names[1], names[2]);
+        assert_eq!(w.now(names[0]["0/w"]), ["0/a", "0/b"]);
+    });
+}
+
+/// The draft gives a name main has retired again, then its plan says nothing.
+#[test]
+fn a_name_the_draft_gave_again_lands_once_its_plan_says_nothing() {
+    for (next, kept) in [("r p=p", "r"), ("r<<r+p", "r"), ("m<<r+p", "m")] {
+        let w = setup(&RamDisk::new(), &["r=r p=p"]);
+        let name = w.name(0, "r");
+        w.plan(&[(0, "p=p")]).unwrap();
+        assert!(w.now(name).is_empty());
+        let draft = w.fork();
+        for plan in ["r=r p=p", next, kept] {
+            w.plan(&[(0, plan)]).unwrap();
+        }
+        w.s.branches().switch(MAIN).unwrap();
+        w.diverge();
+        w.land(draft);
+        assert_eq!(w.names(), Names::from([(format!("0/{kept}"), name)]));
+    }
+}

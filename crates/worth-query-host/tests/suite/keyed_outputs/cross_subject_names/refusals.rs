@@ -3,9 +3,9 @@
 use super::*;
 use worth_query_host::{Grant, GrantTarget, Rights};
 
-const MISSING: &str = "missing prior key";
+pub(super) const MISSING: &str = "missing prior key";
 const SIDES: &str = "split requires distinct sides";
-const TWICE: &str = "a prior holder was consumed twice";
+pub(super) const TWICE: &str = "a prior holder was consumed twice";
 
 #[test]
 fn a_third_shelf_cannot_choose_between_equal_keys() {
@@ -90,9 +90,14 @@ fn two_keys_of_one_shelf_never_share_a_restored_parcel() {
     }
 }
 
-/// What a clerk who cannot see warehouse `other` gets for each plan of shelf
-/// 1, or `None` if it lands.
-fn clerks(w: &World, other: EntityRef<Warehouse>, plans: [&str; 2]) -> [Option<String>; 2] {
+/// What a clerk who is shown only the parcels `shown`, and not the warehouse `other`,
+/// gets for each plan of shelf 1, or `None` if it lands.
+pub(super) fn clerks<const N: usize>(
+    w: &World,
+    other: EntityRef<Warehouse>,
+    shown: &[&str],
+    plans: [&str; N],
+) -> [Option<String>; N] {
     let clerk = principal(&w.home, "clerk", OWNER);
     let gov = w.home.governance();
     gov.grant(&Grant::deny(
@@ -104,8 +109,9 @@ fn clerks(w: &World, other: EntityRef<Warehouse>, plans: [&str; 2]) -> [Option<S
     .unwrap();
     let s = w.home.session(clerk).unwrap();
     assert!(!s.pin().unwrap().exists(other).unwrap());
-    let shown: Vec<_> = parcels(&s).into_values().collect();
-    assert_eq!(shown, ["0/keep"]);
+    let mut held: Vec<_> = parcels(&s).into_values().collect();
+    held.sort();
+    assert_eq!(held, shown);
     plans.map(|plan| {
         s.act::<Arrange, _>(Run::Fresh, clerk, None, |d| {
             d.set(w.shelves[1], Shelf::PARCELS, text(plan))
@@ -123,7 +129,7 @@ fn a_hidden_warehouses_parcels_leave_a_refusal_unchanged() {
         let w = setup(&RamDisk::new(), &["keep=k", ""]);
         let other = warehouse(&w.s);
         w.shelf(other, hidden);
-        clerks(&w, other, ["a<w#1 b<w#2", "a<w+keep"])
+        clerks(&w, other, &["0/keep"], ["a<w#1 b<w#2", "a<w+keep"])
     });
     assert_eq!(empty, full);
     assert!(empty.iter().flatten().all(|e| e.contains(MISSING)));
@@ -145,7 +151,7 @@ fn a_hidden_birth_is_refused_alike_live_or_retired() {
         if leaves {
             w.plan(&[(2, "")]).unwrap();
         }
-        clerks(&w, other, ["n=first", "n=first m=k"]).map(|e| {
+        clerks(&w, other, &["0/keep"], ["n=first", "n=first m=k"]).map(|e| {
             let e = e.unwrap();
             assert!(e.contains("DuplicateBirth"), "{e}");
             assert!(!e.contains(&format!("{first:?}")), "{e}");

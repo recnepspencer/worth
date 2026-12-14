@@ -60,7 +60,7 @@ impl Planner {
         let mut next = self.now.clone();
         let mut pool: Vec<_> = self.now.keys().copied().collect();
         for _ in 0..1 + self.dice.roll(3) {
-            match self.dice.roll(8) {
+            match self.dice.roll(12) {
                 0..=2 if !pool.is_empty() => {
                     let parent = self.take(&mut next, &mut pool);
                     for side in 0..2 + self.dice.roll(2) {
@@ -73,6 +73,19 @@ impl Planner {
                 }
                 5 if !pool.is_empty() => {
                     self.take(&mut next, &mut pool);
+                }
+                8 if pool.len() > 1 => {
+                    let parents = [(); 2].map(|()| self.take(&mut next, &mut pool));
+                    self.put(&mut next, format!("<<{}", parents.join("+")));
+                }
+                9 | 10 if pool.len() > 1 => {
+                    let absorbed = self.take(&mut next, &mut pool);
+                    let keeper = pool.swap_remove(self.dice.roll(pool.len()));
+                    next.insert(keeper, format!("<<{}+{absorbed}", keeper.1));
+                }
+                11 if !pool.is_empty() => {
+                    let slot = pool.swap_remove(self.dice.roll(pool.len()));
+                    next.insert(slot, String::new());
                 }
                 6 if self.births > 0 => self.again(&mut next),
                 _ => {
@@ -108,6 +121,25 @@ fn plans(texts: &[String; SHELVES]) -> Vec<(usize, &str)> {
     texts.iter().map(String::as_str).enumerate().collect()
 }
 
+/// Which of the first `births` parcels could be born on an empty shelf now,
+/// and which of `names` that birth leads back to.
+fn reborn(w: &World, births: usize, names: &BTreeSet<EntityName>) -> Vec<Option<Vec<bool>>> {
+    let again = (0..births).map(|birth| {
+        let gesture = w.s.begin_gesture().unwrap();
+        let plan = format!("z=b{birth}");
+        w.redraft(&gesture, &[], &[(SHELVES, &plan)]).ok()?;
+        let pin = gesture.pin().unwrap();
+        let id = named(&pin)[&format!("{SHELVES}/z")];
+        let held = pin.resolve_name(id, NameSelection::AllDescendants).unwrap();
+        let leads = names.iter().map(|&name| {
+            let found = pin.resolve_name(name, NameSelection::AllDescendants);
+            found.unwrap() == held
+        });
+        Some(leads.collect())
+    });
+    again.collect()
+}
+
 #[test]
 fn a_draft_lands_with_the_names_and_lineages_it_had() {
     for seed in 0..48 {
@@ -117,7 +149,7 @@ fn a_draft_lands_with_the_names_and_lineages_it_had() {
             main: Plan::new(),
             now: Plan::new(),
         };
-        let w = setup(&RamDisk::new(), &[""; SHELVES]);
+        let w = setup(&RamDisk::new(), &[""; SHELVES + 1]);
         let before = planner.advance(&w, 6);
         planner.main = planner.now.clone();
         let names: BTreeSet<_> = w.names().into_values().collect();
@@ -126,13 +158,15 @@ fn a_draft_lands_with_the_names_and_lineages_it_had() {
         let drafted = w.names();
         let ends = |w: &World| names.iter().map(|&n| w.now(n)).collect::<Vec<_>>();
         let lineage = ends(&w);
+        let back = reborn(&w, planner.births, &names);
         w.s.branches().switch(MAIN).unwrap();
         w.diverge();
         w.land(draft);
         assert_eq!(w.names(), drafted, "{seed}");
         assert_eq!(ends(&w), lineage, "{seed}");
+        assert_eq!(reborn(&w, planner.births, &names), back, "{seed}");
 
-        let w = setup(&RamDisk::new(), &[""; SHELVES]);
+        let w = setup(&RamDisk::new(), &[""; SHELVES + 1]);
         for texts in &before {
             w.plan(&plans(texts)).unwrap();
         }
@@ -143,5 +177,6 @@ fn a_draft_lands_with_the_names_and_lineages_it_had() {
         gesture.adopt().unwrap();
         assert_eq!(w.names(), drafted, "{seed}");
         assert_eq!(ends(&w), lineage, "{seed}");
+        assert_eq!(reborn(&w, planner.births, &names), back, "{seed}");
     }
 }
