@@ -53,6 +53,7 @@ mod suite {
     mod counter_replays;
     mod criss_cross_laws;
     mod criss_cross_merges;
+    mod criss_cross_names;
     mod delegated_governance;
     mod derived_chains;
     mod derived_moves;
