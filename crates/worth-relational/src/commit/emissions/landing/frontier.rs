@@ -6,13 +6,15 @@ impl Landing<'_> {
     pub(super) fn walk(&mut self, n: &mut Naming<'_>) -> Result<(), Error> {
         let mut seen = BTreeSet::new();
         while let Some(name) = self.pending.pop() {
-            if !seen.insert(name) {
+            if self.from.drafted.landed.contains(&name) || !seen.insert(name) {
                 continue;
             }
             (self.pending).extend(self.absorbed.get(&name).into_iter().flatten());
             let mut record = self.record(name)?;
             if self.fallen.contains(&name) {
                 record.retire(LineageOp::Retire, n.clock);
+            } else if !record.state.is_live() {
+                self.landed.ended.insert(name);
             }
             if record.owner != Some(self.owner) {
                 return Err(Error::Naming("different emitted owner"));

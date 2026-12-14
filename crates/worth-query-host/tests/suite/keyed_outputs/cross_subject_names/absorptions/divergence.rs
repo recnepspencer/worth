@@ -39,6 +39,37 @@ fn an_absorbed_parcel_main_split_never_lands_once_the_plan_is_dropped() {
     }
 }
 
+/// A parcel main took off its shelf and restored in another slot is the same
+/// row again, but main moved it all the same. No conflict kept it in place.
+#[test]
+fn an_absorbed_parcel_main_restored_in_another_slot_never_lands() {
+    let absorb: Plans<'_> = &[(0, "right<<right+l"), (1, "")];
+    let drafts: [&[Plans<'_>]; 5] = [
+        &[absorb],
+        &[absorb, &[(0, "right")]],
+        &[absorb, &[(0, "")]],
+        &[&[(0, "m<<right+l"), (1, "")], &[(0, "m")]],
+        &[&[(0, "m<<right+l"), (1, "")], &[(0, "")]],
+    ];
+    for drafted in drafts {
+        diverges(&START, drafted, &[&[(1, "")], &[(2, "k=k n=l")]]);
+    }
+}
+
+#[test]
+fn a_split_or_merged_parcel_main_restored_in_another_slot_never_lands() {
+    let start = ["v=v", "u=u", "k=k"];
+    let drafts: [&[Plans<'_>]; 4] = [
+        &[&[(0, "a<v#1 b<v#2")], &[(0, "")]],
+        &[&[(0, ""), (1, "u=u a<v#1 b<v#2")], &[(1, "u=u a b")]],
+        &[&[(0, "m<v+u"), (1, "")], &[(0, "")]],
+        &[&[(0, ""), (1, "m<v+u")], &[(1, "m")]],
+    ];
+    for drafted in drafts {
+        diverges(&start, drafted, &[&[(0, "")], &[(2, "k=k n=v")]]);
+    }
+}
+
 /// Both branches split the parcel alike, so the sides have the same names.
 #[test]
 fn sides_both_branches_made_never_land_twice_once_the_plan_is_dropped() {

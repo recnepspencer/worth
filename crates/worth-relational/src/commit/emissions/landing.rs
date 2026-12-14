@@ -2,7 +2,7 @@
 //! settlement of its final plans cannot repeat them. The draft's lineage is
 //! followed instead, from the slots and absorptions that need it to the
 //! target's frontier. It never overwrites a different evolution there.
-use super::import::{source_name, source_slot, Remap};
+use super::import::{slot_in, source_name, source_slot, Remap};
 use super::names::{parents, Pool};
 use super::{Error, Local, Settled, Tx};
 use crate::naming::{
@@ -32,7 +32,12 @@ struct Consumed {
 }
 
 #[derive(Default)]
-pub(super) struct Drafted(BTreeMap<(SchemaAspectId, EntityId), Consumed>);
+pub(super) struct Drafted {
+    pools: BTreeMap<(SchemaAspectId, EntityId), Consumed>,
+    /// Consumed names this commit has landed. Names settle again whenever a
+    /// producer read one, and landing a name again would wake it forever.
+    landed: BTreeSet<PersistentNameId>,
+}
 
 impl Drafted {
     pub(super) fn read(
@@ -56,13 +61,15 @@ impl Drafted {
             let Some(output) = schema.emitter(id.table()) else {
                 continue;
             };
-            let consumed = drafted.0.entry((output, owner)).or_default();
-            match (gone.op, &*gone.successors) {
-                (_, []) => {}
-                (LineageOp::Merge, [into])
-                    if !record(source, *into)?.parents.contains(&gone.name) =>
-                {
-                    (consumed.absorbed.entry(*into).or_default()).push(gone.name);
+            let into = match (gone.op, &*gone.successors) {
+                (_, []) => continue,
+                (LineageOp::Merge, &[into]) => Some(into),
+                _ => None,
+            };
+            let consumed = drafted.pools.entry((output, owner)).or_default();
+            match into {
+                Some(into) if !record(source, into)?.parents.contains(&gone.name) => {
+                    (consumed.absorbed.entry(into).or_default()).push(gone.name);
                 }
                 _ => consumed.ended.push(gone.name),
             }
@@ -73,7 +80,7 @@ impl Drafted {
     /// The pools whose names the draft consumed. A landing settles them even
     /// where it changes no row.
     pub(super) fn pools(&self) -> impl Iterator<Item = (SchemaAspectId, EntityId)> + '_ {
-        self.0.keys().copied()
+        self.pools.keys().copied()
     }
 }
 
@@ -84,6 +91,8 @@ pub(super) struct Landed {
     pub(super) rows: BTreeSet<EntityId>,
     /// Merges the draft had settled under the plan that still stands.
     pub(super) merges: BTreeMap<EntityId, KeptMerge>,
+    /// Names that ended here as they did in the draft.
+    ended: BTreeSet<PersistentNameId>,
 }
 
 struct Landing<'a> {
@@ -108,11 +117,14 @@ impl Pool {
         key: (SchemaAspectId, EntityId),
         settled: &Settled,
     ) -> Result<Landed, Error> {
-        let from = std::mem::take(&mut tx.imported);
+        let mut from = std::mem::take(&mut tx.imported);
         let landed = match &from.source {
             Some(source) => tx.with_naming(|n| self.follow(n, (&from, source), key, settled)),
             None => Ok(Landed::default()),
         };
+        if let Ok(landed) = &landed {
+            from.drafted.landed.extend(&landed.ended);
+        }
         tx.imported = from;
         landed
     }
@@ -136,7 +148,7 @@ impl Pool {
             pending: Vec::new(),
             landed: Landed::default(),
         };
-        if let Some(consumed) = from.drafted.0.get(&(output, owner)) {
+        if let Some(consumed) = from.drafted.pools.get(&(output, owner)) {
             for (name, gone) in &consumed.absorbed {
                 landing.absorption(n, output, *name, gone)?;
             }
@@ -264,6 +276,7 @@ impl Landing<'_> {
 
     /// Whether the target still holds `name` where the draft found it, as a
     /// side chosen for a conflict may. The draft's change to it is dropped.
+    /// A row that left its slot and returned in another was moved instead.
     fn kept(&self, n: &mut Naming<'_>, name: PersistentNameId) -> Result<bool, Error> {
         let prior = Self::prior(n, name)?.map(|prior| prior.state);
         let Some(state @ NameState::Live { holder }) = prior else {
@@ -275,11 +288,26 @@ impl Landing<'_> {
         for base in &self.from.bases {
             if let Some(row) = base.get(&lineage_key(name))?
                 && Record::decode(row.cell())?.state == state
+                && Self::in_place(n, base, holder)?
             {
                 return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    /// Whether the row of `holder` has the slot here that it has in `base`.
+    fn in_place(n: &mut Naming<'_>, base: &RowSpace, holder: NameHolder) -> Result<bool, Error> {
+        let NameHolder::Entity(id) = holder else {
+            return Ok(true);
+        };
+        let Some(output) = n.schema.emitter(id.table()) else {
+            return Ok(true);
+        };
+        let here = slot_in(|key| n.rows.get(key), (id, output))?;
+        let there = source_slot(base, (id, output))?;
+        let [here, there] = [here, there].map(|slot| slot.map(|(at, slot)| (at, slot.key)));
+        Ok(here.is_some() && here == there)
     }
 
     /// Seeds `name` if any of the names in `gone`, which it absorbed in the
@@ -294,7 +322,7 @@ impl Landing<'_> {
     ) -> Result<(), Error> {
         let mut edges = Vec::new();
         for &absorbed in gone {
-            if !self.kept(n, absorbed)? {
+            if !self.from.drafted.landed.contains(&absorbed) && !self.kept(n, absorbed)? {
                 edges.push(absorbed);
             }
         }

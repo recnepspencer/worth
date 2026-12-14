@@ -2,6 +2,7 @@
 
 mod authority;
 mod images;
+mod name_readers;
 mod placement;
 mod split_authority;
 mod visibility;

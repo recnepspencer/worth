@@ -159,15 +159,23 @@ fn references(keys: &BTreeSet<RowKey>, source: &RowSpace) -> Result<BTreeSet<Ent
 /// The slot the source keeps `child` in, and what it says there.
 pub(super) fn source_slot(
     source: &RowSpace,
+    child: (EntityId, SchemaAspectId),
+) -> Result<Option<(RowKey, OwnershipRow)>, Error> {
+    slot_in(|key| source.row(key), child)
+}
+
+/// The slot of `child` among the rows `get` reads.
+pub(super) fn slot_in(
+    mut get: impl FnMut(&RowKey) -> Result<Option<Cell>, Error>,
     (child, output): (EntityId, SchemaAspectId),
 ) -> Result<Option<(RowKey, OwnershipRow)>, Error> {
-    let Some(row) = source.get(&source_record(child))? else {
+    let Some(source) = get(&source_record(child))? else {
         return Ok(None);
     };
-    let subject = EmissionSource::decode(row.cell())?.subject;
+    let subject = EmissionSource::decode(&source)?.subject;
     let key = ownership(subject, output).with_item(child);
-    let row = (source.get(&key)?).ok_or(Error::Corrupt("missing emitted owner"))?;
-    Ok(Some((key, OwnershipRow::decode(row.cell())?)))
+    let slot = get(&key)?.ok_or(Error::Corrupt("missing emitted owner"))?;
+    Ok(Some((key, OwnershipRow::decode(&slot)?)))
 }
 
 pub(super) fn source_name(
