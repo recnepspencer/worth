@@ -76,11 +76,10 @@ impl Destination<'_> {
 impl Tx {
     /// A merged edge may precede its emitted endpoint. Only the settled
     /// image decides absence. Re-evaluate readers if cleanup changed it.
-    pub(super) fn detach_unplaced(&mut self) -> Result<bool, Error> {
+    pub(super) fn detach_unplaced(&mut self) -> Result<(), Error> {
         if self.imported.source.is_none() {
-            return Ok(false);
+            return Ok(());
         }
-        let mut dropped = false;
         for key in self.rows.written() {
             let Some(edge) = Edge::from_out_row(&key) else {
                 continue;
@@ -96,12 +95,11 @@ impl Tx {
                     && decl.on_delete() == DeleteRule::Detach
                 {
                     self.drop_edge(edge)?;
-                    dropped = true;
                     break;
                 }
             }
         }
-        Ok(dropped)
+        Ok(())
     }
 
     /// A replay has no erase call. Recover cleanup from the settled net

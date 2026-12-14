@@ -5,11 +5,12 @@ mod import;
 pub use import::Remap;
 mod links;
 mod names;
+pub(super) use names::Pending;
 
 use std::collections::BTreeMap;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_value::{InlineBytes, Value};
+use worth_value::Value;
 
 use super::Tx;
 use crate::constraints::{check_shape, deletion_set, preview_sees};
@@ -17,10 +18,10 @@ use crate::rows::{
     aspect_key, directory_key, locate, ownership, require, source_record, DirectoryRow,
     EmissionSource, OwnershipRow, RootRank, RowChange, RowKey, PRESENCE,
 };
-use crate::schema::{DerivedDecl, Emissions, Order};
+use crate::schema::{DerivedDecl, Emissions, Local, Order};
 use crate::Error;
 
-type Owned = BTreeMap<(u32, InlineBytes), EntityId>;
+type Owned = BTreeMap<Local, EntityId>;
 
 fn previous(tx: &mut Tx, writer: RowKey) -> Result<Owned, Error> {
     let mut owned = Owned::new();
@@ -38,7 +39,11 @@ fn previous(tx: &mut Tx, writer: RowKey) -> Result<Owned, Error> {
 
 /// Follow only the departing subjects' ownership ranges. A deleted
 /// subject's node is already gone by the time outputs are reconciled.
-pub(super) fn prepare_children(tx: &mut Tx, changes: &[RowChange]) -> Result<(), Error> {
+pub(super) fn prepare_children(
+    tx: &mut Tx,
+    changes: &[RowChange],
+    names: &mut Pending,
+) -> Result<(), Error> {
     // A writer that moved later must disappear from the old prefix before
     // any intermediate reader runs. Only visit its own surviving postings.
     if tx.schema.staged_indexes() {
@@ -73,7 +78,7 @@ pub(super) fn prepare_children(tx: &mut Tx, changes: &[RowChange]) -> Result<(),
     let deleted = changes
         .iter()
         .filter(|c| c.after.is_none() && c.key == directory_key(c.key.entity()));
-    retract(tx, deleted.map(|c| c.key.entity()).collect())
+    retract(tx, deleted.map(|c| c.key.entity()).collect(), names)
 }
 
 /// Move the entire existing subtree before any reader can observe a
@@ -99,7 +104,7 @@ fn move_descendants(tx: &mut Tx, writer: SchemaAspectId, root: RootRank) -> Resu
     Ok(())
 }
 
-fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>) -> Result<(), Error> {
+fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>, names: &mut Pending) -> Result<(), Error> {
     let schema = tx.schema.clone();
     while let Some(subject) = deleted.pop() {
         if !preview_sees(tx.previewer.as_ref(), subject)? {
@@ -109,11 +114,10 @@ fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>) -> Result<(), Error> {
             if schema.derived_table(writer)? == subject.table() {
                 let key = ownership(subject, writer.output());
                 let old = previous(tx, key)?;
-                let empty = Owned::new();
-                let plan = Emissions::default();
+                let (empty, plan) = (Owned::new(), Emissions::default());
                 links::replace(tx, writer, subject, &old, &empty, &plan)?;
-                names::apply(tx, &old, &empty, &plan.names)?;
-                for child in old.into_values() {
+                for (local, child) in old {
+                    names.depart(tx, key, local, child)?;
                     erase(tx, key, child)?;
                     deleted.push(child);
                 }
@@ -171,6 +175,7 @@ pub(super) fn materialize(
     subject: EntityId,
     at: DirectoryRow,
     rows: &Emissions,
+    names: &mut Pending,
 ) -> Result<(), Error> {
     let writer = ownership(subject, decl.output());
     let mut old = previous(tx, writer)?;
@@ -243,6 +248,7 @@ pub(super) fn materialize(
                 tx.rows.place(child, None, place)?;
                 tx.rows
                     .put(writer.with_item(child), OwnershipRow(key.clone()).cell())?;
+                names.fresh.insert(child);
                 child
             }
         };
@@ -263,13 +269,13 @@ pub(super) fn materialize(
         }
     }
     links::replace(tx, decl, subject, &old, &current, rows)?;
-    let omitted: Vec<_> = old.values().copied().collect();
-    names::carry(tx, owner, &mut old, &current, &rows.names)?;
-    names::apply(tx, &old, &current, &rows.names)?;
-    for &child in &omitted {
+    let omitted = old.values().copied().collect();
+    for (local, child) in old {
+        names.depart(tx, writer, local, child)?;
         erase(tx, writer, child)?;
     }
-    retract(tx, omitted)
+    names.plan(writer, owner, current, rows);
+    retract(tx, omitted, names)
 }
 
 fn relocate(

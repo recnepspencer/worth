@@ -22,6 +22,7 @@ pub(super) fn materialize(
     state: &DerivedState,
     settled: &[NodeId],
     blobs: Option<&BlobStore>,
+    names: &mut emissions::Pending,
 ) -> Result<(), Error> {
     let (mut released, mut taken): (Vec<Held>, Vec<Held>) = (Vec::new(), Vec::new());
     let mut rows = Vec::with_capacity(settled.len());
@@ -58,7 +59,7 @@ pub(super) fn materialize(
             continue;
         };
         if declared.keyed() {
-            emissions::materialize(tx, declared, entity, placement, emitted)?;
+            emissions::materialize(tx, declared, entity, placement, emitted, names)?;
         }
         let key = aspect_key(placement, entity, aspect);
         let current = tx.rows.get(&key)?;

@@ -87,7 +87,7 @@ impl Naming<'_> {
     }
 
     /// The scopes of `holder`'s entities, when every one of them exists.
-    pub(super) fn placed(&mut self, holder: NameHolder) -> Result<Option<Vec<ScopeKey>>, Error> {
+    pub(crate) fn placed(&mut self, holder: NameHolder) -> Result<Option<Vec<ScopeKey>>, Error> {
         let entities = holder.entities();
         let mut scopes = Vec::with_capacity(entities.len());
         for entity in entities {

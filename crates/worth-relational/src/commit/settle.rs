@@ -16,6 +16,7 @@ use worth_signal::NodeId;
 use worth_store::BlobStore;
 
 use self::reads::fence_reads;
+use super::emissions::{claims, prepare_children, Pending};
 use super::tx::Tx;
 use crate::derived::{commit_phase, signal, DerivedReport, DerivedState, Target};
 use crate::rows::{phase_stamp, RowChange, AUTHORED, OUTPUTS};
@@ -84,49 +85,45 @@ pub(super) fn settle_derived(
     if let Some(roots) = &mut indexes {
         roots.advance_stage(&schema, &authored, changes.iter())?;
     }
-    let mut materialized = (changes, authored);
-    let mut phase = OUTPUTS;
+    let mut stages = Stages {
+        state,
+        indexes,
+        materialized: (changes, authored),
+        phase: OUTPUTS,
+        observes: &observes,
+    };
+    let mut names = Pending::default();
     let levels = schema.derived().iter().filter(|d| d.keyed()).count();
     if levels != 0 {
-        tx.rows.begin_stage();
-        tx.rows.enter_phase(phase);
-        let result = super::emissions::prepare_children(tx, &materialized.0);
-        tx.rows.enter_phase(AUTHORED);
-        result?;
-        if advance_outputs(
-            tx,
-            &mut state,
-            &mut materialized,
-            phase,
-            &observes,
-            indexes.as_mut(),
-        )? {
-            phase += 1;
-        }
+        stages.advance(tx, |tx, s| {
+            prepare_children(tx, &s.materialized.0, &mut names)
+        })?;
     }
-    let mut remaining = levels;
+    // Detached references and settled names can each wake every level again.
+    let mut remaining = levels.saturating_mul(levels.saturating_add(2));
     loop {
-        let (mut touched, changed) = if let Some(roots) = &indexes {
+        let state = &mut stages.state;
+        let (mut touched, changed) = if let Some(roots) = &stages.indexes {
             let accepted =
-                state.settle_stage(&schema, &materialized.1, roots, work, &mut report)?;
-            if state.expand(&schema, &materialized.0, &accepted, clock, &observes)? {
+                state.settle_stage(&schema, &stages.materialized.1, roots, work, &mut report)?;
+            if state.expand(&schema, &stages.materialized.0, &accepted, clock, &observes)? {
                 continue;
             }
             for target in state.wake_readers_of(accepted.iter().copied()) {
-                state.declare_for_phase(&schema, &materialized.1, target, &observes)?;
+                state.declare_for_phase(&schema, &stages.materialized.1, target, &observes)?;
             }
             (accepted, Vec::new())
         } else {
             settle_passes(
-                &mut state,
+                state,
                 &schema,
-                (&materialized.1, &materialized.0, clock),
+                (&stages.materialized.1, &stages.materialized.0, clock),
                 work,
                 &observes,
                 &mut report,
             )?
         };
-        fence_reads(tx, &state, &touched)?;
+        fence_reads(tx, state, &touched)?;
         // A rebased or replayed head can hold a row different from the
         // previous graph value. Reconcile equal evaluations as well.
         touched.extend(changed);
@@ -138,131 +135,104 @@ pub(super) fn settle_derived(
                 targets.insert(target);
             }
         }
-        tx.rows.begin_stage();
-        tx.rows.enter_phase(phase);
-        let result = materialize(tx, &state, &touched, blobs);
-        tx.rows.enter_phase(AUTHORED);
-        result?;
-        let advanced = advance_outputs(
-            tx,
-            &mut state,
-            &mut materialized,
-            phase,
-            &observes,
-            indexes.as_mut(),
-        )?;
-        if !state.has_unsettled() {
-            if tx.imported.source.is_none() {
-                break;
-            }
-            phase = next_phase(phase)?;
-            tx.rows.begin_stage();
-            tx.rows.enter_phase(phase);
-            let detached = tx.detach_unplaced();
-            tx.rows.enter_phase(AUTHORED);
-            detached?;
-            if !advance_outputs(
-                tx,
-                &mut state,
-                &mut materialized,
-                phase,
-                &observes,
-                indexes.as_mut(),
-            )? || !state.has_unsettled()
-            {
-                break;
-            }
-            remaining = levels;
+        let advanced = stages.advance(tx, |tx, s| {
+            materialize(tx, &s.state, &touched, blobs, &mut names)
+        })?;
+        if !stages.state.has_unsettled() {
+            stages.advance(tx, |tx, _| tx.detach_unplaced())?;
         } else if !advanced {
             continue;
-        } else if indexes.is_none() {
+        }
+        if !stages.state.has_unsettled() {
+            stages.advance(tx, |tx, _| names.settle(tx))?;
+            if !stages.state.has_unsettled() {
+                break;
+            }
+        }
+        if stages.indexes.is_none() {
             remaining = remaining
                 .checked_sub(1)
                 .ok_or(Error::Schema("cyclic emitted subject dependency"))?;
         }
-        phase = next_phase(phase)?;
     }
-    materialized.0 = tx.rows.changes()?;
+    stages.materialized.0 = tx.rows.changes()?;
     if levels != 0 && !schema.unique().is_empty() {
-        phase = next_phase(phase)?;
-        tx.rows.begin_stage();
-        tx.rows.enter_phase(phase);
-        let result = super::emissions::claims(tx, &materialized.0);
-        tx.rows.enter_phase(AUTHORED);
-        result?;
-        advance_outputs(
-            tx,
-            &mut state,
-            &mut materialized,
-            phase,
-            &observes,
-            indexes.as_mut(),
-        )?;
-        materialized.0 = tx.rows.changes()?;
+        stages.advance(tx, |tx, s| claims(tx, &s.materialized.0))?;
+        stages.materialized.0 = tx.rows.changes()?;
     }
-    report.loaded_targets = state.loaded_targets();
+    report.loaded_targets = stages.state.loaded_targets();
     Ok(Some(Settlement {
-        state,
+        state: stages.state,
         report,
         targets,
-        materialized,
+        materialized: stages.materialized,
     }))
 }
 
-fn next_phase(phase: u16) -> Result<u16, Error> {
-    phase
-        .checked_add(1)
-        .filter(|p| *p != crate::rows::REPOINTED)
-        .ok_or(Error::Schema("too many emission levels"))
+/// The settling graph and the rows every finished stage has shown it.
+struct Stages<'a> {
+    state: DerivedState,
+    indexes: Option<crate::indexes::IndexSet>,
+    materialized: (Vec<RowChange>, crate::rows::RowSpace),
+    phase: u16,
+    observes: &'a dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
 }
 
-fn advance_outputs(
-    tx: &mut Tx,
-    state: &mut DerivedState,
-    materialized: &mut (Vec<RowChange>, crate::rows::RowSpace),
-    phase: u16,
-    observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
-    indexes: Option<&mut crate::indexes::IndexSet>,
-) -> Result<bool, Error> {
-    // Read only writes in this wave. A key previously written by the
-    // transaction must retire its accepted image, not its opening image.
-    let mut outputs = Vec::new();
-    for key in tx.rows.end_stage().into_keys() {
-        outputs.push(RowChange {
-            key,
-            before: materialized.1.get(&key)?,
-            after: tx.rows.peek(&key)?,
-            phase,
-        });
+impl Stages<'_> {
+    /// Runs `write` as one stage and wakes its readers; answers if it wrote.
+    fn advance(
+        &mut self,
+        tx: &mut Tx,
+        write: impl FnOnce(&mut Tx, &Self) -> Result<(), Error>,
+    ) -> Result<bool, Error> {
+        tx.rows.begin_stage();
+        tx.rows.enter_phase(self.phase);
+        let result = write(tx, self);
+        tx.rows.enter_phase(AUTHORED);
+        result?;
+        // Read only writes in this wave. A key previously written by the
+        // transaction must retire its accepted image, not its opening image.
+        let mut outputs = Vec::new();
+        for key in tx.rows.end_stage().into_keys() {
+            outputs.push(RowChange {
+                key,
+                before: self.materialized.1.get(&key)?,
+                after: tx.rows.peek(&key)?,
+                phase: self.phase,
+            });
+        }
+        if outputs.is_empty() {
+            return Ok(false);
+        }
+        let clock = tx.commit_clock()?;
+        let rows = phase_rows(&self.materialized.1, &outputs, clock)?;
+        let named: Vec<_> = outputs.iter().collect();
+        self.state.admit_outputs(
+            &tx.schema,
+            (&self.materialized.1, &rows),
+            (&self.materialized.0, &named),
+            clock,
+            self.observes,
+        )?;
+        let (_, refreshed) = commit_phase(
+            &mut self.state,
+            &tx.schema,
+            (&self.materialized.1, &rows),
+            &named,
+            phase_stamp(clock, self.phase),
+            self.observes,
+        )?;
+        fence_reads(tx, &self.state, &refreshed)?;
+        if let Some(roots) = &mut self.indexes {
+            roots.advance_stage(&tx.schema, &rows, outputs.iter())?;
+        }
+        self.materialized.0.extend(outputs);
+        self.materialized.1 = rows;
+        self.phase = (self.phase.checked_add(1))
+            .filter(|p| *p != crate::rows::REPOINTED)
+            .ok_or(Error::Schema("too many emission levels"))?;
+        Ok(true)
     }
-    if outputs.is_empty() {
-        return Ok(false);
-    }
-    let clock = tx.commit_clock()?;
-    let rows = phase_rows(&materialized.1, &outputs, clock)?;
-    let named: Vec<_> = outputs.iter().collect();
-    state.admit_outputs(
-        &tx.schema,
-        (&materialized.1, &rows),
-        (&materialized.0, &named),
-        clock,
-        observes,
-    )?;
-    let (_, refreshed) = commit_phase(
-        state,
-        &tx.schema,
-        (&materialized.1, &rows),
-        &named,
-        phase_stamp(clock, phase),
-        observes,
-    )?;
-    fence_reads(tx, state, &refreshed)?;
-    if let Some(roots) = indexes {
-        roots.advance_stage(&tx.schema, &rows, outputs.iter())?;
-    }
-    materialized.0.extend(outputs);
-    materialized.1 = rows;
-    Ok(true)
 }
 
 /// Settles `tx`'s derived outputs exactly as its seal will, storing no

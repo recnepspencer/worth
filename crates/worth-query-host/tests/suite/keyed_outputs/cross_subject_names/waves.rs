@@ -1,0 +1,62 @@
+//! A crate lands a wave before the shelf that reads it runs again, so one
+//! commit can hold two plans of one shelf. Only the last one names parcels.
+use super::*;
+
+/// Gives shelves new plans and the first shelf a crate, in one commit.
+fn crated(w: &World, plans: &[(usize, &str)]) -> Result<(), Error> {
+    w.s.act::<Arrange, _>(Run::Fresh, w.s.principal(), None, |d| {
+        for &(shelf, plan) in plans {
+            d.set(w.shelves[shelf], Shelf::PARCELS, text(plan))?;
+        }
+        d.set(w.shelves[0], Shelf::CRATES, text("c=box"))
+    })
+    .and_then(Acted::executed)
+    .map(drop)
+}
+
+#[test]
+fn a_parcel_dropped_by_the_next_wave_is_no_parent_and_leaves_no_name() {
+    let w = setup(&RamDisk::new(), &["", ""]);
+    let brief = (0, "~brief=b ^stays=s");
+    for next in ["x<brief#1 y<brief#2", "m<brief+stays"] {
+        let refused = crated(&w, &[brief, (1, next)]);
+        assert_eq!(refusal(refused), "missing prior key");
+    }
+    w.runs.lock().unwrap().clear();
+    crated(&w, &[brief]).unwrap();
+    assert_eq!(w.runs.lock().unwrap().get(&w.shelves[0].id()), Some(&2));
+    let live: Vec<_> = parcels(&w.s).into_values().collect();
+    assert_eq!(live, ["0/stays"]);
+    // No retired `b` was recorded, so this one is new and not restored.
+    let before = w.s.pin().unwrap();
+    w.plan(&[(1, "late=b")]).unwrap();
+    assert!(before
+        .resolve_name(w.name(1, "late"), NameSelection::Exact)
+        .is_err());
+}
+
+#[test]
+fn the_last_wave_decides_which_side_a_shelf_continues() {
+    let w = setup(&RamDisk::new(), &["w=first", ""]);
+    let whole = w.name(0, "w");
+    // The first wave alone would refuse: both shelves claim one side.
+    crated(&w, &[(0, "~l<w#2 ^l<w#1"), (1, "r<w#2")]).unwrap();
+    assert_eq!(w.now(whole), ["0/l", "1/r"]);
+}
+
+#[test]
+fn a_parcel_dropped_only_by_the_last_wave_is_still_a_parent() {
+    let w = setup(&RamDisk::new(), &["w=first", ""]);
+    let whole = w.name(0, "w");
+    crated(&w, &[(0, "~w=first ^l<w#1"), (1, "r<w#2")]).unwrap();
+    assert_eq!(w.now(whole), ["0/l", "1/r"]);
+}
+
+#[test]
+fn a_parcel_dropped_and_returned_within_one_commit_keeps_its_name() {
+    let w = setup(&RamDisk::new(), &["w=first"]);
+    let whole = w.name(0, "w");
+    crated(&w, &[(0, "~other=o ^w=first")]).unwrap();
+    assert_eq!(w.now(whole), ["0/w"]);
+    assert_eq!(w.name(0, "w"), whole);
+}

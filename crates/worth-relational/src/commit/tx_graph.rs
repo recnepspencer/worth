@@ -157,8 +157,11 @@ impl Tx {
             return Ok(Vec::new());
         };
         // A deleted holder's name retires while the holder is still placed,
-        // so the record keeps the scope it is disclosed by.
-        self.with_naming(|naming| naming.orphan(NameHolder::Entity(entity)))?;
+        // so the record keeps the scope it is disclosed by. An emitted row's
+        // name waits for the subjects that may still split or merge it.
+        if !self.schema.emitted(entity.table()) {
+            self.with_naming(|naming| naming.orphan(NameHolder::Entity(entity)))?;
+        }
         for (key, before) in self.rows.entity_rows(entity, placement)? {
             authored(&key)?;
             self.note_endpoints(key.aspect());
