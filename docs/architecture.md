@@ -1028,6 +1028,10 @@ proofs are either inline or checked by executable vectors and traces.
   A conflict or an override of the automatic value identifies a manual
   resolution. A redundant choice equal to the automatic result is
   indistinguishable from it. Commit pages stay at v4 with no extra bytes.
+- After a criss-cross a key is decided against every maximal common
+  ancestor, and one they disagree on is a conflict. Two records of one name
+  that differ only in the clock of its retirement are no conflict (Lean
+  `CrissCross`).
 - A merge fast-forwards exactly when the target is an ancestor of the
   source through either parent, by worth-merge's proved `merge_advance`
   over the verified merge bases, in previews and merges alike.

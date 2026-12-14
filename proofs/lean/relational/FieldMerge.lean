@@ -87,9 +87,9 @@ Modeled Rust paths: crates/worth-relational/src/git/merge.rs (`merge_rows`,
 Unmodeled Rust paths: the aspect laws other than ThreeWay (counters,
   last-writer-wins, additive sets, prefer-richer: Verus-proved in
   worth-merge; `FieldMergeClock` takes the merged cell from an arbitrary
-  law), several merge bases and `check_all_bases_agree`, manual-field
-  escalation, lineage rows, derived outputs, phases within a commit and
-  disclosure.
+  law), manual-field escalation, phases within a commit and disclosure.
+  CrissCross.lean models several merge bases, edges, lineage rows and
+  derived outputs.
 -/
 
 namespace FieldMerge
