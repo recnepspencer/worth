@@ -58,8 +58,7 @@ pub(in crate::commit) struct Pending {
 impl Pending {
     pub(super) fn plan(&mut self, writer: RowKey, owner: EntityId, rows: Owned, plan: &Emissions) {
         let pool = self.pools.entry((writer.aspect(), owner)).or_default();
-        pool.plans
-            .insert(writer.entity(), (rows, plan.names.clone()));
+        (pool.plans).insert(writer.entity(), (rows, plan.names.clone()));
     }
 
     /// Reads the owner from the child, as its subject may be gone already.
@@ -79,8 +78,7 @@ impl Pending {
         let pool = self.pools.entry(key).or_default();
         pool.plans.remove(&subject);
         if !self.fresh.remove(&child) {
-            let held = pool.departing.entry(local).or_default();
-            held.insert(subject, child);
+            (pool.departing.entry(local).or_default()).insert(subject, child);
         }
         Ok(())
     }
@@ -88,25 +86,22 @@ impl Pending {
     pub(in crate::commit) fn settle(&mut self, tx: &mut Tx) -> Result<(), Error> {
         self.fresh.clear();
         for ((_, owner), mut pool) in std::mem::take(&mut self.pools) {
-            pool.carry(tx, owner)?;
-            pool.apply(tx)?;
+            let carried = pool.carry(tx, owner)?;
+            pool.apply(tx, &carried)?;
         }
         Ok(())
     }
 }
 
 impl Pool {
-    fn own(&self, subject: EntityId, prior: &Local) -> bool {
-        (self.departing.get(prior)).is_some_and(|held| held.contains_key(&subject))
-    }
-
     fn prior(&self, subject: EntityId, prior: &Local) -> Result<EntityId, Error> {
         let held = (self.departing.get(prior)).ok_or(Error::Naming("missing prior key"))?;
         let only = held.values().next().filter(|_| held.len() == 1);
         (held.get(&subject).or(only).copied()).ok_or(Error::Naming("ambiguous prior key"))
     }
 
-    fn apply(&self, tx: &mut Tx) -> Result<(), Error> {
+    /// A `carried` row has its name: no departing row is its parent.
+    fn apply(&self, tx: &mut Tx, carried: &BTreeSet<EntityId>) -> Result<(), Error> {
         // Retired names land first, so another row can continue a birth.
         let (mut retired, mut batch) = (Vec::new(), NamingBatch::<OfEntity>::new());
         let mut splits: BTreeMap<EntityId, Vec<(SplitKey, EntityId)>> = BTreeMap::new();
@@ -121,13 +116,14 @@ impl Pool {
             for (local, plan) in plans {
                 let id = *(rows.get(local)).ok_or(Error::Naming("missing named slot"))?;
                 let parents = parents(local.0, plan);
-                let departs = parents.iter().any(|key| self.own(subject, key));
+                let mut gone = parents.iter().filter_map(|key| self.departing.get(key));
+                let departs = !carried.contains(&id) && gone.any(|h| h.contains_key(&subject));
                 match (plan, held(tx, id)?) {
                     (PlannedName::Birth(scheme, occurrence), name) => {
                         let spec = NameSpec::new(*scheme, occurrence.as_bytes());
                         if name.is_none() {
                             batch.birth(id, spec);
-                        } else if name != Some(grammar_of(OfEntity::TAG, &spec).mint()) {
+                        } else if consume(tx, id)? != grammar_of(OfEntity::TAG, &spec).mint() {
                             return Err(Error::Naming("a surviving key cannot change its birth"));
                         }
                     }
@@ -146,17 +142,15 @@ impl Pool {
                     }
                     (PlannedName::Merge(_), Some(name)) => {
                         let record = tx.with_naming(|n| n.record(name))?;
-                        if departs
-                            || record.op != LineageOp::Merge
-                            || record.parents.len() != parents.len()
-                        {
+                        let shape = (record.op, record.parents.len());
+                        if departs || shape != (LineageOp::Merge, parents.len()) {
                             return Err(Error::Naming("merge needs a fresh holder"));
                         }
                     }
+                    (PlannedName::Merge(_), None) if parents.len() < 2 => {
+                        return Err(Error::Naming("merge needs distinct inputs"));
+                    }
                     (PlannedName::Merge(_), None) => {
-                        if parents.len() < 2 {
-                            return Err(Error::Naming("merge needs distinct inputs"));
-                        }
                         let (mut names, mut scheme) = (Vec::new(), None);
                         for key in &parents {
                             let name = consume(tx, self.prior(subject, key)?)?;
@@ -188,17 +182,18 @@ impl Pool {
     }
 
     /// An adopted head may already have retired a split or merge input.
-    /// Follow only the selected slots' lineage, stopping at the target frontier.
+    /// Follow only the selected slots' lineage to the target frontier. Answers the rows it named.
     /// Never overwrite a different evolution or borrow another writer's holder.
-    fn carry(&mut self, tx: &mut Tx, owner: EntityId) -> Result<(), Error> {
+    fn carry(&mut self, tx: &mut Tx, owner: EntityId) -> Result<BTreeSet<EntityId>, Error> {
+        let mut carried = BTreeSet::new();
         let Some(source) = tx.imported.source.clone() else {
-            return Ok(());
+            return Ok(carried);
         };
         let record = |name: PersistentNameId| -> Result<Record, Error> {
             let row = (source.get(&lineage_key(name))?).ok_or(Error::UnknownName(name))?;
             Record::decode(row.cell())
         };
-        let mut pending = Vec::new();
+        let (mut pending, mut seen, mut judged) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
         for (&subject, (rows, plans)) in &self.plans {
             for (local, plan) in plans {
                 let keys = parents(local.0, plan);
@@ -207,23 +202,27 @@ impl Pool {
                     && let Some(name) = super::import::source_name(&source, id)?
                 {
                     let parents = record(name)?.parents;
-                    for key in keys.iter().filter(|key| !self.own(subject, key)) {
-                        // A sibling's row under the same key may be another lineage.
+                    for key in &keys {
+                        // A row under the same key may be another lineage, and
+                        // a plan cannot name a successor that retired again.
                         let prior = self.prior(subject, key).ok();
                         let prior = prior.map_or(Ok(None), |id| held(tx, id))?;
-                        if !prior.is_some_and(|n| parents.contains(&n)) {
-                            pending.push(name);
+                        match prior.filter(|n| parents.binary_search(n).is_ok()) {
+                            None => pending.push(name),
+                            Some(prior) if judged.insert(prior) => {
+                                for next in record(prior)?.successors {
+                                    let ended = !record(next)?.state.is_live();
+                                    pending.extend(ended.then_some(name));
+                                }
+                            }
+                            Some(_) => {}
                         }
                     }
                 }
             }
         }
-        if pending.is_empty() {
-            return Ok(());
-        }
         let departing = self.departing.values().flat_map(BTreeMap::values);
         let mut departed: BTreeSet<_> = departing.copied().collect();
-        let mut seen = BTreeSet::new();
         tx.with_naming(|n| {
             while let Some(name) = pending.pop() {
                 if !seen.insert(name) {
@@ -242,16 +241,16 @@ impl Pool {
                     if prior.matches_landing(record.clone()) {
                         continue;
                     }
+                    let (live, holder) = (prior.state.is_live(), prior.state.holder());
                     if prior.owner != record.owner
-                        || prior.state.holder() != record.state.holder()
                         || !prior.successors.is_empty()
                         || record.state.is_live()
-                        || (prior.state.is_live() && !departed.remove(&id))
+                        || (live && !holder.entities().iter().any(|id| departed.remove(id)))
                     {
                         return Err(Error::Naming("divergent emitted lineage"));
                     }
-                    if prior.state.is_live() {
-                        n.orphan(prior.state.holder())?;
+                    if live {
+                        n.orphan(holder)?;
                         // The row is gone, so keep where the target last placed it.
                         record.scopes = prior.scopes;
                     }
@@ -264,6 +263,7 @@ impl Pool {
                         return Err(Error::Naming("missing emitted successor"));
                     }
                     n.birth(record)?;
+                    carried.insert(id);
                 } else {
                     record.retired = n.clock;
                     n.write(&record)?;
@@ -275,6 +275,6 @@ impl Pool {
             held.retain(|_, id| departed.contains(id));
             !held.is_empty()
         });
-        Ok(())
+        Ok(carried)
     }
 }

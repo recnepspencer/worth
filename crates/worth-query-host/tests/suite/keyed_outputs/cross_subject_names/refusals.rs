@@ -62,35 +62,71 @@ fn a_parcel_leaving_another_warehouse_is_no_parent() {
     assert_eq!(w.now(name), ["2/w"]);
 }
 
+/// What a clerk who cannot see warehouse `other` gets for each plan of shelf
+/// 1, or `None` if it lands.
+fn clerks(w: &World, other: EntityRef<Warehouse>, plans: [&str; 2]) -> [Option<String>; 2] {
+    let clerk = principal(&w.home, "clerk", OWNER);
+    let gov = w.home.governance();
+    gov.grant(&Grant::deny(
+        gov.grant_id(b"other"),
+        clerk,
+        Rights::of(VIEWER),
+        GrantTarget::Entity(other.id()),
+    ))
+    .unwrap();
+    let s = w.home.session(clerk).unwrap();
+    assert!(!s.pin().unwrap().exists(other).unwrap());
+    let shown: Vec<_> = parcels(&s).into_values().collect();
+    assert_eq!(shown, ["0/keep"]);
+    plans.map(|plan| {
+        s.act::<Arrange, _>(Run::Fresh, clerk, None, |d| {
+            d.set(w.shelves[1], Shelf::PARCELS, text(plan))
+        })
+        .and_then(Acted::executed)
+        .err()
+        .map(|e| format!("{e:?}"))
+    })
+}
+
 /// Two worlds differ only in what a hidden warehouse holds.
 #[test]
 fn a_hidden_warehouses_parcels_leave_a_refusal_unchanged() {
     let [empty, full] = ["", "w=first"].map(|hidden| {
         let w = setup(&RamDisk::new(), &["keep=k", ""]);
         let other = warehouse(&w.s);
-        let secret = w.shelf(other, hidden);
-        let clerk = principal(&w.home, "clerk", OWNER);
-        let gov = w.home.governance();
-        gov.grant(&Grant::deny(
-            gov.grant_id(b"other"),
-            clerk,
-            Rights::of(VIEWER),
-            GrantTarget::Entity(other.id()),
-        ))
-        .unwrap();
-        let s = w.home.session(clerk).unwrap();
-        assert!(!s.pin().unwrap().exists(secret).unwrap());
-        let shown: Vec<_> = parcels(&s).into_values().collect();
-        let refused = ["a<w#1 b<w#2", "a<w+keep"].map(|plan| {
-            refusal(
-                s.act::<Arrange, _>(Run::Fresh, clerk, None, |d| {
-                    d.set(w.shelves[1], Shelf::PARCELS, text(plan))
-                })
-                .and_then(Acted::executed),
-            )
-        });
-        (shown, refused)
+        w.shelf(other, hidden);
+        clerks(&w, other, ["a<w#1 b<w#2", "a<w+keep"])
     });
     assert_eq!(empty, full);
-    assert_eq!(empty, (vec!["0/keep".to_owned()], [MISSING; 2]));
+    assert!(empty.iter().flatten().all(|e| e.contains(MISSING)));
+    assert!(empty.iter().all(Option::is_some));
+}
+
+/// A birth taken in a hidden warehouse is refused alike whether its parcel
+/// still stands there or has left, whatever else is wrong with the plan, and
+/// the refusal never shows that parcel.
+#[test]
+fn a_hidden_birth_is_refused_alike_live_or_retired() {
+    let [live, retired] = [false, true].map(|leaves| {
+        let mut w = setup(&RamDisk::new(), &["keep=k", ""]);
+        let other = warehouse(&w.s);
+        let hidden = w.shelf(other, "w=first");
+        w.shelves.push(hidden);
+        let held = parcels(&w.s);
+        let (first, _) = held.iter().find(|(_, at)| *at == "2/w").unwrap();
+        if leaves {
+            w.plan(&[(2, "")]).unwrap();
+        }
+        clerks(&w, other, ["n=first", "n=first m=k"]).map(|e| {
+            let e = e.unwrap();
+            assert!(e.contains("DuplicateBirth"), "{e}");
+            assert!(!e.contains(&format!("{first:?}")), "{e}");
+            // The slot of a parcel the refused plan minted is random.
+            let slots = e
+                .split("slot: ")
+                .map(|s| s.trim_start_matches(char::is_numeric));
+            slots.collect::<String>()
+        })
+    });
+    assert_eq!(live, retired);
 }

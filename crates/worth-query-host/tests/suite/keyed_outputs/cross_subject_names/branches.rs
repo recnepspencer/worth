@@ -5,14 +5,14 @@ use worth_query_decl::WorthRow;
 use worth_query_host::{BranchId, Resolutions};
 
 impl World {
-    fn fork(&self) -> BranchId {
+    pub(super) fn fork(&self) -> BranchId {
         let branch = self.s.branches().create("draft").unwrap();
         self.s.branches().switch(branch).unwrap();
         branch
     }
 
     /// An unrelated commit, so that a merge here is no fast-forward.
-    fn diverge(&self) {
+    pub(super) fn diverge(&self) {
         self.s
             .act::<Arrange, _>(Run::Fresh, self.s.principal(), None, |d| {
                 d.set(self.warehouse, Warehouse::REVISION, 1)
@@ -23,7 +23,7 @@ impl World {
 
     /// Merges `source` and asserts it lands what its preview showed. A
     /// preview lists authored rows only.
-    fn land(&self, source: BranchId) {
+    pub(super) fn land(&self, source: BranchId) {
         let choices = Resolutions::new();
         let before = self.s.pin().unwrap();
         let preview = self.s.branches().preview_merge(source, &choices).unwrap();
@@ -66,15 +66,8 @@ fn a_gesture_adopts_every_step_of_a_lineage_across_shelves() {
     let whole = w.name(0, "w");
     let gesture = w.s.begin_gesture().unwrap();
     for plans in [["", "l<w#1", "r<w#2"], ["m<l+r", "", ""]] {
-        gesture
-            .act::<Arrange, _>(Run::Fresh, gesture.principal(), None, |d| {
-                for (&shelf, plan) in w.shelves.iter().zip(plans) {
-                    d.set(shelf, Shelf::PARCELS, text(plan))?;
-                }
-                Ok(())
-            })
-            .and_then(Acted::executed)
-            .unwrap();
+        let plans: Vec<_> = plans.into_iter().enumerate().collect();
+        w.redraft(&gesture, &[], &plans).unwrap();
     }
     gesture.adopt().unwrap();
     assert_eq!(w.now(whole), ["0/m"]);

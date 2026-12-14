@@ -1,6 +1,7 @@
 use super::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use worth_query_host::{PinnedSnapshot, WorkspaceGesture};
 
 /// How often each shelf's parcel producer ran.
 pub(super) type Runs = Arc<Mutex<BTreeMap<EntityId, u64>>>;
@@ -165,6 +166,25 @@ impl World {
             .map(|(_, receipt)| receipt)
     }
 
+    /// [`change`](Self::change) as one commit of `gesture`.
+    pub(super) fn redraft(
+        &self,
+        gesture: &WorkspaceGesture<Storage>,
+        gone: &[usize],
+        plans: &[(usize, &str)],
+    ) -> Result<(), Error> {
+        gesture
+            .act::<Arrange, _>(Run::Fresh, gesture.principal(), None, |d| {
+                for &(shelf, plan) in plans {
+                    d.set(self.shelves[shelf], Shelf::PARCELS, text(plan))?;
+                }
+                gone.iter()
+                    .try_for_each(|&shelf| d.delete(self.shelves[shelf]))
+            })
+            .and_then(Acted::executed)
+            .map(drop)
+    }
+
     pub(super) fn plan(&self, plans: &[(usize, &str)]) -> Result<Committed, Error> {
         self.change(&[], plans)
     }
@@ -192,6 +212,10 @@ impl World {
         self.s.pin().unwrap().name_of(id).unwrap().unwrap()
     }
 
+    pub(super) fn names(&self) -> BTreeMap<String, EntityName> {
+        named(&self.s.pin().unwrap())
+    }
+
     pub(super) fn now(&self, name: EntityName) -> Vec<String> {
         resolved(&self.s, name).unwrap()
     }
@@ -205,6 +229,18 @@ pub(super) fn parcels(s: &Session<Storage>) -> BTreeMap<EntityId, String> {
     ids.map(|id| {
         let row = pin.row(id).unwrap();
         (id.id(), format!("{}/{}", row.shelf, row.key))
+    })
+    .collect()
+}
+
+/// The name of every live parcel, by `shelf/key`.
+pub(super) fn named(pin: &PinnedSnapshot<Storage>) -> BTreeMap<String, EntityName> {
+    let page = pin.query(Parcels).unwrap();
+    let ids = page.rows().iter().map(|r| r.id().unwrap());
+    ids.map(|id| {
+        let row = pin.row(id).unwrap();
+        let name = pin.name_of(id.id()).unwrap();
+        (format!("{}/{}", row.shelf, row.key), name.unwrap())
     })
     .collect()
 }
