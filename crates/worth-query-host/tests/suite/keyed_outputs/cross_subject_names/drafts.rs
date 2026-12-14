@@ -42,12 +42,16 @@ impl Planner {
         }
     }
 
-    /// Names a birth again. One that main holds may move in one commit, but
-    /// not retire and return: its slot's identity is still taken on main.
+    /// Restores a birth whose parcel has left, most often one main still holds.
     fn again(&mut self, next: &mut Plan) {
-        let origin = format!("=b{}", self.dice.roll(self.births));
-        let holds = |plan: &Plan| plan.values().any(|held| *held == origin);
-        if holds(&self.now) || !holds(&self.main) {
+        let left = |origin: &String| !self.now.values().any(|held| held == origin);
+        let held = self.main.values().filter(|o| o.starts_with('=') && left(o));
+        let mut origins: Vec<_> = held.cloned().collect();
+        if origins.is_empty() {
+            origins.extend((0..self.births).map(|b| format!("=b{b}")).filter(left));
+        }
+        if !origins.is_empty() {
+            let origin = origins.swap_remove(self.dice.roll(origins.len()));
             self.put(next, origin);
         }
     }

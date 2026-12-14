@@ -3,12 +3,12 @@
 //! a split or merge may spread over sibling subjects. A departed row's
 //! name stays on its holder until then. Local keys are unique only within
 //! a subject: a parent key means the subject's own departing row first.
-use super::{Emissions, Error, Local, Owned, Tx};
+use super::{source, Emissions, Error, Local, Owned, Tx};
 use crate::naming::{
     grammar_of, held_by, lineage_key, Discriminator, LineageOp, MergePosture, NameHolder,
     NameInput, NameKind, NameSpec, NamingBatch, OfEntity, PersistentName, Record,
 };
-use crate::rows::{targets, RowKey};
+use crate::rows::{ownership, targets, OwnershipRow, RowKey};
 use crate::schema::PlannedName;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
@@ -52,7 +52,11 @@ struct Pool {
 pub(in crate::commit) struct Pending {
     pools: BTreeMap<(SchemaAspectId, EntityId), Pool>,
     /// Rows not named yet. One that departs again was never a prior.
-    pub(super) fresh: BTreeSet<EntityId>,
+    fresh: BTreeSet<EntityId>,
+    /// Rows their set omitted, until the wave's other sets had a claim.
+    pub(super) omitted: BTreeSet<EntityId>,
+    /// Slots whose row moved on before their own set omitted them.
+    pub(super) lent: BTreeSet<(RowKey, Local)>,
 }
 
 impl Pending {
@@ -61,7 +65,52 @@ impl Pending {
         (pool.plans).insert(writer.entity(), (rows, plan.names.clone()));
     }
 
-    /// Reads the owner from the child, as its subject may be gone already.
+    /// Gives `child` the slot `local` of `writer`; its name is yet to settle.
+    pub(super) fn hold(
+        &mut self,
+        tx: &mut Tx,
+        writer: RowKey,
+        local: &Local,
+        child: EntityId,
+    ) -> Result<(), Error> {
+        self.fresh.insert(child);
+        let slot = OwnershipRow(local.1.clone()).cell();
+        tx.rows.put(writer.with_item(child), slot)
+    }
+
+    /// Takes a placed row from a slot that must still omit it.
+    pub(super) fn borrow(
+        &mut self,
+        tx: &mut Tx,
+        output: SchemaAspectId,
+        child: EntityId,
+    ) -> Result<(), Error> {
+        let source = source(tx, child)?.ok_or(Error::Corrupt("missing emitted row source"))?;
+        let writer = ownership(source.subject, output);
+        let slot = tx.rows.get(&writer.with_item(child))?;
+        let slot = slot.ok_or(Error::Corrupt("missing emitted owner"))?;
+        let local = (child.table().get(), OwnershipRow::decode(&slot)?.0);
+        self.lent.insert((writer, local.clone()));
+        self.depart(tx, writer, local, child)
+    }
+
+    /// Whether `entity` goes with a row its set omitted.
+    pub(in crate::commit) fn leaving(
+        &self,
+        tx: &mut Tx,
+        mut entity: EntityId,
+    ) -> Result<bool, Error> {
+        while !self.omitted.is_empty() && !self.omitted.contains(&entity) {
+            match source(tx, entity)? {
+                Some(source) => entity = source.subject,
+                None => return Ok(false),
+            }
+        }
+        Ok(!self.omitted.is_empty())
+    }
+
+    /// Frees the slot of `child` and keeps the row as a prior. Reads the
+    /// owner from the child, as its subject may be gone already.
     pub(super) fn depart(
         &mut self,
         tx: &mut Tx,
@@ -80,10 +129,13 @@ impl Pending {
         if !self.fresh.remove(&child) {
             (pool.departing.entry(local).or_default()).insert(subject, child);
         }
-        Ok(())
+        tx.rows.delete(writer.with_item(child))
     }
 
     pub(in crate::commit) fn settle(&mut self, tx: &mut Tx) -> Result<(), Error> {
+        if !self.lent.is_empty() {
+            return Err(Error::Schema("emitted identity already exists"));
+        }
         self.fresh.clear();
         for ((_, owner), mut pool) in std::mem::take(&mut self.pools) {
             let carried = pool.carry(tx, owner)?;

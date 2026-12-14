@@ -9,7 +9,9 @@ use worth_value::PersistentNameId;
 
 use super::name::{Discriminator, Grammar, NameHolder, RelationEdge};
 use super::posture::PostureCheck;
-use super::record::{held_by, holder_key, lineage_key, LineageOp, NameState, Record};
+use super::record::{
+    held_by, holder_key, lineage_key, lineage_record, LineageOp, NameState, Record,
+};
 use crate::rows::{locate, Draft, NameHolderRow};
 use crate::schema::Schema;
 use crate::Error;
@@ -42,10 +44,7 @@ pub(crate) struct Naming<'a> {
 
 impl Naming<'_> {
     pub(crate) fn read(&mut self, name: PersistentNameId) -> Result<Option<Record>, Error> {
-        self.rows
-            .get(&lineage_key(name))?
-            .map(|cell| Record::decode(&cell))
-            .transpose()
+        lineage_record(self.rows, name)
     }
 
     pub(crate) fn record(&mut self, name: PersistentNameId) -> Result<Record, Error> {
@@ -235,22 +234,19 @@ impl Naming<'_> {
                 "a restored name returns to the holder it recorded",
             ));
         }
-        new.op = if restored {
-            LineageOp::Restore
+        (new.successors, new.retired) = (old.successors, old.retired);
+        let (op, birth) = if restored {
+            (LineageOp::Restore, Birth::Restored)
         } else {
             // Continuing a detached name explicitly releases its old edge,
             // even though orphan already removed the index during cleanup.
             if let NameHolder::Relation(edge) = last_holder {
                 (self.authored_edge)(edge);
             }
-            LineageOp::Preserve
+            (LineageOp::Preserve, Birth::Preserved)
         };
-        (new.successors, new.retired) = (old.successors, old.retired);
-        Ok(if restored {
-            Birth::Restored
-        } else {
-            Birth::Preserved
-        })
+        new.op = op;
+        Ok(birth)
     }
 
     /// Both puts use the point dependencies recorded by `prepare_birth`.
@@ -339,18 +335,18 @@ impl Naming<'_> {
             return Err(Error::Naming("a merge joins names of one kind"));
         }
         let prior: Vec<NameHolder> = records.iter().map(|(_, holder)| *holder).collect();
+        let grammar = Grammar {
+            kind: first.kind,
+            scheme: first.scheme,
+            occurrence: &first.occurrence,
+            roles: &first.roles,
+            parents: &parents,
+            discriminator: Discriminator::Finite(0),
+        };
         let merged = match keeper {
             Some(keeper) if parents.contains(&keeper) => keeper,
             Some(keeper) => return Err(Error::InvalidMergeKeeper { keeper }),
-            None => Grammar {
-                kind: first.kind,
-                scheme: first.scheme,
-                occurrence: &first.occurrence,
-                roles: &first.roles,
-                parents: &parents,
-                discriminator: Discriminator::Finite(0),
-            }
-            .mint(),
+            None => grammar.mint(),
         };
         let kept = keeper.is_some();
         for (mut record, held) in records.iter().filter(|(r, _)| r.name != merged).cloned() {
@@ -363,17 +359,7 @@ impl Naming<'_> {
             self.write(&keeper)?;
             self.hold(holder, merged)?;
         } else {
-            let mut new = Self::born(
-                &Grammar {
-                    kind: first.kind,
-                    scheme: first.scheme,
-                    occurrence: &first.occurrence,
-                    roles: &first.roles,
-                    parents: &parents,
-                    discriminator: Discriminator::Finite(0),
-                },
-                holder,
-            );
+            let mut new = Self::born(&grammar, holder);
             new.op = LineageOp::Merge;
             self.birth(new)?;
         }

@@ -2,7 +2,7 @@
 //! shelves, and its preview settles the same one.
 use super::*;
 use worth_query_decl::WorthRow;
-use worth_query_host::{BranchId, Resolutions};
+use worth_query_host::{BranchId, ChooseField, Resolutions, Side as Keep};
 
 impl World {
     pub(super) fn fork(&self) -> BranchId {
@@ -34,7 +34,11 @@ impl World {
             .merge_branch(source, &choices, None, None)
             .unwrap();
         let mut landed = self.s.pin().unwrap().diff_from(&before).unwrap();
-        landed.retain(|change| change.row != <Parcel as WorthRow>::ROW_NAME);
+        let emitted = [
+            <Parcel as WorthRow>::ROW_NAME,
+            <Crate as WorthRow>::ROW_NAME,
+        ];
+        landed.retain(|change| !emitted.contains(&change.row));
         assert_eq!(preview.landed().unwrap(), landed);
     }
 }
@@ -106,4 +110,32 @@ fn a_parcel_split_differently_on_each_branch_refuses_preview_and_merge() {
     }
     assert_eq!(w.s.pin().unwrap().commit(), before);
     assert_eq!(w.now(whole), ["2/c", "2/d"]);
+}
+
+/// The target keeps its shelf as it is, so the parcel never left it.
+#[test]
+fn a_parcel_its_shelf_still_holds_is_never_landed_on_another() {
+    for (from, to) in [(0, 1), (1, 0)] {
+        let mut plans = ["", ""];
+        plans[from] = "here=thing";
+        let w = setup(&RamDisk::new(), &plans);
+        let source = w.fork();
+        w.plan(&[(from, "")]).unwrap();
+        w.plan(&[(to, "there=thing")]).unwrap();
+        w.s.branches().switch(MAIN).unwrap();
+        w.plan(&[(from, "here=thing more=other")]).unwrap();
+        let held = w.names();
+        let mut choices = Resolutions::new();
+        choices.choose_field(w.shelves[from], Shelf::PARCELS, Keep::Target);
+        let preview = w.s.branches().preview_merge(source, &choices).map(drop);
+        let merged = w.s.branches().merge_branch(source, &choices, None, None);
+        for refused in [preview, merged.map(drop)] {
+            let refused = format!("{:?}", refused.unwrap_err());
+            assert!(
+                refused.contains("emitted identity already exists"),
+                "{refused}"
+            );
+        }
+        assert_eq!(w.names(), held);
+    }
 }

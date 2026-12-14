@@ -1,6 +1,7 @@
 //! Ranked subjects settle one rank at a time. A successor may settle
 //! before or after the rack that drops its parent.
 use super::*;
+use worth_query_host::PinnedSnapshot;
 
 #[derive(WorthSchema)]
 #[worth(entity = "storage.rack", disclosed_with = Warehouse)]
@@ -30,8 +31,8 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[test]
-fn a_lineage_crosses_ranks_in_both_directions() {
+/// A warehouse with one rack on each rank.
+fn racks(plans: [&str; 3]) -> (Home<Racks>, Session<Racks>, Vec<EntityRef<Rack>>) {
     let (home, _) = Home::<Racks>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Load, Rack>(|r, id, rows| {
             let plan = r.field(id, Rack::PARCELS)?;
@@ -45,7 +46,7 @@ fn a_lineage_crosses_ranks_in_both_directions() {
         .act::<Hoist, _>(Run::Fresh, who, None, |d| {
             let warehouse = d.insert(Warehouse { revision: 0 })?;
             let mut racks = Vec::new();
-            for (height, plan) in [(0, ""), (1, "w=first"), (2, "")] {
+            for (height, plan) in (0..).zip(plans) {
                 racks.push(d.insert(Rack {
                     warehouse,
                     height,
@@ -56,11 +57,44 @@ fn a_lineage_crosses_ranks_in_both_directions() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let live = || -> Vec<_> {
+    (home, s, racks)
+}
+
+fn live(pin: &PinnedSnapshot<Racks>) -> Vec<EntityId> {
+    let page = pin.query(Parcels).unwrap();
+    page.rows().iter().map(|r| r.id().unwrap().id()).collect()
+}
+
+#[test]
+fn a_parcel_dropped_and_restored_by_a_draft_lands_on_any_rank() {
+    for (from, to) in [(0, 2), (2, 0), (1, 1)] {
+        let mut plans = [""; 3];
+        plans[from] = "here=thing";
+        let (_home, s, racks) = racks(plans);
+        let gesture = s.begin_gesture().unwrap();
+        for (rack, plan) in [(from, ""), (to, "there=thing")] {
+            gesture
+                .act::<Hoist, _>(Run::Fresh, gesture.principal(), None, |d| {
+                    d.set(racks[rack], Rack::PARCELS, text(plan))
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+        }
+        let held = live(&s.pin().unwrap());
+        gesture.adopt().unwrap();
         let pin = s.pin().unwrap();
+        assert_eq!(live(&pin), held);
         let page = pin.query(Parcels).unwrap();
-        page.rows().iter().map(|r| r.id().unwrap().id()).collect()
-    };
+        let row = pin.row(page.rows()[0].id().unwrap()).unwrap();
+        assert_eq!((row.shelf, row.key.as_str()), (to as u64, "there"));
+    }
+}
+
+#[test]
+fn a_lineage_crosses_ranks_in_both_directions() {
+    let (_home, s, racks) = racks(["", "w=first", ""]);
+    let who = s.principal();
+    let live = || live(&s.pin().unwrap());
     let whole = s.pin().unwrap().name_of(live()[0]).unwrap().unwrap();
     let plan = |plans: [&str; 3]| {
         s.act::<Hoist, _>(Run::Fresh, who, None, |d| {

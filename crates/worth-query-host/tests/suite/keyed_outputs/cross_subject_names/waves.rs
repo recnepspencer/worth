@@ -60,3 +60,20 @@ fn a_parcel_dropped_and_returned_within_one_commit_keeps_its_name() {
     assert_eq!(w.now(whole), ["0/w"]);
     assert_eq!(w.name(0, "w"), whole);
 }
+
+/// The crate drops the parcel a wave after its new shelf asks for it.
+#[test]
+fn a_parcel_dropped_only_by_the_last_wave_lands_where_a_draft_restored_it() {
+    for (to, plan) in [(0, "~here=thing there=thing"), (1, "there=thing")] {
+        let w = setup(&RamDisk::new(), &["~here=thing", ""]);
+        let name = w.name(0, "here");
+        let draft = w.fork();
+        crated(&w, &[]).unwrap();
+        w.plan(&[(to, plan)]).unwrap();
+        w.s.branches().switch(MAIN).unwrap();
+        w.diverge();
+        w.land(draft);
+        assert_eq!(w.name(to as u64, "there"), name);
+        assert_eq!(w.now(name), [format!("{to}/there")]);
+    }
+}

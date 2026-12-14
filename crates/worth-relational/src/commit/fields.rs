@@ -12,7 +12,7 @@ use worth_value::{BlobRef, Value};
 
 use super::{prefix::PrefixReader, StagedBlobId, Tx};
 use crate::indexes::{IndexImpact, IndexProbe, IndexSet};
-use crate::rows::{locate, Draft, ReadSet, RowKey};
+use crate::rows::{aspect_key, directory_key, locate, DirectoryRow, Draft, ReadSet, RowKey};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -126,12 +126,14 @@ impl FieldSnapshot {
 }
 
 impl FieldReader<'_> {
+    fn committed_at(&mut self, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
+        let at = self.rows.get_committed(&directory_key(entity))?;
+        at.map(|at| DirectoryRow::decode(&at)).transpose()
+    }
+
     pub fn exists(&mut self, entity: EntityId) -> Result<bool, Error> {
         if self.committed {
-            return Ok(self
-                .rows
-                .get_committed(&crate::rows::directory_key(entity))?
-                .is_some());
+            return Ok(self.committed_at(entity)?.is_some());
         }
         Ok(locate(self.rows, entity)?.is_some())
     }
@@ -145,12 +147,8 @@ impl FieldReader<'_> {
             return Err(Error::UnknownAspect(aspect));
         }
         if self.committed {
-            let at = self
-                .rows
-                .get_committed(&crate::rows::directory_key(entity))?
-                .ok_or(Error::UnknownEntity(entity))?;
-            let key =
-                crate::rows::aspect_key(crate::rows::DirectoryRow::decode(&at)?, entity, aspect);
+            let at = self.committed_at(entity)?;
+            let key = aspect_key(at.ok_or(Error::UnknownEntity(entity))?, entity, aspect);
             return Ok(self.rows.get_committed(&key)?.map(|c| c.to_vec()));
         }
         self.rows.aspect_cell(entity, aspect)
