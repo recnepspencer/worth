@@ -1,0 +1,156 @@
+//! Speculation must not expose observations before the graph accepts
+//! them. A successful acceptance uses the same journal and cutoff as pull.
+use crate::{over_cells, serial, stamp, Cell, CellGraph, Table};
+use worth_signal::{Batch, Error};
+
+#[test]
+fn a_fork_cannot_install_another_branchs_wave_at_the_same_stamp() {
+    let mut graph = CellGraph::new();
+    let node = graph.add(over_cells(|_| Ok(1))).unwrap();
+    let wave = graph
+        .evaluate_wave(&[node], &serial(), |_, _| Ok((1, ())))
+        .unwrap();
+    let mut fork = graph.clone();
+    assert!(!fork.wave_holds(&wave));
+    assert!(matches!(
+        fork.accept_wave(wave),
+        Err(Error::StaleStamp { .. })
+    ));
+    assert_eq!(fork.marked(), [node]);
+    assert_eq!(fork.peek(node).unwrap(), None);
+}
+
+#[test]
+fn rejected_cold_producer_misses_never_expand_the_accepted_graph() {
+    let mut graph = CellGraph::new();
+    let rows = Table::new(&mut graph);
+    let source = rows.source;
+    let node = graph.add(over_cells(|_| Ok(0))).unwrap();
+    graph.track_unbound_producers();
+    let attempt = |key| {
+        graph
+            .evaluate_wave(&[node], &serial(), |_, reads| {
+                let value = reads.producer_value(source, &key)?.copied().unwrap_or(0);
+                Ok((value, key))
+            })
+            .unwrap()
+    };
+    let dropped = attempt(7);
+    let accepted = attempt(8);
+    drop(dropped);
+    assert_eq!(graph.peek(node).unwrap(), None);
+    let (report, records) = graph.accept_wave(accepted).unwrap();
+    assert_eq!(report.evaluated(), 1);
+    assert_eq!(records, [(node, 8)]);
+    assert_eq!(graph.take_unbound_producers(), [8].into());
+}
+
+#[test]
+fn a_missing_point_or_empty_range_cannot_survive_a_new_binding() {
+    for point in [true, false] {
+        let mut graph = CellGraph::new();
+        let rows = Table::new(&mut graph);
+        let source = rows.source;
+        let reader = graph.add(over_cells(|_| Ok(0))).unwrap();
+        let attempt = graph
+            .evaluate_wave(&[reader], &serial(), |_, reads| {
+                if point {
+                    assert!(reads.row(source, &5)?.is_none());
+                } else {
+                    assert_eq!(reads.scan(source, &4..=&6, |_, _| {})?, 0);
+                }
+                Ok((0, ()))
+            })
+            .unwrap();
+        let made =
+            over_cells(|_| Ok(1)).produces(source, 5, |v, stamp| Some(Cell { value: *v, stamp }));
+        graph.add(made).unwrap();
+        assert!(!graph.wave_holds(&attempt));
+        assert!(graph.accept_wave(attempt).is_err());
+        assert!(!graph.is_current(reader).unwrap());
+    }
+}
+
+#[test]
+fn dirty_inputs_and_repeated_changes_at_one_revision_reject_stale_values() {
+    let mut graph = CellGraph::new();
+    let input = graph.add(over_cells(|_| Ok(1))).unwrap();
+    graph
+        .settle_wave(&[input], &serial(), |_, _| Ok((1, ())))
+        .unwrap();
+    let reader = graph.add(over_cells(move |r| Ok(*r.get(input)?))).unwrap();
+    let wave = graph
+        .evaluate_wave(&[reader], &serial(), |_, r| Ok((*r.get(input)?, ())))
+        .unwrap();
+    graph.invalidate(&[input]).unwrap();
+    assert!(!graph.wave_holds(&wave));
+    graph
+        .settle_wave(&[input], &serial(), |_, _| Ok((2, ())))
+        .unwrap();
+    assert!(graph.accept_wave(wave).is_err());
+    assert_eq!(graph.get(reader, &serial()).unwrap(), Some(&2));
+}
+
+#[test]
+fn blocked_siblings_only_make_partial_progress_on_the_original_snapshot() {
+    let mut graph = CellGraph::new();
+    let input = graph.add(over_cells(|_| Ok(9))).unwrap();
+    let ready = graph.add(over_cells(|_| Ok(3))).unwrap();
+    let waiting = graph.add(over_cells(move |r| Ok(*r.get(input)?))).unwrap();
+    let wave = graph
+        .evaluate_wave(&[ready, waiting], &serial(), |id, reads| {
+            Ok((if id == ready { 3 } else { *reads.get(input)? }, id))
+        })
+        .unwrap();
+    assert!(!graph.wave_holds(&wave));
+    assert_eq!(graph.accept_wave(wave).unwrap().1, [(ready, ready)]);
+    assert_eq!(graph.marked(), [input, waiting]);
+    let blocked = graph
+        .evaluate_wave(&[waiting], &serial(), |_, r| Ok((*r.get(input)?, ())))
+        .unwrap();
+    graph.get(input, &serial()).unwrap();
+    assert!(graph.accept_wave(blocked).is_err());
+    assert_eq!(graph.get(waiting, &serial()).unwrap(), Some(&9));
+}
+
+#[test]
+fn replacement_reads_survive_equal_outputs_and_refuse_a_later_write() {
+    let mut graph = CellGraph::new();
+    let mut rows = Table::new(&mut graph);
+    let source = rows.source;
+    rows.put(1, 7).put(2, 7).commit(&mut graph, 1).unwrap();
+    let node = graph.add(over_cells(|_| Ok(7))).unwrap();
+    let proposal = |g: &CellGraph, key| {
+        g.evaluate_wave(&[node], &serial(), |_, r| {
+            Ok((r.row(source, &key)?.unwrap().value, key))
+        })
+        .unwrap()
+    };
+    graph.accept_wave(proposal(&graph, 1)).unwrap();
+    graph.invalidate(&[node]).unwrap();
+    let next = proposal(&graph, 2);
+    rows.put(3, 4).commit(&mut graph, 2).unwrap();
+    assert!(graph.wave_holds(&next));
+    let (report, records) = graph.accept_wave(next).unwrap();
+    assert_eq!(report.cut_off(), 1);
+    assert_eq!(records, [(node, 2)]);
+    rows.put(1, 8).commit(&mut graph, 3).unwrap();
+    assert!(graph.is_current(node).unwrap());
+    rows.put(2, 9).commit(&mut graph, 4).unwrap();
+    let stale = proposal(&graph, 2);
+    rows.put(2, 10).commit(&mut graph, 5).unwrap();
+    assert!(graph.accept_wave(stale).is_err());
+    assert_eq!(graph.peek(node).unwrap(), Some(&7));
+    assert!(!graph.is_current(node).unwrap());
+}
+
+#[test]
+fn direct_revision_observations_expire_even_on_an_empty_commit() {
+    let mut graph = CellGraph::new();
+    let reader = graph.add(over_cells(|_| Ok(0))).unwrap();
+    let proposal = graph
+        .evaluate_wave(&[reader], &serial(), |_, r| Ok((0, r.revision())))
+        .unwrap();
+    graph.commit(stamp(1), Batch::new()).unwrap();
+    assert!(!graph.wave_holds(&proposal));
+}

@@ -26,7 +26,7 @@ use crate::schema::{
 use crate::Error;
 
 pub(crate) type DerivedGraph = Graph<RowKey, Produced, RowVersion, RowStore>;
-type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
+pub(super) type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
 
 /// One output: the index of its declaration and the entity it belongs to.
 pub(crate) type Target = (u32, EntityId);

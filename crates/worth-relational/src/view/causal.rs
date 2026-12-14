@@ -136,6 +136,7 @@ impl ReadView {
                         &self.selected.snapshot.indexes,
                         &work,
                         &mut Default::default(),
+                        false,
                     )?;
                 }
             } else {

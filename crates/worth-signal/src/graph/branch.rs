@@ -112,6 +112,9 @@ impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
 pub(crate) struct Scratch<K, V> {
     pub(crate) seeds: Vec<usize>,
     pub(super) refreshed: Vec<usize>,
+    // A fork has independent scratch, even at an identical revision.
+    pub(super) wave_snapshot: std::sync::OnceLock<Arc<()>>,
+    pub(super) wave_owner: std::sync::OnceLock<Arc<()>>,
     pub(super) unbound: Option<std::sync::Mutex<BTreeSet<K>>>,
     pub(crate) buffers: Buffers,
     /// While a settlement runs: each node as it stood before the
@@ -125,6 +128,8 @@ impl<K, V> Default for Scratch<K, V> {
         Self {
             seeds: Vec::new(),
             refreshed: Vec::new(),
+            wave_snapshot: Default::default(),
+            wave_owner: Default::default(),
             unbound: None,
             buffers: Buffers::default(),
             undo: Vec::new(),

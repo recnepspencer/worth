@@ -26,7 +26,7 @@ mod state;
 mod subscriptions;
 mod subset;
 mod watch_wire;
-mod wave;
+pub(crate) mod wave;
 
 pub use report::DerivedReport;
 

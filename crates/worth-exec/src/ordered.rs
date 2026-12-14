@@ -89,7 +89,7 @@ impl Work {
         is_ready: impl Fn(&S, &T) -> bool,
         evaluate: impl Fn(&Work, &S, &T) -> Result<(D, R), E> + Sync,
         conflicts: impl Fn(&[W], &R) -> bool + Sync,
-        apply: impl Fn(&mut S, D, R) -> Result<W, E>,
+        mut apply: impl FnMut(&mut S, D, R) -> Result<W, E>,
     ) -> Result<S, E>
     where
         S: Clone + Sync,
@@ -130,7 +130,7 @@ impl Work {
         state: &mut S,
         evaluate: impl Fn(&Work, &S, &T) -> Result<R, E> + Sync,
         conflicts: impl Fn(&[A], &Result<R, E>) -> bool,
-        apply: impl Fn(&mut S, R) -> Result<A, E>,
+        mut apply: impl FnMut(&mut S, R) -> Result<A, E>,
     ) -> Result<Vec<A>, E>
     where
         S: Sync,

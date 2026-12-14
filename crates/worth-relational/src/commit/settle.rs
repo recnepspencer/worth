@@ -3,10 +3,12 @@
 //! All phases stay private until the transaction passes the writer fence.
 
 mod materialize;
+mod ranked;
 mod reads;
 use crate::constraints::Observation;
 use crate::schema::Schema;
 use materialize::materialize;
+use ranked::Publication;
 
 use std::collections::BTreeSet;
 
@@ -101,50 +103,57 @@ pub(super) fn settle_derived(
     }
     // Swept references and settled names can each wake every level again.
     let mut remaining = levels.saturating_mul(levels.saturating_add(2));
+    let mut first_blocked = false;
     loop {
-        let state = &mut stages.state;
-        let (mut touched, changed) = if let Some(roots) = &stages.indexes {
-            let accepted =
-                state.settle_stage(&schema, &stages.materialized.1, roots, work, &mut report)?;
-            if state.expand(&schema, &stages.materialized.0, &accepted, clock, &observes)? {
-                continue;
+        let mut publication = Publication {
+            tx,
+            names: &mut names,
+            targets: &mut targets,
+            report: &mut report,
+            blobs,
+            clock,
+        };
+        if let Some(roots) = &stages.indexes {
+            use crate::derived::wave::Stage;
+            let stage = stages.state.settle_stage(
+                &schema,
+                &stages.materialized.1,
+                roots,
+                work,
+                publication.report,
+                std::mem::take(&mut first_blocked),
+            )?;
+            match stage {
+                Stage::Settled(nodes) => {
+                    if !publication.publish(&mut stages, nodes, Vec::new())? {
+                        continue;
+                    }
+                }
+                Stage::Ranked(window) => {
+                    first_blocked = publication.ranked(&mut stages, work, &window)?;
+                    if stages.state.has_unsettled() {
+                        continue;
+                    }
+                }
             }
-            for target in state.wake_readers_of(accepted.iter().copied()) {
-                state.declare_for_phase(&schema, &stages.materialized.1, target, &observes)?;
-            }
-            (accepted, Vec::new())
         } else {
-            settle_passes(
-                state,
+            let (nodes, changed) = settle_passes(
+                &mut stages.state,
                 &schema,
                 (&stages.materialized.1, &stages.materialized.0, clock),
                 work,
                 &observes,
-                &mut report,
-            )?
-        };
-        fence_reads(tx, state, &touched)?;
-        // A rebased or replayed head can hold a row different from the
-        // previous graph value. Reconcile equal evaluations as well.
-        touched.extend(changed);
-        touched.sort_unstable();
-        touched.dedup();
-        for node in &touched {
-            if let Some(target) = state.target_of(*node) {
-                state.touch(target);
-                targets.insert(target);
+                publication.report,
+            )?;
+            if !publication.publish(&mut stages, nodes, changed)? && stages.state.has_unsettled() {
+                continue;
             }
         }
-        let advanced = stages.advance(tx, |tx, s| {
-            materialize(tx, &s.state, &touched, blobs, &mut names)
-        })?;
         if !stages.state.has_unsettled() {
             stages.advance(tx, |tx, _| {
                 names.sweep(tx)?;
                 tx.detach_unplaced()
             })?;
-        } else if !advanced {
-            continue;
         }
         if !stages.state.has_unsettled() {
             stages.advance(tx, |tx, _| names.settle(tx))?;
@@ -178,7 +187,7 @@ struct Stages<'a> {
     indexes: Option<crate::indexes::IndexSet>,
     materialized: (Vec<RowChange>, crate::rows::RowSpace),
     phase: u16,
-    observes: &'a dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
+    observes: &'a (dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error> + Sync),
 }
 
 impl Stages<'_> {

@@ -73,6 +73,8 @@ impl<K, V> Scratch<K, V> {
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// Starts journaling a settlement.
     pub(crate) fn savepoint(&mut self) -> Savepoint<V> {
+        // A settlement can change values without advancing the revision.
+        self.branch.scratch.wave_snapshot.take();
         self.branch.scratch.journaling = true;
         Savepoint {
             obligations: Arc::clone(&self.branch.obligations),
