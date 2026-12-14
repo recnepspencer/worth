@@ -266,8 +266,12 @@ impl EffectRecord {
         self.dispatchable && self.origin.get() == 0 && self.progress.waiting_on.is_none()
     }
 
-    pub fn require_dispatchable(&self) -> Result<(), Error> {
-        if !self.is_dispatchable() {
+    /// Refuses a row no provider reply can be about by its key alone: one
+    /// held or inherited, or one waiting behind a duplicate without a send
+    /// of its own.
+    pub fn require_reportable(&self) -> Result<(), Error> {
+        let waiting_unsent = self.progress.waiting_on.is_some() && self.claims == 0;
+        if !self.dispatchable || self.origin.get() != 0 || waiting_unsent {
             return Err(Error::EffectDispatchHeld { effect: self.id });
         }
         Ok(())

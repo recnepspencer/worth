@@ -180,7 +180,7 @@ impl Home {
     ) -> Result<EffectPin, Error> {
         let root = self.root()?;
         let row = record(&root, id)?;
-        row.require_dispatchable()?;
+        row.require_reportable()?;
         let pin = EffectPin::new(root.home, &row);
         if &pin.key != key {
             return Err(Error::EffectPinMismatch { effect: id });

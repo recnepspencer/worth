@@ -14,15 +14,19 @@ mod suite {
     mod authz_dst;
     mod certify;
     mod clock_dst;
+    mod coverage;
     mod cross_branch_dst;
     mod dock_interleavings;
+    mod effect_custody_dst;
     mod exec_signal_dst;
     mod governance_court;
     mod governed_home;
     mod host_session_dst;
     mod matrix_run;
     mod merge_dst;
+    mod power_loss;
     mod ptree_dst;
     mod relational_home_dst;
+    mod restore_access_dst;
     mod store_dst;
 }

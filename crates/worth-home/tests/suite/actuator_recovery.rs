@@ -3,6 +3,7 @@ mod custody;
 mod handoff;
 mod policy;
 mod resumption_audit;
+mod returned_owner;
 
 use super::{
     effect_ledger::{enqueue, intent, provider},

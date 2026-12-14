@@ -213,7 +213,7 @@ banned tokens on every PR.
 | | `worth-query-host` | **Consumer facade:** `Home`, `Session`, the write/read/live doors | 22.3k |
 | | `worth-http` | Typed HTTP, SSE, WebSocket and shared binary framing | 6.5k |
 | | `worth-net` | Mutual TLS, binary live projections and the daemon | 3.0k |
-| | `worth-devtools` | Governed inspector dock, transaction tap, offline store inspection CLI | 3.8k |
+| | `worth-devtools` | Governed inspector dock, transaction tap, effect provider checks, offline store inspection CLI | 4.5k |
 | `packages/` | `worth-review-pkg` | Userland change review built on the two facades alone (the firewall proof) | — |
 | `courts/` | `dst-court`, `store-perf-court`, `signal-perf-court`, `cad-graph-court` | Deterministic simulation and allocation/perf gates, outside the core | — |
 | `proofs/` | — | Lean 4 projects and Quint models with recorded ITF traces | — |
