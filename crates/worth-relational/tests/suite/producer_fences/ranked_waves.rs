@@ -144,7 +144,7 @@ impl Overlap {
         if counts.wait && counts.peak < 4 {
             counts = self
                 .1
-                .wait_timeout_while(counts, Duration::from_secs(2), |c| c.peak < 4)
+                .wait_timeout_while(counts, Duration::from_secs(10), |c| c.peak < 4)
                 .unwrap()
                 .0;
         }

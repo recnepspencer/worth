@@ -1,7 +1,7 @@
 //! Speculation must not expose observations before the graph accepts
 //! them. A successful acceptance uses the same journal and cutoff as pull.
-use crate::{over_cells, serial, stamp, Cell, CellGraph, Table};
-use worth_signal::{Batch, Error};
+use crate::{over_cells, serial, set_inputs, shown, stamp, Cell, CellGraph, Fetch, Table};
+use worth_signal::{AsyncPolicy, Batch, Completion, Error, Serving, Signal, Tick, TickSpan};
 
 #[test]
 fn a_fork_cannot_install_another_branchs_wave_at_the_same_stamp() {
@@ -153,4 +153,102 @@ fn direct_revision_observations_expire_even_on_an_empty_commit() {
         .unwrap();
     graph.commit(stamp(1), Batch::new()).unwrap();
     assert!(!graph.wave_holds(&proposal));
+}
+
+#[test]
+fn a_recomputing_tolerant_reader_must_observe_drift_inside_the_band() {
+    let mut graph = CellGraph::new();
+    let input = graph.add_input(0).unwrap();
+    let upstream = graph
+        .add(over_cells(move |r| Ok(*r.get(input)?)).within(|a, b| (a - b).abs() < 5))
+        .unwrap();
+    set_inputs(&mut graph, 1, &[(input, 10)]);
+    assert_eq!(graph.get(upstream, &serial()).unwrap(), Some(&10));
+    graph.commit(stamp(2), Batch::new()).unwrap();
+    let read = move |r: &mut worth_signal::Reads<'_, u64, i64, Cell>| {
+        Ok(*r.get_within_tolerance(upstream)?)
+    };
+    let reader = graph.add(over_cells(read)).unwrap();
+    let wave = graph
+        .evaluate_wave(&[reader], &serial(), |_, r| Ok((read(r)?, ())))
+        .unwrap();
+    set_inputs(&mut graph, 3, &[(input, 12)]);
+    assert_eq!(graph.get(upstream, &serial()).unwrap(), Some(&12));
+    let stamps = graph.explain(upstream).unwrap();
+    assert_eq!(stamps.tolerant_changed_at, stamp(1));
+    assert_eq!(stamps.changed_at, stamp(3));
+    assert!(!graph.wave_holds(&wave));
+    assert!(matches!(
+        graph.accept_wave(wave),
+        Err(Error::StaleStamp { .. })
+    ));
+    graph
+        .settle_wave(&[reader], &serial(), |_, r| Ok((read(r)?, ())))
+        .unwrap();
+    assert_eq!(graph.peek(reader).unwrap(), Some(&12));
+}
+
+#[test]
+fn a_clock_advance_expires_a_stale_response_without_active_readers() {
+    let mut f = Fetch::new(
+        AsyncPolicy {
+            stale_while_revalidate: TickSpan::new(3),
+            ..AsyncPolicy::once()
+        },
+        1,
+    );
+    f.complete(0, Completion::Succeeded(42)).unwrap();
+    f.set(f.query, 2);
+    f.set(f.flags[0], 0);
+    let request = f.fetch;
+    let graph = &mut f.graph;
+    assert_eq!(graph.next_wake(), None);
+    assert_eq!(
+        graph.serving(request),
+        Ok(Serving::StaleWhileRevalidating(&42))
+    );
+    let reader = graph
+        .add(Signal::derive(move |r| Ok(shown(r.serving(request)?))))
+        .unwrap();
+    let wave = graph
+        .evaluate_wave(&[reader], &serial(), |_, r| {
+            let value = shown(r.serving(request)?);
+            Ok((value, value))
+        })
+        .unwrap();
+    assert_eq!(wave.records().next(), Some((reader, &1042)));
+    let mut tick = Batch::new();
+    tick.advance_clock(Tick::new(3));
+    graph.commit(stamp(4), tick).unwrap();
+    assert_eq!(graph.serving(request), Ok(Serving::Loading));
+    assert!(graph.is_current(request).unwrap());
+    assert!(!graph.wave_holds(&wave));
+    assert!(matches!(
+        graph.accept_wave(wave),
+        Err(Error::StaleStamp { .. })
+    ));
+    assert_eq!(graph.get(reader, &serial()).unwrap(), Some(&-1));
+}
+
+#[test]
+fn invalidating_a_skipped_clean_node_rejects_the_entire_wave() {
+    let mut graph = CellGraph::new();
+    let clean = graph.add(over_cells(|_| Ok(1))).unwrap();
+    graph.get(clean, &serial()).unwrap();
+    let dirty = graph.add(over_cells(|_| Ok(2))).unwrap();
+    let wave = graph
+        .evaluate_wave(&[clean, dirty], &serial(), |id, _| {
+            Ok((if id == clean { 1 } else { 2 }, id))
+        })
+        .unwrap();
+    assert_eq!(wave.records().collect::<Vec<_>>(), [(dirty, &dirty)]);
+    assert!(graph.wave_holds(&wave));
+    graph.invalidate(&[clean]).unwrap();
+    assert!(!graph.wave_holds(&wave));
+    assert!(matches!(
+        graph.accept_wave(wave),
+        Err(Error::StaleStamp { .. })
+    ));
+    assert_eq!(graph.marked(), [clean, dirty]);
+    assert_eq!(graph.peek(dirty).unwrap(), None);
 }

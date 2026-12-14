@@ -23,6 +23,8 @@ where
     snapshot: Arc<()>,
     schema: Arc<super::schema::GraphSchema<K, V, R, N>>,
     revision: Stamp,
+    clock: crate::time::Tick,
+    skipped: Vec<NodeId>,
     revision_read: bool,
     missing: std::collections::BTreeSet<K>,
     blocked: bool,
@@ -87,7 +89,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         compute: impl Fn(NodeId, &mut Reads<'_, K, V, R, N>) -> Result<(V, T), Pending> + Sync,
     ) -> Result<(SettleReport<V>, Vec<(NodeId, T)>), Error<N::Error>> {
         let wave = super::wave::Wave::new();
-        let outcomes = self.run_wave(nodes, work, compute, &wave)?;
+        let outcomes = self.run_wave(nodes, work, compute, &wave, |_| {})?;
         self.apply_wave(outcomes.into_iter().flatten())
     }
 
@@ -105,13 +107,16 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let observed = super::wave::Speculation::new();
         let mut wave = super::wave::Wave::new();
         wave.speculation = Some(&observed);
-        let outcomes = self.run_wave(nodes, work, compute, &wave)?;
+        let mut skipped = Vec::new();
+        let outcomes = self.run_wave(nodes, work, compute, &wave, |id| skipped.push(id))?;
         let scratch = &self.branch.scratch;
         Ok(EvaluatedWave {
             owner: scratch.wave_owner.get_or_init(|| Arc::new(())).clone(),
             snapshot: scratch.wave_snapshot.get_or_init(|| Arc::new(())).clone(),
             schema: self.schema.clone(),
             revision: self.revision(),
+            clock: self.branch.clock,
+            skipped,
             revision_read: observed.revision_read.get().is_some(),
             blocked: observed.blocked.get().is_some(),
             missing: observed
@@ -128,9 +133,16 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         work: &Work,
         compute: impl Fn(NodeId, &mut Reads<'_, K, V, R, N>) -> Result<(V, T), Pending> + Sync,
         wave: &'g super::wave::Wave<'g, K, R>,
+        mut skip: impl FnMut(NodeId),
     ) -> Result<Vec<Option<Completed<K, V, T>>>, Error<N::Error>> {
         let mut ready = self.fresh_nodes(nodes)?;
-        ready.retain(|&node| self.branch.marks[node]);
+        ready.retain(|&node| {
+            let marked = self.branch.marks[node];
+            if !marked {
+                skip(self.id(node));
+            }
+            marked
+        });
         work.map_ordered(&ready, |piece, &node| {
             piece.charge(1, ChargedBytes::ZERO)?;
             let mut observations = None;
@@ -171,6 +183,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .wave_owner
             .get()
             .is_some_and(|owner| Arc::ptr_eq(owner, &wave.owner))
+        {
+            return false;
+        }
+        // An unread async response can expire without a wake or a new stamp.
+        if wave.clock != self.branch.clock
+            || wave
+                .skipped
+                .iter()
+                .any(|&id| self.check(id).is_err() || self.branch.marks[id.index()])
         {
             return false;
         }
@@ -239,7 +260,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             Dep::Row { source, key, .. } => !rebound || self.producer_of(*source, key).is_none(),
             // An already-current stamp cannot distinguish a second
             // publication at the same revision, nor a reused slot.
-            Dep::Node { seen, .. } => !rebound && *seen != base,
+            // A recomputing tolerant reader still samples the exact value.
+            Dep::Node {
+                node,
+                seen,
+                tolerant,
+            } => {
+                !rebound && *seen != base && (!*tolerant || self.change_stamp(*node, false) < base)
+            }
             // The row summary excludes virtual keys. Conservatively
             // retry prefixes containing producers, even across cutoff.
             Dep::Range { source, keys, .. } => self.source_state(*source).is_ok_and(|state| {
