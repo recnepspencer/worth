@@ -100,7 +100,7 @@ pub(super) fn materialize(
         }
         waiting = later;
     }
-    emissions::erase_omitted(tx, names)?;
+    emissions::erase_unclaimed(tx, names)?;
     let observes = tx.previewer.as_ref();
     move_claims(&tx.schema, &mut tx.rows, (&released, &taken), observes)?;
     for (key, after) in rows {

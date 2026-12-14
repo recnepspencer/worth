@@ -4,10 +4,12 @@
 //! A plan lists `key`, `key=birth`, `key<parent#side`, `key<left+right` and
 //! `key!` (retire). `~` and `^` keep an entry to the shelf without or with
 //! a crate, which another producer emits a wave earlier.
+mod anchors;
 mod branches;
 mod cascades;
 mod differential;
 mod drafts;
+mod handoffs;
 mod landings;
 mod lineage;
 mod nested;
@@ -57,6 +59,11 @@ pub struct Crate {
 #[derive(WorthSchema)]
 #[worth(relation = "storage.holds", from = Shelf, to = Crate)]
 pub struct Holds;
+
+/// An authored link to an emitted row. It stays for as long as the row does.
+#[derive(WorthSchema)]
+#[worth(relation = "storage.tags_parcel", from = Warehouse, to = Parcel, on_delete = detach)]
+pub struct TagsParcel;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(namespace = "storage.roles")]

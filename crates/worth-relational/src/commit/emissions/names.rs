@@ -3,15 +3,15 @@
 //! a split or merge may spread over sibling subjects. A departed row's
 //! name stays on its holder until then. Local keys are unique only within
 //! a subject: a parent key means the subject's own departing row first.
-use super::{source, Emissions, Error, Local, Owned, Tx};
+use super::{Emissions, Error, Local, Owned, Pending, Tx};
 use crate::naming::{
     grammar_of, held_by, lineage_key, Discriminator, LineageOp, MergePosture, NameHolder,
     NameInput, NameKind, NameSpec, NamingBatch, OfEntity, PersistentName, Record,
 };
-use crate::rows::{ownership, targets, OwnershipRow, RowKey};
+use crate::rows::RowKey;
 use crate::schema::PlannedName;
 use std::collections::{BTreeMap, BTreeSet};
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::EntityId;
 use worth_schema::SplitKey;
 use worth_value::PersistentNameId;
 
@@ -26,8 +26,31 @@ fn input(name: PersistentNameId) -> NameInput<OfEntity> {
     NameInput::Existing(PersistentName::minted(name))
 }
 
-fn held(tx: &mut Tx, id: EntityId) -> Result<Option<PersistentNameId>, Error> {
+pub(super) fn held(tx: &mut Tx, id: EntityId) -> Result<Option<PersistentNameId>, Error> {
     held_by(&mut tx.rows, NameHolder::Entity(id))
+}
+
+/// Whether a row named `name` may settle under `plan`.
+pub(super) fn continues(
+    tx: &mut Tx,
+    name: PersistentNameId,
+    plan: &PlannedName,
+) -> Result<bool, Error> {
+    Ok(match plan {
+        PlannedName::Retire => true,
+        PlannedName::Birth(scheme, occurrence) => {
+            let spec = NameSpec::new(*scheme, occurrence.as_bytes());
+            name == grammar_of(OfEntity::TAG, &spec).mint()
+        }
+        PlannedName::Split(_, side) => {
+            let record = tx.with_naming(|n| n.record(name))?;
+            record.discriminator == Discriminator::Typed(side.clone())
+        }
+        PlannedName::Merge(keys) => {
+            let record = tx.with_naming(|n| n.record(name))?;
+            (record.op, record.parents.len()) == (LineageOp::Merge, keys.len())
+        }
+    })
 }
 
 /// The rows a plan's name comes from.
@@ -41,22 +64,11 @@ fn parents(table: u32, plan: &PlannedName) -> Vec<Local> {
 
 /// The subjects of one writer that share a disclosure owner.
 #[derive(Default)]
-struct Pool {
+pub(super) struct Pool {
     /// The departing row each subject held under a key.
-    departing: BTreeMap<Local, BTreeMap<EntityId, EntityId>>,
+    pub(super) departing: BTreeMap<Local, BTreeMap<EntityId, EntityId>>,
     /// Each subject's rows and their names, as its last wave left them.
-    plans: BTreeMap<EntityId, (Owned, BTreeMap<Local, PlannedName>)>,
-}
-
-#[derive(Default)]
-pub(in crate::commit) struct Pending {
-    pools: BTreeMap<(SchemaAspectId, EntityId), Pool>,
-    /// Rows not named yet. One that departs again was never a prior.
-    fresh: BTreeSet<EntityId>,
-    /// Rows their set omitted, until the wave's other sets had a claim.
-    pub(super) omitted: BTreeSet<EntityId>,
-    /// Slots whose row moved on before their own set omitted them.
-    pub(super) lent: BTreeSet<(RowKey, Local)>,
+    pub(super) plans: BTreeMap<EntityId, (Owned, BTreeMap<Local, PlannedName>)>,
 }
 
 impl Pending {
@@ -65,79 +77,18 @@ impl Pending {
         (pool.plans).insert(writer.entity(), (rows, plan.names.clone()));
     }
 
-    /// Gives `child` the slot `local` of `writer`; its name is yet to settle.
-    pub(super) fn hold(
-        &mut self,
-        tx: &mut Tx,
-        writer: RowKey,
-        local: &Local,
-        child: EntityId,
-    ) -> Result<(), Error> {
-        self.fresh.insert(child);
-        let slot = OwnershipRow(local.1.clone()).cell();
-        tx.rows.put(writer.with_item(child), slot)
-    }
-
-    /// Takes a placed row from a slot that must still omit it.
-    pub(super) fn borrow(
-        &mut self,
-        tx: &mut Tx,
-        output: SchemaAspectId,
-        child: EntityId,
-    ) -> Result<(), Error> {
-        let source = source(tx, child)?.ok_or(Error::Corrupt("missing emitted row source"))?;
-        let writer = ownership(source.subject, output);
-        let slot = tx.rows.get(&writer.with_item(child))?;
-        let slot = slot.ok_or(Error::Corrupt("missing emitted owner"))?;
-        let local = (child.table().get(), OwnershipRow::decode(&slot)?.0);
-        self.lent.insert((writer, local.clone()));
-        self.depart(tx, writer, local, child)
-    }
-
-    /// Whether `entity` goes with a row its set omitted.
-    pub(in crate::commit) fn leaving(
-        &self,
-        tx: &mut Tx,
-        mut entity: EntityId,
-    ) -> Result<bool, Error> {
-        while !self.omitted.is_empty() && !self.omitted.contains(&entity) {
-            match source(tx, entity)? {
-                Some(source) => entity = source.subject,
-                None => return Ok(false),
-            }
-        }
-        Ok(!self.omitted.is_empty())
-    }
-
-    /// Frees the slot of `child` and keeps the row as a prior. Reads the
-    /// owner from the child, as its subject may be gone already.
-    pub(super) fn depart(
-        &mut self,
-        tx: &mut Tx,
-        writer: RowKey,
-        local: Local,
-        child: EntityId,
-    ) -> Result<(), Error> {
-        let subject = writer.entity();
-        let owner = match tx.schema.classes().child(child.table()) {
-            Some(class) => targets(&mut tx.rows, child, class.via)?.first().copied(),
-            None => None,
-        };
-        let key = (writer.aspect(), owner.unwrap_or(subject));
-        let pool = self.pools.entry(key).or_default();
-        pool.plans.remove(&subject);
-        if !self.fresh.remove(&child) {
-            (pool.departing.entry(local).or_default()).insert(subject, child);
-        }
-        tx.rows.delete(writer.with_item(child))
-    }
-
     pub(in crate::commit) fn settle(&mut self, tx: &mut Tx) -> Result<(), Error> {
         if !self.lent.is_empty() {
             return Err(Error::Schema("emitted identity already exists"));
         }
         self.fresh.clear();
-        for ((_, owner), mut pool) in std::mem::take(&mut self.pools) {
+        let mut pools = std::mem::take(&mut self.pools);
+        let plans = pools.values().flat_map(|pool| pool.plans.values());
+        let live = plans.flat_map(|(rows, _)| rows.values().copied());
+        let live: BTreeSet<_> = live.collect();
+        for (&(_, owner), pool) in &mut pools {
+            // A row that returned keeps its name, whatever its plan states.
+            pool.part(|id| !live.contains(id));
             let carried = pool.carry(tx, owner)?;
             pool.apply(tx, &carried)?;
         }
@@ -146,6 +97,14 @@ impl Pending {
 }
 
 impl Pool {
+    /// Keeps only the departing rows that `gone` accepts.
+    fn part(&mut self, gone: impl Fn(&EntityId) -> bool) {
+        self.departing.retain(|_, held| {
+            held.retain(|_, id| gone(id));
+            !held.is_empty()
+        });
+    }
+
     fn prior(&self, subject: EntityId, prior: &Local) -> Result<EntityId, Error> {
         let held = (self.departing.get(prior)).ok_or(Error::Naming("missing prior key"))?;
         let only = held.values().next().filter(|_| held.len() == 1);
@@ -171,18 +130,18 @@ impl Pool {
                 let mut gone = parents.iter().filter_map(|key| self.departing.get(key));
                 let departs = !carried.contains(&id) && gone.any(|h| h.contains_key(&subject));
                 match (plan, held(tx, id)?) {
-                    (PlannedName::Birth(scheme, occurrence), name) => {
-                        let spec = NameSpec::new(*scheme, occurrence.as_bytes());
-                        if name.is_none() {
-                            batch.birth(id, spec);
-                        } else if consume(tx, id)? != grammar_of(OfEntity::TAG, &spec).mint() {
+                    (PlannedName::Birth(scheme, occurrence), None) => {
+                        batch.birth(id, NameSpec::new(*scheme, occurrence.as_bytes()));
+                    }
+                    (PlannedName::Birth(..), Some(_)) => {
+                        let name = consume(tx, id)?;
+                        if !continues(tx, name, plan)? {
                             return Err(Error::Naming("a surviving key cannot change its birth"));
                         }
                     }
                     (PlannedName::Retire, _) => retired.push(id),
-                    (PlannedName::Split(_, side), Some(name)) => {
-                        let record = tx.with_naming(|n| n.record(name))?;
-                        if departs || record.discriminator != Discriminator::Typed(side.clone()) {
+                    (PlannedName::Split(..), Some(name)) => {
+                        if departs || !continues(tx, name, plan)? {
                             return Err(Error::Naming("split needs fresh holders"));
                         }
                     }
@@ -193,9 +152,7 @@ impl Pool {
                         }
                     }
                     (PlannedName::Merge(_), Some(name)) => {
-                        let record = tx.with_naming(|n| n.record(name))?;
-                        let shape = (record.op, record.parents.len());
-                        if departs || shape != (LineageOp::Merge, parents.len()) {
+                        if departs || !continues(tx, name, plan)? {
                             return Err(Error::Naming("merge needs a fresh holder"));
                         }
                     }
@@ -323,10 +280,7 @@ impl Pool {
             }
             Ok(())
         })?;
-        self.departing.retain(|_, held| {
-            held.retain(|_, id| departed.contains(id));
-            !held.is_empty()
-        });
+        self.part(|id| departed.contains(id));
         Ok(carried)
     }
 }

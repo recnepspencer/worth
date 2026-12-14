@@ -62,6 +62,34 @@ fn a_parcel_leaving_another_warehouse_is_no_parent() {
     assert_eq!(w.now(name), ["2/w"]);
 }
 
+/// One birth names one parcel, even where its retired parcel could come back.
+#[test]
+fn two_keys_of_one_shelf_never_share_a_restored_parcel() {
+    let twice = "a=thing b=thing";
+    let refuse = |w: &World, plans: &[(usize, &str)]| {
+        let (held, commit) = (parcels(&w.s), w.s.pin().unwrap().commit());
+        let refused = format!("{:?}", w.plan(plans).unwrap_err());
+        assert!(
+            refused.contains("Schema(\"emitted identity already exists\")"),
+            "{refused}"
+        );
+        assert_eq!(parcels(&w.s), held);
+        assert_eq!(w.s.pin().unwrap().commit(), commit);
+    };
+    // The parcel has left.
+    let w = setup(&RamDisk::new(), &["here=thing"]);
+    w.plan(&[(0, "")]).unwrap();
+    refuse(&w, &[(0, twice)]);
+    // Only its name retired, and the parcel leaves in the same commit.
+    for (from, to) in [(0, 1), (1, 0), (0, 0)] {
+        let mut plans = ["", ""];
+        plans[from] = "here=thing";
+        let w = setup(&RamDisk::new(), &plans);
+        w.plan(&[(from, "here!")]).unwrap();
+        refuse(&w, &[(from, ""), (to, twice)]);
+    }
+}
+
 /// What a clerk who cannot see warehouse `other` gets for each plan of shelf
 /// 1, or `None` if it lands.
 fn clerks(w: &World, other: EntityRef<Warehouse>, plans: [&str; 2]) -> [Option<String>; 2] {

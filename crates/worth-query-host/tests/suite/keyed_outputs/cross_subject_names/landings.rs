@@ -64,6 +64,24 @@ fn a_restored_parcel_keeps_its_name_when_both_shelves_stay() {
     }
 }
 
+/// The last plan has no birth, so only the parcel itself keeps the name.
+#[test]
+fn a_restored_parcel_keeps_its_name_once_its_plan_no_longer_states_it() {
+    for (from, to) in [(0, 1), (1, 0), (0, 0)] {
+        let mut plans = ["", ""];
+        plans[from] = "here=thing";
+        let restored: Plans<'_> = &[(to, "there=thing")];
+        let silent: Plans<'_> = &[(to, "there")];
+        let steps: &[(&[usize], Plans<'_>)] =
+            &[(&[], &[(from, "")]), (&[], restored), (&[], silent)];
+        landings(&plans, steps, |w, names| {
+            let name = names[0][&format!("{from}/here")];
+            assert_eq!(w.name(to as u64, "there"), name);
+            assert_eq!(w.now(name), [format!("{to}/there")]);
+        });
+    }
+}
+
 #[test]
 fn halves_of_a_siblings_parcel_never_continue_the_shelfs_own_equal_key() {
     let halves: Plans<'_> = &[(0, "x<out#1 y<out#2"), (1, "")];

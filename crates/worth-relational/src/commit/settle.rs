@@ -99,7 +99,7 @@ pub(super) fn settle_derived(
             prepare_children(tx, &s.materialized.0, &mut names)
         })?;
     }
-    // Detached references and settled names can each wake every level again.
+    // Swept references and settled names can each wake every level again.
     let mut remaining = levels.saturating_mul(levels.saturating_add(2));
     loop {
         let state = &mut stages.state;
@@ -139,7 +139,10 @@ pub(super) fn settle_derived(
             materialize(tx, &s.state, &touched, blobs, &mut names)
         })?;
         if !stages.state.has_unsettled() {
-            stages.advance(tx, |tx, _| tx.detach_unplaced())?;
+            stages.advance(tx, |tx, _| {
+                names.sweep(tx)?;
+                tx.detach_unplaced()
+            })?;
         } else if !advanced {
             continue;
         }

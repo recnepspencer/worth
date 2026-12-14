@@ -13,10 +13,6 @@ pub struct Case {
 #[worth(relation = "storage.tags_case", from = Warehouse, to = Case, on_delete = detach)]
 pub struct TagsCase;
 
-#[derive(WorthSchema)]
-#[worth(relation = "storage.tags_parcel", from = Warehouse, to = Parcel, on_delete = detach)]
-pub struct TagsParcel;
-
 #[derive(WorthNamingScheme)]
 #[worth(scheme = "storage.cases", entity = Case, role = Role, split(Side = Side))]
 pub struct CaseNames;
@@ -114,7 +110,13 @@ fn shelves(s: &Session<Cases>, full: usize) -> (EntityRef<Warehouse>, Vec<Entity
 
 #[test]
 fn a_restored_case_lands_with_its_parcel_and_the_tags_the_draft_left() {
-    for (from, to) in [(0, 1), (1, 0), (0, 0)] {
+    for (from, to, gone) in [
+        (0, 1, false),
+        (1, 0, false),
+        (0, 0, false),
+        (0, 1, true),
+        (1, 0, true),
+    ] {
         for (before, after) in [(true, false), (false, true), (true, true), (false, false)] {
             let home = open_cases();
             let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
@@ -132,6 +134,9 @@ fn a_restored_case_lands_with_its_parcel_and_the_tags_the_draft_left() {
             for (shelf, plan) in [(from, ""), (to, "there=thing")] {
                 gesture
                     .act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+                        if gone && shelf == from {
+                            return d.delete(shelves[shelf]);
+                        }
                         d.set(shelves[shelf], Shelf::PARCELS, text(plan))
                     })
                     .and_then(Acted::executed)
