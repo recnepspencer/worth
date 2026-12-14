@@ -1,15 +1,10 @@
 //! The head holds two cold links and a scheduling declaration digest.
 //! The forward tree owns each canonical image. The reverse tree lets the
 //! first edit after reopen find bridges without reconstructing every lane.
-use super::{
-    Arc, Axis, Bounds, Cover, EntityId, Envelope, Error, FootprintIndex, Lane, RankedFootprint,
-};
-use crate::pages::{put_tree, take_tree, Incoming, Outgoing, PageCodec, TreeWire};
-
-type LaneWire = (u8, (u64, Option<EntityId>));
-type PartitionWire = (u64, LaneWire);
-type CoverWire = ((PartitionWire, PartitionWire), ((u64, u64), (Axis, Axis)));
-pub(crate) type FootprintWire = ([u8; 32], (TreeWire<u64>, TreeWire<CoverWire>));
+use super::{Arc, Bounds, Cover, Envelope, Error, FootprintIndex, Layer, RankedFootprint};
+use crate::pages::{put_tree, take_tree, Incoming, Outgoing, PageCodec};
+use worth_value::FootprintCover as CoverWire;
+pub(crate) use worth_value::FootprintWire;
 
 impl FootprintIndex {
     pub(crate) fn wire(
@@ -17,16 +12,19 @@ impl FootprintIndex {
         binding: Option<[u8; 32]>,
         out: &mut Outgoing<'_>,
     ) -> Result<Option<FootprintWire>, Error> {
-        let Some(binding) = binding else {
+        let Some(binding) = binding.filter(|_| !self.rebuild) else {
             return Ok(None);
         };
-        if self.rebuild || self.by_id.is_empty() {
-            return Ok(None);
+        let mut layers = Vec::new();
+        for (&stage, layer) in &self.layers {
+            if !layer.by_id.is_empty() {
+                layers.push((
+                    stage,
+                    (put_tree(&layer.by_id, out)?, put_tree(&layer.reverse, out)?),
+                ));
+            }
         }
-        Ok(Some((
-            binding,
-            (put_tree(&self.by_id, out)?, put_tree(&self.reverse, out)?),
-        )))
+        Ok((!layers.is_empty()).then_some(FootprintWire { binding, layers }))
     }
 
     pub(crate) fn take(
@@ -34,20 +32,20 @@ impl FootprintIndex {
         binding: Option<[u8; 32]>,
         incoming: &mut Incoming<'_>,
     ) -> Result<Self, Error> {
-        if let Some((stored, (images, lanes))) = wire {
-            // Consume links even when a declaration has changed.
-            let by_id = take_tree(images, incoming)?;
-            let reverse = take_tree(lanes, incoming)?;
-            if Some(stored) == binding {
-                return Ok(Self {
-                    by_id,
-                    reverse,
-                    rebuild: false,
-                });
-            }
-        }
         let mut index = Self::new(incoming.pages());
         index.rebuild = binding.is_some();
+        if let Some(image) = wire {
+            let compatible = Some(image.binding) == binding;
+            for (stage, (images, lanes)) in image.layers {
+                // Consume links even when a declaration has changed.
+                let by_id = take_tree(images, incoming)?;
+                let reverse = take_tree(lanes, incoming)?;
+                if compatible {
+                    index.layers.insert(stage, Layer { by_id, reverse });
+                    index.rebuild = false;
+                }
+            }
+        }
         Ok(index)
     }
 }
@@ -62,42 +60,6 @@ impl PageCodec for Arc<RankedFootprint> {
     }
 }
 
-impl PageCodec for Lane {
-    type Wire = LaneWire;
-    fn wire(&self, _: &mut Outgoing<'_>) -> Result<Self::Wire, Error> {
-        Ok(match *self {
-            Self::Population => (0, (0, None)),
-            Self::Barrier => (1, (0, None)),
-            Self::Key(key) => (2, (key, None)),
-            Self::Reader(id) => (3, (0, Some(id))),
-            Self::Interval => (4, (0, None)),
-            Self::Spatial => (5, (0, None)),
-        })
-    }
-    fn unwire(wire: Self::Wire, _: &mut Incoming<'_>) -> Result<Self, Error> {
-        match wire {
-            (0, (0, None)) => Ok(Self::Population),
-            (1, (0, None)) => Ok(Self::Barrier),
-            (2, (key, None)) => Ok(Self::Key(key)),
-            (3, (0, Some(id))) => Ok(Self::Reader(id)),
-            (4, (0, None)) => Ok(Self::Interval),
-            (5, (0, None)) => Ok(Self::Spatial),
-            _ => Err(Error::Corrupt("footprint lane")),
-        }
-    }
-}
-impl PageCodec for Bounds {
-    type Wire = (Axis, Axis);
-    fn wire(&self, _: &mut Outgoing<'_>) -> Result<Self::Wire, Error> {
-        Ok((self.low, self.high))
-    }
-    fn unwire((low, high): Self::Wire, _: &mut Incoming<'_>) -> Result<Self, Error> {
-        if low.iter().zip(high).any(|(&l, h)| l > h) {
-            return Err(Error::Corrupt("footprint bounds"));
-        }
-        Ok(Self { low, high })
-    }
-}
 impl PageCodec for Cover {
     type Wire = CoverWire;
     fn wire(&self, out: &mut Outgoing<'_>) -> Result<Self::Wire, Error> {

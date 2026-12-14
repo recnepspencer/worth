@@ -6,7 +6,6 @@ use crate::rows::directory_key;
 pub(crate) use index::{FootprintIndex, FootprintWire};
 mod history;
 mod honesty;
-mod overlap;
 use super::{BTreeMap, DerivedState, Error, NodeId, RowSpace, Schema, Work};
 use crate::indexes::{field, rank_of};
 use crate::rows::{source_record, EmissionSource};
@@ -14,7 +13,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use worth_id::EntityId;
 use worth_value::{Footprint, RankedFootprint};
-pub(crate) type Projections = BTreeMap<Item, Vec<Arc<RankedFootprint>>>;
+type Images = BTreeMap<Item, Vec<Arc<RankedFootprint>>>;
+pub(crate) type Projections = BTreeMap<u16, Images>;
 pub(crate) type Item = (u64, EntityId);
 
 fn validate_footprint(posting: &RankedFootprint) -> Result<(), Error> {
@@ -59,13 +59,13 @@ impl DerivedState {
     }
 }
 
-impl FootprintIndex {
+impl index::Layer {
     pub(crate) fn plan(
         &mut self,
-        schema: &Schema,
+        (schema, stage): (&Schema, u16),
         rows: (&RowSpace, &RowSpace),
         roots: &BTreeMap<Item, u64>,
-        projected: &mut Projections,
+        projected: &mut Images,
         work: &Work,
         sees: &Visible<'_>,
     ) -> Result<Dag, Error> {
@@ -82,13 +82,18 @@ impl FootprintIndex {
         }
         let updates = work.map_ordered(&dirty, |piece, &(_, id)| {
             piece.checkpoint()?;
-            let Some(binding) = schema.footprint(id.table()) else {
+            let Some(binding) = schema.footprint(id.table(), stage) else {
                 return Ok::<_, Error>(vec![Arc::new(Footprint::All.into())]);
             };
             let input = field(rows.1, id, binding.0)?;
             let new = Arc::new((binding.1)(input.as_deref().unwrap_or_default())?);
             let mut images = vec![new.clone()];
-            let old = if let Some((_, _, prior)) = self.get(id)? {
+            // A settled prerequisite describes this stage's actual
+            // snapshot. Retired postings still invalidate tracked reads,
+            // but must not serialize a newly disjoint pair.
+            let old = if schema.ranked_stage(binding.0).is_some() {
+                None
+            } else if let Some((_, _, prior)) = self.get(id)? {
                 Some(prior)
             } else if rows.0.get(&directory_key(id))?.is_some() {
                 let prior = field(rows.0, id, binding.0)?;
@@ -152,7 +157,7 @@ impl FootprintIndex {
                 }
                 partition.push((slot, item, values));
             }
-            overlap::connect(&partition, &mut dag)?;
+            worth_value::footprint_edges(&partition, |a, b| dag.edge(a, b))?;
         }
         dag.initialize()?;
         Ok(dag)

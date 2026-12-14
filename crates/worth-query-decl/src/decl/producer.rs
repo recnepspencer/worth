@@ -77,6 +77,7 @@ pub struct ProducerDecl {
     required: bool,
     rank: Option<(FieldId, FieldId, u16)>,
     automatic: bool,
+    footprint: Option<&'static str>,
     upstream: &'static [&'static str],
     coupled: &'static [&'static str],
     reproducibility: Reproducibility,
@@ -99,6 +100,7 @@ impl ProducerDecl {
             memo: None,
             required: false,
             rank: None,
+            footprint: None,
             automatic: false,
             upstream: &[],
             coupled: &[],
@@ -234,6 +236,22 @@ impl ProducerDecl {
         }
     }
 
+    /// Project this root's stage from a strictly earlier required output.
+    pub const fn footprint_from<S: WorthProducer>(self) -> Self {
+        assert!(
+            self.rank.is_some(),
+            "a stage footprint needs a ranked producer"
+        );
+        Self {
+            footprint: Some(S::NAME),
+            ..self
+        }
+    }
+
+    pub const fn footprint_source(&self) -> Option<&'static str> {
+        self.footprint
+    }
+
     /// Additional same-item dependencies on scalar producer outputs.
     pub const fn after(self, upstream: &'static [&'static str]) -> Self {
         Self { upstream, ..self }
@@ -311,6 +329,12 @@ pub trait WorthProducer: 'static {
     const NAME: &'static str;
     type Output: WorthBinaryValue;
     const PRODUCER: ProducerDecl;
+}
+
+/// The typed prerequisite named by `footprint = Source` on a ranked producer.
+// v2-guard: law-trait
+pub trait StageFootprint: WorthProducer {
+    type Source: WorthProducer;
 }
 
 /// A declared target of the producer's complete keyed output.

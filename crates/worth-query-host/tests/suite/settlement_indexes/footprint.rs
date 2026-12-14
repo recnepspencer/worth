@@ -4,6 +4,7 @@ mod ownership;
 mod persistence;
 mod preview;
 mod projections;
+mod refinement;
 mod stages;
 use super::*;
 use std::sync::{

@@ -21,6 +21,17 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("stage: permit self layer", "Refined.lean", "source < stage", "source ≤ stage"),
+    ("stage: plan before settlement", "Refined.lean",
+     "jobs (refresh f (project f old) next changed)", "jobs (project f old)"),
+    ("stage: retain dirty posting", "Refined.lean",
+     "if changed i then f (next i)", "if changed i then cache i"),
+    ("stage: undo keeps future", "Refined.lean", "| .undo => apply", "| .undo => cache"),
+    ("stage: skip WAL", "Refined.lean", "| .wal => apply", "| .wal => cache"),
+    ("stage: reuse wrong deployment", "Refined.lean",
+     "if ok then cache else project f next", "if ok then cache else cache"),
+    ("stage: swallow blocked read", "Refined.lean",
+     "edge u v || accept [u] v", "edge u v || true"),
     ("dag: ignore clean intermediates", "FootprintDag.lean",
      "blocks u v xs || (edge u w && blocks w v xs)", "blocks u v xs"),
     ("dag: omit a box collision", "FootprintDag.lean",

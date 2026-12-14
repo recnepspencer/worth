@@ -122,11 +122,13 @@ GROUP_PIN = HERE / "GroupPin.qnt"
 GROUP_DRAFT = HERE / "GroupDraft.qnt"
 GROUP_FLOOR = HERE / "GroupFloor.qnt"
 GROUP_MODELS = (GROUP_FLOOR, GROUP_SUM, GROUP_PIN, GROUP_DRAFT)
+REFINED = HERE / "Refined.qnt"
 DAG = HERE / "FootprintDag.qnt"
 WAVES = HERE / "SpeculativeWaves.qnt"
 TIME = HERE / "PublicationTime.qnt"
-BOUNDS = {DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
+BOUNDS = {REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
 TRACES.extend([
+    (REFINED, "RefinedTrace", HERE / "refined.itf.json"),
     (DAG, "FootprintTrace", HERE / "footprint_dag.itf.json"),
     (WAVES, "WavesTrace", HERE / "speculative_waves.itf.json"),
     (TIME, "PublicationTrace", HERE / "publication_time.itf.json"),
@@ -137,6 +139,9 @@ TRACES.extend([
 ])
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
+    (REFINED, "Refines",
+     ("LooseStage", "Premature", "MissedEdge", "Swallow", "UndoOld", "SkipLog", "StaleOpen"),
+     ("Resize", "Rotate", "Parallel", "Refusal", "Invalid", "Undo", "Wal", "Open")),
     (DAG, "GrowingFrontier", ("LostBridge",), ("Growth", "Settled")),
     (DAG, "DirtyWaves", ("MissingOverlap", "UncheckedReader"), ("Concurrent", "Refusal")),
     (WAVES, "RankedWaves",
@@ -172,7 +177,7 @@ PART_MODELS = {
     "git-undo": (GIT, UNDO),
     "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
-    "publication-time": (TIME, WAVES, DAG),
+    "publication-time": (TIME, WAVES, DAG, REFINED),
 }
 
 
@@ -265,10 +270,10 @@ def main(argv: list[str]) -> int:
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
     for row in table:
-        if row[1] == "FootprintTrace" and all(passed):
+        if row[1] in ("FootprintTrace", "RefinedTrace") and all(passed):
             args = row[3].copy()
             observation = json.loads(pathlib.Path(args[2]).read_text())
-            observation["states"][1]["last"]["#bigint"] = "7"
+            observation["states"][1]["last" if row[1] == "FootprintTrace" else "waves"]["#bigint"] = "7"
             with tempfile.TemporaryDirectory() as scratch:
                 trace = pathlib.Path(scratch) / "tampered.itf.json"
                 trace.write_text(json.dumps(observation))

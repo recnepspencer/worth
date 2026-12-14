@@ -5,7 +5,7 @@ lists in precedence order. same_wave_refused covers any earlier write
 present in a reader's actual dependency set, including an empty posting.
 
 Modeled Rust paths and assumptions.
-* crates/worth-relational/src/derived/wave/dag/overlap.rs connect and
+* crates/worth-value/src/footprint/overlap.rs footprint_edges and
   intersections, crates/worth-relational/src/derived/wave/dag.rs Dag::edge and
   Dag::release. A closed interval represents one varying box axis. The
   list is sorted by strict authored rank in one partition. A dirty-only
@@ -26,7 +26,7 @@ Modeled Rust paths and assumptions.
   crates/worth-query-host/tests/suite/settlement_indexes/footprint.rs.
 * crates/worth-relational/src/derived/wave/dag/honesty.rs
   DerivedState::verify_footprints checks writer ownership across stages.
-  FootprintIndex::plan and Dag::take_wave retain reachable clean vertices.
+  Layer::plan and Dag::take_wave retain reachable clean vertices.
   A newly woken vertex enters the next dirty frontier before dispatch.
   growth_blocks proves a path still blocks after its first hop wakes.
   The lost-bridge mutant bypasses the clean posting search.

@@ -36,8 +36,8 @@ impl WorthBinaryValue for HeadWire {
         out.write(&self.2)?;
         let watched = self.4.as_ref().is_some_and(|(_, _, tree)| tree.is_some());
         let tag = (u8::from(watched) << 2) | (u8::from(self.3) << 1) | u8::from(self.4.is_some());
-        // Bit 3 appends the binding and two nonempty paged roots. Absent on older heads.
-        out.write_tag_u8(tag | (u8::from(self.6.is_some()) << 3));
+        // Bits 3 and 4 select the compact or staged footprint directory.
+        out.write_tag_u8(tag | self.6.as_ref().map_or(0, FootprintWire::tag));
         if let Some((reverse, owners, watches)) = &self.4 {
             out.write(reverse)?;
             out.write(owners)?;
@@ -47,7 +47,7 @@ impl WorthBinaryValue for HeadWire {
         }
         out.write(&self.5)?;
         if let Some(roots) = &self.6 {
-            out.write(roots)?;
+            roots.encode(out)?;
         }
         Ok(())
     }
@@ -56,7 +56,7 @@ impl WorthBinaryValue for HeadWire {
         let head = input.read()?;
         let revision = input.read()?;
         let tag = input.read_tag_u8()?;
-        if !matches!(tag & !8, 0..=3 | 5 | 7) {
+        if tag & 24 == 24 || !matches!(tag & !24, 0..=3 | 5 | 7) {
             return Err(ValueError::OutOfRange {
                 what: "derived head flags",
             });
@@ -75,18 +75,7 @@ impl WorthBinaryValue for HeadWire {
             None
         };
         let targets = input.read()?;
-        let footprints = if tag & 8 == 0 {
-            None
-        } else {
-            let wire: FootprintWire = input.read()?;
-            if !matches!(wire, (_, (Some((n,count)), Some((m,_)))) if n != 0 && n == count && m >= n)
-            {
-                return Err(ValueError::OutOfRange {
-                    what: "footprint roots",
-                });
-            }
-            Some(wire)
-        };
+        let footprints = FootprintWire::decode(tag & 24, input)?;
         Ok(Self(
             branch, head, revision, deferred, postings, targets, footprints,
         ))

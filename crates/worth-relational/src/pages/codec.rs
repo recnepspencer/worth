@@ -112,7 +112,17 @@ macro_rules! plain {
     )*};
 }
 
-plain!(u32, u64, i64, EntityId, Vec<u8>, String, [u64; 3]);
+plain!(
+    worth_value::FootprintLane,
+    worth_value::FootprintBounds,
+    u32,
+    u64,
+    i64,
+    EntityId,
+    Vec<u8>,
+    String,
+    [u64; 3]
+);
 
 impl<K, V, S> PagedTreeStore<K, V, S> {
     pub(crate) fn pages(&self) -> &Pages {

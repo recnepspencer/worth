@@ -2,7 +2,7 @@
 // System guarantee Safe checks two-wave serial values, readiness and
 // refusal before visibility. Bounded to three steps (plan and two waves).
 // Modeled Rust paths under crates/worth-relational/src
-// crates/worth-relational/src/derived/wave/dag/overlap.rs connect, intersections and crates/worth-relational/src/derived/wave/dag.rs
+// crates/worth-value/src/footprint/overlap.rs footprint_edges, intersections and crates/worth-relational/src/derived/wave/dag.rs
 // Dag::edge order a dirty pair by overlap or named input (MissingOverlap).
 // crates/worth-relational/src/commit/settle/dag.rs Publication::drain and Frontier::enqueue reject a
 // pending producer read or a re-mark from crates/worth-relational/src/derived/advance.rs commit_phase
@@ -13,7 +13,7 @@
 // Ghost width records the first dispatch. witnessConcurrent and
 // witnessRefusal exercise both paths. Trace fixes the honest collision.
 // crates/worth-relational/src/derived/wave/dag/honesty.rs DerivedState::verify_footprints
-// checks reads across stages. FootprintIndex::plan follows forward reachable
+// checks reads across stages. Layer::plan follows forward reachable
 // clean postings. BridgeGrowth models a dirty pair separated by a clean
 // producer that wakes on publication. LostBridge runs its dependent early.
 // Unmodeled Rust paths include spatial encoding, schema binding, row

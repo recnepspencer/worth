@@ -16,7 +16,12 @@ impl DerivedReads<'_, '_> {
             Some(Position::Terminal(stage)) => Phase::Terminal(stage),
             Some(Position::Ranked { .. }) | None => Phase::Terminal(0),
         };
-        let phase = self.schema.phase(writer).filter(|at| *at < end);
+        let phase = self.schema.phase(writer).filter(|at| {
+            *at < end
+                && !matches!((self.position, *at),
+                (Some(Position::Ranked {stage, ..}), Phase::Ranked(source))
+                    if source > stage && self.schema.refined())
+        });
         phase.ok_or_else(|| self.out_of_order())
     }
 

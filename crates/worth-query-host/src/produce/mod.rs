@@ -61,6 +61,7 @@ struct Order {
 /// The producer implementations a home is opened with, by name.
 #[derive(Default)]
 pub(crate) struct ProducerRegistry {
+    stages: BTreeMap<&'static str, ranks::Projection>,
     footprints: BTreeMap<TableId, ranks::Binding>,
     registered: BTreeMap<&'static str, Registration>,
 }
@@ -156,6 +157,7 @@ impl ProducerRegistry {
                     output.derived.ranked(order.field, order.owner, stage)
                 };
             }
+            self.bind_projection(registration, &mut output)?;
             outputs.push(output);
         }
         outputs.extend(orders.into_values().map(|order| order.index));

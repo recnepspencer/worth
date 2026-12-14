@@ -8,7 +8,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, evaluation, output, reads(..), emits(..), memo(..), required, rank, owner, stage, after(..), coupled(..), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, evaluation, output, reads(..), emits(..), memo(..), required, rank, owner, stage, footprint, after(..), coupled(..), reproducibility, require_fresh_occurrence";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -105,6 +105,25 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     if attrs.flag("required")? {
         decl.extend(quote!(.required()));
     }
+    let ident = &input.ident;
+    let footprint = if let Some(entry) = attrs.take("footprint")? {
+        if !attrs.has("rank") || !attrs.has("owner") {
+            return Err(Error::new(
+                entry.span(),
+                "footprint = Source requires rank and owner",
+            ));
+        }
+        let source = entry.path()?.clone();
+        if source.is_ident(ident) {
+            return Err(Error::new(
+                entry.span(),
+                "a footprint must come from an earlier producer",
+            ));
+        }
+        Some(source)
+    } else {
+        None
+    };
     match (
         attrs.take("rank")?,
         attrs.take("owner")?,
@@ -145,8 +164,16 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .unwrap_or_default();
     decl.extend(quote!(#(.emits::<#emits>())*));
     attrs.finish(KEYS)?;
-    let ident = &input.ident;
+    let binding = footprint.map(|source| {
+        decl.extend(quote!(.footprint_from::<#source>()));
+        quote! {
+            impl ::worth_query_decl::StageFootprint for #ident {
+                type Source = #source;
+            }
+        }
+    });
     Ok(quote! {
+        #binding
         #(impl ::worth_query_decl::Emits<#emits> for #ident {})*
         impl ::worth_query_decl::WorthProducer for #ident {
             const NAME: &'static str = #name;

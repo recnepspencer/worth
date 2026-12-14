@@ -118,3 +118,32 @@ fn an_emitted_spatial_projection_can_wait_for_the_childs_derived_position() {
         Some([5, 5, 5, 6, 6, 6].map(Value::Int).as_slice())
     );
 }
+
+#[test]
+fn fixed_footprints_require_a_strictly_earlier_source_and_auto_dependencies_cannot_cycle() {
+    let scalar = |output| DerivedDecl::tracked(output, |_, _| Ok(DerivedOutput::Absent));
+    let source = |d: DerivedDecl, input| d.footprint(input, |_| Ok(Footprint::All.into()));
+    let base = || ranked().aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open));
+    for at in [0, 1, 2] {
+        let schema = base()
+            .derived(scalar(WINNER).ranked(RANK, OWNER, at))
+            .derived(source(scalar(TAG).ranked(RANK, OWNER, 1), WINNER))
+            .build();
+        if at == 0 {
+            assert!(schema.is_ok());
+        } else {
+            assert!(matches!(
+                schema,
+                Err(Error::Schema("fixed stage precedes its writer"))
+            ));
+        }
+    }
+    let auto = |out, input| source(scalar(out).ranked_auto(RANK, OWNER, &[], &[]), input);
+    for input in [WINNER, TAG] {
+        let schema = base()
+            .derived(auto(WINNER, input))
+            .derived(auto(TAG, WINNER))
+            .build();
+        assert!(matches!(schema, Err(Error::ProducerStageCycle)));
+    }
+}

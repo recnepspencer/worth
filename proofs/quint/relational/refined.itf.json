@@ -1,0 +1,15 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 } },
+    { "#meta": { "index": 1 }, "op": { "#bigint": "1" }, "left": { "#bigint": "4" }, "right": { "#bigint": "5" }, "waves": { "#bigint": "3" }, "result": { "#bigint": "3" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": { "#bigint": "1" }, "left": { "#bigint": "0" }, "right": { "#bigint": "3" }, "waves": { "#bigint": "2" }, "result": { "#bigint": "2" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 3 }, "op": { "#bigint": "2" }, "left": { "#bigint": "8" }, "right": { "#bigint": "9" }, "waves": { "#bigint": "3" }, "result": { "#bigint": "3" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 4 }, "op": { "#bigint": "3" }, "left": { "#bigint": "0" }, "right": { "#bigint": "3" }, "waves": { "#bigint": "0" }, "result": { "#bigint": "2" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 5 }, "op": { "#bigint": "4" }, "left": { "#bigint": "8" }, "right": { "#bigint": "9" }, "waves": { "#bigint": "0" }, "result": { "#bigint": "3" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 6 }, "op": { "#bigint": "5" }, "left": { "#bigint": "8" }, "right": { "#bigint": "9" }, "waves": { "#bigint": "0" }, "result": { "#bigint": "3" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 7 }, "op": { "#bigint": "6" }, "left": { "#bigint": "8" }, "right": { "#bigint": "9" }, "waves": { "#bigint": "0" }, "result": { "#bigint": "3" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 8 }, "op": { "#bigint": "7" }, "left": { "#bigint": "8" }, "right": { "#bigint": "9" }, "waves": { "#bigint": "0" }, "result": { "#bigint": "3" }, "refused": { "#bigint": "1" } }
+  ]
+}
