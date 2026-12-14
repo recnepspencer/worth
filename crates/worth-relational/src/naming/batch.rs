@@ -150,13 +150,11 @@ impl<K: NameKind> NamingBatch<K> {
         posture: SplitPosture,
         parts: &[(u64, K::Target)],
     ) -> usize {
+        let parts = (parts.iter()).map(|(d, h)| (Discriminator::Finite(*d), K::holder(*h)));
         self.push(Step::Split {
             name: name.into(),
             posture,
-            parts: parts
-                .iter()
-                .map(|(d, h)| (Discriminator::Finite(*d), K::holder(*h)))
-                .collect(),
+            parts: parts.collect(),
         })
     }
 
@@ -165,13 +163,11 @@ impl<K: NameKind> NamingBatch<K> {
         name: NameInput<K>,
         parts: Vec<(worth_schema::SplitKey, K::Target)>,
     ) {
+        let parts = (parts.into_iter()).map(|(d, h)| (Discriminator::Typed(d), K::holder(h)));
         self.push(Step::Split {
             name: name.into(),
             posture: SplitPosture::MintNew,
-            parts: parts
-                .into_iter()
-                .map(|(d, h)| (Discriminator::Typed(d), K::holder(h)))
-                .collect(),
+            parts: parts.collect(),
         });
     }
 
@@ -251,12 +247,8 @@ fn run(
         };
         match record.kind == kind
             && (emitted
-                || naming
-                    .schema
-                    .scheme(record.scheme)?
-                    .entity_table()
-                    .is_none())
-            && (emitted || record.owner.is_none())
+                || (record.owner.is_none()
+                    && (naming.schema.scheme(record.scheme)?.entity_table()).is_none()))
         {
             true => Ok(name),
             false => Err(Error::UnknownName(name)),

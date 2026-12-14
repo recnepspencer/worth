@@ -18,7 +18,7 @@ use worth_value::Value;
 use super::followed::{self, Touched};
 use super::{changes, FloorCheck};
 use crate::rows::{
-    aspect_key, directory_key, directory_range, locate, targets, DirectoryRow, Draft, Edge,
+    aspect_key, directory_key, directory_range, locate, targets, Cell, DirectoryRow, Draft, Edge,
 };
 use crate::schema::{ChangedRow, InvariantDecl, InvariantScope, OwnerEdge, Schema, ScopedRow};
 use crate::schema::{InvariantInput, ScopeCheck, ScopePrepare};
@@ -61,13 +61,7 @@ pub(super) fn check_scoped(
             .copied()
             .collect();
         followed::reach(invariant, draft, touched, &mut subjects)?;
-        let mut scopes = BTreeSet::new();
-        for entity in subjects {
-            for changed in changed_rows(invariant, draft, entity)? {
-                scopes.insert(prepare(invariant, select, changed)?);
-            }
-        }
-        decide(invariant, check, draft, scopes)?;
+        decide(invariant, (select, check), draft, subjects)?;
     }
     Ok(())
 }
@@ -99,13 +93,9 @@ pub(super) fn check_every_scope(
                 continue;
             }
         };
-        let mut scopes = BTreeSet::new();
-        for (entity, _) in table_rows(draft, invariant.table)? {
-            for changed in changed_rows(invariant, draft, entity)? {
-                scopes.insert(prepare(invariant, select, changed)?);
-            }
-        }
-        decide(invariant, check, draft, scopes)?;
+        let rows = table_rows(draft, invariant.table)?;
+        let rows = rows.into_iter().map(|(entity, _)| entity);
+        decide(invariant, (select, check), draft, rows)?;
     }
     Ok(())
 }
@@ -130,12 +120,19 @@ fn prepare(
     }
 }
 
+/// Checks each distinct scope `subjects` reach once.
 fn decide(
     invariant: &InvariantDecl,
-    check: &ScopeCheck,
+    (select, check): (&ScopePrepare, &ScopeCheck),
     draft: &mut Draft,
-    scopes: BTreeSet<InvariantScope>,
+    subjects: impl IntoIterator<Item = EntityId>,
 ) -> Result<(), Error> {
+    let mut scopes = BTreeSet::new();
+    for entity in subjects {
+        for changed in changed_rows(invariant, draft, entity)? {
+            scopes.insert(prepare(invariant, select, changed)?);
+        }
+    }
     for scope in scopes {
         let reading = ScopeReading {
             table: invariant.table,
@@ -167,51 +164,37 @@ fn changed_rows(
         None => None,
     };
     let after = locate(draft, entity)?;
-    let prior = if let Some(placement) = before {
-        let parent = match invariant.owner {
-            Some(owner) => parent_of(
-                draft
-                    .base()
-                    .get(&aspect_key(placement, entity, owner.parent))?
-                    .as_ref()
-                    .map(|row| row.cell().as_ref()),
-            ),
+    let parent_key = |at| (invariant.owner).map(|owner| aspect_key(at, entity, owner.parent));
+    let mut prior = None;
+    if let Some(at) = before {
+        let cell = match parent_key(at) {
+            Some(key) => draft.base().get(&key)?.map(|row| row.cell().clone()),
             None => None,
         };
-        Some(changed(entity, placement.scope, parent))
-    } else {
-        None
-    };
-    let current = if let Some(placement) = after {
-        let parent = match invariant.owner {
-            Some(owner) => parent_of(
-                draft
-                    .get(&aspect_key(placement, entity, owner.parent))?
-                    .as_deref(),
-            ),
+        prior = Some(changed(entity, at.scope, cell));
+    }
+    let mut current = None;
+    if let Some(at) = after {
+        let cell = match parent_key(at) {
+            Some(key) => draft.get(&key)?,
             None => None,
         };
-        Some(changed(entity, placement.scope, parent))
-    } else {
-        None
-    };
+        current = Some(changed(entity, at.scope, cell));
+    }
     Ok(prior
         .into_iter()
         .chain(current.filter(|row| Some(*row) != prior)))
 }
 
-fn changed(entity: EntityId, scope: ScopeKey, parent: Option<EntityId>) -> ChangedRow {
+fn changed(entity: EntityId, scope: ScopeKey, parent: Option<Cell>) -> ChangedRow {
+    let parent = match parent.as_deref() {
+        Some([Value::Entity(parent)]) => Some(*parent),
+        _ => None,
+    };
     ChangedRow {
         entity,
         scope,
         parent,
-    }
-}
-
-fn parent_of(cell: Option<&[Value]>) -> Option<EntityId> {
-    match cell {
-        Some([Value::Entity(parent)]) => Some(*parent),
-        _ => None,
     }
 }
 

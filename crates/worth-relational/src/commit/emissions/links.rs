@@ -41,7 +41,6 @@ pub(super) fn replace(
     tx: &mut Tx,
     decl: &DerivedDecl,
     subject: EntityId,
-    old: &Owned,
     current: &Owned,
     rows: &Emissions,
 ) -> Result<(), Error> {
@@ -53,12 +52,7 @@ pub(super) fn replace(
         let (anchor, out) = tx.schema.link_anchor(rel, decl.output)?;
         let mut anchors = BTreeSet::new();
         if decl.emits.contains(&anchor) {
-            anchors.extend(
-                old.values()
-                    .chain(current.values())
-                    .filter(|e| e.table() == anchor)
-                    .copied(),
-            );
+            anchors.extend(current.values().filter(|e| e.table() == anchor));
         } else if anchor == subject.table() && !symmetric {
             anchors.insert(subject);
         } else {

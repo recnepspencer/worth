@@ -212,7 +212,7 @@ impl Record {
         let holder = match at.uint()? {
             0 => NameHolder::Entity(at.entity()?),
             1 => {
-                let relation = u32::try_from(at.uint()?).map_err(|_| corrupt())?;
+                let relation = at.word()?;
                 NameHolder::Relation(RelationEdge::new(relation, at.entity()?, at.entity()?))
             }
             2 => NameHolder::Group,
@@ -225,31 +225,14 @@ impl Record {
                 last_holder: holder,
             }
         };
-        let scheme = u32::try_from(at.uint()?).map_err(|_| corrupt())?;
+        let scheme = at.word()?;
         let Value::Bytes(occurrence) = at.next()? else {
             return Err(corrupt());
         };
         let occurrence = occurrence.as_bytes().try_into().map_err(|_| corrupt())?;
         let discriminator = at.discriminator(scheme)?;
         let retired = at.uint()?;
-        let roles = (0..at.uint()?)
-            .map(|_| u32::try_from(at.uint()?).map_err(|_| corrupt()))
-            .collect::<Result<_, _>>()?;
-        let mut lists = [Vec::new(), Vec::new(), Vec::new()];
-        for list in &mut lists {
-            *list = (0..at.uint()?)
-                .map(|_| at.name())
-                .collect::<Result<_, _>>()?;
-        }
-        let anchor = if let Value::Name(anchor) = at.next()? {
-            Some(**anchor)
-        } else {
-            None
-        };
-        let scopes = (0..at.uint()?)
-            .map(|_| at.uint().map(ScopeKey::new))
-            .collect::<Result<_, _>>()?;
-        let [parents, successors, members] = lists;
+        // Fields are read in the order they are stored.
         Ok(Self {
             name,
             kind,
@@ -257,14 +240,18 @@ impl Record {
             state,
             scheme,
             occurrence,
-            roles,
             discriminator,
-            parents,
-            successors,
             retired,
-            members,
-            anchor,
-            scopes,
+            roles: at.list(Reader::word)?,
+            parents: at.list(Reader::name)?,
+            successors: at.list(Reader::name)?,
+            members: at.list(Reader::name)?,
+            anchor: if let Value::Name(anchor) = at.next()? {
+                Some(**anchor)
+            } else {
+                None
+            },
+            scopes: at.list(|at| at.uint().map(ScopeKey::new))?,
             owner: (at.at < cell.len()).then(|| at.entity()).transpose()?,
         })
     }
@@ -291,6 +278,14 @@ impl Reader<'_> {
             return Err(corrupt());
         };
         Ok(*value)
+    }
+
+    fn word(&mut self) -> Result<u32, Error> {
+        u32::try_from(self.uint()?).map_err(|_| corrupt())
+    }
+
+    fn list<T>(&mut self, read: impl Fn(&mut Self) -> Result<T, Error>) -> Result<Vec<T>, Error> {
+        (0..self.uint()?).map(|_| read(self)).collect()
     }
 
     fn discriminator(&mut self, scheme: u32) -> Result<Discriminator, Error> {

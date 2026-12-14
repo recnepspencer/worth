@@ -1,26 +1,28 @@
 //! Diff one complete set against the current branch. The ownership rows
 //! participate in the same snapshot, read fence and log as their children.
 
+mod handoff;
 mod import;
 pub use import::Remap;
 mod links;
 mod names;
+pub(super) use handoff::Pending;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_value::{InlineBytes, Value};
+use worth_value::Value;
 
 use super::Tx;
-use crate::constraints::{check_shape, deletion_set, preview_sees};
+use crate::constraints::{check_shape, preview_sees};
 use crate::rows::{
-    aspect_key, directory_key, locate, ownership, require, source_record, DirectoryRow,
+    aspect_key, directory_key, ownership, require, source_record, Cell, DirectoryRow,
     EmissionSource, OwnershipRow, RootRank, RowChange, RowKey, PRESENCE,
 };
-use crate::schema::{DerivedDecl, Emissions, Order};
+use crate::schema::{DerivedDecl, Emissions, Local, Order};
 use crate::Error;
 
-type Owned = BTreeMap<(u32, InlineBytes), EntityId>;
+type Owned = BTreeMap<Local, EntityId>;
 
 fn previous(tx: &mut Tx, writer: RowKey) -> Result<Owned, Error> {
     let mut owned = Owned::new();
@@ -38,7 +40,11 @@ fn previous(tx: &mut Tx, writer: RowKey) -> Result<Owned, Error> {
 
 /// Follow only the departing subjects' ownership ranges. A deleted
 /// subject's node is already gone by the time outputs are reconciled.
-pub(super) fn prepare_children(tx: &mut Tx, changes: &[RowChange]) -> Result<(), Error> {
+pub(super) fn prepare_children(
+    tx: &mut Tx,
+    changes: &[RowChange],
+    names: &mut Pending,
+) -> Result<(), Error> {
     // A writer that moved later must disappear from the old prefix before
     // any intermediate reader runs. Only visit its own surviving postings.
     if tx.schema.staged_indexes() {
@@ -58,14 +64,11 @@ pub(super) fn prepare_children(tx: &mut Tx, changes: &[RowChange]) -> Result<(),
                 if schema.derived_table(writer)? == subject.table()
                     && matches!(writer.order, Order::Ranked { field, .. } if field == change.key.aspect())
                 {
-                    move_descendants(
-                        tx,
-                        writer.output(),
-                        RootRank {
-                            root: subject,
-                            rank: *rank,
-                        },
-                    )?;
+                    let root = RootRank {
+                        root: subject,
+                        rank: *rank,
+                    };
+                    move_descendants(tx, vec![(subject, writer.output())], root)?;
                 }
             }
         }
@@ -73,70 +76,87 @@ pub(super) fn prepare_children(tx: &mut Tx, changes: &[RowChange]) -> Result<(),
     let deleted = changes
         .iter()
         .filter(|c| c.after.is_none() && c.key == directory_key(c.key.entity()));
-    retract(tx, deleted.map(|c| c.key.entity()).collect())
+    retract(tx, deleted.map(|c| c.key.entity()).collect(), names)
+}
+
+/// The outputs of `subject` that emit rows.
+fn writers(tx: &Tx, subject: EntityId) -> Result<Vec<(EntityId, SchemaAspectId)>, Error> {
+    let mut outputs = Vec::new();
+    for writer in tx.schema.derived().iter().filter(|d| d.keyed()) {
+        if tx.schema.derived_table(writer)? == subject.table() {
+            outputs.push((subject, writer.output()));
+        }
+    }
+    Ok(outputs)
 }
 
 /// Move the entire existing subtree before any reader can observe a
 /// descendant at its old rank, even across several constant writers.
-fn move_descendants(tx: &mut Tx, writer: SchemaAspectId, root: RootRank) -> Result<(), Error> {
-    let schema = tx.schema.clone();
-    let mut pending = vec![(root.root, writer)];
-    while let Some((parent, output)) = pending.pop() {
-        let image = EmissionSource {
-            subject: parent,
-            rank: Some(root),
-        }
-        .cell();
-        for child in previous(tx, ownership(parent, output))?.into_values() {
+fn move_descendants(
+    tx: &mut Tx,
+    mut pending: Vec<(EntityId, SchemaAspectId)>,
+    root: RootRank,
+) -> Result<(), Error> {
+    while let Some((subject, output)) = pending.pop() {
+        let rank = Some(root);
+        let image = EmissionSource { subject, rank }.cell();
+        for child in previous(tx, ownership(subject, output))?.into_values() {
             tx.rows.put(source_record(child), image.clone())?;
-            for next in schema.derived().iter().filter(|d| !d.emits.is_empty()) {
-                if schema.derived_table(next)? == child.table() {
-                    pending.push((child, next.output()));
-                }
-            }
+            pending.extend(writers(tx, child)?);
         }
     }
     Ok(())
 }
 
-fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>) -> Result<(), Error> {
+fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>, names: &mut Pending) -> Result<(), Error> {
     let schema = tx.schema.clone();
     while let Some(subject) = deleted.pop() {
         if !preview_sees(tx.previewer.as_ref(), subject)? {
             continue;
         }
         for writer in schema.derived().iter().filter(|d| d.keyed()) {
-            if schema.derived_table(writer)? == subject.table() {
-                let key = ownership(subject, writer.output());
-                let old = previous(tx, key)?;
-                let empty = Owned::new();
-                let plan = Emissions::default();
-                links::replace(tx, writer, subject, &old, &empty, &plan)?;
-                names::apply(tx, &old, &empty, &plan.names)?;
-                for child in old.into_values() {
-                    erase(tx, key, child)?;
-                    deleted.push(child);
-                }
+            if schema.derived_table(writer)? != subject.table() {
+                continue;
             }
+            let key = ownership(subject, writer.output());
+            links::replace(tx, writer, subject, &Owned::new(), &Emissions::default())?;
+            for (local, child) in previous(tx, key)? {
+                names.depart(tx, key, local, child)?;
+                names.unclaimed.insert(child, erase(tx, child)?);
+                deleted.push(child);
+            }
+            names.lent.retain(|(writer, _)| *writer != key);
         }
     }
     Ok(())
 }
 
-fn erase(tx: &mut Tx, writer: RowKey, child: EntityId) -> Result<(), Error> {
-    if deletion_set(&tx.schema, &mut tx.rows, child, tx.previewer.as_ref())?.len() != 1 {
-        return Err(Error::Schema(
-            "a producer cannot cascade into another table",
-        ));
+/// Erases the rows the wave left unclaimed, and the rows they emitted.
+pub(super) fn erase_unclaimed(tx: &mut Tx, names: &mut Pending) -> Result<(), Error> {
+    let mut erased = Vec::new();
+    for (&child, stood) in names.unclaimed.iter_mut().filter(|(_, s)| s.is_empty()) {
+        *stood = erase(tx, child)?;
+        erased.push(child);
     }
-    tx.rows.delete(writer.with_item(child))?;
+    retract(tx, erased, names)
+}
+
+/// Takes `child` from readers; answers where it stood. Authored links wait
+/// for [`Pending::sweep`], as a later wave may claim the row.
+fn erase(tx: &mut Tx, child: EntityId) -> Result<Vec<(RowKey, Cell)>, Error> {
+    let mut stood = Vec::new();
+    for key in [directory_key(child), source_record(child)] {
+        stood.extend(tx.rows.get(&key)?.map(|cell| (key, cell)));
+    }
+    tx.erase(child)?;
     tx.rows.delete(source_record(child))?;
-    if !tx.erase(child)?.is_empty() {
-        return Err(Error::Schema(
-            "retraction would erase an identified relation",
-        ));
-    }
-    Ok(())
+    Ok(stood)
+}
+
+/// The subject that emitted `row`, and its rank; none for an authored row.
+fn source(tx: &mut Tx, row: EntityId) -> Result<Option<EmissionSource>, Error> {
+    let cell = tx.rows.get(&source_record(row))?;
+    cell.map(|cell| EmissionSource::decode(&cell)).transpose()
 }
 
 fn inherited(
@@ -146,11 +166,8 @@ fn inherited(
     at: DirectoryRow,
 ) -> Result<Option<RootRank>, Error> {
     if tx.schema.emitted(subject.table()) {
-        let cell = tx
-            .rows
-            .get(&source_record(subject))?
-            .ok_or(Error::Corrupt("missing emitted row source"))?;
-        Ok(EmissionSource::decode(&cell)?.rank)
+        let source = source(tx, subject)?;
+        Ok((source.ok_or(Error::Corrupt("missing emitted row source"))?).rank)
     } else if let Order::Ranked { field, .. } = decl.order {
         let value = tx.rows.get(&aspect_key(at, subject, field))?;
         let Some([Value::UInt(rank)]) = value.as_deref() else {
@@ -165,48 +182,72 @@ fn inherited(
     }
 }
 
+/// Where an emitted row goes; refused outside its writer's partition.
+fn placement(
+    tx: &Tx,
+    table: TableId,
+    fields: &BTreeMap<u32, Vec<Value>>,
+    (owner, at): (EntityId, DirectoryRow),
+) -> Result<DirectoryRow, Error> {
+    if !tx.schema.disclosed_output(table) {
+        return Ok(DirectoryRow {
+            scope: at.scope,
+            cluster: crate::rows::cluster_of(at.scope),
+        });
+    }
+    let class = tx.schema.classes().child(table);
+    if let Some(key) = class.and_then(|c| c.reference)
+        && (fields.get(&key.get())).and_then(|values| crate::rows::named(values)) != Some(owner)
+    {
+        return Err(Error::Schema("emitted row outside writer partition"));
+    }
+    Ok(at)
+}
+
+/// Writes one subject's set. An omitted row is unclaimed until any set of
+/// the settlement claims it, and only then keeps its links. So neither the
+/// order of a wave's subjects nor that of its waves decides what returns.
 pub(super) fn materialize(
     tx: &mut Tx,
     decl: &DerivedDecl,
     subject: EntityId,
     at: DirectoryRow,
     rows: &Emissions,
+    names: &mut Pending,
 ) -> Result<(), Error> {
     let writer = ownership(subject, decl.output());
-    let mut old = previous(tx, writer)?;
-    let mut current = Owned::new();
     let owner = match tx.schema.classes().child(subject.table()) {
         Some(class) => crate::constraints::owner_of(&mut tx.rows, subject, class.via, at)?,
         None => subject,
     };
-    let source = EmissionSource {
-        subject,
-        rank: inherited(tx, subject, decl, at)?,
-    }
-    .cell();
-    for ((table, key), fields) in &rows.rows {
-        let table_id = TableId::new(*table);
-        let place = if tx.schema.disclosed_output(table_id) {
-            if let Some(key) = tx
-                .schema
-                .classes()
-                .child(table_id)
-                .and_then(|c| c.reference)
-                && fields
-                    .get(&key.get())
-                    .and_then(|values| crate::rows::named(values))
-                    != Some(owner)
-            {
-                return Err(Error::Schema("emitted row outside writer partition"));
-            }
-            at
-        } else {
-            DirectoryRow {
-                scope: at.scope,
-                cluster: crate::rows::cluster_of(at.scope),
-            }
+    let rank = inherited(tx, subject, decl, at)?;
+    let source = EmissionSource { subject, rank }.cell();
+    let held = previous(tx, writer)?;
+    let mut claimed = BTreeSet::new();
+    for (local, fields) in rows.rows.iter().filter(|(k, _)| !held.contains_key(k)) {
+        let imported = tx.imported.slots.get(&(writer, local.clone())).copied();
+        let plan = rows.names.get(local);
+        let child = match names::restored(tx, plan)?.or(imported) {
+            None => names.left(tx, (writer, owner), local, plan)?,
+            child => child,
         };
-        let child = match old.remove(&(*table, key.clone())) {
+        if let Some(child) = child {
+            if child.table().get() != local.0 {
+                return Err(Error::Naming("restored name changed table"));
+            }
+            if !claimed.insert(child) {
+                return Err(Error::Schema("emitted identity already exists"));
+            }
+            let place = placement(tx, child.table(), fields, (owner, at))?;
+            names.claim(tx, writer, child, place)?;
+            names.hold(tx, writer, local, child)?;
+        }
+    }
+    let mut old = previous(tx, writer)?;
+    let mut current = Owned::new();
+    for (local, fields) in &rows.rows {
+        let place = placement(tx, TableId::new(local.0), fields, (owner, at))?;
+        let child = match old.remove(local) {
             Some(child) => {
                 let before = require(&mut tx.rows, child)?;
                 if before != place {
@@ -229,28 +270,22 @@ pub(super) fn materialize(
                 child
             }
             None => {
-                let local = (*table, key.clone());
-                let child = match names::restored(tx, rows.names.get(&local))?
-                    .or_else(|| tx.imported.slots.get(&(writer, local)).copied())
-                {
-                    Some(id) if id.table() == table_id => id,
-                    Some(_) => return Err(Error::Naming("restored name changed table")),
-                    None => tx.mint(table_id),
-                };
-                if locate(&mut tx.rows, child)?.is_some() {
-                    return Err(Error::Schema("emitted identity already exists"));
-                }
+                let child = tx.mint(TableId::new(local.0));
                 tx.rows.place(child, None, place)?;
-                tx.rows
-                    .put(writer.with_item(child), OwnershipRow(key.clone()).cell())?;
+                names.hold(tx, writer, local, child)?;
                 child
             }
         };
         links::disclose(tx, child, owner)?;
-        current.insert((*table, key.clone()), child);
+        current.insert(local.clone(), child);
         let record = source_record(child);
-        if tx.rows.get(&record)?.as_ref() != Some(&source) {
+        let prior = tx.rows.get(&record)?;
+        if prior.as_ref() != Some(&source) {
             tx.rows.put(record, source.clone())?;
+            if let (Some(root), Some(_)) = (rank, prior) {
+                let outputs = writers(tx, child)?;
+                move_descendants(tx, outputs, root)?;
+            }
         }
         for (&aspect, fields) in fields {
             let aspect = SchemaAspectId::new(aspect);
@@ -262,14 +297,13 @@ pub(super) fn materialize(
             }
         }
     }
-    links::replace(tx, decl, subject, &old, &current, rows)?;
-    let omitted: Vec<_> = old.values().copied().collect();
-    names::carry(tx, owner, &mut old, &current, &rows.names)?;
-    names::apply(tx, &old, &current, &rows.names)?;
-    for &child in &omitted {
-        erase(tx, writer, child)?;
+    links::replace(tx, decl, subject, &current, rows)?;
+    for (local, child) in old {
+        names.depart(tx, writer, local, child)?;
     }
-    retract(tx, omitted)
+    (names.lent).retain(|(from, local)| *from != writer || rows.rows.contains_key(local));
+    names.plan(writer, owner, current, rows);
+    Ok(())
 }
 
 fn relocate(

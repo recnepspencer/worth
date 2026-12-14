@@ -1,0 +1,354 @@
+//! A parcel leaves one bay and returns to another. Whatever wave or rank each
+//! bay settles in, the landed parcel is the one the draft had, with its name
+//! and with every authored link the draft or main gave it.
+use super::*;
+use worth_query_decl::Declares;
+use worth_query_host::{Draft, PinnedSnapshot, Resolutions};
+
+mod every_case;
+
+#[derive(WorthSchema)]
+#[worth(entity = "storage.bay", disclosed_with = Warehouse)]
+pub struct Bay {
+    pub warehouse: EntityRef<Warehouse>,
+    pub height: u64,
+    pub parcels: BoundedString<64>,
+    pub crates: BoundedString<16>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "storage.stands", from = Bay, to = Crate)]
+pub struct Stands;
+
+/// Unlike a tag, it forbids its parcel to leave.
+#[derive(WorthSchema)]
+#[worth(relation = "storage.pins_parcel", from = Warehouse, to = Parcel)]
+pub struct PinsParcel;
+
+/// Forbids the parcel below to leave from under this one.
+#[derive(WorthSchema)]
+#[worth(relation = "storage.rests_on", from = Parcel, to = Parcel)]
+pub struct RestsOn;
+
+/// A bond is a row of its own, which no producer may erase.
+#[derive(WorthSchema)]
+#[worth(relation = "storage.bonded", from = Parcel, to = Parcel, identifiable)]
+pub struct Bonded {
+    pub strength: u64,
+}
+
+/// A bond whose parcels may leave it.
+#[derive(WorthSchema)]
+#[worth(relation = "storage.paired", from = Parcel, to = Parcel, on_delete = detach, identifiable)]
+pub struct Paired {
+    pub strength: u64,
+}
+
+/// A bay holds its crate a wave after it asks for one.
+#[derive(WorthProducer)]
+#[worth(producer = "storage.lift", evaluation = fresh, output = u64, reads(Bay), required, emits(Crate, Stands))]
+pub struct Lift;
+
+#[derive(WorthProducer)]
+#[worth(producer = "storage.shelve", evaluation = fresh, output = u64, reads(Bay, Crate), required, emits(Parcel))]
+pub struct Shelve;
+
+/// [`Shelve`], one height after another.
+#[derive(WorthProducer)]
+#[worth(producer = "storage.climb", evaluation = fresh, output = u64, reads(Bay), required,
+        emits(Parcel), rank = Bay::HEIGHT, owner = Bay::WAREHOUSE, stage = 0)]
+pub struct Climb;
+
+#[derive(WorthAction)]
+#[worth(
+    action = "storage.stock",
+    writes(Warehouse, Bay, TagsParcel, PinsParcel, RestsOn, Bonded, Paired)
+)]
+pub struct Stock {}
+
+worth_program! {
+    pub struct Waves;
+    name: "storage.waves",
+    entities: [Warehouse, Bay, Parcel, Crate],
+    relations: [Stands, TagsParcel, PinsParcel, RestsOn, Bonded, Paired],
+    actions: [Stock],
+    producers: [Lift, Shelve],
+    queries: [Parcels],
+    naming: [ParcelNames],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+worth_program! {
+    pub struct Heights;
+    name: "storage.heights",
+    entities: [Warehouse, Bay, Parcel],
+    relations: [TagsParcel, PinsParcel, RestsOn, Bonded, Paired],
+    actions: [Stock],
+    producers: [Climb],
+    queries: [Parcels],
+    naming: [ParcelNames],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+trait Depot:
+    Sized
+    + Declares<Warehouse>
+    + Declares<Bay>
+    + Declares<Parcel>
+    + Declares<TagsParcel>
+    + Declares<PinsParcel>
+    + Declares<RestsOn>
+    + Declares<Bonded>
+    + Declares<Paired>
+    + Declares<Stock>
+    + Declares<Parcels>
+{
+    fn open() -> Home<Self>;
+}
+
+impl Depot for Waves {
+    fn open() -> Home<Self> {
+        Home::<Self>::builder(RamMedia::new(&RamDisk::new()), config())
+            .produce_rows::<Lift, Bay>(|r, id, rows| {
+                let key = r.field(id, Bay::CRATES)?;
+                if !key.as_str().is_empty() {
+                    let slot = rows.put(b"crate", Crate { key })?;
+                    rows.link::<Stands>(id.into(), slot.into())?;
+                }
+                Ok(0)
+            })
+            .produce_rows::<Shelve, Bay>(|r, id, rows| {
+                let crated = !r.neighbors::<Stands>(id)?.is_empty();
+                let plan = r.field(id, Bay::PARCELS)?;
+                stow(rows, r.field(id, Bay::HEIGHT)?, plan.as_str(), crated)
+            })
+            .open()
+            .unwrap()
+            .0
+    }
+}
+
+impl Depot for Heights {
+    fn open() -> Home<Self> {
+        Home::<Self>::builder(RamMedia::new(&RamDisk::new()), config())
+            .produce_rows::<Climb, Bay>(|r, id, rows| {
+                let plan = r.field(id, Bay::PARCELS)?;
+                stow(rows, r.field(id, Bay::HEIGHT)?, plan.as_str(), false)
+            })
+            .open()
+            .unwrap()
+            .0
+    }
+}
+
+/// A warehouse with a bay on each of two heights.
+struct Site<P> {
+    _home: Home<P>,
+    s: Session<P>,
+    warehouse: EntityRef<Warehouse>,
+    bays: [EntityRef<Bay>; 2],
+}
+
+/// What one commit does.
+#[derive(Clone, Copy, Debug)]
+enum Step {
+    Plan(usize, &'static str),
+    /// A plan, and the crate that decides a wave later which of it counts.
+    Crated(usize, &'static str),
+    Delete(usize),
+    Tag(EntityRef<Parcel>),
+    Pin(EntityRef<Parcel>),
+    Rest([EntityRef<Parcel>; 2]),
+    Bond([EntityRef<Parcel>; 2]),
+    Pair([EntityRef<Parcel>; 2]),
+}
+
+impl<P: Depot> Site<P> {
+    fn new(plans: [&str; 2]) -> Self {
+        let home = P::open();
+        let who = principal(&home, "keeper", OWNER);
+        let s = home.session(who).unwrap();
+        let (warehouse, bays) = s
+            .act::<Stock, _>(Run::Fresh, who, None, |d| {
+                let warehouse = d.insert(Warehouse { revision: 0 })?;
+                let mut bay = |height: u64, plan| {
+                    d.insert(Bay {
+                        warehouse,
+                        height,
+                        parcels: text(plan),
+                        crates: text(""),
+                    })
+                };
+                Ok((warehouse, [bay(0, plans[0])?, bay(1, plans[1])?]))
+            })
+            .and_then(Acted::executed)
+            .unwrap()
+            .0;
+        Self {
+            _home: home,
+            s,
+            warehouse,
+            bays,
+        }
+    }
+
+    fn write(&self, d: &mut Draft<'_, P, Stock>, step: Step) -> Result<(), Error> {
+        match step {
+            Step::Plan(bay, plan) => d.set(self.bays[bay], Bay::PARCELS, text(plan)),
+            Step::Crated(bay, plan) => {
+                d.set(self.bays[bay], Bay::PARCELS, text(plan))?;
+                d.set(self.bays[bay], Bay::CRATES, text("c"))
+            }
+            Step::Delete(bay) => d.delete(self.bays[bay]),
+            Step::Tag(parcel) => d.relate::<TagsParcel>(self.warehouse, parcel),
+            Step::Pin(parcel) => d.relate::<PinsParcel>(self.warehouse, parcel),
+            Step::Rest([top, below]) => d.relate::<RestsOn>(top, below),
+            Step::Bond([from, to]) => d
+                .relate_identified(from, to, Bonded { strength: 1 })
+                .map(drop),
+            Step::Pair([from, to]) => d
+                .relate_identified(from, to, Paired { strength: 1 })
+                .map(drop),
+        }
+    }
+
+    /// Takes every step in one commit.
+    fn commit(&self, steps: &[Step]) -> Result<(), Error> {
+        self.s
+            .act::<Stock, _>(Run::Fresh, self.s.principal(), None, |d| {
+                steps.iter().try_for_each(|&step| self.write(d, step))
+            })
+            .and_then(Acted::executed)
+            .map(drop)
+    }
+
+    fn take(&self, step: Step) {
+        self.commit(&[step])
+            .unwrap_or_else(|e| panic!("{step:?}: {e:?}"));
+    }
+
+    /// Every live parcel with its bay, key and name, and whether the
+    /// warehouse tags it.
+    fn held(&self) -> Vec<(EntityId, u64, String, Option<EntityName>, bool)> {
+        let pin: PinnedSnapshot<P> = self.s.pin().unwrap();
+        let page = pin.query(Parcels).unwrap();
+        let ids = page.rows().iter().map(|r| r.id().unwrap());
+        ids.map(|id| {
+            let row = pin.row(id).unwrap();
+            let name = pin.name_of(id.id()).unwrap();
+            let tag = pin.edge::<TagsParcel>(self.warehouse, id).unwrap();
+            (id.id(), row.shelf, row.key.to_string(), name, tag)
+        })
+        .collect()
+    }
+
+    fn only(&self) -> EntityRef<Parcel> {
+        let [(id, ..)] = self.held()[..] else {
+            panic!("one parcel");
+        };
+        EntityRef::new(id).unwrap()
+    }
+
+    /// Lands `steps` as a draft, while main takes `main`. A gesture is
+    /// adopted and a branch is previewed and merged.
+    fn land(&self, steps: &[Step], main: &[Step], gesture: bool) -> Result<(), Error> {
+        if gesture {
+            let gesture = self.s.begin_gesture().unwrap();
+            for &step in steps {
+                gesture
+                    .act::<Stock, _>(Run::Fresh, gesture.principal(), None, |d| {
+                        self.write(d, step)
+                    })
+                    .and_then(Acted::executed)
+                    .unwrap_or_else(|e| panic!("{step:?}: {e:?}"));
+            }
+            main.iter().for_each(|&step| self.take(step));
+            return gesture.adopt().map(drop);
+        }
+        let draft = self.s.branches().create("draft").unwrap();
+        self.s.branches().switch(draft).unwrap();
+        steps.iter().for_each(|&step| self.take(step));
+        self.s.branches().switch(MAIN).unwrap();
+        main.iter().for_each(|&step| self.take(step));
+        let choices = Resolutions::new();
+        let preview = self.s.branches().preview_merge(draft, &choices)?;
+        let landed = self.s.branches();
+        let landed = landed.merge_branch(draft, &choices, None, None).map(drop);
+        assert_eq!(preview.conflicts().is_empty(), landed.is_ok(), "{landed:?}");
+        landed
+    }
+}
+
+/// One plain commit, whose first wave does not see the crate yet.
+#[test]
+fn a_parcel_absent_from_one_wave_of_a_commit_keeps_its_links() {
+    let site = Site::<Waves>::new(["w=first", ""]);
+    let parcel = site.only();
+    site.take(Step::Tag(parcel));
+    site.take(Step::Pin(parcel));
+    let before = site.held();
+    site.take(Step::Crated(0, "~other=o ^w=first"));
+    assert_eq!(site.held(), before);
+}
+
+#[test]
+fn a_pinned_parcel_refuses_to_leave_in_any_landing() {
+    for gesture in [true, false] {
+        for step in [Step::Plan(0, ""), Step::Delete(0)] {
+            let site = Site::<Waves>::new(["w=first", ""]);
+            let parcel = site.only();
+            let held = site.held();
+            let landed = site.land(&[step], &[Step::Pin(parcel)], gesture);
+            let refused = format!("{:?}", landed.unwrap_err());
+            assert!(refused.contains("BlockedDelete"), "{refused}");
+            assert_eq!(site.held(), held);
+        }
+    }
+}
+
+/// Each forbids the other to leave first, so no order of the two will do.
+#[test]
+fn parcels_resting_on_each_other_leave_only_together() {
+    let both = [Step::Plan(0, ""), Step::Plan(1, "")];
+    let site = Site::<Waves>::new(["a=first", "b=second"]);
+    let held = site.held();
+    let [a, b] = [0, 1].map(|at: usize| EntityRef::new(held[at].0).unwrap());
+    site.take(Step::Rest([a, b]));
+    site.take(Step::Rest([b, a]));
+    for step in both {
+        let refused = format!("{:?}", site.commit(&[step]).unwrap_err());
+        assert!(refused.contains("BlockedDelete"), "{refused}");
+    }
+    assert_eq!(site.held(), held);
+    site.commit(&both).unwrap();
+    assert_eq!(site.held(), []);
+}
+
+/// Leaving together takes a plain link along, but never a row someone wrote.
+#[test]
+fn bonded_parcels_cannot_leave_even_together() {
+    for bond in [Step::Bond, Step::Pair] {
+        for flip in [false, true] {
+            let site = Site::<Waves>::new(["a=first", "b=second"]);
+            let held = site.held();
+            let mut ends = [0, 1].map(|at: usize| EntityRef::new(held[at].0).unwrap());
+            if flip {
+                ends.reverse();
+            }
+            site.take(bond(ends));
+            let both = [Step::Plan(0, ""), Step::Plan(1, "")];
+            let refused = format!("{:?}", site.commit(&both).expect_err("a bond is left"));
+            assert!(
+                refused.contains("BlockedDelete")
+                    || refused.contains("retraction would erase an identified relation"),
+                "{refused}"
+            );
+            assert_eq!(site.held(), held);
+            let pin = site.s.pin().unwrap();
+            let [from, to] = ends;
+            let bonded = pin.edge::<Bonded>(from, to).unwrap();
+            let paired = pin.edge::<Paired>(from, to).unwrap();
+            assert!(bonded != paired);
+        }
+    }
+}

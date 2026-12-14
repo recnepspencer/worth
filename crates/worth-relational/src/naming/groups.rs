@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_value::PersistentNameId;
 
+use super::batch::grammar_of;
 use super::name::{
     Discriminator, EntityName, Grammar, NameHolder, NameKind, NameSpec, OfEntity, OfGroup,
 };
@@ -62,17 +63,7 @@ impl Naming<'_> {
         if self.schema.scheme(spec.scheme)?.entity_table().is_some() {
             return Err(Error::Naming("an entity scheme cannot name groups"));
         }
-        let mut record = Self::born(
-            &Grammar {
-                kind: OfGroup::TAG,
-                scheme: spec.scheme,
-                occurrence: &spec.occurrence,
-                roles: &spec.roles,
-                parents: &[],
-                discriminator: Discriminator::Finite(spec.discriminator),
-            },
-            NameHolder::Group,
-        );
+        let mut record = Self::born(&grammar_of(OfGroup::TAG, spec), NameHolder::Group);
         record.anchor = members.first().copied();
         record.members = members.into_iter().collect();
         let name = record.name;
@@ -111,8 +102,6 @@ impl Naming<'_> {
             let rule = self.schema.scheme(pred.scheme)?.continuity_rule();
             claims.push(claim(pred, rule, parts, &sets));
         }
-        let overlap =
-            |pred: &Record, set: &Members| pred.members.iter().filter(|m| set.contains(m)).count();
         // Each claimed successor continues the claimant sharing the most
         // members with it; a tie goes to the least group name.
         let winners: Vec<Option<usize>> = sets
@@ -213,6 +202,10 @@ fn least_member(members: &Members) -> u64 {
     u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])
 }
 
+fn overlap(pred: &Record, set: &Members) -> usize {
+    pred.members.iter().filter(|m| set.contains(m)).count()
+}
+
 /// The successor `pred` claims under `rule`, if any.
 fn claim(
     pred: &Record,
@@ -226,27 +219,15 @@ fn claim(
             .anchor
             .and_then(|anchor| holding(&anchor))
             .or_else(|| pred.members.iter().find_map(holding)),
-        ContinuityRule::Boundary => sets
-            .iter()
-            .enumerate()
-            .map(|(at, set)| {
-                let shared = pred.members.iter().filter(|m| set.contains(m)).count();
-                (at, set, shared)
-            })
-            .filter(|(_, _, shared)| *shared > 0)
-            .max_by_key(|(_, set, shared)| (*shared, Reverse(set.first().copied())))
-            .map(|(at, _, _)| at),
+        ContinuityRule::Boundary => (sets.iter().enumerate())
+            .filter(|(_, set)| overlap(pred, set) > 0)
+            .max_by_key(|(_, set)| (overlap(pred, set), Reverse(set.first().copied())))
+            .map(|(at, _)| at),
         ContinuityRule::ProducerRole => {
-            let tagged: Vec<usize> = parts
-                .iter()
-                .enumerate()
-                .filter(|(_, part)| part.role == pred.role())
-                .map(|(at, _)| at)
-                .collect();
-            match tagged.as_slice() {
-                [only] => Some(*only),
-                _ => None,
-            }
+            let mut tagged =
+                (parts.iter().enumerate()).filter(|(_, part)| part.role == pred.role());
+            let only = tagged.next().filter(|_| tagged.next().is_none());
+            only.map(|(at, _)| at)
         }
     }
 }

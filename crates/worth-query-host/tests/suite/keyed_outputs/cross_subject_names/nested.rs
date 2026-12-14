@@ -1,0 +1,202 @@
+//! A case emits the parcel inside it, and shelves authored tags on both. A
+//! case that a draft dropped and restored lands with all of them.
+use super::handoffs::PinsParcel;
+use super::*;
+use worth_query_host::{ConflictKind, PinnedSnapshot, Resolutions};
+
+#[derive(WorthSchema)]
+#[worth(entity = "storage.case")]
+pub struct Case {
+    pub key: BoundedString<16>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "storage.tags_case", from = Warehouse, to = Case, on_delete = detach)]
+pub struct TagsCase;
+
+#[derive(WorthNamingScheme)]
+#[worth(scheme = "storage.cases", entity = Case, role = Role, split(Side = Side))]
+pub struct CaseNames;
+
+#[derive(WorthQuery)]
+#[worth(query = "storage.all_cases", from = Case, public, order_by(key))]
+pub struct AllCases;
+
+#[derive(WorthProducer)]
+#[worth(producer = "storage.encase", evaluation = fresh, output = u64, reads(Shelf), required, emits(Case))]
+pub struct Encase;
+
+#[derive(WorthProducer)]
+#[worth(producer = "storage.fill", evaluation = fresh, output = u64, reads(Case), required, emits(Parcel))]
+pub struct Fill;
+
+#[derive(WorthAction)]
+#[worth(
+    action = "storage.tag",
+    writes(Warehouse, TagsCase, TagsParcel, PinsParcel)
+)]
+pub struct Tag {}
+
+worth_program! {
+    pub struct Cases;
+    name: "storage.cases",
+    entities: [Warehouse, Shelf, Parcel, Case],
+    relations: [TagsCase, TagsParcel, PinsParcel],
+    actions: [Arrange, Tag],
+    producers: [Encase, Fill],
+    queries: [Parcels, AllCases],
+    naming: [ParcelNames, CaseNames],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn open_cases() -> Home<Cases> {
+    Home::<Cases>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce_rows::<Encase, Shelf>(|r, id, rows| {
+            for (key, origin) in entries(r.field(id, Shelf::PARCELS)?.as_str(), false) {
+                let slot = rows.put(key.as_bytes(), Case { key: text(key) })?;
+                rows.name(slot, NamePlan::birth::<CaseNames>(origin.as_bytes()))?;
+            }
+            Ok(0)
+        })
+        .produce_rows::<Fill, Case>(|r, id, rows| {
+            let key = r.field(id, Case::KEY)?;
+            let slot = rows.put(b"inside", Parcel { shelf: 0, key })?;
+            rows.name(slot, NamePlan::birth::<ParcelNames>(b"inside"))?;
+            Ok(0)
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+/// The only case and the only parcel.
+fn ids(pin: &PinnedSnapshot<Cases>) -> (EntityRef<Case>, EntityRef<Parcel>) {
+    let (cases, parcels) = (pin.query(AllCases).unwrap(), pin.query(Parcels).unwrap());
+    let ([case], [parcel]) = (cases.rows(), parcels.rows()) else {
+        panic!("one case and one parcel");
+    };
+    (case.id().unwrap(), parcel.id().unwrap())
+}
+
+/// Both by identity and key, and whether the warehouse tags each.
+fn held(
+    pin: &PinnedSnapshot<Cases>,
+    warehouse: EntityRef<Warehouse>,
+) -> [(EntityId, String, bool); 2] {
+    let (case, parcel) = ids(pin);
+    let keys = [&pin.row(case).unwrap().key, &pin.row(parcel).unwrap().key];
+    let [first, second] = keys.map(|key| key.to_string());
+    let tagged = pin.edge::<TagsCase>(warehouse, case).unwrap();
+    let inside = pin.edge::<TagsParcel>(warehouse, parcel).unwrap();
+    [(case.id(), first, tagged), (parcel.id(), second, inside)]
+}
+
+/// Two shelves, of which `full` holds a case.
+fn shelves(s: &Session<Cases>, full: usize) -> (EntityRef<Warehouse>, Vec<EntityRef<Shelf>>) {
+    s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+        let warehouse = d.insert(Warehouse { revision: 0 })?;
+        let mut shelves = Vec::new();
+        for number in 0..2 {
+            let plan = if number == full { "here=thing" } else { "" };
+            shelves.push(d.insert(Shelf {
+                warehouse,
+                number: number as u64,
+                parcels: text(plan),
+                crates: text(""),
+            })?);
+        }
+        Ok((warehouse, shelves))
+    })
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
+}
+
+#[test]
+fn a_restored_case_lands_with_its_parcel_and_the_tags_the_draft_left() {
+    for (from, to, gone) in [
+        (0, 1, false),
+        (1, 0, false),
+        (0, 0, false),
+        (0, 1, true),
+        (1, 0, true),
+    ] {
+        for (before, after) in [(true, false), (false, true), (true, true), (false, false)] {
+            let home = open_cases();
+            let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
+            let (warehouse, shelves) = shelves(&s, from);
+            let (case, parcel) = ids(&s.pin().unwrap());
+            if before {
+                s.act::<Tag, _>(Run::Fresh, s.principal(), None, |d| {
+                    d.relate::<TagsCase>(warehouse, case)?;
+                    d.relate::<TagsParcel>(warehouse, parcel)
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+            }
+            let gesture = s.begin_gesture().unwrap();
+            for (shelf, plan) in [(from, ""), (to, "there=thing")] {
+                gesture
+                    .act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+                        if gone && shelf == from {
+                            return d.delete(shelves[shelf]);
+                        }
+                        d.set(shelves[shelf], Shelf::PARCELS, text(plan))
+                    })
+                    .and_then(Acted::executed)
+                    .unwrap();
+            }
+            let drafted = gesture.pin().unwrap();
+            let (restored, inside) = ids(&drafted);
+            assert_eq!((restored, inside), (case, parcel));
+            if after {
+                gesture
+                    .act::<Tag, _>(Run::Fresh, s.principal(), None, |d| {
+                        d.relate::<TagsCase>(warehouse, case)?;
+                        d.relate::<TagsParcel>(warehouse, parcel)
+                    })
+                    .and_then(Acted::executed)
+                    .unwrap();
+            }
+            let drafted = held(&gesture.pin().unwrap(), warehouse);
+            assert_eq!(drafted.each_ref().map(|(_, _, tag)| *tag), [after; 2]);
+            gesture.adopt().unwrap();
+            assert_eq!(held(&s.pin().unwrap(), warehouse), drafted);
+        }
+    }
+}
+
+/// Main pins the parcel inside a case that the draft drops. The preview
+/// shows the refusal that the merge then gives.
+#[test]
+fn a_preview_shows_the_pin_that_keeps_a_parcel_inside_its_case() {
+    for deleted in [false, true] {
+        let home = open_cases();
+        let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
+        let (warehouse, shelves) = shelves(&s, 0);
+        let (_, parcel) = ids(&s.pin().unwrap());
+        let before = held(&s.pin().unwrap(), warehouse);
+        let draft = s.branches().create("draft").unwrap();
+        s.branches().switch(draft).unwrap();
+        s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| match deleted {
+            true => d.delete(shelves[0]),
+            false => d.set(shelves[0], Shelf::PARCELS, text("")),
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+        s.branches().switch(MAIN).unwrap();
+        s.act::<Tag, _>(Run::Fresh, s.principal(), None, |d| {
+            d.relate::<PinsParcel>(warehouse, parcel)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+        let choices = Resolutions::new();
+        let preview = s.branches().preview_merge(draft, &choices).unwrap();
+        let kinds: Vec<_> = preview.conflicts().iter().map(|c| c.kind()).collect();
+        assert_eq!(kinds, [ConflictKind::Law]);
+        let merged = s.branches().merge_branch(draft, &choices, None, None);
+        let refused = format!("{:?}", merged.map(drop).unwrap_err());
+        assert!(refused.contains("BlockedDelete"), "{refused}");
+        assert_eq!(held(&s.pin().unwrap(), warehouse), before);
+    }
+}
