@@ -121,8 +121,8 @@ impl Standing {
         self.branch
     }
 
-    pub(crate) fn entered_gesture(&self, branch: BranchId) -> bool {
-        self.branch == branch && self.gesture
+    pub(crate) fn on_gesture(&self) -> bool {
+        self.gesture
     }
 }
 

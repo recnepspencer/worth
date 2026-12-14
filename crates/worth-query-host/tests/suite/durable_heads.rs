@@ -1,6 +1,6 @@
 //! Reviewers can render previews, but only durable heads can be signed off.
 
-use std::sync::Arc;
+use std::sync::{Arc, Barrier};
 
 use worth_query_host::{
     Ability, Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget,
@@ -11,6 +11,10 @@ use super::bookmark_races::race_clock;
 use super::fixture::{
     config_at, editor_home, open_on, part, principal, Cad, Edit, Part, EDITOR, VIEWER,
 };
+
+/// Enough racing reads for a switch to land inside an acquisition.
+const ROUNDS: usize = 50;
+const READERS: usize = 4;
 
 fn speculative(reader: &Session<Cad>, branch: BranchId) {
     assert!(reader.branches().is_speculative(branch).unwrap());
@@ -128,6 +132,42 @@ fn a_switch_during_acquisition_cannot_redirect_the_token_or_the_pin() {
     assert_eq!(token, reviewed);
     assert_eq!((pin.branch(), pin.commit()), (MAIN, reviewed.head()));
     speculative(&editor, branch);
+}
+
+#[test]
+fn leaving_a_cancelled_gesture_during_acquisition_never_reads_as_a_lost_right() {
+    let (home, author) = editor_home();
+    let preview = home.session(principal(&home, "reviewer", VIEWER)).unwrap();
+    // Each answer is the gesture's or MAIN's, whichever was selected.
+    let selected = |result: Result<BranchId, Error>, gesture: BranchId| match result {
+        Ok(branch) => assert_eq!(branch, MAIN),
+        Err(Error::SpeculativeBranch { branch }) => assert_eq!(branch, gesture),
+        Err(other) => panic!("neither selection answers {other:?}"),
+    };
+    for _ in 0..ROUNDS {
+        let gesture = author.begin_gesture().unwrap();
+        let branch = gesture.branch();
+        preview.branches().switch(branch).unwrap();
+        gesture.cancel().unwrap();
+        let start = Barrier::new(READERS + 1);
+        std::thread::scope(|scope| {
+            for _ in 0..READERS {
+                scope.spawn(|| {
+                    start.wait();
+                    while preview.branch().unwrap() == branch {
+                        preview.is_speculative().unwrap();
+                        selected(preview.durable_expected_head().map(|_| MAIN), branch);
+                        selected(
+                            preview.durable_head_pin().map(|(_, pin)| pin.branch()),
+                            branch,
+                        );
+                    }
+                });
+            }
+            start.wait();
+            preview.branches().switch(MAIN).unwrap();
+        });
+    }
 }
 
 #[test]

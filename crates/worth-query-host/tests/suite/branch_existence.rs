@@ -4,8 +4,8 @@
 //! and nothing else, so it never tells which of the two the branch is.
 
 use worth_query_host::{
-    Ability, Acted, BranchId, Error, GrantTarget, RamDisk, RamMedia, Resolutions, Run, Session,
-    MAIN,
+    Ability, Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, GrantTarget, RamDisk,
+    RamMedia, Resolutions, Run, Session, MAIN,
 };
 
 use super::fixture::{
@@ -68,6 +68,16 @@ fn an_unknown_branch_refuses_exactly_as_one_the_principal_may_not_enter() {
     // Forked before the stranger is registered, so it carries none of the
     // stranger's grants on main.
     let hidden = editor.branches().create("hidden").unwrap();
+    let scratch = editor
+        .branches()
+        .fork(
+            "scratch",
+            DurabilityPolicy::MemoryOnly,
+            ForkGrantCeiling::inherit_all(),
+        )
+        .unwrap();
+    // Held open, so the branch is live while it is probed.
+    let gesture = editor.begin_gesture().unwrap();
     let unknown = BranchId::new(hidden.get() + 1_000);
     let head = editor.pin().unwrap().commit();
     editor
@@ -85,8 +95,13 @@ fn an_unknown_branch_refuses_exactly_as_one_the_principal_may_not_enter() {
         .unwrap()
         .digest();
     let through_hidden = probes(&stranger, hidden, digest);
-    let through_unknown = probes(&stranger, unknown, digest);
-    assert_eq!(through_hidden, through_unknown);
+    for other in [unknown, scratch, gesture.branch()] {
+        assert_eq!(through_hidden, probes(&stranger, other, digest));
+    }
+    // Both are still there, and speculative, to a reader who may enter.
+    for live in [scratch, gesture.branch()] {
+        assert!(editor.branches().is_speculative(live).unwrap());
+    }
     assert_eq!(through_hidden[0], Ability::Enter);
     assert!(stranger.branches().lookup("hidden").is_err());
 }
