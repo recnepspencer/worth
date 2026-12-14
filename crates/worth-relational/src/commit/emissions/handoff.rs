@@ -4,10 +4,13 @@
 use super::names::{continues, held, Pool};
 use super::{source, Error, Local, Tx};
 use crate::constraints::deletion_set;
-use crate::rows::{incident, locate, ownership, targets, Cell, DirectoryRow, OwnershipRow, RowKey};
+use crate::rows::{
+    incident, locate, ownership, targets, Cell, DirectoryRow, KeptMerge, OwnershipRow, RowKey,
+};
 use crate::schema::PlannedName;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
+use worth_value::InlineBytes;
 
 #[derive(Default)]
 pub(in crate::commit) struct Pending {
@@ -20,6 +23,28 @@ pub(in crate::commit) struct Pending {
     pub(super) unclaimed: BTreeMap<EntityId, Vec<(RowKey, Cell)>>,
     /// Slots whose row moved on before their own set omitted them.
     pub(super) lent: BTreeSet<(RowKey, Local)>,
+    pub(super) settled: Settled,
+}
+
+/// The merge each row's slot last settled, kept while the row may return to
+/// that slot.
+pub(super) type Settled = BTreeMap<EntityId, Standing>;
+
+pub(super) struct Standing {
+    at: RowKey,
+    key: InlineBytes,
+    pub(super) merge: KeptMerge,
+}
+
+/// The key of the slot at `at`, noting the merge that stands there.
+pub(super) fn slot_key(at: RowKey, cell: &Cell, settled: &mut Settled) -> Result<Local, Error> {
+    let OwnershipRow {
+        key,
+        settled: merge,
+    } = OwnershipRow::decode(cell)?;
+    let local = (at.item().table().get(), key.clone());
+    settled.extend(merge.map(|merge| (at.item(), Standing { at, key, merge })));
+    Ok(local)
 }
 
 impl Pending {
@@ -32,8 +57,13 @@ impl Pending {
         child: EntityId,
     ) -> Result<(), Error> {
         self.fresh.insert(child);
-        let slot = OwnershipRow(local.1.clone()).cell();
-        tx.rows.put(writer.with_item(child), slot)
+        let (at, key) = (writer.with_item(child), local.1.clone());
+        // A row back in its slot still stands for what it settled there.
+        let stood = self.settled.remove(&child);
+        let stood = stood.filter(|stood| (stood.at, &stood.key) == (at, &key));
+        let settled = stood.as_ref().map(|stood| stood.merge.clone());
+        self.settled.extend(stood.map(|stood| (child, stood)));
+        tx.rows.put(at, OwnershipRow { key, settled }.cell())
     }
 
     /// The unclaimed row that last left the slot `local` of `writer`, if it
@@ -51,7 +81,10 @@ impl Pending {
             return Ok(None);
         };
         Ok(match (plan, held(tx, child)?) {
-            (Some(plan), Some(name)) => continues(tx, name, local, plan)?.then_some(child),
+            (Some(plan), Some(name)) => {
+                let merge = self.settled.get(&child).map(|s| &s.merge);
+                continues(tx, name, local, plan, merge)?.then_some(child)
+            }
             _ => Some(child),
         })
     }
@@ -83,9 +116,10 @@ impl Pending {
     ) -> Result<(), Error> {
         let source = source(tx, child)?.ok_or(Error::Corrupt("missing emitted row source"))?;
         let writer = ownership(source.subject, output);
-        let slot = tx.rows.get(&writer.with_item(child))?;
+        let at = writer.with_item(child);
+        let slot = tx.rows.get(&at)?;
         let slot = slot.ok_or(Error::Corrupt("missing emitted owner"))?;
-        let local = (child.table().get(), OwnershipRow::decode(&slot)?.0);
+        let local = slot_key(at, &slot, &mut self.settled)?;
         self.lent.insert((writer, local.clone()));
         self.depart(tx, writer, local, child)?;
         self.unclaimed.remove(&child);

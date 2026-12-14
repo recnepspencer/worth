@@ -982,8 +982,18 @@ rows.name(slot, NamePlan::merge_keeping(b"west", &[b"east"]))?;
 it. Naming another slot moves the kept name there, and `west` must then
 leave too. That slot must not hold another name. Every input must share
 one naming scheme, disclosure owner and producer, and one commit uses each
-input once. A draft may take several commits to reach such a merge. Its
-names land the same from an adopted gesture and a merged branch.
+input once.
+
+A slot settles its kept merge once. Later commits may state the same keeper
+and absorbed keys, and nothing more is absorbed, even when another subject's
+row leaves under one of those keys. Any other plan is a new merge of rows
+that leave in its own commit. So is the same plan once the slot has gone
+without it.
+
+A draft may take several commits to reach such a merge, and may drop the
+plan or the kept row afterwards. Its names land the same from an adopted
+gesture and a merged branch. A landing is refused with `divergent emitted
+lineage` when the target moved, split or merged one of those names itself.
 
 ### Attach a blob
 

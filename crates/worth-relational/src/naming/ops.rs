@@ -1,5 +1,5 @@
 //! The lineage operations on one transaction's rows: births under the
-//! three-way re-minting law, holder amendments, splits and merges under an
+//! three-way re-minting law, revivals, holder amendments, splits under an
 //! explicit posture, and retirement. Each keeps the holder index in step
 //! with the records and leaves a posture check the commit settles.
 
@@ -171,6 +171,14 @@ impl Naming<'_> {
         Ok(birth)
     }
 
+    /// Births `landed` again where a landing found it retired, under every
+    /// law of [`birth`](Self::birth) but one: a side of a split may return,
+    /// as its history says it stands and nothing here consumed it.
+    pub(crate) fn revive(&mut self, mut landed: Record) -> Result<(), Error> {
+        self.prepare(&mut landed, true)?;
+        self.install_birth(&landed)
+    }
+
     pub(crate) fn unobserved(&mut self, record: &Record) -> Result<bool, Error> {
         if let NameHolder::Entity(id) = record.state.holder()
             && let Some(cell) = self.rows.get_committed(&lineage_key(record.name))?
@@ -184,6 +192,10 @@ impl Naming<'_> {
     /// All reads, including both destination keys, precede publication.
     /// A typed split prepares every child before installing any of them.
     pub(super) fn prepare_birth(&mut self, new: &mut Record) -> Result<Birth, Error> {
+        self.prepare(new, false)
+    }
+
+    fn prepare(&mut self, new: &mut Record, revived: bool) -> Result<Birth, Error> {
         let holder = new.state.holder();
         self.place(new)?;
         self.check_holder(holder, new.name)?;
@@ -210,8 +222,9 @@ impl Naming<'_> {
         if old.owner != new.owner {
             return Err(Error::Naming("a restored name keeps its disclosure owner"));
         }
+        let side = !revived && matches!(new.discriminator, Discriminator::Typed(_));
         if self.schema.scheme(new.scheme)?.entity_table().is_some()
-            && (matches!(new.discriminator, Discriminator::Typed(_)) || !old.successors.is_empty())
+            && (side || !old.successors.is_empty())
         {
             // Replaying a root birth must not make a split parent live
             // alongside the children that consumed it.
@@ -311,81 +324,5 @@ impl Naming<'_> {
         record.retire(op, self.clock);
         record.successors.extend_from_slice(successors);
         self.rows.put(lineage_key(record.name), record.cell())
-    }
-
-    /// Merges live names into one held by `holder`: into `keeper`'s
-    /// identity when one is named, else into a newly minted name.
-    pub(crate) fn merge(
-        &mut self,
-        names: &[PersistentNameId],
-        keeper: Option<PersistentNameId>,
-        holder: NameHolder,
-    ) -> Result<PersistentNameId, Error> {
-        let mut parents = names.to_vec();
-        parents.sort_unstable();
-        parents.dedup();
-        let mut records = Vec::with_capacity(parents.len());
-        for parent in &parents {
-            records.push(self.live(*parent)?);
-        }
-        let (first, _) = records
-            .first()
-            .ok_or(Error::Naming("a merge needs a name"))?;
-        if records.iter().any(|(record, _)| record.kind != first.kind) {
-            return Err(Error::Naming("a merge joins names of one kind"));
-        }
-        let prior: Vec<NameHolder> = records.iter().map(|(_, holder)| *holder).collect();
-        let grammar = Grammar {
-            kind: first.kind,
-            scheme: first.scheme,
-            occurrence: &first.occurrence,
-            roles: &first.roles,
-            parents: &parents,
-            discriminator: Discriminator::Finite(0),
-        };
-        let merged = match keeper {
-            Some(keeper) if parents.contains(&keeper) => keeper,
-            Some(keeper) => return Err(Error::InvalidMergeKeeper { keeper }),
-            None => grammar.mint(),
-        };
-        for (mut record, held) in records.iter().filter(|(r, _)| r.name != merged).cloned() {
-            self.retire_record(&mut record, held, LineageOp::Merge, &[merged])?;
-        }
-        if keeper.is_some() {
-            self.keep(merged, prior, holder)?;
-        } else {
-            let mut new = Self::born(&grammar, holder);
-            new.op = LineageOp::Merge;
-            self.birth(new)?;
-            self.checks.push(PostureCheck {
-                identity: merged,
-                keep: None,
-                prior,
-                results: vec![holder],
-            });
-        }
-        Ok(merged)
-    }
-
-    /// Continues the live `name` on `holder` as the merge of what it
-    /// absorbed, whose names the caller retires into it.
-    pub(crate) fn keep(
-        &mut self,
-        name: PersistentNameId,
-        prior: Vec<NameHolder>,
-        holder: NameHolder,
-    ) -> Result<(), Error> {
-        let (mut keeper, held) = self.live(name)?;
-        self.release(held, name)?;
-        (keeper.op, keeper.state) = (LineageOp::Merge, NameState::Live { holder });
-        self.write(&keeper)?;
-        self.hold(holder, name)?;
-        self.checks.push(PostureCheck {
-            identity: name,
-            keep: Some(holder),
-            prior,
-            results: vec![holder],
-        });
-        Ok(())
     }
 }

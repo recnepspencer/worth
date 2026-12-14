@@ -8,6 +8,7 @@ mod landing;
 mod links;
 mod names;
 pub(super) use handoff::Pending;
+use handoff::{slot_key, Settled};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,7 +19,7 @@ use super::Tx;
 use crate::constraints::{check_shape, preview_sees};
 use crate::rows::{
     aspect_key, directory_key, ownership, require, source_record, Cell, DirectoryRow,
-    EmissionSource, OwnershipRow, RootRank, RowChange, RowKey, PRESENCE,
+    EmissionSource, RootRank, RowChange, RowKey, PRESENCE,
 };
 use crate::schema::{DerivedDecl, Emissions, Local, Order};
 use crate::Error;
@@ -26,12 +27,16 @@ use crate::Error;
 type Owned = BTreeMap<Local, EntityId>;
 
 fn previous(tx: &mut Tx, writer: RowKey) -> Result<Owned, Error> {
+    slots(tx, writer, &mut Settled::new())
+}
+
+/// The previous complete set, noting the merges its slots have settled.
+fn slots(tx: &mut Tx, writer: RowKey, settled: &mut Settled) -> Result<Owned, Error> {
     let mut owned = Owned::new();
     tx.rows
         .scan_while(&writer.items_range(), false, |key, cell| {
-            let id = key.item();
-            let slot = (id.table().get(), OwnershipRow::decode(cell)?.0);
-            if owned.insert(slot, id).is_some() {
+            let slot = slot_key(*key, cell, settled)?;
+            if owned.insert(slot, key.item()).is_some() {
                 return Err(Error::Corrupt("duplicate emitted key"));
             }
             Ok(true)
@@ -121,7 +126,7 @@ fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>, names: &mut Pending) -> Resu
             }
             let key = ownership(subject, writer.output());
             links::replace(tx, writer, subject, &Owned::new(), &Emissions::default())?;
-            for (local, child) in previous(tx, key)? {
+            for (local, child) in slots(tx, key, &mut names.settled)? {
                 names.depart(tx, key, local, child)?;
                 names.unclaimed.insert(child, erase(tx, child)?);
                 deleted.push(child);
@@ -244,7 +249,7 @@ pub(super) fn materialize(
             names.hold(tx, writer, local, child)?;
         }
     }
-    let mut old = previous(tx, writer)?;
+    let mut old = slots(tx, writer, &mut names.settled)?;
     let mut current = Owned::new();
     for (local, fields) in &rows.rows {
         let place = placement(tx, TableId::new(local.0), fields, (owner, at))?;

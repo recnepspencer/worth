@@ -3,15 +3,17 @@
 //! a split or merge may spread over sibling subjects. A departed row's
 //! name stays on its holder until then. Local keys are unique only within
 //! a subject: a parent key means the subject's own departing row first.
-use super::{Emissions, Error, Local, Owned, Pending, Tx};
+use super::landing::Landed;
+use super::{Emissions, Error, Local, Owned, Pending, Settled, Tx};
+use crate::constraints::preview_sees;
 use crate::naming::{
-    grammar_of, held_by, Discriminator, LineageOp, MergePosture, NameHolder, NameInput, NameKind,
-    NameSpec, NamingBatch, OfEntity, PersistentName,
+    grammar_of, held_by, Discriminator, MergePosture, NameHolder, NameInput, NameKind, NameSpec,
+    NamingBatch, OfEntity, PersistentName,
 };
-use crate::rows::RowKey;
+use crate::rows::{ownership, KeptMerge, OwnershipRow, RowKey};
 use crate::schema::PlannedName;
 use std::collections::{BTreeMap, BTreeSet};
-use worth_id::EntityId;
+use worth_id::{EntityId, SchemaAspectId};
 use worth_schema::SplitKey;
 use worth_value::{InlineBytes, PersistentNameId};
 
@@ -30,12 +32,14 @@ pub(super) fn held(tx: &mut Tx, id: EntityId) -> Result<Option<PersistentNameId>
     held_by(&mut tx.rows, NameHolder::Entity(id))
 }
 
-/// Whether the row `name` in the slot `local` may settle under `plan`.
+/// Whether the row `name` in the slot `local` may settle under `plan`, when
+/// `settled` is the kept merge that slot last settled.
 pub(super) fn continues(
     tx: &mut Tx,
     name: PersistentNameId,
     local: &Local,
     plan: &PlannedName,
+    settled: Option<&KeptMerge>,
 ) -> Result<bool, Error> {
     Ok(match plan {
         PlannedName::Retire => true,
@@ -49,11 +53,11 @@ pub(super) fn continues(
         }
         PlannedName::Merge(keys) => {
             let record = tx.with_naming(|n| n.record(name))?;
-            (record.op, record.parents.len()) == (LineageOp::Merge, keys.len())
+            // No other name has several parents.
+            keys.len() > 1 && record.parents.len() == keys.len()
         }
-        // The keeper lists nothing it absorbed.
-        PlannedName::MergeKeeping(keeper, _) => {
-            *keeper == local.1 || tx.with_naming(|n| n.record(name))?.op == LineageOp::Merge
+        PlannedName::MergeKeeping(keeper, absorbed) => {
+            *keeper == local.1 || settled.is_some_and(|s| s.states(keeper, absorbed))
         }
     })
 }
@@ -88,7 +92,7 @@ fn joined(
     tx: &mut Tx,
     used: &mut BTreeSet<EntityId>,
     holders: Vec<EntityId>,
-) -> Result<Vec<NameInput<OfEntity>>, Error> {
+) -> Result<Vec<PersistentNameId>, Error> {
     let (mut names, mut scheme) = (Vec::new(), None);
     for holder in holders {
         let name = consume(tx, used, holder)?;
@@ -96,7 +100,7 @@ fn joined(
         if scheme.replace(next).is_some_and(|s| s != next) {
             return Err(Error::Naming("merge needs a single scheme"));
         }
-        names.push(input(name));
+        names.push(name);
     }
     Ok(names)
 }
@@ -121,15 +125,21 @@ impl Pending {
             return Err(Error::Schema("emitted identity already exists"));
         }
         self.fresh.clear();
+        let settled = std::mem::take(&mut self.settled);
         let mut pools = std::mem::take(&mut self.pools);
+        for key in tx.imported.drafted.pools() {
+            if preview_sees(tx.previewer.as_ref(), key.1)? {
+                pools.entry(key).or_default();
+            }
+        }
         let plans = pools.values().flat_map(|pool| pool.plans.values());
         let live = plans.flat_map(|(rows, _)| rows.values().copied());
         let live: BTreeSet<_> = live.collect();
         for (&key, pool) in &mut pools {
             // A row that returned keeps its name, whatever its plan states.
             pool.part(|id| !live.contains(id));
-            let carried = pool.carry(tx, key)?;
-            pool.apply(tx, &carried)?;
+            let landed = pool.carry(tx, key, &settled)?;
+            pool.apply(tx, key.0, &landed, &settled)?;
         }
         Ok(())
     }
@@ -150,73 +160,106 @@ impl Pool {
         (held.get(&subject).or(only).copied()).ok_or(Error::Naming("ambiguous prior key"))
     }
 
-    /// The rows a merge into `id` joins, the one whose name stays first. A row
-    /// that holds the kept name absorbs the others in place, and any other
-    /// must hold none. None once the merge has settled.
-    fn keeping(
+    /// Merges the rows one kept name joins, and answers what that settles. A
+    /// row that holds the kept name absorbs the others in place, and any other
+    /// must hold none. A slot whose plan is the one it settled before has
+    /// nothing left to join, whatever leaves elsewhere under the same keys.
+    fn keep(
         &self,
         tx: &mut Tx,
+        (batch, used): (&mut NamingBatch<OfEntity>, &mut BTreeSet<EntityId>),
         (subject, id): (EntityId, EntityId),
         local: &Local,
         (keeper, absorbed): (&InlineBytes, &BTreeSet<InlineBytes>),
-    ) -> Result<Option<Vec<EntityId>>, Error> {
+        settled: Option<&KeptMerge>,
+    ) -> Result<KeptMerge, Error> {
         if absorbed.is_empty() || absorbed.contains(keeper) {
             return Err(Error::Naming("merge needs distinct inputs"));
         }
-        let name = held(tx, id)?;
-        let in_place = name.is_some() && *keeper == local.1;
+        let named = held(tx, id)?.is_some();
+        let in_place = named && *keeper == local.1;
         let at = |key: &InlineBytes| (local.0, key.clone());
-        if let Some(name) = name {
-            let others = || absorbed.iter().chain((!in_place).then_some(keeper));
-            let settled = !others().any(|key| self.departing.contains_key(&at(key)))
-                && tx.with_naming(|n| n.record(name))?.op == LineageOp::Merge;
-            if settled {
-                let (rows, _) = (self.plans.get(&subject)).ok_or(Error::Naming("missing set"))?;
-                if others().any(|key| rows.contains_key(&at(key))) {
-                    return Err(Error::Naming("a merged row is still in the set"));
-                }
-                return Ok(None);
+        let (rows, _) = (self.plans.get(&subject)).ok_or(Error::Naming("missing set"))?;
+        let mut others = absorbed.iter().chain((!in_place).then_some(keeper));
+        if let Some(settled) = settled.filter(|_| named) {
+            if others.any(|key| rows.contains_key(&at(key))) {
+                return Err(Error::Naming("a merged row is still in the set"));
             }
-            if !in_place {
-                return Err(Error::Naming("merge needs a fresh holder"));
+            if settled.states(keeper, absorbed) {
+                return Ok(settled.clone());
             }
         }
-        let kept = match in_place {
+        if named && !in_place {
+            return Err(Error::Naming("merge needs a fresh holder"));
+        }
+        let mut holders = vec![match in_place {
             true => id,
             false => self.prior(subject, &at(keeper))?,
-        };
-        let others = absorbed.iter().map(|key| self.prior(subject, &at(key)));
-        std::iter::once(Ok(kept))
-            .chain(others)
-            .collect::<Result<_, _>>()
-            .map(Some)
+        }];
+        for key in absorbed {
+            holders.push(self.prior(subject, &at(key))?);
+        }
+        let names = joined(tx, used, holders)?;
+        let (&kept, gone) = (names.split_first()).ok_or(Error::Naming("missing merge input"))?;
+        let inputs: Vec<_> = names.iter().copied().map(input).collect();
+        batch.merge(&inputs, MergePosture::KeepParent(input(kept)), id);
+        Ok(KeptMerge {
+            keeper: keeper.clone(),
+            absorbed: absorbed.iter().cloned().zip(gone.iter().copied()).collect(),
+        })
     }
 
-    /// A `carried` row has its name: no departing row is its parent.
-    fn apply(&self, tx: &mut Tx, carried: &BTreeSet<EntityId>) -> Result<(), Error> {
+    fn apply(
+        &self,
+        tx: &mut Tx,
+        output: SchemaAspectId,
+        landed: &Landed,
+        settled: &Settled,
+    ) -> Result<(), Error> {
         // Retired names land first, so another row can continue a birth.
         let (mut retired, mut batch) = (Vec::new(), NamingBatch::<OfEntity>::new());
         let mut splits: BTreeMap<EntityId, Vec<(SplitKey, EntityId)>> = BTreeMap::new();
         let mut used = BTreeSet::new();
         for (&subject, (rows, plans)) in &self.plans {
-            for (local, plan) in plans {
-                let id = *(rows.get(local)).ok_or(Error::Naming("missing named slot"))?;
+            for (local, &id) in rows {
+                let stood = settled.get(&id).map(|stood| &stood.merge);
+                let stands = match plans.get(local) {
+                    Some(PlannedName::MergeKeeping(keeper, absorbed)) => {
+                        let (plan, to) = ((keeper, absorbed), (&mut batch, &mut used));
+                        Some(match landed.merges.get(&id) {
+                            Some(merge) => merge.clone(),
+                            None => self.keep(tx, to, (subject, id), local, plan, stood)?,
+                        })
+                    }
+                    _ => None,
+                };
+                if stands.as_ref() != stood {
+                    let (key, at) = (local.1.clone(), ownership(subject, output));
+                    let slot = OwnershipRow {
+                        key,
+                        settled: stands,
+                    };
+                    tx.rows.put(at.with_item(id), slot.cell())?;
+                }
+                let Some(plan) = plans.get(local) else {
+                    continue;
+                };
                 let parents = parents(local.0, plan);
                 let mut gone = parents.iter().filter_map(|key| self.departing.get(key));
-                let departs = !carried.contains(&id) && gone.any(|h| h.contains_key(&subject));
+                let departs = !landed.rows.contains(&id) && gone.any(|h| h.contains_key(&subject));
                 match (plan, held(tx, id)?) {
                     (PlannedName::Birth(scheme, occurrence), None) => {
                         batch.birth(id, NameSpec::new(*scheme, occurrence.as_bytes()));
                     }
                     (PlannedName::Birth(..), Some(_)) => {
                         let name = consume(tx, &mut used, id)?;
-                        if !continues(tx, name, local, plan)? {
+                        if !continues(tx, name, local, plan, None)? {
                             return Err(Error::Naming("a surviving key cannot change its birth"));
                         }
                     }
                     (PlannedName::Retire, _) => retired.push(id),
                     (PlannedName::Split(..), Some(name)) => {
-                        if departs || !continues(tx, name, local, plan)? {
+                        if departs || !continues(tx, name, local, plan, None)? {
                             return Err(Error::Naming("split needs fresh holders"));
                         }
                     }
@@ -227,7 +270,7 @@ impl Pool {
                         }
                     }
                     (PlannedName::Merge(_), Some(name)) => {
-                        if departs || !continues(tx, name, local, plan)? {
+                        if departs || !continues(tx, name, local, plan, None)? {
                             return Err(Error::Naming("merge needs a fresh holder"));
                         }
                     }
@@ -237,18 +280,10 @@ impl Pool {
                     (PlannedName::Merge(_), None) => {
                         let priors = parents.iter().map(|key| self.prior(subject, key));
                         let names = joined(tx, &mut used, priors.collect::<Result<_, _>>()?)?;
+                        let names: Vec<_> = names.into_iter().map(input).collect();
                         batch.merge(&names, MergePosture::MintNew, id);
                     }
-                    (PlannedName::MergeKeeping(..), _) if carried.contains(&id) => {}
-                    (PlannedName::MergeKeeping(keeper, absorbed), _) => {
-                        let plan = (keeper, absorbed);
-                        if let Some(holders) = self.keeping(tx, (subject, id), local, plan)? {
-                            let names = joined(tx, &mut used, holders)?;
-                            if let &[kept, ..] = names.as_slice() {
-                                batch.merge(&names, MergePosture::KeepParent(kept), id);
-                            }
-                        }
-                    }
+                    (PlannedName::MergeKeeping(..), _) => {}
                 }
             }
         }

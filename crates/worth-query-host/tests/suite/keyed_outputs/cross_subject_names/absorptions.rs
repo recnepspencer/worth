@@ -1,11 +1,14 @@
 //! A merge may keep the name of one parcel. That parcel stays in its slot or
 //! moves to a new one, and the names it absorbs lead to it from then on.
-use super::landings::{landings, Names, Plans};
+use super::landings::{beside, landings, Names, Plans};
 use super::*;
 use worth_query_host::Resolutions;
 
+mod divergence;
+mod dropped_keepers;
 mod histories;
 mod refusals;
+mod settled_plans;
 
 type Steps<'a> = &'a [(&'a [usize], Plans<'a>)];
 

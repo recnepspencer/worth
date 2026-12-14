@@ -1,14 +1,16 @@
 //! A landed draft may have taken several commits to reach its names, so one
 //! settlement of its final plans cannot repeat them. The draft's lineage is
-//! followed instead, from the slots that need it to the target's frontier.
-use super::import::source_name;
-use super::names::{held, parents, Pool};
-use super::{Error, Tx};
+//! followed instead, from the slots and absorptions that need it to the
+//! target's frontier. It never overwrites a different evolution there.
+use super::import::{source_name, source_slot, Remap};
+use super::names::{parents, Pool};
+use super::{Error, Local, Settled, Tx};
 use crate::naming::{
-    is_lineage_row, lineage_key, LineageOp, NameHolder, NameState, Naming, Record,
+    held_by, is_lineage_row, lineage_key, LineageOp, NameHolder, NameState, Naming, Record,
 };
-use crate::rows::{locate, RowKey, RowSpace};
-use crate::schema::PlannedName;
+use crate::rows::{KeptMerge, RowKey, RowSpace};
+use crate::schema::{PlannedName, Schema};
+mod frontier;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::PersistentNameId;
@@ -21,240 +23,336 @@ fn record(source: &RowSpace, name: PersistentNameId) -> Result<Record, Error> {
     Record::decode(row.cell())
 }
 
-/// What the changed lineage rows of a draft state.
+/// What the names of one pool led to in a draft.
 #[derive(Default)]
-pub(super) struct Drafted {
-    /// What each name absorbed, by disclosure owner.
-    absorbed: BTreeMap<EntityId, Absorbed>,
-    live: BTreeSet<PersistentNameId>,
+struct Consumed {
+    absorbed: Absorbed,
+    /// Names that split, or that merged into a name of their own.
+    ended: Vec<PersistentNameId>,
 }
 
+#[derive(Default)]
+pub(super) struct Drafted(BTreeMap<(SchemaAspectId, EntityId), Consumed>);
+
 impl Drafted {
-    pub(super) fn read(keys: &BTreeSet<RowKey>, source: &RowSpace) -> Result<Self, Error> {
+    pub(super) fn read(
+        keys: &BTreeSet<RowKey>,
+        source: &RowSpace,
+        schema: &Schema,
+    ) -> Result<Self, Error> {
         let mut drafted = Self::default();
         for key in keys.iter().filter(|key| is_lineage_row(key)) {
             let Some(row) = source.get(key)? else {
                 continue;
             };
-            let named = Record::decode(row.cell())?;
-            if named.state.is_live() {
-                drafted.live.insert(named.name);
-            } else if let (Some(owner), LineageOp::Merge, [into]) =
-                (named.owner, named.op, &*named.successors)
-                && !record(source, *into)?.parents.contains(&named.name)
-            {
-                let absorbed = drafted.absorbed.entry(owner).or_default();
-                absorbed.entry(*into).or_default().push(named.name);
+            let gone = Record::decode(row.cell())?;
+            let (Some(owner), NameState::Retired { last_holder }) = (gone.owner, &gone.state)
+            else {
+                continue;
+            };
+            let NameHolder::Entity(id) = last_holder else {
+                continue;
+            };
+            let Some(output) = schema.emitter(id.table()) else {
+                continue;
+            };
+            let consumed = drafted.0.entry((output, owner)).or_default();
+            match (gone.op, &*gone.successors) {
+                (_, []) => {}
+                (LineageOp::Merge, [into])
+                    if !record(source, *into)?.parents.contains(&gone.name) =>
+                {
+                    (consumed.absorbed.entry(*into).or_default()).push(gone.name);
+                }
+                _ => consumed.ended.push(gone.name),
             }
         }
         Ok(drafted)
     }
-}
 
-/// Whether the target left `name` where a landing may still retire it.
-fn free(
-    n: &mut Naming<'_>,
-    name: PersistentNameId,
-    departed: &BTreeSet<EntityId>,
-) -> Result<bool, Error> {
-    Ok(match n.read(name)? {
-        Some(prior) if !n.unobserved(&prior)? => match prior.state {
-            NameState::Live { holder } => holder.entities().iter().any(|id| departed.contains(id)),
-            NameState::Retired { .. } => prior.successors.is_empty(),
-        },
-        Some(_) | None => true,
-    })
-}
-
-/// Brings back a name the draft gave again after the target retired it.
-fn restored(n: &mut Naming<'_>, drafted: Record) -> Result<bool, Error> {
-    let Some(prior) = n.read(drafted.name)? else {
-        return Ok(false);
-    };
-    if n.unobserved(&prior)? || prior.state.is_live() || !prior.successors.is_empty() {
-        return Ok(false);
+    /// The pools whose names the draft consumed. A landing settles them even
+    /// where it changes no row.
+    pub(super) fn pools(&self) -> impl Iterator<Item = (SchemaAspectId, EntityId)> + '_ {
+        self.0.keys().copied()
     }
-    n.birth(drafted)?;
-    Ok(true)
+}
+
+/// What one pool takes from a draft's lineage.
+#[derive(Default)]
+pub(super) struct Landed {
+    /// Rows that have their name: no departing row is their parent.
+    pub(super) rows: BTreeSet<EntityId>,
+    /// Merges the draft had settled under the plan that still stands.
+    pub(super) merges: BTreeMap<EntityId, KeptMerge>,
+}
+
+struct Landing<'a> {
+    from: &'a Remap,
+    source: &'a RowSpace,
+    owner: EntityId,
+    absorbed: Absorbed,
+    /// The row that holds each name which absorbed others.
+    keepers: BTreeMap<PersistentNameId, EntityId>,
+    /// Keepers the draft holds whose row does not stand here.
+    fallen: BTreeSet<PersistentNameId>,
+    departed: BTreeSet<EntityId>,
+    pending: Vec<PersistentNameId>,
+    landed: Landed,
 }
 
 impl Pool {
-    /// An adopted head may already have retired a split or merge input.
-    /// Follow only the selected slots' lineage to the target frontier. Answers the rows it named.
-    /// Never overwrite a different evolution or borrow another writer's holder.
+    /// Lands the lineage an adopted or merged head gave this pool's rows.
     pub(super) fn carry(
         &mut self,
         tx: &mut Tx,
-        (output, owner): (SchemaAspectId, EntityId),
-    ) -> Result<BTreeSet<EntityId>, Error> {
-        let mut carried = BTreeSet::new();
-        let Some(source) = tx.imported.source.clone() else {
-            return Ok(carried);
+        key: (SchemaAspectId, EntityId),
+        settled: &Settled,
+    ) -> Result<Landed, Error> {
+        let from = std::mem::take(&mut tx.imported);
+        let landed = match &from.source {
+            Some(source) => tx.with_naming(|n| self.follow(n, (&from, source), key, settled)),
+            None => Ok(Landed::default()),
         };
-        let absorbed = (tx.imported.drafted.absorbed.get(&owner).cloned()).unwrap_or_default();
-        let (mut pending, mut seen, mut judged) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
-        let mut keeping = BTreeSet::new();
+        tx.imported = from;
+        landed
+    }
+
+    fn follow(
+        &mut self,
+        n: &mut Naming<'_>,
+        (from, source): (&Remap, &RowSpace),
+        (output, owner): (SchemaAspectId, EntityId),
+        settled: &Settled,
+    ) -> Result<Landed, Error> {
+        let departing = self.departing.values().flat_map(BTreeMap::values);
+        let mut landing = Landing {
+            from,
+            source,
+            owner,
+            absorbed: BTreeMap::new(),
+            keepers: BTreeMap::new(),
+            fallen: BTreeSet::new(),
+            departed: departing.copied().collect(),
+            pending: Vec::new(),
+            landed: Landed::default(),
+        };
+        if let Some(consumed) = from.drafted.0.get(&(output, owner)) {
+            for (name, gone) in &consumed.absorbed {
+                landing.absorption(n, output, *name, gone)?;
+            }
+            for &name in &consumed.ended {
+                if landing.lost(n, name)? {
+                    landing.pending.push(name);
+                }
+            }
+        }
+        self.unsettled(n, &mut landing, (output, settled))?;
+        landing.walk(n)?;
+        self.part(|id| landing.departed.contains(id));
+        Ok(landing.landed)
+    }
+
+    /// Finds the rows whose name only the draft's lineage can give.
+    fn unsettled(
+        &self,
+        n: &mut Naming<'_>,
+        landing: &mut Landing<'_>,
+        (output, settled): (SchemaAspectId, &Settled),
+    ) -> Result<(), Error> {
+        let mut judged = BTreeSet::new();
         for (&subject, (rows, plans)) in &self.plans {
             for (local, &id) in rows {
-                let Some(plan) = plans.get(local) else {
-                    // The draft named this row in a commit before its last.
-                    if tx.schema.disclosed_output(id.table())
-                        && held(tx, id)?.is_none()
-                        && let Some(name) = source_name(&source, id)?
-                        && tx.imported.drafted.live.contains(&name)
-                    {
-                        let drafted = record(&source, name)?;
-                        if tx.with_naming(|n| restored(n, drafted))? {
-                            carried.insert(id);
-                        } else if tx.with_naming(|n| free(n, name, &BTreeSet::new()))? {
-                            pending.push(name);
-                        }
-                    }
+                let named = n.schema.disclosed_output(id.table());
+                let Some(origin) = landing.from.origin(id).filter(|_| named) else {
                     continue;
                 };
-                let keys = parents(local.0, plan);
-                if keys.is_empty() {
+                let Some(name) = source_name(landing.source, origin)? else {
                     continue;
-                }
-                let name = held(tx, id)?;
-                if matches!(plan, PlannedName::MergeKeeping(..)) {
-                    keeping.insert(id);
-                    // The draft settled this merge before it began, so a row
-                    // it dropped under an absorbed key since is not absorbed.
-                    if let Some(name) = name.filter(|name| !absorbed.contains_key(name))
-                        && source_name(&source, id)? == Some(name)
-                        && record(&source, name)?.op == LineageOp::Merge
-                        && tx.with_naming(|n| n.record(name))?.op == LineageOp::Merge
-                    {
-                        carried.insert(id);
-                    }
-                }
-                if name.is_none()
-                    && let Some(name) = source_name(&source, id)?
-                {
-                    let parents = record(&source, name)?.parents;
-                    for key in &keys {
-                        // A row under the same key may be another lineage, and
-                        // a plan cannot name a successor that retired again,
-                        // nor what its parent absorbed before.
-                        let prior = self.prior(subject, key).ok();
-                        let prior = prior.map_or(Ok(None), |id| held(tx, id))?;
-                        match prior.filter(|n| parents.binary_search(n).is_ok()) {
-                            None => pending.push(name),
-                            Some(prior) if judged.insert(prior) => {
-                                pending.extend(absorbed.contains_key(&prior).then_some(name));
-                                for next in record(&source, prior)?.successors {
-                                    let ended = !record(&source, next)?.state.is_live();
-                                    pending.extend(ended.then_some(name));
-                                }
-                            }
-                            Some(_) => {}
+                };
+                let held = held_by(n.rows, NameHolder::Entity(id))?;
+                match plans.get(local) {
+                    Some(PlannedName::MergeKeeping(keeper, absorbed)) => {
+                        let slot = source_slot(landing.source, (origin, output))?;
+                        let merge = slot.and_then(|(_, slot)| slot.settled);
+                        if let Some(merge) = merge.filter(|m| m.states(keeper, absorbed))
+                            && settled.get(&id).is_none_or(|here| here.merge != merge)
+                        {
+                            landing.settle(name, id, merge);
                         }
+                    }
+                    _ if held.is_some() => {}
+                    // The draft named this row in a commit before its last.
+                    None => landing.pending.push(name),
+                    Some(plan) => {
+                        let keys = parents(local.0, plan);
+                        self.inherits(n, landing, &mut judged, (subject, &keys), name)?;
                     }
                 }
             }
         }
-        let departing = self.departing.values().flat_map(BTreeMap::values);
-        let mut departed: BTreeSet<_> = departing.copied().collect();
-        let mut keepers = BTreeMap::new();
-        for (&name, gone) in &absorbed {
-            let NameState::Live {
-                holder: NameHolder::Entity(id),
-            } = record(&source, name)?.state
-            else {
+        Ok(())
+    }
+
+    /// Seeds `name` unless the rows now leaving under `keys` can parent it.
+    /// A row under the same key may be another lineage, and a plan cannot
+    /// name a successor that retired again, nor what its parent absorbed.
+    fn inherits(
+        &self,
+        n: &mut Naming<'_>,
+        landing: &mut Landing<'_>,
+        judged: &mut BTreeSet<PersistentNameId>,
+        (subject, keys): (EntityId, &[Local]),
+        name: PersistentNameId,
+    ) -> Result<(), Error> {
+        let parents = landing.record(name)?.parents;
+        for key in keys {
+            let prior = match self.prior(subject, key) {
+                Ok(id) => held_by(n.rows, NameHolder::Entity(id))?,
+                Err(_) => None,
+            };
+            let Some(prior) = prior.filter(|n| parents.binary_search(n).is_ok()) else {
+                landing.pending.push(name);
                 continue;
             };
-            let id = tx.imported.id(id);
-            keepers.insert(name, id);
-            if tx.schema.emitter(id.table()) != Some(output)
-                || departed.contains(&id)
-                || locate(&mut tx.rows, id)?.is_none()
-            {
+            if !judged.insert(prior) {
                 continue;
             }
-            // A later plan need not name the merge. It then lands only if the
-            // target still can: a conflict may have kept a row it absorbed.
-            let lands = keeping.contains(&id)
-                || tx.with_naming(|n| {
-                    let holder = NameHolder::Entity(id);
-                    let stays =
-                        (n.read(name)?).is_some_and(|p| p.state == NameState::Live { holder });
-                    let stays = stays || free(n, name, &departed)?;
-                    (gone.iter()).try_fold(stays, |all, &name| {
-                        Ok::<_, Error>(all && free(n, name, &departed)?)
-                    })
-                })?;
-            pending.extend(lands.then_some(name));
-        }
-        tx.with_naming(|n| {
-            while let Some(name) = pending.pop() {
-                if !seen.insert(name) {
-                    continue;
-                }
-                pending.extend(absorbed.get(&name).into_iter().flatten());
-                let mut record = record(&source, name)?;
-                let NameHolder::Entity(id) = record.state.holder() else {
-                    return Err(Error::Naming("invalid emitted holder"));
-                };
-                if record.owner != Some(owner) {
-                    return Err(Error::Naming("different emitted owner"));
-                }
-                if let Some(prior) = n.read(name)?
-                    && !n.unobserved(&prior)?
-                {
-                    let (live, holder) = (prior.state.is_live(), prior.state.holder());
-                    if let Some(&id) = keepers.get(&name) {
-                        let next = NameHolder::Entity(id);
-                        if !live {
-                            // The draft restored the name before it absorbed any.
-                            record.state = NameState::Live { holder };
-                            n.birth(record)?;
-                        } else if prior.owner != record.owner
-                            || (holder != next
-                                && !holder.entities().iter().any(|id| departed.remove(id)))
-                        {
-                            return Err(Error::Naming("divergent emitted lineage"));
-                        }
-                        if n.placed(next)?.is_none() {
-                            return Err(Error::Naming("missing emitted successor"));
-                        }
-                        n.keep(name, vec![holder], next)?;
-                        carried.insert(id);
-                        continue;
-                    }
-                    if prior.matches_landing(record.clone()) {
-                        continue;
-                    }
-                    if prior.owner != record.owner
-                        || !prior.successors.is_empty()
-                        || record.state.is_live()
-                        || (live && !holder.entities().iter().any(|id| departed.remove(id)))
-                    {
-                        return Err(Error::Naming("divergent emitted lineage"));
-                    }
-                    if live {
-                        n.orphan(holder)?;
-                        // The row is gone, so keep where the target last placed it.
-                        record.scopes = prior.scopes;
-                    }
-                } else {
-                    pending.extend(&record.parents);
-                }
-                pending.extend(&record.successors);
-                if record.state.is_live() {
-                    if n.placed(record.state.holder())?.is_none() {
-                        return Err(Error::Naming("missing emitted successor"));
-                    }
-                    n.birth(record)?;
-                    carried.insert(id);
-                } else {
-                    record.retired = n.clock;
-                    n.write(&record)?;
-                }
+            let absorbed = landing.absorbed.get(&prior);
+            let mut lost = absorbed.is_some_and(|gone| !gone.is_empty());
+            for next in landing.record(prior)?.successors {
+                lost |= !landing.record(next)?.state.is_live();
             }
-            Ok(())
-        })?;
-        self.part(|id| departed.contains(id));
-        Ok(carried)
+            landing.pending.extend(lost.then_some(name));
+        }
+        Ok(())
+    }
+}
+
+impl Landing<'_> {
+    /// The draft's record of `name`, on the row its holder is here.
+    fn record(&self, name: PersistentNameId) -> Result<Record, Error> {
+        let mut record = record(self.source, name)?;
+        record.state = match record.state {
+            NameState::Live { holder } => NameState::Live {
+                holder: self.local(holder),
+            },
+            NameState::Retired { last_holder } => NameState::Retired {
+                last_holder: self.local(last_holder),
+            },
+        };
+        Ok(record)
+    }
+
+    fn local(&self, holder: NameHolder) -> NameHolder {
+        match holder {
+            NameHolder::Entity(id) => NameHolder::Entity(self.from.id(id)),
+            NameHolder::Relation(_) | NameHolder::Group => holder,
+        }
+    }
+
+    fn leaving(&self, holder: NameHolder) -> bool {
+        (holder.entities().iter()).any(|id| self.departed.contains(id))
+    }
+
+    /// The target's record of `name`, unless it must not tell of one.
+    fn prior(n: &mut Naming<'_>, name: PersistentNameId) -> Result<Option<Record>, Error> {
+        Ok(match n.read(name)? {
+            Some(prior) if n.unobserved(&prior)? => None,
+            prior => prior,
+        })
+    }
+
+    /// Whether the target still holds `name` where the draft found it, as a
+    /// side chosen for a conflict may. The draft's change to it is dropped.
+    fn kept(&self, n: &mut Naming<'_>, name: PersistentNameId) -> Result<bool, Error> {
+        let prior = Self::prior(n, name)?.map(|prior| prior.state);
+        let Some(state @ NameState::Live { holder }) = prior else {
+            return Ok(false);
+        };
+        if self.leaving(holder) {
+            return Ok(false);
+        }
+        for base in &self.from.bases {
+            if let Some(row) = base.get(&lineage_key(name))?
+                && Record::decode(row.cell())?.state == state
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Seeds `name` if any of the names in `gone`, which it absorbed in the
+    /// draft, still has to land. It may have left the draft again since: what
+    /// it absorbed leads to it all the same, should it return.
+    fn absorption(
+        &mut self,
+        n: &mut Naming<'_>,
+        output: SchemaAspectId,
+        name: PersistentNameId,
+        gone: &[PersistentNameId],
+    ) -> Result<(), Error> {
+        let mut edges = Vec::new();
+        for &absorbed in gone {
+            if !self.kept(n, absorbed)? {
+                edges.push(absorbed);
+            }
+        }
+        let lands = !edges.is_empty();
+        self.absorbed.insert(name, edges);
+        let state = self.record(name)?.state;
+        let NameHolder::Entity(id) = state.holder() else {
+            return Ok(());
+        };
+        if n.schema.emitter(id.table()) != Some(output) {
+            return Ok(());
+        }
+        if !state.is_live() {
+            if !self.lost(n, name)? {
+                return Ok(());
+            }
+        } else if !self.leaving(state.holder()) && n.placed(state.holder())?.is_some() {
+            self.keepers.insert(name, id);
+        } else {
+            // A side chosen for a conflict may have dropped the row, and
+            // then what the target made of the name stands.
+            let free = Self::prior(n, name)?.is_none_or(|prior| {
+                let gone = !prior.state.is_live() || self.leaving(prior.state.holder());
+                gone && prior.owner == Some(self.owner) && prior.successors.is_empty()
+            });
+            if !free {
+                return Ok(());
+            }
+            self.fallen.insert(name);
+        }
+        self.pending.extend(lands.then_some(name));
+        Ok(())
+    }
+
+    /// Whether all that the retired `name` led to has left the draft too. A
+    /// live name would land what came before it, and a name a conflict kept
+    /// leaves the whole lineage unlanded.
+    fn lost(&self, n: &mut Naming<'_>, name: PersistentNameId) -> Result<bool, Error> {
+        let (mut next, mut seen) = (vec![name], BTreeSet::from([name]));
+        while let Some(name) = next.pop() {
+            let record = self.record(name)?;
+            if record.state.is_live() || self.kept(n, name)? {
+                return Ok(false);
+            }
+            let born = Self::prior(n, name)?.is_none();
+            let before = record.parents.into_iter().filter(|_| born);
+            next.extend((record.successors.into_iter().chain(before)).filter(|&n| seen.insert(n)));
+        }
+        Ok(true)
+    }
+
+    /// The draft settled `merge` in the slot of `id` as its plan still says.
+    fn settle(&mut self, name: PersistentNameId, id: EntityId, merge: KeptMerge) {
+        let gone = self.absorbed.entry(name).or_default();
+        gone.extend(merge.absorbed.values());
+        self.fallen.remove(&name);
+        self.keepers.insert(name, id);
+        self.pending.push(name);
+        self.landed.merges.insert(id, merge);
     }
 }

@@ -10,7 +10,7 @@ use crate::rows::{
     RowRead, RowSpace, SystemCluster, PRESENCE,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use worth_id::EntityId;
+use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
 
 #[derive(Default)]
@@ -18,7 +18,11 @@ pub struct Remap {
     pub(in crate::commit) source: Option<RowSpace>,
     pub(super) drafted: Drafted,
     pub(super) slots: BTreeMap<(RowKey, crate::schema::Local), EntityId>,
+    /// What the source forked from.
+    pub(super) bases: Vec<RowSpace>,
     ids: BTreeMap<EntityId, EntityId>,
+    /// Back from each target row that stands for another source row.
+    origins: BTreeMap<EntityId, EntityId>,
     source_keys: BTreeMap<RowKey, RowKey>,
     hidden: BTreeSet<EntityId>,
 }
@@ -61,13 +65,14 @@ impl Tx {
     pub fn import_slots(
         &mut self,
         keys: &BTreeSet<RowKey>,
-        source: &RowSpace,
+        (bases, source): (&[RowSpace], &RowSpace),
     ) -> Result<(), Error> {
         if !self.schema.derived().iter().any(|d| d.keyed()) {
             return Ok(());
         }
         self.imported.source = Some(source.clone());
-        self.imported.drafted = Drafted::read(keys, source)?;
+        self.imported.bases = bases.to_vec();
+        self.imported.drafted = Drafted::read(keys, source, &self.schema)?;
         let mut writers = BTreeMap::<RowKey, Owned>::new();
         for mut id in references(keys, source)? {
             let mut chain = Vec::new();
@@ -79,19 +84,14 @@ impl Tx {
                 let Some(output) = self.schema.emitter(id.table()) else {
                     break;
                 };
-                let Some(row) = source.get(&source_record(id))? else {
+                let Some((key, slot)) = source_slot(source, (id, output))? else {
                     break;
                 };
                 if chain.len() >= self.schema.derived().len() {
                     return Err(Error::Corrupt("cyclic emitted ownership"));
                 }
-                let parent = EmissionSource::decode(row.cell())?.subject;
-                let key = ownership(parent, output).with_item(id);
-                let row = source
-                    .get(&key)?
-                    .ok_or(Error::Corrupt("missing emitted owner"))?;
-                chain.push((id, key, OwnershipRow::decode(row.cell())?.0));
-                id = parent;
+                chain.push((id, key, slot.key));
+                id = key.entity();
             }
             for (child, key, slot) in chain.into_iter().rev() {
                 if self.imported.is_hidden(key.entity()) {
@@ -130,6 +130,8 @@ impl Tx {
             }
         }
         self.imported.ids.retain(|id, target| id != target);
+        let ids = self.imported.ids.iter();
+        self.imported.origins = ids.map(|(&id, &target)| (target, id)).collect();
         Ok(())
     }
 }
@@ -154,6 +156,20 @@ fn references(keys: &BTreeSet<RowKey>, source: &RowSpace) -> Result<BTreeSet<Ent
     Ok(refs)
 }
 
+/// The slot the source keeps `child` in, and what it says there.
+pub(super) fn source_slot(
+    source: &RowSpace,
+    (child, output): (EntityId, SchemaAspectId),
+) -> Result<Option<(RowKey, OwnershipRow)>, Error> {
+    let Some(row) = source.get(&source_record(child))? else {
+        return Ok(None);
+    };
+    let subject = EmissionSource::decode(row.cell())?.subject;
+    let key = ownership(subject, output).with_item(child);
+    let row = (source.get(&key)?).ok_or(Error::Corrupt("missing emitted owner"))?;
+    Ok(Some((key, OwnershipRow::decode(row.cell())?)))
+}
+
 pub(super) fn source_name(
     source: &RowSpace,
     id: EntityId,
@@ -166,6 +182,11 @@ pub(super) fn source_name(
 }
 
 impl Remap {
+    /// Whether the source split or merged names away.
+    pub(in crate::commit) fn consumes(&self) -> bool {
+        self.drafted.pools().next().is_some()
+    }
+
     pub fn is_hidden(&self, id: EntityId) -> bool {
         self.hidden.contains(&id)
     }
@@ -177,6 +198,13 @@ impl Remap {
 
     pub(super) fn id(&self, id: EntityId) -> EntityId {
         self.ids.get(&id).copied().unwrap_or(id)
+    }
+
+    /// The source row that `target` stands for. A row the source also has, but
+    /// lands on another one, stands for none.
+    pub(super) fn origin(&self, target: EntityId) -> Option<EntityId> {
+        let itself = (!self.ids.contains_key(&target)).then_some(target);
+        self.origins.get(&target).copied().or(itself)
     }
 
     pub fn edge(&self, edge: Edge) -> Edge {

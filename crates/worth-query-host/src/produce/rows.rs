@@ -145,9 +145,14 @@ impl<E: WorthEntity> NamePlan<E> {
     ///
     /// Under the row's own key `keeper` is the row itself, which stays.
     /// Otherwise `keeper` leaves with the others, and its name moves to this
-    /// row, which must have none. Once settled, the plan may stay or be
-    /// dropped. While it stays, a row that leaves under an `absorbed` key
-    /// later is absorbed too.
+    /// row, which must have none.
+    ///
+    /// A plan settles once. The row may state the same `keeper` and
+    /// `absorbed` keys in every later commit, and absorbs nothing more,
+    /// whatever leaves under those keys. Any other plan is a new merge: it
+    /// names only rows that leave in its own commit, and only the row's own
+    /// key can be its `keeper`. So is the same plan once the row has stood
+    /// without it.
     pub fn merge_keeping(keeper: &[u8], absorbed: &[&[u8]]) -> Self {
         let keeper = InlineBytes::try_new(keeper);
         let keys = absorbed

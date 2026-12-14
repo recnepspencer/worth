@@ -13,7 +13,7 @@ mod claim;
 mod directory;
 mod effect;
 mod emission;
-pub(crate) use emission::{ownership, OwnershipRow, RootRank};
+pub(crate) use emission::{ownership, KeptMerge, OwnershipRow, RootRank};
 pub use emission::{source_record, validate_emission, EmissionSource};
 mod grant;
 mod home;

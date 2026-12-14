@@ -1,0 +1,102 @@
+//! A draft may drop its plan once the merge or split has settled. Its names
+//! still land with the lineage it gave them, or not at all.
+use super::*;
+use worth_query_host::{ChooseField, Side as Keep};
+
+const DIVERGENT: &str = "divergent emitted lineage";
+
+fn diverges(start: &[&str], drafted: &[Plans<'_>], main: &[Plans<'_>]) {
+    beside(start, drafted, main, |_, _, landed| {
+        assert_eq!(landed, Err(DIVERGENT), "{drafted:?} {main:?}");
+    });
+}
+
+const START: [&str; 3] = ["right=r", "l=l", "k=k"];
+
+/// Both branches keep the parcel's name, each on a shelf of its own.
+#[test]
+fn a_name_both_branches_moved_never_lands_twice_once_the_plan_is_dropped() {
+    let moved: Plans<'_> = &[(0, ""), (1, "m<<right+l")];
+    let main: Plans<'_> = &[(0, ""), (2, "n<<right+k")];
+    for next in [&[][..], &[&[(1, "m")][..]], &[&[(1, "m p=p")], &[(1, "m")]]] {
+        let drafted: Vec<_> = std::iter::once(moved).chain(next.iter().copied()).collect();
+        diverges(&START, &drafted, &[main]);
+    }
+}
+
+/// Main split the parcel the draft absorbed.
+#[test]
+fn an_absorbed_parcel_main_split_never_lands_once_the_plan_is_dropped() {
+    let main: Plans<'_> = &[(1, ""), (2, "k=k a<l#1 b<l#2")];
+    let both: Plans<'_> = &[(0, "right<<right+l"), (1, "")];
+    for next in [&[][..], &[&[(0, "right")][..]], &[&[(0, "right=r")]]] {
+        let drafted: Vec<_> = std::iter::once(both).chain(next.iter().copied()).collect();
+        diverges(&START, &drafted, &[main]);
+    }
+    // Main also moved it, or absorbed it itself.
+    for main in [&[(1, ""), (2, "k=k n=l")][..], &[(1, ""), (2, "k<<k+l")]] {
+        diverges(&START, &[both, &[(0, "right")]], &[main]);
+    }
+}
+
+/// Both branches split the parcel alike, so the sides have the same names.
+#[test]
+fn sides_both_branches_made_never_land_twice_once_the_plan_is_dropped() {
+    let split = "a<w#1 b<w#2";
+    for next in [&[][..], &[&[(1, "a b")][..]], &[&[(1, "a<w#1 b")]]] {
+        let first: Plans<'_> = &[(0, ""), (1, split)];
+        let drafted: Vec<_> = std::iter::once(first).chain(next.iter().copied()).collect();
+        diverges(&["w=first", "", ""], &drafted, &[&[(0, ""), (2, split)]]);
+    }
+}
+
+/// Main changed the shelf of the absorbed parcel, and its side is chosen: the
+/// parcel stays as it is and the keeper lands without it.
+#[test]
+fn a_parcel_a_chosen_side_kept_stays_apart_from_its_drafted_keeper() {
+    for (shelf, key) in KEPT {
+        let w = setup(&RamDisk::new(), &START);
+        let [right, l] = [w.name(0, "right"), w.name(1, "l")];
+        let draft = w.fork();
+        let (gone, plans) = absorbing((shelf, key), 1, false);
+        w.plan(&borrowed(&plans, &gone)).unwrap();
+        w.plan(&[(shelf, key)]).unwrap();
+        w.s.branches().switch(MAIN).unwrap();
+        w.plan(&[(1, "l=l more=x")]).unwrap();
+        let held = w.parcel(1, "l");
+        let mut choices = Resolutions::new();
+        choices.choose_field(w.shelves[1], Shelf::PARCELS, Keep::Target);
+        let preview = w.s.branches().preview_merge(draft, &choices).unwrap();
+        assert!(preview.conflicts().is_empty());
+        let merged = w.s.branches().merge_branch(draft, &choices, None, None);
+        merged.unwrap();
+        assert_eq!(w.now(right), [format!("{shelf}/{key}")]);
+        assert_eq!((w.now(l), w.parcel(1, "l")), (vec!["1/l".to_owned()], held));
+        assert_eq!(w.names().len(), 3);
+    }
+}
+
+/// The same when the draft has dropped what the two parcels became.
+#[test]
+fn a_parcel_a_chosen_side_kept_stays_when_the_draft_dropped_what_it_became() {
+    for plan in ["m<<right+l", "m<right+l", "right<<right+l"] {
+        let w = setup(&RamDisk::new(), &START);
+        let [right, l] = [w.name(0, "right"), w.name(1, "l")];
+        let shelf = [2, 0][usize::from(plan.starts_with("right"))];
+        let draft = w.fork();
+        let merge = [(0, ""), (1, ""), (shelf, plan)];
+        w.plan(&merge[usize::from(shelf == 0)..]).unwrap();
+        w.plan(&[(shelf, "")]).unwrap();
+        w.s.branches().switch(MAIN).unwrap();
+        w.plan(&[(1, "l=l more=x")]).unwrap();
+        let held = w.parcel(1, "l");
+        let mut choices = Resolutions::new();
+        choices.choose_field(w.shelves[1], Shelf::PARCELS, Keep::Target);
+        let preview = w.s.branches().preview_merge(draft, &choices).unwrap();
+        assert!(preview.conflicts().is_empty());
+        let merged = w.s.branches().merge_branch(draft, &choices, None, None);
+        merged.unwrap();
+        assert!(w.now(right).is_empty());
+        assert_eq!((w.now(l), w.parcel(1, "l")), (vec!["1/l".to_owned()], held));
+    }
+}

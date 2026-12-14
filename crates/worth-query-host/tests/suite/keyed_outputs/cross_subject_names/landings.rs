@@ -2,6 +2,9 @@
 //! the lineage the draft gave it, whatever else leaves under the same key.
 use super::*;
 use std::collections::BTreeMap;
+use worth_query_host::Resolutions;
+
+mod returning;
 
 pub(super) type Plans<'a> = &'a [(usize, &'a str)];
 pub(super) type Names = BTreeMap<String, EntityName>;
@@ -37,6 +40,64 @@ pub(super) fn landings(
     w.land(draft);
     assert_eq!(w.names(), *names.last().unwrap());
     check(&w, &names);
+}
+
+/// Lands what `drafted` made beside what `main` made meanwhile, once from an
+/// adopted gesture and once from a merged branch, whose preview must agree.
+/// `check` gets the names each commit of the draft left, and why it did not
+/// land, if so. Nothing has changed then.
+pub(super) fn beside(
+    start: &[&str],
+    drafted: &[Plans<'_>],
+    main: &[Plans<'_>],
+    check: impl Fn(&World, &[Names], Result<(), &'static str>),
+) {
+    let w = setup(&RamDisk::new(), start);
+    let gesture = w.s.begin_gesture().unwrap();
+    let mut names = vec![w.names()];
+    for plans in drafted {
+        w.redraft(&gesture, &[], plans).unwrap();
+        names.push(named(&gesture.pin().unwrap()));
+    }
+    for plans in main {
+        w.plan(plans).unwrap();
+    }
+    let before = w.s.pin().unwrap().commit();
+    let landed = match gesture.adopt() {
+        Ok(_) => Ok(()),
+        refused => Err(refusal(refused)),
+    };
+    assert_eq!(w.s.pin().unwrap().commit() == before, landed.is_err());
+    check(&w, &names, landed);
+
+    let w = setup(&RamDisk::new(), start);
+    let draft = w.fork();
+    let mut names = vec![w.names()];
+    for plans in drafted {
+        w.plan(plans).unwrap();
+        names.push(w.names());
+    }
+    w.s.branches().switch(MAIN).unwrap();
+    w.diverge();
+    for plans in main {
+        w.plan(plans).unwrap();
+    }
+    let before = w.s.pin().unwrap().commit();
+    let choices = Resolutions::new();
+    let landed = match w.s.branches().preview_merge(draft, &choices) {
+        Ok(_) => {
+            w.land(draft);
+            Ok(())
+        }
+        previewed => {
+            let merged = w.s.branches().merge_branch(draft, &choices, None, None);
+            let previewed = refusal(previewed.map(drop));
+            assert_eq!(previewed, refusal(merged));
+            assert_eq!(w.s.pin().unwrap().commit(), before);
+            Err(previewed)
+        }
+    };
+    check(&w, &names, landed);
 }
 
 #[test]
