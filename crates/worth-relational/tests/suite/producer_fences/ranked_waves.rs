@@ -1,6 +1,7 @@
 //! Compare independent serial and parallel histories, including the
 //! dependency delta, row phases and emitted identities on the wire.
 mod chains;
+mod footprint;
 mod histories;
 mod lineage;
 mod order;

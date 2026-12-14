@@ -211,6 +211,7 @@ impl Publication<'_> {
             if state.expand(
                 schema,
                 (!stages.private).then_some(stages.materialized.0.as_slice()),
+                stages.entered.is_some().then_some(&stages.materialized.1),
                 &touched,
                 self.clock,
                 stages.observes,
@@ -273,6 +274,7 @@ impl Chain {
         let base = &snapshot.state;
         let mut stages = Stages {
             entered: None,
+            projected: Default::default(),
             private: true,
             state: base.clone(),
             causes: snapshot.causes.clone(),

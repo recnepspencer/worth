@@ -5,79 +5,90 @@
 //! the reverse product is impossible. At fixed coordinate width and six
 //! dimensions the partition work is bounded per posting independently of
 //! clean population. Only actual hits reach the Cartesian product.
-use super::{BTreeMap, BTreeSet, Dag, EntityId, Error, Footprint, RankedFootprint};
+use super::{
+    index::{ordered, signed},
+    Arc, BTreeMap, BTreeSet, Dag, Error, Footprint, Item, RankedFootprint,
+};
 
-pub(super) fn connect(
-    roots: &[(usize, EntityId, std::sync::Arc<RankedFootprint>)],
-    dag: &mut Dag,
-) -> Result<(), Error> {
+type Root = (usize, Item, Vec<Arc<RankedFootprint>>);
+pub(super) fn connect(roots: &[Root], dag: &mut Dag) -> Result<(), Error> {
     let mut earlier = BTreeMap::new();
     let mut barriers = Vec::new();
+    let mut since = Vec::new();
     let mut keys = BTreeMap::<_, Vec<_>>::new();
     let mut boxes = Vec::new();
     let mut intervals = Vec::new();
-    for &(item, id, ref posting) in roots {
-        for id in posting.references() {
-            if let Some(&writer) = earlier.get(id) {
-                dag.edge(writer, item)?;
+    // Transitive reduction at strict rank boundaries. Peers at equal
+    // rank cannot stand in for each other, including on a barrier rank.
+    for group in roots.chunk_by(|a, b| a.1 .0 == b.1 .0) {
+        let mut here = Vec::new();
+        let mut touched = BTreeMap::<_, BTreeSet<_>>::new();
+        for (slot, (_, id), values) in group {
+            let item = *slot;
+            for &writer in &barriers {
+                dag.edge(writer, item)?
             }
-        }
-        for &writer in &barriers {
-            dag.edge(writer, item)?;
-        }
-        match posting.extent() {
-            Footprint::All => {
-                for &writer in earlier.values() {
-                    dag.edge(writer, item)?;
-                }
-                barriers.push(item);
-            }
-            Footprint::Keys(values) => {
-                for key in values.iter().copied().collect::<BTreeSet<_>>() {
-                    let group = keys.entry(key).or_default();
-                    for &writer in group.iter() {
-                        dag.edge(writer, item)?;
+            for posting in values {
+                for named in posting.references() {
+                    if let Some(&writer) = earlier.get(named) {
+                        dag.edge(writer, item)?
                     }
-                    group.push(item);
                 }
-            }
-            Footprint::Interval { low, high } => {
-                if low > high {
-                    return Err(Error::Schema("inverted footprint interval"));
-                }
-                let ordered = |x: i64| x.cast_unsigned() ^ (1 << 63);
-                intervals.push((
-                    item,
-                    [ordered(*low), !ordered(*high)],
-                    [ordered(*high), !ordered(*low)],
-                ));
-            }
-            Footprint::SpatialBox3D { min, max } => {
-                if min
-                    .iter()
-                    .zip(max)
-                    .any(|(l, h)| !l.is_finite() || !h.is_finite() || l > h)
-                {
-                    return Err(Error::Schema("invalid spatial footprint"));
-                }
-                let ordered = |x: f64| {
-                    let bits = (x + 0.0).to_bits();
-                    if bits >> 63 == 0 {
-                        bits ^ (1 << 63)
-                    } else {
-                        !bits
+                match posting.extent() {
+                    Footprint::All => {
+                        for &writer in &since {
+                            dag.edge(writer, item)?
+                        }
+                        here.push(item);
                     }
-                };
-                let [a, b, c] = min.map(ordered);
-                let [x, y, z] = max.map(ordered);
-                boxes.push((item, [a, !x, b, !y, c, !z], [x, !a, y, !b, z, !c]));
+                    Footprint::Keys(values) => {
+                        for key in values {
+                            touched.entry(*key).or_default().insert(item);
+                        }
+                    }
+                    Footprint::Interval { low, high } => {
+                        if low > high {
+                            return Err(Error::Schema("inverted footprint interval"));
+                        }
+                        intervals.push((
+                            item,
+                            [signed(*low), !signed(*high)],
+                            [signed(*high), !signed(*low)],
+                        ));
+                    }
+                    Footprint::SpatialBox3D { min, max } => {
+                        if min
+                            .iter()
+                            .zip(max)
+                            .any(|(l, h)| !l.is_finite() || !h.is_finite() || l > h)
+                        {
+                            return Err(Error::Schema("invalid spatial footprint"));
+                        }
+                        let [a, b, c] = min.map(ordered);
+                        let [x, y, z] = max.map(ordered);
+                        boxes.push((item, [a, !x, b, !y, c, !z], [x, !a, y, !b, z, !c]));
+                    }
+                }
             }
+            earlier.insert(*id, item);
         }
-        earlier.insert(id, item);
+        for (key, current) in touched {
+            let previous = keys.entry(key).or_default();
+            for &writer in previous.iter() {
+                for &reader in &current {
+                    dag.edge(writer, reader)?
+                }
+            }
+            *previous = current.into_iter().collect();
+        }
+        if !here.is_empty() {
+            barriers = here;
+            since.clear();
+        }
+        since.extend(group.iter().map(|r| r.0));
     }
     intersections(&boxes, dag)?;
-    intersections(&intervals, dag)?;
-    Ok(())
+    intersections(&intervals, dag)
 }
 
 type Entry<const D: usize> = (usize, [u64; D], [u64; D]);

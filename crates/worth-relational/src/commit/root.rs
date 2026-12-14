@@ -250,6 +250,18 @@ impl DbRoot {
             path.reverse();
         }
         for (node, parent) in path {
+            if schema.has_footprints() {
+                let destination = if redo {
+                    node.clone()
+                } else {
+                    self.commit(parent)?
+                };
+                parts.footprints.refresh(
+                    schema,
+                    &destination.snapshot.rows,
+                    &node.writes.load()?,
+                )?;
+            }
             let stamp = crate::rows::phase_stamp(node.clock, crate::rows::REPOINTED);
             let revision = parts.revision.max(stamp);
             if let Some(delta) = &node.derived_delta {

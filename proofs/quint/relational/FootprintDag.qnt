@@ -12,8 +12,12 @@
 // Declared collision, explicit reference and actual read are independent.
 // Ghost width records the first dispatch. witnessConcurrent and
 // witnessRefusal exercise both paths. Trace fixes the honest collision.
-// Unmodeled Rust paths: spatial encoding, graph hydration, schema binding,
-// row identities, disclosure, cancellation and changes to the dirty set.
+// crates/worth-relational/src/derived/wave/dag/honesty.rs DerivedState::verify_footprints
+// checks reads across stages. FootprintIndex::plan follows forward reachable
+// clean postings. BridgeGrowth models a dirty pair separated by a clean
+// producer that wakes on publication. LostBridge runs its dependent early.
+// Unmodeled Rust paths include spatial encoding, schema binding, row
+// identities, disclosure, cancellation and storage codecs.
 module FootprintDag {
   const defect: str
   type St = { pc: int, overlap: bool, named: bool, hit: bool, edge: bool,
@@ -57,9 +61,33 @@ module FootprintDag {
 module DirtyWaves { import FootprintDag(defect = "").* }
 module MissingOverlap { import FootprintDag(defect = "omit").* }
 module UncheckedReader { import FootprintDag(defect = "unchecked").* }
+module BridgeGrowth {
+  const bridge: bool
+  // All three start at zero. Only the two ends need work initially.
+  // The middle reader becomes dirty only on an actual change of the first.
+  var firstDone: bool
+  var middleDirty: bool
+  var middle: int
+  var result: int
+  action init = all { firstDone' = false, middleDirty' = false, middle' = 0, result' = 0 }
+  action step = all {
+    firstDone' = true,
+    middleDirty' = not(firstDone),
+    middle' = if (middleDirty) 2 else middle,
+    result' = if (result == 0 and (not(bridge) or (firstDone and not(middleDirty))))
+                middle + 1 else result
+  }
+  val Safe = result == 0 or (middle == 2 and result == 3)
+  val witnessGrowth = firstDone and middleDirty and result == 0
+  val witnessSettled = result == 3
+}
+module GrowingFrontier { import BridgeGrowth(bridge = true).* }
+module LostBridge { import BridgeGrowth(bridge = false).* }
 module FootprintTrace {
   import FootprintDag(defect = "") as M
-  type Observation = { waves: int, width: int, calls: int, retries: int, last: int }
+  type Observation = { waves: int, width: int, calls: int, retries: int, last: int,
+    refused: int, layered: int }
+  pure def finish(cells: int): int = 2 * ((cells + 3) + (cells + 4))
   var model: M::St
   action start = model' = M::initial
   action init = start
@@ -71,5 +99,7 @@ module FootprintTrace {
   def matches(o: Observation): bool = and {
     M::safe(model), model.pc == 3, model.waves == o.waves, model.width == o.width,
     model.calls == o.calls, model.retries == o.retries, model.last == o.last,
+    M::first(M::plan(false, false, true)).refused == (o.refused == 1),
+    finish(1) == o.layered,
   }
 }

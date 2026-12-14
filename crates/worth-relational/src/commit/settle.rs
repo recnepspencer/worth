@@ -84,6 +84,7 @@ pub(super) fn settle_derived(
     }
     let mut stages = Stages {
         entered: None,
+        projected: Default::default(),
         private: false,
         state,
         causes,
@@ -115,16 +116,22 @@ pub(super) fn settle_derived(
         };
         let before = cache.before(&stages);
         if let Some(roots) = &stages.indexes {
-            use crate::derived::wave::Stage;
+            use crate::derived::wave::{Dispatch, Stage};
+            let sees = |root| crate::constraints::preview_sees(previewer.as_ref(), root);
             let stage = stages.state.settle_stage(
                 &schema,
                 (&stages.materialized.1, roots),
                 work,
                 publication.report,
-                std::mem::take(&mut first_blocked),
-                stages.causes.as_ref(),
+                (std::mem::take(&mut first_blocked), stages.causes.as_ref()),
+                if previewer.is_some() {
+                    Dispatch::Preview(&sees)
+                } else {
+                    Dispatch::Commit
+                },
             )?;
             match stage {
+                Stage::Withheld => {}
                 Stage::Settled(nodes) => {
                     let advanced = publication.publish(&mut stages, nodes, Vec::new())?;
                     cache.record(before, &stages);
@@ -157,16 +164,16 @@ pub(super) fn settle_derived(
                 continue;
             }
         }
-        if !stages.state.has_unsettled() {
+        if !stages.pending(tx)? {
             cache = ranked::Cache::default();
             stages.advance(tx, |tx, _| {
                 names.sweep(tx)?;
                 tx.detach_unplaced()
             })?;
         }
-        if !stages.state.has_unsettled() {
+        if !stages.pending(tx)? {
             stages.advance(tx, |tx, _| names.settle(tx))?;
-            if !stages.state.has_unsettled() {
+            if !stages.pending(tx)? {
                 break;
             }
         }
@@ -193,8 +200,9 @@ pub(super) fn settle_derived(
 
 /// The settling graph and the rows every finished stage has shown it.
 struct Stages<'a> {
-    /// A worker writes only its own phases and stops at a cold miss.
     entered: Option<Vec<NodeId>>,
+    projected: crate::derived::wave::Projections,
+    /// A worker writes only its own phases and stops at a cold miss.
     private: bool,
     state: DerivedState,
     causes: Option<WakeCauses>,
@@ -332,7 +340,7 @@ fn settle_passes(
         report.phases += 1;
         report.settlement_waves += 1;
         report.max_in_flight = report.max_in_flight.max(1);
-        if state.expand(schema, Some(changes), &unsettled, clock, observes)? {
+        if state.expand(schema, Some(changes), None, &unsettled, clock, observes)? {
             continue;
         }
         let woken = state.wake_readers_of(settled.changed().iter().copied());

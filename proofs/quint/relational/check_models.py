@@ -23,6 +23,8 @@ below. Needs quint on PATH (or QUINT) and a JRE.
 from __future__ import annotations
 
 import argparse
+import tempfile
+import json
 import pathlib
 import sys
 from collections import Counter
@@ -135,6 +137,7 @@ TRACES.extend([
 ])
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
+    (DAG, "GrowingFrontier", ("LostBridge",), ("Growth", "Settled")),
     (DAG, "DirtyWaves", ("MissingOverlap", "UncheckedReader"), ("Concurrent", "Refusal")),
     (WAVES, "RankedWaves",
      ("TrustPlan", "LeakedOverlay", "DiscardOnRescan", "RunsDeferred", "EarlyBoundary"),
@@ -261,6 +264,20 @@ def main(argv: list[str]) -> int:
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
+    for row in table:
+        if row[1] == "FootprintTrace" and all(passed):
+            args = row[3].copy()
+            observation = json.loads(pathlib.Path(args[2]).read_text())
+            observation["states"][1]["last"]["#bigint"] = "7"
+            with tempfile.TemporaryDirectory() as scratch:
+                trace = pathlib.Path(scratch) / "tampered.itf.json"
+                trace.write_text(json.dumps(observation))
+                args[2] = str(trace)
+                negative = next(run_batch.outcomes([args], 1))
+                if negative.passed or "Tests failed" not in negative.output:
+                    print(negative.output, file=sys.stderr)
+                    return 1
+                print("Rejected tampered footprint result")
     return 0 if all(passed) else 1
 
 

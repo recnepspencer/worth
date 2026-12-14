@@ -2,6 +2,7 @@
 //! their root before it releases dependents. Only newly marked targets
 //! enter the queue after publication, including index projections.
 use super::{Error, NodeId, Publication, Schema, Stages, Target, Work};
+use crate::constraints::{preview_sees, Observes};
 use crate::derived::{
     signal,
     wave::{Dag, Item},
@@ -9,12 +10,40 @@ use crate::derived::{
 use crate::schema::Order;
 use std::collections::{BTreeMap, BTreeSet};
 
+impl Stages<'_> {
+    // Withheld graph marks are inert in a disclosed preview. They must
+    // neither restart dispatch nor skip the visible name sweep.
+    pub(super) fn pending(&self, tx: &super::Tx) -> Result<bool, Error> {
+        if tx.previewer.is_none() || !tx.schema.has_footprints() {
+            return Ok(self.state.has_unsettled());
+        }
+        for node in self.state.unsettled() {
+            let Some((decl, id)) = self.state.target_of(node) else {
+                continue;
+            };
+            let d = tx.schema.numbered(decl)?;
+            if matches!(d.order, Order::Unranked) && d.fixed.is_none() {
+                return Ok(true);
+            }
+            let root = self
+                .state
+                .preview_root(&tx.schema, &self.materialized.1, node, id)?;
+            if preview_sees(tx.previewer.as_ref(), root)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
 #[derive(Default)]
 struct Frontier {
     roots: BTreeMap<Item, u64>,
     pending: BTreeMap<Item, BTreeMap<u16, BTreeSet<Target>>>,
     projections: BTreeSet<Target>,
-    completed: BTreeSet<Target>,
+    completed: BTreeMap<Target, Item>,
+    preview: Option<Observes>,
+    blocked: BTreeSet<Target>,
 }
 
 impl Frontier {
@@ -38,13 +67,16 @@ impl Frontier {
                 // commit_phase routes changed rows/ranges through the graph's
                 // recorded reads and both posting images through Subscriptions.
                 // An accepted reader in that delta saw an incomplete prefix.
-                if self.completed.contains(&target) {
+                if self.completed.contains_key(&target) {
                     return Err(Error::FootprintViolation);
                 }
                 let key = state
                     .output_of(node)
                     .ok_or(Error::Corrupt("missing output key"))?;
                 let item = state.item(schema, &stages.materialized.1, node)?;
+                if !preview_sees(self.preview.as_ref(), item.1)? {
+                    continue;
+                }
                 added |= self.roots.insert(item, key.cluster()).is_none();
                 self.pending
                     .entry(item)
@@ -53,7 +85,10 @@ impl Frontier {
                     .or_default()
                     .insert(target);
             } else if d.fixed.is_some() || matches!(d.order, Order::Index(_)) {
-                self.projections.insert(target);
+                let root = state.preview_root(schema, &stages.materialized.1, node, target.1)?;
+                if preview_sees(self.preview.as_ref(), root)? {
+                    self.projections.insert(target);
+                }
             }
         }
         Ok(added)
@@ -64,7 +99,7 @@ impl Frontier {
         stages: &Stages<'_>,
         schema: &Schema,
         targets: Vec<Target>,
-        members: &mut BTreeMap<Target, u64>,
+        members: &mut BTreeMap<Target, Item>,
     ) -> Result<Vec<NodeId>, Error> {
         let mut nodes = Vec::new();
         for target in targets {
@@ -75,8 +110,7 @@ impl Frontier {
                 nodes.push(node);
                 if matches!(schema.numbered(target.0)?.order, Order::Ranked { .. }) {
                     let item = stages.state.item(schema, &stages.materialized.1, node)?;
-                    members.insert(target, item.0);
-                    self.completed.insert(target);
+                    members.insert(target, item);
                 }
             }
         }
@@ -87,9 +121,14 @@ impl Frontier {
         if !self.projections.is_empty() {
             return std::mem::take(&mut self.projections).into_iter().collect();
         }
+        let first = wave
+            .iter()
+            .filter_map(|i| self.pending.get(i)?.keys().next().copied())
+            .min();
         let mut targets = Vec::new();
         for item in wave {
             if let Some(stages) = self.pending.get_mut(item)
+                && stages.keys().next().copied() == first
                 && let Some((_, layer)) = stages.pop_first()
             {
                 targets.extend(layer);
@@ -107,25 +146,25 @@ impl Publication<'_> {
         work: &Work,
     ) -> Result<(), Error> {
         let schema = self.tx.schema.clone();
-        let mut queue = Frontier::default();
+        let mut queue = Frontier {
+            preview: self.tx.previewer.clone(),
+            ..Default::default()
+        };
         queue.enqueue(stages, &schema, nodes)?;
         stages.entered = Some(Vec::new());
-        let mut projected = BTreeSet::new();
+
         while !queue.roots.is_empty() {
-            let count = projected.len();
+            let count = stages.projected.len();
             let mut dag = stages.state.footprints.plan(
                 &schema,
-                &stages.materialized.1,
+                (self.tx.rows.base(), &stages.materialized.1),
                 &queue.roots,
-                &mut projected,
+                &mut stages.projected,
                 work,
+                &|id| preview_sees(queue.preview.as_ref(), id),
             )?;
-            self.report.footprint_updates += projected.len() - count;
-            if !self.drain(stages, work, &mut queue, &mut dag)? {
-                // A previously unbound cold read expanded the graph. Its
-                // target bindings and marks must be taken from that graph.
-                break;
-            }
+            self.report.footprint_updates += stages.projected.len() - count;
+            self.drain(stages, work, &mut queue, &mut dag)?;
         }
         stages.entered = None;
         Ok(())
@@ -137,19 +176,22 @@ impl Publication<'_> {
         work: &Work,
         queue: &mut Frontier,
         dag: &mut Dag,
-    ) -> Result<bool, Error> {
+    ) -> Result<(), Error> {
         loop {
-            let wave = dag.take_wave();
+            let wave = dag.take_wave()?;
+            queue.completed.clear();
             if wave.is_empty() {
-                return Ok(true);
+                return Ok(());
             }
             self.report.dag_waves += 1;
             self.report.dag_nodes_executed += wave.len();
             let before = stages.materialized.1.clone();
             let start = stages.materialized.0.len();
-            let mut members = BTreeMap::new();
+
             let mut replan = false;
             loop {
+                let ranked = queue.projections.is_empty();
+                let mut members = BTreeMap::new();
                 let targets = queue.next(&wave);
                 if targets.is_empty() {
                     break;
@@ -163,8 +205,11 @@ impl Publication<'_> {
                     .as_ref()
                     .ok_or(Error::Corrupt("missing DAG roots"))?;
                 let width = nodes.len().min(work.policy().max_workers().get());
-                self.report.max_in_flight = self.report.max_in_flight.max(width);
+                if ranked {
+                    self.report.max_in_flight = self.report.max_in_flight.max(width);
+                }
                 let n = nodes.len();
+                let nodes_for_retry = if ranked { Vec::new() } else { nodes.clone() };
                 let settled = stages.state.settle_bucket(
                     nodes,
                     (&stages.materialized.1, indexes),
@@ -174,10 +219,27 @@ impl Publication<'_> {
                 // A direct read of an outstanding producer blocks inside
                 // worth-signal even if the callback catches the wait.
                 if settled.len() != n {
-                    return Err(Error::FootprintViolation);
+                    if ranked {
+                        return Err(Error::FootprintViolation);
+                    }
+                    for node in nodes_for_retry {
+                        if !stages.state.graph.is_current(node).map_err(signal)?
+                            && let Some(t) = stages.state.target_of(node)
+                        {
+                            queue.blocked.insert(t);
+                        }
+                    }
+                }
+                if settled.is_empty() {
+                    continue;
                 }
                 if !self.publish(stages, settled, Vec::new())? {
-                    return Ok(false);
+                    replan |= queue.enqueue(stages, &self.tx.schema, stages.state.unsettled())?;
+                    continue;
+                }
+                queue.completed.extend(members);
+                if ranked {
+                    queue.projections.append(&mut queue.blocked);
                 }
                 let entered = stages.entered.replace(Vec::new()).unwrap_or_default();
                 replan |= queue.enqueue(stages, &self.tx.schema, entered)?;
@@ -192,7 +254,8 @@ impl Publication<'_> {
                     &self.tx.schema,
                     (&before, &stages.materialized.1),
                     writes,
-                    &members,
+                    &queue.completed,
+                    &|id| preview_sees(queue.preview.as_ref(), id),
                 )?;
             }
             for item in wave {
@@ -201,7 +264,7 @@ impl Publication<'_> {
                 dag.release(item)?;
             }
             if replan {
-                return Ok(true);
+                return Ok(());
             }
         }
     }

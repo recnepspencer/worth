@@ -1,4 +1,8 @@
 //! The last feature probes an earlier feature's emitted spatial posting.
+mod edits;
+mod ownership;
+mod preview;
+mod projections;
 mod stages;
 use super::*;
 use std::sync::{
@@ -225,12 +229,22 @@ fn one_edit_projects_only_the_dirty_root_in_a_populated_index() {
 #[test]
 fn recorded_frontier_matches_the_verified_serial_result() {
     let (values, _) = features(8, Mode::Boxes).unwrap();
-    let fields = ["waves", "width", "calls", "retries", "last"]
-        .iter()
-        .zip(values)
-        .map(|(k, v)| format!(r##""{k}": {{ "#bigint": "{v}" }}"##))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let refused = usize::from(matches!(
+        features(8, Mode::Omitted),
+        Err(Error::FootprintViolation)
+    ));
+    let fields = [
+        "waves", "width", "calls", "retries", "last", "refused", "layered",
+    ]
+    .iter()
+    .zip(
+        values
+            .into_iter()
+            .chain([refused, stages::layered() as usize]),
+    )
+    .map(|(k, v)| format!(r##""{k}": {{ "#bigint": "{v}" }}"##))
+    .collect::<Vec<_>>()
+    .join(", ");
     let produced = format!("{{\n  \"#meta\": {{ \"format\": \"ITF\" }},\n  \"vars\": [\"trace\"],\n  \"states\": [\n    {{ \"#meta\": {{ \"index\": 0 }} }},\n    {{ \"#meta\": {{ \"index\": 1 }}, {fields} }}\n  ]\n}}\n");
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

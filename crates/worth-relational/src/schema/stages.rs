@@ -43,6 +43,9 @@ impl DerivedDecl {
 }
 
 impl Schema {
+    pub(crate) fn has_footprints(&self) -> bool {
+        self.derived().iter().any(|d| d.footprint.is_some())
+    }
     pub(crate) fn footprint(&self, table: TableId) -> Option<&Binding> {
         self.derived().iter().find_map(|d| {
             let binding = d.footprint.as_ref()?;

@@ -24,7 +24,13 @@ Modeled Rust paths and assumptions.
 * crates/worth-relational/src/schema/stages.rs bind rejects leftover
   vertices (cycle mutant). The vector runs through the public host in
   crates/worth-query-host/tests/suite/settlement_indexes/footprint.rs.
-Unmodeled Rust paths. Index encoding, dynamic graph expansion, stage
+* crates/worth-relational/src/derived/wave/dag/honesty.rs
+  DerivedState::verify_footprints checks writer ownership across stages.
+  FootprintIndex::plan and Dag::take_wave retain reachable clean vertices.
+  A newly woken vertex enters the next dirty frontier before dispatch.
+  growth_blocks proves a path still blocks after its first hop wakes.
+  The lost-bridge mutant bypasses the clean posting search.
+Unmodeled Rust paths. Index encoding, storage hydration, stage
 internals, recovery, policy, naming conflicts and execution budgets.
 -/
 namespace FootprintDag
@@ -196,5 +202,37 @@ theorem reachable : observed = [2,6,7,0,8] ∧
 theorem conforms : observed = dagVector ∧
     ready [first] (feature 7 100 [1] [1]) = false ∧
     accept [first] (feature 7 100 [] [1]) = false ∧ opens [(1,[2]),(2,[1])] = false := by decide
+
+-- A path through any subsequence of the strictly ordered partition.
+-- The index need only return forward hits. Irrelevant entries are skipped.
+inductive Path (v : Job) : Job → List Job → Prop
+  | direct {u xs} : edge u v = true → Path v u xs
+  | skip {u w xs} : Path v u xs → Path v u (w :: xs)
+  | hop {u w xs} : edge u w = true → Path v w xs → Path v u (w :: xs)
+
+def blocks (u v : Job) : List Job → Bool
+  | [] => edge u v
+  | w :: xs => blocks u v xs || (edge u w && blocks w v xs)
+
+theorem path_blocks (u v : Job) (xs : List Job) (path : Path v u xs) :
+    blocks u v xs = true := by
+  induction path with
+  | @direct a ys h =>
+    induction ys with
+    | nil => exact h
+    | cons _ _ ih => simp [blocks, ih]
+  | skip _ ih => simp [blocks, ih]
+  | hop h _ ih => simp [blocks, h, ih]
+
+-- Before publication u blocks v via w. After publication the newly
+-- dirty w still blocks v, even if the original endpoints are disjoint.
+theorem growth_blocks (u w v : Job) (xs : List Job)
+    (wake : edge u w = true) (path : Path v w xs) :
+    blocks u v (w :: xs) = true ∧ blocks w v xs = true :=
+  ⟨path_blocks _ _ _ (.hop wake path), path_blocks _ _ _ path⟩
+
+theorem bridge_reachable :
+    edge first (feature 3 12) = false ∧
+    blocks first (feature 3 12) [feature 2 11] = true := by decide
 
 end FootprintDag

@@ -34,6 +34,10 @@ worth_program! {
 
 #[test]
 fn emitted_cells_release_parallel_mesh_and_mass_before_join_and_finish() {
+    assert_eq!(layered(), 18);
+}
+
+pub(super) fn layered() -> u64 {
     let gate = Arc::<Gate>::default();
     let sibling = |gate: Arc<Gate>, extra: u64| {
         move |r: &mut worth_query_host::ProducerReads<'_, '_, '_>, id: EntityRef<Booking>| {
@@ -85,10 +89,7 @@ fn emitted_cells_release_parallel_mesh_and_mass_before_join_and_finish() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(receipt.derived().dag_waves, 1);
-    assert_eq!(
-        s.pin().unwrap().produced::<Finish, _>(id).unwrap(),
-        Some(18)
-    );
+    s.pin().unwrap().produced::<Finish, _>(id).unwrap().unwrap()
 }
 
 #[derive(WorthProducer)]
@@ -115,4 +116,70 @@ fn same_item_cycle_refuses_open_before_evaluation() {
         .produce::<Right, Booking>(|_, _| unreachable!())
         .open();
     assert!(matches!(opened, Err(Error::ProducerStageCycle)));
+}
+
+#[derive(WorthSchema)]
+#[worth(entity="layers.consumer",disclosed_with=Track)]
+pub struct Reader {
+    pub track: EntityRef<Track>,
+    pub position: u64,
+    pub source: EntityRef<Booking>,
+}
+#[derive(WorthAction)]
+#[worth(action = "layers.add", writes(Track, Booking, Reader))]
+pub struct Add {}
+#[derive(WorthProducer)]
+#[worth(producer="layers.amount",evaluation=fresh,output=u64,reads(Booking),required,
+ rank=Booking::POSITION,owner=Booking::TRACK)]
+pub struct Amount;
+#[derive(WorthProducer)]
+#[worth(producer="layers.copy",evaluation=fresh,output=u64,reads(Reader,Booking),required,
+ rank=Reader::POSITION,owner=Reader::TRACK,after(Amount))]
+pub struct CopyAmount;
+worth_program! {
+    pub struct SharedRank;
+    name:"layers.shared",
+    entities:[Track,Booking,Reader],
+    actions:[Add],
+    producers:[CopyAmount,Amount],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn equal_positions_on_different_tables_wait_for_the_upstream_stage() {
+    let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
+    let home =
+        Home::<SharedRank>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
+            .footprint(Booking::POSITION, |_| Footprint::All)
+            .footprint(Reader::POSITION, |_| Footprint::All)
+            .produce::<Amount, Booking>(|r, id| Ok(r.field(id, Booking::END)? as u64))
+            .produce::<CopyAmount, Reader>(|r, id| {
+                let source = r.field(id, Reader::SOURCE)?;
+                Ok(r.produced::<Amount, _>(source)?.unwrap())
+            })
+            .open()
+            .unwrap()
+            .0;
+    let who = principal(&home, "writer", EDITOR);
+    let s = home.session(who).unwrap();
+    let (id, receipt) = s
+        .act::<Add, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            let source = d.insert(booking(track, 1, 0, 42, 1.))?;
+            d.insert(Reader {
+                track,
+                source,
+                position: 1,
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(receipt.derived().dag_waves, 1);
+    assert_eq!(
+        s.pin().unwrap().produced::<CopyAmount, _>(id).unwrap(),
+        Some(42)
+    );
 }

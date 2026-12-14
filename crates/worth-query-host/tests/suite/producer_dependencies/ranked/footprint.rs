@@ -66,3 +66,51 @@ fn later_layer_cannot_consume_an_already_materialized_sibling_output() {
     });
     assert!(matches!(result, Err(Error::FootprintViolation)));
 }
+
+#[test]
+fn undoing_the_only_bridge_releases_disjoint_endpoints_together() {
+    let home = Home::<Ledger>::builder(
+        RamMedia::new(&RamDisk::new()),
+        config().workers(ExecutionRequestPolicy::Automatic(8.try_into().unwrap())),
+    )
+    .footprint(Entry::POSITION, |r| Footprint::Interval {
+        low: r as i64,
+        high: r as i64 + 1,
+    })
+    .produce::<Posted, Entry>(|r, id| r.field(id, Entry::AMOUNT))
+    .produce::<Statement, Entry>(|_, _| Ok(Vec::new()))
+    .open()
+    .unwrap()
+    .0;
+    let who = principal(&home, "writer", EDITOR);
+    let s = home.session(who).unwrap();
+    let ((account, left, right), _) = s
+        .act::<Write, _>(Run::Fresh, who, None, |d| {
+            let account = d.insert(Account { number: 1 })?;
+            Ok((
+                account,
+                d.insert(entry(account, 1, 3))?,
+                d.insert(entry(account, 3, 7))?,
+            ))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    s.act::<Write, _>(Run::Fresh, who, None, |d| d.insert(entry(account, 2, 5)))
+        .and_then(Acted::executed)
+        .unwrap();
+    s.history().undo().unwrap();
+    let (_, receipt) = s
+        .act::<Write, _>(Run::Fresh, who, None, |d| {
+            d.set(left, Entry::AMOUNT, 4)?;
+            d.set(right, Entry::AMOUNT, 8)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(
+        (
+            receipt.derived().dag_waves,
+            receipt.derived().footprint_updates
+        ),
+        (1, 2)
+    );
+}

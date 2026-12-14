@@ -329,6 +329,12 @@ fn stage_commit(
                 {
                     parts.deferred = deferred;
                     parts.footprints = footprints;
+                } else if let BranchDerived::Cold { parts, .. } = &mut entry
+                    && schema.has_footprints()
+                {
+                    parts
+                        .footprints
+                        .refresh(schema, &snapshot.rows, &commit.writes)?;
                 }
                 Some(entry)
             }

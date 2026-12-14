@@ -30,7 +30,7 @@ pub struct ColdParts {
     pub(crate) revision: Stamp,
     pub(crate) deferred: bool,
     pub(crate) tree: PartsTree,
-    // Scheduling metadata shares branch paths, and is rebuilt lazily after reopen.
+    // Branches share paths. Checkpoints keep the forward images only.
     pub(crate) footprints: super::wave::FootprintIndex,
     pub(super) postings: Option<super::postings::Postings>,
 }

@@ -231,7 +231,7 @@ impl Schema {
         self.link_emitter(kind).is_some()
     }
 
-    pub(super) fn link_emitter(&self, kind: u32) -> Option<SchemaAspectId> {
+    pub(crate) fn link_emitter(&self, kind: u32) -> Option<SchemaAspectId> {
         self.0.emitted_links.get(&kind).copied()
     }
 

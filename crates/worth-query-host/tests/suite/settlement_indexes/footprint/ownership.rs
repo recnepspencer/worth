@@ -1,0 +1,211 @@
+//! Adjacency belongs to the emitting invocation, including the reverse
+//! edge on a live target. Prefix scans see graph-only rank postings.
+use super::*;
+use std::sync::OnceLock;
+
+#[derive(WorthSchema)]
+#[worth(relation="links.track",from=Span,to=Track)]
+pub struct Located;
+#[derive(WorthSchema)]
+#[worth(relation="links.booking",from=Span,to=Booking)]
+pub struct Targets;
+#[derive(WorthSchema)]
+#[worth(relation="links.predecessor",from=Booking,to=Booking)]
+pub struct Predecessor;
+
+#[derive(WorthProducer)]
+#[worth(producer="links.build",evaluation=fresh,output=u64,reads(Booking,Track),required,
+ emits(Span,Located,Targets,Predecessor),rank=Booking::POSITION,owner=Booking::TRACK)]
+pub struct Build;
+#[derive(WorthProducer)]
+#[worth(producer="links.count",evaluation=fresh,output=u64,reads(Booking,Span,Track),required,
+ rank=Booking::POSITION,owner=Booking::TRACK)]
+pub struct Count;
+#[derive(WorthProducer)]
+#[worth(producer="links.prefix",evaluation=fresh,output=u64,reads(Span),required,emits(Marker))]
+pub struct Prefix;
+
+worth_program! {
+    pub struct Links;
+    name:"links.program",
+    entities:[Track,Booking,Span,Marker],
+    relations:[Located,Targets,Predecessor],
+    actions:[Edit],
+    producers:[Build,Count,Prefix],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[derive(Clone, Copy)]
+enum Read {
+    Owner,
+    Target,
+    Own,
+    Prefix,
+    Cold,
+    Independent,
+}
+type Destination = Arc<OnceLock<EntityRef<Booking>>>;
+
+fn open_links(disk: &RamDisk, read: Read, destination: Destination) -> Home<Links> {
+    let target = destination.clone();
+    let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
+    Home::<Links>::builder(RamMedia::new(disk), config().workers(policy))
+        .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
+        .produce_rows::<Build, Booking>(move |r, id, rows| {
+            let position = r.rank()?.unwrap();
+            let start = r.field(id, Booking::START)?;
+            let track = r.field(id, Booking::TRACK)?;
+            if start > 0 {
+                let span = rows.put(
+                    b"piece",
+                    Span {
+                        track,
+                        start,
+                        end: 5,
+                        label: position,
+                        area: area(0.1),
+                    },
+                )?;
+                match read {
+                    Read::Owner | Read::Cold if position == 1 => {
+                        rows.link::<Located>(span.into(), track.into())?
+                    }
+                    Read::Target if position == 1 => {
+                        rows.link::<Predecessor>(id.into(), (*target.get().unwrap()).into())?
+                    }
+                    Read::Own if position == 2 => {
+                        rows.link::<Targets>(span.into(), (*target.get().unwrap()).into())?
+                    }
+                    Read::Owner
+                    | Read::Cold
+                    | Read::Own
+                    | Read::Target
+                    | Read::Prefix
+                    | Read::Independent => {}
+                }
+            }
+            Ok(position)
+        })
+        .produce::<Count, Booking>(move |r, id| {
+            if r.rank()? != Some(2) || r.field(id, Booking::START)? == 0 {
+                return Ok(0);
+            }
+            let track = r.field(id, Booking::TRACK)?;
+            let count = match read {
+                Read::Cold | Read::Owner => {
+                    if matches!(read, Read::Cold) {
+                        // New read of a cold, unchanged node after the first
+                        // layer has already published the reverse edge.
+                        let _ = r.produced::<Build, _>(*destination.get().unwrap())?;
+                    }
+                    r.neighbors_in::<Located>(track)?.len()
+                }
+                Read::Target => r
+                    .neighbors_in::<Predecessor>(*destination.get().unwrap())?
+                    .len(),
+                Read::Own => r
+                    .neighbors_in::<Targets>(*destination.get().unwrap())?
+                    .len(),
+                Read::Independent => {
+                    return Ok(1 + r
+                        .produced::<Build, _>(*destination.get().unwrap())?
+                        .unwrap_or(99))
+                }
+                Read::Prefix => 0,
+            };
+            Ok(count as u64)
+        })
+        .produce_rows::<Prefix, Span>(move |r, id, _| {
+            if matches!(read, Read::Prefix) && r.field(id, Span::LABEL)? == 2 {
+                return Ok(r.earlier::<Span>()?.len() as u64);
+            }
+            Ok(0)
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+fn exercise(read: Read, retract: bool, cold: bool) -> Result<u64, Error> {
+    let disk = RamDisk::new();
+    let dest = Destination::default();
+    let home = open_links(&disk, read, dest.clone());
+    let who = principal(&home, "writer", EDITOR);
+    let s = home.session(who)?;
+    let ((a, b), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            let clean = d.insert(booking(track, 0, 0, 1, 0.1))?;
+            let a = d.insert(booking(track, 1, i64::from(retract), 2, 0.1))?;
+            let b = d.insert(booking(track, 2, 0, 2, 0.1))?;
+            dest.set(match read {
+                Read::Cold | Read::Target | Read::Independent => clean,
+                Read::Owner | Read::Own | Read::Prefix => a,
+            })
+            .unwrap();
+            Ok((a, b))
+        })?
+        .executed()?;
+    drop(s);
+    let home = if cold {
+        home.checkpoint()?;
+        drop(home);
+        open_links(&disk, read, dest)
+    } else {
+        home
+    };
+    let s = home.session(who)?;
+    let (_, receipt) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.set(a, Booking::START, if retract { 0 } else { 2 })?;
+            d.set(b, Booking::START, 2)
+        })?
+        .executed()?;
+    assert_eq!(receipt.derived().footprint_updates, 2);
+    Ok(s.pin()?.produced::<Count, _>(b)?.unwrap())
+}
+
+#[test]
+fn reverse_edge_on_an_unranked_owner_exposes_the_sibling_write() {
+    assert!(matches!(
+        exercise(Read::Owner, false, false),
+        Err(Error::FootprintViolation)
+    ));
+}
+#[test]
+fn reverse_edge_on_a_ranked_target_belongs_to_the_publishing_booking() {
+    assert!(matches!(
+        exercise(Read::Target, false, false),
+        Err(Error::FootprintViolation)
+    ));
+}
+#[test]
+fn linking_a_child_to_an_earlier_booking_can_read_back_its_own_edge() {
+    assert_eq!(exercise(Read::Own, false, false).unwrap(), 1);
+}
+#[test]
+fn scanning_an_emitted_prefix_detects_inserted_and_retracted_rank_postings() {
+    for retract in [false, true] {
+        assert!(matches!(
+            exercise(Read::Prefix, retract, false),
+            Err(Error::FootprintViolation)
+        ));
+    }
+}
+#[test]
+fn expanding_a_cold_read_preserves_the_first_layers_reverse_edge() {
+    for cold in [false, true] {
+        assert!(matches!(
+            exercise(Read::Cold, false, cold),
+            Err(Error::FootprintViolation)
+        ));
+    }
+}
+
+#[test]
+fn loading_a_new_clean_input_preserves_the_wave_and_projects_each_edit_once() {
+    assert_eq!(exercise(Read::Independent, false, true).unwrap(), 1);
+}

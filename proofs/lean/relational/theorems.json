@@ -1,6 +1,7 @@
 {
   "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "SpeculativeWaves", "FootprintDag"],
   "theorems": [
+    {"name": "FootprintDag.growth_blocks", "type": "∀ (u w v : FootprintDag.Job) (xs : List FootprintDag.Job), FootprintDag.edge u w = true → FootprintDag.Path v w xs → FootprintDag.blocks u v (w :: xs) = true ∧ FootprintDag.blocks w v xs = true"},
     {"name": "FootprintDag.disjoint_commute", "type": "∀ (u v : FootprintDag.Job) (s : FootprintDag.State), FootprintDag.Apart u v → FootprintDag.exec v (FootprintDag.exec u s) = FootprintDag.exec u (FootprintDag.exec v s)"},
     {"name": "FootprintDag.kahn_serial", "type": "∀ (n : Nat) (xs : List FootprintDag.Job) (s : FootprintDag.State), xs.Pairwise (fun (u v : FootprintDag.Job) => FootprintDag.Job.rank u < FootprintDag.Job.rank v) → FootprintDag.Honest xs → xs.length ≤ n → FootprintDag.waves n xs s = FootprintDag.serial xs s"},
     {"name": "FootprintDag.same_wave_refused", "type": "∀ (prior : List FootprintDag.Job) (u v : FootprintDag.Job) (k : Nat), u ∈ prior → k ∈ u.writes → k ∈ v.reads → FootprintDag.accept prior v = false"},

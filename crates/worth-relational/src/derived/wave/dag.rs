@@ -1,6 +1,11 @@
-//! Dirty-only dependency planning. The branch index owns one entry per
-//! authored root. Its batch query intersects just the selected postings,
-//! even if every clean item in the branch covers the same point.
+//! Dirty roots run once ready. Clean forward hits between dirty ranks
+//! serve only as precedence constraints until publication wakes them.
+mod index;
+use crate::derived::wave::Visible;
+use crate::rows::directory_key;
+pub(crate) use index::FootprintIndex;
+mod history;
+pub(crate) use history::Images;
 mod honesty;
 mod overlap;
 use super::{BTreeMap, DerivedState, Error, NodeId, RowSpace, Schema, Work};
@@ -9,21 +14,25 @@ use crate::rows::{source_record, EmissionSource};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use worth_id::EntityId;
-use worth_ptree::{Count, HeapNodeStore, PTree};
 use worth_value::{Footprint, RankedFootprint};
-
-#[derive(Clone)]
-pub(crate) struct FootprintIndex(PTree<EntityId, Arc<RankedFootprint>, Count>);
-
-impl Default for FootprintIndex {
-    fn default() -> Self {
-        Self(PTree::new(HeapNodeStore::new()))
-    }
-}
-
+pub(crate) type Projections = BTreeMap<Item, Vec<Arc<RankedFootprint>>>;
 pub(crate) type Item = (u64, EntityId);
 
 impl DerivedState {
+    pub(crate) fn preview_root(
+        &self,
+        schema: &Schema,
+        rows: &RowSpace,
+        node: NodeId,
+        id: EntityId,
+    ) -> Result<EntityId, Error> {
+        if schema.emitted(id.table()) && schema.rank_field(id.table()).is_some() {
+            Ok(self.item(schema, rows, node)?.1)
+        } else {
+            Ok(id)
+        }
+    }
+
     pub(crate) fn item(
         &self,
         schema: &Schema,
@@ -48,58 +57,99 @@ impl DerivedState {
 }
 
 impl FootprintIndex {
-    pub(crate) fn remove(&mut self, id: EntityId) {
-        if !self.0.is_empty() {
-            let Ok(next) = self.0.remove(&id);
-            self.0 = next;
-        }
-    }
-
     pub(crate) fn plan(
         &mut self,
         schema: &Schema,
-        rows: &RowSpace,
+        rows: (&RowSpace, &RowSpace),
         roots: &BTreeMap<Item, u64>,
-        projected: &mut BTreeSet<Item>,
+        projected: &mut Projections,
         work: &Work,
+        sees: &Visible<'_>,
     ) -> Result<Dag, Error> {
-        let dirty: Vec<_> = roots
-            .keys()
-            .copied()
-            .filter(|item| projected.insert(*item))
-            .collect();
+        let mut dirty = Vec::new();
+        let mut partitions = BTreeMap::<u64, BTreeSet<Item>>::new();
+        for (&item, &cluster) in roots {
+            if !sees(item.1)? {
+                continue;
+            }
+            partitions.entry(cluster).or_default().insert(item);
+            if !projected.contains_key(&item) {
+                dirty.push(item)
+            }
+        }
         let updates = work.map_ordered(&dirty, |piece, &(_, id)| {
             piece.checkpoint()?;
             let Some(binding) = schema.footprint(id.table()) else {
-                // An opaque root sharing this frontier is a serial barrier.
-                return Ok::<_, Error>(Footprint::All.into());
+                return Ok::<_, Error>(vec![Arc::new(Footprint::All.into())]);
             };
-            let input = field(rows, id, binding.0)?;
-            (binding.1)(input.as_deref().unwrap_or_default())
+            let input = field(rows.1, id, binding.0)?;
+            let new = Arc::new((binding.1)(input.as_deref().unwrap_or_default())?);
+            let mut images = vec![new.clone()];
+            let old = if let Some((_, _, prior)) = self.get(id) {
+                Some(prior)
+            } else if rows.0.get(&directory_key(id))?.is_some() {
+                let prior = field(rows.0, id, binding.0)?;
+                if prior == input {
+                    None
+                } else {
+                    Some(Arc::new((binding.1)(prior.as_deref().unwrap_or_default())?))
+                }
+            } else {
+                None
+            };
+            if let Some(prior) = old
+                && prior != new
+            {
+                images.push(prior)
+            }
+            Ok(images)
         })?;
-        for (&(_, id), value) in dirty.iter().zip(updates) {
-            let Ok(next) = self.0.insert(id, Arc::new(value));
-            self.0 = next;
+        for (item, images) in dirty.into_iter().zip(updates) {
+            let cluster = *roots
+                .get(&item)
+                .ok_or(Error::Corrupt("missing partition"))?;
+            let new = images.first().ok_or(Error::Corrupt("missing posting"))?;
+            self.put(item.1, (cluster, item.0, new.clone()));
+            projected.insert(item, images);
         }
-        let mut partitions = BTreeMap::<_, Vec<_>>::new();
         let mut dag = Dag::default();
-        for (&item, &cluster) in roots {
-            let slot = dag.nodes.len();
-            dag.nodes.push(Vertex {
-                item,
-                degree: 0,
-                outgoing: Vec::new(),
-            });
-            dag.slots.insert(item, slot);
-            let Ok(posting) = self.0.get(&item.1);
-            partitions.entry(cluster).or_default().push((
-                slot,
-                item.1,
-                posting.ok_or(Error::Corrupt("missing footprint"))?.clone(),
-            ));
-        }
-        for partition in partitions.values() {
-            overlap::connect(partition, &mut dag)?;
+        for (cluster, items) in partitions {
+            let mut clean = self.clone();
+            let mut pending = Vec::new();
+            let limit = items.last().map_or(0, |i| i.0);
+            for &item in &items {
+                clean.remove(item.1);
+                for v in projected
+                    .get(&item)
+                    .ok_or(Error::Corrupt("missing projection"))?
+                {
+                    pending.push((item, v.clone()));
+                }
+            }
+            let mut reached = BTreeMap::<Item, Vec<_>>::new();
+            while let Some((item, v)) = pending.pop() {
+                for (hit, value) in clean.take_successors(cluster, item, limit, &v)? {
+                    if sees(hit.1)? {
+                        pending.push((hit, value))
+                    }
+                }
+                reached.entry(item).or_default().push(v);
+            }
+            let mut partition = Vec::new();
+            for (item, values) in reached {
+                let slot = dag.nodes.len();
+                dag.nodes.push(Vertex {
+                    item,
+                    degree: 0,
+                    outgoing: Vec::new(),
+                });
+                dag.slots.insert(item, slot);
+                if !items.contains(&item) {
+                    dag.clean.insert(item);
+                }
+                partition.push((slot, item, values));
+            }
+            overlap::connect(&partition, &mut dag)?;
         }
         dag.initialize()?;
         Ok(dag)
@@ -119,6 +169,8 @@ pub(crate) struct Dag {
     nodes: Vec<Vertex>,
     slots: BTreeMap<Item, usize>,
     ready: BTreeSet<Item>,
+    clean: BTreeSet<Item>,
+    bridges: Vec<Item>,
 }
 
 impl Dag {
@@ -151,7 +203,11 @@ impl Dag {
             let (prefix, rest) = self.nodes.split_at_mut(slot + 1);
             let node = prefix.last().ok_or(Error::Corrupt("missing vertex"))?;
             if node.degree == 0 {
-                self.ready.insert(node.item);
+                if self.clean.contains(&node.item) {
+                    self.bridges.push(node.item)
+                } else {
+                    self.ready.insert(node.item);
+                }
             }
             for &to in &node.outgoing {
                 let next = rest
@@ -163,8 +219,11 @@ impl Dag {
         Ok(())
     }
 
-    pub(crate) fn take_wave(&mut self) -> BTreeSet<Item> {
-        std::mem::take(&mut self.ready)
+    pub(crate) fn take_wave(&mut self) -> Result<BTreeSet<Item>, Error> {
+        while let Some(item) = self.bridges.pop() {
+            self.release(item)?;
+        }
+        Ok(std::mem::take(&mut self.ready))
     }
 
     pub(crate) fn release(&mut self, item: Item) -> Result<(), Error> {
@@ -183,7 +242,11 @@ impl Dag {
                 .checked_sub(1)
                 .ok_or(Error::Corrupt("duplicate release"))?;
             if next.degree == 0 {
-                self.ready.insert(next.item);
+                if self.clean.contains(&next.item) {
+                    self.bridges.push(next.item)
+                } else {
+                    self.ready.insert(next.item);
+                }
             }
         }
         Ok(())

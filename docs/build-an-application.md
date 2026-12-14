@@ -868,6 +868,10 @@ earlier authored roots in the same disclosure partition. For example,
 a projection over an optional reference can return
 `Footprint::Keys(vec![]).referencing(parent.map(|r| r.id()))`.
 
+The closure receives the current field value. WORTH automatically takes
+the union of old and new postings for an edit, including when a box
+moves away from another item or shrinks. A reachable clean item can
+delay a later dirty root without running its producer until it wakes.
 Only dirty roots need fresh projections. Each wave runs all ready roots
 on the current graph and publishes their keyed results in precedence
 order. A sibling dependency missing from the declaration refuses the
