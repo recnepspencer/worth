@@ -118,7 +118,7 @@ fn replay_requires_strict_grant_order_and_distinct_targets() {
 }
 
 #[test]
-fn a_missing_or_live_fork_class_refuses_open_before_any_write() {
+fn a_missing_or_unknown_fork_class_refuses_open_before_any_write() {
     let mut log = Vec::new();
     in_directory("fork-class", |path| {
         let (home, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
@@ -143,17 +143,17 @@ fn a_missing_or_live_fork_class_refuses_open_before_any_write() {
     // Fingerprint, clock, fork tag, branch id, source id, durability.
     const CLASS: usize = 8 + 8 + 1 + 8 + 8 + 1;
     assert_eq!((fork[16], fork[CLASS]), (2, 0));
-    for (name, code) in [("live-fork", "REL_CORRUPT"), ("missing-class", "REL_VALUE")] {
+    for name in ["unknown-class", "missing-class"] {
         in_directory(name, |path| {
             let mut bad = fork.clone();
-            if name == "live-fork" {
-                bad[CLASS] = 1;
+            if name == "unknown-class" {
+                bad[CLASS] = 2; // Neither a plain branch nor a pin.
             } else {
                 bad.truncate(CLASS);
             }
             append(path, genesis);
             append(path, &bad);
-            refused(path, ExistingOnly, HOME, code);
+            refused(path, ExistingOnly, HOME, "REL_VALUE");
         });
     }
 }

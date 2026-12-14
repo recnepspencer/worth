@@ -30,6 +30,7 @@ mod suite {
     mod blob_live_set;
     mod blob_reachability;
     mod blob_retention;
+    mod bookmark_pins;
     mod branch_admin_rights;
     mod branch_and_data_rights;
     mod branch_history;

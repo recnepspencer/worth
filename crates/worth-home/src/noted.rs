@@ -152,6 +152,7 @@ impl Home {
                 }
                 ForkProtection::HistoryLine => Some(history_protection(root, from)?),
             };
+            let pinned = matches!(note, ForkNote::Bookmark(_));
             let history = plan.protection == ForkProtection::HistoryLine && plan.by.is_none();
             let home = opening_rows(
                 root,
@@ -165,7 +166,7 @@ impl Home {
                 from,
                 durability: plan.durability,
                 gesture_of: None,
-                live: false,
+                pinned,
                 ceiling: ceiling.masks(),
                 home,
             };
@@ -177,7 +178,8 @@ impl Home {
     /// delta. Bound to a principal by `by`, it is refused unless that
     /// principal holds delete on the branch as the root the deletion
     /// publishes onto holds it. Notes may only retire this branch's name
-    /// or its bookmark and the matching index. A history line is retired
+    /// or its bookmark and the matching index; a bookmark's pin is deleted
+    /// only with its bookmark. A history line is retired
     /// by [`Home::retire_history_line`] instead.
     pub fn delete_branch(
         &self,
@@ -192,6 +194,10 @@ impl Home {
             deletable(root, branch)?;
             pass.clear(branch, root.protection(branch)?)?;
             self.require_right(root, (branch, by), Ability::Delete, limits)?;
+            // A pin goes only with the bookmark it holds.
+            if root.reference(branch)?.pinned && !matches!(note, DeleteNote::Bookmark(_)) {
+                return Err(Error::BranchPinned(branch));
+            }
             let mut records = Records::new(root);
             records.delete(note, branch, by.is_none())?;
             Ok::<_, Error>(RootDelta::Delete {

@@ -93,6 +93,7 @@ pub fn stage(
                     from: *branch,
                     durability: reference.durability,
                     gesture_of: None,
+                    pinned: false,
                     ceiling: ForkGrantCeiling::inherit_all().masks(),
                 };
                 kept.stage(base, &mut staged)?;
@@ -134,13 +135,10 @@ pub fn stage(
             from,
             durability,
             gesture_of,
-            live,
+            pinned,
             ceiling,
             home,
         } => {
-            if *live {
-                return Err(Error::Corrupt("invalid fork identity or class"));
-            }
             staged.steps.push(Step::Home {
                 writes: home.clone(),
                 effects: Vec::new(),
@@ -151,13 +149,13 @@ pub fn stage(
                 from: *from,
                 durability: *durability,
                 gesture_of: *gesture_of,
+                pinned: *pinned,
                 ceiling: *ceiling,
             };
             opened.stage(base, &mut staged)?;
             staged.footprint = vec![*from];
             if let Some(parent) = gesture_of {
-                let mut under = *base.reference(*parent)?;
-                under.gesture = Some(*branch);
+                let under = transition(base.reference(*parent)?, Movement::OpenGesture(*branch))?;
                 staged.steps.push(Step::Ref(*parent, Some(under)));
                 staged.footprint.push(*parent);
             }

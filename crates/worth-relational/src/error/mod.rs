@@ -10,6 +10,7 @@ use crate::lifecycle::HolderCensus;
 use crate::naming::NameHolder;
 use prose::{conflict_cause, Census, Holder, Name};
 
+mod convert;
 mod prose;
 mod schema;
 mod spec;
@@ -138,6 +139,9 @@ pub enum Error {
     GestureActive(BranchId),
     /// The operation needs a gesture branch.
     NotAGesture(BranchId),
+    /// The branch is a bookmark's pin: its head never moves, and it is
+    /// deleted only with the bookmark.
+    BranchPinned(BranchId),
     /// `main` cannot be deleted, undone past its root, or re-created.
     MainBranch,
     /// A merge left `conflicts` structural conflicts unresolved.
@@ -315,6 +319,7 @@ impl fmt::Display for Error {
             Self::EffectPinMismatch { effect } => write!(f, "the report for effect {effect} is pinned to another home, branch incarnation or effect; deliver it to the home that enqueued it"),
             Self::GestureActive(b) => write!(f, "branch {} has an open gesture; adopt or cancel it first", b.get()),
             Self::NotAGesture(b) => write!(f, "branch {} is not a gesture branch", b.get()),
+            Self::BranchPinned(b) => write!(f, "branch {} is a bookmark's pin and cannot change; fork from it to continue, or remove the bookmark", b.get()),
             Self::MainBranch => f.write_str("`main` cannot be deleted or re-created"),
             Self::MergeConflicts { conflicts } => write!(f, "{conflicts} merge conflicts remain; preview the merge and resolve them with a plan"),
             Self::StalePlan => f.write_str("the action plan changed"),
@@ -363,38 +368,5 @@ impl Error {
             return None;
         };
         Some(error.stop())
-    }
-}
-
-macro_rules! from_dependency {
-    ($($ty:path => $variant:ident),* $(,)?) => {$(
-        impl From<$ty> for Error {
-            fn from(error: $ty) -> Self {
-                Self::$variant(error)
-            }
-        }
-    )*};
-}
-
-from_dependency!(
-    worth_id::Error => Id,
-    worth_value::Error => Value,
-    worth_ptree::Error => Ptree,
-    worth_exec::Error => Exec,
-    worth_merge::Error => Merge,
-    worth_signal::Error => Signal,
-    worth_authz::Error => Authz,
-);
-
-/// A storage refusal, with blob rot raised as its own typed refusal rather
-/// than one of the store's.
-impl From<worth_store::Error> for Error {
-    fn from(error: worth_store::Error) -> Self {
-        if let worth_store::Error::ChunkCorrupt { chunk } = &error {
-            return Self::CorruptBlob {
-                chunk: chunk.clone(),
-            };
-        }
-        Self::Store(error)
     }
 }

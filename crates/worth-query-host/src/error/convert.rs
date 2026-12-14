@@ -73,6 +73,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::EffectPinMismatch { .. }
             | Rel::GestureActive(_)
             | Rel::NotAGesture(_)
+            | Rel::BranchPinned(_)
             | Rel::MainBranch
             | Rel::MergeConflicts { .. }
             | Rel::StalePlan

@@ -6,6 +6,8 @@
 //! checks every rule over a branch's head and stamps the program's set on
 //! it as one commit, under the branch's own lane, so branches reconcile in
 //! parallel; an undo back past that commit makes the branch pending again.
+//! A bookmark's pin takes no write, the stamp included, so no rollout waits
+//! on it: a branch forked from it starts pending and reconciles itself.
 
 use worth_id::BranchId;
 use worth_signal::DeliveryCursor;
@@ -28,18 +30,23 @@ pub struct ReconciliationStatus {
     pub target: InvariantSetDigest,
     /// Branches whose rows are known to keep it, ascending.
     pub reconciled: Vec<BranchId>,
-    /// Branches still to reconcile, ascending: every branch, while a grant
-    /// or deny of the home names a row disclosed with an owner.
+    /// Branches still to reconcile, ascending: every one but the pins,
+    /// while a grant or deny of the home names a row disclosed with an
+    /// owner.
     pub pending: Vec<BranchId>,
     /// Whether `pending` is empty.
     pub all_reconciled: bool,
 }
 
+/// The branches a rollout reaches: every one that can take a write.
+fn fleet(root: &DbRoot) -> impl Iterator<Item = &BranchRef> {
+    (root.branches.values()).filter(|reference| !reference.pinned)
+}
+
 fn status_of(root: &DbRoot, target: InvariantSetDigest, home_keeps: bool) -> ReconciliationStatus {
-    let (reconciled, pending) =
-        (root.branches.values()).partition::<Vec<&BranchRef>, _>(|reference| {
-            home_keeps && reference.reconciled.covers(target)
-        });
+    let (reconciled, pending) = fleet(root).partition::<Vec<&BranchRef>, _>(|reference| {
+        home_keeps && reference.reconciled.covers(target)
+    });
     ReconciliationStatus {
         target,
         all_reconciled: pending.is_empty(),
@@ -85,11 +92,11 @@ impl Home {
         after: &DbRoot,
     ) -> Result<Option<Reconciled>, Error> {
         let target = self.shared.schema.invariant_digest();
-        let all = |root: &DbRoot| root.branches.values().all(|r| r.reconciled.covers(target));
+        let all = |root: &DbRoot| fleet(root).all(|r| r.reconciled.covers(target));
         if all(after) && self.home_keeps(after)? && !(all(before) && self.home_keeps(before)?) {
             return Ok(Some(Reconciled {
                 target,
-                branches: after.branches.keys().copied().collect(),
+                branches: fleet(after).map(|reference| reference.id).collect(),
             }));
         }
         Ok(None)

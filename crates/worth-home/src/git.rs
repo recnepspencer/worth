@@ -128,7 +128,7 @@ impl Home {
                 from: branch,
                 durability: DurabilityPolicy::MemoryOnly,
                 gesture_of: Some(branch),
-                live: false,
+                pinned: false,
                 ceiling: ForkGrantCeiling::inherit_all().masks(),
                 home: fork_plane(&root.home_rows, branch, id)?,
             };
