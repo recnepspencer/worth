@@ -132,11 +132,11 @@ impl ReadView {
                 while state.graph.has_marked() {
                     state.settle_stage(
                         &self.schema,
-                        self.rows(),
-                        &self.selected.snapshot.indexes,
+                        (self.rows(), &self.selected.snapshot.indexes),
                         &work,
                         &mut Default::default(),
                         false,
+                        None,
                     )?;
                 }
             } else {

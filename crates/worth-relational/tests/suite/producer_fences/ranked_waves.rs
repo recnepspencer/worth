@@ -127,7 +127,8 @@ struct Counts {
     calls: [usize; 4],
     active: usize,
     peak: usize,
-    wait: bool,
+    wait_for: usize,
+    first: Vec<u64>,
 }
 
 #[derive(Default)]
@@ -135,16 +136,20 @@ struct Overlap(Mutex<Counts>, Condvar);
 impl Overlap {
     fn enter(&self, rank: u64) {
         let mut counts = self.0.lock().unwrap();
+        let wait_for = counts.wait_for;
+        if counts.first.len() < wait_for {
+            counts.first.push(rank);
+        }
         if let Some(n) = counts.calls.get_mut((rank - 1) as usize) {
             *n += 1;
         }
         counts.active += 1;
         counts.peak = counts.peak.max(counts.active);
         self.1.notify_all();
-        if counts.wait && counts.peak < 4 {
+        if counts.peak < wait_for {
             counts = self
                 .1
-                .wait_timeout_while(counts, Duration::from_secs(10), |c| c.peak < 4)
+                .wait_timeout_while(counts, Duration::from_secs(10), |c| c.peak < wait_for)
                 .unwrap()
                 .0;
         }

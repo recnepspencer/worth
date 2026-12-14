@@ -2,13 +2,14 @@
 //! run. A blocked projection or writer may need a later scalar. Index
 //! reductions wait for all writers, including newly emitted subjects.
 use super::state::GraphReads;
-use super::{signal, DerivedReport, DerivedState};
+use super::{signal, DerivedReport, DerivedState, Target};
 use crate::indexes::{rank_of, IndexSet, Watch};
 use crate::rows::{RowChange, RowKey, RowSpace, RowVersion};
 use crate::schema::{DerivedDecl, Order, Produced, ProducerFailure, RowStore, Schema};
 use crate::Error;
 use std::collections::BTreeMap;
 use worth_exec::Work;
+use worth_id::SchemaAspectId;
 use worth_signal::NodeId;
 
 type OrderKey = (u8, u64, u16);
@@ -17,6 +18,35 @@ type Buckets<'a> = BTreeMap<OrderKey, Vec<(NodeId, worth_id::EntityId, &'a Deriv
 pub(crate) struct Bucket {
     order: OrderKey,
     nodes: Vec<NodeId>,
+    pub(crate) deferred: bool,
+}
+
+/// Only an actual predicate wake defers a reader. A moved posting may
+/// still need its writer, or the first hit may precede another insertion
+/// into the same partition. Keep the widest affected prefix per output.
+#[derive(Default)]
+pub(crate) struct WakeCauses {
+    writers: BTreeMap<Target, BTreeMap<SchemaAspectId, u64>>,
+}
+
+impl WakeCauses {
+    pub(super) fn note(
+        &mut self,
+        reader: Target,
+        watch: &Watch,
+        emitter: Option<SchemaAspectId>,
+        sources: &[SchemaAspectId],
+    ) {
+        let writers = self.writers.entry(reader).or_default();
+        for output in emitter
+            .into_iter()
+            .chain([watch.aspect])
+            .chain(sources.iter().copied())
+        {
+            let limit = writers.entry(output).or_default();
+            *limit = (*limit).max(watch.limit);
+        }
+    }
 }
 
 pub(crate) enum Frontier {
@@ -90,34 +120,72 @@ impl DerivedState {
     pub(crate) fn settle_stage(
         &mut self,
         schema: &Schema,
-        rows: &RowSpace,
-        indexes: &IndexSet,
+        roots: (&RowSpace, &IndexSet),
         work: &Work,
         report: &mut DerivedReport,
         first_blocked: bool,
+        causes: Option<&WakeCauses>,
     ) -> Result<Stage, Error> {
-        let buckets = self.buckets(schema, rows)?;
+        let buckets = self.buckets(schema, roots.0)?;
         // Bound both speculative output retention and the number of prior
         // phases whose predicates each attempt must check.
         let width = work.policy().max_workers().get().min(16);
-        if width > 1
+        if let Some(causes) = causes
+            && width > 1
             && !first_blocked
             && buckets.keys().take(2).filter(|key| key.0 == 1).count() == 2
         {
-            return Ok(Stage::Ranked(
-                buckets
-                    .into_iter()
-                    .take(width)
-                    .take_while(|(key, _)| key.0 == 1)
-                    .map(|(order, nodes)| Bucket {
-                        order,
-                        nodes: nodes.into_iter().map(|entry| entry.0).collect(),
-                    })
-                    .collect(),
-            ));
+            let window = self.window(&buckets, causes, width);
+            if window.len() > 1 {
+                return Ok(Stage::Ranked(window));
+            }
         }
-        self.settle_first(buckets, (rows, indexes), work, report, first_blocked)
+        self.settle_first(buckets, roots, work, report, first_blocked)
             .map(Stage::Settled)
+    }
+
+    fn window(&self, buckets: &Buckets<'_>, causes: &WakeCauses, width: usize) -> Vec<Bucket> {
+        let mut earlier = BTreeMap::new();
+        let mut window = Vec::new();
+        for (&order, nodes) in buckets.iter().take(width).take_while(|(key, _)| key.0 == 1) {
+            let mut deferred = false;
+            if !causes.writers.is_empty() {
+                // Ranked subjects share their disclosure owner's cluster.
+                deferred = nodes.iter().any(|&(node, _, _)| {
+                    let Some(target) = self.target_of(node) else {
+                        return false;
+                    };
+                    let Some(writers) = causes.writers.get(&target) else {
+                        return false;
+                    };
+                    self.output_of(node).is_some_and(|key| {
+                        writers.iter().any(|(&output, limit)| {
+                            earlier
+                                .get(&(key.cluster(), output))
+                                .is_some_and(|rank| rank <= limit)
+                        })
+                    })
+                });
+                for &(node, _, decl) in nodes {
+                    if let Some(key) = self.output_of(node) {
+                        earlier
+                            .entry((key.cluster(), decl.output()))
+                            .or_insert(order.1);
+                    }
+                }
+            }
+            window.push(Bucket {
+                order,
+                nodes: nodes.iter().map(|entry| entry.0).collect(),
+                deferred,
+            });
+        }
+        // Interior holes retain their serial place. A trailing dependency
+        // can join the next window once its writer has settled.
+        while window.last().is_some_and(|b| b.deferred) {
+            window.pop();
+        }
+        window
     }
 
     fn settle_first(
@@ -239,7 +307,12 @@ impl DerivedState {
                 return false;
             };
             if !reads
-                .affected(schema, (before, after), &changes.iter().collect::<Vec<_>>())
+                .affected(
+                    schema,
+                    (before, after),
+                    &changes.iter().collect::<Vec<_>>(),
+                    None,
+                )
                 .is_ok_and(|wake| wake.is_empty())
             {
                 return false;

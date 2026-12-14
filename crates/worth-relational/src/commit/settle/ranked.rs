@@ -27,6 +27,13 @@ struct Phase {
     changes: std::ops::Range<usize>,
 }
 
+#[derive(Clone, Copy)]
+enum Cursor {
+    Snapshot,
+    Prefix,
+    Stopped,
+}
+
 impl Publication<'_> {
     /// Workers borrow the same immutable stage. Work joins them before
     /// apply takes the exclusive borrow, so retries see all accepted roots
@@ -42,11 +49,15 @@ impl Publication<'_> {
         let mut blocked = false;
         let mut buckets = window.iter().peekable();
         work.speculate_ordered_waves(
-            &false,
+            &Cursor::Snapshot,
             window,
             |_, _| true,
-            |piece, stop, bucket| {
-                if *stop {
+            |piece, cursor, bucket| {
+                // A known dependency reserves its position without running
+                // the producer. The conflict check requests it on the prefix.
+                if matches!(cursor, Cursor::Stopped)
+                    || bucket.deferred && matches!(cursor, Cursor::Snapshot)
+                {
                     return Ok(((), None));
                 }
                 let current = shared
@@ -76,7 +87,7 @@ impl Publication<'_> {
                 });
                 !current.state.reusable(attempt, &schema, writes)
             },
-            |stop, (), attempt| {
+            |cursor, (), attempt| {
                 let bucket = buckets
                     .next()
                     .ok_or(Error::Corrupt("missing planned rank"))?;
@@ -84,18 +95,21 @@ impl Publication<'_> {
                     .write()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let mut phases = Vec::new();
+                let mut stop = true;
                 if let Some(attempt) = attempt {
                     let accepted = current.state.accept(bucket, attempt, self.report)?;
                     blocked = accepted.is_empty();
-                    *stop = blocked || !self.record(&mut current, accepted, &mut phases)?;
-                    if !*stop && let Some(next) = buckets.peek() {
-                        *stop = !self.ready(&mut current, next, work, &mut phases)?;
+                    stop = blocked || !self.record(&mut current, accepted, &mut phases)?;
+                    if !stop && let Some(next) = buckets.peek() {
+                        stop = !self.ready(&mut current, next, work, &mut phases)?;
                     }
                 }
-                Ok::<_, Error>(Writes {
-                    phases,
-                    stop: *stop,
-                })
+                *cursor = if stop {
+                    Cursor::Stopped
+                } else {
+                    Cursor::Prefix
+                };
+                Ok::<_, Error>(Writes { phases, stop })
             },
         )?;
         Ok(blocked)

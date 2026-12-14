@@ -20,6 +20,7 @@ use worth_store::BlobStore;
 use self::reads::fence_reads;
 use super::emissions::{claims, prepare_children, Pending};
 use super::tx::Tx;
+use crate::derived::wave::WakeCauses;
 use crate::derived::{commit_phase, signal, DerivedReport, DerivedState, Target};
 use crate::rows::{phase_stamp, RowChange, AUTHORED, OUTPUTS};
 use crate::Error;
@@ -72,6 +73,8 @@ pub(super) fn settle_derived(
         Some(sees) => sees(entity, Observation::Field(field, None)),
         None => Ok(true),
     };
+    let mut causes = (work.policy().max_workers().get() > 1 && schema.staged_indexes())
+        .then(WakeCauses::default);
     let (_, refreshed) = commit_phase(
         &mut state,
         &schema,
@@ -79,6 +82,7 @@ pub(super) fn settle_derived(
         &changes.iter().collect::<Vec<_>>(),
         phase_stamp(clock, AUTHORED),
         &observes,
+        causes.as_mut(),
     )?;
     fence_reads(tx, &state, &refreshed)?;
     let mut targets = BTreeSet::new();
@@ -89,6 +93,7 @@ pub(super) fn settle_derived(
     }
     let mut stages = Stages {
         state,
+        causes,
         indexes,
         materialized: (changes, authored),
         phase: OUTPUTS,
@@ -117,11 +122,11 @@ pub(super) fn settle_derived(
             use crate::derived::wave::Stage;
             let stage = stages.state.settle_stage(
                 &schema,
-                &stages.materialized.1,
-                roots,
+                (&stages.materialized.1, roots),
                 work,
                 publication.report,
                 std::mem::take(&mut first_blocked),
+                stages.causes.as_ref(),
             )?;
             match stage {
                 Stage::Settled(nodes) => {
@@ -184,6 +189,7 @@ pub(super) fn settle_derived(
 /// The settling graph and the rows every finished stage has shown it.
 struct Stages<'a> {
     state: DerivedState,
+    causes: Option<WakeCauses>,
     indexes: Option<crate::indexes::IndexSet>,
     materialized: (Vec<RowChange>, crate::rows::RowSpace),
     phase: u16,
@@ -233,6 +239,7 @@ impl Stages<'_> {
             &named,
             phase_stamp(clock, self.phase),
             self.observes,
+            self.causes.as_mut(),
         )?;
         fence_reads(tx, &self.state, &refreshed)?;
         if let Some(roots) = &mut self.indexes {
