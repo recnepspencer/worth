@@ -2,7 +2,7 @@
 //! *whole*, not yet started, live frames with the current shared reset.
 use super::ParkedConn;
 use crate::{
-    live::Peer,
+    live::Slot,
     router::media::{Data, Reply},
     server::{Caller, Permit},
     tls::Tls,
@@ -12,13 +12,14 @@ use bytes::{Buf, Bytes};
 use std::{
     collections::VecDeque,
     io::{self, Read, Write},
+    sync::Arc,
 };
 use worth_query_decl::WorthProgram;
 
 // The one fixed HTTP preamble is independent of the stream's frame budget.
 enum Packet {
     Head,
-    Live(Peer),
+    Live(Arc<Slot>),
     Field(Box<Transfer>),
     Control,
 }
@@ -110,7 +111,7 @@ impl Outbound {
     pub fn push(
         &mut self,
         bytes: Bytes,
-        reset: Option<(Bytes, Peer)>,
+        reset: Option<(Bytes, Arc<Slot>)>,
         limits: HttpLimits,
     ) -> Result<(), Error> {
         let fits = |q: &Self, data: &Bytes| {
@@ -119,16 +120,16 @@ impl Outbound {
                 && data.len() <= limits.max_queued_bytes.saturating_sub(len)
         };
         if fits(self, &bytes) {
-            let kind = reset.map_or(Packet::Control, |(_, peer)| Packet::Live(peer));
+            let kind = reset.map_or(Packet::Control, |(_, owner)| Packet::Live(owner));
             self.packets.push_back((bytes, kind));
             return Ok(());
         }
         if limits.backpressure == BackpressurePolicy::CoalesceOrReset
-            && let Some((reset, peer)) = reset
+            && let Some((reset, owner)) = reset
         {
             self.discard_unstarted();
             if fits(self, &reset) {
-                self.packets.push_back((reset, Packet::Live(peer)));
+                self.packets.push_back((reset, Packet::Live(owner)));
                 return Ok(());
             }
         }
@@ -175,14 +176,14 @@ impl Outbound {
         scratch: &mut [u8],
         now: i64,
         limits: HttpLimits,
-        authorized: &dyn Fn(Option<&Peer>, Option<&Caller>) -> bool,
+        authorized: &dyn Fn(Option<&Slot>, Option<&Caller>) -> bool,
     ) -> Result<(), Error> {
         loop {
             // A data wake schedules another evaluation. Only loss of
             // authority fences output, including pending ciphertext.
             if let Some((_, kind)) = self.packets.front() {
                 let (owner, caller) = match kind {
-                    Packet::Live(owner) => (Some(owner), None),
+                    Packet::Live(owner) => (Some(owner.as_ref()), None),
                     Packet::Field(transfer) => (None, Some(&transfer.caller)),
                     Packet::Control | Packet::Head => (None, None),
                 };
@@ -261,10 +262,9 @@ impl ParkedConn {
                 now,
                 server.limits,
                 &|owner, caller| {
+                    let current = self.peer.as_ref().map(|peer| peer.slot().as_ref());
                     caller.is_none_or(|c| server.check_standing(c).is_ok())
-                        && self
-                            .mode
-                            .authorized(server, owner.or(self.peer.as_ref()), now)
+                        && self.mode.authorized(server, owner.or(current), now)
                 },
             );
             if transferring && !self.out.transferring() && matches!(self.mode, super::Mode::Http) {

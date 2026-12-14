@@ -5,10 +5,9 @@ use self::media::Route;
 use crate::{
     client::ClientContract,
     codec::{self, ActionShape, Projection, Unsupported},
-    live::{Peer, Signal, Source, Streams},
+    live::{Alarm, Peer, Source, Streams},
     wire, ActionCodec, ClientContractError, Error, GroupCodec, QueryCodec,
 };
-use mio::Waker;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -18,7 +17,7 @@ use worth_query_decl::{Declares, WorthAction, WorthProgram, WorthQuery};
 use worth_query_host::{Acted, Derivation, Domain, Draft, Pace, Run, RunKey, Session};
 
 type Read<P> = dyn Fn(&Session<P>, &Value) -> Result<Value, Error> + Send + Sync;
-type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Signal>) -> Result<Source, Error>
+type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Alarm>) -> Result<Source, Error>
     + Send
     + Sync;
 type Write<P> =
@@ -50,13 +49,13 @@ impl<P: WorthProgram> Query<P> {
         };
         let subscribe = move |controller: Arc<worth_query_host::LiveStreamController<P>>,
                               params: &Value,
-                              signal: Arc<Signal>| {
+                              dirty: Arc<Alarm>| {
             let live = controller.live(codec::decode::<Q, C>(params)?, pace)?;
             let mut held = Vec::new();
             Source::new(
                 controller,
                 live,
-                move || signal.wake(),
+                move || dirty.publish(()).notify(),
                 move |live| codec::rows::<Q, C>(&mut held, live.poll()?),
             )
         };
@@ -155,13 +154,13 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     where
         P: Declares<Q>,
     {
-        let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, signal| {
+        let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, dirty| {
             let live = C::group(controller.live(codec::decode::<Q, C>(params)?, pace)?);
             let mut held = BTreeMap::new();
             Source::new(
                 controller,
                 live,
-                move || signal.wake(),
+                move || dirty.publish(()).notify(),
                 move |live| codec::groups::<Q, C>(&mut held, live.poll()?),
             )
         });
@@ -297,15 +296,15 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         session: Session<P>,
         path: &str,
         params: &Value,
-        waker: &Arc<Waker>,
+        reactor: &Arc<Alarm>,
     ) -> Result<Peer, Error> {
         let (route, query) = self.queries.get_key_value(path).ok_or(Error::Missing)?;
         self.streams.lock().map_err(|_| Error::Transport)?.join(
             session,
             (query.name, route),
             params,
-            waker,
-            |controller, signal| (query.subscribe)(controller, params, signal),
+            reactor,
+            |controller, dirty| (query.subscribe)(controller, params, dirty),
         )
     }
 }

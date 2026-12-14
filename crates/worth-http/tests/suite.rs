@@ -8,7 +8,9 @@ mod suite {
     mod fences;
     mod fields;
     mod live_audiences;
+    mod live_authority;
     mod live_sockets;
+    mod live_wakes;
     mod mounts;
     mod publication;
     mod refusal_twins;

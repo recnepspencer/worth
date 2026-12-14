@@ -3,7 +3,7 @@ mod outbound;
 
 use crate::{
     framing,
-    live::Peer,
+    live::{Alarm, Peer, Slot},
     router::Action,
     server::{Caller, Permit},
     socket,
@@ -12,7 +12,6 @@ use crate::{
     Error, HttpLimits, WorthBin, WorthFrame, WorthHttpServer,
 };
 use bytes::Bytes;
-use mio::Waker;
 use outbound::{after, Outbound};
 use std::sync::Arc;
 use worth_query_decl::WorthProgram;
@@ -28,7 +27,7 @@ impl Mode {
     fn authorized<P: WorthProgram>(
         &self,
         server: &WorthHttpServer<P>,
-        peer: Option<&Peer>,
+        stream: Option<&Slot>,
         now: i64,
     ) -> bool {
         let active = match self {
@@ -37,7 +36,7 @@ impl Mode {
             }
             Self::Http | Self::Events | Self::Closing(None) => true,
         };
-        active && peer.is_none_or(|p| p.authorized(now))
+        active && stream.is_none_or(|slot| slot.authorized(now))
     }
 }
 
@@ -89,15 +88,15 @@ impl ParkedConn {
         self.abort || matches!(self.mode, Mode::Closing(_)) && !self.wants_write()
     }
 
-    pub fn deadline(&self) -> Option<i64> {
+    pub fn deadline(&self, now: i64) -> Option<i64> {
         [
             self.read_deadline,
             self.out.deadline,
             self.out.live_boundary(),
             self.keepalive,
             self.peer.as_ref().and_then(|peer| match self.mode {
-                Mode::Closing(_) => peer.boundary(),
-                Mode::Http | Mode::Events | Mode::Socket(_) => peer.until(),
+                Mode::Closing(_) => peer.slot().boundary(),
+                Mode::Http | Mode::Events | Mode::Socket(_) => peer.until(now),
             }),
         ]
         .into_iter()
@@ -147,7 +146,7 @@ impl ParkedConn {
         };
         match peer.poll(now, resume) {
             Ok(Some(update)) => {
-                let owner = peer.clone();
+                let owner = peer.slot().clone();
                 let frame = self.format(&update.frame);
                 let reset = self.format(&update.reset);
                 if self.out.push(frame, Some((reset, owner)), limits).is_err() {
@@ -218,7 +217,7 @@ impl ParkedConn {
         server: &WorthHttpServer<P>,
         input: &mut &[u8],
         now: i64,
-        waker: &Arc<Waker>,
+        reactor: &Arc<Alarm>,
         verified_chunk: &mut bool,
     ) {
         while (!input.is_empty() || self.verifying()) && !self.abort {
@@ -232,7 +231,7 @@ impl ParkedConn {
                     if !self.out.empty() {
                         break;
                     }
-                    if let Err(e) = self.dispatch(server, input, waker, verified_chunk) {
+                    if let Err(e) = self.dispatch(server, input, reactor, verified_chunk) {
                         self.out.control(framing::problem(&e));
                         self.mode = Mode::Closing(None);
                         self.request = None;
@@ -257,7 +256,7 @@ impl ParkedConn {
                     Err(Error::TooLarge) => self.finish(1009, server.limits),
                     Err(_) => self.finish(1002, server.limits),
                     Ok(None) => break,
-                    Ok(Some((op, bytes))) => self.message(server, op, bytes, now, waker),
+                    Ok(Some((op, bytes))) => self.message(server, op, bytes, now, reactor),
                 },
             }
         }
@@ -277,7 +276,7 @@ impl ParkedConn {
         op: u8,
         data: Vec<u8>,
         now: i64,
-        waker: &Arc<Waker>,
+        reactor: &Arc<Alarm>,
     ) {
         match op {
             8 => {
@@ -306,7 +305,7 @@ impl ParkedConn {
             self.finish(1007, server.limits);
             return;
         };
-        let result = self.command(server, frame, op == 1, now, waker);
+        let result = self.command(server, frame, op == 1, now, reactor);
         let response = match result {
             Ok(Some(frame)) => frame,
             Ok(None) => return,
@@ -332,7 +331,7 @@ impl ParkedConn {
         frame: WorthFrame,
         text: bool,
         now: i64,
-        waker: &Arc<Waker>,
+        reactor: &Arc<Alarm>,
     ) -> Result<Option<WorthFrame>, Error> {
         let Mode::Socket(caller) = &self.mode else {
             return Err(Error::Invalid);
@@ -385,7 +384,7 @@ impl ParkedConn {
             server.open_session(caller)?,
             &path,
             &params,
-            waker,
+            reactor,
         )?);
         self.text = text;
         self.deliver(now, cursor.as_deref(), server.limits);

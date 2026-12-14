@@ -1,6 +1,7 @@
 use super::{Mode, ParkedConn};
 use crate::{
     framing::{self, get, token, Head},
+    live::Alarm,
     router::media::{Payload, Route},
     router::Action,
     server::{Caller, Permit},
@@ -8,7 +9,6 @@ use crate::{
 };
 use bytes::Bytes;
 use http::StatusCode;
-use mio::Waker;
 use serde_json::Value;
 use std::{borrow::Cow, sync::Arc};
 use worth_query_decl::WorthProgram;
@@ -80,7 +80,7 @@ impl ParkedConn {
         &mut self,
         server: &WorthHttpServer<P>,
         input: &mut &[u8],
-        waker: &Arc<Waker>,
+        reactor: &Arc<Alarm>,
         verified_chunk: &mut bool,
     ) -> Result<(), Error> {
         if let Some(req) = &self.request {
@@ -155,7 +155,7 @@ impl ParkedConn {
                     return Ok(());
                 }
                 let session = server.open_session(&caller)?;
-                return self.json(server, session, head, bytes, waker);
+                return self.json(server, session, head, bytes, reactor);
             }
         }
         if close {
@@ -170,7 +170,7 @@ impl ParkedConn {
         session: Session<P>,
         head: Head,
         body: Vec<u8>,
-        waker: &Arc<Waker>,
+        reactor: &Arc<Alarm>,
     ) -> Result<(), Error> {
         let headers = &head.headers;
         let expected = get(headers, "if-match")?;
@@ -199,7 +199,7 @@ impl ParkedConn {
                 if expected.is_some() {
                     return Err(Error::Precondition);
                 }
-                let peer = server.router.subscribe(session, path, &params, waker)?;
+                let peer = server.router.subscribe(session, path, &params, reactor)?;
                 self.mode = Mode::Events;
                 self.peer = Some(peer);
                 self.out.preamble(Bytes::from_static(framing::SSE));

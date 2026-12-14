@@ -1,12 +1,15 @@
-use crate::{admission::authenticate, Error, HttpAuthenticator, HttpLimits, WorthHttpRouter};
+use crate::{
+    admission::authenticate, live::Alarm, Error, HttpAuthenticator, HttpLimits, WorthHttpRouter,
+};
 use http::HeaderMap;
 use mio::Waker;
 use std::{
-    sync::{Arc, Condvar, Mutex, Weak},
+    num::NonZeroUsize,
+    sync::{Arc, Condvar, Mutex},
     time::Duration,
 };
 use worth_query_decl::WorthProgram;
-use worth_query_host::{Home, PurposeId, Session};
+use worth_query_host::{DeliveryCursor, Home, PurposeId, Session};
 
 pub struct WorthHttpServer<P> {
     pub(crate) home: Home<P>,
@@ -21,13 +24,13 @@ struct Counts {
     draining: bool,
     connections: u32,
     requests: u32,
-    reactors: Vec<Weak<Waker>>,
 }
 
-#[derive(Default)]
 struct Admission {
     counts: Mutex<Counts>,
     drained: Condvar,
+    /// Wakes every attached reactor to observe the drain.
+    drains: Alarm,
 }
 
 pub(crate) struct Permit {
@@ -56,6 +59,13 @@ pub(crate) struct Caller {
     purpose: Option<PurposeId>,
 }
 
+pub(crate) fn listen(alarm: &DeliveryCursor<()>, waker: &Arc<Waker>) -> Result<(), Error> {
+    let waker = waker.clone();
+    alarm
+        .listen(move || drop(waker.wake()))
+        .map_err(|_| Error::Transport)
+}
+
 impl<P: WorthProgram> WorthHttpServer<P> {
     pub fn new(
         home: Home<P>,
@@ -79,18 +89,22 @@ impl<P: WorthProgram> WorthHttpServer<P> {
             router,
             auth: Box::new(auth),
             limits,
-            admission: Arc::default(),
+            admission: Arc::new(Admission {
+                counts: Mutex::default(),
+                drained: Condvar::new(),
+                drains: Alarm::new(NonZeroUsize::MIN),
+            }),
         })
     }
 
-    pub(crate) fn attach(&self, waker: &Arc<Waker>) -> Result<(), Error> {
-        let mut state = self.admission.counts.lock().map_err(|_| Error::Transport)?;
+    pub(crate) fn attach(&self, waker: &Arc<Waker>) -> Result<DeliveryCursor<()>, Error> {
+        let state = self.admission.counts.lock().map_err(|_| Error::Transport)?;
         if state.draining {
             return Err(Error::Draining);
         }
-        state.reactors.retain(|w| w.strong_count() > 0);
-        state.reactors.push(Arc::downgrade(waker));
-        Ok(())
+        let drains = self.admission.drains.cursor();
+        listen(&drains, waker)?;
+        Ok(drains)
     }
 
     pub(crate) fn admit(&self, connection: bool) -> Result<Permit, Error> {
@@ -137,15 +151,12 @@ impl<P: WorthProgram> WorthHttpServer<P> {
     }
 
     pub fn begin_drain(&self) {
-        let mut state = self
-            .admission
+        self.admission
             .counts
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        state.draining = true;
-        for reactor in state.reactors.iter().filter_map(Weak::upgrade) {
-            drop(reactor.wake());
-        }
+            .unwrap_or_else(|e| e.into_inner())
+            .draining = true;
+        self.admission.drains.publish(()).notify();
     }
 
     /// Run from the owner while reactors continue driving admitted work.
