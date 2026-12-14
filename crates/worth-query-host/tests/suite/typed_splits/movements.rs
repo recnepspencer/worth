@@ -186,46 +186,6 @@ fn removing_the_parents_index_also_requires_its_scope() {
     assert_eq!(peer.pin().unwrap().name_of(a.id()).unwrap(), None);
 }
 
-#[test]
-fn duplicate_birth_discloses_only_a_readable_holder() {
-    let home = open(&RamDisk::new());
-    let (s, _, [_, a, _]) = setup(&home);
-    let hidden = private_row(&home, &s);
-    let peer = home.session(principal(&home, "peer", EDITOR)).unwrap();
-    let name = edit(&s, |w| Ok(w.name_entity(hidden, "lot.names", b"guess")?.0)).unwrap();
-    let attempt = || edit(&peer, |w| w.name_entity(a, "lot.names", b"guess")).unwrap_err();
-    assert!(matches!(attempt(), Error::Relational(inner)
-        if matches!(*inner, worth_relational::Error::UnknownName(id) if id == name.id())));
-    assert_eq!(peer.pin().unwrap().name_of(a.id()).unwrap(), None);
-    grant(
-        &home,
-        ("disclose", peer.principal()),
-        super::VIEWER,
-        GrantTarget::Scope(SECRET),
-    );
-    assert!(matches!(attempt(), Error::Relational(inner)
-        if matches!(*inner, worth_relational::Error::DuplicateBirth { identity, ref first, .. }
-            if identity == name.id() && **first == worth_relational::NameHolder::Entity(hidden.id()))));
-    assert_eq!(s.pin().unwrap().name_of(hidden.id()).unwrap(), Some(name));
-}
-
-#[test]
-fn a_row_deny_hides_only_the_withheld_occurrence() {
-    let home = open(&RamDisk::new());
-    let (s, _, [_, a, hidden]) = setup(&home);
-    let peer = home.session(principal(&home, "peer", EDITOR)).unwrap();
-    let (name, _) = edit(&s, |w| w.name_entity(hidden, "lot.names", b"guess")).unwrap();
-    deny_read(&home, &peer, hidden);
-    let attempt = |key: &[u8]| edit(&peer, |w| w.name_entity(a, "lot.names", key));
-    assert!(matches!(attempt(b"guess"), Err(Error::Relational(inner))
-        if matches!(*inner, worth_relational::Error::UnknownName(id) if id == name.id())));
-    edit(&s, |w| w.delete(hidden)).unwrap();
-    assert!(matches!(attempt(b"guess"), Err(Error::Relational(inner))
-        if matches!(*inner, worth_relational::Error::UnknownName(id) if id == name.id())));
-    let (fresh, _) = attempt(b"fresh").unwrap();
-    assert_eq!(s.pin().unwrap().name_of(a.id()).unwrap(), Some(fresh));
-}
-
 fn deny_read(home: &Home<Lots>, peer: &Session<Lots>, hidden: Row) {
     let gov = home.governance();
     gov.grant(&Grant::deny(
@@ -395,4 +355,5 @@ fn nested_split_replay_requires_its_parent_then_reverts_as_one_change() {
     assert!(pin.verify_name(nested[1].id().to_bytes()).is_err());
 }
 
+mod births;
 mod retirement;

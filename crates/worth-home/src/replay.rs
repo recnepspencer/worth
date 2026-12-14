@@ -159,7 +159,6 @@ impl Home {
             }
         };
         let reverting = replayed == Replayed::Revert;
-        custody_admits(&root, &node, reverting)?;
         let (advancing, kind) = replayed.advancing(&node)?;
         let parent = *node
             .parents
@@ -208,6 +207,9 @@ impl Home {
                 }
             }
         }
+        // Only past the source read: that the commit sent an effect is a
+        // fact about its rows, told to no actor who may not read them.
+        custody_admits(&root, &node, reverting)?;
         let rows = match replayed {
             Replayed::Revert => (std::slice::from_ref(after), before),
             Replayed::Pick | Replayed::Reapply => (std::slice::from_ref(before), after),

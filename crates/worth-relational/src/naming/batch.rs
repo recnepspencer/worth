@@ -245,7 +245,10 @@ fn run(
         }
     };
     let check_kind = |naming: &mut Naming<'_>, name| -> Result<PersistentNameId, Error> {
-        let record = naming.record(name)?;
+        let record = match emitted {
+            true => naming.record(name)?,
+            false => naming.disclosed(name)?,
+        };
         match record.kind == kind
             && (emitted
                 || naming
@@ -260,15 +263,16 @@ fn run(
         }
     };
     if !emitted {
-        let check = |holder: &NameHolder| match holder {
+        let mut check = |holder: &NameHolder| match holder {
             NameHolder::Entity(id) if naming.schema.disclosed_output(id.table()) => {
                 Err(Error::Naming("producer-owned name"))
             }
-            NameHolder::Entity(_) => Ok(()),
             NameHolder::Relation(edge) if naming.schema.emitted_link(edge.relation()) => {
                 Err(Error::Naming("producer-owned link"))
             }
-            NameHolder::Relation(_) | NameHolder::Group => Ok(()),
+            NameHolder::Entity(_) | NameHolder::Relation(_) | NameHolder::Group => {
+                naming.require_holder(*holder)
+            }
         };
         match step {
             Step::Birth { holder, .. }

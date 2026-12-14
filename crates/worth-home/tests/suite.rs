@@ -24,8 +24,10 @@ mod suite {
     mod actuator_recovery;
     mod approval_bypass;
     mod approval_evidence;
+    mod audit_vectors;
     mod authority_clock;
     mod authority_posture;
+    mod blob_live_set;
     mod blob_reachability;
     mod blob_retention;
     mod branch_admin_rights;
@@ -76,6 +78,7 @@ mod suite {
     mod gate_transitions;
     mod gesture_adoption;
     mod gesture_vectors;
+    mod governance_vectors;
     mod graph_laws;
     mod group_summary;
     mod hidden_claims;
@@ -107,9 +110,11 @@ mod suite {
     mod quint_traces;
     mod readiness_twins;
     mod recovery_scaling;
+    mod refusal_twins;
     mod relation_target_abilities;
     mod reopen_recovery;
     mod replay_fencing;
+    mod replay_vectors;
     mod replayed_laws;
     mod restamp_vectors;
     mod rule_rollout;

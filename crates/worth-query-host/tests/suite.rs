@@ -104,6 +104,7 @@ mod suite {
     mod readiness_disclosure;
     mod records_and_home_rows;
     mod refusal_kinds;
+    mod refusal_rulings;
     mod refused_insertions;
     mod relation_invariants;
     mod relation_posture_twins;

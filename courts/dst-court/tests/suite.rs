@@ -11,6 +11,7 @@
     reason = "simulators fail a seed by panicking with the replayable report, index the models they generate, draw sizes through literal casts, and log their coverage"
 )]
 mod suite {
+    mod approval_revocation;
     mod authz_dst;
     mod certify;
     mod clock_dst;

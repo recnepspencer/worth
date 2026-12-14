@@ -58,7 +58,9 @@ pub trait WorthGate: 'static {
     const NAME: &'static str;
     /// Public rule tags safe for every caller, including readers of only
     /// part of the scope. Never distinguish hidden facts with these tags.
-    /// Unlisted reasons and all message text are withheld.
+    /// Unlisted reasons and all message text are withheld, and a refusal
+    /// without a listed reason reaches a remote caller as an absent
+    /// resource: the gate may have judged rows the caller cannot read.
     const REASONS: &'static [&'static str] = &[];
     type Entity: WorthEntity;
 

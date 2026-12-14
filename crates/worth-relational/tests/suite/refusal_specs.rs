@@ -171,10 +171,62 @@ fn variants_that_can_reveal_withheld_state_are_marked_s8_unsafe() {
         "REL_IDENTIFIED_EDGE",
         "REL_STILL_REFERENCED",
         "REL_MERGE_CONFLICTS",
+        "REL_GATE_REFUSED",
         "AUTHZ_SECRET_FIELD_NOT_INDEXABLE",
     ] {
         assert!(unsafe_codes.contains(code), "{code} must be S8-unsafe");
     }
+}
+
+const RULINGS: &str =
+    include_str!("../../../../proofs/lean/HostSoundness/RefusalNonInterference.lean");
+
+/// The codes of this crate that the refusal model rules safe to tell.
+fn adjudicated() -> BTreeSet<&'static str> {
+    let table = RULINGS.split_once("def adjudicated ").unwrap().1;
+    let table = table.split_once(")]").unwrap().0;
+    let codes = table.split('"').skip(1).step_by(2);
+    codes.filter(|code| code.starts_with("REL_")).collect()
+}
+
+/// A safe code is told to any caller, so each is ruled on in the refusal
+/// model: marking a new one safe fails here until it has a ruling.
+#[test]
+fn every_safe_code_is_ruled_on() {
+    let published = Error::GateRefused {
+        gate: worth_authz::GateId::new(9),
+        reason: Some("capped"),
+    };
+    let samples = every_variant().into_iter().map(|(_, error)| error);
+    let safe: BTreeSet<&str> = samples
+        .chain([published])
+        .map(|error| error.spec())
+        .filter(|spec| spec.s8_oracle_safe && spec.code.starts_with("REL_"))
+        .map(|spec| spec.code)
+        .collect();
+    assert_eq!(safe, adjudicated());
+}
+
+/// A gate may judge rows the mover cannot read, so its refusal is told to
+/// the mover only under a tag its author published.
+#[test]
+fn a_gate_refusal_is_safe_only_under_a_declared_public_reason() {
+    let refused = |reason| {
+        let gate = worth_authz::GateId::new(9);
+        Error::GateRefused { gate, reason }.spec()
+    };
+    let (withheld, published) = (refused(None), refused(Some("capped")));
+    assert!(!withheld.s8_oracle_safe && withheld.gate_reason.is_none());
+    assert!(published.s8_oracle_safe);
+    assert_eq!(published.gate_reason, Some("capped"));
+    assert_eq!(published.code, withheld.code);
+    // The model's tripped gate, untagged then tagged: 1 withheld, 2 told.
+    let answers = [withheld, published].map(|spec| if spec.s8_oracle_safe { "2" } else { "1" });
+    let vector = RULINGS
+        .split_once("def gateVector : List Nat := [")
+        .unwrap()
+        .1;
+    assert_eq!(vector.split_once(']').unwrap().0, answers.join(", "));
 }
 
 #[test]

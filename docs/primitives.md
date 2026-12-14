@@ -59,7 +59,7 @@ application facades remain `worth-query-decl` and `worth-query-host`.
 | Declared table ids | `worth-id/src/entity.rs::TableId::derive` | A declared table's id, folded out of the reserved band. |
 | Entity handle codec | `worth-id/src/entity.rs::EntityId::from_le_bytes` | The one decoder of a stored entity handle. |
 | Refusal specs | `worth-id/src/error_spec.rs::ErrorSpec::new` | Code, kind, retry, S8 safety, HTTP status and hint of each refusal. |
-| Public gate reasons | `worth-query-decl/src/invariant/gate.rs::WorthGate::REASONS` | The host passes the declared tags to `GateDecl::reasons`. The relational gate withholds empty and unlisted reasons before a commit or ref movement can expose them in `GateRefused.reason`, `ErrorSpec.gate_reason` or HTTP problems. |
+| Public gate reasons | `worth-query-decl/src/invariant/gate.rs::WorthGate::REASONS` | The host passes the declared tags to `GateDecl::reasons`. The relational gate withholds empty and unlisted reasons before a commit or ref movement can expose them in `GateRefused.reason`, `ErrorSpec.gate_reason` or HTTP problems. A refusal without a declared tag is not S8-safe, so HTTP answers it as an absent resource. |
 | Table collisions | `worth-query-decl/src/program/tables.rs::claim_tables` | Refuses two tables, or a table and a system table, on one id. |
 | Grant ids | `worth-relational/src/constraints/grant_rows.rs::grant_named` | The same governance label names the same grant at creation and during ordinary governance. |
 | Initial owner | `worth-relational/src/constraints/genesis.rs::Genesis` | One active principal and explicit root allows, carried only by the creating incarnation. |
