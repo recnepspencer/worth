@@ -14,5 +14,5 @@ test-group = 'host-compile-fences'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
 [[profile.default.overrides]]
-filter = 'test(/(only_declared_actions_and_queries_mount|::scale::)/)'
+filter = 'test(/(only_declared_operations_mount_and_protocol_handlers_get_no_session|::scale::)/)'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }

@@ -1174,8 +1174,9 @@ One table maps each path to one kind of route, so a path cannot be reached
 past a different admission rule. `protocol_route` mounts a GET or POST
 endpoint that authenticates the message itself, such as a signed webhook or
 an identity protocol exchange. It receives the request head, the exact body
-bytes within its own limit and the home's time. It is given no session, and
-the generated client contract does not describe it.
+bytes and the home's time. Its own limit can lower `max_body_bytes` but not
+raise it. It is given no session, and the generated client contract does not
+describe it.
 
 GET reads the disclosed page. The optional `?params=` value is base64url
 JSON without padding. POST uses JSON. A keyed action binds the principal,

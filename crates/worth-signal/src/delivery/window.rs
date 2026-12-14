@@ -113,6 +113,11 @@ impl<T> DeliveryWindow<T> {
         self.ring.next
     }
 
+    pub(super) fn pending(&self, subscriber: SubscriberId) -> bool {
+        let state = self.subscribers.get(&subscriber.0);
+        state.is_some_and(|state| state.cursor != self.ring.next)
+    }
+
     pub(super) fn observed(&self) -> bool {
         !self.subscribers.is_empty()
     }

@@ -81,6 +81,60 @@ fn every_change_wakes_the_reactor_again_after_it_catches_up() -> Test {
 }
 
 #[test]
+fn a_reactor_is_woken_for_its_own_peers_whoever_evaluates_the_shared_stream() -> Test {
+    let w = open()?;
+    let mut a = w.server.reactor()?;
+    let mut b = w.server.reactor()?;
+    let (steady, _) = ws(&mut a)?;
+    // The stream outlives b's first peer, so its second joins an
+    // evaluation that b already left once.
+    let (left, _) = ws(&mut b)?;
+    b.disconnect(left);
+    let (joined, _) = ws(&mut b)?;
+    for r in [&mut a, &mut b] {
+        while r.wait(Some(Duration::ZERO))? {}
+    }
+    for balance in [61, 62, 63] {
+        w.balance(balance)?;
+        for (r, id) in [(&mut a, steady), (&mut b, joined)] {
+            assert!(r.wait(SOON)?, "{balance}");
+            assert!(matches!(frame(r, id)?, WorthFrame::Delta { .. }));
+        }
+    }
+    // A reactor that is gone takes nothing from the one that remains.
+    drop(a);
+    w.balance(64)?;
+    assert!(b.wait(SOON)?);
+    assert!(matches!(frame(&mut b, joined)?, WorthFrame::Delta { .. }));
+    Ok(())
+}
+
+#[test]
+fn a_shared_stream_retains_nothing_for_peers_and_reactors_that_left() -> Test {
+    const VISITS: i64 = 32;
+    fn visit<'a>(w: &'a World, home: &mut Reactor<'a, Bank>) -> Test {
+        let mut away = w.server.reactor()?;
+        for r in [home, &mut away] {
+            let (id, _) = ws(r)?;
+            r.disconnect(id);
+        }
+        Ok(())
+    }
+    let w = open()?;
+    let mut home = w.server.reactor()?;
+    ws(&mut home)?;
+    visit(&w, &mut home)?;
+    let mut outcome = Ok(());
+    let stats = allocation_counter::measure(|| {
+        outcome = (0..VISITS).try_for_each(|_| visit(&w, &mut home));
+    });
+    outcome?;
+    let each = stats.bytes_current / VISITS;
+    assert!(each < 16, "{each} bytes kept for each visit");
+    Ok(())
+}
+
+#[test]
 fn every_drain_request_wakes_every_reactor_again() -> Test {
     let w = open()?;
     let mut reactors = [w.server.reactor()?, w.server.reactor()?];

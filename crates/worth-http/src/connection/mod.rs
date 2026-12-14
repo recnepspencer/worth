@@ -104,8 +104,8 @@ impl ParkedConn {
         if self.keepalive.is_some_and(|at| now >= at) {
             self.heartbeat(now, limits);
         }
-        // Flush fences every write. An idle stream has none to fence.
-        if !self.abort && self.out.empty() && !self.mode.authorized(server, None, now) {
+        // Flush fences every write, but a turn may have nothing to write.
+        if !self.abort && !self.mode.authorized(server, None, now) {
             self.revoke(limits);
         }
     }

@@ -9,7 +9,6 @@ use crate::{
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use worth_query_host::{
     BranchId, DeliveryCursor, EntityId, LiveStreamController, PurposeId, Session, SharedWindow,
@@ -19,9 +18,6 @@ use worth_query_host::{
 /// Publications that carry no value. A listener acts once, then hears
 /// nothing more until its cursor catches up.
 pub(crate) type Alarm = SharedWindow<()>;
-
-/// The current revision and the one before it.
-const REVISIONS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1);
 
 // Grants bound to a purpose open rights only under it, so one principal acting
 // for two purposes is two audiences.
@@ -82,11 +78,13 @@ impl<P: 'static> Streams<P> {
             };
             let slot = Arc::new(Slot {
                 dirty,
-                revisions: SharedWindow::new(REVISIONS),
+                // Only a peer one revision behind is sent a sparse change.
+                revisions: SharedWindow::new(NonZeroUsize::MIN),
                 state: Mutex::new(Some(State {
                     source,
                     boundary,
-                    latest: Arc::new(Latest::new(page, None)?),
+                    latest: Latest::new(page, None)?,
+                    reactors: Vec::new(),
                 })),
             });
             self.slots.insert(key, Arc::downgrade(&slot));
@@ -101,8 +99,10 @@ pub(crate) type Source = crate::LiveSource<Change>;
 /// One shared evaluation. A started packet holds it past its peer, so the
 /// authority window still fences the bytes left to drain.
 pub(crate) struct Slot {
+    /// Raised when the source changes, a revision is published or the
+    /// stream is withdrawn.
     dirty: Arc<Alarm>,
-    revisions: SharedWindow<Arc<Latest>>,
+    revisions: SharedWindow<Latest>,
     state: Mutex<Option<State>>,
 }
 
@@ -128,9 +128,12 @@ impl Slot {
 struct State {
     source: Source,
     boundary: Option<i64>,
-    latest: Arc<Latest>,
+    latest: Latest,
+    /// One cursor for each reactor with peers here, however many they are.
+    reactors: Vec<(Weak<Alarm>, DeliveryCursor<()>)>,
 }
 
+#[derive(Clone)]
 struct Latest {
     cursor: String,
     reset: Encoded,
@@ -161,7 +164,34 @@ impl Latest {
 }
 
 impl State {
-    fn refresh(&mut self, revisions: &SharedWindow<Arc<Latest>>) -> Result<Option<Wakes>, Error> {
+    fn attach(&mut self, dirty: &Alarm, reactor: &Arc<Alarm>) -> Result<(), Error> {
+        self.reactors.retain(|(held, _)| held.strong_count() > 0);
+        let wake = Arc::downgrade(reactor);
+        if self.reactors.iter().any(|(held, _)| held.ptr_eq(&wake)) {
+            return Ok(());
+        }
+        let (cursor, held) = (dirty.cursor(), wake.clone());
+        cursor
+            .listen(move || {
+                if let Some(reactor) = wake.upgrade() {
+                    reactor.publish(()).notify();
+                }
+            })
+            .map_err(|_| Error::Transport)?;
+        self.reactors.push((held, cursor));
+        Ok(())
+    }
+
+    /// A cursor that already fired has woken its reactor, so any peer may
+    /// rearm every reactor before it evaluates.
+    fn rearm(&self) -> Result<(), Error> {
+        for (_, dirty) in &self.reactors {
+            dirty.changed().map_err(|_| Error::Transport)?;
+        }
+        Ok(())
+    }
+
+    fn refresh(&mut self, slot: &Slot) -> Result<Option<Wakes>, Error> {
         let (change, boundary) = self.source.evaluate()?;
         self.boundary = boundary;
         let (page, changes) = match change {
@@ -173,19 +203,18 @@ impl State {
         if wire::cursor(&page)? == self.latest.cursor {
             return Ok(None);
         }
-        self.latest = Arc::new(Latest::new(page, changes)?);
-        Ok(Some(revisions.publish(self.latest.clone())))
+        self.latest = Latest::new(page, changes)?;
+        // Peers hold no listener of their own. Their reactors are woken.
+        slot.revisions.publish(self.latest.clone()).notify();
+        Ok(Some(slot.dirty.publish(())))
     }
 }
 
 pub(crate) struct Peer {
     slot: Arc<Slot>,
     /// The page current at the join, until the first delivery.
-    joined: Option<Arc<Latest>>,
-    dirty: DeliveryCursor<()>,
-    revisions: DeliveryCursor<Arc<Latest>>,
-    /// A revision arrived since the last poll.
-    owed: Arc<AtomicBool>,
+    joined: Option<Box<Latest>>,
+    revisions: DeliveryCursor<Latest>,
 }
 
 pub(crate) struct Delivery {
@@ -195,31 +224,18 @@ pub(crate) struct Delivery {
 
 impl Peer {
     fn join(slot: Arc<Slot>, reactor: &Arc<Alarm>) -> Result<Self, Error> {
-        let held = slot.state.lock().map_err(|_| Error::Transport)?;
-        let state = held.as_ref().ok_or(Error::Unauthorized)?;
+        let mut held = slot.state.lock().map_err(|_| Error::Transport)?;
+        let state = held.as_mut().ok_or(Error::Unauthorized)?;
+        state.attach(&slot.dirty, reactor)?;
         // The lock holds off publication, so no revision can fall between
         // the joined page and the cursor.
-        let joined = Some(state.latest.clone());
-        let (dirty, revisions) = (slot.dirty.cursor(), slot.revisions.cursor());
+        let joined = Some(Box::new(state.latest.clone()));
+        let revisions = slot.revisions.cursor();
         drop(held);
-        let wake = reactor.clone();
-        dirty
-            .listen(move || wake.publish(()).notify())
-            .map_err(|_| Error::Transport)?;
-        let owed = Arc::new(AtomicBool::new(false));
-        let (flag, wake) = (owed.clone(), reactor.clone());
-        revisions
-            .listen(move || {
-                flag.store(true, Ordering::Release);
-                wake.publish(()).notify();
-            })
-            .map_err(|_| Error::Transport)?;
         Ok(Self {
             slot,
             joined,
-            dirty,
             revisions,
-            owed,
         })
     }
 
@@ -228,7 +244,7 @@ impl Peer {
     }
 
     pub fn until(&self, now: i64) -> Option<i64> {
-        if self.owed.load(Ordering::Acquire) {
+        if self.revisions.pending() {
             return Some(now);
         }
         let held = self.slot.state.lock().ok()?;
@@ -242,14 +258,14 @@ impl Peer {
     }
 
     pub fn poll(&mut self, now: i64, resume: Option<&str>) -> Result<Option<Delivery>, Error> {
-        // Rearm before evaluating, so a later change wakes the reactor again.
-        self.dirty.changed().map_err(|_| Error::Transport)?;
         let mut held = self.slot.state.lock().map_err(|_| Error::Transport)?;
         let state = held.as_mut().ok_or(Error::Unauthorized)?;
         if state.boundary.is_some_and(|at| now >= at) {
             return Err(Error::Unauthorized);
         }
-        match state.refresh(&self.slot.revisions) {
+        // Rearm before evaluating, so a later change wakes the reactor again.
+        state.rearm()?;
+        match state.refresh(&self.slot) {
             Ok(published) => {
                 drop(held);
                 if let Some(wakes) = published {
@@ -259,8 +275,9 @@ impl Peer {
             Err(e) => {
                 let retired = held.take();
                 drop(held);
-                drop(retired);
+                // The retired state still holds every reactor's cursor.
                 self.slot.dirty.publish(()).notify();
+                drop(retired);
                 return Err(e);
             }
         }
@@ -268,8 +285,6 @@ impl Peer {
     }
 
     fn delivery(&mut self, resume: Option<&str>) -> Result<Option<Delivery>, Error> {
-        // A revision published after this store is read below or raises it again.
-        self.owed.store(false, Ordering::Release);
         let mut lagged = false;
         let mut items = loop {
             match self.revisions.poll().map_err(|_| Error::Transport)? {
@@ -279,7 +294,8 @@ impl Peer {
         };
         let joined = self.joined.take();
         let next = joined.is_none() && !lagged && items.len() == 1;
-        let Some(current) = items.pop().map(|item| item.as_ref().clone()).or(joined) else {
+        let newest = items.pop();
+        let Some(current) = newest.as_deref().or(joined.as_deref()) else {
             return Ok(None);
         };
         let frame = if resume == Some(&current.cursor) {

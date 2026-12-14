@@ -126,34 +126,36 @@ fn a_handler_reads_the_exact_message_and_the_homes_time_without_credentials() ->
 }
 
 #[test]
-fn a_body_over_the_routes_limit_is_refused_before_any_of_it_is_read() -> Test {
-    // The route's limit stands whether the server's is smaller or larger.
-    for max_body_bytes in [1, 1 << 20] {
+fn a_body_over_the_smaller_limit_is_refused_before_any_of_it_is_read() -> Test {
+    for (max_body_bytes, cap) in [(CAP - 1, CAP - 1), (CAP, CAP), (1 << 20, CAP)] {
         let limits = HttpLimits {
             max_body_bytes,
             ..HttpLimits::default()
         };
         let (w, log) = hooked(limits)?;
         let mut r = w.server.reactor()?;
+        let chunked = "Transfer-Encoding: chunked\r\n";
         for (headers, size) in [
-            ("Content-Length: 17\r\n", ""),
-            ("Transfer-Encoding: chunked\r\n", "11\r\n"),
+            (format!("Content-Length: {}\r\n", cap + 1), String::new()),
+            (chunked.into(), format!("{:x}\r\n", cap + 1)),
         ] {
-            let head = message("POST", "/hook", headers, size.as_bytes());
-            let sent = [head.as_slice(), &[b'x'; CAP + 1]].concat();
+            let head = message("POST", "/hook", &headers, size.as_bytes());
+            let sent = [head.clone(), vec![b'x'; cap + 1]].concat();
             let (consumed, reply) = send(&mut r, &sent)?;
             assert_eq!((consumed, status(&reply)?), (head.len(), 413), "{headers}");
         }
         // A total over the limit is refused at the chunk that crosses it.
-        let mut sent = message("POST", "/hook", "Transfer-Encoding: chunked\r\n", b"10\r\n");
-        sent.extend_from_slice(&[b'x'; CAP]);
+        let full = vec![b'x'; cap];
+        let mut sent = message("POST", "/hook", chunked, format!("{cap:x}\r\n").as_bytes());
+        sent.extend_from_slice(&full);
         sent.extend_from_slice(b"\r\n1\r\n");
         let read_to = sent.len();
         sent.extend_from_slice(b"x\r\n0\r\n\r\n");
         let (consumed, reply) = send(&mut r, &sent)?;
         assert_eq!((consumed, status(&reply)?), (read_to, 413));
         assert_eq!(read(&log)?, []);
-        let exact = message("POST", "/hook", "Content-Length: 16\r\n", &[b'x'; CAP]);
+        let exact = format!("Content-Length: {cap}\r\n");
+        let exact = message("POST", "/hook", &exact, &full);
         assert_eq!(status(&send(&mut r, &exact)?.1)?, 200);
         assert_eq!(read(&log)?.len(), 1);
     }

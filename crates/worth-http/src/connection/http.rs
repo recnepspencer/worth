@@ -106,7 +106,7 @@ impl ParkedConn {
             let limit = match gate {
                 AuthGate::Session(Some(Route::Blob(..))) => server.limits.max_upload_bytes,
                 AuthGate::Session(Some(Route::Secret(_)) | None) => server.limits.max_body_bytes,
-                AuthGate::Protocol(route) => route.max_body_bytes,
+                AuthGate::Protocol(route) => route.max_body_bytes.min(server.limits.max_body_bytes),
             };
             head.body.check_limit(limit)?;
             let permit = server.admit(false)?;

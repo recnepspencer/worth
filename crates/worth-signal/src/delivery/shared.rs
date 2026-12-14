@@ -57,6 +57,12 @@ impl<T> DeliveryCursor<T> {
         })
     }
 
+    /// Whether anything was published since the last poll. It reads nothing
+    /// and leaves the next wake as it was.
+    pub fn pending(&self) -> bool {
+        self.window.lock().pending(self.id)
+    }
+
     /// For readers rebuilding from the latest facts, acknowledge even a
     /// lagged tail and rearm atomically with respect to the next publication.
     pub fn changed(&self) -> Result<bool, Error> {

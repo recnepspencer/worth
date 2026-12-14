@@ -186,6 +186,24 @@ fn ending_one_login_closes_its_streams_and_leaves_its_siblings_open() -> Test {
 }
 
 #[test]
+fn an_ended_login_is_cut_off_even_when_its_turn_leaves_nothing_to_write() -> Test {
+    let (w, logins) = bank()?;
+    let mut r = w.server.reactor()?;
+    let phone = stream(&mut r, "phone", Stream::Socket)?;
+    let laptop = stream(&mut r, "laptop", Stream::Socket)?;
+    w.balance(61)?;
+    logins.end(PHONE);
+    // Unsubscribing drops the change this turn would have sent.
+    let unsubscribe = binary(&WorthFrame::Unsubscribe)?;
+    for (id, closed, sent) in [(phone, true, REVOKED.as_slice()), (laptop, false, &[])] {
+        let mut out = Vec::new();
+        assert_eq!(r.step(id, &unsubscribe, &mut out)?.closed, closed);
+        assert_eq!(out, sent);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_session_that_expires_before_its_body_ends_commits_nothing() -> Test {
     for (waited, answer, balance) in [
         (LIFETIME.saturating_sub(TICK), 200, "\"balance\":77"),

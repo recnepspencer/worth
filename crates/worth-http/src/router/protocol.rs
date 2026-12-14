@@ -24,7 +24,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     /// exact body bytes and the home's time. No credential is checked and
     /// no session opens: the handler must verify the message itself.
     ///
-    /// The route's own body limit applies. The response keeps the handler's
+    /// A body may reach the smaller of the route's limit and
+    /// `HttpLimits::max_body_bytes`. The response keeps the handler's
     /// status and headers. Framing headers are refused, and a response
     /// without `Cache-Control` is sent as private.
     pub fn protocol_route(
