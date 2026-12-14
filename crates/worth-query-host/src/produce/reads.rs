@@ -109,6 +109,25 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             .collect()
     }
 
+    /// Probe the same disclosure partition strictly below this rank.
+    /// All ranked stages of earlier subjects are visible, even stages
+    /// that would run later on the current subject.
+    pub fn probe_earlier<I: worth_query_decl::WorthIndex>(
+        &mut self,
+        owner: EntityRef<impl WorthEntity>,
+        probe: &worth_query_decl::IndexProbe,
+    ) -> Result<Vec<EntityRef<I::On>>, Unproduced>
+    where
+        I::On: WorthEntity,
+    {
+        let predicate = self.predicate::<I>(probe)?;
+        self.reads
+            .probe_earlier(owner.id(), predicate.aspect, predicate.query)?
+            .into_iter()
+            .map(|id| EntityRef::new(id).map_err(refusal))
+            .collect()
+    }
+
     /// The first visible row of an ordered predecessor or successor probe.
     /// Returns the lowest entity ID at the nearest visible key in either
     /// direction, without collecting the other ties. An empty gap is tracked

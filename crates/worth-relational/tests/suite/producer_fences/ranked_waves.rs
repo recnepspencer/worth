@@ -1,5 +1,6 @@
 //! Compare independent serial and parallel histories, including the
 //! dependency delta, row phases and emitted identities on the wire.
+mod chains;
 mod histories;
 mod lineage;
 mod order;
@@ -48,6 +49,7 @@ struct Twins {
     db: Race,
     roots: [Arc<DbRoot>; 2],
     step: u64,
+    reports: [worth_relational::DerivedReport; 2],
 }
 
 impl Twins {
@@ -56,6 +58,7 @@ impl Twins {
         Self {
             roots: [db.genesis.clone(), db.genesis.clone()],
             step: 0,
+            reports: Default::default(),
             db,
         }
     }
@@ -89,7 +92,23 @@ impl Twins {
         let (a, left, serial, charges) = run(0, ExecutionRequestPolicy::Serial);
         let (b, right, concurrent, other) = run(1, parallel());
         assert_eq!(a, b);
-        assert_eq!(charges, other);
+        self.reports = [charges.0, other.0];
+        // Every logical counter and commit stage is invariant. Dispatch and
+        // speculation counters describe the individual execution policy.
+        let logical = |d: worth_relational::DerivedReport| {
+            (
+                d.loaded_targets,
+                d.evaluated,
+                d.cut_off,
+                d.verified,
+                d.range_checks,
+                d.phases,
+            )
+        };
+        assert_eq!(
+            (logical(charges.0), charges.1, charges.2),
+            (logical(other.0), other.1, other.2)
+        );
         assert_eq!(serial, concurrent, "commit {}", self.step);
         assert_eq!(
             left.reference(MAIN).unwrap().head(),
@@ -320,6 +339,9 @@ fn an_earlier_insertion_retries_only_dependent_probes() {
         });
         assert_eq!(twins.answer(ids[0]), Value::UInt(0));
         assert_eq!(twins.answer(ids[1]), Value::UInt(1));
-        assert_eq!(count.0.lock().unwrap().calls, [2, 3, 0, 0]);
+        // The authored rank projection was already complete before the
+        // wave. Only probes of the newly emitted rows need a retry.
+        let reader = if matches!(probe, Probe::Prefix) { 2 } else { 3 };
+        assert_eq!(count.0.lock().unwrap().calls, [2, reader, 0, 0]);
     }
 }

@@ -17,4 +17,16 @@ pub struct DerivedReport {
     /// Settlement passes. Scalar chains settle together, while a new
     /// generation of subjects starts a further pass in the same commit.
     pub phases: u64,
+    /// Ranked buckets tried on private snapshots, including rejected work.
+    pub speculated_attempted: usize,
+    /// Private buckets reused at the canonical frontier.
+    pub speculated_accepted: usize,
+    /// Attempts discarded, including invalidated suffixes.
+    pub speculated_rejected: usize,
+    /// Reused buckets that waited through a frontier change.
+    pub retained_across_rescan: usize,
+    /// Evaluation batches, including serial fallback and projection passes.
+    pub settlement_waves: usize,
+    /// Largest number of rank chains dispatched together (one for serial work).
+    pub max_in_flight: usize,
 }

@@ -296,3 +296,35 @@ fn siblings_of_one_rank_stay_hidden_from_each_others_same_stage_probes() {
 mod events;
 mod links;
 mod prefix;
+
+#[test]
+fn the_commit_reports_reused_rank_chains_through_the_session() {
+    let home = schedule(
+        &RamDisk::new(),
+        8,
+        Calls::default(),
+        Calls::default(),
+        false,
+    );
+    let who = principal(&home, "writer", EDITOR);
+    let s = home.session(who).unwrap();
+    let (_, committed) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            d.insert(marker(track, 1, 0.1))?;
+            d.insert(marker(track, 2, 0.3))?;
+            Ok(())
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let report = committed.derived();
+    assert_eq!(report.max_in_flight, 2);
+    assert!(report.speculated_accepted >= 4, "{report:?}");
+    assert_eq!(report.speculated_attempted, report.speculated_accepted);
+    assert_eq!(report.speculated_rejected, 0);
+    assert!(report.retained_across_rescan > 0);
+    assert!(report.settlement_waves < report.phases as usize);
+}

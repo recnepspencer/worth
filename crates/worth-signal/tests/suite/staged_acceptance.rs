@@ -252,3 +252,27 @@ fn invalidating_a_skipped_clean_node_rejects_the_entire_wave() {
     assert_eq!(graph.marked(), [clean, dirty]);
     assert_eq!(graph.peek(dirty).unwrap(), None);
 }
+
+#[test]
+fn failed_replay_leaves_no_partial_edges_on_the_fallback() {
+    let mut graph = CellGraph::new();
+    let a = graph.add_input(1).unwrap();
+    let b = graph.add_input(2).unwrap();
+    let reader = graph
+        .add(over_cells(move |r| Ok(*r.get(a)? + *r.get(b)?)))
+        .unwrap();
+    graph.get(reader, &serial()).unwrap();
+    let clock = graph.clock();
+    let reads: Vec<_> = graph.recorded_reads(reader).unwrap().collect();
+    set_inputs(&mut graph, 1, &[(b, 4)]);
+    graph
+        .settle_wave(&[reader], &serial(), |_, r| {
+            assert!(!r.replay_exact(clock, &reads));
+            Ok((*r.get(b)?, ()))
+        })
+        .unwrap();
+    let actual: Vec<_> = graph.recorded_reads(reader).unwrap().collect();
+    assert!(
+        matches!(actual.as_slice(), [worth_signal::SettledRead::Node {node, ..}] if *node == b)
+    );
+}

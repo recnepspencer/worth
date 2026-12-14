@@ -3,6 +3,8 @@
 //!
 //! Produced rows are dependencies on the nodes that supply them.
 
+mod replay;
+
 use std::ops::{Deref, RangeInclusive};
 
 use worth_id::Stamp;

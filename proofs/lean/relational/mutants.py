@@ -21,6 +21,23 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    *[(f"waves: omit {field}", "SpeculativeWaves.lean",
+       f"a.{field} == b.{field}", "true")
+      for field in ("graph", "tolerant", "clock", "skipped", "watches", "subjects", "context")],
+    ("waves: reuse a different producer", "SpeculativeWaves.lean",
+     "ticket.key == k &&", "true &&"),
+    ("waves: trust the plan for its kernel", "SpeculativeWaves.lean",
+     "valid saved now", "_k.2 == 2 || valid saved now"),
+    ("waves: leak lower rank overlays", "SpeculativeWaves.lean",
+     "j.1 == k.1 && prior j k", "prior j k"),
+    ("waves: run a deferred reader", "SpeculativeWaves.lean",
+     "!deferred k", "true"),
+    ("waves: discard other ranks on rescan", "SpeculativeWaves.lean",
+     "prior k e.key &&", "k.1 == e.key.1 && prior k e.key &&"),
+    ("waves: reverse rank priority", "SpeculativeWaves.lean",
+     "if prior x y then x else y", "if prior x y then y else x"),
+    ("waves: retain an invalid suffix", "SpeculativeWaves.lean",
+     "(hit || e.key.1 != k.1)", "true"),
     ("fork: duplicate overlay", "Environment.lean",
      "++ link s.overlay", "++ link s.overlay ++ link s.overlay"),
     ("fork: materialize row root", "Environment.lean",

@@ -22,7 +22,7 @@ use super::emissions::{claims, prepare_children, Pending};
 use super::tx::Tx;
 use crate::derived::wave::WakeCauses;
 use crate::derived::{commit_phase, signal, DerivedReport, DerivedState, Target};
-use crate::rows::{phase_stamp, RowChange, AUTHORED, OUTPUTS};
+use crate::rows::{phase_stamp, RowChange, RowSpace, AUTHORED, OUTPUTS};
 use crate::Error;
 
 /// A transaction's settled head graph, what settling did, and every target
@@ -31,7 +31,7 @@ pub(super) struct Settlement {
     pub(super) state: DerivedState,
     pub(super) report: DerivedReport,
     pub(super) targets: BTreeSet<Target>,
-    pub(super) materialized: (Vec<RowChange>, crate::rows::RowSpace),
+    pub(super) materialized: (Vec<RowChange>, RowSpace),
 }
 
 /// The settlement of a transaction's derived outputs; `None` when the
@@ -60,7 +60,7 @@ pub(super) fn settle_derived(
     let base = tx.rows.base().clone();
     let clock = tx.commit_clock()?;
     let authored = phase_rows(&base, &changes, clock)?;
-    let mut state = tx.base.derived.scratch(tx.branch).for_changes(
+    let state = tx.base.derived.scratch(tx.branch).for_changes(
         &schema,
         tx.branch,
         tx.reference.head,
@@ -73,18 +73,8 @@ pub(super) fn settle_derived(
         Some(sees) => sees(entity, Observation::Field(field, None)),
         None => Ok(true),
     };
-    let mut causes = (work.policy().max_workers().get() > 1 && schema.staged_indexes())
+    let causes = (work.policy().max_workers().get() > 1 && schema.staged_indexes())
         .then(WakeCauses::default);
-    let (_, refreshed) = commit_phase(
-        &mut state,
-        &schema,
-        (&base, &authored),
-        &changes.iter().collect::<Vec<_>>(),
-        phase_stamp(clock, AUTHORED),
-        &observes,
-        causes.as_mut(),
-    )?;
-    fence_reads(tx, &state, &refreshed)?;
     let mut targets = BTreeSet::new();
     let mut report = DerivedReport::default();
     let mut indexes = schema.staged_indexes().then(|| tx.indexes.clone());
@@ -99,6 +89,7 @@ pub(super) fn settle_derived(
         phase: OUTPUTS,
         observes: &observes,
     };
+    stages.open(tx, &base, clock)?;
     let mut names = Pending::default();
     let levels = schema.derived().iter().filter(|d| d.keyed()).count();
     if levels != 0 {
@@ -109,6 +100,7 @@ pub(super) fn settle_derived(
     // Swept references and settled names can each wake every level again.
     let mut remaining = levels.saturating_mul(levels.saturating_add(2));
     let mut first_blocked = false;
+    let mut cache = ranked::Cache::default();
     loop {
         let mut publication = Publication {
             tx,
@@ -118,6 +110,7 @@ pub(super) fn settle_derived(
             blobs,
             clock,
         };
+        let before = cache.before(&stages);
         if let Some(roots) = &stages.indexes {
             use crate::derived::wave::Stage;
             let stage = stages.state.settle_stage(
@@ -130,12 +123,15 @@ pub(super) fn settle_derived(
             )?;
             match stage {
                 Stage::Settled(nodes) => {
-                    if !publication.publish(&mut stages, nodes, Vec::new())? {
+                    let advanced = publication.publish(&mut stages, nodes, Vec::new())?;
+                    cache.record(before, &stages);
+                    if !advanced {
+                        cache = ranked::Cache::default();
                         continue;
                     }
                 }
                 Stage::Ranked(window) => {
-                    first_blocked = publication.ranked(&mut stages, work, &window)?;
+                    first_blocked = publication.ranked(&mut stages, work, &window, &mut cache)?;
                     if stages.state.has_unsettled() {
                         continue;
                     }
@@ -155,6 +151,7 @@ pub(super) fn settle_derived(
             }
         }
         if !stages.state.has_unsettled() {
+            cache = ranked::Cache::default();
             stages.advance(tx, |tx, _| {
                 names.sweep(tx)?;
                 tx.detach_unplaced()
@@ -177,6 +174,7 @@ pub(super) fn settle_derived(
         stages.advance(tx, |tx, s| claims(tx, &s.materialized.0))?;
         stages.materialized.0 = tx.rows.changes()?;
     }
+    report.speculated_rejected = report.speculated_attempted - report.speculated_accepted;
     report.loaded_targets = stages.state.loaded_targets();
     Ok(Some(Settlement {
         state: stages.state,
@@ -187,16 +185,54 @@ pub(super) fn settle_derived(
 }
 
 /// The settling graph and the rows every finished stage has shown it.
+#[derive(Clone)]
 struct Stages<'a> {
     state: DerivedState,
     causes: Option<WakeCauses>,
     indexes: Option<crate::indexes::IndexSet>,
-    materialized: (Vec<RowChange>, crate::rows::RowSpace),
+    materialized: (Vec<RowChange>, RowSpace),
     phase: u16,
     observes: &'a (dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error> + Sync),
 }
 
 impl Stages<'_> {
+    /// A second settlement (e.g. after postures) opens on the first pass's
+    /// outputs too. Replay their actual stamps in order before publishing any
+    /// new stage. The normal authored-only path shares the materialized root.
+    fn open(&mut self, tx: &mut Tx, base: &RowSpace, clock: u64) -> Result<(), Error> {
+        let (changes, head) = &self.materialized;
+        let mut mark = |phase, before: &RowSpace, rows: &RowSpace, edits: &[RowChange]| {
+            let (_, refreshed) = commit_phase(
+                &mut self.state,
+                &tx.schema,
+                (before, rows),
+                &edits.iter().collect::<Vec<_>>(),
+                phase_stamp(clock, phase),
+                self.observes,
+                self.causes.as_mut(),
+            )?;
+            fence_reads(tx, &self.state, &refreshed)
+        };
+        if changes.iter().all(|c| c.phase == AUTHORED) {
+            return mark(AUTHORED, base, head, changes);
+        }
+        let mut phases = std::collections::BTreeMap::new();
+        for change in changes {
+            phases
+                .entry(change.phase)
+                .or_insert_with(Vec::new)
+                .push(change.clone());
+        }
+        let mut before = base.clone();
+        for (phase, edits) in phases {
+            let rows = phase_rows(&before, &edits, clock)?;
+            mark(phase, &before, &rows, &edits)?;
+            before = rows;
+            self.phase = next_phase(phase)?;
+        }
+        Ok(())
+    }
+
     /// Runs `write` as one stage and wakes its readers; answers if it wrote.
     fn advance(
         &mut self,
@@ -247,9 +283,7 @@ impl Stages<'_> {
         }
         self.materialized.0.extend(outputs);
         self.materialized.1 = rows;
-        self.phase = (self.phase.checked_add(1))
-            .filter(|p| *p != crate::rows::REPOINTED)
-            .ok_or(Error::Schema("too many emission levels"))?;
+        self.phase = next_phase(self.phase)?;
         Ok(true)
     }
 }
@@ -267,7 +301,7 @@ pub fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> Result<(
 fn settle_passes(
     state: &mut DerivedState,
     schema: &Schema,
-    (authored, changes, clock): (&crate::rows::RowSpace, &[RowChange], u64),
+    (authored, changes, clock): (&RowSpace, &[RowChange], u64),
     work: &Work,
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
     report: &mut DerivedReport,
@@ -284,6 +318,8 @@ fn settle_passes(
         report.verified += settled.verified();
         report.range_checks += settled.range_checks();
         report.phases += 1;
+        report.settlement_waves += 1;
+        report.max_in_flight = report.max_in_flight.max(1);
         if state.expand(schema, changes, &unsettled, clock, observes)? {
             continue;
         }
@@ -314,12 +350,15 @@ fn refusal(state: &DerivedState, schema: &Schema, error: worth_signal::Error<Err
     signal(error)
 }
 
+fn next_phase(phase: u16) -> Result<u16, Error> {
+    phase
+        .checked_add(1)
+        .filter(|p| *p != crate::rows::REPOINTED)
+        .ok_or(Error::Schema("too many emission levels"))
+}
+
 /// The base rows with `changes` applied, each at its own phase.
-fn phase_rows(
-    base: &crate::rows::RowSpace,
-    changes: &[RowChange],
-    clock: u64,
-) -> Result<crate::rows::RowSpace, Error> {
+fn phase_rows(base: &RowSpace, changes: &[RowChange], clock: u64) -> Result<RowSpace, Error> {
     let mut rows = base.clone();
     rows.apply_phased(changes, clock)?;
     Ok(rows)

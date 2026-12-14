@@ -820,6 +820,19 @@ use the original coordinates. Empty answers also fence publication. Read
 fields of the returned rows separately when the output depends on their
 values as well as their identities.
 
+Use `reads.probe_earlier::<Windows>(track, &probe)` when a ranked
+producer needs the completed outputs of earlier ranks, including their
+later stages. This excludes the current rank at every stage and tracks
+empty answers in the same disclosure partition as `probe_owned`.
+
+With multiple workers, each ranked chain can evaluate against its own
+private emissions. Settlement checks each result in rank and stage order.
+Use `committed.derived()` to inspect `speculated_attempted`,
+`speculated_accepted`, `speculated_rejected`, and `retained_across_rescan`
+in ranked buckets. `settlement_waves` counts dispatched batches and
+`max_in_flight` counts the largest batch of rank chains. These counters
+describe this execution only and do not enter the commit or its digest.
+
 To emit rows from the whole rank range, register a keyed writer with
 `produce_terminal_rows::<W, E>(stage, callback)`. Terminal stages run in
 order once every rank has settled. Suppose `Cut` turns each span into

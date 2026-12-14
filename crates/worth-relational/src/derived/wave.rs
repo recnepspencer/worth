@@ -4,27 +4,30 @@
 use super::state::GraphReads;
 use super::{signal, DerivedReport, DerivedState, Target};
 use crate::indexes::{rank_of, IndexSet, Watch};
-use crate::rows::{RowChange, RowKey, RowSpace, RowVersion};
-use crate::schema::{DerivedDecl, Order, Produced, ProducerFailure, RowStore, Schema};
+use crate::rows::RowSpace;
+use crate::schema::{DerivedDecl, Order, Produced, ProducerFailure, Schema};
 use crate::Error;
 use std::collections::BTreeMap;
 use worth_exec::Work;
 use worth_id::SchemaAspectId;
 use worth_signal::NodeId;
 
-type OrderKey = (u8, u64, u16);
+mod proposal;
+pub(crate) use proposal::Proposal;
+
+pub(crate) type OrderKey = (u8, u64, u16);
 type Buckets<'a> = BTreeMap<OrderKey, Vec<(NodeId, worth_id::EntityId, &'a DerivedDecl)>>;
 
 pub(crate) struct Bucket {
-    order: OrderKey,
-    nodes: Vec<NodeId>,
+    pub(crate) order: OrderKey,
+    pub(crate) nodes: Vec<NodeId>,
     pub(crate) deferred: bool,
 }
 
 /// Only an actual predicate wake defers a reader. A moved posting may
 /// still need its writer, or the first hit may precede another insertion
 /// into the same partition. Keep the widest affected prefix per output.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct WakeCauses {
     writers: BTreeMap<Target, BTreeMap<SchemaAspectId, u64>>,
 }
@@ -49,19 +52,10 @@ impl WakeCauses {
     }
 }
 
-pub(crate) enum Frontier {
-    Settled(Vec<NodeId>),
-    Ready,
-    Rescan,
-}
-
 pub(crate) enum Stage {
     Settled(Vec<NodeId>),
     Ranked(Vec<Bucket>),
 }
-
-type Proposal =
-    worth_signal::EvaluatedWave<RowKey, Produced, RowVersion, RowStore, (Vec<Watch>, bool)>;
 
 impl DerivedState {
     fn buckets<'a>(&self, schema: &'a Schema, rows: &RowSpace) -> Result<Buckets<'a>, Error> {
@@ -89,34 +83,8 @@ impl DerivedState {
         Ok(buckets)
     }
 
-    /// Recheck the entire first bucket, not just the original members.
-    /// An emission can insert a projection, an earlier stage or a sibling.
-    pub(crate) fn frontier(
-        &mut self,
-        schema: &Schema,
-        roots: (&RowSpace, &IndexSet),
-        next: &Bucket,
-        work: &Work,
-        report: &mut DerivedReport,
-    ) -> Result<Frontier, Error> {
-        let buckets = self.buckets(schema, roots.0)?;
-        Ok(match buckets.first_key_value() {
-            Some(((0, _, _), _)) => {
-                Frontier::Settled(self.settle_first(buckets, roots, work, report, false)?)
-            }
-            Some((key, nodes))
-                if key == &next.order
-                    && nodes
-                        .iter()
-                        .map(|entry| entry.0)
-                        .eq(next.nodes.iter().copied()) =>
-            {
-                Frontier::Ready
-            }
-            _ => Frontier::Rescan,
-        })
-    }
-
+    /// Rebuild membership after every publication. The canonical frontier
+    /// includes projections and new siblings even while attempts are cached.
     pub(crate) fn settle_stage(
         &mut self,
         schema: &Schema,
@@ -127,18 +95,13 @@ impl DerivedState {
         causes: Option<&WakeCauses>,
     ) -> Result<Stage, Error> {
         let buckets = self.buckets(schema, roots.0)?;
-        // Bound both speculative output retention and the number of prior
-        // phases whose predicates each attempt must check.
         let width = work.policy().max_workers().get().min(16);
         if let Some(causes) = causes
             && width > 1
             && !first_blocked
-            && buckets.keys().take(2).filter(|key| key.0 == 1).count() == 2
+            && buckets.keys().next().is_some_and(|key| key.0 == 1)
         {
-            let window = self.window(&buckets, causes, width);
-            if window.len() > 1 {
-                return Ok(Stage::Ranked(window));
-            }
+            return Ok(Stage::Ranked(self.window(&buckets, causes, width)));
         }
         self.settle_first(buckets, roots, work, report, first_blocked)
             .map(Stage::Settled)
@@ -147,7 +110,10 @@ impl DerivedState {
     fn window(&self, buckets: &Buckets<'_>, causes: &WakeCauses, width: usize) -> Vec<Bucket> {
         let mut earlier = BTreeMap::new();
         let mut window = Vec::new();
-        for (&order, nodes) in buckets.iter().take(width).take_while(|(key, _)| key.0 == 1) {
+        for (&order, nodes) in buckets.iter().take_while(|(key, _)| key.0 == 1) {
+            if window.len() == width {
+                break;
+            }
             let mut deferred = false;
             if !causes.writers.is_empty() {
                 // Ranked subjects share their disclosure owner's cluster.
@@ -174,18 +140,71 @@ impl DerivedState {
                     }
                 }
             }
+            if window.last().is_some_and(|b: &Bucket| b.order.1 == order.1) {
+                continue;
+            }
             window.push(Bucket {
                 order,
                 nodes: nodes.iter().map(|entry| entry.0).collect(),
                 deferred,
             });
         }
-        // Interior holes retain their serial place. A trailing dependency
-        // can join the next window once its writer has settled.
-        while window.last().is_some_and(|b| b.deferred) {
-            window.pop();
-        }
         window
+    }
+
+    /// A private chain can cross the projections its own emissions woke,
+    /// but can neither run another rank nor skip a known pending writer.
+    pub(crate) fn next_private(
+        &self,
+        schema: &Schema,
+        rows: &RowSpace,
+        rank: u64,
+        causes: &WakeCauses,
+        base: &DerivedState,
+    ) -> Result<Option<Bucket>, Error> {
+        let buckets = self.buckets(schema, rows)?;
+        if let Some((&order @ (0, _, _), nodes)) = buckets.first_key_value() {
+            return Ok(Some(Bucket {
+                order,
+                nodes: nodes.iter().map(|entry| entry.0).collect(),
+                deferred: false,
+            }));
+        }
+        let Some(next) = self
+            .window(&buckets, causes, usize::MAX)
+            .into_iter()
+            .find(|b| b.order.1 == rank && !b.deferred)
+        else {
+            return Ok(None);
+        };
+        // A cold reader has no subscriptions yet. When advancing past its
+        // own writer, don't run it ahead of lower ranks still constructing
+        // the same earlier-stage index in its disclosure partition.
+        if let Some(readers) = buckets.get(&next.order) {
+            for &(node, _, reader) in readers {
+                if reader.indexed <= 1 || !matches!(base.graph.is_current(node), Ok(false)) {
+                    continue;
+                }
+                let cluster = self.output_of(node).map(|key| key.cluster());
+                for (&(_, _, stage), pending) in buckets.range(..(1, rank, 0)) {
+                    if stage < next.order.2
+                        && pending.iter().any(|&(id, _, writer)| {
+                            self.output_of(id).map(|key| key.cluster()) == cluster
+                                && schema.indexes().iter().any(|index| {
+                                    schema.aspect(index.aspect()).is_ok_and(|aspect| {
+                                        writer.emits.contains(&aspect.table())
+                                            || writer.output() == aspect.id()
+                                            || aspect.index_sources().contains(&writer.output())
+                                    })
+                                })
+                        })
+                    {
+                        return Ok(None);
+                    }
+                }
+            }
+        }
+        Ok(Some(next))
     }
 
     fn settle_first(
@@ -225,13 +244,15 @@ impl DerivedState {
         cycle.map_or_else(|| Ok(Vec::new()), Err)
     }
 
-    fn settle_bucket(
+    pub(crate) fn settle_bucket(
         &mut self,
         nodes: Vec<NodeId>,
         roots: (&RowSpace, &IndexSet),
         work: &Work,
         report: &mut DerivedReport,
     ) -> Result<Vec<NodeId>, Error> {
+        report.settlement_waves += 1;
+        report.max_in_flight = report.max_in_flight.max(1);
         let compute = self.computations(&nodes, roots)?;
         let (settled, records) = self
             .graph
@@ -262,77 +283,6 @@ impl DerivedState {
                     Vec::new(),
                 )),
             },
-        )
-    }
-
-    pub(crate) fn propose(
-        &self,
-        bucket: &Bucket,
-        roots: (&RowSpace, &IndexSet),
-        work: &Work,
-    ) -> Result<Proposal, Error> {
-        let compute = self.computations(&bucket.nodes, roots)?;
-        self.graph
-            .evaluate_wave(&bucket.nodes, work, |node, reads| {
-                let (value, watches) = compute(node, reads)?;
-                let success = value.is_ok();
-                Ok((value, (watches, success)))
-            })
-            .map_err(signal)
-    }
-
-    pub(crate) fn reusable<'a>(
-        &self,
-        proposal: &Proposal,
-        schema: &Schema,
-        writes: impl Iterator<Item = Option<(&'a RowSpace, &'a RowSpace, &'a [RowChange])>>,
-    ) -> bool {
-        if !self.graph.wave_holds(proposal) {
-            return false;
-        }
-        let mut reads = super::subscriptions::Subscriptions::default();
-        for (node, (watches, success)) in proposal.records() {
-            if !success {
-                return false;
-            }
-            let Some(target) = self.target_of(node) else {
-                return false;
-            };
-            reads.replace(target, watches.clone());
-        }
-        // Use the live invalidator, including both images of each move.
-        // Never coalesce intervening phases to just their net change.
-        for phase in writes {
-            let Some((before, after, changes)) = phase else {
-                return false;
-            };
-            if !reads
-                .affected(
-                    schema,
-                    (before, after),
-                    &changes.iter().collect::<Vec<_>>(),
-                    None,
-                )
-                .is_ok_and(|wake| wake.is_empty())
-            {
-                return false;
-            }
-        }
-        true
-    }
-
-    pub(crate) fn accept(
-        &mut self,
-        bucket: &Bucket,
-        proposal: Proposal,
-        report: &mut DerivedReport,
-    ) -> Result<Vec<NodeId>, Error> {
-        let (settled, records) = self.graph.accept_wave(proposal).map_err(signal)?;
-        self.finish_bucket(
-            &bucket.nodes,
-            settled,
-            records.into_iter().map(|(node, (reads, _))| (node, reads)),
-            report,
         )
     }
 

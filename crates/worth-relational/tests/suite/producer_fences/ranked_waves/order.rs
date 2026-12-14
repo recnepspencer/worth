@@ -20,9 +20,9 @@ fn an_inherited_child_stage_preempts_the_next_rank() {
         insert(tx, team, 2, 0)
     });
     assert_eq!(twins.answer(reader), Value::UInt(1));
-    // Serial reads the child once. Parallel first sees no row, then
-    // blocks on the new stage, then reads its accepted value.
-    assert_eq!(calls.0.lock().unwrap().calls, [2, 4, 0, 0]);
+    // The stale empty probe retries only once, after the child settled.
+    assert_eq!(calls.0.lock().unwrap().calls, [2, 3, 0, 0]);
+    assert!(twins.reports[1].speculated_rejected > 0);
 }
 
 #[test]
