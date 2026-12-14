@@ -7,8 +7,8 @@ struct Trace {
 }
 
 impl Trace {
-    fn record(&mut self, op: i64, s: &Session<Layout>, ids: &[Id], waves: usize, refused: bool) {
-        let [left, right, result] = observe(s, ids);
+    fn record(&mut self, op: i64, values: [i64; 3], waves: usize, refused: bool) {
+        let [left, right, result] = values;
         if waves > 0 {
             self.vector.extend([left, right, waves as i64, result]);
         }
@@ -78,22 +78,39 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
             home.checkpoint().unwrap();
         }
         let report = change(&s, ids[0], op == 2, active).unwrap();
-        assert_plan(report, &counts, if active { 2 } else { 1 });
-        trace.record(op, &s, &ids, report.dag_waves, false);
+        assert_plan(report, &counts, 2);
+        trace.record(op, observe(&s, &ids), report.dag_waves, false);
+        if !active {
+            // After retraction only the new disjoint images persist.
+            let (_, edit) = s
+                .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                    d.set(ids[1], Booking::AREA, area(1.))?;
+                    d.set(ids[2], Booking::AREA, area(2.))
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+            let touch = edit.derived();
+            assert_eq!(touch.dag_waves, 1);
+            assert_eq!(touch.dag_nodes_executed, 2);
+            assert_eq!(touch.speculated_attempted, 0);
+            trace.record(8, observe(&s, &ids), touch.dag_waves, false);
+            counts.calls.lock().unwrap().clear();
+            counts.layers.store(0, SeqCst);
+        }
     }
     s.history().undo().unwrap();
     assert_eq!(observe(&s, &ids), [0, 3, 2]);
-    trace.record(3, &s, &ids, 0, false);
+    trace.record(3, observe(&s, &ids), 0, false);
     s.history().redo().unwrap();
     assert_eq!(observe(&s, &ids), [8, 9, 3]);
-    trace.record(4, &s, &ids, 0, false);
+    trace.record(4, observe(&s, &ids), 0, false);
     drop(s);
     drop(home);
     for op in [5, 6] {
         let home = layout(&disk, 8, 2, Arc::default(), 1);
         let s = home.session(who).unwrap();
         assert_eq!(observe(&s, &ids), [8, 9, 3]);
-        trace.record(op, &s, &ids, 0, false);
+        trace.record(op, observe(&s, &ids), 0, false);
         home.checkpoint().unwrap();
     }
     let home = layout(&disk, 8, 2, Arc::default(), 2);
@@ -104,6 +121,8 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
     });
     let refused = matches!(result, Err(Error::FootprintViolation));
     assert!(refused);
-    trace.record(7, &s, &ids, 0, refused);
+    trace.record(7, observe(&s, &ids), 0, refused);
+    let (values, waves) = super::super::edits::vacated();
+    trace.record(9, values, waves, false);
     trace.check();
 }

@@ -23,7 +23,9 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 MUTANTS: list[tuple[str, str, str, str]] = [
     ("stage: permit self layer", "Refined.lean", "source < stage", "source ≤ stage"),
     ("stage: plan before settlement", "Refined.lean",
-     "jobs (refresh f (project f old) next changed)", "jobs (project f old)"),
+     "jobs (project f old) (refresh f (project f old) next changed)", "jobs (project f old) (project f old)"),
+    ("stage: drop retired writer", "Refined.lean",
+     "edge before reader || edge before readerOld || edge after readerOld", "edge after readerOld"),
     ("stage: retain dirty posting", "Refined.lean",
      "if changed i then f (next i)", "if changed i then cache i"),
     ("stage: undo keeps future", "Refined.lean", "| .undo => apply", "| .undo => cache"),

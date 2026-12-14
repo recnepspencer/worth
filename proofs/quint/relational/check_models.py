@@ -140,8 +140,8 @@ TRACES.extend([
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
     (REFINED, "Refines",
-     ("LooseStage", "Premature", "MissedEdge", "Swallow", "UndoOld", "SkipLog", "StaleOpen"),
-     ("Resize", "Rotate", "Parallel", "Refusal", "Invalid", "Undo", "Wal", "Open")),
+     ("LooseStage", "Premature", "MissedEdge", "DropRetired", "Swallow", "UndoOld", "SkipLog", "StaleOpen"),
+     ("Resize", "Rotate", "Parallel", "Retraction", "Vacated", "Refusal", "Invalid", "Undo", "Wal", "Open")),
     (DAG, "GrowingFrontier", ("LostBridge",), ("Growth", "Settled")),
     (DAG, "DirtyWaves", ("MissingOverlap", "UncheckedReader"), ("Concurrent", "Refusal")),
     (WAVES, "RankedWaves",
@@ -269,11 +269,19 @@ def main(argv: list[str]) -> int:
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
+    if not all(passed):
+        return 1
+    # Remove the retraction wave in the separating edit, then independently
+    # substitute the stale writer's contribution in the vacated-box probe.
+    mutations = {
+        "FootprintTrace": [(1, "last", "7")],
+        "RefinedTrace": [(2, "waves", "2"), (-1, "result", "3")],
+    }
     for row in table:
-        if row[1] in ("FootprintTrace", "RefinedTrace") and all(passed):
+        for index, field, value in mutations.get(row[1], []):
             args = row[3].copy()
             observation = json.loads(pathlib.Path(args[2]).read_text())
-            observation["states"][1]["last" if row[1] == "FootprintTrace" else "waves"]["#bigint"] = "7"
+            observation["states"][index][field]["#bigint"] = value
             with tempfile.TemporaryDirectory() as scratch:
                 trace = pathlib.Path(scratch) / "tampered.itf.json"
                 trace.write_text(json.dumps(observation))
@@ -282,8 +290,8 @@ def main(argv: list[str]) -> int:
                 if negative.passed or "Tests failed" not in negative.output:
                     print(negative.output, file=sys.stderr)
                     return 1
-                print("Rejected tampered footprint result")
-    return 0 if all(passed) else 1
+                print(f"Rejected tampered {row[1]} {field}")
+    return 0
 
 
 if __name__ == "__main__":

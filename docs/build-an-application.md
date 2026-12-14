@@ -917,9 +917,14 @@ table covers every sibling and its emissions at that level. Other stages
 use the table's authored declaration or a universal barrier. A declared
 prerequisite creates a tracked read. An upstream edit can therefore wake
 a consumer without editing that consumer's own row. Each stage waits for
-lower stages to drain, then plans with their current postings. A retired
-derived extent no longer delays newly disjoint roots. The paged index
-stores each stage separately and binds the projection to its source,
+lower stages to drain. During an edit, the planner checks both the prior
+and newly resolved extents of each dirty root. An earlier producer's old
+index entries remain visible until it publishes. A later probe of a
+vacated region must wait for that retraction, even when the dependency
+runs through an initially clean intermediate root. This can serialize
+newly disjoint roots for the edit that separates them. Only the new
+extent persists for the next edit. The paged index stores each stage
+separately and binds the projection to its source,
 consumer and version. A read of an unrelated same-stage output refuses
 publication even when that predecessor was already current.
 

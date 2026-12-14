@@ -3,7 +3,11 @@
 // crates/worth-relational/src/schema/stages.rs bind orders the source
 // (LooseStage). crates/worth-relational/src/commit/settle/dag.rs Publication::dag waits for all lower
 // ranks of the prerequisite stage (Premature), then crates/worth-relational/src/derived/wave/dag.rs
-// Layer::plan uses the new closed boxes (MissedEdge). Frontier::enqueue
+// Layer::plan checks both closed images (MissedEdge, DropRetired).
+// Op 8 edits only labels. Op 9 runs the independent cold emitted-index
+// fixture in crates/worth-query-host/tests/suite/settlement_indexes/footprint/edits.rs
+// vacated. Its old writer would contaminate the later probe until publication.
+// Frontier::enqueue
 // and Publication::drain reject a blocked same-wave read (Swallow).
 // crates/worth-relational/src/derived/wave/dag/history.rs FootprintIndex::refresh and crates/worth-relational/src/derived/wave/dag/index/wire.rs
 // FootprintIndex::take restore the selected image (UndoOld, SkipLog,
@@ -21,6 +25,19 @@ module Refined {
   pure val initial: St = { op: 0, wide: false, turn: false, prevSize: false, prevTurn: false,
     resolved: false, posting: false, waves: 0, result: 2, refused: false,
     source: 0, accepted: true }
+  pure def meets(x: int, y: int): bool = x <= y + 1 and y <= x + 1
+  pure def orders(a: int, b: int, x: int, y: int): bool =
+    meets(x, y) or (defect != "retired" and (meets(a, b) or meets(a, y) or meets(x, b)))
+  pure def left(wide: bool, turn: bool): int = if (turn) 8 else if (wide) 4 else 0
+  pure def right(wide: bool, turn: bool): int = if (turn) 9 else if (wide) 5 else 3
+  // [0,1] moves to [10,11] while the reader moves from [4,5] to [0,1].
+  // The existing span has label 1. The new reader contributes 2 itself.
+  pure val vacated: St = {
+    val wait = orders(0, 4, 10, 0)
+    val visible = if (wait) 10 else 0
+    { ...initial, op: 9, waves: if (wait) 3 else 2,
+      result: if (meets(visible, 0)) 3 else 2 }
+  }
   pure def advance(s: St, op: int, src: int): St = {
     val allowed = if (defect == "loose") src <= 1 else src < 1
     val restore = op == 3 or op == 4
@@ -32,15 +49,19 @@ module Refined {
     val envelope = if (stale) s.resolved else hit
     val expired = (op == 5 and defect == "wal") or (op == 6 and defect == "open")
     val image = if (expired) (s.prevSize or s.prevTurn) else envelope
-    val edge = image and defect != "miss" and op != 7
+    val wait = orders(left(s.wide, s.turn), right(s.wide, s.turn),
+      left(wide, turn), right(wide, turn))
+    val edge = wait and defect != "miss" and op != 7
     val bad = hit and not(edge) and defect != "swallow" and (edited or op == 7)
-    if (not(allowed) or bad)
+    if (op == 9 and allowed) vacated
+    else if (not(allowed) or bad)
       { ...s, op: op, source: src, accepted: allowed, refused: true, waves: 0 }
     else { op: op, wide: wide, turn: turn, source: src, accepted: allowed,
       prevSize: if (edited or restore) s.wide else s.prevSize,
       prevTurn: if (edited or restore) s.turn else s.prevTurn,
       resolved: envelope, posting: image, refused: false,
-      waves: if (edited) (if (edge) 3 else 2) else 0,
+      waves: if (edited) (if (edge) 3 else 2)
+        else if (op == 8) (if (edge) 2 else 1) else 0,
       result: if (hit) 3 else 2 }
   }
   pure def safe(s: St): bool = and {
@@ -48,20 +69,25 @@ module Refined {
     s.resolved == (s.wide or s.turn), s.posting == s.resolved,
     s.result == (if (s.wide or s.turn) 3 else 2),
     s.refused == (s.source >= 1 or (s.op == 7 and (s.wide or s.turn))),
-    s.waves == (if (s.accepted and (s.op == 1 or s.op == 2))
-      (if (s.wide or s.turn) 3 else 2) else 0)
+    s.waves == (if (not(s.accepted)) 0
+      else if (s.op == 9) 3
+      else if (s.op == 8) (if (s.posting) 2 else 1)
+      else if (s.op == 1 or s.op == 2)
+        (if (s.prevSize or s.prevTurn or s.wide or s.turn) 3 else 2) else 0)
   }
   var state: St
   action init = state' = initial
   action step = {
-    nondet op = 1.to(7).oneOf()
+    nondet op = 1.to(9).oneOf()
     nondet src = 0.to(2).oneOf()
     all { op != 7 or state.resolved, state' = advance(state, op, src) }
   }
   val Safe = safe(state)
   val witnessResize = state.op == 1 and state.waves == 3
   val witnessRotate = state.op == 2 and state.waves == 3
-  val witnessParallel = state.waves == 2
+  val witnessParallel = state.op == 8 and state.waves == 1
+  val witnessRetraction = state.op == 1 and state.prevSize and not(state.posting) and state.waves == 3
+  val witnessVacated = state.op == 9 and state.waves == 3 and state.result == 2
   val witnessRefusal = state.op == 7 and state.accepted and state.refused
   val witnessInvalid = state.source == 1 and state.refused
   val witnessUndo = state.op == 3 and state.prevTurn and not(state.posting) and state.accepted
@@ -72,6 +98,7 @@ module Refines { import Refined(defect = "").* }
 module LooseStage { import Refined(defect = "loose").* }
 module Premature { import Refined(defect = "early").* }
 module MissedEdge { import Refined(defect = "miss").* }
+module DropRetired { import Refined(defect = "retired").* }
 module Swallow { import Refined(defect = "swallow").* }
 module UndoOld { import Refined(defect = "undo").* }
 module SkipLog { import Refined(defect = "wal").* }
@@ -84,13 +111,13 @@ module RefinedTrace {
   action init = start
   action step = model' = model
   action replay(o: Observation): bool = all {
-    1 <= o.op, o.op <= 7, o.op != 7 or model.resolved,
+    1 <= o.op, o.op <= 9, o.op != 7 or model.resolved,
     model' = M::advance(model, o.op, 0)
   }
   def matches(o: Observation): bool = and {
     M::safe(model), model.op == o.op, model.waves == o.waves,
-    o.left == (if (model.turn) 8 else if (model.wide) 4 else 0),
-    o.right == (if (model.turn) 9 else if (model.wide) 5 else 3),
+    o.left == (if (model.op == 9) 10 else M::left(model.wide, model.turn)),
+    o.right == (if (model.op == 9) 0 else M::right(model.wide, model.turn)),
     o.result == model.result, o.refused == (if (model.refused) 1 else 0)
   }
 }

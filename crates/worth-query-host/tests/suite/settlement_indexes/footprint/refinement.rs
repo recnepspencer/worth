@@ -164,7 +164,8 @@ fn resizing_only_the_origin_replans_both_unchanged_offsets() {
         counts.layers.store(0, SeqCst);
         assert_plan(change(&s, ids[0], false, true).unwrap(), &counts, 2);
         assert_eq!(observe(&s, &ids), [4, 5, 3]);
-        assert_plan(change(&s, ids[0], false, false).unwrap(), &counts, 1);
+        // The old intersection still orders the edit that retracts it.
+        assert_plan(change(&s, ids[0], false, false).unwrap(), &counts, 2);
         assert_eq!(observe(&s, &ids), [0, 3, 2]);
     }
 }

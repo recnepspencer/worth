@@ -88,12 +88,10 @@ impl index::Layer {
             let input = field(rows.1, id, binding.0)?;
             let new = Arc::new((binding.1)(input.as_deref().unwrap_or_default())?);
             let mut images = vec![new.clone()];
-            // A settled prerequisite describes this stage's actual
-            // snapshot. Retired postings still invalidate tracked reads,
-            // but must not serialize a newly disjoint pair.
-            let old = if schema.ranked_stage(binding.0).is_some() {
-                None
-            } else if let Some((_, _, prior)) = self.get(id)? {
+            // Until publication retracts this root's prior emissions, a
+            // probe can still hit them. Plan with both images, persist only
+            // the new one, and keep the prior one across frontier replans.
+            let old = if let Some((_, _, prior)) = self.get(id)? {
                 Some(prior)
             } else if rows.0.get(&directory_key(id))?.is_some() {
                 let prior = field(rows.0, id, binding.0)?;
