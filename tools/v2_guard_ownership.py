@@ -38,7 +38,6 @@ effect_pin set_effect_driver observe_watch
 # Unqualified names like Worker cannot be banned across all crates.
 LOCAL = {
     "worth-query-host/src/home/mod.rs": {"Listeners"},
-    "worth-net/src/daemon/worker.rs": {"Worker"},
     "worth-net/src/daemon.rs": {"Deadlines", "retry", "Worker"},
     "worth-net/src/server/peer/replica.rs": {"poll", "ping_outstanding"},
     "worth-http/src/live.rs": {"Signal", "State", "Peer"},

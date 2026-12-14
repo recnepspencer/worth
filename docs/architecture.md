@@ -234,7 +234,8 @@ Rules the guard enforces across the core:
 
 Only `worth-exec` creates worker threads in core production code.
 `tools/choke_audit.py --check` confines thread creation, imports of
-`std::thread` and Rayon to that crate. Scoped workers borrow inputs and
+`std::thread` and Rayon to that crate. The edge shells hand blocking I/O to
+the one exception, `worth_http::Worker`. Scoped workers borrow inputs and
 callbacks. A request shares one `WorkerLease` across maps, reductions,
 forks and waves. Nested work runs inline when the lease is full.
 Verus checks the reservation and return arithmetic in `kernel/lease.rs`.
@@ -1158,12 +1159,34 @@ branch lands through the same governed fence as a human change:
 
 `WorthHttpRouter<P>` requires `P: Declares<Q>` or `P: Declares<A>` at each
 mount. The embedding service checks credentials and origin in
-`HttpAuthenticator`. It returns a stable registration key of at most 256
-bytes. Its `purpose` may also name what the verified credential acts for;
-every session opened under that credential then acts for that purpose, and
-a live stream is never shared across purposes. The server requires an
-active principal before each body chunk and again before opening a session.
-The authenticator never registers users.
+`HttpAuthenticator::authenticate`, which reads the request headers and the
+home's time and returns one `AuthenticatedCaller`. Its stable registration
+key has at most 256 bytes. Its `purpose` may name what the credential acts
+for; every session opened under that credential then acts for that purpose,
+and a live stream is never shared across purposes. Its `expires_at` and
+`session_id` bound one login without suspending the principal. The server
+refuses the credential from its expiry on, and asks `is_session_active`
+whether the login still stands. It requires both, and an active principal,
+before each body chunk, before opening a session and before each stream
+write. A parked stream wakes exactly at its expiry. The authenticator never
+registers users.
+
+One table maps each path to one kind of route, so a path cannot be reached
+past a different admission rule. `protocol_route` mounts a GET or POST
+endpoint that authenticates the message itself, such as a signed webhook or
+an identity protocol exchange. It receives the request head, the exact body
+bytes and the home's time. Its own limit can lower `max_body_bytes` but not
+raise it. It is given no session, and the generated client contract does not
+describe it. `async_protocol_route` mounts the same endpoint for a handler
+that may block, such as one that calls another service. The handler also
+receives a `CancellationToken`. The reactor serves its other connections
+while a small pool of threads runs such handlers. An answer is due within
+`read_timeout` of the whole request, including any wait for a thread. At
+that instant, or when the peer leaves, the connection closes without a reply
+and the token reads as stopped. A late answer is dropped. A handler that
+panics costs its own connection a `500`. Each one counts against
+`max_concurrent_requests` until it returns, so it must check its token
+between blocking calls.
 
 GET reads the disclosed page. The optional `?params=` value is base64url
 JSON without padding. POST uses JSON. A keyed action binds the principal,
@@ -1208,10 +1231,11 @@ All reads and pipelined requests on that socket share a budget of one
 resumed chunk verification per turn. The poller includes sockets that
 yielded in the next turn even without a new readiness edge.
 When `Progress::needs_step` is true, call `Reactor::step` again without
-waiting for I/O. Handlers run synchronously on the reactor thread.
+waiting for I/O. Every handler runs on the reactor thread except those
+mounted with `async_protocol_route`.
 Multiple reactors can share the server's admission limits. Dirty callbacks
 wake the poller, which also waits for the earliest posture, pacing, read,
-write or keepalive deadline.
+write, keepalive or pending-answer deadline.
 
 The parked-subscriber test charges the connection slab and retained Rust
 allocations. Its 3 KiB limit excludes native AWS-LC allocations and

@@ -105,6 +105,12 @@ that a prerequisite enables. Reach a real working journey early, then expand
 that journey's coverage; a collection of disconnected type declarations or
 empty modules is not an MVP.
 
+Number phases plainly: `Phase 1`, `Phase 2`, and so on, each with a title that
+names the capability it delivers. Name specs, PRs, branches, threads and status
+updates after that capability too. Never use opaque codes such as `P1`, `D1`,
+`Track A`, `Wave 2C`, `Tier 1`, `H3-D`, `PR 2` or `canary`. A reader must know
+what a name means without a key.
+
 Milestone phases schedule deliverables. Runtime phases encode legal operations.
 Do not invent a runtime typestate merely because a milestone phase has a number.
 

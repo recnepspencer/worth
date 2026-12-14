@@ -2,15 +2,22 @@
 //! call step, including the unbuffered TLS handshake and record layer.
 mod network;
 
-use crate::{connection::ParkedConn, Error, TlsConfig, WorthHttpServer};
+use crate::{
+    connection::{ParkedConn, Shared},
+    live::Alarm,
+    pending::Waiting,
+    server, Error, TlsConfig, WorthHttpServer,
+};
 use crate::{ConnectionId, Progress, SlabReactor};
-use mio::Waker;
 use std::{
     io::{self, Write},
+    num::NonZeroUsize,
     sync::Arc,
     time::Duration,
 };
 use worth_query_decl::WorthProgram;
+use worth_query_host::DeliveryCursor;
+
 const SCRATCH: usize = 16384;
 
 const QUANTUM: usize = 128 * 1024;
@@ -56,15 +63,50 @@ impl<W: Write> Write for Turn<'_, W> {
     }
 }
 
+/// Whatever another thread publishes for this reactor. Each cursor raises
+/// the poller once, however many peers are owed a turn, until the reactor
+/// catches up.
+struct Inbox {
+    wakes: [DeliveryCursor<()>; 2],
+}
+
+impl Inbox {
+    /// Call between waking and looking for work. Anything published later
+    /// raises the poller again.
+    fn rearm(&self) -> Result<(), Error> {
+        for wake in &self.wakes {
+            wake.changed().map_err(|_| Error::Transport)?;
+        }
+        Ok(())
+    }
+}
+
 pub struct Reactor<'a, P> {
     server: &'a WorthHttpServer<P>,
     core: SlabReactor<ParkedConn>,
+    inbox: Inbox,
+    shared: Shared,
 }
 impl<P: WorthProgram> WorthHttpServer<P> {
     pub fn reactor(&self) -> Result<Reactor<'_, P>, Error> {
         let core = SlabReactor::new()?;
-        self.attach(core.waker())?;
-        Ok(Reactor { server: self, core })
+        let drains = self.attach(core.waker())?;
+        let live = Arc::new(Alarm::new(NonZeroUsize::MIN));
+        let updates = live.cursor();
+        server::listen(&updates, core.waker())?;
+        let waiting = Waiting::new(
+            core.waker(),
+            self.limits.max_concurrent_requests,
+            self.limits.read_timeout,
+        );
+        Ok(Reactor {
+            server: self,
+            core,
+            inbox: Inbox {
+                wakes: [drains, updates],
+            },
+            shared: Shared { live, waiting },
+        })
     }
 }
 impl<P: WorthProgram> Reactor<'_, P> {
@@ -81,10 +123,7 @@ impl<P: WorthProgram> Reactor<'_, P> {
     ) -> Result<ConnectionId, Error> {
         let permit = server.admit(true)?;
         let tls = tls.map(|cfg| cfg.open().map(Box::new)).transpose()?;
-        let read = server.limits.read_timeout.as_micros();
-        let deadline = now.saturating_add(i64::try_from(read).unwrap_or(i64::MAX));
-        let conn = ParkedConn::new(permit, tls, deadline);
-        core.insert(conn)
+        core.insert(ParkedConn::new(permit, tls, now, server.limits))
     }
     pub fn disconnect(&mut self, id: ConnectionId) {
         self.core.disconnect(id)
@@ -96,11 +135,20 @@ impl<P: WorthProgram> Reactor<'_, P> {
         Ok(self.server.home.clock()?.unix_micros())
     }
     pub fn next_timeout(&self) -> Result<Option<Duration>, Error> {
-        Ok(self.core.next_timeout(self.now()?, ParkedConn::deadline))
+        let now = self.now()?;
+        let waiting = &self.shared.waiting;
+        let parked = self.core.next_timeout(now, |c| c.deadline(now, waiting));
+        let expiry = waiting
+            .next_wake()
+            .map(|at| Duration::from_micros(u64::try_from(at.saturating_sub(now)).unwrap_or(0)));
+        Ok(parked.into_iter().chain(expiry).min())
     }
     pub fn wait(&mut self, bound: Option<Duration>) -> Result<bool, Error> {
-        self.core
-            .wait(bound.into_iter().chain(self.next_timeout()?).min())
+        let bound = bound.into_iter().chain(self.next_timeout()?).min();
+        let woken = self.core.wait(bound)?;
+        self.inbox.rearm()?;
+        self.shared.waiting.turn(self.now()?)?;
+        Ok(woken)
     }
     /// Advance one connection. Pass an empty slice for a timer, writable
     /// event or dirty wake. A turn accepts and writes at most 128 KiB
@@ -122,11 +170,12 @@ impl<P: WorthProgram> Reactor<'_, P> {
         turn: &mut Turn<'_, impl Write>,
     ) -> Result<Progress, Error> {
         let now = self.now()?;
-        let mut result = self.core.step(id, |conn, waker, scratch| {
+        self.shared.waiting.turn(now)?;
+        let mut result = self.core.step(id, |conn, _waker, scratch| {
             drive(
                 conn,
                 self.server,
-                waker,
+                &mut self.shared,
                 now,
                 input.split_at(turn.read_left.min(input.len())).0,
                 turn,
@@ -148,17 +197,19 @@ impl<P: WorthProgram> Reactor<'_, P> {
 fn drive<P: WorthProgram>(
     conn: &mut ParkedConn,
     server: &WorthHttpServer<P>,
-    waker: &Arc<Waker>,
+    shared: &mut Shared,
     now: i64,
     input: &[u8],
     turn: &mut Turn<'_, impl Write>,
     scratch: &mut [u8],
 ) -> Result<Progress, Error> {
-    conn.prepare(now, server);
+    conn.prepare(now, server, &shared.waiting);
     let mut consumed = 0;
     // Drain the previous TLS record's work before decrypting another.
     // The caller retains the ciphertext until we report it consumed.
-    let drain_tls = conn.tls.is_some() && (conn.verifying() || !conn.deferred.is_empty());
+    // A pending connection keeps reading, or it would not see its peer leave.
+    let drain_tls =
+        conn.tls.is_some() && !conn.pending() && (conn.verifying() || !conn.deferred.is_empty());
     if !conn.finished() {
         let mut deferred = std::mem::take(&mut conn.deferred);
         let mut plain = if let Some(tls) = conn.tls.as_mut() {
@@ -176,11 +227,16 @@ fn drive<P: WorthProgram>(
         };
         let original = plain.len();
         loop {
-            conn.consume(server, &mut plain, now, waker, &mut turn.verified_chunk);
+            conn.consume(server, &mut plain, now, shared, &mut turn.verified_chunk);
             conn.flush(turn, scratch, now, server)?;
             // The last verified chunk may have already published the file
             // and drained its reply. Stop before the next pipelined finish.
-            if plain.is_empty() || conn.wants_write() || turn.verified_chunk || conn.finished() {
+            if plain.is_empty()
+                || conn.wants_write()
+                || conn.pending()
+                || turn.verified_chunk
+                || conn.finished()
+            {
                 break;
             }
         }

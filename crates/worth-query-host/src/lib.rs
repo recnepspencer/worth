@@ -105,8 +105,8 @@ pub use worth_authz::{
     ProtectionRule, PurposeId, Rights, MAX_DELEGATION_DEPTH,
 };
 pub use worth_exec::{
-    CancellationSource, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy, ExecutionStop, Work,
-    WorkLedger,
+    CancellationSource, CancellationToken, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy,
+    ExecutionStop, Work, WorkLedger,
 };
 pub use worth_home::EffectPin;
 pub use worth_home::{

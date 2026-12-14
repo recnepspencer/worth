@@ -335,6 +335,30 @@ fn exact_and_rebuilding_cursors_rearm_independently_after_lag() {
 }
 
 #[test]
+fn a_cursor_is_pending_until_it_has_read_past_every_gap_and_item() {
+    let window = worth_signal::SharedWindow::new(NonZeroUsize::MIN);
+    window.publish(0).notify();
+    let reader = window.cursor();
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let seen = wakes.clone();
+    reader
+        .listen(move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap();
+    assert!(!reader.pending());
+    window.publish(1).notify();
+    assert!(reader.pending() && reader.pending());
+    window.publish(2).notify();
+    // Asking neither reads the items nor rearms the wake.
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    assert_eq!(reader.poll().unwrap(), (Vec::new(), 1));
+    assert!(reader.pending());
+    assert_eq!(reader.poll().unwrap(), (vec![Arc::new(2)], 0));
+    assert!(!reader.pending());
+}
+
+#[test]
 fn eviction_can_retire_a_cursor_on_the_same_shared_window() {
     struct Payload {
         _reader: Option<worth_signal::DeliveryCursor<Payload>>,

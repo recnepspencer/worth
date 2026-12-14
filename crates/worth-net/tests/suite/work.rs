@@ -216,6 +216,47 @@ fn bounded_driver_settles_and_reconciles_by_key_without_resending() -> Test {
     Ok(())
 }
 
+struct Broken;
+impl EffectDriver for Broken {
+    fn dispatch(&self, _: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+        std::panic::resume_unwind(Box::new("broken driver"))
+    }
+    fn reconcile(&self, _: &Probe<'_>) -> ReconcileOutcome {
+        ReconcileOutcome::Confirmed
+    }
+}
+
+#[test]
+fn a_driver_that_panics_stops_the_daemon_instead_of_losing_its_send() -> Test {
+    let w = World::new()?;
+    let mut d = WorthNetDaemon::new(w.server(&Keys::new()?, &Keys::new()?, b"reader")?)?;
+    d.set_effect_driver(Broken);
+    assert!(!d.pump()?);
+    let intent = EffectIntent {
+        destination: 7,
+        operation: 0,
+        payload: EffectPayload::Inline(InlineBytes::try_new(vec![1])?),
+    };
+    w.home
+        .session(w.author)?
+        .act::<Notify, _>(Run::Fresh, w.row.id(), None, |draft| {
+            draft.send_effect(intent.clone())
+        })?
+        .executed()?;
+    for _ in 0..8 {
+        match d.pump() {
+            Ok(stopped) => assert!(!stopped),
+            Err(e) => {
+                assert!(matches!(e, Error::Transport), "{e:?}");
+                assert!(matches!(d.server().connect(), Err(Error::Draining)));
+                return Ok(());
+            }
+        }
+        d.server().wait(Some(Duration::from_secs(5)))?;
+    }
+    Err("the daemon ignored the panic".into())
+}
+
 #[test]
 fn an_unattended_interval_catches_up_once_when_the_daemon_restarts() -> Test {
     let entries = Arc::new(AtomicUsize::new(0));

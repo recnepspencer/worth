@@ -138,12 +138,11 @@ crates/worth-home/src/schedules.rs schedules::Home::fire_due SchedulePosture fir
 crates/worth-home/src/schedules.rs schedules::Home::next_wake next_wake
 crates/worth-http/src/lib.rs reference LiveStreamController
 crates/worth-http/src/live.rs live::Peer Peer
-crates/worth-http/src/live.rs live::Signal Signal
-crates/worth-http/src/live.rs live::Slot Signal State
+crates/worth-http/src/live.rs live::Slot State
 crates/worth-http/src/live.rs live::State State
 crates/worth-http/src/live.rs live::Streams LiveStreamController
-crates/worth-http/src/live.rs live::Streams::join LiveStreamController Peer Peer Signal Signal State live_streams
-crates/worth-http/src/live.rs reference LiveStreamController Peer Signal State
+crates/worth-http/src/live.rs live::Streams::join LiveStreamController Peer Peer State live_streams
+crates/worth-http/src/live.rs reference LiveStreamController Peer State
 crates/worth-http/src/router.rs reference RunKey
 crates/worth-http/src/router.rs router::Action::run Keyed RunKey
 crates/worth-http/src/router.rs router::Query::page LiveStreamController
@@ -157,13 +156,10 @@ crates/worth-net/src/client.rs client::WorthNetClient::report report
 crates/worth-net/src/client.rs client::WorthNetClient::take_report_status ReportStatus
 crates/worth-net/src/client.rs reference ReportStatus
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon Worker WorthNetDaemon
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::drain Worker
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::serve pump
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::set_effect_driver set_effect_driver
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::work Worker
 crates/worth-net/src/daemon.rs reference Worker WorthNetDaemon
-crates/worth-net/src/daemon/worker.rs daemon::worker::Worker Worker
-crates/worth-net/src/daemon/worker.rs reference Worker
 crates/worth-net/src/lib.rs reference ReportStatus WorthNetDaemon
 crates/worth-net/src/projection.rs projection::Open ImmediatePages
 crates/worth-net/src/projection.rs projection::Routes ImmediatePages

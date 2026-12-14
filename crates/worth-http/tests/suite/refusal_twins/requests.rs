@@ -3,7 +3,9 @@
 use serde_json::json;
 use worth_http::*;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Draft, EntityId, Error as Refused, ExpectedHeadToken, MAIN};
+use worth_query_host::{Draft, EntityId, Error as Refused, ExpectedHeadToken, Timestamp, MAIN};
+
+use super::super::bank::caller;
 
 use super::program::{
     note, Edit, Note, Rows, Test, Ties, Twin, World, CAP, CONTESTED, HIDDEN_CODE, HIDDEN_NAME,
@@ -91,10 +93,10 @@ impl ActionCodec<Edit> for About {
 struct Auth;
 
 impl HttpAuthenticator for Auth {
-    fn authenticate(&self, headers: &http::HeaderMap) -> Option<Vec<u8>> {
+    fn authenticate(&self, headers: &http::HeaderMap, _: Timestamp) -> Option<AuthenticatedCaller> {
         headers
             .get("authorization")
-            .map(|name| name.as_bytes().to_vec())
+            .map(|name| caller(name.as_bytes()))
     }
 }
 

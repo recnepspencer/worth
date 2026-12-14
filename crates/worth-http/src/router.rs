@@ -1,14 +1,18 @@
-mod dev_feed;
+pub(crate) mod dev_feed;
 pub(crate) mod media;
+pub(crate) mod protocol;
+pub(crate) mod table;
 pub use self::media::BlobTarget;
-use self::media::Route;
+use self::{
+    media::Route,
+    table::{Methods, RouteEntry},
+};
 use crate::{
     client::ClientContract,
     codec::{self, ActionShape, Projection, Unsupported},
-    live::{Peer, Signal, Source, Streams},
+    live::{Alarm, Peer, Source, Streams},
     wire, ActionCodec, ClientContractError, Error, GroupCodec, QueryCodec,
 };
-use mio::Waker;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -18,7 +22,7 @@ use worth_query_decl::{Declares, WorthAction, WorthProgram, WorthQuery};
 use worth_query_host::{Acted, Derivation, Domain, Draft, Pace, Run, RunKey, Session};
 
 type Read<P> = dyn Fn(&Session<P>, &Value) -> Result<Value, Error> + Send + Sync;
-type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Signal>) -> Result<Source, Error>
+type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Alarm>) -> Result<Source, Error>
     + Send
     + Sync;
 type Write<P> =
@@ -31,7 +35,7 @@ pub(crate) struct Action {
     pub expected: Option<String>,
 }
 
-struct Query<P> {
+pub(crate) struct Query<P> {
     name: &'static str,
     projection: Result<Projection, Unsupported>,
     read: Option<Box<Read<P>>>,
@@ -50,13 +54,13 @@ impl<P: WorthProgram> Query<P> {
         };
         let subscribe = move |controller: Arc<worth_query_host::LiveStreamController<P>>,
                               params: &Value,
-                              signal: Arc<Signal>| {
+                              dirty: Arc<Alarm>| {
             let live = controller.live(codec::decode::<Q, C>(params)?, pace)?;
             let mut held = Vec::new();
             Source::new(
                 controller,
                 live,
-                move || signal.wake(),
+                move || dirty.publish(()).notify(),
                 move |live| codec::rows::<Q, C>(&mut held, live.poll()?),
             )
         };
@@ -69,59 +73,46 @@ impl<P: WorthProgram> Query<P> {
     }
 }
 
-struct MountedAction<P> {
+pub(crate) struct MountedAction<P> {
     shape: Option<ActionShape>,
     write: Box<Write<P>>,
 }
 
 pub struct WorthHttpRouter<P> {
-    feeds: BTreeMap<&'static str, dev_feed::Feed>,
-    queries: BTreeMap<&'static str, Query<P>>,
-    actions: BTreeMap<&'static str, MountedAction<P>>,
+    routes: BTreeMap<&'static str, RouteEntry<P>>,
     streams: Mutex<Streams<P>>,
-    pub(crate) fields: BTreeMap<&'static str, Route<P>>,
 }
 
 impl<P> Default for WorthHttpRouter<P> {
     fn default() -> Self {
         Self {
-            feeds: BTreeMap::new(),
-            queries: BTreeMap::new(),
-            actions: BTreeMap::new(),
+            routes: BTreeMap::new(),
             streams: Mutex::default(),
-            fields: BTreeMap::new(),
         }
     }
 }
 
 impl<P: WorthProgram> WorthHttpRouter<P> {
-    pub(crate) fn mount_field(&mut self, path: &'static str, route: Route<P>) -> Result<(), Error> {
-        self.check_path(path)?;
-        if self.actions.contains_key(path) || self.queries.contains_key(path) || path == "/ws" {
-            return Err(Error::Configuration);
-        }
-        insert(&mut self.fields, path, route)
-    }
-
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Validate the complete mounted surface before handing it to a generator.
+    /// Validate every session mount before handing it to a generator.
+    /// Protocol endpoints serve their own peers and are not described.
     pub fn client_contract(&self) -> Result<ClientContract<'_>, ClientContractError> {
-        let queries = self
-            .queries
-            .iter()
-            .map(|(&path, q)| (path, q.projection.as_ref()));
-        let fields = self.fields.iter().map(|(&path, route)| match route {
-            Route::Blob(field, _) => ("GET", path, *field),
-            Route::Secret(_) => ("POST", path, None),
-        });
-        let actions = self
-            .actions
-            .iter()
-            .map(|(&path, action)| (path, action.shape.as_ref()));
-        ClientContract::new(queries, actions, fields)
+        let (mut queries, mut actions, mut fields) = (Vec::new(), Vec::new(), Vec::new());
+        for (&path, route) in &self.routes {
+            match route {
+                RouteEntry::Json(Methods { get, post }) => {
+                    queries.extend(get.iter().map(|q| (path, q.projection.as_ref())));
+                    actions.extend(post.iter().map(|a| (path, a.shape.as_ref())));
+                }
+                RouteEntry::Field(Route::Blob(field, _)) => fields.push(("GET", path, *field)),
+                RouteEntry::Field(Route::Secret(_)) => fields.push(("POST", path, None)),
+                RouteEntry::Feed(_) | RouteEntry::Protocol(_) => {}
+            }
+        }
+        ClientContract::new(queries.into_iter(), actions.into_iter(), fields.into_iter())
     }
 
     pub fn query<Q: WorthQuery, C: QueryCodec<Q>>(
@@ -142,8 +133,10 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     where
         P: Declares<Q>,
     {
-        self.check_path(path)?;
-        insert(&mut self.queries, path, Query::page::<Q, C>(pace))
+        self.insert(
+            path,
+            RouteEntry::Json(Methods::get(Query::page::<Q, C>(pace))),
+        )
     }
 
     /// A live-only route exposing one aggregate per disclosed bucket.
@@ -155,27 +148,23 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     where
         P: Declares<Q>,
     {
-        let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, signal| {
+        let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, dirty| {
             let live = C::group(controller.live(codec::decode::<Q, C>(params)?, pace)?);
             let mut held = BTreeMap::new();
             Source::new(
                 controller,
                 live,
-                move || signal.wake(),
+                move || dirty.publish(()).notify(),
                 move |live| codec::groups::<Q, C>(&mut held, live.poll()?),
             )
         });
-        self.check_path(path)?;
-        insert(
-            &mut self.queries,
-            path,
-            Query {
-                name: Q::QUERY.name(),
-                projection: codec::group_projection::<Q, C>(),
-                read: None,
-                subscribe,
-            },
-        )
+        let query = Query {
+            name: Q::QUERY.name(),
+            projection: codec::group_projection::<Q, C>(),
+            read: None,
+            subscribe,
+        };
+        self.insert(path, RouteEntry::Json(Methods::get(query)))
     }
 
     /// An unconditional action rejects every If-Match.
@@ -229,7 +218,6 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     where
         P: Declares<A>,
     {
-        self.check_path(path)?;
         let shape = ActionShape::of::<A, C>();
         let write: Box<Write<P>> = Box::new(move |session, action, shape| {
             if shape.is_some_and(|shape| !ActionShape::accepts(&shape.input, &action.input)) {
@@ -262,14 +250,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 Acted::Indeterminate(_) => Err(Error::Indeterminate),
             }
         });
-        insert(&mut self.actions, path, MountedAction { shape, write })
-    }
-
-    fn check_path(&self, path: &str) -> Result<(), Error> {
-        if !self.feeds.is_empty() || self.fields.contains_key(path) {
-            return Err(Error::Configuration);
-        }
-        Ok(())
+        let action = MountedAction { shape, write };
+        self.insert(path, RouteEntry::Json(Methods::post(action)))
     }
 
     pub(crate) fn read(
@@ -278,17 +260,12 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         path: &str,
         params: &Value,
     ) -> Result<Value, Error> {
-        self.queries
-            .get(path)
-            .and_then(|q| q.read.as_ref())
-            .ok_or(Error::Missing)?(session, params)
+        let (_, query) = self.query_at(path)?;
+        query.read.as_ref().ok_or(Error::Missing)?(session, params)
     }
 
     pub(crate) fn write(&self, session: &Session<P>, action: Action) -> Result<Value, Error> {
-        let route = self
-            .actions
-            .get(action.path.as_str())
-            .ok_or(Error::Missing)?;
+        let route = self.action_at(&action.path)?;
         (route.write)(session, action, route.shape.as_ref())
     }
 
@@ -297,29 +274,17 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         session: Session<P>,
         path: &str,
         params: &Value,
-        waker: &Arc<Waker>,
+        reactor: &Arc<Alarm>,
     ) -> Result<Peer, Error> {
-        let (route, query) = self.queries.get_key_value(path).ok_or(Error::Missing)?;
+        let (route, query) = self.query_at(path)?;
         self.streams.lock().map_err(|_| Error::Transport)?.join(
             session,
             (query.name, route),
             params,
-            waker,
-            |controller, signal| (query.subscribe)(controller, params, signal),
+            reactor,
+            |controller, dirty| (query.subscribe)(controller, params, dirty),
         )
     }
-}
-
-fn insert<T>(
-    routes: &mut BTreeMap<&'static str, T>,
-    path: &'static str,
-    route: T,
-) -> Result<(), Error> {
-    if !path.starts_with('/') || path.contains(['?', '#']) || routes.contains_key(path) {
-        return Err(Error::Configuration);
-    }
-    routes.insert(path, route);
-    Ok(())
 }
 
 impl Action {

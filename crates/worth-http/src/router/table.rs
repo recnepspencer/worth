@@ -1,0 +1,121 @@
+//! The one table of mounted paths. A path has one gate, so no second
+//! lookup can reach a handler past a different admission rule.
+use super::{dev_feed::Feed, media::Route, protocol::Protocol, MountedAction, Query};
+use crate::{framing::Head, Error, WorthHttpRouter};
+use std::collections::btree_map::Entry;
+
+pub(crate) enum RouteEntry<P> {
+    Json(Methods<Query<P>, MountedAction<P>>),
+    Field(Route<P>),
+    Feed(Feed),
+    Protocol(Methods<Protocol, Protocol>),
+}
+
+/// What stands between a request head and its handler.
+pub(crate) enum AuthGate<'a, P> {
+    /// A verified caller in good standing. A field route starts at the head.
+    Session(Option<&'a Route<P>>),
+    /// The handler authenticates the raw message and gets no session.
+    Protocol(&'a Protocol),
+}
+
+pub(crate) struct Methods<G, W> {
+    pub get: Option<G>,
+    pub post: Option<W>,
+}
+
+impl<G, W> Methods<G, W> {
+    pub fn get(route: G) -> Self {
+        Self {
+            get: Some(route),
+            post: None,
+        }
+    }
+
+    pub fn post(route: W) -> Self {
+        Self {
+            get: None,
+            post: Some(route),
+        }
+    }
+
+    fn join(&mut self, other: Self) -> Result<(), Error> {
+        if self.get.is_some() && other.get.is_some() || self.post.is_some() && other.post.is_some()
+        {
+            return Err(Error::Configuration);
+        }
+        self.get = self.get.take().or(other.get);
+        self.post = self.post.take().or(other.post);
+        Ok(())
+    }
+}
+
+impl<P> WorthHttpRouter<P> {
+    pub(super) fn insert(&mut self, path: &'static str, route: RouteEntry<P>) -> Result<(), Error> {
+        let upgrades = path == "/ws" && !matches!(route, RouteEntry::Json(_));
+        if !path.starts_with('/') || path.contains(['?', '#']) || upgrades || self.sealed() {
+            return Err(Error::Configuration);
+        }
+        match self.routes.entry(path) {
+            Entry::Vacant(slot) => drop(slot.insert(route)),
+            Entry::Occupied(mut slot) => match (slot.get_mut(), route) {
+                (RouteEntry::Json(held), RouteEntry::Json(new)) => held.join(new)?,
+                (RouteEntry::Protocol(held), RouteEntry::Protocol(new)) => held.join(new)?,
+                _ => return Err(Error::Configuration),
+            },
+        }
+        Ok(())
+    }
+
+    /// The first feed describes every mount, so none may follow it.
+    fn sealed(&self) -> bool {
+        self.routes
+            .values()
+            .any(|route| matches!(route, RouteEntry::Feed(_)))
+    }
+
+    pub(crate) fn gate(&self, head: &Head) -> Result<AuthGate<'_, P>, Error> {
+        Ok(match self.routes.get(head.route()) {
+            Some(RouteEntry::Field(route)) => AuthGate::Session(Some(route)),
+            Some(RouteEntry::Protocol(methods)) => AuthGate::Protocol(
+                if head.post {
+                    &methods.post
+                } else {
+                    &methods.get
+                }
+                .as_ref()
+                .ok_or(Error::Missing)?,
+            ),
+            // An unknown path is refused only after the caller is known.
+            Some(RouteEntry::Json(_) | RouteEntry::Feed(_)) | None => AuthGate::Session(None),
+        })
+    }
+
+    pub(super) fn query_at(&self, path: &str) -> Result<(&'static str, &Query<P>), Error> {
+        match self.routes.get_key_value(path) {
+            Some((
+                path,
+                RouteEntry::Json(Methods {
+                    get: Some(query), ..
+                }),
+            )) => Ok((path, query)),
+            _ => Err(Error::Missing),
+        }
+    }
+
+    pub(super) fn action_at(&self, path: &str) -> Result<&MountedAction<P>, Error> {
+        match self.routes.get(path) {
+            Some(RouteEntry::Json(Methods {
+                post: Some(action), ..
+            })) => Ok(action),
+            _ => Err(Error::Missing),
+        }
+    }
+
+    pub(crate) fn feed_at(&self, path: &str) -> Result<Option<&Feed>, Error> {
+        match self.routes.get(path).ok_or(Error::Missing)? {
+            RouteEntry::Feed(feed) => Ok(Some(feed)),
+            RouteEntry::Json(_) | RouteEntry::Field(_) | RouteEntry::Protocol(_) => Ok(None),
+        }
+    }
+}

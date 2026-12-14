@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod suite {
+    mod async_routes;
     mod bank;
     mod client_contract;
     mod continuations;
@@ -8,10 +9,15 @@ mod suite {
     mod fences;
     mod fields;
     mod live_audiences;
+    mod live_authority;
     mod live_sockets;
+    mod live_wakes;
     mod mounts;
+    mod protocol_routes;
     mod publication;
     mod refusal_twins;
     mod requests;
+    mod sessions;
     mod transport;
+    mod worker_handoff;
 }

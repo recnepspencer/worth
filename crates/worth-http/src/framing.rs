@@ -2,7 +2,9 @@
 //! connection. Body storage is created only after the caller is admitted.
 use crate::{Error, HttpLimits};
 use bytes::Bytes;
-use http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
+use http::{
+    header, request::Parts, HeaderMap, HeaderName, HeaderValue, Method, Response, StatusCode,
+};
 
 pub(crate) struct Head {
     pub path: String,
@@ -10,6 +12,31 @@ pub(crate) struct Head {
     pub close: bool,
     pub headers: HeaderMap,
     pub body: Body,
+}
+
+impl Head {
+    pub fn route(&self) -> &str {
+        self.path
+            .split_once('?')
+            .map_or(&self.path, |(path, _)| path)
+    }
+
+    pub fn query(&self) -> Option<&str> {
+        self.path.split_once('?').map(|(_, query)| query)
+    }
+
+    pub fn upgrades(&self) -> bool {
+        self.headers.contains_key(header::UPGRADE) || token(&self.headers, "connection", "upgrade")
+    }
+
+    /// The head as a protocol handler reads it. The target is unchanged.
+    pub fn into_parts(self) -> Result<Parts, Error> {
+        let mut request = http::Request::new(());
+        *request.method_mut() = if self.post { Method::POST } else { Method::GET };
+        *request.uri_mut() = self.path.parse().map_err(|_| Error::Invalid)?;
+        *request.headers_mut() = self.headers;
+        Ok(request.into_parts().0)
+    }
 }
 
 pub(crate) enum Body {
@@ -254,6 +281,45 @@ pub(crate) fn reply(
     let tag = etag.map_or_else(String::new, |s| format!("ETag: \"{s}\"\r\n"));
     let connection = if close { "Connection: close\r\n" } else { "" };
     Bytes::from(format!("HTTP/1.1 {status}\r\nContent-Type: {media}\r\nCache-Control: private, no-store\r\n{tag}{connection}Content-Length: {}\r\n\r\n{body}",body.len()))
+}
+
+/// A protocol handler's own response. Message boundaries stay with this
+/// module, so a handler that sets them fails instead of splitting replies.
+pub(crate) fn respond(response: Response<Bytes>, close: bool) -> Result<Bytes, Error> {
+    const FRAMING: [HeaderName; 4] = [
+        header::CONNECTION,
+        header::CONTENT_LENGTH,
+        header::TRANSFER_ENCODING,
+        header::UPGRADE,
+    ];
+    let (parts, body) = response.into_parts();
+    let (status, headers) = (parts.status, parts.headers);
+    let bodiless = matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED);
+    if status.is_informational()
+        || bodiless && !body.is_empty()
+        || FRAMING.iter().any(|name| headers.contains_key(name))
+    {
+        return Err(Error::Encoding);
+    }
+    let mut out = format!("HTTP/1.1 {status}\r\n").into_bytes();
+    for (name, value) in &headers {
+        out.extend_from_slice(name.as_str().as_bytes());
+        out.extend_from_slice(b": ");
+        out.extend_from_slice(value.as_bytes());
+        out.extend_from_slice(b"\r\n");
+    }
+    if !headers.contains_key(header::CACHE_CONTROL) {
+        out.extend_from_slice(b"Cache-Control: private, no-store\r\n");
+    }
+    if close {
+        out.extend_from_slice(b"Connection: close\r\n");
+    }
+    if !bodiless {
+        out.extend_from_slice(format!("Content-Length: {}\r\n", body.len()).as_bytes());
+    }
+    out.extend_from_slice(b"\r\n");
+    out.extend_from_slice(&body);
+    Ok(out.into())
 }
 
 pub(crate) const SSE:&[u8]=b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";

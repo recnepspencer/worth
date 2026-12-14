@@ -128,17 +128,27 @@ impl ActionCodec<Update> for Json {
 
 pub struct Auth;
 impl HttpAuthenticator for Auth {
-    fn authenticate(&self, headers: &http::HeaderMap) -> Option<Vec<u8>> {
+    fn authenticate(&self, headers: &http::HeaderMap, _: Timestamp) -> Option<AuthenticatedCaller> {
         match headers.get("authorization")?.as_bytes() {
-            b"Bearer verified" | b"Bearer auditing" => Some(b"clerk".to_vec()),
-            b"Bearer staff" => Some(b"teller".to_vec()),
-            b"Bearer unknown" => Some(b"ghost".to_vec()),
+            b"Bearer verified" => Some(caller(b"clerk")),
+            b"Bearer auditing" => Some(AuthenticatedCaller {
+                purpose: Some(AUDIT),
+                ..caller(b"clerk")
+            }),
+            b"Bearer staff" => Some(caller(b"teller")),
+            b"Bearer unknown" => Some(caller(b"ghost")),
             _ => None,
         }
     }
+}
 
-    fn purpose(&self, headers: &http::HeaderMap) -> Option<PurposeId> {
-        (headers.get("authorization")?.as_bytes() == b"Bearer auditing").then_some(AUDIT)
+/// A credential that names a directory key and nothing else.
+pub fn caller(key: &[u8]) -> AuthenticatedCaller {
+    AuthenticatedCaller {
+        principal_key: key.into(),
+        purpose: None,
+        session_id: None,
+        expires_at: None,
     }
 }
 

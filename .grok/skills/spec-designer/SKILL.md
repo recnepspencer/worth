@@ -73,6 +73,16 @@ effects, identity, numerical validity, recovery, lifecycle, compatibility or a
 real cost claim. Keep routine wiring and established contract reuse brief.
 Do not give every phase or subsection equal treatment merely for symmetry.
 
+When written for a full milestone, target **around ~1,200 lines** (matching
+execution-grade milestone specs such as `semantic-git.md` and
+`platform-dx-hardening.md`). A milestone spec must carry real execution depth —
+concrete Rust types and signatures, compiling Hard DX caller code, authority
+and proof progression tables, failure/reviewer counterexamples, concrete
+per-phase test matrices, and formal/compile-fail verification contracts — never
+a compressed 200–300 line outline. Keep review to **one independent review
+pass** whose genuine architectural and soundness findings are folded directly
+into the owning phases; do not run multi-round spec review loops.
+
 The phase structure is a completeness aid, not a demand for a new mechanism in
 every box. Carry forward adequate designs and evidence. Combine or omit
 inapplicable subsections instead of filling them with boilerplate, repeated
@@ -94,6 +104,12 @@ authority or an unprovable intermediate state. Name the concrete later action
 that a prerequisite enables. Reach a real working journey early, then expand
 that journey's coverage; a collection of disconnected type declarations or
 empty modules is not an MVP.
+
+Number phases plainly: `Phase 1`, `Phase 2`, and so on, each with a title that
+names the capability it delivers. Name specs, PRs, branches, threads and status
+updates after that capability too. Never use opaque codes such as `P1`, `D1`,
+`Track A`, `Wave 2C`, `Tier 1`, `H3-D`, `PR 2` or `canary`. A reader must know
+what a name means without a key.
 
 Milestone phases schedule deliverables. Runtime phases encode legal operations.
 Do not invent a runtime typestate merely because a milestone phase has a number.
