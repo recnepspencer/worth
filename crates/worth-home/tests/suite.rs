@@ -88,6 +88,8 @@ mod suite {
     mod index_batches;
     mod index_vectors;
     mod inherited_rights;
+    mod kept_links;
+    mod kept_references;
     mod keyed_outputs;
     mod later_revocations;
     mod law_parity;

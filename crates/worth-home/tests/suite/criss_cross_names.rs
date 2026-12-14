@@ -1,10 +1,11 @@
 //! Names under a merge with several best common ancestors.
 
+use worth_authz::Ability;
 use worth_home::{ForkNote, Home, MergeOptions};
 use worth_id::{BranchId, ScopeKey};
 use worth_relational::{DurabilityPolicy, NameSpec, Resolutions, Side, MAIN};
 
-use super::fixture::{home, labelled, NAMES};
+use super::fixture::{admit, home, labelled, principal, NAMES};
 
 fn fork(home: &Home) -> BranchId {
     home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
@@ -54,6 +55,10 @@ fn a_name_follows_the_scope_chosen_for_its_holder_across_a_criss_cross() {
          .0;
     let right = fork(&home);
     let [left_scope, right_scope] = [ScopeKey::new(2), ScopeKey::new(3)];
+    let readers = [(1, left_scope, false), (2, right_scope, true)];
+    for (reader, scope, _) in readers {
+        admit(&home, principal(reader), scope, &[Ability::Read]);
+    }
     home.act(MAIN, |tx| tx.move_scope(node, left_scope))
         .unwrap();
     let left_one = fork(&home);
@@ -66,6 +71,11 @@ fn a_name_follows_the_scope_chosen_for_its_holder_across_a_criss_cross() {
     let mut read = home.begin(MAIN, None).unwrap();
     assert_eq!(read.scope_of(node).unwrap(), Some(right_scope));
     assert!(read.lineage(name).unwrap().is_live());
+    for (reader, _, reads) in readers {
+        let view = home.view(MAIN, principal(reader), None).unwrap();
+        let lineage = view.lineage_of(node).unwrap();
+        assert_eq!(lineage.map(|seen| seen.name), reads.then_some(name));
+    }
 }
 
 /// Merges, settling the one conflict there is toward `side`.

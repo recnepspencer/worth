@@ -6,15 +6,15 @@ use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_home::{ForkNote, Home, MergeOptions};
 use worth_id::{BranchId, EntityId, ScopeKey};
 use worth_relational::{
-    cluster_of, AspectDecl, ConflictKind, DurabilityPolicy, RelationDecl, Resolutions, Schema,
-    Side, MAIN,
+    cluster_of, AspectDecl, ConflictKind, DurabilityPolicy, MergeConflict, RelationDecl,
+    Resolutions, Schema, Side, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::{DeleteRule, GraphLaw, Value};
 
 use super::fixture::{clock, open, text, LABEL, LINK, NODE, SCOPE};
 
-const ELSEWHERE: ScopeKey = ScopeKey::new(2);
+pub(crate) const ELSEWHERE: ScopeKey = ScopeKey::new(2);
 
 /// Labelled nodes whose links may cross partitions and go with either end.
 fn linking() -> Home {
@@ -67,25 +67,37 @@ fn held(home: &Home, [first, node, _]: [EntityId; 3]) -> Held {
     (label, links)
 }
 
-/// Merges `fork` into `MAIN`, every conflict settled for `side`. Taking
-/// the delete shows the rows the move carried along in a second preview.
-fn merge_keeping(home: &Home, fork: BranchId, side: Side) {
-    let mut options = MergeOptions::default();
+/// Every conflict merging `fork` into `MAIN` meets, settled for the side
+/// `choose` answers. Taking a delete shows the rows the other side's
+/// change carried along in a second preview.
+pub(crate) fn resolving(
+    home: &Home,
+    fork: BranchId,
+    choose: impl Fn(&MergeConflict) -> Side,
+) -> Resolutions {
+    let mut resolutions = Resolutions::new();
     for _ in 0..2 {
-        let preview = home
-            .preview_merge(MAIN, fork, &options.resolutions)
-            .unwrap();
+        let preview = home.preview_merge(MAIN, fork, &resolutions).unwrap();
         for conflict in &preview.conflicts {
-            assert_eq!(conflict.kind(), ConflictKind::ModifyDelete);
-            options.resolutions.choose(conflict, side);
+            let kind = conflict.kind();
+            assert!(
+                matches!(kind, ConflictKind::ModifyDelete | ConflictKind::Naming),
+                "{conflict:?}"
+            );
+            resolutions.choose(conflict, choose(conflict));
         }
     }
     assert_ne!(
-        options.resolutions,
+        resolutions,
         Resolutions::new(),
-        "the delete and the move conflict"
+        "the delete and the change conflict"
     );
-    home.merge_branch(MAIN, fork, &options, None).unwrap();
+    resolutions
+}
+
+/// [`resolving`] with one side for every conflict.
+pub(crate) fn keeping(home: &Home, fork: BranchId, side: Side) -> Resolutions {
+    resolving(home, fork, |_| side)
 }
 
 #[test]
@@ -101,7 +113,11 @@ fn an_entity_one_branch_moved_and_the_other_deleted_is_kept_or_goes_whole() {
             home.act(moves, |tx| tx.move_scope(nodes[1], ELSEWHERE))
                 .unwrap();
             home.act(deletes, |tx| tx.delete(nodes[1])).unwrap();
-            merge_keeping(&home, fork, kept);
+            let options = MergeOptions {
+                resolutions: keeping(&home, fork, kept),
+                ..MergeOptions::default()
+            };
+            home.merge_branch(MAIN, fork, &options, None).unwrap();
             let [first, moved, last] = nodes;
             let expected = if kept == mover {
                 let links = vec![(first, moved), (moved, last)];

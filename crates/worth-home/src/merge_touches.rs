@@ -277,7 +277,10 @@ fn visit<const N: usize>(
         // A self-link still needs both roles, so use key order, not ID equality.
         let incoming = key.cluster() == worth_relational::SystemCluster::RelationIn.id();
         let target_position = if incoming { 0 } else { 1 };
-        for (position, entity) in endpoints.into_iter().flatten().enumerate() {
+        for (position, entity) in endpoints.into_iter().enumerate() {
+            let Some(entity) = entity else {
+                continue;
+            };
             let target = if position == target_position {
                 Edge::from_row_or_name(key).map(|edge| edge.kind)
             } else {

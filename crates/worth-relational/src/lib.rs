@@ -115,8 +115,8 @@ pub use derived::{put_heads, take_heads, DerivedHeads, HeadWire};
 pub use effects::{cancel, deadline, effect_key, inherit, ledger_range, reinstate, report};
 pub use effects::{reserve_effect, revise_effect, schedule_effect, EffectRevision, EffectSchedule};
 pub use git::{
-    commit_id, merge_rows, only_holder_scopes, reconcile_holders, settle_dead_name, CommitGraph,
-    CommitNode, Execution, MergeOutcome, MergeSides, SharedCounters, Snapshot,
+    commit_id, merge_rows, only_holder_scopes, reconcile_holders, restore_name, settle_dead_name,
+    CommitGraph, CommitNode, Execution, MergeOutcome, MergeSides, SharedCounters, Snapshot,
 };
 pub use indexes::{text_policy, InversePredicates};
 mod keyed;
@@ -134,7 +134,7 @@ pub use naming::{held_by, is_lineage_row, lineage_key, NameState, Record};
 pub use pages::{put_tree, read_body, take_tree, transplant, write_body, Pages, TreeWire};
 pub use rows::{
     all_edges, aspect_key, aspect_of, cell, dead_key, directory_key, due_key, flight_key,
-    key_entities, locate, ordered_time, policy_key, posture_key, source_record, turn_key,
+    key_entities, locate, named, ordered_time, policy_key, posture_key, source_record, turn_key,
     validate_emission, wait_key, ApprovalRow, BranchSharingRow, Cell, ClusterSpec, CustodyRow,
     DirectoryRow, DisclosureInput, Draft, Edge, EffectRow, EmissionSource, GrantRow, GrantWire,
     HomePosture, LoggedWrite, MergeReviewRow, NameHolderRow, PrincipalRow, ReferenceMarkerRow,

@@ -1010,7 +1010,10 @@ proofs are either inline or checked by executable vectors and traces.
   and on any row holding it (a hidden holder never hides a seen one), or
   the output's row, and otherwise the merge alone refuses. A row restored
   by resolving a modify/delete conflict restores its fields, never its
-  outputs, which the merge settles with every other key it moves.
+  outputs, which the merge settles with every other key it moves. Its name,
+  its references to home records and its edges to rows the merge keeps come
+  back too, each identified edge with its own row, all judged as writes of
+  the merge.
 - An isolated aspect (a `partition_isolated` entity's references,
   sets of references included) names only entities placed in its row's
   partition, re-checked when a referenced entity moves partition and over

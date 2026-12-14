@@ -2,6 +2,8 @@
 //! memberships and grants; global records and the references branches hold
 //! to them; and schedule definitions.
 
+use std::collections::BTreeSet;
+
 use worth_authz::{Grant, GrantTarget};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_value::{InlineBytes, Value};
@@ -12,8 +14,8 @@ use crate::constraints::{
     principal_key,
 };
 use crate::rows::{
-    cell, CustodyRow, Edge, InertWrite, LoggedWrite, ReferenceMarkerRow, RowKey, SystemCluster,
-    NO_ITEM, PRESENCE, RECORD_REFERENCE,
+    cell, Cell, CustodyRow, Edge, InertWrite, LoggedWrite, ReferenceMarkerRow, RowKey,
+    SystemCluster, NO_ITEM, PRESENCE, RECORD_REFERENCE,
 };
 use crate::schedule::{schedule_key, Definition, ScheduleSpec};
 use crate::Error;
@@ -211,6 +213,38 @@ impl Tx {
 
     /// Makes branch entity `from` reference global record `record`.
     pub fn reference_record(&mut self, from: EntityId, record: EntityId) -> Result<(), Error> {
+        self.hold_record(record)?;
+        Edge {
+            kind: RECORD_REFERENCE,
+            from,
+            to: record,
+        }
+        .put(&mut self.rows)
+    }
+
+    /// Holds the record of every reference among `writes`, which a merge or
+    /// a replay wrote, that its branch had not taken: the reference refuses
+    /// a deleted record, and conflicts with a deletion racing it, as
+    /// [`Tx::reference_record`] does.
+    pub fn hold_landed_records(&mut self, writes: &[(RowKey, Option<Cell>)]) -> Result<(), Error> {
+        let mut landed = BTreeSet::new();
+        for (key, _) in writes {
+            if let Some(edge) = Edge::from_out_row(key).filter(|edge| edge.references_record())
+                && self.rows.peek(key)?.is_some()
+                && self.rows.base().get(key)?.is_none()
+            {
+                landed.insert(edge.to);
+            }
+        }
+        for record in landed {
+            self.hold_record(record)?;
+        }
+        Ok(())
+    }
+
+    /// Counts one more reference of this branch to `record`, which must
+    /// stand.
+    fn hold_record(&mut self, record: EntityId) -> Result<(), Error> {
         self.require_record(record)?;
         // The marker counts references, so a reference taken again after
         // an unreference still writes it and conflicts a racing deletion.
@@ -220,13 +254,7 @@ impl Tx {
             None => 0,
         };
         let taken = taken + 1;
-        self.home.put(marker, ReferenceMarkerRow { taken }.cell())?;
-        Edge {
-            kind: RECORD_REFERENCE,
-            from,
-            to: record,
-        }
-        .put(&mut self.rows)
+        self.home.put(marker, ReferenceMarkerRow { taken }.cell())
     }
 
     pub fn unreference_record(&mut self, from: EntityId, record: EntityId) -> Result<(), Error> {
