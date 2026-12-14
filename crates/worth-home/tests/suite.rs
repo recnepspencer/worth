@@ -119,6 +119,7 @@ mod suite {
     mod replay_vectors;
     mod replayed_laws;
     mod restamp_vectors;
+    mod route_vectors;
     mod rule_rollout;
     mod schedule_firing;
     mod scope_move;

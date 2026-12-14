@@ -17,6 +17,7 @@ mod suite {
     mod clock_dst;
     mod coverage;
     mod cross_branch_dst;
+    mod derived_completeness_dst;
     mod dock_interleavings;
     mod effect_custody_dst;
     mod exec_signal_dst;
