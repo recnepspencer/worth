@@ -1982,6 +1982,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-sso"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "bank-program",
+ "base64",
+ "http",
+ "trybuild",
+ "worth-http",
+ "worth-query-decl",
+ "worth-query-host",
+ "worth-value",
+ "zeroize",
+]
+
+[[package]]
 name = "worth-store"
 version = "0.1.0"
 dependencies = [

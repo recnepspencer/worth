@@ -160,7 +160,7 @@ It does not authenticate history or certify unread lazy pages.
 ## 2. The Cargo DAG
 
 `tools/v2_guard.py` pins the dependency edges, the size ceilings and the token
-rules on every PR. The 18 core packages appear in guard order. Each arrow lists direct dependencies.
+rules on every PR. The 19 core packages appear in guard order. Each arrow lists direct dependencies.
 
 ```text
  1 worth-id          ← (none)
@@ -181,6 +181,7 @@ rules on every PR. The 18 core packages appear in guard order. Each arrow lists 
 16 worth-http        ← decl, host
 17 worth-net         ← http, host
 18 worth-devtools    ← host, store
+19 worth-sso         ← value, decl, host, http
 packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
 courts/*                    ← tier-2 test crates; no core package may depend on one
 ```
@@ -229,7 +230,7 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 plus that of everything that depends on it, transitively. This is why the
 leaves stay small:
 
-- `worth-id` sits under sixteen packages, so it holds only opaque handles,
+- `worth-id` sits under seventeen packages, so it holds only opaque handles,
   fences and the registries every package shares: derivation domains
   (`Domain`), reserved system tables (`SystemTable`) and refusal specs
   (`ErrorSpec`).
@@ -1181,8 +1182,10 @@ branch lands through the same governed fence as a human change:
 - **`courts/`** holds tier-2 test crates: allocation-counting performance
   gates and the DST court. They install their own global allocator, so the
   core stays `#![forbid(unsafe_code)]`.
-- **`worth-http`** owns HTTP/1.1, SSE and RFC 6455 at slot 14. Slot 15 is
-  the `worth-net` binary edge. `worth-signal-wasm` is deferred.
+- **`worth-http`** owns HTTP/1.1, SSE and RFC 6455. `worth-net` is the binary
+  edge. `worth-signal-wasm` is deferred.
+- **`worth-sso`** is the identity edge. It issues access tokens and admits
+  them at `worth-http`. No engine package depends on it.
 
 ### Serving a program
 
@@ -1199,6 +1202,27 @@ whether the login still stands. It requires both, and an active principal,
 before each body chunk, before opening a session and before each stream
 write. A parked stream wakes exactly at its expiry. The authenticator never
 registers users.
+
+`worth-sso` supplies an authenticator for signed access tokens. A token is
+signed twice over the same bytes, once with ML-DSA-65 and once with Ed25519,
+and both signatures must verify. A forger therefore has to break both. The
+header names the signing key and the algorithm. Under the default
+`TokenPolicy::HybridPqOnly`, a token that names any other algorithm is
+refused before its signature is checked. A home that must
+accept classical tokens lists each algorithm in `InteropAllowed` and attaches
+the matching public key to a ring key.
+
+`HybridKeyRing` holds one active key. `rotate` makes a new key active and
+keeps the old one verifying, so tokens already issued stay valid. `retire`
+ends that overlap: the key admits no new request. A stream it had already
+admitted runs until its token expires or its login is revoked. To end a login
+at once, call `RevocationView::revoke_session`. The ring and the revocation
+view live in memory. The service stores each `SecretEnvelope` and replays
+ended logins when it starts.
+
+`TlsConfig::post_quantum_only` refuses any client that cannot agree on
+X25519MLKEM768 with AES-256-GCM. `TlsConfig::new` also accepts classical key
+agreement, for browsers and tools that lack it.
 
 One table maps each path to one kind of route, so a path cannot be reached
 past a different admission rule. `protocol_route` mounts a GET, POST, PUT,

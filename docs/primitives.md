@@ -5,7 +5,7 @@ a ref move, a merge rule, a budget or a codec, find its row here and call
 that owner; a second implementation is a review blocker. Paths are under
 `crates/`, as `file::item` or `file::Type::method`.
 
-In the 18-package core, `worth-schema` owns declarations and their laws
+In the 19-package core, `worth-schema` owns declarations and their laws
 (5,000 production lines maximum). `worth-relational` binds them to tracked
 reads, extractors and commit checks (56,000 lines maximum). The two
 application facades remain `worth-query-decl` and `worth-query-host`.
@@ -310,6 +310,12 @@ Undo cannot restore the deleted records.
 | Blob client bindings | `worth-http/src/router/media/upload.rs::BlobTarget`, `client/media.ts`, `client/media.py` | Generate raw byte upload, resume and conditional range download helpers for fixed destinations. The server retains row identity, signing key, custody and disclosure checks. |
 | Generated file ownership | `worth-http/src/client/directory.rs::ClientBundle` | Compare actual bytes and the manifest's domain-separated SHA-256 digests from `worth_query_host::Derivation`. Verify read-only or atomically replace changed files and prune retired generated paths. |
 | Development contract feed | `worth-http/src/router/dev_feed.rs::WorthHttpRouter::mount_dev_client_feed` | Explicit per-target opt-in freezes application mounts. Authenticated GETs at two fixed paths per target serve a contract digest, plain SHA-256 file hashes and only listed in-memory bytes. No feed by default. |
+| Post-quantum TLS | `worth-http/src/tls.rs::post_quantum_provider` | Pin X25519MLKEM768 and AES-256-GCM for TLS 1.3. `TlsConfig::post_quantum_only` serves HTTP with it and refuses every other client. `worth-net` uses the same provider on both ends. |
+| Token signing key | `worth-sso/src/keys/signing.rs::HybridSigningKey`, `keys/seeds.rs::Seeds` | Hold one ML-DSA-65 seed and one Ed25519 seed, drawn from `KeyProvider::fill_random`. They leave memory only as a `SecretEnvelope` sealed by `MasterKey` under the `worth.sso.signing` scope. The key id is `Domain::SsoSigningKey` over both public keys. |
+| Token signature | `worth-sso/src/keys/verifying.rs::HybridVerifyingKey::verify`, `framing.rs::seal_hybrid` | Both halves sign the same domain-tagged header and payload, and both must verify. `framing.rs::UnverifiedToken` is the only parser of a token. |
+| Token key ring | `worth-sso/src/ring.rs::HybridKeyRing` | One key signs. A rotated key still verifies until `retire`, and a retired id is refused for good. |
+| Access token | `worth-sso/src/codec.rs::WorthTokenCodec`, `TokenVerifier` | Resolve the key id, apply `TokenPolicy`, verify the signature, then decode `TokenClaims` and check the expiry. `HybridPqOnly` is the default. `InteropAllowed` lists each classical algorithm it accepts. |
+| Single sign-on admission | `worth-sso/src/authenticator.rs::SsoAuthenticator`, `revocation.rs::RevocationView` | Turn one bearer token into an `AuthenticatedCaller` for `worth-http`. A revoked login is refused and its streams close. The principal's other logins continue. |
 | Caller identity | `worth-http/src/admission.rs::AuthenticatedCaller`, `active` | One verified key, purpose, login and expiry. Every dispatch and stream write requires an unexpired, active login and an active directory key. The connection's deadline includes the expiry. |
 | Admission and drain | `worth-http/src/server.rs::WorthHttpServer` | Share request and connection permits across reactors. A drain publishes into a `SharedWindow` each reactor listens to. Close the home after all holders leave. |
 | Socket state machine | `worth-http/src/reactor.rs::Reactor::step` | Drive the same slab entries, TLS records and protocol transitions from readiness or a deterministic byte pipe. `connection/deadlines.rs::ConnDeadlines` holds each connection's read, write and keepalive deadlines. |

@@ -75,9 +75,9 @@ pub use router::{BlobTarget, WorthHttpRouter};
 pub use server::WorthHttpServer;
 pub use slab_reactor::{ConnectionId, Progress, SlabReactor};
 pub use source::LiveSource;
-pub use tls::RecordLayer;
 #[cfg(feature = "http")]
 pub use tls::TlsConfig;
+pub use tls::{post_quantum_provider, RecordLayer};
 #[cfg(feature = "http")]
 pub use wire::{WorthBin, WorthFrame};
 pub use worker::{Finished, Worker};

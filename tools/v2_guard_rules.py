@@ -39,8 +39,10 @@ CORE: dict[str, tuple[frozenset[str], int]] = {
     "worth-http": (frozenset({"worth-query-decl", "worth-query-host"}), 8_000),
     "worth-net": (frozenset({"worth-http", "worth-query-host"}), 4_000),
     "worth-devtools": (frozenset({"worth-query-host", "worth-store"}), 7_000),
+    "worth-sso": (frozenset({
+        "worth-value", "worth-query-decl", "worth-query-host", "worth-http"}), 6_000),
 }
-DETERMINISTIC = frozenset(CORE) - {"worth-http", "worth-net", "worth-devtools"}
+DETERMINISTIC = frozenset(CORE) - {"worth-http", "worth-net", "worth-devtools", "worth-sso"}
 # Userland packages in packages/ sit above the facade, outside the core and
 # its ceiling, and may import only the consumer facades: the firewall that
 # proves an application builds on worth-query-decl + worth-query-host alone.

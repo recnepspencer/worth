@@ -1,0 +1,80 @@
+error[E0603]: module `keys` is private
+  --> tests/suite/ui/unsealed_seeds.rs:18:47
+   |
+18 |     let _ = (expand, copy, export, worth_sso::keys::seeds::Seeds::draw);
+   |                                               ^^^^         ----- struct `Seeds` is not publicly re-exported
+   |                                               |
+   |                                               private module
+   |
+note: the module `keys` is defined here
+  --> src/lib.rs
+   |
+   | mod keys;
+   | ^^^^^^^^
+
+error[E0599]: no associated function or constant named `from_seeds` found for struct `HybridSigningKey` in the current scope
+ --> tests/suite/ui/unsealed_seeds.rs:4:23
+  |
+4 |     HybridSigningKey::from_seeds(seeds)
+  |                       ^^^^^^^^^^ associated function or constant not found in `HybridSigningKey`
+  |
+note: if you're trying to build a new `HybridSigningKey`, consider using `HybridSigningKey::open` which returns `Result<HybridSigningKey, worth_sso::Error>`
+ --> src/keys/signing.rs
+  |
+  | /     pub fn open(
+  | |         provider: &dyn KeyProvider,
+  | |         binding: SecretBinding<'_>,
+  | |         envelope: &SecretEnvelope,
+  | |     ) -> Result<Self, Error> {
+  | |____________________________^
+
+error[E0277]: the trait bound `HybridSigningKey: Clone` is not satisfied
+ --> tests/suite/ui/unsealed_seeds.rs:8:5
+  |
+8 |     HybridSigningKey::clone(key)
+  |     ^^^^^^^^^^^^^^^^ the trait `Clone` is not implemented for `HybridSigningKey`
+
+error[E0616]: field `ml_dsa_65` of struct `HybridSigningKey` is private
+  --> tests/suite/ui/unsealed_seeds.rs:12:18
+   |
+12 |     let _ = &key.ml_dsa_65;
+   |                  ^^^^^^^^^ private field
+
+error[E0624]: method `sign` is private
+  --> tests/suite/ui/unsealed_seeds.rs:13:17
+   |
+13 |     let _ = key.sign(b"any message");
+   |                 ^^^^ private method
+   |
+  ::: src/keys/signing.rs
+   |
+   |     pub(crate) fn sign(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
+   |     ------------------------------------------------------------------- private method defined here
+
+error[E0599]: the method `to_string` exists for reference `&HybridSigningKey`, but its trait bounds were not satisfied
+  --> tests/suite/ui/unsealed_seeds.rs:14:9
+   |
+14 |     key.to_string()
+   |         ^^^^^^^^^ method cannot be called on `&HybridSigningKey` due to unsatisfied trait bounds
+   |
+  ::: src/keys/signing.rs
+   |
+   | pub struct HybridSigningKey {
+   | --------------------------- doesn't satisfy `HybridSigningKey: ToString` or `HybridSigningKey: std::fmt::Display`
+   |
+   = note: the following trait bounds were not satisfied:
+           `HybridSigningKey: std::fmt::Display`
+           which is required by `HybridSigningKey: ToString`
+           `&HybridSigningKey: std::fmt::Display`
+           which is required by `&HybridSigningKey: ToString`
+
+error[E0624]: associated function `draw` is private
+  --> tests/suite/ui/unsealed_seeds.rs:18:67
+   |
+18 |     let _ = (expand, copy, export, worth_sso::keys::seeds::Seeds::draw);
+   |                                                                   ^^^^ private associated function
+   |
+  ::: src/keys/seeds.rs
+   |
+   |     pub(super) fn draw(provider: &dyn KeyProvider) -> Result<Self, Error> {
+   |     --------------------------------------------------------------------- private associated function defined here

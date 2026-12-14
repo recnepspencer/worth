@@ -1,0 +1,43 @@
+error[E0624]: method `payload` is private
+ --> tests/suite/ui/unverified_claims.rs:4:19
+  |
+4 |     let _ = token.payload();
+  |                   ^^^^^^^ private method
+  |
+ ::: src/framing.rs
+  |
+  |     pub(crate) fn payload(&self) -> &[u8] {
+  |     ------------------------------------- private method defined here
+
+error[E0624]: associated function `from_payload` is private
+ --> tests/suite/ui/unverified_claims.rs:5:18
+  |
+5 |     TokenClaims::from_payload(&token.signed)
+  |                  ^^^^^^^^^^^^ private associated function
+  |
+ ::: src/claims.rs
+  |
+  |     pub(crate) fn from_payload(bytes: &[u8]) -> Result<Self, Error> {
+  |     --------------------------------------------------------------- private associated function defined here
+
+error[E0616]: field `signed` of struct `UnverifiedToken` is private
+ --> tests/suite/ui/unverified_claims.rs:5:38
+  |
+5 |     TokenClaims::from_payload(&token.signed)
+  |                                      ^^^^^^ private field
+
+error[E0308]: mismatched types
+ --> tests/suite/ui/unverified_claims.rs:5:5
+  |
+3 | fn peek(token: &UnverifiedToken) -> TokenClaims {
+  |                                     ----------- expected `TokenClaims` because of return type
+4 |     let _ = token.payload();
+5 |     TokenClaims::from_payload(&token.signed)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `TokenClaims`, found `Result<TokenClaims, Error>`
+  |
+  = note: expected struct `TokenClaims`
+               found enum `Result<TokenClaims, worth_sso::Error>`
+help: consider using `Result::expect` to unwrap the `Result<TokenClaims, worth_sso::Error>` value, panicking if the value is a `Result::Err`
+  |
+5 |     TokenClaims::from_payload(&token.signed).expect("REASON")
+  |                                             +++++++++++++++++

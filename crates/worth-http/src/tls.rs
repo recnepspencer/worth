@@ -1,6 +1,7 @@
 //! Unbuffered TLS 1.3. Only incomplete records and unflushed ciphertext
 //! survive a step. All encryption, record parsing and key updates are rustls's.
 use crate::Error;
+use rustls::crypto::{aws_lc_rs, CryptoProvider};
 use rustls::{
     client::UnbufferedClientConnection, server::UnbufferedServerConnection,
     unbuffered::ConnectionState,
@@ -10,11 +11,20 @@ use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer},
     ServerConfig,
 };
-#[cfg(feature = "http")]
 use std::sync::Arc;
 use zeroize::{Zeroize, Zeroizing};
 #[cfg(feature = "http")]
 pub(crate) type Tls = RecordLayer<UnbufferedServerConnection>;
+
+/// The one post-quantum TLS profile: X25519MLKEM768 key exchange with
+/// AES-256-GCM, and nothing to fall back to.
+pub fn post_quantum_provider() -> Arc<CryptoProvider> {
+    Arc::new(CryptoProvider {
+        cipher_suites: vec![aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384],
+        kx_groups: vec![aws_lc_rs::kx_group::X25519MLKEM768],
+        ..aws_lc_rs::default_provider()
+    })
+}
 
 #[cfg(feature = "http")]
 #[derive(Clone)]
@@ -22,12 +32,29 @@ pub struct TlsConfig(Arc<ServerConfig>);
 
 #[cfg(feature = "http")]
 impl TlsConfig {
+    /// Prefers post-quantum key exchange, and still serves clients without it.
     pub fn new(
         chain: Vec<CertificateDer<'static>>,
         key: PrivateKeyDer<'static>,
     ) -> Result<Self, Error> {
-        let provider = rustls::crypto::aws_lc_rs::default_provider();
-        let mut config = ServerConfig::builder_with_provider(Arc::new(provider))
+        Self::with_provider(Arc::new(aws_lc_rs::default_provider()), chain, key)
+    }
+
+    /// Refuses the handshake of a client that cannot do
+    /// [`post_quantum_provider`]'s key exchange.
+    pub fn post_quantum_only(
+        chain: Vec<CertificateDer<'static>>,
+        key: PrivateKeyDer<'static>,
+    ) -> Result<Self, Error> {
+        Self::with_provider(post_quantum_provider(), chain, key)
+    }
+
+    fn with_provider(
+        provider: Arc<CryptoProvider>,
+        chain: Vec<CertificateDer<'static>>,
+        key: PrivateKeyDer<'static>,
+    ) -> Result<Self, Error> {
+        let mut config = ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13])
             .map_err(|_| Error::Configuration)?
             .with_no_client_auth()
