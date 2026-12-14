@@ -51,6 +51,7 @@ fn probes(
             branch,
         ),
         missing(branches.switch(branch), who, branch),
+        missing(branches.is_speculative(branch), who, branch),
         missing(branches.protection(branch), who, branch),
         missing(
             branches.preview_merge(branch, &Resolutions::new()),

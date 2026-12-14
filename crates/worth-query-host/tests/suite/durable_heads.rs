@@ -1,0 +1,207 @@
+//! Reviewers can render previews, but only durable heads can be signed off.
+
+use std::sync::Arc;
+
+use worth_query_host::{
+    Ability, Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget,
+    RamDisk, RamMedia, Rights, Run, Session, MAIN,
+};
+
+use super::bookmark_races::race_clock;
+use super::fixture::{
+    config_at, editor_home, open_on, part, principal, Cad, Edit, Part, EDITOR, VIEWER,
+};
+
+fn speculative(reader: &Session<Cad>, branch: BranchId) {
+    assert!(reader.branches().is_speculative(branch).unwrap());
+    assert!(reader.is_speculative().unwrap());
+    for result in [
+        reader.durable_expected_head().map(drop),
+        reader.durable_head_pin().map(drop),
+    ] {
+        assert!(matches!(result, Err(Error::SpeculativeBranch { branch: b }) if b == branch));
+    }
+}
+
+#[test]
+fn a_preview_reader_cannot_certify_a_gesture_even_after_cancellation() {
+    let (home, author) = editor_home();
+    let preview = home.session(principal(&home, "reviewer", VIEWER)).unwrap();
+    let gesture = author.begin_gesture().unwrap();
+    let branch = gesture.branch();
+    let (bolt, _) = gesture
+        .act::<Edit, _>(Run::Fresh, author.principal(), None, |w| {
+            w.insert(part("bolt", 7, 1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    preview.branches().switch(branch).unwrap();
+    let head = preview.expected_head().unwrap();
+    let pin = preview.pin_at(head.head()).unwrap();
+    assert_eq!(pin.view(bolt).unwrap().x, 7);
+    speculative(&preview, branch);
+    gesture.cancel().unwrap();
+    speculative(&preview, branch);
+    assert!(preview.pin().is_err());
+    preview.branches().switch(MAIN).unwrap();
+    assert!(preview.durable_head_pin().is_ok());
+    assert!(matches!(
+        preview.branches().is_speculative(branch),
+        Err(Error::Authz(_))
+    ));
+}
+
+#[test]
+fn memory_only_forks_refuse_durable_reads_even_at_the_parents_commit() {
+    let (_home, reader) = editor_home();
+    let (parent, _) = reader.durable_head_pin().unwrap();
+    let scratch = reader
+        .branches()
+        .fork(
+            "scratch",
+            DurabilityPolicy::MemoryOnly,
+            ForkGrantCeiling::inherit_all(),
+        )
+        .unwrap();
+    assert!(reader.branches().is_speculative(scratch).unwrap());
+    reader.branches().switch(scratch).unwrap();
+    assert_eq!(reader.pin().unwrap().commit(), parent.head());
+    speculative(&reader, scratch);
+}
+
+#[test]
+fn durable_review_tracks_the_parent_through_adoption_and_fences_the_write() {
+    let (_home, editor) = editor_home();
+    let fork = editor
+        .branches()
+        .fork(
+            "design",
+            DurabilityPolicy::PowerLossDurable,
+            ForkGrantCeiling::inherit_all(),
+        )
+        .unwrap();
+    for branch in [MAIN, fork] {
+        editor.branches().switch(branch).unwrap();
+        let gesture = editor.begin_gesture().unwrap();
+        assert!(!editor.is_speculative().unwrap());
+        assert!(!editor.branches().is_speculative(branch).unwrap());
+        let before = editor.durable_expected_head().unwrap();
+        let (bolt, _) = gesture
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.insert(part("bolt", 4, 1))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        gesture.adopt().unwrap();
+        let (after, pin) = editor.durable_head_pin().unwrap();
+        assert_ne!(before.head(), after.head());
+        assert_eq!(after, editor.expected_head().unwrap());
+        assert_eq!((pin.branch(), pin.commit()), (branch, after.head()));
+        assert_eq!(pin.view(bolt).unwrap().x, 4);
+        let stale = editor.act_expected::<Edit, ()>(before, editor.principal(), None, |_| {
+            panic!("a superseded review entered the draft")
+        });
+        assert!(matches!(stale, Err(Error::HeadMoved { branch: b }) if b == branch));
+        editor
+            .act_expected::<Edit, _>(after, editor.principal(), None, |w| w.set(bolt, Part::X, 9))
+            .and_then(Acted::executed)
+            .unwrap();
+        assert_eq!(pin.view(bolt).unwrap().x, 4);
+        assert_eq!(editor.pin().unwrap().view(bolt).unwrap().x, 9);
+    }
+}
+
+#[test]
+fn a_switch_during_acquisition_cannot_redirect_the_token_or_the_pin() {
+    let clock = race_clock();
+    let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
+    let editor = Arc::new(home.session(principal(&home, "editor", EDITOR)).unwrap());
+    let gesture = editor.begin_gesture().unwrap();
+    let branch = gesture.branch();
+    let reviewed = editor.expected_head().unwrap();
+    let switching = editor.clone();
+    // Switch after the session selects MAIN but before the read opens.
+    clock.arm(0, move || switching.branches().switch(branch).unwrap());
+    let (token, pin) = editor.durable_head_pin().unwrap();
+    assert!(clock.ran());
+    assert_eq!(editor.branch().unwrap(), branch);
+    assert_eq!(token, reviewed);
+    assert_eq!((pin.branch(), pin.commit()), (MAIN, reviewed.head()));
+    speculative(&editor, branch);
+}
+
+#[test]
+fn switching_to_a_gesture_at_the_reviewed_commit_refuses_before_the_write() {
+    let (_home, editor) = editor_home();
+    let basis = editor.durable_expected_head().unwrap();
+    let gesture = editor.begin_gesture().unwrap();
+    editor.branches().switch(gesture.branch()).unwrap();
+    assert_eq!(editor.pin().unwrap().commit(), basis.head());
+    let refused =
+        editor.try_act_expected::<Edit, (), Error>(basis, editor.principal(), None, |_| {
+            panic!("a gesture consumed a durable review")
+        });
+    assert!(matches!(refused, Err(Error::HeadMoved { branch }) if branch == gesture.branch()));
+}
+
+#[test]
+fn a_matching_branch_number_in_a_speculative_copy_cannot_consume_a_durable_review() {
+    // Two copies of the same home allocate the same next branch number.
+    let (_source, reviewer) = editor_home();
+    let (_copy, editor) = editor_home();
+    let fork = reviewer.branches().create("design").unwrap();
+    reviewer.branches().switch(fork).unwrap();
+    let basis = reviewer.durable_expected_head().unwrap();
+    let gesture = editor.begin_gesture().unwrap();
+    assert_eq!(fork, gesture.branch());
+    editor.branches().switch(fork).unwrap();
+    let preview = editor.expected_head().unwrap();
+    assert_eq!(basis.head(), preview.head());
+    assert_eq!(basis.movement_generation(), preview.movement_generation());
+    let refused = editor.act_expected::<Edit, _>(basis, editor.principal(), None, |w| {
+        w.insert(part("approved", 1, 2))
+    });
+    assert!(matches!(refused, Err(Error::HeadMoved { branch }) if branch == fork));
+    assert_eq!(editor.expected_head().unwrap(), preview);
+}
+
+#[test]
+fn losing_entry_hides_the_class_of_a_branch_but_never_tells_a_cancellation() {
+    let (home, author) = editor_home();
+    let who = principal(&home, "reviewer", VIEWER);
+    let reader = home.session(who).unwrap();
+    let gesture = author.begin_gesture().unwrap();
+    let shut_out = |branch: BranchId| {
+        let target = GrantTarget::Branch(branch);
+        let governance = home.governance();
+        let id = governance.grant_id(&branch.get().to_le_bytes());
+        governance
+            .grant(&Grant::deny(id, who, Rights::of(&[Ability::Enter]), target))
+            .unwrap();
+    };
+    let refused = |result: Result<(), Error>, branch| {
+        assert!(matches!(result, Err(Error::Authz(e)) if matches!(*e,
+            worth_authz::Error::MissingRight { principal, ability: Ability::Enter, target }
+            if principal == who && target == GrantTarget::Branch(branch))));
+    };
+    let branch = gesture.branch();
+    reader.branches().switch(branch).unwrap();
+    shut_out(branch);
+    assert!(reader.pin().is_err());
+    // The gesture it entered answers alike before and after it is gone.
+    speculative(&reader, branch);
+    gesture.cancel().unwrap();
+    speculative(&reader, branch);
+
+    reader.branches().switch(MAIN).unwrap();
+    refused(reader.branches().is_speculative(branch).map(drop), branch);
+    shut_out(MAIN);
+    for result in [
+        reader.branches().is_speculative(MAIN).map(drop),
+        reader.is_speculative().map(drop),
+        reader.durable_expected_head().map(drop),
+        reader.durable_head_pin().map(drop),
+    ] {
+        refused(result, MAIN);
+    }
+}

@@ -332,7 +332,7 @@ crates/worth-query-host/src/session/branches.rs session::branches::SessionBranch
 crates/worth-query-host/src/session/mod.rs reference LeaseState SharedPage Watches
 crates/worth-query-host/src/session/mod.rs session::Session Watches
 crates/worth-query-host/src/session/mod.rs session::Session::act_expected act_expected
-crates/worth-query-host/src/session/mod.rs session::Session::expected_head expected_head expected_head
+crates/worth-query-host/src/session/mod.rs session::Session::expected_head expected_head
 crates/worth-query-host/src/session/mod.rs session::Session::lease LeaseState
 crates/worth-query-host/src/session/mod.rs session::Session::try_act_expected expect_head
 crates/worth-query-host/src/session/observed.rs reference ObservedValue ReportConnection ReportStatus

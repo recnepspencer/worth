@@ -116,8 +116,11 @@ pub enum Error {
     },
     /// The branch is a workspace gesture; adopt or cancel it first.
     GestureOpen(BranchId),
-    /// An action with an external effect may not run on a speculative
-    /// branch (memory-only, or a gesture before it is adopted).
+    /// A memory-only fork or gesture cannot supply a durable head.
+    SpeculativeBranch {
+        branch: BranchId,
+    },
+    /// External effects require a durable branch.
     SpeculativeEffect {
         action: &'static str,
     },
@@ -229,6 +232,7 @@ impl fmt::Display for Error {
             Self::StepUpRequired(entity) => write!(f, "{entity} needs a fresh step-up proof from the home's trusted issuer"),
             Self::Withheld { field } => write!(f, "field `{field}` is not disclosed to this reader; read the row through its view with PinnedSnapshot::view"),
             Self::GestureOpen(branch) => write!(f, "branch {} is an open gesture; adopt or cancel it first", branch.get()),
+            Self::SpeculativeBranch { branch } => write!(f, "branch {} is speculative; select a durable branch", branch.get()),
             Self::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
             Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` exceeded its declared writes on `{wrote}`"),
             Self::AggregateOverflow{index}=>write!(f,"group total overflow for {index}"),
@@ -297,6 +301,7 @@ impl Error {
             | Self::StepUpRequired(_)
             | Self::Withheld { .. }
             | Self::GestureOpen(_)
+            | Self::SpeculativeBranch { .. }
             | Self::SpeculativeEffect { .. }
             | Self::UndeclaredWrite { .. }
             | Self::AggregateOverflow { .. }
@@ -317,8 +322,7 @@ impl Error {
         }
     }
 
-    /// When storage refuses an operation because media belongs to another home
-    /// (`STORE_FOREIGN_HOME`), returns the [`HomeId`] found in storage.
+    /// The [`HomeId`] found in storage on a `STORE_FOREIGN_HOME` refusal.
     pub fn foreign_home(&self) -> Option<HomeId> {
         match self {
             Self::Store(error) => {
@@ -370,6 +374,7 @@ impl Error {
             | Self::StepUpRequired(_)
             | Self::Withheld { .. }
             | Self::GestureOpen(_)
+            | Self::SpeculativeBranch { .. }
             | Self::SpeculativeEffect { .. }
             | Self::UndeclaredWrite { .. }
             | Self::SnapshotStale { .. }

@@ -1644,6 +1644,13 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   Untouched, absent and withheld fields return `None`, as does an ordinary
   commit. A stable name reference can report `LineagePrecedence` when
   its disclosed record changes.
+- **Durable review.** Capture `let (basis, snapshot) = session.durable_head_pin()?`
+  to export or review one durable head. Read from `snapshot` and pass `basis`
+  to `act_expected` to approve exactly that revision. For the token alone,
+  use `session.durable_expected_head()?`. Both refuse memory-only forks and
+  gestures with `Error::SpeculativeBranch`. After adoption, select the parent
+  to review the landed change. Use `session.is_speculative()?` or
+  `session.branches().is_speculative(branch)?` for UI hints only.
 - **Conditional actions.** Capture `let basis = session.expected_head()?`
   when reviewing an edit. Call `draft.expect_head(&basis)?` before staging
   it in `act` or `try_act`, with either `Run::Fresh` or `Run::Keyed`. For a

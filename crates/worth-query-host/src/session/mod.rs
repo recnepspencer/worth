@@ -11,6 +11,7 @@ mod attributed;
 mod blobs;
 mod branches;
 mod changes;
+mod durability;
 mod governance;
 mod isolated;
 mod landing;
@@ -251,11 +252,12 @@ impl<P> Session<P> {
     }
 
     /// The current head and movement generation for a conditional action.
+    /// Includes previews. Use [`Self::durable_expected_head`] for sign-off.
     pub fn expected_head(&self) -> Result<ExpectedHeadToken, Error> {
-        let branch = self.branch()?;
         self.core.admit(FrontDoorOp::Read)?;
-        self.core.require(branch, self.reader(), Ability::Enter)?;
-        Ok(self.core.rel.expected_head(branch)?)
+        let head = self.core.open_view(self.branch()?, self.reader(), None)?;
+        let (token, _) = self.core.handoff(&head.view, head.view.branch_head())?;
+        Ok(token)
     }
 
     /// Runs one fresh action only at the supplied head. A concurrent move

@@ -74,6 +74,7 @@ every_variant! {
     Error::StepUpRequired(_) => Error::StepUpRequired(SUBJECT),
     Error::Withheld { .. } => Error::Withheld { field: "f" },
     Error::GestureOpen(_) => Error::GestureOpen(MAIN),
+    Error::SpeculativeBranch { .. } => Error::SpeculativeBranch { branch: MAIN },
     Error::SpeculativeEffect { .. } => Error::SpeculativeEffect { action: "a" },
     Error::UndeclaredWrite { .. } => Error::UndeclaredWrite { action: "a", wrote: "w" },
     Error::SnapshotStale { .. } => Error::SnapshotStale { commit: worth_id::CommitId::from_bytes([4; 32]) },

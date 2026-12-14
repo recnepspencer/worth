@@ -78,6 +78,10 @@ impl Occupancy {
 pub(crate) struct Standing {
     core: Arc<Core>,
     branch: BranchId,
+    // Fixed at the branch's creation. Cancellation removes the reference
+    // and grants without moving preview sessions, so remember what they
+    // entered, never a right to read it.
+    gesture: bool,
 }
 
 impl Standing {
@@ -90,12 +94,16 @@ impl Standing {
         }
         *counts.branches.entry(branch).or_default() += 1;
         drop(counts);
-        let standing = Self {
+        let mut standing = Self {
             core: Arc::clone(core),
             branch,
+            gesture: false,
         };
         let held = core.rel.branch(branch).map_err(Error::from);
-        Ok(Unknown::Branch.absent(held)?.map(|_| standing))
+        Ok(Unknown::Branch.absent(held)?.map(|reference| {
+            standing.gesture = reference.is_gesture();
+            standing
+        }))
     }
 
     /// A standing on a branch retention cannot reach yet: main, or a line
@@ -105,11 +113,16 @@ impl Standing {
         Self {
             core: Arc::clone(core),
             branch,
+            gesture: false,
         }
     }
 
     pub(crate) fn branch(&self) -> BranchId {
         self.branch
+    }
+
+    pub(crate) fn entered_gesture(&self, branch: BranchId) -> bool {
+        self.branch == branch && self.gesture
     }
 }
 

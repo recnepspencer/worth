@@ -1,0 +1,67 @@
+//! Durable reads use one selection and the same head fence as publication.
+
+use worth_id::BranchId;
+use worth_relational::ExpectedHeadToken;
+
+use super::{Session, SessionBranches};
+use crate::home::Fenced;
+use crate::lifecycle::FrontDoorOp;
+use crate::read::PinnedSnapshot;
+use crate::Error;
+
+impl<P> SessionBranches<'_, P> {
+    /// Whether `branch` is memory-only or a gesture. Requires entry as the
+    /// session's reader, except for a gesture the session stands on: it
+    /// learned that class by entering, and it answers alike until it
+    /// switches away, whether the gesture is open, discarded or closed to it.
+    pub fn is_speculative(&self, branch: BranchId) -> Result<bool, Error> {
+        Ok(self.session.durable_view(branch)?.is_none())
+    }
+}
+
+impl<P> Session<P> {
+    /// Whether this session stands on a speculative branch. For a read or
+    /// action, acquire the durable head directly instead of checking first.
+    pub fn is_speculative(&self) -> Result<bool, Error> {
+        self.branches().is_speculative(self.branch()?)
+    }
+
+    /// A conditional action token for the selected durable head. A switch
+    /// to a different branch, even at the same commit, cannot satisfy
+    /// [`Self::act_expected`] with this token.
+    pub fn durable_expected_head(&self) -> Result<ExpectedHeadToken, Error> {
+        self.durable_head().map(|(token, _)| token)
+    }
+
+    /// Pin the exact head named by the returned token. Use the snapshot
+    /// for review and the token for [`Self::act_expected`]. Both this and
+    /// [`Self::durable_expected_head`] refuse a memory-only fork or gesture
+    /// with [`Error::SpeculativeBranch`]. Ordinary [`Self::pin`] allows previews.
+    pub fn durable_head_pin(&self) -> Result<(ExpectedHeadToken, PinnedSnapshot<P>), Error> {
+        let (token, view) = self.durable_head()?;
+        Ok((
+            token,
+            PinnedSnapshot::from_view(&self.core, view, self.reader()),
+        ))
+    }
+
+    fn durable_head(&self) -> Result<(ExpectedHeadToken, Fenced), Error> {
+        let branch = self.branch()?;
+        self.durable_view(branch)?
+            .ok_or(Error::SpeculativeBranch { branch })
+    }
+
+    /// The token and view of `branch`'s head from one root, or `None` when
+    /// it is speculative. A gesture never becomes durable, so the one this
+    /// session stands on is refused before its grants or existence are
+    /// read: the answer never tells a revocation from a cancellation.
+    fn durable_view(&self, branch: BranchId) -> Result<Option<(ExpectedHeadToken, Fenced)>, Error> {
+        self.core.admit(FrontDoorOp::Read)?;
+        if self.standing.lock()?.entered_gesture(branch) {
+            return Ok(None);
+        }
+        let view = self.core.open_view(branch, self.reader(), None)?;
+        let (token, speculative) = self.core.handoff(&view.view, view.view.branch_head())?;
+        Ok((!speculative).then_some((token, view)))
+    }
+}
