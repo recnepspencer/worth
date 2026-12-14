@@ -1,6 +1,7 @@
 //! Resolve source identities by the exact writer, subject, table and key.
 //! A pick may carry just a reference. Follow its reverse ownership point
 //! and resolve ancestor slots first, scanning each target writer once.
+use super::landing::Drafted;
 use super::{previous, Error, Owned, Tx};
 use crate::constraints::preview_sees;
 use crate::naming::{held_by, holder_key, is_lineage_row, NameHolder};
@@ -15,6 +16,7 @@ use worth_value::Value;
 #[derive(Default)]
 pub struct Remap {
     pub(in crate::commit) source: Option<RowSpace>,
+    pub(super) drafted: Drafted,
     pub(super) slots: BTreeMap<(RowKey, crate::schema::Local), EntityId>,
     ids: BTreeMap<EntityId, EntityId>,
     source_keys: BTreeMap<RowKey, RowKey>,
@@ -65,6 +67,7 @@ impl Tx {
             return Ok(());
         }
         self.imported.source = Some(source.clone());
+        self.imported.drafted = Drafted::read(keys, source)?;
         let mut writers = BTreeMap::<RowKey, Owned>::new();
         for mut id in references(keys, source)? {
             let mut chain = Vec::new();
@@ -172,7 +175,7 @@ impl Remap {
         Ok(source.get(original)?.is_none())
     }
 
-    fn id(&self, id: EntityId) -> EntityId {
+    pub(super) fn id(&self, id: EntityId) -> EntityId {
         self.ids.get(&id).copied().unwrap_or(id)
     }
 

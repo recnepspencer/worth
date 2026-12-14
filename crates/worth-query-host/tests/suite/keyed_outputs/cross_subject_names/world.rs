@@ -54,9 +54,16 @@ where
         let slot = rows.put(key.as_bytes(), parcel)?;
         let name = if let Some((parent, side)) = split(origin) {
             NamePlan::split::<ParcelNames, _>(parent.as_bytes(), Role::Side, side)
+        } else if let Some(parents) = origin.strip_prefix("<<") {
+            let (keeper, absorbed) = parents.split_once('+').unwrap_or((parents, ""));
+            let absorbed = absorbed.split('+').filter(|key| !key.is_empty());
+            let absorbed: Vec<_> = absorbed.map(str::as_bytes).collect();
+            NamePlan::merge_keeping(keeper.as_bytes(), &absorbed)
         } else if let Some(parents) = origin.strip_prefix('<') {
             let parents: Vec<_> = parents.split('+').map(str::as_bytes).collect();
             NamePlan::merge(&parents)
+        } else if let Some(occurrence) = origin.strip_prefix("=$") {
+            NamePlan::birth::<SealedNames>(occurrence.as_bytes())
         } else if let Some(occurrence) = origin.strip_prefix('=') {
             NamePlan::birth::<ParcelNames>(occurrence.as_bytes())
         } else if origin == "!" {

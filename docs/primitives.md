@@ -86,6 +86,8 @@ application facades remain `worth-query-decl` and `worth-query-host`.
 | Law reconciliation | `worth-relational/src/constraints/mod.rs::reconcile_by_law` | Checks the proposed branch against the installed rules when the transition requires whole coverage. Certified fast-forwards reuse the selected root. Personal rewind carries the selected commit’s actual coverage. |
 | Host write door | `worth-query-host/src/home/mod.rs::Core::open_tx` | Every authenticated host transaction opens here. |
 | Entity splits | `worth-relational/src/naming/split.rs::Naming::split` | Retires or continues the parent, mints the children and records the posture. Typed splits prepare all births first and persist successors in name order. |
+| Kept merge names | `worth-relational/src/naming/ops.rs::Naming::keep` | Moves or leaves the kept name on its holder as a merge and records the posture. Batch merges and landed producer output both use it. |
+| Produced row names | `worth-relational/src/commit/emissions/names.rs::Pending::settle` | Settles every plan of one writer and disclosure owner together. A landing first follows the draft's lineage in `landing.rs::Pool::carry`. |
 | Volatile observations | `worth-query-host/src/home/observed.rs`, `worth-relational/src/commit/observations.rs` | Each branch bounds worker reports per channel. A decision checks its authority window, revisions and deadlines under the writer before appending any durable result. |
 | Declared actions | `worth-query-host/src/session/mod.rs::Session::act` | Typed, idempotent writes bounded by `Writes<E>` and `WritesField<E, F>`. `write::action::confine` checks ordinary and staged writes against `ActionDecl::written()`. |
 | Blob attachment | `worth-relational/src/commit/blobs.rs::Tx::consume_blobs` | Checks the settled target and spends the principal's ticket in the row's own commit. |
@@ -282,6 +284,7 @@ Undo cannot restore the deleted records.
 | Directory wake | `worth-home/src/live/release.rs::Home::observed_rows` | Presents departure and arrival to the release fence at their original and destination heads, including unchanged fields of a directory-only move. |
 | Principal placement | `worth-query-host/src/write/rows.rs::Draft::place_principal` | `Tx::insert` under the registered id, `Tx::principal_registered`, `Tx::visible`. |
 | Typed entity splits | `Draft::split_entity`, `PinnedSnapshot::resolve_side` | `Tx::split_entity` checks live writable holders. `Schema::split_label` and `ReadView::resolve` select a direct sibling before following its descendants. |
+| Produced row names | `NamePlan`, `RowSet::name` | `PlannedName` records a birth, split, merge, kept merge or retirement by key. `Pending::settle` resolves the keys to departing rows. |
 | Graph reads | `worth-query-host/src/read/graph.rs::Walk` | `walks::breadth_first` through `ReadView`. |
 | Declarations | `worth-query-decl/src/program/assembled.rs::ProgramDecl` | `SchemaBuilder`, `claim_tables`, `AspectMerge`. |
 

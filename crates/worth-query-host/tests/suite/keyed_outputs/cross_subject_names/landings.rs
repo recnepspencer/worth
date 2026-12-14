@@ -3,13 +3,17 @@
 use super::*;
 use std::collections::BTreeMap;
 
-type Plans<'a> = &'a [(usize, &'a str)];
-type Names = BTreeMap<String, EntityName>;
+pub(super) type Plans<'a> = &'a [(usize, &'a str)];
+pub(super) type Names = BTreeMap<String, EntityName>;
 
 /// Drafts `steps` over shelves that hold `plans`, once in an adopted gesture
 /// and once on a merged branch. `check` gets the landed world and the names
 /// after each commit, as `shelf/key`. Every landed name is the draft's.
-fn landings(plans: &[&str], steps: &[(&[usize], Plans<'_>)], check: impl Fn(&World, &[Names])) {
+pub(super) fn landings(
+    plans: &[&str],
+    steps: &[(&[usize], Plans<'_>)],
+    check: impl Fn(&World, &[Names]),
+) {
     let w = setup(&RamDisk::new(), plans);
     let gesture = w.s.begin_gesture().unwrap();
     let mut names = vec![w.names()];

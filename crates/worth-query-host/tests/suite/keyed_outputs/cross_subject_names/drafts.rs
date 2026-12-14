@@ -60,7 +60,7 @@ impl Planner {
         let mut next = self.now.clone();
         let mut pool: Vec<_> = self.now.keys().copied().collect();
         for _ in 0..1 + self.dice.roll(3) {
-            match self.dice.roll(8) {
+            match self.dice.roll(12) {
                 0..=2 if !pool.is_empty() => {
                     let parent = self.take(&mut next, &mut pool);
                     for side in 0..2 + self.dice.roll(2) {
@@ -73,6 +73,19 @@ impl Planner {
                 }
                 5 if !pool.is_empty() => {
                     self.take(&mut next, &mut pool);
+                }
+                8 if pool.len() > 1 => {
+                    let parents = [(); 2].map(|()| self.take(&mut next, &mut pool));
+                    self.put(&mut next, format!("<<{}", parents.join("+")));
+                }
+                9 | 10 if pool.len() > 1 => {
+                    let absorbed = self.take(&mut next, &mut pool);
+                    let keeper = pool.swap_remove(self.dice.roll(pool.len()));
+                    next.insert(keeper, format!("<<{}+{absorbed}", keeper.1));
+                }
+                11 if !pool.is_empty() => {
+                    let slot = pool.swap_remove(self.dice.roll(pool.len()));
+                    next.insert(slot, String::new());
                 }
                 6 if self.births > 0 => self.again(&mut next),
                 _ => {

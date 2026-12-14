@@ -51,7 +51,7 @@ impl Pending {
             return Ok(None);
         };
         Ok(match (plan, held(tx, child)?) {
-            (Some(plan), Some(name)) => continues(tx, name, plan)?.then_some(child),
+            (Some(plan), Some(name)) => continues(tx, name, local, plan)?.then_some(child),
             _ => Some(child),
         })
     }

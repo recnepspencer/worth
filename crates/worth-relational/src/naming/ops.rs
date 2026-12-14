@@ -348,27 +348,44 @@ impl Naming<'_> {
             Some(keeper) => return Err(Error::InvalidMergeKeeper { keeper }),
             None => grammar.mint(),
         };
-        let kept = keeper.is_some();
         for (mut record, held) in records.iter().filter(|(r, _)| r.name != merged).cloned() {
             self.retire_record(&mut record, held, LineageOp::Merge, &[merged])?;
         }
-        if kept {
-            let (mut keeper, held) = self.live(merged)?;
-            self.release(held, merged)?;
-            (keeper.op, keeper.state) = (LineageOp::Merge, NameState::Live { holder });
-            self.write(&keeper)?;
-            self.hold(holder, merged)?;
+        if keeper.is_some() {
+            self.keep(merged, prior, holder)?;
         } else {
             let mut new = Self::born(&grammar, holder);
             new.op = LineageOp::Merge;
             self.birth(new)?;
+            self.checks.push(PostureCheck {
+                identity: merged,
+                keep: None,
+                prior,
+                results: vec![holder],
+            });
         }
+        Ok(merged)
+    }
+
+    /// Continues the live `name` on `holder` as the merge of what it
+    /// absorbed, whose names the caller retires into it.
+    pub(crate) fn keep(
+        &mut self,
+        name: PersistentNameId,
+        prior: Vec<NameHolder>,
+        holder: NameHolder,
+    ) -> Result<(), Error> {
+        let (mut keeper, held) = self.live(name)?;
+        self.release(held, name)?;
+        (keeper.op, keeper.state) = (LineageOp::Merge, NameState::Live { holder });
+        self.write(&keeper)?;
+        self.hold(holder, name)?;
         self.checks.push(PostureCheck {
-            identity: merged,
-            keep: kept.then_some(holder),
+            identity: name,
+            keep: Some(holder),
             prior,
             results: vec![holder],
         });
-        Ok(merged)
+        Ok(())
     }
 }

@@ -122,7 +122,7 @@ impl Twins {
     /// Changes `next` once. `pool` holds the parcels of the commit before.
     fn edit(&mut self, next: &mut State, pool: &mut Vec<String>) {
         let shelf = self.dice.roll(SHELVES);
-        match self.dice.roll(9) {
+        match self.dice.roll(12) {
             0..=2 if !pool.is_empty() => {
                 let parent = self.take(pool);
                 let mut parts = Vec::new();
@@ -138,6 +138,20 @@ impl Twins {
                 let count = 2 + self.dice.roll(2.min(pool.len() - 1));
                 let parents: Vec<_> = (0..count).map(|_| self.take(pool)).collect();
                 self.merge(next, &parents, shelf);
+            }
+            9 if pool.len() > 1 => {
+                let parents = [self.take(pool), self.take(pool)];
+                let moved = self.key('k');
+                for parent in &parents {
+                    next.consume(parent, std::slice::from_ref(&moved));
+                }
+                next.put(&moved, shelf, format!("<<{}", parents.join("+")));
+            }
+            10 | 11 if pool.len() > 1 => {
+                let (keeper, gone) = (self.take(pool), self.take(pool));
+                next.consume(&gone, std::slice::from_ref(&keeper));
+                let (_, origin) = next.live.get_mut(&keeper).unwrap();
+                *origin = format!("<<{keeper}+{gone}");
             }
             5 if !pool.is_empty() => {
                 let gone = self.take(pool);
