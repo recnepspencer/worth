@@ -274,7 +274,7 @@ fn opening_a_gesture_does_not_retire_its_durable_parents_held_work() {
     let home = open(&RamDisk::new(), schema(), &clock);
     let id = enqueue(&home, 1);
     dispatch(&home, Sent::Accepted);
-    home.begin_gesture(MAIN).unwrap();
+    home.begin_gesture(MAIN, None).unwrap();
     advance(&clock, &home);
     home.drive_effects(&Adapter(no_send, |_: &Probe<'_>| Answer::Confirmed), 1)
         .unwrap();

@@ -126,7 +126,7 @@ fn delete_by(movement: Movement, source: bool, links: u32, named: bool) -> Resul
     let actor = principal(ACTOR);
     let scope = if source { SCOPE } else { CATALOG };
     let branch = match movement {
-        Movement::Gesture => home.begin_gesture(MAIN).unwrap(),
+        Movement::Gesture => home.begin_gesture(MAIN, None).unwrap(),
         Movement::Redo => MAIN,
         _ => fork(&home),
     };

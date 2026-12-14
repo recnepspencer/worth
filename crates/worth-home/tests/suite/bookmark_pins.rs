@@ -110,7 +110,7 @@ impl Marked {
             ),
             ("undo", home.undo(pin, None).map(drop)),
             ("undo keeping", home.undo_keeping(pin, None).map(drop)),
-            ("gesture", home.begin_gesture(pin).map(drop)),
+            ("gesture", home.begin_gesture(pin, None).map(drop)),
             (
                 "delete",
                 home.delete_branch(pin, None, DeleteNote::None).map(drop),
@@ -243,4 +243,31 @@ fn a_pin_is_deleted_only_with_the_bookmark_it_holds() {
     assert!(matches!(home.branch(pin), Err(Error::UnknownBranch(_))));
     let records = home.home_records().unwrap();
     assert!(records.bookmark("mark").unwrap().is_none());
+}
+
+/// A bookmark taken while the line moves names the very commit its pin
+/// holds, whichever commit won.
+#[test]
+fn bookmarks_taken_under_a_racing_writer_hold_the_commit_they_name() {
+    const MARKS: i64 = 24;
+    let marked = Marked::new();
+    let (home, node) = (&marked.home, marked.node);
+    let names = || (0..MARKS).map(|mark| format!("raced-{mark}"));
+    let seen: Vec<_> = std::thread::scope(|scope| {
+        scope.spawn(|| (0..MARKS * 4).for_each(|y| set_rank(home, MAIN, node, y).unwrap()));
+        let taken = names().map(|name| {
+            let plan = history(DurabilityPolicy::PowerLossDurable);
+            let pin = home.fork(MAIN, plan, ForkNote::Bookmark(name)).unwrap();
+            (pin, head(home, pin), rank(home, pin, node))
+        });
+        taken.collect()
+    });
+    let marked = marked.reopened();
+    let (home, records) = (&marked.home, marked.home.home_records().unwrap());
+    for (name, (pin, commit, shown)) in names().zip(seen) {
+        let mark = records.bookmark(&name).unwrap().unwrap();
+        assert_eq!((mark.pin(), mark.commit()), (pin, commit), "{name}");
+        assert_eq!(head(home, pin), commit, "{name}");
+        assert_eq!(rank(home, pin, node), shown, "{name}");
+    }
 }

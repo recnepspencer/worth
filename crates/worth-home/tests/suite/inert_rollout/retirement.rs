@@ -36,7 +36,7 @@ fn loads(size: u64, operation: Retirement) -> u64 {
     let home = open(&disk, schema(), &time);
     let branch = match operation {
         Retirement::Delete => preview,
-        Retirement::Cancel | Retirement::Adopt => home.begin_gesture(MAIN).unwrap(),
+        Retirement::Cancel | Retirement::Adopt => home.begin_gesture(MAIN, None).unwrap(),
     };
     if matches!(operation, Retirement::Adopt) {
         home.act(branch, |tx| Ok(label(tx, "edit", 1))).unwrap();

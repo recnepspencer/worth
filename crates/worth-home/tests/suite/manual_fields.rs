@@ -156,7 +156,7 @@ fn adopting_a_branchs_own_gesture_escalates_no_manual_field() {
         Some(ManualField::new()),
     ));
     let node = home.act(MAIN, |tx| item(tx, "kept", 10)).unwrap().0;
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     reprice(&home, gesture, node, 12);
     home.adopt_gesture(gesture, ReplayActor::System, None)
         .unwrap();

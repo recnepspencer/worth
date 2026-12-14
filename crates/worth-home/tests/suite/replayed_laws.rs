@@ -76,7 +76,7 @@ fn a_revert_restoring_an_edge_that_closes_a_cycle_is_refused() {
 fn adopting_a_gesture_that_closes_a_cycle_with_its_branch_is_refused() {
     let home = home();
     let (a, b) = pair(&home);
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     owns(&home, gesture, (a, b), true);
     let head = owns(&home, MAIN, (b, a), true);
     let outcome = home.adopt_gesture(gesture, ReplayActor::System, None);

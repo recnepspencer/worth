@@ -10,9 +10,9 @@
 
 use crate::home::Core;
 use crate::{Error, Unknown};
+use worth_home::DeleteNote;
 pub use worth_home::{Bookmark, HistoryLine};
-use worth_home::{DeleteNote, RecordChange};
-use worth_id::BranchId;
+use worth_id::{BranchId, EntityId};
 
 pub(crate) fn lines(core: &Core) -> Result<Vec<HistoryLine>, Error> {
     Ok(core.rel.home_records()?.history_lines()?)
@@ -33,25 +33,13 @@ pub(crate) fn bookmark(core: &Core, name: &str) -> Result<Bookmark, Error> {
         .ok_or(Error::UnknownBookmark)
 }
 
-pub(crate) fn remove_bookmark(core: &Core, mark: &Bookmark) -> Result<(), Error> {
-    let name = mark.name().to_owned();
-    let pin = mark.pin();
-    match core
-        .rel
-        .delete_branch(pin, None, DeleteNote::Bookmark(name.clone()))
-        .map_err(Error::from)
-    {
-        Ok(_) => Ok(()),
-        Err(refused) if Unknown::Branch.says(&refused) => {
-            let receipt = core
-                .rel
-                .change_records(RecordChange::RemoveBookmarkIfPinned { name, pin })?;
-            if receipt.changed() {
-                Ok(())
-            } else {
-                Err(Error::UnknownBookmark)
-            }
-        }
-        Err(other) => Err(other),
-    }
+/// Removes `mark` for `by`. A bookmark and its pin go together, so a pin
+/// that is gone answers that the bookmark is, even when its name marks
+/// something else by now.
+pub(crate) fn remove_bookmark(core: &Core, mark: &Bookmark, by: EntityId) -> Result<(), Error> {
+    let note = DeleteNote::Bookmark(mark.name().to_owned());
+    let removed = core.rel.delete_branch(mark.pin(), Some(by), note);
+    (Unknown::Branch.absent(removed.map_err(Error::from))?)
+        .map(drop)
+        .ok_or(Error::UnknownBookmark)
 }

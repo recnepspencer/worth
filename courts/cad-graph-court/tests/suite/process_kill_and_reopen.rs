@@ -136,7 +136,7 @@ fn a_spawned_child_dies_where_its_scenario_says() {
         "before-sync" => {
             home.act(MAIN, reader).unwrap();
             tag(&home, 1);
-            let gesture = home.begin_gesture(MAIN).unwrap();
+            let gesture = home.begin_gesture(MAIN, None).unwrap();
             home.act(gesture, |tx| tagged(tx, 3, face_box(0, 3)))
                 .unwrap();
             home.act(MAIN, |tx| tagged(tx, 2, CRASH_BOX.map(Value::Int).to_vec()))

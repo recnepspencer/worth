@@ -363,7 +363,7 @@ fn gesture_recovery_preserves_the_durable_heads_across_repeated_crashes() {
         .unwrap();
     observe(&home, "fork", Some(fork));
     for flush in ["commit", "checkpoint"] {
-        let gesture = home.begin_gesture(MAIN).unwrap();
+        let gesture = home.begin_gesture(MAIN, None).unwrap();
         observe(&home, "beginGesture", Some(fork));
         home.act(gesture, |tx| increment(tx, row)).unwrap();
         observe(&home, "drag", Some(fork));

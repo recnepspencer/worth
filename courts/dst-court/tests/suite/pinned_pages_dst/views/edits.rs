@@ -67,7 +67,7 @@ impl Desk {
 
     /// Works on a gesture with a view of it, then adopts or cancels it.
     pub(super) fn gesture(&mut self, rng: &mut Rng, parent: BranchId) -> Result<(), Crash> {
-        let gesture = must(self.home().begin_gesture(parent), None, "a gesture")?;
+        let gesture = must(self.home().begin_gesture(parent, None), None, "a gesture")?;
         let mut rows = (*self.lines[&parent].head().1).clone();
         for _ in 0..rng.range(1, 3) {
             must(self.write(rng, gesture, &mut rows), None, "a gesture edit")?;

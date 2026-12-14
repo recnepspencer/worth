@@ -201,7 +201,7 @@ fn adoption_preserves_a_picked_increment_after_the_gesture_closes() {
     histories(|home, reopen| {
         let (row, a) = start(&home, 0);
         let event = set(&home, a, row, 5);
-        let gesture = home.begin_gesture(MAIN).unwrap();
+        let gesture = home.begin_gesture(MAIN, None).unwrap();
         pick(&home, gesture, event);
         home.adopt_gesture(gesture, ReplayActor::System, None)
             .unwrap();

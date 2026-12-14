@@ -188,7 +188,7 @@ impl<'s, P> SessionUndo<'s, P> {
         let line = self.session.branch()?;
         self.may_move(line)?;
         let durability = core.rel.branch(line)?.durability();
-        let plan = history::history_plan(durability);
+        let plan = history::history_plan(durability, self.session.principal());
         // Checked and taken in the pin's own edit, so two bookmarks racing
         // for one name never both win it.
         core.rel
@@ -196,26 +196,16 @@ impl<'s, P> SessionUndo<'s, P> {
         Ok(())
     }
 
-    /// A pin keeps the origin's inherited grants after the line is gone.
+    /// The branch whose rights cover `mark`.
     fn governs(&self, mark: &Bookmark) -> Result<BranchId, Error> {
-        let origin = self
-            .session
-            .core
-            .rel
-            .branch(mark.origin())
-            .map_err(Error::from);
-        Ok(if Unknown::Branch.absent(origin)?.is_some() {
-            mark.origin()
-        } else {
-            mark.pin()
-        })
+        Ok(self.session.core.rel.home_records()?.governs(mark))
     }
 
     /// Removes bookmark `name` and the branch pinning it, in one delta.
     pub fn remove_bookmark(&self, name: &str) -> Result<(), Error> {
         let mark = self.visible_bookmark(name)?;
         self.may_move(self.governs(&mark)?)?;
-        history::remove_bookmark(&self.session.core, &mark)
+        history::remove_bookmark(&self.session.core, &mark, self.session.principal())
     }
 
     /// Returns to bookmark `name` in O(1): a new line forks from the
@@ -226,8 +216,7 @@ impl<'s, P> SessionUndo<'s, P> {
         let core = &self.session.core;
         let mark = self.visible_bookmark(name)?;
         self.may_move(self.governs(&mark)?)?;
-        let durability = core.rel.branch(mark.pin())?.durability();
-        let target = history::fork_line(core, mark.pin(), mark.origin(), durability)?;
+        let target = history::fork_line(core, &mark, self.session.principal())?;
         self.session.settle(target)?;
         self.at()
     }

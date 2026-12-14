@@ -228,7 +228,7 @@ impl World {
         let workspace = workspace.expect("forks");
         world.gesture = world
             .home
-            .begin_gesture(workspace)
+            .begin_gesture(workspace, None)
             .expect("opens a gesture");
         let gesture = world.gesture;
         let drawn = world.home.act(gesture, |tx| write(tx, other, 7));

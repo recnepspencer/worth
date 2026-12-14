@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use worth_id::EntityId;
+use worth_id::{BranchId, EntityId};
 use worth_value::Value;
 
 use super::Home;
@@ -14,14 +14,14 @@ use worth_relational::{record_key, DbRoot, SnapshotPin};
 
 /// Every global record as of one published root.
 pub struct HomeRecords {
-    root: Arc<DbRoot>,
+    pub(super) root: Arc<DbRoot>,
     _held: Holder,
     _pin: Arc<SnapshotPin>,
 }
 
 impl HomeRecords {
     /// Branches on this same snapshot, for joining host names to live references.
-    pub fn branches(&self) -> impl Iterator<Item = worth_id::BranchId> + '_ {
+    pub fn branches(&self) -> impl Iterator<Item = BranchId> + '_ {
         self.root.branches.keys().copied()
     }
 

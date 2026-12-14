@@ -121,7 +121,7 @@ fn an_expected_field_refuses_a_commit_when_the_field_holds_another_value() {
 fn an_effect_declared_on_an_open_gesture_or_a_memory_only_branch_is_refused() {
     let court = Court::new();
     let face = court.face(1);
-    let gesture = court.home.begin_gesture(MAIN).unwrap();
+    let gesture = court.home.begin_gesture(MAIN, None).unwrap();
     let refused = court.home.act(gesture, |tx| {
         tx.enqueue_effect(intent());
         tagged(tx, face, 2)

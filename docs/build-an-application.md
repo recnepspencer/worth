@@ -1863,6 +1863,8 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   `Bookmark::pin()`, is fixed: you can read it and fork from it, but a commit,
   merge, undo, gesture or delete there refuses with `REL_BRANCH_PINNED`.
   `goto_bookmark` starts a new line from it, and `remove_bookmark` deletes it.
+  Taking, returning to or removing a bookmark needs commit access on the line
+  it was taken on, held until the change lands.
   `session.branches().reapply_undone_merge(commit)?` reapplies a merge
   retained in the current branch's history or at its redo tip.
 - **Review.** `preview_merge` works out the whole three-way merge in memory.

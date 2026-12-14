@@ -110,7 +110,7 @@ fn world(door: u64, [base, target, source]: [u64; 3]) -> (Home, BranchId, Entity
         0 => home
             .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap(),
-        _ => home.begin_gesture(MAIN).unwrap(),
+        _ => home.begin_gesture(MAIN, None).unwrap(),
     };
     commit(&home, MAIN, node, (base, target));
     commit(&home, side, node, (base, base));

@@ -98,7 +98,7 @@ fn entity_reader(home: &Home, owner: EntityId, scope: &[Ability], entity: &[Abil
 fn adoption_of_a_deleted_child_uses_the_existing_owner_edge() {
     let (home, owner, [_, hold, _]) = seeded(&RamDisk::new());
     let actor = entity_reader(&home, owner, &[], &[Ability::Read, Ability::Write]);
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     home.act(gesture, |tx| tx.delete(hold)).unwrap();
     home.adopt_gesture(gesture, ReplayActor::Principal(actor), None)
         .unwrap();
@@ -162,7 +162,7 @@ fn named_hold() -> (Home, EntityId, EntityId, EntityName) {
 fn named_deletion_adopts_without_reading_a_retired_gesture_holder() {
     let (home, owner, hold, name) = named_hold();
     let actor = entity_reader(&home, owner, &[], &[Ability::Read, Ability::Write]);
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     home.act(gesture, |tx| tx.delete(hold)).unwrap();
     home.adopt_gesture(gesture, ReplayActor::Principal(actor), None)
         .unwrap();

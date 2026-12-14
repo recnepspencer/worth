@@ -225,7 +225,7 @@ fn cold_prefix_reuses_pages_and_denied_requests_never_enter_the_tree() {
 fn replay_adoption_and_environment_copy_all_follow_source_fields() {
     let (home, owner) = setup(&RamDisk::new());
     let row = home.act(MAIN, |tx| insert(tx, owner, 7, 100)).unwrap().0;
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     home.act(gesture, |tx| tx.put(row, BUCKET, vec![Value::Int(8)]))
         .unwrap();
     assert_eq!(total(&home, owner, 7), (1, 100));

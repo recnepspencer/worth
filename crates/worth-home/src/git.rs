@@ -116,9 +116,12 @@ impl Home {
     }
 
     /// Opens a memory-only gesture branch over `branch`; one at a time.
-    pub fn begin_gesture(&self, branch: BranchId) -> Result<BranchId, Error> {
+    /// Bound to a principal by `by`, it is refused unless that principal
+    /// may commit to the branch as the root it opens on holds it.
+    pub fn begin_gesture(&self, branch: BranchId, by: Option<EntityId>) -> Result<BranchId, Error> {
         let pass = admit::<BeginGestureOp>(&self.shared.admission)?;
-        self.publish_change(&pass, self.lanes(&[branch])?, |root, _| {
+        self.publish_change(&pass, self.lanes(&[branch])?, |root, limits| {
+            self.require_right(root, (branch, by), Ability::Commit, limits)?;
             if let Some(open) = root.reference(branch)?.gesture {
                 return Err(Error::GestureActive(open));
             }

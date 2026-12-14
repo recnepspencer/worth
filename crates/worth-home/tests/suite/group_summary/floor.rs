@@ -170,7 +170,7 @@ fn replay_adoption_and_reverting_spent_credit_check_the_target() {
         .1
         .commit()
         .unwrap();
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     home.act(gesture, |tx| price(tx, right, -60)).unwrap();
     home.act(MAIN, |tx| price(tx, left, -60)).unwrap();
     refused(home.cherry_pick(MAIN, debit, ReplayActor::System, None));

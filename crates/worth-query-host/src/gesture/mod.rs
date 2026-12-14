@@ -37,7 +37,10 @@ impl<P> Session<P> {
     pub fn begin_gesture(&self) -> Result<WorkspaceGesture<P>, Error> {
         let parent = self.branch()?;
         may_land(&self.core, parent, self.reader())?;
-        let gesture = self.core.rel.begin_gesture(parent)?;
+        let gesture = self
+            .core
+            .rel
+            .begin_gesture(parent, Some(self.principal()))?;
         Ok(WorkspaceGesture {
             core: self.core.clone(),
             parent,

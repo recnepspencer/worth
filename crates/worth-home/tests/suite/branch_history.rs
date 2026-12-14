@@ -212,9 +212,9 @@ fn an_undone_merge_can_be_reapplied_as_a_merge() {
 fn an_adopted_gesture_lands_as_one_commit_and_closes() {
     let home = home();
     let node = labelled(&home, "n", 1);
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     assert!(matches!(
-        home.begin_gesture(MAIN),
+        home.begin_gesture(MAIN, None),
         Err(Error::GestureActive(_))
     ));
     for rank in [2, 3, 4] {

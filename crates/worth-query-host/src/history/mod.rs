@@ -38,13 +38,13 @@ pub enum HistoryStep {
     TruncatedBoundary,
 }
 
-/// A fork that keeps `source`'s own history at `durability`.
-pub(crate) fn history_plan(durability: DurabilityPolicy) -> ForkPlan {
+/// A fork `by` makes that keeps its source's own history at `durability`.
+pub(crate) fn history_plan(durability: DurabilityPolicy, by: EntityId) -> ForkPlan {
     ForkPlan {
         durability,
         ceiling: ForkGrantCeiling::inherit_all(),
         protection: ForkProtection::HistoryLine,
-        by: None,
+        by: Some(by),
     }
 }
 
@@ -60,34 +60,25 @@ pub(crate) fn undo(core: &Core, branch: BranchId, by: EntityId) -> Result<Receip
     Ok(receipt)
 }
 
-/// Forks a line from `source` under `parent` for a session to continue
-/// on, recording it in the fork's own delta.
+/// Forks a line from `mark`'s pin for `by` to continue on, recording it in
+/// the fork's own delta as a line of the one the bookmark was taken on.
 pub(crate) fn fork_line(
     core: &std::sync::Arc<Core>,
-    source: BranchId,
-    parent: BranchId,
-    durability: DurabilityPolicy,
+    mark: &Bookmark,
+    by: EntityId,
 ) -> Result<Standing, Error> {
+    let (source, parent) = (mark.pin(), mark.origin());
+    let plan = history_plan(core.rel.branch(source)?.durability(), by);
+    let note = ForkNote::HistoryLine {
+        parent,
+        forked_at: None,
+    };
     let pending = core.occupied.reserve_fork();
-    let line = record_line(core, source, (parent, None), durability)?;
+    let line = core.rel.fork(source, plan, note)?;
     let target = Standing::on(core, line);
     drop(pending);
     drop(retain(core, &[line, parent]));
     Ok(target)
-}
-
-/// Forks a line of `source`'s history registered under `parent`, sharing
-/// `forked_at` with it (the fork's head when `None`).
-fn record_line(
-    core: &Core,
-    source: BranchId,
-    (parent, forked_at): (BranchId, Option<CommitId>),
-    durability: DurabilityPolicy,
-) -> Result<BranchId, Error> {
-    let plan = history_plan(durability);
-    Ok(core
-        .rel
-        .fork(source, plan, ForkNote::HistoryLine { parent, forked_at })?)
 }
 
 /// Best effort after publication. Cleanup cannot undo a landed move.

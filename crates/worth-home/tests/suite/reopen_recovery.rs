@@ -91,7 +91,7 @@ fn memory_only_gesture_work_does_not_outlive_a_crash() {
     let (disk, clock) = (RamDisk::new(), clock());
     let home = open(&disk, schema(), &clock);
     labelled(&home, "durable", 1);
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     home.act(gesture, |tx| Ok(label(tx, "dragging", 1)))
         .unwrap();
     disk.crash();
@@ -108,8 +108,8 @@ fn replay_lands_an_adoption_after_checkpoint_and_keeps_ordinary_speculative_fork
     let fork = home
         .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
-    let abandoned = home.begin_gesture(fork).unwrap();
-    let adopted = home.begin_gesture(MAIN).unwrap();
+    let abandoned = home.begin_gesture(fork, None).unwrap();
+    let adopted = home.begin_gesture(MAIN, None).unwrap();
     let (node, _) = home.act(adopted, |tx| Ok(label(tx, "kept", 2))).unwrap();
     home.checkpoint().unwrap();
     home.adopt_gesture(adopted, ReplayActor::System, None)
@@ -211,13 +211,13 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     assert_eq!(effects.len(), 1);
     assert_eq!(effects[0].state(), EffectState::Pending);
     let parent = home.branch(MAIN).unwrap().head();
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     let (node, _) = home.act(gesture, |tx| Ok(label(tx, "adopted", 2))).unwrap();
     let cut = home.checkpoint().unwrap();
     home.adopt_gesture(gesture, ReplayActor::System, None)
         .unwrap();
     let head = home.branch(MAIN).unwrap().head();
-    let abandoned = home.begin_gesture(MAIN).unwrap();
+    let abandoned = home.begin_gesture(MAIN, None).unwrap();
     let (discard, _) = home
         .act(abandoned, |tx| Ok(label(tx, "discard", 3)))
         .unwrap();
@@ -256,7 +256,7 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
         effects
     );
     assert_eq!(home.effects().unwrap(), effects);
-    let next = home.begin_gesture(MAIN).unwrap();
+    let next = home.begin_gesture(MAIN, None).unwrap();
     home.act(next, |tx| Ok(label(tx, "next", 4))).unwrap();
     home.adopt_gesture(next, ReplayActor::System, None).unwrap();
     // The adoption from before the crash still rewinds to its parent.

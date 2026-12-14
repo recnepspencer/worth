@@ -224,7 +224,7 @@ fn a_gesture_only_bars_leases_on_its_own_branch() {
     admit(&home, actor, SCOPE, &[Ability::Read, Ability::Write]);
     home.act(MAIN, |tx| tx.set_principal(subject, true))
         .unwrap();
-    let gesture = home.begin_gesture(MAIN).unwrap();
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
     let ttl = Duration::from_secs(1);
     let mut child = home.begin(gesture, Some(actor)).unwrap();
     assert_eq!(

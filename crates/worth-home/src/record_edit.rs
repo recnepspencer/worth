@@ -63,7 +63,6 @@ impl Bookmark {
 }
 
 pub enum RecordChange {
-    RemoveBookmarkIfPinned { name: String, pin: BranchId },
     PutCheckpoint { job: [u8; 32], state: BlobRef },
     RemoveCheckpoint { job: [u8; 32] },
 }
@@ -141,6 +140,12 @@ impl HomeRecords {
             .collect()
     }
 
+    /// The branch whose rights cover `mark`: the line it was taken on, or
+    /// its pin once that line is gone.
+    pub fn governs(&self, mark: &Bookmark) -> BranchId {
+        governing(&self.root, mark.pin, Some(mark.origin))
+    }
+
     pub fn compute_checkpoint(&self, job: &[u8; 32]) -> Result<Option<BlobRef>, Error> {
         match self.fields(CHECKPOINT, job)?.as_deref() {
             Some([Value::Blob(blob)]) => Ok(Some(**blob)),
@@ -148,6 +153,15 @@ impl HomeRecords {
             Some(_) => Err(Error::Corrupt("compute checkpoint")),
         }
     }
+}
+
+/// The branch whose rights cover `branch`, part of the history of the line
+/// it `continues`: that line, or `branch` once the line is gone, since it
+/// keeps the grants it inherited from it.
+pub(super) fn governing(root: &DbRoot, branch: BranchId, continues: Option<BranchId>) -> BranchId {
+    continues
+        .filter(|line| root.branches.contains_key(line))
+        .unwrap_or(branch)
 }
 
 fn fields(row: Option<Vec<Value>>, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
@@ -356,23 +370,22 @@ impl<'a> Records<'a> {
         Ok(())
     }
 
+    pub(super) fn bookmark(&self, name: &str) -> Result<Option<Bookmark>, Error> {
+        self.get(BOOKMARK, name.as_bytes())?
+            .map(|row| bookmark(name, &row))
+            .transpose()
+    }
+
     pub(super) fn unpin(&mut self, name: &str, pin: BranchId) -> Result<bool, Error> {
-        if let Some(row) = self.get(BOOKMARK, name.as_bytes())?
-            && bookmark(name, &row)?.pin == pin
-        {
+        if self.bookmark(name)?.is_some_and(|held| held.pin == pin) {
             self.indexed(BOOKMARK, name.as_bytes(), None)?;
             return Ok(true);
         }
         Ok(false)
     }
 
-    pub(super) fn change(&mut self, root: &DbRoot, change: RecordChange) -> Result<(), Error> {
+    pub(super) fn change(&mut self, change: RecordChange) -> Result<(), Error> {
         match change {
-            RecordChange::RemoveBookmarkIfPinned { name, pin } => {
-                if !root.branches.contains_key(&pin) {
-                    self.unpin(&name, pin)?;
-                }
-            }
             RecordChange::PutCheckpoint { job, state } => {
                 self.write(CHECKPOINT, &job, Some(vec![Value::blob(state)]))?
             }

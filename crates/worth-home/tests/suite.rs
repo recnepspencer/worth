@@ -26,11 +26,13 @@ mod suite {
     mod approval_evidence;
     mod audit_vectors;
     mod authority_clock;
+    mod authority_instants;
     mod authority_posture;
     mod blob_live_set;
     mod blob_reachability;
     mod blob_retention;
     mod bookmark_pins;
+    mod bookmark_rights;
     mod branch_admin_rights;
     mod branch_and_data_rights;
     mod branch_history;

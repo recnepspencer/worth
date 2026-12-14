@@ -44,7 +44,7 @@ fn adopting_a_move_rechecks_the_original_visibility_and_both_writes() {
         let edit = &[Ability::Read, Ability::Write];
         admit(&home, writer, SCOPE, edit);
         admit(&home, writer, dest, edit);
-        let gesture = home.begin_gesture(MAIN).unwrap();
+        let gesture = home.begin_gesture(MAIN, None).unwrap();
         let mut tx = home.begin(gesture, Some(writer)).unwrap();
         tx.move_scope(row, dest).unwrap();
         home.commit(tx).into_result().unwrap();
@@ -93,7 +93,7 @@ fn adopting_a_move_into_a_write_only_scope_preserves_the_optional_name() {
         let before = home.view(MAIN, writer, None).unwrap();
         let name = before.name_of(row).unwrap();
         assert_eq!(name.is_some(), named);
-        let gesture = home.begin_gesture(MAIN).unwrap();
+        let gesture = home.begin_gesture(MAIN, None).unwrap();
         let mut tx = home.begin(gesture, Some(writer)).unwrap();
         tx.move_scope(row, LOWER).unwrap();
         home.commit(tx).into_result().unwrap();

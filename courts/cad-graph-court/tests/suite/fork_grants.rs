@@ -60,7 +60,7 @@ fn a_delegated_branch_grant_stands_on_its_source_and_on_every_fork_of_it() {
         transitions(&parts, OPERATOR, fork, target),
         "the fork copies it"
     );
-    let gesture = parts.home.begin_gesture(fork).unwrap();
+    let gesture = parts.home.begin_gesture(fork, None).unwrap();
     assert!(
         transitions(&parts, OPERATOR, gesture, target),
         "a gesture copies it"
