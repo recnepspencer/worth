@@ -2,6 +2,7 @@
 //! Each emission phase can declare subjects and reach new readers.
 //! All phases stay private until the transaction passes the writer fence.
 
+mod dag;
 mod materialize;
 mod ranked;
 mod reads;
@@ -82,6 +83,7 @@ pub(super) fn settle_derived(
         roots.advance_stage(&schema, &authored, changes.iter())?;
     }
     let mut stages = Stages {
+        entered: None,
         private: false,
         state,
         causes,
@@ -130,6 +132,10 @@ pub(super) fn settle_derived(
                         cache = ranked::Cache::default();
                         continue;
                     }
+                }
+                Stage::Dag(nodes) => {
+                    cache = ranked::Cache::default();
+                    publication.dag(&mut stages, nodes, work)?;
                 }
                 Stage::Ranked(window) => {
                     first_blocked = publication.ranked(&mut stages, work, &window, &mut cache)?;
@@ -188,6 +194,7 @@ pub(super) fn settle_derived(
 /// The settling graph and the rows every finished stage has shown it.
 struct Stages<'a> {
     /// A worker writes only its own phases and stops at a cold miss.
+    entered: Option<Vec<NodeId>>,
     private: bool,
     state: DerivedState,
     causes: Option<WakeCauses>,
@@ -270,7 +277,7 @@ impl Stages<'_> {
             clock,
             self.observes,
         )?;
-        let (_, refreshed) = commit_phase(
+        let (entered, refreshed) = commit_phase(
             &mut self.state,
             &tx.schema,
             (&self.materialized.1, &rows),
@@ -279,6 +286,9 @@ impl Stages<'_> {
             self.observes,
             self.causes.as_mut(),
         )?;
+        if let Some(delta) = &mut self.entered {
+            delta.extend(entered);
+        }
         fence_reads(tx, &self.state, &refreshed)?;
         if let Some(roots) = &mut self.indexes {
             roots.advance_stage(&tx.schema, &rows, outputs.iter())?;

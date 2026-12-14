@@ -78,6 +78,8 @@ every_variant! {
     Error::UndeclaredWrite { .. } => Error::UndeclaredWrite { action: "a", wrote: "w" },
     Error::SnapshotStale { .. } => Error::SnapshotStale { commit: worth_id::CommitId::from_bytes([4; 32]) },
     Error::ProducerUnregistered { .. } => Error::ProducerUnregistered { producer: "p" },
+    Error::FootprintViolation => Error::FootprintViolation,
+    Error::ProducerStageCycle => Error::ProducerStageCycle,
     Error::ProducerRefused { .. } => Error::ProducerRefused { reason: "r".into() },
     Error::IdempotencyUnknown { .. } => Error::IdempotencyUnknown { reason: IdempotencyUnknownReason::RetentionExpired },
     Error::Formula { .. } => Error::Formula { entity: "e", field: "f", span: None, reason: "r".into() },

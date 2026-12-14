@@ -1,0 +1,8 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 } },
+    { "#meta": { "index": 1 }, "waves": { "#bigint": "2" }, "width": { "#bigint": "6" }, "calls": { "#bigint": "7" }, "retries": { "#bigint": "0" }, "last": { "#bigint": "8" } }
+  ]
+}

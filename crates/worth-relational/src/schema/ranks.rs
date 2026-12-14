@@ -167,12 +167,13 @@ fn inherit(
         } => {
             let matches_root = (key, via) == (field, owner);
             let matches_local = key != field && local == Some(key);
-            if at <= stage || !(matches_root || matches_local) {
+            if (!decl.automatic && at <= stage) || !(matches_root || matches_local) {
                 return Err(Error::Schema("expected a later stage of the emitting root"));
             }
             at
         }
         Order::Unranked if decl.keyed() && decl.terminal.is_none() => {
+            decl.automatic = true;
             let next = stage
                 .checked_add(1)
                 .ok_or(Error::Schema("no stage after emitting writer"))?;

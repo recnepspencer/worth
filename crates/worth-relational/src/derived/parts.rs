@@ -30,6 +30,8 @@ pub struct ColdParts {
     pub(crate) revision: Stamp,
     pub(crate) deferred: bool,
     pub(crate) tree: PartsTree,
+    // Scheduling metadata shares branch paths, and is rebuilt lazily after reopen.
+    pub(crate) footprints: super::wave::FootprintIndex,
     pub(super) postings: Option<super::postings::Postings>,
 }
 
@@ -40,7 +42,9 @@ impl ColdParts {
             revision: self.revision,
             nodes: self.entries()?,
         };
-        DerivedState::hydrated(schema, rows, &parts)
+        let mut state = DerivedState::hydrated(schema, rows, &parts)?;
+        state.footprints = self.footprints.clone();
+        Ok(state)
     }
 
     /// Every entry, in target order, loading each page once.
@@ -73,6 +77,7 @@ impl DerivedState {
             entries.push((target, (None, Some((key, part)))));
         }
         let mut parts = ColdParts::empty(pages);
+        parts.footprints = self.footprints.clone();
         parts.deferred = !self.deferred.is_empty();
         parts.apply(&entries, true, self.revision())?;
         Ok(parts)
@@ -84,6 +89,7 @@ impl ColdParts {
         Self {
             revision: Stamp::ZERO,
             deferred: false,
+            footprints: Default::default(),
             tree: PTree::new(PagedTreeStore::over(pages)),
             postings: Some(super::postings::Postings::new(pages)),
         }

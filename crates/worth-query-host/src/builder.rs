@@ -2,7 +2,7 @@
 //! need: every tier-one producer the program requires, and what each
 //! declared action does when a schedule fires it. A home missing a
 //! required producer refuses to open.
-
+mod footprint;
 use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::sync::Arc;

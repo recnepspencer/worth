@@ -167,6 +167,7 @@ impl Subset {
         };
         let mut state = DerivedState::hydrated(schema, &self.rows, &parts)?;
         state.graph.track_unbound_producers();
+        state.footprints = self.parts.footprints.clone();
         state.subset = Some(self);
         Ok(state)
     }
@@ -227,6 +228,7 @@ impl DerivedState {
             );
             parts.nodes.sort_unstable_by_key(|(t, _)| *t);
             let mut expanded = Self::hydrated(schema, before, &parts)?;
+            expanded.footprints = self.footprints.clone();
             expanded.changed_targets = std::mem::take(&mut self.changed_targets);
             *self = expanded;
         }

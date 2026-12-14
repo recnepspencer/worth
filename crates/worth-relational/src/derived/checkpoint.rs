@@ -115,6 +115,7 @@ pub fn take_heads(
             return Err(Error::Corrupt("derived head order"));
         }
         let parts = ColdParts {
+            footprints: Default::default(),
             revision,
             deferred,
             postings: postings

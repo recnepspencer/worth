@@ -47,6 +47,11 @@ pub(crate) fn commit_phase(
         .subscriptions
         .affected(schema, (before, rows), changes, causes)?;
     let mut targets = target_changes(state, schema, changes)?;
+    for change in changes {
+        if is_directory(&change.key) && change.after.is_none() {
+            state.footprints.remove(change.key.entity());
+        }
+    }
     targets
         .declare
         .extend(state.wake(schema, changes, &affected));
@@ -62,23 +67,17 @@ pub(crate) fn commit_phase(
         state.forget(node);
     }
     let mut declared = state.invalidate(affected)?;
-    let mut posted = false;
+    state.graph.track_registration_wakes();
     for target in &targets.declare {
         let Some(node) = state.declare_for_phase(schema, rows, *target, observes)? else {
             continue;
         };
-        posted |= state
-            .output_of(node)
-            .is_some_and(|key| key.scope() == Scope::Volatile);
         declared.push(node);
     }
     // Registering a new produced key marks previously empty ranges
     // after graph.commit. Include those readers in replay and rebase.
-    if posted {
-        declared = state.unsettled();
-    } else {
-        declared.extend_from_slice(invalidation.entered());
-    }
+    declared.extend(state.graph.take_registration_wakes());
+    declared.extend_from_slice(invalidation.entered());
     let refreshed = state.graph.take_refreshed_ranges();
     for node in &refreshed {
         if let Some(target) = state.target_of(*node) {

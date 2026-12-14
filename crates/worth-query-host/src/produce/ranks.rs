@@ -1,0 +1,126 @@
+//! Lower one authored rank index and optional footprint per subject table.
+use super::{
+    BTreeMap, DerivedDecl, EntityLayout, Error, Order, ProducedOutput, ProducerRegistry,
+    ProgramDecl, TableId,
+};
+use crate::schema::ClassSide;
+use std::sync::Arc;
+use worth_query_decl::{FieldRef, FieldType, RankedFootprint, WorthEntity};
+
+pub(super) type Binding =
+    Box<dyn Fn(&EntityLayout, DerivedDecl) -> Result<DerivedDecl, Error> + Send + Sync>;
+
+impl ProducerRegistry {
+    pub(crate) fn footprint<
+        E: WorthEntity,
+        T: FieldType + 'static,
+        const I: u16,
+        F: Into<RankedFootprint>,
+    >(
+        &mut self,
+        field: FieldRef<E, T, I>,
+        extract: impl Fn(T) -> F + Send + Sync + 'static,
+    ) {
+        let extract = Arc::new(extract);
+        self.footprints.insert(
+            E::ENTITY.table(),
+            Box::new(move |layout, index| {
+                let name = field.name();
+                let slot = *layout
+                    .slots
+                    .get(field.index())
+                    .ok_or(Error::Undeclared { name })?;
+                let source = layout
+                    .fields
+                    .get(field.index())
+                    .ok_or(Error::Undeclared { name })?;
+                if source.derivation().is_some()
+                    || source.formula().is_some()
+                    || source.shape().policy() != worth_authz::FieldPolicy::Open
+                {
+                    return Err(Error::unsupported(
+                        name,
+                        "footprints require an open stored field",
+                    ));
+                }
+                let extract = extract.clone();
+                Ok(index.footprint(slot.aspect, move |cell| {
+                    let invalid = |_| worth_relational::Error::Schema("invalid footprint field");
+                    let value = slot.value(cell).map_err(invalid)?;
+                    let value = T::read_slot(value.as_ref(), name)
+                        .map_err(|_| worth_relational::Error::Schema("invalid footprint value"))?;
+                    Ok(extract(value).into())
+                }))
+            }),
+        );
+    }
+    pub(super) fn orders(
+        &self,
+        program: &ProgramDecl,
+        layouts: &BTreeMap<TableId, EntityLayout>,
+    ) -> Result<BTreeMap<TableId, Order>, Error> {
+        let mut orders = BTreeMap::new();
+        for registration in self.registered.values() {
+            let Some((rank, owner, _)) = registration.decl.rank() else {
+                continue;
+            };
+            let subject = rank.row();
+            let table = program
+                .entity(subject)
+                .ok_or(Error::Undeclared { name: subject })?
+                .table();
+            let name = registration.decl.name();
+            let layout = layouts
+                .get(&table)
+                .ok_or(Error::unsupported(name, "unknown rank subject"))?;
+            let Some(source) = layout.fields.get(rank.index()) else {
+                return Err(Error::unsupported(name, "unknown rank field"));
+            };
+            if owner.row() != subject
+                || !matches!(layout.class, Some(ClassSide::Child { via, .. }) if via == owner.index())
+                || source.derivation().is_some()
+                || source.formula().is_some()
+                || source.identity() != <u64 as worth_query_decl::FieldType>::IDENTITY
+            {
+                return Err(Error::unsupported(
+                    name,
+                    "rank requires an authored u64 and the subject's disclosure owner",
+                ));
+            }
+            let field = layout.aspect_of(rank.index())?;
+            let owner = layout.aspect_of(owner.index())?;
+            let order = orders.entry(table).or_insert_with(|| {
+                let (aspect, derived) =
+                    DerivedDecl::rank_index(table, field, source.shape().policy());
+                // Program names are unique across entities and producers.
+                let index = ProducedOutput {
+                    producer: subject,
+                    table,
+                    aspect,
+                    derived,
+                };
+                Order {
+                    field,
+                    owner,
+                    index,
+                }
+            });
+            if order.field != field {
+                return Err(Error::unsupported(
+                    name,
+                    "all stages of one subject use the same rank field",
+                ));
+            }
+        }
+        for (table, bind) in &self.footprints {
+            let order = orders
+                .get_mut(table)
+                .ok_or(Error::unsupported("footprint", "missing rank declaration"))?;
+            let layout = layouts.get(table).ok_or(Error::Undeclared {
+                name: order.index.producer,
+            })?;
+            order.index.derived = bind(layout, order.index.derived.clone())?;
+        }
+        Ok(orders)
+    }
+}

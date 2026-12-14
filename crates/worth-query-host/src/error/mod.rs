@@ -136,6 +136,10 @@ pub enum Error {
     ProducerUnregistered {
         producer: &'static str,
     },
+    /// An earlier sibling supplied an undeclared input to a ranked wave.
+    FootprintViolation,
+    /// The declared inputs of ranked producers contain a cycle.
+    ProducerStageCycle,
     /// A required producer refused the inputs a commit gave it, so the
     /// whole commit, with every output coupled to it, was refused.
     ProducerRefused {
@@ -231,6 +235,8 @@ impl fmt::Display for Error {
             Self::SnapshotStale { commit } => write!(f, "commit {commit} can no longer be disclosed on this basis; pin the branch again"),
             Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
+            Self::FootprintViolation => f.write_str("ranked reads exceed the declared footprint"),
+            Self::ProducerStageCycle => f.write_str("cyclic ranked producer stages"),
             Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
             Self::Formula { entity, field, span: Some((start, end)), reason } => write!(f, "the formula written to `{entity}.{field}` does not admit at bytes {start}..{end}: {reason}"),
             Self::Formula { entity, field, span: None, reason } => write!(f, "the formula written to `{entity}.{field}` does not admit: {reason}"),
@@ -296,6 +302,8 @@ impl Error {
             | Self::AggregateOverflow { .. }
             | Self::SnapshotStale { .. }
             | Self::ProducerUnregistered { .. }
+            | Self::FootprintViolation
+            | Self::ProducerStageCycle
             | Self::ProducerRefused { .. }
             | Self::IdempotencyUnknown { .. }
             | Self::Formula { .. }
@@ -366,6 +374,8 @@ impl Error {
             | Self::UndeclaredWrite { .. }
             | Self::SnapshotStale { .. }
             | Self::ProducerUnregistered { .. }
+            | Self::FootprintViolation
+            | Self::ProducerStageCycle
             | Self::ProducerRefused { .. }
             | Self::IdempotencyUnknown { .. }
             | Self::Formula { .. }

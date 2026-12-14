@@ -48,6 +48,7 @@ pub struct DerivedState {
     pub(crate) graph: DerivedGraph,
     pub(super) subscriptions: super::subscriptions::Subscriptions,
     pub(crate) source: SourceId,
+    pub(crate) footprints: super::wave::FootprintIndex,
     nodes: NodesByTarget,
     targets: TargetsByNode,
     /// Settled targets a reopen could not check against unreadable pages:
@@ -70,6 +71,7 @@ impl DerivedState {
         Ok(Self {
             graph,
             subscriptions: Default::default(),
+            footprints: Default::default(),
             source,
             nodes: PTree::new(HeapNodeStore::new()),
             targets: PTree::new(HeapNodeStore::new()),

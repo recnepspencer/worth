@@ -38,7 +38,9 @@
 mod clock;
 mod codec;
 mod error;
+mod footprint;
 mod key_range;
+pub use footprint::{Footprint, RankedFootprint};
 mod scalar;
 mod schema;
 mod secrets;

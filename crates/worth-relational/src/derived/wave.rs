@@ -12,6 +12,8 @@ use worth_exec::Work;
 use worth_id::SchemaAspectId;
 use worth_signal::NodeId;
 
+mod dag;
+pub(crate) use dag::{Dag, FootprintIndex, Item};
 mod proposal;
 pub(crate) use proposal::Proposal;
 
@@ -55,6 +57,7 @@ impl WakeCauses {
 pub(crate) enum Stage {
     Settled(Vec<NodeId>),
     Ranked(Vec<Bucket>),
+    Dag(Vec<NodeId>),
 }
 
 impl DerivedState {
@@ -95,6 +98,21 @@ impl DerivedState {
         causes: Option<&WakeCauses>,
     ) -> Result<Stage, Error> {
         let buckets = self.buckets(schema, roots.0)?;
+        if buckets.keys().next().is_some_and(|key| key.0 == 1) {
+            let mut ranked = Vec::new();
+            let mut declared = false;
+            for (_, entries) in buckets.iter().take_while(|(k, _)| k.0 == 1) {
+                for &(node, _, decl) in entries {
+                    if let Order::Ranked { field, .. } = decl.order {
+                        declared |= schema.footprint(schema.aspect(field)?.table()).is_some();
+                    }
+                    ranked.push(node);
+                }
+            }
+            if declared {
+                return Ok(Stage::Dag(ranked));
+            }
+        }
         let width = work.policy().max_workers().get().min(16);
         if let Some(causes) = causes
             && width > 1

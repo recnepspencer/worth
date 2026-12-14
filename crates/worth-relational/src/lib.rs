@@ -97,6 +97,7 @@ pub use view::{
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;
 pub use worth_signal::CausalBudget;
+pub use worth_value::RankedFootprint;
 
 pub use commit::{
     apply, check_preview_changes, diff_rows, expectation_digest, follow_identified_edges, lanes_of,

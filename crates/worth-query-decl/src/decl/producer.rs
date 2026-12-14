@@ -76,6 +76,8 @@ pub struct ProducerDecl {
     memo: Option<MemoFootprint>,
     required: bool,
     rank: Option<(FieldId, FieldId, u16)>,
+    automatic: bool,
+    upstream: &'static [&'static str],
     coupled: &'static [&'static str],
     reproducibility: Reproducibility,
     fresh_occurrence: bool,
@@ -97,6 +99,8 @@ impl ProducerDecl {
             memo: None,
             required: false,
             rank: None,
+            automatic: false,
+            upstream: &[],
             coupled: &[],
             reproducibility: Reproducibility::Exact,
             fresh_occurrence: false,
@@ -213,11 +217,37 @@ impl ProducerDecl {
         );
         Self {
             rank: Some((rank.id(), owner.id(), stage)),
+            automatic: false,
             ..self
         }
     }
 
-    /// The authored rank field, partition field and fixed stage.
+    /// Derive the stage from the emitting writers and named scalar inputs.
+    pub const fn ranked_auto<E: WorthEntity, O: FieldType, const R: u16, const P: u16>(
+        self,
+        rank: FieldRef<E, u64, R>,
+        owner: FieldRef<E, O, P>,
+    ) -> Self {
+        Self {
+            automatic: true,
+            ..self.ranked(rank, owner, 0)
+        }
+    }
+
+    /// Additional same-item dependencies on scalar producer outputs.
+    pub const fn after(self, upstream: &'static [&'static str]) -> Self {
+        Self { upstream, ..self }
+    }
+
+    pub const fn upstream(&self) -> &'static [&'static str] {
+        self.upstream
+    }
+
+    pub const fn automatic_stage(&self) -> bool {
+        self.automatic
+    }
+
+    /// The authored rank field, partition field and stage (zero before inference).
     pub const fn rank(&self) -> Option<(FieldId, FieldId, u16)> {
         self.rank
     }
