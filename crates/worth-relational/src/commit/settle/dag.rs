@@ -11,6 +11,27 @@ use crate::schema::Order;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Stages<'_> {
+    pub(super) fn restore_footprints(&mut self, tx: &super::Tx) -> Result<(), Error> {
+        self.state
+            .footprints
+            .ensure(&tx.schema, tx.rows.base(), &|id| {
+                preview_sees(tx.previewer.as_ref(), id)
+            })
+    }
+
+    pub(super) fn finish_footprints(&mut self, tx: &super::Tx) -> Result<usize, Error> {
+        if !tx.schema.has_footprints() {
+            return Ok(0);
+        }
+        self.state.footprints.update(
+            &tx.schema,
+            &self.materialized.1,
+            self.materialized.0.iter().map(|c| c.key),
+            Some(&self.projected),
+            &|id| preview_sees(tx.previewer.as_ref(), id),
+        )
+    }
+
     // Withheld graph marks are inert in a disclosed preview. They must
     // neither restart dispatch nor skip the visible name sweep.
     pub(super) fn pending(&self, tx: &super::Tx) -> Result<bool, Error> {

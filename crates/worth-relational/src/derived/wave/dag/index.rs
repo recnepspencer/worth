@@ -1,7 +1,12 @@
 //! Reverse lanes for forward reachability. A search drops each discovered
 //! posting from a path-copy scratch tree, so a dense key is visited once.
 use super::{Arc, EntityId, Error, Footprint, Item, RankedFootprint};
-use worth_ptree::{Count, HeapNodeStore, PTree, Summary};
+use crate::pages::{PagedTreeStore, Pages};
+use worth_ptree::{Count, PTree, Summary};
+
+mod wire;
+pub(crate) use wire::FootprintWire;
+type Tree<K, V, S> = PTree<K, V, S, PagedTreeStore<K, V, S>>;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Lane {
@@ -17,7 +22,7 @@ type Axis = [u64; 3];
 type Partition = (u64, Lane);
 type Key = (Partition, Axis, Item);
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 struct Bounds {
     low: Axis,
     high: Axis,
@@ -29,7 +34,7 @@ impl Bounds {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Envelope {
     first: Partition,
     last: Partition,
@@ -37,7 +42,7 @@ struct Envelope {
     max: u64,
     area: Bounds,
 }
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Cover(Option<Envelope>);
 impl Summary<Key, Bounds> for Cover {
     fn empty() -> Self {
@@ -88,13 +93,17 @@ pub(super) fn signed(x: i64) -> u64 {
     x.cast_unsigned() ^ (1 << 63)
 }
 
-fn lanes(value: &RankedFootprint, mut visit: impl FnMut(Lane, Bounds)) {
+fn lanes(
+    value: &RankedFootprint,
+    mut visit: impl FnMut(Lane, Bounds) -> Result<(), Error>,
+) -> Result<(), Error> {
     match value.extent() {
         Footprint::All => visit(Lane::Barrier, Bounds::default()),
         Footprint::Keys(keys) => {
             for &k in keys {
-                visit(Lane::Key(k), Bounds::default())
+                visit(Lane::Key(k), Bounds::default())?
             }
+            Ok(())
         }
         Footprint::Interval { low, high } => visit(
             Lane::Interval,
@@ -116,51 +125,61 @@ fn lanes(value: &RankedFootprint, mut visit: impl FnMut(Lane, Bounds)) {
 pub(super) type Posting = (u64, u64, Arc<RankedFootprint>);
 #[derive(Clone)]
 pub(crate) struct FootprintIndex {
-    pub(super) by_id: PTree<EntityId, Posting, Count>,
-    reverse: PTree<Key, Bounds, Cover>,
-}
-impl Default for FootprintIndex {
-    fn default() -> Self {
-        Self {
-            by_id: PTree::new(HeapNodeStore::new()),
-            reverse: PTree::new(HeapNodeStore::new()),
-        }
-    }
+    by_id: Tree<EntityId, Posting, Count>,
+    reverse: Tree<Key, Bounds, Cover>,
+    pub(super) rebuild: bool,
 }
 
 impl FootprintIndex {
-    pub(super) fn get(&self, id: EntityId) -> Option<Posting> {
-        let Ok(value) = self.by_id.get(&id);
-        value.map(|v| v.clone())
+    pub(crate) fn new(pages: &Pages) -> Self {
+        Self {
+            by_id: PTree::new(PagedTreeStore::over(pages)),
+            reverse: PTree::new(PagedTreeStore::over(pages)),
+            rebuild: false,
+        }
     }
-    fn change(&mut self, id: EntityId, (cluster, rank, value): &Posting, add: bool) {
+    pub(super) fn get(&self, id: EntityId) -> Result<Option<Posting>, Error> {
+        Ok(self.by_id.get(&id)?.map(|v| v.clone()))
+    }
+    fn change(
+        &mut self,
+        id: EntityId,
+        (cluster, rank, value): &Posting,
+        add: bool,
+    ) -> Result<(), Error> {
         let mut visit = |lane, b: Bounds| {
             let key = ((*cluster, lane), b.low, (*rank, id));
-            let Ok(next) = if add {
-                self.reverse.insert(key, b)
+            self.reverse = if add {
+                self.reverse.insert(key, b)?
             } else {
-                self.reverse.remove(&key)
+                self.reverse.remove(&key)?
             };
-            self.reverse = next;
+            Ok(())
         };
-        visit(Lane::Population, Bounds::default());
+        visit(Lane::Population, Bounds::default())?;
         for &source in value.references() {
-            visit(Lane::Reader(source), Bounds::default())
+            visit(Lane::Reader(source), Bounds::default())?
         }
-        lanes(value, &mut visit);
+        lanes(value, &mut visit)
     }
-    pub(crate) fn remove(&mut self, id: EntityId) {
-        if let Some(v) = self.get(id) {
-            self.change(id, &v, false);
-            let Ok(next) = self.by_id.remove(&id);
-            self.by_id = next;
+    pub(crate) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
+        if let Some(v) = self.get(id)? {
+            self.change(id, &v, false)?;
+            self.by_id = self.by_id.remove(&id)?;
         }
+        Ok(())
     }
-    pub(super) fn put(&mut self, id: EntityId, posting: Posting) {
-        self.remove(id);
-        self.change(id, &posting, true);
-        let Ok(next) = self.by_id.insert(id, posting);
-        self.by_id = next;
+    pub(super) fn put(&mut self, id: EntityId, posting: Posting) -> Result<(), Error> {
+        super::validate_footprint(&posting.2)?;
+        if let Some(old) = self.get(id)? {
+            if old == posting {
+                return Ok(());
+            }
+            self.change(id, &old, false)?;
+        }
+        self.change(id, &posting, true)?;
+        self.by_id = self.by_id.insert(id, posting)?;
+        Ok(())
     }
     pub(super) fn take_successors(
         &mut self,
@@ -175,7 +194,7 @@ impl FootprintIndex {
         let mut hits = std::collections::BTreeSet::new();
         let mut query = |lane, area: Bounds| {
             let p = (cluster, lane);
-            let Ok(_) = self.reverse.visit(
+            self.reverse.visit(
                 ..,
                 |c| {
                     c.0.as_ref().is_some_and(|e| {
@@ -190,21 +209,22 @@ impl FootprintIndex {
                         hits.insert(item);
                     }
                 },
-            );
+            )?;
+            Ok(())
         };
         if matches!(value.extent(), Footprint::All) {
-            query(Lane::Population, Bounds::default());
+            query(Lane::Population, Bounds::default())?;
         } else {
-            query(Lane::Reader(id), Bounds::default());
-            query(Lane::Barrier, Bounds::default());
-            lanes(value, &mut query);
+            query(Lane::Reader(id), Bounds::default())?;
+            query(Lane::Barrier, Bounds::default())?;
+            lanes(value, &mut query)?;
         }
         hits.into_iter()
             .map(|item| {
                 let (_, _, v) = self
-                    .get(item.1)
+                    .get(item.1)?
                     .ok_or(Error::Corrupt("missing reachable posting"))?;
-                self.remove(item.1);
+                self.remove(item.1)?;
                 Ok((item, v))
             })
             .collect()

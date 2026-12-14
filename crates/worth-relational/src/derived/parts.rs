@@ -89,7 +89,7 @@ impl ColdParts {
         Self {
             revision: Stamp::ZERO,
             deferred: false,
-            footprints: Default::default(),
+            footprints: super::wave::FootprintIndex::new(pages),
             tree: PTree::new(PagedTreeStore::over(pages)),
             postings: Some(super::postings::Postings::new(pages)),
         }

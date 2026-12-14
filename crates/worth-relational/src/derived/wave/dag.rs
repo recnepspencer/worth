@@ -3,9 +3,8 @@
 mod index;
 use crate::derived::wave::Visible;
 use crate::rows::directory_key;
-pub(crate) use index::FootprintIndex;
+pub(crate) use index::{FootprintIndex, FootprintWire};
 mod history;
-pub(crate) use history::Images;
 mod honesty;
 mod overlap;
 use super::{BTreeMap, DerivedState, Error, NodeId, RowSpace, Schema, Work};
@@ -17,6 +16,10 @@ use worth_id::EntityId;
 use worth_value::{Footprint, RankedFootprint};
 pub(crate) type Projections = BTreeMap<Item, Vec<Arc<RankedFootprint>>>;
 pub(crate) type Item = (u64, EntityId);
+
+fn validate_footprint(posting: &RankedFootprint) -> Result<(), Error> {
+    posting.validate().map_err(Error::Schema)
+}
 
 impl DerivedState {
     pub(crate) fn preview_root(
@@ -85,7 +88,7 @@ impl FootprintIndex {
             let input = field(rows.1, id, binding.0)?;
             let new = Arc::new((binding.1)(input.as_deref().unwrap_or_default())?);
             let mut images = vec![new.clone()];
-            let old = if let Some((_, _, prior)) = self.get(id) {
+            let old = if let Some((_, _, prior)) = self.get(id)? {
                 Some(prior)
             } else if rows.0.get(&directory_key(id))?.is_some() {
                 let prior = field(rows.0, id, binding.0)?;
@@ -109,7 +112,7 @@ impl FootprintIndex {
                 .get(&item)
                 .ok_or(Error::Corrupt("missing partition"))?;
             let new = images.first().ok_or(Error::Corrupt("missing posting"))?;
-            self.put(item.1, (cluster, item.0, new.clone()));
+            self.put(item.1, (cluster, item.0, new.clone()))?;
             projected.insert(item, images);
         }
         let mut dag = Dag::default();
@@ -118,7 +121,7 @@ impl FootprintIndex {
             let mut pending = Vec::new();
             let limit = items.last().map_or(0, |i| i.0);
             for &item in &items {
-                clean.remove(item.1);
+                clean.remove(item.1)?;
                 for v in projected
                     .get(&item)
                     .ok_or(Error::Corrupt("missing projection"))?

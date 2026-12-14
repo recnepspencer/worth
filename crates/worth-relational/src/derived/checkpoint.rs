@@ -3,7 +3,7 @@ use super::footprint::Footprint;
 use super::heads::{BranchDerived, DerivedHeads};
 use super::parts::ColdParts;
 use super::postings::{PostingWire, Postings, INLINE};
-use super::wave::{FootprintIndex, Images};
+use super::wave::{FootprintIndex, FootprintWire};
 use crate::pages::{put_tree, take_tree, Incoming, Outgoing, PageCodec, TreeWire};
 use crate::Error;
 use worth_id::{BranchId, CommitId, Stamp};
@@ -19,7 +19,7 @@ pub struct HeadWire(
     bool,
     Option<PostingWire>,
     TargetWire,
-    Images,
+    Option<FootprintWire>,
 );
 
 impl WorthBinaryValue for HeadWire {
@@ -36,8 +36,8 @@ impl WorthBinaryValue for HeadWire {
         out.write(&self.2)?;
         let watched = self.4.as_ref().is_some_and(|(_, _, tree)| tree.is_some());
         let tag = (u8::from(watched) << 2) | (u8::from(self.3) << 1) | u8::from(self.4.is_some());
-        // Bit 3 appends sorted ranked images. Absent on older heads.
-        out.write_tag_u8(tag | (u8::from(!self.6.is_empty()) << 3));
+        // Bit 3 appends the binding and two nonempty paged roots. Absent on older heads.
+        out.write_tag_u8(tag | (u8::from(self.6.is_some()) << 3));
         if let Some((reverse, owners, watches)) = &self.4 {
             out.write(reverse)?;
             out.write(owners)?;
@@ -46,8 +46,8 @@ impl WorthBinaryValue for HeadWire {
             }
         }
         out.write(&self.5)?;
-        if !self.6.is_empty() {
-            out.write(&self.6)?;
+        if let Some(roots) = &self.6 {
+            out.write(roots)?;
         }
         Ok(())
     }
@@ -74,24 +74,31 @@ impl WorthBinaryValue for HeadWire {
         } else {
             None
         };
+        let targets = input.read()?;
+        let footprints = if tag & 8 == 0 {
+            None
+        } else {
+            let wire: FootprintWire = input.read()?;
+            if !matches!(wire, (_, (Some((n,count)), Some((m,_)))) if n != 0 && n == count && m >= n)
+            {
+                return Err(ValueError::OutOfRange {
+                    what: "footprint roots",
+                });
+            }
+            Some(wire)
+        };
         Ok(Self(
-            branch,
-            head,
-            revision,
-            deferred,
-            postings,
-            input.read()?,
-            if tag & 8 != 0 {
-                input.read()?
-            } else {
-                Vec::new()
-            },
+            branch, head, revision, deferred, postings, targets, footprints,
         ))
     }
 }
 
 /// Persists every head's parts and records where they are.
-pub fn put_heads(heads: &DerivedHeads, out: &mut Outgoing<'_>) -> Result<Vec<HeadWire>, Error> {
+pub fn put_heads(
+    heads: &DerivedHeads,
+    binding: Option<[u8; 32]>,
+    out: &mut Outgoing<'_>,
+) -> Result<Vec<HeadWire>, Error> {
     let mut wires = Vec::new();
     for (branch, entry) in heads.entries() {
         let parts = match entry {
@@ -117,7 +124,7 @@ pub fn put_heads(heads: &DerivedHeads, out: &mut Outgoing<'_>) -> Result<Vec<Hea
             parts.deferred,
             postings,
             tree,
-            parts.footprints.images(),
+            parts.footprints.wire(binding, out)?,
         ));
     }
     Ok(wires)
@@ -126,6 +133,7 @@ pub fn put_heads(heads: &DerivedHeads, out: &mut Outgoing<'_>) -> Result<Vec<Hea
 /// The heads a manifest recorded, every one cold.
 pub fn take_heads(
     wires: Vec<HeadWire>,
+    binding: Option<[u8; 32]>,
     incoming: &mut Incoming<'_>,
 ) -> Result<DerivedHeads, Error> {
     let mut entries = Vec::with_capacity(wires.len());
@@ -135,13 +143,13 @@ pub fn take_heads(
             return Err(Error::Corrupt("derived head order"));
         }
         let parts = ColdParts {
-            footprints: FootprintIndex::restore(images)?,
             revision,
             deferred,
             postings: postings
                 .map(|wire| Postings::take(wire, incoming))
                 .transpose()?,
             tree: take_tree(tree, incoming)?,
+            footprints: FootprintIndex::take(images, binding, incoming)?,
         };
         match &parts.postings {
             Some(index) if index.owners.len() != parts.tree.len() => {

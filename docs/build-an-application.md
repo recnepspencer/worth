@@ -872,7 +872,19 @@ The closure receives the current field value. WORTH automatically takes
 the union of old and new postings for an edit, including when a box
 moves away from another item or shrinks. A reachable clean item can
 delay a later dirty root without running its producer until it wakes.
-Only dirty roots need fresh projections. Each wave runs all ready roots
+In a mixed pipeline each ranked table without a declaration acts as
+`Footprint::All`. A change to the projection field updates the index
+even when no producer reads that field. Inverted bounds and nonfinite
+coordinates refuse the edit before the checkpoint can retain them.
+
+The checkpoint shares paged postings across forks. When enabling
+footprints or changing the projection field, WORTH rebuilds missing or
+incompatible postings from the branch's committed rows on first use.
+If the closure changes for the same field, call
+`builder.footprint_versioned(Feature::BOUNDS, 2, project)` and increment
+the version with each change. The default version is 1.
+
+Each wave runs all ready roots
 on the current graph and publishes their keyed results in precedence
 order. A sibling dependency missing from the declaration refuses the
 commit with `Error::FootprintViolation`, even for an empty probe or a

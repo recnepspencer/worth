@@ -14,6 +14,7 @@ use worth_relational::{IndexDecl, Order, Schema};
 #[derive(Clone, Copy)]
 pub(super) struct Declarations {
     pub(super) binding: DeclarationBinding,
+    pub(super) footprints: Option<[u8; 32]>,
 }
 
 impl Declarations {
@@ -121,8 +122,27 @@ impl Declarations {
             Some(name) => program.framed(name.as_bytes()),
             None => program,
         };
+        let binding = (identity.finish(), hash.finish());
+        // Scheduling metadata may change without invalidating durable
+        // outputs or WAL records. Bind the cache separately to both.
+        let mut digest = Derivation::new(Domain::Declarations)
+            .fixed(b"footprints-v1")
+            .fixed(&binding.0)
+            .fixed(&binding.1);
+        let mut present = false;
+        for (ordinal, decl) in decl_numbers(outputs) {
+            if let Some((field, version)) = decl.footprint_binding() {
+                present = true;
+                digest = digest
+                    .fixed(&ordinal.to_le_bytes())
+                    .fixed(&schema.derived_table(decl)?.get().to_le_bytes())
+                    .fixed(&field.get().to_le_bytes())
+                    .u64(version);
+            }
+        }
         Ok(Self {
-            binding: (identity.finish(), hash.finish()),
+            binding,
+            footprints: present.then(|| digest.finish()),
         })
     }
 

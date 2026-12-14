@@ -49,7 +49,7 @@ pub(crate) fn commit_phase(
     let mut targets = target_changes(state, schema, changes)?;
     for change in changes {
         if is_directory(&change.key) && change.after.is_none() {
-            state.footprints.remove(change.key.entity());
+            state.footprints.remove(change.key.entity())?;
         }
     }
     targets

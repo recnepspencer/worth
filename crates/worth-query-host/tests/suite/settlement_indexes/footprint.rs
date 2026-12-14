@@ -1,6 +1,7 @@
 //! The last feature probes an earlier feature's emitted spatial posting.
 mod edits;
 mod ownership;
+mod persistence;
 mod preview;
 mod projections;
 mod stages;

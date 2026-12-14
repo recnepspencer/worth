@@ -98,10 +98,12 @@ impl Footprint {
                     }
                 }
             } else if key.bundled()
-                && schema
-                    .derived()
-                    .iter()
-                    .any(|d| d.output() == key.aspect() || d.rank_input() == Some(key.aspect()))
+                && schema.derived().iter().any(|d| {
+                    d.output() == key.aspect()
+                        || d.rank_input() == Some(key.aspect())
+                        || d.footprint_binding()
+                            .is_some_and(|(field, _)| field == key.aspect())
+                })
             {
                 return Ok(false);
             }

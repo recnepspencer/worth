@@ -1,107 +1,119 @@
-//! A head carries only canonical root images. Reverse search trees and
-//! transaction-local unions never cross the checkpoint boundary.
-use super::{field, rank_of, Arc, EntityId, Error, Footprint, FootprintIndex, RowSpace, Schema};
-use crate::rows::{directory_key, DirectoryRow, LoggedWrite};
+//! Reconstruct only missing or incompatible scheduling caches. Ordinary
+//! recovery and history moves apply the same projection to changed roots.
+use super::{
+    field, rank_of, Arc, EntityId, Error, Footprint, FootprintIndex, Projections, RowSpace, Schema,
+    Visible,
+};
+use crate::rows::{directory_key, DirectoryRow, LoggedWrite, RowKey, Scope, SystemCluster};
 use std::collections::BTreeSet;
 
-pub(crate) type Images = Vec<((EntityId, (u64, u64)), ((u8, Vec<u64>), Vec<EntityId>))>;
-
 impl FootprintIndex {
-    pub(crate) fn images(&self) -> Images {
-        let mut out = Vec::with_capacity(self.by_id.len());
-        let Ok(_) = self.by_id.visit(
-            ..,
-            |_| true,
-            |&id, (cluster, rank, v)| {
-                let extent = match v.extent() {
-                    Footprint::All => (0, Vec::new()),
-                    Footprint::Keys(keys) => (1, keys.clone()),
-                    Footprint::Interval { low, high } => {
-                        (2, vec![low.cast_unsigned(), high.cast_unsigned()])
-                    }
-                    Footprint::SpatialBox3D { min, max } => {
-                        (3, min.iter().chain(max).map(|v| v.to_bits()).collect())
-                    }
-                };
-                out.push(((id, (*cluster, *rank)), (extent, v.references().to_vec())));
-            },
-        );
-        out
-    }
-    pub(crate) fn restore(images: Images) -> Result<Self, Error> {
-        let mut index = Self::default();
-        let mut previous = None;
-        for ((id, (cluster, rank)), ((tag, values), refs)) in images {
-            if previous.replace(id).is_some_and(|p| p >= id) {
-                return Err(Error::Corrupt("footprint order"));
-            }
-            let extent = match (tag, values.as_slice()) {
-                (0, []) => Footprint::All,
-                (1, _) => Footprint::Keys(values),
-                (2, [l, h]) if l.cast_signed() <= h.cast_signed() => Footprint::Interval {
-                    low: l.cast_signed(),
-                    high: h.cast_signed(),
-                },
-                (3, &[a, b, c, x, y, z]) => {
-                    let min = [a, b, c].map(f64::from_bits);
-                    let max = [x, y, z].map(f64::from_bits);
-                    if min
-                        .iter()
-                        .zip(max)
-                        .any(|(&l, h)| !l.is_finite() || !h.is_finite() || l > h)
-                    {
-                        return Err(Error::Corrupt("footprint box"));
-                    }
-                    Footprint::SpatialBox3D { min, max }
-                }
-                _ => return Err(Error::Corrupt("footprint image")),
-            };
-            index.put(id, (cluster, rank, Arc::new(extent.referencing(refs))));
+    pub(crate) fn ensure(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        sees: &Visible<'_>,
+    ) -> Result<(), Error> {
+        if !self.rebuild {
+            return Ok(());
         }
-        Ok(index)
+        let directory = RowKey::cluster_range(Scope::Branch, SystemCluster::Directory.id());
+        let mut ids = Vec::new();
+        rows.scan(&directory, |key, _| {
+            let table = key.entity().table();
+            if schema.rank_field(table).is_some() && !schema.emitted(table) {
+                ids.push(key.entity());
+            }
+        })?;
+        for id in ids {
+            if sees(id)? {
+                self.replace(schema, rows, id, None)?;
+            }
+        }
+        self.rebuild = false;
+        Ok(())
     }
 
-    /// Replay and history moves have no live settlement to donate an index.
-    /// Refresh only roots whose placement, precedence or projection changed.
     pub(crate) fn refresh(
         &mut self,
         schema: &Schema,
         rows: &RowSpace,
         writes: &[LoggedWrite],
     ) -> Result<(), Error> {
+        if self.rebuild {
+            return self.ensure(schema, rows, &|_| Ok(true));
+        }
+        self.update(schema, rows, writes.iter().map(|w| w.key), None, &|_| {
+            Ok(true)
+        })?;
+        Ok(())
+    }
+
+    // An authored scheduling input need not be a producer read. Complete
+    // those writes even if no producer ran, without reprojecting DAG work.
+    pub(crate) fn update(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        keys: impl Iterator<Item = RowKey>,
+        projected: Option<&Projections>,
+        sees: &Visible<'_>,
+    ) -> Result<usize, Error> {
         let mut ids = BTreeSet::new();
-        for write in writes {
-            let key = write.key;
+        for key in keys {
             let id = key.entity();
-            if key == directory_key(id)
-                || key.bundled()
-                    && (schema.rank_field(id.table()) == Some(key.aspect())
-                        || schema
-                            .footprint(id.table())
-                            .is_some_and(|b| b.0 == key.aspect()))
+            let Some(rank) = schema.rank_field(id.table()) else {
+                continue;
+            };
+            if !schema.emitted(id.table())
+                && (key == directory_key(id)
+                    || key.bundled()
+                        && (rank == key.aspect()
+                            || schema
+                                .footprint(id.table())
+                                .is_some_and(|b| b.0 == key.aspect())))
             {
                 ids.insert(id);
             }
         }
+        let mut count = 0;
         for id in ids {
-            self.remove(id);
-            let Some(binding) = schema.footprint(id.table()) else {
-                continue;
-            };
-            let Some(place) = rows.get(&directory_key(id))? else {
-                continue;
-            };
-            let input = field(rows, id, binding.0)?;
-            let posting = (binding.1)(input.as_deref().unwrap_or_default())?;
-            self.put(
-                id,
-                (
-                    DirectoryRow::decode(place.cell())?.cluster,
-                    rank_of(schema, rows, id)?,
-                    Arc::new(posting),
-                ),
-            );
+            if sees(id)? && self.replace(schema, rows, id, projected)? {
+                count += 1;
+            }
         }
-        Ok(())
+        Ok(count)
+    }
+
+    fn replace(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        id: EntityId,
+        projected: Option<&Projections>,
+    ) -> Result<bool, Error> {
+        let Some(place) = rows.get(&directory_key(id))? else {
+            self.remove(id)?;
+            return Ok(false);
+        };
+        let rank = rank_of(schema, rows, id)?;
+        if projected.is_some_and(|seen| seen.contains_key(&(rank, id))) {
+            return Ok(false);
+        }
+        let posting = if let Some(binding) = schema.footprint(id.table()) {
+            let input = field(rows, id, binding.0)?;
+            (binding.1)(input.as_deref().unwrap_or_default())?
+        } else {
+            Footprint::All.into()
+        };
+        self.put(
+            id,
+            (
+                DirectoryRow::decode(place.cell())?.cluster,
+                rank,
+                Arc::new(posting),
+            ),
+        )?;
+        Ok(true)
     }
 }

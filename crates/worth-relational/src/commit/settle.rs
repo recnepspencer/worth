@@ -93,6 +93,7 @@ pub(super) fn settle_derived(
         phase: OUTPUTS,
         observes: &observes,
     };
+    stages.restore_footprints(tx)?;
     stages.open(tx, &base, clock)?;
     let mut names = Pending::default();
     let levels = schema.derived().iter().filter(|d| d.keyed()).count();
@@ -189,6 +190,7 @@ pub(super) fn settle_derived(
         stages.materialized.0 = tx.rows.changes()?;
     }
     report.speculated_rejected = report.speculated_attempted - report.speculated_accepted;
+    report.footprint_updates += stages.finish_footprints(tx)?;
     report.loaded_targets = stages.state.loaded_targets();
     Ok(Some(Settlement {
         state: stages.state,
@@ -213,9 +215,8 @@ struct Stages<'a> {
 }
 
 impl Stages<'_> {
-    /// A second settlement (e.g. after postures) opens on the first pass's
-    /// outputs too. Replay their actual stamps in order before publishing any
-    /// new stage. The normal authored-only path shares the materialized root.
+    /// Replay prior settlement outputs in stamp order before the next stage.
+    /// The authored-only path shares the materialized root.
     fn open(&mut self, tx: &mut Tx, base: &RowSpace, clock: u64) -> Result<(), Error> {
         let (changes, head) = &self.materialized;
         let mut mark = |phase, before: &RowSpace, rows: &RowSpace, edits: &[RowChange]| {

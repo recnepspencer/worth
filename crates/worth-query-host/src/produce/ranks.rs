@@ -19,6 +19,7 @@ impl ProducerRegistry {
     >(
         &mut self,
         field: FieldRef<E, T, I>,
+        version: u64,
         extract: impl Fn(T) -> F + Send + Sync + 'static,
     ) {
         let extract = Arc::new(extract);
@@ -44,13 +45,17 @@ impl ProducerRegistry {
                     ));
                 }
                 let extract = extract.clone();
-                Ok(index.footprint(slot.aspect, move |cell| {
-                    let invalid = |_| worth_relational::Error::Schema("invalid footprint field");
-                    let value = slot.value(cell).map_err(invalid)?;
-                    let value = T::read_slot(value.as_ref(), name)
-                        .map_err(|_| worth_relational::Error::Schema("invalid footprint value"))?;
-                    Ok(extract(value).into())
-                }))
+                Ok(
+                    index.footprint_versioned(slot.aspect, version, move |cell| {
+                        let invalid =
+                            |_| worth_relational::Error::Schema("invalid footprint field");
+                        let value = slot.value(cell).map_err(invalid)?;
+                        let value = T::read_slot(value.as_ref(), name).map_err(|_| {
+                            worth_relational::Error::Schema("invalid footprint value")
+                        })?;
+                        Ok(extract(value).into())
+                    }),
+                )
             }),
         );
     }

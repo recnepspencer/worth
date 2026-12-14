@@ -112,7 +112,13 @@ macro_rules! plain {
     )*};
 }
 
-plain!(u32, u64, i64, EntityId, Vec<u8>, String);
+plain!(u32, u64, i64, EntityId, Vec<u8>, String, [u64; 3]);
+
+impl<K, V, S> PagedTreeStore<K, V, S> {
+    pub(crate) fn pages(&self) -> &Pages {
+        &self.pages
+    }
+}
 
 impl PageCodec for () {
     type Wire = u8;

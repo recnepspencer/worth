@@ -29,6 +29,7 @@ pub(super) fn connect(roots: &[Root], dag: &mut Dag) -> Result<(), Error> {
                 dag.edge(writer, item)?
             }
             for posting in values {
+                super::validate_footprint(posting)?;
                 for named in posting.references() {
                     if let Some(&writer) = earlier.get(named) {
                         dag.edge(writer, item)?
@@ -47,9 +48,6 @@ pub(super) fn connect(roots: &[Root], dag: &mut Dag) -> Result<(), Error> {
                         }
                     }
                     Footprint::Interval { low, high } => {
-                        if low > high {
-                            return Err(Error::Schema("inverted footprint interval"));
-                        }
                         intervals.push((
                             item,
                             [signed(*low), !signed(*high)],
@@ -57,13 +55,6 @@ pub(super) fn connect(roots: &[Root], dag: &mut Dag) -> Result<(), Error> {
                         ));
                     }
                     Footprint::SpatialBox3D { min, max } => {
-                        if min
-                            .iter()
-                            .zip(max)
-                            .any(|(l, h)| !l.is_finite() || !h.is_finite() || l > h)
-                        {
-                            return Err(Error::Schema("invalid spatial footprint"));
-                        }
                         let [a, b, c] = min.map(ordered);
                         let [x, y, z] = max.map(ordered);
                         boxes.push((item, [a, !x, b, !y, c, !z], [x, !a, y, !b, z, !c]));

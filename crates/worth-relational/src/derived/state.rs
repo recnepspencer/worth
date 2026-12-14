@@ -71,7 +71,7 @@ impl DerivedState {
         Ok(Self {
             graph,
             subscriptions: Default::default(),
-            footprints: Default::default(),
+            footprints: super::wave::FootprintIndex::new(rows.tree().store().pages()),
             source,
             nodes: PTree::new(HeapNodeStore::new()),
             targets: PTree::new(HeapNodeStore::new()),

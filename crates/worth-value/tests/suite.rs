@@ -12,6 +12,7 @@ mod suite {
     mod clock;
     mod column_law;
     mod decode_budget;
+    mod footprint;
     mod hybrid_key_wrap;
     mod ordered_keys;
     mod refusals;

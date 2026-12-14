@@ -10,18 +10,34 @@ use worth_value::Value;
 
 type Extract = Arc<dyn Fn(&[Value]) -> Result<RankedFootprint, Error> + Send + Sync>;
 #[derive(Clone)]
-pub(crate) struct Binding(pub(crate) SchemaAspectId, pub(crate) Extract);
+pub(crate) struct Binding(pub(crate) SchemaAspectId, pub(crate) Extract, u64);
 
 impl DerivedDecl {
     /// Bind the cheap authored input of this root's rank index.
     #[must_use]
     pub fn footprint(
-        mut self,
+        self,
         field: SchemaAspectId,
         extract: impl Fn(&[Value]) -> Result<RankedFootprint, Error> + Send + Sync + 'static,
     ) -> Self {
-        self.footprint = Some(Binding(field, Arc::new(extract)));
+        self.footprint_versioned(field, 1, extract)
+    }
+
+    /// Change the version when the extractor changes for the same field.
+    #[must_use]
+    pub fn footprint_versioned(
+        mut self,
+        field: SchemaAspectId,
+        version: u64,
+        extract: impl Fn(&[Value]) -> Result<RankedFootprint, Error> + Send + Sync + 'static,
+    ) -> Self {
+        self.footprint = Some(Binding(field, Arc::new(extract), version));
         self
+    }
+
+    /// Authored source and deployment version of the rebuildable index.
+    pub fn footprint_binding(&self) -> Option<(SchemaAspectId, u64)> {
+        self.footprint.as_ref().map(|b| (b.0, b.2))
     }
 
     /// Infer the earliest layer that sees the declared tables and output
@@ -109,7 +125,7 @@ fn subject(c: &Catalog, d: &DerivedDecl) -> Result<TableId, Error> {
         .get(&d.output)
         .ok_or(Error::UnknownAspect(d.output))?
         .table();
-    if let Some(Binding(field, _)) = &d.footprint
+    if let Some(Binding(field, _, _)) = &d.footprint
         && (d.rank_input().is_none()
             || c.emitted.contains_key(&table)
             || c.aspects.get(field).is_none_or(|a| {

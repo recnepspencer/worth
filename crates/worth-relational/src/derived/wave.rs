@@ -13,7 +13,7 @@ use worth_id::SchemaAspectId;
 use worth_signal::NodeId;
 
 mod dag;
-pub(crate) use dag::{Dag, FootprintIndex, Images, Item, Projections};
+pub(crate) use dag::{Dag, FootprintIndex, FootprintWire, Item, Projections};
 mod proposal;
 pub(crate) use proposal::Proposal;
 
@@ -124,9 +124,7 @@ impl DerivedState {
                     *entries = visible;
                 }
                 for &(node, _, decl) in entries.iter() {
-                    if let Order::Ranked { field, .. } = decl.order {
-                        declared |= schema.footprint(schema.aspect(field)?.table()).is_some();
-                    }
+                    declared |= matches!(decl.order, Order::Ranked { .. });
                     ranked.push(node);
                 }
             }
