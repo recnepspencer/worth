@@ -12,8 +12,10 @@ mod suite {
     mod live_sockets;
     mod live_wakes;
     mod mounts;
+    mod protocol_routes;
     mod publication;
     mod refusal_twins;
     mod requests;
+    mod sessions;
     mod transport;
 }

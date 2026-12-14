@@ -1,18 +1,36 @@
 use crate::Error;
 use http::HeaderMap;
 use std::time::Duration;
-use worth_query_host::{Home, PrincipalId, PrincipalStatus, PurposeId};
+use worth_query_host::{Home, PrincipalId, PrincipalStatus, PurposeId, Timestamp};
 
-/// Verify the credential (including any origin policy) and return its stable
-/// registration key (at most 256 bytes). None means missing or invalid credentials.
+/// What one verified credential stands for, decided in a single step.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AuthenticatedCaller {
+    /// The stable registration key in the home's directory, at most 256 bytes.
+    pub principal_key: Box<[u8]>,
+    /// The purpose the credential acts for, in every request and stream
+    /// opened under it. Rights bound to a purpose open only under it.
+    pub purpose: Option<PurposeId>,
+    /// The login this credential belongs to, when one login can end
+    /// without suspending the principal.
+    pub session_id: Option<[u8; 16]>,
+    /// From this instant on the home's clock the credential is refused and
+    /// its open streams are revoked.
+    pub expires_at: Option<Timestamp>,
+}
+
 pub trait HttpAuthenticator: Send + Sync + 'static {
-    fn authenticate(&self, headers: &HeaderMap) -> Option<Vec<u8>>;
+    /// Verify the credential, including any origin policy, at the home's
+    /// time. None means missing or invalid credentials.
+    fn authenticate(&self, headers: &HeaderMap, now: Timestamp) -> Option<AuthenticatedCaller>;
 
-    /// The purpose the credential just verified acts for, in every request
-    /// and stream opened under it. Rights bound to a purpose open only under
-    /// it, so decide it as the key is decided, from what was verified.
-    fn purpose(&self, _headers: &HeaderMap) -> Option<PurposeId> {
-        None
+    /// Whether a caller already verified may still act. This runs on the
+    /// reactor before every dispatch and write, so answer from memory. An
+    /// idle stream notices an ended session at its next keepalive, within
+    /// 30 seconds. Expiry is enforced whatever this returns.
+    fn is_session_active(&self, caller: &AuthenticatedCaller, now: Timestamp) -> bool {
+        caller.expires_at.is_none_or(|at| now < at)
     }
 }
 
@@ -57,23 +75,21 @@ impl Default for HttpLimits {
     }
 }
 
-pub(crate) fn authenticate<P>(
-    home: &Home<P>,
-    auth: &dyn HttpAuthenticator,
-    headers: &HeaderMap,
-) -> Result<Box<[u8]>, Error> {
-    let key = auth
-        .authenticate(headers)
-        .filter(|k| k.len() <= 256)
-        .ok_or(Error::Unauthorized)?;
-    active(home, &key)?;
-    Ok(key.into_boxed_slice())
-}
-
 /// Recheck at dispatch too. A body or upgraded connection can outlive
 /// the principal's active standing at HTTP admission.
-pub(crate) fn active<P>(home: &Home<P>, key: &[u8]) -> Result<PrincipalId, Error> {
-    let (id, status) = home.governance().find_principal(key)?;
+pub(crate) fn active<P>(
+    home: &Home<P>,
+    auth: &dyn HttpAuthenticator,
+    caller: &AuthenticatedCaller,
+) -> Result<PrincipalId, Error> {
+    let now = home.clock()?;
+    if caller.principal_key.len() > 256
+        || caller.expires_at.is_some_and(|at| now >= at)
+        || !auth.is_session_active(caller, now)
+    {
+        return Err(Error::Unauthorized);
+    }
+    let (id, status) = home.governance().find_principal(&caller.principal_key)?;
     if status != PrincipalStatus::Active {
         return Err(Error::Unauthorized);
     }

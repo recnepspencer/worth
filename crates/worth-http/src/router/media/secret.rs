@@ -1,4 +1,5 @@
 use super::{Data, Payload, Reply, Route};
+use crate::router::table::RouteEntry;
 use crate::{
     framing::{get, Body, Head},
     Error, WorthHttpRouter,
@@ -44,9 +45,9 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             kms: custody.1,
             issue: Box::new(authenticate),
         });
-        self.mount_field(
+        self.insert(
             path,
-            Route::Secret(Box::new(move |session, head, params, _| {
+            RouteEntry::Field(Route::Secret(Box::new(move |session, head, params, _| {
                 let (op, size) = Operation::parse(head)?;
                 let id = target(params)?;
                 let authority = authority.clone();
@@ -57,7 +58,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                         authority.execute::<P, A, E, S, I>(&session, id, field, op, body)
                     }),
                 ))
-            })),
+            }))),
         )
     }
 }

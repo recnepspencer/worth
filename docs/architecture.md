@@ -1158,12 +1158,24 @@ branch lands through the same governed fence as a human change:
 
 `WorthHttpRouter<P>` requires `P: Declares<Q>` or `P: Declares<A>` at each
 mount. The embedding service checks credentials and origin in
-`HttpAuthenticator`. It returns a stable registration key of at most 256
-bytes. Its `purpose` may also name what the verified credential acts for;
-every session opened under that credential then acts for that purpose, and
-a live stream is never shared across purposes. The server requires an
-active principal before each body chunk and again before opening a session.
-The authenticator never registers users.
+`HttpAuthenticator::authenticate`, which reads the request headers and the
+home's time and returns one `AuthenticatedCaller`. Its stable registration
+key has at most 256 bytes. Its `purpose` may name what the credential acts
+for; every session opened under that credential then acts for that purpose,
+and a live stream is never shared across purposes. Its `expires_at` and
+`session_id` bound one login without suspending the principal. The server
+refuses the credential from its expiry on, and asks `is_session_active`
+whether the login still stands. It requires both, and an active principal,
+before each body chunk, before opening a session and before each stream
+write. A parked stream wakes exactly at its expiry. The authenticator never
+registers users.
+
+One table maps each path to one kind of route, so a path cannot be reached
+past a different admission rule. `protocol_route` mounts a GET or POST
+endpoint that authenticates the message itself, such as a signed webhook or
+an identity protocol exchange. It receives the request head, the exact body
+bytes within its own limit and the home's time. It is given no session, and
+the generated client contract does not describe it.
 
 GET reads the disclosed page. The optional `?params=` value is base64url
 JSON without padding. POST uses JSON. A keyed action binds the principal,

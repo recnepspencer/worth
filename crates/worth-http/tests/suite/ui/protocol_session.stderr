@@ -1,0 +1,25 @@
+error[E0631]: type mismatch in function arguments
+  --> tests/suite/ui/protocol_session.rs:14:60
+   |
+ 6 | fn hook(_: &http::request::Parts, body: bytes::Bytes, _: &Session<Store>) -> Reply {
+   | ---------------------------------------------------------------------------------- found signature defined here
+...
+14 |     routes.protocol_route(http::Method::POST, "/hook", 16, hook)?;
+   |            --------------                                  ^^^^ expected due to this
+   |            |
+   |            required by a bound introduced by this call
+   |
+   = note: expected function signature `for<'a> fn(&'a Parts, Bytes, worth_query_host::Timestamp) -> _`
+              found function signature `fn(&Parts, Bytes, &Session<program::Store>) -> _`
+note: required by a bound in `worth_http::router::protocol::<impl WorthHttpRouter<P>>::protocol_route`
+  --> src/router/protocol.rs
+   |
+   |     pub fn protocol_route(
+   |            -------------- required by a bound in this associated function
+...
+   |         handler: impl Fn(&Parts, Bytes, Timestamp) -> Result<Response<Bytes>, Error>
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_http::router::protocol::<impl WorthHttpRouter<P>>::protocol_route`
+help: consider wrapping the function in a closure
+   |
+14 |     routes.protocol_route(http::Method::POST, "/hook", 16, |arg0: &http::request::Parts, arg1: bytes::Bytes, arg2: worth_query_host::Timestamp| hook(arg0, arg1, /* &Session<program::Store> */))?;
+   |                                                            ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++     ++++++++++++++++++++++++++++++++++++++++++++

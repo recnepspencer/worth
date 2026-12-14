@@ -1,4 +1,4 @@
-use super::bank::Test;
+use super::bank::{caller, Test};
 use std::sync::Arc;
 use worth_http::*;
 use worth_query_decl::{
@@ -47,12 +47,19 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }
 
+/// When the owner's other credential expires.
+const LAPSE: Timestamp = Timestamp::from_unix_micros(1_000_042);
+
 struct Auth;
 impl HttpAuthenticator for Auth {
-    fn authenticate(&self, headers: &http::HeaderMap) -> Option<Vec<u8>> {
+    fn authenticate(&self, headers: &http::HeaderMap, _: Timestamp) -> Option<AuthenticatedCaller> {
         match headers.get("authorization")?.as_bytes() {
-            b"owner" => Some(b"owner".to_vec()),
-            b"viewer" => Some(b"viewer".to_vec()),
+            b"owner" => Some(caller(b"owner")),
+            b"lapsing" => Some(AuthenticatedCaller {
+                expires_at: Some(LAPSE),
+                ..caller(b"owner")
+            }),
+            b"viewer" => Some(caller(b"viewer")),
             _ => None,
         }
     }

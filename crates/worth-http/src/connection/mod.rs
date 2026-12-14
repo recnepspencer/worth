@@ -1,9 +1,10 @@
 mod http;
+mod mode;
 mod outbound;
 
 use crate::{
     framing,
-    live::{Alarm, Peer, Slot},
+    live::{Alarm, Peer},
     router::Action,
     server::{Caller, Permit},
     socket,
@@ -12,33 +13,10 @@ use crate::{
     Error, HttpLimits, WorthBin, WorthFrame, WorthHttpServer,
 };
 use bytes::Bytes;
+use mode::{Mode, Via};
 use outbound::{after, Outbound};
 use std::sync::Arc;
 use worth_query_decl::WorthProgram;
-
-enum Mode {
-    Http,
-    Events,
-    Socket(Caller),
-    Closing(Option<Caller>),
-}
-
-impl Mode {
-    fn authorized<P: WorthProgram>(
-        &self,
-        server: &WorthHttpServer<P>,
-        stream: Option<&Slot>,
-        now: i64,
-    ) -> bool {
-        let active = match self {
-            Self::Socket(caller) | Self::Closing(Some(caller)) => {
-                server.check_standing(caller).is_ok()
-            }
-            Self::Http | Self::Events | Self::Closing(None) => true,
-        };
-        active && stream.is_none_or(|slot| slot.authorized(now))
-    }
-}
 
 pub(crate) struct ParkedConn {
     mode: Mode,
@@ -92,11 +70,12 @@ impl ParkedConn {
         [
             self.read_deadline,
             self.out.deadline,
-            self.out.live_boundary(),
+            self.out.boundary(),
+            self.mode.caller().and_then(Caller::expires_at),
             self.keepalive,
             self.peer.as_ref().and_then(|peer| match self.mode {
                 Mode::Closing(_) => peer.slot().boundary(),
-                Mode::Http | Mode::Events | Mode::Socket(_) => peer.until(now),
+                Mode::Http | Mode::Live(..) => peer.until(now),
             }),
         ]
         .into_iter()
@@ -125,10 +104,14 @@ impl ParkedConn {
         if self.keepalive.is_some_and(|at| now >= at) {
             self.heartbeat(now, limits);
         }
+        // Flush fences every write. An idle stream has none to fence.
+        if !self.abort && self.out.empty() && !self.mode.authorized(server, None, now) {
+            self.revoke(limits);
+        }
     }
 
     fn heartbeat(&mut self, now: i64, limits: HttpLimits) {
-        let bytes = if matches!(self.mode, Mode::Events) {
+        let bytes = if matches!(self.mode, Mode::Live(_, Via::Events)) {
             Bytes::from_static(b": keepalive\n\n")
         } else {
             crate::wire::frame(9, &[])
@@ -159,7 +142,7 @@ impl ParkedConn {
     }
 
     fn format(&self, e: &Encoded) -> Bytes {
-        if matches!(self.mode, Mode::Events) {
+        if matches!(self.mode, Mode::Live(_, Via::Events)) {
             e.sse.clone()
         } else if self.text {
             e.text.clone()
@@ -171,7 +154,7 @@ impl ParkedConn {
     fn revoke(&mut self, limits: HttpLimits) {
         // Once closing, only the close code may replace the drain reply.
         let notice = match self.mode {
-            Mode::Socket(_) | Mode::Events => Encoded::new(&WorthFrame::Revoked)
+            Mode::Live(..) => Encoded::new(&WorthFrame::Revoked)
                 .ok()
                 .map(|revoked| self.format(&revoked)),
             Mode::Http | Mode::Closing(_) => None,
@@ -179,7 +162,10 @@ impl ParkedConn {
         self.read_deadline = None;
         self.keepalive = None;
         self.peer = None;
-        let socket = matches!(self.mode, Mode::Socket(_) | Mode::Closing(Some(_)));
+        let socket = matches!(
+            self.mode,
+            Mode::Live(_, Via::Socket) | Mode::Closing(Some((_, Via::Socket)))
+        );
         self.mode = Mode::Closing(None);
         // Purge admitted answers and any unsent close first. A started
         // frame or pending TLS record cannot be replaced on this stream.
@@ -204,9 +190,9 @@ impl ParkedConn {
         self.out.discard_unstarted();
         // Keep the caller until the last byte. If the queue is full,
         // flush admitted answers and then close the transport.
-        if let Mode::Socket(caller) = std::mem::replace(&mut self.mode, Mode::Closing(None)) {
-            self.mode = Mode::Closing(Some(caller));
-            if self.out.push(socket::close(code), None, limits).is_err() {
+        if let Mode::Live(caller, via) = std::mem::replace(&mut self.mode, Mode::Closing(None)) {
+            self.mode = Mode::Closing(Some((caller, via)));
+            if via == Via::Socket && self.out.push(socket::close(code), None, limits).is_err() {
                 self.abort = self.out.empty();
             }
         }
@@ -223,7 +209,7 @@ impl ParkedConn {
         while (!input.is_empty() || self.verifying()) && !self.abort {
             match &self.mode {
                 Mode::Closing(_) => break,
-                Mode::Events => {
+                Mode::Live(_, Via::Events) => {
                     self.abort = true;
                     break;
                 }
@@ -240,7 +226,7 @@ impl ParkedConn {
                     if self.verifying() {
                         break;
                     }
-                    if matches!(self.mode, Mode::Events | Mode::Socket(_)) {
+                    if matches!(self.mode, Mode::Live(..)) {
                         self.keepalive = Some(after(now, std::time::Duration::from_secs(30)));
                         self.read_deadline = None;
                         self.deliver(now, None, server.limits);
@@ -252,7 +238,7 @@ impl ParkedConn {
                         self.read_deadline = Some(after(now, server.limits.read_timeout));
                     }
                 }
-                Mode::Socket(_) => match self.decoder.read(input) {
+                Mode::Live(_, Via::Socket) => match self.decoder.read(input) {
                     Err(Error::TooLarge) => self.finish(1009, server.limits),
                     Err(_) => self.finish(1002, server.limits),
                     Ok(None) => break,
@@ -260,7 +246,7 @@ impl ParkedConn {
                 },
             }
         }
-        if matches!(self.mode, Mode::Socket(_)) {
+        if matches!(self.mode, Mode::Live(_, Via::Socket)) {
             if self.decoder.partial() || self.tls.as_ref().is_some_and(|t| t.partial()) {
                 self.read_deadline
                     .get_or_insert_with(|| after(now, server.limits.read_timeout));
@@ -333,7 +319,7 @@ impl ParkedConn {
         now: i64,
         reactor: &Arc<Alarm>,
     ) -> Result<Option<WorthFrame>, Error> {
-        let Mode::Socket(caller) = &self.mode else {
+        let Mode::Live(caller, Via::Socket) = &self.mode else {
             return Err(Error::Invalid);
         };
         let _permit = server.admit(false)?;

@@ -1,5 +1,8 @@
 use super::*;
-use std::io::{self, Write};
+use std::{
+    io::{self, Write},
+    time::Duration,
+};
 
 #[test]
 fn validators_precede_single_ranges_and_follow_disclosure() -> Test {
@@ -164,6 +167,35 @@ fn a_partial_download_owns_the_last_gc_pin_through_its_final_byte() -> Test {
     assert!(!r.step(id, &[], &mut window)?.wants_write);
     assert_eq!(split(&window.out)?.1, data.get(42..).ok_or("range")?);
     assert_eq!(sweep()?.objects_removed, 1);
+    Ok(())
+}
+
+#[test]
+fn a_stalled_download_ends_when_its_session_expires() -> Test {
+    let disk = RamDisk::new();
+    let w = open(&disk, 1, true)?;
+    post(&w, &[7; 50_000])?;
+    let (owner, viewer, vault) = (w.owner, w.viewer, w.vault);
+    drop(w);
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(42)));
+    let (home, issuer) = database_at(RamMedia::new(&disk), 1, true, clock.clone())?;
+    let w = make(home, owner, viewer, vault, issuer, MAIN)?;
+    let mut r = w.server.reactor()?;
+    let id = r.connect(None)?;
+    let mut window = Window {
+        out: Vec::new(),
+        remaining: 3000,
+    };
+    let input = request("GET", "/file", "lapsing", "", b"");
+    assert!(r.step(id, &input, &mut window)?.wants_write);
+    // The session has a second left, less than the ten a stalled write has.
+    assert_eq!(r.next_timeout()?, Some(Duration::from_secs(1)));
+    clock.advance(Duration::from_secs(1))?;
+    assert_eq!(r.next_timeout()?, Some(Duration::ZERO));
+    window.remaining = 1000;
+    assert!(r.step(id, &[], &mut window)?.closed);
+    assert_eq!(window.out.len(), 3000);
+    assert_eq!(w.home.census()?.total(), 0);
     Ok(())
 }
 

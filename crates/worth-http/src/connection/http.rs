@@ -1,9 +1,13 @@
-use super::{Mode, ParkedConn};
+use super::{Mode, ParkedConn, Via};
 use crate::{
     framing::{self, get, token, Head},
     live::Alarm,
-    router::media::{Payload, Route},
-    router::Action,
+    router::{
+        media::{Payload, Route},
+        protocol::Protocol,
+        table::AuthGate,
+        Action,
+    },
     server::{Caller, Permit},
     socket, wire, Error, WorthHttpServer,
 };
@@ -14,14 +18,15 @@ use std::{borrow::Cow, sync::Arc};
 use worth_query_decl::WorthProgram;
 use worth_query_host::Session;
 
+/// Only a session route's input carries a caller.
 enum Input {
-    Json(Vec<u8>),
-    Field(Payload),
+    Json(Caller, Vec<u8>),
+    Field(Caller, Payload),
+    Protocol(Protocol, Vec<u8>),
 }
 
 pub(super) struct Request {
     head: Head,
-    caller: Caller,
     _permit: Permit,
     body: Input,
     limit: usize,
@@ -35,13 +40,10 @@ impl<P> Route<P> {
         head: &Head,
         limits: crate::HttpLimits,
     ) -> Result<Payload, Error> {
-        if head.headers.contains_key("upgrade")
-            || token(&head.headers, "connection", "upgrade")
-            || head.headers.contains_key("idempotency-key")
-        {
+        if head.upgrades() || head.headers.contains_key("idempotency-key") {
             return Err(Error::Invalid);
         }
-        let (_, params) = params(&head.path)?;
+        let params = params(head.query())?;
         let (Self::Blob(_, begin) | Self::Secret(begin)) = self;
         begin(session, head, &params, limits)
     }
@@ -49,20 +51,29 @@ impl<P> Route<P> {
 
 impl Request {
     pub(super) fn uploading(&self) -> bool {
-        matches!(self.body, Input::Field(Payload::Upload(_)))
+        matches!(self.body, Input::Field(_, Payload::Upload(_)))
+    }
+
+    fn caller(&self) -> Option<&Caller> {
+        match &self.body {
+            Input::Json(caller, _) | Input::Field(caller, _) => Some(caller),
+            Input::Protocol(..) => None,
+        }
     }
 
     fn consume(&mut self, input: &mut &[u8]) -> Result<bool, Error> {
         let limit = match &self.body {
-            Input::Field(Payload::Upload(upload)) => upload.remaining,
-            Input::Field(Payload::Ready(_) | Payload::Secret(..)) | Input::Json(_) => self.limit,
+            Input::Field(_, Payload::Upload(upload)) => upload.remaining,
+            Input::Field(_, Payload::Ready(_) | Payload::Secret(..))
+            | Input::Json(..)
+            | Input::Protocol(..) => self.limit,
         };
         self.head
             .body
             .consume(input, limit, |bytes| match &mut self.body {
-                Input::Field(payload) => payload.push(bytes),
-                Input::Json(json) => {
-                    json.extend_from_slice(bytes);
+                Input::Field(_, payload) => payload.push(bytes),
+                Input::Json(_, body) | Input::Protocol(_, body) => {
+                    body.extend_from_slice(bytes);
                     Ok(())
                 }
             })
@@ -84,35 +95,37 @@ impl ParkedConn {
         verified_chunk: &mut bool,
     ) -> Result<(), Error> {
         if let Some(req) = &self.request {
-            server.check_standing(&req.caller)?;
+            if let Some(caller) = req.caller() {
+                server.check_standing(caller)?;
+            }
         } else {
             let Some(head) = framing::head(&mut self.header, input, server.limits)? else {
                 return Ok(());
             };
-            let path = head
-                .path
-                .split_once('?')
-                .map_or(head.path.as_str(), |(p, _)| p);
-            let route = server.router.fields.get(path);
-            let limit = if matches!(route, Some(Route::Blob(..))) {
-                server.limits.max_upload_bytes
-            } else {
-                server.limits.max_body_bytes
+            let gate = server.router.gate(&head)?;
+            let limit = match gate {
+                AuthGate::Session(Some(Route::Blob(..))) => server.limits.max_upload_bytes,
+                AuthGate::Session(Some(Route::Secret(_)) | None) => server.limits.max_body_bytes,
+                AuthGate::Protocol(route) => route.max_body_bytes,
             };
             head.body.check_limit(limit)?;
             let permit = server.admit(false)?;
-            let caller = server.authorize(&head.headers)?;
-            let body = match route {
-                Some(route) => Input::Field(route.begin(
-                    server.open_session(&caller)?,
-                    &head,
-                    server.limits,
-                )?),
-                None => Input::Json(Vec::new()),
+            let body = match gate {
+                AuthGate::Session(route) => {
+                    let caller = server.authorize(&head.headers)?;
+                    match route {
+                        Some(route) => {
+                            let session = server.open_session(&caller)?;
+                            Input::Field(caller, route.begin(session, &head, server.limits)?)
+                        }
+                        None => Input::Json(caller, Vec::new()),
+                    }
+                }
+                AuthGate::Protocol(_) if head.upgrades() => return Err(Error::Invalid),
+                AuthGate::Protocol(route) => Input::Protocol(route.clone(), Vec::new()),
             };
             self.request = Some(Box::new(Request {
                 head,
-                caller,
                 _permit: permit,
                 body,
                 limit,
@@ -123,7 +136,7 @@ impl ParkedConn {
         if !request.verifying && !request.consume(input)? {
             return Ok(());
         }
-        if let Input::Field(Payload::Upload(upload)) = &mut request.body
+        if let Input::Field(_, Payload::Upload(upload)) = &mut request.body
             && !upload.ready(verified_chunk)?
         {
             request.verifying = true;
@@ -132,30 +145,31 @@ impl ParkedConn {
         }
         let Request {
             head,
-            caller,
             _permit,
             body,
             ..
         } = *self.request.take().ok_or(Error::Invalid)?;
         let close = head.close || server.draining();
         match body {
-            Input::Field(payload) => {
+            Input::Protocol(route, body) => {
+                let reply = (route.handle)(&head.into_parts()?, body.into(), server.home.clock()?)?;
+                self.out.control(framing::respond(reply, close)?);
+            }
+            Input::Field(caller, payload) => {
                 server.check_standing(&caller)?;
                 self.out.transfer(payload.finish()?, close, caller, _permit);
             }
-            Input::Json(bytes) => {
-                if head.headers.contains_key("upgrade")
-                    || token(&head.headers, "connection", "upgrade")
-                {
+            Input::Json(caller, bytes) => {
+                if head.upgrades() {
                     if head.post || head.close || head.path != "/ws" {
                         return Err(Error::Invalid);
                     }
                     self.out.preamble(socket::upgrade(&head.headers)?);
-                    self.mode = Mode::Socket(caller);
+                    self.mode = Mode::Live(caller, Via::Socket);
                     return Ok(());
                 }
                 let session = server.open_session(&caller)?;
-                return self.json(server, session, head, bytes, reactor);
+                return self.json(server, session, caller, head, bytes, reactor);
             }
         }
         if close {
@@ -168,6 +182,7 @@ impl ParkedConn {
         &mut self,
         server: &WorthHttpServer<P>,
         session: Session<P>,
+        caller: Caller,
         head: Head,
         body: Vec<u8>,
         reactor: &Arc<Alarm>,
@@ -188,19 +203,20 @@ impl ParkedConn {
             ("application/json", Cow::Owned(result.to_string()), None)
         } else if key.is_some() {
             return Err(Error::Invalid);
-        } else if let Some((media, content)) = server.router.dev_resource(&head.path)? {
+        } else if let Some(feed) = server.router.feed_at(head.route())? {
+            let (media, content) = feed.resource(head.query())?;
             if expected.is_some() {
                 return Err(Error::Precondition);
             }
             (media, Cow::Borrowed(content), None)
         } else {
-            let (path, params) = params(&head.path)?;
+            let (path, params) = (head.route(), params(head.query())?);
             if token(headers, "accept", "text/event-stream") {
                 if expected.is_some() {
                     return Err(Error::Precondition);
                 }
                 let peer = server.router.subscribe(session, path, &params, reactor)?;
-                self.mode = Mode::Events;
+                self.mode = Mode::Live(caller, Via::Events);
                 self.peer = Some(peer);
                 self.out.preamble(Bytes::from_static(framing::SSE));
                 return Ok(());
@@ -243,16 +259,13 @@ fn strong_tag(tag: &str) -> Result<String, Error> {
 
 /// Query parameters use one base64url JSON value, also accepted as the
 /// Subscribe params value. Empty requests have a null parameter.
-fn params(target: &str) -> Result<(&str, Value), Error> {
+fn params(query: Option<&str>) -> Result<Value, Error> {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-    let Some((path, query)) = target.split_once('?') else {
-        return Ok((target, Value::Null));
+    let Some(query) = query else {
+        return Ok(Value::Null);
     };
     let bytes = URL_SAFE_NO_PAD
         .decode(query.strip_prefix("params=").ok_or(Error::Invalid)?)
         .map_err(|_| Error::Invalid)?;
-    Ok((
-        path,
-        serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?,
-    ))
+    serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)
 }

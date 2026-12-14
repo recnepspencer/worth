@@ -89,10 +89,12 @@ impl Outbound {
             .fold((0, 0), |(n, len), (data, _)| (n + 1, len + data.len()))
     }
 
-    pub fn live_boundary(&self) -> Option<i64> {
-        match self.packets.front()? {
-            (_, Packet::Live(owner)) => owner.boundary(),
-            _ => None,
+    /// When the authority to send the first packet ends.
+    pub fn boundary(&self) -> Option<i64> {
+        match &self.packets.front()?.1 {
+            Packet::Live(owner) => owner.boundary(),
+            Packet::Field(transfer) => transfer.caller.expires_at(),
+            Packet::Head | Packet::Control => None,
         }
     }
 

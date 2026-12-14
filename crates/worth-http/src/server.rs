@@ -1,5 +1,7 @@
 use crate::{
-    admission::authenticate, live::Alarm, Error, HttpAuthenticator, HttpLimits, WorthHttpRouter,
+    admission::{self, AuthenticatedCaller},
+    live::Alarm,
+    Error, HttpAuthenticator, HttpLimits, WorthHttpRouter,
 };
 use http::HeaderMap;
 use mio::Waker;
@@ -9,7 +11,7 @@ use std::{
     time::Duration,
 };
 use worth_query_decl::WorthProgram;
-use worth_query_host::{DeliveryCursor, Home, PurposeId, Session};
+use worth_query_host::{DeliveryCursor, Home, PrincipalId, Session};
 
 pub struct WorthHttpServer<P> {
     pub(crate) home: Home<P>,
@@ -54,9 +56,12 @@ impl Drop for Permit {
 
 /// A client cannot name the principal directly. Only the hosting credential
 /// verifier and an active directory record can create this value.
-pub(crate) struct Caller {
-    key: Box<[u8]>,
-    purpose: Option<PurposeId>,
+pub(crate) struct Caller(Box<AuthenticatedCaller>);
+
+impl Caller {
+    pub fn expires_at(&self) -> Option<i64> {
+        self.0.expires_at.map(|at| at.unix_micros())
+    }
 }
 
 pub(crate) fn listen(alarm: &DeliveryCursor<()>, waker: &Arc<Waker>) -> Result<(), Error> {
@@ -128,22 +133,22 @@ impl<P: WorthProgram> WorthHttpServer<P> {
     }
 
     pub(crate) fn authorize(&self, headers: &HeaderMap) -> Result<Caller, Error> {
-        Ok(Caller {
-            key: authenticate(&self.home, self.auth.as_ref(), headers)?,
-            purpose: self.auth.purpose(headers),
-        })
+        let caller = self
+            .auth
+            .authenticate(headers, self.home.clock()?)
+            .ok_or(Error::Unauthorized)?;
+        let caller = Caller(Box::new(caller));
+        self.check_standing(&caller)?;
+        Ok(caller)
     }
 
-    pub(crate) fn check_standing(
-        &self,
-        caller: &Caller,
-    ) -> Result<worth_query_host::PrincipalId, Error> {
-        crate::admission::active(&self.home, &caller.key)
+    pub(crate) fn check_standing(&self, caller: &Caller) -> Result<PrincipalId, Error> {
+        admission::active(&self.home, self.auth.as_ref(), &caller.0)
     }
 
     pub(crate) fn open_session(&self, caller: &Caller) -> Result<Session<P>, Error> {
         let principal = self.check_standing(caller)?;
-        Ok(self.home.session(principal)?.with_purpose(caller.purpose))
+        Ok(self.home.session(principal)?.with_purpose(caller.0.purpose))
     }
 
     pub(crate) fn draining(&self) -> bool {

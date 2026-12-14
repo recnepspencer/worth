@@ -48,7 +48,7 @@ mod tls;
 mod wire;
 
 #[cfg(feature = "http")]
-pub use admission::{BackpressurePolicy, HttpAuthenticator, HttpLimits};
+pub use admission::{AuthenticatedCaller, BackpressurePolicy, HttpAuthenticator, HttpLimits};
 pub use binary::{BinaryCodec, BinaryFrame, ExpectedHead, MAX_FRAME_BYTES};
 pub use binary::{ProjectedRow, ProjectionValue, Scalar};
 #[cfg(feature = "http")]

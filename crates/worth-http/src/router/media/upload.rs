@@ -1,4 +1,5 @@
 use super::{download::download, multipart::Multipart, Payload, Reply, Route};
+use crate::router::table::RouteEntry;
 use crate::{
     framing::{get, Body, Head},
     Error, HttpLimits, WorthHttpRouter,
@@ -62,15 +63,15 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 .fixed(&I.to_le_bytes())
                 .finish(),
         };
-        self.mount_field(
+        self.insert(
             path,
-            Route::Blob(
+            RouteEntry::Field(Route::Blob(
                 matches!(target, BlobTarget::Fixed(..)).then_some(field.name()),
                 Box::new(move |session, head, params, limits| {
                     let destination = target.resolve(params)?;
                     route.begin::<P, A, E, F, I>(session, destination, field, head, limits)
                 }),
-            ),
+            )),
         )
     }
 }
