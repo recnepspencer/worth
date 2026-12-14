@@ -1,7 +1,8 @@
 //! A case emits the parcel inside it, and shelves authored tags on both. A
 //! case that a draft dropped and restored lands with all of them.
+use super::handoffs::PinsParcel;
 use super::*;
-use worth_query_host::PinnedSnapshot;
+use worth_query_host::{ConflictKind, PinnedSnapshot, Resolutions};
 
 #[derive(WorthSchema)]
 #[worth(entity = "storage.case")]
@@ -30,14 +31,17 @@ pub struct Encase;
 pub struct Fill;
 
 #[derive(WorthAction)]
-#[worth(action = "storage.tag", writes(Warehouse, TagsCase, TagsParcel))]
+#[worth(
+    action = "storage.tag",
+    writes(Warehouse, TagsCase, TagsParcel, PinsParcel)
+)]
 pub struct Tag {}
 
 worth_program! {
     pub struct Cases;
     name: "storage.cases",
     entities: [Warehouse, Shelf, Parcel, Case],
-    relations: [TagsCase, TagsParcel],
+    relations: [TagsCase, TagsParcel, PinsParcel],
     actions: [Arrange, Tag],
     producers: [Encase, Fill],
     queries: [Parcels, AllCases],
@@ -159,5 +163,40 @@ fn a_restored_case_lands_with_its_parcel_and_the_tags_the_draft_left() {
             gesture.adopt().unwrap();
             assert_eq!(held(&s.pin().unwrap(), warehouse), drafted);
         }
+    }
+}
+
+/// Main pins the parcel inside a case that the draft drops. The preview
+/// shows the refusal that the merge then gives.
+#[test]
+fn a_preview_shows_the_pin_that_keeps_a_parcel_inside_its_case() {
+    for deleted in [false, true] {
+        let home = open_cases();
+        let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
+        let (warehouse, shelves) = shelves(&s, 0);
+        let (_, parcel) = ids(&s.pin().unwrap());
+        let before = held(&s.pin().unwrap(), warehouse);
+        let draft = s.branches().create("draft").unwrap();
+        s.branches().switch(draft).unwrap();
+        s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| match deleted {
+            true => d.delete(shelves[0]),
+            false => d.set(shelves[0], Shelf::PARCELS, text("")),
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+        s.branches().switch(MAIN).unwrap();
+        s.act::<Tag, _>(Run::Fresh, s.principal(), None, |d| {
+            d.relate::<PinsParcel>(warehouse, parcel)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+        let choices = Resolutions::new();
+        let preview = s.branches().preview_merge(draft, &choices).unwrap();
+        let kinds: Vec<_> = preview.conflicts().iter().map(|c| c.kind()).collect();
+        assert_eq!(kinds, [ConflictKind::Law]);
+        let merged = s.branches().merge_branch(draft, &choices, None, None);
+        let refused = format!("{:?}", merged.map(drop).unwrap_err());
+        assert!(refused.contains("BlockedDelete"), "{refused}");
+        assert_eq!(held(&s.pin().unwrap(), warehouse), before);
     }
 }

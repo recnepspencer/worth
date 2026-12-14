@@ -132,22 +132,28 @@ impl Pending {
     }
 
     /// Drops the authored links of every row still unclaimed, as deleting
-    /// them all at once would. A link may forbid it.
+    /// them all at once would. A link may forbid it, and an identified one
+    /// always does: its edge is an authored row.
     pub(in crate::commit) fn sweep(&mut self, tx: &mut Tx) -> Result<(), Error> {
         let gone = std::mem::take(&mut self.unclaimed);
         for &row in gone.keys() {
             for edge in incident(&mut tx.rows, row)? {
-                if gone.contains_key(&edge.from) && gone.contains_key(&edge.to) {
+                let decl = tx.schema.relation(edge.kind).ok();
+                if decl.is_none_or(|d| d.identified().is_none())
+                    && gone.contains_key(&edge.from)
+                    && gone.contains_key(&edge.to)
+                {
                     tx.drop_edge(edge)?;
                 }
             }
         }
-        for (row, stood) in gone {
+        for &row in gone.keys() {
             let with = deletion_set(&tx.schema, &mut tx.rows, row, tx.previewer.as_ref());
             if with.is_err() {
-                // A preview shows the refusal to whoever sees the row there.
-                for (key, cell) in stood {
-                    tx.rows.put(key, cell)?;
+                // A preview shows the refusal to whoever sees the row there,
+                // which rests on every row it was emitted from.
+                for (key, cell) in gone.values().flatten() {
+                    tx.rows.put(*key, cell.clone())?;
                 }
             }
             if with?.len() != 1 {

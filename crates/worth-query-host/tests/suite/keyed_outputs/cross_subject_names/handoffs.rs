@@ -30,6 +30,20 @@ pub struct PinsParcel;
 #[worth(relation = "storage.rests_on", from = Parcel, to = Parcel)]
 pub struct RestsOn;
 
+/// A bond is a row of its own, which no producer may erase.
+#[derive(WorthSchema)]
+#[worth(relation = "storage.bonded", from = Parcel, to = Parcel, identifiable)]
+pub struct Bonded {
+    pub strength: u64,
+}
+
+/// A bond whose parcels may leave it.
+#[derive(WorthSchema)]
+#[worth(relation = "storage.paired", from = Parcel, to = Parcel, on_delete = detach, identifiable)]
+pub struct Paired {
+    pub strength: u64,
+}
+
 /// A bay holds its crate a wave after it asks for one.
 #[derive(WorthProducer)]
 #[worth(producer = "storage.lift", evaluation = fresh, output = u64, reads(Bay), required, emits(Crate, Stands))]
@@ -48,7 +62,7 @@ pub struct Climb;
 #[derive(WorthAction)]
 #[worth(
     action = "storage.stock",
-    writes(Warehouse, Bay, TagsParcel, PinsParcel, RestsOn)
+    writes(Warehouse, Bay, TagsParcel, PinsParcel, RestsOn, Bonded, Paired)
 )]
 pub struct Stock {}
 
@@ -56,7 +70,7 @@ worth_program! {
     pub struct Waves;
     name: "storage.waves",
     entities: [Warehouse, Bay, Parcel, Crate],
-    relations: [Stands, TagsParcel, PinsParcel, RestsOn],
+    relations: [Stands, TagsParcel, PinsParcel, RestsOn, Bonded, Paired],
     actions: [Stock],
     producers: [Lift, Shelve],
     queries: [Parcels],
@@ -68,7 +82,7 @@ worth_program! {
     pub struct Heights;
     name: "storage.heights",
     entities: [Warehouse, Bay, Parcel],
-    relations: [TagsParcel, PinsParcel, RestsOn],
+    relations: [TagsParcel, PinsParcel, RestsOn, Bonded, Paired],
     actions: [Stock],
     producers: [Climb],
     queries: [Parcels],
@@ -84,6 +98,8 @@ trait Depot:
     + Declares<TagsParcel>
     + Declares<PinsParcel>
     + Declares<RestsOn>
+    + Declares<Bonded>
+    + Declares<Paired>
     + Declares<Stock>
     + Declares<Parcels>
 {
@@ -143,6 +159,8 @@ enum Step {
     Tag(EntityRef<Parcel>),
     Pin(EntityRef<Parcel>),
     Rest([EntityRef<Parcel>; 2]),
+    Bond([EntityRef<Parcel>; 2]),
+    Pair([EntityRef<Parcel>; 2]),
 }
 
 impl<P: Depot> Site<P> {
@@ -185,15 +203,27 @@ impl<P: Depot> Site<P> {
             Step::Tag(parcel) => d.relate::<TagsParcel>(self.warehouse, parcel),
             Step::Pin(parcel) => d.relate::<PinsParcel>(self.warehouse, parcel),
             Step::Rest([top, below]) => d.relate::<RestsOn>(top, below),
+            Step::Bond([from, to]) => d
+                .relate_identified(from, to, Bonded { strength: 1 })
+                .map(drop),
+            Step::Pair([from, to]) => d
+                .relate_identified(from, to, Paired { strength: 1 })
+                .map(drop),
         }
     }
 
-    fn take(&self, step: Step) {
+    /// Takes every step in one commit.
+    fn commit(&self, steps: &[Step]) -> Result<(), Error> {
         self.s
             .act::<Stock, _>(Run::Fresh, self.s.principal(), None, |d| {
-                self.write(d, step)
+                steps.iter().try_for_each(|&step| self.write(d, step))
             })
             .and_then(Acted::executed)
+            .map(drop)
+    }
+
+    fn take(&self, step: Step) {
+        self.commit(&[step])
             .unwrap_or_else(|e| panic!("{step:?}: {e:?}"));
     }
 
@@ -285,18 +315,40 @@ fn parcels_resting_on_each_other_leave_only_together() {
     let [a, b] = [0, 1].map(|at: usize| EntityRef::new(held[at].0).unwrap());
     site.take(Step::Rest([a, b]));
     site.take(Step::Rest([b, a]));
-    let commit = |steps: &[Step]| {
-        let s = &site.s;
-        let done = s.act::<Stock, _>(Run::Fresh, s.principal(), None, |d| {
-            steps.iter().try_for_each(|&step| site.write(d, step))
-        });
-        done.and_then(Acted::executed).map(drop)
-    };
     for step in both {
-        let refused = format!("{:?}", commit(&[step]).unwrap_err());
+        let refused = format!("{:?}", site.commit(&[step]).unwrap_err());
         assert!(refused.contains("BlockedDelete"), "{refused}");
     }
     assert_eq!(site.held(), held);
-    commit(&both).unwrap();
+    site.commit(&both).unwrap();
     assert_eq!(site.held(), []);
+}
+
+/// Leaving together takes a plain link along, but never a row someone wrote.
+#[test]
+fn bonded_parcels_cannot_leave_even_together() {
+    for bond in [Step::Bond, Step::Pair] {
+        for flip in [false, true] {
+            let site = Site::<Waves>::new(["a=first", "b=second"]);
+            let held = site.held();
+            let mut ends = [0, 1].map(|at: usize| EntityRef::new(held[at].0).unwrap());
+            if flip {
+                ends.reverse();
+            }
+            site.take(bond(ends));
+            let both = [Step::Plan(0, ""), Step::Plan(1, "")];
+            let refused = format!("{:?}", site.commit(&both).expect_err("a bond is left"));
+            assert!(
+                refused.contains("BlockedDelete")
+                    || refused.contains("retraction would erase an identified relation"),
+                "{refused}"
+            );
+            assert_eq!(site.held(), held);
+            let pin = site.s.pin().unwrap();
+            let [from, to] = ends;
+            let bonded = pin.edge::<Bonded>(from, to).unwrap();
+            let paired = pin.edge::<Paired>(from, to).unwrap();
+            assert!(bonded != paired);
+        }
+    }
 }
