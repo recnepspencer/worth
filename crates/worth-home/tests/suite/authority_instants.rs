@@ -32,20 +32,20 @@ const fn grant_id(slot: u64) -> EntityId {
 /// A clock standing at one instant until its `turn`th reading from then on,
 /// and at a later one after.
 #[derive(Default)]
-struct Turning {
+pub(super) struct Turning {
     at: std::sync::Mutex<(i64, i64)>,
     turn: AtomicUsize,
     readings: AtomicUsize,
 }
 
 impl Turning {
-    fn set(&self, before: i64, after: i64, turn: usize) {
+    pub(super) fn set(&self, before: i64, after: i64, turn: usize) {
         *self.at.lock().unwrap() = (before, after);
         self.turn.store(turn, Ordering::SeqCst);
         self.readings.store(0, Ordering::SeqCst);
     }
 
-    fn readings(&self) -> usize {
+    pub(super) fn readings(&self) -> usize {
         self.readings.load(Ordering::SeqCst)
     }
 }

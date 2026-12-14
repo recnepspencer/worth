@@ -4,6 +4,7 @@
 //! trace` replays through their trace modules. Set
 //! `WORTH_BLESS_TRACES=1` to rewrite them after an intended change.
 
+mod authority_expiry;
 mod declaration_binding;
 mod effect_custody;
 mod effects;

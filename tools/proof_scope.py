@@ -94,6 +94,10 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
         "proofs/quint/PinnedPageReuse.qnt",
         "proofs/quint/conformance/pinned_page_reuse.itf.json",
     ),
+    "authority-expiry": (
+        "proofs/quint/AuthorityExpiry.qnt",
+        "proofs/quint/conformance/authority_expiry.itf.json",
+    ),
     "store": ("proofs/quint/store/",),
     "relational": (
         "proofs/quint/relational/",

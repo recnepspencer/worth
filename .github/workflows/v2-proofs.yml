@@ -457,6 +457,38 @@ jobs:
           refute proofs/quint/PinnedPageReuse.qnt InstallsRetired Safe --verify 2
           trace proofs/quint/PinnedPageReuse.qnt proofs/quint/conformance/pinned_page_reuse.itf.json --module PinnedPageReuseTrace
           EOF
+      - name: Rights expiring before they are published, and fixed bookmarks, with the home ITF trace replay
+        if: matrix.track == 'authority-expiry'
+        # The After* modules start 3 to 7 events deep. Apalache alone finds
+        # every witness, so none depends on a random sample.
+        run: |
+          python3 tools/quint/run_batch.py <<'EOF'
+          check proofs/quint/AuthorityExpiry.qnt Expiry Safe --samples 20000 --steps 24 --verify 6
+          check proofs/quint/AuthorityExpiry.qnt AfterMarking Safe --samples 20000 --steps 24 --verify 6
+          check proofs/quint/AuthorityExpiry.qnt AfterEnding Safe --samples 20000 --steps 24 --verify 6
+          check proofs/quint/AuthorityExpiry.qnt AfterCommitting Safe --samples 20000 --steps 24 --verify 6
+          check proofs/quint/AuthorityExpiry.qnt AfterRemoving Safe --samples 20000 --steps 24 --verify 6
+          witness proofs/quint/AuthorityExpiry.qnt AfterCommitting witnessCommitLapsed --samples 0 --verify 2
+          witness proofs/quint/AuthorityExpiry.qnt AfterRemoving witnessRemovalLapsed --samples 0 --verify 2
+          witness proofs/quint/AuthorityExpiry.qnt AfterCommitting witnessLastInstant --samples 0 --verify 1
+          witness proofs/quint/AuthorityExpiry.qnt AfterMarking witnessOutlivesParent --samples 0 --verify 3
+          witness proofs/quint/AuthorityExpiry.qnt AfterCommitting witnessParentRevoked --samples 0 --verify 2
+          witness proofs/quint/AuthorityExpiry.qnt AfterEnding witnessProofAged --samples 0 --verify 3
+          witness proofs/quint/AuthorityExpiry.qnt AfterRemoving witnessSpared --samples 0 --verify 2
+          witness proofs/quint/AuthorityExpiry.qnt AfterMarking witnessPinHeld --samples 0 --verify 3
+          witness proofs/quint/AuthorityExpiry.qnt AfterMarking witnessReturned --samples 0 --verify 3
+          refute proofs/quint/AuthorityExpiry.qnt ClosedEnd Safe --verify 2
+          refute proofs/quint/AuthorityExpiry.qnt IgnoresStart Safe --verify 3
+          refute proofs/quint/AuthorityExpiry.qnt IgnoresParent Safe --verify 4
+          refute proofs/quint/AuthorityExpiry.qnt WidensWindow Safe --verify 4
+          refute proofs/quint/AuthorityExpiry.qnt JudgesAtSeal Safe --verify 2
+          refute proofs/quint/AuthorityExpiry.qnt JudgesAtOpen Safe --verify 2
+          refute proofs/quint/AuthorityExpiry.qnt AgelessProof Safe --verify 3
+          refute proofs/quint/AuthorityExpiry.qnt TrustsFrontDoor Safe --verify 2
+          refute proofs/quint/AuthorityExpiry.qnt MovablePin Safe --verify 3
+          refute proofs/quint/AuthorityExpiry.qnt RemovesByName Safe --verify 2
+          trace proofs/quint/AuthorityExpiry.qnt proofs/quint/conformance/authority_expiry.itf.json --module AuthorityExpiryTrace
+          EOF
       - name: Store models, witnesses, mutants and trace replays
         if: matrix.track == 'store'
         run: python3 proofs/quint/store/check_models.py
