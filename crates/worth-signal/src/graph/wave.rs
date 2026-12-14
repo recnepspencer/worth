@@ -9,7 +9,6 @@ use super::source::SourceState;
 /// speculative waves need to isolate these from the host.
 pub(super) struct Speculation<K> {
     pub(super) missing: Mutex<BTreeSet<K>>,
-    pub(super) revision_read: OnceLock<()>,
     pub(super) blocked: OnceLock<()>,
 }
 
@@ -17,7 +16,6 @@ impl<K> Speculation<K> {
     pub(super) fn new() -> Self {
         Self {
             missing: Mutex::new(BTreeSet::new()),
-            revision_read: OnceLock::new(),
             blocked: OnceLock::new(),
         }
     }

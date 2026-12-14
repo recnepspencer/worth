@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Remap {
     pub(in crate::commit) source: Option<RowSpace>,
     pub(super) drafted: Drafted,

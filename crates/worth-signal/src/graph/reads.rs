@@ -3,6 +3,8 @@
 //!
 //! Produced rows are dependencies on the nodes that supply them.
 
+mod replay;
+
 use std::ops::{Deref, RangeInclusive};
 
 use worth_id::Stamp;
@@ -313,11 +315,10 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
         Pending(Wait::Blocked(index))
     }
 
-    /// The revision the reads answer at.
+    /// The revision the reads answer at. This observation is absent from
+    /// recorded dependencies. A producer using it cannot transfer its result
+    /// across snapshots via [Self::replay_exact].
     pub fn revision(&self) -> Stamp {
-        if let Some(observed) = self.wave.and_then(|wave| wave.speculation) {
-            observed.revision_read.get_or_init(|| ());
-        }
         self.graph.branch.revision
     }
 }

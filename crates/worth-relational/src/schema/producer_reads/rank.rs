@@ -197,9 +197,15 @@ impl DerivedReads<'_, '_> {
 
     /// The last rank of `writer` that a probe may show. Lower ranks of the
     /// reader's own stage have settled. Its siblings may still be running.
-    fn settled_ranks(&mut self, writer: SchemaAspectId) -> Result<Option<u64>, Unproduced> {
+    fn settled_ranks(
+        &mut self,
+        writer: SchemaAspectId,
+        earlier: bool,
+    ) -> Result<Option<u64>, Unproduced> {
         match (self.position, self.schema.phase(writer)) {
-            (Some(Position::Ranked { rank, stage }), Some(Phase::Ranked(at))) if at == stage => {
+            (Some(Position::Ranked { rank, stage }), Some(Phase::Ranked(at)))
+                if earlier || at == stage =>
+            {
                 return Ok(rank.checked_sub(1));
             }
             (None, Some(Phase::Ranked(_))) => {}
@@ -225,7 +231,20 @@ impl DerivedReads<'_, '_> {
         query: IndexQuery,
     ) -> Result<Vec<EntityId>, Unproduced> {
         let mut ids = Vec::new();
-        self.read_partition(owner, aspect, query, ProbeRows::All(&mut ids))?;
+        self.read_partition(owner, aspect, query, ProbeRows::All(&mut ids), false)?;
+        Ok(ids)
+    }
+
+    /// Read only strictly earlier ranks. Their entire stage chains have
+    /// settled, including writers later than this stage within each rank.
+    pub fn probe_earlier(
+        &mut self,
+        owner: EntityId,
+        aspect: SchemaAspectId,
+        query: IndexQuery,
+    ) -> Result<Vec<EntityId>, Unproduced> {
+        let mut ids = Vec::new();
+        self.read_partition(owner, aspect, query, ProbeRows::All(&mut ids), true)?;
         Ok(ids)
     }
 
@@ -242,7 +261,7 @@ impl DerivedReads<'_, '_> {
             ));
         }
         let mut first = None;
-        self.read_partition(owner, aspect, query, ProbeRows::First(&mut first))?;
+        self.read_partition(owner, aspect, query, ProbeRows::First(&mut first), false)?;
         Ok(first)
     }
 
@@ -252,6 +271,7 @@ impl DerivedReads<'_, '_> {
         aspect: SchemaAspectId,
         query: IndexQuery,
         rows: ProbeRows<'_>,
+        earlier: bool,
     ) -> Result<(), Unproduced> {
         self.admit_fields(aspect)?;
         let index = self
@@ -279,7 +299,9 @@ impl DerivedReads<'_, '_> {
             return Err(Unproduced::refused("probe requires its index"));
         }
         let mut limit = match self.position {
+            Some(Position::Ranked { rank, .. }) if earlier => rank.checked_sub(1),
             Some(Position::Ranked { rank, .. }) => Some(rank),
+            Some(Position::Terminal(_)) | None if earlier => return Err(self.out_of_order()),
             Some(Position::Terminal(_)) | None => Some(u64::MAX),
         };
         // A physical key may itself be a settled scalar, or a fixed
@@ -289,13 +311,15 @@ impl DerivedReads<'_, '_> {
                 || index.index_sources().contains(&d.output)
         }) {
             match input.order {
-                Order::Ranked { .. } => limit = limit.min(self.settled_ranks(input.output)?),
+                Order::Ranked { .. } => {
+                    limit = limit.min(self.settled_ranks(input.output, earlier)?)
+                }
                 Order::Unranked if input.fixed.is_some() => {}
                 Order::Unranked | Order::Index(_) => return Err(self.out_of_order()),
             }
         }
         if let Some(writer) = self.schema.emitter(table) {
-            limit = limit.min(self.settled_ranks(writer)?);
+            limit = limit.min(self.settled_ranks(writer, earlier)?);
         }
         let disclosed = self.subject_discloser()? == Some(owner);
         let probe = self

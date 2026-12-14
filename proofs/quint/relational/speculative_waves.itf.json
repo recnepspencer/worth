@@ -1,0 +1,9 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 } },
+    { "#meta": { "index": 1 }, "collision": false, "left": { "#bigint": "21" }, "right": { "#bigint": "31" }, "accepted": { "#bigint": "8" }, "rejected": { "#bigint": "0" }, "retained": { "#bigint": "4" }, "calls": { "#bigint": "1" }, "peak": { "#bigint": "2" }, "width": { "#bigint": "2" } },
+    { "#meta": { "index": 2 }, "collision": true, "left": { "#bigint": "21" }, "right": { "#bigint": "42" }, "accepted": { "#bigint": "5" }, "rejected": { "#bigint": "3" }, "retained": { "#bigint": "1" }, "calls": { "#bigint": "2" }, "peak": { "#bigint": "2" }, "width": { "#bigint": "2" } }
+  ]
+}

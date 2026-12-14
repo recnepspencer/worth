@@ -355,7 +355,7 @@ struct Standing<'a, K, V> {
 }
 
 /// The dependency `read` records.
-fn dep_of<K>(read: SettledRead<K>) -> Dep<K> {
+pub(super) fn dep_of<K>(read: SettledRead<K>) -> Dep<K> {
     match read {
         SettledRead::Node {
             node,

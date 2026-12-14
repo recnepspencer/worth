@@ -15,7 +15,6 @@ use super::expect::{Expectation, HeadFence};
 use super::feed::feed_indexes;
 use super::governed::Governed;
 use super::probes::{IndexProbe, IndexQuery};
-use super::record::Advance;
 use super::root::DbRoot;
 use super::seal::Advancing;
 use crate::constraints::{check_shape, reclaim, Facts, Observes};
@@ -92,64 +91,13 @@ pub struct Tx {
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     pub(super) created: u64,
+    /// Per-writer ordinals survive a second settlement while sealing.
+    ranked_births: std::collections::BTreeMap<(EntityId, SchemaAspectId), u64>,
 }
 
-impl Tx {
-    pub(super) fn open(
-        schema: Schema,
-        base: Arc<DbRoot>,
-        branch: BranchId,
-        actor: Option<Audience>,
-        (transition, nonce): (Transition, u64),
-        (session, pins): (Holder, &Arc<super::SnapshotPins>),
-    ) -> Result<Self, Error> {
-        let reference = *base.reference(branch)?;
-        let pin = pins.retain(Some(reference.head), Some(base.clone()))?;
-        let head = base.graph.get(reference.head)?;
-        Ok(Self {
-            schema,
-            branch,
-            reference,
-            head_fence: HeadFence::Unset,
-            actor,
-            observer: None,
-            rows: Draft::new(head.snapshot.rows.clone()),
-            imported: Default::default(),
-            home: Draft::new(base.home_rows.clone()),
-            indexes: head.snapshot.indexes.clone(),
-            lease_deadline: None,
-            effects: Vec::new(),
-            kind: CommitKind::User,
-            undo_group: reference.undo_group,
-            advancing: Advancing {
-                advance: Advance::UserCommit,
-                merge_source: None,
-                adopts: None,
-            },
-            stages: 0,
-            expectations: Vec::new(),
-            probes: RefCell::default(),
-            budget: ExecutionBudget::new(None, None),
-            postures: Vec::new(),
-            held: (session, pin),
-            transition,
-            reconciles: false,
-            audits: false,
-            unfollowed: false,
-            edges: std::collections::BTreeMap::new(),
-            meta: None,
-            governed: Governed::default(),
-            delegated: Vec::new(),
-            required: Vec::new(),
-            observations: Default::default(),
-            previewer: None,
-            blobs: Default::default(),
-            nonce,
-            created: 0,
-            base,
-        })
-    }
+mod open;
 
+impl Tx {
     pub fn branch(&self) -> BranchId {
         self.branch
     }
@@ -230,6 +178,30 @@ impl Tx {
             .fixed(&self.nonce.to_le_bytes())
             .fixed(&self.created.to_le_bytes())
             .slot();
+        self.created += 1;
+        EntityId::new(table, slot, 0)
+    }
+
+    /// A ranked child may itself be a callback subject. Its identity has
+    /// to be known before other ranks reveal how many rows they emit.
+    /// Keep the usual creation count for subsequent ordinary births.
+    pub(super) fn mint_ranked(
+        &mut self,
+        table: TableId,
+        subject: EntityId,
+        output: SchemaAspectId,
+    ) -> EntityId {
+        let writer = (subject, output);
+        let ordinal = self.ranked_births.get(&writer).copied().unwrap_or_default();
+        let slot = Derivation::new(Domain::Slot)
+            .fixed(b"ranked-subject")
+            .u64(self.branch.get())
+            .fixed(&self.distinction())
+            .fixed(&subject.to_le_bytes())
+            .fixed(&output.get().to_le_bytes())
+            .u64(ordinal)
+            .slot();
+        self.ranked_births.insert(writer, ordinal + 1);
         self.created += 1;
         EntityId::new(table, slot, 0)
     }

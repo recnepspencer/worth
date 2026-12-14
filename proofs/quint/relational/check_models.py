@@ -120,9 +120,11 @@ GROUP_PIN = HERE / "GroupPin.qnt"
 GROUP_DRAFT = HERE / "GroupDraft.qnt"
 GROUP_FLOOR = HERE / "GroupFloor.qnt"
 GROUP_MODELS = (GROUP_FLOOR, GROUP_SUM, GROUP_PIN, GROUP_DRAFT)
+WAVES = HERE / "SpeculativeWaves.qnt"
 TIME = HERE / "PublicationTime.qnt"
 BOUNDS = {TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
 TRACES.extend([
+    (WAVES, "WavesTrace", HERE / "speculative_waves.itf.json"),
     (TIME, "PublicationTrace", HERE / "publication_time.itf.json"),
     (GROUP_FLOOR, "GroupFloorTrace", CONFORMANCE / "group_floor.itf.json"),
     (GROUP_DRAFT, "GroupDraftTrace", CONFORMANCE / "group_draft.itf.json"),
@@ -131,6 +133,9 @@ TRACES.extend([
 ])
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
+    (WAVES, "RankedWaves",
+     ("TrustPlan", "LeakedOverlay", "DiscardOnRescan", "RunsDeferred", "EarlyBoundary"),
+     ("Overlap", "Conflict", "Deferred")),
     (TIME, "Publication",
      ("SampleBeforeWait", "EncodeEarly", "WithholdAuthorized", "RetryWithheld", "ReusePermit"),
      ("LateLock", "ReadCrash", "CoveredCrash", "Executed", "Revoked", "LateDriver")),
@@ -161,7 +166,7 @@ PART_MODELS = {
     "git-undo": (GIT, UNDO),
     "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
-    "publication-time": (TIME,),
+    "publication-time": (TIME, WAVES),
 }
 
 

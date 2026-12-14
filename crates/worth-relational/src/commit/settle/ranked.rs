@@ -1,12 +1,14 @@
-//! Work admits just the serial prefix. Once a new node preempts the
-//! planned frontier, the remaining attempts become uncharged skips.
+//! Speculate by rank, then publish one canonical bucket at a time. The
+//! cache survives projection passes and any newly discovered child stage.
 use super::{
     fence_reads, materialize, BTreeSet, BlobStore, DerivedReport, Error, NodeId, Pending, Stages,
     Target, Tx, Work,
 };
-use crate::derived::wave::{Bucket, Frontier};
-use crate::rows::RowSpace;
-use std::sync::RwLock;
+use crate::derived::wave::{Bucket, OrderKey, Proposal};
+use crate::rows::{RowChange, RowSpace};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use worth_exec::{CancellationToken, ExecutionRequestPolicy};
 
 pub(super) struct Publication<'a> {
     pub(super) tx: &'a mut Tx,
@@ -17,151 +19,184 @@ pub(super) struct Publication<'a> {
     pub(super) clock: u64,
 }
 
-struct Writes {
+#[derive(Default)]
+pub(super) struct Cache {
+    pending: BTreeMap<OrderKey, Attempt>,
     phases: Vec<Phase>,
-    stop: bool,
+    previous: Option<u64>,
 }
+
+struct Attempt {
+    proposal: Proposal,
+    private: Vec<RowChange>,
+    retained: bool,
+}
+
 struct Phase {
     before: RowSpace,
     after: RowSpace,
     changes: std::ops::Range<usize>,
 }
 
-#[derive(Clone, Copy)]
-enum Cursor {
-    Snapshot,
-    Prefix,
-    Stopped,
+impl Cache {
+    pub(super) fn before(&self, stages: &Stages<'_>) -> Option<(RowSpace, usize)> {
+        (!self.pending.is_empty())
+            .then(|| (stages.materialized.1.clone(), stages.materialized.0.len()))
+    }
+
+    pub(super) fn record(&mut self, before: Option<(RowSpace, usize)>, stages: &Stages<'_>) {
+        if let Some((rows, start)) = before
+            && start < stages.materialized.0.len()
+        {
+            self.phases.push(Phase {
+                before: rows,
+                after: stages.materialized.1.clone(),
+                changes: start..stages.materialized.0.len(),
+            });
+        }
+    }
+
+    fn take(
+        &mut self,
+        bucket: &Bucket,
+        publication: &Publication<'_>,
+        changes: &[RowChange],
+    ) -> Option<Attempt> {
+        let rank = bucket.order.1;
+        if self.previous.replace(rank) == Some(rank) {
+            // A newly ready child preempted the next planned rank.
+            for (key, attempt) in &mut self.pending {
+                if key.1 > rank {
+                    attempt.retained = true;
+                }
+            }
+        }
+        let mut attempt = self.pending.remove(&bucket.order)?;
+        // The private prefix must be the exact suffix of real publications,
+        // modulo their serial phase numbers. Don't test the worker's own
+        // writes as external predicate conflicts.
+        let start = changes.len().checked_sub(attempt.private.len())?;
+        let actual = changes.get(start..)?;
+        if !attempt
+            .proposal
+            .translate(&attempt.private, actual, publication.clock)
+        {
+            return None;
+        }
+        let external = self
+            .phases
+            .iter()
+            .take_while(|p| p.changes.start < start)
+            .map(|p| Some((&p.before, &p.after, changes.get(p.changes.clone())?)));
+        attempt
+            .proposal
+            .reusable(&publication.tx.schema, external)
+            .then_some(attempt)
+    }
 }
 
 impl Publication<'_> {
-    /// Workers borrow the same immutable stage. Work joins them before
-    /// apply takes the exclusive borrow, so retries see all accepted roots
-    /// without forking the dirty graph or the transaction for each rank.
     pub(super) fn ranked(
         &mut self,
         stages: &mut Stages<'_>,
         work: &Work,
         window: &[Bucket],
+        cache: &mut Cache,
     ) -> Result<bool, Error> {
-        let shared = RwLock::new(stages);
-        let schema = self.tx.schema.clone();
-        let mut blocked = false;
-        let mut buckets = window.iter().peekable();
-        work.speculate_ordered_waves(
-            &Cursor::Snapshot,
-            window,
-            |_, _| true,
-            |piece, cursor, bucket| {
-                // A known dependency reserves its position without running
-                // the producer. The conflict check requests it on the prefix.
-                if matches!(cursor, Cursor::Stopped)
-                    || bucket.deferred && matches!(cursor, Cursor::Snapshot)
-                {
-                    return Ok(((), None));
-                }
-                let current = shared
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let indexes = current
-                    .indexes
-                    .as_ref()
-                    .ok_or(Error::Corrupt("missing staged indexes"))?;
-                let attempt =
-                    current
-                        .state
-                        .propose(bucket, (&current.materialized.1, indexes), piece)?;
-                Ok(((), Some(attempt)))
-            },
-            |prefix: &[Writes], attempt| {
-                if prefix.last().is_some_and(|write| write.stop) {
-                    return true;
-                }
-                let Some(attempt) = attempt else { return true };
-                let current = shared
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let writes = prefix.iter().flat_map(|w| &w.phases).map(|write| {
-                    let changes = current.materialized.0.get(write.changes.clone())?;
-                    Some((&write.before, &write.after, changes))
-                });
-                !current.state.reusable(attempt, &schema, writes)
-            },
-            |cursor, (), attempt| {
-                let bucket = buckets
-                    .next()
-                    .ok_or(Error::Corrupt("missing planned rank"))?;
-                let mut current = shared
-                    .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let mut phases = Vec::new();
-                let mut stop = true;
-                if let Some(attempt) = attempt {
-                    let accepted = current.state.accept(bucket, attempt, self.report)?;
-                    blocked = accepted.is_empty();
-                    stop = blocked || !self.record(&mut current, accepted, &mut phases)?;
-                    if !stop && let Some(next) = buckets.peek() {
-                        stop = !self.ready(&mut current, next, work, &mut phases)?;
-                    }
-                }
-                *cursor = if stop {
-                    Cursor::Stopped
-                } else {
-                    Cursor::Prefix
-                };
-                Ok::<_, Error>(Writes { phases, stop })
-            },
-        )?;
-        Ok(blocked)
-    }
-
-    /// A new grid or rank projection is its own serial phase. Drain it
-    /// before testing the next rank, retaining each phase's write set.
-    fn ready(
-        &mut self,
-        stages: &mut Stages<'_>,
-        next: &Bucket,
-        work: &Work,
-        phases: &mut Vec<Phase>,
-    ) -> Result<bool, Error> {
-        loop {
-            let indexes = stages
+        let bucket = window
+            .first()
+            .ok_or(Error::Corrupt("missing ranked frontier"))?;
+        cache.pending.retain(|key, _| *key >= bucket.order);
+        if cache.pending.is_empty() {
+            *cache = Cache::default();
+            self.speculate(stages, window, work, cache)?;
+        }
+        let before = cache.before(stages);
+        let roots = (
+            &stages.materialized.1,
+            stages
                 .indexes
                 .as_ref()
-                .ok_or(Error::Corrupt("missing staged indexes"))?;
-            let roots = (&stages.materialized.1, indexes);
-            match stages
-                .state
-                .frontier(&self.tx.schema, roots, next, work, self.report)?
-            {
-                Frontier::Ready => return Ok(true),
-                Frontier::Rescan => return Ok(false),
-                Frontier::Settled(nodes) => {
-                    if !self.record(stages, nodes, phases)? {
-                        return Ok(false);
-                    }
+                .ok_or(Error::Corrupt("missing staged indexes"))?,
+        );
+        let (nodes, reused) =
+            if let Some(attempt) = cache.take(bucket, self, &stages.materialized.0) {
+                let (nodes, reused) =
+                    stages
+                        .state
+                        .accept(bucket, roots, attempt.proposal, work, self.report)?;
+                if reused {
+                    self.report.speculated_accepted += 1;
+                    self.report.retained_across_rescan += usize::from(attempt.retained);
+                } else {
+                    self.report.settlement_waves += 1;
                 }
-            }
+                (nodes, reused)
+            } else {
+                (
+                    stages
+                        .state
+                        .settle_bucket(bucket.nodes.clone(), roots, work, self.report)?,
+                    false,
+                )
+            };
+        if !reused {
+            cache.pending.retain(|key, _| key.1 != bucket.order.1);
         }
+        if nodes.is_empty() {
+            return Ok(true);
+        }
+        if !self.publish(stages, nodes, Vec::new())? {
+            *cache = Cache::default();
+        }
+        cache.record(before, stages);
+        Ok(false)
     }
 
-    fn record(
+    fn speculate(
         &mut self,
-        stages: &mut Stages<'_>,
-        nodes: Vec<NodeId>,
-        phases: &mut Vec<Phase>,
-    ) -> Result<bool, Error> {
-        let before = stages.materialized.1.clone();
-        let start = stages.materialized.0.len();
-        let settled = self.publish(stages, nodes, Vec::new())?;
-        if start != stages.materialized.0.len() {
-            phases.push(Phase {
-                before,
-                after: stages.materialized.1.clone(),
-                changes: start..stages.materialized.0.len(),
-            });
+        stages: &Stages<'_>,
+        window: &[Bucket],
+        work: &Work,
+        cache: &mut Cache,
+    ) -> Result<(), Error> {
+        let ready: Vec<_> = window.iter().filter(|b| !b.deferred).collect();
+        if ready.len() < 2 {
+            return Ok(());
         }
-        Ok(settled)
+        self.report.settlement_waves += 1;
+        self.report.max_in_flight = self.report.max_in_flight.max(ready.len());
+        let tx = Mutex::new(&mut *self.tx);
+        let names = &*self.names;
+        let clock = self.clock;
+        let chains = work.map_ordered(&ready, |piece, bucket| {
+            let mut chain = Chain::default();
+            let fork = tx
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .settlement_overlay(&stages.materialized.1);
+            if let Ok(mut overlay) = fork {
+                let mut publication = Publication {
+                    tx: &mut overlay,
+                    names: &mut names.clone(),
+                    targets: &mut BTreeSet::new(),
+                    report: &mut DerivedReport::default(),
+                    blobs: None,
+                    clock,
+                };
+                // A speculative error only cuts this chain short. The real
+                // frontier decides whether that error is reachable at all.
+                if chain.run(&mut publication, stages, bucket, piece).is_err() {
+                    piece.check_stop()?;
+                }
+            }
+            Ok::<_, Error>(chain)
+        })?;
+        for chain in chains {
+            self.report.speculated_attempted += chain.tried;
+            cache.pending.extend(chain.pending);
+        }
+        Ok(())
     }
 
     pub(super) fn publish(
@@ -175,7 +210,7 @@ impl Publication<'_> {
         if stages.indexes.is_some() {
             if state.expand(
                 schema,
-                &stages.materialized.0,
+                (!stages.private).then_some(stages.materialized.0.as_slice()),
                 &touched,
                 self.clock,
                 stages.observes,
@@ -201,5 +236,98 @@ impl Publication<'_> {
             materialize(tx, &s.state, &touched, self.blobs, self.names)
         })?;
         Ok(advanced || stages.indexes.is_some())
+    }
+}
+
+#[derive(Default)]
+struct Chain {
+    tried: usize,
+    pending: BTreeMap<OrderKey, Attempt>,
+}
+
+impl Chain {
+    fn run(
+        &mut self,
+        publication: &mut Publication<'_>,
+        snapshot: &Stages<'_>,
+        first: &Bucket,
+        piece: &Work,
+    ) -> Result<(), Error> {
+        // The parent lease owns parallelism. Only the canonical graph charges
+        // the request, once per reached node, including failures and cutoffs.
+        let local = Work::new(
+            ExecutionRequestPolicy::Serial,
+            piece.budget(),
+            CancellationToken::never(),
+        );
+        let base = &snapshot.state;
+        let mut stages = Stages {
+            private: true,
+            state: base.clone(),
+            causes: snapshot.causes.clone(),
+            indexes: snapshot.indexes.clone(),
+            materialized: (Vec::new(), snapshot.materialized.1.clone()),
+            phase: snapshot.phase,
+            observes: snapshot.observes,
+        };
+        let mut bucket = first;
+        let mut next;
+        let rank = first.order.1;
+        let schema = publication.tx.schema.clone();
+        loop {
+            piece.checkpoint()?;
+            let roots = (
+                &stages.materialized.1,
+                stages
+                    .indexes
+                    .as_ref()
+                    .ok_or(Error::Corrupt("missing staged indexes"))?,
+            );
+            let nodes = if bucket.order.0 == 0 {
+                stages.state.settle_bucket(
+                    bucket.nodes.clone(),
+                    roots,
+                    &local,
+                    publication.report,
+                )?
+            } else {
+                if self
+                    .pending
+                    .last_key_value()
+                    .is_some_and(|(key, _)| *key >= bucket.order)
+                {
+                    break;
+                }
+                self.tried += 1;
+                let Some(proposal) = stages.state.propose(bucket, roots, base, &local)? else {
+                    break;
+                };
+                self.pending.insert(
+                    bucket.order,
+                    Attempt {
+                        proposal,
+                        private: stages.materialized.0.clone(),
+                        retained: false,
+                    },
+                );
+                if !schema.derived().iter().any(|decl| {
+                    matches!(decl.order(), crate::schema::Order::Ranked { stage, .. } if stage > bucket.order.2)
+                }) {
+                    break;
+                }
+                bucket.nodes.clone()
+            };
+            if nodes.is_empty() || !publication.publish(&mut stages, nodes, Vec::new())? {
+                break;
+            }
+            let Some(causes) = &stages.causes else { break };
+            next =
+                stages
+                    .state
+                    .next_private(&schema, &stages.materialized.1, rank, causes, base)?;
+            let Some(ref following) = next else { break };
+            bucket = following;
+        }
+        Ok(())
     }
 }

@@ -88,8 +88,12 @@ pub struct Draft {
 
 impl Draft {
     pub fn new(base: RowSpace) -> Self {
+        Self::from_candidate(Arc::new(RowCandidate::new(base)))
+    }
+
+    fn from_candidate(candidate: Arc<RowCandidate>) -> Self {
         Self {
-            candidate: Arc::new(RowCandidate::new(base)),
+            candidate,
             reads: ReadSet::default(),
             originals: None,
         }
@@ -97,11 +101,12 @@ impl Draft {
 
     /// Share the immutable root and pending edits, with independent evidence.
     pub(crate) fn fork(&self) -> Self {
-        Self {
-            candidate: self.candidate.clone(),
-            reads: ReadSet::default(),
-            originals: None,
-        }
+        Self::from_candidate(self.candidate.clone())
+    }
+
+    /// A private write set over the settled prefix, with the original fences.
+    pub(crate) fn over_prefix(&self, prefix: &RowSpace) -> Self {
+        Self::from_candidate(Arc::new(RowCandidate::over_prefix(self.base(), prefix)))
     }
 
     pub(crate) fn adopt(&mut self, observed: ReadSet) {
@@ -140,10 +145,7 @@ impl Draft {
         if let Entry::Vacant(entry) = self.reads.points.entry(Reverse(*key)) {
             let base = self.candidate.base().get(key)?;
             entry.insert(base.as_ref().map(super::Atom::stamp));
-            return Ok(self
-                .candidate
-                .pending(key)
-                .unwrap_or_else(|| base.map(|row| row.cell().clone())));
+            return self.candidate.after_read(key, base);
         }
         self.candidate.get(key)
     }

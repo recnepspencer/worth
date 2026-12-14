@@ -106,7 +106,7 @@ fn joined(
 }
 
 /// The subjects of one writer that share a disclosure owner.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Pool {
     /// The departing row each subject held under a key.
     pub(super) departing: BTreeMap<Local, BTreeMap<EntityId, EntityId>>,

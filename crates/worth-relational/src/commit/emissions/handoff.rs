@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::InlineBytes;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::commit) struct Pending {
     pub(super) pools: BTreeMap<(SchemaAspectId, EntityId), Pool>,
     /// Rows not named yet. One that departs again was never a prior.
@@ -30,6 +30,7 @@ pub(in crate::commit) struct Pending {
 /// that slot.
 pub(super) type Settled = BTreeMap<EntityId, Standing>;
 
+#[derive(Clone)]
 pub(super) struct Standing {
     at: RowKey,
     key: InlineBytes,

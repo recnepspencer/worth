@@ -24,14 +24,14 @@ fn record(source: &RowSpace, name: PersistentNameId) -> Result<Record, Error> {
 }
 
 /// What the names of one pool led to in a draft.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Consumed {
     absorbed: Absorbed,
     /// Names that split, or that merged into a name of their own.
     ended: Vec<PersistentNameId>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Drafted {
     pools: BTreeMap<(SchemaAspectId, EntityId), Consumed>,
     /// Consumed names this commit has landed. Names settle again whenever a

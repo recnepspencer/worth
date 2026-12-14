@@ -22,7 +22,11 @@ struct Written {
 
 #[derive(Clone)]
 pub(super) struct RowCandidate {
-    base: RowSpace,
+    /// Persistent image under these local writes. On a speculative worker
+    /// this already contains every accepted phase of the transaction.
+    root: RowSpace,
+    /// Original pre-action image for committed reads and writer fences.
+    opening: Option<std::sync::Arc<RowSpace>>,
     writes: BTreeMap<RowKey, Written>,
     /// Keys written to take this commit's stamp even where the cell is the
     /// base's: a merge's writes ([`Self::restamp`]).
@@ -34,7 +38,8 @@ pub(super) struct RowCandidate {
 impl RowCandidate {
     pub(crate) fn new(base: RowSpace) -> Self {
         Self {
-            base,
+            root: base,
+            opening: None,
             writes: BTreeMap::new(),
             restamped: BTreeSet::new(),
             phase: AUTHORED,
@@ -46,25 +51,44 @@ impl RowCandidate {
         self.phase = phase;
     }
 
-    pub(crate) fn base(&self) -> &RowSpace {
-        &self.base
+    pub(super) fn over_prefix(opening: &RowSpace, prefix: &RowSpace) -> Self {
+        Self {
+            opening: Some(std::sync::Arc::new(opening.clone())),
+            ..Self::new(prefix.clone())
+        }
     }
 
-    pub(super) fn pending(&self, key: &RowKey) -> Option<Option<Cell>> {
-        self.writes.get(key).map(|write| write.after.clone())
+    pub(crate) fn base(&self) -> &RowSpace {
+        self.opening.as_deref().unwrap_or(&self.root)
+    }
+
+    /// The first tracked read already loaded the committed cell. Reuse it
+    /// only when that was also the root underlying this draft.
+    pub(super) fn after_read(
+        &self,
+        key: &RowKey,
+        base: Option<super::Atom>,
+    ) -> Result<Option<Cell>, Error> {
+        if self.opening.is_some() {
+            return self.get(key);
+        }
+        Ok(match self.writes.get(key) {
+            Some(write) => write.after.clone(),
+            None => base.map(|row| row.cell().clone()),
+        })
     }
 
     pub(crate) fn get(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
-        match self.pending(key) {
-            Some(written) => Ok(written),
-            None => Ok(self.base.get(key)?.map(|row| row.cell().clone())),
+        match self.writes.get(key) {
+            Some(write) => Ok(write.after.clone()),
+            None => Ok(self.root.get(key)?.map(|row| row.cell().clone())),
         }
     }
 
     pub(crate) fn contains(&self, key: &RowKey) -> Result<bool, Error> {
         match self.writes.get(key) {
             Some(write) => Ok(write.after.is_some()),
-            None => Ok(self.base.get(key)?.is_some()),
+            None => Ok(self.root.get(key)?.is_some()),
         }
     }
 
@@ -116,7 +140,7 @@ impl RowCandidate {
     ) -> Result<(), Error> {
         let mut written = self.overlay(range).peekable();
         let mut more = true;
-        self.base.scan_while(range, |key, row| {
+        self.root.scan_while(range, |key, row| {
             while let Some((pending, cell)) = written.next_if(|(pending, _)| *pending < key) {
                 if let Some(cell) = cell
                     && !each(pending, cell)?
@@ -147,9 +171,9 @@ impl RowCandidate {
     /// How many rows `range` holds: the base's O(log N) count corrected by
     /// the pending writes inside the range.
     pub(crate) fn count(&self, range: &RangeInclusive<RowKey>) -> Result<u64, Error> {
-        let mut count = self.base.range_stamp(range)?.count;
+        let mut count = self.root.range_stamp(range)?.count;
         for (key, cell) in self.overlay(range) {
-            match (self.base.get(key)?.is_some(), cell.is_some()) {
+            match (self.root.get(key)?.is_some(), cell.is_some()) {
                 (false, true) => count += 1,
                 (true, false) => count -= 1,
                 _ => {}
@@ -177,7 +201,7 @@ impl RowCandidate {
     /// returns a row to its base value.
     pub(crate) fn changes(&self) -> Result<Vec<RowChange>, Error> {
         let mut changes = Vec::with_capacity(self.writes.len());
-        let mut cursor = RowCursor::new(&self.base);
+        let mut cursor = RowCursor::new(&self.root);
         for (key, Written { after, phase, .. }) in &self.writes {
             let before = cursor.atom(key)?;
             let same = match (&before, after) {
@@ -198,14 +222,17 @@ impl RowCandidate {
     }
 
     pub(super) fn overlaps(&self, range: &RangeInclusive<RowKey>) -> bool {
-        self.writes
-            .last_key_value()
-            .is_some_and(|(last, _)| last >= range.start())
-            && self
+        // A committed-leaf shortcut cannot see the settled prefix.
+        self.opening.is_some()
+            || self
                 .writes
-                .first_key_value()
-                .is_some_and(|(first, _)| first <= range.end())
-            && self.overlay(range).next().is_some()
+                .last_key_value()
+                .is_some_and(|(last, _)| last >= range.start())
+                && self
+                    .writes
+                    .first_key_value()
+                    .is_some_and(|(first, _)| first <= range.end())
+                && self.overlay(range).next().is_some()
     }
 
     fn overlay<'a>(
