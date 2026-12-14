@@ -45,9 +45,9 @@
 //     go; `UnifiedCheckpointTrace` only)
 //
 // Unmodeled Rust paths (outside this model's boundary):
-//   the page table itself (roots, page write-back, slot retirement and
-//   reuse in crates/worth-store/src/pages/**, PagedTreeStoreRefinement.lean);
-//   pinned roots; frame contents and checksums; the epoch reservation
+//   the page table itself (roots, pins, page write-back, slot retirement and
+//   reuse, proofs/quint/PinnedPageReuse.qnt; its abstraction,
+//   PagedTreeStoreRefinement.lean); page checksums; the epoch reservation
 //   (DoubleCrashRecovery.qnt); deletion failures after publication (left as
 //   stale files for the next recovery); the WAL tail budget and in-memory
 //   tail spills.

@@ -431,6 +431,32 @@ jobs:
           refute proofs/quint/RestoreRevocation.qnt AcknowledgesCounts Safe --verify 3
           trace proofs/quint/RestoreRevocation.qnt proofs/quint/conformance/restore_revocation.itf.json --module RestoreRevocationTrace
           EOF
+      - name: Page slots reused under pinned readers, with the store ITF trace replay
+        if: matrix.track == 'pinned-page-reuse'
+        # The After* modules start 4 to 8 events deep. Apalache alone finds
+        # every witness, so none depends on a random sample.
+        run: |
+          python3 tools/quint/run_batch.py <<'EOF'
+          check proofs/quint/PinnedPageReuse.qnt PinnedPages Safe --samples 20000 --steps 24 --verify 3
+          check proofs/quint/PinnedPageReuse.qnt AfterReplacing Safe --samples 20000 --steps 24 --verify 2
+          check proofs/quint/PinnedPageReuse.qnt AfterPlanning Safe --samples 20000 --steps 24 --verify 2
+          check proofs/quint/PinnedPageReuse.qnt AfterReclaim Safe --samples 20000 --steps 24 --verify 2
+          check proofs/quint/PinnedPageReuse.qnt AfterRace Safe --samples 20000 --steps 24 --verify 2
+          witness proofs/quint/PinnedPageReuse.qnt AfterReclaim witnessOutlived --samples 0 --verify 2
+          witness proofs/quint/PinnedPageReuse.qnt AfterReclaim witnessStale --samples 0 --verify 2
+          witness proofs/quint/PinnedPageReuse.qnt AfterReclaim witnessRecovered --samples 0 --verify 4
+          witness proofs/quint/PinnedPageReuse.qnt PinnedPages witnessRetiring --samples 0 --verify 3
+          witness proofs/quint/PinnedPageReuse.qnt AfterRace witnessRaced --samples 0 --verify 1
+          refute proofs/quint/PinnedPageReuse.qnt IgnoresPins Safe --verify 2
+          refute proofs/quint/PinnedPageReuse.qnt PinsRootOnly Safe --verify 2
+          refute proofs/quint/PinnedPageReuse.qnt IndexesUnwritten Safe --verify 3
+          refute proofs/quint/PinnedPageReuse.qnt UnpinsSharedRoot Safe --verify 3
+          refute proofs/quint/PinnedPageReuse.qnt RetiresBeforePublishing Safe --verify 2
+          refute proofs/quint/PinnedPageReuse.qnt LinksRetiring Safe --verify 2
+          refute proofs/quint/PinnedPageReuse.qnt ReusesGeneration Safe --verify 2
+          refute proofs/quint/PinnedPageReuse.qnt InstallsRetired Safe --verify 2
+          trace proofs/quint/PinnedPageReuse.qnt proofs/quint/conformance/pinned_page_reuse.itf.json --module PinnedPageReuseTrace
+          EOF
       - name: Store models, witnesses, mutants and trace replays
         if: matrix.track == 'store'
         run: python3 proofs/quint/store/check_models.py

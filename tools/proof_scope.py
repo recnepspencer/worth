@@ -90,6 +90,10 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
         "proofs/quint/RestoreRevocation.qnt",
         "proofs/quint/conformance/restore_revocation.itf.json",
     ),
+    "pinned-page-reuse": (
+        "proofs/quint/PinnedPageReuse.qnt",
+        "proofs/quint/conformance/pinned_page_reuse.itf.json",
+    ),
     "store": ("proofs/quint/store/",),
     "relational": (
         "proofs/quint/relational/",

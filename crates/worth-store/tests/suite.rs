@@ -91,7 +91,7 @@ pub fn scratch_dir(name: &str) -> PathBuf {
     dir
 }
 
-/// When a [`ScriptedMedia`] hook runs: before a mutation lands (an error
+/// When a [`ScriptedMedia`] hook runs: before an operation lands (an error
 /// then fails it with nothing landed) or after.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Landing {
@@ -114,9 +114,10 @@ enum Stop {
 /// Wraps a media and scripts how it misbehaves: it stops at one operation
 /// as a crash would (nothing after it happens, earlier writes stay wherever
 /// the media put them), optionally landing only a prefix of that
-/// operation's bytes, or fails just that operation with an I/O error; it slows syncs down; it reports syncs as only ordered
-/// while a flag is set; and it runs a hook around every mutation (write,
-/// append, atomic replace, remove).
+/// operation's bytes, or fails just that operation with an I/O error; it
+/// slows syncs down; it reports syncs as only ordered while a flag is set;
+/// and it runs a hook around every read and mutation (write, append, atomic
+/// replace, remove).
 pub struct ScriptedMedia<M> {
     inner: M,
     stop: Option<Stop>,
@@ -318,7 +319,9 @@ impl<M: Media> Media for ScriptedMedia<M> {
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
         self.plain(MediaOp::Read, name)?;
-        self.inner.read_range(name, offset, len)
+        self.hooked(MediaOp::Read, name, &[], || {
+            self.inner.read_range(name, offset, len)
+        })
     }
 
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
@@ -388,13 +391,3 @@ impl<M: Media> Media for ScriptedMedia<M> {
         self.inner.observer()
     }
 }
-
-/// The operation kinds a crash plan can name, for seeded choice.
-pub const CRASH_OPS: [MediaOp; 6] = [
-    MediaOp::Append,
-    MediaOp::Sync,
-    MediaOp::AtomicReplace,
-    MediaOp::Write,
-    MediaOp::Remove,
-    MediaOp::Truncate,
-];
