@@ -156,13 +156,10 @@ crates/worth-net/src/client.rs client::WorthNetClient::report report
 crates/worth-net/src/client.rs client::WorthNetClient::take_report_status ReportStatus
 crates/worth-net/src/client.rs reference ReportStatus
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon Worker WorthNetDaemon
-crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::drain Worker
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::serve pump
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::set_effect_driver set_effect_driver
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::work Worker
 crates/worth-net/src/daemon.rs reference Worker WorthNetDaemon
-crates/worth-net/src/daemon/worker.rs daemon::worker::Worker Worker
-crates/worth-net/src/daemon/worker.rs reference Worker
 crates/worth-net/src/lib.rs reference ReportStatus WorthNetDaemon
 crates/worth-net/src/projection.rs projection::Open ImmediatePages
 crates/worth-net/src/projection.rs projection::Routes ImmediatePages

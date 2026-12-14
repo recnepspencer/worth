@@ -1,3 +1,4 @@
+mod deadlines;
 mod http;
 mod mode;
 mod outbound;
@@ -5,6 +6,7 @@ mod outbound;
 use crate::{
     framing,
     live::{Alarm, Peer},
+    pending::Waiting,
     router::Action,
     server::{Caller, Permit},
     socket,
@@ -13,10 +15,18 @@ use crate::{
     Error, HttpLimits, WorthBin, WorthFrame, WorthHttpServer,
 };
 use bytes::Bytes;
+use deadlines::ConnDeadlines;
 use mode::{Mode, Via};
-use outbound::{after, Outbound};
+use outbound::Outbound;
 use std::sync::Arc;
 use worth_query_decl::WorthProgram;
+
+/// What the connections of one reactor have in common.
+pub(crate) struct Shared {
+    /// Raised when a live query has news for any of them.
+    pub live: Arc<Alarm>,
+    pub waiting: Waiting,
+}
 
 pub(crate) struct ParkedConn {
     mode: Mode,
@@ -27,8 +37,7 @@ pub(crate) struct ParkedConn {
     text: bool,
     peer: Option<Peer>,
     out: Outbound,
-    read_deadline: Option<i64>,
-    keepalive: Option<i64>,
+    deadlines: ConnDeadlines,
     pub abort: bool,
     pub deferred: zeroize::Zeroizing<Vec<u8>>,
     // Last to drop so shutdown observes released requests and live holders.
@@ -36,7 +45,7 @@ pub(crate) struct ParkedConn {
 }
 
 impl ParkedConn {
-    pub fn new(permit: Permit, tls: Option<Box<Tls>>, deadline: i64) -> Self {
+    pub fn new(permit: Permit, tls: Option<Box<Tls>>, now: i64, limits: HttpLimits) -> Self {
         Self {
             _permit: permit,
             tls,
@@ -47,8 +56,7 @@ impl ParkedConn {
             peer: None,
             text: false,
             out: Outbound::default(),
-            read_deadline: Some(deadline),
-            keepalive: None,
+            deadlines: ConnDeadlines::new(now, limits.read_timeout),
             abort: false,
             deferred: zeroize::Zeroizing::default(),
         }
@@ -66,47 +74,79 @@ impl ParkedConn {
         self.abort || matches!(self.mode, Mode::Closing(_)) && !self.wants_write()
     }
 
-    pub fn deadline(&self, now: i64) -> Option<i64> {
+    /// Whether an answer is due from a handler off the reactor.
+    pub fn pending(&self) -> bool {
+        matches!(self.mode, Mode::Pending(_))
+    }
+
+    /// An unanswered request expires with `Waiting::next_wake` instead.
+    pub fn deadline(&self, now: i64, waiting: &Waiting) -> Option<i64> {
+        let owed = match &self.mode {
+            Mode::Pending(pending) => (!matches!(waiting.answer(pending), Ok(None))).then_some(now),
+            Mode::Closing(_) => self.peer.as_ref().and_then(|peer| peer.slot().boundary()),
+            Mode::Http | Mode::Live(..) => self.peer.as_ref().and_then(|peer| peer.until(now)),
+        };
         [
-            self.read_deadline,
-            self.out.deadline,
+            self.deadlines.next(),
             self.out.boundary(),
             self.mode.caller().and_then(Caller::expires_at),
-            self.keepalive,
-            self.peer.as_ref().and_then(|peer| match self.mode {
-                Mode::Closing(_) => peer.slot().boundary(),
-                Mode::Http | Mode::Live(..) => peer.until(now),
-            }),
+            owed,
         ]
         .into_iter()
         .flatten()
         .min()
     }
 
-    pub fn prepare<P: WorthProgram>(&mut self, now: i64, server: &WorthHttpServer<P>) {
+    pub fn prepare<P: WorthProgram>(
+        &mut self,
+        now: i64,
+        server: &WorthHttpServer<P>,
+        waiting: &Waiting,
+    ) {
         let limits = server.limits;
-        if self.out.deadline.is_some_and(|at| now >= at) {
+        if self.deadlines.write_passed(now) {
             self.abort = true;
             self.peer = None;
             return;
         }
-        if matches!(self.mode, Mode::Closing(_)) {
+        self.collect(now, waiting, limits);
+        if self.pending() || matches!(self.mode, Mode::Closing(_)) {
             return;
         }
         if server.draining() && self.request.is_none() {
             // Flush checks standing before every write, including the first close byte.
             self.finish(1001, limits);
-        } else if self.read_deadline.is_some_and(|at| now >= at) {
+        } else if self.deadlines.read_passed(now) {
             self.abort = true;
         } else if self.peer.is_some() {
             self.deliver(now, None, limits);
         }
-        if self.keepalive.is_some_and(|at| now >= at) {
+        if self.deadlines.keepalive_passed(now) {
             self.heartbeat(now, limits);
         }
         // Flush fences every write, but a turn may have nothing to write.
         if !self.abort && !self.mode.authorized(server, None, now) {
             self.revoke(limits);
+        }
+    }
+
+    /// Queue the answer this connection waited for, if it has come.
+    fn collect(&mut self, now: i64, waiting: &Waiting, limits: HttpLimits) {
+        let Mode::Pending(pending) = &self.mode else {
+            return;
+        };
+        match waiting.answer(pending) {
+            Ok(None) => {}
+            Ok(Some(answer)) => {
+                self.out.control(answer.bytes.clone());
+                if answer.close {
+                    self.mode = Mode::Closing(None);
+                } else {
+                    self.mode = Mode::Http;
+                    self.deadlines.restart_read(now, limits.read_timeout);
+                }
+            }
+            Err(_) => self.abort = true,
         }
     }
 
@@ -119,7 +159,7 @@ impl ParkedConn {
         if self.out.push(bytes, None, limits).is_err() {
             self.finish(1013, limits);
         } else {
-            self.keepalive = Some(after(now, std::time::Duration::from_secs(30)));
+            self.deadlines.restart_keepalive(now);
         }
     }
 
@@ -151,64 +191,17 @@ impl ParkedConn {
         }
     }
 
-    fn revoke(&mut self, limits: HttpLimits) {
-        // Once closing, only the close code may replace the drain reply.
-        let notice = match self.mode {
-            Mode::Live(..) => Encoded::new(&WorthFrame::Revoked)
-                .ok()
-                .map(|revoked| self.format(&revoked)),
-            Mode::Http | Mode::Closing(_) => None,
-        };
-        self.read_deadline = None;
-        self.keepalive = None;
-        self.peer = None;
-        let socket = matches!(
-            self.mode,
-            Mode::Live(_, Via::Socket) | Mode::Closing(Some((_, Via::Socket)))
-        );
-        self.mode = Mode::Closing(None);
-        // Purge admitted answers and any unsent close first. A started
-        // frame or pending TLS record cannot be replaced on this stream.
-        if !self.out.purge(&self.tls) {
-            self.abort = true;
-            return;
-        }
-        if let Some(bytes) = notice
-            && self.out.push(bytes, None, limits).is_err()
-        {
-            self.abort = true;
-            return;
-        }
-        if socket {
-            self.abort = self.out.push(socket::close(4003), None, limits).is_err();
-        }
-    }
-
-    fn finish(&mut self, code: u16, limits: HttpLimits) {
-        self.read_deadline = None;
-        self.keepalive = None;
-        self.out.discard_unstarted();
-        // Keep the caller until the last byte. If the queue is full,
-        // flush admitted answers and then close the transport.
-        if let Mode::Live(caller, via) = std::mem::replace(&mut self.mode, Mode::Closing(None)) {
-            self.mode = Mode::Closing(Some((caller, via)));
-            if via == Via::Socket && self.out.push(socket::close(code), None, limits).is_err() {
-                self.abort = self.out.empty();
-            }
-        }
-    }
-
     pub(crate) fn consume<P: WorthProgram>(
         &mut self,
         server: &WorthHttpServer<P>,
         input: &mut &[u8],
         now: i64,
-        reactor: &Arc<Alarm>,
+        shared: &mut Shared,
         verified_chunk: &mut bool,
     ) {
         while (!input.is_empty() || self.verifying()) && !self.abort {
             match &self.mode {
-                Mode::Closing(_) => break,
+                Mode::Pending(_) | Mode::Closing(_) => break,
                 Mode::Live(_, Via::Events) => {
                     self.abort = true;
                     break;
@@ -217,7 +210,7 @@ impl ParkedConn {
                     if !self.out.empty() {
                         break;
                     }
-                    if let Err(e) = self.dispatch(server, input, reactor, verified_chunk) {
+                    if let Err(e) = self.dispatch(server, input, shared, verified_chunk) {
                         self.out.control(framing::problem(&e));
                         self.mode = Mode::Closing(None);
                         self.request = None;
@@ -227,31 +220,30 @@ impl ParkedConn {
                         break;
                     }
                     if matches!(self.mode, Mode::Live(..)) {
-                        self.keepalive = Some(after(now, std::time::Duration::from_secs(30)));
-                        self.read_deadline = None;
+                        self.deadlines.restart_keepalive(now);
+                        self.deadlines.end_read();
                         self.deliver(now, None, server.limits);
-                    } else if self.out.transferring() {
-                        self.read_deadline = None;
+                    } else if self.out.transferring() || self.pending() {
+                        self.deadlines.end_read();
                     } else if self.request.as_ref().is_some_and(|req| req.uploading())
                         || self.request.is_none() && self.header.is_empty()
                     {
-                        self.read_deadline = Some(after(now, server.limits.read_timeout));
+                        self.deadlines.restart_read(now, server.limits.read_timeout);
                     }
                 }
                 Mode::Live(_, Via::Socket) => match self.decoder.read(input) {
                     Err(Error::TooLarge) => self.finish(1009, server.limits),
                     Err(_) => self.finish(1002, server.limits),
                     Ok(None) => break,
-                    Ok(Some((op, bytes))) => self.message(server, op, bytes, now, reactor),
+                    Ok(Some((op, bytes))) => self.message(server, op, bytes, now, &shared.live),
                 },
             }
         }
         if matches!(self.mode, Mode::Live(_, Via::Socket)) {
             if self.decoder.partial() || self.tls.as_ref().is_some_and(|t| t.partial()) {
-                self.read_deadline
-                    .get_or_insert_with(|| after(now, server.limits.read_timeout));
+                self.deadlines.begin_read(now, server.limits.read_timeout);
             } else {
-                self.read_deadline = None;
+                self.deadlines.end_read();
             }
         }
     }

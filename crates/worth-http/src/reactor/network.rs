@@ -55,7 +55,11 @@ impl<P: WorthProgram> Reactor<'_, P> {
         self.core.ready(events, timeout)?;
         self.inbox.rearm()?;
         let now = self.now()?;
-        let (accepting, ready) = self.core.dispatch(events, now, |c| c.deadline(now));
+        self.shared.waiting.turn(now)?;
+        let waiting = &self.shared.waiting;
+        let (accepting, ready) = self
+            .core
+            .dispatch(events, now, |c| c.deadline(now, waiting));
         if accepting && let Some(listener) = listener {
             self.accept_ready(tls, || listener.accept().map(|(io, _)| io))?;
         }

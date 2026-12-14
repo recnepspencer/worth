@@ -9,14 +9,25 @@ use bytes::Bytes;
 use http::{request::Parts, Method, Response};
 use std::sync::Arc;
 use worth_query_decl::WorthProgram;
-use worth_query_host::Timestamp;
+use worth_query_host::{CancellationToken, Timestamp};
 
-type Handler = dyn Fn(&Parts, Bytes, Timestamp) -> Result<Response<Bytes>, Error> + Send + Sync;
+type InlineHandler =
+    dyn Fn(&Parts, Bytes, Timestamp) -> Result<Response<Bytes>, Error> + Send + Sync;
+pub(crate) type WorkerHandler = dyn Fn(&Parts, Bytes, Timestamp, &CancellationToken) -> Result<Response<Bytes>, Error>
+    + Send
+    + Sync;
+
+/// Where a handler runs.
+#[derive(Clone)]
+pub(crate) enum Handler {
+    Inline(Arc<InlineHandler>),
+    Worker(Arc<WorkerHandler>),
+}
 
 #[derive(Clone)]
 pub(crate) struct Protocol {
     pub max_body_bytes: usize,
-    pub handle: Arc<Handler>,
+    pub handler: Handler,
 }
 
 impl<P: WorthProgram> WorthHttpRouter<P> {
@@ -28,6 +39,9 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     /// `HttpLimits::max_body_bytes`. The response keeps the handler's
     /// status and headers. Framing headers are refused, and a response
     /// without `Cache-Control` is sent as private.
+    ///
+    /// The handler runs on the reactor and delays every other connection.
+    /// Mount one that may block with [`Self::async_protocol_route`].
     pub fn protocol_route(
         &mut self,
         method: Method,
@@ -38,9 +52,53 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             + Sync
             + 'static,
     ) -> Result<(), Error> {
+        self.protocol(
+            method,
+            path,
+            max_body_bytes,
+            Handler::Inline(Arc::new(handler)),
+        )
+    }
+
+    /// Mount a protocol handler that may block, such as one that calls
+    /// another service. It runs on a small pool of threads while the
+    /// reactor serves other connections, and otherwise reads and answers
+    /// exactly as under [`Self::protocol_route`].
+    ///
+    /// An answer is due within `HttpLimits::read_timeout` of the whole
+    /// request, queueing included. At that instant, or when the peer
+    /// leaves, the connection closes without a reply and the token reads
+    /// as stopped. A handler must check the token between blocking calls:
+    /// until it returns it occupies its thread and counts against
+    /// `HttpLimits::max_concurrent_requests`.
+    pub fn async_protocol_route(
+        &mut self,
+        method: Method,
+        path: &'static str,
+        max_body_bytes: usize,
+        handler: impl Fn(&Parts, Bytes, Timestamp, &CancellationToken) -> Result<Response<Bytes>, Error>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Result<(), Error> {
+        self.protocol(
+            method,
+            path,
+            max_body_bytes,
+            Handler::Worker(Arc::new(handler)),
+        )
+    }
+
+    fn protocol(
+        &mut self,
+        method: Method,
+        path: &'static str,
+        max_body_bytes: usize,
+        handler: Handler,
+    ) -> Result<(), Error> {
         let route = Protocol {
             max_body_bytes,
-            handle: Arc::new(handler),
+            handler,
         };
         let methods = if method == Method::GET {
             Methods::get(route)

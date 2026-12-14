@@ -234,7 +234,8 @@ Rules the guard enforces across the core:
 
 Only `worth-exec` creates worker threads in core production code.
 `tools/choke_audit.py --check` confines thread creation, imports of
-`std::thread` and Rayon to that crate. Scoped workers borrow inputs and
+`std::thread` and Rayon to that crate. The edge shells hand blocking I/O to
+the one exception, `worth_http::Worker`. Scoped workers borrow inputs and
 callbacks. A request shares one `WorkerLease` across maps, reductions,
 forks and waves. Nested work runs inline when the lease is full.
 Verus checks the reservation and return arithmetic in `kernel/lease.rs`.
@@ -1176,7 +1177,16 @@ endpoint that authenticates the message itself, such as a signed webhook or
 an identity protocol exchange. It receives the request head, the exact body
 bytes and the home's time. Its own limit can lower `max_body_bytes` but not
 raise it. It is given no session, and the generated client contract does not
-describe it.
+describe it. `async_protocol_route` mounts the same endpoint for a handler
+that may block, such as one that calls another service. The handler also
+receives a `CancellationToken`. The reactor serves its other connections
+while a small pool of threads runs such handlers. An answer is due within
+`read_timeout` of the whole request, including any wait for a thread. At
+that instant, or when the peer leaves, the connection closes without a reply
+and the token reads as stopped. A late answer is dropped. A handler that
+panics costs its own connection a `500`. Each one counts against
+`max_concurrent_requests` until it returns, so it must check its token
+between blocking calls.
 
 GET reads the disclosed page. The optional `?params=` value is base64url
 JSON without padding. POST uses JSON. A keyed action binds the principal,
@@ -1221,10 +1231,11 @@ All reads and pipelined requests on that socket share a budget of one
 resumed chunk verification per turn. The poller includes sockets that
 yielded in the next turn even without a new readiness edge.
 When `Progress::needs_step` is true, call `Reactor::step` again without
-waiting for I/O. Handlers run synchronously on the reactor thread.
+waiting for I/O. Every handler runs on the reactor thread except those
+mounted with `async_protocol_route`.
 Multiple reactors can share the server's admission limits. Dirty callbacks
 wake the poller, which also waits for the earliest posture, pacing, read,
-write or keepalive deadline.
+write, keepalive or pending-answer deadline.
 
 The parked-subscriber test charges the connection slab and retained Rust
 allocations. Its 3 KiB limit excludes native AWS-LC allocations and

@@ -1,10 +1,10 @@
-use super::{Mode, ParkedConn, Via};
+use super::{Mode, ParkedConn, Shared, Via};
 use crate::{
     framing::{self, get, token, Head},
-    live::Alarm,
+    pending::Call,
     router::{
         media::{Payload, Route},
-        protocol::Protocol,
+        protocol::{Handler, Protocol},
         table::AuthGate,
         Action,
     },
@@ -14,7 +14,7 @@ use crate::{
 use bytes::Bytes;
 use http::StatusCode;
 use serde_json::Value;
-use std::{borrow::Cow, sync::Arc};
+use std::borrow::Cow;
 use worth_query_decl::WorthProgram;
 use worth_query_host::Session;
 
@@ -91,7 +91,7 @@ impl ParkedConn {
         &mut self,
         server: &WorthHttpServer<P>,
         input: &mut &[u8],
-        reactor: &Arc<Alarm>,
+        shared: &mut Shared,
         verified_chunk: &mut bool,
     ) -> Result<(), Error> {
         if let Some(req) = &self.request {
@@ -140,7 +140,7 @@ impl ParkedConn {
             && !upload.ready(verified_chunk)?
         {
             request.verifying = true;
-            self.read_deadline = None;
+            self.deadlines.end_read();
             return Ok(());
         }
         let Request {
@@ -152,8 +152,24 @@ impl ParkedConn {
         let close = head.close || server.draining();
         match body {
             Input::Protocol(route, body) => {
-                let reply = (route.handle)(&head.into_parts()?, body.into(), server.home.clock()?)?;
-                self.out.control(framing::respond(reply, close)?);
+                let (head, now) = (head.into_parts()?, server.home.clock()?);
+                match route.handler {
+                    Handler::Inline(handle) => {
+                        let reply = handle(&head, body.into(), now)?;
+                        self.out.control(framing::respond(reply, close)?);
+                    }
+                    Handler::Worker(handle) => {
+                        let call = Call {
+                            handle,
+                            head,
+                            body: body.into(),
+                            now,
+                            close,
+                        };
+                        self.mode = Mode::Pending(shared.waiting.ask(call, _permit)?);
+                        return Ok(());
+                    }
+                }
             }
             Input::Field(caller, payload) => {
                 server.check_standing(&caller)?;
@@ -169,7 +185,7 @@ impl ParkedConn {
                     return Ok(());
                 }
                 let session = server.open_session(&caller)?;
-                return self.json(server, session, caller, head, bytes, reactor);
+                return self.json(server, session, caller, head, bytes, shared);
             }
         }
         if close {
@@ -185,7 +201,7 @@ impl ParkedConn {
         caller: Caller,
         head: Head,
         body: Vec<u8>,
-        reactor: &Arc<Alarm>,
+        shared: &Shared,
     ) -> Result<(), Error> {
         let headers = &head.headers;
         let expected = get(headers, "if-match")?;
@@ -215,7 +231,9 @@ impl ParkedConn {
                 if expected.is_some() {
                     return Err(Error::Precondition);
                 }
-                let peer = server.router.subscribe(session, path, &params, reactor)?;
+                let peer = server
+                    .router
+                    .subscribe(session, path, &params, &shared.live)?;
                 self.mode = Mode::Live(caller, Via::Events);
                 self.peer = Some(peer);
                 self.out.preamble(Bytes::from_static(framing::SSE));

@@ -34,6 +34,8 @@ mod framing;
 #[cfg(feature = "http")]
 mod live;
 #[cfg(feature = "http")]
+mod pending;
+#[cfg(feature = "http")]
 mod reactor;
 #[cfg(feature = "http")]
 mod router;
@@ -46,6 +48,7 @@ mod source;
 mod tls;
 #[cfg(feature = "http")]
 mod wire;
+mod worker;
 
 #[cfg(feature = "http")]
 pub use admission::{AuthenticatedCaller, BackpressurePolicy, HttpAuthenticator, HttpLimits};
@@ -75,5 +78,6 @@ pub use tls::RecordLayer;
 pub use tls::TlsConfig;
 #[cfg(feature = "http")]
 pub use wire::{WorthBin, WorthFrame};
+pub use worker::{Finished, Worker};
 pub use worth_query_decl::{Declares, WorthProgram, WorthQuery};
 pub use worth_query_host::LiveStreamController;

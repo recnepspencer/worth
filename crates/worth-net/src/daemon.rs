@@ -1,4 +1,3 @@
-mod worker;
 use crate::{ConnectionId, Error, WorthNetServer};
 use mio::{
     net::{TcpListener, TcpStream},
@@ -6,19 +5,20 @@ use mio::{
 };
 use std::{
     io::{self, Read},
+    num::NonZeroUsize,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
     time::Duration,
 };
-use worker::Worker;
-use worth_http::WorthProgram;
+use worth_http::{Worker, WorthProgram};
 use worth_query_host::{
     EffectDriver, Error as HostError, HomeTask, HomeWork, IssuedWork, RefusalKind,
 };
 
-type Operation = Box<dyn FnOnce() -> Result<(), HostError> + Send>;
+/// One slot for each possible simultaneous graph start.
+const STARTS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(2);
 type Reporter = Arc<dyn Fn(&HostError) + Send + Sync>;
 
 #[derive(Clone)]
@@ -35,7 +35,7 @@ impl Shutdown {
 pub struct WorthNetDaemon<P> {
     server: WorthNetServer<P>,
     shutdown: Shutdown,
-    executor: Option<Worker>,
+    executor: Option<Worker<IssuedWork, Result<(), HostError>>>,
     graph: HomeWork<P>,
     serving: bool,
     draining: bool,
@@ -79,7 +79,8 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
     }
     fn work(&mut self) -> Result<(), Error> {
         if let Some(executor) = &mut self.executor {
-            for (job, result) in executor.completed()? {
+            while let Some((job, result)) = executor.completed()? {
+                let result = result.ok_or(Error::Transport)?;
                 self.graph.complete(job, result, self.report.as_ref())?;
             }
         }
@@ -91,13 +92,23 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
                 break;
             }
             if self.serving || job.task() == HomeTask::Effect {
-                if self.executor.is_none() {
-                    self.executor = Some(Worker::new(self.shutdown.clone())?);
-                }
-                self.executor
-                    .as_mut()
-                    .ok_or(Error::Transport)?
-                    .submit(job, operation)?;
+                let shutdown = self.shutdown.clone();
+                let executor = match &mut self.executor {
+                    Some(executor) => executor,
+                    None => self.executor.insert(Worker::new(
+                        "worth-net-home",
+                        NonZeroUsize::MIN,
+                        STARTS,
+                        &shutdown.wake,
+                        ends_home_work,
+                    )?),
+                };
+                executor.submit(job, move || {
+                    if shutdown.requested.load(Ordering::Acquire) {
+                        return Ok(());
+                    }
+                    operation()
+                })?;
             } else {
                 // Manual callers finish the timer turn before returning.
                 self.graph
@@ -136,7 +147,7 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
         }
         // No active sockets remain. Bound the provider drain even if an
         // adapter ignores its timeout. Never admit another job on shutdown.
-        let jobs = self.executor.as_mut().map(Worker::drain).transpose();
+        let jobs = self.finish_work();
         let closed = self.server.home().close();
         if let Some(error) = self.fatal.take() {
             return Err(error);
@@ -144,6 +155,15 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
         jobs?;
         closed?;
         Ok(true)
+    }
+    fn finish_work(&mut self) -> Result<(), Error> {
+        let Some(executor) = &mut self.executor else {
+            return Ok(());
+        };
+        while let Some((_, result)) = executor.drain(Duration::from_secs(5))? {
+            result.ok_or(Error::Transport)??;
+        }
+        Ok(())
     }
     fn timeout(&self) -> Result<Option<Duration>, Error> {
         let now = self.server.now()?;
@@ -258,6 +278,13 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
             Interest::READABLE
         }))
     }
+}
+
+/// Work queued behind a panic or a fatal error must not touch the home.
+fn ends_home_work(result: &Option<Result<(), HostError>>) -> bool {
+    result
+        .as_ref()
+        .is_none_or(|result| result.as_ref().is_err_and(HostError::is_fatal))
 }
 
 fn report_error(error: &HostError) {

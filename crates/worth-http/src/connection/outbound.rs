@@ -35,11 +35,6 @@ pub(super) struct Outbound {
     packets: VecDeque<(Bytes, Packet)>,
     encrypted: usize,
     partial: bool,
-    pub deadline: Option<i64>,
-}
-
-pub(crate) fn after(now: i64, d: std::time::Duration) -> i64 {
-    now.saturating_add(i64::try_from(d.as_micros()).unwrap_or(i64::MAX))
 }
 
 impl Transfer {
@@ -171,12 +166,13 @@ impl Outbound {
         Ok(())
     }
 
+    /// Sets `moved` if the writer took any bytes, even if this then fails.
     fn flush(
         &mut self,
         writer: &mut impl Write,
         tls: &mut Option<Box<Tls>>,
         scratch: &mut [u8],
-        now: i64,
+        moved: &mut bool,
         limits: HttpLimits,
         authorized: &dyn Fn(Option<&Slot>, Option<&Caller>) -> bool,
     ) -> Result<(), Error> {
@@ -226,14 +222,11 @@ impl Outbound {
                 }
                 self.advance(n, scratch, limits.max_queued_bytes)?;
             } else {
-                self.deadline = None;
                 self.packets = VecDeque::new();
                 return Ok(());
             }
-            self.deadline = None;
+            *moved = true;
         }
-        self.deadline
-            .get_or_insert_with(|| after(now, limits.write_timeout));
         Ok(())
     }
 }
@@ -255,14 +248,16 @@ impl ParkedConn {
         now: i64,
         server: &WorthHttpServer<P>,
     ) -> Result<(), Error> {
+        let limits = server.limits;
+        let mut moved = false;
         while !self.abort {
             let transferring = self.out.transferring();
             let result = self.out.flush(
                 writer,
                 &mut self.tls,
                 scratch,
-                now,
-                server.limits,
+                &mut moved,
+                limits,
                 &|owner, caller| {
                     let current = self.peer.as_ref().map(|peer| peer.slot().as_ref());
                     caller.is_none_or(|c| server.check_standing(c).is_ok())
@@ -270,16 +265,19 @@ impl ParkedConn {
                 },
             );
             if transferring && !self.out.transferring() && matches!(self.mode, super::Mode::Http) {
-                self.read_deadline = Some(after(now, server.limits.read_timeout));
+                self.deadlines.restart_read(now, limits.read_timeout);
             }
             if !matches!(result, Err(Error::Unauthorized)) {
+                let left = self.wants_write();
+                self.deadlines
+                    .flushed(now, limits.write_timeout, moved, left);
                 return result;
             }
             if self.out.transferring() {
                 self.abort = true;
                 break;
             }
-            self.revoke(server.limits);
+            self.revoke(limits);
         }
         Ok(())
     }
