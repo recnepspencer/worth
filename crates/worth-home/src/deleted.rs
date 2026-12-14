@@ -1,8 +1,9 @@
 //! A merge writes individual rows. Settle the rest of each delete on
 //! the merged draft. Presence and derived outputs go, but surviving
 //! authored rows, edges and names raise [`ConflictKind::ModifyDelete`].
-//! Keeping a modified application row restores its entity. Removing an
-//! edge takes both halves and its identified row. No name outlives its holder.
+//! Keeping a modified application row, or the directory row of an entity
+//! that moved, restores the entity whole. Removing an edge takes both
+//! halves and its identified row. No name outlives its holder.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -78,13 +79,21 @@ impl Deletions<'_> {
             reported: conflicted.clone(),
         };
         for (entity, mut clusters) in named {
-            if self.schema.emitted(entity.table()) || locate(rows, entity)?.is_some() {
+            if self.schema.emitted(entity.table()) {
                 continue;
             }
-            if let Some((side, keeper)) = self.kept_by(entity, keys)? {
+            let placed = locate(rows, entity)?.is_some();
+            let kept = match placed {
+                true => self.move_kept_by(entity)?,
+                false => self.kept_by(entity, keys)?,
+            };
+            if let Some((side, keeper)) = kept {
                 let remap = (side == Side::Source).then_some(self.remap);
                 writes.extend(restore(rows, keeper, entity, self, remap)?);
                 restored.insert(entity, side);
+                continue;
+            }
+            if placed {
                 continue;
             }
             let sides = self.sides;
@@ -189,6 +198,22 @@ impl Deletions<'_> {
             }
         }
         Ok(None)
+    }
+
+    /// The side the caller kept placed `entity` on over the side that
+    /// deleted it: the one whose directory row was chosen, which it moved.
+    /// Only its directory row is in dispute, so the edges and rows the
+    /// delete took with it are still to be put back.
+    fn move_kept_by(&self, entity: EntityId) -> Result<Option<(Side, &RowSpace)>, Error> {
+        let key = directory_key(entity);
+        let (target, source) = (self.sides.target, self.sides.source);
+        let (side, keeper, other) = match self.resolutions.choice(&key) {
+            Some(Side::Target) => (Side::Target, target, source),
+            Some(Side::Source) => (Side::Source, source, target),
+            None => return Ok(None),
+        };
+        let kept = keeper.get(&key)?.is_some() && other.get(&key)?.is_none();
+        Ok(kept.then_some((side, keeper)))
     }
 
     /// Removes `entity`'s placement and every row of its entity range, and

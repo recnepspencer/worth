@@ -97,6 +97,7 @@ mod suite {
     mod merge_approvals;
     mod merge_authority;
     mod merged_uniqueness;
+    mod moved_entities;
     mod moved_uniqueness;
     mod named_edge_authority;
     mod naming_replay;
