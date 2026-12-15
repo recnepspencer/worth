@@ -322,11 +322,10 @@ crates/worth-query-host/src/schedule.rs schedule::Home::set_schedule_posture Sch
 crates/worth-query-host/src/schedule.rs schedule::Home::tick_schedules fire_due tick_schedules
 crates/worth-query-host/src/session/branches.rs reference EffectPosture
 crates/worth-query-host/src/session/branches.rs session::branches::SessionBranches::effect_posture EffectPosture EffectPosture effect_posture effect_posture
-crates/worth-query-host/src/session/mod.rs reference LeaseState SharedPage Watches
+crates/worth-query-host/src/session/mod.rs reference SharedPage Watches
 crates/worth-query-host/src/session/mod.rs session::Session Watches
 crates/worth-query-host/src/session/mod.rs session::Session::act_expected act_expected
 crates/worth-query-host/src/session/mod.rs session::Session::expected_head expected_head
-crates/worth-query-host/src/session/mod.rs session::Session::lease LeaseState
 crates/worth-query-host/src/session/mod.rs session::Session::try_act_expected expect_head
 crates/worth-query-host/src/session/observed.rs reference ObservedValue ReportConnection ReportStatus
 crates/worth-query-host/src/session/observed.rs session::observed::Session::enroll_reporter ReportConnection enroll_reporter enroll_reporter

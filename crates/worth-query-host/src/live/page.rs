@@ -14,7 +14,7 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 
 use worth_id::BranchId;
-use worth_query_decl::{Declares, FieldRef, QueryParam, WorthQuery};
+use worth_query_decl::{Declares, FieldRef, Query, QueryParam, WorthQuery};
 use worth_relational::Reader;
 use worth_value::Timestamp;
 
@@ -79,7 +79,7 @@ impl<P> Session<P> {
     /// differs from the page last delivered.
     pub fn live<Q: WorthQuery>(&self, query: Q, pace: Pace) -> Result<Live<P, Q>, Error>
     where
-        P: Declares<Q>,
+        P: Declares<Query, Q>,
     {
         self.core.admit(FrontDoorOp::Live)?;
         let audience = (self.branch()?, self.reader());

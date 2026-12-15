@@ -62,7 +62,10 @@ fn loopback_heartbeats_cost_no_wal_and_gate_a_durable_placement() -> Test {
             })?
             .executed()?;
         assert_eq!(grant.generation, 1);
-        assert_eq!(planner.lease(w.worker)?, Some(grant));
+        assert_eq!(
+            planner.pin().and_then(|pin| pin.lease(w.worker))?,
+            Some(grant)
+        );
         Ok(())
     })();
     drop(socket);

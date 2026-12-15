@@ -16,38 +16,38 @@ help: the trait `GroupIndex` is implemented for `draft_group_read::ByPocket`
    |          ^^^^^^^^^^^^^^^^^
    = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Other` does not declare `draft_group_read::ByPocket`
+error[E0277]: `Other` does not declare `draft_group_read::ByPocket` as `worth_query_decl::Index`
   --> tests/suite/ui/draft_group_denied.rs:22:21
    |
 22 |     let _ = foreign.group_total::<ByPocket>(account, 7);
-   |                     ^^^^^^^^^^^ not listed in this program
+   |                     ^^^^^^^^^^^ not declared as `worth_query_decl::Index` by this program
    |
-help: the trait `Declares<draft_group_read::ByPocket>` is not implemented for `Other`
+help: the trait `Declares<worth_query_decl::Index, draft_group_read::ByPocket>` is not implemented for `Other`
   --> tests/suite/ui/draft_group_denied.rs:6:1
    |
  6 | / worth_program! {
  7 | |     pub struct Other;
    | |____________________^
-   = note: add `draft_group_read::ByPocket` to the program's worth_program! lists
-help: `Other` implements trait `Declares<D>`
+   = note: add `draft_group_read::ByPocket` to the worth_program! list of kind `worth_query_decl::Index`; a listing in another list declares another kind
+help: `Other` implements trait `Declares<K, D>`
   --> tests/suite/ui/draft_group_denied.rs:6:1
    |
  6 | / worth_program! {
  7 | |     pub struct Other;
    | |                    ^
    | |                    |
-   | |                    `Declares<draft_group_read::Account>`
-   | |                    `Declares<draft_group_read::Allocation>`
-   | |____________________`Declares<draft_group_read::Customer>`
-   |                      `Declares<draft_group_read::Inspect>`
+   | |                    `Declares<worth_query_decl::Action, draft_group_read::Inspect>`
+   | |                    `Declares<worth_query_decl::Entity, draft_group_read::Account>`
+   | |____________________`Declares<worth_query_decl::Entity, draft_group_read::Allocation>`
+   |                      `Declares<worth_query_decl::Entity, draft_group_read::Customer>`
 note: required by a bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::group_total`
   --> src/write/reads.rs
    |
    |     pub fn group_total<I: GroupIndex>(
    |            ----------- required by a bound in this associated function
 ...
-   |         P: Declares<I> + Declares<I::On> + Declares<I::Owner>,
-   |            ^^^^^^^^^^^ required by this bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::group_total`
+   |         P: Declares<Index, I> + Declares<Entity, I::On> + Declares<Entity, I::Owner>,
+   |            ^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::group_total`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types

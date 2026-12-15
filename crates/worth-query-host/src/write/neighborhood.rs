@@ -1,7 +1,9 @@
 //! Disclosed entities over the tracked prefix of one ordered edit.
 use worth_authz::DisclosedOptional;
 use worth_id::EntityId;
-use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthIndex, WorthRelation};
+use worth_query_decl::{
+    Declares, EntityRef, Index, Relation, WorthEntity, WorthIndex, WorthRelation,
+};
 use worth_relational::WalkDirection;
 
 use super::EditView;
@@ -15,7 +17,7 @@ impl<P, A> EditView<'_, P, A> {
         probe: &crate::IndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
-        P: Declares<I>,
+        P: Declares<Index, I>,
         I::On: WorthEntity,
     {
         self.select::<I>(None, probe)
@@ -28,7 +30,7 @@ impl<P, A> EditView<'_, P, A> {
         probe: &crate::IndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
-        P: Declares<I>,
+        P: Declares<Index, I>,
         I::On: worth_query_decl::WorthOwned,
     {
         self.select::<I>(Some(owner.id()), probe)
@@ -76,7 +78,7 @@ impl<P, A> EditView<'_, P, A> {
         limit: usize,
     ) -> Result<Walk<R::To>, Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.adjacent::<R, _>(from.id(), WalkDirection::Out, limit)
     }
@@ -88,7 +90,7 @@ impl<P, A> EditView<'_, P, A> {
         limit: usize,
     ) -> Result<Walk<R::To>, Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.before()?.neighbors::<R>(from, limit)
     }
@@ -100,7 +102,7 @@ impl<P, A> EditView<'_, P, A> {
         limit: usize,
     ) -> Result<Walk<R::From>, Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.before()?.neighbors_in::<R>(to, limit)
     }
@@ -112,7 +114,7 @@ impl<P, A> EditView<'_, P, A> {
         limit: usize,
     ) -> Result<Walk<R::From>, Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.adjacent::<R, _>(to.id(), WalkDirection::In, limit)
     }

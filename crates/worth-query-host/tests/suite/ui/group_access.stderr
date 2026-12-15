@@ -16,36 +16,36 @@ help: the trait `GroupIndex` is implemented for `ByPocket`
    |          ^^^^^^^^^^^^^^^^^
    = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Bank` does not declare `ByPocket`
+error[E0277]: `Bank` does not declare `ByPocket` as `worth_query_decl::Index`
   --> tests/suite/ui/group_access.rs:46:17
    |
 46 |     let _ = pin.group_total::<ByPocket>(owner, 7);
-   |                 ^^^^^^^^^^^ not listed in this program
+   |                 ^^^^^^^^^^^ not declared as `worth_query_decl::Index` by this program
    |
-help: the trait `Declares<ByPocket>` is not implemented for `Bank`
+help: the trait `Declares<worth_query_decl::Index, ByPocket>` is not implemented for `Bank`
   --> tests/suite/ui/group_access.rs:36:1
    |
 36 | / worth_program! {
 37 | |     pub struct Bank;
    | |___________________^
-   = note: add `ByPocket` to the program's worth_program! lists
-help: `Bank` implements trait `Declares<D>`
+   = note: add `ByPocket` to the worth_program! list of kind `worth_query_decl::Index`; a listing in another list declares another kind
+help: `Bank` implements trait `Declares<K, D>`
   --> tests/suite/ui/group_access.rs:36:1
    |
 36 | / worth_program! {
 37 | |     pub struct Bank;
    | |                   ^
    | |                   |
-   | |                   `Declares<Account>`
-   | |                   `Declares<Allocation>`
-   | |___________________`Declares<Ordinary>`
-   |                     `Declares<Other>`
+   | |                   `Declares<worth_query_decl::Entity, Account>`
+   | |                   `Declares<worth_query_decl::Entity, Allocation>`
+   | |___________________`Declares<worth_query_decl::Entity, Other>`
+   |                     `Declares<worth_query_decl::Index, Ordinary>`
 note: required by a bound in `worth_query_host::read::group::<impl PinnedSnapshot<P>>::group_total`
   --> src/read/group.rs
    |
    |     pub fn group_total<I: GroupIndex>(
    |            ----------- required by a bound in this associated function
 ...
-   |         P: Declares<I> + Declares<I::On> + Declares<I::Owner>,
-   |            ^^^^^^^^^^^ required by this bound in `worth_query_host::read::group::<impl PinnedSnapshot<P>>::group_total`
+   |         P: Declares<Index, I> + Declares<Entity, I::On> + Declares<Entity, I::Owner>,
+   |            ^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::group::<impl PinnedSnapshot<P>>::group_total`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

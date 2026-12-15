@@ -1,0 +1,33 @@
+error[E0277]: `Board` does not declare `Note` as `worth_query_decl::Entity`
+  --> tests/suite/ui/cross_listed_kind.rs:44:35
+   |
+44 |     let _ = snapshot.view::<Note>(id);
+   |                      ----         ^^ not declared as `worth_query_decl::Entity` by this program
+   |                      |
+   |                      required by a bound introduced by this call
+   |
+help: the trait `Declares<worth_query_decl::Entity, Note>` is not implemented for `Board`
+  --> tests/suite/ui/cross_listed_kind.rs:31:1
+   |
+31 | / worth_program! {
+32 | |     pub struct Board;
+   | |____________________^
+   = note: add `Note` to the worth_program! list of kind `worth_query_decl::Entity`; a listing in another list declares another kind
+help: `Board` implements trait `Declares<K, D>`
+  --> tests/suite/ui/cross_listed_kind.rs:31:1
+   |
+31 | / worth_program! {
+32 | |     pub struct Board;
+   | |                    ^
+   | |                    |
+   | |____________________`Declares<worth_query_decl::Action, Note>`
+   |                      `Declares<worth_query_decl::Entity, Posted>`
+note: required by a bound in `worth_query_host::read::access::<impl PinnedSnapshot<P>>::view`
+  --> src/read/access.rs
+   |
+   |     pub fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
+   |            ---- required by a bound in this associated function
+   |     where
+   |         P: Declares<Entity, E>,
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::access::<impl PinnedSnapshot<P>>::view`
+   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -3,8 +3,9 @@
 
 use worth_id::Stamp;
 use worth_query_decl::{
-    AllOpen, BlobSlot, Declares, EntityRef, FieldRef, WorthAspect, WorthEntity, WorthIndex,
-    WorthProducer, WorthProjection, WorthQuery, WorthRelation, WorthRow,
+    AllOpen, BlobSlot, Declares, Entity, EntityRef, FieldRef, Index, Producer, Query, Record,
+    Relation, WorthAspect, WorthEntity, WorthIndex, WorthProducer, WorthProjection, WorthQuery,
+    WorthRelation, WorthRow,
 };
 use worth_relational::{WalkDirection, WalkLimit};
 use worth_store::BlobReader;
@@ -142,7 +143,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
     /// As [`PinnedSnapshot::get`].
     pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.settled.get(id)
     }
@@ -150,7 +151,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
     /// As [`PinnedSnapshot::row`].
     pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.settled.row(id)
     }
@@ -158,7 +159,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
     /// As [`PinnedSnapshot::view`].
     pub fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.settled.view(id)
     }
@@ -166,7 +167,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
     /// As [`PinnedSnapshot::exists`].
     pub fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.settled.exists(id)
     }
@@ -175,7 +176,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
     /// row, a previewed write's included.
     pub fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.settled.stamp(id)
     }
@@ -186,7 +187,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
         entity: EntityRef<R::Of>,
     ) -> Result<Option<DisclosedEntity<R>>, Error>
     where
-        P: Declares<R>,
+        P: Declares<Record, R>,
     {
         self.settled.aspect(entity)
     }
@@ -198,7 +199,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
         entity: EntityRef<E>,
     ) -> Result<Option<W::Output>, Error>
     where
-        P: Declares<W> + Declares<E>,
+        P: Declares<Producer, W> + Declares<Entity, E>,
     {
         self.settled.produced::<W, E>(entity)
     }
@@ -206,7 +207,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
     /// As [`PinnedSnapshot::project`].
     pub fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
     where
-        P: Declares<M::Of>,
+        P: Declares<Entity, M::Of>,
     {
         self.settled.project(id)
     }
@@ -217,7 +218,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
         refs: &[EntityRef<M::Of>],
     ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
     where
-        P: Declares<M::Of>,
+        P: Declares<Entity, M::Of>,
     {
         self.settled.project_many(refs)
     }
@@ -225,7 +226,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
     /// As [`PinnedSnapshot::query`].
     pub fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
     where
-        P: Declares<Q>,
+        P: Declares<Query, Q>,
     {
         self.settled.query(query)
     }
@@ -237,7 +238,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
         cursor: &Cursor,
     ) -> Result<QueryPage<Q::From>, Error>
     where
-        P: Declares<Q>,
+        P: Declares<Query, Q>,
     {
         self.settled.query_after(query, cursor)
     }
@@ -249,7 +250,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
         limit: usize,
     ) -> Result<Vec<Ranked<I::On>>, Error>
     where
-        P: Declares<I>,
+        P: Declares<Index, I>,
     {
         self.settled.search::<I>(terms, limit)
     }
@@ -260,7 +261,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
         probe: &IndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
-        P: Declares<I>,
+        P: Declares<Index, I>,
     {
         self.settled.probe::<I>(probe)
     }
@@ -272,7 +273,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
         rows: usize,
     ) -> Result<Walk<R::To>, Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.settled.neighbors::<R>(from, rows)
     }
@@ -284,7 +285,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
         rows: usize,
     ) -> Result<Walk<R::From>, Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.settled.neighbors_in::<R>(to, rows)
     }
@@ -296,7 +297,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
         to: EntityRef<R::To>,
     ) -> Result<bool, Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.settled.edge::<R>(from, to)
     }
@@ -310,7 +311,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
     ) -> Result<Walk<R::From>, Error>
     where
         R: WorthRelation<To = <R as WorthRelation>::From>,
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.settled.walk::<R>(from, direction, limit)
     }
@@ -323,7 +324,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
     ) -> Result<bool, Error>
     where
         R: WorthRelation<To = <R as WorthRelation>::From>,
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.settled.reaches::<R>(from, to)
     }
@@ -336,7 +337,7 @@ impl<'a, P> PreviewSnapshot<'a, P> {
         field: FieldRef<E, F, I>,
     ) -> Result<Option<BlobReader>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.settled.open_blob(id, field)
     }

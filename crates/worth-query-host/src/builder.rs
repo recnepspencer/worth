@@ -14,7 +14,8 @@ use worth_authz::{GrantTarget, Rights};
 use worth_home::Occurrence;
 use worth_home::{LaterAuthority, OpenReport};
 use worth_query_decl::{
-    Declares, EntityRef, WorthAction, WorthEntity, WorthProducer, WorthProgram,
+    Action, Declares, Entity, EntityRef, Producer, WorthAction, WorthEntity, WorthProducer,
+    WorthProgram,
 };
 use worth_relational::{InitialOwner, Unproduced};
 use worth_store::{DirectoryMode, Media, StoreSource};
@@ -142,7 +143,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     where
         W: WorthProducer,
         E: WorthEntity,
-        P: Declares<W> + Declares<E>,
+        P: Declares<Producer, W> + Declares<Entity, E>,
     {
         self.producers.register::<W, E>(produce);
         self
@@ -165,7 +166,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     where
         W: WorthProducer,
         E: WorthEntity,
-        P: Declares<W> + Declares<E>,
+        P: Declares<Producer, W> + Declares<Entity, E>,
     {
         self.producers
             .register_rows::<W, E>(Production::Rows, produce);
@@ -197,7 +198,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     where
         W: WorthProducer,
         E: WorthEntity,
-        P: Declares<W> + Declares<E>,
+        P: Declares<Producer, W> + Declares<Entity, E>,
     {
         self.producers
             .register_rows::<W, E>(Production::TerminalRows(stage), produce);
@@ -215,7 +216,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     ) -> Self
     where
         A: WorthAction,
-        P: Declares<A> + 'static,
+        P: Declares<Action, A> + 'static,
     {
         self.schedules.register::<P, A>(handler);
         self

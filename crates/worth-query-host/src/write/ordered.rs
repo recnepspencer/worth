@@ -4,7 +4,7 @@ use std::marker::PhantomData;
 use worth_exec::{CancellationToken, ExecutionBudget, Work};
 use worth_id::ScopeKey;
 use worth_query_decl::{
-    Declares, EntityRef, FieldRef, FieldType, WorthEntity, WritableField, WritesField,
+    Declares, Entity, EntityRef, FieldRef, FieldType, WorthEntity, WritableField, WritesField,
 };
 use worth_relational::{FieldReader, FieldWrites};
 
@@ -49,7 +49,7 @@ impl<'a, P, A> EditView<'a, P, A> {
         field: FieldRef<E, T, I>,
     ) -> Result<Option<T>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.fields.field(id, field)
     }
@@ -92,7 +92,7 @@ impl<'a, P, A> EditStage<'a, P, A> {
         value: T,
     ) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: WritesField<E, I>,
     {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;

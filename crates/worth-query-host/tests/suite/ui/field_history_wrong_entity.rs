@@ -1,4 +1,4 @@
-use worth_query_decl::{Declares, EntityRef, WorthSchema};
+use worth_query_decl::{Declares, Entity, EntityRef, WorthSchema};
 use worth_query_host::{Error, FieldRevision, PinnedSnapshot};
 
 #[derive(WorthSchema)]
@@ -9,11 +9,11 @@ pub struct Item { pub amount: i64 }
 #[worth(entity = "history.other")]
 pub struct Other { pub amount: i64 }
 
-fn lawful<P: Declares<Item>>(pin: &PinnedSnapshot<P>, row: EntityRef<Item>) -> Result<Vec<FieldRevision<i64>>, Error> {
+fn lawful<P: Declares<Entity, Item>>(pin: &PinnedSnapshot<P>, row: EntityRef<Item>) -> Result<Vec<FieldRevision<i64>>, Error> {
     pin.why_changed(row, Item::AMOUNT, 1)
 }
 
-fn wrong<P: Declares<Item>>(pin: &PinnedSnapshot<P>, row: EntityRef<Item>) -> Result<Vec<FieldRevision<i64>>, Error> {
+fn wrong<P: Declares<Entity, Item>>(pin: &PinnedSnapshot<P>, row: EntityRef<Item>) -> Result<Vec<FieldRevision<i64>>, Error> {
     pin.why_changed(row, Other::AMOUNT, 1)
 }
 

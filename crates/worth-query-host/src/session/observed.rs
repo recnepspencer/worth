@@ -1,5 +1,7 @@
 //! Session admission and disclosure for volatile reports.
-use worth_query_decl::{Declares, ObservedChannelDecl, WorthObservedChannel, WorthProgram};
+use worth_query_decl::{
+    Declares, Observed, ObservedChannelDecl, WorthObservedChannel, WorthProgram,
+};
 
 use super::Session;
 use crate::home::{ObservedValue, PrincipalId, ReportStatus};
@@ -16,7 +18,7 @@ impl<P: WorthProgram> Session<P> {
         value: C,
     ) -> Result<ReportStatus, Error>
     where
-        P: Declares<C>,
+        P: Declares<Observed, C>,
     {
         self.core.admit(FrontDoorOp::HomeRows)?;
         if sequence == 0 {
@@ -40,7 +42,7 @@ impl<P: WorthProgram> Session<P> {
         subject: PrincipalId,
     ) -> Result<ObservedValue<C>, Error>
     where
-        P: Declares<C>,
+        P: Declares<Observed, C>,
     {
         self.core.admit(FrontDoorOp::Read)?;
         self.core
@@ -55,7 +57,7 @@ impl<P: WorthProgram> Session<P> {
         until: Timestamp,
     ) -> Result<ReportConnection, Error>
     where
-        P: Declares<C>,
+        P: Declares<Observed, C>,
     {
         self.core.admit(FrontDoorOp::HomeRows)?;
         self.core.enroll_reporter(

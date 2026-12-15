@@ -1,7 +1,7 @@
 use super::HomeBuilder;
 use worth_query_decl::{
-    Declares, FieldRef, FieldType, RankedFootprint, StageFootprint, WorthEntity, WorthProducer,
-    WorthProgram,
+    Declares, Entity, FieldRef, FieldType, Producer, RankedFootprint, StageFootprint, WorthEntity,
+    WorthProducer, WorthProgram,
 };
 
 impl<P: WorthProgram> HomeBuilder<P> {
@@ -67,7 +67,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     ) -> Self
     where
         W: StageFootprint,
-        P: Declares<W> + Declares<W::Source>,
+        P: Declares<Producer, W> + Declares<Producer, W::Source>,
     {
         self.producers.stage_footprint::<W>(version, extract);
         self
@@ -89,7 +89,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         extract: impl Fn(T) -> F + Send + Sync + 'static,
     ) -> Self
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.footprint_versioned(field, 1, extract)
     }
@@ -109,7 +109,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         extract: impl Fn(T) -> F + Send + Sync + 'static,
     ) -> Self
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.producers.footprint(field, version, extract);
         self

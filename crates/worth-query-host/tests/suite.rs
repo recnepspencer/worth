@@ -17,6 +17,7 @@ mod suite {
     mod action_approvals;
     mod action_required_abilities;
     mod actions_and_producers;
+    mod approval_trigger_identity;
     mod approvals_declared_later;
     mod atomic_branch_records;
     mod attempt_queries;

@@ -33,7 +33,7 @@ fn report<W: WorthProducer<Output = i64>>(
     accounts: &[EntityRef<Account>],
 ) -> Vec<i64>
 where
-    Bank: worth_query_decl::Declares<W>,
+    Bank: worth_query_decl::Declares<worth_query_decl::Producer, W>,
 {
     (accounts.iter())
         .map(|account| {

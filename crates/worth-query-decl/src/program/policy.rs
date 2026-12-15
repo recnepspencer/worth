@@ -13,7 +13,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::{Ability, Bypass, FieldPolicy, Rights};
-use worth_id::TableId;
 use worth_value::MergeLaw;
 
 use super::assemble::Catalog;
@@ -139,9 +138,11 @@ fn check_approval(
     require_declared(rule.name(), declared, rule.quorum().abilities())?;
     match rule.trigger() {
         ApprovalTrigger::Always | ApprovalTrigger::TouchedScope(_) => Ok(()),
-        ApprovalTrigger::TouchedEntity(table) => entity_of(catalog, rule.name(), table).map(drop),
-        ApprovalTrigger::TouchedOpenField { table, field } => {
-            let entity = entity_of(catalog, rule.name(), table)?;
+        ApprovalTrigger::TouchedEntity(entity) => {
+            entity_of(catalog, rule.name(), &entity).map(drop)
+        }
+        ApprovalTrigger::TouchedOpenField { entity, field } => {
+            let entity = entity_of(catalog, rule.name(), &entity)?;
             let declared = entity.field_decls().get(usize::from(field));
             match declared.map(|field| field.shape().policy()) {
                 Some(FieldPolicy::Open) => Ok(()),
@@ -157,17 +158,21 @@ fn check_approval(
     }
 }
 
-/// The declared entity stored in `table`.
-fn entity_of<'a>(catalog: &Catalog<'a>, by: &str, table: TableId) -> Result<&'a EntityDecl, Error> {
-    let found = catalog.parts.entities.iter().find(|e| e.table() == table);
-    let name = found
-        .map(EntityDecl::name)
-        .ok_or_else(|| Error::Undeclared {
-            by: by.to_owned(),
-            missing: format!("the entity of table {}", table.get()),
-            list: "entities",
-        })?;
-    catalog.entity(by, name)
+/// The program's declaration of `entity`, refused unless it is exactly
+/// `entity`: a same-named twin shares the table, never the declaration.
+fn entity_of<'a>(
+    catalog: &Catalog<'a>,
+    by: &str,
+    entity: &EntityDecl,
+) -> Result<&'a EntityDecl, Error> {
+    let declared = catalog.entity(by, entity.name())?;
+    if declared != entity {
+        return Err(Error::invalid(
+            by,
+            "the trigger names an entity declared otherwise than the program declares it",
+        ));
+    }
+    Ok(declared)
 }
 
 /// The domain ability `ability` names, if it is one.

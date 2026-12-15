@@ -1,7 +1,7 @@
 use crate::{disclose::Slots, Error, FrontDoorOp, Session, Value};
 use worth_authz::DisclosedOptional;
 use worth_home::ReleaseFence;
-use worth_query_decl::{Declares, EntityRef, WorthEntity};
+use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
 use worth_value::Timestamp;
 
 type Row = Option<Vec<Option<Option<Value>>>>;
@@ -27,7 +27,7 @@ impl<P> Session<P> {
     /// One disclosed view. Placement and progress are private to operators.
     pub fn replicated_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         // Secret summaries and reveal capabilities stay at the source.
         if E::FIELDS

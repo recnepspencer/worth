@@ -32,9 +32,9 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, Weak};
 
 use worth_authz::{Ability, FreshAuthProof, GrantTarget, PurposeId};
-use worth_home::{ReleaseFence, SessionHold};
+use worth_home::SessionHold;
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_query_decl::{Declares, WorthAction};
+use worth_query_decl::{Action, Declares, WorthAction};
 use worth_relational::{ExpectedHeadToken, Reader, MAIN};
 
 pub use action_approval::ActionPlan;
@@ -59,7 +59,7 @@ use crate::home::{Core, Home, InspectionRevision, Standing};
 use crate::lifecycle::FrontDoorOp;
 use crate::read::PinnedSnapshot;
 use crate::write::{Acted, Draft, Run};
-use crate::{Error, LeaseState, PrincipalId};
+use crate::Error;
 
 /// One principal's session on a home of program `P`.
 pub struct Session<P> {
@@ -210,7 +210,7 @@ impl<P> Session<P> {
         write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
     ) -> Result<Acted<R>, Error>
     where
-        P: Declares<A>,
+        P: Declares<Action, A>,
     {
         self.try_act(run, subject, proof, write)
     }
@@ -228,22 +228,10 @@ impl<P> Session<P> {
         write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
     ) -> Result<Acted<R>, E>
     where
-        P: Declares<A>,
+        P: Declares<Action, A>,
     {
         let target = (self.branch()?, self.actor);
         crate::write::act(&self.core, target, (subject, proof), None, run, write)
-    }
-
-    /// The latest committed state, including expired or released grants.
-    /// The caller must be able to enter MAIN and see the subject there.
-    /// A hidden subject refuses as absent. Before use, compare the holder,
-    /// generation, release flag and deadline against the Home clock.
-    pub fn lease(&self, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {
-        self.core.admit(FrontDoorOp::Read)?;
-        let fenced = self.core.open_view(self.branch()?, self.reader(), None)?;
-        let fence = ReleaseFence::Across(&fenced.view, crate::MAIN);
-        self.core
-            .release_after(fence, None, || Ok(fenced.view.lease(subject)?))
     }
 
     /// The current head and movement generation for a conditional action.
@@ -267,7 +255,7 @@ impl<P> Session<P> {
         write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
     ) -> Result<Acted<R>, Error>
     where
-        P: Declares<A>,
+        P: Declares<Action, A>,
     {
         self.try_act_expected(expected, subject, proof, write)
     }
@@ -281,7 +269,7 @@ impl<P> Session<P> {
         mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
     ) -> Result<Acted<R>, E>
     where
-        P: Declares<A>,
+        P: Declares<Action, A>,
     {
         self.try_act(Run::Fresh, subject, proof, |draft| {
             draft.expect_head(&expected)?;
@@ -349,15 +337,6 @@ impl<P> Session<P> {
     /// A commit not in the branch's history refuses.
     pub fn pin_at(&self, commit: CommitId) -> Result<PinnedSnapshot<P>, Error> {
         PinnedSnapshot::at(&self.core, self.branch()?, self.reader(), commit)
-    }
-
-    /// The program rows that differ between `from` and `to` of the
-    /// session's history, as the principal may observe them.
-    pub fn diff_commits(&self, from: CommitId, to: CommitId) -> Result<Vec<RowChange>, Error> {
-        let (branch, reader) = (self.branch()?, self.reader());
-        let snapshot = PinnedSnapshot::<P>::at(&self.core, branch, reader, to)?;
-        let earlier = PinnedSnapshot::<P>::at(&self.core, branch, reader, from)?;
-        PinnedSnapshot::diff_from(&snapshot, &earlier)
     }
 
     pub fn branches(&self) -> SessionBranches<'_, P> {

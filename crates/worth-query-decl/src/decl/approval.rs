@@ -1,29 +1,30 @@
 //! Shared approval rules for actions and branch policies.
 
 use worth_authz::{AbilityId, Bypass, QuorumExpr, RuleId};
-use worth_id::{ScopeKey, TableId};
+use worth_id::ScopeKey;
 
 use crate::names::name_digest;
-use crate::{FieldRef, FieldType, WorthEntity};
+use crate::{EntityDecl, FieldRef, FieldType, WorthEntity};
 
 /// When an approval rule applies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ApprovalTrigger {
     /// Every action execution or merge that lands changes.
     Always,
-    /// A merge changing any row of the entity stored in this table.
-    TouchedEntity(TableId),
+    /// A merge changing any row of this entity, exactly as declared: a
+    /// same-named twin shares its table, never its declaration.
+    TouchedEntity(EntityDecl),
     /// A merge changing any row placed in this disclosure scope.
     TouchedScope(ScopeKey),
     /// A merge changing this openly disclosed field of an entity's rows:
-    /// the entity's table and the field's declared position.
-    TouchedOpenField { table: TableId, field: u16 },
+    /// the entity's exact declaration and the field's declared position.
+    TouchedOpenField { entity: EntityDecl, field: u16 },
 }
 
 impl ApprovalTrigger {
     /// A merge changing any row of `E`.
     pub const fn entity<E: WorthEntity>() -> Self {
-        Self::TouchedEntity(E::ENTITY.table())
+        Self::TouchedEntity(E::ENTITY)
     }
 
     /// A merge changing field `field` of any row of `E`, which must be
@@ -32,7 +33,7 @@ impl ApprovalTrigger {
         field: FieldRef<E, T, I>,
     ) -> Self {
         Self::TouchedOpenField {
-            table: E::ENTITY.table(),
+            entity: E::ENTITY,
             field: field.position(),
         }
     }

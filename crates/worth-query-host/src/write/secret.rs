@@ -5,7 +5,7 @@
 
 use worth_authz::FieldPolicy;
 use worth_query_decl::{
-    Declares, EntityRef, FieldRef, FieldType, WorthEntity, WritableField, WritesField,
+    Declares, Entity, EntityRef, FieldRef, FieldType, WorthEntity, WritableField, WritesField,
 };
 use worth_value::{
     rotate_secret, seal_secret, KeyProvider, KeyVersion, KmsScope, SecretBinding, SecretField,
@@ -71,7 +71,7 @@ impl<P, A> Draft<'_, P, A> {
         (keys, kms): (&dyn KeyProvider, &KmsScope),
     ) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: WritesField<E, I>,
     {
         self.core.require_live(self.tx.branch())?;
@@ -93,7 +93,7 @@ impl<P, A> Draft<'_, P, A> {
         version: KeyVersion,
     ) -> Result<bool, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: WritesField<E, I>,
     {
         self.core.require_live(self.tx.branch())?;

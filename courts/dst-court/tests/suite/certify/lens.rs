@@ -17,7 +17,7 @@ mod field_history;
 
 use std::collections::BTreeMap;
 
-use worth_query_decl::{Declares, FieldRef, WorthQuery};
+use worth_query_decl::{Declares, Entity, FieldRef, Query, WorthQuery};
 use worth_query_host::{
     Aggregate, DisclosedEntity, Error, Folded, Live, LiveStats, Pace, Session, TickSpan, Timestamp,
 };
@@ -110,7 +110,7 @@ fn rendered<E>(rows: &[DisclosedEntity<E>]) -> Vec<String> {
 
 impl<P, Q: WorthQuery> Lens<P, Q>
 where
-    P: Declares<Q> + Declares<Q::From>,
+    P: Declares<Query, Q> + Declares<Entity, Q::From>,
 {
     /// `query` held live by `reader` under every pace, every wake counted,
     /// and `fold`ed when given.

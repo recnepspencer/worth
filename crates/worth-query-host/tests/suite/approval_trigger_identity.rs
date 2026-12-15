@@ -1,0 +1,110 @@
+//! An approval trigger watches the exact entity declaration it was written
+//! for. A same-named twin shares the program entity's table and fields but
+//! declares it otherwise, so a home whose policy triggers on the twin, or
+//! on the twin's field, refuses to open.
+
+use std::num::NonZeroU8;
+
+use worth_query_decl::{
+    worth_program, Ability, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl,
+    QuorumExpr, RebacPolicy, WorthBranch, WorthBranchPolicy, WorthEntity, WorthProgram,
+    WorthSchema,
+};
+use worth_query_host::{CursorKey, Home, HomeConfig, RamDisk, RamMedia};
+
+use super::fixture::{clock, HOME};
+
+#[derive(WorthSchema)]
+#[worth(entity = "ledger.sheet")]
+pub struct Sheet {
+    pub total: i64,
+}
+
+/// `ledger.sheet` with its total declared unique.
+#[derive(WorthSchema)]
+#[worth(entity = "ledger.sheet", unique(total))]
+pub struct TwinSheet {
+    pub total: i64,
+}
+
+const ONE: QuorumExpr = QuorumExpr::AtLeast {
+    count: NonZeroU8::MIN,
+    ability: Ability::Approve,
+    distinct_from_authors: true,
+};
+
+macro_rules! program {
+    ($program:ident, $policy:ident, $main:ident, $trigger:expr) => {
+        pub struct $policy;
+        impl WorthBranchPolicy for $policy {
+            const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
+                "ledger.release",
+                &[],
+                &[ApprovalRule::new("ledger.reviewed", $trigger, ONE)],
+            );
+        }
+        #[derive(WorthBranch)]
+        #[worth(branch = "main", policy = $policy, forbid_direct_writes)]
+        pub struct $main;
+        worth_program! {
+            pub struct $program;
+            name: "ledger", entities: [Sheet], branches: [$main], policies: [$policy],
+            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        }
+    };
+}
+
+program!(
+    Declared,
+    DeclaredRelease,
+    DeclaredMain,
+    ApprovalTrigger::entity::<Sheet>()
+);
+program!(
+    Fielded,
+    FieldedRelease,
+    FieldedMain,
+    ApprovalTrigger::field(Sheet::TOTAL)
+);
+program!(
+    Twinned,
+    TwinnedRelease,
+    TwinnedMain,
+    ApprovalTrigger::entity::<TwinSheet>()
+);
+program!(
+    TwinField,
+    TwinFieldRelease,
+    TwinFieldMain,
+    ApprovalTrigger::field(TwinSheet::TOTAL)
+);
+
+/// Why the home refused to open, if it did.
+fn refusal<P: WorthProgram>() -> Option<String> {
+    let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
+    Home::<P>::open(RamMedia::new(&RamDisk::new()), config)
+        .err()
+        .map(|refused| refused.to_string())
+}
+
+#[test]
+fn a_twin_shares_the_table_and_fields_but_not_the_declaration() {
+    assert_eq!(TwinSheet::ENTITY.table(), Sheet::ENTITY.table());
+    assert_eq!(TwinSheet::ENTITY.field_decls(), Sheet::ENTITY.field_decls());
+    assert_ne!(TwinSheet::ENTITY, Sheet::ENTITY);
+}
+
+#[test]
+fn a_trigger_on_the_declared_entity_or_its_field_opens() {
+    assert_eq!(refusal::<Declared>(), None);
+    assert_eq!(refusal::<Fielded>(), None);
+}
+
+#[test]
+fn a_trigger_on_a_same_named_twin_or_its_field_refuses_the_open() {
+    for refused in [refusal::<Twinned>(), refusal::<TwinField>()] {
+        let refused = refused.unwrap_or_default();
+        assert!(refused.contains("ledger.reviewed"), "{refused}");
+        assert!(refused.contains("declared otherwise"), "{refused}");
+    }
+}

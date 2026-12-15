@@ -7,8 +7,8 @@
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    Declares, EntityRef, FieldRef, FieldType, IdentifiableRelation, RelationId, WorthRelation,
-    WritableField, Writes, WritesField,
+    Declares, EntityRef, FieldRef, FieldType, IdentifiableRelation, Relation, RelationId,
+    WorthRelation, WritableField, Writes, WritesField,
 };
 use worth_value::Value;
 
@@ -31,7 +31,7 @@ impl<P, A> Draft<'_, P, A> {
         payload: R,
     ) -> Result<RelationId<R>, Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
         A: Writes<R>,
     {
         self.visible(from.id())?;
@@ -54,7 +54,7 @@ impl<P, A> Draft<'_, P, A> {
         to: EntityRef<R::To>,
     ) -> Result<(), Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
         A: Writes<R>,
     {
         self.endpoints(id)?;
@@ -71,7 +71,7 @@ impl<P, A> Draft<'_, P, A> {
         value: T,
     ) -> Result<(), Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
         A: WritesField<R, I>,
     {
         let layout = self.core.lowered.layout(R::RELATION.table())?;
@@ -87,7 +87,7 @@ impl<P, A> Draft<'_, P, A> {
         field: FieldRef<R, Option<T>, I>,
     ) -> Result<(), Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
         A: WritesField<R, I>,
     {
         let layout = self.core.lowered.layout(R::RELATION.table())?;
@@ -101,7 +101,7 @@ impl<P, A> Draft<'_, P, A> {
         id: RelationId<R>,
     ) -> Result<(), Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
         A: Writes<R>,
     {
         self.endpoints(id)?;
@@ -118,7 +118,7 @@ impl<P, A> Draft<'_, P, A> {
         id: RelationId<R>,
     ) -> Result<Option<(EntityRef<R::From>, EntityRef<R::To>, R)>, Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         let fields: Vec<usize> = (0..R::FIELDS.len()).collect();
         let Some(payload) = self

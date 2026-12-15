@@ -6,7 +6,7 @@ use super::program::{
     Teller, NORTH, TELLER,
 };
 use super::sub_accounts::reader_of;
-use worth_query_decl::{Declares, EntityRef, GroupIndex, IndexDecl, IndexKind, WorthIndex};
+use worth_query_decl::{Declares, EntityRef, GroupIndex, Index, IndexDecl, IndexKind, WorthIndex};
 use worth_query_host::{Error, GrantTarget, Home, PinnedSnapshot, Resolutions, Session};
 
 pub(super) fn opened() -> (Home<Bank>, Session<Bank>, EntityRef<Account>) {
@@ -290,7 +290,7 @@ impl WorthIndex for Forged {
 impl GroupIndex for Forged {
     type Owner = Account;
 }
-impl Declares<Forged> for Bank {}
+impl Declares<Index, Forged> for Bank {}
 
 #[test]
 fn matching_name_cannot_reinterpret_an_installed_unit() {

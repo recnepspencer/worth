@@ -79,7 +79,10 @@ pub use invariant::{
 pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};
 pub use observed::{ObservedChannelDecl, WorthObservedChannel};
-pub use program::{Declares, DeclaresRule, ProgramDecl, ProgramParts, WorthProgram};
+pub use program::{
+    Action, Declares, Effect, Entity, Index, Naming, Observed, Producer, ProgramDecl, ProgramParts,
+    Query, Record, Relation, Rule, WorthProgram,
+};
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,
     Shown, ViewSlots, WorthRow,

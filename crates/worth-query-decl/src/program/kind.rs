@@ -1,0 +1,28 @@
+//! The kinds of declaration a program makes, one per `worth_program!`
+//! list. Each is an uninhabited marker naming the `K` of
+//! [`Declares<K, D>`](super::Declares): a type listed in one list declares
+//! nothing of another kind, even if it also implements that kind's trait.
+
+/// Listed in `entities`.
+pub enum Entity {}
+/// Listed in `records`.
+pub enum Record {}
+/// Listed in `relations`.
+pub enum Relation {}
+/// Listed in `actions`.
+pub enum Action {}
+/// Listed in `queries`.
+pub enum Query {}
+/// Listed in `producers`.
+pub enum Producer {}
+/// Listed in `indexes`.
+pub enum Index {}
+/// Listed in `rules`.
+pub enum Rule {}
+/// Listed in `naming`.
+pub enum Naming {}
+/// Listed in `observed`.
+pub enum Observed {}
+/// An effect message the program sends, which no list names: the program
+/// implements `Declares<Effect, Message>` itself.
+pub enum Effect {}

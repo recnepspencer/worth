@@ -3,7 +3,7 @@
 
 use worth_authz::{Ability, DisclosedOptional};
 use worth_id::{EntityId, Stamp};
-use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::{Declares, Entity, EntityRef, FieldRef, FieldType, WorthEntity};
 use worth_relational::ExpectedHeadToken;
 
 use super::Draft;
@@ -28,7 +28,7 @@ impl<P, A> Draft<'_, P, A> {
         stamp: Option<Stamp>,
     ) -> Result<&mut Self, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.expect_stamp_of(id.id(), stamp)?;
         Ok(self)
@@ -46,7 +46,7 @@ impl<P, A> Draft<'_, P, A> {
         expected: Option<T>,
     ) -> Result<&mut Self, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         let expected = match expected {
             Some(value) => value.write_slot()?,

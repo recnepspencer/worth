@@ -10,7 +10,8 @@
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    Declares, EntityRef, FieldRef, FieldType, FormulaRead, GroupIndex, WorthEntity, WorthQuery,
+    Declares, Entity, EntityRef, FieldRef, FieldType, FormulaRead, GroupIndex, Index, Query,
+    WorthEntity, WorthQuery,
 };
 use worth_relational::{FieldReader, Reader};
 use worth_value::Value;
@@ -27,7 +28,7 @@ impl<P, A> Draft<'_, P, A> {
     /// invisible; refused when a field it holds is withheld from the writer.
     pub fn get<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         let fields: Vec<usize> = (0..E::FIELDS.len()).collect();
         let Some(slots) = self
@@ -43,7 +44,7 @@ impl<P, A> Draft<'_, P, A> {
     /// [`Error::NotFound`] when absent or invisible.
     pub fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.get(id)?.ok_or(Error::NotFound(id.id()))
     }
@@ -57,7 +58,7 @@ impl<P, A> Draft<'_, P, A> {
         field: FieldRef<E, T, I>,
     ) -> Result<Option<T>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.fields()?.field(id, field)
     }
@@ -71,7 +72,7 @@ impl<P, A> Draft<'_, P, A> {
     ) -> Result<GroupTotal<I>, Error>
     where
         I::On: WorthEntity,
-        P: Declares<I> + Declares<I::On> + Declares<I::Owner>,
+        P: Declares<Index, I> + Declares<Entity, I::On> + Declares<Entity, I::Owner>,
     {
         if !self.log.fields.created.contains(&owner.id()) {
             self.view.exists(owner.id())?;
@@ -100,7 +101,7 @@ impl<P, A> Draft<'_, P, A> {
     /// fence instead of letting it rebase.
     pub fn query<Q: WorthQuery>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error>
     where
-        P: Declares<Q>,
+        P: Declares<Query, Q>,
     {
         let audience = self.view.audience();
         // Reading the branch's grants for this fences them all, the

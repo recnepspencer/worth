@@ -1,7 +1,8 @@
 //! Persistent names assigned by a declared writer.
 
 use worth_query_decl::{
-    Declares, EntityRef, SplitsWith, WorthEntity, WorthNameDiscriminator, WorthNameRole, Writes,
+    Declares, Entity, EntityRef, Naming, SplitsWith, WorthEntity, WorthNameDiscriminator,
+    WorthNameRole, Writes,
 };
 use worth_relational::{Birth, EntityName, NameSpec, NamingBatch, OfEntity};
 
@@ -18,7 +19,7 @@ impl<P, A> Draft<'_, P, A> {
         occurrence: &[u8],
     ) -> Result<(EntityName, Birth), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         self.visible(id.id())?;
@@ -40,7 +41,7 @@ impl<P, A> Draft<'_, P, A> {
         S: SplitsWith<D>,
         S::Target: WorthEntity,
         D: WorthNameDiscriminator<Role = S::Role>,
-        P: Declares<S> + Declares<S::Target>,
+        P: Declares<Naming, S> + Declares<Entity, S::Target>,
         A: Writes<S::Target>,
     {
         let scheme = self.core.lowered.typed_scheme::<S>()?;

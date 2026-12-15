@@ -7,7 +7,7 @@ use crate::{
 };
 use rustls::{client::UnbufferedClientConnection, pki_types::ServerName};
 use std::{collections::VecDeque, io::Write, marker::PhantomData};
-use worth_http::{Declares, RecordLayer, WorthQuery};
+use worth_http::{Declares, Observed, Query, RecordLayer, WorthQuery};
 use worth_query_host::{ReportStatus, Timestamp, WorthObservedChannel};
 
 /// Single-step client. Drive again on a writable edge while wants_write
@@ -114,7 +114,7 @@ impl<P> WorthNetClient<P> {
     /// verifies the signed lease. Reconnect before its absolute deadline.
     pub fn enroll<C: WorthObservedChannel>(&mut self) -> Result<(), Error>
     where
-        P: Declares<C>,
+        P: Declares<Observed, C>,
     {
         if self.closed || self.audience.is_some() || !self.outgoing.is_empty() {
             return Err(Error::Busy);
@@ -128,7 +128,7 @@ impl<P> WorthNetClient<P> {
     /// Queue a heartbeat. Consume its receipt before sending the next one.
     pub fn report<C: WorthObservedChannel>(&mut self, sequence: u64, value: &C) -> Result<(), Error>
     where
-        P: Declares<C>,
+        P: Declares<Observed, C>,
     {
         if sequence == 0 || self.channel != Some(C::NAME) {
             return Err(Error::Invalid);
@@ -157,7 +157,7 @@ impl<P> WorthNetClient<P> {
         resume: Option<String>,
     ) -> Result<(), Error>
     where
-        P: Declares<Q>,
+        P: Declares<Query, Q>,
     {
         if self.audience.is_some() || !self.outgoing.is_empty() {
             return Err(Error::Busy);

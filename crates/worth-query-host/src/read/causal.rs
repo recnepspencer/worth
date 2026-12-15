@@ -1,7 +1,7 @@
 //! Typed causal inspection on one freshly fenced view of the pin.
 
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{Declares, EntityRef, FieldId, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::{Declares, Entity, EntityRef, FieldId, FieldRef, FieldType, WorthEntity};
 use worth_relational::{CausalBudget, CausalField, DerivedCauseTree, EntityLineage, ImpactReport};
 
 use super::PinnedSnapshot;
@@ -35,7 +35,7 @@ impl<P> PinnedSnapshot<P> {
         entity: EntityRef<E>,
     ) -> Result<Option<EntityLineage<EntityRef<E>>>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         let lineage = self
             .pinned()
@@ -56,7 +56,7 @@ impl<P> PinnedSnapshot<P> {
         budget: CausalBudget,
     ) -> Result<Option<DerivedCauseTree<FieldId>>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         let core = &self.pinned().core;
         let aspect = value_aspect(core, E::ENTITY.table(), field.index())?;
@@ -80,7 +80,7 @@ impl<P> PinnedSnapshot<P> {
         budget: CausalBudget,
     ) -> Result<ImpactReport<FieldId>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         let core = &self.pinned().core;
         let aspect = value_aspect(core, E::ENTITY.table(), field.index())?;

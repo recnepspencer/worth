@@ -79,7 +79,9 @@ impl Reader {
             .collect();
         let cold = folded(&mut session.live(Items, Pace::immediate())?.fold(Item::AMOUNT))?;
         let live = folded(&mut self.total)?;
-        let diff = session.diff_commits(self.seen, head)?;
+        let diff = session
+            .pin_at(head)?
+            .diff_from(&session.pin_at(self.seen)?)?;
         self.seen = head;
         let review = session
             .branches()

@@ -53,7 +53,7 @@ pub(super) fn lower_policy(
         ));
     }
     for rule in policy.approvals() {
-        lowered = lowered.approval(lower_approval(rule, layouts)?);
+        lowered = lowered.approval(lower_approval(rule, entities, layouts)?);
     }
     Ok(lowered)
 }
@@ -206,16 +206,26 @@ fn gated(layout: &EntityLayout, row: &ScopedRow) -> Result<StoredRow, Error> {
     Ok(stored(layout, row)?.with_prior(prior))
 }
 
+/// `rule` over the rows `layouts` store, its trigger naming an entity
+/// exactly as `entities` declares it.
 pub(super) fn lower_approval(
     rule: &ApprovalRule,
+    entities: &[EntityDecl],
     layouts: &BTreeMap<TableId, EntityLayout>,
 ) -> Result<ApprovalDecl, Error> {
+    let declared = |entity: EntityDecl| match entities.contains(&entity) {
+        true => Ok(entity.table()),
+        false => Err(Error::unsupported(
+            rule.name(),
+            "the trigger names an entity declared otherwise than the program declares it",
+        )),
+    };
     let touch = match rule.trigger() {
         ApprovalTrigger::Always => ApprovalTouch::Always,
-        ApprovalTrigger::TouchedEntity(table) => ApprovalTouch::Table(table),
+        ApprovalTrigger::TouchedEntity(entity) => ApprovalTouch::Table(declared(entity)?),
         ApprovalTrigger::TouchedScope(scope) => ApprovalTouch::Scope(scope),
-        ApprovalTrigger::TouchedOpenField { table, field } => {
-            let layout = layouts.get(&table).ok_or(Error::unsupported(
+        ApprovalTrigger::TouchedOpenField { entity, field } => {
+            let layout = layouts.get(&declared(entity)?).ok_or(Error::unsupported(
                 rule.name(),
                 "a field trigger names a branch entity's field",
             ))?;

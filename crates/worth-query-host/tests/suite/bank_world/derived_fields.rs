@@ -21,7 +21,7 @@ fn settled<A: WorthAction>(
     write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<(), Error>,
 ) -> DerivedReport
 where
-    Bank: worth_query_decl::Declares<A>,
+    Bank: worth_query_decl::Declares<worth_query_decl::Action, A>,
 {
     let acted = session.act::<A, _>(Run::Fresh, session.principal(), None, write);
     let (_, committed): ((), Committed) = acted.and_then(|a| a.executed()).unwrap();

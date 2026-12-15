@@ -1,6 +1,6 @@
 //! Typed field history and snapshot differences.
 
-use worth_query_decl::{Declares, EntityRef, RowField, WorthEntity};
+use worth_query_decl::{Declares, Entity, EntityRef, RowField, WorthEntity};
 use worth_relational::FieldMerge;
 
 use super::PinnedSnapshot;
@@ -15,7 +15,7 @@ impl<P> PinnedSnapshot<P> {
         limit: usize,
     ) -> Result<Vec<FieldRevision<F::Value>>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.pinned()
             .revisions(entity.id(), field.field_id(), limit)
@@ -28,7 +28,7 @@ impl<P> PinnedSnapshot<P> {
         field: F,
     ) -> Result<Option<FieldMerge>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.pinned().field_merge(entity.id(), field.field_id())
     }

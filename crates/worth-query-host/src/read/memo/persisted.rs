@@ -7,7 +7,9 @@
 use std::sync::Arc;
 
 use worth_id::{CommitId, Derivation, EntityId, SchemaAspectId, SystemTable};
-use worth_query_decl::{decode_atomic, Declares, Evaluation, ProducerDecl, WorthProducer};
+use worth_query_decl::{
+    decode_atomic, Declares, Evaluation, Producer, ProducerDecl, WorthProducer,
+};
 use worth_value::{InlineBytes, Value};
 
 use super::{
@@ -33,7 +35,7 @@ impl<P> Home<P> {
         produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
     ) -> Result<W::Output, Error>
     where
-        P: Declares<W>,
+        P: Declares<Producer, W>,
     {
         self.core.admit(FrontDoorOp::Compute)?;
         let pinned = snapshot.pinned();

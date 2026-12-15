@@ -205,18 +205,18 @@ fn a_component_crosses_alternating_edges_in_both_directions_once() {
 fn a_component_checks_both_resolved_endpoint_tables_before_walking() {
     use super::super::fixture::text;
     use super::program::{Tag, Tagged};
-    use worth_query_decl::{Declares, WorthSchema};
+    use worth_query_decl::{Declares, Relation, WorthSchema};
     use worth_query_host::Error;
 
     // Both aliases claim the name of the declared Node -> Tag relation.
     #[derive(WorthSchema)]
     #[worth(relation = "graph.tagged", from = Node, to = Node)]
     struct NodeLink;
-    impl Declares<NodeLink> for Graph {}
+    impl Declares<Relation, NodeLink> for Graph {}
     #[derive(WorthSchema)]
     #[worth(relation = "graph.tagged", from = Tag, to = Tag)]
     struct TagLink;
-    impl Declares<TagLink> for Graph {}
+    impl Declares<Relation, TagLink> for Graph {}
 
     let (_home, editor, _) = graph_home();
     let (node, tag) = edit(&editor, |w| {

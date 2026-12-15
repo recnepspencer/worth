@@ -158,29 +158,42 @@ pub(super) fn check_uses(
     let mut floors = std::collections::BTreeSet::new();
     for rule in parts.rules {
         let entity = catalog.entity(rule.name(), rule.entity())?;
-        if let Some(index) = rule.measure() {
-            let IndexKind::GroupSum {
-                owner,
-                bucket,
-                amount,
-                ..
-            } = index.kind()
-            else {
-                return Err(Error::invalid(
-                    rule.name(),
-                    "nonnegative requires a group sum",
-                ));
-            };
-            if entity.table() != rule.table()
-                || index.on() != rule.entity()
-                || !indexes.contains(&index)
-                || !floors.insert((rule.table(), owner, bucket, amount))
-            {
-                return Err(Error::invalid(
-                    rule.name(),
-                    "expected one floor on a declared group sum",
-                ));
-            }
+        let crate::RuleInput::Nonnegative {
+            index,
+            owner: class,
+        } = rule.input()
+        else {
+            continue;
+        };
+        let IndexKind::GroupSum {
+            owner,
+            bucket,
+            amount,
+            ..
+        } = index.kind()
+        else {
+            return Err(Error::invalid(
+                rule.name(),
+                "nonnegative requires a group sum",
+            ));
+        };
+        if entity.table() != rule.table()
+            || index.on() != rule.entity()
+            || !indexes.contains(&index)
+            || !floors.insert((rule.table(), owner, bucket, amount))
+        {
+            return Err(Error::invalid(
+                rule.name(),
+                "expected one floor on a declared group sum",
+            ));
+        }
+        // The group's owner is the entity the grouping field references,
+        // exactly as the program declares it, never a same-named twin.
+        let via = entity.field_decls().get(usize::from(owner));
+        if via.and_then(|field| field.shape().target()) != Some(class.name())
+            || catalog.entity(rule.name(), class.name())? != &class
+        {
+            return Err(Error::invalid(rule.name(), "foreign group class"));
         }
     }
     Ok(filters)

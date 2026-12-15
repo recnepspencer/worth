@@ -4,7 +4,9 @@ use crate::home::Core;
 use crate::schema::EntityLayout;
 use crate::Error;
 use worth_id::EntityId;
-use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthOwned, WorthRelation, Writes};
+use worth_query_decl::{
+    Declares, Entity, EntityRef, Relation, WorthEntity, WorthOwned, WorthRelation, Writes,
+};
 
 /// The layout of `E`, a row inserted standing alone: neither owned by a
 /// parent nor a principal's own row.
@@ -29,7 +31,7 @@ impl<P, A> EditStage<'_, P, A> {
     /// Inserts `row` as a new entity.
     pub fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         let layout = free_standing::<E>(self.core)?;
@@ -51,7 +53,7 @@ impl<P, A> EditStage<'_, P, A> {
         row: E,
     ) -> Result<EntityRef<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         let layout = free_standing::<E>(self.core)?;
@@ -67,7 +69,7 @@ impl<P, A> EditStage<'_, P, A> {
         row: E,
     ) -> Result<EntityRef<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         self.visible(parent.id())?;
@@ -84,7 +86,7 @@ impl<P, A> EditStage<'_, P, A> {
     /// Deletes row `id`, applying every relation's delete rule.
     pub fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         self.visible(id.id())?;
@@ -102,7 +104,7 @@ impl<P, A> EditStage<'_, P, A> {
         to: EntityRef<R::To>,
     ) -> Result<(), Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
         A: Writes<R>,
     {
         let relation = self.anonymous_edge::<R>((from.id(), to.id()))?;
@@ -118,7 +120,7 @@ impl<P, A> EditStage<'_, P, A> {
         to: EntityRef<R::To>,
     ) -> Result<(), Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
         A: Writes<R>,
     {
         let relation = self.anonymous_edge::<R>((from.id(), to.id()))?;

@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use std::marker::PhantomData;
 
 use worth_id::EntityId;
-use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthProjection, WorthRelation};
+use worth_query_decl::{
+    Declares, Entity, EntityRef, Relation, WorthEntity, WorthProjection, WorthRelation,
+};
 use worth_relational::{ReadView, WalkDirection, WalkLimit, Walked};
 
 use super::PinnedSnapshot;
@@ -26,7 +28,7 @@ impl<P, E: WorthEntity> WalkRelation<P, E> {
     pub fn of<R>() -> Self
     where
         R: WorthRelation<From = E, To = E>,
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         Self {
             name: R::RELATION.name(),
@@ -141,7 +143,7 @@ impl<P> PinnedSnapshot<P> {
         edges: usize,
     ) -> Result<Walk<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         let pinned = self.pinned();
         let kinds = relations
@@ -174,7 +176,7 @@ impl<P> PinnedSnapshot<P> {
     where
         R: WorthRelation,
         M: WorthProjection<Of = R::To>,
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.batch::<R, _, M>(sources, WalkDirection::Out, rows)
     }
@@ -188,7 +190,7 @@ impl<P> PinnedSnapshot<P> {
     where
         R: WorthRelation,
         M: WorthProjection<Of = R::From>,
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.batch::<R, _, M>(sources, WalkDirection::In, rows)
     }
@@ -235,7 +237,7 @@ impl<P> PinnedSnapshot<P> {
         rows: usize,
     ) -> Result<Walk<R::To>, Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.adjacent::<R, R::To>((from.id(), WalkDirection::Out), rows)
     }
@@ -248,7 +250,7 @@ impl<P> PinnedSnapshot<P> {
         rows: usize,
     ) -> Result<Walk<R::From>, Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.adjacent::<R, R::From>((to.id(), WalkDirection::In), rows)
     }
@@ -262,7 +264,7 @@ impl<P> PinnedSnapshot<P> {
         to: EntityRef<R::To>,
     ) -> Result<bool, Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         let relation = self.pinned().core.lowered.relation(R::RELATION.name())?;
         self.pinned()
@@ -281,7 +283,7 @@ impl<P> PinnedSnapshot<P> {
     ) -> Result<Walk<R::From>, Error>
     where
         R: WorthRelation<To = <R as WorthRelation>::From>,
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         let relation = self.pinned().core.lowered.relation(R::RELATION.name())?;
         self.pinned().read(|view| {
@@ -299,7 +301,7 @@ impl<P> PinnedSnapshot<P> {
     ) -> Result<bool, Error>
     where
         R: WorthRelation<To = <R as WorthRelation>::From>,
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         let relation = self.pinned().core.lowered.relation(R::RELATION.name())?;
         self.pinned()

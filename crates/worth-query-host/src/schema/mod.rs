@@ -382,8 +382,9 @@ impl Lowered {
     pub(crate) fn approval(
         &self,
         rule: &worth_query_decl::ApprovalRule,
+        entities: &[worth_query_decl::EntityDecl],
     ) -> Result<worth_relational::ApprovalDecl, Error> {
-        policy::lower_approval(rule, &self.layouts)
+        policy::lower_approval(rule, entities, &self.layouts)
     }
 
     /// The aspect and position holding declared field `field` of the entity

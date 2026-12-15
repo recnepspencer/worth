@@ -9,7 +9,7 @@
 use worth_authz::{Ability, RowShape};
 use worth_home::ReleaseFence;
 use worth_id::EntityId;
-use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthRecord};
+use worth_query_decl::{Declares, Entity, EntityRef, Record, WorthEntity, WorthRecord};
 use worth_value::Value;
 
 use super::Session;
@@ -23,7 +23,7 @@ impl<P> Session<P> {
     /// The keyed record of `R` under `key`, as the session observes it.
     pub fn record<R: WorthRecord>(&self, key: &[Value]) -> Result<Option<DisclosedEntity<R>>, Error>
     where
-        P: Declares<R>,
+        P: Declares<Record, R>,
     {
         let home = self.core.lowered.home(R::ROW_NAME)?;
         let bytes = home.key_bytes(key)?;
@@ -47,7 +47,7 @@ impl<P> Session<P> {
     /// when it does not exist.
     pub fn home_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         let home = self.core.lowered.home(E::ROW_NAME)?;
         let opened = self.admit_home()?;

@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    decode_atomic, EntityDecl, EntityRef, FieldRef, FieldType, RelationDecl, WorthEntity,
-    WorthProducer, WorthRelation,
+    decode_atomic, EntityDecl, EntityRef, FieldRef, FieldType, IndexDecl, RelationDecl,
+    WorthEntity, WorthProducer, WorthRelation,
 };
 use worth_relational::{DerivedOutput, DerivedReads, Unproduced, WalkDirection};
 
@@ -28,7 +28,9 @@ pub(super) struct Inputs {
     /// never a same-named twin sharing its table.
     pub(super) declared: BTreeMap<TableId, EntityDecl>,
     pub(super) naming: &'static [worth_query_decl::NamingSchemeDecl],
-    pub(super) indexes: BTreeMap<&'static str, crate::schema::LoweredIndex>,
+    /// Each index on a read entity, with the program's own declaration of
+    /// it: a same-named index declared otherwise never stands in for it.
+    pub(super) indexes: BTreeMap<&'static str, (IndexDecl, crate::schema::LoweredIndex)>,
     pub(super) emitted: BTreeMap<TableId, EntityLayout>,
     pub(super) layouts: BTreeMap<TableId, EntityLayout>,
     pub(super) relations: &'static [RelationDecl],
@@ -167,11 +169,12 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         I::On: WorthEntity,
     {
         let name = I::INDEX.name();
-        let index = self
-            .inputs
-            .indexes
-            .get(name)
-            .filter(|index| index.table == I::On::ENTITY.table() && self.declares::<I::On>())
+        let (_, index) = (self.inputs.indexes.get(name))
+            .filter(|(decl, index)| {
+                *decl == I::INDEX
+                    && index.table == I::On::ENTITY.table()
+                    && self.declares::<I::On>()
+            })
             .ok_or_else(|| {
                 Unproduced::refused("probe requires a declared index on a declared input")
             })?;

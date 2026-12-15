@@ -5,6 +5,7 @@ use crate::{Error, ProjectionValue};
 use report::Packet;
 use std::io::{self, Write};
 use worth_http::RecordLayer;
+use zeroize::Zeroize;
 pub type WorthFrame = worth_http::BinaryFrame<ProjectionValue>;
 pub type WorthBin = worth_http::BinaryCodec<ProjectionValue, { MAX_FRAME_BYTES - 2 }>;
 pub const MAX_FRAME_BYTES: usize = 16 * 1024;
@@ -15,8 +16,14 @@ pub(crate) fn encode(frame: &WorthFrame) -> Result<Vec<u8>, Error> {
     Ok([len.to_be_bytes().as_slice(), &data].concat())
 }
 
+/// A partial plaintext frame, zeroed whenever it is cleared or dropped.
 #[derive(Default)]
 pub(crate) struct Decoder(Vec<u8>);
+impl Drop for Decoder {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
 impl Decoder {
     pub fn feed(&mut self, input: &[u8]) -> Result<Vec<Packet>, Error> {
         let mut frames = Vec::new();
@@ -40,7 +47,7 @@ impl Decoder {
             rest = tail;
             if self.0.len() == size {
                 frames.push(Packet::decode(self.0.get(2..).ok_or(Error::Invalid)?)?);
-                self.0.clear();
+                self.0.zeroize();
             }
         }
         if self.0.is_empty() {

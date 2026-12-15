@@ -4,7 +4,7 @@ use std::marker::PhantomData;
 
 use worth_authz::{Ability, FreshAuthProof};
 use worth_id::EntityId;
-use worth_query_decl::{ActionDecl, ActionPlanDigest, Declares, WorthAction, WorthRow};
+use worth_query_decl::{Action, ActionDecl, ActionPlanDigest, Declares, WorthAction, WorthRow};
 use worth_relational::{ActionPlan as BoundAction, ActionReadiness, ApprovalOutcome};
 use worth_value::{encode_column, Value};
 
@@ -45,7 +45,7 @@ impl<P> Session<P> {
         input: A,
     ) -> Result<ActionPlan<A>, Error>
     where
-        P: Declares<A>,
+        P: Declares<Action, A>,
     {
         self.core.admit(FrontDoorOp::Read)?;
         let slots = input.into_slots()?;
@@ -82,7 +82,7 @@ impl<P> Session<P> {
             decl.version(),
             subject,
             payload,
-            self.core.lowered.approval(&rule)?,
+            (self.core.lowered).approval(&rule, self.core.program.parts().entities)?,
         ))
     }
 
@@ -92,7 +92,7 @@ impl<P> Session<P> {
         plan: &ActionPlan<A>,
     ) -> Result<ApprovalOutcome, Error>
     where
-        P: Declares<A>,
+        P: Declares<Action, A>,
     {
         self.core.admit(FrontDoorOp::Act)?;
         let branch = self.branch()?;
@@ -112,7 +112,7 @@ impl<P> Session<P> {
         plan: &ActionPlan<A>,
     ) -> Result<ActionReadiness, Error>
     where
-        P: Declares<A>,
+        P: Declares<Action, A>,
     {
         self.core.admit(FrontDoorOp::Read)?;
         let view = self
@@ -134,7 +134,7 @@ impl<P> Session<P> {
         mut write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,
     ) -> Result<Acted<R>, Error>
     where
-        P: Declares<A>,
+        P: Declares<Action, A>,
     {
         let input = plan.input()?;
         write::act(

@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, Weak};
 
-use worth_query_decl::{Declares, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::{Declares, Entity, FieldRef, FieldType, WorthEntity};
 use worth_relational::{Reader, WatchFootprint};
 
 use super::Session;
@@ -54,7 +54,7 @@ impl<P> Session<P> {
         field: FieldRef<E, T, I>,
     ) -> Result<Vec<LiveId>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.core.open_view(self.branch()?, self.reader(), None)?;
         let table = E::ENTITY.table();

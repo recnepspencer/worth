@@ -32,7 +32,7 @@ mod lens;
 mod told;
 
 use dst_court::{Rng, Trace};
-use worth_query_decl::{Declares, WorthQuery};
+use worth_query_decl::{Declares, Entity, Query, WorthQuery};
 use worth_query_host::{DisclosureFingerprint, Home, MediaCounterSnapshot, Session};
 
 pub use coverage::Tally;
@@ -49,7 +49,7 @@ pub trait Judge<P> {
     fn wakes(&self) -> Vec<u64>;
 }
 
-impl<P: Declares<Q> + Declares<Q::From>, Q: WorthQuery> Judge<P> for Lens<P, Q> {
+impl<P: Declares<Query, Q> + Declares<Entity, Q::From>, Q: WorthQuery> Judge<P> for Lens<P, Q> {
     fn judge(&mut self, reader: &Session<P>, posture_moved: bool) -> Result<Seen, String> {
         Lens::judge(self, reader, posture_moved)
     }

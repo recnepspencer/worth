@@ -5,7 +5,7 @@ use std::sync::{
     mpsc, Arc,
 };
 use std::time::Duration;
-use worth_query_decl::{Declares, WorthBinaryValue};
+use worth_query_decl::{Declares, Effect, WorthBinaryValue};
 use worth_query_host::{
     Acted, Committed, CursorKey, Dispatch, Draft, DriverOutcome, EffectDriver, EffectIntent,
     EffectState, Error, Home, HomeConfig, ManualClock, Probe, RamDisk, RamMedia, ReconcileOutcome,
@@ -22,7 +22,7 @@ impl WorthEffect for Notice {
     const DESTINATION: u64 = 7;
     const OPERATION: u64 = 11;
 }
-impl Declares<Notice> for Ops {}
+impl Declares<Effect, Notice> for Ops {}
 
 mod isolation;
 

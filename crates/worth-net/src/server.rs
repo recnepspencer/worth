@@ -3,7 +3,7 @@ use crate::{lease, projection::Routes, ConnectionId, Error, Identity, Progress};
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use peer::Peer;
 use std::{collections::BTreeMap, io::Write, sync::Arc, time::Duration};
-use worth_http::{Declares, SlabReactor, WorthProgram, WorthQuery};
+use worth_http::{Declares, Observed, Query, SlabReactor, WorthProgram, WorthQuery};
 use worth_query_host::{
     BranchId, Home, PrincipalId, PrincipalStatus, ReportConnection, Session, Timestamp,
     WorthObservedChannel,
@@ -101,7 +101,7 @@ impl<P: WorthProgram> WorthNetServer<P> {
         decode: impl Fn(&[u8]) -> Option<Q> + Send + Sync + 'static,
     ) -> Result<(), Error>
     where
-        P: Declares<Q>,
+        P: Declares<Query, Q>,
     {
         self.service.routes.register(decode)
     }
@@ -112,7 +112,7 @@ impl<P: WorthProgram> WorthNetServer<P> {
         branch: BranchId,
     ) -> Result<(), Error>
     where
-        P: Declares<C>,
+        P: Declares<Observed, C>,
     {
         if self.service.channels.contains_key(C::NAME) {
             return Err(Error::Configuration);

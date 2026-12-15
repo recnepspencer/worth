@@ -81,5 +81,5 @@ pub use tls::TlsConfig;
 #[cfg(feature = "http")]
 pub use wire::{WorthBin, WorthFrame};
 pub use worker::{Finished, Worker};
-pub use worth_query_decl::{Declares, WorthProgram, WorthQuery};
+pub use worth_query_decl::{Declares, Observed, Query, WorthProgram, WorthQuery};
 pub use worth_query_host::LiveStreamController;

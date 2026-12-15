@@ -11,7 +11,7 @@ use std::sync::Arc;
 use worth_authz::{Ability, BranchOperation, FreshAuthProof};
 use worth_home::{Receipt, ReplayActor};
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{Declares, WorthAction};
+use worth_query_decl::{Action, Declares, WorthAction};
 use worth_relational::Reader;
 
 use crate::diagnostics::TransactionKind;
@@ -83,7 +83,7 @@ impl<P> WorkspaceGesture<P> {
         write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
     ) -> Result<Acted<R>, Error>
     where
-        P: Declares<A>,
+        P: Declares<Action, A>,
     {
         let target = (self.gesture, self.actor);
         crate::write::act(&self.core, target, (subject, proof), None, run, write)

@@ -7,7 +7,7 @@ use crate::{DisclosedEntity, Error, Session};
 use std::sync::{Arc, Mutex, Weak};
 use worth_home::Subscription;
 use worth_id::BranchId;
-use worth_query_decl::{Declares, WorthQuery};
+use worth_query_decl::{Declares, Query, WorthQuery};
 use worth_relational::Reader;
 
 pub struct LiveStreamController<P> {
@@ -38,7 +38,7 @@ impl<P> LiveStreamController<P> {
     /// Open a query on the shared audience watch, tracked by the opening session.
     pub fn live<Q: WorthQuery>(&self, query: Q, pace: Pace) -> Result<Live<P, Q>, Error>
     where
-        P: Declares<Q>,
+        P: Declares<Query, Q>,
     {
         Live::open(self.cursor()?, &self.watches, query, pace)
     }
@@ -136,7 +136,7 @@ impl<P: 'static> ImmediatePages<P> {
         Error,
     >
     where
-        P: Declares<Q>,
+        P: Declares<Query, Q>,
     {
         let params = query.into_params()?.into_boxed_slice();
         let pages = self.clone();

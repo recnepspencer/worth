@@ -4,7 +4,7 @@
 //! Any number of unrelated commits while it sleeps leaves a later move as
 //! sparse as it is.
 
-use worth_query_decl::{Declares, EntityRef, WorthQuery};
+use worth_query_decl::{Declares, EntityRef, Query, WorthQuery};
 use worth_query_host::{Draft, Error, Frame, GroupDelta, Pace};
 
 use super::super::fixture::text;
@@ -32,7 +32,7 @@ fn sleeps_through_every_row<Q: WorthQuery<From = Account>>(
     query: Q,
     edit: fn(&mut Draft<'_, Desk, Edit>, EntityRef<Account>, usize) -> Result<(), Error>,
 ) where
-    Desk: Declares<Q>,
+    Desk: Declares<Query, Q>,
 {
     let World { editor, viewer, .. } = world();
     let rows = forty(&editor);

@@ -181,21 +181,38 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
     let policies = list("policies");
     let naming = list("naming");
     let observed = list("observed");
+    // Each list declares its own kind: a type listed in one list never
+    // stands in for another kind it also implements.
+    let program = &ident;
     let declared = [
-        entities, records, relations, actions, queries, producers, indexes, rules, naming, observed,
+        ("Entity", entities),
+        ("Record", records),
+        ("Relation", relations),
+        ("Action", actions),
+        ("Query", queries),
+        ("Producer", producers),
+        ("Index", indexes),
+        ("Rule", rules),
+        ("Naming", naming),
+        ("Observed", observed),
     ]
-    .concat();
+    .into_iter()
+    .flat_map(|(kind, types)| {
+        let kind = Ident::new(kind, Span::call_site());
+        types.iter().map(move |ty| {
+            quote!(impl ::worth_query_decl::Declares<::worth_query_decl::#kind, #ty> for #program {})
+        })
+    });
     let entries = declarations.iter().map(|rule| match rule {
         Rule::Rows(ty) => quote!(::worth_query_decl::RuleDecl::of::<#ty>()),
         Rule::Floor(index, name) => quote!({
-            const fn declared<P: ::worth_query_decl::Declares<#index>>() {}
+            const fn declared<P: ::worth_query_decl::Declares<::worth_query_decl::Index, #index>>() {}
             declared::<#ident>();
             ::worth_query_decl::RuleDecl::nonnegative::<#index>(#name)
         }),
     });
     Ok(quote! {
-        #(impl ::worth_query_decl::Declares<#declared> for #ident {})*
-        #(impl ::worth_query_decl::DeclaresRule<#rules> for #ident {})*
+        #(#declared)*
         #vis struct #ident;
         impl ::worth_query_decl::WorthProgram for #ident {
             const NAME: &'static str = #name;

@@ -112,7 +112,11 @@ fn observed(hidden: Hidden) -> Observed {
     let to = clerk.pin().unwrap().commit();
     Observed {
         streamed: rows(&streamed),
-        diffed: rows(&clerk.diff_commits(from, to).unwrap()),
+        diffed: rows(
+            &(clerk.pin_at(to).unwrap())
+                .diff_from(&clerk.pin_at(from).unwrap())
+                .unwrap(),
+        ),
         landed,
         stamp: clerk.pin().unwrap().stamp(north).unwrap().unwrap(),
     }

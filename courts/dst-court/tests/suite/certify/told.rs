@@ -4,7 +4,7 @@
 //! row leaving by its position), and a query's pages walked by cursor to
 //! the last.
 
-use worth_query_decl::{Declares, WorthQuery};
+use worth_query_decl::{Declares, Query, WorthQuery};
 use worth_query_host::{DisclosedEntity, Frame, PageFrame, PinnedSnapshot, RowDelta};
 
 use super::lens::e;
@@ -61,7 +61,7 @@ fn delta_told<E>(delta: &RowDelta<E>, rows: &[DisclosedEntity<E>]) -> String {
 
 /// Every page of `query` that `pin` serves, followed by cursor from the
 /// first: each page's rows, entity ids aside.
-pub fn walk<P: Declares<Q>, Q: WorthQuery>(
+pub fn walk<P: Declares<Query, Q>, Q: WorthQuery>(
     pin: &PinnedSnapshot<P>,
     query: fn() -> Q,
 ) -> Result<Vec<Vec<String>>, String> {

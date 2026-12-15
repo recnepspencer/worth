@@ -47,33 +47,33 @@ note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P
    |            ^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
    = note: this error originates in the derive macro `WorthNamingScheme` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Lots` does not declare `Unlisted`
+error[E0277]: `Lots` does not declare `Unlisted` as `worth_query_decl::Naming`
   --> tests/suite/ui/typed_split.rs:56:15
    |
 56 |     let _ = w.split_entity::<Unlisted, Side>(name, Role::Part, &[]);
-   |               ^^^^^^^^^^^^ not listed in this program
+   |               ^^^^^^^^^^^^ not declared as `worth_query_decl::Naming` by this program
    |
-help: the trait `Declares<Unlisted>` is not implemented for `Lots`
+help: the trait `Declares<worth_query_decl::Naming, Unlisted>` is not implemented for `Lots`
   --> tests/suite/ui/typed_split.rs:44:1
    |
 44 | / worth_program! {
 45 | |     pub struct Lots;
    | |___________________^
-   = note: add `Unlisted` to the program's worth_program! lists
-   = help: `Lots` implements trait `Declares<D>`:
-             Declares<Edit>
-             Declares<Move>
-             Declares<Names>
-             Declares<Owner>
-             Declares<Parcel>
+   = note: add `Unlisted` to the worth_program! list of kind `worth_query_decl::Naming`; a listing in another list declares another kind
+   = help: `Lots` implements trait `Declares<K, D>`:
+             Declares<worth_query_decl::Action, Edit>
+             Declares<worth_query_decl::Action, Move>
+             Declares<worth_query_decl::Entity, Owner>
+             Declares<worth_query_decl::Entity, Parcel>
+             Declares<worth_query_decl::Naming, Names>
 note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
   --> src/write/naming.rs
    |
    |     pub fn split_entity<S, D>(
    |            ------------ required by a bound in this associated function
 ...
-   |         P: Declares<S> + Declares<S::Target>,
-   |            ^^^^^^^^^^^ required by this bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
+   |         P: Declares<Naming, S> + Declares<Entity, S::Target>,
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
