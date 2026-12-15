@@ -79,9 +79,7 @@ pub(crate) struct Waiting {
 impl Waiting {
     pub fn new(waker: &Arc<Waker>, capacity: u32, patience: Duration) -> Self {
         Self {
-            pool: ObligationPool::new(
-                TickSpan::from_duration_ceil(patience).unwrap_or(TickSpan::ONE),
-            ),
+            pool: ObligationPool::new(timeout(patience)),
             worker: None,
             waker: waker.clone(),
             capacity: usize::try_from(capacity)
@@ -150,4 +148,16 @@ impl Waiting {
             )?)),
         }
     }
+}
+
+/// How long a request waits for its handler. Zero patience still waits one
+/// tick. Patience past `i64::MAX` microseconds outlasts every wall
+/// timestamp, so it never times out, like a connection deadline that
+/// saturates at [`Timestamp::MAX`]. Every other span ends at a tick no
+/// non-negative timestamp can overflow.
+fn timeout(patience: Duration) -> Option<TickSpan> {
+    if patience.is_zero() {
+        return Some(TickSpan::ONE);
+    }
+    TickSpan::from_duration_ceil(patience).filter(|span| i64::try_from(span.get()).is_ok())
 }

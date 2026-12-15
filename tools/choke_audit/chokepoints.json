@@ -454,18 +454,12 @@
     },
     {
       "id": "duration-micros-owner",
-      "match": {"kind": "method", "names": ["as_micros"]},
+      "match": {"kind": "reference", "names": ["as_micros"]},
       "allow": [
         {"file": "crates/worth-value/src/scalar/temporal.rs"},
         {"file": "crates/worth-signal/src/time/tick.rs"}
       ],
-      "why": "turns a `Duration` into microseconds outside the two time owners; a configured span takes `Timestamp::whole_micros` or `TickSpan::from_whole_micros`, a transport deadline `Timestamp::saturating_add_duration` or `TickSpan::from_duration_ceil`, so no span is silently truncated, clamped or wrapped"
-    },
-    {
-      "id": "duration-micros-owner-qualified",
-      "match": {"kind": "path", "paths": [["Duration", "as_micros"]]},
-      "allow": [],
-      "why": "a qualified `Duration::as_micros` bypasses the two time owners"
+      "why": "turns a `Duration` into microseconds outside the two time owners, by method, qualified path or a renamed `Duration`; a configured span takes `Timestamp::whole_micros` or `TickSpan::from_whole_micros`, a transport deadline `Timestamp::saturating_add_duration` or `TickSpan::from_duration_ceil`, so no span is silently truncated, clamped or wrapped"
     },
     {
       "id": "signal-graph-owner",

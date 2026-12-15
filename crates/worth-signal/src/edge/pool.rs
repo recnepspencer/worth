@@ -47,16 +47,17 @@ struct Lane {
 }
 
 /// Concurrent transient requests, each timed out `timeout` after it was
-/// asked. The pool holds no durable state: it only decides when an asker
-/// stops waiting and whose answer still counts.
+/// asked, or waiting until answered or withdrawn when `timeout` is `None`.
+/// The pool holds no durable state: it only decides when an asker stops
+/// waiting and whose answer still counts.
 pub struct ObligationPool<V: GraphValue> {
     graph: EdgeGraph<Exchange<V>>,
     lanes: Vec<Lane>,
-    timeout: TickSpan,
+    timeout: Option<TickSpan>,
 }
 
 impl<V: GraphValue> ObligationPool<V> {
-    pub fn new(timeout: TickSpan) -> Self {
+    pub fn new(timeout: Option<TickSpan>) -> Self {
         Self {
             graph: EdgeGraph::new(),
             lanes: Vec::new(),
@@ -109,6 +110,7 @@ impl<V: GraphValue> ObligationPool<V> {
     /// Expires every request whose timeout passed by `now`, timing out its
     /// token, and frees the lane of every asker that left.
     pub fn advance(&mut self, now: Tick) -> Result<(), Error> {
+        let now = now.max(self.graph.clock());
         let mut batch = self.at(now);
         let mut due = self.graph.next_wake().is_some_and(|at| at <= now);
         for lane in &mut self.lanes {
@@ -181,7 +183,7 @@ impl<V: GraphValue> ObligationPool<V> {
         }
         let input = self.graph.add_input(Exchange::Idle)?;
         let policy = AsyncPolicy {
-            timeout: Some(self.timeout),
+            timeout: self.timeout,
             ..AsyncPolicy::once()
         };
         let request = Signal::request(policy, move |reads| reads.get(input).cloned())

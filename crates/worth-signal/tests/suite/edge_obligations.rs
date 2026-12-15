@@ -8,7 +8,7 @@ use worth_signal::{
 };
 
 fn pool() -> ObligationPool<&'static str> {
-    ObligationPool::new(TickSpan::new(10).unwrap())
+    ObligationPool::new(TickSpan::new(10))
 }
 
 #[test]
@@ -71,6 +71,19 @@ fn an_answer_lands_for_its_asker() {
     assert_eq!(pool.serving(&asked).unwrap(), Serving::Ready(&"done"));
     assert!(!cancel.is_cancelled());
     assert_eq!(pool.next_wake(), None);
+}
+
+#[test]
+fn a_pool_without_a_timeout_waits_until_answered() {
+    let mut pool = ObligationPool::new(None);
+    let (asked, ticket, cancel) = pool.ask(Tick::new(1_000)).unwrap();
+    assert_eq!(pool.serving(&asked).unwrap(), Serving::Loading);
+    assert_eq!(pool.next_wake(), None, "nothing to time out");
+    pool.advance(Tick::new(u64::MAX - 1)).unwrap();
+    assert!(!cancel.is_cancelled(), "no tick ends the wait");
+    pool.complete(Tick::new(1_001), ticket, Completion::Succeeded("done"))
+        .unwrap();
+    assert_eq!(pool.serving(&asked).unwrap(), Serving::Ready(&"done"));
 }
 
 #[test]

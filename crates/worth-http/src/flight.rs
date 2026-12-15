@@ -8,9 +8,10 @@ use worth_query_host::{
     CancellationToken, FlightLook, FlightPolicy, FlightTable, FlightTicket, Tick, Timestamp,
 };
 
-/// How long a waiter sleeps between looks at its leader, and how many.
+/// How long a waiter sleeps between looks at its leader, and how many
+/// such sleeps may pass without any completion before it gives up.
 const LOOK: Duration = Duration::from_millis(50);
-const LOOKS: u32 = 600;
+const QUIET_LOOKS: u32 = 600;
 
 /// `at` on a tick clock counting microseconds from the Unix epoch; `None`
 /// before it, where no edge clock runs.
@@ -46,7 +47,18 @@ impl<K: Ord + Clone, V: Clone + PartialEq + Send + Sync> SingleFlight<K, V> {
     /// The value of `key` that `satisfies` the caller at `now`. The caller
     /// whose look starts an attempt runs `fetch` without the lock; every
     /// other caller waits for it, or is served a value already held, stale
-    /// or fresh. A leader that unwinds completes as failed.
+    /// or fresh.
+    ///
+    /// Every key shares one condition variable, so a completion wakes the
+    /// waiters of all keys; each looks again and those still waiting sleep
+    /// on. Such a wake costs a waiter none of its patience: it rechecks
+    /// `cancel` at least every 50 ms and gives up once 30 s pass with no
+    /// completion at all, both as [`Unserved::Unavailable`].
+    ///
+    /// The leader's `cancel` does not stop its `fetch`: `fetch` must watch
+    /// the token itself. A fetch that errs, or a leader that unwinds,
+    /// completes the attempt as failed, so its waiters are woken at once
+    /// and see the retry policy's next step, never a leader that is gone.
     pub fn get<E>(
         &self,
         key: &K,
@@ -68,7 +80,8 @@ impl<K: Ord + Clone, V: Clone + PartialEq + Send + Sync> SingleFlight<K, V> {
         fetch: &mut dyn FnMut() -> Option<V>,
     ) -> Result<V, Unserved> {
         let mut table = self.lock()?;
-        for _ in 0..LOOKS {
+        let mut quiet = 0;
+        while quiet < QUIET_LOOKS {
             if cancel.is_cancelled() {
                 return Err(Unserved::Unavailable);
             }
@@ -86,7 +99,9 @@ impl<K: Ord + Clone, V: Clone + PartialEq + Send + Sync> SingleFlight<K, V> {
                 }
                 FlightLook::Wait => {
                     let waited = self.landed.wait_timeout(table, LOOK);
-                    table = waited.map_err(|_| Unserved::Unavailable)?.0;
+                    let (guard, waited) = waited.map_err(|_| Unserved::Unavailable)?;
+                    table = guard;
+                    quiet += u32::from(waited.timed_out());
                 }
                 FlightLook::Unsatisfied => return Err(Unserved::Unsatisfied),
                 FlightLook::Unavailable => return Err(Unserved::Unavailable),

@@ -106,13 +106,14 @@ impl TickSpan {
     }
 
     /// `duration` on a microsecond clock, rounded up so a timeout never
-    /// fires early: a positive fraction of a tick is [`TickSpan::ONE`], and
-    /// a span past `u64` microseconds saturates at `u64::MAX`, a wait that
-    /// never ends. `None` only for [`Duration::ZERO`].
+    /// fires early: a positive fraction of a tick is [`TickSpan::ONE`].
+    /// `None` for [`Duration::ZERO`] and for a span past `u64`
+    /// microseconds, which no tick could end; an unbounded wait is
+    /// spelled by its owner, not by a saturated span.
     pub fn from_duration_ceil(duration: Duration) -> Option<Self> {
         let fraction = !duration.subsec_nanos().is_multiple_of(NANOS_PER_MICRO);
         let micros = duration.as_micros() + u128::from(fraction);
-        Self::new(u64::try_from(micros).unwrap_or(u64::MAX))
+        Self::new(u64::try_from(micros).ok()?)
     }
 
     /// This span `factor` times over, saturating.

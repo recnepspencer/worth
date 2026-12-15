@@ -171,15 +171,18 @@ impl<V: GraphValue> Flight<V> {
         satisfies: &dyn Fn(&V) -> bool,
     ) -> Result<FlightLook<(), V>, Error> {
         let mut started = started(&self.graph.advance(now)?);
+        // A caller whose clock lags another's sees the flight's time, so
+        // attempts and cooldowns are measured on one clock.
+        let now = self.graph.clock();
         let (held, failed) = self.serving()?;
-        let cooled = self.attempted_at.is_none_or(|at| {
-            let end = at.get().saturating_add(cooldown.get());
-            now >= Tick::new(end)
-        });
+        // A cooldown that would end past the last tick never ends.
+        let cooled = self
+            .attempted_at
+            .is_none_or(|at| at.after(cooldown).is_some_and(|end| now >= end));
         let stuck = failed || held.as_ref().is_some_and(|value| !satisfies(value));
         if started.is_none() && !self.leading && cooled && stuck {
             let mut batch = Batch::new();
-            batch.set(self.due, Slot::Due(self.graph.clock()));
+            batch.set(self.due, Slot::Due(now));
             started = self::started(&self.graph.commit_and_settle(batch)?);
         }
         if let Some(token) = started {

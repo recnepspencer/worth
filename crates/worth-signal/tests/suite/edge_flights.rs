@@ -15,9 +15,15 @@ fn span(ticks: u64) -> TickSpan {
 }
 
 fn table() -> Table {
+    table_with(2)
+}
+
+/// Fetches give up after `attempts` tries; failures then wait out the
+/// cooldown.
+fn table_with(attempts: u32) -> Table {
     FlightTable::new(FlightPolicy {
         retry: RetryPolicy {
-            limit: RetryLimit::Attempts(NonZeroU32::new(2).unwrap()),
+            limit: RetryLimit::Attempts(NonZeroU32::new(attempts).unwrap()),
             backoff: Backoff::Fixed(span(5)),
         },
         max_age: span(50),
@@ -124,5 +130,36 @@ fn keys_fly_independently() {
     assert_eq!(
         ready(table.look(&"one", Tick::new(1), &|_| true).unwrap()),
         "one"
+    );
+}
+
+#[test]
+fn a_lagging_caller_measures_the_cooldown_on_the_flight_clock() {
+    let mut table = table_with(1);
+    let first = lead(look(&mut table, 0, ""));
+    assert!(matches!(look(&mut table, 100, ""), FlightLook::Wait));
+    table.complete(first, None).unwrap();
+    // Its clock lags the caller at 100, so the refetch it forces is
+    // attempted at 100.
+    let lagging = lead(look(&mut table, 20, ""));
+    table.complete(lagging, None).unwrap();
+    assert!(matches!(look(&mut table, 100, ""), FlightLook::Unavailable));
+    assert!(
+        matches!(look(&mut table, 119, ""), FlightLook::Unavailable),
+        "the cooldown runs from 100, not from the lagging 20"
+    );
+    let again = lead(look(&mut table, 120, ""));
+    table.complete(again, Some("keys:a")).unwrap();
+    assert_eq!(ready(look(&mut table, 121, "")), "keys:a");
+}
+
+#[test]
+fn a_cooldown_past_the_last_tick_never_ends() {
+    let mut table = table_with(1);
+    let first = lead(look(&mut table, u64::MAX - 10, ""));
+    table.complete(first, None).unwrap();
+    assert!(
+        matches!(look(&mut table, u64::MAX, ""), FlightLook::Unavailable),
+        "a saturated cooldown end is not reached"
     );
 }

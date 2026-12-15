@@ -1,5 +1,6 @@
 //! Clock spans built from seconds, milliseconds and `Duration`s: exact
-//! for configured spans, rounded up for timeouts, never zero.
+//! for configured spans, rounded up for timeouts, never zero and never
+//! past `u64` microseconds.
 use std::time::Duration;
 
 use worth_signal::TickSpan;
@@ -37,7 +38,7 @@ fn a_configured_span_is_whole_microseconds_or_nothing() {
 }
 
 #[test]
-fn a_timeout_rounds_up_and_saturates() {
+fn a_timeout_rounds_up_and_refuses_what_no_tick_could_end() {
     let ceil = |d| TickSpan::from_duration_ceil(d).map(TickSpan::get);
     assert_eq!(ceil(Duration::ZERO), None);
     assert_eq!(
@@ -47,9 +48,15 @@ fn a_timeout_rounds_up_and_saturates() {
     );
     assert_eq!(ceil(Duration::from_nanos(1_001)), Some(2));
     assert_eq!(ceil(Duration::from_micros(7)), Some(7));
+    assert_eq!(ceil(Duration::from_micros(u64::MAX)), Some(u64::MAX));
+    assert_eq!(
+        ceil(Duration::from_micros(u64::MAX) + Duration::from_nanos(1)),
+        None,
+        "rounding up past u64 is refused"
+    );
     assert_eq!(
         ceil(Duration::MAX),
-        Some(u64::MAX),
-        "a wait past u64 never ends"
+        None,
+        "a saturated span would overflow every deadline"
     );
 }

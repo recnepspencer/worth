@@ -14,7 +14,7 @@ use worth_query_host::{
 };
 
 /// Three tries a fetch, backing off from a second to half a minute. Keys
-/// serve for an hour, and stale for two more while a refresh runs. A token
+/// serve for an hour, and stale for one more while a refresh runs. A token
 /// naming an unknown key, or a caller finding the fetches failed, may
 /// begin the next fetch a minute after the last began, so forged key ids
 /// cannot drive a fetch per request.
