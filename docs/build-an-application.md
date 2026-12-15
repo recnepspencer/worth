@@ -1621,9 +1621,122 @@ the fresh credential and returns a private, non-cacheable canonical
 column. Decode it with `decode_admitted` and wipe the client buffers
 after use. Ordinary queries expose no plaintext.
 
+A reveal without a credential, or with one the issuer refuses, returns
+401 with `WWW-Authenticate: WorthStepUp intent="<hex>", coverage="<hex>"`.
+So does a stale or spent proof, or a row the caller may not reveal. The
+values are the `IntentDigest` and the canonical coverage
+(`StepUpChallenge::canonical_coverage`) the next credential must
+authenticate. An empty reveal body asks for this challenge without
+presenting anything.
+
 A 503 with code `INDETERMINATE` means recovery must resolve the outcome
 of an attachment, seal or rotation. Check the resulting field after
 recovery before deciding whether to repeat the action.
+
+### Sign users in with passkeys, OpenID Connect and step-up
+
+`worth-sso` serves an identity home over the same router. Open it and
+mount its routes:
+
+```rust
+let sso = WorthSso::open(&identity, &kms, SsoConfig::new("https://app.example.com")?.login_ui("/login"))?;
+sso.mount(&mut router)?;
+let admits = sso.authenticator(); // the HttpAuthenticator for application routes
+```
+
+`SsoConfig::client` registers an OpenID Connect client
+(`OidcClient::new(id, redirect_uri)`, public and using PKCE). Its `scope`
+can name the purpose that the access token acts for; naming a scope again,
+`openid` included, replaces its purpose. A request whose scopes name two
+purposes is refused. `/oauth/authorize` takes a GET query or a form POST. Discovery is at
+`/.well-known/openid-configuration`. An authorization request without a
+browser sign-in redirects to the login page with `?tx=<id>`.
+
+The login page uses the TypeScript that `WorthSso::typescript_client()`
+returns. It has no dependencies and speaks the binary `/auth` routes:
+
+```ts
+const auth = createWorthAuth("/auth");
+const user = await auth.signInWithPasskey();          // or signInWithTotp, redeemRecoveryCode
+const tx = await auth.authTx(new URLSearchParams(location.search).get("tx")!);
+location.assign(await tx.complete());                 // back to the client with a code
+const secret = await auth.stepUp("/api/secret", { headers: { "Secret-Operation": "reveal" } });
+```
+
+A protected reveal trusts the step-up authenticator as its fresh-auth
+issuer. Bind the application home once it is open:
+
+```rust
+let step_up = sso.step_up_authenticator();
+let issuer = Arc::new(FreshAuthIssuer::new(step_up.clone()));
+let policy = AuthChallengePolicy::new(max_age).trusting(&issuer).single_use();
+let (app, _) = Home::<Vault>::open(media, config.fresh_auth(policy))?;
+step_up.bind(&app)?;
+```
+
+`auth.stepUp` reads the 401 challenge and signs it with a passkey, so the
+proof covers only that intent and coverage. Each proof works once. Every
+`/auth` refusal is the same empty 401, whatever the reason.
+
+### Accept sign-ins from Okta or Entra and provision users with SCIM
+
+The identity home can also be the relying party of external OpenID
+providers. Register each provider, and give `SsoConfig` the transport that
+reaches them; the federation routes mount with the others:
+
+```rust
+identity.register_federation(OidcProviderConfig {
+    id: "okta",                                  // part of every principal key it names
+    issuer: "https://corp.okta.com",
+    client_id: "bank",
+    allowed_algs: &[InteropAlg::Es256],          // nothing else is verified
+    group_claim: Some("groups"),                 // optional group sync
+})?;
+let config = config.federation_transport(|request| https_call(request)); // GET, or POST of request.form
+```
+
+A link to `/auth/federation/start/okta` sends the browser to the provider
+with a state, a nonce and a PKCE challenge, and sets a state cookie. The
+provider returns to `/auth/federation/callback/okta`, which redeems the
+code, verifies the ID token against the provider's published keys, and
+checks `iss`, `aud`, `azp` (required with several audiences, and always
+this client when present), `exp`, `nbf`, the nonce and `at_hash`. A
+published key whose `use`, `alg` or `key_ops` names another purpose or
+algorithm verifies nothing. It then signs the user in with a native
+session and redirects to the login page, so App Homes still admit only
+hybrid-signed tokens. Every failure is the same 401. Both routes are
+`async_protocol_route`s: a slow provider holds up no other request.
+
+The user is the principal `idp:okta:sub:<sub>`. An email claim never names
+it, because a provider may give an address to someone else. Read a user's
+standing through a `FederatedSubject`:
+
+```rust
+let user = FederatedSubject::from_principal_key(&claims.principal_key);
+let (principal, status) = identity.federated_principal(&user.unwrap())?;
+```
+
+Keys are fetched once per provider for every sign-in that needs them, with
+no thread of their own. They are refetched an hour after they were fetched,
+or when a token names an unknown key, at most once a minute. A failed
+fetch, even one whose transport panics, is retried after a backoff.
+
+SCIM 2.0 serves the provider's provisioning client:
+
+```rust
+mount_scim_routes(&mut router, &identity, SCIM_PURPOSE)?;
+identity.register_workload(WorkloadSpec::new("okta", WorkloadKind::Worker, credential, SCIM_PURPOSE, SCIM_AUDIENCE, ttl)?)?;
+```
+
+The client is the workload named like the provider, with a hybrid token for
+`SCIM_AUDIENCE` and that purpose, acting for no user. It reaches only its
+own provider's users and groups; everyone else gets one 401. Users are
+created, found with `filter=userName eq "..."` (a list needs a filter),
+replaced and patched; groups gain and lose members. Each write applies
+to what the home holds when it lands, so concurrent writes are not lost.
+`active: false` or a DELETE deactivates the user, ends every session and
+closes its streams; a write that leaves `active` out keeps the standing.
+A sign-in that was waiting on the provider at that moment does not stand.
 
 ## 6. Read through `Session::pin`
 

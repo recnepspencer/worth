@@ -84,11 +84,16 @@ impl Outbound {
             .fold((0, 0), |(n, len), (data, _)| (n + 1, len + data.len()))
     }
 
-    /// When the authority to send the first packet ends.
-    pub fn boundary(&self) -> Option<i64> {
+    /// When the authority to send the first packet ends: a download's
+    /// caller expires, or its standing may lapse.
+    pub fn boundary<P: WorthProgram>(&self, server: &WorthHttpServer<P>, now: i64) -> Option<i64> {
         match &self.packets.front()?.1 {
             Packet::Live(owner) => owner.boundary(),
-            Packet::Field(transfer) => transfer.caller.expires_at(),
+            Packet::Field(transfer) => {
+                let caller = &transfer.caller;
+                let standing = server.standing_deadline(caller, now);
+                caller.expires_at().into_iter().chain(standing).min()
+            }
             Packet::Head | Packet::Control => None,
         }
     }

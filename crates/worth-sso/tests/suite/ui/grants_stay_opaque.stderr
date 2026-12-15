@@ -1,0 +1,81 @@
+error[E0277]: `RefreshTokenSecret` doesn't implement `std::fmt::Display`
+ --> tests/suite/ui/grants_stay_opaque.rs:4:14
+  |
+4 |     format!("{token}{code}")
+  |              ^^^^^^^ `RefreshTokenSecret` cannot be formatted with the default formatter
+  |
+  = help: the trait `std::fmt::Display` is not implemented for `RefreshTokenSecret`
+  = note: in format strings you may be able to use `{:?}` (or `{:#?}` for pretty-print) instead
+  = note: required for `&RefreshTokenSecret` to implement `std::fmt::Display`
+
+error[E0277]: `AuthCode` doesn't implement `std::fmt::Display`
+ --> tests/suite/ui/grants_stay_opaque.rs:4:21
+  |
+4 |     format!("{token}{code}")
+  |                     ^^^^^^ `AuthCode` cannot be formatted with the default formatter
+  |
+  = help: the trait `std::fmt::Display` is not implemented for `AuthCode`
+  = note: in format strings you may be able to use `{:?}` (or `{:#?}` for pretty-print) instead
+  = note: required for `&AuthCode` to implement `std::fmt::Display`
+
+error[E0277]: the trait bound `RefreshTokenSecret: WorthBinaryValue` is not satisfied
+ --> tests/suite/ui/grants_stay_opaque.rs:8:40
+  |
+8 |     let _ = worth_value::encode_column(token);
+  |             -------------------------- ^^^^^ the trait `WorthBinaryValue` is not implemented for `RefreshTokenSecret`
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = help: the following other types implement trait `WorthBinaryValue`:
+            (A, B)
+            Arc<str>
+            BTreeMap<K, V>
+            BTreeSet<T>
+            BlobRef
+            CanonicalF32
+            CanonicalF64
+            CivilDate
+          and $N others
+note: required by a bound in `encode_column`
+ --> $WORKSPACE/crates/worth-value/src/codec/column.rs
+  |
+  | pub fn encode_column<T: WorthBinaryValue>(value: &T) -> Result<ColumnBytes<T>, Error> {
+  |                         ^^^^^^^^^^^^^^^^ required by this bound in `encode_column`
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/grants_stay_opaque.rs:12:5
+   |
+11 | fn copy(token: &RefreshTokenSecret) -> RefreshTokenSecret {
+   |                                        ------------------ expected `RefreshTokenSecret` because of return type
+12 |     token.clone()
+   |     ^^^^^^^^^^^^^ expected `RefreshTokenSecret`, found `&RefreshTokenSecret`
+   |
+note: `RefreshTokenSecret` does not implement `Clone`, so `&RefreshTokenSecret` was cloned instead
+  --> tests/suite/ui/grants_stay_opaque.rs:12:5
+   |
+12 |     token.clone()
+   |     ^^^^^
+
+error[E0423]: cannot initialize a tuple struct which contains private fields
+  --> tests/suite/ui/grants_stay_opaque.rs:16:5
+   |
+16 |     RefreshTokenDigest([0; 48])
+   |     ^^^^^^^^^^^^^^^^^^
+   |
+   = note: a struct named `RefreshTokenDigest` exists in another namespace
+note: constructor is not visible here due to private fields
+  --> src/grant.rs
+   |
+   | pub struct RefreshTokenDigest([u8; 48]);
+   |                               ^^^^^^^^ private field
+
+error[E0624]: method `digest` is private
+  --> tests/suite/ui/grants_stay_opaque.rs:20:10
+   |
+20 |     code.digest()
+   |          ^^^^^^ private method
+   |
+  ::: src/grant.rs
+   |
+   |     pub(crate) fn digest(&self) -> [u8; 48] {
+   |     --------------------------------------- private method defined here

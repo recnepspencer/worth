@@ -189,8 +189,10 @@ impl Tx {
     /// Whether the audience holds `ability` on the transaction's branch
     /// itself, as [`ReadView::allows_on_branch`] answers it, from facts
     /// read through the tracked drafts: a grant or protection change
-    /// that moves the answer since refuses this transaction at the fence.
+    /// that moves the answer since refuses this transaction at the fence,
+    /// and so does a grant window that closes before the commit seals.
     pub fn allows_on_branch(&mut self, ability: Ability) -> Result<bool, Error> {
+        self.rows.note_disclosure();
         let audience = self.audience()?;
         let (policy, branch) = (self.schema.policy().clone(), self.branch);
         let decided = self.with_auth_facts(|facts| {

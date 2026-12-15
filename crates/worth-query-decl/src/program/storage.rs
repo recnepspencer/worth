@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use worth_authz::{FieldPolicy, RowFilter};
 use worth_value::{MergeLaw, ValueKind};
 
-use super::assemble::Catalog;
+use super::{
+    assemble::Catalog,
+    whole_rows::{check_home_entity, check_record_fields},
+};
 use crate::{
     EntityDecl, Error, Evaluation, FieldDecl, FollowDirection, FollowHop, IndexDecl, IndexKind,
     LineagePosture, NamedKind, NamingSchemeDecl, ProducerDecl, QueryDecl, RecordPlacement,
@@ -29,7 +32,7 @@ pub(super) fn check_storage(
         }
     }
     for record in parts.records {
-        whole_row(record.name(), record.field_decls())?;
+        check_record_fields(record.name(), record.placement(), record.field_decls())?;
         match record.placement() {
             RecordPlacement::Aspect { of } => {
                 if catalog.entity(record.name(), of)?.scope() != RowScope::Branch {
@@ -205,7 +208,7 @@ const RESHAPED: &str = "the rule reads an entity declared otherwise than the pro
 
 /// Whether `field` is kept in its own aspect rather than its row: a
 /// counter or a secret.
-fn kept_aside(field: &FieldDecl) -> bool {
+pub(super) fn kept_aside(field: &FieldDecl) -> bool {
     field.shape().is_secret() || field.shape().merge() == MergeLaw::DeltaSum
 }
 
@@ -317,36 +320,6 @@ fn check_naming(catalog: &Catalog<'_>, scheme: &NamingSchemeDecl) -> Result<(), 
         return Ok(());
     };
     Err(Error::invalid(scheme.name(), why))
-}
-
-/// A home entity is stored whole and declares no uniqueness,
-/// owner, exclusive group or index.
-fn check_home_entity(entity: &EntityDecl) -> Result<(), Error> {
-    let constrained = !entity.unique_decls().is_empty()
-        || entity.owner().is_some()
-        || !entity.one_of_decls().is_empty()
-        || !entity.index_decls().is_empty();
-    if constrained {
-        return Err(Error::invalid(
-            entity.name(),
-            "a home entity declares no uniqueness, owner, one_of group or index",
-        ));
-    }
-    whole_row(entity.name(), entity.field_decls())
-}
-
-/// A row stored whole holds no field kept in its own aspect.
-fn whole_row(row: &'static str, fields: &[FieldDecl]) -> Result<(), Error> {
-    match fields.iter().find(|field| kept_aside(field)) {
-        Some(field) => Err(Error::invalid(
-            row,
-            format!(
-                "field `{}` is a secret or a merge-additive total, which a record or home row cannot hold; keep it on a branch entity",
-                field.name()
-            ),
-        )),
-        None => Ok(()),
-    }
 }
 
 /// A query compares, filters or orders only by fields its entity's row

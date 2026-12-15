@@ -190,7 +190,7 @@ Correctness is checked at four independent layers. See
 
 ## Workspace layout
 
-The workspace is a single strictly acyclic Cargo DAG of 18 core packages.
+The workspace is a single strictly acyclic Cargo DAG of 19 core packages.
 `tools/v2_guard.py` enforces the dependency edges, the LOC ceilings and the
 banned tokens on every PR.
 
@@ -211,9 +211,10 @@ banned tokens on every PR.
 | | `worth-macros` | Declaration derives and `worth_program!` | 3.4k |
 | | `worth-query-decl` | **Consumer facade:** declarations as types | 9.9k |
 | | `worth-query-host` | **Consumer facade:** `Home`, `Session`, the write/read/live doors | 22.3k |
-| | `worth-http` | Typed HTTP, SSE, WebSocket and shared binary framing | 6.5k |
-| | `worth-net` | Mutual TLS, binary live projections and the daemon | 3.0k |
+| | `worth-http` | Typed HTTP, SSE, WebSocket and shared binary framing | 7.6k |
+| | `worth-net` | Mutual TLS, binary live projections and the daemon | 2.9k |
 | | `worth-devtools` | Governed inspector dock, transaction tap, effect provider checks, offline store inspection CLI | 4.5k |
+| | `worth-sso` | Access tokens signed by ML-DSA-65 and Ed25519 together, the signing key ring and HTTP admission | 1.0k |
 | `packages/` | `worth-review-pkg` | Userland change review built on the two facades alone (the firewall proof) | — |
 | `courts/` | `dst-court`, `store-perf-court`, `signal-perf-court`, `cad-graph-court` | Deterministic simulation and allocation/perf gates, outside the core | — |
 | `proofs/` | — | Lean 4 projects and Quint models with recorded ITF traces | — |

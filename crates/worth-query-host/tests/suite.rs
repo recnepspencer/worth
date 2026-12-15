@@ -73,6 +73,7 @@ mod suite {
     mod graph_walks;
     mod history_tree;
     mod history_vectors;
+    mod home_reads_and_nonces_in_actions;
     mod home_wide_protection;
     mod host_quint_trace;
     mod inherited_catalog;
@@ -126,6 +127,7 @@ mod suite {
     mod schedule_definers;
     mod schedule_reads;
     mod scope_twins;
+    mod sealed_home_records;
     mod secret_reveal;
     mod settlement_indexes;
     mod spatial_and_each_indexes;

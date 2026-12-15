@@ -1,8 +1,8 @@
 //! Shared application declarations for the two transport suites.
 #![forbid(unsafe_code)]
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthQuery, WorthRelation,
-    WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, SecretField, WorthAction, WorthQuery,
+    WorthRelation, WorthSchema,
 };
 pub use worth_query_decl::{BoundedString, EntityRef};
 #[derive(WorthSchema)]
@@ -73,6 +73,18 @@ pub struct Statements;
 #[worth(action = "bank.print", writes(Statement))]
 pub struct Print {}
 
+/// A safe deposit box: its combination is sealed, and revealed only to a
+/// caller who proves a fresh authentication.
+#[derive(WorthSchema)]
+#[worth(entity = "bank.safe")]
+pub struct Safe {
+    pub combination: Option<SecretField<BoundedString<64>>>,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "bank.seal", writes(Safe))]
+pub struct Seal {}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthAbilities)]
 #[worth(abilities = "bank.operations")]
 #[repr(u8)]
@@ -83,9 +95,9 @@ pub enum Operations {
 worth_program! {
     pub struct Bank;
     name: "bank",
-    entities: [Customer, Account, Statement, Attachment],
+    entities: [Customer, Account, Statement, Attachment, Safe],
     relations: [BackedBy],
-    actions: [Update,Notify,Print],
+    actions: [Update,Notify,Print,Seal],
     queries: [Board,Minimum,Statements],
     abilities: [Operations],
     authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(BackedBy::RELATION.kind()))

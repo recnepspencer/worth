@@ -1,0 +1,13 @@
+error[E0618]: expected function, found `TokenPolicy`
+ --> tests/suite/ui/classical_under_hybrid_only.rs:4:13
+  |
+4 |     let _ = TokenPolicy::HybridPqOnly(&[InteropAlg::EdDsa]);
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^----------------------
+  |             |
+  |             call expression requires function
+
+error[E0599]: no variant, associated function, or constant named `Unsigned` found for enum `InteropAlg` in the current scope
+ --> tests/suite/ui/classical_under_hybrid_only.rs:5:55
+  |
+5 |     let _ = TokenPolicy::InteropAllowed(&[InteropAlg::Unsigned]);
+  |                                                       ^^^^^^^^ variant, associated function, or constant not found in `InteropAlg`

@@ -1,0 +1,32 @@
+[package]
+name = "worth-sso"
+description = "Post-quantum access tokens and their HTTP admission for WORTH programs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-value.workspace = true
+worth-query-decl.workspace = true
+worth-query-host.workspace = true
+worth-http = { workspace = true, features = ["http"] }
+worth-net.workspace = true
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+base64 = "0.22"
+bytes = "1"
+http = "1"
+zeroize.workspace = true
+
+[dev-dependencies]
+bank-program = { path = "../../packages/bank-program" }
+trybuild.workspace = true
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "prefer-post-quantum"] }
+
+[lints]
+workspace = true

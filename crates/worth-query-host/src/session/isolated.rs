@@ -2,8 +2,9 @@
 use crate::{
     BranchId, CommitId, CommitRecord, Error, IsolatedHome, PinnedSnapshot, PrincipalId, MAIN,
 };
-use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
+use worth_query_decl::{Declares, Entity, EntityRef, Record, WorthEntity, WorthRecord};
 use worth_relational::Reader;
+use worth_value::Value;
 
 impl<P> IsolatedHome<P> {
     pub fn inspect(&self, principal: PrincipalId) -> Result<PinnedSnapshot<P>, Error> {
@@ -37,6 +38,30 @@ impl<P> IsolatedHome<P> {
         P: Declares<Entity, E>,
     {
         self.home.session(principal)?.home_row(id)
+    }
+
+    /// Durable keyed records use the same branch disclosure as a MAIN
+    /// session.
+    pub fn inspect_record<R: WorthRecord>(
+        &self,
+        principal: PrincipalId,
+        key: &[Value],
+    ) -> Result<Option<crate::DisclosedEntity<R>>, Error>
+    where
+        P: Declares<Record, R>,
+    {
+        self.home.session(principal)?.record(key)
+    }
+
+    /// Whether `digest` is spent in nonce space `space` at the restored
+    /// point, with every later spend the restore applied.
+    pub fn inspect_nonce_spent(
+        &self,
+        principal: PrincipalId,
+        space: &str,
+        digest: &[u8],
+    ) -> Result<bool, Error> {
+        self.home.session(principal)?.is_nonce_spent(space, digest)
     }
 }
 

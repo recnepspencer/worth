@@ -12,6 +12,7 @@ mod policy;
 mod storage;
 mod tables;
 mod uses;
+mod whole_rows;
 
 pub use assembled::ProgramDecl;
 pub use kind::{

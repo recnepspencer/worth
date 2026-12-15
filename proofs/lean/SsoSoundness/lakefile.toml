@@ -1,0 +1,15 @@
+name = "sso_soundness"
+version = "0.1.0"
+defaultTargets = ["HybridSig", "PurposeAttenuation", "StepUpSoundness", "AuthNonInterference"]
+
+[[lean_lib]]
+name = "HybridSig"
+
+[[lean_lib]]
+name = "PurposeAttenuation"
+
+[[lean_lib]]
+name = "StepUpSoundness"
+
+[[lean_lib]]
+name = "AuthNonInterference"

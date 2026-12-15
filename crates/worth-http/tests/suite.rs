@@ -14,11 +14,13 @@ mod suite {
     mod live_sockets;
     mod live_wakes;
     mod mounts;
+    mod post_quantum_tls;
     mod protocol_methods;
     mod protocol_routes;
     mod publication;
     mod refusal_twins;
     mod requests;
+    mod session_standing;
     mod sessions;
     mod transport;
     mod worker_handoff;

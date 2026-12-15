@@ -1,0 +1,168 @@
+//! The identity home: the durable owner of signing keys, subjects, session
+//! families and spent grants. Its state lives in home records and program
+//! nonces, which no branch undo, checkout or fork rewinds, so rolling back
+//! an application never returns an ended session or a used grant.
+mod authenticator;
+mod browser;
+mod codes;
+mod federation;
+mod keys;
+mod ledger;
+mod oidc;
+mod passkeys;
+mod provisioning;
+mod records;
+mod recovery;
+mod restored;
+mod revocation;
+mod sessions;
+mod stepup;
+mod subjects;
+mod totp;
+mod watermark;
+mod window;
+mod workloads;
+
+pub(crate) use authenticator::bearer;
+pub use authenticator::SsoAuthenticator;
+pub(crate) use browser::BrowserAccess;
+pub(crate) use federation::Provider;
+pub use keys::KeyCustody;
+pub(crate) use oidc::AuthRequest;
+pub use passkeys::PasskeyAssertion;
+pub(crate) use passkeys::{random, REGISTER, SIGN_IN, STEP_UP};
+pub(crate) use provisioning::{MembersEdit, ScimUser, UserChange};
+pub use records::{Identity, RevocationWatermark, Watermark};
+pub use restored::RestoredIdentity;
+pub use revocation::RevocationView;
+pub use sessions::{IssuedSession, SubjectAuth};
+pub use stepup::{step_up_challenge, SsoStepUpAuthenticator, StepUpAssertion, StepUpCredential};
+pub use subjects::SubjectId;
+pub(crate) use subjects::{hex, unhex};
+pub use totp::{TotpAlg, TotpEnrollment};
+pub use watermark::watermark_stream;
+pub use workloads::WorkloadToken;
+
+use crate::{codec::TokenVerifier, policy::TokenPolicy, ring::HybridKeyRing, Error};
+use records::Record;
+use std::sync::{Arc, Mutex};
+use worth_query_host::{
+    Ability, Draft, Grant, GrantTarget, Home, PrincipalId, Rights, Run, Session, Timestamp, MAIN,
+};
+
+/// The principal the identity home writes as.
+const SERVICE: &[u8] = b"worth.sso.service";
+
+/// Issues, rotates and ends sessions, and keeps the keys that sign them.
+/// Clones share one home, one ring and one revocation view.
+#[derive(Clone)]
+pub struct IdentityHome(Arc<Inner>);
+
+struct Inner {
+    home: Home<Identity>,
+    service: PrincipalId,
+    custody: KeyCustody,
+    ring: HybridKeyRing,
+    /// Serializes key changes, so the ring changes in the order its
+    /// records do.
+    key_changes: Mutex<()>,
+    /// Serializes principal standing: registration, deactivation and the
+    /// group memberships federation and SCIM keep.
+    standing: Mutex<()>,
+    revocations: RevocationView,
+}
+
+impl IdentityHome {
+    /// Opens the identity kept in `home`, creating its first signing key
+    /// under `custody` when it has none.
+    pub fn open(home: Home<Identity>, custody: KeyCustody) -> Result<Self, Error> {
+        let g = home.governance();
+        let service = g.register_principal(SERVICE)?;
+        let rights = [
+            Ability::Enter,
+            Ability::Commit,
+            Ability::Read,
+            Ability::Write,
+            Ability::Reveal,
+        ];
+        g.grant(&Grant::allow(
+            g.grant_id(SERVICE),
+            service,
+            Rights::of(&rights),
+            GrantTarget::Branch(MAIN),
+        ))?;
+        // The watermark is the one row the identity home writes.
+        g.grant(&Grant::allow(
+            g.grant_id(b"worth.sso.service.watermark"),
+            service,
+            Rights::of(&[Ability::Read, Ability::Write]),
+            GrantTarget::Scope(watermark::WATERMARK_SCOPE),
+        ))?;
+        let ring = HybridKeyRing::open_or_create(home.session(service)?, &custody)?;
+        let revocations = RevocationView::new(home.clone(), service);
+        Ok(Self(Arc::new(Inner {
+            home,
+            service,
+            custody,
+            ring,
+            key_changes: Mutex::new(()),
+            standing: Mutex::new(()),
+            revocations,
+        })))
+    }
+
+    /// The ring that signs this home's tokens. It changes only through
+    /// this home.
+    pub fn ring(&self) -> &HybridKeyRing {
+        &self.0.ring
+    }
+
+    /// Verifies tokens for `audience` under `policy`.
+    pub fn verifier(&self, policy: TokenPolicy, audience: &str) -> TokenVerifier {
+        self.0.ring.verifier(policy, audience)
+    }
+
+    /// Admits requests to a front door for `audience`: a token that
+    /// verifies, of a session family still active.
+    pub fn authenticator(&self, policy: TokenPolicy, audience: &str) -> SsoAuthenticator {
+        SsoAuthenticator::new(self.verifier(policy, audience), self.0.revocations.clone())
+    }
+
+    /// Whether the home's families are ended, answered from memory once
+    /// read; this home updates it as it ends them.
+    pub fn revocations(&self) -> &RevocationView {
+        &self.0.revocations
+    }
+
+    /// The principal this home reads and writes as, to inspect a restored
+    /// copy with [`RestoredIdentity`].
+    pub fn service_principal(&self) -> PrincipalId {
+        self.0.service
+    }
+
+    pub(crate) fn now(&self) -> Result<Timestamp, Error> {
+        Ok(self.0.home.clock()?)
+    }
+
+    fn session(&self) -> Result<Session<Identity>, Error> {
+        Ok(self.0.home.session(self.0.service)?)
+    }
+
+    fn act<R>(
+        &self,
+        write: impl FnMut(&mut Draft<'_, Identity, Record>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        act(&self.session()?, write)
+    }
+}
+
+/// Runs `write` as the identity home's action, rerun when a commit changes
+/// what an attempt read. A refusal `write` returns lands nothing.
+fn act<R>(
+    session: &Session<Identity>,
+    write: impl FnMut(&mut Draft<'_, Identity, Record>) -> Result<R, Error>,
+) -> Result<R, Error> {
+    let acted =
+        session.try_act::<Record, _, Error>(Run::Fresh, session.principal(), None, write)?;
+    Ok(acted.executed()?.0)
+}

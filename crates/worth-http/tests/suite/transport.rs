@@ -1,6 +1,8 @@
 use super::bank::*;
 use rustls::{
-    pki_types::PrivatePkcs8KeyDer, ClientConfig, ClientConnection, NamedGroup, RootCertStore,
+    crypto::CryptoProvider,
+    pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
+    ClientConfig, ClientConnection, NamedGroup, RootCertStore,
 };
 use std::{
     io::{Read, Write},
@@ -8,20 +10,37 @@ use std::{
 };
 use worth_http::*;
 
-pub(super) fn configs() -> Test<(TlsConfig, Arc<ClientConfig>)> {
+pub(super) type Identity = (
+    Vec<CertificateDer<'static>>,
+    PrivateKeyDer<'static>,
+    RootCertStore,
+);
+
+pub(super) fn identity() -> Test<Identity> {
     let identity = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])?;
     let cert = identity.cert.der().clone();
     let key = PrivatePkcs8KeyDer::from(identity.signing_key.serialize_der());
     let mut roots = RootCertStore::empty();
     roots.add(cert.clone())?;
-    let mut client = ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::aws_lc_rs::default_provider(),
-    ))
-    .with_protocol_versions(&[&rustls::version::TLS13])?
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    Ok((vec![cert], key.into(), roots))
+}
+
+pub(super) fn client_config(
+    provider: CryptoProvider,
+    roots: RootCertStore,
+) -> Test<Arc<ClientConfig>> {
+    let mut client = ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     client.alpn_protocols = vec![b"http/1.1".to_vec()];
-    Ok((TlsConfig::new(vec![cert], key.into())?, Arc::new(client)))
+    Ok(Arc::new(client))
+}
+
+pub(super) fn configs() -> Test<(TlsConfig, Arc<ClientConfig>)> {
+    let (chain, key, roots) = identity()?;
+    let client = client_config(rustls::crypto::aws_lc_rs::default_provider(), roots)?;
+    Ok((TlsConfig::new(chain, key)?, client))
 }
 
 pub(super) fn exchange<P: worth_query_decl::WorthProgram>(

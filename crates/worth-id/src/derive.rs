@@ -89,6 +89,8 @@ domains! {
     Grant => "worth.grant.v1",
     /// A home record's slot and generation from its space and key.
     Record => "worth.record.v1",
+    /// A program's spend-once digest's row from its space and digest.
+    ProgramNonce => "worth.nonce.v1",
     /// A freshly inserted home entity's slot.
     HomeEntity => "worth.home-entity.v1",
     /// A freshly observed volatile entity's slot.
@@ -129,6 +131,8 @@ domains! {
     /// A branch row's slot from its table, scope and caller key
     /// ([`crate::EntityId::keyed`]).
     KeyedEntity => "worth.keyed-entity.v1",
+    /// A hybrid signing key's id from both of its public keys.
+    SsoSigningKey => "worth.sso.signing-key.v1",
 }
 
 /// A running domain-separated SHA-256 over one domain's input grammar.

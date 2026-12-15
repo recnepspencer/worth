@@ -1,0 +1,18 @@
+error[E0423]: cannot initialize a tuple struct which contains private fields
+ --> tests/suite/ui/forged_fresh_proof.rs:7:5
+  |
+7 |     StepUpCredential(assertion)
+  |     ^^^^^^^^^^^^^^^^
+  |
+  = note: a struct named `StepUpCredential` exists in another namespace
+note: constructor is not visible here due to private fields
+ --> src/identity/stepup.rs
+  |
+  | pub struct StepUpCredential(StepUpAssertion);
+  |                             ^^^^^^^^^^^^^^^ private field
+
+error[E0599]: no associated function or constant named `default` found for struct `FreshAuthProof` in the current scope
+  --> tests/suite/ui/forged_fresh_proof.rs:11:21
+   |
+11 |     FreshAuthProof::default()
+   |                     ^^^^^^^ associated function or constant not found in `FreshAuthProof`

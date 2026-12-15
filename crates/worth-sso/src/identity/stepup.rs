@@ -1,0 +1,169 @@
+//! Step-up: a user-verified passkey assertion over a challenge binding the
+//! principal, the intent, the coverage and a nonce the home drew, turned
+//! into a [`FreshAuthProof`] by the only authenticator that checks it.
+use super::{
+    passkeys::{answer, assert_passkey, PasskeyAssertion, STEP_UP},
+    IdentityHome,
+};
+use crate::{
+    webauthn::ceremony::{Demands, RelyingParty},
+    Error,
+};
+use aws_lc_rs::digest::{Context, SHA256};
+use std::{
+    fmt,
+    sync::{Arc, OnceLock},
+};
+use worth_http::StepUpChallenge;
+use worth_query_decl::{WorthBinaryValue, WorthProgram};
+use worth_query_host::{
+    AuthenticatedEvent, EntityId, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest,
+    FreshAuthenticator, GrantTarget, Home, IntentDigest, PrincipalStatus,
+};
+use worth_value::{decode_admitted, DecodeBudget};
+
+const STEP_UP_DOMAIN: &[u8] = b"worth.sso.stepup.v1\0";
+
+/// The challenge a step-up assertion signs: `SHA-256("worth.sso.stepup.v1\0"
+/// || principal key || intent || canonical coverage || nonce)`. The
+/// principal key is the subject's directory key, the same in every home.
+pub fn step_up_challenge(
+    principal_key: &[u8],
+    intent: &IntentDigest,
+    coverage: &[GrantTarget],
+    nonce: &[u8; 32],
+) -> [u8; 32] {
+    let mut hash = Context::new(&SHA256);
+    hash.update(STEP_UP_DOMAIN);
+    hash.update(principal_key);
+    hash.update(intent.as_bytes());
+    hash.update(&StepUpChallenge::canonical_coverage(coverage));
+    hash.update(nonce);
+    let mut out = [0; 32];
+    out.copy_from_slice(hash.finish().as_ref());
+    out
+}
+
+/// A passkey's answer to one step-up challenge. It is spent by
+/// [`prove`](Self::prove), so it never yields a second proof.
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "worth.sso.step_up_assertion")]
+pub struct StepUpAssertion {
+    nonce: [u8; 32],
+    assertion: PasskeyAssertion,
+}
+
+/// What [`SsoStepUpAuthenticator`] verifies. Only
+/// [`StepUpAssertion::prove`] makes one.
+pub struct StepUpCredential(StepUpAssertion);
+
+impl StepUpAssertion {
+    /// The answer to the challenge drawn with `nonce`.
+    pub fn new(nonce: [u8; 32], assertion: PasskeyAssertion) -> Self {
+        Self { nonce, assertion }
+    }
+
+    /// Reads the binary form `createWorthAuth().stepUp` sends.
+    pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        decode_admitted(bytes, DecodeBudget::STORED).map_err(|_| Error::CredentialRefused)
+    }
+
+    /// The proof that this assertion authenticates `principal` afresh for
+    /// `intent` over `coverage`, or `None` when it does not.
+    pub fn prove(
+        self,
+        issuer: &FreshAuthIssuer<SsoStepUpAuthenticator>,
+        principal: EntityId,
+        intent: IntentDigest,
+        coverage: impl IntoIterator<Item = GrantTarget>,
+    ) -> Option<FreshAuthProof> {
+        let credential = StepUpCredential(self);
+        issuer.issue(&credential, principal, intent, coverage).ok()
+    }
+}
+
+type Resolver = Box<dyn Fn(&[u8]) -> Option<EntityId> + Send + Sync>;
+
+/// Verifies step-up assertions against the identity home's passkeys,
+/// mapping an application's principal to its subject by directory key.
+/// Clones share one binding to the application home: an application's
+/// fresh-auth policy trusts the issuer before that home opens, so the
+/// home is bound afterwards, and until then every assertion is refused.
+#[derive(Clone)]
+pub struct SsoStepUpAuthenticator {
+    pub(crate) idp: IdentityHome,
+    pub(crate) rp: RelyingParty,
+    pub(crate) device_bound: bool,
+    /// The application principal of an active subject's directory key.
+    pub(crate) principal_of: Arc<OnceLock<Resolver>>,
+}
+
+impl SsoStepUpAuthenticator {
+    /// Binds the application home whose principals step up: each is the
+    /// subject whose directory key names it, while active there. Refused
+    /// once bound.
+    pub fn bind<P: WorthProgram>(&self, app: &Home<P>) -> Result<(), Error> {
+        let app = app.clone();
+        let resolve: Resolver = Box::new(move |key| {
+            let (id, status) = app.governance().find_principal(key).ok()?;
+            matches!(status, PrincipalStatus::Active).then_some(id)
+        });
+        self.principal_of
+            .set(resolve)
+            .map_err(|_| Error::InvalidConfig)
+    }
+}
+
+impl fmt::Debug for SsoStepUpAuthenticator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SsoStepUpAuthenticator")
+            .field("rp", &self.rp)
+            .finish_non_exhaustive()
+    }
+}
+
+impl FreshAuthenticator for SsoStepUpAuthenticator {
+    type Credential = StepUpCredential;
+
+    fn authenticate(
+        &self,
+        request: FreshAuthRequest<'_>,
+        credential: &StepUpCredential,
+    ) -> Option<AuthenticatedEvent> {
+        self.idp.step_up(self, request, &credential.0).ok()
+    }
+}
+
+impl IdentityHome {
+    /// Accepts `presented` for exactly `request`, spending its nonce and
+    /// advancing the passkey's counter in one commit.
+    fn step_up(
+        &self,
+        by: &SsoStepUpAuthenticator,
+        request: FreshAuthRequest<'_>,
+        presented: &StepUpAssertion,
+    ) -> Result<AuthenticatedEvent, Error> {
+        let nonce = presented.nonce;
+        let demands = Demands {
+            verified: true,
+            device_bound: by.device_bound,
+        };
+        self.act(|w| {
+            let now = self.now()?;
+            let subject = answer(w, STEP_UP, &nonce, now)?.ok_or(Error::CredentialRefused)?;
+            let subject = subject.as_bytes();
+            let principal_of = by.principal_of.get().ok_or(Error::CredentialRefused)?;
+            if principal_of(subject) != Some(request.principal) {
+                return Err(Error::CredentialRefused);
+            }
+            let challenge = step_up_challenge(subject, &request.intent, request.coverage, &nonce);
+            let signer = assert_passkey(w, &by.rp, demands, &challenge, &presented.assertion)?;
+            if signer.as_bytes() != subject {
+                return Err(Error::CredentialRefused);
+            }
+            self.require_active(subject)?;
+            let event = u64::from_le_bytes(nonce.first_chunk().copied().unwrap_or_default());
+            Ok(AuthenticatedEvent::new(event, now))
+        })
+    }
+}
