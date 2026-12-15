@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 use worth_query_decl::WorthProgram;
-use worth_query_host::{DeliveryCursor, Home, PrincipalId, PurposeId, Session};
+use worth_query_host::{DeliveryCursor, Home, PrincipalId, PurposeId, Session, Timestamp};
 
 pub struct WorthHttpServer<P> {
     pub(crate) home: Home<P>,
@@ -146,6 +146,13 @@ impl<P: WorthProgram> WorthHttpServer<P> {
             .authenticate(headers, self.home.clock()?)
             .ok_or(Error::Unauthorized)?;
         Ok(Caller(Box::new(caller)))
+    }
+
+    /// When the authenticator next has to be asked whether `caller` stands.
+    pub(crate) fn standing_deadline(&self, caller: &Caller, now: i64) -> Option<i64> {
+        self.auth
+            .standing_deadline(&caller.0, Timestamp::from_unix_micros(now))
+            .map(|at| at.unix_micros())
     }
 
     /// The one standing gate: the directory record is active now. Each

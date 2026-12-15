@@ -1,0 +1,25 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "open", "family": { "#bigint": "0" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [] }, "epoch": { "#bigint": "0" }, "stale": true },
+    { "#meta": { "index": 1 }, "op": "publish", "family": { "#bigint": "0" }, "named": { "#bigint": "1" }, "outcome": "ok", "admitted": { "#set": [] }, "epoch": { "#bigint": "0" }, "stale": true },
+    { "#meta": { "index": 2 }, "op": "deliver", "family": { "#bigint": "0" }, "named": { "#bigint": "1" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] }, "epoch": { "#bigint": "1" }, "stale": false },
+    { "#meta": { "index": 3 }, "op": "end", "family": { "#bigint": "1" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] }, "epoch": { "#bigint": "1" }, "stale": false },
+    { "#meta": { "index": 4 }, "op": "publish", "family": { "#bigint": "0" }, "named": { "#bigint": "2" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] }, "epoch": { "#bigint": "1" }, "stale": false },
+    { "#meta": { "index": 5 }, "op": "deliver", "family": { "#bigint": "0" }, "named": { "#bigint": "2" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "2" }, "stale": false },
+    { "#meta": { "index": 6 }, "op": "advance", "family": { "#bigint": "0" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "2" }, "stale": false },
+    { "#meta": { "index": 7 }, "op": "partition", "family": { "#bigint": "0" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "2" }, "stale": false },
+    { "#meta": { "index": 8 }, "op": "publish", "family": { "#bigint": "0" }, "named": { "#bigint": "3" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "2" }, "stale": false },
+    { "#meta": { "index": 9 }, "op": "refresh", "family": { "#bigint": "2" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "2" }, "stale": false },
+    { "#meta": { "index": 10 }, "op": "refresh", "family": { "#bigint": "1" }, "named": { "#bigint": "0" }, "outcome": "revoked", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "2" }, "stale": false },
+    { "#meta": { "index": 11 }, "op": "advance", "family": { "#bigint": "0" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [] }, "epoch": { "#bigint": "2" }, "stale": true },
+    { "#meta": { "index": 12 }, "op": "heal", "family": { "#bigint": "0" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [] }, "epoch": { "#bigint": "2" }, "stale": true },
+    { "#meta": { "index": 13 }, "op": "deliver", "family": { "#bigint": "0" }, "named": { "#bigint": "2" }, "outcome": "refused", "admitted": { "#set": [] }, "epoch": { "#bigint": "2" }, "stale": true },
+    { "#meta": { "index": 14 }, "op": "deliver", "family": { "#bigint": "0" }, "named": { "#bigint": "3" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "3" }, "stale": false },
+    { "#meta": { "index": 15 }, "op": "advance", "family": { "#bigint": "0" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [] }, "epoch": { "#bigint": "3" }, "stale": true },
+    { "#meta": { "index": 16 }, "op": "publish", "family": { "#bigint": "0" }, "named": { "#bigint": "4" }, "outcome": "ok", "admitted": { "#set": [] }, "epoch": { "#bigint": "3" }, "stale": true },
+    { "#meta": { "index": 17 }, "op": "deliver", "family": { "#bigint": "0" }, "named": { "#bigint": "4" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "4" }, "stale": false },
+    { "#meta": { "index": 18 }, "op": "advance", "family": { "#bigint": "0" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [] }, "epoch": { "#bigint": "4" }, "stale": false }
+  ]
+}

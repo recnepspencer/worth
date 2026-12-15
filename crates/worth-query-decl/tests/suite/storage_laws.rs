@@ -57,6 +57,32 @@ pub struct Loose {
     pub rank: u32,
 }
 
+#[derive(WorthRecord)]
+#[worth(record = "store.vault", key(rank))]
+pub struct Vault {
+    pub rank: u32,
+    pub combination: SecretField<u32>,
+}
+
+#[derive(WorthRecord)]
+#[worth(record = "store.sealed_key", key(combination))]
+pub struct SealedKey {
+    pub combination: SecretField<u32>,
+}
+
+#[derive(WorthRecord)]
+#[worth(record = "store.tally_card", key(rank))]
+pub struct TallyCard {
+    pub rank: u32,
+    pub stock: Counter,
+}
+
+#[derive(WorthRecord)]
+#[worth(record = "store.bin_seal", aspect_of = Bin)]
+pub struct BinSeal {
+    pub combination: SecretField<u32>,
+}
+
 fn refused_as(parts: &ProgramParts, item: &str, reason: &str) {
     match ProgramDecl::assemble("store.program", 1, parts) {
         Err(Error::InvalidDeclaration {
@@ -101,6 +127,28 @@ fn records_attach_to_branch_entities_or_are_keyed_home_rows() {
         .entities(&[Depot::ENTITY])
         .records(&[DepotSeal::RECORD]);
     refused_as(&SEALED, "store.depot", "field `badge` is a secret");
+}
+
+#[test]
+fn only_a_durable_home_record_seals_a_secret_and_never_in_its_key_nor_holds_a_counter() {
+    const VAULT: ProgramParts = ProgramParts::new().records(&[Vault::RECORD]);
+    assert!(ProgramDecl::assemble("store.program", 1, &VAULT).is_ok());
+    const SEALED_KEY: ProgramParts = ProgramParts::new().records(&[SealedKey::RECORD]);
+    refused_as(
+        &SEALED_KEY,
+        "store.sealed_key",
+        "field `combination` cannot be in a record key",
+    );
+    const TALLY: ProgramParts = ProgramParts::new().records(&[TallyCard::RECORD]);
+    refused_as(
+        &TALLY,
+        "store.tally_card",
+        "field `stock` is a merge-additive total",
+    );
+    const ASPECT: ProgramParts = ProgramParts::new()
+        .entities(&[Bin::ENTITY])
+        .records(&[BinSeal::RECORD]);
+    refused_as(&ASPECT, "store.bin_seal", "field `combination` is a secret");
 }
 
 #[test]

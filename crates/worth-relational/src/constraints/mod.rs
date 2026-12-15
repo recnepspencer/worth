@@ -31,7 +31,7 @@ mod unique;
 use std::collections::BTreeSet;
 
 pub(crate) use approvals::{action_approval_key, action_nonce_key, approvals_at};
-pub use approvals::{approval_key, approvals_of};
+pub use approvals::{approval_key, approvals_of, program_nonce_key};
 pub(crate) use authority::{membership_key, nonce_key, principal_cell, Resolved};
 pub use authority::{principal_key, Facts};
 pub(crate) use authority_lanes::Lanes;

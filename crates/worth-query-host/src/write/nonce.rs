@@ -1,0 +1,27 @@
+//! Spend-once digests an action spends in its own commit: an auth code, a
+//! rotated credential, a revocation. A spent digest is a home row, so no
+//! undo, checkout or fork unspends it, and a restore whose archive spent
+//! it after the point spends it again before it publishes.
+
+use worth_authz::Ability;
+
+use super::Draft;
+use crate::Error;
+
+impl<P, A> Draft<'_, P, A> {
+    /// Spends `digest` in nonce space `space` in this attempt's commit;
+    /// `false`, spending nothing, when it is already spent. The read joins
+    /// the attempt's read set, so two actions racing to spend one digest
+    /// never both spend it: the one that runs again finds it spent.
+    pub fn spend_nonce(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+        self.admit_durable("worth.nonce")?;
+        Ok(self.tx.spend_program_nonce(space, digest)?)
+    }
+
+    /// Whether `digest` is spent in nonce space `space`, as this attempt
+    /// leaves it; the read joins the attempt's read set.
+    pub fn is_nonce_spent(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+        self.require_tracked(Ability::Read)?;
+        Ok(self.tx.program_nonce_spent(space, digest)?)
+    }
+}

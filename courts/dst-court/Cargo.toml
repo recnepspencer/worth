@@ -15,6 +15,7 @@ doctest = false
 worth-ptree.workspace = true
 
 [dev-dependencies]
+http = "1"
 worth-authz.workspace = true
 worth-devtools = { path = "../../crates/worth-devtools" }
 worth-exec.workspace = true
@@ -24,7 +25,9 @@ worth-query-decl.workspace = true
 worth-query-host.workspace = true
 worth-relational.workspace = true
 worth-home.workspace = true
+worth-http.workspace = true
 worth-signal.workspace = true
+worth-sso.workspace = true
 worth-store.workspace = true
 worth-value.workspace = true
 

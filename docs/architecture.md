@@ -160,7 +160,7 @@ It does not authenticate history or certify unread lazy pages.
 ## 2. The Cargo DAG
 
 `tools/v2_guard.py` pins the dependency edges, the size ceilings and the token
-rules on every PR. The 18 core packages appear in guard order. Each arrow lists direct dependencies.
+rules on every PR. The 19 core packages appear in guard order. Each arrow lists direct dependencies.
 
 ```text
  1 worth-id          ← (none)
@@ -181,6 +181,7 @@ rules on every PR. The 18 core packages appear in guard order. Each arrow lists 
 16 worth-http        ← decl, host
 17 worth-net         ← http, host
 18 worth-devtools    ← host, store
+19 worth-sso         ← value, decl, host, http, net
 packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
 courts/*                    ← tier-2 test crates; no core package may depend on one
 ```
@@ -205,31 +206,32 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,330 | 1,500 | 175,052 |
-| `worth-value` | 4,298 | 12,000 | 134,725 |
-| `worth-expr` | 12,267 | 16,000 | 58,789 |
-| `worth-ptree` | 3,218 | 8,000 | 131,954 |
-| `worth-exec` | 3,236 | 7,000 | 110,996 |
-| `worth-merge` | 4,954 | 8,500 | 104,459 |
-| `worth-signal` | 10,576 | 20,000 | 107,760 |
-| `worth-store` | 16,822 | 42,000 | 114,006 |
-| `worth-authz` | 8,761 | 10,000 | 118,160 |
-| `worth-schema` | 2,321 | 5,000 | 99,505 |
-| `worth-relational` | 44,098 | 56,000 | 97,184 |
-| `worth-home` | 16,458 | 20,000 | 53,086 |
-| `worth-macros` | 3,427 | 10,000 | 49,949 |
-| `worth-query-decl` | 9,894 | 10,500 | 46,522 |
-| `worth-query-host` | 22,606 | 24,000 | 36,628 |
-| `worth-http` | 6,512 | 8,000 | 9,488 |
-| `worth-net` | 2,976 | 4,000 | 2,976 |
-| `worth-devtools` | 4,534 | 7,000 | 4,534 |
-| **total** | **178,288** | 269,500 | |
+| `worth-id` | 1,352 | 1,500 | 193,390 |
+| `worth-value` | 4,793 | 12,000 | 152,996 |
+| `worth-expr` | 12,267 | 16,000 | 71,228 |
+| `worth-ptree` | 3,253 | 8,000 | 149,866 |
+| `worth-exec` | 3,237 | 7,000 | 128,385 |
+| `worth-merge` | 4,420 | 8,500 | 121,212 |
+| `worth-signal` | 10,677 | 20,000 | 125,148 |
+| `worth-store` | 17,213 | 42,000 | 131,684 |
+| `worth-authz` | 8,772 | 10,000 | 135,936 |
+| `worth-schema` | 2,321 | 5,000 | 116,792 |
+| `worth-relational` | 48,676 | 56,000 | 114,471 |
+| `worth-home` | 17,206 | 20,000 | 65,795 |
+| `worth-macros` | 3,479 | 10,000 | 62,440 |
+| `worth-query-decl` | 10,372 | 10,500 | 58,961 |
+| `worth-query-host` | 23,949 | 24,000 | 48,589 |
+| `worth-http` | 7,908 | 8,000 | 20,178 |
+| `worth-net` | 2,929 | 4,000 | 12,270 |
+| `worth-devtools` | 4,462 | 7,000 | 4,462 |
+| `worth-sso` | 9,341 | 10,000 | 9,341 |
+| **total** | **196,627** | 279,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
 leaves stay small:
 
-- `worth-id` sits under sixteen packages, so it holds only opaque handles,
+- `worth-id` sits under seventeen packages, so it holds only opaque handles,
   fences and the registries every package shares: derivation domains
   (`Domain`), reserved system tables (`SystemTable`) and refusal specs
   (`ErrorSpec`).
@@ -476,6 +478,17 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   separating clause cannot count approvals from a partial history.
 - **Step-up authentication.** `fresh_auth(..)` actions spend a single-use
   `FreshAuthProof` in their own commit.
+- **Program nonces.** `Draft::spend_nonce(space, digest)` spends a
+  program's single-use digest in `SpentNonces` aspect two, keyed by
+  `program_nonce_key(space, digest)`. It returns false when
+  the digest is already spent. `Draft::is_nonce_spent` and
+  `Draft::record::<R>` read through the attempt's read set, so a commit
+  that spends the digest or changes the record meanwhile reruns the
+  attempt. Undo, checkout and fork leave a spent digest spent. A restore
+  re-spends digests spent after the point through `LaterRevocations`.
+  `Session::is_nonce_spent` and `IsolatedHome::inspect_nonce_spent` read
+  the same row; `IsolatedHome::inspect_record` reads a keyed record of a
+  restored or isolated home.
 - **One code path.** The guard (rule F) requires every authenticated
   transaction to open through one function, `Core::open_tx`.
 
@@ -942,7 +955,7 @@ base on fresh media and never delays a writer.
 | Layer | Mechanism | Scope on `master` |
 |---|---|---|
 | **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 9 kernels: `value_codec`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
-| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
+| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `SsoSoundness` (hybrid signatures, purpose attenuation, single-use step-up, indistinguishable refusals), `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
 | **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, effect ownership, restore after revocation, whole-system lifecycle |
 | **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, derived completeness, indexes and text corpora, effect custody, restored access, host session, governance |
 
@@ -1181,8 +1194,11 @@ branch lands through the same governed fence as a human change:
 - **`courts/`** holds tier-2 test crates: allocation-counting performance
   gates and the DST court. They install their own global allocator, so the
   core stays `#![forbid(unsafe_code)]`.
-- **`worth-http`** owns HTTP/1.1, SSE and RFC 6455 at slot 14. Slot 15 is
-  the `worth-net` binary edge. `worth-signal-wasm` is deferred.
+- **`worth-http`** owns HTTP/1.1, SSE and RFC 6455. `worth-net` is the binary
+  edge. `worth-signal-wasm` is deferred.
+- **`worth-sso`** is the identity edge. It signs subjects in, issues and
+  rotates their tokens in an identity home, and admits the tokens at
+  `worth-http`. No engine package depends on it.
 
 ### Serving a program
 
@@ -1197,8 +1213,144 @@ and a live stream is never shared across purposes. Its `expires_at` and
 refuses the credential from its expiry on, and asks `is_session_active`
 whether the login still stands. It requires both, and an active principal,
 before each body chunk, before opening a session and before each stream
-write. A parked stream wakes exactly at its expiry. The authenticator never
-registers users.
+write. A parked stream wakes exactly at its expiry, and at the instant
+`standing_deadline` names, when the login may stop standing with no request
+to prompt a check; a later answer after a refresh moves that wake. The
+authenticator never registers users.
+
+`worth-sso` supplies an authenticator for signed access tokens. A token is
+signed twice over the same bytes, once with ML-DSA-65 and once with Ed25519,
+and both signatures must verify. A forger therefore has to break both. The
+header names the signing key and the algorithm. Under the default
+`TokenPolicy::HybridPqOnly`, a token that names any other algorithm is
+refused before its signature is checked. A home that must
+accept classical tokens lists each algorithm in `InteropAllowed` and attaches
+the matching public key to a ring key.
+
+`HybridKeyRing` holds one active key. `rotate` makes a new key active and
+keeps the old one verifying, so tokens already issued stay valid. `retire`
+ends that overlap: the key admits no new request. A stream it had already
+admitted runs until its token expires or its login is revoked.
+
+`IdentityHome` keeps the ring, every sign-in and every grant in a home of its
+own program. Its records are home records, so undo, checkout and reopen leave
+them whole; each signing key's seeds are a sealed `SecretEnvelope` field.
+A sign-in is a session family. `issue_session` or a single-use authorization
+code (`issue_code`, `exchange_code`) begins one, with an access token for one
+audience and a refresh token. `rotate_refresh` exchanges the family's
+current refresh token for the next. Any earlier token presented again ends
+the whole family and answers `TokenReuseDetected`; so does a code presented
+twice. `logout` ends one family, `logout_everywhere` every family of a
+subject, and `deactivate_subject` does both for good. `RevocationView`
+answers from the home whether a family still admits, and the front door
+closes the streams of a family it ends. Every spend-once fact (a used grant,
+an ended family, a retired key, a sign-out) is a program nonce, so a restore
+that applies later revocations keeps them though it rewinds the records, and
+`revocation_epoch` only grows. `proofs/quint/sso/token_lifecycle.qnt` models
+this lifecycle, and a trace from a real identity home replays through it.
+
+`WorthSso::open` puts an identity home behind HTTP, and `WorthSso::mount`
+serves it as protocol routes. The `/auth` routes are for the application's
+own pages. Their POST bodies are `WorthBinaryValue` bytes, and a browser
+sign-in is a `worth_sso` cookie limited to `/auth`, `HttpOnly`, `Secure` and
+`SameSite=Strict`. A passkey (WebAuthn, ES256 or EdDSA) signs in or
+registers against a challenge that lives five minutes and is answered once.
+User verification is required unless the configuration lowers it, and a
+`sign_count` that does not increase is refused. A recovery code signs in
+once; a TOTP code (RFC 6238) is accepted once per time step. Every refusal
+on `/auth` is the same empty 401, so a caller cannot tell an unknown
+credential from a suspended subject or a spent challenge.
+
+The OAuth routes make the home an OpenID Connect provider for registered
+public clients using PKCE: discovery, JWKS, authorize, token, revoke and
+RP-initiated logout. The scope a client asks for chooses the purpose of the
+access token, and ID tokens are signed only with the hybrid key. Requests and
+answers are strict JSON and form bodies. The token route refuses with one
+fixed `invalid_grant` body, and the others with one fixed `invalid_request`.
+
+`SsoStepUpAuthenticator` is the `FreshAuthenticator` behind a step-up
+route. The browser asks `/auth/stepup/begin` for a nonce and signs a
+challenge over the principal key, the intent digest, the canonical coverage
+and that nonce with a passkey that requires user verification. The
+assertion proves fresh authentication once, for that intent only.
+`proofs/lean/SsoSoundness` proves that hybrid verification needs both
+halves, that a token's purpose only narrows what its principal may do, that
+a step-up assertion is single-use and bound to its intent, and that refusals
+are indistinguishable. Rust tests replay its vectors.
+
+A workload is a service principal of the identity home: a worker, a webhook
+receiver, a plugin or another home's service. `register_workload` records its
+`WorkloadSpec` (one purpose, one audience, a token lifetime of at most an
+hour) and makes it a directory principal. Its credential is a public key or a
+certificate fingerprint; no type holds a shared secret, and a compile-fail
+case keeps it so. A workload signs an RFC 7523 client assertion with both
+halves of its hybrid key and exchanges it at the token route as
+`client_credentials`. The assertion is accepted once: its `jti` is spent as a
+program nonce with the token it buys. `delegate` lets a workload act for a
+user who consented, as an `on_behalf_of` claim. The delegation ends when the
+user signs out everywhere or the workload is revoked. `revoke_workload` ends
+it for good.
+
+An App Home in another process learns revocations from the identity home
+without asking it per request. `publish_watermark` signs a
+`RevocationDelta` (every family and sign-out whose tokens may still be live,
+and the keys trusted and retired) under the next epoch, and writes it as the
+`RevocationWatermark` row. `next_publish_at` asks for one at once after a
+revocation or a key retirement, and otherwise as a heartbeat every `PUBLISH_INTERVAL` (10 s).
+`net_server` serves that row over `worth-net`: a PQ-mTLS peer is the
+registered, unrevoked workload whose certificate it presents, and only a
+`Service` workload may follow the stream. The App Home feeds every frame to a
+`FederatedRevocationCache`, which refuses a delta that fails either
+signature, names an unpinned or retired signer, does not raise the epoch, or
+was issued `max_staleness` ago or more. `SsoAuthenticator::federated_to_identity_home`
+admits a token only while the cache is fresh. From the exact microsecond the
+newest verified delta is `RevocationPolicy::max_staleness` old (30 s by
+default), it refuses every token and closes every stream, through
+`standing_deadline`, until a fresh delta arrives. A partition therefore fails
+closed rather than open. The cache follows each token by its session and
+expiry, so a stream stands only while the key that signed its token is
+trusted, across a rotation in either arrival order. It judges expiry at the
+later of its own clock and the newest delta's issue, because the window drops
+a revocation once the identity home's clock passes the tokens it ends: an
+App Home clock running behind cannot readmit them. `RevocationHealth` reports the epoch, the lag and
+whether the cache has stopped admitting. `proofs/quint/sso/token_lifecycle.qnt`
+checks this bus under partition (`FailClosedOnStaleness`,
+`RevocationNeverForgotten`) and kills four mutants, a trace from a real
+identity home and App Home replays through it, and `courts/dst-court`
+drives random revocations, partitions, drops and corrupted deltas against it.
+
+Not yet built: the production loop that keeps the bus moving. The identity
+home's `WorthNetDaemon` has no hook that calls `publish_watermark` at
+`next_publish_at`, and no reactor driver runs an App Home's `WorthNetClient`
+and feeds the cache; today the embedding service drives both. A delta that
+would exceed one 12 KiB frame is refused with `WindowFull`, and App Homes
+then fail closed once their copy is stale, so a deployment with more live
+revocations than fit needs a larger frame or a shorter token lifetime. The
+revocation window is a home record, not a program nonce. A restored identity
+home is read only through `RestoredIdentity`, which does not publish, so the
+window it rewinds is for inspection; resuming the bus from a restore would
+first need the window rebuilt from the revocations the restore applied.
+
+The identity home is also the relying party of external OpenID providers
+(`register_federation`). Their classical ID tokens are verified once, at the
+`/auth/federation` routes, and exchanged for a native session, so App Homes
+still admit only hybrid-signed tokens. A user is the principal
+`idp:<provider>:sub:<sub>`; `FederatedSubject` is the only way to name one,
+so an email claim cannot choose it. The callback is an `async_protocol_route`
+that reaches providers through the embedding service's transport. One
+`Signal::request` per issuer fetches discovery and keys for every waiting
+sign-in, deferred `.at` the moment the keys age out, so the cache needs no
+thread and moves only with the home's clock. Admission rechecks the
+principal's standing under the lock SCIM deactivation takes, and
+deactivation signs the principal out everywhere, so a sign-in that was
+waiting on the provider while SCIM offboarded its user does not stand.
+`mount_scim_routes` serves SCIM 2.0 to the provider's own workload; its
+users and groups are the same principals and governance memberships the
+sign-ins use.
+
+`TlsConfig::post_quantum_only` refuses any client that cannot agree on
+X25519MLKEM768 with AES-256-GCM. `TlsConfig::new` also accepts classical key
+agreement, for browsers and tools that lack it.
 
 One table maps each path to one kind of route, so a path cannot be reached
 past a different admission rule. `protocol_route` mounts a GET, POST, PUT,

@@ -2,8 +2,8 @@
 //! on its entity's table, exclusive with the other members of its `one_of`
 //! group. A keyed record, and an entity declared `home`, lives outside
 //! every branch: a durable home record that never forks or rewinds. Such
-//! a row is read and written whole, so its fields are open or sensitive; a
-//! secret or merge-additive field is refused at lowering.
+//! a row is read and written whole, so no field is merge-additive; only a
+//! durable home record may seal a secret, which is stored whole too.
 
 use std::collections::BTreeMap;
 
@@ -42,8 +42,8 @@ pub(super) struct Records {
     pub(super) homes: BTreeMap<&'static str, HomeLayout>,
 }
 
-/// The disclosure policy of each field a record or home row stores whole;
-/// assembly admits no field kept in its own aspect there.
+/// The disclosure policy of each field a record or home row stores whole,
+/// a durable home record's sealed secret included.
 fn whole_row(fields: &[FieldDecl]) -> Vec<FieldPolicy> {
     (fields.iter())
         .map(|field| field.shape().policy())

@@ -486,10 +486,12 @@ dependencies = [
 name = "dst-court"
 version = "0.1.0"
 dependencies = [
+ "http",
  "worth-authz",
  "worth-devtools",
  "worth-exec",
  "worth-home",
+ "worth-http",
  "worth-id",
  "worth-merge",
  "worth-ptree",
@@ -497,6 +499,7 @@ dependencies = [
  "worth-query-host",
  "worth-relational",
  "worth-signal",
+ "worth-sso",
  "worth-store",
  "worth-value",
 ]
@@ -1979,6 +1982,26 @@ dependencies = [
  "worth-exec",
  "worth-id",
  "worth-ptree",
+]
+
+[[package]]
+name = "worth-sso"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "bank-program",
+ "base64",
+ "bytes",
+ "http",
+ "rcgen",
+ "rustls",
+ "trybuild",
+ "worth-http",
+ "worth-net",
+ "worth-query-decl",
+ "worth-query-host",
+ "worth-value",
+ "zeroize",
 ]
 
 [[package]]

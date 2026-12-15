@@ -43,6 +43,17 @@ impl<P> Session<P> {
         })
     }
 
+    /// Whether `digest` is spent in nonce space `space`, as of the home's
+    /// latest commit; an action spends one with
+    /// [`Draft::spend_nonce`](crate::Draft::spend_nonce).
+    pub fn is_nonce_spent(&self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+        let opened = self.admit_home()?;
+        let fence = ReleaseFence::Views(&[&opened.view]);
+        self.core.release_after(fence, None, || {
+            Ok(opened.view.program_nonce_spent(space, digest)?)
+        })
+    }
+
     /// Home entity `id` as the session observes it; [`Error::NotFound`]
     /// when it does not exist.
     pub fn home_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error>
@@ -101,8 +112,9 @@ fn require_keys(opened: &Fenced, key: &[Value]) -> Result<(), Error> {
 /// metadata read by a session that may enter its branch, not a branch
 /// row: no row grant reaches it, so the rights the session holds on its
 /// branch decide each field as its policy asks, through the one
-/// disclosure of a branch record. A program never stores a secret in
-/// one; were it to, it would disclose only as a secret.
+/// disclosure of a branch record. A sealed secret is withheld from a
+/// session that may not reveal it, so sealed and unset look alike, and
+/// discloses as its envelope to one that may; never as plaintext.
 fn disclose_home(opened: &Fenced, home: &HomeLayout, row: &[Value]) -> Result<Slots, Error> {
     let policies = home.fields.iter().map(|field| field.shape().policy());
     let disclosure = opened.branch_disclosure(&RowShape::new(policies.clone()))?;

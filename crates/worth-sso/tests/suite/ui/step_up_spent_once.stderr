@@ -1,0 +1,10 @@
+error[E0382]: use of moved value: `assertion`
+  --> tests/suite/ui/step_up_spent_once.rs:11:18
+   |
+ 6 |     assertion: StepUpAssertion,
+   |     --------- move occurs because `assertion` has type `StepUpAssertion`, which does not implement the `Copy` trait
+...
+10 |     let first = assertion.prove(issuer, who, IntentDigest::new([1; 32]), []);
+   |                 --------- value moved here
+11 |     let second = assertion.prove(issuer, who, IntentDigest::new([2; 32]), []);
+   |                  ^^^^^^^^^ value used here after move

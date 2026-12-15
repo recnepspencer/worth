@@ -80,7 +80,12 @@ impl ParkedConn {
     }
 
     /// An unanswered request expires with `Waiting::next_wake` instead.
-    pub fn deadline(&self, now: i64, waiting: &Waiting) -> Option<i64> {
+    pub fn deadline<P: WorthProgram>(
+        &self,
+        now: i64,
+        waiting: &Waiting,
+        server: &WorthHttpServer<P>,
+    ) -> Option<i64> {
         let owed = match &self.mode {
             Mode::Pending(pending) => (!matches!(waiting.answer(pending), Ok(None))).then_some(now),
             Mode::Closing(_) => self.peer.as_ref().and_then(|peer| peer.slot().boundary()),
@@ -88,8 +93,11 @@ impl ParkedConn {
         };
         [
             self.deadlines.next(),
-            self.out.boundary(),
+            self.out.boundary(server, now),
             self.mode.caller().and_then(Caller::expires_at),
+            self.mode
+                .caller()
+                .and_then(|caller| server.standing_deadline(caller, now)),
             owed,
         ]
         .into_iter()

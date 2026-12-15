@@ -10,7 +10,7 @@ use worth_value::Value;
 use super::Home;
 use crate::Error;
 use worth_relational::{admit, Holder, PinSnapshotOp, Role};
-use worth_relational::{record_key, DbRoot, SnapshotPin};
+use worth_relational::{program_nonce_key, record_key, DbRoot, SnapshotPin};
 
 /// Every global record as of one published root.
 pub struct HomeRecords {
@@ -32,6 +32,12 @@ impl HomeRecords {
             .home_rows
             .get(&record_key(record))?
             .map(|row| row.cell().to_vec()))
+    }
+
+    /// Whether `digest` is spent in program nonce `space` at this root.
+    pub fn program_nonce_spent(&self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+        let key = program_nonce_key(space, digest);
+        Ok(self.root.home_rows.get(&key)?.is_some())
     }
 }
 

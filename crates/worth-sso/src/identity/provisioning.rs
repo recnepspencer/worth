@@ -1,0 +1,265 @@
+//! What a provider's SCIM client provisions: its users' names and
+//! standing, and the members of its groups. Each change reads what it
+//! changes and writes under the standing lock, so no concurrent change
+//! to a user's standing or a group's members is lost or undone. A user's
+//! record is written before its standing, and a group's governance moves
+//! before the record that remembers it; a deactivation is repeated on
+//! every write that leaves the user inactive, so a change cut short by a
+//! crash is finished when the client retries it.
+use super::{
+    ledger::Ledger,
+    records::{bytes, key, FederatedGroup, FederatedName, FederatedUser, GROUP, MEMBERS, PARAM},
+    IdentityHome,
+};
+use crate::{
+    rp::{group_key, FederatedSubject},
+    Error,
+};
+use std::collections::BTreeSet;
+use worth_query_decl::BoundedString;
+use worth_query_host::PrincipalStatus;
+
+/// A provisioned user: the name its SCIM client gave it, and whether it
+/// is active.
+// v2-guard: plain-data
+#[derive(Clone, Debug)]
+pub(crate) struct ScimUser {
+    pub user_name: String,
+    pub active: bool,
+}
+
+/// What a SCIM write sets on a user: each field it names, and nothing
+/// else.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Default)]
+pub(crate) struct UserChange {
+    pub user_name: Option<String>,
+    pub active: Option<bool>,
+}
+
+/// One change a SCIM write makes to a group's members, applied in order
+/// to the members it has.
+#[derive(Clone, Debug)]
+pub(crate) enum MembersEdit {
+    Add(BTreeSet<FederatedSubject>),
+    Remove(BTreeSet<FederatedSubject>),
+    Replace(BTreeSet<FederatedSubject>),
+}
+
+/// `<provider>:<userName>`, the key of the name's [`FederatedName`].
+fn name_key(provider: &str, user_name: &str) -> Vec<u8> {
+    format!("{provider}:{user_name}").into_bytes()
+}
+
+impl IdentityHome {
+    /// The provisioned user `subject`, if its SCIM client created it.
+    pub(crate) fn scim_user(&self, subject: &FederatedSubject) -> Result<Option<ScimUser>, Error> {
+        let stored = self
+            .session()?
+            .read::<FederatedUser>(&key(&subject.principal_key())?)?;
+        let Some(user_name) = stored.and_then(|u| u.user_name) else {
+            return Ok(None);
+        };
+        let (_, status) = self.federated_principal(subject)?;
+        Ok(Some(ScimUser {
+            user_name: user_name.as_str().into(),
+            active: status == PrincipalStatus::Active,
+        }))
+    }
+
+    /// The user `provider`'s SCIM client named `user_name`.
+    pub(crate) fn scim_user_named(
+        &self,
+        provider: &str,
+        user_name: &str,
+    ) -> Result<Option<FederatedSubject>, Error> {
+        let stored = self
+            .session()?
+            .read::<FederatedName>(&key(&name_key(provider, user_name))?)?;
+        Ok(stored.and_then(|n| FederatedSubject::from_principal_key(n.principal.as_bytes())))
+    }
+
+    /// Creates the user `subject` (`create`), active unless `change` says
+    /// otherwise, or changes the one its SCIM client created. Its name,
+    /// which no other user of its provider may hold, and its standing
+    /// change only where `change` names them: a write that leaves
+    /// `active` out never reactivates a user deactivated meanwhile.
+    pub(crate) fn provision_user(
+        &self,
+        subject: &FederatedSubject,
+        change: &UserChange,
+        create: bool,
+    ) -> Result<(), Error> {
+        let principal_key = subject.principal_key();
+        let _standing = self.standing();
+        let (_, status) = self.federated_principal(subject)?;
+        let was_active = status == PrincipalStatus::Active;
+        self.act(|w| {
+            let stored = w.record::<FederatedUser>(&key(&principal_key)?)?;
+            let held = stored.as_ref().and_then(|u| u.user_name.clone());
+            match (create, &held) {
+                (true, Some(_)) => return Err(Error::AlreadyProvisioned),
+                (false, None) => return Err(Error::NotProvisioned),
+                _ => {}
+            }
+            let user_name = match (&change.user_name, &held) {
+                (Some(given), _) => {
+                    BoundedString::<PARAM>::new(given).map_err(|_| Error::ProvisioningRefused)?
+                }
+                (None, Some(held)) => held.clone(),
+                (None, None) => return Err(Error::ProvisioningRefused),
+            };
+            if user_name.as_str().is_empty() {
+                return Err(Error::ProvisioningRefused);
+            }
+            let name = name_key(subject.provider(), user_name.as_str());
+            let owner = w.record::<FederatedName>(&key(&name)?)?;
+            if owner.is_some_and(|o| o.principal.as_bytes() != &*principal_key) {
+                return Err(Error::AlreadyProvisioned);
+            }
+            if let Some(old) = held.filter(|old| old != &user_name) {
+                w.delete_record::<FederatedName>(&key(&name_key(
+                    subject.provider(),
+                    old.as_str(),
+                ))?)?;
+            }
+            w.put_record(FederatedName {
+                name: bytes(&name).map_err(|_| Error::ProvisioningRefused)?,
+                principal: bytes(&principal_key)?,
+            })?;
+            Ok(w.put_record(FederatedUser {
+                user_name: Some(user_name),
+                ..stored.unwrap_or(FederatedUser {
+                    principal: bytes(&principal_key)?,
+                    user_name: None,
+                    claimed: BTreeSet::new(),
+                })
+            })?)
+        })?;
+        // Only a write that names `active` changes it; staying active
+        // needs nothing, and a deactivation is finished again.
+        let active = change.active.unwrap_or(was_active || create);
+        if active && was_active {
+            return Ok(());
+        }
+        self.set_standing(&principal_key, active)
+    }
+
+    /// Deprovisions the user `subject`: deactivates it and signs it out
+    /// everywhere, then forgets its name. The groups its provider claims
+    /// stay recorded, so a later sign-in still moves them.
+    pub(crate) fn deprovision_user(&self, subject: &FederatedSubject) -> Result<(), Error> {
+        let principal_key = subject.principal_key();
+        let _standing = self.standing();
+        if self.scim_user(subject)?.is_none() {
+            return Err(Error::NotProvisioned);
+        }
+        self.set_standing(&principal_key, false)?;
+        self.act(|w| {
+            let stored = w.record::<FederatedUser>(&key(&principal_key)?)?;
+            let Some(mut user) = stored else {
+                return Ok(());
+            };
+            if let Some(old) = user.user_name.take() {
+                w.delete_record::<FederatedName>(&key(&name_key(
+                    subject.provider(),
+                    old.as_str(),
+                ))?)?;
+            }
+            Ok(w.put_record(user)?)
+        })
+    }
+
+    /// The members of group `name` at `provider`, if its SCIM client
+    /// created it.
+    pub(crate) fn scim_group(
+        &self,
+        provider: &str,
+        name: &str,
+    ) -> Result<Option<Vec<FederatedSubject>>, Error> {
+        let stored = self
+            .session()?
+            .read::<FederatedGroup>(&key(&group_key(provider, name))?)?;
+        Ok(stored.map(|g| {
+            (g.members.iter())
+                .filter_map(|m| FederatedSubject::from_principal_key(m.as_bytes()))
+                .collect()
+        }))
+    }
+
+    /// Creates group `name` at `provider` (`create`), edits the members of
+    /// the one its SCIM client created, or (`edits` is `None`) deletes it.
+    /// Every member must be a user of the same provider this home knows.
+    /// A member removed here stays one while its provider's sign-ins
+    /// claim the group.
+    pub(crate) fn provision_group(
+        &self,
+        provider: &str,
+        name: &str,
+        edits: Option<&[MembersEdit]>,
+        create: bool,
+    ) -> Result<(), Error> {
+        let group = group_key(provider, name);
+        let _: BoundedString<GROUP> =
+            BoundedString::new(name).map_err(|_| Error::ProvisioningRefused)?;
+        if name.is_empty() {
+            return Err(Error::ProvisioningRefused);
+        }
+        let _standing = self.standing();
+        let mut session = self.session()?;
+        let stored = session.read::<FederatedGroup>(&key(&group)?)?;
+        match (create, &stored) {
+            (true, Some(_)) => return Err(Error::AlreadyProvisioned),
+            (false, None) => return Err(Error::NotProvisioned),
+            _ => {}
+        }
+        let before = stored.map(|g| g.members).unwrap_or_default();
+        let mut edited: BTreeSet<FederatedSubject> = (before.iter())
+            .filter_map(|m| FederatedSubject::from_principal_key(m.as_bytes()))
+            .collect();
+        for edit in edits.into_iter().flatten() {
+            match edit {
+                MembersEdit::Add(added) => edited.extend(added.iter().cloned()),
+                MembersEdit::Remove(removed) => edited.retain(|m| !removed.contains(m)),
+                MembersEdit::Replace(members) => edited.clone_from(members),
+            }
+        }
+        if edits.is_none() {
+            edited.clear();
+        }
+        let mut after = BTreeSet::new();
+        for member in &edited {
+            let principal_key = member.principal_key();
+            let known = session
+                .read::<FederatedUser>(&key(&principal_key)?)?
+                .is_some();
+            if member.provider() != provider || !known {
+                return Err(Error::ProvisioningRefused);
+            }
+            after.insert(bytes::<{ super::records::PRINCIPAL_KEY }>(&principal_key)?);
+        }
+        if after.len() > MEMBERS {
+            return Err(Error::ProvisioningRefused);
+        }
+        let g = self.0.home.governance();
+        let group_id = g.find_principal(&group)?.0;
+        for member in after.difference(&before) {
+            g.add_member(g.find_principal(member.as_bytes())?.0, group_id)?;
+        }
+        for member in before.difference(&after) {
+            let claimed = session.read::<FederatedUser>(&key(member.as_bytes())?)?;
+            let claims = |u: &FederatedUser| u.claimed.iter().any(|c| c.as_str() == name);
+            if !claimed.as_ref().is_some_and(claims) {
+                g.remove_member(g.find_principal(member.as_bytes())?.0, group_id)?;
+            }
+        }
+        let row = FederatedGroup {
+            principal: bytes(&group)?,
+            members: after,
+        };
+        self.act(|w| match edits {
+            Some(_) => Ok(w.put_record(row.clone())?),
+            None => Ok(w.delete_record::<FederatedGroup>(&key(&group)?)?),
+        })
+    }
+}

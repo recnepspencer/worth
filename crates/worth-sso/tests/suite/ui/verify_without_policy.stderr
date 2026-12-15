@@ -1,0 +1,31 @@
+error[E0061]: this method takes 4 arguments but 2 arguments were supplied
+ --> tests/suite/ui/verify_without_policy.rs:5:17
+  |
+5 |     let _ = key.verify(token, now);
+  |                 ^^^^^^------------ two arguments of type `TokenPolicy` and `&str` are missing
+  |
+note: method defined here
+ --> src/keys/verifying.rs
+  |
+  |     pub fn verify(
+  |            ^^^^^^
+help: provide the arguments
+  |
+5 |     let _ = key.verify(token, /* TokenPolicy */, /* &str */, now);
+  |                               ++++++++++++++++++++++++++++++
+
+error[E0061]: this method takes 2 arguments but 0 arguments were supplied
+ --> tests/suite/ui/verify_without_policy.rs:9:10
+  |
+9 |     ring.verifier()
+  |          ^^^^^^^^-- two arguments of type `TokenPolicy` and `&str` are missing
+  |
+note: method defined here
+ --> src/codec.rs
+  |
+  |     pub fn verifier(&self, policy: TokenPolicy, audience: &str) -> TokenVerifier {
+  |            ^^^^^^^^
+help: provide the arguments
+  |
+9 |     ring.verifier(/* TokenPolicy */, /* &str */)
+  |                   +++++++++++++++++++++++++++++
