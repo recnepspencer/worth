@@ -49,6 +49,7 @@ mod suite {
     mod daymark;
     mod delegated_grants;
     mod delegated_revocation;
+    mod derived_blob_fields;
     mod derived_inserts;
     mod directory_open;
     mod disclosure_twins;

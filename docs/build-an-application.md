@@ -148,6 +148,9 @@ Rows outside the subject's co-disclosure class appear absent, and the
 consuming output must protect all fields the upstream output protects.
 Required outputs whose encoded columns exceed one store page materialize
 as blobs. Both producer and snapshot reads return the declared output type.
+A `produce_rows` producer can attach blob content to the rows it emits,
+and a downstream producer reads it with `reads.blob(id, Field)?` (see
+[Attach a blob to an emitted row](#attach-a-blob-to-an-emitted-row)).
 
 For an entity with derived fields, `WorthSchema` generates a `New<Entity>`
 input with just the authored fields, including any formula sources. For
@@ -1275,6 +1278,36 @@ Both check disclosure at open time. An empty slot returns `None`. A reader
 keeps its bytes available after the pin drops, so drop it when done.
 For maintenance, pass only the deletion limits to
 `home.storage().reclaim_within_budget(limits)?`.
+
+### Attach a blob to an emitted row
+
+A `produce_rows` producer attaches content to a `BlobField<T>` or
+`Option<BlobField<T>>` of a row it emits. Put the row with the field
+empty, then attach a `T` to the returned slot.
+
+```rust
+.produce_rows::<Render, Scene>(|reads, id, rows| {
+    let slot = rows.put(b"cover", Frame { number: 0, image: None })?;
+    rows.attach_blob(&slot, Frame::IMAGE, &picture)?;
+    Ok(1)
+})
+```
+
+Content of another type, a field that is not a blob and a hand-built
+`FieldRef` do not compile. Attaching to a slot of another set or attaching
+the same field twice refuses the commit. The row holds only the blob
+reference, so its log record stays small however large the content is.
+The content lands in the blob store with the commit. A preview reads it
+without writing it, and a refused commit leaves nothing behind. The blob
+stays reachable while any branch, history step or redo future holds the
+row.
+
+A downstream producer that reads the emitted entity reads the content
+with `reads.blob(frame, Frame::IMAGE)?`, typed as `T`, and re-evaluates
+when the emitting set changes. The read is admitted and disclosed as a
+read of the field, so reading a sensitive blob makes the output sensitive.
+Only blobs a producer attached can be read this way. Snapshot readers use
+`pin.open_blob(frame, Frame::IMAGE)?` as for any blob field.
 
 ### Keep HTTP clients in sync with the mounted router
 

@@ -91,9 +91,16 @@ mod sealed {
 
 /// A declared blob field, required or optional.
 // v2-guard: law-trait
-pub trait BlobSlot: FieldType + sealed::Slot {}
+pub trait BlobSlot: FieldType + sealed::Slot {
+    /// What the field's content decodes as: `T` for `BlobField<T>`.
+    type Content: WorthBinaryValue;
+}
 
 impl<T> sealed::Slot for BlobField<T> {}
 impl<T> sealed::Slot for Option<BlobField<T>> {}
-impl<T: FieldType + WorthBinaryValue> BlobSlot for BlobField<T> {}
-impl<T: FieldType + WorthBinaryValue> BlobSlot for Option<BlobField<T>> {}
+impl<T: FieldType + WorthBinaryValue> BlobSlot for BlobField<T> {
+    type Content = T;
+}
+impl<T: FieldType + WorthBinaryValue> BlobSlot for Option<BlobField<T>> {
+    type Content = T;
+}

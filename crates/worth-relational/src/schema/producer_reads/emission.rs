@@ -5,7 +5,8 @@ use super::{DerivedReads, Unproduced};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{
-    ColumnReader, ColumnWriter, Error, InlineBytes, TypeFingerprint, Value, WorthBinaryValue,
+    BlobRef, ColumnReader, ColumnWriter, Error, InlineBytes, TypeFingerprint, Value,
+    WorthBinaryValue,
 };
 
 pub(crate) type Local = (u32, InlineBytes);
@@ -32,7 +33,37 @@ pub(crate) struct Emissions {
     pub(crate) rows: BTreeMap<Local, BTreeMap<u32, Vec<Value>>>,
     pub(crate) links: BTreeSet<(u32, (EmittedEndpoint, EmittedEndpoint))>,
     pub(crate) names: BTreeMap<Local, PlannedName>,
+    pub(crate) blobs: EmittedBlobs,
 }
+
+/// The blobs a set attached, by the reference the store answers for each.
+///
+/// Only the references persist and compare: a reference names its
+/// content. The content rides with the evaluation that attached it until
+/// its landing stores it; a settled set read back from a page or a log
+/// record holds none, its blobs having landed with the commit that
+/// settled it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct EmittedBlobs(BTreeMap<BlobRef, Option<InlineBytes>>);
+
+impl EmittedBlobs {
+    pub(crate) fn contains(&self, blob: &BlobRef) -> bool {
+        self.0.contains_key(blob)
+    }
+
+    /// The content attached under `blob`, while its evaluation holds it.
+    pub(crate) fn content(&self, blob: &BlobRef) -> Option<&InlineBytes> {
+        self.0.get(blob).and_then(Option::as_ref)
+    }
+}
+
+impl PartialEq for EmittedBlobs {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.keys().eq(other.0.keys())
+    }
+}
+
+impl Eq for EmittedBlobs {}
 
 impl Emissions {
     pub(crate) fn is_empty(&self) -> bool {
@@ -41,18 +72,26 @@ impl Emissions {
 }
 
 impl WorthBinaryValue for Emissions {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.emissions", 1);
-    const MIN_WIRE_BYTES: usize = 12;
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.emissions", 2);
+    const MIN_WIRE_BYTES: usize = 16;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.rows)?;
         out.write(&self.links)?;
-        out.write(&self.names)
+        out.write(&self.names)?;
+        out.write(&self.blobs.0.keys().cloned().collect::<BTreeSet<BlobRef>>())
     }
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Ok(Self {
             rows: input.read()?,
             links: input.read()?,
             names: input.read()?,
+            blobs: EmittedBlobs(
+                input
+                    .read::<BTreeSet<BlobRef>>()?
+                    .into_iter()
+                    .map(|blob| (blob, None))
+                    .collect(),
+            ),
         })
     }
 }
@@ -161,6 +200,36 @@ impl DerivedReads<'_, '_> {
             }
         }
         self.emitted.rows.insert((table.get(), key), row);
+        self.emission_failed = false;
+        Ok(())
+    }
+
+    /// Puts `content` in field `aspect` of the row this evaluation emitted
+    /// under `key`. The cell holds only the reference the blob store
+    /// answers for `content`; the content itself reaches the store when
+    /// the row lands, never the row, its settled set or a log record. A row not emitted
+    /// here, or a field its image already holds, refuses.
+    pub fn emit_blob(
+        &mut self,
+        table: TableId,
+        key: InlineBytes,
+        aspect: SchemaAspectId,
+        content: InlineBytes,
+    ) -> Result<(), Unproduced> {
+        if self.emission_failed {
+            return Err(Unproduced::refused("a previous emission failed"));
+        }
+        self.emission_failed = true;
+        let blob = crate::pages::blob_ref(content.as_bytes());
+        let Some(row) = self.emitted.rows.get_mut(&(table.get(), key)) else {
+            return Err(Unproduced::refused("a blob for a row not emitted here"));
+        };
+        if self.schema.produces(aspect)
+            || row.insert(aspect.get(), vec![Value::blob(blob)]).is_some()
+        {
+            return Err(Unproduced::refused("duplicate or derived emitted field"));
+        }
+        self.emitted.blobs.0.insert(blob, Some(content));
         self.emission_failed = false;
         Ok(())
     }
