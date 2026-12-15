@@ -1,9 +1,12 @@
-use crate::{codec::TokenVerifier, revocation::RevocationView, Error};
+use super::revocation::RevocationView;
+use crate::{codec::TokenVerifier, Error};
 use http::{header::AUTHORIZATION, HeaderMap};
 use worth_http::{AuthenticatedCaller, HttpAuthenticator};
 use worth_query_host::Timestamp;
 
-/// Admits requests and streams that carry one bearer access token.
+/// Admits requests and streams that carry one bearer access token of a
+/// session family still active. Made by
+/// [`IdentityHome::authenticator`](crate::IdentityHome::authenticator).
 #[derive(Clone, Debug)]
 pub struct SsoAuthenticator {
     tokens: TokenVerifier,
@@ -11,7 +14,7 @@ pub struct SsoAuthenticator {
 }
 
 impl SsoAuthenticator {
-    pub fn new(tokens: TokenVerifier, revocations: RevocationView) -> Self {
+    pub(crate) fn new(tokens: TokenVerifier, revocations: RevocationView) -> Self {
         Self {
             tokens,
             revocations,
@@ -26,8 +29,8 @@ impl SsoAuthenticator {
         now: Timestamp,
     ) -> Result<AuthenticatedCaller, Error> {
         let claims = self.tokens.verify(bearer(headers)?, now)?;
-        if self.revocations.is_revoked(&claims.session_id) {
-            return Err(Error::SessionRevoked);
+        if !self.revocations.admits(claims.session_id, now)? {
+            return Err(Error::FamilyRevoked);
         }
         Ok(AuthenticatedCaller {
             principal_key: claims.principal_key,
@@ -44,12 +47,13 @@ impl HttpAuthenticator for SsoAuthenticator {
     }
 
     /// Every caller this type admits has a session and an expiry, so one
-    /// without either is not active.
+    /// without either is not active. A family ended since admission closes
+    /// the caller's streams.
     fn is_session_active(&self, caller: &AuthenticatedCaller, now: Timestamp) -> bool {
         caller.expires_at.is_some_and(|at| now < at)
             && caller
                 .session_id
-                .is_some_and(|session| !self.revocations.is_revoked(&session))
+                .is_some_and(|session| self.revocations.is_active(&session, now))
     }
 }
 

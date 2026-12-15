@@ -1,27 +1,29 @@
+//! Signing keys rotate and retire through the identity home, which keeps
+//! each change: a reopened home signs with the same key, still trusts the
+//! keys it rotated out, and never trusts a retired one again.
 use super::fixture::*;
 use worth_sso::*;
 
 struct Rotated {
-    ring: HybridKeyRing,
+    idp: Idp,
     tokens: TokenVerifier,
     old: KeyId,
     new: KeyId,
-    before: String,
-    after: String,
+    before: IssuedSession,
+    after: IssuedSession,
 }
 
-/// One token from each side of a rotation, read through a verifier that was
-/// taken before it.
+/// One session from each side of a rotation, read through a verifier taken
+/// before it.
 fn rotated() -> Test<Rotated> {
-    let ring = HybridKeyRing::new(signing_key()?);
-    let tokens = ring.verifier(TokenPolicy::HybridPqOnly);
-    let before = issue(&ring, &claims(b"clerk", 1))?;
-    let next = signing_key()?;
-    let new = next.key_id();
-    let old = ring.rotate(next)?;
-    let after = issue(&ring, &claims(b"clerk", 2))?;
+    let idp = Idp::new()?;
+    let tokens = idp.tokens();
+    let before = idp.sign_in(1)?;
+    let old = idp.idp.rotate_signing_key()?;
+    let new = idp.idp.ring().active_key();
+    let after = idp.sign_in(2)?;
     Ok(Rotated {
-        ring,
+        idp,
         tokens,
         old,
         new,
@@ -33,97 +35,102 @@ fn rotated() -> Test<Rotated> {
 #[test]
 fn a_rotated_out_key_verifies_until_it_is_retired_and_signs_nothing_more() -> Test {
     let r = rotated()?;
-    assert_eq!(r.ring.active_key(), r.new);
-    assert_eq!(r.ring.state(r.new), Some(KeyState::Active));
-    assert_eq!(r.ring.state(r.old), Some(KeyState::Retiring));
-    assert_eq!(UnverifiedToken::parse(&r.before)?.key_id(), r.old);
-    assert_eq!(UnverifiedToken::parse(&r.after)?.key_id(), r.new);
-    assert_eq!(r.tokens.verify(&r.before, NOW)?, claims(b"clerk", 1));
-    assert_eq!(r.tokens.verify(&r.after, NOW)?, claims(b"clerk", 2));
+    let ring = r.idp.idp.ring();
+    assert_ne!(r.old, r.new);
+    assert_eq!(ring.active_key(), r.new);
+    assert_eq!(ring.state(r.new), Some(KeyState::Active));
+    assert_eq!(ring.state(r.old), Some(KeyState::Retiring));
+    assert_eq!(UnverifiedToken::parse(&r.before.access)?.key_id(), r.old);
+    assert_eq!(UnverifiedToken::parse(&r.after.access)?.key_id(), r.new);
+    let (one, two) = (claims(subject(1), &r.before), claims(subject(2), &r.after));
+    assert_eq!(r.tokens.verify(&r.before.access, NOW)?, one);
+    assert_eq!(r.tokens.verify(&r.after.access, NOW)?, two);
 
-    r.ring.retire(r.old)?;
-    r.ring.retire(r.old)?;
-    assert_eq!(r.ring.state(r.old), Some(KeyState::Retired));
-    assert_eq!(
-        r.tokens.verify(&r.before, NOW),
-        Err(Error::RetiredKey(r.old))
+    r.idp.idp.retire_signing_key(r.old)?;
+    r.idp.idp.retire_signing_key(r.old)?;
+    assert_eq!(ring.state(r.old), Some(KeyState::Retired));
+    assert_refused!(
+        r.tokens.verify(&r.before.access, NOW),
+        Error::RetiredKey(refused) if refused == r.old
     );
-    assert_eq!(r.tokens.verify(&r.after, NOW)?, claims(b"clerk", 2));
+    assert_eq!(r.tokens.verify(&r.after.access, NOW)?, two);
     Ok(())
 }
 
 #[test]
-fn the_active_key_cannot_be_retired_and_a_retired_key_cannot_return() -> Test {
-    let custody = Custody::new()?;
-    let (first, sealed) = HybridSigningKey::create(&custody, custody.binding())?;
-    let reopen = || HybridSigningKey::open(&custody, custody.binding(), &sealed);
-    let public = first.verifying_key().clone();
-    let id = first.key_id();
-    let ring = HybridKeyRing::new(first);
-    assert_eq!(ring.retire(id), Err(Error::ActiveKeyCannotRetire));
-    assert_eq!(ring.rotate(reopen()?), Err(Error::KeyAlreadyKnown(id)));
+fn the_active_key_cannot_be_retired_nor_an_unknown_one() -> Test {
+    let r = rotated()?;
+    assert_refused!(
+        r.idp.idp.retire_signing_key(r.new),
+        Error::ActiveKeyCannotRetire
+    );
+    let stranger = Idp::new()?.idp.ring().active_key();
+    assert_refused!(
+        r.idp.idp.retire_signing_key(stranger),
+        Error::UnknownKey(refused) if refused == stranger
+    );
+    assert_eq!(r.idp.idp.ring().state(r.new), Some(KeyState::Active));
+    Ok(())
+}
 
-    ring.rotate(signing_key()?)?;
-    let known = Err(Error::KeyAlreadyKnown(id));
-    assert_eq!(ring.rotate(reopen()?), known);
-    ring.retire(id)?;
-    assert_eq!(ring.rotate(reopen()?), known);
-    assert_eq!(ring.admit_retiring(public), Err(Error::KeyAlreadyKnown(id)));
-    assert_eq!(ring.state(id), Some(KeyState::Retired));
+#[test]
+fn a_reopened_home_signs_with_its_key_and_keeps_every_retirement() -> Test {
+    let r = rotated()?;
+    assert_eq!(r.idp.idp.rotate_signing_key()?, r.new);
+    let (third, middle) = (r.idp.idp.ring().active_key(), r.new);
+    r.idp.idp.retire_signing_key(r.old)?;
+    let (before, after) = (r.before, r.after);
+
+    let idp = r.idp.reopen()?;
+    let ring = idp.idp.ring();
+    assert_eq!(ring.active_key(), third);
+    assert_eq!(ring.state(middle), Some(KeyState::Retiring));
+    assert_eq!(ring.state(r.old), Some(KeyState::Retired));
+    let tokens = idp.tokens();
+    assert_refused!(
+        tokens.verify(&before.access, NOW),
+        Error::RetiredKey(refused) if refused == r.old
+    );
+    assert_eq!(
+        tokens.verify(&after.access, NOW)?,
+        claims(subject(2), &after)
+    );
+    let fresh = idp.sign_in(3)?;
+    assert_eq!(UnverifiedToken::parse(&fresh.access)?.key_id(), third);
+    assert_eq!(
+        tokens.verify(&fresh.access, NOW)?,
+        claims(subject(3), &fresh)
+    );
     Ok(())
 }
 
 #[test]
 fn a_key_the_ring_never_held_verifies_nothing() -> Test {
     let r = rotated()?;
-    let stranger = HybridKeyRing::new(signing_key()?);
-    let token = issue(&stranger, &claims(b"clerk", 1))?;
-    let id = stranger.active_key();
-    assert_eq!(r.ring.state(id), None);
-    assert_eq!(r.ring.retire(id), Err(Error::UnknownKey(id)));
-    assert_eq!(r.tokens.verify(&token, NOW), Err(Error::UnknownKey(id)));
+    let stranger = Idp::new()?;
+    let token = stranger.sign_in(1)?.access;
+    let id = stranger.idp.ring().active_key();
+    assert_eq!(r.idp.idp.ring().state(id), None);
+    assert_refused!(
+        r.tokens.verify(&token, NOW),
+        Error::UnknownKey(refused) if refused == id
+    );
 
     // Naming a trusted key does not make the stranger's signature its own.
     let relabelled = Parts {
         header: header("MLDSA65-Ed25519", r.new)?,
         ..Parts::of(&token)?
     };
-    assert_eq!(
+    assert_refused!(
         r.tokens.verify(&relabelled.token(), NOW),
-        Err(Error::SignatureInvalid)
+        Error::SignatureInvalid
     );
     Ok(())
 }
 
 #[test]
-fn a_reopened_ring_honours_tokens_of_the_keys_it_readmits() -> Test {
-    let custody = Custody::new()?;
-    let (old, _) = HybridSigningKey::create(&custody, custody.binding())?;
-    let (new, sealed) = HybridSigningKey::create(&custody, custody.binding())?;
-    let exported = old.verifying_key();
-    let public = HybridVerifyingKey::new(exported.ml_dsa_65(), exported.ed25519())?;
-    let id = public.key_id();
-    let ring = HybridKeyRing::new(old);
-    let token = issue(&ring, &claims(b"clerk", 1))?;
-    ring.rotate(new)?;
-
-    let reopened = HybridKeyRing::new(HybridSigningKey::open(
-        &custody,
-        custody.binding(),
-        &sealed,
-    )?);
-    let tokens = reopened.verifier(TokenPolicy::HybridPqOnly);
-    assert_eq!(tokens.verify(&token, NOW), Err(Error::UnknownKey(id)));
-    reopened.admit_retiring(public)?;
-    assert_eq!(reopened.state(id), Some(KeyState::Retiring));
-    assert_eq!(tokens.verify(&token, NOW)?, claims(b"clerk", 1));
-    Ok(())
-}
-
-#[test]
 fn public_keys_of_the_wrong_shape_are_refused() -> Test {
-    let key = signing_key()?;
-    let public = key.verifying_key();
+    let public = public_key([3; 64])?;
     let (ml_dsa_65, ed25519) = (public.ml_dsa_65(), public.ed25519());
     for (first, second, algorithm) in [
         (ed25519, ml_dsa_65, "ML-DSA-65"),
@@ -131,9 +138,9 @@ fn public_keys_of_the_wrong_shape_are_refused() -> Test {
         (ml_dsa_65, ed25519.get(1..).unwrap_or_default(), "Ed25519"),
         (ml_dsa_65, &[], "Ed25519"),
     ] {
-        assert_eq!(
-            HybridVerifyingKey::new(first, second).err(),
-            Some(Error::KeyRejected { algorithm })
+        assert_refused!(
+            HybridVerifyingKey::new(first, second),
+            Error::KeyRejected { algorithm: refused } if refused == algorithm
         );
     }
     Ok(())

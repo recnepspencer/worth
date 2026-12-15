@@ -63,11 +63,12 @@ fn a_sealed_key_reopens_as_the_same_signer() -> Test {
     let (other, _) = HybridSigningKey::create(&custody, custody.binding())?;
     assert_ne!(key.key_id(), other.key_id());
     let reopened = HybridSigningKey::open(&custody, custody.binding(), &sealed)?;
-    let token = issue(&HybridKeyRing::new(reopened), &claims(b"clerk", 1))?;
-    let verified = HybridKeyRing::new(key)
-        .verifier(TokenPolicy::HybridPqOnly)
-        .verify(&token, NOW)?;
-    assert_eq!(verified, claims(b"clerk", 1));
+    assert_eq!(reopened.key_id(), key.key_id());
+    let (was, is) = (key.verifying_key(), reopened.verifying_key());
+    assert_eq!(
+        (was.ml_dsa_65(), was.ed25519()),
+        (is.ml_dsa_65(), is.ed25519())
+    );
     Ok(())
 }
 
@@ -164,8 +165,9 @@ fn seeds_appear_in_neither_the_envelope_nor_any_debug_output() -> Test {
         shown,
         format!("HybridSigningKey {{ key_id: KeyId({id}), .. }}")
     );
-    let ring = HybridKeyRing::new(key);
-    let verifier = ring.verifier(TokenPolicy::HybridPqOnly);
+    let idp = Idp::drawing(seeds)?;
+    assert_eq!(idp.idp.ring().active_key(), id);
+    let (ring, verifier) = (idp.idp.ring(), idp.tokens());
     let shown = format!("{sealed:?}{ring:?}{verifier:?}");
     for seed in seeds.chunks(32) {
         // Any eight consecutive seed bytes would be a leak.

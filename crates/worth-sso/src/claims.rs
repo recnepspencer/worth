@@ -1,9 +1,10 @@
 use crate::Error;
-use worth_query_decl::WorthBinaryValue;
+use worth_query_decl::{BoundedString, WorthBinaryValue};
 use worth_query_host::PurposeId;
 use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, Timestamp};
 
 const MAX_PRINCIPAL_KEY: usize = 256;
+const MAX_AUDIENCE: usize = 128;
 
 /// What a verified access token stands for.
 // v2-guard: plain-data
@@ -13,7 +14,10 @@ pub struct TokenClaims {
     pub principal_key: Box<[u8]>,
     /// The only purpose this token acts for, when it is confined to one.
     pub purpose: Option<PurposeId>,
-    /// The login this token belongs to, so one login can end on its own.
+    /// The one service this token is for.
+    pub audience: Box<str>,
+    /// The sign-in family this token belongs to, so one sign-in can end on
+    /// its own.
     pub session_id: [u8; 16],
     /// The token is refused from this instant on.
     pub expires_at: Timestamp,
@@ -24,6 +28,7 @@ pub struct TokenClaims {
 struct Payload {
     principal_key: InlineBytes,
     purpose: Option<u32>,
+    audience: BoundedString<MAX_AUDIENCE>,
     session_id: [u8; 16],
     expires_at: Timestamp,
 }
@@ -41,6 +46,7 @@ impl TokenClaims {
         let payload = Payload {
             principal_key: InlineBytes::try_new(&*self.principal_key)?,
             purpose: self.purpose.map(PurposeId::get),
+            audience: BoundedString::new(&*self.audience).map_err(|_| Error::ClaimsRefused)?,
             session_id: self.session_id,
             expires_at: self.expires_at,
         };
@@ -55,6 +61,7 @@ impl TokenClaims {
         Ok(Self {
             principal_key: payload.principal_key.as_bytes().into(),
             purpose: payload.purpose.map(PurposeId::new),
+            audience: payload.audience.as_str().into(),
             session_id: payload.session_id,
             expires_at: payload.expires_at,
         })

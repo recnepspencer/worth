@@ -1195,8 +1195,9 @@ branch lands through the same governed fence as a human change:
   core stays `#![forbid(unsafe_code)]`.
 - **`worth-http`** owns HTTP/1.1, SSE and RFC 6455. `worth-net` is the binary
   edge. `worth-signal-wasm` is deferred.
-- **`worth-sso`** is the identity edge. It issues access tokens and admits
-  them at `worth-http`. No engine package depends on it.
+- **`worth-sso`** is the identity edge. It signs subjects in, issues and
+  rotates their tokens in an identity home, and admits the tokens at
+  `worth-http`. No engine package depends on it.
 
 ### Serving a program
 
@@ -1226,10 +1227,24 @@ the matching public key to a ring key.
 `HybridKeyRing` holds one active key. `rotate` makes a new key active and
 keeps the old one verifying, so tokens already issued stay valid. `retire`
 ends that overlap: the key admits no new request. A stream it had already
-admitted runs until its token expires or its login is revoked. To end a login
-at once, call `RevocationView::revoke_session`. The ring and the revocation
-view live in memory. The service stores each `SecretEnvelope` and replays
-ended logins when it starts.
+admitted runs until its token expires or its login is revoked.
+
+`IdentityHome` keeps the ring, every sign-in and every grant in a home of its
+own program. Its records are home records, so undo, checkout and reopen leave
+them whole; each signing key's seeds are a sealed `SecretEnvelope` field.
+A sign-in is a session family. `issue_session` or a single-use authorization
+code (`issue_code`, `exchange_code`) begins one, with an access token for one
+audience and a refresh token. `rotate_refresh` exchanges the family's
+current refresh token for the next. Any earlier token presented again ends
+the whole family and answers `TokenReuseDetected`; so does a code presented
+twice. `logout` ends one family, `logout_everywhere` every family of a
+subject, and `deactivate_subject` does both for good. `RevocationView`
+answers from the home whether a family still admits, and the front door
+closes the streams of a family it ends. Every spend-once fact (a used grant,
+an ended family, a retired key, a sign-out) is a program nonce, so a restore
+that applies later revocations keeps them though it rewinds the records, and
+`revocation_epoch` only grows. `proofs/quint/sso/token_lifecycle.qnt` models
+this lifecycle, and a trace from a real identity home replays through it.
 
 `TlsConfig::post_quantum_only` refuses any client that cannot agree on
 X25519MLKEM768 with AES-256-GCM. `TlsConfig::new` also accepts classical key

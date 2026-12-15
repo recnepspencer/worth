@@ -10,48 +10,63 @@ use worth_sso::*;
 
 const EVERY: TokenPolicy = TokenPolicy::InteropAllowed(&[InteropAlg::EdDsa, InteropAlg::Es256]);
 
-/// A ring whose Ed25519 half an attacker has recovered, beside two classical
-/// keys its owner could attach for interop.
+/// An identity home whose Ed25519 half an attacker has recovered, beside
+/// two classical keys its owner could attach for interop.
 struct Classical {
-    ring: HybridKeyRing,
+    idp: Idp,
     recovered: Ed25519KeyPair,
     eddsa: Ed25519KeyPair,
     es256: EcdsaKeyPair,
+    session: IssuedSession,
     hybrid: Parts,
 }
 
 impl Classical {
     fn new() -> Test<Self> {
-        let custody = Custody::drawing([5; 64])?;
-        let (key, _) = HybridSigningKey::create(&custody, custody.binding())?;
+        let idp = Idp::drawing([5; 64])?;
         let recovered = Ed25519KeyPair::from_seed_unchecked(&[5; 32])?;
         assert_eq!(
             recovered.public_key().as_ref(),
-            key.verifying_key().ed25519()
+            public_key([5; 64])?.ed25519()
         );
-        let ring = HybridKeyRing::new(key);
+        let session = idp.sign_in(1)?;
         Ok(Self {
-            hybrid: Parts::of(&issue(&ring, &claims(b"clerk", 1))?)?,
-            ring,
+            hybrid: Parts::of(&session.access)?,
+            session,
+            idp,
             recovered,
             eddsa: Ed25519KeyPair::from_seed_unchecked(&[6; 32])?,
             es256: EcdsaKeyPair::generate(&ECDSA_P256_SHA256_FIXED_SIGNING)?,
         })
     }
 
+    fn id(&self) -> KeyId {
+        self.idp.idp.ring().active_key()
+    }
+
     fn attach(&self) -> Test {
-        let id = self.ring.active_key();
-        self.ring
-            .allow_interop(id, InteropAlg::EdDsa, self.eddsa.public_key().as_ref())?;
-        self.ring
-            .allow_interop(id, InteropAlg::Es256, self.es256.public_key().as_ref())?;
+        let idp = &self.idp.idp;
+        idp.allow_interop(
+            self.id(),
+            InteropAlg::EdDsa,
+            self.eddsa.public_key().as_ref(),
+        )?;
+        idp.allow_interop(
+            self.id(),
+            InteropAlg::Es256,
+            self.es256.public_key().as_ref(),
+        )?;
         Ok(())
+    }
+
+    fn claims(&self) -> TokenClaims {
+        claims(subject(1), &self.session)
     }
 
     /// The hybrid token's claims under a header naming `alg`, unsigned.
     fn relabelled(&self, alg: &str) -> Test<Parts> {
         Ok(Parts {
-            header: header(alg, self.ring.active_key())?,
+            header: header(alg, self.id())?,
             signature: Vec::new(),
             ..self.hybrid.clone()
         })
@@ -71,7 +86,7 @@ impl Classical {
     }
 
     fn verify(&self, policy: TokenPolicy, token: &str) -> Result<TokenClaims, Error> {
-        self.ring.verifier(policy).verify(token, NOW)
+        self.idp.idp.verifier(policy, AUDIENCE).verify(token, NOW)
     }
 }
 
@@ -87,10 +102,10 @@ fn genuine_classical_tokens_pass_only_a_verifier_that_listed_their_algorithm() -
         (c.es256_token()?, only_es256, only_eddsa),
     ] {
         for policy in [EVERY, listed] {
-            assert_eq!(c.verify(policy, &token)?, claims(b"clerk", 1), "{policy:?}");
-            assert_eq!(
-                c.ring.verifier(policy).verify(&token, EXPIRY),
-                Err(Error::Expired)
+            assert_eq!(c.verify(policy, &token)?, c.claims(), "{policy:?}");
+            assert_refused!(
+                c.idp.idp.verifier(policy, AUDIENCE).verify(&token, EXPIRY),
+                Error::Expired
             );
         }
         for policy in [
@@ -98,17 +113,13 @@ fn genuine_classical_tokens_pass_only_a_verifier_that_listed_their_algorithm() -
             TokenPolicy::InteropAllowed(&[]),
             unlisted,
         ] {
-            assert_eq!(
-                c.verify(policy, &token),
-                Err(Error::AlgorithmRefused),
-                "{policy:?}"
-            );
+            assert_refused!(c.verify(policy, &token), Error::AlgorithmRefused, policy);
         }
     }
     for policy in [TokenPolicy::HybridPqOnly, EVERY] {
         assert_eq!(
             c.verify(policy, &c.hybrid.token())?,
-            claims(b"clerk", 1),
+            c.claims(),
             "{policy:?}"
         );
     }
@@ -119,21 +130,21 @@ fn genuine_classical_tokens_pass_only_a_verifier_that_listed_their_algorithm() -
 fn opting_in_to_an_algorithm_admits_no_key_until_one_is_attached() -> Test {
     let c = Classical::new()?;
     for token in [c.eddsa_token(&c.eddsa)?, c.es256_token()?] {
-        assert_eq!(c.verify(EVERY, &token), Err(Error::AlgorithmRefused));
+        assert_refused!(c.verify(EVERY, &token), Error::AlgorithmRefused);
     }
-    let id = c.ring.active_key();
+    let (idp, id) = (&c.idp.idp, c.id());
     let half = c.recovered.public_key().as_ref();
-    assert_eq!(
-        c.ring.allow_interop(id, InteropAlg::EdDsa, half),
-        Err(Error::InteropKeyReused)
+    assert_refused!(
+        idp.allow_interop(id, InteropAlg::EdDsa, half),
+        Error::InteropKeyReused
     );
-    assert!(matches!(
-        c.ring.allow_interop(id, InteropAlg::Es256, half),
-        Err(Error::KeyRejected { .. })
-    ));
+    assert_refused!(
+        idp.allow_interop(id, InteropAlg::Es256, half),
+        Error::KeyRejected { .. }
+    );
     // Neither refusal attached anything.
     let token = c.eddsa_token(&c.recovered)?;
-    assert_eq!(c.verify(EVERY, &token), Err(Error::AlgorithmRefused));
+    assert_refused!(c.verify(EVERY, &token), Error::AlgorithmRefused);
     Ok(())
 }
 
@@ -142,20 +153,20 @@ fn a_recovered_ed25519_half_forges_nothing_under_any_policy() -> Test {
     let c = Classical::new()?;
     c.attach()?;
     let stripped = c.eddsa_token(&c.recovered)?;
-    assert_eq!(
+    assert_refused!(
         c.verify(TokenPolicy::HybridPqOnly, &stripped),
-        Err(Error::AlgorithmRefused)
+        Error::AlgorithmRefused
     );
-    assert_eq!(c.verify(EVERY, &stripped), Err(Error::SignatureInvalid));
+    assert_refused!(c.verify(EVERY, &stripped), Error::SignatureInvalid);
 
     let mut parts = c.relabelled("MLDSA65-Ed25519")?;
     let forged = c.recovered.sign(&parts.signed());
     parts.signature = [&[0; ML_DSA_65_SIGNATURE][..], forged.as_ref()].concat();
     for policy in [TokenPolicy::HybridPqOnly, EVERY] {
-        assert_eq!(
+        assert_refused!(
             c.verify(policy, &parts.token()),
-            Err(Error::SignatureInvalid),
-            "{policy:?}"
+            Error::SignatureInvalid,
+            policy
         );
     }
     Ok(())
@@ -183,10 +194,10 @@ fn unsigned_and_unlisted_algorithm_names_are_refused_under_every_policy() -> Tes
         };
         for policy in [TokenPolicy::HybridPqOnly, EVERY] {
             for parts in [&unsigned, &borrowed] {
-                assert_eq!(
+                assert_refused!(
                     c.verify(policy, &parts.token()),
-                    Err(Error::AlgorithmRefused),
-                    "{alg:?} under {policy:?}"
+                    Error::AlgorithmRefused,
+                    (alg, policy)
                 );
             }
         }
@@ -205,9 +216,46 @@ fn a_json_web_token_is_not_an_access_token() -> Test {
         let signature = URL_SAFE_NO_PAD.encode(c.eddsa.sign(signed.as_bytes()));
         for token in [format!("{signed}."), format!("{signed}.{signature}")] {
             for policy in [TokenPolicy::HybridPqOnly, EVERY] {
-                assert_eq!(c.verify(policy, &token), Err(Error::MalformedToken));
+                assert_refused!(c.verify(policy, &token), Error::MalformedToken);
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn no_interop_key_may_be_the_ed25519_half_of_any_key_the_ring_trusts() -> Test {
+    let c = Classical::new()?;
+    let (idp, rotated_out) = (&c.idp.idp, c.id());
+    assert_eq!(idp.rotate_signing_key()?, rotated_out);
+    let active = idp.ring().active_key();
+    let half = c.recovered.public_key().as_ref();
+    // The half belongs to the key rotated out, not the one it would serve.
+    assert_refused!(
+        idp.allow_interop(active, InteropAlg::EdDsa, half),
+        Error::InteropKeyReused
+    );
+    assert_refused!(
+        idp.allow_interop(rotated_out, InteropAlg::EdDsa, half),
+        Error::InteropKeyReused
+    );
+    let mut parts = c.relabelled("EdDSA")?;
+    parts.header = header("EdDSA", active)?;
+    parts.signature = c.recovered.sign(&parts.signed()).as_ref().to_vec();
+    assert_refused!(c.verify(EVERY, &parts.token()), Error::AlgorithmRefused);
+    Ok(())
+}
+
+#[test]
+fn attached_interop_keys_outlive_a_reopen() -> Test {
+    let c = Classical::new()?;
+    c.attach()?;
+    let (eddsa, es256) = (c.eddsa_token(&c.eddsa)?, c.es256_token()?);
+    let claims = c.claims();
+    let idp = c.idp.reopen()?;
+    for token in [eddsa, es256] {
+        let verified = idp.idp.verifier(EVERY, AUDIENCE).verify(&token, NOW)?;
+        assert_eq!(verified, claims);
     }
     Ok(())
 }

@@ -115,11 +115,13 @@ impl HybridVerifyingKey {
         Ok(self)
     }
 
-    /// Checks the token under `policy` at `now` and returns what it claims.
+    /// Checks the token under `policy` at `now`, for `audience`, and
+    /// returns what it claims.
     pub fn verify(
         &self,
         token: &UnverifiedToken,
         policy: TokenPolicy,
+        audience: &str,
         now: Timestamp,
     ) -> Result<TokenClaims, Error> {
         if token.key_id() != self.id {
@@ -144,6 +146,9 @@ impl HybridVerifyingKey {
         let claims = TokenClaims::from_payload(token.payload())?;
         if now >= claims.expires_at {
             return Err(Error::Expired);
+        }
+        if *claims.audience != *audience {
+            return Err(Error::AudienceRefused);
         }
         Ok(claims)
     }

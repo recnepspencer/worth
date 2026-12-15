@@ -12,3 +12,4 @@ proofs/quint/store/ContinuousArchive.qnt text eol=lf
 proofs/quint/host/*.itf.json text eol=lf
 proofs/quint/relational/*.itf.json text eol=lf
 proofs/quint/conformance/*.itf.json text eol=lf
+proofs/quint/sso/*.itf.json text eol=lf

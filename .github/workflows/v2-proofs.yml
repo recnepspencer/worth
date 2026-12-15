@@ -431,6 +431,24 @@ jobs:
           refute proofs/quint/RestoreRevocation.qnt AcknowledgesCounts Safe --verify 3
           trace proofs/quint/RestoreRevocation.qnt proofs/quint/conformance/restore_revocation.itf.json --module RestoreRevocationTrace
           EOF
+      - name: SSO token lifecycle, with the identity home ITF trace replay
+        if: matrix.track == 'sso-token-lifecycle'
+        # Apalache checks every run of five calls (80 s on a laptop); the
+        # restore witness needs all five. Every mutant dies within four.
+        run: |
+          python3 tools/quint/run_batch.py <<'EOF'
+          check proofs/quint/sso/token_lifecycle.qnt Lifecycle Safe --samples 50000 --steps 12 --verify 5
+          witness proofs/quint/sso/token_lifecycle.qnt Lifecycle witnessReuseKillsFamily --samples 0 --verify 3
+          witness proofs/quint/sso/token_lifecycle.qnt Lifecycle witnessSingleLogoutKeepsSiblingDevice --samples 0 --verify 3
+          witness proofs/quint/sso/token_lifecycle.qnt Lifecycle witnessRestorePreservesRevocation --samples 0 --verify 5
+          refute proofs/quint/sso/token_lifecycle.qnt StaleRefreshKeepsFamily ReuseRevokesEntireFamily --verify 3
+          refute proofs/quint/sso/token_lifecycle.qnt ForgetsSpentCodes NoDoubleAuthCodeSpend --verify 3
+          refute proofs/quint/sso/token_lifecycle.qnt IgnoresSignOuts RevokedSessionNeverReused --verify 2
+          refute proofs/quint/sso/token_lifecycle.qnt DeactivatesOnly DeactivatedPrincipalRejectedEverywhere --verify 2
+          refute proofs/quint/sso/token_lifecycle.qnt RestoresRecordsOnly RestoreNeverResurrectsRevokedFamily --verify 4
+          refute proofs/quint/sso/token_lifecycle.qnt RotatesExpired ExpiredNeverServes --verify 4
+          trace proofs/quint/sso/token_lifecycle.qnt proofs/quint/sso/token_lifecycle.itf.json --module TokenLifecycleTrace
+          EOF
       - name: Page slots reused under pinned readers, with the store ITF trace replay
         if: matrix.track == 'pinned-page-reuse'
         # The After* modules start 4 to 8 events deep. Apalache alone finds

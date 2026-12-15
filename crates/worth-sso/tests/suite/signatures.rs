@@ -2,22 +2,22 @@ use super::fixture::*;
 use worth_query_host::PurposeId;
 use worth_sso::*;
 
+const SEEDS: [u8; 64] = [4; 64];
+
 struct Issued {
     key: HybridVerifyingKey,
     tokens: TokenVerifier,
-    ring: HybridKeyRing,
+    idp: Idp,
     parts: Parts,
 }
 
 fn issued() -> Test<Issued> {
-    let key = signing_key()?;
-    let public = key.verifying_key().clone();
-    let ring = HybridKeyRing::new(key);
+    let idp = Idp::drawing(SEEDS)?;
     Ok(Issued {
-        key: public,
-        tokens: ring.verifier(TokenPolicy::HybridPqOnly),
-        parts: Parts::of(&issue(&ring, &claims(b"clerk", 1))?)?,
-        ring,
+        key: public_key(SEEDS)?,
+        tokens: idp.tokens(),
+        parts: Parts::of(&idp.sign_in(1)?.access)?,
+        idp,
     })
 }
 
@@ -39,21 +39,31 @@ fn both_standard_algorithms_sign_the_documented_bytes() -> Test {
 #[test]
 fn verified_claims_are_exactly_the_claims_signed() -> Test {
     let issued = issued()?;
+    let longest = "a".repeat(128);
     for purpose in [None, Some(PurposeId::new(0)), Some(PurposeId::new(7))] {
-        for principal in [&[0_u8][..], b"clerk", &[b'k'; 256]] {
-            let claims = TokenClaims {
+        for audience in ["b", AUDIENCE, &longest] {
+            let auth = SubjectAuth {
                 purpose,
-                ..claims(principal, 9)
+                audience,
+                ..auth(subject(1))
             };
-            let token = issue(&issued.ring, &claims)?;
-            assert_eq!(issued.tokens.verify(&token, NOW)?, claims);
+            let session = issued.idp.idp.issue_session(auth)?;
+            let tokens = issued.idp.idp.verifier(TokenPolicy::HybridPqOnly, audience);
+            let expected = TokenClaims {
+                purpose,
+                audience: audience.into(),
+                ..claims(subject(1), &session)
+            };
+            assert_eq!(tokens.verify(&session.access, NOW)?, expected);
         }
     }
-    for principal in [&[][..], &[b'k'; 257]] {
-        assert_eq!(
-            WorthTokenCodec::default().encode(&issued.ring, &claims(principal, 9)),
-            Err(Error::ClaimsRefused)
-        );
+    for audience in ["", &"a".repeat(129)] {
+        let auth = SubjectAuth {
+            audience,
+            ..auth(subject(1))
+        };
+        let refused = issued.idp.idp.issue_session(auth);
+        assert!(matches!(refused, Err(Error::SessionRefused)), "{refused:?}");
     }
     Ok(())
 }
@@ -76,10 +86,10 @@ fn a_flipped_bit_in_either_half_refuses_the_token_though_the_other_half_verifies
                 ..issued.parts.clone()
             };
             assert_eq!(parts.verify_halves(&issued.key), halves, "{index}");
-            assert_eq!(
+            assert_refused!(
                 issued.tokens.verify(&parts.token(), NOW),
-                Err(Error::SignatureInvalid),
-                "{index}"
+                Error::SignatureInvalid,
+                index
             );
         }
     }
@@ -89,7 +99,7 @@ fn a_flipped_bit_in_either_half_refuses_the_token_though_the_other_half_verifies
 #[test]
 fn valid_halves_from_different_tokens_do_not_combine() -> Test {
     let issued = issued()?;
-    let other = Parts::of(&issue(&issued.ring, &claims(b"teller", 2))?)?;
+    let other = Parts::of(&issued.idp.sign_in(2)?.access)?;
     let (ml_dsa_65, ed25519) = issued.parts.halves();
     for signature in [
         [ml_dsa_65, other.halves().1].concat(),
@@ -104,9 +114,9 @@ fn valid_halves_from_different_tokens_do_not_combine() -> Test {
             signature,
             ..issued.parts.clone()
         };
-        assert_eq!(
+        assert_refused!(
             issued.tokens.verify(&parts.token(), NOW),
-            Err(Error::SignatureInvalid)
+            Error::SignatureInvalid
         );
     }
     Ok(())
@@ -121,10 +131,10 @@ fn every_header_and_payload_byte_is_signed() -> Test {
             ..issued.parts.clone()
         };
         // Refused for its signature, before any claim is read.
-        assert_eq!(
+        assert_refused!(
             issued.tokens.verify(&parts.token(), NOW),
-            Err(Error::SignatureInvalid),
-            "payload byte {index}"
+            Error::SignatureInvalid,
+            index
         );
     }
     for index in 0..issued.parts.header.len() {
@@ -155,10 +165,7 @@ fn only_the_canonical_text_of_a_token_is_read() -> Test {
         format!(" {token}"),
         format!("{token}{}", "A".repeat(8 * 1024)),
     ] {
-        assert_eq!(
-            issued.tokens.verify(&altered, NOW),
-            Err(Error::MalformedToken)
-        );
+        assert_refused!(issued.tokens.verify(&altered, NOW), Error::MalformedToken);
     }
     Ok(())
 }

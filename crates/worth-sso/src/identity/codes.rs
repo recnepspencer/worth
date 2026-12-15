@@ -1,0 +1,92 @@
+//! Authorization codes: issued for a sign-in's terms and exchanged once
+//! for its session. A code presented again ends the session it began.
+use super::{
+    ledger::{end, ended, Ledger},
+    records::{bytes, key, CodeGrant, Family, USED_CODE},
+    sessions::{after, begin, draw_family_id, family_id, Terms},
+    IdentityHome, IssuedSession, SubjectAuth,
+};
+use crate::{grant::AuthCode, Error, RefreshTokenSecret};
+
+/// How long a code may wait for its exchange, in microseconds.
+const AUTH_CODE_TTL: u64 = 60_000_000;
+
+enum Exchange {
+    Began(Family),
+    /// A used code came back; the family it began, if any, ended.
+    Replayed(Option<[u8; 16]>),
+}
+
+impl IdentityHome {
+    /// A code that [`exchange_code`](Self::exchange_code) turns into a
+    /// session of `auth`'s terms, within a minute.
+    pub fn issue_code(&self, auth: SubjectAuth<'_>) -> Result<AuthCode, Error> {
+        let terms = Terms::new(&auth)?;
+        self.require_active(terms.subject.as_bytes())?;
+        let (code, now) = (AuthCode::draw()?, self.now()?);
+        let grant = CodeGrant {
+            digest: bytes(&code.digest())?,
+            subject: terms.subject,
+            purpose: terms.purpose,
+            audience: terms.audience,
+            ttl: terms.ttl,
+            refresh_ttl: terms.refresh_ttl,
+            expires_at: after(now, AUTH_CODE_TTL)?,
+            family: None,
+        };
+        self.act(|w| Ok(w.put_record(grant.clone())?))?;
+        Ok(code)
+    }
+
+    /// Begins the session `code` was issued for. A code is exchanged once:
+    /// presented again, it ends that session and is refused with
+    /// [`Error::TokenReuseDetected`].
+    pub fn exchange_code(&self, code: &AuthCode, audience: &str) -> Result<IssuedSession, Error> {
+        let digest = code.digest();
+        let (id, refresh, now) = (draw_family_id()?, RefreshTokenSecret::draw()?, self.now()?);
+        let exchange = self.act(|w| {
+            let mut grant = w
+                .read::<CodeGrant>(&key(&digest)?)?
+                .ok_or(Error::UnknownGrant)?;
+            if grant.audience.as_str() != audience {
+                return Err(Error::AudienceRefused);
+            }
+            if !w.spend_nonce(USED_CODE, &digest)? {
+                let begun = match &grant.family {
+                    Some(id) => w.read::<Family>(&key(id.as_bytes())?)?,
+                    None => None,
+                };
+                let begun_id = begun.as_ref().map(family_id);
+                match begun {
+                    Some(family) if !ended(w, &family)? => end(w, family)?,
+                    _ => {}
+                }
+                return Ok(Exchange::Replayed(begun_id));
+            }
+            if now >= grant.expires_at {
+                return Err(Error::Expired);
+            }
+            self.require_active(grant.subject.as_bytes())?;
+            let terms = Terms {
+                subject: grant.subject.clone(),
+                purpose: grant.purpose,
+                audience: grant.audience.clone(),
+                ttl: grant.ttl,
+                refresh_ttl: grant.refresh_ttl,
+            };
+            let family = begin(w, &terms, id, refresh.digest(), now)?;
+            grant.family = Some(bytes(&id)?);
+            w.put_record(grant)?;
+            Ok(Exchange::Began(family))
+        })?;
+        match exchange {
+            Exchange::Began(family) => self.issued(&family, refresh, now),
+            Exchange::Replayed(begun) => {
+                if let Some(id) = begun {
+                    self.0.revocations.ended(id);
+                }
+                Err(Error::TokenReuseDetected)
+            }
+        }
+    }
+}

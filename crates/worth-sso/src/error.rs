@@ -1,11 +1,16 @@
 use crate::key_id::KeyId;
 use std::fmt;
 
-/// Why a key, token or credential was refused.
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// Why a key, token, grant or session was refused. Report the refusals
+/// of a grant to a client as OAuth's `invalid_grant`, and log the reason.
+#[derive(Clone, Debug)]
 pub enum Error {
     /// Sealing, opening or framing refused in `worth-value`.
     Custody(worth_value::Error),
+    /// The identity home refused a read or write.
+    Home(worth_query_host::Error),
+    /// The system's randomness failed.
+    RandomUnavailable,
     /// Key material is not a valid key of the named algorithm.
     KeyRejected { algorithm: &'static str },
     /// The cryptographic library refused to sign.
@@ -28,10 +33,23 @@ pub enum Error {
     AlgorithmRefused,
     /// A required signature does not verify.
     SignatureInvalid,
-    /// The home's clock reached the token's expiry.
+    /// The home's clock reached the token's, code's or family's expiry.
     Expired,
-    /// The login this token belongs to has ended.
-    SessionRevoked,
+    /// The token is for another audience than the one checking it.
+    AudienceRefused,
+    /// The sign-in this token or grant belongs to was ended.
+    FamilyRevoked,
+    /// A refresh token or code was presented after it was used, so its
+    /// family was ended.
+    TokenReuseDetected,
+    /// The subject is deactivated, or was never registered.
+    PrincipalSuspended,
+    /// The identity home holds no grant with this digest.
+    UnknownGrant,
+    /// A grant is not 43 base64url characters.
+    MalformedGrant,
+    /// A session's lifetimes or audience are out of range.
+    SessionRefused,
     /// The claims name no principal, or one longer than a directory key.
     ClaimsRefused,
 }
@@ -42,10 +60,24 @@ impl From<worth_value::Error> for Error {
     }
 }
 
+impl From<worth_query_host::Error> for Error {
+    fn from(error: worth_query_host::Error) -> Self {
+        Self::Home(error)
+    }
+}
+
+impl From<worth_query_decl::Error> for Error {
+    fn from(error: worth_query_decl::Error) -> Self {
+        Self::Home(error.into())
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Custody(error) => write!(f, "key custody refused: {error}"),
+            Self::Home(error) => write!(f, "the identity home refused: {error}"),
+            Self::RandomUnavailable => f.write_str("the system's randomness failed; retry"),
             Self::KeyRejected { algorithm } => write!(
                 f,
                 "the key material is not a valid {algorithm} key; supply the bytes its owner exported"
@@ -71,8 +103,18 @@ impl fmt::Display for Error {
                 f.write_str("the token policy does not admit this signature algorithm")
             }
             Self::SignatureInvalid => f.write_str("a required token signature does not verify"),
-            Self::Expired => f.write_str("the access token has expired; refresh it"),
-            Self::SessionRevoked => f.write_str("the session has ended; sign in again"),
+            Self::Expired => f.write_str("the token or grant has expired; sign in again"),
+            Self::AudienceRefused => f.write_str("the token was issued for another audience"),
+            Self::FamilyRevoked => f.write_str("the session has ended; sign in again"),
+            Self::TokenReuseDetected => f.write_str(
+                "a used refresh token or code was presented again, so its session ended; sign in again",
+            ),
+            Self::PrincipalSuspended => f.write_str("the subject is not active; reactivate it first"),
+            Self::UnknownGrant => f.write_str("no session holds this grant; sign in again"),
+            Self::MalformedGrant => f.write_str("a grant is 43 base64url characters"),
+            Self::SessionRefused => f.write_str(
+                "a session needs an audience of 1 to 128 bytes and an access lifetime of at least 1µs within its refresh lifetime",
+            ),
             Self::ClaimsRefused => {
                 f.write_str("a token names a principal by a directory key of 1 to 256 bytes")
             }
@@ -83,6 +125,8 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         if let Self::Custody(error) = self {
+            Some(error)
+        } else if let Self::Home(error) = self {
             Some(error)
         } else {
             None

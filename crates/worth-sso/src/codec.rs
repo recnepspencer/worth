@@ -7,59 +7,41 @@ use crate::{
 };
 use worth_query_host::Timestamp;
 
-/// Writes hybrid access tokens, and reads tokens under one policy.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct WorthTokenCodec {
-    policy: TokenPolicy,
+/// Signs `claims` with both halves of the ring's active key. Every token
+/// written is hybrid; a policy widens only what is read.
+pub(crate) fn encode(ring: &HybridKeyRing, claims: &TokenClaims) -> Result<String, Error> {
+    let key = ring.signer();
+    seal_hybrid(key.key_id(), &claims.to_payload()?, |signed| {
+        key.sign(signed)
+    })
 }
 
-impl WorthTokenCodec {
-    pub const fn new(policy: TokenPolicy) -> Self {
-        Self { policy }
-    }
-
-    /// Signs `claims` with both halves of the ring's active key. The policy
-    /// widens only what is read, so every token written is hybrid.
-    pub fn encode(&self, ring: &HybridKeyRing, claims: &TokenClaims) -> Result<String, Error> {
-        let key = ring.signer();
-        seal_hybrid(key.key_id(), &claims.to_payload()?, |signed| {
-            key.sign(signed)
-        })
-    }
-
-    /// Verifies `token` at `now` against the ring key its header names.
-    pub fn decode(
-        &self,
-        ring: &HybridKeyRing,
-        token: &str,
-        now: Timestamp,
-    ) -> Result<TokenClaims, Error> {
-        let token = UnverifiedToken::parse(token)?;
-        ring.verifying(token.key_id())?
-            .verify(&token, self.policy, now)
-    }
-}
-
-/// Verifies tokens against a ring it can neither sign with nor change.
-/// Rotation and retirement on the ring take effect here at once.
+/// Verifies tokens for one audience against a ring it can neither sign
+/// with nor change. Rotation and retirement on the ring take effect here
+/// at once.
 #[derive(Clone, Debug)]
 pub struct TokenVerifier {
     ring: HybridKeyRing,
-    codec: WorthTokenCodec,
+    policy: TokenPolicy,
+    audience: Box<str>,
 }
 
 impl TokenVerifier {
+    /// Checks `token` at `now` against the ring key its header names.
     pub fn verify(&self, token: &str, now: Timestamp) -> Result<TokenClaims, Error> {
-        self.codec.decode(&self.ring, token, now)
+        let token = UnverifiedToken::parse(token)?;
+        (self.ring.verifying(token.key_id())?).verify(&token, self.policy, &self.audience, now)
     }
 }
 
 impl HybridKeyRing {
-    /// A verification-only view of this ring under `policy`.
-    pub fn verifier(&self, policy: TokenPolicy) -> TokenVerifier {
+    /// A verification-only view of this ring under `policy`, admitting
+    /// tokens issued for `audience` alone.
+    pub fn verifier(&self, policy: TokenPolicy, audience: &str) -> TokenVerifier {
         TokenVerifier {
             ring: self.clone(),
-            codec: WorthTokenCodec::new(policy),
+            policy,
+            audience: audience.into(),
         }
     }
 }

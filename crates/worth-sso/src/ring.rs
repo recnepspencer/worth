@@ -24,8 +24,9 @@ pub enum KeyState {
 /// One active signing key and the keys still trusted to verify.
 ///
 /// Clones share one ring. Keys move only forward, from active to retiring
-/// to retired, and only [`retire`](Self::retire) ends a key's trust. The
-/// ring lives in memory: its owner reopens it from sealed envelopes.
+/// to retired. The [`IdentityHome`](crate::IdentityHome) owns the ring: it
+/// stores every change before making it here, and reopens the ring from
+/// the sealed keys it keeps.
 #[derive(Clone)]
 pub struct HybridKeyRing(Arc<RwLock<Keys>>);
 
@@ -62,7 +63,7 @@ impl Keys {
 }
 
 impl HybridKeyRing {
-    pub fn new(active: HybridSigningKey) -> Self {
+    pub(crate) fn new(active: HybridSigningKey) -> Self {
         let public = active.verifying_key().clone();
         Self(Arc::new(RwLock::new(Keys {
             verifying: BTreeMap::from([(public.key_id(), Arc::new(public))]),
@@ -73,7 +74,7 @@ impl HybridKeyRing {
 
     /// Signs with `next` from now on. The key it replaces keeps verifying
     /// until it is retired.
-    pub fn rotate(&self, next: HybridSigningKey) -> Result<KeyId, Error> {
+    pub(crate) fn rotate(&self, next: HybridSigningKey) -> Result<KeyId, Error> {
         let mut keys = self.write();
         keys.admit(next.verifying_key().clone())?;
         let replaced = std::mem::replace(&mut keys.active, Arc::new(next));
@@ -82,13 +83,19 @@ impl HybridKeyRing {
 
     /// Trusts a key to verify without ever signing: one this ring's owner
     /// rotated out before reopening it.
-    pub fn admit_retiring(&self, key: HybridVerifyingKey) -> Result<(), Error> {
+    pub(crate) fn admit_retiring(&self, key: HybridVerifyingKey) -> Result<(), Error> {
         self.write().admit(key)
+    }
+
+    /// Records a key retired before the ring was reopened, so it never
+    /// returns.
+    pub(crate) fn tombstone(&self, id: KeyId) {
+        self.write().retired.insert(id);
     }
 
     /// Ends a retiring key's trust for good, so its tokens are refused from
     /// the next request on. Retiring it again changes nothing.
-    pub fn retire(&self, id: KeyId) -> Result<(), Error> {
+    pub(crate) fn retire(&self, id: KeyId) -> Result<(), Error> {
         let mut keys = self.write();
         if keys.active.key_id() == id {
             return Err(Error::ActiveKeyCannotRetire);
@@ -103,19 +110,36 @@ impl HybridKeyRing {
         }
     }
 
-    /// Lets a separate classical key sign for key `id`; see
-    /// [`HybridVerifyingKey::with_interop`].
-    pub fn allow_interop(
+    /// Key `id` as it would verify with a separate classical key allowed
+    /// to sign for it; see [`HybridVerifyingKey::with_interop`]. An Ed25519
+    /// interop key must not be the Ed25519 half of any key the ring
+    /// trusts, or a classical signature would pass as half of a hybrid one.
+    pub(crate) fn with_interop(
         &self,
         id: KeyId,
         alg: InteropAlg,
         public_key: &[u8],
-    ) -> Result<(), Error> {
-        let mut keys = self.write();
-        let Some(key) = keys.verifying.get_mut(&id) else {
+    ) -> Result<HybridVerifyingKey, Error> {
+        let keys = self.read();
+        let Some(key) = keys.verifying.get(&id) else {
             return Err(keys.refusal(id));
         };
-        *key = Arc::new(HybridVerifyingKey::clone(key).with_interop(alg, public_key)?);
+        let aliased = |key: &Arc<HybridVerifyingKey>| key.ed25519() == public_key;
+        if alg == InteropAlg::EdDsa && keys.verifying.values().any(aliased) {
+            return Err(Error::InteropKeyReused);
+        }
+        HybridVerifyingKey::clone(key).with_interop(alg, public_key)
+    }
+
+    /// Replaces a trusted key by itself with its interop keys, as
+    /// [`with_interop`](Self::with_interop) made it.
+    pub(crate) fn allow_interop(&self, key: HybridVerifyingKey) -> Result<(), Error> {
+        let mut keys = self.write();
+        let id = key.key_id();
+        let Some(slot) = keys.verifying.get_mut(&id) else {
+            return Err(keys.refusal(id));
+        };
+        *slot = Arc::new(key);
         Ok(())
     }
 

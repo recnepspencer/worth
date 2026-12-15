@@ -1,0 +1,384 @@
+// Assumptions & Code-Path Map
+// System guarantee (Safe, the conjunction of six invariants): no ended,
+// expired or replayed credential yields a standing session.
+// - NoDoubleAuthCodeSpend: an authorization code begins one session at most.
+// - ReuseRevokesEntireFamily: once a used refresh token of a family comes
+//   back, the family is revoked and stands nowhere, so none of its tokens
+//   rotates or admits; and the revocation epoch counts every ending.
+// - RevokedSessionNeverReused: a family ended by reuse, a replayed code, a
+//   sign-out, a sign-out everywhere or its subject's deactivation never
+//   stands, admits or rotates again.
+// - DeactivatedPrincipalRejectedEverywhere: no session of a deactivated
+//   subject stands in the ledger every reader shares, and none admits.
+// - RestoreNeverResurrectsRevokedFamily: a restore that applies later
+//   revocations stands no family ended when it ran, and its revocation
+//   epoch is never below the home's.
+// - ExpiredNeverServes: from its expiry on, no family admits or rotates
+//   and no code begins a session.
+// Families, codes and subjects are small sets; a refresh token is the
+// family and generation it was minted for, and `MOST` bounds the
+// generations a run presents (a bound of the model, not of production).
+// Time moves in ticks: a family's refresh lifetime is `TTL` ticks and a
+// code's `CODE_TTL`; the trace's tick is 30 seconds.
+//
+// Assumptions, each after the mutant that drops it:
+// - StaleRefreshKeepsFamily: a used or earlier token of a family ends the
+//   whole family before it is refused.
+//   `rotate_refresh` in crates/worth-sso/src/identity/sessions.rs
+// - ForgetsSpentCodes: an exchange spends the code's nonce, and a code
+//   whose nonce is spent is a replay.
+//   `exchange_code` in crates/worth-sso/src/identity/codes.rs
+// - IgnoresSignOuts: a family ends when its subject signs out everywhere
+//   after it began, though its record does not say so.
+//   `ended` in crates/worth-sso/src/identity/ledger.rs
+// - DeactivatesOnly: deactivating a subject also signs it out everywhere.
+//   `deactivate_subject` in crates/worth-sso/src/identity/subjects.rs
+// - RestoresRecordsOnly: a restored family is read against every nonce the
+//   restore re-applied, not only the point's.
+//   `is_family_standing` in crates/worth-sso/src/identity/restored.rs
+// - RotatesExpired: a family's refresh token rotates only before its
+//   expiry, the expiry itself refused.
+//   `rotate_refresh` in crates/worth-sso/src/identity/sessions.rs
+// Environment: records are home records and a spent nonce is spent for
+// good; neither forks nor rewinds with undo, checkout or reopen, and a
+// restore with `LaterAuthority::Apply` re-applies every nonce spent after
+// its point (RestoreRevocation.qnt, MissesSpends). A counter's hint record
+// is written with its step's nonce, so a count is its spent steps. Each
+// call commits whole or not at all, and the revocation view is told of an
+// ending by the call that made it.
+//
+// Modeled Rust paths:
+// - crates/worth-sso/src/identity/sessions.rs: issue_session, begin,
+//   rotate_refresh, logout, logout_everywhere, revocation_epoch,
+//   is_family_active;
+// - crates/worth-sso/src/identity/codes.rs: issue_code, exchange_code;
+// - crates/worth-sso/src/identity/ledger.rs: ended, end, Chain;
+// - crates/worth-sso/src/identity/subjects.rs: deactivate_subject,
+//   require_active;
+// - crates/worth-sso/src/identity/revocation.rs: RevocationView;
+// - crates/worth-sso/src/identity/restored.rs: RestoredIdentity.
+// crates/worth-sso/tests/suite/token_lifecycle_trace.rs records
+// token_lifecycle.itf.json from a real identity home, its archive and a
+// restored child; TokenLifecycleTrace replays it.
+//
+// Unmodeled Rust paths, each with the suite that tests it:
+// - audiences, and access tokens' signatures and lifetimes:
+//   crates/worth-sso/tests/suite/refresh.rs,
+//   crates/worth-sso/tests/suite/auth_codes.rs and
+//   crates/worth-sso/tests/suite/admission.rs;
+// - signing keys and their retirement:
+//   crates/worth-sso/tests/suite/rotation.rs and
+//   crates/worth-sso/tests/suite/restore.rs;
+// - the revocation view's bounded memory and the front door's streams:
+//   crates/worth-sso/tests/suite/sign_out.rs;
+// - concurrent rotations, which the home serializes by rerunning an
+//   attempt whose reads changed: eight race in
+//   crates/worth-sso/tests/suite/refresh.rs.
+module TokenLifecycle {
+  // "none", or the one production rule this instance breaks.
+  const defect: str
+  const FAMILIES: Set[int]
+  const CODES: Set[int]
+  const SUBJECTS: Set[int]
+  const MOST: int
+  const TTL: int
+  const CODE_TTL: int
+
+  type Family = {
+    begun: bool, subject: int, generation: int, revoked: bool, logout: int, until: int,
+  }
+  // `family` is the one the code's exchange began, 0 for none.
+  type Code = { issued: bool, subject: int, family: int, expires: int }
+  type Records = { families: int -> Family, codes: int -> Code }
+  type Nonces = {
+    refresh: Set[(int, int)], codes: Set[int], ended: Set[int], logouts: int -> int, epoch: int,
+  }
+  type St = {
+    records: Records, nonces: Nonces, active: int -> bool, clock: int,
+    // The archive's point, once cut.
+    cut: bool, point: Records, pointNonces: Nonces,
+    // The last restored child: the families standing in it, its epoch, and
+    // the families ended and the epoch the home had when it ran.
+    born: bool, child: Set[int], childEpoch: int, endedAtRestore: Set[int], epochAtRestore: int,
+    // The last call and what it answered.
+    op: str, family: int, code: int, subject: int, gen: int, outcome: str,
+    // Ghost: sessions each code began, families a used token came back to,
+    // families anything ended, whether an ended one rotated, and whether an
+    // expired family rotated or an expired code began one.
+    begunBy: int -> int, reused: Set[int], killed: Set[int], revived: bool, servedExpired: bool,
+  }
+
+  pure val unbegun: Family = {
+    begun: false, subject: 0, generation: 0, revoked: false, logout: 0, until: 0,
+  }
+  pure val unissued: Code = { issued: false, subject: 0, family: 0, expires: 0 }
+  pure val blank: Records = { families: FAMILIES.mapBy(_ => unbegun), codes: CODES.mapBy(_ => unissued) }
+  pure val unspent: Nonces = {
+    refresh: Set(), codes: Set(), ended: Set(), logouts: SUBJECTS.mapBy(_ => 0), epoch: 0,
+  }
+  pure val opened: St = {
+    records: blank, nonces: unspent, active: SUBJECTS.mapBy(_ => true), clock: 0,
+    cut: false, point: blank, pointNonces: unspent,
+    born: false, child: Set(), childEpoch: 0, endedAtRestore: Set(), epochAtRestore: 0,
+    op: "open", family: 0, code: 0, subject: 0, gen: 0, outcome: "ok",
+    begunBy: CODES.mapBy(_ => 0), reused: Set(), killed: Set(), revived: false, servedExpired: false,
+  }
+
+  // `ended`: by its record, by its nonce, or by a later sign-out everywhere.
+  pure def endedIn(r: Records, n: Nonces, f: int): bool = {
+    val fam = r.families.get(f)
+    or {
+      fam.revoked,
+      n.ended.contains(f),
+      if (fam.begun and defect != "ignores-signouts") n.logouts.get(fam.subject) > fam.logout
+      else false,
+    }
+  }
+  // A family the ledger every reader shares still stands.
+  pure def stands(r: Records, n: Nonces, f: int): bool = r.families.get(f).begun and not(endedIn(r, n, f))
+  // `RevocationView::is_active`: standing, unexpired, and its subject active.
+  pure def admits(w: St, f: int): bool = {
+    val fam = w.records.families.get(f)
+    and {
+      stands(w.records, w.nonces, f),
+      w.clock < fam.until,
+      if (fam.begun) w.active.get(fam.subject) else false,
+    }
+  }
+  pure def familiesOf(w: St, subject: int): Set[int] = FAMILIES.filter(f =>
+    w.records.families.get(f).begun and w.records.families.get(f).subject == subject)
+
+  pure def did(w: St, op: str, family: int, code: int, subject: int, gen: int, outcome: str): St =
+    { ...w, op: op, family: family, code: code, subject: subject, gen: gen, outcome: outcome }
+  pure def putFamily(w: St, f: int, fam: Family): St =
+    { ...w, records: { ...w.records, families: w.records.families.set(f, fam) } }
+  // `end`: the record says so, the nonce is spent, the epoch steps.
+  pure def ending(w: St, f: int): St = {
+    val marked = putFamily(w, f, { ...w.records.families.get(f), revoked: true })
+    { ...marked, nonces: { ...w.nonces, ended: w.nonces.ended.union(Set(f)), epoch: w.nonces.epoch + 1 } }
+  }
+  // `logout_everywhere`: one step of the subject's sign-outs and one of the epoch.
+  pure def signingOut(w: St, subject: int): St = { ...w,
+    nonces: { ...w.nonces, logouts: w.nonces.logouts.set(subject, w.nonces.logouts.get(subject) + 1),
+      epoch: w.nonces.epoch + 1 },
+    killed: w.killed.union(familiesOf(w, subject)),
+  }
+  // `begin`: family `f` of `subject`, at the subject's sign-out count.
+  pure def begin(w: St, f: int, subject: int): St = putFamily(w, f,
+    { begun: true, subject: subject, generation: 0, revoked: false, logout: w.nonces.logouts.get(subject),
+      until: w.clock + TTL })
+
+  pure def signedIn(w: St, f: int, subject: int): St =
+    if (not(w.active.get(subject))) did(w, "signIn", 0, 0, subject, 0, "suspended")
+    else did(begin(w, f, subject), "signIn", f, 0, subject, 0, "ok")
+
+  pure def rotated(w: St, f: int, g: int): St = {
+    val fam = w.records.families.get(f)
+    if (endedIn(w.records, w.nonces, f)) did(w, "rotate", f, 0, 0, g, "revoked")
+    else if (g != fam.generation or w.nonces.refresh.contains((f, g))) {
+      val caught = { ...w, reused: w.reused.union(Set(f)), killed: w.killed.union(Set(f)) }
+      did(if (defect == "stale-no-revoke") caught else ending(caught, f), "rotate", f, 0, 0, g, "reuse")
+    }
+    else if (not(w.active.get(fam.subject))) did(w, "rotate", f, 0, 0, g, "suspended")
+    else if (w.clock >= fam.until and defect != "rotates-expired") did(w, "rotate", f, 0, 0, g, "expired")
+    else {
+      val stepped = putFamily(w, f, { ...fam, generation: fam.generation + 1 })
+      did({ ...stepped, nonces: { ...w.nonces, refresh: w.nonces.refresh.union(Set((f, g))) },
+        revived: w.revived or w.killed.contains(f), servedExpired: w.servedExpired or w.clock >= fam.until },
+        "rotate", f, 0, 0, g, "ok")
+    }
+  }
+
+  pure def loggedOut(w: St, f: int): St = {
+    val marked = { ...w, killed: w.killed.union(Set(f)) }
+    did(if (endedIn(w.records, w.nonces, f)) marked else ending(marked, f), "logout", f, 0, 0, 0, "ok")
+  }
+
+  pure def signedOutEverywhere(w: St, subject: int): St =
+    did(signingOut(w, subject), "everywhere", 0, 0, subject, 0, "ok")
+
+  pure def deactivated(w: St, subject: int): St = {
+    val off = { ...w, active: w.active.set(subject, false) }
+    val after = if (defect == "deactivates-only") { ...off, killed: off.killed.union(familiesOf(off, subject)) }
+      else signingOut(off, subject)
+    did(after, "deactivate", 0, 0, subject, 0, "ok")
+  }
+
+  pure def codeIssued(w: St, c: int, subject: int): St =
+    if (not(w.active.get(subject))) did(w, "issue", 0, c, subject, 0, "suspended")
+    else did({ ...w, records: { ...w.records,
+      codes: w.records.codes.set(c, { issued: true, subject: subject, family: 0, expires: w.clock + CODE_TTL }) } },
+      "issue", 0, c, subject, 0, "ok")
+
+  // `exchange_code`: a spent code is a replay, and ends the session it began.
+  pure def exchanged(w: St, c: int, f: int): St = {
+    val grant = w.records.codes.get(c)
+    if (defect != "forgets-spent" and w.nonces.codes.contains(c)) {
+      val begun = grant.family
+      val marked = if (begun == 0) w else { ...w, killed: w.killed.union(Set(begun)) }
+      val after = if (begun != 0 and not(endedIn(w.records, w.nonces, begun))) ending(marked, begun) else marked
+      did(after, "exchange", 0, c, 0, 0, "reuse")
+    }
+    else if (w.clock >= grant.expires) did(w, "exchange", 0, c, 0, 0, "expired")
+    else if (not(w.active.get(grant.subject))) did(w, "exchange", 0, c, 0, 0, "suspended")
+    else {
+      val begun = begin(w, f, grant.subject)
+      did({ ...begun,
+        records: { ...begun.records, codes: begun.records.codes.set(c, { ...grant, family: f }) },
+        nonces: { ...begun.nonces, codes: begun.nonces.codes.union(Set(c)) },
+        begunBy: w.begunBy.set(c, w.begunBy.get(c) + 1) }, "exchange", f, c, 0, 0, "ok")
+    }
+  }
+
+  pure def advanced(w: St): St = did({ ...w, clock: w.clock + 1 }, "advance", 0, 0, 0, 0, "ok")
+
+  pure def cutAt(w: St): St = did({ ...w, cut: true, point: w.records, pointNonces: w.nonces },
+    "cut", 0, 0, 0, 0, "ok")
+
+  // A restore of the point with `LaterAuthority::Apply`, read by `RestoredIdentity`.
+  pure def restoredFrom(w: St): St = {
+    val n = if (defect == "restores-records-only") w.pointNonces else w.nonces
+    did({ ...w, born: true, child: FAMILIES.filter(f => stands(w.point, n, f)), childEpoch: n.epoch,
+      endedAtRestore: w.killed, epochAtRestore: w.nonces.epoch }, "restore", 0, 0, 0, 0, "ok")
+  }
+
+  pure def noDoubleAuthCodeSpend(w: St): bool = CODES.forall(c => w.begunBy.get(c) <= 1)
+  pure def reuseRevokesEntireFamily(w: St): bool = and {
+    w.reused.forall(f => w.records.families.get(f).revoked and not(stands(w.records, w.nonces, f))),
+    w.nonces.epoch == w.nonces.ended.size() + SUBJECTS.fold(0, (sum, x) => sum + w.nonces.logouts.get(x)),
+  }
+  pure def revokedSessionNeverReused(w: St): bool =
+    not(w.revived) and w.killed.forall(f => not(stands(w.records, w.nonces, f)) and not(admits(w, f)))
+  pure def deactivatedPrincipalRejectedEverywhere(w: St): bool = SUBJECTS.forall(subject =>
+    not(w.active.get(subject)) implies familiesOf(w, subject).forall(f =>
+      not(stands(w.records, w.nonces, f)) and not(admits(w, f))))
+  pure def restoreNeverResurrectsRevokedFamily(w: St): bool = w.born implies and {
+    w.child.intersect(w.endedAtRestore) == Set(),
+    w.childEpoch >= w.epochAtRestore,
+  }
+  pure def expiredNeverServes(w: St): bool = not(w.servedExpired) and
+    FAMILIES.forall(f => w.clock >= w.records.families.get(f).until implies not(admits(w, f)))
+  pure def safe(w: St): bool = and {
+    noDoubleAuthCodeSpend(w), reuseRevokesEntireFamily(w), revokedSessionNeverReused(w),
+    deactivatedPrincipalRejectedEverywhere(w), restoreNeverResurrectsRevokedFamily(w),
+    expiredNeverServes(w),
+  }
+
+  var s: St
+
+  action init = s' = opened
+  action step = {
+    nondet f = FAMILIES.oneOf()
+    nondet c = CODES.oneOf()
+    nondet subject = SUBJECTS.oneOf()
+    nondet g = 0.to(MOST).oneOf()
+    val fam = s.records.families.get(f)
+    any {
+      all { not(fam.begun), s' = signedIn(s, f, subject) },
+      all { fam.begun, g <= fam.generation, s' = rotated(s, f, g) },
+      all { fam.begun, s' = loggedOut(s, f) },
+      s' = signedOutEverywhere(s, subject),
+      all { s.active.get(subject), s' = deactivated(s, subject) },
+      all { not(s.records.codes.get(c).issued), s' = codeIssued(s, c, subject) },
+      all { s.records.codes.get(c).issued, not(fam.begun), s' = exchanged(s, c, f) },
+      s' = advanced(s),
+      s' = cutAt(s),
+      all { s.cut, s' = restoredFrom(s) },
+    }
+  }
+
+  val NoDoubleAuthCodeSpend = noDoubleAuthCodeSpend(s)
+  val ReuseRevokesEntireFamily = reuseRevokesEntireFamily(s)
+  val RevokedSessionNeverReused = revokedSessionNeverReused(s)
+  val DeactivatedPrincipalRejectedEverywhere = deactivatedPrincipalRejectedEverywhere(s)
+  val RestoreNeverResurrectsRevokedFamily = restoreNeverResurrectsRevokedFamily(s)
+  val ExpiredNeverServes = expiredNeverServes(s)
+  val Safe = safe(s)
+
+  // An earlier token of a family that rotated comes back, and ends it.
+  val witnessReuseKillsFamily = and {
+    s.op == "rotate", s.outcome == "reuse", s.family != 0,
+    s.gen < s.records.families.get(s.family).generation,
+    not(stands(s.records, s.nonces, s.family)),
+  }
+  // One device signs out; the same subject's other device stays signed in.
+  val witnessSingleLogoutKeepsSiblingDevice = and {
+    s.op == "logout", s.family != 0, not(admits(s, s.family)),
+    FAMILIES.exists(f => and {
+      f != s.family, admits(s, f),
+      s.records.families.get(f).subject == s.records.families.get(s.family).subject,
+    }),
+  }
+  // A family standing at the point ended after it, and stays ended in the
+  // child, while another stands there.
+  val witnessRestorePreservesRevocation = and {
+    s.op == "restore", s.child != Set(),
+    FAMILIES.exists(f => stands(s.point, s.pointNonces, f) and not(s.child.contains(f))),
+  }
+}
+
+// Two families, one code and two subjects; a family lasts two ticks and a
+// code one.
+module Lifecycle {
+  import TokenLifecycle(defect="none", FAMILIES=1.to(2), CODES=Set(1), SUBJECTS=1.to(2), MOST=2, TTL=2, CODE_TTL=1).*
+}
+
+module StaleRefreshKeepsFamily {
+  import TokenLifecycle(defect="stale-no-revoke", FAMILIES=1.to(2), CODES=Set(1), SUBJECTS=1.to(2), MOST=2, TTL=2, CODE_TTL=1).*
+}
+module ForgetsSpentCodes {
+  import TokenLifecycle(defect="forgets-spent", FAMILIES=1.to(2), CODES=Set(1), SUBJECTS=1.to(2), MOST=2, TTL=2, CODE_TTL=1).*
+}
+module IgnoresSignOuts {
+  import TokenLifecycle(defect="ignores-signouts", FAMILIES=1.to(2), CODES=Set(1), SUBJECTS=1.to(2), MOST=2, TTL=2, CODE_TTL=1).*
+}
+module DeactivatesOnly {
+  import TokenLifecycle(defect="deactivates-only", FAMILIES=1.to(2), CODES=Set(1), SUBJECTS=1.to(2), MOST=2, TTL=2, CODE_TTL=1).*
+}
+module RotatesExpired {
+  import TokenLifecycle(defect="rotates-expired", FAMILIES=1.to(2), CODES=Set(1), SUBJECTS=1.to(2), MOST=2, TTL=2, CODE_TTL=1).*
+}
+module RestoresRecordsOnly {
+  import TokenLifecycle(defect="restores-records-only", FAMILIES=1.to(2), CODES=Set(1), SUBJECTS=1.to(2), MOST=2, TTL=2, CODE_TTL=1).*
+}
+
+// Replays the trace a real identity home recorded through
+// `crates/worth-sso/tests/suite/token_lifecycle_trace.rs`.
+module TokenLifecycleTrace {
+  import TokenLifecycle(defect="none", FAMILIES=1.to(6), CODES=1.to(3), SUBJECTS=1.to(2), MOST=3, TTL=2, CODE_TTL=2) as Model
+
+  // `op` to `gen` are the call and its arguments: families and codes are
+  // numbered from 1 as the home began or issued them, and a family the
+  // call did not begin is 0. `active` holds the families
+  // `is_family_active` admits; `standing` those the restored child stands.
+  type State = {
+    op: str, family: int, code: int, subject: int, gen: int, outcome: str,
+    active: Set[int], epoch: int, born: bool, standing: Set[int], childEpoch: int,
+  }
+  var model: Model::St
+  var trace: State
+
+  pure def observe(w: Model::St, o: State): State = { ...o,
+    outcome: w.outcome, active: Model::FAMILIES.filter(f => Model::admits(w, f)), epoch: w.nonces.epoch,
+    born: w.born, standing: w.child, childEpoch: w.childEpoch,
+  }
+  pure val opening: State = { op: "open", family: 0, code: 0, subject: 0, gen: 0, outcome: "ok",
+    active: Set(), epoch: 0, born: false, standing: Set(), childEpoch: 0 }
+  action start = all { model' = Model::opened, trace' = observe(Model::opened, opening) }
+  action init = start
+  action step = all { model' = model, trace' = trace }
+  action replay(o: State): bool = {
+    val after = if (o.op == "signIn") Model::signedIn(model, o.family, o.subject)
+      else if (o.op == "rotate") Model::rotated(model, o.family, o.gen)
+      else if (o.op == "logout") Model::loggedOut(model, o.family)
+      else if (o.op == "everywhere") Model::signedOutEverywhere(model, o.subject)
+      else if (o.op == "deactivate") Model::deactivated(model, o.subject)
+      else if (o.op == "issue") Model::codeIssued(model, o.code, o.subject)
+      else if (o.op == "exchange") Model::exchanged(model, o.code, o.family)
+      else if (o.op == "advance") Model::advanced(model)
+      else if (o.op == "cut") Model::cutAt(model)
+      else Model::restoredFrom(model)
+    all { model' = after, trace' = observe(after, o) }
+  }
+  def matches(o: State): bool = trace == o and Model::safe(model)
+}

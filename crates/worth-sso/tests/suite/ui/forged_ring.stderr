@@ -1,33 +1,69 @@
-error[E0599]: no method named `encode` found for reference `&TokenVerifier` in the current scope
- --> tests/suite/ui/forged_ring.rs:7:20
+error[E0603]: module `codec` is private
+ --> tests/suite/ui/forged_ring.rs:5:24
   |
-7 |     let _ = tokens.encode(claims);
+5 |     let _ = worth_sso::codec::encode(&tokens.ring, claims);
+  |                        ^^^^^  ------ function `encode` is not publicly re-exported
+  |                        |
+  |                        private module
+  |
+note: the module `codec` is defined here
+ --> src/lib.rs
+  |
+  | mod codec;
+  | ^^^^^^^^^
+
+error[E0599]: no method named `encode` found for reference `&TokenVerifier` in the current scope
+ --> tests/suite/ui/forged_ring.rs:4:20
+  |
+4 |     let _ = tokens.encode(claims);
   |                    ^^^^^^ method not found in `&TokenVerifier`
 
 error[E0616]: field `ring` of struct `TokenVerifier` is private
- --> tests/suite/ui/forged_ring.rs:8:55
+ --> tests/suite/ui/forged_ring.rs:5:46
   |
-8 |     let _ = WorthTokenCodec::default().encode(&tokens.ring, claims);
-  |                                                       ^^^^ private field
+5 |     let _ = worth_sso::codec::encode(&tokens.ring, claims);
+  |                                              ^^^^ private field
+
+error[E0624]: associated function `new` is private
+ --> tests/suite/ui/forged_ring.rs:9:20
+  |
+9 |     HybridKeyRing::new(key)
+  |                    ^^^ private associated function
+  |
+ ::: src/ring.rs
+  |
+  |     pub(crate) fn new(active: HybridSigningKey) -> Self {
+  |     --------------------------------------------------- private associated function defined here
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/forged_ring.rs:12:24
-   |
-12 |     HybridKeyRing::new(key)
-   |     ------------------ ^^^ expected `HybridSigningKey`, found `HybridVerifyingKey`
-   |     |
-   |     arguments to this function are incorrect
-   |
+ --> tests/suite/ui/forged_ring.rs:9:24
+  |
+9 |     HybridKeyRing::new(key)
+  |     ------------------ ^^^ expected `HybridSigningKey`, found `HybridVerifyingKey`
+  |     |
+  |     arguments to this function are incorrect
+  |
 note: associated function defined here
-  --> src/ring.rs
+ --> src/ring.rs
+  |
+  |     pub(crate) fn new(active: HybridSigningKey) -> Self {
+  |                   ^^^
+
+error[E0624]: associated function `new` is private
+  --> tests/suite/ui/forged_ring.rs:13:20
    |
-   |     pub fn new(active: HybridSigningKey) -> Self {
-   |            ^^^
+13 |     HybridKeyRing::new(key)
+   |                    ^^^ private associated function
+   |
+  ::: src/ring.rs
+   |
+   |     pub(crate) fn new(active: HybridSigningKey) -> Self {
+   |     --------------------------------------------------- private associated function defined here
 
 error[E0423]: cannot initialize a tuple struct which contains private fields
-  --> tests/suite/ui/forged_ring.rs:17:13
+  --> tests/suite/ui/forged_ring.rs:18:13
    |
-17 |     let _ = KeyId([0; 32]);
+18 |     let _ = KeyId([0; 32]);
    |             ^^^^^
    |
    = note: a struct named `KeyId` exists in another namespace
@@ -38,5 +74,5 @@ note: constructor is not visible here due to private fields
    |                  ^^^^^^^^ private field
 help: you might have meant to use the `new` associated function
    |
-17 |     let _ = KeyId::new([0; 32]);
+18 |     let _ = KeyId::new([0; 32]);
    |                  +++++
