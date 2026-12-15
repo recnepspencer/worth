@@ -1,13 +1,15 @@
 """Package source checks, shared by every guarded workspace member."""
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 
 from v2_guard_modules import check_module_dag
 from v2_guard_rules import (CORE, DETERMINISTIC, PROC_MACRO, ROOT, check_global_state,
                             check_lint_attributes, check_os_time)
-from v2_guard_syntax import Fn, angle_end, line_of, marked, matching, sanitize, split_top
+from v2_guard_syntax import Fn, angle_end, impl_ranges, line_of, marked, matching, sanitize, split_top
+from v2_guard_tree import Findings, per_file, relative
 
 SEAMS = frozenset({
     "Media", "NodeStore", "Index", "Producer", "FactReader", "ReadView",
@@ -31,24 +33,166 @@ BAD_TEST_NAME = re.compile(
 MIRROR = "proof" + "-mirror:"
 
 
-class SourceChecks:
+@per_file
+def check_source(guard: Findings, name: str, local: str, rel: str, raw: str) -> int:
+    """Every rule on one source file, at `local` in its package and `rel` in
+    the repository; returns how many public `Error` enums it declares."""
+    code = sanitize(raw)
+
+    def each(pattern: str, msg: str, allow=lambda offset: False) -> None:
+        for m in re.finditer(pattern, code):
+            if not allow(m.start()):
+                guard.error(f"{rel}:{line_of(code, m.start())}", msg)
+
+    if name == "worth-home":
+        each(r"\b(?:enum|struct|type)\s+\w*Error\b", "worth-home must share the spine Error")
+    unsafe_exempt = (name, local) == UNSAFE_EXEMPT_FILE
+    if not unsafe_exempt:
+        each(r"\bunsafe\b|allow\s*\(\s*unsafe_code", "unsafe code is forbidden outside worth-store media/os_synchronization.rs")
+    each(r"\bdyn\s+(?:::)?(?:\w+\s*::\s*)*Any\b", "`dyn Any` is banned")
+    each(r"\b(?:std|core)\s*::\s*any\s*::\s*(?:\{[^}]*\bAny\b[^}]*\}|Any\b)", "`Any` erasure is banned")
+    if name != "worth-http":
+        each(r"serde_json", "serde_json is banned in the core")
+    each(r"\w*_for_test(?:s|ing)?\b", "`*_for_test` items are banned in non-test code")
+    each(r"\bpub\s+mod\b", "`pub mod` is banned; re-export a curated surface")
+    each(r"\bpub\s+use\b[^;]*\*", "glob `pub use` is banned")
+    each(r"#\s*\[\s*test\s*\]", "tests live in tests/suite, not src")
+    for m in re.finditer(r"\bcfg(?:_attr)?\s*\(", code):
+        inner = code[m.end():matching(code, m.end() - 1, "(", ")")]
+        if re.search(r"(?<![\w:])test\b", inner):
+            guard.error(f"{rel}:{line_of(code, m.start())}", "`cfg(test)` is banned in src")
+    kms = impl_ranges(code, "LocalKmsProvider")
+    inside = lambda ranges: (lambda offset: any(a <= offset <= b for a, b in ranges))
+    check_os_time(guard, rel, code)
+    each(r"\b(?:getrandom|thread_rng|OsRng|from_entropy|from_os_rng)\b|\brand\s*::\s*random\b",
+         "OS randomness is read only inside LocalKmsProvider", inside(kms))
+    each(r"\b(?:HashMap|HashSet|hash_map|hash_set|hashbrown|RandomState)\b",
+         "hash collections leak iteration order; use BTreeMap/BTreeSet or a sorted Vec")
+    if name in DETERMINISTIC:
+        each(r"\bserde\b|\b(?:Serialize|Deserialize)\b", "serde is banned in deterministic packages")
+    check_global_state(guard, rel, code)
+    check_lint_attributes(guard, rel, code)
+    if name == PROC_MACRO:
+        each(r"macro_rules", "worth-macros must not emit or define `macro_rules!`")
+    check_macros(guard, rel, code)
+    check_traits(guard, rel, raw, code)
+    check_structs(guard, rel, raw, code)
+    check_fns(guard, rel, code)
+    for m in re.finditer(r"\bpub\s+(?:enum|struct)\s+(\w+Error)\b", code):
+        guard.error(f"{rel}:{line_of(code, m.start())}", f"`{m.group(1)}`: one public `Error` enum per crate")
+    return len(re.findall(r"\bpub\s+enum\s+Error\b", code))
+
+
+def check_macros(guard: Findings, rel: str, code: str) -> None:
+    for m in re.finditer(r"\bmacro_rules!\s*(\w+)\s*\{", code):
+        body = code[m.end():matching(code, m.end() - 1)]
+        if re.search(r"\b" + m.group(1) + r"\s*!", body) and re.search(r":\s*tt\b", body):
+            guard.error(f"{rel}:{line_of(code, m.start())}", f"`{m.group(1)}!` is a recursive TT-muncher")
+
+
+def check_traits(guard: Findings, rel: str, raw: str, code: str) -> None:
+    for m in re.finditer(r"\bpub\s+trait\s+(\w+)", code):
+        trait = m.group(1)
+        if trait in SEAMS or marked(raw, m.start(), "v2-guard: law-trait"):
+            continue
+        guard.error(f"{rel}:{line_of(code, m.start())}",
+                    f"pub trait `{trait}` is neither a sanctioned seam nor marked `v2-guard: law-trait`")
+    for m in re.finditer(r"\bdyn\s+((?:\w+\s*::\s*)*)(\w+)", code):
+        trait = m.group(2)
+        if trait not in SEAMS and trait not in DYN_STD and trait != "Any":
+            guard.error(f"{rel}:{line_of(code, m.start())}", f"`dyn {trait}` is not a sanctioned seam")
+
+
+def check_structs(guard: Findings, rel: str, raw: str, code: str) -> None:
+    for m in re.finditer(r"\bpub\s+struct\s+(\w+)", code):
+        k = m.end()
+        while code[k].isspace():
+            k += 1
+        if code[k] == "<":
+            k = angle_end(code, k) + 1
+        opener = re.compile(r"[({;]").search(code, k)
+        if opener is None or opener.group() == ";":
+            continue
+        close = "}" if opener.group() == "{" else ")"
+        body = code[opener.start() + 1:matching(code, opener.start(), opener.group(), close)]
+        if any(re.match(r"(?:#\[[^\]]*\]\s*)*pub\s", f) for f in split_top(body)):
+            if marked(raw, m.start(), "#[cfg(verus_keep_ghost)]"):
+                continue  # the verifier's view; compiled builds use another declaration
+            if not marked(raw, m.start(), "v2-guard: plain-data"):
+                guard.error(f"{rel}:{line_of(code, m.start())}",
+                            f"`{m.group(1)}` has pub fields without `// v2-guard: plain-data`")
+
+
+def check_fns(guard: Findings, rel: str, code: str) -> None:
+    generic_impls = []
+    for m in re.finditer(r"\bimpl\s*<", code):
+        end = angle_end(code, m.end() - 1)
+        if any(not g.startswith("'") for g in split_top(code[m.end():end])):
+            brace = code.find("{", end)
+            generic_impls.append((brace, matching(code, brace)))
+    for m in re.finditer(r"(?P<attrs>(?:#\s*\[[^\]]*\]\s*)*)(?P<vis>pub\s+)?(?:(?:const|async|unsafe)\s+)*fn\s+(?P<name>\w+)", code):
+        try:
+            fn = Fn(code, m)
+        except ValueError:
+            continue
+        where = f"{rel}:{line_of(code, m.start('name'))}"
+        attrs, public = m.group("attrs"), bool(m.group("vis"))
+        lines = fn.body_lines(code)
+        if re.search(r"inline\s*\(\s*always\s*\)", attrs) and lines > INLINE_ALWAYS_BODY:
+            guard.error(where, f"#[inline(always)] on `{fn.name}` with a {lines}-line body (cap {INLINE_ALWAYS_BODY})")
+        if not public:
+            continue
+        if len(fn.generics) > MAX_PUB_GENERICS:
+            guard.error(where, f"pub fn `{fn.name}` has {len(fn.generics)} generic params (cap {MAX_PUB_GENERICS})")
+        if len(fn.args) > MAX_PUB_ARGS:
+            guard.error(where, f"pub fn `{fn.name}` has {len(fn.args)} positional args (cap {MAX_PUB_ARGS})")
+        if re.search(r"#\s*\[\s*inline\s*\]", attrs) and lines > INLINE_PUB_BODY:
+            guard.warn(where, f"cross-crate #[inline] on pub fn `{fn.name}` with a {lines}-line body")
+        generic = fn.type_generic() or any(a <= m.start() <= b for a, b in generic_impls)
+        if generic and lines > INLINE_PUB_BODY:
+            guard.warn(where, f"generic pub fn `{fn.name}` has a {lines}-line body; keep it a thin wrapper over a non-generic inner fn")
+
+
+@per_file
+def check_test_names(guard: Findings, rel: str, stem: str, raw: str) -> None:
+    if stem != "suite" and BAD_TEST_NAME.search(stem):
+        guard.error(rel, f"test module `{stem}` is not named for a behaviour")
+    code = sanitize(raw)
+    for m in re.finditer(r"#\s*\[\s*test\s*\]\s*(?:#\s*\[[^\]]*\]\s*)*fn\s+(\w+)", code):
+        test = m.group(1)
+        if BAD_TEST_NAME.search(test) or test.count("_") < 2:
+            guard.error(f"{rel}:{line_of(code, m.start(1))}", f"test `{test}` is not named for a behaviour")
+
+
+def written_files(top: pathlib.Path) -> list[pathlib.Path]:
+    """Every file under `top`, in path order, outside build output."""
+    if not top.exists() or {"target", ".lake"} & set(top.parts):
+        return []
+    found = []
+    for folder, dirs, files in os.walk(top):
+        dirs[:] = [d for d in dirs if d not in ("target", ".lake")]
+        found += (pathlib.Path(folder, file) for file in files)
+    return sorted(found)
+
+
+class SourceChecks(Findings):
     # -- sources -------------------------------------------------------------
     def check_crate(self, name: str, crate: pathlib.Path) -> None:
-        src_files = sorted((crate / "src").rglob("*.rs"))
-        self.loc[name] = sum(p.read_text().count("\n") for p in src_files)
+        src_files = self.tree.rust(crate / "src")
+        self.loc[name] = sum(self.tree.read(p).count("\n") for p in src_files)
         if self.loc[name] > CORE[name][1]:
             self.error(f"crates/{name}", f"{self.loc[name]} prod LOC exceeds the {CORE[name][1]} ceiling")
-        for path in sorted(crate.rglob("*.rs")):
-            if "target" in path.relative_to(crate).parts:
+        for path in self.tree.rust(crate):
+            if "target" in relative(path, crate).split("/"):
                 continue
-            lines = path.read_text().count("\n")
+            lines = self.tree.read(path).count("\n")
             if lines > MAX_FILE_LINES:
                 self.error(self.rel(path), f"{lines} lines exceeds {MAX_FILE_LINES}")
         error_enums = 0
         for path in src_files:
-            error_enums += self.check_source(name, crate, path)
+            error_enums += check_source(self, name, relative(path, crate), self.rel(path), self.tree.read(path))
         if name == "worth-home":
-            root = sanitize((crate / "src/lib.rs").read_text())
+            root = sanitize(self.tree.read(crate / "src/lib.rs"))
             exports = re.finditer(r"\bpub\s+use\s+worth_relational\s*::\s*Error\s*;", root)
             if sum(root[:m.start()].count("{") == root[:m.start()].count("}") for m in exports) != 1:
                 self.error(self.rel(crate / "src/lib.rs"), "must re-export the spine Error at the crate root")
@@ -59,133 +203,12 @@ class SourceChecks:
         check_module_dag(self, crate)
 
     def rel(self, path: pathlib.Path) -> str:
-        return path.relative_to(ROOT).as_posix()
-
-    def check_source(self, name: str, crate: pathlib.Path, path: pathlib.Path) -> int:
-        raw = path.read_text()
-        code = sanitize(raw)
-        rel = self.rel(path)
-
-        def each(pattern: str, msg: str, allow=lambda offset: False) -> None:
-            for m in re.finditer(pattern, code):
-                if not allow(m.start()):
-                    self.error(f"{rel}:{line_of(code, m.start())}", msg)
-
-        if name == "worth-home":
-            each(r"\b(?:enum|struct|type)\s+\w*Error\b", "worth-home must share the spine Error")
-        local = path.relative_to(crate).as_posix()
-        unsafe_exempt = (name, local) == UNSAFE_EXEMPT_FILE
-        if not unsafe_exempt:
-            each(r"\bunsafe\b|allow\s*\(\s*unsafe_code", "unsafe code is forbidden outside worth-store media/os_synchronization.rs")
-        each(r"\bdyn\s+(?:::)?(?:\w+\s*::\s*)*Any\b", "`dyn Any` is banned")
-        each(r"\b(?:std|core)\s*::\s*any\s*::\s*(?:\{[^}]*\bAny\b[^}]*\}|Any\b)", "`Any` erasure is banned")
-        if name != "worth-http":
-            each(r"serde_json", "serde_json is banned in the core")
-        each(r"\w*_for_test(?:s|ing)?\b", "`*_for_test` items are banned in non-test code")
-        each(r"\bpub\s+mod\b", "`pub mod` is banned; re-export a curated surface")
-        each(r"\bpub\s+use\b[^;]*\*", "glob `pub use` is banned")
-        each(r"#\s*\[\s*test\s*\]", "tests live in tests/suite, not src")
-        for m in re.finditer(r"\bcfg(?:_attr)?\s*\(", code):
-            inner = code[m.end():matching(code, m.end() - 1, "(", ")")]
-            if re.search(r"(?<![\w:])test\b", inner):
-                self.error(f"{rel}:{line_of(code, m.start())}", "`cfg(test)` is banned in src")
-        kms = self.impl_ranges(code, "LocalKmsProvider")
-        inside = lambda ranges: (lambda offset: any(a <= offset <= b for a, b in ranges))
-        check_os_time(self, rel, code)
-        each(r"\b(?:getrandom|thread_rng|OsRng|from_entropy|from_os_rng)\b|\brand\s*::\s*random\b",
-             "OS randomness is read only inside LocalKmsProvider", inside(kms))
-        each(r"\b(?:HashMap|HashSet|hash_map|hash_set|hashbrown|RandomState)\b",
-             "hash collections leak iteration order; use BTreeMap/BTreeSet or a sorted Vec")
-        if name in DETERMINISTIC:
-            each(r"\bserde\b|\b(?:Serialize|Deserialize)\b", "serde is banned in deterministic packages")
-        check_global_state(self, rel, code)
-        check_lint_attributes(self, rel, code)
-        if name == PROC_MACRO:
-            each(r"macro_rules", "worth-macros must not emit or define `macro_rules!`")
-        self.check_macros(rel, code)
-        self.check_traits(rel, raw, code)
-        self.check_structs(rel, raw, code)
-        self.check_fns(rel, code)
-        for m in re.finditer(r"\bpub\s+(?:enum|struct)\s+(\w+Error)\b", code):
-            self.error(f"{rel}:{line_of(code, m.start())}", f"`{m.group(1)}`: one public `Error` enum per crate")
-        return len(re.findall(r"\bpub\s+enum\s+Error\b", code))
-
-    def impl_ranges(self, code: str, ty: str) -> list[tuple[int, int]]:
-        ranges = []
-        for m in re.finditer(r"\bimpl\b[^{;]*?\b" + ty + r"\b[^{;]*\{", code):
-            ranges.append((m.start(), matching(code, m.end() - 1)))
-        return ranges
-
-    def check_macros(self, rel: str, code: str) -> None:
-        for m in re.finditer(r"\bmacro_rules!\s*(\w+)\s*\{", code):
-            body = code[m.end():matching(code, m.end() - 1)]
-            if re.search(r"\b" + m.group(1) + r"\s*!", body) and re.search(r":\s*tt\b", body):
-                self.error(f"{rel}:{line_of(code, m.start())}", f"`{m.group(1)}!` is a recursive TT-muncher")
-
-    def check_traits(self, rel: str, raw: str, code: str) -> None:
-        for m in re.finditer(r"\bpub\s+trait\s+(\w+)", code):
-            trait = m.group(1)
-            if trait in SEAMS or marked(raw, m.start(), "v2-guard: law-trait"):
-                continue
-            self.error(f"{rel}:{line_of(code, m.start())}",
-                       f"pub trait `{trait}` is neither a sanctioned seam nor marked `v2-guard: law-trait`")
-        for m in re.finditer(r"\bdyn\s+((?:\w+\s*::\s*)*)(\w+)", code):
-            trait = m.group(2)
-            if trait not in SEAMS and trait not in DYN_STD and trait != "Any":
-                self.error(f"{rel}:{line_of(code, m.start())}", f"`dyn {trait}` is not a sanctioned seam")
-
-    def check_structs(self, rel: str, raw: str, code: str) -> None:
-        for m in re.finditer(r"\bpub\s+struct\s+(\w+)", code):
-            k = m.end()
-            while code[k].isspace():
-                k += 1
-            if code[k] == "<":
-                k = angle_end(code, k) + 1
-            opener = re.compile(r"[({;]").search(code, k)
-            if opener is None or opener.group() == ";":
-                continue
-            close = "}" if opener.group() == "{" else ")"
-            body = code[opener.start() + 1:matching(code, opener.start(), opener.group(), close)]
-            if any(re.match(r"(?:#\[[^\]]*\]\s*)*pub\s", f) for f in split_top(body)):
-                if marked(raw, m.start(), "#[cfg(verus_keep_ghost)]"):
-                    continue  # the verifier's view; compiled builds use another declaration
-                if not marked(raw, m.start(), "v2-guard: plain-data"):
-                    self.error(f"{rel}:{line_of(code, m.start())}",
-                               f"`{m.group(1)}` has pub fields without `// v2-guard: plain-data`")
-
-    def check_fns(self, rel: str, code: str) -> None:
-        generic_impls = []
-        for m in re.finditer(r"\bimpl\s*<", code):
-            end = angle_end(code, m.end() - 1)
-            if any(not g.startswith("'") for g in split_top(code[m.end():end])):
-                brace = code.find("{", end)
-                generic_impls.append((brace, matching(code, brace)))
-        for m in re.finditer(r"(?P<attrs>(?:#\s*\[[^\]]*\]\s*)*)(?P<vis>pub\s+)?(?:(?:const|async|unsafe)\s+)*fn\s+(?P<name>\w+)", code):
-            try:
-                fn = Fn(code, m)
-            except ValueError:
-                continue
-            where = f"{rel}:{line_of(code, m.start('name'))}"
-            attrs, public = m.group("attrs"), bool(m.group("vis"))
-            lines = fn.body_lines(code)
-            if re.search(r"inline\s*\(\s*always\s*\)", attrs) and lines > INLINE_ALWAYS_BODY:
-                self.error(where, f"#[inline(always)] on `{fn.name}` with a {lines}-line body (cap {INLINE_ALWAYS_BODY})")
-            if not public:
-                continue
-            if len(fn.generics) > MAX_PUB_GENERICS:
-                self.error(where, f"pub fn `{fn.name}` has {len(fn.generics)} generic params (cap {MAX_PUB_GENERICS})")
-            if len(fn.args) > MAX_PUB_ARGS:
-                self.error(where, f"pub fn `{fn.name}` has {len(fn.args)} positional args (cap {MAX_PUB_ARGS})")
-            if re.search(r"#\s*\[\s*inline\s*\]", attrs) and lines > INLINE_PUB_BODY:
-                self.warn(where, f"cross-crate #[inline] on pub fn `{fn.name}` with a {lines}-line body")
-            generic = fn.type_generic() or any(a <= m.start() <= b for a, b in generic_impls)
-            if generic and lines > INLINE_PUB_BODY:
-                self.warn(where, f"generic pub fn `{fn.name}` has a {lines}-line body; keep it a thin wrapper over a non-generic inner fn")
+        return relative(path, ROOT)
 
     def check_lib(self, name: str, crate: pathlib.Path) -> None:
         lib = crate / "src/lib.rs"
         rel = self.rel(lib)
-        raw = lib.read_text()
+        raw = self.tree.read(lib)
         if not any(form in raw for form in FORBID_FORMS):
             store_deny = name == UNSAFE_EXEMPT_FILE[0] and "#![deny(unsafe_code)]" in raw
             if not store_deny:
@@ -216,35 +239,28 @@ class SourceChecks:
             if path.name not in ("suite.rs", "suite"):
                 self.error(self.rel(path), "only tests/suite.rs and tests/suite/ are allowed")
         suite = tests / "suite.rs"
-        if (tests / "suite").is_dir() and not re.search(r"\bmod\s+suite\s*\{", sanitize(suite.read_text())):
+        if (tests / "suite").is_dir() and not re.search(r"\bmod\s+suite\s*\{", sanitize(self.tree.read(suite))):
             self.error(self.rel(suite), "suite.rs must declare `mod suite { mod ...; }` inline")
-        for path in sorted(tests.rglob("*.rs")):
-            rel = self.rel(path)
-            if path.stem != "suite" and BAD_TEST_NAME.search(path.stem):
-                self.error(rel, f"test module `{path.stem}` is not named for a behaviour")
-            code = sanitize(path.read_text())
-            for m in re.finditer(r"#\s*\[\s*test\s*\]\s*(?:#\s*\[[^\]]*\]\s*)*fn\s+(\w+)", code):
-                test = m.group(1)
-                if BAD_TEST_NAME.search(test) or test.count("_") < 2:
-                    self.error(f"{rel}:{line_of(code, m.start(1))}", f"test `{test}` is not named for a behaviour")
+        for path in self.tree.rust(tests):
+            check_test_names(self, self.rel(path), path.stem, self.tree.read(path))
 
     def check_verus_shim(self) -> None:
         """The shim lives outside crates/ but compiles into deterministic packages, so it
         keeps their per-file rules."""
         shim = ROOT / VERUS_SHIM
-        lines = shim.read_text().count("\n")
+        lines = self.tree.read(shim).count("\n")
         if lines > MAX_FILE_LINES:
             self.error(VERUS_SHIM, f"{lines} lines exceeds {MAX_FILE_LINES}")
-        self.check_source("worth-value", ROOT, shim)
+        check_source(self, "worth-value", VERUS_SHIM, VERUS_SHIM, self.tree.read(shim))
 
     def check_mirrors(self) -> None:
         own = pathlib.Path(__file__).resolve()
         for top in ("crates", "courts", "proofs", "tools"):
-            for path in sorted((ROOT / top).rglob("*")) if (ROOT / top).exists() else []:
-                if not path.is_file() or path.resolve() == own or "target" in path.parts or ".lake" in path.parts:
+            for path in written_files(ROOT / top):
+                if path.name == own.name and path.resolve() == own:
                     continue
                 try:
-                    text = path.read_text()
+                    text = self.tree.read(path)
                 except (UnicodeDecodeError, OSError):
                     continue
                 if MIRROR in text:

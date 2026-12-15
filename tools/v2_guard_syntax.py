@@ -2,76 +2,92 @@
 import functools
 import re
 
-RAW_STRING = re.compile(r'b?r(#*)"')
+# Where a comment or a literal can open. A raw string's prefix is never the
+# tail of a longer identifier; its hashes are group 1.
+OPENER = re.compile(r'//|/\*|(?<!\w)b?r(#*)"|"|\'')
+BLOCK_EDGE = re.compile(r"/\*|\*/")
+STRING_END = re.compile(r'(?:[^"\\]|\\.)*', re.DOTALL)
+NOT_NEWLINE = re.compile(r"[^\n]")
 
 
 @functools.cache
 def sanitize(text: str) -> str:
     """Blank comments and literal contents, keeping every newline and offset.
     Cached: several rules read each file."""
-    out, i, n = list(text), 0, len(text)
+    out: list[str] = []
+    n = len(text)
+    done = i = 0  # text before `done` is written out; the scan resumes at `i`
 
     def blank(a: int, b: int) -> None:
-        for k in range(a, b):
-            if out[k] != "\n":
-                out[k] = " "
+        nonlocal done
+        out.append(text[done:a])
+        out.append(NOT_NEWLINE.sub(" ", text[a:b]))
+        done = max(a, b)
 
-    while i < n:
-        c = text[i]
-        if text.startswith("//", i):
-            j = text.find("\n", i)
-            j = n if j < 0 else j
-            blank(i, j)
-            i = j
-        elif text.startswith("/*", i):
-            depth, j = 1, i + 2
-            while j < n and depth:
-                if text.startswith("/*", j):
-                    depth, j = depth + 1, j + 2
-                elif text.startswith("*/", j):
-                    depth, j = depth - 1, j + 2
-                else:
-                    j += 1
-            blank(i, j)
-            i = j
-        elif (m := RAW_STRING.match(text, i)) and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
-            close = '"' + m.group(1)
-            j = text.find(close, m.end())
-            j = n if j < 0 else j
-            blank(m.end(), j)
-            i = j + len(close)
-        elif c == '"':
-            j = i + 1
-            while j < n and text[j] != '"':
-                j += 2 if text[j] == "\\" else 1
-            blank(i + 1, j)
-            i = j + 1
-        elif c == "'":
-            if text.startswith("\\", i + 1):
-                j = text.find("'", i + 2)
-                blank(i + 1, j)
-                i = j + 1
-            elif i + 2 < n and text[i + 2] == "'":
-                blank(i + 1, i + 2)
-                i += 3
-            else:
-                i += 1
-        else:
+    while m := OPENER.search(text, i):
+        a, opener = m.span()[0], m.group()
+        if opener == "//":
+            i = text.find("\n", a)
+            i = n if i < 0 else i
+            blank(a, i)
+        elif opener == "/*":
+            depth, i = 1, a + 2
+            while depth:
+                edge = BLOCK_EDGE.search(text, i)
+                if edge is None:
+                    i = n
+                    break
+                depth += 1 if edge.group() == "/*" else -1
+                i = edge.end()
+            blank(a, i)
+        elif opener == '"':
+            i = STRING_END.match(text, a + 1).end()
+            blank(a + 1, i)
             i += 1
+        elif opener == "'":
+            if text.startswith("\\", a + 1):
+                i = text.find("'", a + 2)
+                i = n if i < 0 else i
+                blank(a + 1, i)
+                i += 1
+            elif text.startswith("'", a + 2):
+                blank(a + 1, a + 2)
+                i = a + 3
+            else:
+                i = a + 1
+        else:
+            close = '"' + m.group(1)
+            i = text.find(close, m.end())
+            i = n if i < 0 else i
+            blank(m.end(), i)
+            i += len(close)
+    out.append(text[done:])
     return "".join(out)
+
+
+@functools.cache
+def brackets(open_: str, close: str) -> re.Pattern[str]:
+    return re.compile("[" + re.escape(open_ + close) + "]")
 
 
 def matching(text: str, start: int, open_: str = "{", close: str = "}") -> int:
     """Index of the bracket closing the one at `start`."""
     depth = 0
-    for k in range(start, len(text)):
-        if text[k] == open_:
+    for m in brackets(open_, close).finditer(text, start):
+        if m.group() == open_:
             depth += 1
-        elif text[k] == close:
+        else:
             depth -= 1
             if depth == 0:
-                return k
+                return m.start()
     return len(text) - 1
+
+
+def impl_ranges(code: str, ty: str) -> list[tuple[int, int]]:
+    ranges = []
+    for m in re.finditer(r"\bimpl\b[^{;]*?\b" + ty + r"\b[^{;]*\{", code):
+        ranges.append((m.start(), matching(code, m.end() - 1)))
+    return ranges
 
 
 def split_top(text: str) -> list[str]:

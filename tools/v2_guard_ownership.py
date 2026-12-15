@@ -1,6 +1,7 @@
 """Count direct dependencies on known lifecycle owners using choke_audit's extractor."""
 from collections import Counter
 from pathlib import Path
+import functools
 import io
 import subprocess
 import sys
@@ -80,43 +81,52 @@ def entrances(item):
 
 def entries(ws):
     for u in ws.units:
-        # HomeWork binds one operation per graph start for both local and
-        # network drivers. Only this owner gets one call of each kind.
-        operations = {"drive_effects", "tick_schedules"}
-        watched = FROZEN | LOCAL.get(u.rel.removeprefix("crates/"), set())
-        if u.crate in {"worth-query-host", "worth-net"}:
-            watched |= {"take_request"}
-        if u.crate in {"worth-relational", "worth-home"}:
-            watched |= {"InFlight", "Interest", "WatchState"}
-        items = {}
-        for item in [*u.src.types, *u.src.fns]:
-            qual = "::".join((*item.module, getattr(item, "qual", item.name)))
-            for line in range(item.line, item.end_line + 1):
-                items[line] = qual
-            for name in entrances(item):
-                if name not in watched:
-                    yield (u.rel, qual, name), u.where(item.line)
+        yield from unit_entries(u)
 
-        tokens = u.src.tokens
-        for i, (kind, name, line) in enumerate(tokens):
-            if kind != "id" or not u.src.live(i):
-                continue
-            qual = items.get(line, "reference")
-            if (u.rel == "crates/worth-query-host/src/home/work.rs"
-                    and qual == "home::work::HomeWork::advance" and name in operations):
-                operations.remove(name)
-                continue
-            prev = tokens[i - 1][1] if i else None
-            owner = tokens[i - 2][1] if i >= 2 and prev == "::" else None
-            if name == "Keyed" and (owner == "RecordPlacement" or qual.endswith("::RecordPlacement")):
-                continue
-            if (owner, name) in {("CommitOutcome", "Committed"), ("Committed", "new")}:
-                name = owner + "::" + name
-            elif name == "Dispatch" and i + 1 < len(tokens) and tokens[i + 1][1] == "{":
-                name = "Dispatch{}"
-            elif name not in watched and not (name == "pump" and prev in {".", "::"}):
-                continue
-            yield (u.rel, qual, name), u.where(line)
+
+@functools.cache  # a unit is one parse of one file, so its entries never change
+def unit_entries(u):
+    return tuple(each_entry(u))
+
+
+def each_entry(u):
+    # HomeWork binds one operation per graph start for both local and
+    # network drivers. Only this owner gets one call of each kind.
+    operations = {"drive_effects", "tick_schedules"}
+    watched = FROZEN | LOCAL.get(u.rel.removeprefix("crates/"), set())
+    if u.crate in {"worth-query-host", "worth-net"}:
+        watched |= {"take_request"}
+    if u.crate in {"worth-relational", "worth-home"}:
+        watched |= {"InFlight", "Interest", "WatchState"}
+    items = {}
+    for item in [*u.src.types, *u.src.fns]:
+        qual = "::".join((*item.module, getattr(item, "qual", item.name)))
+        for line in range(item.line, item.end_line + 1):
+            items[line] = qual
+        for name in entrances(item):
+            if name not in watched:
+                yield (u.rel, qual, name), u.where(item.line)
+
+    tokens = u.src.tokens
+    for i, (kind, name, line) in enumerate(tokens):
+        if kind != "id" or not u.src.live(i):
+            continue
+        qual = items.get(line, "reference")
+        if (u.rel == "crates/worth-query-host/src/home/work.rs"
+                and qual == "home::work::HomeWork::advance" and name in operations):
+            operations.remove(name)
+            continue
+        prev = tokens[i - 1][1] if i else None
+        owner = tokens[i - 2][1] if i >= 2 and prev == "::" else None
+        if name == "Keyed" and (owner == "RecordPlacement" or qual.endswith("::RecordPlacement")):
+            continue
+        if (owner, name) in {("CommitOutcome", "Committed"), ("Committed", "new")}:
+            name = owner + "::" + name
+        elif name == "Dispatch" and i + 1 < len(tokens) and tokens[i + 1][1] == "{":
+            name = "Dispatch{}"
+        elif name not in watched and not (name == "pump" and prev in {".", "::"}):
+            continue
+        yield (u.rel, qual, name), u.where(line)
 
 
 def inventory(text):
@@ -241,7 +251,7 @@ def check(guard, root, rev=None):
         for key in allowed - previous_counts(root, rev or "HEAD"):
             guard.error(BASE, "ownership inventory may only shrink: " + " ".join(key))
 
-    ws = load(root)
+    ws = load(root, read=guard.tree.read)
     packages = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
                 for p in (root / "packages").glob("*/src/**/*.rs")}
     ws.units.extend(load(root, packages).units)

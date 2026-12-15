@@ -7,7 +7,7 @@ that owner; a second implementation is a review blocker. Paths are under
 
 In the 18-package core, `worth-schema` owns declarations and their laws
 (5,000 production lines maximum). `worth-relational` binds them to tracked
-reads, extractors and commit checks (48,000 lines maximum). The two
+reads, extractors and commit checks (56,000 lines maximum). The two
 application facades remain `worth-query-decl` and `worth-query-host`.
 
 ## 1. Graph traversals and edge scans
