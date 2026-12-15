@@ -1,6 +1,8 @@
-//! A Kahn frontier owns one refined stage or all legacy stages. Emitted subjects join
+//! A Kahn frontier owns one refined stage of a ready rank prefix or the
+//! whole authored chain. Emitted subjects join
 //! their root before it releases dependents. Only newly marked targets
 //! enter the queue after publication, including index projections.
+mod prefix;
 use super::{Error, NodeId, Publication, Schema, Stages, Target, Work};
 use crate::constraints::{preview_sees, Observes};
 use crate::derived::{
@@ -60,6 +62,8 @@ impl Stages<'_> {
 #[derive(Default)]
 struct Frontier {
     stage: Option<u16>,
+    prefix: BTreeSet<Item>,
+    rescan: bool,
     roots: BTreeMap<Item, u64>,
     pending: BTreeMap<Item, BTreeMap<u16, BTreeSet<Target>>>,
     projections: BTreeSet<Target>,
@@ -74,6 +78,7 @@ impl Frontier {
         stages: &Stages<'_>,
         schema: &Schema,
         nodes: Vec<NodeId>,
+        published: &BTreeSet<Target>,
     ) -> Result<bool, Error> {
         let state = &stages.state;
         let mut added = false;
@@ -91,13 +96,20 @@ impl Frontier {
                     continue;
                 }
                 if let Some(current) = self.stage {
+                    // A newly woken lower stage may depend on this very
+                    // publication. A reader already accepted before its
+                    // writer, however, had an uncovered dependency.
+                    if stage < current && published.contains(&target) {
+                        return Err(Error::FootprintViolation);
+                    }
+                    if !self.prefix.contains(&item) || stage < current {
+                        self.rescan |= stages.entered.is_some();
+                        continue;
+                    }
                     if stage > current {
                         // Still marked in the graph. Its own frontier will
                         // plan after all lower-stage publications.
                         continue;
-                    }
-                    if stage < current {
-                        return Err(Error::FootprintViolation);
                     }
                 }
                 // commit_phase routes changed rows/ranges through the graph's
@@ -178,43 +190,39 @@ impl Publication<'_> {
         work: &Work,
     ) -> Result<(), Error> {
         let schema = self.tx.schema.clone();
-        let mut first = None;
-        if schema.refined() {
-            // settle_stage has already filtered withheld preview roots.
-            for &node in &nodes {
-                if let Some((n, _)) = stages.state.target_of(node)
-                    && let Order::Ranked { stage, .. } = schema.numbered(n)?.order
-                {
-                    first = Some(first.map_or(stage, |s: u16| s.min(stage)));
-                }
-            }
-        }
-        let stage = first.unwrap_or_default();
-        // Name resolution can wake an earlier stage again. Retire every
-        // projection whose prerequisite could now change.
-        if first.is_some() {
-            stages.projected.retain(|&s, _| s <= stage);
-        }
         let mut queue = Frontier {
-            stage: first,
             preview: self.tx.previewer.clone(),
             ..Default::default()
         };
-        queue.enqueue(stages, &schema, nodes)?;
+        if schema.refined() {
+            self.select_prefix(stages, &nodes, work, &mut queue)?;
+        }
+        let stage = queue.stage.unwrap_or_default();
+        queue.enqueue(stages, &schema, nodes, self.targets)?;
+        // Only projections downstream of the roots that are actually
+        // restarting can be stale. Retain completed prerequisite images.
+        if queue.stage.is_some() {
+            for (_, images) in stages
+                .projected
+                .range_mut((std::ops::Bound::Excluded(stage), std::ops::Bound::Unbounded))
+            {
+                for item in queue.roots.keys() {
+                    images.remove(item);
+                }
+            }
+        }
         stages.entered = Some(Vec::new());
 
-        while !queue.roots.is_empty() {
-            let projected = stages.projected.entry(stage).or_default();
-            let count = projected.len();
-            let mut dag = stages.state.footprints.layer(stage).plan(
-                (&schema, stage),
+        while !queue.rescan && !queue.roots.is_empty() {
+            let (mut dag, count) = stages.state.footprints.plan(
+                (&schema, Some(stage)),
                 (self.tx.rows.base(), &stages.materialized.1),
                 &queue.roots,
-                projected,
+                &mut stages.projected,
                 work,
                 &|id| preview_sees(queue.preview.as_ref(), id),
             )?;
-            self.report.footprint_updates += projected.len() - count;
+            self.report.footprint_updates += count;
             self.drain(stages, work, &mut queue, &mut dag)?;
         }
         stages.entered = None;
@@ -285,7 +293,12 @@ impl Publication<'_> {
                     continue;
                 }
                 if !self.publish(stages, settled, Vec::new())? {
-                    replan |= queue.enqueue(stages, &self.tx.schema, stages.state.unsettled())?;
+                    replan |= queue.enqueue(
+                        stages,
+                        &self.tx.schema,
+                        stages.state.unsettled(),
+                        self.targets,
+                    )?;
                     continue;
                 }
                 queue.completed.extend(members);
@@ -293,7 +306,7 @@ impl Publication<'_> {
                     queue.projections.append(&mut queue.blocked);
                 }
                 let entered = stages.entered.replace(Vec::new()).unwrap_or_default();
-                replan |= queue.enqueue(stages, &self.tx.schema, entered)?;
+                replan |= queue.enqueue(stages, &self.tx.schema, entered, self.targets)?;
             }
             if wave.len() > 1 || queue.stage.is_some() {
                 let writes = stages
@@ -318,7 +331,7 @@ impl Publication<'_> {
                 queue.pending.remove(&item);
                 dag.release(item)?;
             }
-            if replan {
+            if replan || queue.rescan {
                 return Ok(());
             }
         }

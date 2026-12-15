@@ -13,7 +13,7 @@
 // Ghost width records the first dispatch. witnessConcurrent and
 // witnessRefusal exercise both paths. Trace fixes the honest collision.
 // crates/worth-relational/src/derived/wave/dag/honesty.rs DerivedState::verify_footprints
-// checks reads across stages. Layer::plan follows forward reachable
+// checks reads across stages. FootprintIndex::plan follows forward reachable
 // clean postings. BridgeGrowth models a dirty pair separated by a clean
 // producer that wakes on publication. LostBridge runs its dependent early.
 // Unmodeled Rust paths include spatial encoding, schema binding, row

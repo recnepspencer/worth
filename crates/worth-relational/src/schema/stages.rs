@@ -74,6 +74,21 @@ impl Schema {
         self.0.refined
     }
 
+    // The first stage cannot itself have a derived binding: the source
+    // would have to be a still earlier stage on this very root. An explicit
+    // authored extent therefore also describes cross-rank prerequisites.
+    pub(crate) fn prerequisite_stage(&self, table: TableId) -> Option<u16> {
+        let (stage, binding) = self.footprint_stages(table).next()?;
+        binding.map(|_| stage)
+    }
+
+    pub(crate) fn prerequisite_stages(&self) -> impl Iterator<Item = u16> {
+        self.0
+            .footprints
+            .keys()
+            .filter_map(|&table| self.prerequisite_stage(table))
+    }
+
     pub(crate) fn footprint_stages(
         &self,
         table: TableId,

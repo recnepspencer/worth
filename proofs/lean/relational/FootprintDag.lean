@@ -26,7 +26,7 @@ Modeled Rust paths and assumptions.
   crates/worth-query-host/tests/suite/settlement_indexes/footprint.rs.
 * crates/worth-relational/src/derived/wave/dag/honesty.rs
   DerivedState::verify_footprints checks writer ownership across stages.
-  Layer::plan and Dag::take_wave retain reachable clean vertices.
+  FootprintIndex::plan and Dag::take_wave retain reachable clean vertices.
   A newly woken vertex enters the next dirty frontier before dispatch.
   growth_blocks proves a path still blocks after its first hop wakes.
   The lost-bridge mutant bypasses the clean posting search.

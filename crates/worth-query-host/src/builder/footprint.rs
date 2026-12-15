@@ -22,7 +22,9 @@ impl<P: WorthProgram> HomeBuilder<P> {
     }
 
     /// Compute a conservative footprint once per dirty ranked root from
-    /// one open authored field. It covers every stage and emitted child.
+    /// one open authored field. With stage projections, the authored
+    /// edges order complete prerequisite chains across ranks. Other
+    /// stages and emitted children inherit this extent by default.
     #[must_use]
     pub fn footprint<
         E: WorthEntity,

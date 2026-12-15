@@ -60,26 +60,20 @@ impl DerivedState {
 }
 
 impl index::Layer {
-    pub(crate) fn plan(
+    fn project(
         &mut self,
         (schema, stage): (&Schema, u16),
         rows: (&RowSpace, &RowSpace),
         roots: &BTreeMap<Item, u64>,
         projected: &mut Images,
         work: &Work,
-        sees: &Visible<'_>,
-    ) -> Result<Dag, Error> {
-        let mut dirty = Vec::new();
-        let mut partitions = BTreeMap::<u64, BTreeSet<Item>>::new();
-        for (&item, &cluster) in roots {
-            if !sees(item.1)? {
-                continue;
-            }
-            partitions.entry(cluster).or_default().insert(item);
-            if !projected.contains_key(&item) {
-                dirty.push(item)
-            }
-        }
+    ) -> Result<usize, Error> {
+        let dirty = roots
+            .keys()
+            .filter(|k| !projected.contains_key(*k))
+            .copied()
+            .collect::<Vec<_>>();
+        let count = dirty.len();
         let updates = work.map_ordered(&dirty, |piece, &(_, id)| {
             piece.checkpoint()?;
             let Some(binding) = schema.footprint(id.table(), stage) else {
@@ -118,15 +112,69 @@ impl index::Layer {
             self.put(item.1, (cluster, item.0, new.clone()))?;
             projected.insert(item, images);
         }
+        Ok(count)
+    }
+}
+
+impl FootprintIndex {
+    // Without a fixed stage, compare each table's first authored image.
+    // Tables may start at different stage numbers in the same partition.
+    // Use the same paged lanes, clean bridges and retirement rules for both
+    // the prerequisite prefix and the subsequent derived frontiers.
+    pub(crate) fn plan(
+        &mut self,
+        (schema, stage): (&Schema, Option<u16>),
+        rows: (&RowSpace, &RowSpace),
+        roots: &BTreeMap<Item, u64>,
+        projected: &mut Projections,
+        work: &Work,
+        sees: &Visible<'_>,
+    ) -> Result<(Dag, usize), Error> {
+        let layer_of = |id: EntityId| stage.or_else(|| schema.prerequisite_stage(id.table()));
+        let mut layers = BTreeMap::<_, BTreeMap<_, _>>::new();
+        let mut partitions = BTreeMap::<u64, BTreeSet<Item>>::new();
+        for (&item, &cluster) in roots {
+            if let Some(at) = layer_of(item.1)
+                && sees(item.1)?
+            {
+                partitions.entry(cluster).or_default().insert(item);
+                layers.entry(at).or_default().insert(item, cluster);
+            }
+        }
+        let mut count = 0;
+        for (&at, items) in &layers {
+            count += self.layer(at).project(
+                (schema, at),
+                rows,
+                items,
+                projected.entry(at).or_default(),
+                work,
+            )?;
+        }
+        if stage.is_none() {
+            // An intermediate root can be clean and its table absent
+            // from both dirty endpoints, with a different starting stage.
+            for at in schema.prerequisite_stages() {
+                layers.entry(at).or_default();
+            }
+        }
         let mut dag = Dag::default();
         for (cluster, items) in partitions {
-            let mut clean = self.clone();
+            let mut clean = layers
+                .keys()
+                .map(|&at| (at, self.layer(at).clone()))
+                .collect::<BTreeMap<_, _>>();
             let mut pending = Vec::new();
             let limit = items.last().map_or(0, |i| i.0);
             for &item in &items {
-                clean.remove(item.1)?;
+                let at = layer_of(item.1).ok_or(Error::Corrupt("missing footprint layer"))?;
+                clean
+                    .get_mut(&at)
+                    .ok_or(Error::Corrupt("missing layer"))?
+                    .remove(item.1)?;
                 for v in projected
-                    .get(&item)
+                    .get(&at)
+                    .and_then(|p| p.get(&item))
                     .ok_or(Error::Corrupt("missing projection"))?
                 {
                     pending.push((item, v.clone()));
@@ -134,9 +182,11 @@ impl index::Layer {
             }
             let mut reached = BTreeMap::<Item, Vec<_>>::new();
             while let Some((item, v)) = pending.pop() {
-                for (hit, value) in clean.take_successors(cluster, item, limit, &v)? {
-                    if sees(hit.1)? {
-                        pending.push((hit, value))
+                for (&at, layer) in &mut clean {
+                    for (hit, value) in layer.take_successors(cluster, item, limit, &v)? {
+                        if layer_of(hit.1) == Some(at) && sees(hit.1)? {
+                            pending.push((hit, value))
+                        }
                     }
                 }
                 reached.entry(item).or_default().push(v);
@@ -158,7 +208,7 @@ impl index::Layer {
             worth_value::footprint_edges(&partition, |a, b| dag.edge(a, b))?;
         }
         dag.initialize()?;
-        Ok(dag)
+        Ok((dag, count))
     }
 }
 

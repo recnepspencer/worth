@@ -124,5 +124,13 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
     trace.record(7, observe(&s, &ids), 0, refused);
     let (values, waves) = super::super::edits::vacated();
     trace.record(9, values, waves, false);
+    for (i, (values, waves)) in super::super::stock::run(4, false)
+        .0
+        .into_iter()
+        .chain(super::super::stock::run(4, true).0)
+        .enumerate()
+    {
+        trace.record(10 + i as i64, values, waves, false);
+    }
     trace.check();
 }

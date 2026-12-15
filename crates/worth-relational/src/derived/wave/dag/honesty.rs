@@ -112,40 +112,52 @@ impl DerivedState {
                 continue;
             }
             let earlier = |&(r, id): &Item| id != root && r < rank;
-            let Some(limit) = rank.checked_sub(1) else {
-                continue;
-            };
             let Some(node) = self.node_of(target) else {
                 continue;
             };
             let refined = schema
                 .ranked_stage(schema.numbered(target.0)?.output())
                 .filter(|_| schema.refined());
-            let check = |id| -> Result<(), Error> {
-                if let Some(stage) = refined
+            let check = |id, writer: Option<u16>| -> Result<(), Error> {
+                if let (Some(stage), Some(at)) = (refined, writer)
                     && let Some(item) = publisher(schema, after, id)?
-                    && earlier(&item)
+                    && item.1 != root
                     && sees(item.1)?
                 {
-                    self.footprints.require_edge(stage, item.1, root)?;
+                    if item.0 >= rank {
+                        return Err(Error::Producer(
+                            "read outside the strict rank prefix".into(),
+                        ));
+                    }
+                    if at >= stage {
+                        self.footprints
+                            .require_edge(schema, stage, at, item.1, root)?;
+                    }
                 }
                 Ok(())
             };
-            let same_stage = |aspect| refined.is_some() && schema.ranked_stage(aspect) == refined;
+            let emitter = |table| schema.emitter(table).and_then(|a| schema.ranked_stage(a));
             let mut probes = self.watches(node);
             for probe in &mut probes {
-                probe.limit = probe.limit.min(limit);
                 if refined.is_some() {
                     let index = schema.aspect(probe.aspect)?;
-                    if schema.emitter(index.table()).is_some_and(same_stage)
-                        || same_stage(probe.aspect)
-                        || index.index_sources().iter().copied().any(same_stage)
-                    {
+                    let writer = index
+                        .index_sources()
+                        .iter()
+                        .chain([&probe.aspect])
+                        .filter_map(|&a| schema.ranked_stage(a))
+                        .max()
+                        .max(emitter(index.table()));
+                    if writer.is_some() {
                         for (_, id, _) in probe.observe(schema, indexes, after)?.entries() {
-                            check(*id)?;
+                            check(*id, writer)?;
                         }
                     }
                 }
+                probe.limit = probe.limit.min(rank.saturating_sub(1));
+            }
+            if rank == 0 {
+                continue;
             }
             watches.replace(target, probes);
             for read in self.graph.recorded_reads(node).map_err(signal)? {
@@ -154,18 +166,19 @@ impl DerivedState {
                         let Some(t) = self.target_of(writer) else {
                             continue;
                         };
-                        if refined.is_some() && same_stage(schema.numbered(t.0)?.output()) {
-                            check(t.1)?;
+                        if refined.is_some() {
+                            check(t.1, schema.ranked_stage(schema.numbered(t.0)?.output()))?;
                         }
                         members.get(&t).is_some_and(earlier)
                     }
                     SettledRead::Row { key, .. } => {
-                        if refined.is_some()
-                            && key.bundled()
-                            && (same_stage(key.aspect())
-                                || schema.emitter(key.entity().table()).is_some_and(same_stage))
-                        {
-                            check(key.entity())?;
+                        if refined.is_some() && key.bundled() {
+                            check(
+                                key.entity(),
+                                schema
+                                    .ranked_stage(key.aspect())
+                                    .max(emitter(key.entity().table())),
+                            )?;
                         }
                         points.get(&key).is_some_and(earlier)
                     }

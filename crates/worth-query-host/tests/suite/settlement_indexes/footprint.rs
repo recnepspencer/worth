@@ -6,6 +6,7 @@ mod preview;
 mod projections;
 mod refinement;
 mod stages;
+mod stock;
 use super::*;
 use std::sync::{
     atomic::{AtomicUsize, Ordering::SeqCst},
