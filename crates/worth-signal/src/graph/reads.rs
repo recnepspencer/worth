@@ -88,25 +88,19 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     /// the reader. An async node's output is its result while it may be
     /// served, fresh or stale.
     pub fn get(&mut self, node: NodeId) -> Result<&'g V, Pending> {
-        self.node(node, false)
+        self.node(node)
     }
 
     /// What `node` serves now, which for an async node tells a loading or
     /// failed result from a ready or stale one. Reading an async node makes
     /// the reader wait on it: the graph asks the host to run it.
     pub fn serving(&mut self, node: NodeId) -> Result<Serving<'g, V>, Pending> {
-        self.observe(node, false)?;
+        self.observe(node)?;
         Ok(self.graph.served(node.index()))
     }
 
-    /// The current output of `node`, re-evaluating the reader only when the
-    /// node moves beyond its declared tolerance.
-    pub fn get_within_tolerance(&mut self, node: NodeId) -> Result<&'g V, Pending> {
-        self.node(node, !self.external)
-    }
-
-    fn node(&mut self, node: NodeId, tolerant: bool) -> Result<&'g V, Pending> {
-        self.observe(node, tolerant)?;
+    fn node(&mut self, node: NodeId) -> Result<&'g V, Pending> {
+        self.observe(node)?;
         let (value, held) = self
             .graph
             .displayed(node.index())
@@ -118,22 +112,22 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
         Ok(value)
     }
 
-    fn observe(&mut self, node: NodeId, tolerant: bool) -> Result<(), Pending> {
+    fn observe(&mut self, node: NodeId) -> Result<(), Pending> {
         self.graph
             .check(node)
             .map_err(|_| Pending(Wait::UnknownNode(node)))?;
-        self.observe_index(node.index(), tolerant)
+        self.observe_index(node.index())
     }
 
-    fn observe_index(&mut self, index: usize, tolerant: bool) -> Result<(), Pending> {
+    fn observe_index(&mut self, index: usize) -> Result<(), Pending> {
         let graph = self.graph;
         if graph.branch.marks[index] {
             return Err(self.blocked(index));
         }
         self.deps.push(Dep::Node {
             node: index,
-            seen: graph.change_stamp(index, tolerant),
-            tolerant,
+            seen: graph.change_stamp(index, false),
+            tolerant: false,
         });
         Ok(())
     }
@@ -193,7 +187,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     /// The row `producer` makes now, read as a dependency on it; blocked
     /// while it is dirty, so a stale row is never read.
     fn produced(&mut self, producer: Producer) -> Result<Option<R>, Pending> {
-        self.observe_index(producer.0, false)?;
+        self.observe_index(producer.0)?;
         Ok(self.graph.produced_row(producer))
     }
 

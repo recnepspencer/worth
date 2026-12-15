@@ -66,12 +66,8 @@ impl Access<'_> {
     /// under the budget. Every charge is the verified exact-integer `charge`,
     /// whose outcome does not depend on the parents' order; each parent's
     /// closure costs at least one, so charging the parent count first refuses
-    /// no composition that would fit. With a maintained inheritance closure
-    /// the ancestors are read from it instead, and no budget applies.
+    /// no composition that would fit.
     pub(super) fn inherited_tally(&self, entity: EntityId) -> Result<Tally, Error> {
-        if self.authorizer.inheritance_closure().is_some() {
-            return Ok(self.fresh_closure(entity)?.0);
-        }
         let mut grants = Vec::new();
         if self.authorizer.policy().inheriting().is_empty() {
             return Ok(self.target_tally(GrantTarget::Entity(entity), &mut grants));

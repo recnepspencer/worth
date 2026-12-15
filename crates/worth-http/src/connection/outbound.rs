@@ -260,8 +260,7 @@ impl ParkedConn {
                 limits,
                 &|owner, caller| {
                     let current = self.peer.as_ref().map(|peer| peer.slot().as_ref());
-                    caller.is_none_or(|c| server.check_standing(c).is_ok())
-                        && self.mode.authorized(server, owner.or(current), now)
+                    self.mode.authorized(server, caller, owner.or(current), now)
                 },
             );
             if transferring && !self.out.transferring() && matches!(self.mode, super::Mode::Http) {

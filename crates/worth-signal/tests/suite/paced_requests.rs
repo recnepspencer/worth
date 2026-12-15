@@ -4,8 +4,8 @@ mod lifecycle;
 
 use crate::{issued, serial, shown, stamp, Fetch};
 use worth_signal::{
-    AsyncPolicy, Backoff, Batch, Command, Completion, Error, Graph, NodeId, Phase, RetryLimit,
-    RetryPolicy, Serving, Signal, Supersede, Temporal, Tick, TickSpan,
+    AsyncPolicy, Batch, Command, Completion, Error, Graph, NodeId, Serving, Signal, Supersede,
+    Temporal, Tick, TickSpan,
 };
 
 type TestGraph = Graph<u64, i64>;
@@ -95,59 +95,6 @@ fn paced_revalidation_keeps_stale_only_until_the_original_expiry() {
     assert_eq!(g.next_wake(), Some(Tick::new(7)));
     tick(&mut g, 6, 7, &[]);
     assert_eq!(g.peek(reader), Ok(Some(&-1)));
-}
-
-#[test]
-fn restored_ready_result_must_match_the_current_paced_request() {
-    let (mut g, q, n, reader) = paced(AsyncPolicy::once(), 1);
-    settle(&mut g);
-    let start = tick(&mut g, 1, 1, &[]);
-    let mut reply = Batch::new();
-    reply.complete(n, issued(&start, n, 0), Completion::Succeeded(42));
-    g.commit(stamp(2), reply).unwrap();
-    settle(&mut g);
-    let old = g.export_obligations();
-    tick(&mut g, 3, 2, &[(q, 2)]);
-    tick(&mut g, 4, 3, &[]);
-    g.hydrate_obligations(stamp(5), old).unwrap();
-    assert!(settle(&mut g).is_empty());
-    assert_eq!(g.peek(reader), Ok(Some(&-1)));
-    assert_eq!(g.next_wake(), Some(Tick::new(4)));
-    let next = tick(&mut g, 6, 4, &[]);
-    assert!(matches!(
-        next.as_slice(),
-        [Command::Start { request: 2, .. }]
-    ));
-}
-
-#[test]
-fn an_overdue_restored_retry_cannot_run_before_initial_debounce() {
-    let policy = AsyncPolicy {
-        retry: RetryPolicy {
-            limit: RetryLimit::WhileDemanded,
-            backoff: Backoff::Fixed(span(1)),
-        },
-        ..AsyncPolicy::once()
-    };
-    let (mut g, q, _, reader) = paced(policy, 10);
-    let mut part = g.export_obligations().remove(0);
-    part.request = Some(1);
-    part.phase = Phase::Backoff {
-        failed: 1,
-        retry_at: Tick::new(5),
-    };
-    part.next_attempt = 1;
-    part.waiters = vec![reader];
-    let mut b = Batch::new();
-    b.set(q, 2).advance_clock(Tick::new(10));
-    g.commit(stamp(1), b).unwrap();
-    g.hydrate_obligations(stamp(2), vec![part]).unwrap();
-    assert!(settle(&mut g).is_empty());
-    assert_eq!(g.next_wake(), Some(Tick::new(20)));
-    assert!(matches!(
-        tick(&mut g, 3, 20, &[]).as_slice(),
-        [Command::Start { request: 2, .. }]
-    ));
 }
 
 #[test]

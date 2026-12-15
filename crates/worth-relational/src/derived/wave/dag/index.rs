@@ -82,17 +82,36 @@ impl FootprintIndex {
     // image must still justify a read, even when only the reader ran.
     pub(super) fn require_edge(
         &self,
+        schema: &super::Schema,
         stage: u16,
+        writer_stage: u16,
         writer: EntityId,
         reader: EntityId,
     ) -> Result<(), Error> {
-        if writer == reader {
-            return Ok(());
-        }
-        let layer = self.layers.get(&stage).ok_or(Error::FootprintViolation)?;
-        let (_, _, a) = layer.get(writer)?.ok_or(Error::FootprintViolation)?;
-        let (_, _, b) = layer.get(reader)?.ok_or(Error::FootprintViolation)?;
+        // A later-stage read is justified by the very authored edge that
+        // drained the lower rank. Its local layer number may differ.
+        let posting = |id: EntityId| {
+            let at = if writer_stage > stage {
+                schema.prerequisite_stage(id.table()).ok_or_else(|| {
+                    Error::Producer("missing authored prerequisite footprint".into())
+                })?
+            } else {
+                stage
+            };
+            self.layers
+                .get(&at)
+                .ok_or(Error::FootprintViolation)?
+                .get(id)?
+                .ok_or(Error::FootprintViolation)
+        };
+        let (_, _, a) = posting(writer)?;
+        let (_, _, b) = posting(reader)?;
         if !b.covers(writer, &a) {
+            if writer_stage > stage {
+                return Err(Error::Producer(
+                    "read outside the ranked prerequisite footprint".into(),
+                ));
+            }
             return Err(Error::FootprintViolation);
         }
         Ok(())
@@ -104,7 +123,7 @@ impl FootprintIndex {
             .or_insert_with(|| Layer::new(&self.pages))
     }
 
-    pub(crate) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
+    pub(super) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
         for layer in self.layers.values_mut() {
             layer.remove(id)?;
         }
@@ -149,15 +168,15 @@ impl Layer {
         }
         value.lanes().try_for_each(|(lane, area)| visit(lane, area))
     }
-    pub(crate) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
+    pub(super) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
         if let Some(v) = self.get(id)? {
             self.change(id, &v, false)?;
             self.by_id = self.by_id.remove(&id)?;
         }
         Ok(())
     }
+    // Every image comes from `project_root`, which checked it.
     pub(super) fn put(&mut self, id: EntityId, posting: Posting) -> Result<(), Error> {
-        super::validate_footprint(&posting.2)?;
         if let Some(old) = self.get(id)? {
             if old == posting {
                 return Ok(());

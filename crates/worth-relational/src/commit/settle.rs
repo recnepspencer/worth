@@ -26,8 +26,7 @@ use crate::derived::{commit_phase, signal, DerivedReport, DerivedState, Target};
 use crate::rows::{phase_stamp, RowChange, RowSpace, AUTHORED, OUTPUTS};
 use crate::Error;
 
-/// A transaction's settled head graph, what settling did, and every target
-/// it settled.
+/// Settled head graph, work report and targets of one transaction.
 pub(super) struct Settlement {
     pub(super) state: DerivedState,
     pub(super) report: DerivedReport,
@@ -106,6 +105,7 @@ pub(super) fn settle_derived(
     let mut remaining = levels.saturating_mul(levels.saturating_add(2));
     let mut first_blocked = false;
     let mut cache = ranked::Cache::default();
+    let mut prefix = dag::Prefix::default();
     loop {
         let mut publication = Publication {
             tx,
@@ -143,7 +143,7 @@ pub(super) fn settle_derived(
                 }
                 Stage::Dag(nodes) => {
                     cache = ranked::Cache::default();
-                    publication.dag(&mut stages, nodes, work)?;
+                    publication.dag(&mut stages, nodes, work, &mut prefix)?;
                 }
                 Stage::Ranked(window) => {
                     first_blocked = publication.ranked(&mut stages, work, &window, &mut cache)?;

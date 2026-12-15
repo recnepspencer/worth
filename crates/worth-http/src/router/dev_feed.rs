@@ -1,5 +1,5 @@
 use super::{table::RouteEntry, WorthHttpRouter};
-use crate::{client::digest_hex, ClientBundle, ClientContract, ClientTarget, Error};
+use crate::{client::digest_hex, framing::Head, ClientBundle, ClientContract, ClientTarget, Error};
 use aws_lc_rs::digest::{digest, SHA256};
 use std::collections::BTreeMap;
 use worth_query_decl::WorthProgram;
@@ -10,16 +10,13 @@ pub(crate) enum Feed {
 }
 
 impl Feed {
-    /// The media type and body for the raw query of one request target.
-    pub fn resource(&self, query: Option<&str>) -> Result<(&'static str, &str), Error> {
+    /// The media type and body for one request target.
+    pub fn resource(&self, head: &Head) -> Result<(&'static str, &str), Error> {
         match self {
-            Self::Manifest(_) if query.is_some() => Err(Error::Missing),
+            Self::Manifest(_) if head.query().is_some() => Err(Error::Missing),
             Self::Manifest(manifest) => Ok(("application/json", manifest)),
             Self::Files(bundle) => {
-                let path = query
-                    .and_then(|q| q.strip_prefix("path="))
-                    .ok_or(Error::Missing)?;
-                let path = path.replace("%2F", "/").replace("%2f", "/");
+                let path = head.query_param("path")?.ok_or(Error::Missing)?;
                 if path.starts_with('/') || path.contains("..") || path.contains(['\\', '%', '&']) {
                     return Err(Error::Invalid);
                 }

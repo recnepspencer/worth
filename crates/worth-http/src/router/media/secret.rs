@@ -1,12 +1,12 @@
 use super::{Data, Payload, Reply, Route};
 use crate::router::table::RouteEntry;
 use crate::{
+    codec::QueryParams,
     framing::{get, Body, Head},
     Error, WorthHttpRouter,
 };
 use bytes::Bytes;
 use http::StatusCode;
-use serde_json::Value;
 use std::sync::Arc;
 use worth_query_decl::{
     decode_admitted, encode_column, Declares, DecodeBudget, EntityRef, FieldRef, WorthAction,
@@ -26,7 +26,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     pub fn secret<A, E, S, const I: u16>(
         &mut self,
         path: &'static str,
-        target: impl Fn(&Value) -> Result<EntityRef<E>, Error> + Send + Sync + 'static,
+        target: impl Fn(&QueryParams) -> Result<EntityRef<E>, Error> + Send + Sync + 'static,
         field: FieldRef<E, S, I>,
         custody: (Arc<dyn KeyProvider>, KmsScope),
         authenticate: impl Fn(PrincipalId, IntentDigest, GrantTarget, &[u8]) -> Option<FreshAuthProof>
@@ -74,7 +74,7 @@ impl Operation {
         let Body::Fixed(size) = head.body else {
             return Err(Error::Invalid);
         };
-        if !head.post
+        if !head.post()
             || head.headers.contains_key("if-match")
             || head.headers.contains_key("if-none-match")
         {
@@ -122,7 +122,7 @@ impl Authority {
                     decode_admitted::<S::Plain>(body, DecodeBudget::STORED)
                         .map_err(|_| Error::Invalid)?,
                 );
-                super::check_commit(
+                crate::router::acted_error(
                     session
                         .act::<A, _>(Run::Fresh, id.id(), None, |d| {
                             d.seal(id, field, &plain, custody)
@@ -132,7 +132,7 @@ impl Authority {
             }
             Operation::Rotate => {
                 let version = keys.active_version(kms).map_err(|_| Error::Transport)?;
-                super::check_commit(
+                crate::router::acted_error(
                     session
                         .act::<A, _>(Run::Fresh, id.id(), None, |d| {
                             // Require disclosure before even a no-op rotation

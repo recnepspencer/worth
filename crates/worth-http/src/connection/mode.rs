@@ -28,14 +28,20 @@ impl Mode {
         }
     }
 
+    /// The gate before every write and after every turn: this connection's
+    /// caller and a field transfer's caller stand, and the stream's grant
+    /// has not lapsed.
     pub fn authorized<P: WorthProgram>(
         &self,
         server: &WorthHttpServer<P>,
+        transfer: Option<&Caller>,
         stream: Option<&Slot>,
         now: i64,
     ) -> bool {
         self.caller()
-            .is_none_or(|caller| server.check_standing(caller).is_ok())
+            .into_iter()
+            .chain(transfer)
+            .all(|caller| server.standing(caller).is_ok())
             && stream.is_none_or(|slot| slot.authorized(now))
     }
 }

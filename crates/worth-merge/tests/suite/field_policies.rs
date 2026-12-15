@@ -2,9 +2,8 @@
 use std::collections::BTreeSet;
 use worth_merge::SignedDelta;
 use worth_merge::{
-    check_all_bases_agree, reconcile_field, ComparatorVerdict, ConcurrentRule, CounterEvent,
-    CustomPolicyLaws, FieldOutcome, FieldPresence, FieldSides, LwwWrite, MergePolicy, SetEntry,
-    TagPresence, Versions,
+    check_all_bases_agree, reconcile_field, CounterEvent, FieldOutcome, FieldPresence, FieldSides,
+    LwwWrite, MergePolicy, SetEntry, Versions,
 };
 
 pub struct Seed(pub u64);
@@ -29,14 +28,6 @@ impl Seed {
         (self.below(4) != 0).then(|| vec![self.below(2) as u8; 1 + self.below(2) as usize])
     }
 
-    pub fn verdict(&mut self) -> ComparatorVerdict {
-        match self.below(3) {
-            0 => ComparatorVerdict::Target,
-            1 => ComparatorVerdict::Source,
-            _ => ComparatorVerdict::Conflict,
-        }
-    }
-
     fn sides(&mut self) -> FieldSides {
         let (mut target_events, mut source_events) = (Vec::new(), Vec::new());
         for event in 0..self.below(6) {
@@ -57,13 +48,6 @@ impl Seed {
         if self.below(16) == 0 {
             target_events.reverse();
         }
-        let tags = (0..self.below(4)).map(|tag| TagPresence {
-            tag,
-            base: self.coin(),
-            target: self.coin(),
-            source: self.coin(),
-        });
-        let tags = tags.collect();
         FieldSides {
             base: self.image(),
             target: self.image(),
@@ -73,9 +57,6 @@ impl Seed {
             source_events,
             minimum: SignedDelta::from_i64(-6),
             maximum: SignedDelta::from_i64(6),
-            tags,
-            verdict: self.verdict(),
-            exchanged_verdict: self.verdict(),
             writes: self.versions(Self::write),
             presence: self.versions(Self::presence),
             entries: self.versions(Self::entries),
@@ -129,33 +110,12 @@ impl Seed {
     }
 }
 
-pub const POLICIES: [(&str, MergePolicy); 11] = [
+pub const POLICIES: [(&str, MergePolicy); 5] = [
     ("fail_on_conflict", MergePolicy::FailOnConflict),
     ("monotonic_counter", MergePolicy::MonotonicCounter),
     ("last_writer_wins", MergePolicy::LastWriterWins),
     ("prefer_richer", MergePolicy::PreferRicher),
     ("additive_set", MergePolicy::AdditiveSet),
-    ("union_only", MergePolicy::UnionOnlySet),
-    (
-        "set_conflict",
-        MergePolicy::TombstonedSet(ConcurrentRule::Conflict),
-    ),
-    (
-        "set_add_wins",
-        MergePolicy::TombstonedSet(ConcurrentRule::AddWins),
-    ),
-    (
-        "set_remove_wins",
-        MergePolicy::TombstonedSet(ConcurrentRule::RemoveWins),
-    ),
-    (
-        "custom_symmetric",
-        MergePolicy::Custom(CustomPolicyLaws::Symmetric),
-    ),
-    (
-        "custom_target_biased",
-        MergePolicy::Custom(CustomPolicyLaws::TargetBiased),
-    ),
 ];
 
 /// The name of an outcome's kind.
@@ -207,15 +167,6 @@ fn every_policy_reaches_every_outcome_it_declares() {
         ("last_writer_wins", vec!["target", "source"]),
         ("prefer_richer", state.to_vec()),
         ("additive_set", vec!["entries", "history_unavailable"]),
-        ("union_only", vec!["members", "set_removal_forbidden"]),
-        ("set_conflict", vec!["members", "concurrent_add_remove"]),
-        ("set_add_wins", vec!["members"]),
-        ("set_remove_wins", vec!["members"]),
-        (
-            "custom_symmetric",
-            [&state[..], &["asymmetric_comparator"]].concat(),
-        ),
-        ("custom_target_biased", state.to_vec()),
         ("bases", vec!["agree", "part"]),
     ];
     let expected: BTreeSet<_> = expected

@@ -31,6 +31,17 @@ BAD_TEST_NAME = re.compile(
     r"(^|_)(r\d+|round_?\d+|hardening\w*|fix_?\d+|misc|smoke|sanity|basic|works|wip|tmp|todo"
     r"|issue_?\d+|pr_?\d+|ticket_?\d+|bug_?\d+|regression_?\d+)($|_)|^test_|_\d+$")
 MIRROR = "proof" + "-mirror:"
+# The only production files that may speak JSON: worth-http's wire, codec,
+# client-contract and problem-document edges. Every other site uses the
+# binary codecs, `worth_id::Derivation` or a typed wrapper from these files
+# (`wire::json`, `QueryParams`).
+SERDE_JSON_ALLOW = frozenset(f"crates/worth-http/src/{name}.rs" for name in (
+    "wire", "codec", "error", "live", "router", "router/dev_feed",
+    "client/openapi", "client/directory"))
+# `#[serde(default)]` invents values for absent wire fields; every field is
+# explicit. Any exemption is a repository-relative path with its reason.
+SERDE_DEFAULT_ALLOW: frozenset[str] = frozenset()
+SERDE_DEFAULT = re.compile(r"#\s*\[\s*serde\s*\([^)]*\bdefault\b")
 
 
 @per_file
@@ -51,8 +62,9 @@ def check_source(guard: Findings, name: str, local: str, rel: str, raw: str) -> 
         each(r"\bunsafe\b|allow\s*\(\s*unsafe_code", "unsafe code is forbidden outside worth-store media/os_synchronization.rs")
     each(r"\bdyn\s+(?:::)?(?:\w+\s*::\s*)*Any\b", "`dyn Any` is banned")
     each(r"\b(?:std|core)\s*::\s*any\s*::\s*(?:\{[^}]*\bAny\b[^}]*\}|Any\b)", "`Any` erasure is banned")
-    if name != "worth-http":
-        each(r"serde_json", "serde_json is banned in the core")
+    if rel not in SERDE_JSON_ALLOW:
+        each(r"serde_json", "serde_json is banned outside worth-http's listed JSON edges (SERDE_JSON_ALLOW)")
+    each(r"\btoml(?:_edit)?\b", "toml is banned in the core; configuration is typed Rust")
     each(r"\w*_for_test(?:s|ing)?\b", "`*_for_test` items are banned in non-test code")
     each(r"\bpub\s+mod\b", "`pub mod` is banned; re-export a curated surface")
     each(r"\bpub\s+use\b[^;]*\*", "glob `pub use` is banned")
@@ -154,6 +166,17 @@ def check_fns(guard: Findings, rel: str, code: str) -> None:
 
 
 @per_file
+def check_serde_default(guard: Findings, rel: str, raw: str) -> None:
+    """Over every file of a package, tests included: attributes are code, so
+    the raw text is read with comments and strings blanked."""
+    code = sanitize(raw)
+    if rel not in SERDE_DEFAULT_ALLOW:
+        for m in SERDE_DEFAULT.finditer(code):
+            guard.error(f"{rel}:{line_of(code, m.start())}",
+                        "`#[serde(default)]` is banned; every wire field is explicit")
+
+
+@per_file
 def check_test_names(guard: Findings, rel: str, stem: str, raw: str) -> None:
     if stem != "suite" and BAD_TEST_NAME.search(stem):
         guard.error(rel, f"test module `{stem}` is not named for a behaviour")
@@ -188,6 +211,7 @@ class SourceChecks(Findings):
             lines = self.tree.read(path).count("\n")
             if lines > MAX_FILE_LINES:
                 self.error(self.rel(path), f"{lines} lines exceeds {MAX_FILE_LINES}")
+            check_serde_default(self, self.rel(path), self.tree.read(path))
         error_enums = 0
         for path in src_files:
             error_enums += check_source(self, name, relative(path, crate), self.rel(path), self.tree.read(path))

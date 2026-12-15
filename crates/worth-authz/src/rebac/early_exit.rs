@@ -94,8 +94,7 @@ impl Access<'_> {
     }
 
     /// Visits `entity`'s ancestors nearest first until the search settles.
-    /// Without a maintained closure, each entity is expanded at most once,
-    /// and discovering more entities than the policy's budget (counting
+    /// Each entity is expanded at most once, and discovering more entities than the policy's budget (counting
     /// `entity`) fails closed before the excess one is visited. A complete
     /// traversal expands every discovered entity, so this search fails only
     /// where the complete traversal of [`inherited_tally`] would fail too.
@@ -106,15 +105,6 @@ impl Access<'_> {
         entity: EntityId,
         search: &mut Search<'_, '_>,
     ) -> Result<Progress, Error> {
-        if let Some(inheritance) = self.authorizer.inheritance_closure() {
-            for ancestor in inheritance.reachable_from(entity) {
-                let progress = search.visit(GrantTarget::Entity(ancestor));
-                if !matches!(progress, Progress::Open) {
-                    return Ok(progress);
-                }
-            }
-            return Ok(Progress::Open);
-        }
         if self.authorizer.policy().inheriting().is_empty() {
             return Ok(Progress::Open);
         }

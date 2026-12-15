@@ -1,5 +1,6 @@
 //! Infer longest predecessor paths once, before publishing a schema.
 use super::{ranks::Phase, Catalog, DerivedDecl, Order, Schema};
+use crate::rows::{directory_key, RowKey};
 use crate::{Error, RankedFootprint};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -74,6 +75,37 @@ impl Schema {
         self.0.refined
     }
 
+    // The first stage cannot itself have a derived binding: the source
+    // would have to be a still earlier stage on this very root. An explicit
+    // authored extent therefore also describes cross-rank prerequisites.
+    pub(crate) fn prerequisite_stage(&self, table: TableId) -> Option<u16> {
+        let (stage, binding) = self.footprint_stages(table).next()?;
+        binding.map(|_| stage)
+    }
+
+    // A declaration elsewhere in the program cannot add stages to an
+    // independent disclosure class. Include clean tables in this test.
+    pub(crate) fn cross_stage_owner(&self, table: TableId) -> bool {
+        let owner = |t| self.classes().child(t).map(|c| c.owner);
+        let class = owner(table);
+        let mut levels = self
+            .0
+            .footprints
+            .iter()
+            .filter(|(t, _)| owner(**t) == class)
+            .flat_map(|(_, stages)| stages.keys());
+        levels
+            .next()
+            .is_some_and(|first| levels.any(|stage| stage != first))
+    }
+
+    pub(crate) fn prerequisite_stages(&self) -> impl Iterator<Item = u16> {
+        self.0
+            .footprints
+            .keys()
+            .filter_map(|&table| self.prerequisite_stage(table))
+    }
+
     pub(crate) fn footprint_stages(
         &self,
         table: TableId,
@@ -88,6 +120,32 @@ impl Schema {
 
     pub(crate) fn footprint(&self, table: TableId, stage: u16) -> Option<&Binding> {
         self.0.footprints.get(&table)?.get(&stage)?.as_ref()
+    }
+
+    /// Whether `key` moves ranked scheduling: an entity's placement, a
+    /// rank, or an input bound to a footprint.
+    pub(crate) fn footprint_relevant(&self, key: &RowKey) -> bool {
+        *key == directory_key(key.entity())
+            || key.bundled()
+                && self.derived().iter().any(|d| {
+                    d.rank_input() == Some(key.aspect())
+                        || d.footprint_binding()
+                            .is_some_and(|(field, _)| field == key.aspect())
+                })
+    }
+
+    /// The stages of `key`'s root whose image `key` moves. A placement or
+    /// rank moves every stage, a bound input only the stages it binds.
+    pub(crate) fn footprint_moves(&self, key: &RowKey) -> impl Iterator<Item = u16> + '_ {
+        let (table, aspect) = (key.entity().table(), key.aspect());
+        let mut stages = self.footprint_stages(table).peekable();
+        let relevant = stages.peek().is_some() && self.footprint_relevant(key);
+        let every = !key.bundled() || self.rank_field(table) == Some(aspect);
+        stages
+            .filter(move |(_, binding)| {
+                relevant && (every || binding.is_some_and(|b| b.0 == aspect))
+            })
+            .map(|(stage, _)| stage)
     }
 }
 

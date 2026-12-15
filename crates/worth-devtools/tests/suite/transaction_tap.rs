@@ -4,8 +4,8 @@
 
 use std::num::NonZeroUsize;
 
-use worth_devtools::{refusal_code, TapOutcome, TapView, TransactionTap, TransactionTapConfig};
-use worth_query_host::{Error as HostError, TransactionKind, MAIN};
+use worth_devtools::{TapOutcome, TapView, TransactionTap, TransactionTapConfig};
+use worth_query_host::{TransactionKind, MAIN};
 
 use super::fixture::{contractor, insert_in, owner, ram_home, tapped_insert, task, PUBLIC};
 
@@ -21,34 +21,6 @@ fn outcomes(views: &[TapView]) -> Vec<(String, &'static str)> {
 }
 
 #[test]
-fn backup_refusals_have_distinct_stable_codes() {
-    let id = worth_query_host::BackupId::from_bytes([1; 64]);
-    let error = HostError::from(worth_store::Error::BackupIndeterminate { id });
-    assert_eq!(refusal_code(&error), "worth.backup_indeterminate");
-    assert!(matches!(error, HostError::BackupIndeterminate { id: actual } if *actual == id));
-    assert_eq!(
-        refusal_code(&HostError::SpeculativeBranches),
-        "worth.speculative_branches"
-    );
-}
-
-#[test]
-fn observation_refusals_have_distinct_stable_codes() {
-    assert_eq!(
-        refusal_code(&HostError::ObservationUnavailable),
-        "worth.observation_unavailable"
-    );
-    assert_eq!(
-        refusal_code(&HostError::InvalidReport),
-        "worth.invalid_report"
-    );
-    assert_eq!(
-        refusal_code(&HostError::ObservationCapacity),
-        "worth.observation_capacity"
-    );
-}
-
-#[test]
 fn commits_and_typed_refusals_fill_a_bounded_ring() {
     let home = ram_home();
     let owner = owner(&home);
@@ -59,13 +31,13 @@ fn commits_and_typed_refusals_fill_a_bounded_ring() {
     let tap = TransactionTap::open(&home, config).expect("taps");
     tapped_insert(&tap, &owner, "one").expect("commits");
     let refused = tapped_insert(&tap, &owner, "").expect_err("an untitled task is refused");
-    assert_eq!(refusal_code(&refused), "worth.invariant");
+    assert_eq!(refused.spec().code, "HOST_INVARIANT");
     tapped_insert(&tap, &owner, "two").expect("commits");
     tapped_insert(&tap, &owner, "three").expect("commits");
 
     let views = tap.disclosed(&owner).expect("discloses");
     let expected = [
-        ("", "worth.invariant"),
+        ("", "HOST_INVARIANT"),
         ("two", "committed"),
         ("three", "committed"),
     ];
@@ -120,13 +92,13 @@ fn a_refusal_is_disclosed_only_to_the_principal_it_refused() {
     let tap =
         TransactionTap::open(&home, TransactionTapConfig::new().with_refusals()).expect("taps");
     let refused = tapped_insert(&tap, &contractor, "not mine to write").expect_err("read-only");
-    assert_eq!(refusal_code(&refused), "worth.authorization");
+    assert_eq!(refused.spec().code, "AUTHZ_MISSING_RIGHT");
     tapped_insert(&tap, &owner, "owner work").expect("commits");
 
     let theirs = tap.disclosed(&contractor).expect("discloses");
     assert_eq!(
         outcomes(&theirs),
-        [("not mine to write".to_owned(), "worth.authorization")]
+        [("not mine to write".to_owned(), "AUTHZ_MISSING_RIGHT")]
     );
     let owners = tap.disclosed(&owner).expect("discloses");
     assert_eq!(outcomes(&owners), [("owner work".to_owned(), "committed")]);
@@ -150,6 +122,6 @@ fn a_refusal_is_disclosed_only_on_the_branch_it_was_met() {
     owner.branches().switch(MAIN).expect("switches back");
     assert_eq!(
         outcomes(&tap.disclosed(&owner).expect("discloses")),
-        [(String::new(), "worth.invariant")]
+        [(String::new(), "HOST_INVARIANT")]
     );
 }

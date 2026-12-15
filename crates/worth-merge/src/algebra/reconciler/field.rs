@@ -13,11 +13,6 @@ use super::lww::{reconcile_lww, LwwWrite, Winner};
 use super::prefer_richer::{reconcile_prefer_richer, FieldPresence, RicherOutcome};
 #[cfg(verus_keep_ghost)]
 use super::prefer_richer::{richer, same_answer};
-use super::set_member::{
-    admit_union_only, reconcile_member, ConcurrentRule, MemberOutcome, TagPresence,
-};
-#[cfg(verus_keep_ghost)]
-use super::set_member::{every_live_tag, keeps_every_add, member_result};
 #[cfg(verus_keep_ghost)]
 use crate::algebra::canonical_bytes::image_eq;
 use crate::algebra::canonical_bytes::same_image;
@@ -27,14 +22,6 @@ use crate::Error;
 use vstd::prelude::*;
 
 verus_items! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum CustomPolicyLaws {
-        /// One-sided edits stand, and exchanging the sides exchanges the verdict.
-        Symmetric,
-        /// The comparator decides alone.
-        TargetBiased,
-    }
-
     /// How one field merges. Each policy reads its own part of
     /// [`FieldSides`] and nothing else.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,9 +36,6 @@ verus_items! {
         PreferRicher,
         /// `(T ∩ S) ∪ (T \ B) ∪ (S \ B)` over a whole set's entries.
         AdditiveSet,
-        UnionOnlySet,
-        TombstonedSet(ConcurrentRule),
-        Custom(CustomPolicyLaws),
     }
 
     /// One part of a field at the base and on both sides.
@@ -61,14 +45,6 @@ verus_items! {
         pub base: T,
         pub target: T,
         pub source: T,
-    }
-
-    /// What an installed comparator answered.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum ComparatorVerdict {
-        Target,
-        Source,
-        Conflict,
     }
 
     /// One field at a base and on both sides. Each policy reads its own part.
@@ -86,11 +62,6 @@ verus_items! {
         /// The column's integer range.
         pub minimum: SignedDelta,
         pub maximum: SignedDelta,
-        /// The adds of one set member either side touched.
-        pub tags: Vec<TagPresence>,
-        /// The comparator's verdict, and its verdict with the sides exchanged.
-        pub verdict: ComparatorVerdict,
-        pub exchanged_verdict: ComparatorVerdict,
         /// Each side's last-writer-wins write.
         pub writes: Versions<LwwWrite>,
         /// Each side's prefer-richer state.
@@ -105,9 +76,7 @@ verus_items! {
     pub enum FieldOutcome {
         /// The target's value stands.
         Target,
-        /// The source's value. It differs from the target's, except under a
-        /// `TargetBiased` comparator, which decides alone and may name the
-        /// source even when both images are equal, and under
+        /// The source's value. It differs from the target's, except under
         /// `LastWriterWins`, whose writes differ by stamp as well as bytes.
         Source,
         Count(SignedDelta),
@@ -128,15 +97,6 @@ verus_items! {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    /// Exchange the two sides of a verdict.
-    pub open spec fn mirrored(verdict: ComparatorVerdict) -> ComparatorVerdict {
-        match verdict {
-            ComparatorVerdict::Target => ComparatorVerdict::Source,
-            ComparatorVerdict::Source => ComparatorVerdict::Target,
-            ComparatorVerdict::Conflict => ComparatorVerdict::Conflict,
-        }
-    }
-
     pub open spec fn unchanged_by_target(f: FieldSides) -> bool { image_eq(f.target, f.base) }
 
     pub open spec fn unchanged_by_source(f: FieldSides) -> bool { image_eq(f.source, f.base) }
@@ -147,14 +107,6 @@ verus! {
         else if unchanged_by_target(f) { FieldOutcome::Source }
         else if unchanged_by_source(f) { FieldOutcome::Target }
         else { FieldOutcome::BothModified }
-    }
-
-    pub open spec fn verdict_outcome(verdict: ComparatorVerdict) -> FieldOutcome {
-        match verdict {
-            ComparatorVerdict::Target => FieldOutcome::Target,
-            ComparatorVerdict::Source => FieldOutcome::Source,
-            ComparatorVerdict::Conflict => FieldOutcome::BothModified,
-        }
     }
 
     pub open spec fn counter_agrees(f: FieldSides, outcome: FieldOutcome) -> bool {
@@ -170,25 +122,6 @@ verus! {
             FieldOutcome::HistoryUnavailable => !ledger(f.target_events@)
                 || !ledger(f.source_events@)
                 || !payloads_agree(f.target_events@, f.source_events@),
-            _ => false,
-        }
-    }
-
-    pub open spec fn set_agrees(
-        f: FieldSides, rule: ConcurrentRule, outcome: FieldOutcome,
-    ) -> bool {
-        match outcome {
-            FieldOutcome::Members(live) => member_result(f.tags@, rule) == Some(live@),
-            FieldOutcome::ConcurrentAddRemove => member_result(f.tags@, rule) is None,
-            _ => false,
-        }
-    }
-
-    pub open spec fn union_agrees(f: FieldSides, outcome: FieldOutcome) -> bool {
-        match outcome {
-            FieldOutcome::Members(live) =>
-                keeps_every_add(f.tags@) && live@ == every_live_tag(f.tags@),
-            FieldOutcome::SetRemovalForbidden => !keeps_every_add(f.tags@),
             _ => false,
         }
     }
@@ -222,22 +155,6 @@ verus! {
             _ => false,
         }
     }
-
-    pub open spec fn custom_agrees(
-        f: FieldSides, laws: CustomPolicyLaws, outcome: FieldOutcome,
-    ) -> bool {
-        match laws {
-            CustomPolicyLaws::TargetBiased => outcome == verdict_outcome(f.verdict),
-            CustomPolicyLaws::Symmetric => outcome == if image_eq(f.target, f.source)
-                || unchanged_by_target(f) || unchanged_by_source(f) {
-                state_outcome(f)
-            } else if f.exchanged_verdict != mirrored(f.verdict) {
-                FieldOutcome::AsymmetricComparator
-            } else {
-                verdict_outcome(f.verdict)
-            },
-        }
-    }
 }
 
 verus_fn! {
@@ -257,60 +174,6 @@ verus_fn! {
 }
 
 verus_fn! {
-    fn decided(verdict: ComparatorVerdict) -> (outcome: FieldOutcome);
-    ensures { outcome == verdict_outcome(verdict), }
-    body {
-        match verdict {
-            ComparatorVerdict::Target => FieldOutcome::Target,
-            ComparatorVerdict::Source => FieldOutcome::Source,
-            ComparatorVerdict::Conflict => FieldOutcome::BothModified,
-        }
-    }
-}
-
-verus_fn! {
-    fn mirrors(verdict: ComparatorVerdict, exchanged: ComparatorVerdict) -> (mirrors: bool);
-    ensures { mirrors == (exchanged == mirrored(verdict)), }
-    body {
-        match (verdict, exchanged) {
-            (ComparatorVerdict::Target, ComparatorVerdict::Source)
-            | (ComparatorVerdict::Source, ComparatorVerdict::Target)
-            | (ComparatorVerdict::Conflict, ComparatorVerdict::Conflict) => true,
-            _ => false,
-        }
-    }
-}
-
-verus_fn! {
-    fn reconcile_custom(sides: &FieldSides, laws: CustomPolicyLaws) -> (outcome: FieldOutcome);
-    ensures { custom_agrees(*sides, laws, outcome), }
-    body {
-        match laws {
-            CustomPolicyLaws::TargetBiased => decided(sides.verdict),
-            CustomPolicyLaws::Symmetric => match reconcile_state(sides) {
-                FieldOutcome::BothModified => {
-                    if mirrors(sides.verdict, sides.exchanged_verdict) {
-                        decided(sides.verdict)
-                    } else {
-                        FieldOutcome::AsymmetricComparator
-                    }
-                }
-                one_sided @ (FieldOutcome::Target
-                | FieldOutcome::Source
-                | FieldOutcome::Count(_)
-                | FieldOutcome::Members(_)
-                | FieldOutcome::Entries(_)
-                | FieldOutcome::ConcurrentAddRemove
-                | FieldOutcome::SetRemovalForbidden
-                | FieldOutcome::CounterOutOfRange
-                | FieldOutcome::HistoryUnavailable
-                | FieldOutcome::AsymmetricComparator) => one_sided,
-            },
-        }
-    }
-}
-
-verus_fn! {
     /// Merge one field against one base, by its policy and nothing before it.
     ///
     /// Two equal values coalesce only under `FailOnConflict`: two branches that
@@ -323,9 +186,6 @@ verus_fn! {
             MergePolicy::LastWriterWins => lww_agrees(*sides, outcome),
             MergePolicy::PreferRicher => richer_agrees(*sides, outcome),
             MergePolicy::AdditiveSet => additive_agrees(*sides, outcome),
-            MergePolicy::UnionOnlySet => union_agrees(*sides, outcome),
-            MergePolicy::TombstonedSet(rule) => set_agrees(*sides, rule, outcome),
-            MergePolicy::Custom(laws) => custom_agrees(*sides, laws, outcome),
         },
     }
     body {
@@ -364,15 +224,6 @@ verus_fn! {
                     None => FieldOutcome::HistoryUnavailable,
                 }
             }
-            MergePolicy::UnionOnlySet => match admit_union_only(&sides.tags) {
-                Ok(live) => FieldOutcome::Members(live),
-                Err(_) => FieldOutcome::SetRemovalForbidden,
-            },
-            MergePolicy::TombstonedSet(rule) => match reconcile_member(&sides.tags, rule) {
-                MemberOutcome::Live(live) => FieldOutcome::Members(live),
-                MemberOutcome::ConcurrentAddRemove => FieldOutcome::ConcurrentAddRemove,
-            },
-            MergePolicy::Custom(laws) => reconcile_custom(sides, laws),
         }
     }
 }

@@ -54,18 +54,28 @@ The Verus shim at VERUS_SHIM, which every Verus kernel mounts by `#[path]`,
 is checked as source of deterministic packages.
 The root Cargo.toml must deny every lint in CLIPPY_DENY, and every core
 Cargo.toml must inherit them with `[lints] workspace = true`.
+
+Every run also enforces tools/choke_audit/chokepoints.json, exactly as
+`tools/choke_audit.py --check` does; a file whose text is unchanged since
+an earlier run in the same process is not scanned again.
 """
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import subprocess
 import sys
 import tomllib
+from collections.abc import Callable
 
 import v2_guard_doors
 import v2_guard_ownership
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "choke_audit"))
+import check as choke_check  # noqa: E402
+import workspace as choke_workspace  # noqa: E402
 
 from v2_guard_authority import check_host_shadow_state, check_rows_and_capabilities
 from v2_guard_modules import check_dead_exports
@@ -78,7 +88,11 @@ from v2_guard_tree import Tree
 EDGE_SHELLS = {"worth-http", "worth-net"}
 RUNTIMES = {"mio", "httparse", "rustls", "aws-lc-rs"}
 FORBIDDEN = {"tokio", "hyper", "hyper-util", "h2", "tokio-rustls", "axum", "axum-core", "tower", "tower-http", "tower-service",
-              "multer", "actix-web", "warp", "tonic", "prost", "ring"}
+              "multer", "actix-web", "warp", "tonic", "prost", "ring", "toml", "toml_edit"}
+# Configuration codecs no core package ships. Dev-only test tooling (trybuild,
+# proptest's optional lock edges) may still reach them, so these are checked
+# on each package's production graph, not on the dev-inclusive one.
+DEV_TOLERATED = {"toml", "toml_edit"}
 
 
 def cargo_tree(*select: str) -> subprocess.CompletedProcess[str]:
@@ -124,7 +138,7 @@ class Guard(SourceChecks):
         self.resolved = resolved_dependencies()
 
     def check_edge(self, name: str, where: str, prod: dict, every: dict) -> None:
-        banned = FORBIDDEN if name in EDGE_SHELLS else FORBIDDEN | RUNTIMES
+        banned = (FORBIDDEN if name in EDGE_SHELLS else FORBIDDEN | RUNTIMES) - DEV_TOLERATED
         if name == "worth-devtools":
             # Offline Ed25519 verification only. Transport remains forbidden.
             banned = banned - {"aws-lc-rs"}
@@ -139,16 +153,17 @@ class Guard(SourceChecks):
             if dep in banned:
                 self.error(where, f"{dep} is forbidden in the resolved dependencies of {name}")
             todo.extend(self.resolved.get(key, ()))
-        if name in EDGE_SHELLS:
-            return
-        # Each engine package checks its own external production edges.
+        # Each package checks its own external production edges.
         todo = [k for k in prod if k not in CORE]
         seen.clear()
         while todo:
             key = todo.pop()
             if key not in seen:
                 seen.add(key)
-                if key.split()[0] == "serde_json":
+                dep = key.split()[0]
+                if dep in FORBIDDEN & DEV_TOLERATED:
+                    self.error(where, f"{dep} is forbidden in the production dependencies of {name}")
+                elif dep == "serde_json" and name not in EDGE_SHELLS:
                     self.error(where, "serde_json is banned in the engine production graph")
                 todo.extend(self.resolved.get(key, ()))
 
@@ -340,8 +355,29 @@ class Guard(SourceChecks):
         return 1 if self.cycles else 0
 
 
+CHOKE_MANIFEST = ROOT / "tools/choke_audit/chokepoints.json"
+CHOKE_SCANS: dict[str, Callable] = {}
+CHOKE_RUNS: dict[tuple[object, ...], list[str]] = {}
+
+
+def check_chokepoints(guard: Guard) -> None:
+    """`choke_audit.py --check` over the files this run reads. A parsed file
+    is shared by every load that sees the same text, so a run after an edit
+    (the self-test) scans only the files whose text changed, and a run that
+    sees the same units, dependencies and manifest as an earlier one repeats
+    its findings without checking again."""
+    manifest_text = guard.tree.read(CHOKE_MANIFEST)
+    ws = choke_workspace.load(ROOT, read=guard.tree.read, walk=guard.tree.rust)
+    key = manifest_text, tuple(ws.units), tuple(sorted(ws.deps.items()))
+    if key not in CHOKE_RUNS:
+        scan = CHOKE_SCANS.setdefault(manifest_text, choke_check.memoized())
+        CHOKE_RUNS[key] = choke_check.run(ws, json.loads(manifest_text), scan)
+    guard.errors.extend(f"choke_audit: {line}" for line in CHOKE_RUNS[key])
+
+
 def main(argv: list[str], guard: Guard | None = None) -> int:
     guard = guard or Guard()
+    check_chokepoints(guard)
     check_rows_and_capabilities(guard)
     check_host_shadow_state(guard)
     v2_guard_doors.check_doors(guard, ROOT, sanitize, line_of)

@@ -240,8 +240,8 @@ fn budget_capped_settlement_stops_identically_and_resumes_to_the_full_result() {
     }
 }
 
-/// Nodes that read through every `Reads` getter — exact and tolerant node
-/// reads, row reads, range scans and the revision — settle bit-identically
+/// Nodes that read through every `Reads` getter — node reads, row reads,
+/// range scans and the revision — settle bit-identically
 /// under every policy across 30 commits.
 #[test]
 fn every_kind_of_read_settles_bit_identically_under_every_policy() {
@@ -256,12 +256,12 @@ fn every_kind_of_read_settles_bit_identically_under_every_policy() {
         let mut nodes = vec![level];
         for column in 0..24u64 {
             let node = over_cells(move |reads| {
-                let tolerant = *reads.get_within_tolerance(level)?;
+                let level = *reads.get(level)?;
                 let row = reads.row(rows, &column)?.map_or(0, |row| row.value);
                 let mut scanned = 0;
                 reads.scan(rows, &column..=&(column + 8), |_, row| scanned += row.value)?;
                 let revision = reads.revision().seq().get() as i64;
-                Ok(tolerant + row * 3 + scanned + revision % 2)
+                Ok(level + row * 3 + scanned + revision % 2)
             });
             nodes.push(graph.add(node).expect("node"));
         }

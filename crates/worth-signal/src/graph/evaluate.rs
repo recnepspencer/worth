@@ -45,7 +45,7 @@ pub(crate) enum Verdict<K, V> {
 pub(crate) enum Hold {
     /// Predicate or boundary unavailable. Forget the entire request.
     Closed,
-    /// Body unavailable or a restored request awaiting validation.
+    /// Body unavailable.
     Withdraw,
     /// New candidate. Preserve the supersession and stale policies.
     Defer,
@@ -133,17 +133,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             });
         }
 
-        let restored = derived.asynchronous.is_some()
-            && self
-                .branch
-                .obligations
-                .get(node)
-                .is_some_and(|o| o.needs_validation);
         let Verification {
             changed,
             predicate_changed,
             range_checks,
-        } = if restored || !slot.evaluated || slot.recompute {
+        } = if !slot.evaluated || slot.recompute {
             Verification {
                 changed: true,
                 ..Verification::default()
@@ -199,7 +193,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let verdict = if deferred {
             Verdict::Held {
                 deps: Some(deps),
-                hold: if restored || value.is_none() {
+                hold: if value.is_none() {
                     Hold::Withdraw
                 } else {
                     Hold::Defer

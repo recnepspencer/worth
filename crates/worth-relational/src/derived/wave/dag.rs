@@ -13,12 +13,65 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use worth_id::EntityId;
 use worth_value::{Footprint, RankedFootprint};
-type Images = BTreeMap<Item, Vec<Arc<RankedFootprint>>>;
+// Replanning a downstream projection must retain every image that
+// might still be visible until its writer publishes the replacement.
+pub(crate) struct Image {
+    extents: Vec<Arc<RankedFootprint>>,
+    current: bool,
+}
+
+impl Image {
+    pub(crate) fn invalidate(&mut self) {
+        self.current = false;
+    }
+}
+
+type Images = BTreeMap<Item, Image>;
 pub(crate) type Projections = BTreeMap<u16, Images>;
 pub(crate) type Item = (u64, EntityId);
 
-fn validate_footprint(posting: &RankedFootprint) -> Result<(), Error> {
-    posting.validate().map_err(Error::Schema)
+/// The one projection of a root's scheduling image at `stage`, checked
+/// against the closed-coordinate contract before anything plans or posts
+/// it. A stage without a bound input stays a universal barrier.
+pub(crate) fn project_root(
+    schema: &Schema,
+    rows: &RowSpace,
+    id: EntityId,
+    stage: u16,
+) -> Result<Arc<RankedFootprint>, Error> {
+    let posting = match schema.footprint(id.table(), stage) {
+        Some(binding) => {
+            let input = field(rows, id, binding.0)?;
+            (binding.1)(input.as_deref().unwrap_or_default())?
+        }
+        None => Footprint::All.into(),
+    };
+    posting.validate().map_err(Error::Schema)?;
+    Ok(Arc::new(posting))
+}
+
+/// A posting across one change. Until publication retracts the prior
+/// image, a probe can still hit it.
+pub(crate) struct PostingDelta<T>(Option<T>, Option<T>);
+
+impl<T: PartialEq> PostingDelta<T> {
+    pub(crate) fn between(old: Option<T>, new: Option<T>) -> Self {
+        Self(old, new)
+    }
+
+    /// The current image, then the prior one while it still differs.
+    pub(crate) fn images(self) -> impl Iterator<Item = T> {
+        let Self(old, new) = self;
+        let old = old.filter(|old| new.as_ref() != Some(old));
+        new.into_iter().chain(old)
+    }
+
+    /// Both images, prior first, and none when the posting did not move.
+    pub(crate) fn moved(self) -> impl Iterator<Item = T> {
+        let Self(old, new) = self;
+        let moved = old != new;
+        old.into_iter().chain(new).filter(move |_| moved)
+    }
 }
 
 impl DerivedState {
@@ -60,83 +113,142 @@ impl DerivedState {
 }
 
 impl index::Layer {
-    pub(crate) fn plan(
+    fn project(
         &mut self,
         (schema, stage): (&Schema, u16),
         rows: (&RowSpace, &RowSpace),
         roots: &BTreeMap<Item, u64>,
         projected: &mut Images,
         work: &Work,
-        sees: &Visible<'_>,
-    ) -> Result<Dag, Error> {
-        let mut dirty = Vec::new();
-        let mut partitions = BTreeMap::<u64, BTreeSet<Item>>::new();
-        for (&item, &cluster) in roots {
-            if !sees(item.1)? {
-                continue;
-            }
-            partitions.entry(cluster).or_default().insert(item);
-            if !projected.contains_key(&item) {
-                dirty.push(item)
-            }
-        }
+    ) -> Result<usize, Error> {
+        let dirty = roots
+            .keys()
+            .filter(|k| !projected.get(*k).is_some_and(|p| p.current))
+            .copied()
+            .collect::<Vec<_>>();
+        let count = dirty.len();
         let updates = work.map_ordered(&dirty, |piece, &(_, id)| {
             piece.checkpoint()?;
-            let Some(binding) = schema.footprint(id.table(), stage) else {
-                return Ok::<_, Error>(vec![Arc::new(Footprint::All.into())]);
-            };
-            let input = field(rows.1, id, binding.0)?;
-            let new = Arc::new((binding.1)(input.as_deref().unwrap_or_default())?);
-            let mut images = vec![new.clone()];
+            let new = project_root(schema, rows.1, id, stage)?;
             // Until publication retracts this root's prior emissions, a
             // probe can still hit them. Plan with both images, persist only
             // the new one, and keep the prior one across frontier replans.
-            let old = if let Some((_, _, prior)) = self.get(id)? {
-                Some(prior)
-            } else if rows.0.get(&directory_key(id))?.is_some() {
-                let prior = field(rows.0, id, binding.0)?;
-                if prior == input {
-                    None
-                } else {
-                    Some(Arc::new((binding.1)(prior.as_deref().unwrap_or_default())?))
+            let old = match self.get(id)? {
+                Some((_, _, prior)) => Some(prior),
+                None if rows.0.get(&directory_key(id))?.is_some() => {
+                    Some(project_root(schema, rows.0, id, stage)?)
                 }
-            } else {
-                None
+                None => None,
             };
-            if let Some(prior) = old
-                && prior != new
-            {
-                images.push(prior)
-            }
-            Ok(images)
+            Ok::<_, Error>(
+                PostingDelta::between(old, Some(new))
+                    .images()
+                    .collect::<Vec<_>>(),
+            )
         })?;
-        for (item, images) in dirty.into_iter().zip(updates) {
+        for (item, mut images) in dirty.into_iter().zip(updates) {
             let cluster = *roots
                 .get(&item)
                 .ok_or(Error::Corrupt("missing partition"))?;
             let new = images.first().ok_or(Error::Corrupt("missing posting"))?;
             self.put(item.1, (cluster, item.0, new.clone()))?;
-            projected.insert(item, images);
+            if let Some(prior) = projected.remove(&item) {
+                for extent in prior.extents {
+                    if !images.contains(&extent) {
+                        images.push(extent);
+                    }
+                }
+            }
+            projected.insert(
+                item,
+                Image {
+                    extents: images,
+                    current: true,
+                },
+            );
+        }
+        Ok(count)
+    }
+}
+
+impl FootprintIndex {
+    // Without a fixed stage, compare each table's first authored image.
+    // Tables may start at different stage numbers in the same partition.
+    // Use the same paged lanes, clean bridges and retirement rules for both
+    // the prerequisite prefix and the subsequent derived frontiers.
+    pub(crate) fn plan(
+        &mut self,
+        (schema, stage): (&Schema, Option<u16>),
+        rows: (&RowSpace, &RowSpace),
+        roots: &BTreeMap<Item, u64>,
+        projected: &mut Projections,
+        work: &Work,
+        sees: &Visible<'_>,
+    ) -> Result<(Dag, usize), Error> {
+        let layer_of = |id: EntityId| stage.or_else(|| schema.prerequisite_stage(id.table()));
+        let mut layers = BTreeMap::<_, BTreeMap<_, _>>::new();
+        let mut partitions = BTreeMap::<u64, BTreeSet<Item>>::new();
+        // An unbound table cannot supply an authored edge, but its last
+        // pending rank still bounds the clean bridge search in this owner.
+        let mut limits = BTreeMap::new();
+        for (&item, &cluster) in roots {
+            limits.insert(cluster, item.0);
+            if let Some(at) = layer_of(item.1)
+                && sees(item.1)?
+            {
+                partitions.entry(cluster).or_default().insert(item);
+                layers.entry(at).or_default().insert(item, cluster);
+            }
+        }
+        let mut count = 0;
+        for (&at, items) in &layers {
+            count += self.layer(at).project(
+                (schema, at),
+                rows,
+                items,
+                projected.entry(at).or_default(),
+                work,
+            )?;
+        }
+        if stage.is_none() {
+            // An intermediate root can be clean and its table absent
+            // from both dirty endpoints, with a different starting stage.
+            for at in schema.prerequisite_stages() {
+                layers.entry(at).or_default();
+            }
         }
         let mut dag = Dag::default();
         for (cluster, items) in partitions {
-            let mut clean = self.clone();
+            let mut clean = layers
+                .keys()
+                .map(|&at| (at, self.layer(at).clone()))
+                .collect::<BTreeMap<_, _>>();
             let mut pending = Vec::new();
-            let limit = items.last().map_or(0, |i| i.0);
+            let limit = *limits
+                .get(&cluster)
+                .ok_or(Error::Corrupt("missing rank limit"))?;
             for &item in &items {
-                clean.remove(item.1)?;
-                for v in projected
-                    .get(&item)
-                    .ok_or(Error::Corrupt("missing projection"))?
-                {
+                let at = layer_of(item.1).ok_or(Error::Corrupt("missing footprint layer"))?;
+                clean
+                    .get_mut(&at)
+                    .ok_or(Error::Corrupt("missing layer"))?
+                    .remove(item.1)?;
+                let projection = projected
+                    .get(&at)
+                    .and_then(|p| p.get(&item))
+                    .filter(|p| p.current)
+                    .ok_or(Error::Corrupt("missing projection"))?;
+                for v in &projection.extents {
                     pending.push((item, v.clone()));
                 }
             }
             let mut reached = BTreeMap::<Item, Vec<_>>::new();
             while let Some((item, v)) = pending.pop() {
-                for (hit, value) in clean.take_successors(cluster, item, limit, &v)? {
-                    if sees(hit.1)? {
-                        pending.push((hit, value))
+                for (&at, layer) in &mut clean {
+                    for (hit, value) in layer.take_successors(cluster, item, limit, &v)? {
+                        if layer_of(hit.1) == Some(at) && sees(hit.1)? {
+                            pending.push((hit, value))
+                        }
                     }
                 }
                 reached.entry(item).or_default().push(v);
@@ -145,6 +257,7 @@ impl index::Layer {
             for (item, values) in reached {
                 let slot = dag.nodes.len();
                 dag.nodes.push(Vertex {
+                    cluster,
                     item,
                     degree: 0,
                     outgoing: Vec::new(),
@@ -158,11 +271,12 @@ impl index::Layer {
             worth_value::footprint_edges(&partition, |a, b| dag.edge(a, b))?;
         }
         dag.initialize()?;
-        Ok(dag)
+        Ok((dag, count))
     }
 }
 
 struct Vertex {
+    cluster: u64,
     item: Item,
     degree: usize,
     outgoing: Vec<usize>,
@@ -223,6 +337,16 @@ impl Dag {
             }
         }
         Ok(())
+    }
+
+    // Vertices are appended in partition and rank order. After the
+    // zero-degree clean vertices drain, include every reachable blocked
+    // root, even one whose graph node is still current.
+    pub(crate) fn blocked(&self) -> impl Iterator<Item = (u64, Item)> + '_ {
+        self.nodes
+            .iter()
+            .filter(|v| v.degree > 0)
+            .map(|v| (v.cluster, v.item))
     }
 
     pub(crate) fn take_wave(&mut self) -> Result<BTreeSet<Item>, Error> {

@@ -217,38 +217,52 @@ fn expired_lease_withdraws_even_if_the_connection_is_silent() -> Test {
     Ok(())
 }
 
+// Every authority loss, including a silent lease expiry, aborts a record
+// that the socket accepted only in part. No further byte reaches the peer.
 #[test]
-fn revocation_mid_record_aborts_instead_of_finishing_stale_ciphertext() -> Test {
-    let w = World::new()?;
+fn authority_loss_mid_record_aborts_instead_of_finishing_stale_ciphertext() -> Test {
     let (server, client) = (Keys::new()?, Keys::new()?);
-    let mut s = w.server(&server, &client, b"reader")?;
-    let (id, mut c, _) = open(&mut s, &server, &client, None)?;
-    c.credit(LIVE, 1)?;
-    send(&mut c, &mut s, id)?;
-    w.balance(61)?;
-    struct Partial(bool);
-    impl std::io::Write for Partial {
-        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-            if std::mem::take(&mut self.0) {
-                Ok(1)
-            } else {
-                Err(std::io::ErrorKind::WouldBlock.into())
-            }
+    for reason in ["read", "enter", "suspend", "assignment", "expiry"] {
+        let w = World::new()?;
+        let group = w.home.governance().register_principal(b"team")?;
+        w.home.governance().add_member(w.reader, group)?;
+        let mut s = w.server(&server, &client, b"reader")?;
+        let (id, mut c, _) = open(&mut s, &server, &client, None)?;
+        c.credit(LIVE, 1)?;
+        send(&mut c, &mut s, id)?;
+        w.balance(61)?;
+        assert!(s.step(id, &[], Some(&mut Partial(true)))?.wants_write);
+        let g = w.home.governance();
+        match reason {
+            "read" => g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"view"))?,
+            "enter" => g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"enter"))?,
+            "suspend" => g.deactivate_principal(w.reader)?,
+            "assignment" => g.remove_member(w.reader, group)?,
+            _ => w.clock.advance(Duration::from_secs(30))?,
         }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
+        s.wait(Some(Duration::ZERO))?;
+        let mut leaked = Vec::new();
+        let result = s.step(id, &[], Some(&mut leaked));
+        assert!(matches!(result, Err(Error::Unauthorized)), "{reason}");
+        assert!(leaked.is_empty(), "{reason} leaked {} bytes", leaked.len());
+        assert_eq!(w.home.census()?.total(), 0, "{reason}");
+    }
+    Ok(())
+}
+
+struct Partial(bool);
+// Accepts one byte, then reports a full socket buffer.
+impl std::io::Write for Partial {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        if std::mem::take(&mut self.0) {
+            Ok(1)
+        } else {
+            Err(std::io::ErrorKind::WouldBlock.into())
         }
     }
-    assert!(s.step(id, &[], Some(&mut Partial(true)))?.wants_write);
-    w.home.governance().deactivate_principal(w.reader)?;
-    let mut leaked = Vec::new();
-    assert!(matches!(
-        s.step(id, &[], Some(&mut leaked)),
-        Err(Error::Unauthorized)
-    ));
-    assert!(leaked.is_empty());
-    assert_eq!(w.home.census()?.total(), 0);
-    Ok(())
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 fn concurrent_transcript(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec<Vec<u8>>> {

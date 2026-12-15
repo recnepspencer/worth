@@ -250,17 +250,15 @@ impl DbRoot {
             path.reverse();
         }
         for (node, parent) in path {
+            // Skip loading the writes when no footprint can move.
             if schema.has_footprints() {
                 let destination = if redo {
                     node.clone()
                 } else {
                     self.commit(parent)?
                 };
-                parts.footprints.refresh(
-                    schema,
-                    &destination.snapshot.rows,
-                    &node.writes.load()?,
-                )?;
+                let writes = node.writes.load()?;
+                parts.advance_footprints(schema, &destination.snapshot.rows, &writes, None)?;
             }
             let stamp = crate::rows::phase_stamp(node.clock, crate::rows::REPOINTED);
             let revision = parts.revision.max(stamp);

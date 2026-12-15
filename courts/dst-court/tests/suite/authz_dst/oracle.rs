@@ -20,8 +20,7 @@ pub struct Oracle<'a> {
     pub world: &'a World,
     pub inheriting: Vec<RelationKind>,
     pub conflicts: Vec<(RelationKind, Rights)>,
-    /// `None` when closures stand in for traversal (no budget applies).
-    pub budget: Option<usize>,
+    pub budget: usize,
     pub branch: BranchId,
     pub at: Timestamp,
 }
@@ -79,10 +78,10 @@ impl Oracle<'_> {
                     .map(|(_, g)| *g)
                     .collect()
             });
-            if let Some(budget) = self.budget
-                && 1 + subjects.len() > budget
-            {
-                return Err(Error::TraversalBudgetExceeded { budget });
+            if 1 + subjects.len() > self.budget {
+                return Err(Error::TraversalBudgetExceeded {
+                    budget: self.budget,
+                });
             }
         }
         subjects.insert(principal);
@@ -151,10 +150,10 @@ impl Oracle<'_> {
         let mut covered = BTreeSet::from([row.entity()]);
         if !self.inheriting.is_empty() {
             let ancestors = reach(row.entity(), |e| self.parents(e));
-            if let Some(budget) = self.budget
-                && (budget == 0 || 1 + ancestors.len() > budget)
-            {
-                return Err(Error::TraversalBudgetExceeded { budget });
+            if self.budget == 0 || 1 + ancestors.len() > self.budget {
+                return Err(Error::TraversalBudgetExceeded {
+                    budget: self.budget,
+                });
             }
             covered.extend(ancestors);
         }
@@ -224,7 +223,6 @@ impl Oracle<'_> {
         subjects: &BTreeSet<EntityId>,
         row: RowRef,
         needed: Rights,
-        ancestors_sorted: bool,
     ) -> Result<Decision, Error> {
         let mut allowed = Rights::NONE;
         let mut covered = false;
@@ -239,11 +237,7 @@ impl Oracle<'_> {
             }
         }
         if !covered && !self.inheriting.is_empty() {
-            covered = if ancestors_sorted {
-                self.search_sorted(subjects, row, needed, &mut allowed)
-            } else {
-                self.search_bfs(subjects, row, needed, &mut allowed)?
-            };
+            covered = self.search_bfs(subjects, row, needed, &mut allowed)?;
         }
         Ok(match covered {
             true if !self
@@ -258,21 +252,6 @@ impl Oracle<'_> {
         })
     }
 
-    fn search_sorted(
-        &self,
-        subjects: &BTreeSet<EntityId>,
-        row: RowRef,
-        needed: Rights,
-        allowed: &mut Rights,
-    ) -> bool {
-        reach(row.entity(), |e| self.parents(e))
-            .into_iter()
-            .any(|ancestor| {
-                *allowed = allowed.union(self.tally(subjects, GrantTarget::Entity(ancestor)).0);
-                allowed.covers(needed)
-            })
-    }
-
     fn search_bfs(
         &self,
         subjects: &BTreeSet<EntityId>,
@@ -280,7 +259,7 @@ impl Oracle<'_> {
         needed: Rights,
         allowed: &mut Rights,
     ) -> Result<bool, Error> {
-        let budget = self.budget.expect("a budgeted search");
+        let budget = self.budget;
         if budget == 0 {
             return Err(Error::TraversalBudgetExceeded { budget });
         }

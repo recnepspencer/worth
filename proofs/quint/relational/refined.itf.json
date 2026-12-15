@@ -12,6 +12,10 @@
     { "#meta": { "index": 7 }, "op": { "#bigint": "5" }, "left": { "#bigint": "8" }, "right": { "#bigint": "9" }, "waves": { "#bigint": "0" }, "result": { "#bigint": "3" }, "refused": { "#bigint": "0" } },
     { "#meta": { "index": 8 }, "op": { "#bigint": "6" }, "left": { "#bigint": "8" }, "right": { "#bigint": "9" }, "waves": { "#bigint": "0" }, "result": { "#bigint": "3" }, "refused": { "#bigint": "0" } },
     { "#meta": { "index": 9 }, "op": { "#bigint": "7" }, "left": { "#bigint": "8" }, "right": { "#bigint": "9" }, "waves": { "#bigint": "0" }, "result": { "#bigint": "3" }, "refused": { "#bigint": "1" } },
-    { "#meta": { "index": 10 }, "op": { "#bigint": "9" }, "left": { "#bigint": "10" }, "right": { "#bigint": "0" }, "waves": { "#bigint": "3" }, "result": { "#bigint": "2" }, "refused": { "#bigint": "0" } }
+    { "#meta": { "index": 10 }, "op": { "#bigint": "9" }, "left": { "#bigint": "10" }, "right": { "#bigint": "0" }, "waves": { "#bigint": "3" }, "result": { "#bigint": "2" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 11 }, "op": { "#bigint": "10" }, "left": { "#bigint": "0" }, "right": { "#bigint": "4" }, "waves": { "#bigint": "4" }, "result": { "#bigint": "2" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 12 }, "op": { "#bigint": "11" }, "left": { "#bigint": "10" }, "right": { "#bigint": "0" }, "waves": { "#bigint": "5" }, "result": { "#bigint": "2" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 13 }, "op": { "#bigint": "12" }, "left": { "#bigint": "0" }, "right": { "#bigint": "4" }, "waves": { "#bigint": "6" }, "result": { "#bigint": "2" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 14 }, "op": { "#bigint": "13" }, "left": { "#bigint": "2" }, "right": { "#bigint": "2" }, "waves": { "#bigint": "5" }, "result": { "#bigint": "3" }, "refused": { "#bigint": "0" } }
   ]
 }

@@ -335,7 +335,12 @@ fn one_path_has_one_kind_of_route_and_one_handler_for_each_method() -> Test {
         assert_eq!(at_socket, json, "{held} at /ws");
     }
     let mut routes = WorthHttpRouter::new();
-    for method in [Method::PUT, Method::HEAD, Method::DELETE] {
+    for method in [
+        Method::HEAD,
+        Method::OPTIONS,
+        Method::CONNECT,
+        Method::TRACE,
+    ] {
         assert!(matches!(
             hook(&mut routes, method, "/hook"),
             Err(Error::Configuration)
