@@ -1,7 +1,7 @@
 //! Signing in at an external OpenID provider: a verified ID token becomes
 //! a native hybrid session for `idp:<provider>:sub:<sub>`, and a token that
-//! is not this sign-in's, by issuer, audience, nonce, algorithm, time or
-//! `at_hash`, signs nobody in.
+//! is not this sign-in's, by issuer, audience, authorized party, nonce,
+//! algorithm, key, time, `at_hash` or groups, signs nobody in.
 use super::{enterprise_world::*, fixture::*, mock_idp::*};
 use aws_lc_rs::digest::{digest, SHA256};
 use worth_query_host::PrincipalStatus;
@@ -68,7 +68,12 @@ fn an_id_token_signs_nobody_in_unless_every_claim_is_this_sign_ins() -> Test {
     let w = Enterprise::open()?;
     let now = w.now()?.unix_micros() / 1_000_000;
     let other = w.entra.issuer.clone();
-    let wrong: [(&str, Box<dyn FnOnce(&mut Claims)>); 10] = [
+    let at_hashes = ["123", "false", "[]", "null"].map(|at_hash| {
+        let change: Box<dyn FnOnce(&mut Claims)> =
+            Box::new(move |c| drop(c.insert("at_hash", at_hash.into())));
+        (at_hash, change)
+    });
+    let wrong: [(&str, Box<dyn FnOnce(&mut Claims)>); 12] = [
         (
             "issuer",
             Box::new(move |c| drop(c.insert("iss", quote(&other)))),
@@ -100,8 +105,17 @@ fn an_id_token_signs_nobody_in_unless_every_claim_is_this_sign_ins() -> Test {
             Box::new(|c| drop(c.insert("at_hash", quote(&at_hash("ES256", "x"))))),
         ),
         ("subject", Box::new(|c| drop(c.remove("sub")))),
+        (
+            "another party",
+            Box::new(|c| drop(c.insert("azp", quote("other")))),
+        ),
+        // Refused for its groups, the sign-in registers nobody.
+        (
+            "an unnamed group",
+            Box::new(|c| drop(c.insert("groups", r#"["tellers",""]"#.into()))),
+        ),
     ];
-    for (n, (name, change)) in wrong.into_iter().enumerate() {
+    for (n, (name, change)) in wrong.into_iter().chain(at_hashes).enumerate() {
         let sub = format!("wrong-{n}");
         let reply = w.federate(OKTA, &sub, change)?;
         assert_eq!(reply.status, 401, "{name}: {}", reply.head);
@@ -112,7 +126,7 @@ fn an_id_token_signs_nobody_in_unless_every_claim_is_this_sign_ins() -> Test {
             "{name}"
         );
     }
-    let right: [(&str, Box<dyn FnOnce(&mut Claims)>); 5] = [
+    let right: [(&str, Box<dyn FnOnce(&mut Claims)>); 6] = [
         (
             "last valid second",
             Box::new(move |c| drop(c.insert("exp", (now + 1).to_string()))),
@@ -131,6 +145,10 @@ fn an_id_token_signs_nobody_in_unless_every_claim_is_this_sign_ins() -> Test {
                 c.insert("aud", r#"["other","bank-okta"]"#.into());
                 c.insert("azp", quote("bank-okta"));
             }),
+        ),
+        (
+            "this party",
+            Box::new(|c| drop(c.insert("azp", quote("bank-okta")))),
         ),
         (
             "an email",
@@ -180,6 +198,57 @@ fn only_the_algorithms_a_provider_was_registered_with_are_verified() -> Test {
     assert_eq!(standing(&w, OKTA, "mallory")?, PrincipalStatus::Unknown);
     let token = |b: &Begun| w.okta.sign_as("okta-1", "ES256", &claims(b));
     assert_eq!(answered(&w, OKTA, token)?, 302, "the registered algorithm");
+    Ok(())
+}
+
+#[test]
+fn a_published_key_for_another_use_or_algorithm_verifies_nothing() -> Test {
+    let w = Enterprise::open()?;
+    let now = w.now()?;
+    let unfit: [(&str, &str, &str); 9] = [
+        (OKTA, "another algorithm", r#""alg":"ES384""#),
+        (OKTA, "encrypting", r#""key_ops":["encrypt"]"#),
+        (OKTA, "operations not listed", r#""key_ops":"verify""#),
+        (ENTRA, "encryption", r#""use":"enc""#),
+        (ENTRA, "a use not named", r#""use":1"#),
+        (ENTRA, "another curve's algorithm", r#""alg":"ES256""#),
+        (ENTRA, "an algorithm not named", r#""alg":null"#),
+        (ENTRA, "a y coordinate", r#""y":7"#),
+        (ENTRA, "a y coordinate not encoded", r#""y":"!""#),
+    ];
+    let fit: [(&str, &str); 2] = [
+        (OKTA, r#""alg":"ES256","key_ops":["verify"]"#),
+        (
+            ENTRA,
+            r#""use":"sig","alg":"EdDSA","key_ops":["sign","verify"]"#,
+        ),
+    ];
+    // Every key is published before the first fetch.
+    let keyed = |id: &str, kid: &str| match id {
+        OKTA => SigningKey::es256(kid),
+        _ => SigningKey::eddsa(kid),
+    };
+    for (n, (id, _, members)) in unfit.iter().enumerate() {
+        w.provider(id)
+            .publish(keyed(id, &format!("unfit-{n}"))?.with(members));
+    }
+    for (id, members) in fit {
+        w.provider(id).publish(keyed(id, "fit")?.with(members));
+    }
+    for (n, (id, name, _)) in unfit.into_iter().enumerate() {
+        let provider = w.provider(id);
+        let alg = keyed(id, "")?.alg();
+        let claims = |b: &Begun| json(&provider.claims(&format!("unfit-{n}"), &b.nonce, now));
+        let token = |b: &Begun| provider.sign_as(&format!("unfit-{n}"), alg, &claims(b));
+        assert_eq!(answered(&w, id, token)?, 401, "{id}: {name}");
+    }
+    for (id, _) in fit {
+        let provider = w.provider(id);
+        let alg = keyed(id, "")?.alg();
+        let claims = |b: &Begun| json(&provider.claims("fit", &b.nonce, now));
+        let token = |b: &Begun| provider.sign_as("fit", alg, &claims(b));
+        assert_eq!(answered(&w, id, token)?, 302, "{id}: a fit key");
+    }
     Ok(())
 }
 

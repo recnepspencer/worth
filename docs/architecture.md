@@ -206,26 +206,26 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,352 | 1,500 | 193,447 |
-| `worth-value` | 4,793 | 12,000 | 153,053 |
-| `worth-expr` | 12,267 | 16,000 | 71,094 |
-| `worth-ptree` | 3,253 | 8,000 | 149,923 |
-| `worth-exec` | 3,237 | 7,000 | 128,442 |
-| `worth-merge` | 4,420 | 8,500 | 121,269 |
-| `worth-signal` | 10,677 | 20,000 | 125,205 |
-| `worth-store` | 17,213 | 42,000 | 131,741 |
-| `worth-authz` | 8,772 | 10,000 | 135,993 |
-| `worth-schema` | 2,321 | 5,000 | 116,849 |
-| `worth-relational` | 48,865 | 56,000 | 114,528 |
-| `worth-home` | 17,208 | 20,000 | 65,663 |
-| `worth-macros` | 3,479 | 10,000 | 62,306 |
-| `worth-query-decl` | 10,372 | 10,500 | 58,827 |
-| `worth-query-host` | 23,949 | 24,000 | 48,455 |
-| `worth-http` | 7,908 | 8,000 | 20,044 |
-| `worth-net` | 2,929 | 4,000 | 12,136 |
+| `worth-id` | 1,352 | 1,500 | 193,581 |
+| `worth-value` | 4,793 | 12,000 | 153,187 |
+| `worth-expr` | 12,267 | 16,000 | 71,228 |
+| `worth-ptree` | 3,253 | 8,000 | 150,057 |
+| `worth-exec` | 3,237 | 7,000 | 128,576 |
+| `worth-merge` | 4,420 | 8,500 | 121,403 |
+| `worth-signal` | 10,677 | 20,000 | 125,339 |
+| `worth-store` | 17,213 | 42,000 | 131,875 |
+| `worth-authz` | 8,772 | 10,000 | 136,127 |
+| `worth-schema` | 2,321 | 5,000 | 116,983 |
+| `worth-relational` | 48,865 | 56,000 | 114,662 |
+| `worth-home` | 17,208 | 20,000 | 65,797 |
+| `worth-macros` | 3,479 | 10,000 | 62,440 |
+| `worth-query-decl` | 10,372 | 10,500 | 58,961 |
+| `worth-query-host` | 23,949 | 24,000 | 48,589 |
+| `worth-http` | 7,908 | 8,000 | 20,178 |
+| `worth-net` | 2,929 | 4,000 | 12,270 |
 | `worth-devtools` | 4,462 | 7,000 | 4,462 |
-| `worth-sso` | 9,207 | 10,000 | 9,207 |
-| **total** | **196,684** | 279,500 | |
+| `worth-sso` | 9,341 | 10,000 | 9,341 |
+| **total** | **196,818** | 279,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the

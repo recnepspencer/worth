@@ -3,7 +3,8 @@
 //! reader: each publishes its discovery document and JWK set, signs ID
 //! tokens with ES256 or EdDSA keys of its own, and redeems a code for the
 //! answer a test queued. Every request is logged, and a provider may hold
-//! its next JWK set fetch until the test lets it go.
+//! its next JWK set fetch until the test lets it go, or fail it with a
+//! panic in the transport.
 use super::{fixture::Test, sso_world::PATIENCE};
 use aws_lc_rs::{
     digest::{digest, SHA256, SHA512},
@@ -49,6 +50,8 @@ enum Signer {
 pub struct SigningKey {
     pub kid: String,
     signer: Signer,
+    /// Members its JWK carries beyond the key itself, JSON as written.
+    extra: String,
 }
 
 impl SigningKey {
@@ -57,6 +60,7 @@ impl SigningKey {
         Ok(Self {
             kid: kid.into(),
             signer: Signer::Es256(pair),
+            extra: String::new(),
         })
     }
 
@@ -64,7 +68,16 @@ impl SigningKey {
         Ok(Self {
             kid: kid.into(),
             signer: Signer::EdDsa(Ed25519KeyPair::generate()?),
+            extra: String::new(),
         })
+    }
+
+    /// This key, its JWK also carrying `members`, JSON as written.
+    pub fn with(self, members: &str) -> Self {
+        Self {
+            extra: format!(",{members}"),
+            ..self
+        }
     }
 
     pub fn alg(&self) -> &'static str {
@@ -81,16 +94,18 @@ impl SigningKey {
                 let point = pair.public_key().as_ref();
                 let (x, y) = point.get(1..).unwrap_or_default().split_at(32);
                 format!(
-                    r#"{{"kty":"EC","crv":"P-256","use":"sig","kid":"{}","x":"{}","y":"{}"}}"#,
+                    r#"{{"kty":"EC","crv":"P-256","use":"sig","kid":"{}","x":"{}","y":"{}"{}}}"#,
                     self.kid,
                     b64(x),
-                    b64(y)
+                    b64(y),
+                    self.extra
                 )
             }
             Signer::EdDsa(pair) => format!(
-                r#"{{"kty":"OKP","crv":"Ed25519","kid":"{}","x":"{}"}}"#,
+                r#"{{"kty":"OKP","crv":"Ed25519","kid":"{}","x":"{}"{}}}"#,
                 self.kid,
-                b64(pair.public_key().as_ref())
+                b64(pair.public_key().as_ref()),
+                self.extra
             ),
         }
     }
@@ -128,6 +143,8 @@ pub struct Provider {
     keys: Mutex<Vec<SigningKey>>,
     answers: Mutex<BTreeMap<String, String>>,
     gate: Mutex<Option<Gate>>,
+    /// Whether the next JWK set fetch panics.
+    panics: Mutex<bool>,
     /// Each request: `GET <url>`, or `POST <url> <form>`.
     log: Mutex<Vec<String>>,
 }
@@ -144,6 +161,7 @@ impl Provider {
             keys: Mutex::new(vec![key]),
             answers: Mutex::default(),
             gate: Mutex::default(),
+            panics: Mutex::default(),
             log: Mutex::default(),
         })
     }
@@ -204,6 +222,11 @@ impl Provider {
         (beginning, release)
     }
 
+    /// Makes the transport panic on the next JWK set fetch.
+    pub fn panic_next_fetch(&self) {
+        *lock(&self.panics) = true;
+    }
+
     /// How many requests reached a URL ending with `path`.
     pub fn requests(&self, path: &str) -> usize {
         let log = lock(&self.log);
@@ -228,6 +251,9 @@ impl Provider {
             )
             .into_bytes()),
             ("/jwks", None) => {
+                if std::mem::take(&mut *lock(&self.panics)) {
+                    std::panic::resume_unwind(Box::new("the transport failed"));
+                }
                 let gate = lock(&self.gate).take();
                 if let Some((began, released)) = gate {
                     began.send(()).map_err(|_| Error::ProviderUnavailable)?;

@@ -31,7 +31,7 @@ pub use keys::KeyCustody;
 pub(crate) use oidc::AuthRequest;
 pub use passkeys::PasskeyAssertion;
 pub(crate) use passkeys::{random, REGISTER, SIGN_IN, STEP_UP};
-pub(crate) use provisioning::ScimUser;
+pub(crate) use provisioning::{MembersEdit, ScimUser, UserChange};
 pub use records::{Identity, RevocationWatermark, Watermark};
 pub use restored::RestoredIdentity;
 pub use revocation::RevocationView;

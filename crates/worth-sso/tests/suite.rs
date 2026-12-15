@@ -30,6 +30,7 @@ mod suite {
     mod fixture;
     mod formal_vectors;
     mod front_door;
+    mod group_sync;
     mod inbound_oidc;
     mod mock_idp;
     mod oidc_client;

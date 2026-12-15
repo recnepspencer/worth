@@ -3,7 +3,7 @@
 //! session it holds before the request is answered.
 use super::{filtered, listed, member, operations, scim, unhex_id, Request};
 use crate::{
-    identity::{hex, IdentityHome, ScimUser},
+    identity::{hex, IdentityHome, ScimUser, UserChange},
     rp::FederatedSubject,
     wire::json::{object, quote, Json},
     Error,
@@ -59,11 +59,12 @@ fn text(value: Option<&Json>) -> Result<&str, Error> {
         .ok_or(Error::ProvisioningRefused)
 }
 
-/// The user a `POST` or `PUT` body describes; `active` defaults to true.
-fn described(body: &Json) -> Result<ScimUser, Error> {
-    Ok(ScimUser {
-        user_name: text(member(body, "userName"))?.into(),
-        active: member(body, "active").map_or(Ok(true), active)?,
+/// The user a `POST` or `PUT` body describes. Left out, `active` is true
+/// for a new user and unchanged for one replaced.
+fn described(body: &Json) -> Result<UserChange, Error> {
+    Ok(UserChange {
+        user_name: Some(text(member(body, "userName"))?.into()),
+        active: member(body, "active").map(active).transpose()?,
     })
 }
 
@@ -107,15 +108,15 @@ pub(super) fn replace(idp: &IdentityHome, request: &Request<'_>) -> Reply {
 
 /// Applies `replace` and `add` of `active` and `userName`, by path or by
 /// a value object; other attributes are profile data this home does not
-/// keep, and are ignored.
+/// keep, and are ignored. Only what the operations name changes.
 pub(super) fn patch(idp: &IdentityHome, request: &Request<'_>) -> Reply {
     let subject = named(request)?;
-    let mut user = idp.scim_user(&subject)?.ok_or(Error::NotProvisioned)?;
+    let mut change = UserChange::default();
     let mut set = |name: &str, value: &Json| -> Result<(), Error> {
         if name.eq_ignore_ascii_case("active") {
-            user.active = active(value)?;
+            change.active = Some(active(value)?);
         } else if name.eq_ignore_ascii_case("userName") {
-            user.user_name = text(Some(value))?.into();
+            change.user_name = Some(text(Some(value))?.into());
         }
         Ok(())
     };
@@ -134,7 +135,7 @@ pub(super) fn patch(idp: &IdentityHome, request: &Request<'_>) -> Reply {
             _ => return Err(Error::ProvisioningRefused),
         }
     }
-    idp.provision_user(&subject, &user, false)?;
+    idp.provision_user(&subject, &change, false)?;
     answer(idp, &subject, StatusCode::OK)
 }
 

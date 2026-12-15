@@ -138,6 +138,44 @@ fn a_provider_provisions_users_it_then_finds_renames_and_refuses_to_duplicate() 
 }
 
 #[test]
+fn a_write_that_leaves_active_out_never_reactivates_a_user() -> Test {
+    let w = Enterprise::open()?;
+    let token = w.scim_token(OKTA, 1)?;
+    let scim = |method: &str, path: &str, body: &str| w.scim(method, path, &token, body);
+    let alice = format!("/scim/v2/Users/{}", hex("00u-alice"));
+    let created = scim("POST", "/scim/v2/Users", &user("00u-alice", "alice", true))?;
+    answered(&created, 201)?;
+    let deactivate = patch(&[r#"{"op":"replace","path":"active","value":false}"#]);
+    answered(&scim("PATCH", &alice, &deactivate)?, 200)?;
+    let unnamed =
+        r#"{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"alice"}"#;
+    let profile = [
+        (
+            "PATCH",
+            patch(&[r#"{"op":"replace","path":"userName","value":"alice2"}"#]),
+        ),
+        (
+            "PATCH",
+            patch(&[r#"{"op":"add","value":{"displayName":"Alice"}}"#]),
+        ),
+        ("PUT", unnamed.to_owned()),
+    ];
+    for (method, body) in profile {
+        let replied = scim(method, &alice, &body)?;
+        let text = answered(&replied, 200)?;
+        assert!(
+            text.contains(r#""active":false"#),
+            "{method} {body}: {text}"
+        );
+        assert_eq!(standing(&w, OKTA, "00u-alice")?, PrincipalStatus::Suspended);
+    }
+    let activate = patch(&[r#"{"op":"replace","value":{"active":true}}"#]);
+    answered(&scim("PATCH", &alice, &activate)?, 200)?;
+    assert_eq!(standing(&w, OKTA, "00u-alice")?, PrincipalStatus::Active);
+    Ok(())
+}
+
+#[test]
 fn a_group_holds_the_members_its_provider_adds_and_loses_those_it_removes() -> Test {
     let w = Enterprise::open()?;
     let token = w.scim_token(OKTA, 1)?;
@@ -249,5 +287,24 @@ fn only_a_providers_own_scim_client_is_answered_and_only_about_its_users() -> Te
     let verifier = idp.verifier(TokenPolicy::HybridPqOnly, SCIM_AUDIENCE);
     idp.logout(verifier.verify(&okta, w.now()?)?.session_id)?;
     assert_eq!(w.scim("GET", &path, &okta, "")?.raw, refused.raw);
+    Ok(())
+}
+
+#[test]
+fn a_write_naming_its_media_type_twice_is_refused() -> Test {
+    let w = Enterprise::open()?;
+    let token = w.scim_token(OKTA, 1)?;
+    let body = user("00u-alice", "alice", true);
+    let send = |types: &[&str]| {
+        let mut headers = format!("Authorization: Bearer {token}\r\n");
+        for media in types {
+            headers.push_str(&format!("Content-Type: {media}\r\n"));
+        }
+        w.send("POST", "/scim/v2/Users", &headers, body.as_bytes())
+    };
+    // worth-http's front door refuses it before the route reads a type.
+    let twice = send(&["application/scim+json", "application/scim+json"])?;
+    assert_eq!(twice.status, 400, "{}", twice.head);
+    answered(&send(&["application/scim+json"])?, 201)?;
     Ok(())
 }

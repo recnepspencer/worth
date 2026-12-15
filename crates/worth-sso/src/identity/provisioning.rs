@@ -1,8 +1,11 @@
 //! What a provider's SCIM client provisions: its users' names and
-//! standing, and the members of its groups. Each change runs under the
-//! standing lock and moves governance before the record that remembers
-//! it, so a change cut short by a crash is repeated whole when the client
-//! retries it.
+//! standing, and the members of its groups. Each change reads what it
+//! changes and writes under the standing lock, so no concurrent change
+//! to a user's standing or a group's members is lost or undone. A user's
+//! record is written before its standing, and a group's governance moves
+//! before the record that remembers it; a deactivation is repeated on
+//! every write that leaves the user inactive, so a change cut short by a
+//! crash is finished when the client retries it.
 use super::{
     ledger::Ledger,
     records::{bytes, key, FederatedGroup, FederatedName, FederatedUser, GROUP, MEMBERS, PARAM},
@@ -23,6 +26,24 @@ use worth_query_host::PrincipalStatus;
 pub(crate) struct ScimUser {
     pub user_name: String,
     pub active: bool,
+}
+
+/// What a SCIM write sets on a user: each field it names, and nothing
+/// else.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Default)]
+pub(crate) struct UserChange {
+    pub user_name: Option<String>,
+    pub active: Option<bool>,
+}
+
+/// One change a SCIM write makes to a group's members, applied in order
+/// to the members it has.
+#[derive(Clone, Debug)]
+pub(crate) enum MembersEdit {
+    Add(BTreeSet<FederatedSubject>),
+    Remove(BTreeSet<FederatedSubject>),
+    Replace(BTreeSet<FederatedSubject>),
 }
 
 /// `<provider>:<userName>`, the key of the name's [`FederatedName`].
@@ -58,23 +79,21 @@ impl IdentityHome {
         Ok(stored.and_then(|n| FederatedSubject::from_principal_key(n.principal.as_bytes())))
     }
 
-    /// Creates the user `subject` (`create`) or replaces the one its SCIM
-    /// client created, under `user.user_name`, which no other user of its
-    /// provider may hold, and with `user.active` standing.
+    /// Creates the user `subject` (`create`), active unless `change` says
+    /// otherwise, or changes the one its SCIM client created. Its name,
+    /// which no other user of its provider may hold, and its standing
+    /// change only where `change` names them: a write that leaves
+    /// `active` out never reactivates a user deactivated meanwhile.
     pub(crate) fn provision_user(
         &self,
         subject: &FederatedSubject,
-        user: &ScimUser,
+        change: &UserChange,
         create: bool,
     ) -> Result<(), Error> {
         let principal_key = subject.principal_key();
-        let user_name: BoundedString<PARAM> =
-            BoundedString::new(&user.user_name).map_err(|_| Error::ProvisioningRefused)?;
-        if user.user_name.is_empty() {
-            return Err(Error::ProvisioningRefused);
-        }
-        let name = name_key(subject.provider(), &user.user_name);
         let _standing = self.standing();
+        let (_, status) = self.federated_principal(subject)?;
+        let was_active = status == PrincipalStatus::Active;
         self.act(|w| {
             let stored = w.record::<FederatedUser>(&key(&principal_key)?)?;
             let held = stored.as_ref().and_then(|u| u.user_name.clone());
@@ -83,6 +102,17 @@ impl IdentityHome {
                 (false, None) => return Err(Error::NotProvisioned),
                 _ => {}
             }
+            let user_name = match (&change.user_name, &held) {
+                (Some(given), _) => {
+                    BoundedString::<PARAM>::new(given).map_err(|_| Error::ProvisioningRefused)?
+                }
+                (None, Some(held)) => held.clone(),
+                (None, None) => return Err(Error::ProvisioningRefused),
+            };
+            if user_name.as_str().is_empty() {
+                return Err(Error::ProvisioningRefused);
+            }
+            let name = name_key(subject.provider(), user_name.as_str());
             let owner = w.record::<FederatedName>(&key(&name)?)?;
             if owner.is_some_and(|o| o.principal.as_bytes() != &*principal_key) {
                 return Err(Error::AlreadyProvisioned);
@@ -98,7 +128,7 @@ impl IdentityHome {
                 principal: bytes(&principal_key)?,
             })?;
             Ok(w.put_record(FederatedUser {
-                user_name: Some(user_name.clone()),
+                user_name: Some(user_name),
                 ..stored.unwrap_or(FederatedUser {
                     principal: bytes(&principal_key)?,
                     user_name: None,
@@ -106,7 +136,13 @@ impl IdentityHome {
                 })
             })?)
         })?;
-        self.set_standing(&principal_key, user.active)
+        // Only a write that names `active` changes it; staying active
+        // needs nothing, and a deactivation is finished again.
+        let active = change.active.unwrap_or(was_active || create);
+        if active && was_active {
+            return Ok(());
+        }
+        self.set_standing(&principal_key, active)
     }
 
     /// Deprovisions the user `subject`: deactivates it and signs it out
@@ -151,21 +187,24 @@ impl IdentityHome {
         }))
     }
 
-    /// Creates group `name` at `provider` (`create`), replaces the members
-    /// of the one its SCIM client created, or (`members` is `None`)
-    /// deletes it. Every member must be a user of the same provider this
-    /// home knows. A member removed here stays one while its provider's
-    /// sign-ins claim the group.
+    /// Creates group `name` at `provider` (`create`), edits the members of
+    /// the one its SCIM client created, or (`edits` is `None`) deletes it.
+    /// Every member must be a user of the same provider this home knows.
+    /// A member removed here stays one while its provider's sign-ins
+    /// claim the group.
     pub(crate) fn provision_group(
         &self,
         provider: &str,
         name: &str,
-        members: Option<&BTreeSet<FederatedSubject>>,
+        edits: Option<&[MembersEdit]>,
         create: bool,
     ) -> Result<(), Error> {
         let group = group_key(provider, name);
         let _: BoundedString<GROUP> =
             BoundedString::new(name).map_err(|_| Error::ProvisioningRefused)?;
+        if name.is_empty() {
+            return Err(Error::ProvisioningRefused);
+        }
         let _standing = self.standing();
         let mut session = self.session()?;
         let stored = session.read::<FederatedGroup>(&key(&group)?)?;
@@ -174,13 +213,27 @@ impl IdentityHome {
             (false, None) => return Err(Error::NotProvisioned),
             _ => {}
         }
+        let before = stored.map(|g| g.members).unwrap_or_default();
+        let mut edited: BTreeSet<FederatedSubject> = (before.iter())
+            .filter_map(|m| FederatedSubject::from_principal_key(m.as_bytes()))
+            .collect();
+        for edit in edits.into_iter().flatten() {
+            match edit {
+                MembersEdit::Add(added) => edited.extend(added.iter().cloned()),
+                MembersEdit::Remove(removed) => edited.retain(|m| !removed.contains(m)),
+                MembersEdit::Replace(members) => edited.clone_from(members),
+            }
+        }
+        if edits.is_none() {
+            edited.clear();
+        }
         let mut after = BTreeSet::new();
-        for member in members.into_iter().flatten() {
+        for member in &edited {
             let principal_key = member.principal_key();
             let known = session
                 .read::<FederatedUser>(&key(&principal_key)?)?
                 .is_some();
-            if member.provider() != provider || !known || name.is_empty() {
+            if member.provider() != provider || !known {
                 return Err(Error::ProvisioningRefused);
             }
             after.insert(bytes::<{ super::records::PRINCIPAL_KEY }>(&principal_key)?);
@@ -188,7 +241,6 @@ impl IdentityHome {
         if after.len() > MEMBERS {
             return Err(Error::ProvisioningRefused);
         }
-        let before = stored.map(|g| g.members).unwrap_or_default();
         let g = self.0.home.governance();
         let group_id = g.find_principal(&group)?.0;
         for member in after.difference(&before) {
@@ -205,7 +257,7 @@ impl IdentityHome {
             principal: bytes(&group)?,
             members: after,
         };
-        self.act(|w| match members {
+        self.act(|w| match edits {
             Some(_) => Ok(w.put_record(row.clone())?),
             None => Ok(w.delete_record::<FederatedGroup>(&key(&group)?)?),
         })

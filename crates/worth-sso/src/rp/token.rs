@@ -92,26 +92,29 @@ fn check(claims: &Json, alg: InteropAlg, expected: &Expected<'_>) -> Result<(), 
     let text = |name: &str| claims.get(name).and_then(Json::as_str);
     let audience = match claims.get("aud") {
         Some(Json::String(aud)) => *aud == *expected.client_id,
-        // A token for several audiences must say this client asked for it.
+        // A token for several audiences must say which party asked for it.
         Some(Json::Array(auds)) => {
             auds.iter().any(|a| a.as_str() == Some(expected.client_id))
-                && (auds.len() == 1 || text("azp") == Some(expected.client_id))
+                && (auds.len() == 1 || claims.get("azp").is_some())
         }
         _ => false,
     };
+    // A token naming the party it was issued to must name this client.
+    let party = (claims.get("azp")).is_none_or(|azp| azp.as_str() == Some(expected.client_id));
     let now = expected.now.unix_micros();
     let expires = seconds(claims.get("exp")).ok_or(Error::FederationRefused)?;
     let not_before = match claims.get("nbf") {
         Some(nbf) => seconds(Some(nbf)).ok_or(Error::FederationRefused)?,
         None => i64::MIN,
     };
-    let at_hash = match (expected.access_token, text("at_hash")) {
-        (Some(access), Some(claimed)) => at_hash(alg, access) == claimed,
+    let at_hash = match (expected.access_token, claims.get("at_hash")) {
+        (Some(access), Some(claimed)) => claimed.as_str() == Some(&at_hash(alg, access)),
         (_, None) => true,
         (None, Some(_)) => false,
     };
     let holds = text("iss") == Some(expected.issuer)
         && audience
+        && party
         && text("nonce") == Some(expected.nonce)
         && now < expires
         && now >= not_before

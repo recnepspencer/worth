@@ -1659,8 +1659,10 @@ A link to `/auth/federation/start/okta` sends the browser to the provider
 with a state, a nonce and a PKCE challenge, and sets a state cookie. The
 provider returns to `/auth/federation/callback/okta`, which redeems the
 code, verifies the ID token against the provider's published keys, and
-checks `iss`, `aud` (and `azp` when it names several audiences), `exp`,
-`nbf`, the nonce and `at_hash`. It then signs the user in with a native
+checks `iss`, `aud`, `azp` (required with several audiences, and always
+this client when present), `exp`, `nbf`, the nonce and `at_hash`. A
+published key whose `use`, `alg` or `key_ops` names another purpose or
+algorithm verifies nothing. It then signs the user in with a native
 session and redirects to the login page, so App Homes still admit only
 hybrid-signed tokens. Every failure is the same 401. Both routes are
 `async_protocol_route`s: a slow provider holds up no other request.
@@ -1676,7 +1678,8 @@ let (principal, status) = identity.federated_principal(&user.unwrap())?;
 
 Keys are fetched once per provider for every sign-in that needs them, with
 no thread of their own. They are refetched an hour after they were fetched,
-or when a token names an unknown key, at most once a minute.
+or when a token names an unknown key, at most once a minute. A failed
+fetch, even one whose transport panics, is retried after a backoff.
 
 SCIM 2.0 serves the provider's provisioning client:
 
@@ -1689,8 +1692,10 @@ The client is the workload named like the provider, with a hybrid token for
 `SCIM_AUDIENCE` and that purpose, acting for no user. It reaches only its
 own provider's users and groups; everyone else gets one 401. Users are
 created, found with `filter=userName eq "..."` (a list needs a filter),
-replaced and patched; groups gain and lose members. `active: false` or a
-DELETE deactivates the user, ends every session and closes its streams.
+replaced and patched; groups gain and lose members. Each write applies
+to what the home holds when it lands, so concurrent writes are not lost.
+`active: false` or a DELETE deactivates the user, ends every session and
+closes its streams; a write that leaves `active` out keeps the standing.
 A sign-in that was waiting on the provider at that moment does not stand.
 
 ## 6. Read through `Session::pin`

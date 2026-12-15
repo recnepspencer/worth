@@ -224,11 +224,14 @@ impl ProviderKeys {
                 flight.leading = true;
                 flight.attempted_at = Some(now);
                 drop(flights);
+                let leading = Leading {
+                    keys: self,
+                    issuer,
+                    token: Some(token),
+                    now,
+                };
                 let fetched = self.fetch(issuer, cancel);
-                flights = self.lock()?;
-                let flight = flights.get_mut(issuer).ok_or(Error::ProviderUnavailable)?;
-                land(flight, token, fetched, now);
-                self.landed.notify_all();
+                flights = leading.land(fetched)?;
                 continue;
             }
             match held {
@@ -245,6 +248,22 @@ impl ProviderKeys {
             }
         }
         Err(Error::ProviderUnavailable)
+    }
+
+    /// Ends the attempt `token` leads with what it fetched and wakes
+    /// every caller waiting on it.
+    fn land(
+        &self,
+        issuer: &str,
+        token: CompletionToken,
+        fetched: Result<Published, Error>,
+        now: i64,
+    ) -> Result<MutexGuard<'_, BTreeMap<Box<str>, Flight>>, Error> {
+        let mut flights = self.lock()?;
+        let flight = flights.get_mut(issuer).ok_or(Error::ProviderUnavailable)?;
+        land(flight, token, fetched, now);
+        self.landed.notify_all();
+        Ok(flights)
     }
 
     fn fetch(&self, issuer: &str, cancel: &CancellationToken) -> Result<Published, Error> {
@@ -271,6 +290,35 @@ impl ProviderKeys {
     }
 }
 
+/// The attempt a caller leads while it fetches. Dropped before it lands,
+/// as when the transport panics, it lands as failed, so no caller waits
+/// on a leader that is gone and the next one may fetch.
+struct Leading<'a> {
+    keys: &'a ProviderKeys,
+    issuer: &'a str,
+    token: Option<CompletionToken>,
+    now: i64,
+}
+
+impl<'a> Leading<'a> {
+    fn land(
+        mut self,
+        fetched: Result<Published, Error>,
+    ) -> Result<MutexGuard<'a, BTreeMap<Box<str>, Flight>>, Error> {
+        let token = self.token.take().ok_or(Error::ProviderUnavailable)?;
+        self.keys.land(self.issuer, token, fetched, self.now)
+    }
+}
+
+impl Drop for Leading<'_> {
+    fn drop(&mut self) {
+        if let Some(token) = self.token.take() {
+            let failed = Err(Error::ProviderUnavailable);
+            drop(self.keys.land(self.issuer, token, failed, self.now));
+        }
+    }
+}
+
 /// Ends the attempt `token` with what it fetched and, after a success,
 /// defers the next fetch until the keys age out.
 fn land(flight: &mut Flight, token: CompletionToken, fetched: Result<Published, Error>, now: i64) {
@@ -291,8 +339,10 @@ fn land(flight: &mut Flight, token: CompletionToken, fetched: Result<Published, 
     }
 }
 
-/// The signing keys of a JWK set, by key id. A key of another type, curve
-/// or use is skipped, and a key id named twice keeps neither key.
+/// The signing keys of a JWK set, by key id. A key of another type or
+/// curve, or one whose `use`, `alg` or `key_ops` (RFC 7517 §4) names
+/// anything but verifying its own algorithm's signatures, is skipped, and
+/// a key id named twice keeps neither key.
 fn keys(set: &Json) -> BTreeMap<String, Jwk> {
     let mut keys = BTreeMap::new();
     let mut twice = Vec::new();
@@ -302,14 +352,27 @@ fn keys(set: &Json) -> BTreeMap<String, Jwk> {
     for jwk in listed {
         let text = |name: &str| jwk.get(name).and_then(Json::as_str);
         let bytes = |name: &str| text(name).and_then(|t| URL_SAFE_NO_PAD.decode(t).ok());
-        let key = match (text("kty"), text("crv"), bytes("x"), bytes("y")) {
-            (Some("EC"), Some("P-256"), Some(x), Some(y)) if x.len() == 32 && y.len() == 32 => {
-                Jwk::Es256([&[4][..], &x, &y].concat())
+        let (key, alg) = match (text("kty"), text("crv"), bytes("x"), jwk.get("y")) {
+            (Some("EC"), Some("P-256"), Some(x), Some(_)) => match bytes("y") {
+                Some(y) if x.len() == 32 && y.len() == 32 => {
+                    (Jwk::Es256([&[4][..], &x, &y].concat()), "ES256")
+                }
+                Some(_) | None => continue,
+            },
+            (Some("OKP"), Some("Ed25519"), Some(x), None) if x.len() == 32 => {
+                (Jwk::Ed25519(x), "EdDSA")
             }
-            (Some("OKP"), Some("Ed25519"), Some(x), None) if x.len() == 32 => Jwk::Ed25519(x),
             _ => continue,
         };
-        let (Some(kid), None | Some("sig")) = (text("kid"), text("use")) else {
+        let absent_or = |name: &str, fits: &dyn Fn(&Json) -> bool| jwk.get(name).is_none_or(fits);
+        let verifies = |ops: &Json| {
+            let Json::Array(ops) = ops else { return false };
+            ops.iter().any(|op| op.as_str() == Some("verify"))
+        };
+        let fits = absent_or("use", &|u| u.as_str() == Some("sig"))
+            && absent_or("alg", &|a| a.as_str() == Some(alg))
+            && absent_or("key_ops", &verifies);
+        let (Some(kid), true) = (text("kid"), fits) else {
             continue;
         };
         if keys.insert(kid.to_owned(), key).is_some() {

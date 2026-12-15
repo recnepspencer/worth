@@ -60,6 +60,8 @@ impl Begun {
 pub struct Enterprise {
     pub server: WorthHttpServer<Bank>,
     pub sso: WorthSso,
+    /// The identity home the SSO keeps its principals and groups in.
+    pub identity: Home<Identity>,
     pub bank: Home<Bank>,
     pub clock: Arc<ManualClock>,
     /// Signs ES256 tokens and claims groups.
@@ -138,6 +140,7 @@ impl Enterprise {
             .audience(AUDIENCE)
             .federation_transport(net.transport());
         let sso = WorthSso::open(&identity, &custody.key_custody(), config)?;
+        let identity = identity.clone();
         let idp = sso.identity();
         for (provider, id, algs, groups) in [
             (&okta, OKTA, &[InteropAlg::Es256][..], Some("groups")),
@@ -212,6 +215,7 @@ impl Enterprise {
         Ok(Self {
             server,
             sso,
+            identity,
             bank,
             clock,
             okta,

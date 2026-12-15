@@ -4,7 +4,7 @@
 //! drop it.
 use super::{filtered, listed, member, operations, scim, unhex_id, Request};
 use crate::{
-    identity::{hex, IdentityHome},
+    identity::{hex, IdentityHome, MembersEdit},
     rp::FederatedSubject,
     wire::json::{object, quote, Json},
     Error,
@@ -81,7 +81,8 @@ pub(super) fn create(idp: &IdentityHome, request: &Request<'_>) -> Reply {
     let name = name.ok_or(Error::ProvisioningRefused)?;
     let given = member(&request.body, "members");
     let members = given.map_or(Ok(Members::new()), |m| members(request, Some(m)))?;
-    idp.provision_group(&request.provider, name, Some(&members), true)?;
+    let edits = [MembersEdit::Replace(members)];
+    idp.provision_group(&request.provider, name, Some(&edits), true)?;
     answer(idp, request, name, StatusCode::CREATED)
 }
 
@@ -90,39 +91,49 @@ pub(super) fn replace(idp: &IdentityHome, request: &Request<'_>) -> Reply {
     same_name(&name, member(&request.body, "displayName"))?;
     let given = member(&request.body, "members");
     let members = given.map_or(Ok(Members::new()), |m| members(request, Some(m)))?;
-    idp.provision_group(&request.provider, &name, Some(&members), false)?;
+    let edits = [MembersEdit::Replace(members)];
+    idp.provision_group(&request.provider, &name, Some(&edits), false)?;
     answer(idp, request, &name, StatusCode::OK)
+}
+
+/// The member a `members[value eq "<id>"]` path names, its words in any
+/// case; `None` for any other path.
+fn one_member(path: &str) -> Option<&str> {
+    let (attribute, rest) = path.split_once('[')?;
+    let filter = rest.strip_suffix(']')?;
+    let (value, rest) = filter.trim_start().split_once(' ')?;
+    let (eq, id) = rest.trim_start().split_once(' ')?;
+    let named = attribute.eq_ignore_ascii_case("members")
+        && value.eq_ignore_ascii_case("value")
+        && eq.eq_ignore_ascii_case("eq");
+    named.then_some(id.trim())
 }
 
 /// Applies `add`, `remove` and `replace` of `members`, including a
 /// `members[value eq "<id>"]` path, and a `replace` that repeats the name.
+/// The edits apply to the members the group has when the write lands.
 pub(super) fn patch(idp: &IdentityHome, request: &Request<'_>) -> Reply {
     let name = unhex_id(request.id)?;
-    let current = idp.scim_group(&request.provider, &name)?;
-    let mut set: Members = current.ok_or(Error::NotProvisioned)?.into_iter().collect();
+    let mut edits = Vec::new();
     for (op, path, value) in operations(&request.body)? {
         let path = path.map(|p| p.trim());
-        let one = path
-            .and_then(|p| p.strip_prefix("members[value eq "))
-            .and_then(|p| p.strip_suffix(']'));
+        let one = path.and_then(one_member);
         match (op.as_str(), path, one) {
             ("add", Some(p), None) if p.eq_ignore_ascii_case("members") => {
-                set.extend(members(request, value)?);
+                edits.push(MembersEdit::Add(members(request, value)?));
             }
             ("remove", Some(p), None) if p.eq_ignore_ascii_case("members") => match value {
-                Some(value) => members(request, Some(value))?.iter().for_each(|m| {
-                    set.remove(m);
-                }),
-                None => set.clear(),
+                Some(value) => edits.push(MembersEdit::Remove(members(request, Some(value))?)),
+                None => edits.push(MembersEdit::Replace(Members::new())),
             },
             ("remove", Some(_), Some(id)) => {
                 let Some(Json::String(id)) = Json::parse(id.as_bytes()) else {
                     return Err(Error::ProvisioningRefused);
                 };
-                set.remove(&user(request, &id)?);
+                edits.push(MembersEdit::Remove(Members::from([user(request, &id)?])));
             }
             ("replace", Some(p), None) if p.eq_ignore_ascii_case("members") => {
-                set = members(request, value)?;
+                edits.push(MembersEdit::Replace(members(request, value)?));
             }
             ("replace", Some(p), None) if p.eq_ignore_ascii_case("displayName") => {
                 same_name(&name, value)?;
@@ -131,13 +142,13 @@ pub(super) fn patch(idp: &IdentityHome, request: &Request<'_>) -> Reply {
                 let value = value.ok_or(Error::ProvisioningRefused)?;
                 same_name(&name, member(value, "displayName"))?;
                 if let Some(given) = member(value, "members") {
-                    set = members(request, Some(given))?;
+                    edits.push(MembersEdit::Replace(members(request, Some(given))?));
                 }
             }
             _ => return Err(Error::ProvisioningRefused),
         }
     }
-    idp.provision_group(&request.provider, &name, Some(&set), false)?;
+    idp.provision_group(&request.provider, &name, Some(&edits), false)?;
     done()
 }
 

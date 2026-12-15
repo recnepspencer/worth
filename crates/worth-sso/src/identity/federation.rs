@@ -216,6 +216,11 @@ impl IdentityHome {
         mapping: &FederationMapping,
     ) -> Result<(), Error> {
         let principal_key = mapping.subject().principal_key();
+        // Read before anything is registered, so a sign-in refused for its
+        // groups leaves no principal behind.
+        let claimed = (provider.group_claim.as_ref())
+            .map(|_| group_names(mapping.groups()))
+            .transpose()?;
         let _standing = self.standing();
         let g = self.0.home.governance();
         let principal = match g.find_principal(&principal_key)? {
@@ -223,10 +228,9 @@ impl IdentityHome {
             (_, PrincipalStatus::Suspended) => return Err(Error::PrincipalSuspended),
             (_, PrincipalStatus::Unknown) => g.register_principal(&principal_key)?,
         };
-        if provider.group_claim.is_none() {
+        let Some(claimed) = claimed else {
             return Ok(());
-        }
-        let claimed = group_names(mapping.groups())?;
+        };
         let stored = self
             .session()?
             .read::<FederatedUser>(&key(&principal_key)?)?;

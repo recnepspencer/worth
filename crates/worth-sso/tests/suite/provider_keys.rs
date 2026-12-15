@@ -131,3 +131,22 @@ fn a_new_key_id_is_sought_after_a_cooldown_and_keys_age_out_on_the_clock() -> Te
     assert_eq!(fetches(&w.okta), (3, 3));
     Ok(())
 }
+
+#[test]
+fn a_fetch_whose_transport_panics_fails_alone_and_the_next_sign_in_fetches() -> Test {
+    let w = Enterprise::open()?;
+    w.okta.panic_next_fetch();
+    let mut r = w.server.reactor()?;
+    let first = ask(&mut r, &start(OKTA))?;
+    let answer = reply(&mut r, first)?;
+    assert!(!answer.starts_with("HTTP/1.1 302 "), "{answer}");
+    // The panic failed its attempt like any failed fetch, so the retry is
+    // due a backoff later and the sign-in then leads it; held by a leader
+    // that is gone, it would wait out every look instead.
+    w.clock.advance(Duration::from_secs(1))?;
+    let next = ask(&mut r, &start(OKTA))?;
+    let answer = reply(&mut r, next)?;
+    assert!(answer.starts_with("HTTP/1.1 302 "), "{answer}");
+    assert_eq!(fetches(&w.okta), (2, 2));
+    Ok(())
+}
