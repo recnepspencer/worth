@@ -9,13 +9,16 @@ use std::sync::Arc;
 
 use worth_id::EntityId;
 use worth_query_host::{
-    Ability, Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Reading, Resolutions, Run, MAIN,
+    Ability, Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Reading, Resolutions, Run,
+    Session, Value, MAIN,
 };
 
 use super::bookmark_races::{race_clock, RaceClock};
 use super::fixture::{config_at, open_on, part, principal, text, Cad, Edit, Part, SeenSize};
-use super::fixture::{Supplier, EDITOR, SCOPE};
+use super::fixture::{Supplier, Unit, EDITOR, SCOPE};
 use super::posture_isolation::{drive, refile};
+
+mod edges;
 
 /// What `read` answers on a fresh world when `race` lands on the last
 /// clock reading `read` takes undisturbed: the release door's, after
@@ -53,11 +56,16 @@ fn editor_on(clock: &Arc<RaceClock>, rights: &[Ability]) -> (Home<Cad>, EntityId
 
 /// Revokes the editor's grant on the scope its rows live in.
 fn revoke_editor(home: &Home<Cad>) -> Box<dyn FnOnce() + Send> {
-    let home = home.clone();
+    revoke(home, "editor", GrantTarget::Scope(SCOPE))
+}
+
+/// Revokes the grant `label` on `target`.
+fn revoke(home: &Home<Cad>, label: &str, target: GrantTarget) -> Box<dyn FnOnce() + Send> {
+    let (home, label) = (home.clone(), label.to_owned());
     Box::new(move || {
         let governance = home.governance();
-        let id = governance.grant_id(b"editor");
-        governance.revoke(GrantTarget::Scope(SCOPE), id).unwrap();
+        let id = governance.grant_id(label.as_bytes());
+        governance.revoke(target, id).unwrap();
     })
 }
 
@@ -171,6 +179,35 @@ fn a_home_row_refusal_revoked_at_release_is_withheld() {
         world,
         |(home, _, _)| revoke_editor(home),
         |(_, editor, acme)| editor.home_row(*acme).map(drop),
+    ));
+}
+
+#[test]
+fn a_home_record_revoked_at_release_is_withheld() {
+    let world = |clock: &Arc<RaceClock>| {
+        let (home, editor) = editor_on(clock, EDITOR);
+        let editor = home.session(editor).unwrap();
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.put_record(Unit {
+                    code: text("mm"),
+                    per_metre: 1000,
+                    supplier: None,
+                })
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        (home, editor)
+    };
+    let unit = |(_, editor): &(Home<Cad>, Session<Cad>)| {
+        Ok(editor.record::<Unit>(&[Value::text("mm")])?.is_some())
+    };
+    assert!(unit(&world(&race_clock())).unwrap(), "the unit is shown");
+    let main = GrantTarget::Branch(MAIN);
+    unavailable(at_release(
+        world,
+        |(home, _)| revoke(home, "editor@main", main),
+        unit,
     ));
 }
 

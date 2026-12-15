@@ -72,10 +72,11 @@ impl RunKey {
     }
 }
 
-/// A keyed run's refusal inside the spine's run: the front door's own, or
-/// the one the caller's writes raised, kept as raised.
+/// A keyed run's refusal inside the spine's run: the front door's own,
+/// the home's, or the one the caller's writes raised, kept as raised.
 enum Refused<E> {
     Host(Error),
+    Home(worth_relational::Error),
     Caller(E),
 }
 
@@ -87,7 +88,7 @@ impl<E> From<Error> for Refused<E> {
 
 impl<E> From<worth_relational::Error> for Refused<E> {
     fn from(error: worth_relational::Error) -> Self {
-        Self::Host(error.into())
+        Self::Home(error)
     }
 }
 
@@ -95,6 +96,7 @@ impl<E: From<Error>> Refused<E> {
     fn raised(self) -> E {
         match self {
             Self::Host(error) => error.into(),
+            Self::Home(error) => Error::from(error).into(),
             Self::Caller(error) => error,
         }
     }
@@ -117,7 +119,7 @@ pub(super) fn run<P, A, R, E: From<Error>>(
     let mut basis = None;
     let mut attempts = 0_u8;
     // The final attempt's view, when one ran, is what its answer rests on.
-    let attempt = || -> Result<Acted<R>, E> {
+    let attempt = || -> Result<Acted<R>, Refused<E>> {
         let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
             attempts = attempts.saturating_add(1);
             let view = basis.insert(tx.view()?);
@@ -128,7 +130,7 @@ pub(super) fn run<P, A, R, E: From<Error>>(
             super::note(core, tx, principal, log.summary)?;
             Ok::<_, Refused<E>>(answer)
         });
-        Ok(match outcome.map_err(Refused::raised)? {
+        Ok(match outcome? {
             KeyedOutcome::Executed(answer, receipt) => {
                 let committed = super::act::landed(core, (branch, actor), receipt, attempts);
                 Acted::Executed(answer, committed)
@@ -147,7 +149,12 @@ pub(super) fn run<P, A, R, E: From<Error>>(
             }
         })
     };
-    let answer = attempt();
+    // A failed home refuses every caller alike, whatever any of them may
+    // see: told without a release, as an unkeyed run's is.
+    let answer = match attempt() {
+        Err(Refused::Home(error)) if error.is_fatal() => return Err(Error::from(error).into()),
+        answer => answer.map_err(Refused::raised),
+    };
     let released = action.release_after(core, basis.as_ref(), || Ok(answer));
     withheld(released)
 }

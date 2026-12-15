@@ -58,8 +58,9 @@ impl<P> Session<P> {
             return Ok(None);
         };
         // A follower response is still private: released through the
-        // admitted view before it expires, and only while the reader,
-        // re-admitted with its authority now, stands where it was admitted.
+        // admitted view before it expires, and only if the reader,
+        // re-admitted with its authority once the release is judged, still
+        // stands where it was admitted.
         let fence = ReleaseFence::Views(&[&admitted.view]);
         let expiry = Some(Timestamp::from_unix_micros(expiry));
         let stands = || -> Result<bool, Error> {
@@ -70,7 +71,8 @@ impl<P> Session<P> {
                 && core.open_view(branch, actor, None)?.mark() == admitted.mark()
                 && route.eligible(core, &admitted, point))
         };
-        if !core.release_after(fence, expiry, stands).unwrap_or(false) {
+        let released = core.release_after(fence, expiry, || Ok::<_, Error>(()));
+        if released.is_err() || !stands().unwrap_or(false) {
             return Ok(None);
         }
         core.released_rows

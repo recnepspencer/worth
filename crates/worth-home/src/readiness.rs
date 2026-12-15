@@ -77,10 +77,10 @@ impl Home {
     ) -> Result<(MergeLanding, MergeReadiness), Error> {
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
-        let (into, from) = self.views_of(&root, (target, source), reader)?;
-        self.release_after(ReleaseFence::Views(&[&into, &from]), None, || {
-            let mut reviewed =
-                self.reviewed(&pass, &root, (target, source), resolutions, Some(reader))?;
+        let views = self.views_of(&root, (target, source), reader)?;
+        self.release_after(ReleaseFence::Views(&[&views.0, &views.1]), None, || {
+            let seen = Some((reader, &views));
+            let mut reviewed = self.reviewed(&pass, &root, (target, source), resolutions, seen)?;
             let pair = (target, source);
             let readiness = self.readiness_of(&root, pair, &mut reviewed, (reader, lander))?;
             Ok((reviewed.landing, readiness))
@@ -91,7 +91,7 @@ impl Home {
         &self,
         root: &DbRoot,
         (target, source): (BranchId, BranchId),
-        reviewed: &mut Reviewed,
+        reviewed: &mut Reviewed<'_>,
         (reader, lander): (Reader, EntityId),
     ) -> Result<MergeReadiness, Error> {
         let head = &root.head(target)?.snapshot.rows;
@@ -102,7 +102,7 @@ impl Home {
         let Some(policy) = schema.branch_policy(protection.policy())? else {
             return Ok(MergeReadiness::default());
         };
-        let Some((view, from_view)) = reviewed.views.as_ref() else {
+        let Some((view, from_view)) = reviewed.views else {
             return Ok(MergeReadiness::default());
         };
         let shown = view.disclosed_principals(&[lander])?;

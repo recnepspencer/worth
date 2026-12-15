@@ -78,7 +78,9 @@ impl Home {
         let bound = heads(&root, pair)?;
         let mut accepted = Resolutions::new();
         let mut selected = Vec::new();
-        let mut review = self.reviewed(preview, &root, pair, &accepted, Some(reader))?;
+        let views = self.views_of(&root, pair, reader)?;
+        let seen = Some((reader, &views));
+        let mut review = self.reviewed(preview, &root, pair, &accepted, seen)?;
         let [into, from] = bound;
         if choices
             .plan(root.home, into, from, &review.plan.1)?
@@ -108,7 +110,7 @@ impl Home {
             if accepted == *choices {
                 break;
             }
-            review = self.reviewed(preview, &root, pair, &accepted, Some(reader))?;
+            review = self.reviewed(preview, &root, pair, &accepted, seen)?;
         }
         Ok(MergeReviewRow {
             heads: bound,

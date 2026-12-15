@@ -215,14 +215,16 @@ impl Pinned {
         }
     }
 
-    /// Whether the snapshot still discloses under `posture`, and what it
-    /// disclosed through its view may still be released: `false` once the
-    /// posture moved or a window it relied on closed.
+    /// Whether what the snapshot disclosed through its held view may still
+    /// be released, and the posture it was disclosed under still stands
+    /// once it is: `false` once a window it relied on closed or the
+    /// posture moved, a move landing during the release included.
     pub(crate) fn holds(&self, posture: DisclosureFingerprint) -> Result<bool, Error> {
-        let view = self.view()?;
-        match self.release_after(&view, || Ok(self.posture()? == posture)) {
+        let view = self.held();
+        match self.release_after(&view, || Ok(())) {
+            Ok(()) => Ok(self.posture()? == posture),
             Err(Error::ReleaseUnavailable) => Ok(false),
-            held => held,
+            Err(failed) => Err(failed),
         }
     }
 
