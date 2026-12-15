@@ -258,19 +258,6 @@ pub(crate) fn seal(
     })
 }
 
-/// The reference `bytes` are stored under: stored in `blobs`, or only
-/// named, as the store would name them, when there is none.
-pub(super) fn stored(
-    blobs: Option<&BlobStore>,
-    bytes: &[u8],
-    pins: &mut Vec<worth_store::BlobPin>,
-) -> Result<BlobRef, Error> {
-    match blobs {
-        Some(blobs) => store_blob(blobs, bytes, pins),
-        None => Ok(crate::pages::blob_ref(bytes)),
-    }
-}
-
 /// Stores `bytes` and answers the reference a row holds for them.
 pub(super) fn store_blob(
     blobs: &BlobStore,

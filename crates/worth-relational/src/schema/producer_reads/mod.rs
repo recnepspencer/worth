@@ -1,7 +1,6 @@
 //! Tracked producer reads over the graph source and accepted index roots.
 //! Read admission and order are enforced before returning any candidates.
 
-mod blob;
 mod disclosure;
 mod emission;
 pub use emission::EmittedEndpoint;
@@ -20,7 +19,7 @@ use worth_ptree::CountAndMaxStamp;
 
 use self::logical::LogicalRows;
 use super::{DerivedDecl, DerivedOutput, Schema};
-use crate::pages::{PagedTreeStore, Pages};
+use crate::pages::PagedTreeStore;
 use crate::rows::{
     aspect_key, directory_key, Cell, DirectoryRow, RowKey, RowVersion, Scope, NO_ITEM,
     RESERVED_CLUSTERS,
@@ -133,8 +132,6 @@ pub struct DerivedReads<'r, 'g> {
     forward_read: bool,
     pending: Option<Pending>,
     deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
-    /// The store a blob attached by an earlier commit is read back from.
-    pages: &'r Pages,
     fault: Option<Arc<worth_store::Error>>,
 }
 
@@ -143,7 +140,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         reads: &'r mut GraphReads<'g>,
         source: SourceId,
         (subject, output): (EntityId, SchemaAspectId),
-        (schema, pages): (&'r Schema, &'r Pages),
+        schema: &'r Schema,
         deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
     ) -> Self {
         Self {
@@ -161,7 +158,6 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             forward_read: false,
             pending: None,
             deferred,
-            pages,
             fault: None,
         }
     }

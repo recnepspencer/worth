@@ -40,7 +40,7 @@ pub(crate) use worth_value::KeyRange;
 
 use crate::pages::Pages;
 use crate::rows::{RowKey, Scope, RESERVED_CLUSTERS};
-use crate::schema::{Blobs, ExtractInput, IndexDecl, Schema, Staged};
+use crate::schema::{ExtractInput, IndexDecl, Schema};
 use crate::Error;
 use arena::DenseArena;
 use group::GroupSlot;
@@ -101,16 +101,15 @@ impl IndexSet {
     }
 
     /// The values `fields` yield for the multikey or text index `decl`:
-    /// what its aspect's extractor answers, reading blobs from `blobs`, or
-    /// else its fields as stored.
+    /// what its aspect's extractor answers, or else its fields as stored.
     pub(crate) fn row_keys(
         schema: &Schema,
         decl: &IndexDecl,
         fields: &[Value],
-        blobs: Blobs<'_>,
+        pages: &Pages,
     ) -> Result<Vec<Value>, Error> {
         if let Some(extractor) = schema.extractor(decl.aspect()) {
-            return extractor.extract(&ExtractInput::new(fields, blobs));
+            return extractor.extract(&ExtractInput::new(fields, pages));
         }
         Ok(match *decl {
             IndexDecl::Text { field, .. } => fields.get(field).cloned().into_iter().collect(),
@@ -158,30 +157,26 @@ impl IndexSet {
     }
 
     /// Feeds one batch of watched row changes to every index of their
-    /// aspect that `include` names; each index applies its share as one
-    /// batch, an extractor reading the blobs the commit `staged` ahead of
-    /// the store.
+    /// aspect; each index applies its share as one batch.
     pub(crate) fn apply(
         &mut self,
         schema: &Schema,
         changes: &[IndexedChange<'_>],
         include: impl Fn(&IndexDecl) -> bool,
-        staged: &Staged,
     ) -> Result<(), Error> {
         self.check_slots(schema)?;
         if changes.is_empty() {
             return Ok(());
         }
-        let blobs = Blobs::stored(&self.pages).staged(staged);
         let slots = Arc::make_mut(&mut self.slots);
         for (decl, slot) in schema.indexes().iter().zip(slots.iter_mut()) {
             // A text index may share an ordered field. Its disclosure
             // scopes are fed only from complete committed row images.
             if include(decl) {
-                Self::feed_slot(blobs, schema, changes, decl, slot)?;
+                Self::feed_slot(&self.pages, schema, changes, decl, slot)?;
             }
         }
-        self.apply_partitions(schema, changes, staged)
+        self.apply_partitions(schema, changes)
     }
 
     fn empty_slot(
@@ -208,7 +203,7 @@ impl IndexSet {
     }
 
     fn feed_slot(
-        blobs: Blobs<'_>,
+        pages: &Pages,
         schema: &Schema,
         changes: &[IndexedChange<'_>],
         decl: &IndexDecl,
@@ -216,7 +211,7 @@ impl IndexSet {
     ) -> Result<(), Error> {
         let keys = |fields: Option<&[Value]>, decl: &IndexDecl| {
             fields
-                .map(|fields| Self::row_keys(schema, decl, fields, blobs))
+                .map(|fields| Self::row_keys(schema, decl, fields, pages))
                 .transpose()
         };
         let mine = || {

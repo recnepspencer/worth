@@ -1,13 +1,13 @@
 use super::holds_blob;
-use crate::commit::{emissions, seal::stored, Tx};
+use crate::commit::{emissions, seal::store_blob, Tx};
 use crate::constraints::{check_shape, move_claims, Held, Observation};
-use crate::derived::{signal, DerivedState};
+use crate::derived::{blob_ref, signal, DerivedState};
 use crate::rows::{aspect_key, locate, Cell, Scope};
 use crate::schema::{DerivedOutput, ProducerFailure};
 use crate::Error;
 use worth_signal::NodeId;
 use worth_store::BlobStore;
-use worth_value::Value;
+use worth_value::{BlobRef, Value};
 
 /// Writes each settled output that differs from its row, or removes the
 /// row of an output that produces none. The
@@ -67,8 +67,7 @@ pub(super) fn materialize(
                 continue;
             };
             if declared.keyed() {
-                let set = (emitted, blobs);
-                emissions::materialize(tx, declared, entity, placement, set, names)?;
+                emissions::materialize(tx, declared, entity, placement, emitted, names)?;
             }
             let key = aspect_key(placement, entity, aspect);
             let current = tx.rows.get(&key)?;
@@ -112,4 +111,17 @@ pub(super) fn materialize(
         }
     }
     Ok(())
+}
+
+/// The reference `bytes` are stored under: stored in `blobs`, or only
+/// named, as the store would name them, when there is none.
+fn stored(
+    blobs: Option<&BlobStore>,
+    bytes: &[u8],
+    pins: &mut Vec<worth_store::BlobPin>,
+) -> Result<BlobRef, Error> {
+    match blobs {
+        Some(blobs) => store_blob(blobs, bytes, pins),
+        None => Ok(blob_ref(bytes)),
+    }
 }
