@@ -40,6 +40,23 @@ impl FootprintIndex {
         Ok(count)
     }
 
+    /// Retire the postings of roots whose directory rows `deleted` removed,
+    /// before any plan can reach them. Projection waits for settlement: a
+    /// phase's rows may still lack a lower stage's bound output. An index
+    /// waiting for its rebuild holds no posting to retire.
+    pub(crate) fn retire(
+        &mut self,
+        deleted: impl IntoIterator<Item = RowKey>,
+    ) -> Result<(), Error> {
+        if self.rebuild {
+            return Ok(());
+        }
+        for key in deleted {
+            self.remove(key.entity())?;
+        }
+        Ok(())
+    }
+
     fn reconstruct(
         &mut self,
         schema: &Schema,
