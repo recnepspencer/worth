@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use worth_id::TableId;
 use worth_query_decl::{
-    EntityDecl, FollowDirection, KeyChange, LinkChange, ProgramDecl, RuleDecl, ScopeSelect,
+    EntityDecl, FollowDirection, KeyChange, LinkChange, ProgramDecl, RuleCheck, ScopeSelect,
     StoredRow, Watch,
 };
 use worth_relational::{
@@ -27,21 +27,25 @@ use super::EntityLayout;
 use crate::Error;
 
 /// `rule` over the rows its entity's layout stores, following each
-/// relation it lists by the kind `kinds` lowered it to.
+/// relation it lists by the kind `kinds` lowered it to, decided as its
+/// home decides it: by its declared check or the closure bound to it.
 pub(super) fn lower_rule(
-    rule: RuleDecl,
+    rule: RuleCheck,
     program: &ProgramDecl,
     layouts: &BTreeMap<TableId, EntityLayout>,
     kinds: &BTreeMap<&'static str, u32>,
     indexes: &BTreeMap<&'static str, super::LoweredIndex>,
 ) -> Result<InvariantDecl, Error> {
-    let layout = (layouts.get(&rule.table())).ok_or(Error::unsupported(
-        rule.name(),
+    let decl = rule.rule();
+    let layout = (layouts.get(&decl.table())).ok_or(Error::unsupported(
+        decl.name(),
         "an invariant is declared over a branch entity's rows",
     ))?;
-    match rule.input() {
-        worth_query_decl::RuleInput::Rows { .. } => {}
-        worth_query_decl::RuleInput::Changes { watch, reads, .. } => {
+    match decl.input() {
+        worth_query_decl::RuleInput::Rows { .. }
+        | worth_query_decl::RuleInput::BoundRows { .. } => {}
+        worth_query_decl::RuleInput::Changes { watch, reads, .. }
+        | worth_query_decl::RuleInput::BoundChanges { watch, reads } => {
             return lower_changes(rule, program, layouts, watch, reads);
         }
         worth_query_decl::RuleInput::Nonnegative { index, owner } => {
@@ -57,26 +61,26 @@ pub(super) fn lower_rule(
             }) = indexes.get(index.name())
             else {
                 return Err(Error::unsupported(
-                    rule.name(),
+                    decl.name(),
                     "expected a declared measured index",
                 ));
             };
             if *table != layout.table || *class != owner {
-                return Err(Error::unsupported(rule.name(), "foreign group class"));
+                return Err(Error::unsupported(decl.name(), "foreign group class"));
             }
-            return Ok(InvariantDecl::nonnegative(rule.name(), *table, *aspect));
+            return Ok(InvariantDecl::nonnegative(decl.name(), *table, *aspect));
         }
     }
     let mut follows = Vec::new();
     let mut followed = Vec::new();
-    for follow in rule.follows() {
+    for follow in decl.follows() {
         let mut hops = Vec::with_capacity(follow.depth());
         for hop in follow.hops() {
             let relation = (kinds.get(hop.relation())).ok_or(Error::Undeclared {
                 name: hop.relation(),
             })?;
             let reached = (layouts.get(&hop.neighbor_table())).ok_or(Error::unsupported(
-                rule.name(),
+                decl.name(),
                 "an invariant follows relations into branch rows only",
             ))?;
             hops.push(FollowHop {
@@ -89,7 +93,7 @@ pub(super) fn lower_rule(
             });
         }
         let neighbor = (layouts.get(&follow.neighbor_table())).ok_or(Error::unsupported(
-            rule.name(),
+            decl.name(),
             "an invariant follows relations into branch rows only",
         ))?;
         follows.push(InvariantFollow {
@@ -100,10 +104,10 @@ pub(super) fn lower_rule(
     }
     let readings = Arc::new((layout.clone(), followed));
     let lowered = InvariantDecl::new(
-        (rule.name(), layout.table),
+        (decl.name(), layout.table),
         &layout.field_aspects(),
-        move |changed| prepare(rule, changed),
-        move |scope, scoped| check(rule, &readings, scope, scoped),
+        move |changed| prepare(decl, changed),
+        move |scope, scoped| check(&rule, &readings, scope, scoped),
     );
     let lowered = follows.into_iter().fold(lowered, InvariantDecl::follows);
     Ok(match layout.owner {
@@ -115,7 +119,10 @@ pub(super) fn lower_rule(
     })
 }
 
-fn prepare(rule: RuleDecl, changed: ChangedRow) -> Result<InvariantScope, InvariantRefusal> {
+fn prepare(
+    rule: worth_query_decl::RuleDecl,
+    changed: ChangedRow,
+) -> Result<InvariantScope, InvariantRefusal> {
     let key = KeyChange::new(changed.entity, changed.scope);
     let key = changed.parent.map_or(key, |parent| key.with_parent(parent));
     Ok(spine_scope(rule.prepare(&key).map_err(refusal)?))
@@ -146,7 +153,7 @@ pub(super) fn declared_scope(scope: InvariantScope) -> ScopeSelect {
 /// Decides one scope: `readings` holds the subject's reading, then one per
 /// followed relation, in the order each row carries its neighbours.
 fn check(
-    rule: RuleDecl,
+    rule: &RuleCheck,
     readings: &(EntityLayout, Vec<EntityLayout>),
     scope: InvariantScope,
     scoped: &[ScopedRow],
@@ -194,12 +201,13 @@ pub(super) fn refusal(error: worth_query_decl::Error) -> InvariantRefusal {
 /// Admit the exact declarations, including a link's two endpoint types.
 /// Only layouts used to decode row images or candidate reads are retained.
 fn lower_changes(
-    rule: RuleDecl,
+    rule: RuleCheck,
     program: &ProgramDecl,
     layouts: &BTreeMap<TableId, EntityLayout>,
     watch: &[Watch],
     reads: &[EntityDecl],
 ) -> Result<InvariantDecl, Error> {
+    let name = rule.rule().name();
     let mut inputs = ChangeInputs::default();
     let mut selected = BTreeMap::new();
     let layout = |entity: &EntityDecl| {
@@ -212,7 +220,7 @@ fn lower_changes(
                 declared == entity && declared.scope() == worth_query_decl::RowScope::Branch
             })
             .ok_or(Error::unsupported(
-                rule.name(),
+                name,
                 "expected the declared branch entity",
             ))
     };
@@ -224,7 +232,7 @@ fn lower_changes(
                 || relation.to() != to.name()
             {
                 return Err(Error::unsupported(
-                    rule.name(),
+                    name,
                     "expected the declared relation and endpoints",
                 ));
             }
@@ -241,20 +249,18 @@ fn lower_changes(
         inputs.reads.insert(row.table, row.field_aspects());
         selected.entry(row.table).or_insert_with(|| row.clone());
     }
-    Ok(InvariantDecl::changes(
-        rule.name(),
-        inputs,
-        move |changes| check_changes(rule, &selected, changes),
-    )?)
+    Ok(InvariantDecl::changes(name, inputs, move |changes| {
+        check_changes(&rule, &selected, changes)
+    })?)
 }
 
 fn check_changes(
-    rule: RuleDecl,
+    rule: &RuleCheck,
     layouts: &BTreeMap<TableId, EntityLayout>,
     changes: &InvariantChanges<'_>,
 ) -> Result<(), InvariantRefusal> {
     let failed = |message: &str| worth_query_decl::Error::RuleViolated {
-        rule: rule.name(),
+        rule: rule.rule().name(),
         message: message.into(),
     };
     let decode = |row: &ScopedRow| {

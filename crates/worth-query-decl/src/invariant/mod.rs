@@ -1,5 +1,6 @@
 //! Business invariants checked against each candidate.
 
+mod bound;
 mod changes;
 mod follow;
 mod gate;
@@ -9,6 +10,7 @@ mod rows;
 mod rule;
 mod scope;
 
+pub use bound::{RuleBinding, RuleCheck, WorthBoundChangeRule, WorthBoundInvariant};
 pub use changes::{Delta, LinkChange, LinkDelta, RuleChanges, Watch, WorthRule};
 pub use follow::{Follow, FollowDecl, FollowDirection, FollowHop, FollowPath, MAX_FOLLOW_HOPS};
 pub use gate::{BranchGateDecl, Landing, LandingMove, LoweredGate, WorthGate};

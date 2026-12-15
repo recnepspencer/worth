@@ -7,7 +7,7 @@ error[E0308]: mismatched types
   |                 arguments to this method are incorrect
   |
 note: method defined here
- --> src/builder.rs
+ --> src/builder/recovery.rs
   |
   |     pub fn restore_isolated(
   |            ^^^^^^^^^^^^^^^^
@@ -21,7 +21,7 @@ error[E0308]: mismatched types
   |                 arguments to this method are incorrect
   |
 note: method defined here
- --> src/builder.rs
+ --> src/builder/recovery.rs
   |
   |     pub fn restore_through(
   |            ^^^^^^^^^^^^^^^

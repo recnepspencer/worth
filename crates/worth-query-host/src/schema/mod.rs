@@ -69,11 +69,12 @@ pub(crate) struct Lowered {
 impl Lowered {
     /// Lowers `program` under `policy`, the program's authorization with
     /// every declared conflict-of-interest rule (`ProgramDecl::governed`),
-    /// with the tier-one `outputs` its registered producers settle.
+    /// with the tier-one `outputs` its registered producers settle and
+    /// each host-bound rule decided by the closure `bound` holds for it.
     pub(crate) fn lower(
         program: &ProgramDecl,
         policy: RebacPolicy,
-        (transitions, outputs): (Option<Ability>, Outputs<'_>),
+        (transitions, outputs, bound): (Option<Ability>, Outputs<'_>, &crate::rules::RuleRegistry),
     ) -> Result<Self, Error> {
         let inherited = policy.inheriting().to_vec();
         let policy = class::inheriting(program.parts().entities, policy);
@@ -149,9 +150,9 @@ impl Lowered {
         let (mut builder, mut indexes) =
             index::lower_indexes(program.indexes(), &layouts, builder)?;
         for rule in rules {
-            builder = builder.invariant(rule::lower_rule(
-                *rule, program, &layouts, &kinds, &indexes,
-            )?);
+            let rule = bound.decide(*rule)?;
+            builder =
+                builder.invariant(rule::lower_rule(rule, program, &layouts, &kinds, &indexes)?);
         }
         for declared in policies {
             builder = builder.branch_policy(policy::lower_policy(

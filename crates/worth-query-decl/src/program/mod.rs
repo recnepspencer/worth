@@ -31,6 +31,17 @@ use crate::Error;
 // v2-guard: law-trait
 pub trait Declares<D> {}
 
+/// The program `Self` lists `R` among its `rules`, not merely among its
+/// entities or actions. `worth_program!` emits one impl per listed rule,
+/// and binding a host closure to a rule is bounded by it.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not list `{R}` among its rules",
+    label = "not a rule of this program",
+    note = "add `{R}` to the program's worth_program! `rules` list"
+)]
+// v2-guard: law-trait
+pub trait DeclaresRule<R> {}
+
 /// An application program. Declare one with `worth_program!`.
 // v2-guard: law-trait
 pub trait WorthProgram: 'static {

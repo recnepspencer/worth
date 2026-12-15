@@ -195,6 +195,7 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
     });
     Ok(quote! {
         #(impl ::worth_query_decl::Declares<#declared> for #ident {})*
+        #(impl ::worth_query_decl::DeclaresRule<#rules> for #ident {})*
         #vis struct #ident;
         impl ::worth_query_decl::WorthProgram for #ident {
             const NAME: &'static str = #name;

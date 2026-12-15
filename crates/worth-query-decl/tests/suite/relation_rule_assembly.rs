@@ -1,7 +1,8 @@
 //! Assembly refuses a rule that follows a relation the program does not
 //! declare, one that does not join the rule's entity to the neighbours'
-//! the way it is followed, one reaching into home rows or into a table
-//! other than the program declares, and one followed the same way twice.
+//! the way it is followed, one reaching into home rows or into rows laid
+//! out otherwise than the program declares, and one followed the same way
+//! twice.
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, DisclosedField, EntityDecl, Error, FieldDecl,
@@ -75,6 +76,18 @@ impl WorthEntity for MisplacedTask {
     }
 }
 
+/// `plan.milestone` in its own table but with its field named otherwise.
+#[derive(WorthSchema)]
+#[worth(entity = "plan.milestone")]
+pub struct RenamedMilestone {
+    pub achieved: bool,
+}
+
+/// Tasks counting toward milestones laid out as `RenamedMilestone`.
+#[derive(WorthSchema)]
+#[worth(relation = "plan.counts_toward", from = Task, to = RenamedMilestone)]
+pub struct CountsToward;
+
 /// Tasks pointing at the misplaced task table.
 pub struct Misplaced;
 
@@ -130,6 +143,7 @@ following!(
 );
 following!(3, "plan.forged_rule", [Follow::targets::<Forged>()]);
 following!(5, "plan.misplaced_rule", [Follow::targets::<Misplaced>()]);
+following!(6, "plan.renamed_rule", [Follow::targets::<CountsToward>()]);
 following!(
     4,
     "plan.both_ways",
@@ -208,16 +222,18 @@ fn a_rule_following_into_home_rows_twice_or_across_other_endpoints_is_refused() 
 }
 
 #[test]
-fn a_rule_reaching_a_table_other_than_the_program_declares_is_refused() {
+fn a_rule_reaching_rows_laid_out_otherwise_than_the_program_declares_is_refused() {
     const MISPLACED: ProgramParts = ProgramParts::new()
         .entities(ENTITIES)
         .relations(&[Misplaced::RELATION])
         .rules(&[RuleDecl::of::<Following<5>>()]);
-    refused_as(
-        &MISPLACED,
-        "plan.misplaced_rule",
-        "another table than the program declares",
-    );
+    refused_as(&MISPLACED, "plan.misplaced_rule", "declared otherwise");
+    assert_eq!(RenamedMilestone::ENTITY.table(), Milestone::ENTITY.table());
+    const RENAMED: ProgramParts = ProgramParts::new()
+        .entities(ENTITIES)
+        .relations(&[CountsToward::RELATION])
+        .rules(&[RuleDecl::of::<Following<6>>()]);
+    refused_as(&RENAMED, "plan.renamed_rule", "declared otherwise");
 }
 
 #[derive(WorthSchema)]

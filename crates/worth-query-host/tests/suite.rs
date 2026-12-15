@@ -27,6 +27,7 @@ mod suite {
     mod bookmark_authority;
     mod bookmark_pins;
     mod bookmark_races;
+    mod bound_rules;
     mod branch_and_data_rights;
     mod branch_authority;
     mod branch_existence;

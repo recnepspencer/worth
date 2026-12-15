@@ -13,6 +13,7 @@
 mod suite {
     mod assembly_refusals;
     mod binary_values;
+    mod bound_rules;
     mod branch_policies;
     mod compile_fences;
     mod domain_abilities;

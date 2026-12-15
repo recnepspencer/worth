@@ -191,12 +191,12 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 | `worth-relational` | 44,098 | 56,000 | 97,184 |
 | `worth-home` | 16,458 | 20,000 | 53,086 |
 | `worth-macros` | 3,427 | 10,000 | 49,949 |
-| `worth-query-decl` | 9,894 | 10,000 | 46,522 |
+| `worth-query-decl` | 9,894 | 10,500 | 46,522 |
 | `worth-query-host` | 22,606 | 24,000 | 36,628 |
 | `worth-http` | 6,512 | 8,000 | 9,488 |
 | `worth-net` | 2,976 | 4,000 | 2,976 |
 | `worth-devtools` | 4,534 | 7,000 | 4,534 |
-| **total** | **178,288** | 269,000 | |
+| **total** | **178,288** | 269,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the

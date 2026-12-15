@@ -7,7 +7,7 @@ use std::marker::PhantomData;
 use worth_id::TableId;
 
 use super::rows::{Row, ScopeRows};
-use crate::{Error, WorthEntity, WorthRelation};
+use crate::{EntityDecl, Error, WorthEntity, WorthRelation};
 
 /// The most hops a followed path takes; assembly refuses a longer one.
 pub const MAX_FOLLOW_HOPS: usize = 4;
@@ -27,8 +27,8 @@ pub enum FollowDirection {
 pub struct FollowHop {
     relation: &'static str,
     direction: FollowDirection,
-    neighbor: &'static str,
-    neighbor_table: TableId,
+    /// The exact declaration of the entity the hop reaches.
+    neighbor: EntityDecl,
 }
 
 impl FollowHop {
@@ -42,12 +42,17 @@ impl FollowHop {
 
     /// The entity whose rows the hop reaches.
     pub const fn neighbor(&self) -> &'static str {
-        self.neighbor
+        self.neighbor.name()
     }
 
     /// The table of the rows the hop reaches.
     pub const fn neighbor_table(&self) -> TableId {
-        self.neighbor_table
+        self.neighbor.table()
+    }
+
+    /// The exact declaration of the entity the hop reaches.
+    pub(crate) const fn reaches(&self) -> &EntityDecl {
+        &self.neighbor
     }
 
     const fn targets<R: WorthRelation>() -> Self {
@@ -62,8 +67,7 @@ impl FollowHop {
         Self {
             relation,
             direction,
-            neighbor: N::ROW_NAME,
-            neighbor_table: N::ENTITY.table(),
+            neighbor: N::ENTITY,
         }
     }
 }
@@ -93,12 +97,12 @@ impl FollowDecl {
 
     /// The entity whose rows the path reaches.
     pub fn neighbor(&self) -> &'static str {
-        self.end().neighbor
+        self.end().neighbor()
     }
 
     /// The table of the rows the path reaches.
     pub fn neighbor_table(&self) -> TableId {
-        self.end().neighbor_table
+        self.end().neighbor_table()
     }
 
     pub(super) const fn neighbor_fields(&self) -> usize {

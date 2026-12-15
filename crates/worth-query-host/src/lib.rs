@@ -54,6 +54,7 @@ mod produce;
 mod query;
 mod read;
 mod reconcile;
+mod rules;
 mod schedule;
 mod schema;
 mod session;

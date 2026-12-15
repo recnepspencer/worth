@@ -1,15 +1,18 @@
 //! Opening a home with the implementations its program's declarations
 //! need: every tier-one producer the program requires, and what each
 //! declared action does when a schedule fires it. A home missing a
-//! required producer refuses to open.
+//! required producer refuses to open, as does one missing the closure of
+//! a rule its program declares host-bound.
 mod footprint;
+mod recovery;
+mod rules;
 use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use worth_authz::{GrantTarget, Rights};
 use worth_home::Occurrence;
-use worth_home::{LaterAuthority, OpenReport, Restored};
+use worth_home::{LaterAuthority, OpenReport};
 use worth_query_decl::{
     Declares, EntityRef, WorthAction, WorthEntity, WorthProducer, WorthProgram,
 };
@@ -17,11 +20,11 @@ use worth_relational::{InitialOwner, Unproduced};
 use worth_store::{DirectoryMode, Media, StoreSource};
 
 use crate::config::HomeConfig;
-use crate::home::{backup, Core, Home, ScheduleRegistry};
+use crate::home::{backup, Home, ScheduleRegistry};
 use crate::produce::{ProducerReads, ProducerRegistry, Production};
+use crate::rules::RuleRegistry;
 use crate::write::Draft;
-use crate::Error;
-use crate::{HomeId, IsolatedHome, RestoreReport, VerifiedBase, VerifiedPrefix};
+use crate::{Error, HomeId};
 
 impl<P: WorthProgram> Home<P> {
     /// Opens the home on `media`, recovering it if it was open before. The
@@ -72,6 +75,7 @@ pub struct HomeBuilder<P> {
     source: StoreSource,
     config: HomeConfig,
     producers: ProducerRegistry,
+    rules: RuleRegistry,
     schedules: ScheduleRegistry,
     owner: Result<Option<InitialOwner>, Error>,
     recovery: Option<(HomeId, [u8; 32])>,
@@ -84,7 +88,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         &self,
         deployment: [u8; 32],
     ) -> Result<crate::InstalledRelease<P>, Error> {
-        crate::InstalledRelease::new(&self.config, &self.producers, deployment)
+        crate::InstalledRelease::new(&self.config, self.bound(), deployment)
     }
 
     fn new(source: StoreSource, config: HomeConfig) -> Self {
@@ -92,6 +96,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             source,
             config,
             producers: ProducerRegistry::default(),
+            rules: RuleRegistry::default(),
             schedules: ScheduleRegistry::default(),
             owner: Ok(None),
             recovery: None,
@@ -217,7 +222,8 @@ impl<P: WorthProgram> HomeBuilder<P> {
     }
 
     /// Opens the home, recovering it if it was open before; refuses while
-    /// a producer the program requires is not registered, or when a
+    /// a producer the program requires is not registered or a host-bound
+    /// rule has no closure, before touching media, or when a
     /// schedule handler is registered for an action that requires an
     /// ability or a step-up.
     pub fn open(self) -> Result<(Home<P>, OpenReport), Error> {
@@ -231,148 +237,15 @@ impl<P: WorthProgram> HomeBuilder<P> {
         Home::open_with(
             self.source,
             self.config,
-            &self.producers,
+            (&self.producers, &self.rules),
             self.schedules,
             self.owner?,
         )
     }
-}
 
-struct RecoveryProgram {
-    program: worth_query_decl::ProgramDecl,
-    lowered: crate::schema::Lowered,
-    config: worth_home::HomeConfig,
-    identity: (HomeId, [u8; 32], [u8; 32]),
-}
-
-impl<P: WorthProgram> HomeBuilder<P> {
-    /// Bind the expected parent and deployment independently of the archive.
-    /// The builder's HomeConfig identifies a distinct child.
-    #[must_use]
-    pub fn recovery_source(mut self, parent: HomeId, deployment: [u8; 32]) -> Self {
-        self.recovery = Some((parent, deployment));
-        self
-    }
-
-    /// Decides what a restore does when the archive withdraws access after
-    /// its point, which would otherwise return: undecided, it answers
-    /// [`Error::RevokedLater`] and publishes nothing.
-    #[must_use]
-    pub fn later_authority(mut self, decision: LaterAuthority) -> Self {
-        self.later = decision;
-        self
-    }
-
-    /// Seed exactly the checkpoint, with no later WAL records. A checkpoint
-    /// alone cannot tell what its Home revoked after it.
-    pub fn restore_isolated(
-        self,
-        source: VerifiedBase<'_>,
-    ) -> Result<(IsolatedHome<P>, RestoreReport), Error> {
-        self.restore_through(source.prefix()?)
-    }
-
-    /// Seed through the selected inclusive record, without running handlers.
-    pub fn restore_through(
-        self,
-        source: VerifiedPrefix<'_>,
-    ) -> Result<(IsolatedHome<P>, RestoreReport), Error> {
-        let program = self.isolated_program()?;
-        let (core, report) = restore(self.source, self.config, program, (source, self.later))?;
-        Ok((IsolatedHome::new(core), report))
-    }
-
-    /// Reopen an immutable child without its parent or archive.
-    pub fn open_isolated(self) -> Result<IsolatedHome<P>, Error> {
-        let RecoveryProgram {
-            program,
-            lowered,
-            config,
-            identity,
-        } = self.isolated_program()?;
-        let rel =
-            worth_home::Home::open_isolated(self.source, lowered.schema.clone(), config, identity)?;
-        Ok(IsolatedHome::new(Core::attach(
-            rel,
-            program,
-            Arc::new(lowered),
-            self.config,
-        )?))
-    }
-
-    fn isolated_program(&self) -> Result<RecoveryProgram, Error> {
-        if !matches!(self.owner, Ok(None)) {
-            return Err(Error::unsupported(
-                "initial_owner",
-                "recovery preserves the source governance",
-            ));
-        }
-        let (parent, deployment) = self.recovery.ok_or(Error::unsupported(
-            "recovery_source",
-            "supply the parent Home and deployment",
-        ))?;
-        let program = P::declaration()?;
-        let lowered = backup::lower(&program, &P::authorization(), &self.config, &self.producers)?;
-        let config = self
-            .config
-            .relational()
-            .archive_program(program.name(), program.version());
-        let release = backup::release(&program, deployment);
-        Ok(RecoveryProgram {
-            program,
-            lowered,
-            config,
-            identity: (parent, deployment, release),
-        })
-    }
-}
-
-fn restore(
-    destination: StoreSource,
-    home: HomeConfig,
-    recovery: RecoveryProgram,
-    (source, later): (VerifiedPrefix<'_>, LaterAuthority),
-) -> Result<(Arc<Core>, RestoreReport), Error> {
-    let RecoveryProgram {
-        program,
-        lowered,
-        config,
-        identity,
-    } = recovery;
-    let restored = worth_home::Home::restore(
-        destination,
-        lowered.schema.clone(),
-        config,
-        identity,
-        (source.chain, source.point, source.limits),
-        later,
-    )
-    .map_err(|error| restore_error(error, source.point))?;
-    let (rel, prefix) = match restored {
-        Restored::Child(child, prefix) => (*child, prefix),
-        Restored::RevokedLater(found) => return Err(Error::RevokedLater(found)),
-    };
-    let report = RestoreReport {
-        prefix,
-        destination: home.home,
-        destination_epoch: rel.epoch().get(),
-        release: identity.2,
-    };
-    let core = Core::attach(rel, program, Arc::new(lowered), home)?;
-    Ok((core, report))
-}
-
-fn restore_error(error: worth_relational::Error, point: crate::RecoveryPoint) -> Error {
-    let gesture = if let worth_relational::Error::GestureActive(branch) = error {
-        Some(branch)
-    } else if matches!(error, worth_relational::Error::SpeculativeBranches) {
-        None
-    } else {
-        return Error::from(error);
-    };
-    Error::SpeculativeCut {
-        point: Box::new(point),
-        gesture,
+    /// The implementations every door lowers the program with.
+    fn bound(&self) -> (&ProducerRegistry, &RuleRegistry) {
+        (&self.producers, &self.rules)
     }
 }
 
@@ -383,7 +256,12 @@ impl<P: WorthProgram> HomeBuilder<P> {
             return Err(Error::ReplicaRole);
         }
         let program = P::declaration()?;
-        let lowered = backup::lower(&program, &P::authorization(), &self.config, &self.producers)?;
+        let lowered = backup::lower(
+            &program,
+            &P::authorization(),
+            &self.config,
+            (&self.producers, &self.rules),
+        )?;
         let config = self
             .config
             .relational()

@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
-use super::{FollowDirection, RuleDecl, RuleInput, StoredRow, Violation};
+use super::{FollowDirection, RuleCheck, RuleDecl, RuleInput, StoredRow, Violation};
 use crate::{
     EntityDecl, EntityId, EntityRef, Error, RelationDecl, ScopeKey, WorthEntity, WorthRelation,
 };
@@ -142,7 +142,7 @@ pub struct RuleChanges<'a> {
     denied: Cell<Option<&'static str>>,
 }
 
-impl RuleDecl {
+impl RuleCheck {
     /// Decide one candidate through the declared typed accessors. Even
     /// a callback that discards an undeclared read's error cannot admit it.
     pub fn check_changes(
@@ -152,13 +152,19 @@ impl RuleDecl {
         lookup: &Lookup<'_>,
         adjacent: &Adjacent<'_>,
     ) -> Result<(), Error> {
-        let RuleInput::Changes {
-            watch,
-            reads,
-            check,
-        } = self.input()
-        else {
-            return Err(Error::invalid(self.name(), "expected a changed-row rule"));
+        let rule = self.rule();
+        let (watch, reads, declared) = match rule.input() {
+            RuleInput::Changes {
+                watch,
+                reads,
+                check,
+            } => (watch, reads, Some(check)),
+            RuleInput::BoundChanges { watch, reads } => (watch, reads, None),
+            RuleInput::Rows { .. }
+            | RuleInput::BoundRows { .. }
+            | RuleInput::Nonnegative { .. } => {
+                return Err(Error::invalid(rule.name(), "expected a changed-row rule"));
+            }
         };
         let changes = RuleChanges {
             watch,
@@ -169,12 +175,16 @@ impl RuleDecl {
             adjacent,
             denied: Cell::new(None),
         };
-        let result = check(&changes);
+        let result = match (declared, self.bound_changes()) {
+            (Some(check), _) => check(&changes),
+            (None, Some(check)) => check(&changes),
+            (None, None) => return Err(super::bound::unbound(rule.name())),
+        };
         if let Some(name) = changes.denied.get() {
             return Err(undeclared(name));
         }
         result.map_err(|violation: Violation| Error::RuleViolated {
-            rule: self.name(),
+            rule: rule.name(),
             message: violation.described(),
         })
     }

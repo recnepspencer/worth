@@ -51,6 +51,12 @@ pub enum Error {
     QueryRequiresIndex { query: &'static str },
     /// A declared invariant refused a candidate.
     RuleViolated { rule: &'static str, message: String },
+    /// A host-bound rule has no closure on its home, is bound twice, or is
+    /// bound by a closure made for another declaration.
+    RuleBinding {
+        rule: &'static str,
+        reason: &'static str,
+    },
 }
 
 impl Error {
@@ -135,6 +141,7 @@ impl fmt::Display for Error {
                 "query `{query}` filter does not admit: {reason}; write a boolean expression over the queried entity's fields"
             ),
             Self::RuleViolated { rule, message } => write!(f, "rule `{rule}` refused: {message}"),
+            Self::RuleBinding { rule, reason } => write!(f, "rule `{rule}` {reason}; bind each host-bound rule once with HomeBuilder::bind_changes or HomeBuilder::bind_invariant"),
         }
     }
 }
