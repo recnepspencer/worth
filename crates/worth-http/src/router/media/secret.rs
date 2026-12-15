@@ -9,8 +9,8 @@ use bytes::Bytes;
 use http::StatusCode;
 use std::sync::Arc;
 use worth_query_decl::{
-    decode_admitted, encode_column, Declares, DecodeBudget, EntityRef, FieldRef, WorthAction,
-    WorthEntity, WorthProgram, WritableField, WritesField,
+    decode_admitted, encode_column, Action, Declares, DecodeBudget, Entity, EntityRef, FieldRef,
+    WorthAction, WorthEntity, WorthProgram, WritableField, WritesField,
 };
 use worth_query_host::{
     reveal_intent, FreshAuthProof, GrantTarget, IntentDigest, KeyProvider, KmsScope, PrincipalId,
@@ -35,7 +35,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             + 'static,
     ) -> Result<(), Error>
     where
-        P: Declares<E> + Declares<A>,
+        P: Declares<Entity, E> + Declares<Action, A>,
         A: WorthAction + WritesField<E, I>,
         E: WorthEntity + WritableField<I> + 'static,
         S: SecretSlot + 'static,
@@ -109,7 +109,7 @@ impl Authority {
         body: &[u8],
     ) -> Result<Reply, Error>
     where
-        P: Declares<E> + Declares<A>,
+        P: Declares<Entity, E> + Declares<Action, A>,
         A: WorthAction + WritesField<E, I>,
         E: WorthEntity + WritableField<I>,
         S: SecretSlot,

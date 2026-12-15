@@ -9,8 +9,8 @@
 
 use worth_id::EntityId;
 use worth_query_decl::{
-    disclosed_slot, AllOpen, Declares, Disclosed, EntityRef, FieldId, FieldRef, FieldType,
-    WorthEntity, WorthProjection, WorthQuery, WorthRelation, WorthRow,
+    disclosed_slot, AllOpen, Declares, Disclosed, Entity, EntityRef, FieldId, FieldRef, FieldType,
+    Query, Relation, WorthEntity, WorthProjection, WorthQuery, WorthRelation, WorthRow,
 };
 
 use crate::query::QueryPage;
@@ -97,7 +97,7 @@ impl<P> Confined<'_, P> {
     /// Optional full row, as in [`PinnedSnapshot::get`].
     pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.admit(E::ROW_NAME, Some(id.id()))?;
         self.snapshot.get(id)
@@ -106,7 +106,7 @@ impl<P> Confined<'_, P> {
     /// Required full row, as in [`PinnedSnapshot::row`].
     pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.admit(E::ROW_NAME, Some(id.id()))?;
         self.snapshot.row(id)
@@ -115,7 +115,7 @@ impl<P> Confined<'_, P> {
     /// Disclosed view, as in [`PinnedSnapshot::view`].
     pub fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.admit(E::ROW_NAME, Some(id.id()))?;
         self.snapshot.view(id)
@@ -123,7 +123,7 @@ impl<P> Confined<'_, P> {
 
     pub fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.admit(E::ROW_NAME, Some(id.id()))?;
         self.snapshot.exists(id)
@@ -136,7 +136,7 @@ impl<P> Confined<'_, P> {
         refs: &[EntityRef<M::Of>],
     ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
     where
-        P: Declares<M::Of>,
+        P: Declares<Entity, M::Of>,
     {
         for id in refs {
             self.admit(M::Of::ROW_NAME, Some(id.id()))?;
@@ -160,7 +160,7 @@ impl<P> Confined<'_, P> {
     where
         R: WorthRelation,
         M: WorthProjection<Of = R::To>,
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.admit_relation::<R>()?;
         self.snapshot.neighbors_many::<R, M>(sources, rows)
@@ -174,7 +174,7 @@ impl<P> Confined<'_, P> {
     where
         R: WorthRelation,
         M: WorthProjection<Of = R::From>,
-        P: Declares<R>,
+        P: Declares<Relation, R>,
     {
         self.admit_relation::<R>()?;
         self.snapshot.neighbors_in_many::<R, M>(sources, rows)
@@ -183,7 +183,7 @@ impl<P> Confined<'_, P> {
     /// The first page of query `Q`, for a reading over whole tables.
     pub fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
     where
-        P: Declares<Q>,
+        P: Declares<Query, Q>,
     {
         self.admit(Q::QUERY.from(), None)?;
         self.snapshot.query(query)
@@ -199,7 +199,7 @@ impl<P> Confined<'_, P> {
         field: FieldRef<E, T, I>,
     ) -> Result<Disclosed<T>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.admit_row(E::ROW_NAME, Some(id.id()))?;
         if (self.fields).is_some_and(|fields| !fields.contains(&field.id())) {

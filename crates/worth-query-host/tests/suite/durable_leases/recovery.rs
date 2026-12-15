@@ -29,7 +29,10 @@ fn wal_then_clean_checkpoint_preserve_the_lease_and_release_high_water() {
         let (home, report) = open();
         assert!(report.replayed > 0);
         let session = home.session(admin).unwrap();
-        assert_eq!(session.lease(s).unwrap(), Some(first));
+        assert_eq!(
+            session.pin().and_then(|pin| pin.lease(s)).unwrap(),
+            Some(first)
+        );
         assert_eq!(
             session.pin().unwrap().view(subject).unwrap().name,
             text("assigned")
@@ -44,7 +47,14 @@ fn wal_then_clean_checkpoint_preserve_the_lease_and_release_high_water() {
     let (home, report) = open();
     assert!(report.from_checkpoint);
     let session = home.session(admin).unwrap();
-    assert!(session.lease(s).unwrap().unwrap().released);
+    assert!(
+        session
+            .pin()
+            .and_then(|pin| pin.lease(s))
+            .unwrap()
+            .unwrap()
+            .released
+    );
     assert_eq!(home.next_lease_expiry().unwrap(), None);
     super::changed(organize(&session, |w| w.acquire_lease(s, admin, None, TTL)));
     let next = organize(&session, |w| w.acquire_lease(s, admin, Some(1), TTL)).unwrap();
@@ -110,7 +120,13 @@ fn speculative_branches_cannot_write_and_environment_copies_are_isolated() {
         .unwrap();
     let copy = fork.session(o.admin.principal()).unwrap();
     organize(&copy, |w| w.release_lease(s, 1)).unwrap();
-    assert!(copy.lease(s).unwrap().unwrap().released);
+    assert!(
+        copy.pin()
+            .and_then(|pin| pin.lease(s))
+            .unwrap()
+            .unwrap()
+            .released
+    );
     assert_eq!(fork.next_lease_expiry().unwrap(), None);
     assert_eq!(o.state(), Some(first));
     assert_eq!(o.home.next_lease_expiry().unwrap(), Some(first.expires_at));

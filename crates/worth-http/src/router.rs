@@ -46,7 +46,7 @@ pub(crate) struct Query<P> {
 impl<P: WorthProgram> Query<P> {
     fn page<Q: WorthQuery, C: QueryCodec<Q>>(pace: Pace) -> Self
     where
-        P: Declares<Q>,
+        P: Declares<worth_query_decl::Query, Q>,
     {
         let projection = codec::projection::<Q, C>();
         let read = |session: &Session<P>, params: &Value| {
@@ -121,7 +121,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         path: &'static str,
     ) -> Result<(), Error>
     where
-        P: Declares<Q>,
+        P: Declares<worth_query_decl::Query, Q>,
     {
         self.paced_query::<Q, C>(path, Pace::immediate())
     }
@@ -132,7 +132,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         pace: Pace,
     ) -> Result<(), Error>
     where
-        P: Declares<Q>,
+        P: Declares<worth_query_decl::Query, Q>,
     {
         self.insert(
             path,
@@ -147,7 +147,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         pace: Pace,
     ) -> Result<(), Error>
     where
-        P: Declares<Q>,
+        P: Declares<worth_query_decl::Query, Q>,
     {
         let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, dirty| {
             let live = C::group(controller.live(codec::decode::<Q, C>(params)?, pace)?);
@@ -178,7 +178,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             + 'static,
     ) -> Result<(), Error>
     where
-        P: Declares<A>,
+        P: Declares<worth_query_decl::Action, A>,
     {
         self.mount::<A, C>(path, handler, |_, _| Err(Error::Precondition))
     }
@@ -196,7 +196,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             + 'static,
     ) -> Result<(), Error>
     where
-        P: Declares<A> + Declares<Q>,
+        P: Declares<worth_query_decl::Action, A> + Declares<worth_query_decl::Query, Q>,
     {
         self.mount::<A, C>(path, handler, move |draft, input| {
             let page = draft.query(query(input))?;
@@ -217,7 +217,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             + 'static,
     ) -> Result<(), Error>
     where
-        P: Declares<A>,
+        P: Declares<worth_query_decl::Action, A>,
     {
         let shape = ActionShape::of::<A, C>();
         let write: Box<Write<P>> = Box::new(move |session, action, shape| {

@@ -1,6 +1,6 @@
 //! An action reads observations with its transaction's tracked authority.
 use worth_authz::Ability;
-use worth_query_decl::{Declares, WorthAction, WorthObservedChannel, WorthProgram};
+use worth_query_decl::{Declares, Observed, WorthAction, WorthObservedChannel, WorthProgram};
 use worth_relational::Reader;
 
 use super::Draft;
@@ -14,7 +14,7 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
         subject: PrincipalId,
     ) -> Result<C, Error>
     where
-        P: Declares<C>,
+        P: Declares<Observed, C>,
     {
         if !self.tx.allows_on_branch(Ability::Enter)? || !self.tx.permits(Ability::Read, subject)? {
             return Err(Error::NotFound(subject));

@@ -1,7 +1,7 @@
 //! Binding the closures that decide a program's host-bound rules for one
 //! home, so each home of a program may carry its own runtime configuration.
 use worth_query_decl::{
-    DeclaresRule, RuleBinding, RuleChanges, Scope, ScopeRows, Violation, WorthBoundChangeRule,
+    Declares, Rule, RuleBinding, RuleChanges, Scope, ScopeRows, Violation, WorthBoundChangeRule,
     WorthBoundInvariant, WorthProgram,
 };
 
@@ -87,7 +87,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     ) -> Self
     where
         R: WorthBoundChangeRule,
-        P: DeclaresRule<R>,
+        P: Declares<Rule, R>,
     {
         self.rules.bind(RuleBinding::changes::<R>(check));
         self
@@ -132,7 +132,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     ) -> Self
     where
         I: WorthBoundInvariant,
-        P: DeclaresRule<I>,
+        P: Declares<Rule, I>,
     {
         self.rules.bind(RuleBinding::invariant::<I>(check));
         self

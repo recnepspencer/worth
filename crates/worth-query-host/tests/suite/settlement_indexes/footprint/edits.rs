@@ -1,6 +1,6 @@
 //! Compare the same probes and keyed rows against strict serial execution.
 use super::*;
-use worth_query_decl::{Declares, Emits, WorthProgram};
+use worth_query_decl::{Action, Declares, Emits, Entity, Producer, WorthProgram};
 use worth_query_host::{ProducerReads, RowSet, Unproduced};
 
 type Visits = Arc<Mutex<Vec<(u64, i64)>>>;
@@ -141,7 +141,11 @@ fn exercise<P, W>(
     plan: Plan,
 ) -> Outcome
 where
-    P: WorthProgram + Declares<W> + Declares<Track> + Declares<Booking> + Declares<Edit>,
+    P: WorthProgram
+        + Declares<Producer, W>
+        + Declares<Entity, Track>
+        + Declares<Entity, Booking>
+        + Declares<Action, Edit>,
     W: WorthProducer<Output = u64>,
 {
     let disk = RamDisk::new();

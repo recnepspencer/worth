@@ -4,8 +4,9 @@
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{
-    decode_atomic, AllOpen, Declares, EntityRef, SplitsWith, WorthAspect, WorthEntity, WorthIndex,
-    WorthNameDiscriminator, WorthNameRole, WorthProducer, WorthQuery,
+    decode_atomic, AllOpen, Declares, Entity, EntityRef, Index, Naming, Producer, Query, Record,
+    SplitsWith, WorthAspect, WorthEntity, WorthIndex, WorthNameDiscriminator, WorthNameRole,
+    WorthProducer, WorthQuery,
 };
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
@@ -31,7 +32,7 @@ impl<P> PinnedSnapshot<P> {
     /// restricted fields, use [`Self::view`].
     pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.with_row(id, |row| row.map(|row| row.decode()).transpose())
     }
@@ -39,7 +40,7 @@ impl<P> PinnedSnapshot<P> {
     /// The full row, or [`Error::NotFound`] if absent or invisible.
     pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.get(id)?.ok_or(Error::NotFound(id.id()))
     }
@@ -50,7 +51,7 @@ impl<P> PinnedSnapshot<P> {
     /// reader.
     pub fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.with_row(id, |row| row.ok_or(Error::NotFound(id.id()))?.view())
     }
@@ -75,7 +76,7 @@ impl<P> PinnedSnapshot<P> {
     /// Whether row `id` exists and is visible to the reader.
     pub fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.pinned().read(|view| Ok(view.exists(id.id())?))
     }
@@ -85,7 +86,7 @@ impl<P> PinnedSnapshot<P> {
     /// when it is absent or invisible.
     pub fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.pinned().read(|view| Ok(view.stamp(id.id())?))
     }
@@ -98,7 +99,7 @@ impl<P> PinnedSnapshot<P> {
         entity: EntityRef<R::Of>,
     ) -> Result<Option<DisclosedEntity<R>>, Error>
     where
-        P: Declares<R>,
+        P: Declares<Record, R>,
     {
         let pinned = self.pinned();
         pinned.read(|view| {
@@ -122,7 +123,7 @@ impl<P> PinnedSnapshot<P> {
         entity: EntityRef<E>,
     ) -> Result<Option<W::Output>, Error>
     where
-        P: Declares<W> + Declares<E>,
+        P: Declares<Producer, W> + Declares<Entity, E>,
     {
         let pinned = self.pinned();
         pinned.read(
@@ -144,7 +145,7 @@ impl<P> PinnedSnapshot<P> {
     /// The first page of declared query `Q`.
     pub fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
     where
-        P: Declares<Q>,
+        P: Declares<Query, Q>,
     {
         let call = QueryCall {
             decl: &Q::QUERY,
@@ -162,7 +163,7 @@ impl<P> PinnedSnapshot<P> {
         cursor: &Cursor,
     ) -> Result<QueryPage<Q::From>, Error>
     where
-        P: Declares<Q>,
+        P: Declares<Query, Q>,
     {
         let call = QueryCall {
             decl: &Q::QUERY,
@@ -179,7 +180,7 @@ impl<P> PinnedSnapshot<P> {
         limit: usize,
     ) -> Result<Vec<Ranked<I::On>>, Error>
     where
-        P: Declares<I>,
+        P: Declares<Index, I>,
     {
         query::search(self.pinned(), I::INDEX.name(), terms, limit)
     }
@@ -190,7 +191,7 @@ impl<P> PinnedSnapshot<P> {
         probe: &IndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
-        P: Declares<I>,
+        P: Declares<Index, I>,
     {
         disclose::probe(self.pinned(), I::INDEX.name(), probe)
     }
@@ -223,7 +224,7 @@ impl<P> PinnedSnapshot<P> {
         S: SplitsWith<D>,
         S::Target: WorthEntity,
         D: WorthNameDiscriminator<Role = S::Role>,
-        P: Declares<S> + Declares<S::Target>,
+        P: Declares<Naming, S> + Declares<Entity, S::Target>,
     {
         let lowered = &self.pinned().core.lowered;
         let scheme = lowered.typed_scheme::<S>()?;

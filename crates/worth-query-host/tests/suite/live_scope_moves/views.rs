@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::{Declares, WorthQuery};
+use worth_query_decl::{Declares, Query, WorthQuery};
 use worth_query_host::{
     Aggregate, ChangeKind, Changes, Error, Frame, GroupDelta, Live, LiveStreamController, Pace,
     Paged, Session,
@@ -64,7 +64,7 @@ pub enum Source<'a> {
 impl Source<'_> {
     fn live<Q: WorthQuery>(self, query: Q) -> Live<Moves, Q>
     where
-        Moves: Declares<Q>,
+        Moves: Declares<Query, Q>,
     {
         match self {
             Self::Session(session) => session.live(query, Pace::immediate()),

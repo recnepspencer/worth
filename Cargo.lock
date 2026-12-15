@@ -1891,6 +1891,7 @@ dependencies = [
  "worth-http",
  "worth-query-decl",
  "worth-query-host",
+ "zeroize",
 ]
 
 [[package]]

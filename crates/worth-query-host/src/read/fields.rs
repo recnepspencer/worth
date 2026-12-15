@@ -5,8 +5,8 @@
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::{
-    disclosed_slot, Declares, Disclosed, EntityRef, FieldRef, FieldType, FormulaField, WorthEntity,
-    WorthProjection,
+    disclosed_slot, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType, FormulaField,
+    WorthEntity, WorthProjection,
 };
 use worth_relational::cluster_of;
 
@@ -22,7 +22,7 @@ impl<P> PinnedSnapshot<P> {
     /// [`Error::Withheld`] when a projected field is not disclosed in full.
     pub fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
     where
-        P: Declares<M::Of>,
+        P: Declares<Entity, M::Of>,
     {
         self.project_many::<M>(&[id])?
             .pop()
@@ -38,7 +38,7 @@ impl<P> PinnedSnapshot<P> {
         refs: &[EntityRef<M::Of>],
     ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
     where
-        P: Declares<M::Of>,
+        P: Declares<Entity, M::Of>,
     {
         let pinned = self.pinned();
         let ids: Vec<_> = refs.iter().map(|id| id.id()).collect();
@@ -67,7 +67,7 @@ impl<P> PinnedSnapshot<P> {
         field: FieldRef<E, FormulaField<T>, I>,
     ) -> Result<Disclosed<T>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         let layout = self.pinned().core.lowered.layout(E::ENTITY.table())?;
         let aspect = layout.evaluated.get(&field.index()).copied();
@@ -113,7 +113,7 @@ impl<P> PinnedSnapshot<P> {
         scope: ScopeKey,
     ) -> Result<Vec<DisclosedEntity<E>>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         let pinned = self.pinned();
         let layout = pinned.core.lowered.layout(E::ENTITY.table())?;

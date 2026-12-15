@@ -7,7 +7,7 @@ use dst_court::{Matrix, Rng};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, EntityRef, RebacPolicy, WorthAction,
+    worth_program, BranchAuthorization, Declares, Effect, EntityRef, RebacPolicy, WorthAction,
     WorthBinaryValue, WorthRecord, WorthSchema,
 };
 use worth_query_host::{
@@ -57,7 +57,7 @@ impl WorthEffect for Message {
     const DESTINATION: u64 = 44;
     const OPERATION: u64 = 2;
 }
-impl Declares<Message> for Office {}
+impl Declares<Effect, Message> for Office {}
 
 pub(super) fn team(home: &Home<Office>, label: &str, private: bool) -> Session<Office> {
     let gov = home.governance();
@@ -192,7 +192,10 @@ fn durable(home: &Home<Office>, s: &Session<Office>, clock: &ManualClock) -> Vec
         .expect("probe deadline");
     worker.wake();
     worker.drain_due().expect("probe");
-    assert_eq!(s.lease(who).expect("lease"), Some(lease));
+    assert_eq!(
+        s.pin().and_then(|pin| pin.lease(who)).expect("lease"),
+        Some(lease)
+    );
     let row = s
         .record::<Progress>(&[Value::Int(1)])
         .expect("progress")

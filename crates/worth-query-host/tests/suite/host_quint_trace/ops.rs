@@ -351,7 +351,7 @@ fn schedule<A: WorthAction>(
     name: &[u8],
 ) -> Result<(), Error>
 where
-    Ops: worth_query_decl::Declares<A>,
+    Ops: worth_query_decl::Declares<worth_query_decl::Action, A>,
 {
     session
         .act::<A, _>(Run::Fresh, subject, None, |w| {

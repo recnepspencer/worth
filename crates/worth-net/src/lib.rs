@@ -11,12 +11,12 @@
 //!
 //! ```
 //! use worth_net::{Error, ProjectionStream, WorthNetClient};
-//! use worth_http::{Declares, WorthQuery};
+//! use worth_http::{Declares, Query, WorthQuery};
 //! fn subscribe<P, Q: WorthQuery>(
 //!     client: &mut WorthNetClient<P>,
 //!     query: ProjectionStream<Q>,
 //! ) -> Result<(), Error>
-//! where P: Declares<Q> {
+//! where P: Declares<Query, Q> {
 //!     client.subscribe(query, None)?;
 //!     Ok(())
 //! }

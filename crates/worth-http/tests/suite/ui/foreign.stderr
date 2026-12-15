@@ -1,49 +1,47 @@
-error[E0277]: `program::Foreign` does not declare `program::Stock`
+error[E0277]: `program::Foreign` does not declare `program::Stock` as `Query`
  --> tests/suite/ui/foreign.rs:7:12
   |
 7 |     routes.query::<Stock, Json>("/items")?;
-  |            ^^^^^ not listed in this program
+  |            ^^^^^ not declared as `Query` by this program
   |
-  = note: add `program::Stock` to the program's worth_program! lists
-help: the trait `Declares<program::Stock>` is not implemented for `program::Foreign`
-      but trait `Declares<Item>` is implemented for it
+  = note: add `program::Stock` to the worth_program! list of kind `Query`; a listing in another list declares another kind
+help: the trait `Declares<Query, program::Stock>` is not implemented for `program::Foreign`
+      but trait `Declares<worth_query_decl::Entity, Item>` is implemented for it
  --> tests/suite/ui/program.rs
   |
   | / worth_program! {
   | |     pub struct Foreign;
   | |______________________^
-  = help: for that trait implementation, expected `Item`, found `program::Stock`
 note: required by a bound in `WorthHttpRouter::<P>::query`
  --> src/router.rs
   |
   |     pub fn query<Q: WorthQuery, C: QueryCodec<Q>>(
   |            ----- required by a bound in this associated function
 ...
-  |         P: Declares<Q>,
-  |            ^^^^^^^^^^^ required by this bound in `WorthHttpRouter::<P>::query`
+  |         P: Declares<worth_query_decl::Query, Q>,
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorthHttpRouter::<P>::query`
   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `program::Foreign` does not declare `program::Order`
+error[E0277]: `program::Foreign` does not declare `program::Order` as `worth_query_decl::Action`
  --> tests/suite/ui/foreign.rs:8:12
   |
 8 |     routes.action::<Order, Json>("/order", |_, _| Ok(()))?;
-  |            ^^^^^^ not listed in this program
+  |            ^^^^^^ not declared as `worth_query_decl::Action` by this program
   |
-  = note: add `program::Order` to the program's worth_program! lists
-help: the trait `Declares<program::Order>` is not implemented for `program::Foreign`
-      but trait `Declares<Item>` is implemented for it
+  = note: add `program::Order` to the worth_program! list of kind `worth_query_decl::Action`; a listing in another list declares another kind
+help: the trait `Declares<worth_query_decl::Action, program::Order>` is not implemented for `program::Foreign`
+      but trait `Declares<worth_query_decl::Entity, Item>` is implemented for it
  --> tests/suite/ui/program.rs
   |
   | / worth_program! {
   | |     pub struct Foreign;
   | |______________________^
-  = help: for that trait implementation, expected `Item`, found `program::Order`
 note: required by a bound in `WorthHttpRouter::<P>::action`
  --> src/router.rs
   |
   |     pub fn action<A: WorthAction, C: ActionCodec<A>>(
   |            ------ required by a bound in this associated function
 ...
-  |         P: Declares<A>,
-  |            ^^^^^^^^^^^ required by this bound in `WorthHttpRouter::<P>::action`
+  |         P: Declares<worth_query_decl::Action, A>,
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorthHttpRouter::<P>::action`
   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

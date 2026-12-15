@@ -56,7 +56,10 @@ impl Office {
     }
 
     fn state(&self) -> Option<LeaseState> {
-        self.admin.lease(self.subject.id()).unwrap()
+        self.admin
+            .pin()
+            .and_then(|pin| pin.lease(self.subject.id()))
+            .unwrap()
     }
 }
 
@@ -190,7 +193,7 @@ fn hidden_subjects_answer_alike_before_during_and_after_a_grant() {
     let probes = || {
         let absent =
             |r: Result<(), Error>| assert!(matches!(r, Err(Error::NotFound(id)) if id == s));
-        absent(hidden.lease(s).map(drop));
+        absent(hidden.pin().and_then(|pin| pin.lease(s)).map(drop));
         absent(pin.lease(s).map(drop));
         absent(organize(&hidden, |w| w.acquire_lease(s, stranger, None, TTL)).map(drop));
         absent(organize(&hidden, |w| w.renew_lease(s, 1, TTL)).map(drop));
@@ -206,7 +209,10 @@ fn hidden_subjects_answer_alike_before_during_and_after_a_grant() {
         &[Ability::Read],
         GrantTarget::Scope(STAFF),
     );
-    assert_eq!(hidden.lease(s).unwrap(), Some(first));
+    assert_eq!(
+        hidden.pin().and_then(|pin| pin.lease(s)).unwrap(),
+        Some(first)
+    );
     assert_eq!(pin.lease(s).unwrap(), Some(first));
     assert!(organize(&hidden, |w| w.renew_lease(s, 1, TTL * 2)).is_err());
     assert!(organize(&hidden, |w| w.release_lease(s, 1)).is_err());

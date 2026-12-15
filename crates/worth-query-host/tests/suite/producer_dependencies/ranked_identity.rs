@@ -6,7 +6,8 @@
 use super::super::fixture::config;
 use super::nominal_identity::{Card, Drawer, TwinCard};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Footprint, RebacPolicy, WorthProducer,
+    worth_program, BranchAuthorization, Declares, Entity, Footprint, Producer, RebacPolicy,
+    WorthProducer,
 };
 use worth_query_host::{Error, Home, HomeBuilder, RamDisk, RamMedia};
 
@@ -35,8 +36,8 @@ worth_program! {
 }
 
 // A hand-written impl is the only way a twin passes the builder's bounds.
-impl Declares<TwinPlace> for Plan {}
-impl Declares<TwinCard> for Plan {}
+impl Declares<Producer, TwinPlace> for Plan {}
+impl Declares<Entity, TwinCard> for Plan {}
 
 fn open(project: impl FnOnce(HomeBuilder<Plan>) -> HomeBuilder<Plan>) -> Result<(), Error> {
     let builder = Home::<Plan>::builder(RamMedia::new(&RamDisk::new()), config())

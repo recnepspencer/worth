@@ -1,13 +1,15 @@
 //! A producer settles, reads, probes and emits only the exact entity
 //! declarations its program lists. A same-named twin shares the table and
 //! the fields but declares the entity otherwise, so it never stands in for
-//! the declared type. Registering a producer twice refuses the open.
+//! the declared type, and a same-named index declared otherwise never
+//! stands in for the program's. Registering a producer twice refuses the
+//! open.
 
 use super::super::fixture::{config, principal, EDITOR};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Emits, EntityRef, GroupIndex, IndexDecl,
-    RebacPolicy, WorthAction, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer, WorthRow,
-    WorthSchema,
+    worth_program, BranchAuthorization, Declares, Emits, Entity, EntityRef, GroupIndex, Index,
+    IndexDecl, IndexKind, RebacPolicy, WorthAction, WorthEntity, WorthIndex, WorthManagedIndex,
+    WorthProducer, WorthRow, WorthSchema,
 };
 use worth_query_host::{
     Acted, Emit, Error, Home, IndexProbe, ProducerReads, RamDisk, RamMedia, Run, Unproduced, Value,
@@ -70,6 +72,18 @@ impl WorthIndex for TwinByWeight {
     const INDEX: IndexDecl = ByWeight::INDEX;
 }
 
+/// `desk.by_weight` over the declared card, ordered by its bucket instead.
+pub struct ProxyByWeight;
+
+impl WorthIndex for ProxyByWeight {
+    type On = Card;
+    const INDEX: IndexDecl = IndexDecl::new(
+        "desk.by_weight",
+        "desk.card",
+        IndexKind::Ordered { fields: &[2] },
+    );
+}
+
 #[derive(WorthManagedIndex)]
 #[worth(index = "desk.weight_sum", on = Card, group_sum(drawer, bucket, weight), unit = "desk.gram")]
 pub struct WeightSum;
@@ -111,7 +125,8 @@ worth_program! {
 }
 
 // A hand-written impl is the only way a twin passes the builder's bounds.
-impl Declares<TwinDrawer> for Desk {}
+impl Declares<Entity, TwinDrawer> for Desk {}
+impl Declares<Index, ProxyByWeight> for Desk {}
 
 worth_program! {
     pub struct Floors;
@@ -131,7 +146,7 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-impl Declares<TwinWeightSum> for TwinFloors {}
+impl Declares<Index, TwinWeightSum> for TwinFloors {}
 
 /// Which twin a producer uses in place of a declared type.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,6 +154,7 @@ enum Twin {
     None,
     Read,
     Probe,
+    Proxy,
     Emit,
 }
 
@@ -152,6 +168,9 @@ fn heaviest(
         let probe = IndexProbe::pred([Value::Int(i64::MAX)]);
         let hit = if twin == Twin::Probe {
             r.probe_owned_first::<TwinByWeight>(drawer, &probe)?
+                .map(EntityRef::id)
+        } else if twin == Twin::Proxy {
+            r.probe_owned_first::<ProxyByWeight>(drawer, &probe)?
                 .map(EntityRef::id)
         } else {
             r.probe_owned_first::<ByWeight>(drawer, &probe)?
@@ -226,9 +245,12 @@ fn a_producer_reads_probes_and_emits_its_declared_types() {
 
 #[test]
 fn a_twin_read_probe_or_emission_refuses_the_commit() {
+    assert_eq!(ProxyByWeight::INDEX.name(), ByWeight::INDEX.name());
+    assert_ne!(ProxyByWeight::INDEX, ByWeight::INDEX);
     let outcomes = [
         (Twin::Read, "different row declaration"),
         (Twin::Probe, "declared index on a declared input"),
+        (Twin::Proxy, "declared index on a declared input"),
         (Twin::Emit, "wrong emitted row layout"),
     ]
     .map(|(twin, refusal)| match file(&open(twin)) {
@@ -239,7 +261,7 @@ fn a_twin_read_probe_or_emission_refuses_the_commit() {
         format!("{outcomes:?}"),
         format!(
             "{:?}",
-            [Twin::Read, Twin::Probe, Twin::Emit].map(Ok::<_, ()>)
+            [Twin::Read, Twin::Probe, Twin::Proxy, Twin::Emit].map(Ok::<_, ()>)
         )
     );
 }
@@ -277,12 +299,11 @@ fn a_producer_registered_twice_refuses_the_open() {
 fn a_floor_grouped_by_a_twin_owner_refuses_the_open() {
     assert_eq!(TwinWeightSum::INDEX, WeightSum::INDEX);
     Home::<Floors>::open(RamMedia::new(&RamDisk::new()), config()).unwrap();
-    let opened = Home::<TwinFloors>::open(RamMedia::new(&RamDisk::new()), config());
-    assert!(matches!(
-        opened,
-        Err(Error::Unsupported {
-            item: "desk.floor",
-            why: "foreign group class"
-        })
-    ));
+    // Program assembly refuses the twin owner before the host lowers it.
+    let refused = Home::<TwinFloors>::open(RamMedia::new(&RamDisk::new()), config())
+        .err()
+        .map(|refused| refused.to_string())
+        .unwrap_or_default();
+    assert!(refused.contains("desk.floor"), "{refused}");
+    assert!(refused.contains("foreign group class"), "{refused}");
 }

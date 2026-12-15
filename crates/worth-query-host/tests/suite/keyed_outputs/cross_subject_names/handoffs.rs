@@ -2,7 +2,7 @@
 //! bay settles in, the landed parcel is the one the draft had, with its name
 //! and with every authored link the draft or main gave it.
 use super::*;
-use worth_query_decl::Declares;
+use worth_query_decl::{Action, Declares, Entity, Query, Relation};
 use worth_query_host::{Draft, PinnedSnapshot, Resolutions};
 
 mod every_case;
@@ -92,16 +92,16 @@ worth_program! {
 
 trait Depot:
     Sized
-    + Declares<Warehouse>
-    + Declares<Bay>
-    + Declares<Parcel>
-    + Declares<TagsParcel>
-    + Declares<PinsParcel>
-    + Declares<RestsOn>
-    + Declares<Bonded>
-    + Declares<Paired>
-    + Declares<Stock>
-    + Declares<Parcels>
+    + Declares<Entity, Warehouse>
+    + Declares<Entity, Bay>
+    + Declares<Entity, Parcel>
+    + Declares<Relation, TagsParcel>
+    + Declares<Relation, PinsParcel>
+    + Declares<Relation, RestsOn>
+    + Declares<Relation, Bonded>
+    + Declares<Relation, Paired>
+    + Declares<Action, Stock>
+    + Declares<Query, Parcels>
 {
     fn open() -> Home<Self>;
 }

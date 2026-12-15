@@ -9,7 +9,7 @@ use std::{
     marker::PhantomData,
     sync::{Arc, Mutex, Weak},
 };
-use worth_http::{Declares, WorthQuery};
+use worth_http::{Declares, Query, WorthQuery};
 use worth_query_host::{
     DisclosedEntity, DisclosedField, Frame, ImmediatePages, LiveDelivery, PageFrame, PrincipalId,
     RowDelta, Session, Value,
@@ -48,7 +48,7 @@ impl<P: 'static> Routes<P> {
         decode: impl Fn(&[u8]) -> Option<Q> + Send + Sync + 'static,
     ) -> Result<(), Error>
     where
-        P: Declares<Q>,
+        P: Declares<Query, Q>,
     {
         let name = Q::QUERY.name();
         if self.open.contains_key(name) {

@@ -149,7 +149,7 @@ fn keyed_run_commits_once_and_replays_the_retry() {
 }
 
 #[test]
-fn diff_commits_names_inserted_updated_and_removed_rows() {
+fn a_commit_diff_names_inserted_updated_and_removed_rows() {
     let (_home, session) = editor_home();
     let (keep, gone) = session
         .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
@@ -169,7 +169,9 @@ fn diff_commits_names_inserted_updated_and_removed_rows() {
         .unwrap()
         .0;
     let to = session.pin().unwrap().commit();
-    let changes = session.diff_commits(from, to).unwrap();
+    let changes = (session.pin_at(to).unwrap())
+        .diff_from(&session.pin_at(from).unwrap())
+        .unwrap();
     let kind = |entity| {
         changes
             .iter()

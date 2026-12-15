@@ -16,6 +16,7 @@ worth-query-host.workspace = true
 mio = { version = "1", features = ["os-poll", "net"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "prefer-post-quantum"] }
 aws-lc-rs = "1"
+zeroize.workspace = true
 
 [dev-dependencies]
 worth-query-decl.workspace = true

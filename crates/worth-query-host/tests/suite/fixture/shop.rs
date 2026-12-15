@@ -3,7 +3,7 @@
 //! approved only by holders of a domain ability (`requires`).
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, Declares, EntityRef, RebacPolicy,
+    worth_program, BoundedString, BranchAuthorization, Declares, EntityRef, RebacPolicy, Relation,
     WorthAbilities, WorthAction, WorthRelation, WorthSchema, Writes,
 };
 use worth_query_host::{
@@ -169,7 +169,7 @@ pub fn relate<R>(
 ) -> Result<(), Error>
 where
     R: WorthRelation<From = WorkOrder, To = CatalogPart>,
-    Shop: Declares<R>,
+    Shop: Declares<Relation, R>,
     Plan: Writes<R>,
 {
     planner

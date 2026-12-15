@@ -9,9 +9,10 @@ mod transitions;
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, Declares, EntityRef, RebacPolicy, RuleChanges,
-    RuleDecl, Scope, ScopeRows, Violation, Watch, WorthAction, WorthBoundChangeRule,
-    WorthBoundInvariant, WorthInvariant, WorthProgram, WorthRule, WorthSchema,
+    worth_program, Action, BranchAuthorization, ChangedKey, Declares, Entity, EntityRef,
+    RebacPolicy, RuleChanges, RuleDecl, Scope, ScopeRows, Violation, Watch, WorthAction,
+    WorthBoundChangeRule, WorthBoundInvariant, WorthInvariant, WorthProgram, WorthRule,
+    WorthSchema,
 };
 use worth_query_host::{
     Acted, CommitId, CursorKey, Draft, Error, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia,
@@ -158,7 +159,7 @@ fn opened(disk: &RamDisk, limits: Limits) -> Result<Home<Lots>, Error> {
 }
 
 /// Runs `write` as one stocking commit on the session's branch.
-pub fn stock<P: WorthProgram + Declares<Stock>, T>(
+pub fn stock<P: WorthProgram + Declares<Action, Stock>, T>(
     session: &Session<P>,
     write: impl FnMut(&mut Draft<'_, P, Stock>) -> Result<T, Error>,
 ) -> Result<(T, CommitId), Error> {
@@ -170,7 +171,7 @@ pub fn stock<P: WorthProgram + Declares<Stock>, T>(
 
 pub fn lot<P>(session: &Session<P>) -> EntityRef<Lot>
 where
-    P: WorthProgram + Declares<Stock> + Declares<Lot> + Declares<Item>,
+    P: WorthProgram + Declares<Action, Stock> + Declares<Entity, Lot> + Declares<Entity, Item>,
 {
     stock(session, |w| w.insert(Lot { code: 7 })).unwrap().0
 }
@@ -186,7 +187,7 @@ pub fn put<P>(
     item: Item,
 ) -> Result<(EntityRef<Item>, CommitId), Error>
 where
-    P: WorthProgram + Declares<Stock> + Declares<Lot> + Declares<Item>,
+    P: WorthProgram + Declares<Action, Stock> + Declares<Entity, Lot> + Declares<Entity, Item>,
 {
     let Item { slot, kind, weight } = item;
     // A contended run is retried, so each attempt builds its own row.
@@ -289,7 +290,7 @@ worth_program! {
 /// load, on a fresh `session`.
 fn outcomes<P>(session: &Session<P>) -> Vec<Result<(), Error>>
 where
-    P: WorthProgram + Declares<Stock> + Declares<Lot> + Declares<Item>,
+    P: WorthProgram + Declares<Action, Stock> + Declares<Entity, Lot> + Declares<Entity, Item>,
 {
     let lot = lot(session);
     [item(1, KIND_B, 1), item(2, KIND_A, 73), item(3, KIND_A, 41)]

@@ -351,7 +351,8 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
 ```
 
 - **Declared actions only.** `A: WorthAction`, and the program must declare
-  it (`P: Declares<A>`). Each row write (`insert`, `insert_owned`,
+  it as an action (`P: Declares<Action, A>`; a type listed in another
+  `worth_program!` list declares another kind). Each row write (`insert`, `insert_owned`,
   `reparent`, `move_scope`, `put`, `set`, `clear`, `add`, `delete`, `relate`, `unrelate`) is
   bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
   impls, so an undeclared write does not compile.
@@ -501,8 +502,9 @@ live views at once.
 ### One read door: `Session::pin`
 
 - `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one
-  principal, immutable and shareable. `pin_at(commit)` and
-  `diff_commits(from, to)` read history under the authority that holds today.
+  principal, immutable and shareable. `pin_at(commit)` reads history,
+  and `pin.diff_from(&earlier)` compares two pins, under the authority that
+  holds today.
 - `pin.group_total::<I>(owner, bucket)` reads a whole co-disclosed class
   bucket from the pin's measured tree. The relational view checks branch
   entry and the owner under current authority at both placements before
@@ -1184,7 +1186,7 @@ branch lands through the same governed fence as a human change:
 
 ### Serving a program
 
-`WorthHttpRouter<P>` requires `P: Declares<Q>` or `P: Declares<A>` at each
+`WorthHttpRouter<P>` requires `P: Declares<Query, Q>` or `P: Declares<Action, A>` at each
 mount. The embedding service checks credentials and origin in
 `HttpAuthenticator::authenticate`, which reads the request headers and the
 home's time and returns one `AuthenticatedCaller`. Its stable registration

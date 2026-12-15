@@ -35,7 +35,7 @@ fn a_fork_local_placement_cannot_disclose_release_or_take_over_a_main_lease() {
     let subject = super::place(&o.home, &o.admin, "private");
     let s = subject.id();
     let first = organize(&o.admin, |w| w.acquire_lease(s, o.holder, None, TTL)).unwrap();
-    hidden(editor.lease(s), s);
+    hidden(editor.pin().and_then(|pin| pin.lease(s)), s);
 
     editor.branches().switch(early).unwrap();
     organize(&editor, |w| {
@@ -50,11 +50,14 @@ fn a_fork_local_placement_cannot_disclose_release_or_take_over_a_main_lease() {
     let pin = editor.pin().unwrap();
     assert_eq!(pin.view(subject).unwrap().name, text("local"));
     assert!(editor.can(Ability::Write, GrantTarget::Entity(s)).unwrap());
-    hidden(editor.lease(s), s);
+    hidden(editor.pin().and_then(|pin| pin.lease(s)), s);
     hidden(pin.lease(s), s);
     hidden(organize(&editor, |w| w.renew_lease(s, 1, TTL * 2)), s);
     hidden(organize(&editor, |w| w.release_lease(s, 1)), s);
-    assert_eq!(o.admin.lease(s).unwrap(), Some(first));
+    assert_eq!(
+        o.admin.pin().and_then(|pin| pin.lease(s)).unwrap(),
+        Some(first)
+    );
 
     // Even a matching CAS against a legitimately retired generation fails.
     organize(&o.admin, |w| w.release_lease(s, 1)).unwrap();
@@ -64,7 +67,7 @@ fn a_fork_local_placement_cannot_disclose_release_or_take_over_a_main_lease() {
         }),
         s,
     );
-    let retired = o.admin.lease(s).unwrap().unwrap();
+    let retired = o.admin.pin().and_then(|pin| pin.lease(s)).unwrap().unwrap();
     assert!(retired.released);
     assert_eq!(retired.generation, 1);
 }
@@ -87,7 +90,7 @@ fn a_fork_reader_needs_current_main_entry_even_with_subject_access() {
         )
         .unwrap();
     assert!(reader.pin().unwrap().view(o.subject).is_ok());
-    hidden(reader.lease(s), s);
+    hidden(reader.pin().and_then(|pin| pin.lease(s)), s);
     hidden(pin.lease(s), s);
 }
 

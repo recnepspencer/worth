@@ -198,7 +198,7 @@ class Guard(SourceChecks):
         self.deps[name] = {dep for dep in prod if dep in CORE}
         self.check_edge(name, where, prod, every)
         for dep in prod:
-            if name == "worth-net" and dep not in allowed | {"mio", "rustls", "aws-lc-rs"}:
+            if name == "worth-net" and dep not in allowed | {"mio", "rustls", "aws-lc-rs", "zeroize"}:
                 self.error(where, f"{dep} is not an allowed dependency of worth-net")
             if dep.startswith("worth-") and dep not in allowed:
                 self.error(where, f"{dep} is not an allowed dependency of {name} (allowed: {sorted(allowed) or 'none'})")

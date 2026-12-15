@@ -1,13 +1,13 @@
 //! Compare disclosed lineage and causal observations across the twins.
 
-use worth_query_decl::{Declares, FieldRef, WorthQuery};
+use worth_query_decl::{Declares, Entity, FieldRef, Query, WorthQuery};
 use worth_query_host::{CausalBudget, DisclosedEntity, PinnedSnapshot};
 
 use super::{e, Lens};
 
 impl<P, Q: WorthQuery> Lens<P, Q>
 where
-    P: Declares<Q> + Declares<Q::From>,
+    P: Declares<Query, Q> + Declares<Entity, Q::From>,
 {
     /// Require real named predecessors and the two-hop chain through
     /// the folded field, even if both twins would otherwise agree on empty.

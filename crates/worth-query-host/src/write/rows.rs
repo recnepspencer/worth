@@ -3,8 +3,8 @@
 
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::{
-    Counter, Declares, EntityRef, FieldRef, FieldType, FormulaField, WorthEntity, WorthOwned,
-    WorthPrincipal, WorthRelation, WritableField, Writes, WritesField,
+    Counter, Declares, Entity, EntityRef, FieldRef, FieldType, FormulaField, Relation, WorthEntity,
+    WorthOwned, WorthPrincipal, WorthRelation, WritableField, Writes, WritesField,
 };
 use worth_value::Value;
 
@@ -17,7 +17,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Inserts `row` as a new entity.
     pub fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         self.field_stage().insert(row)
@@ -31,7 +31,7 @@ impl<P, A> Draft<'_, P, A> {
         row: E,
     ) -> Result<EntityRef<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         self.field_stage().insert_keyed(key, row)
@@ -50,7 +50,7 @@ impl<P, A> Draft<'_, P, A> {
         row: E,
     ) -> Result<EntityRef<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
@@ -78,7 +78,7 @@ impl<P, A> Draft<'_, P, A> {
         row: E,
     ) -> Result<EntityRef<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         self.field_stage().insert_owned(parent, row)
@@ -98,7 +98,7 @@ impl<P, A> Draft<'_, P, A> {
         parent: EntityRef<E::Parent>,
     ) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         self.visible(id.id())?;
@@ -143,7 +143,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Replaces every field of row `id` with `row`'s.
     pub fn put<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         self.visible(id.id())?;
@@ -170,7 +170,7 @@ impl<P, A> Draft<'_, P, A> {
         staged: crate::StagedBlobId,
     ) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: WritesField<E, I>,
     {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
@@ -193,7 +193,7 @@ impl<P, A> Draft<'_, P, A> {
         value: T,
     ) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: WritesField<E, I>,
     {
         self.field_stage().set(id, field, value)
@@ -210,7 +210,7 @@ impl<P, A> Draft<'_, P, A> {
         source: &str,
     ) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: WritesField<E, I>,
     {
         self.set(id, field, FormulaField::new(source))
@@ -225,7 +225,7 @@ impl<P, A> Draft<'_, P, A> {
         field: FieldRef<E, Option<T>, I>,
     ) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: WritesField<E, I>,
     {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
@@ -242,7 +242,7 @@ impl<P, A> Draft<'_, P, A> {
         delta: i64,
     ) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: WritesField<E, I>,
     {
         self.visible(id.id())?;
@@ -272,7 +272,7 @@ impl<P, A> Draft<'_, P, A> {
         scope: ScopeKey,
     ) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         self.tx.move_scope(entity.id(), scope)?;
@@ -283,7 +283,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Deletes row `id`, applying every relation's delete rule.
     pub fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         self.field_stage().delete(id)
@@ -298,7 +298,7 @@ impl<P, A> Draft<'_, P, A> {
         to: EntityRef<R::To>,
     ) -> Result<(), Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
         A: Writes<R>,
     {
         self.field_stage().relate::<R>(from, to)
@@ -314,7 +314,7 @@ impl<P, A> Draft<'_, P, A> {
         to: EntityRef<R::To>,
     ) -> Result<(), Error>
     where
-        P: Declares<R>,
+        P: Declares<Relation, R>,
         A: Writes<R>,
     {
         self.field_stage().unrelate::<R>(from, to)

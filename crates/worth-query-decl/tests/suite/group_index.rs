@@ -1,6 +1,8 @@
-//! Handwritten declarations pass through the same shape and class checks.
+//! Handwritten declarations pass through the same shape and class checks,
+//! and a floor's group owner is the program's own declaration of it.
 use worth_query_decl::{
-    Counter, EntityRef, IndexDecl, IndexKind, ProgramDecl, ProgramParts, WorthEntity, WorthSchema,
+    Counter, EntityRef, GroupIndex, IndexDecl, IndexKind, ProgramDecl, ProgramParts, RuleDecl,
+    WorthEntity, WorthIndex, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -45,10 +47,59 @@ const fn index(
 }
 
 fn assemble(indexes: &'static [IndexDecl]) -> Result<ProgramDecl, worth_query_decl::Error> {
+    floored(indexes, &[])
+}
+
+fn floored(
+    indexes: &'static [IndexDecl],
+    rules: &'static [RuleDecl],
+) -> Result<ProgramDecl, worth_query_decl::Error> {
     let parts = ProgramParts::new()
         .entities(&[Account::ENTITY, Entry::ENTITY])
-        .indexes(indexes);
+        .indexes(indexes)
+        .rules(rules);
     ProgramDecl::assemble("bank", 1, &parts)
+}
+
+/// `bank.account` with its number declared unique.
+#[derive(WorthSchema)]
+#[worth(entity = "bank.account", unique(number))]
+pub struct TwinAccount {
+    pub number: i64,
+}
+
+const POCKETS: IndexDecl = index("bank.pockets", 0, 1, 2, "bank.cent");
+
+/// The pockets of each account, grouped by the declared account.
+pub struct Pockets;
+impl WorthIndex for Pockets {
+    type On = Entry;
+    const INDEX: IndexDecl = POCKETS;
+}
+impl GroupIndex for Pockets {
+    type Owner = Account;
+}
+
+/// The same index, grouped by the twin account.
+pub struct TwinPockets;
+impl WorthIndex for TwinPockets {
+    type On = Entry;
+    const INDEX: IndexDecl = POCKETS;
+}
+impl GroupIndex for TwinPockets {
+    type Owner = TwinAccount;
+}
+
+#[test]
+fn a_floor_grouped_by_a_twin_owner_is_refused_at_assembly() {
+    const FLOOR: &[RuleDecl] = &[RuleDecl::nonnegative::<Pockets>("bank.floor")];
+    const TWIN_FLOOR: &[RuleDecl] = &[RuleDecl::nonnegative::<TwinPockets>("bank.floor")];
+    assert_eq!(TwinAccount::ENTITY.table(), Account::ENTITY.table());
+    assert_ne!(TwinAccount::ENTITY, Account::ENTITY);
+    floored(&[POCKETS], FLOOR).unwrap();
+    let refused = floored(&[POCKETS], TWIN_FLOOR).unwrap_err().to_string();
+    assert!(refused.contains("bank.floor"), "{refused}");
+    assert!(refused.contains("foreign group class"), "{refused}");
 }
 
 #[test]

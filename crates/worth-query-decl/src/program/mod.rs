@@ -6,6 +6,7 @@ mod assembled;
 mod classes;
 mod formulas;
 mod governance;
+mod kind;
 mod parts;
 mod policy;
 mod storage;
@@ -13,34 +14,29 @@ mod tables;
 mod uses;
 
 pub use assembled::ProgramDecl;
+pub use kind::{
+    Action, Effect, Entity, Index, Naming, Observed, Producer, Query, Record, Relation, Rule,
+};
 pub use parts::ProgramParts;
 
 use worth_authz::BranchAuthorization;
 
 use crate::Error;
 
-/// The program `Self` declares `D` (an entity, record, relation, action,
-/// query, producer, index, rule, naming scheme or observed channel). `worth_program!` emits
-/// one impl per listed declaration, and every typed host operation is
-/// bounded by it, so naming an undeclared row is a compile error.
+/// The program `Self` declares `D` as a `K`: [`Entity`], [`Record`],
+/// [`Relation`], [`Action`], [`Query`], [`Producer`], [`Index`], [`Rule`],
+/// [`Naming`] or [`Observed`], one per `worth_program!` list, or an
+/// [`Effect`] message. `worth_program!` emits one impl per listed
+/// declaration, of the kind of its list, and every typed host operation
+/// is bounded by the kind it uses, so naming an undeclared row, or a type
+/// listed only as another kind, is a compile error.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` does not declare `{D}`",
-    label = "not listed in this program",
-    note = "add `{D}` to the program's worth_program! lists"
+    message = "`{Self}` does not declare `{D}` as `{K}`",
+    label = "not declared as `{K}` by this program",
+    note = "add `{D}` to the worth_program! list of kind `{K}`; a listing in another list declares another kind"
 )]
 // v2-guard: law-trait
-pub trait Declares<D> {}
-
-/// The program `Self` lists `R` among its `rules`, not merely among its
-/// entities or actions. `worth_program!` emits one impl per listed rule,
-/// and binding a host closure to a rule is bounded by it.
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` does not list `{R}` among its rules",
-    label = "not a rule of this program",
-    note = "add `{R}` to the program's worth_program! `rules` list"
-)]
-// v2-guard: law-trait
-pub trait DeclaresRule<R> {}
+pub trait Declares<K, D> {}
 
 /// An application program. Declare one with `worth_program!`.
 // v2-guard: law-trait

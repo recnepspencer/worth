@@ -245,10 +245,9 @@ impl ProducerRegistry {
         let read = reads::Inputs {
             subject: *subject,
             declared,
-            indexes: indexes
-                .iter()
-                .filter(|(_, i)| read.contains_key(&i.table))
-                .map(|(&name, &index)| (name, index))
+            indexes: (program.indexes().iter())
+                .filter_map(|decl| Some((decl.name(), (*decl, *indexes.get(decl.name())?))))
+                .filter(|(_, (_, i))| read.contains_key(&i.table))
                 .collect(),
             layouts: read,
             emitted,
@@ -281,8 +280,8 @@ impl ProducerRegistry {
         let dynamic_index = read
             .indexes
             .values()
-            .any(|i| probeable(i) && (i.derived_input || emitted_tables.contains(&i.table)));
-        let authored_index = !dynamic_index && read.indexes.values().any(probeable);
+            .any(|(_, i)| probeable(i) && (i.derived_input || emitted_tables.contains(&i.table)));
+        let authored_index = !dynamic_index && read.indexes.values().any(|(_, i)| probeable(i));
         let run = run.clone();
         let mut derived = DerivedDecl::tracked(aspect, move |reads, entity| {
             let mut reads = ProducerReads::new(reads, &read, (name, entity));

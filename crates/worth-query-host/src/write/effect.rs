@@ -4,7 +4,7 @@
 //! principal that defined it.
 
 use worth_id::{derive, Domain, EntityId, SystemTable};
-use worth_query_decl::{ActionDecl, Declares, WorthAction};
+use worth_query_decl::{Action, ActionDecl, Declares, WorthAction};
 use worth_relational::{EffectIntent, ScheduleSpec};
 use worth_signal::Temporal;
 
@@ -36,7 +36,7 @@ impl<P, A> Draft<'_, P, A> {
         temporal: Temporal,
     ) -> Result<EntityId, Error>
     where
-        P: Declares<S>,
+        P: Declares<Action, S>,
     {
         schedulable(&S::ACTION)?;
         let schedule = schedule_id(name);

@@ -2,7 +2,7 @@
 
 use worth_authz::FreshAuthProof;
 use worth_id::EntityId;
-use worth_query_decl::{Declares, WorthAction};
+use worth_query_decl::{Action, Declares, WorthAction};
 
 use super::Session;
 use crate::read::PreviewSnapshot;
@@ -32,7 +32,7 @@ impl<P> Session<P> {
         inspect: impl FnOnce(W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error>
     where
-        P: Declares<A>,
+        P: Declares<Action, A>,
     {
         let target = (self.branch()?, self.actor);
         crate::write::preview(&self.core, target, (subject, proof), write, inspect)

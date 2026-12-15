@@ -18,7 +18,7 @@ use std::sync::Arc;
 use worth_home::ReleaseFence;
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
-    decode_atomic, encode_atomic, Declares, Evaluation, ProducerDecl, Reproducibility,
+    decode_atomic, encode_atomic, Declares, Evaluation, Producer, ProducerDecl, Reproducibility,
     WorthProducer,
 };
 use worth_relational::ReadView;
@@ -48,7 +48,7 @@ impl<P> PinnedSnapshot<P> {
         produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
     ) -> Result<W::Output, Error>
     where
-        P: Declares<W>,
+        P: Declares<Producer, W>,
     {
         self.produce_memo::<W>(reading, produce, None)
     }
@@ -60,7 +60,7 @@ impl<P> PinnedSnapshot<P> {
         slot: Option<&persisted::Slot>,
     ) -> Result<W::Output, Error>
     where
-        P: Declares<W>,
+        P: Declares<Producer, W>,
     {
         let decl = W::PRODUCER;
         if decl.evaluation() != Evaluation::Fresh {

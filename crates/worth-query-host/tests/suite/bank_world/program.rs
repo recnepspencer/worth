@@ -6,12 +6,12 @@
 
 use std::collections::BTreeSet;
 
-use worth_query_decl::Declares;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, Decimal, EntityRef,
     FormulaField, RebacPolicy, Scope, ScopeRows, SecretField, Violation, WorthAction,
     WorthInvariant, WorthManagedIndex, WorthProducer, WorthProjection, WorthQuery, WorthSchema,
 };
+use worth_query_decl::{Action, Declares};
 use worth_query_host::{
     Ability, Acted, BranchId, Draft, EntityId, Error, GrantTarget, Home, HomeConfig, MergeReview,
     RamDisk, RamMedia, Resolutions, Run, ScopeKey, Session, MAIN,
@@ -359,7 +359,7 @@ pub fn act<A: WorthAction, R>(
     write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<R, Error>,
 ) -> Result<R, Error>
 where
-    Bank: Declares<A>,
+    Bank: Declares<Action, A>,
 {
     (session.act::<A, _>(Run::Fresh, session.principal(), None, write))
         .and_then(Acted::executed)

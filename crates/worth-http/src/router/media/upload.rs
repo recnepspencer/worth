@@ -10,8 +10,8 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
 use http::StatusCode;
 use std::sync::Arc;
 use worth_query_decl::{
-    decode_admitted, encode_column, BlobSlot, Declares, DecodeBudget, EntityRef, FieldRef,
-    WorthAction, WorthEntity, WorthProgram, WritableField, WritesField,
+    decode_admitted, encode_column, Action, BlobSlot, Declares, DecodeBudget, Entity, EntityRef,
+    FieldRef, WorthAction, WorthEntity, WorthProgram, WritableField, WritesField,
 };
 use worth_query_host::{BlobUpload, BranchId, Derivation, Domain, Run, Session, StagedBlobId};
 use zeroize::Zeroizing;
@@ -47,7 +47,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         key: [u8; 32],
     ) -> Result<(), Error>
     where
-        P: Declares<E> + Declares<A>,
+        P: Declares<Entity, E> + Declares<Action, A>,
         A: WorthAction + WritesField<E, I>,
         E: WorthEntity + WritableField<I> + 'static,
         F: BlobSlot + 'static,
@@ -91,7 +91,7 @@ impl Destination {
         limits: HttpLimits,
     ) -> Result<Payload, Error>
     where
-        P: WorthProgram + Declares<E> + Declares<A>,
+        P: WorthProgram + Declares<Entity, E> + Declares<Action, A>,
         A: WorthAction + WritesField<E, I>,
         E: WorthEntity + WritableField<I> + 'static,
         F: BlobSlot + 'static,

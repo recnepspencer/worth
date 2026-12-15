@@ -236,7 +236,10 @@ fn history_reads_follow_the_sessions_purpose() {
     let log = auditing.commit_log(None, 8).unwrap();
     let (head, parent) = (log.records()[0].commit(), log.records()[1].commit());
     assert!(auditing.commit_info(head).unwrap().is_some());
-    assert!(auditing.diff_commits(parent, head).is_ok());
+    assert!(auditing
+        .pin_at(head)
+        .and_then(|to| to.diff_from(&auditing.pin_at(parent)?))
+        .is_ok());
     assert!(auditing.branches().switch(MAIN).is_ok());
     let plain = home.session(auditor).unwrap();
     assert!(plain.commit_log(None, 8).unwrap().records().is_empty());

@@ -1,7 +1,7 @@
 //! Principal-bound staging and reads through disclosed blob fields.
 
 use worth_home::BlobUpload;
-use worth_query_decl::{BlobSlot, Declares, EntityRef, FieldRef, WorthEntity, WorthRow};
+use worth_query_decl::{BlobSlot, Declares, Entity, EntityRef, FieldRef, WorthEntity, WorthRow};
 use worth_relational::StagedBlobId;
 use worth_store::{BlobId, BlobReader};
 use worth_value::Value;
@@ -66,7 +66,7 @@ impl<'s, P> SessionBlobs<'s, P> {
         field: FieldRef<E, F, I>,
     ) -> Result<Option<BlobReader>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.session.pin()?.open_blob(id, field)
     }
@@ -83,7 +83,7 @@ impl<P> PinnedSnapshot<P> {
         field: FieldRef<E, F, I>,
     ) -> Result<Option<BlobReader>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         let pinned = self.pinned();
         pinned.core.admit(FrontDoorOp::Blobs)?;

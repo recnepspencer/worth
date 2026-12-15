@@ -1,10 +1,13 @@
-//! A gate decides the exact entity declaration it was written for. A
-//! same-named twin shares the table and fields of the program's entity but
-//! declares it otherwise, so assembly refuses a gate over the twin.
+//! A gate decides, and an approval trigger watches, the exact entity
+//! declaration it was written for. A same-named twin shares the table and
+//! fields of the program's entity but declares it otherwise, so assembly
+//! refuses a gate or a trigger over the twin.
+
+use std::num::NonZeroU8;
 
 use worth_query_decl::{
-    BranchGateDecl, BranchPolicyDecl, Landing, ProgramDecl, ProgramParts, ScopeSelect, WorthEntity,
-    WorthSchema,
+    Ability, ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, Landing, ProgramDecl,
+    ProgramParts, QuorumExpr, ScopeSelect, WorthEntity, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -33,12 +36,30 @@ const PAGED: BranchGateDecl =
 const TWIN_PAGED: BranchGateDecl =
     BranchGateDecl::expression::<TwinBook>("shelf.paged", whole, "pages >= 0");
 
+const ONE: QuorumExpr = QuorumExpr::AtLeast {
+    count: NonZeroU8::MIN,
+    ability: Ability::Approve,
+    distinct_from_authors: true,
+};
+
 fn assembled(gate: BranchGateDecl) -> Result<ProgramDecl, worth_query_decl::Error> {
-    let gates: &'static [BranchGateDecl] = Box::leak(Box::new([gate]));
+    assembled_policy(&[gate], &[])
+}
+
+fn approved(trigger: ApprovalTrigger) -> Result<ProgramDecl, worth_query_decl::Error> {
+    assembled_policy(&[], &[ApprovalRule::new("shelf.reviewed", trigger, ONE)])
+}
+
+fn assembled_policy(
+    gates: &[BranchGateDecl],
+    approvals: &[ApprovalRule],
+) -> Result<ProgramDecl, worth_query_decl::Error> {
+    let gates: &'static [BranchGateDecl] = Box::leak(gates.into());
+    let approvals: &'static [ApprovalRule] = Box::leak(approvals.into());
     let policies: &'static [BranchPolicyDecl] = Box::leak(Box::new([BranchPolicyDecl::new(
         "shelf.release",
         gates,
-        &[],
+        approvals,
     )]));
     let parts = ProgramParts::new()
         .entities(&[Book::ENTITY])
@@ -70,4 +91,22 @@ fn a_gate_over_a_same_named_twin_is_refused() {
     assert!(refused.contains("declared otherwise"), "{refused}");
     let lowered = TWIN_PAGED.lower(&Book::ENTITY).unwrap_err().to_string();
     assert!(lowered.contains("declared otherwise"), "{lowered}");
+}
+
+#[test]
+fn a_trigger_over_the_declared_entity_or_its_open_field_assembles() {
+    approved(ApprovalTrigger::entity::<Book>()).unwrap();
+    approved(ApprovalTrigger::field(Book::PAGES)).unwrap();
+}
+
+#[test]
+fn a_trigger_over_a_same_named_twin_or_its_field_is_refused() {
+    for trigger in [
+        ApprovalTrigger::entity::<TwinBook>(),
+        ApprovalTrigger::field(TwinBook::PAGES),
+    ] {
+        let refused = approved(trigger).unwrap_err().to_string();
+        assert!(refused.contains("shelf.reviewed"), "{refused}");
+        assert!(refused.contains("declared otherwise"), "{refused}");
+    }
 }

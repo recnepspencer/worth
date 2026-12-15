@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use worth_query_decl::{Declares, FieldRef, WorthQuery};
+use worth_query_decl::{Declares, FieldRef, Query, WorthQuery};
 use worth_query_host::{Aggregate, Frame, GroupDelta, Grouped, Live, LiveStats, Pace, Session};
 
 use super::lens::{cost, e};
@@ -30,7 +30,7 @@ pub struct Groups<P, Q: WorthQuery> {
     by: By<Q>,
 }
 
-impl<P: Declares<Q>, Q: WorthQuery> Groups<P, Q> {
+impl<P: Declares<Query, Q>, Q: WorthQuery> Groups<P, Q> {
     pub fn open(reader: &Session<P>, query: Q, by: By<Q>) -> Result<Self, String> {
         let live = grouped(reader, query, by)?;
         live.on_dirty(|| {}).map_err(e)?;
@@ -88,7 +88,7 @@ impl<P: Declares<Q>, Q: WorthQuery> Groups<P, Q> {
 }
 
 /// The buckets a fresh grouping of `query` by `by` delivers first.
-pub fn fresh<P: Declares<Q>, Q: WorthQuery>(
+pub fn fresh<P: Declares<Query, Q>, Q: WorthQuery>(
     reader: &Session<P>,
     query: Q,
     by: By<Q>,
@@ -101,7 +101,7 @@ pub fn fresh<P: Declares<Q>, Q: WorthQuery>(
     }
 }
 
-fn grouped<P: Declares<Q>, Q: WorthQuery>(
+fn grouped<P: Declares<Query, Q>, Q: WorthQuery>(
     reader: &Session<P>,
     query: Q,
     (key, field): By<Q>,

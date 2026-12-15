@@ -3,7 +3,7 @@ use super::PinnedSnapshot;
 use crate::schema::IndexPlan;
 use crate::Error;
 use std::marker::PhantomData;
-use worth_query_decl::{Declares, EntityRef, GroupIndex, WorthEntity, WorthRow};
+use worth_query_decl::{Declares, Entity, EntityRef, GroupIndex, Index, WorthEntity, WorthRow};
 
 /// Count and signed sum in the fixed unit declared by I.
 pub struct GroupTotal<I: GroupIndex> {
@@ -38,7 +38,7 @@ impl<P> PinnedSnapshot<P> {
     ) -> Result<GroupTotal<I>, Error>
     where
         I::On: WorthEntity,
-        P: Declares<I> + Declares<I::On> + Declares<I::Owner>,
+        P: Declares<Index, I> + Declares<Entity, I::On> + Declares<Entity, I::Owner>,
     {
         let pinned = self.pinned();
         let (slot, _) = pinned.core.group_slot::<I>()?;

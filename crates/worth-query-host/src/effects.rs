@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use worth_home::EffectPin;
 use worth_home::{Dispatch, DriveReport, EffectDriver, Occurrence, Probe, Receipt};
-use worth_query_decl::{Declares, WorthAction, WorthBinaryValue};
+use worth_query_decl::{Action, Declares, Effect, WorthAction, WorthBinaryValue};
 use worth_relational::{
     DriverOutcome, EffectIntent, EffectPayload, EffectPosture, EffectRecord, Inbound,
     ReconcileOutcome,
@@ -21,7 +21,7 @@ use crate::lifecycle::FrontDoorOp;
 use crate::{Draft, Error};
 
 /// An inline provider message. Declare the payload with `WorthBinaryValue`
-/// and implement `Declares<Message>` for the program that sends it.
+/// and implement `Declares<Effect, Message>` for the program that sends it.
 /// Include an operation-specific identifier in the payload when identical
 /// messages must have distinct idempotency keys.
 // v2-guard: law-trait
@@ -34,7 +34,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Enqueue a typed inline message through the ordinary effect fence.
     pub fn send<E: WorthEffect>(&mut self, message: &E) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Effect, E>,
     {
         let bytes = InlineBytes::try_new(encode_column(message)?.into_vec())?;
         self.send_effect(EffectIntent {
@@ -151,7 +151,7 @@ impl<'a, P: 'static> HomeWorkerBuilder<'a, P> {
         handler: impl Fn(&Dispatch<'_>, &E) -> DriverOutcome + Send + Sync + 'static,
     ) -> Self
     where
-        P: Declares<E>,
+        P: Declares<Effect, E>,
     {
         let old = self.route::<E>().send.replace(Box::new(move |send, bytes| {
             let message = decode_admitted(bytes, DecodeBudget::STORED)?;
@@ -168,7 +168,7 @@ impl<'a, P: 'static> HomeWorkerBuilder<'a, P> {
         handler: impl Fn(&Probe<'_>, &E) -> ReconcileOutcome + Send + Sync + 'static,
     ) -> Self
     where
-        P: Declares<E>,
+        P: Declares<Effect, E>,
     {
         let old = self
             .route::<E>()
@@ -195,7 +195,7 @@ impl<'a, P: 'static> HomeWorkerBuilder<'a, P> {
         handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self
     where
-        P: Declares<A>,
+        P: Declares<Action, A>,
     {
         let prior = self.schedules.handlers.len();
         self.schedules.register::<P, A>(handler);

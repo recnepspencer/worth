@@ -9,7 +9,7 @@
 use worth_authz::{Ability, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights};
 use worth_home::ReleaseFence;
 use worth_id::EntityId;
-use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::{Declares, Entity, EntityRef, FieldRef, FieldType, WorthEntity};
 use worth_relational::{FreshAuthSpend, ReadView, RevealAuthorization, RevealRequest, StepUp};
 use worth_value::{KeyProvider, KmsScope, RevealedSecret, Timestamp};
 
@@ -60,7 +60,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         kms: &KmsScope,
     ) -> Result<RevealedSecret<S::Plain>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         secret_binding(&self.session.core, id, field.index(), kms)?;
         let cell = Cell {

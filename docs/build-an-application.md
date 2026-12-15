@@ -475,7 +475,7 @@ its head. A holder may be unplaced, but a holder placed on `MAIN` must be
 visible to the caller acquiring the lease. With write access to the subject,
 call `draft.acquire_lease(subject, holder, prior, ttl)` alongside assignment
 writes. Use `None` only for the first grant. After release or expiry, pass
-`Some(generation)` from `session.lease(subject)?`. The holder with read access
+`Some(generation)` from `session.pin()?.lease(subject)?`. The holder with read access
 or a controller with write access can call `draft.renew_lease` to extend the
 deadline or `draft.release_lease` to retire the grant. Use a positive TTL in
 whole microseconds. A branch undo leaves the Home lease intact. After commit,
@@ -1784,9 +1784,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   closed to merges, and no delete of `MAIN`, of a branch under an open
   gesture or of one the session may not enter. A row or branch the
   session may not see answers `false`, as an absent one does.
-- **History.** `session.pin_at(commit)` and
-  `session.diff_commits(from, to)` read history, disclosed under today's
-  authority. `session.commit_log(after, limit)` and `commit_info(commit)`
+- **History.** `session.pin_at(commit)` reads history, disclosed under
+  today's authority; `session.pin_at(to)?.diff_from(&session.pin_at(from)?)?`
+  lists the rows two commits differ by. `session.commit_log(after, limit)` and `commit_info(commit)`
   list commits. `record.replayed_from()` names the original commit of a
   cherry-pick, revert or reapplied merge.
 - **Snapshot differences.** `let changes = pin.diff_from(&earlier)?` works
@@ -2225,7 +2225,7 @@ Include a business identifier in the payload. Identical payloads at the
 same destination and operation share a provider key within a Home.
 
 ```rust
-use worth_query_decl::{Declares, WorthBinaryValue};
+use worth_query_decl::{Declares, Effect, WorthBinaryValue};
 use worth_query_host::WorthEffect;
 
 #[derive(WorthBinaryValue)]
@@ -2235,7 +2235,7 @@ impl WorthEffect for DispatchPo {
     const DESTINATION: u64 = 7;
     const OPERATION: u64 = 1;
 }
-impl Declares<DispatchPo> for Orders {}
+impl Declares<Effect, DispatchPo> for Orders {}
 
 let worker = home.worker()
     .on_effect::<DispatchPo>(|send, po| provider_send(send, po))

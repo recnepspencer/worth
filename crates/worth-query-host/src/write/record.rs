@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use worth_authz::Ability;
 use worth_id::{Derivation, Domain, EntityId};
 use worth_query_decl::{
-    Declares, EntityRef, RowScope, WorthAspect, WorthEntity, WorthRecord, Writes,
+    Declares, Entity, EntityRef, Record, RowScope, WorthAspect, WorthEntity, WorthRecord, Writes,
 };
 use worth_value::Value;
 
@@ -28,7 +28,7 @@ impl<P, A> Draft<'_, P, A> {
         record: R,
     ) -> Result<(), Error>
     where
-        P: Declares<R>,
+        P: Declares<Record, R>,
         A: Writes<R>,
     {
         let aspect = self.core.lowered.aspect(R::ROW_NAME)?;
@@ -47,7 +47,7 @@ impl<P, A> Draft<'_, P, A> {
     /// aspect writes nothing.
     pub fn detach<R: WorthAspect>(&mut self, entity: EntityRef<R::Of>) -> Result<(), Error>
     where
-        P: Declares<R>,
+        P: Declares<Record, R>,
         A: Writes<R>,
     {
         let aspect = self.core.lowered.aspect(R::ROW_NAME)?.aspect;
@@ -63,7 +63,7 @@ impl<P, A> Draft<'_, P, A> {
     /// key. Every entity its key names must be visible to the writer.
     pub fn put_record<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
     where
-        P: Declares<R>,
+        P: Declares<Record, R>,
         A: Writes<R>,
     {
         let home = self.home(R::ROW_NAME)?;
@@ -76,7 +76,7 @@ impl<P, A> Draft<'_, P, A> {
     /// key field in key order.
     pub fn delete_record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
     where
-        P: Declares<R>,
+        P: Declares<Record, R>,
         A: Writes<R>,
     {
         let home = self.home(R::ROW_NAME)?;
@@ -105,7 +105,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Inserts `row` as a new home entity.
     pub fn insert_home<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         let home = self.home(E::ROW_NAME)?;
@@ -130,7 +130,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Replaces every field of home entity `id` with `row`'s.
     pub fn put_home<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         let home = self.home(E::ROW_NAME)?;
@@ -144,7 +144,7 @@ impl<P, A> Draft<'_, P, A> {
     /// it.
     pub fn delete_home<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
         A: Writes<E>,
     {
         self.home(E::ROW_NAME)?;

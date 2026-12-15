@@ -94,7 +94,7 @@ fn a_caught_insert_cannot_publish_a_whole_row_under_a_field_declaration() {
         .unwrap();
     let pin = editor.pin().unwrap();
     assert_eq!(pin.row(order).unwrap().supplier, new);
-    let changes = editor.diff_commits(head, pin.commit()).unwrap();
+    let changes = pin.diff_from(&editor.pin_at(head).unwrap()).unwrap();
     assert_eq!(changes.len(), 1, "{changes:?}");
     assert_eq!(changes[0].entity, order.id());
     let landed = editor.act::<Redirect, _>(Run::Fresh, actor, None, |d| {
@@ -200,8 +200,8 @@ fn a_refused_payload_keeps_deciding_reads_but_no_edge_or_reference() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(receipt.attempts(), 2);
-    let changes = editor
-        .diff_commits(head, editor.pin().unwrap().commit())
+    let changes = (editor.pin().unwrap())
+        .diff_from(&editor.pin_at(head).unwrap())
         .unwrap();
     assert_eq!(changes.len(), 1, "{changes:?}");
     editor

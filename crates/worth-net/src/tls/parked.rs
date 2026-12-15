@@ -1,6 +1,8 @@
 //! After client authentication, rustls' kernel API keeps the TLS key
 //! schedule. Instantiate its negotiated AWS-LC record cipher only while
 //! processing a record. No native cipher contexts survive a parked step.
+//! Records decrypt in place, so every buffer that held plaintext is zeroed
+//! before it is released.
 use crate::{lease, wire, Error, MAX_FRAME_BYTES};
 use rustls::{
     crypto::cipher::{AeadKey, InboundOpaqueMessage, Iv, OutboundChunks, OutboundPlainMessage},
@@ -11,6 +13,7 @@ use rustls::{
 };
 use std::{io::Write, sync::Arc};
 use worth_http::RecordLayer;
+use zeroize::{Zeroize, Zeroizing};
 
 type Handshake = RecordLayer<UnbufferedServerConnection>;
 pub(crate) struct Channel {
@@ -53,20 +56,20 @@ impl Channel {
         data: &[u8],
         scratch: &mut [u8],
         map: impl FnOnce(&[u8]) -> Option<Vec<u8>>,
-    ) -> Result<Vec<u8>, Error> {
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
         self.incoming.extend_from_slice(data);
         // Feed exactly one record at a time until Finished. The next record
         // may already request a reciprocal update under the application keys.
         while let Some(tls) = self.handshake.as_mut() {
             let [_, _, _, hi, lo, ..] = self.incoming.as_slice() else {
-                return Ok(Vec::new());
+                return Ok(Zeroizing::new(Vec::new()));
             };
             let size = 5 + usize::from(u16::from_be_bytes([*hi, *lo]));
             if size > MAX_FRAME_BYTES + 261 {
                 return Err(Error::Transport);
             }
             let Some(record) = self.incoming.get(..size) else {
-                return Ok(Vec::new());
+                return Ok(Zeroizing::new(Vec::new()));
             };
             if !tls.receive(record, scratch)?.is_empty() {
                 return Err(Error::Transport);
@@ -78,7 +81,7 @@ impl Channel {
             }
         }
         let active = self.active.as_mut().ok_or(Error::Transport)?;
-        let mut plain = Vec::new();
+        let mut plain = Zeroizing::new(Vec::new());
         let mut rest = self.incoming.as_mut_slice();
         while let [typ, major, minor, hi, lo, ..] = &*rest {
             let n = usize::from(u16::from_be_bytes([*hi, *lo]));
@@ -93,7 +96,9 @@ impl Channel {
             active.receive(payload, &mut plain, &mut self.pending)?;
             rest = tail;
         }
-        self.incoming = rest.to_vec();
+        let rest = rest.to_vec();
+        self.incoming.zeroize();
+        self.incoming = rest;
         Ok(plain)
     }
     fn establish(&mut self, map: impl FnOnce(&[u8]) -> Option<Vec<u8>>) -> Result<(), Error> {
@@ -165,6 +170,13 @@ impl Channel {
             .ok_or(Error::Transport)?
             .seal(ContentType::ApplicationData, bytes)?;
         Ok(())
+    }
+}
+
+impl Drop for Channel {
+    // A refused record leaves the records before it decrypted in place.
+    fn drop(&mut self) {
+        self.incoming.zeroize();
     }
 }
 

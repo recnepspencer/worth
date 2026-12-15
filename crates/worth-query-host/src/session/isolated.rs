@@ -2,7 +2,7 @@
 use crate::{
     BranchId, CommitId, CommitRecord, Error, IsolatedHome, PinnedSnapshot, PrincipalId, MAIN,
 };
-use worth_query_decl::{Declares, EntityRef, WorthEntity};
+use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
 use worth_relational::Reader;
 
 impl<P> IsolatedHome<P> {
@@ -34,7 +34,7 @@ impl<P> IsolatedHome<P> {
         id: EntityRef<E>,
     ) -> Result<crate::DisclosedEntity<E>, Error>
     where
-        P: Declares<E>,
+        P: Declares<Entity, E>,
     {
         self.home.session(principal)?.home_row(id)
     }
