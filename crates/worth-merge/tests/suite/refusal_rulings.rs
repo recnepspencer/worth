@@ -35,7 +35,6 @@ macro_rules! every_variant {
 every_variant! {
     Error::CounterOutOfRange => Error::CounterOutOfRange,
     Error::ForeignCounterEvents => Error::ForeignCounterEvents,
-    Error::UnionOnlyRemoval { .. } => Error::UnionOnlyRemoval { tag: 1 },
     Error::HistoryUnavailable { .. } => Error::HistoryUnavailable { missing: 1 },
     Error::WalkBudgetExhausted => Error::WalkBudgetExhausted,
     Error::EmptyIntersection => Error::EmptyIntersection,

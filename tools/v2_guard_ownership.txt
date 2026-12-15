@@ -7,7 +7,6 @@ crates/worth-devtools/src/dock/mod.rs dock::DevToolsDock::follow on_dirty
 crates/worth-devtools/src/lib.rs reference LiveReport
 crates/worth-devtools/src/live.rs live::LiveReport LiveReport
 crates/worth-devtools/src/live.rs reference LiveReport
-crates/worth-devtools/src/refusal.rs refusal::refusal_code ArchivePressure ArchiveState BackupIndeterminate
 crates/worth-home/src/archive.rs archive::Home::archive_step ArchiveStatus archive_step archive_step
 crates/worth-home/src/archive.rs archive::Home::end_archive ArchiveStatus end_archive end_archive
 crates/worth-home/src/archive.rs archive::home_facts EffectState EffectState EffectState EffectState EffectState EffectState EffectState InFlight KeyedRuns KeyedRuns

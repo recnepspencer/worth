@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use worth_authz::{Audience, FactReader, PrincipalStatus, RebacPolicy};
+use worth_authz::{Audience, Authorizer, FactReader, PrincipalStatus, RebacPolicy};
 use worth_value::Timestamp;
 
 use super::{posture_lanes, upcoming, AuthorityPosture, ReadView, ViewFacts};
@@ -111,10 +111,12 @@ impl ReadView {
         cache.resolutions.fetch_add(1, Ordering::Relaxed);
         let mut subjects = std::collections::BTreeSet::from([principal]);
         if status == PrincipalStatus::Active {
+            // The authorizer's own resolution, budget included, so a seeded
+            // read refuses exactly where an unseeded one would.
             subjects.extend(
-                root.membership
-                    .of(&root.home_rows)?
-                    .reachable_from(principal),
+                Authorizer::new(&facts, self.schema.policy())
+                    .with_membership_closure(root.membership.of(&root.home_rows)?)
+                    .groups_of(principal)?,
             );
         }
         let edges = RowKey::cluster_range(Scope::Branch, SystemCluster::RelationOut.id());

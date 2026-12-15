@@ -5,8 +5,8 @@
 //! [domain](AbilityId) abilities alike, from group membership, relation
 //! inheritance and time-bounded allow/deny grants (a live deny always
 //! dominates), narrowed along delegation chains, and withheld by
-//! relation-implied conflict-of-interest rules. A maintained [`ClosureIndex`] answers membership, inheritance
-//! or both without traversal; an [`Access`] walks the rest on demand,
+//! relation-implied conflict-of-interest rules. A maintained [`ClosureIndex`] answers membership without
+//! traversal, under the same budget; an [`Access`] walks the rest on demand,
 //! remembering shared ancestors and stopping at the first covering one when
 //! no deny can reach. [`Disclosure`] turns rights into a visible
 //! [`DisclosedRow`] with per-field influence bits, fenced by the rights the

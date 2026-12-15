@@ -3,8 +3,8 @@
 //! it cannot vouch, the whole hierarchy is visited so a deny still dominates.
 
 use worth_authz::{
-    Ability, AbilityId, Audience, Authorizer, ClosureIndex, Decision, DenialReason, Disclosure,
-    GrantTarget, RebacPolicy, Rights,
+    Ability, AbilityId, Audience, Authorizer, Decision, DenialReason, GrantTarget, RebacPolicy,
+    Rights,
 };
 use worth_id::EntityId;
 
@@ -185,28 +185,4 @@ fn vouched_decisions_match_the_complete_walk_on_random_worlds() {
             }
         }
     }
-}
-
-#[test]
-fn early_exit_reads_ancestors_from_a_maintained_inheritance_closure() {
-    let world = chain(200);
-    let inheritance =
-        ClosureIndex::from_edges(world.relations.iter().map(|(from, _, to)| (*from, *to)));
-    let facts = CountingFacts::new(&world, Voucher::Honest);
-    let policy = RebacPolicy::new().inherit_through(PARENT);
-    let access = Authorizer::new(&facts, &policy)
-        .with_inheritance_closure(&inheritance)
-        .access(Audience::new(principal(1), MAIN, at(0)))
-        .expect("access");
-    let disclosure = Disclosure::at_head(access);
-    assert_eq!(
-        disclosure.allows(row(1, 0), Rights::of(&[Ability::Read])),
-        Ok(true)
-    );
-    assert_eq!(
-        facts.expansions(),
-        (0, 0),
-        "the closure answers inheritance"
-    );
-    assert_eq!(facts.grant_reads_of(GrantTarget::Entity(ancestor(2))), 0);
 }

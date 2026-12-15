@@ -11,8 +11,6 @@ verus_items! {
         CounterOutOfRange,
         /// One counter event is listed with two payloads, or out of order.
         ForeignCounterEvents,
-        /// A set that only grows lost the member with this add tag.
-        UnionOnlyRemoval { tag: u64 },
         /// A commit the answer depends on is not retained.
         HistoryUnavailable { missing: u64 },
         /// The walk read as many commits as its budget allowed.
@@ -35,10 +33,6 @@ impl std::fmt::Display for Error {
             ),
             Self::ForeignCounterEvents => formatter.write_str(
                 "counter events must be strictly ascending with one payload each; reread both sides",
-            ),
-            Self::UnionOnlyRemoval { tag } => write!(
-                formatter,
-                "add tag {tag} was removed from a union-only set; restore it or change the policy",
             ),
             Self::HistoryUnavailable { missing } => write!(
                 formatter,
@@ -73,7 +67,6 @@ impl Error {
         match self {
             Self::CounterOutOfRange => ErrorSpec::new("MERGE_COUNTER_OUT_OF_RANGE", Validation, false, true, 422, "Widen the counter's column, or resolve the counter by hand."),
             Self::ForeignCounterEvents => ErrorSpec::new("MERGE_FOREIGN_COUNTER_EVENTS", Validation, false, true, 422, "Re-read both sides; list each counter event once, in order."),
-            Self::UnionOnlyRemoval { .. } => ErrorSpec::new("MERGE_UNION_ONLY_REMOVAL", Validation, false, true, 422, "Restore the removed member, or change the set's merge policy."),
             Self::HistoryUnavailable { .. } => ErrorSpec::new("MERGE_HISTORY_UNAVAILABLE", Internal, false, true, 409, "Merge from commits the home still retains."),
             Self::WalkBudgetExhausted => ErrorSpec::new("MERGE_WALK_BUDGET_EXHAUSTED", Unavailable, false, true, 503, "Raise the history walk's budget, or merge closer commits."),
             Self::EmptyIntersection => ErrorSpec::new("MERGE_NO_COMMON_ANCESTOR", NotFound, false, true, 409, "Merge branches that share history."),

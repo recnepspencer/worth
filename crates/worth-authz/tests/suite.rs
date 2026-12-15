@@ -25,8 +25,8 @@ mod suite {
     mod fresh_reauth;
     mod governance_gates;
     mod grant_windows;
-    mod independent_closures;
     mod lean_conformance;
+    mod membership_closure;
     mod noninterference_twins;
     mod optional_disclosure;
     mod page_store;

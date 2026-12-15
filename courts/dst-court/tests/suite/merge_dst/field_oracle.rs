@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 
 use worth_merge::{
-    reconcile_field, ComparatorVerdict, ConcurrentRule, CounterEvent, CustomPolicyLaws,
-    FieldOutcome, FieldPresence, FieldSides, MergePolicy, SignedDelta, TagPresence, Versions,
+    reconcile_field, CounterEvent, FieldOutcome, FieldPresence, FieldSides, MergePolicy,
+    SignedDelta, Versions,
 };
 
 use super::law_oracle::{additive, last_writer, resolved, richer};
@@ -51,18 +51,6 @@ pub fn exchanged(sides: &FieldSides) -> FieldSides {
         source: sides.target.clone(),
         target_events: sides.source_events.clone(),
         source_events: sides.target_events.clone(),
-        tags: sides
-            .tags
-            .iter()
-            .map(|t| TagPresence {
-                tag: t.tag,
-                base: t.base,
-                target: t.source,
-                source: t.target,
-            })
-            .collect(),
-        verdict: sides.exchanged_verdict,
-        exchanged_verdict: sides.verdict,
         writes: swapped(&sides.writes),
         presence: swapped(&sides.presence),
         entries: swapped(&sides.entries),
@@ -97,22 +85,6 @@ fn plain_value(sides: &FieldSides) -> Resolved {
     }
 }
 
-fn verdict(sides: &FieldSides, verdict: ComparatorVerdict) -> Resolved {
-    match verdict {
-        ComparatorVerdict::Target => Resolved::Image(sides.target.clone()),
-        ComparatorVerdict::Source => Resolved::Image(sides.source.clone()),
-        ComparatorVerdict::Conflict => Resolved::Refused("both modified"),
-    }
-}
-
-fn mirror(verdict: ComparatorVerdict) -> ComparatorVerdict {
-    match verdict {
-        ComparatorVerdict::Target => ComparatorVerdict::Source,
-        ComparatorVerdict::Source => ComparatorVerdict::Target,
-        ComparatorVerdict::Conflict => ComparatorVerdict::Conflict,
-    }
-}
-
 /// Each event id counted once across both sides; malformed lists are
 /// unavailable history.
 fn counter(sides: &FieldSides) -> Resolved {
@@ -139,42 +111,6 @@ fn counter(sides: &FieldSides) -> Resolved {
     }
 }
 
-fn union_only(tags: &[TagPresence]) -> Resolved {
-    if tags.iter().any(|t| t.base && (!t.target || !t.source)) {
-        return Resolved::Refused("set removal forbidden");
-    }
-    Resolved::Members(
-        tags.iter()
-            .filter(|t| t.target || t.source)
-            .map(|t| t.tag)
-            .collect(),
-    )
-}
-
-/// Observed-remove semantics over a member's entries.
-pub fn tombstoned(tags: &[TagPresence], rule: ConcurrentRule) -> Resolved {
-    let kept =
-        |t: &&TagPresence| (t.target && t.source) || (t.target && !t.base) || (t.source && !t.base);
-    let target_added = |t: &TagPresence| t.target && !t.base && !t.source;
-    let source_added = |t: &TagPresence| t.source && !t.base && !t.target;
-    let target_race = tags.iter().any(target_added) && tags.iter().any(|t| t.base && !t.source);
-    let source_race = tags.iter().any(source_added) && tags.iter().any(|t| t.base && !t.target);
-    let live = tags.iter().filter(kept);
-    match rule {
-        ConcurrentRule::Conflict if target_race || source_race => {
-            Resolved::Refused("concurrent add/remove")
-        }
-        ConcurrentRule::Conflict | ConcurrentRule::AddWins => {
-            Resolved::Members(live.map(|t| t.tag).collect())
-        }
-        ConcurrentRule::RemoveWins => Resolved::Members(
-            live.filter(|t| !(target_race && target_added(t)) && !(source_race && source_added(t)))
-                .map(|t| t.tag)
-                .collect(),
-        ),
-    }
-}
-
 /// What the policy's contract says the merge resolves to.
 pub fn expected(policy: MergePolicy, sides: &FieldSides) -> Resolved {
     match policy {
@@ -183,16 +119,6 @@ pub fn expected(policy: MergePolicy, sides: &FieldSides) -> Resolved {
         MergePolicy::LastWriterWins => last_writer(&sides.writes),
         MergePolicy::PreferRicher => richer(&sides.presence),
         MergePolicy::AdditiveSet => additive(&sides.entries),
-        MergePolicy::UnionOnlySet => union_only(&sides.tags),
-        MergePolicy::TombstonedSet(rule) => tombstoned(&sides.tags, rule),
-        MergePolicy::Custom(CustomPolicyLaws::TargetBiased) => verdict(sides, sides.verdict),
-        MergePolicy::Custom(CustomPolicyLaws::Symmetric) => match plain_value(sides) {
-            Resolved::Refused(_) if sides.exchanged_verdict != mirror(sides.verdict) => {
-                Resolved::Refused("asymmetric comparator")
-            }
-            Resolved::Refused(_) => verdict(sides, sides.verdict),
-            one_sided => one_sided,
-        },
     }
 }
 
@@ -205,14 +131,6 @@ pub(super) fn idempotence(sides: &FieldSides) {
     let same = FieldSides {
         source: sides.target.clone(),
         source_events: sides.target_events.clone(),
-        tags: sides
-            .tags
-            .iter()
-            .map(|t| TagPresence {
-                source: t.target,
-                ..*t
-            })
-            .collect(),
         writes: sourced(&sides.writes, &sides.writes.target),
         presence: sourced(&sides.presence, &sides.presence.target),
         entries: sourced(&sides.entries, &sides.entries.target),
@@ -230,24 +148,6 @@ pub(super) fn idempotence(sides: &FieldSides) {
         Resolved::Image(same.target.clone()),
         "merge(b, x, x) == x"
     );
-    let live: Vec<u64> = same
-        .tags
-        .iter()
-        .filter(|t| t.target)
-        .map(|t| t.tag)
-        .collect();
-    for rule in [
-        ConcurrentRule::Conflict,
-        ConcurrentRule::AddWins,
-        ConcurrentRule::RemoveWins,
-    ] {
-        let set = reconcile_field(MergePolicy::TombstonedSet(rule), &same);
-        assert_eq!(
-            resolve(&same, &set),
-            Resolved::Members(live.clone()),
-            "set merge(b, x, x) == x under {rule:?}"
-        );
-    }
     let ascending = same
         .target_events
         .windows(2)
@@ -273,14 +173,6 @@ pub(super) fn base_agreement(sides: &FieldSides) {
     let unmoved = FieldSides {
         target: sides.base.clone(),
         target_events: Vec::new(),
-        tags: sides
-            .tags
-            .iter()
-            .map(|t| TagPresence {
-                target: t.base,
-                ..*t
-            })
-            .collect(),
         writes: Versions {
             target: sides.writes.base.clone(),
             ..sides.writes.clone()
@@ -307,24 +199,6 @@ pub(super) fn base_agreement(sides: &FieldSides) {
         Resolved::Image(unmoved.source.clone()),
         "merge(b, b, x) == x"
     );
-    let live: Vec<u64> = unmoved
-        .tags
-        .iter()
-        .filter(|t| t.source)
-        .map(|t| t.tag)
-        .collect();
-    for rule in [
-        ConcurrentRule::Conflict,
-        ConcurrentRule::AddWins,
-        ConcurrentRule::RemoveWins,
-    ] {
-        let set = reconcile_field(MergePolicy::TombstonedSet(rule), &unmoved);
-        assert_eq!(
-            resolve(&unmoved, &set),
-            Resolved::Members(live.clone()),
-            "set merge(b, b, x) == x under {rule:?}"
-        );
-    }
 }
 
 /// The last-writer-wins and prefer-richer laws keep `write` and `presence`,

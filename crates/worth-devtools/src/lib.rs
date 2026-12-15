@@ -58,7 +58,6 @@ mod field;
 mod json;
 mod live;
 mod provider;
-mod refusal;
 mod store;
 mod tap;
 
@@ -73,7 +72,6 @@ pub use provider::{
     check_provider, ProviderBench, ProviderCheck, ProviderFault, ProviderFinding, ProviderReport,
     SandboxProvider,
 };
-pub use refusal::refusal_code;
 pub use store::{
     Artifact, BlobCensus, Check, CheckStatus, RecoveryDryRun, RecoverySummary, ScrubRun, ScrubStep,
     StoreDirectory, StoreInspection, VerifyReport,
