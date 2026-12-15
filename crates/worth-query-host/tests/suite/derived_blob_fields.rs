@@ -4,8 +4,11 @@
 //! readers read it back typed and disclosed as the field is.
 
 mod disclosure;
+mod indexed;
 mod previews;
+mod probed;
 mod reachability;
+mod refusals;
 mod reopen;
 mod type_safety;
 
@@ -14,7 +17,8 @@ use std::io::Read;
 use super::fixture::{config, principal, EDITOR};
 use worth_query_decl::{
     decode_admitted, encode_column, worth_program, BlobField, BranchAuthorization, DecodeBudget,
-    EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
+    EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthExtractor, WorthMultikeyIndex,
+    WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
     Acted, BlobReader, Committed, Emit, Error, Home, HomeConfig, InlineBytes, Media,
@@ -30,6 +34,7 @@ pub struct Scene {
     pub size: u64,
     pub seed: u64,
     pub salt: u64,
+    pub cover: Option<BlobField<Picture>>,
 }
 
 #[derive(WorthSchema)]
@@ -52,6 +57,26 @@ pub struct Picture {
 #[derive(WorthSchema)]
 #[worth(relation = "render.shows", from = Scene, to = Frame)]
 pub struct Shows;
+
+/// Posts a frame under the shade of the image its render attached.
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "render.by_shade", on = Frame, postings(image), extract = Shade)]
+pub struct ByShade;
+
+/// An image's shade: its stored bytes summed, so each picture has its own.
+pub struct Shade;
+
+impl WorthExtractor for Shade {
+    const NAME: &'static str = "render.shade";
+    const KEY: worth_query_decl::FieldShape = <i64 as worth_query_decl::FieldType>::SHAPE;
+    fn extract(content: &[u8]) -> Result<Vec<worth_value::Value>, worth_query_decl::Error> {
+        Ok(vec![worth_value::Value::Int(shade(content))])
+    }
+}
+
+pub fn shade(content: &[u8]) -> i64 {
+    content.iter().map(|byte| i64::from(*byte)).sum()
+}
 
 #[derive(WorthQuery)]
 #[worth(query = "render.frames", from = Frame, public, order_by(number))]
@@ -82,6 +107,7 @@ worth_program! {
     name: "render.studio",
     entities: [Scene, Frame],
     relations: [Shows],
+    indexes: [ByShade],
     actions: [Edit],
     producers: [Render, Digest, Album],
     queries: [Frames],
@@ -167,6 +193,7 @@ pub fn scene(frames: u64, size: u64, seed: u64) -> Scene {
         size,
         seed,
         salt: 0,
+        cover: None,
     }
 }
 
@@ -274,35 +301,4 @@ fn a_downstream_producer_reads_the_blob_its_upstream_emitted_and_follows_it() {
             Some(digest(&expected))
         );
     }
-}
-
-#[test]
-fn a_blob_attached_twice_or_to_a_foreign_slot_refuses_the_commit() {
-    let disk = RamDisk::new();
-    let home = Home::<Studio>::builder(RamMedia::new(&disk), config())
-        .produce_rows::<Render, Scene>(|_, _, rows| {
-            let slot = rows.put(
-                b"a",
-                Frame {
-                    number: 0,
-                    image: None,
-                    mask: None,
-                },
-            )?;
-            rows.attach_blob(&slot, Frame::IMAGE, &picture(0, 0, 4))?;
-            let twice = rows.attach_blob(&slot, Frame::IMAGE, &picture(0, 0, 5));
-            assert!(twice.is_err());
-            Ok(1)
-        })
-        .produce::<Digest, Frame>(|_, _| Ok(0))
-        .produce::<Album, Scene>(|_, _| Ok(0))
-        .open()
-        .unwrap()
-        .0;
-    let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    assert!(matches!(
-        insert(&session, scene(1, 4, 0)),
-        Err(Error::ProducerRefused { .. })
-    ));
-    assert!(frames(&session.pin().unwrap()).is_empty());
 }

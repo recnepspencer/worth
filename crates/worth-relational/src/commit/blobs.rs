@@ -101,6 +101,9 @@ type Target = (EntityId, SchemaAspectId);
 pub(super) struct Attachments {
     pub(super) pending: Vec<(Target, StagedBlobId, BlobRef)>,
     pub(super) outputs: Vec<BlobPin>,
+    /// The content of each blob a producer attached, landed in the rows
+    /// this transaction writes, until the commit stores it.
+    pub(super) emitted: crate::schema::Staged,
 }
 
 impl Tx {

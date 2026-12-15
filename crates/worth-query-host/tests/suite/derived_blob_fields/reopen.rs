@@ -18,8 +18,8 @@ fn after_reopen_a_downstream_read_takes_an_emitted_blob_from_the_store() {
 
     let home = open(RamMedia::new(&disk), config());
     let session = home.session(who).unwrap();
-    // The render reruns and settles the same set, so the album reads the
-    // set the reopen restored, which holds no content.
+    // The render reads no salt, so only the album reruns: it reads the set
+    // the reopen restored, which holds references and no content.
     act(&session, |d| d.set(id, Scene::SALT, 5)).unwrap();
     assert_eq!(album(&session).unwrap(), Some(shown.wrapping_add(5)));
     let pin = session.pin().unwrap();

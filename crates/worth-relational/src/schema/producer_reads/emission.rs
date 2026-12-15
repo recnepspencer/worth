@@ -55,6 +55,11 @@ impl EmittedBlobs {
     pub(crate) fn content(&self, blob: &BlobRef) -> Option<&InlineBytes> {
         self.0.get(blob).and_then(Option::as_ref)
     }
+
+    /// Each blob whose content its evaluation still holds.
+    pub(crate) fn held(&self) -> impl Iterator<Item = (&BlobRef, &InlineBytes)> {
+        (self.0.iter()).filter_map(|(blob, content)| Some((blob, content.as_ref()?)))
+    }
 }
 
 impl PartialEq for EmittedBlobs {

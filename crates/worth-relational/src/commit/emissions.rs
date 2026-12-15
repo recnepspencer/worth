@@ -322,21 +322,24 @@ pub(super) fn materialize(
 }
 
 /// Stores the content of each blob `cell` names that the set staged, under
-/// the very reference the cell holds. A reference the set did not stage
-/// was stored before, which the seal verifies.
+/// the very reference the cell holds, and keeps it for the indexes the
+/// commit feeds before its blobs reach the store. A reference the set did
+/// not stage was stored before, which the seal verifies.
 fn land_blobs(
     tx: &mut Tx,
     (rows, blobs): (&Emissions, Option<&BlobStore>),
     cell: &[Value],
 ) -> Result<(), Error> {
     for blob in cell.iter().filter_map(Value::held_blob) {
-        if let Some(content) = rows.blobs.content(blob)
-            && stored(blobs, content.as_bytes(), &mut tx.blobs.outputs)? != *blob
-        {
+        let Some(content) = rows.blobs.content(blob) else {
+            continue;
+        };
+        if stored(blobs, content.as_bytes(), &mut tx.blobs.outputs)? != *blob {
             return Err(Error::Corrupt(
                 "an emitted blob stored under another reference",
             ));
         }
+        tx.blobs.emitted.insert(*blob, content.clone());
     }
     Ok(())
 }

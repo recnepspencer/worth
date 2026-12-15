@@ -1309,6 +1309,13 @@ read of the field, so reading a sensitive blob makes the output sensitive.
 Only blobs a producer attached can be read this way. Snapshot readers use
 `pin.open_blob(frame, Frame::IMAGE)?` as for any blob field.
 
+A `WorthExtractor` index over the field, such as
+`#[worth(index = "render.by_shade", on = Frame, postings(image), extract = Shade)]`,
+receives the attached content too. It indexes the row in the commit that
+emits it, in a preview, in a merge preview and its merge, in a commit
+rebased over a racing one and after a reopen, before or after the
+content reaches the store.
+
 ### Keep HTTP clients in sync with the mounted router
 
 Generate from the same router you pass to `WorthHttpServer::new`. For a
