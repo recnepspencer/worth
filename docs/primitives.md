@@ -174,6 +174,8 @@ application facades remain `worth-query-decl` and `worth-query-host`.
 | Reveal intents | `worth-authz/src/reauth/proof.rs::IntentDigest::of_reveal` | The one digest a reveal's step-up is issued for and `authorize_reveal` derives again from the request. |
 | Step-up spend witness | `worth-relational/src/commit/fresh_auth.rs::FreshAuthSpend` | Made by the transaction that spends the nonce, worth nothing until `Cut::resolve` lands that same transaction, and consumed by one reveal. |
 | Single-use nonces | `worth-relational/src/commit/fresh_auth.rs::Tx::spend_nonce` | Checks and records fresh authentication and action plan spends in distinct `SpentNonces` keys under the publish fence. Only durable commits outside gestures may spend them. |
+| Program nonces | `worth-relational/src/commit/tx_home.rs::Tx::spend_program_nonce` | `Draft::spend_nonce` and `Draft::is_nonce_spent` read and insert the `program_nonce_key` row of `SpentNonces` aspect two through the read set. `LaterRevocations` re-spends later spends on restore. |
+| Tracked home-record reads | `worth-query-host/src/write/record.rs::Draft::record` | Reads a keyed home record inside an attempt through `Tx::record`, so its row joins the read set. It requires read and the record's disclosure. |
 | Inert branch writes | `worth-relational/src/rows/key.rs::system_clusters!` | Each cluster declares its `InertWrite` law. The commit stages admit branch-keyed receipts, the branch's own record markers and durable nonce inserts. Seal and replay also admit settled attachment receipts. |
 
 **Backup and point-in-time recovery for review drafts.** Include the ordinary

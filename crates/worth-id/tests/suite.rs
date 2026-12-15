@@ -224,6 +224,7 @@ const LABELS: [&str; Domain::ALL.len()] = [
     "worth.principal.v1",
     "worth.grant.v1",
     "worth.record.v1",
+    "worth.nonce.v1",
     "worth.home-entity.v1",
     "worth.volatile-entity.v1",
     "worth.action.v1",

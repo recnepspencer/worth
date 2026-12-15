@@ -11,7 +11,7 @@ use worth_value::{InlineBytes, Value};
 use super::tx::Tx;
 use crate::constraints::{
     check_grant_target, check_unreferenced, grant_cell, grant_key, membership_key, principal_cell,
-    principal_key,
+    principal_key, program_nonce_key,
 };
 use crate::rows::{
     cell, Cell, CustodyRow, Edge, InertWrite, LoggedWrite, ReferenceMarkerRow, RowKey,
@@ -170,6 +170,22 @@ impl Tx {
             None if self.record(id)?.is_some() => self.remove_record(id),
             None => Ok(()),
         }
+    }
+
+    /// Spends `digest` of program `space`: false, spending nothing, when
+    /// spent already. Tracked, so racing spends conflict at the fence.
+    pub fn spend_program_nonce(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+        let fresh = !self.program_nonce_spent(space, digest)?;
+        if fresh {
+            self.home
+                .put(program_nonce_key(space, digest), cell(Vec::new()))?;
+        }
+        Ok(fresh)
+    }
+
+    /// Whether `digest` of program `space` is spent; tracked.
+    pub fn program_nonce_spent(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+        Ok(self.home.get(&program_nonce_key(space, digest))?.is_some())
     }
 
     fn put_record_fields(&mut self, record: EntityId, fields: Vec<Value>) -> Result<(), Error> {

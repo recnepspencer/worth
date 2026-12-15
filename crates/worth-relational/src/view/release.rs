@@ -38,6 +38,13 @@ impl ReadView {
         crate::commit::keyed_fields(row, key)
     }
 
+    /// Whether `digest` is spent in program nonce `space` on this view's
+    /// own root.
+    pub fn program_nonce_spent(&self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+        let key = crate::constraints::program_nonce_key(space, digest);
+        Ok(self.root.home_rows.get(&key)?.is_some())
+    }
+
     pub fn answer_on(&self, branch: BranchId) -> Result<Self, Error> {
         let mut other = Self::at(
             self.schema.clone(),

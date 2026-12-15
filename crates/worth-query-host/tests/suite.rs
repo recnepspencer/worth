@@ -72,6 +72,7 @@ mod suite {
     mod graph_walks;
     mod history_tree;
     mod history_vectors;
+    mod home_reads_and_nonces_in_actions;
     mod home_wide_protection;
     mod host_quint_trace;
     mod inherited_catalog;

@@ -72,6 +72,13 @@ pub(crate) fn action_nonce_key(digest: [u8; 32]) -> RowKey {
     RowKey::system(SystemCluster::SpentNonces, entity, SchemaAspectId::new(1)).with_item(item)
 }
 
+/// Aspect two holds a program's spend-once digests, apart from the
+/// step-up proofs of aspect zero and the action plans of aspect one.
+pub fn program_nonce_key(space: &str, digest: &[u8]) -> RowKey {
+    let (entity, item) = key_entities(derive(Domain::ProgramNonce, &[space.as_bytes(), digest]));
+    RowKey::system(SystemCluster::SpentNonces, entity, SchemaAspectId::new(2)).with_item(item)
+}
+
 pub(crate) fn approvals_at<R: RowRead + ?Sized>(
     home: &R,
     base: RowKey,

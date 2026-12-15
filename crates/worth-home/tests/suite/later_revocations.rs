@@ -260,3 +260,36 @@ fn a_suspended_principal_returns_only_by_acknowledging_the_exact_inspection() {
     assert!(reads(LaterAuthority::Acknowledge(Box::new(read))));
     assert!(!reads(LaterAuthority::Apply));
 }
+
+#[test]
+fn a_program_nonce_spent_since_the_point_stays_spent_once_applied() {
+    let home = home();
+    let space = "worth.nonce.sso.family";
+    change(&home, |tx| {
+        tx.spend_program_nonce(space, b"before").map(drop)
+    });
+    let mut archived = Archived::start(&home);
+    change(&home, |tx| {
+        tx.spend_program_nonce(space, b"after").map(drop)
+    });
+    let chain = archived.through_now(&home);
+    let found = archived.inspect(&chain, archived.base.cut.through);
+    assert_eq!(found.later_revocations.spent_nonces, 1);
+    let Restored::RevokedLater(_) =
+        archived.restore(&chain, &RamDisk::new(), LaterAuthority::Refuse)
+    else {
+        panic!("a later spend withholds the point unless decided");
+    };
+    let Restored::Child(child, _) =
+        archived.restore(&chain, &RamDisk::new(), LaterAuthority::Apply)
+    else {
+        panic!("an applied restore publishes");
+    };
+    let records = child.home_records().unwrap();
+    assert!(records.program_nonce_spent(space, b"before").unwrap());
+    assert!(
+        records.program_nonce_spent(space, b"after").unwrap(),
+        "the restored point accepts no digest spent after it"
+    );
+    assert!(!records.program_nonce_spent(space, b"never").unwrap());
+}

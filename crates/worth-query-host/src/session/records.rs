@@ -43,6 +43,17 @@ impl<P> Session<P> {
         })
     }
 
+    /// Whether `digest` is spent in nonce space `space`, as of the home's
+    /// latest commit; an action spends one with
+    /// [`Draft::spend_nonce`](crate::Draft::spend_nonce).
+    pub fn is_nonce_spent(&self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+        let opened = self.admit_home()?;
+        let fence = ReleaseFence::Views(&[&opened.view]);
+        self.core.release_after(fence, None, || {
+            Ok(opened.view.program_nonce_spent(space, digest)?)
+        })
+    }
+
     /// Home entity `id` as the session observes it; [`Error::NotFound`]
     /// when it does not exist.
     pub fn home_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error>

@@ -14,6 +14,7 @@ mod keyed;
 mod leases;
 mod naming;
 mod neighborhood;
+mod nonce;
 mod observed;
 mod ordered;
 mod outcome;

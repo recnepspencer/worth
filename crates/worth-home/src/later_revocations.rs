@@ -46,8 +46,8 @@ pub struct LaterRevocations {
     /// change to a delegated allow counts, because what it opened depends
     /// on the whole chain above it.
     pub grants: u64,
-    /// Step-up proofs and action approvals spent since, which the point
-    /// would accept again.
+    /// Step-up proofs, action approvals and program nonces spent since,
+    /// which the point would accept again.
     pub spent_nonces: u64,
     /// Of all those, the ones [`LaterAuthority::Apply`] cannot make without
     /// opening access the point or the archive's end withholds: it

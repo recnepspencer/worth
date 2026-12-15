@@ -5,11 +5,13 @@
 //! the commit does, but it never forks or rewinds: an action on a
 //! preview branch never writes one, and writing one needs `Write` on
 //! the branch itself. A branch row whose field names a home entity keeps
-//! it alive: deleting a home entity a branch head references refuses.
+//! it alive: deleting a home entity a branch head references refuses. An
+//! action reads a durable keyed record through its own transaction, so a
+//! read-check-write of one is atomic.
 
 use std::collections::BTreeSet;
 
-use worth_authz::Ability;
+use worth_authz::{Ability, FieldAccess, GrantTarget, RowShape};
 use worth_id::{Derivation, Domain, EntityId};
 use worth_query_decl::{
     Declares, Entity, EntityRef, Record, RowScope, WorthAspect, WorthEntity, WorthRecord, Writes,
@@ -81,6 +83,77 @@ impl<P, A> Draft<'_, P, A> {
     {
         let home = self.home(R::ROW_NAME)?;
         self.keyed(&home, key, None)
+    }
+
+    /// Durable keyed record `R` under `key`, one value per key field in
+    /// key order, as this attempt leaves it; `None` when there is none.
+    /// The read joins the attempt's read set: a commit that changes the
+    /// record meanwhile makes the attempt run again on the new head rather
+    /// than land over a record it never read. Refused unless the writer may
+    /// read the branch and observe every field of the record.
+    pub fn record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
+    where
+        P: Declares<Record, R>,
+    {
+        let home = self.core.lowered.home(R::ROW_NAME)?.clone();
+        let row = self.home_record(&home, key)?;
+        Ok(row
+            .map(|row| R::from_slots(&home.decode(&row)))
+            .transpose()?)
+    }
+
+    fn home_record(
+        &mut self,
+        home: &HomeLayout,
+        key: &[Value],
+    ) -> Result<Option<Vec<Value>>, Error> {
+        if home.scope != RowScope::Home {
+            return Err(Error::unsupported(
+                home.name,
+                "a volatile row is observed through the session, never read by an action",
+            ));
+        }
+        self.require_tracked(Ability::Read)?;
+        for value in key {
+            if let Value::Entity(entity) = value {
+                self.visible(*entity)?;
+            }
+        }
+        let key = home.key_bytes(key)?;
+        let id = worth_relational::record_id(&crate::home::program_space(home), &key);
+        let Some(row) = worth_relational::keyed_fields(self.tx.record(id)?, &key)? else {
+            return Ok(None);
+        };
+        let shape = RowShape::new(home.fields.iter().map(|field| field.shape().policy()));
+        let disclosure = self.view.branch_disclosure(&shape)?;
+        let disclosure = disclosure.ok_or_else(|| self.missing(Ability::Enter))?;
+        for (at, field) in home.fields.iter().enumerate() {
+            let access = disclosure.field_access(at);
+            if !matches!(access, FieldAccess::Observed | FieldAccess::Revealable) {
+                return Err(Error::Withheld {
+                    field: field.name(),
+                });
+            }
+        }
+        Ok(Some(row))
+    }
+
+    /// Refuses unless the writer holds `ability` on the branch, decided
+    /// through the transaction so a revocation meanwhile conflicts it.
+    pub(super) fn require_tracked(&mut self, ability: Ability) -> Result<(), Error> {
+        match self.tx.allows_on_branch(ability)? {
+            true => Ok(()),
+            false => Err(self.missing(ability)),
+        }
+    }
+
+    fn missing(&self, ability: Ability) -> Error {
+        worth_authz::Error::MissingRight {
+            principal: self.view.audience().principal(),
+            ability,
+            target: GrantTarget::Branch(self.view.branch()),
+        }
+        .into()
     }
 
     fn keyed(
@@ -162,14 +235,21 @@ impl<P, A> Draft<'_, P, A> {
                 "only a home entity is written whole by an action",
             ));
         }
+        self.admit_durable(name)?;
+        self.log.wrote(name);
+        self.log.homes += 1;
+        Ok(home)
+    }
+
+    /// Refuses a durable home write named `name` on a speculative or inert
+    /// branch, or by a writer without `Write` on the branch.
+    pub(super) fn admit_durable(&mut self, name: &'static str) -> Result<(), Error> {
         if self.core.speculative(self.view.branch())? {
             return Err(Error::SpeculativeEffect { action: name });
         }
         self.core.require_live(self.view.branch())?;
         self.view.require_on_branch(Ability::Write)?;
-        self.log.wrote(name);
-        self.log.homes += 1;
-        Ok(home)
+        Ok(())
     }
 }
 

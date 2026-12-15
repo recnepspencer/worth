@@ -477,6 +477,17 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   separating clause cannot count approvals from a partial history.
 - **Step-up authentication.** `fresh_auth(..)` actions spend a single-use
   `FreshAuthProof` in their own commit.
+- **Program nonces.** `Draft::spend_nonce(space, digest)` spends a
+  program's single-use digest in `SpentNonces` aspect two, keyed by
+  `program_nonce_key(space, digest)`. It returns false when
+  the digest is already spent. `Draft::is_nonce_spent` and
+  `Draft::record::<R>` read through the attempt's read set, so a commit
+  that spends the digest or changes the record meanwhile reruns the
+  attempt. Undo, checkout and fork leave a spent digest spent. A restore
+  re-spends digests spent after the point through `LaterRevocations`.
+  `Session::is_nonce_spent` and `IsolatedHome::inspect_nonce_spent` read
+  the same row; `IsolatedHome::inspect_record` reads a keyed record of a
+  restored or isolated home.
 - **One code path.** The guard (rule F) requires every authenticated
   transaction to open through one function, `Core::open_tx`.
 
