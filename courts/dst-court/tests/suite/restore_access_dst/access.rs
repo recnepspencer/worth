@@ -141,7 +141,8 @@ impl Sightings {
     /// Records what the home shows now that `lsn` is its last record, with
     /// a change of authority tried since the previous sighting or not. The
     /// records in between hold at most one change, and every other one only
-    /// opens the home, so each position shows the same.
+    /// opens the home, so each position shows the same, save an incarnation
+    /// deferred ahead of the change ([`Self::opened_after`]).
     pub(super) fn record(&mut self, lsn: u64, seen: &Seen, tried: bool) {
         let last = self.seen.last_key_value();
         let next = last.map_or(lsn, |(last, _)| last + 1);
@@ -150,6 +151,18 @@ impl Sightings {
         }
         if tried {
             self.changed.insert(next);
+        }
+    }
+
+    /// The incarnation a clean open after `at` deferred to its first write
+    /// precedes that write's change, so it shows what `at` showed. Left to
+    /// the next sighting when `at` itself was never sighted.
+    pub(super) fn opened_after(&mut self, at: u64) {
+        if let Some((&last, seen)) = self.seen.last_key_value()
+            && last == at
+        {
+            let seen = seen.clone();
+            self.seen.insert(at + 1, seen);
         }
     }
 

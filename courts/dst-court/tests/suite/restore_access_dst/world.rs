@@ -41,6 +41,9 @@ pub(super) struct World {
     pub(super) now: Seen,
     /// Whether a change of authority was tried since.
     tried: bool,
+    /// The last record when a clean open deferred its incarnation, until
+    /// a record follows it.
+    deferred: Option<u64>,
 }
 
 impl World {
@@ -51,7 +54,8 @@ impl World {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let policy = policy(&mut rng);
         trace.note(format_args!("under {policy:?}"));
-        let home = open(&disk, FaultPlan::none(), &policy, &clock).expect("a fresh disk opens");
+        let (home, _) =
+            open(&disk, FaultPlan::none(), &policy, &clock).expect("a fresh disk opens");
         let linked = rng.index(3);
         let (cast, _) = home
             .act(MAIN, |tx| Cast::assemble(tx, linked))
@@ -97,6 +101,7 @@ impl World {
             home: Some(home),
             now,
             tried: false,
+            deferred: None,
         }
     }
 
@@ -109,7 +114,12 @@ impl World {
                 FaultPlan::none()
             };
             match open(&self.disk, plan, &self.policy, &self.clock) {
-                Ok(home) => {
+                Ok((home, deferred)) => {
+                    let last = home.last_lsn().get();
+                    self.land_incarnation(last);
+                    if deferred {
+                        self.deferred = Some(last);
+                    }
                     self.home = Some(home);
                     return;
                 }
@@ -150,9 +160,21 @@ impl World {
                 Err(error) => panic!("the home does not read: {error:?}"),
             }
         };
+        self.land_incarnation(lsn);
         let tried = std::mem::take(&mut self.tried);
         self.sightings.record(lsn, &seen, tried);
         std::mem::replace(&mut self.now, seen)
+    }
+
+    /// A deferred incarnation is the first record after its open, ahead of
+    /// the change that wrote it, so it shows what the home showed before.
+    fn land_incarnation(&mut self, last: u64) {
+        if let Some(at) = self.deferred
+            && last > at
+        {
+            self.sightings.opened_after(at);
+            self.deferred = None;
+        }
     }
 
     fn branches(&self) -> Vec<BranchId> {
@@ -323,12 +345,14 @@ impl World {
     }
 }
 
+/// The home, and whether it deferred its incarnation to the first write.
 fn open(
     disk: &RamDisk,
     plan: FaultPlan,
     policy: &RebacPolicy,
     clock: &Arc<ManualClock>,
-) -> Result<Home, Error> {
+) -> Result<(Home, bool), Error> {
     let config = HomeConfig::new(HOME, clock.clone());
-    Home::open(RamMedia::with_faults(disk, plan), schema(policy), config).map(|(home, _)| home)
+    Home::open(RamMedia::with_faults(disk, plan), schema(policy), config)
+        .map(|(home, report)| (home, !report.writer_active))
 }
