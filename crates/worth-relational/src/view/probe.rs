@@ -7,13 +7,12 @@
 use std::collections::BTreeSet;
 
 use worth_id::{EntityId, SchemaAspectId};
-use worth_store::BlobStore;
 use worth_value::Value;
 
 use super::query::{disclosed, entity_ids};
 use super::{DisclosedFields, ReadView};
 use crate::indexes::{IndexSet, KeyProbe, Wanted};
-use crate::schema::{Blobs, IndexDecl};
+use crate::schema::IndexDecl;
 use crate::Error;
 
 impl ReadView {
@@ -92,7 +91,7 @@ impl ReadView {
 
     /// Visible entities of `aspect` posted under `key`, in entity order.
     pub fn probe_exact(&self, aspect: SchemaAspectId, key: &Value) -> Result<Vec<EntityId>, Error> {
-        self.probe_fields(aspect, KeyProbe::Exact(key), &[], None)
+        self.probe_fields(aspect, KeyProbe::Exact(key), &[])
             .map(entity_ids)
     }
 
@@ -103,13 +102,13 @@ impl ReadView {
         aspect: SchemaAspectId,
         keys: &[Value],
     ) -> Result<Vec<EntityId>, Error> {
-        self.probe_fields(aspect, KeyProbe::All(keys), &[], None)
+        self.probe_fields(aspect, KeyProbe::All(keys), &[])
             .map(entity_ids)
     }
 
     /// Visible entities of `aspect` posted under any of `keys`.
     pub fn probe_or(&self, aspect: SchemaAspectId, keys: &[Value]) -> Result<Vec<EntityId>, Error> {
-        self.probe_fields(aspect, KeyProbe::Any(keys), &[], None)
+        self.probe_fields(aspect, KeyProbe::Any(keys), &[])
             .map(entity_ids)
     }
 
@@ -121,7 +120,7 @@ impl ReadView {
         low: &Value,
         high: &Value,
     ) -> Result<Vec<EntityId>, Error> {
-        self.probe_fields(aspect, KeyProbe::Range(low, high), &[], None)
+        self.probe_fields(aspect, KeyProbe::Range(low, high), &[])
             .map(entity_ids)
     }
 
@@ -129,15 +128,12 @@ impl ReadView {
         &self.selected.snapshot.indexes
     }
 
-    /// Requested fields of rows satisfying the disclosed key predicate. An
-    /// extractor rechecking a row reads its blobs from `overlay` when that
-    /// holds them, as a previewed commit's in-memory blobs do.
+    /// Requested fields of rows satisfying the disclosed key predicate.
     pub fn probe_fields(
         &self,
         aspect: SchemaAspectId,
         probe: KeyProbe<'_>,
         aspects: &[SchemaAspectId],
-        overlay: Option<&BlobStore>,
     ) -> Result<Vec<DisclosedFields>, Error> {
         if let KeyProbe::Range(low, high) = probe {
             match (Value::ordered_key(low), Value::ordered_key(high)) {
@@ -152,8 +148,7 @@ impl ReadView {
         let wanted = Wanted::of(probe);
         let width = self.schema.aspect(aspect)?.width();
         let candidates = || self.indexes().keys(&self.schema, aspect, probe);
-        let pages = self.indexes().pages();
-        let blobs = Blobs::stored(pages).overlaid(overlay);
+        let pages = self.indexes().pages().clone();
         let extracted = self.schema.extractor(aspect).is_some();
         self.probe(aspect, 0..width, aspects, candidates, |values| {
             // An extractor reads the whole row, so it runs only on a row
@@ -161,7 +156,7 @@ impl ReadView {
             // withheld field simply contributes none.
             let keys = match extracted {
                 true => match disclosed(values) {
-                    Some(fields) => IndexSet::row_keys(&self.schema, &decl, &fields, blobs)?,
+                    Some(fields) => IndexSet::row_keys(&self.schema, &decl, &fields, &pages)?,
                     None => return Ok(None),
                 },
                 false => values

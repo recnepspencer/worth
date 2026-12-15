@@ -212,7 +212,7 @@ impl Tx {
             .into_iter()
             .map(|c| (c.key, c.before.map(|a| a.cell().clone())))
             .collect();
-        current.advance_prefix(&self.schema, &mut self.rows, &original, &self.blobs.emitted)?;
+        current.advance_prefix(&self.schema, &mut self.rows, &original)?;
         let base = FieldSnapshot {
             base: self.indexes.clone(),
             current,
@@ -284,12 +284,9 @@ impl FieldWrites<'_> {
     fn finish_stage(&mut self, state: &mut FieldSnapshot) -> Result<FieldChanges, Error> {
         self.tx.follow_written_edges()?;
         let originals = self.tx.rows.end_stage();
-        let indexes = state.current.advance_prefix(
-            &state.schema,
-            &mut self.tx.rows,
-            &originals,
-            &self.tx.blobs.emitted,
-        )?;
+        let indexes = state
+            .current
+            .advance_prefix(&state.schema, &mut self.tx.rows, &originals)?;
         let mut changed = Vec::new();
         for (key, before) in originals {
             if self.tx.rows.peek(&key)? != before {

@@ -6,16 +6,13 @@ use std::sync::Arc;
 
 use worth_id::TableId;
 use worth_query_decl::{
-    BlobSlot, Emits, EntityRef, FieldRef, NamedKind, NamingSchemeDecl, SplitsWith, WorthEntity,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthRelation,
-    WritableField,
+    Emits, EntityRef, NamedKind, NamingSchemeDecl, SplitsWith, WorthEntity, WorthNameDiscriminator,
+    WorthNameRole, WorthNamingScheme, WorthProducer, WorthRelation,
 };
 use worth_relational::{DerivedReads, EmittedEndpoint, Unproduced};
 use worth_value::{InlineBytes, Value};
 
-use super::refusal;
-
-mod land;
+use super::{refusal, ProducerReads};
 
 /// A local row handle. The permanent entity id is assigned at settlement.
 pub struct Slot<E: WorthEntity> {
@@ -193,25 +190,11 @@ pub trait Emit<W: WorthProducer> {
     fn name<E: WorthEntity>(&mut self, row: Slot<E>, plan: NamePlan<E>) -> Result<(), Unproduced>
     where
         W: Emits<E>;
-    /// Puts `content` in blob field `field` of `row`, in place of what
-    /// [`put`](Self::put) gave it. The row holds only the content's blob
-    /// reference: the content reaches the blob store when the set lands,
-    /// never the row or its log record, however large it is.
-    fn attach_blob<E: WorthEntity + WritableField<I>, F: BlobSlot, const I: u16>(
-        &mut self,
-        row: &Slot<E>,
-        field: FieldRef<E, F, I>,
-        content: &F::Content,
-    ) -> Result<(), Unproduced>
-    where
-        W: Emits<E>;
 }
 
 struct Image {
     entity: &'static worth_query_decl::EntityDecl,
     slots: Vec<Option<Value>>,
-    /// The encoded content attached to each blob field, by field index.
-    attached: BTreeMap<usize, InlineBytes>,
 }
 
 /// The current subject's rows, ordered by table and exact key.
@@ -248,7 +231,6 @@ impl<W: WorthProducer> Emit<W> for RowSet<W> {
         entry.insert(Image {
             entity: &E::ENTITY,
             slots: row.into_slots().map_err(refusal)?,
-            attached: BTreeMap::new(),
         });
         self.failed = false;
         Ok(Slot {
@@ -302,18 +284,6 @@ impl<W: WorthProducer> Emit<W> for RowSet<W> {
         }
         Ok(())
     }
-
-    fn attach_blob<E: WorthEntity + WritableField<I>, F: BlobSlot, const I: u16>(
-        &mut self,
-        row: &Slot<E>,
-        field: FieldRef<E, F, I>,
-        content: &F::Content,
-    ) -> Result<(), Unproduced>
-    where
-        W: Emits<E>,
-    {
-        self.attach(row, field.index(), content)
-    }
 }
 
 impl<W: WorthProducer> RowSet<W> {
@@ -343,5 +313,49 @@ impl<W: WorthProducer> RowSet<W> {
             failed: false,
             writer: PhantomData,
         }
+    }
+
+    pub(super) fn finish(self, reads: &mut ProducerReads<'_, '_, '_>) -> Result<(), Unproduced> {
+        if self.failed {
+            return Err(Unproduced::refused("invalid emitted row set"));
+        }
+        for ((table, key), Image { entity, slots }) in self.rows {
+            let layout = reads
+                .inputs
+                .emitted
+                .get(&table)
+                .ok_or_else(|| Unproduced::refused("unknown emitted table"))?;
+            if slots.len() != layout.slots.len()
+                || reads.inputs.declared.get(&table) != Some(entity)
+            {
+                return Err(Unproduced::refused("wrong emitted row layout"));
+            }
+            let mut fields = Vec::new();
+            for ((slot, field), value) in layout.slots.iter().zip(layout.fields).zip(slots) {
+                if field.derivation().is_none() {
+                    let cell = value
+                        .as_ref()
+                        .map(|v| slot.cell(v))
+                        .transpose()
+                        .map_err(refusal)?
+                        .unwrap_or_default();
+                    fields.push((slot.aspect, cell));
+                }
+            }
+            reads.reads.emit(table, key, fields)?;
+        }
+        for (link, from, to) in self.links {
+            if !reads.inputs.relations.contains(&link) {
+                return Err(Unproduced::refused("unknown emitted relation"));
+            }
+            reads.reads.emit_link(link.kind().get(), from, to)?;
+        }
+        for ((_, key), (scheme, apply)) in self.names {
+            if scheme.is_some_and(|s| !reads.inputs.naming.contains(&s)) {
+                return Err(Unproduced::refused("unknown naming scheme"));
+            }
+            apply(reads.reads, key)?;
+        }
+        Ok(())
     }
 }

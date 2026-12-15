@@ -155,14 +155,13 @@ impl DerivedState {
             .ok_or(Error::UnknownEntity(entity))?;
         let output = super::advance::output_key(schema, rows, declared, placement, entity)?;
         let (producer, source, schema) = (declared.clone(), self.source, schema.clone());
-        let pages = rows.tree().store().pages().clone();
         let deferred = Arc::clone(&self.deferred);
         // Both lanes use the same bound subject. A wave supplies only the
         // accepted roots and receives the completed predicate observations.
         let bound: Bound = Arc::new(move |reads, roots| {
             let fault = |key| deferred_fault(&deferred, &schema, key);
-            let at = (entity, producer.output);
-            let reader = DerivedReads::new(reads, source, at, (&schema, &pages), &fault);
+            let reader =
+                DerivedReads::new(reads, source, (entity, producer.output), &schema, &fault);
             let mut watches = Vec::new();
             let value = if let Some((rows, indexes)) = roots.filter(|_| producer.indexed > 0) {
                 let mut probe = |owner, aspect, query, limit, output: ProbeRows<'_>| {
@@ -249,7 +248,7 @@ pub(super) fn deferred_fault(
 fn output_row(produced: &Produced, stamp: Stamp) -> Option<RowVersion> {
     let fields = match &produced.as_ref().ok()?.0 {
         DerivedOutput::Inline(fields) => fields.clone(),
-        DerivedOutput::Blob(bytes) => vec![Value::blob(crate::pages::blob_ref(bytes))],
+        DerivedOutput::Blob(bytes) => vec![Value::blob(blob_ref(bytes))],
         DerivedOutput::Absent => return None,
     };
     Some(RowVersion::Cell {
@@ -284,4 +283,13 @@ fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>, Error> {
     }
     targets.sort_unstable();
     Ok(targets)
+}
+
+/// The reference the commit's blob store answers for `bytes` once it
+/// stores them, without storing them: a blob's id is the SHA-256 of its
+/// bytes.
+pub(crate) fn blob_ref(bytes: &[u8]) -> worth_value::BlobRef {
+    use sha2::{Digest, Sha256};
+    let content: [u8; 32] = Sha256::digest(bytes).into();
+    worth_value::BlobRef::new(content, content, worth_id::usize_to_u64(bytes.len()))
 }

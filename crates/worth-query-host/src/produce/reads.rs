@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    decode_atomic, BlobSlot, EntityDecl, EntityRef, FieldRef, FieldType, IndexDecl, RelationDecl,
+    decode_atomic, EntityDecl, EntityRef, FieldRef, FieldType, IndexDecl, RelationDecl,
     WorthEntity, WorthProducer, WorthRelation,
 };
 use worth_relational::{DerivedOutput, DerivedReads, Unproduced, WalkDirection};
@@ -285,30 +285,6 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             None => slot.value(&[]).map_err(refusal)?,
         };
         T::read_slot(value.as_ref(), field.name()).map_err(refusal)
-    }
-
-    /// The content of blob field `field` of the emitted row `id`, as the
-    /// producer that emitted it attached it with
-    /// [`Emit::attach_blob`](super::Emit::attach_blob), or `None` when the
-    /// row or its blob is absent. It is read and tracked as
-    /// [`field`](Self::field) reads the field, and also re-evaluates when
-    /// the emitting producer's set changes. A blob no producer attached,
-    /// such as an upload or a copied reference, refuses.
-    pub fn blob<E: WorthEntity, F: BlobSlot, const I: u16>(
-        &mut self,
-        id: EntityRef<E>,
-        field: FieldRef<E, F, I>,
-    ) -> Result<Option<F::Content>, Unproduced> {
-        let layout = self.layout(id)?;
-        let slot = layout.slots.get(field.index()).ok_or_else(|| {
-            Unproduced::refused(format!("`{}` has no field {}", E::ROW_NAME, field.name()))
-        })?;
-        let Some(content) = self.reads.blob(id.id(), slot.aspect)? else {
-            return Ok(None);
-        };
-        worth_value::decode_admitted(content.as_bytes(), worth_value::DecodeBudget::STORED)
-            .map(Some)
-            .map_err(refusal)
     }
 }
 

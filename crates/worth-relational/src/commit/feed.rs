@@ -4,7 +4,7 @@ use worth_id::ScopeKey;
 
 use crate::indexes::{IndexSet, IndexedChange};
 use crate::rows::{directory_key, DirectoryRow, RowChange, RowSpace};
-use crate::schema::{IndexDecl, Schema, Staged};
+use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 
 /// The disclosure scope of the entity `change` belongs to, from whichever
@@ -21,12 +21,11 @@ fn scope_of(rows: (&RowSpace, &RowSpace), change: &RowChange) -> Result<ScopeKey
     }
 }
 
-/// `indexes` with `changes` (from `rows.0` to `rows.1`) applied, reading
-/// the blobs the commit `staged` ahead of the store.
+/// `indexes` with `changes` (from `rows.0` to `rows.1`) applied.
 pub(crate) fn feed_indexes(
     schema: &Schema,
     mut indexes: IndexSet,
-    (rows, staged): ((&RowSpace, &RowSpace), &Staged),
+    rows: (&RowSpace, &RowSpace),
     changes: &[RowChange],
 ) -> Result<IndexSet, Error> {
     let mut watched = Vec::new();
@@ -101,6 +100,6 @@ pub(crate) fn feed_indexes(
     // value. Retire old keys before installing any destination keys,
     // even when the destination cluster sorts first.
     watched.sort_by_key(|change| change.after.is_some());
-    indexes.apply(schema, &watched, |_| true, staged)?;
+    indexes.apply(schema, &watched, |_| true)?;
     Ok(indexes)
 }

@@ -272,7 +272,7 @@ fn stage_commit(
             let indexes = feed_indexes(
                 schema,
                 head.snapshot.indexes.clone(),
-                ((&head.snapshot.rows, &rows), &commit.derived.staged_blobs()),
+                (&head.snapshot.rows, &rows),
                 &changes,
             )?;
             Snapshot {

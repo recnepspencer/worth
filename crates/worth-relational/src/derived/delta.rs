@@ -61,15 +61,6 @@ impl DerivedDelta {
     pub(crate) fn has_changes(&self) -> bool {
         !self.changes.is_empty()
     }
-    /// The content of each blob the producers this delta settled attached,
-    /// while the commit carrying it holds it: none once read back.
-    pub(crate) fn staged_blobs(&self) -> crate::schema::Staged {
-        let sets = self.changes.iter().filter_map(|(_, (_, new))| new.as_ref());
-        sets.filter_map(|(_, settled)| settled.value.as_ref().ok())
-            .flat_map(|(_, emissions)| emissions.blobs.held())
-            .map(|(blob, content)| (*blob, content.clone()))
-            .collect()
-    }
     pub(crate) fn missing_prior(&self, parent: &RowSpace) -> Result<bool, Error> {
         for (target, (before, _)) in self.changes.iter() {
             if before.is_none() && parent.get(&directory_key(target.1))?.is_some() {

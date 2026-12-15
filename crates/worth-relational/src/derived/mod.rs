@@ -37,4 +37,4 @@ pub(crate) use fault::signal;
 pub(crate) use heads::BranchDerived;
 pub use heads::DerivedHeads;
 pub(crate) use rewind::rebase_holds;
-pub(crate) use state::{DerivedState, Target};
+pub(crate) use state::{blob_ref, DerivedState, Target};

@@ -81,9 +81,7 @@ impl IndexSet {
         &self,
         schema: &Schema,
         changes: &[IndexedChange<'_>],
-        staged: &crate::schema::Staged,
     ) -> Result<Vec<(Option<EntityId>, IndexImpact)>, crate::Error> {
-        let blobs = crate::schema::Blobs::stored(&self.pages).staged(staged);
         let mut impacts = Vec::new();
         for change in changes {
             let aspect = change.key.aspect();
@@ -97,7 +95,7 @@ impl IndexSet {
                     let Some(fields) = image else { continue };
                     match *decl {
                         IndexDecl::Multikey { .. } => {
-                            let keys = Self::row_keys(schema, decl, fields, blobs)?;
+                            let keys = Self::row_keys(schema, decl, fields, &self.pages)?;
                             impacts.push((
                                 owner,
                                 IndexImpact::Keys(aspect, entity, super::keys_of(&keys)),
