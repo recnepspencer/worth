@@ -2,21 +2,26 @@
 
 A unit is one source file: its crate, its path under the repository root,
 its module path inside the crate (`src/a/mod.rs` and `src/a.rs` are `a`,
-`src/a/b.rs` is `a::b`) and its parsed items. Crate dependencies come from
+`src/a/b.rs` is `a::b`) and its parsed items, which never change once read:
+its identifier and import indexes are built once, on first use, and the same
+text at the same path is the same unit in every load. Crate dependencies come from
 each crate's `Cargo.toml`, with `package =` aliases resolved, so a name is
 only ever looked up in crates its user can actually see.
 """
 
 from __future__ import annotations
 
+import functools
 import pathlib
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cached_property
 
-from rust_ast import Fn, SourceFile, TypeDef, parse
+from rust_ast import Fn, SourceFile, TypeDef, flatten_use, parse
 
 
-@dataclass
+@dataclass(eq=False)              # one parse of one file: compared and hashed by identity
 class Unit:
     crate: str
     rel: str                       # path under the repository root
@@ -25,6 +30,25 @@ class Unit:
 
     def where(self, line: int) -> str:
         return f"{self.rel}:{line}"
+
+    @cached_property
+    def live_idents(self) -> dict[str, list[int]]:
+        """Where production code writes each identifier: ascending token indexes."""
+        out: dict[str, list[int]] = {}
+        for i, (kind, text, _) in enumerate(self.src.tokens):
+            if kind == "id" and self.src.live(i):
+                out.setdefault(text, []).append(i)
+        return out
+
+    @cached_property
+    def live_imports(self) -> list[tuple[int, list[tuple[str, ...]]]]:
+        """Every production `use`, block-local ones included: its token index
+        and its grouped and renamed paths, flattened."""
+        tokens, out = self.src.tokens, []
+        for i in self.live_idents.get("use", ()):
+            end = next((j for j in range(i + 1, len(tokens)) if tokens[j][1] == ";"), len(tokens))
+            out.append((i, flatten_use([text for _, text, _ in tokens[i + 1:end]])))
+        return out
 
 
 @dataclass
@@ -82,17 +106,24 @@ def manifest_deps(manifest: pathlib.Path) -> frozenset[str]:
     return frozenset(out)
 
 
-def load(root: pathlib.Path, files: dict[str, str] | None = None) -> Workspace:
-    """Parses every `crates/*/src/**/*.rs` under `root`, or, given `files`
-    (repository-relative path -> source), exactly those files, with no
-    manifests read: dependencies are then every other crate in the set."""
+@functools.cache
+def unit(crate: str, rel: str, module: tuple[str, ...], text: str) -> Unit:
+    return Unit(crate, rel, module, parse(text, module))
+
+
+def load(root: pathlib.Path, files: dict[str, str] | None = None,
+         read: Callable[[pathlib.Path], str] = pathlib.Path.read_text) -> Workspace:
+    """Parses every `crates/*/src/**/*.rs` under `root`, each read by `read`,
+    or, given `files` (repository-relative path -> source), exactly those
+    files, with no manifests read: dependencies are then every other crate in
+    the set."""
     ws = Workspace(root)
     if files is not None:
         for rel, text in sorted(files.items()):
             parts = pathlib.PurePosixPath(rel).parts
             crate, src_dir = parts[1], pathlib.Path(*parts[:3])
             module = module_of(src_dir, pathlib.Path(rel))
-            ws.units.append(Unit(crate, rel, module, parse(text, module)))
+            ws.units.append(unit(crate, rel, module, text))
         crates = {u.crate for u in ws.units}
         ws.deps = {c: frozenset(crates - {c}) for c in crates}
         return ws
@@ -104,7 +135,5 @@ def load(root: pathlib.Path, files: dict[str, str] | None = None) -> Workspace:
             ws.deps[crate_dir.name] = manifest_deps(crate_dir / "Cargo.toml")
         for path in sorted(src_dir.rglob("*.rs")):
             module = module_of(src_dir, path)
-            unit = Unit(crate_dir.name, path.relative_to(root).as_posix(), module,
-                        parse(path.read_text(), module))
-            ws.units.append(unit)
+            ws.units.append(unit(crate_dir.name, path.relative_to(root).as_posix(), module, read(path)))
     return ws

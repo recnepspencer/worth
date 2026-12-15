@@ -1,11 +1,13 @@
 """Module DAG and relational export checks."""
 from __future__ import annotations
 
+import functools
 import pathlib
 import re
 
 from v2_guard_syntax import line_of, matching, sanitize
 from v2_guard_rules import ROOT
+from v2_guard_tree import relative
 
 EXPORT_CONSUMERS = {
     "worth-relational": ("worth-home", "worth-query-host"),
@@ -43,7 +45,7 @@ INLINE_MOD = re.compile(r"(?<![\w])mod\s+(\w+)\s*\{")
 WORD = re.compile(r"\w+")
 def module_path(src: pathlib.Path, path: pathlib.Path) -> list[str]:
     """The module path a source file declares, relative to the crate root."""
-    parts = list(path.relative_to(src).with_suffix("").parts)
+    parts = relative(path, src).removesuffix(".rs").split("/")
     if parts in (["lib"], ["main"]):
         return []
     return parts[:-1] if parts[-1] == "mod" else parts
@@ -166,22 +168,18 @@ def module_file(src: pathlib.Path, segments: list[str]) -> pathlib.Path | None:
 def public_names(code: str) -> set[str]:
     """Names a module file exposes to a glob import: its top-level `pub`
     items and the names its top-level `pub use` items bind."""
-    depth, names = 0, set()
-    level = [0] * (len(code) + 1)
-    for k, c in enumerate(code):
-        level[k] = depth
-        depth += c == "{"
-        depth -= c == "}"
+    names = set()
+    top = lambda k: code.count("{", 0, k) == code.count("}", 0, k)
     for m in TOP_ITEM.finditer(code):
-        if level[m.start()] == 0:
+        if top(m.start()):
             names.add(m.group(1))
     for m in re.finditer(r"\bpub\b(?:\s*\([^)]*\))?\s+use\s+([^;]*);", code):
-        if level[m.start()] == 0:
+        if top(m.start()):
             names |= {name for _, name in flatten_use(m.group(1)) if name != "*"}
     return names
 
 
-def lib_reexports(src: pathlib.Path, tops: set[str], package: str) -> dict[str, str]:
+def lib_reexports(guard: Guard, src: pathlib.Path, tops: set[str], package: str) -> dict[str, str]:
     """Each name the crate root binds with a `use` (any visibility: a child
     module reaches a private root import too) to the top-level module that
     owns it, so `crate::Name` is an edge to that module. A glob binds every
@@ -190,7 +188,7 @@ def lib_reexports(src: pathlib.Path, tops: set[str], package: str) -> dict[str, 
     if root is None:
         return {}
     owners: dict[str, str] = {}
-    for tree in use_trees(sanitize(root.read_text())):
+    for tree in use_trees(sanitize(guard.tree.read(root))):
         for segments, name in flatten_use(tree):
             while segments and segments[0] in ("crate", "self"):
                 segments = segments[1:]
@@ -198,9 +196,9 @@ def lib_reexports(src: pathlib.Path, tops: set[str], package: str) -> dict[str, 
                 continue
             if name == "*":
                 target = module_file(src, segments)
-                files = [target] if target else sorted(src.joinpath(segments[0]).rglob("*.rs"))
+                files = [target] if target else guard.tree.rust(src.joinpath(segments[0]))
                 for path in files:
-                    for exposed in public_names(sanitize(path.read_text())):
+                    for exposed in public_names(sanitize(guard.tree.read(path))):
                         owners.setdefault(exposed, segments[0])
             elif name != "_" and name != segments[0]:
                 owners[name] = segments[0]
@@ -216,7 +214,22 @@ def module_edges(src: pathlib.Path, tops: set[str], path: pathlib.Path, code: st
     """Each (target top-level module, offset) a file under one top-level module
     names, directly or through a name the crate root re-exports."""
     reexports = reexports or {}
-    file_path = module_path(src, path)
+    for module, head, offset in module_paths(tuple(module_path(src, path)), code):
+        if module:
+            yield module, offset
+        elif head in tops:
+            yield head, offset
+        elif head in reexports:
+            yield reexports[head], offset
+
+
+@functools.cache
+def module_paths(file_path: tuple[str, ...], code: str) -> tuple[tuple[str, str, int], ...]:
+    """Each crate-relative path a file at `file_path` writes, with its offset:
+    (the top-level module it stays in, "", the offset of its prefix), or
+    ("", each head it names under the crate root, the head's offset)."""
+    found = []
+    file_path = list(file_path)
     inline = [(m.group(1), m.end() - 1, matching(code, m.end() - 1)) for m in INLINE_MOD.finditer(code)]
     for m in MODULE_PATH.finditer(code):
         here = file_path + [name for name, a, b in inline if a < m.start() < b]
@@ -227,13 +240,10 @@ def module_edges(src: pathlib.Path, tops: set[str], path: pathlib.Path, code: st
             continue
         rest = here[:len(here) - pops]
         if rest:
-            yield rest[0], m.start()
+            found.append((rest[0], "", m.start()))
             continue
-        for head, offset in heads:
-            if head in tops:
-                yield head, offset
-            elif head in reexports:
-                yield reexports[head], offset
+        found += (("", head, offset) for head, offset in heads)
+    return tuple(found)
 
 
 def strongly_connected(nodes: list[str], edges: dict[str, set[str]]) -> list[list[str]]:
@@ -272,19 +282,21 @@ def strongly_connected(nodes: list[str], edges: dict[str, set[str]]) -> list[lis
 
 def check_module_dag(guard: Guard, crate: pathlib.Path) -> None:
     src = crate / "src"
-    tops = {p.stem for p in src.glob("*.rs") if p.stem not in ("lib", "main")}
-    tops |= {p.name for p in src.iterdir() if p.is_dir() and any(p.rglob("*.rs"))}
-    reexports = lib_reexports(src, tops, crate.name)
+    files = guard.tree.rust(src)
+    placed = [relative(p, src).split("/") for p in files]
+    tops = {parts[0] for parts in placed if len(parts) > 1}
+    tops |= {parts[0].removesuffix(".rs") for parts in placed if len(parts) == 1} - {"lib", "main"}
+    reexports = lib_reexports(guard, src, tops, crate.name)
     # (from, to) -> the first place the edge appears, as `file:line` under src/.
     seen: dict[tuple[str, str], str] = {}
-    for path in sorted(src.rglob("*.rs")):
+    for path in files:
         own = module_path(src, path)
         if not own:
             continue
-        code = sanitize(path.read_text())
+        code = sanitize(guard.tree.read(path))
         for target, offset in module_edges(src, tops, path, code, reexports):
-            if target != own[0]:
-                seen.setdefault((own[0], target), f"{path.relative_to(src).as_posix()}:{line_of(code, offset)}")
+            if target != own[0] and (own[0], target) not in seen:
+                seen.setdefault((own[0], target), f"{relative(path, src)}:{line_of(code, offset)}")
     if crate.name in ERROR_EDGE_EXEMPT and not any(a == "error" for a, _ in seen):
         guard.error(guard.rel(src), "`error` is a leaf module; drop the package from ERROR_EDGE_EXEMPT")
     edges: dict[str, set[str]] = {}
@@ -317,19 +329,15 @@ def check_exports(guard: Guard, exporter: str, consumers: tuple[str, ...]) -> No
     lib = ROOT / "crates" / exporter / "src/lib.rs"
     if not lib.is_file():
         return
-    code = sanitize(lib.read_text())
+    code = sanitize(guard.tree.read(lib))
     exported: dict[str, int] = {}
     for m in re.finditer(r"\bpub\b(?:\s*\([^)]*\))?\s+use\s+([^;]*);", code):
         for _, name in flatten_use(m.group(1)):
             if name not in ("*", "_"):
                 exported.setdefault(name, line_of(code, m.start()))
     named = set()
-    for path in (p for c in consumers for p in (ROOT / "crates" / c / "src").rglob("*.rs")):
-        # A name after `::` is a variant or item of something else, unless
-        # the path is the exporter's own.
-        code = sanitize(path.read_text())
-        named |= set(re.findall(r"(?<!::)\b(\w+)\b", code))
-        named |= set(re.findall(rf"\b{module}::(\w+)\b", code))
+    for path in (p for c in consumers for p in guard.tree.rust(ROOT / "crates" / c / "src")):
+        named |= names_in(module, sanitize(guard.tree.read(path)))
     rel = guard.rel(lib)
     for name, line in sorted(exported.items()):
         if name not in named and name not in allowed:
@@ -340,3 +348,10 @@ def check_exports(guard: Guard, exporter: str, consumers: tuple[str, ...]) -> No
             guard.error(rel, f"DEAD_EXPORT_ALLOW lists `{name}`, which is not re-exported; drop it from the list")
         elif name in named:
             guard.error(rel, f"DEAD_EXPORT_ALLOW lists `{name}`, which {consumer_list} now names; drop it from the list")
+
+
+@functools.cache
+def names_in(module: str, code: str) -> frozenset[str]:
+    """The names a consumer's code writes. A name after `::` is a variant or
+    item of something else, unless the path is the exporter's own."""
+    return frozenset(re.findall(r"(?<!::)\b(\w+)\b", code)) | frozenset(re.findall(rf"\b{module}::(\w+)\b", code))

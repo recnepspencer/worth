@@ -31,7 +31,7 @@ import pathlib
 
 from lexer import angle_end, matching
 from patterns import in_pattern, pattern_context
-from rust_ast import flatten_use, split_args
+from rust_ast import split_args
 from workspace import Unit, Workspace
 
 VIS_RANK = {"private": 0, "restricted": 1, "pub(crate)": 2, "pub": 3}
@@ -91,13 +91,11 @@ def catch_all_at(tokens, i: int) -> bool:
     return pattern_context(tokens, i, i + 1) == "arm"
 
 
-def imports(src):
-    """Flatten grouped and renamed paths, including block-local imports."""
-    tokens = src.tokens
-    for i, (_, token, _) in enumerate(tokens):
-        if token == "use" and src.live(i):
-            end = next((j for j in range(i + 1, len(tokens)) if tokens[j][1] == ";"), len(tokens))
-            yield i, flatten_use([text for _, text, _ in tokens[i + 1:end]])
+def starts(m: dict) -> set[str]:
+    """The identifiers a match of `m` can begin at; no other token can."""
+    if m["kind"] == "path":
+        return {segs[0] for segs in m["paths"]} | set(m.get("crate_paths", ()))
+    return {m["type"]} if m["kind"] == "construct" else set(m["names"])
 
 
 def hits(unit: Unit, m: dict) -> list[int]:
@@ -108,18 +106,18 @@ def hits(unit: Unit, m: dict) -> list[int]:
         return [i for i in range(len(t)) if src.live(i) and catch_all_at(t, i)]
     if kind == "use":
         want = tuple(m["path"])
-        return [t[i][2] for i, paths in imports(src)
+        return [t[i][2] for i, paths in unit.live_imports
                 if any(p[k:k + len(want)] == want for p in paths for k in range(len(p)))]
     if kind == "trait_impl":
         return [i.line for i in src.impls if i.trait == m["trait"]]
     roots = m.get("crate_paths", ())
     if roots:
         # Longer paths already match the leading `name::` below.
-        out.extend(i for i, paths in imports(src) if any(len(p) == 1 and p[0] in roots for p in paths))
-    for i, (tk, text, line) in enumerate(t):
-        if tk != "id" or not src.live(i):
-            continue
-        if kind == "method" and text in m["names"] and i > 0 and t[i - 1][1] == ".":
+        out.extend(i for i, paths in unit.live_imports if any(len(p) == 1 and p[0] in roots for p in paths))
+    idents = unit.live_idents
+    for i in sorted(i for name in starts(m) for i in idents.get(name, ())):
+        text = t[i][1]
+        if kind == "method" and i > 0 and t[i - 1][1] == ".":
             if "receivers" in m and not (i >= 2 and t[i - 2][1] in m["receivers"]):
                 continue
             if not call_paren(t, i + 1):
@@ -147,12 +145,12 @@ def hits(unit: Unit, m: dict) -> list[int]:
                     break
         # Match method calls, qualified paths and function values alike.
         # The declaration itself is not a reference.
-        elif kind == "reference" and text in m["names"] and (i == 0 or t[i - 1][1] != "fn"):
+        elif kind == "reference" and (i == 0 or t[i - 1][1] != "fn"):
             if not m.get("call") or call_paren(t, i + 1) or (i and t[i - 1][1] == "::"):
                 out.append(i)
-        elif kind == "ident" and text in m["names"]:
+        elif kind == "ident":
             out.append(i)
-        elif kind == "construct" and text == m["type"]:
+        elif kind == "construct":
             if i + 2 < len(t) and t[i + 1][1] == "::" and t[i + 2][1] in m["variants"]:
                 if not in_pattern(t, i, i + 3):
                     out.append(i)
@@ -169,25 +167,35 @@ def allowed(entry: dict, unit: Unit, fn_qual: str | None) -> bool:
     return "fn" not in entry or fn_qual == entry["fn"]
 
 
-def check_confine(ws: Workspace, rule: dict, errors: list[str]) -> None:
+def confine_unit(unit: Unit, rule: dict) -> tuple[list[str], set[int]]:
+    """What `rule` reports in one file, and which `allow` entries it uses.
+    Only the file and the rule decide it, never another file."""
     crates, files = rule.get("crates"), rule.get("files")
-    used = [0] * len(rule["allow"])
+    errors: list[str] = []
+    used: set[int] = set()
+    if crates and unit.crate not in crates or files and unit.rel not in files:
+        return errors, used
+    line_kinds = rule["match"]["kind"] in ("use", "trait_impl")
+    for h in hits(unit, rule["match"]):
+        line = h if line_kinds else unit.src.tokens[h][2]
+        fn = None if line_kinds else unit.src.enclosing(h)
+        qual = fn.qual if fn else None
+        ok = [n for n, e in enumerate(rule["allow"]) if allowed(e, unit, qual)]
+        used.update(ok)
+        if not ok:
+            inside = f" (in `{qual}`)" if qual else ""
+            errors.append(f"{unit.where(line)}: [{rule['id']}]{inside} {rule['why']}")
+    return errors, used
+
+
+def check_confine(ws: Workspace, rule: dict, errors: list[str], scan=confine_unit) -> None:
+    used: set[int] = set()
     for unit in ws.units:
-        if crates and unit.crate not in crates or files and unit.rel not in files:
-            continue
-        line_kinds = rule["match"]["kind"] in ("use", "trait_impl")
-        for h in hits(unit, rule["match"]):
-            line = h if line_kinds else unit.src.tokens[h][2]
-            fn = None if line_kinds else unit.src.enclosing(h)
-            qual = fn.qual if fn else None
-            ok = [n for n, e in enumerate(rule["allow"]) if allowed(e, unit, qual)]
-            for n in ok:
-                used[n] += 1
-            if not ok:
-                inside = f" (in `{qual}`)" if qual else ""
-                errors.append(f"{unit.where(line)}: [{rule['id']}]{inside} {rule['why']}")
-    for n, count in enumerate(used):
-        if count == 0:
+        found, spent = scan(unit, rule)
+        errors.extend(found)
+        used.update(spent)
+    for n in range(len(rule["allow"])):
+        if n not in used:
             errors.append(f"tools/choke_audit/chokepoints.json: [{rule['id']}] allow entry "
                           f"{json.dumps(rule['allow'][n])} matches nothing; the manifest is stale")
 
@@ -226,10 +234,12 @@ def check_seal(ws: Workspace, seal: dict, errors: list[str]) -> None:
                       f"seal `{seal['max']}`: {seal['why']}")
 
 
-def run(ws: Workspace, manifest: dict) -> list[str]:
+def run(ws: Workspace, manifest: dict, scan=confine_unit) -> list[str]:
+    """Every error, in manifest and file order. `scan` is `confine_unit`, or
+    a memo of it for a caller that checks many nearly equal workspaces."""
     errors: list[str] = []
     for rule in manifest["confine"]:
-        check_confine(ws, rule, errors)
+        check_confine(ws, rule, errors, scan)
     for seal in manifest["seals"]:
         check_seal(ws, seal, errors)
     return errors

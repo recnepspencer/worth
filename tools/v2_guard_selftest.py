@@ -8,28 +8,25 @@ that every file a case edits exists and still holds the text the case plants at.
 
 Count new reports over the unchanged scratch tree and check that restoring
 every edit restores the output. --ownership calls the ownership check
-directly. The complete suite runs the guard CLI for every case.
+directly. The complete suite runs one --shard process per core; each runs the
+guard in process over its own scratch copy (v2_guard_scratch.py), and shard
+zero requires the guard CLI to print the same base output.
 """
 
-import pathlib, re, shutil, subprocess, sys, tempfile
+import pathlib, re, shutil, sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+from v2_guard_scratch import ROOT, Scratch, fan_out
+
 ANCHORS_ONLY = sys.argv[1:] == ['--check-anchors']
-SCRATCH = None if ANCHORS_ONLY else tempfile.TemporaryDirectory(prefix="v2-guard-")
-S = ROOT if ANCHORS_ONLY else pathlib.Path(SCRATCH.name)
-if not ANCHORS_ONLY:
-    for part in ("crates", "packages", "tools", "proofs", "courts"):
-        shutil.copytree(ROOT / part, S / part, ignore=shutil.ignore_patterns("target", ".lake"))
-    for file in ("Cargo.toml", "Cargo.lock"):
-        shutil.copy(ROOT / file, S / file)
+OWNERSHIP_ONLY = sys.argv[1:] == ['--ownership']
+SCRATCH, S = None, ROOT  # the scratch copy every plant edits, made once the cases are known
 
-def run():
-    if sys.argv[1:] == ['--ownership']:
-        from v2_guard import Guard, v2_guard_ownership
-        guard = Guard()
-        v2_guard_ownership.check(guard, S)
+def run(*argv):
+    if OWNERSHIP_ONLY:
+        guard = SCRATCH.guard.Guard()
+        SCRATCH.guard.v2_guard_ownership.check(guard, S)
         return '\n'.join([*guard.errors, f'{len(guard.errors)} ownership errors'])
-    return subprocess.run([sys.executable, str(S/'tools/v2_guard.py')], capture_output=True, text=True).stdout
+    return SCRATCH.run(*argv)
 
 def hits(out, expect):
     return sum(expect in line for line in out.splitlines())
@@ -289,8 +286,23 @@ if ANCHORS_ONLY:  # every case's anchors, and those of the fixed plants after th
     print('\n'.join(f'ANCHOR MISSING {m}' for m in missing) or f'{len(edits)} selftest anchors present')
     sys.exit(1 if missing else 0)
 
-base = run()
+FIXED_PLANTS = 4  # lint warn, codec owns raw cells, blast radius, blast radius cycle
+if not sys.argv[1:]:
+    sys.exit(fan_out(__file__, len(cases) + len(controls) + FIXED_PLANTS))
+fails = shard = 0
+if sys.argv[1:2] == ['--shard']:
+    shard, count = map(int, sys.argv[2:])
+    assert 0 <= shard < count <= len(cases)
+    cases, controls = cases[shard::count], controls[shard::count]
+elif OWNERSHIP_ONLY:
+    cases, controls, shard = OWNERSHIP_CASES, OWNERSHIP_CONTROLS, 1
+elif sys.argv[1:] == ['--edge']:
+    cases = edge_cases
+elif sys.argv[1:] == ['--cycles']:
+    cases = CYCLE_CASES
+SCRATCH = Scratch(); S = SCRATCH.root; base = run()
 print('base:', base.strip().splitlines()[-1])
+assert shard or SCRATCH.cli().stdout == base, 'the guard CLI must print what the in-process guard prints'
 
 def mutate(rel, old, new):
     """Run the guard on the tree with one case applied, then restore it."""
@@ -314,17 +326,6 @@ def mutate(rel, old, new):
         restore()
     return out
 
-fails = shard = 0
-if sys.argv[1:2] == ['--shard']:
-    shard, count = map(int, sys.argv[2:])
-    assert 0 <= shard < count <= len(cases)
-    cases, controls = cases[shard::count], controls[shard::count]
-elif sys.argv[1:] == ['--ownership']:
-    cases, controls, shard = OWNERSHIP_CASES, OWNERSHIP_CONTROLS, 1
-elif sys.argv[1:] == ['--edge']:
-    cases = edge_cases
-elif sys.argv[1:] == ['--cycles']:
-    cases = CYCLE_CASES
 for label, rel, old, new, expect in cases:
     out = mutate(rel, old, new)
     hit = hits(out, expect) > hits(base, expect)
@@ -374,12 +375,11 @@ def radius_rows(out):
         if len(cells) == 4 and cells[0].startswith('worth-'):
             rows[cells[0]] = tuple(int(c) for c in cells[1:])
     return rows
-blast_args = [sys.executable, str(S/'tools/v2_guard.py'), '--blast-radius']
-before = radius_rows(subprocess.run(blast_args, capture_output=True, text=True).stdout)
+before = radius_rows(run('--blast-radius'))
 exec_manifest = P('crates/worth-exec/Cargo.toml'); text = exec_manifest.read_text()
 assert '[dependencies]' not in text and 'worth-id' not in text, 'blast-radius plant must add a new edge'
 exec_manifest.write_text(text.replace('[dev-dependencies]\n', '[dependencies]\nworth-id.workspace = true\n\n[dev-dependencies]\n', 1))
-radius = subprocess.run(blast_args, capture_output=True, text=True).stdout
+radius = run('--blast-radius')
 exec_manifest.write_text(text)
 after = radius_rows(radius)
 id_before, id_after, exec_loc = before['worth-id'], after['worth-id'], before['worth-exec'][0]
@@ -392,7 +392,7 @@ id_manifest = P('crates/worth-id/Cargo.toml'); id_text = id_manifest.read_text()
 exec_manifest.write_text(text.replace('[dev-dependencies]\n', '[dependencies]\nworth-id.workspace = true\n\n[dev-dependencies]\n', 1))
 id_manifest.write_text(id_text.replace('[lints]', '[dependencies]\nworth-exec.workspace = true\n\n[lints]', 1) if '[dependencies]' not in id_text
                        else id_text.replace('[dependencies]\n', '[dependencies]\nworth-exec.workspace = true\n', 1))
-cyclic = subprocess.run([sys.executable, str(S/'tools/v2_guard.py'), '--blast-radius'], capture_output=True, text=True)
+cyclic = SCRATCH.cli('--blast-radius')  # a crash shows only in a real process
 exec_manifest.write_text(text); id_manifest.write_text(id_text)
 cycle_hit = 'dependency cycle through' in cyclic.stdout and 'Traceback' not in cyclic.stderr and cyclic.returncode == 1
 fails += not cycle_hit

@@ -6,6 +6,7 @@ import re
 
 from v2_guard_syntax import Fn, angle_end, line_of, matching, sanitize, split_top
 from v2_guard_rules import CORE, ROOT
+from v2_guard_tree import Findings, per_file
 
 # -- typed rows, sealed security structs and capability proofs ---------------
 # Each rule runs on sanitized source, so prose and literals may name what code
@@ -67,17 +68,18 @@ def check_raw_cells(guard: Guard) -> None:
 
 
 def check_raw_cells_in(guard: Guard, src: pathlib.Path) -> None:
-    for path in sorted(src.rglob("*.rs")):
+    for path in guard.tree.rust(src):
         if ROW_CODEC in path.parents:
             continue
-        code = sanitize(path.read_text())
+        code = sanitize(guard.tree.read(path))
         for m in RAW_CELL.finditer(code):
             guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
                         "raw positional system-row access (`.cell().get(` / `.cell()[`); "
                         "decode the typed row in worth-relational/src/rows/codec/")
 
 
-def check_sealed_structs(guard: Guard, code: str, rel: str) -> None:
+@per_file
+def check_sealed_structs(guard: Findings, code: str, rel: str) -> None:
     for m in SPEC_DERIVE.finditer(code):
         if re.search(r"\bderive\s*\([^)]*\bDefault\b", m.group(1)):
             guard.error(f"{rel}:{line_of(code, m.start(2))}",
@@ -98,9 +100,9 @@ def check_sealed_structs(guard: Guard, code: str, rel: str) -> None:
                         "security field is a compile error here")
 
 
-def check_capabilities(guard: Guard, name: str, crate: pathlib.Path, path: pathlib.Path, code: str) -> None:
+@per_file
+def check_capabilities(guard: Findings, rel: str, code: str) -> None:
     owners = impl_owners(code)
-    local = str(path.relative_to(crate))
     for m in re.finditer(r"\bpub\s+(?:(?:const|async|unsafe)\s+)*fn\s+(?P<name>\w+)", code):
         try:
             fn = Fn(code, m)
@@ -116,7 +118,7 @@ def check_capabilities(guard: Guard, name: str, crate: pathlib.Path, path: pathl
         capability = CAPABILITY.match(returned)
         if not capability:
             continue
-        where = f"{guard.rel(path)}:{line_of(code, m.start('name'))}"
+        where = f"{rel}:{line_of(code, m.start('name'))}"
         receiverless = len(fn.args) == len(fn.params)
         if receiverless and any(BORROWED_TRAIT.search(arg) for arg in fn.args):
             guard.error(where, f"`{fn.name}` mints `{capability.group(1)}` from a borrowed trait argument "
@@ -126,8 +128,8 @@ def check_capabilities(guard: Guard, name: str, crate: pathlib.Path, path: pathl
                                "the issuer reads its own clock")
 
 
-def check_address_identity(guard: Guard, path: pathlib.Path, code: str) -> None:
-    rel = guard.rel(path)
+@per_file
+def check_address_identity(guard: Findings, rel: str, code: str) -> None:
     found = [m.start() for m in ADDRESS_IDENTITY.finditer(code)]
     if len(found) <= ADDRESS_ALLOWED.get(rel, 0):
         return
@@ -142,11 +144,11 @@ def check_rows_and_capabilities(guard: Guard) -> None:
     for crate in sorted((ROOT / "crates").iterdir()):
         if crate.name not in CORE or not (crate / "src").is_dir():
             continue
-        for path in sorted((crate / "src").rglob("*.rs")):
-            code = sanitize(path.read_text())
-            check_sealed_structs(guard, code, guard.rel(path))
-            check_capabilities(guard, crate.name, crate, path, code)
-            check_address_identity(guard, path, code)
+        for path in guard.tree.rust(crate / "src"):
+            rel, code = guard.rel(path), sanitize(guard.tree.read(path))
+            check_sealed_structs(guard, code, rel)
+            check_capabilities(guard, rel, code)
+            check_address_identity(guard, rel, code)
 
 
 # -- the host keeps no second record of spine truth --------------------------
@@ -180,8 +182,8 @@ SHADOWED_TRUTH = re.compile(
 
 
 def check_host_shadow_state(guard: Guard) -> None:
-    for path in [*sorted(HOST_SRC.rglob("*.rs")), REGISTRY]:
-        raw = path.read_text()
+    for path in [*guard.tree.rust(HOST_SRC), REGISTRY]:
+        raw = guard.tree.read(path)
         code = sanitize(raw)
         pattern = REGISTRY_SPACE if path == REGISTRY else HOST_RECORD_SPACE
         for m in pattern.finditer(raw):
