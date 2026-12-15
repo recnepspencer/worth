@@ -10,7 +10,8 @@ use worth_authz::{
 };
 use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::{ActionDecl, ActionWrite, EffectPosture, WorthAction};
-use worth_relational::{ActionPlan, Reader, StepUp, Tx};
+use worth_relational::{ActionPlan, ReadView, Reader, StepUp, Tx};
+use worth_value::Timestamp;
 
 use super::{Run, WriteLog};
 use crate::home::Core;
@@ -31,7 +32,7 @@ pub(crate) struct ActionRun {
     decl: ActionDecl,
     subject: EntityId,
     intent: IntentDigest,
-    view: Option<worth_relational::ReadView>,
+    view: Option<ReadView>,
     admission: Option<FreshAuthAdmission>,
     approved: Option<(ActionPlan, [u8; 32])>,
 }
@@ -118,10 +119,19 @@ impl ActionRun {
             .map(|ability| (ability, self.subject))
     }
 
-    pub(super) fn releases(
+    pub(super) fn releases(&self, core: &Core, attempt: Option<&ReadView>) -> bool {
+        self.releases_judged(attempt, |views, deadline| {
+            Ok(core.rel.can_release(views, deadline)?)
+        })
+    }
+
+    /// As [`Self::releases`], with the views and the admission's deadline
+    /// handed to `judge`, which may hold further disclosures to the same
+    /// deadline.
+    pub(super) fn releases_judged(
         &self,
-        core: &Core,
-        attempt: Option<&worth_relational::ReadView>,
+        attempt: Option<&ReadView>,
+        judge: impl FnOnce(&[&ReadView], Option<Timestamp>) -> Result<bool, Error>,
     ) -> bool {
         let Some(view) = attempt.or(self.view.as_ref()) else {
             return false;
@@ -136,9 +146,9 @@ impl ActionRun {
             // A replay relies on admission alone. An execution also relies on
             // every disclosure made by its final attempt, including queries.
             if let (Some(admitted), Some(attempt)) = (&self.view, attempt) {
-                Ok(core.rel.can_release(&[admitted, attempt], deadline)?)
+                judge(&[admitted, attempt], deadline)
             } else {
-                Ok(core.rel.can_release(&[view], deadline)?)
+                judge(&[view], deadline)
             }
         };
         check().unwrap_or(false)

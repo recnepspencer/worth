@@ -3,6 +3,8 @@
 use super::{Home, ReadView};
 use crate::Error;
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use worth_relational::DbRoot;
 use worth_value::Timestamp;
 
 impl Home {
@@ -32,31 +34,51 @@ impl Home {
     fn release(
         &self,
         views: &[&ReadView],
+        until: Option<Timestamp>,
+        same_head: bool,
+    ) -> Result<bool, Error> {
+        self.release_on(views, until, same_head, |root| Ok(Some(root.clone())))
+    }
+
+    /// Releases `views` as judged on the root `basis` derives from each
+    /// published root it is handed: the published root itself, or what an
+    /// unpublished commit would make of it (`None`: nothing to judge on,
+    /// so nothing is released).
+    pub(super) fn release_on(
+        &self,
+        views: &[&ReadView],
         mut until: Option<Timestamp>,
         same_head: bool,
+        basis: impl Fn(&Arc<DbRoot>) -> Result<Option<Arc<DbRoot>>, Error>,
     ) -> Result<bool, Error> {
         self.check_health()?;
         let root = self.root()?;
         // A clock adapter can itself allow publication to progress. Never
         // hold the published lock across it. If a writer won the race,
         // compare only the reached lanes again on the replacement root.
-        if !self.matches(&root, views, &mut until, same_head)? {
+        let Some(first) = basis(&root)? else {
+            return Ok(false);
+        };
+        if !self.matches(&first, views, &mut until, same_head)? {
             return Ok(false);
         }
         let now = self.shared.clock.sample()?.timestamp();
         let latest = self.root()?;
         self.check_health()?;
-        if !std::sync::Arc::ptr_eq(&root, &latest)
-            && !self.matches(&latest, views, &mut until, same_head)?
-        {
-            return Ok(false);
+        if !Arc::ptr_eq(&root, &latest) {
+            let Some(again) = basis(&latest)? else {
+                return Ok(false);
+            };
+            if !self.matches(&again, views, &mut until, same_head)? {
+                return Ok(false);
+            }
         }
         Ok(until.is_none_or(|end| now < end))
     }
 
     fn matches(
         &self,
-        root: &std::sync::Arc<worth_relational::DbRoot>,
+        root: &Arc<DbRoot>,
         views: &[&ReadView],
         until: &mut Option<Timestamp>,
         same_head: bool,

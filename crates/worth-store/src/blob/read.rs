@@ -32,16 +32,28 @@ pub(super) enum Checked<'a, T> {
 }
 
 impl BlobStore {
-    /// Whether the blob is stored.
+    /// Whether the blob is stored (for an overlay: in it or under it).
     pub fn contains(&self, blob: BlobId) -> Result<bool, Error> {
-        Ok(self.inner.state()?.index.object(&blob).is_some())
+        match self.beneath(blob)? {
+            Some(under) => under.contains(blob),
+            None => Ok(self.inner.state()?.index.object(&blob).is_some()),
+        }
     }
 
     /// A seekable reader over the blob.
     pub fn reader(&self, blob: BlobId) -> Result<BlobReader, Error> {
+        self.reader_quarantining(blob, true)
+    }
+
+    /// An overlay reads its store through and never writes to it: a chunk
+    /// beneath it that fails to verify is refused, never quarantined.
+    fn reader_quarantining(&self, blob: BlobId, quarantine: bool) -> Result<BlobReader, Error> {
+        if let Some(under) = self.beneath(blob)? {
+            return under.reader_quarantining(blob, false);
+        }
         let pin = self.pin(&mut *self.inner.state()?, blob);
         let record = self.object(blob)?;
-        Ok(BlobReader::new(pin, record.len, record.chunks))
+        Ok(BlobReader::new(pin, record.len, record.chunks, quarantine))
     }
 
     /// The whole blob.
@@ -49,8 +61,21 @@ impl BlobStore {
         self.read_bytes(blob, true)
     }
 
-    /// Admission must report damaged chunks without quarantining them.
+    /// The store an overlay reads `blob` from when it holds none itself.
+    pub(super) fn beneath(&self, blob: BlobId) -> Result<Option<&BlobStore>, Error> {
+        let Some(under) = &self.inner.under else {
+            return Ok(None);
+        };
+        let held = self.inner.state()?.index.object(&blob).is_some();
+        Ok((!held).then_some(under))
+    }
+
+    /// Admission must report damaged chunks without quarantining them, and
+    /// an overlay reads its store through without quarantining either.
     pub(crate) fn read_bytes(&self, blob: BlobId, quarantine: bool) -> Result<Vec<u8>, Error> {
+        if let Some(under) = self.beneath(blob)? {
+            return under.read_bytes(blob, false);
+        }
         let _pin = self.pin(&mut *self.inner.state()?, blob);
         let record = self.object(blob)?;
         // The recorded length only sizes the buffer up front.
@@ -121,7 +146,11 @@ impl BlobStore {
         self.checked_chunk(chunk, true)
     }
 
-    fn checked_chunk(&self, chunk: &ChunkId, quarantine: bool) -> Result<Vec<u8>, Error> {
+    pub(super) fn checked_chunk(
+        &self,
+        chunk: &ChunkId,
+        quarantine: bool,
+    ) -> Result<Vec<u8>, Error> {
         let locate = |index: &BlobIndex| index.chunk(chunk);
         match self.read_verified(locate, |frame| verified_chunk(frame, chunk))? {
             Checked::Sound(bytes) => Ok(bytes),

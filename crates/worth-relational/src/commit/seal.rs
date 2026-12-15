@@ -32,7 +32,7 @@ use crate::Error;
 /// A sealed commit waiting for the fence.
 pub struct Prepared {
     /// Keep the session and its snapshot through the publication decision.
-    _held: (Holder, Arc<super::SnapshotPin>),
+    pub(crate) held: (Holder, Arc<super::SnapshotPin>),
     _outputs: Vec<worth_store::BlobPin>,
     /// Include authority first observed by a blind write during sealing.
     pub(crate) observations: super::Observations,
@@ -240,7 +240,7 @@ pub(crate) fn seal(
         None
     };
     Ok(Prepared {
-        _held: tx.held,
+        held: tx.held,
         observations: tx.observations,
         _outputs: tx.blobs.outputs,
         branch: tx.branch,

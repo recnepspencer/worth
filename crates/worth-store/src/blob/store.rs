@@ -8,7 +8,7 @@ use crate::blob::index_file::persist;
 use crate::blob::lease::{lease_name, LeaseRecord};
 use crate::blob::{BlobId, BlobWriter, ChunkId, LeaseId};
 use crate::media::Health;
-use crate::{Error, Media};
+use crate::{Error, Media, RamDisk, RamMedia};
 
 /// Content-addressed blob storage sharing the store's media.
 #[derive(Clone)]
@@ -34,6 +34,8 @@ pub(crate) struct BlobsInner {
     /// Fused by the first media failure; the store refuses from then on.
     health: Health,
     state: Mutex<BlobsState>,
+    /// The store an overlay reads through to; an overlay never writes it.
+    pub(crate) under: Option<BlobStore>,
 }
 
 /// What a lease's log on media holds. A failed append fuses the store (see
@@ -169,6 +171,26 @@ impl BlobStore {
                 settings,
                 health,
                 state: Mutex::new(state),
+                under: None,
+            }),
+        }
+    }
+
+    /// A store that keeps every blob written to it in memory and reads
+    /// through to this one for the blobs it lacks. Nothing written to it
+    /// reaches this store or its media; dropping it drops what it holds.
+    pub fn overlay(&self) -> Self {
+        let media: Arc<dyn Media> = Arc::new(RamMedia::new(&RamDisk::new()));
+        let settings = self.inner.settings;
+        let index = BlobIndex::new(settings.segment_bytes, 1);
+        Self {
+            inner: Arc::new(BlobsInner {
+                media,
+                epoch: self.inner.epoch,
+                settings,
+                health: Health::default(),
+                state: Mutex::new(BlobsState::new(BTreeMap::new(), index)),
+                under: Some(self.clone()),
             }),
         }
     }

@@ -135,4 +135,5 @@ mod suite {
     mod wide_rows;
     mod worker_vectors;
     mod write_preconditions;
+    mod zero_write_previews;
 }

@@ -92,16 +92,20 @@ pub struct BlobReader {
     chunks: Vec<ChunkId>,
     position: u64,
     loaded: Option<(usize, Vec<u8>)>,
+    /// Whether a chunk that fails to verify is quarantined: never when an
+    /// overlay reads its store through.
+    quarantine: bool,
 }
 
 impl BlobReader {
-    pub(crate) fn new(pin: BlobPin, len: u64, chunks: Vec<ChunkId>) -> Self {
+    pub(crate) fn new(pin: BlobPin, len: u64, chunks: Vec<ChunkId>, quarantine: bool) -> Self {
         Self {
             pin,
             len,
             chunks,
             position: 0,
             loaded: None,
+            quarantine,
         }
     }
 
@@ -130,7 +134,7 @@ impl BlobReader {
     ) -> Result<(), Error> {
         let mut left = self.len;
         for id in &self.chunks {
-            let chunk = self.pin.store.read_chunk(id)?;
+            let chunk = self.pin.store.checked_chunk(id, self.quarantine)?;
             let len = usize_to_u64(chunk.len());
             if len == 0 || len != left.min(usize_to_u64(CHUNK_BYTES)) {
                 return Err(Error::corrupt(
@@ -172,7 +176,11 @@ impl Read for BlobReader {
         };
         let chunk: &[u8] = match &mut self.loaded {
             Some((loaded, bytes)) if *loaded == index => bytes,
-            slot => &slot.insert((index, self.pin.store.read_chunk(id)?)).1,
+            slot => {
+                &slot
+                    .insert((index, self.pin.store.checked_chunk(id, self.quarantine)?))
+                    .1
+            }
         };
         // The remainder modulo `CHUNK_BYTES` always fits `usize`.
         let within = usize::try_from(self.position % chunk_bytes).unwrap_or(usize::MAX);
