@@ -794,7 +794,6 @@ def adjudicated : List (String × Ruling) := [
   ("REL_OBSERVATION_UNAVAILABLE", .shown), ("HOST_OBSERVATION_UNAVAILABLE", .shown),
   ("HOST_NOT_FOUND", .shown), ("HOST_WITHHELD", .shown),
   ("MERGE_COUNTER_OUT_OF_RANGE", .shown), ("MERGE_FOREIGN_COUNTER_EVENTS", .shown),
-  ("MERGE_UNION_ONLY_REMOVAL", .shown),
   -- The operating process.
   ("REL_UNKNOWN_EFFECT", .operator), ("REL_STALE_CLAIM", .operator),
   ("REL_EFFECT_STATE", .operator), ("REL_EFFECT_PIN_MISMATCH", .operator),

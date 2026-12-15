@@ -1,5 +1,5 @@
-//! The evaluator's entry point: facts, policy and optional maintained
-//! closures, bound into one borrowed handle.
+//! The evaluator's entry point: facts, policy and an optional maintained
+//! membership closure, bound into one borrowed handle.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -77,20 +77,17 @@ impl Audience {
 
 /// Pure relationship-based authorization over one snapshot's facts.
 ///
-/// Without closures every decision traverses the reader within the policy's
-/// budget. A maintained [`ClosureIndex`] can answer membership
-/// ([`with_membership_closure`](Self::with_membership_closure)), inheritance
-/// ([`with_inheritance_closure`](Self::with_inheritance_closure)) or both
-/// ([`with_closures`](Self::with_closures)); each relation without one is
-/// traversed on demand. Both answer identically when an index holds the
-/// reader's edges, so a small group hierarchy can be indexed while a large
-/// resource hierarchy is walked only as far as each decision needs.
+/// Every decision traverses the reader within the policy's budget. A
+/// maintained membership [`ClosureIndex`]
+/// ([`with_membership_closure`](Self::with_membership_closure)) answers group
+/// membership instead of walking it, under the same budget: a closure that
+/// holds the reader's edges decides exactly as the walk does, refusals
+/// included. Inheritance is always walked, only as far as each decision needs.
 #[derive(Clone, Copy)]
 pub struct Authorizer<'a> {
     facts: &'a dyn FactReader,
     policy: &'a RebacPolicy,
     membership: Option<&'a ClosureIndex>,
-    inheritance: Option<&'a ClosureIndex>,
 }
 
 impl<'a> Authorizer<'a> {
@@ -99,37 +96,14 @@ impl<'a> Authorizer<'a> {
             facts,
             policy,
             membership: None,
-            inheritance: None,
         }
     }
 
-    /// Answers group membership from `membership` (edges member → group) and
-    /// inheritance from `inheritance` (edges entity → the entity it inherits
-    /// from, over the policy's inheriting relations).
-    #[must_use]
-    pub fn with_closures(
-        self,
-        membership: &'a ClosureIndex,
-        inheritance: &'a ClosureIndex,
-    ) -> Self {
-        self.with_membership_closure(membership)
-            .with_inheritance_closure(inheritance)
-    }
-
-    /// Answers group membership from `membership` (edges member → group);
-    /// inheritance is still traversed unless an inheritance closure is given.
+    /// Answers group membership from `membership` (edges member → group)
+    /// instead of walking the reader's membership facts.
     #[must_use]
     pub fn with_membership_closure(mut self, membership: &'a ClosureIndex) -> Self {
         self.membership = Some(membership);
-        self
-    }
-
-    /// Answers inheritance from `inheritance` (edges entity → the entity it
-    /// inherits from, over the policy's inheriting relations); membership is
-    /// still traversed unless a membership closure is given.
-    #[must_use]
-    pub fn with_inheritance_closure(mut self, inheritance: &'a ClosureIndex) -> Self {
-        self.inheritance = Some(inheritance);
         self
     }
 
@@ -161,20 +135,26 @@ impl<'a> Authorizer<'a> {
     }
 
     /// Every group `member` belongs to, transitively.
-    fn groups_of(&self, member: EntityId) -> Result<BTreeSet<EntityId>, Error> {
-        if let Some(membership) = self.membership {
-            return Ok(membership.reachable_from(member).collect());
+    ///
+    /// A walk expands `member` and each group it reaches once, so it fails
+    /// closed exactly when `1 + groups > budget`. A membership closure is
+    /// held to that same bound, reading at most `budget` of its groups.
+    pub fn groups_of(&self, member: EntityId) -> Result<BTreeSet<EntityId>, Error> {
+        let budget = self.policy.traversal_budget();
+        let Some(membership) = self.membership else {
+            return reach(member, budget, |entity, out| {
+                self.facts.groups_of(entity, out)
+            });
+        };
+        let groups: BTreeSet<EntityId> = membership.reachable_from(member).take(budget).collect();
+        if groups.len() >= budget {
+            return Err(Error::TraversalBudgetExceeded { budget });
         }
-        reach(member, self.policy.traversal_budget(), |entity, out| {
-            self.facts.groups_of(entity, out)
-        })
+        Ok(groups)
     }
 
     /// Every entity `entity` inherits grants from, transitively.
     pub(super) fn ancestors_of(&self, entity: EntityId) -> Result<BTreeSet<EntityId>, Error> {
-        if let Some(inheritance) = self.inheritance {
-            return Ok(inheritance.reachable_from(entity).collect());
-        }
         if self.policy.inheriting().is_empty() {
             return Ok(BTreeSet::new());
         }
@@ -189,11 +169,6 @@ impl<'a> Authorizer<'a> {
             self.facts.related(entity, relation, out);
         }
     }
-
-    /// The maintained inheritance closure, when one answers inheritance.
-    pub(crate) fn inheritance_closure(&self) -> Option<&'a ClosureIndex> {
-        self.inheritance
-    }
 }
 
 impl fmt::Debug for Authorizer<'_> {
@@ -201,7 +176,6 @@ impl fmt::Debug for Authorizer<'_> {
         f.debug_struct("Authorizer")
             .field("policy", self.policy)
             .field("membership_closure", &self.membership.is_some())
-            .field("inheritance_closure", &self.inheritance.is_some())
             .finish_non_exhaustive()
     }
 }

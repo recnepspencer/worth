@@ -173,7 +173,7 @@ fn observe(sim: &Sim, who: worth_id::EntityId, rows: &Rows) -> Result<Observatio
 pub fn check(sim: &Sim, rng: &mut Rng, trace: &mut Trace) {
     let rows: Rows = (0..ENTITIES).map(|e| (row(e), values(rng))).collect();
     let who = principal(rng.below(PRINCIPALS));
-    let oracle = sim.oracle(true);
+    let oracle = sim.oracle();
     let mut twin = rows.clone();
     for (r, (fields, maybe)) in twin.iter_mut() {
         let Ok(rights) = oracle.rights(who, *r) else {

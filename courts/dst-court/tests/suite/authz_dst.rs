@@ -60,12 +60,12 @@ impl Sim {
         policy
     }
 
-    pub fn oracle(&self, budgeted: bool) -> Oracle<'_> {
+    pub fn oracle(&self) -> Oracle<'_> {
         Oracle {
             world: &self.world,
             inheriting: self.inheriting.clone(),
             conflicts: self.conflicts.clone(),
-            budget: budgeted.then_some(self.budget),
+            budget: self.budget,
             branch: BRANCH,
             at: at(self.now),
         }
@@ -262,28 +262,22 @@ fn check_decisions(sim: &Sim, rng: &mut Rng) {
     let policy = sim.policy();
     let honest = Honest(&sim.world);
     let membership = ClosureIndex::from_edges(sim.world.member_of.iter().copied());
-    let inheritance = ClosureIndex::from_edges(
-        sim.world
-            .related
-            .iter()
-            .filter(|(_, r, _)| sim.inheriting.contains(r))
-            .map(|(f, _, t)| (*f, *t)),
-    );
-    let budgeted = sim.oracle(true);
-    let unbudgeted = sim.oracle(false);
-    let readers: [(&str, &dyn FactReader, bool, &Oracle<'_>); 4] = [
-        ("complete", &sim.world, false, &budgeted),
-        ("early-exit", &honest, false, &budgeted),
-        ("closure complete", &sim.world, true, &unbudgeted),
-        ("closure early-exit", &honest, true, &unbudgeted),
+    // A membership closure stands in for the walk under the same budget, so
+    // every reader answers to the one budgeted oracle.
+    let oracle = sim.oracle();
+    let readers: [(&str, &dyn FactReader, bool); 4] = [
+        ("complete", &sim.world, false),
+        ("early-exit", &honest, false),
+        ("closure complete", &sim.world, true),
+        ("closure early-exit", &honest, true),
     ];
     for p in 0..PRINCIPALS {
         let who = principal(p);
         let audience = Audience::new(who, BRANCH, at(sim.now));
-        for (name, reader, closures, oracle) in readers {
+        for (name, reader, closure) in readers {
             let mut authorizer = Authorizer::new(reader, &policy);
-            if closures {
-                authorizer = authorizer.with_closures(&membership, &inheritance);
+            if closure {
+                authorizer = authorizer.with_membership_closure(&membership);
             }
             let subjects = oracle.subjects(who);
             let access = authorizer.access(audience);
@@ -314,7 +308,7 @@ fn check_decisions(sim: &Sim, rng: &mut Rng) {
                     "{name}: rights of {who:?} on {r:?}"
                 );
                 let want = if early {
-                    oracle.decide_early(&subjects, r, needed, closures)
+                    oracle.decide_early(&subjects, r, needed)
                 } else {
                     oracle.decide(who, r, needed)
                 };

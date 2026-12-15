@@ -211,7 +211,7 @@ fn a_traversal_over_budget_fails_closed() {
 }
 
 #[test]
-fn maintained_closures_decide_exactly_as_traversal_does() {
+fn a_maintained_membership_closure_decides_exactly_as_traversal_does() {
     let mut world = FactWorld::new();
     let mut seed = super::world::Seed(0x5eed);
     for member in 1..40 {
@@ -232,11 +232,9 @@ fn maintained_closures_decide_exactly_as_traversal_does() {
         }
     }
     let membership = ClosureIndex::from_edges(world.memberships.iter().copied());
-    let inheritance =
-        ClosureIndex::from_edges(world.relations.iter().map(|(from, _, to)| (*from, *to)));
     let policy = RebacPolicy::new().inherit_through(PARENT);
     let traversing = Authorizer::new(&world, &policy);
-    let indexed = Authorizer::new(&world, &policy).with_closures(&membership, &inheritance);
+    let indexed = Authorizer::new(&world, &policy).with_membership_closure(&membership);
     let mut allowed = 0;
     for who in 1..40 {
         let audience = Audience::new(principal(who), MAIN, at(0));

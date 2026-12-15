@@ -13,9 +13,8 @@ use std::collections::BTreeMap;
 use dst_court::{Matrix, Rng, Trace};
 use worth_id::CommitId;
 use worth_merge::{
-    check_all_bases_agree, reconcile_field, ComparatorVerdict, ConcurrentRule, CounterEvent,
-    CustomPolicyLaws, Error, FieldOutcome, FieldSides, MergePlan, MergePolicy, SetEntry,
-    TagPresence,
+    check_all_bases_agree, reconcile_field, CounterEvent, Error, FieldOutcome, FieldSides,
+    MergePlan, MergePolicy, SetEntry,
 };
 
 use super::matrix_run::run_matrix;
@@ -24,17 +23,12 @@ use law_oracle::resolved;
 
 pub const MATRIX: Matrix = Matrix::new("merge_dst", 32, 250);
 
-const POLICIES: [MergePolicy; 10] = [
+const POLICIES: [MergePolicy; 5] = [
     MergePolicy::FailOnConflict,
     MergePolicy::MonotonicCounter,
     MergePolicy::LastWriterWins,
     MergePolicy::PreferRicher,
     MergePolicy::AdditiveSet,
-    MergePolicy::UnionOnlySet,
-    MergePolicy::TombstonedSet(ConcurrentRule::Conflict),
-    MergePolicy::TombstonedSet(ConcurrentRule::AddWins),
-    MergePolicy::TombstonedSet(ConcurrentRule::RemoveWins),
-    MergePolicy::Custom(CustomPolicyLaws::Symmetric),
 ];
 
 #[test]
@@ -60,15 +54,6 @@ pub fn image(rng: &mut Rng) -> Option<Vec<u8>> {
         0 => None,
         n => Some(vec![n as u8]),
     }
-}
-
-fn verdict(rng: &mut Rng) -> ComparatorVerdict {
-    *rng.pick(&[
-        ComparatorVerdict::Target,
-        ComparatorVerdict::Source,
-        ComparatorVerdict::Conflict,
-    ])
-    .expect("a pick from a non-empty pool")
 }
 
 /// Mostly ascending event lists drawn from a shared id space, so the two
@@ -100,14 +85,6 @@ fn sides(rng: &mut Rng) -> FieldSides {
     } else {
         image(rng)
     };
-    let tags = (0..rng.below(5))
-        .map(|tag| TagPresence {
-            tag,
-            base: rng.chance(1, 2),
-            target: rng.chance(1, 2),
-            source: rng.chance(1, 2),
-        })
-        .collect();
     FieldSides {
         base,
         target,
@@ -117,9 +94,6 @@ fn sides(rng: &mut Rng) -> FieldSides {
         source_events: events(rng),
         minimum: delta(-6),
         maximum: delta(6),
-        tags,
-        verdict: verdict(rng),
-        exchanged_verdict: verdict(rng),
         writes: law_oracle::writes(rng),
         presence: law_oracle::presence(rng),
         entries: law_oracle::entries(rng),
@@ -143,12 +117,8 @@ fn field_laws(rng: &mut Rng, step: usize, trace: &mut Trace) {
             expected(policy, &sides),
             "{policy:?} contract"
         );
-        let images = matches!(
-            policy,
-            MergePolicy::FailOnConflict | MergePolicy::Custom(CustomPolicyLaws::Symmetric)
-        );
-        if images && outcome == FieldOutcome::Source {
-            // Only a comparator that decides alone may name an equal source.
+        if policy == MergePolicy::FailOnConflict && outcome == FieldOutcome::Source {
+            // A plain value names the source only when it differs.
             assert_ne!(
                 sides.source, sides.target,
                 "{policy:?}: `Source` differs from the target"
@@ -161,12 +131,6 @@ fn field_laws(rng: &mut Rng, step: usize, trace: &mut Trace) {
             "{policy:?} is symmetric"
         );
     }
-    let biased = MergePolicy::Custom(CustomPolicyLaws::TargetBiased);
-    assert_eq!(
-        resolve(&sides, &reconcile_field(biased, &sides)),
-        expected(biased, &sides),
-        "TargetBiased contract"
-    );
     idempotence(&sides);
     base_agreement(&sides);
 }

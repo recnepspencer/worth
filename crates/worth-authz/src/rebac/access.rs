@@ -58,8 +58,7 @@ impl<'a> Access<'a> {
         standing: Standing,
     ) -> Self {
         let policy = authorizer.policy();
-        let partition_only = authorizer.inheritance_closure().is_none()
-            && policy.path_rules().is_empty()
+        let partition_only = policy.path_rules().is_empty()
             && policy.conflict_rules().is_empty()
             // Even an edgeless inheritance walk charges the root.
             && (policy.inheriting().is_empty() || policy.traversal_budget() > 0)

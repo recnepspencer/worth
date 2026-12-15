@@ -19,7 +19,6 @@ use worth_query_host::{
 
 use crate::error::Error;
 use crate::field::FieldCell;
-use crate::refusal::refusal_code;
 
 const DEFAULT_CAPACITY: NonZeroUsize = match NonZeroUsize::new(256) {
     Some(capacity) => capacity,
@@ -88,8 +87,8 @@ pub enum TapOutcome {
         kind: TransactionKind,
         commit: CommitId,
     },
-    /// The write was refused; `code` is stable, `message` is what the
-    /// refused principal was told.
+    /// The write was refused; `code` is its [`HostError::spec`] code,
+    /// `message` what the refused principal was told.
     Refused { code: &'static str, message: String },
 }
 
@@ -266,7 +265,7 @@ impl<P> TransactionTap<P> {
             principal: started.principal,
             branch,
             label: label.to_owned(),
-            code: refusal_code(error),
+            code: error.spec().code,
             message: error.to_string(),
             at: end,
             work,

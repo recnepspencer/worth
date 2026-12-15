@@ -34,13 +34,9 @@ fn world() -> FactWorld {
     world
 }
 
-fn decide_all(
-    world: &FactWorld,
-    membership: &ClosureIndex,
-    inheritance: &ClosureIndex,
-) -> Vec<Rights> {
+fn decide_all(world: &FactWorld, membership: &ClosureIndex) -> Vec<Rights> {
     let policy = RebacPolicy::new().inherit_through(PARENT);
-    let authorizer = Authorizer::new(world, &policy).with_closures(membership, inheritance);
+    let authorizer = Authorizer::new(world, &policy).with_membership_closure(membership);
     (1..20)
         .flat_map(|who| {
             let access = authorizer
@@ -57,9 +53,7 @@ fn decide_all(
 fn eight_threads_decide_exactly_as_one_does() {
     let world = world();
     let membership = ClosureIndex::from_edges(world.memberships.iter().copied());
-    let inheritance =
-        ClosureIndex::from_edges(world.relations.iter().map(|(from, _, to)| (*from, *to)));
-    let serial = decide_all(&world, &membership, &inheritance);
+    let serial = decide_all(&world, &membership);
     assert!(
         serial[6 * 40..7 * 40]
             .iter()
@@ -70,7 +64,7 @@ fn eight_threads_decide_exactly_as_one_does() {
     for _ in 0..50 {
         thread::scope(|scope| {
             let workers: Vec<_> = (0..8)
-                .map(|_| scope.spawn(|| decide_all(&world, &membership, &inheritance)))
+                .map(|_| scope.spawn(|| decide_all(&world, &membership)))
                 .collect();
             for worker in workers {
                 assert_eq!(worker.join().expect("worker finishes"), serial);
