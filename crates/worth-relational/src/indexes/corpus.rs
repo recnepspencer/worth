@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use worth_authz::{CorpusEntry, CorpusRoots, CorpusStats, DocumentKey, PostingKey};
 use worth_id::{EntityId, ScopeKey};
-use worth_ptree::{Count, Node, NodeStore};
+use worth_ptree::{Count, Node, NodeId, NodeStore};
 use worth_store::PageRef;
 
-use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
+use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages, Persisted};
 use crate::Error;
 
 /// A corpus's trees, each in its own paged tree store over one home's pages.
@@ -70,6 +70,10 @@ macro_rules! delegate {
 
             fn persist(&self, node: &Node<$k, $v, $s, PageRef>) -> Result<PageRef, Error> {
                 self.$field.persist(node)
+            }
+
+            fn once(&self, id: NodeId, evict: bool, walk: impl FnOnce() -> Persisted) -> Persisted {
+                self.$field.once(id, evict, walk)
             }
         }
     };

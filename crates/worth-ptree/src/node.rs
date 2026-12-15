@@ -5,11 +5,26 @@ mod child;
 
 pub use child::{Child, Link};
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
 use crate::error::Error;
 use crate::kernel::node_width_admitted;
 use crate::summary::Summary;
+
+/// Names one node's content for the life of the process. Every node built,
+/// copied or edited takes the next number and none is ever given out again,
+/// so unlike an address it cannot come to name a later node. It is not
+/// stored and orders nothing a reader sees.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct NodeId(u64);
+
+impl NodeId {
+    fn next() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
 
 /// One node: a leaf of entries or a branch of children, with the entry count
 /// and summary of everything below it.
@@ -21,6 +36,7 @@ use crate::summary::Summary;
 /// that body, never stored beside it.
 #[derive(Debug)]
 pub struct Node<K, V, S, H> {
+    id: NodeId,
     len: usize,
     summary: S,
     pub(crate) body: Body<K, V, S, H>,
@@ -40,6 +56,7 @@ impl<H> std::fmt::Debug for Published<H> {
 impl<K: Clone, V: Clone, S: Clone, H: Clone> Clone for Node<K, V, S, H> {
     fn clone(&self) -> Self {
         Self {
+            id: NodeId::next(),
             len: self.len,
             summary: self.summary.clone(),
             body: self.body.clone(),
@@ -80,6 +97,10 @@ impl<K, V, S, H> Node<K, V, S, H> {
 
     pub(crate) fn page(&self) -> Option<H> {
         self.published.get().map(|page| (page.0)())
+    }
+
+    pub(crate) fn id(&self) -> NodeId {
+        self.id
     }
 
     /// How many entries lie below this node.
@@ -170,6 +191,7 @@ impl<K: Ord, V, S, H> Node<K, V, S, H> {
 impl<K, V, S: Summary<K, V>, H> Node<K, V, S, H> {
     pub(crate) fn new(body: Body<K, V, S, H>) -> Self {
         let mut node = Self {
+            id: NodeId::next(),
             len: 0,
             summary: S::empty(),
             published: OnceLock::new(),
@@ -184,6 +206,7 @@ impl<K, V, S: Summary<K, V>, H> Node<K, V, S, H> {
     pub(crate) fn refresh(&mut self) {
         // Arc::make_mut can also reuse a uniquely owned allocation.
         self.published.take();
+        self.id = NodeId::next();
         let (len, summary) = match &self.body {
             Body::Leaf(entries) => entries
                 .iter()

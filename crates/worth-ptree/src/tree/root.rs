@@ -30,15 +30,6 @@ impl<K, V, S, N: NodeStore<K, V, S>> Eviction<K, V, S, N> {
         &self.handle
     }
 
-    /// The allocation of a shared subtree, for coalescing requests within
-    /// one flush. The weak reference prevents address reuse while queued.
-    pub fn subtree_address(&self) -> Option<usize> {
-        match &self.target {
-            Target::Root(_) => None,
-            Target::Subtree(node) => Some(node.as_ptr().addr()),
-        }
-    }
-
     /// Switch snapshots to the protected reader. Descendants inherited
     /// by concurrent edits retain only the guard and their own handle.
     pub fn install(self, reader: N, guard: impl Send + Sync + 'static)
@@ -156,6 +147,11 @@ impl<K, V, S, N: NodeStore<K, V, S>> Root<K, V, S, N> {
             RootLink::Direct(_) => None,
             RootLink::Shared(shared) => shared.cold.get().map(|(_, store)| store),
         }
+    }
+
+    /// Whether a flush of this root offers evictions.
+    pub(crate) fn evicts(&self) -> bool {
+        matches!(self.link, RootLink::Shared(_))
     }
 
     pub(crate) fn schedule(

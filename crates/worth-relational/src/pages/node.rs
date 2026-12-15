@@ -1,8 +1,10 @@
 //! One tree node as a page: its entries or children in `worth-value`
 //! column bytes, its child handles in the page's links.
 
+use std::sync::{atomic::Ordering, Arc};
+
 use worth_id::{usize_to_u64, Derivation, Domain};
-use worth_ptree::{Child, Link, Node, NodeBody, Summary};
+use worth_ptree::{Child, Link, Node, NodeBody, NodeId, NodeStore, Summary};
 use worth_store::PageRef;
 use worth_value::{
     decode_admitted, encode_column, ColumnReader, ColumnWriter, DecodeBudget, Error as ValueError,
@@ -12,7 +14,7 @@ use worth_value::{
 use super::body::{read_body, write_body};
 use super::codec::{Incoming, Outgoing, PageCodec};
 use super::security::PageSecurity;
-use super::Pages;
+use super::{PagedTreeStore, Pages, Persisted};
 use crate::Error;
 
 const LEAF: u8 = 0;
@@ -174,4 +176,41 @@ pub(super) fn digest(body: &[u8], links: &[PageRef]) -> [u8; 32] {
     (links.iter())
         .fold(hash, |hash, link| hash.fixed(&link.to_bytes()))
         .finish()
+}
+
+impl<K, V, S> NodeStore<K, V, S> for PagedTreeStore<K, V, S>
+where
+    K: PageCodec + Ord,
+    V: PageCodec,
+    S: PageCodec + Summary<K, V>,
+{
+    type Handle = PageRef;
+    type Error = Error;
+
+    fn shares_handles(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.pages.shared, &other.pages.shared)
+    }
+
+    fn load(&self, handle: &PageRef) -> Result<Arc<Node<K, V, S, PageRef>>, Error> {
+        self.pages.loaded();
+        if let Some(node) = self.decoded.get(*handle) {
+            return Ok(node);
+        }
+        let (node, body) = load(&self.pages, *handle)?;
+        if let NodeBody::Leaf(entries) = node.body() {
+            self.pages
+                .shared
+                .rows
+                .fetch_add(usize_to_u64(entries.len()), Ordering::Relaxed);
+        }
+        Ok(self.decoded.keep(*handle, node, body))
+    }
+
+    fn persist(&self, node: &Node<K, V, S, PageRef>) -> Result<PageRef, Error> {
+        persist(&self.pages, node)
+    }
+
+    fn once(&self, id: NodeId, evict: bool, walk: impl FnOnce() -> Persisted) -> Persisted {
+        self.pages.once(id, evict, walk)
+    }
 }

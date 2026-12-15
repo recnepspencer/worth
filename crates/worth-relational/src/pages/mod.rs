@@ -17,12 +17,12 @@ mod node;
 mod security;
 mod spill;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use worth_ptree::{Eviction, Node, NodeStore};
+use worth_ptree::{Eviction, NodeId, NodeStore};
 use worth_store::{BlobId, BlobStore, PageRef, PagedNodeStore, RecoveryReader, RootPin, Store};
 use worth_value::BlobRef;
 
@@ -33,6 +33,9 @@ pub use body::{read_body, transplant, write_body};
 pub use codec::{put_tree, take_tree, TreeWire};
 pub use codec::{Incoming, Outgoing, PageCodec};
 pub(crate) use spill::Spilled;
+
+/// What persisting a node answers: the page it is on.
+pub(crate) type Persisted = Result<PageRef, Error>;
 
 /// The paged trees of one home share this: the store's pages, load and
 /// persist counters, and the flush memo of the checkpoint in progress.
@@ -69,18 +72,16 @@ struct PagesShared {
 /// The share of the store's resident budget decoded nodes may hold.
 const DECODED_SHARE: u64 = 4;
 
-/// What one checkpoint already persisted, by content: the digest of a
-/// page's body and links. A pass builds and drops trees as it goes (each
-/// live branch's derived parts, each branch it rebuilds), so an address
-/// it saw may name a different node later in the same pass; a content
-/// digest names one page whatever allocated it, and a subtree or value
-/// shared by many commits is still written once.
+/// What one checkpoint pass already persisted, so what many commits share
+/// is walked, encoded and written once. The pass drops trees it built, so
+/// an address it saw may name a later node: neither key is an address.
 #[derive(Default)]
 struct Memo {
+    /// Each node walked, by an id never given out twice, and whether that
+    /// walk offered evictions.
+    by_node: BTreeMap<NodeId, (PageRef, bool)>,
+    /// Each page by its body and links, so equal nodes built apart share it.
     by_content: BTreeMap<[u8; 32], PageRef>,
-    // Only coalesce notifications. Queued Weak references prevent reuse
-    // of these addresses. Persisted page identity always comes from content.
-    scheduled: BTreeSet<usize>,
 }
 
 impl Pages {
@@ -212,10 +213,8 @@ impl Pages {
     }
 
     /// Runs one checkpoint's flushes with a memo, so what many commits
-    /// share is persisted once. The memo keys on content, so a tree the
-    /// pass builds and drops (a branch's derived parts) may free nodes
-    /// whose addresses a later tree reuses without a wrong hit.
-    /// The memo is cleared however the pass ends, a panic included.
+    /// share is persisted once. The memo is cleared however the pass ends,
+    /// a panic included, so no later pass answers with its pages.
     pub fn flushing<R>(&self, pass: impl FnOnce() -> Result<R, Error>) -> Result<R, Error> {
         struct Cleared<'a>(&'a Pages);
         impl Drop for Cleared<'_> {
@@ -238,12 +237,29 @@ impl Pages {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The page this pass persisted node `id` on, running `walk` unless an
+    /// earlier walk made every offer this one would.
+    fn once(&self, id: NodeId, evict: bool, walk: impl FnOnce() -> Persisted) -> Persisted {
+        let walked = self
+            .memo()
+            .as_ref()
+            .and_then(|memo| memo.by_node.get(&id).copied());
+        if let Some((page, _)) = walked.filter(|&(_, offered)| offered || !evict) {
+            return Ok(page);
+        }
+        let page = walk()?;
+        if let Some(memo) = self.memo().as_mut() {
+            memo.by_node.insert(id, (page, evict));
+        }
+        Ok(page)
+    }
+
     /// The page this pass already wrote with content `digest`, if any.
-    pub(crate) fn remembered(&self, digest: [u8; 32]) -> Option<PageRef> {
+    fn remembered(&self, digest: [u8; 32]) -> Option<PageRef> {
         self.memo().as_ref()?.by_content.get(&digest).copied()
     }
 
-    pub(crate) fn remember(&self, digest: [u8; 32], page: PageRef) {
+    fn remember(&self, digest: [u8; 32], page: PageRef) {
         if let Some(memo) = self.memo().as_mut() {
             memo.by_content.insert(digest, page);
         }
@@ -321,12 +337,6 @@ impl<K, V, S> PagedTreeStore<K, V, S> {
         V: Send + Sync + 'static,
         S: Send + Sync + 'static,
     {
-        if let Some(address) = eviction.subtree_address()
-            && let Some(memo) = self.pages.memo().as_mut()
-            && !memo.scheduled.insert(address)
-        {
-            return;
-        }
         let decoded = Arc::downgrade(&self.decoded);
         self.pages.readers().push(Box::new(move |pages, pin| {
             if let Some(decoded) = decoded.upgrade() {
@@ -357,43 +367,5 @@ impl<K, V, S> PagedTreeStore<K, V, S> {
     /// pages keep.
     pub fn decoded_bytes(&self) -> u64 {
         self.pages.decoded_bytes()
-    }
-}
-
-impl<K, V, S> NodeStore<K, V, S> for PagedTreeStore<K, V, S>
-where
-    K: PageCodec + Ord,
-    V: PageCodec,
-    S: PageCodec + worth_ptree::Summary<K, V>,
-{
-    type Handle = PageRef;
-    type Error = Error;
-
-    fn shares_handles(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.pages.shared, &other.pages.shared)
-    }
-
-    fn load(&self, handle: &PageRef) -> Result<Arc<Node<K, V, S, PageRef>>, Error> {
-        self.pages.loaded();
-        if let Some(node) = self.decoded.get(*handle) {
-            return Ok(node);
-        }
-        let (node, body) = node::load(&self.pages, *handle)?;
-        if let worth_ptree::NodeBody::Leaf(entries) = node.body() {
-            self.pages
-                .shared
-                .rows
-                .fetch_add(worth_id::usize_to_u64(entries.len()), Ordering::Relaxed);
-        }
-        Ok(self.decoded.keep(*handle, node, body))
-    }
-
-    fn persist(&self, node: &Node<K, V, S, PageRef>) -> Result<PageRef, Error>
-    where
-        K: Clone,
-        V: Clone,
-        S: Clone,
-    {
-        node::persist(&self.pages, node)
     }
 }

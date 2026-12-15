@@ -6,7 +6,7 @@ use std::fmt;
 use std::ops::Deref;
 use std::sync::Arc;
 
-use crate::node::{Link, Node};
+use crate::node::{Link, Node, NodeId};
 
 /// Persists nodes and loads them back by handle.
 ///
@@ -35,6 +35,21 @@ pub trait NodeStore<K, V, S> {
         K: Clone,
         V: Clone,
         S: Clone;
+
+    /// Answers the handle of the node `id` names, running `walk` to persist
+    /// it and everything resident below it. A store that flushes many trees
+    /// in one pass overrides this to walk a node they share once and answer
+    /// its handle from then on, until the pass ends. `evict` says that
+    /// `walk` also offers each node it persists for eviction, so a walk that
+    /// made no offers cannot answer for one that must.
+    fn once(
+        &self,
+        _id: NodeId,
+        _evict: bool,
+        walk: impl FnOnce() -> Result<Self::Handle, Self::Error>,
+    ) -> Result<Self::Handle, Self::Error> {
+        walk()
+    }
 }
 
 /// Nodes on the heap. Reads and edits never fail; flushing keeps each node
