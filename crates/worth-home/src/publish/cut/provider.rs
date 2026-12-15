@@ -147,9 +147,9 @@ impl Home {
     ) -> Result<bool, Error> {
         let released = self.release_home(pass, LaneSet::none(), |root, _, _| {
             let now = self.effect_time()?;
-            let page = due::lanes(root, true)?;
+            let page = due::lanes(root, self.incarnation(), true)?;
             for (index, &(dest, lane)) in page.lanes.iter().enumerate() {
-                let Some((_, id)) = due::first(root, dest, lane, now)? else {
+                let Some((_, id)) = due::first(root, self.incarnation(), dest, lane, now)? else {
                     continue;
                 };
                 let additions = vec![page.turn(index, (dest, lane))];

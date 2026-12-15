@@ -70,16 +70,14 @@ impl Home {
 
     /// The live holders of this home now, by role.
     pub fn census(&self) -> Result<HolderCensus, Error> {
-        let opening = self.writer()?.opening.as_ref().map(|o| o.number);
-        self.census_of(&*self.root()?, opening)
+        self.census_of(&*self.root()?)
     }
 
     /// The census against `root`: under the writer lock, the root the
     /// last publication installed, which a reader's published root may
-    /// still trail while that publication syncs. Until a deferred
-    /// incarnation is logged, claims of the root's own belong to the
-    /// previous process, as they would once it is.
-    fn census_of(&self, root: &DbRoot, opening: Option<u64>) -> Result<HolderCensus, Error> {
+    /// still trail while that publication syncs. Only claims of this
+    /// process's incarnation are live, logged or deferred.
+    fn census_of(&self, root: &DbRoot) -> Result<HolderCensus, Error> {
         let admission = &self.shared.admission;
         let gestures = root
             .branches
@@ -89,7 +87,7 @@ impl Home {
         let subscriptions = self.shared.live.lock().map_err(|_| Error::Poisoned)?.len();
         // An archived claim is evidence, never a holder of this process.
         let in_flight = if root.reference(worth_relational::MAIN)?.is_live() {
-            (root.home_rows).current_flights(opening.unwrap_or(root.incarnation.get()))?
+            (root.home_rows).current_flights(self.incarnation())?
         } else {
             0
         };
@@ -153,8 +151,7 @@ impl Home {
         match admission.state() {
             HomeLifecycle::Closed => return Ok(true),
             HomeLifecycle::Open | HomeLifecycle::Closing => {
-                let opening = writer.opening.as_ref().map(|o| o.number);
-                let census = self.census_of(&writer.root, opening)?;
+                let census = self.census_of(&writer.root)?;
                 if census.total() > 0 {
                     return Err(Error::HoldersRemain(census));
                 }

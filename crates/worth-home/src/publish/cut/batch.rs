@@ -66,8 +66,8 @@ impl Batch {
             reply: Default::default(),
             opening: false,
         };
-        if let Some(opening) = &writer.opening {
-            batch.open(home, opening.number)?;
+        if writer.opening.is_some() {
+            batch.open(home)?;
         }
         Ok(batch)
     }
@@ -79,9 +79,9 @@ impl Batch {
 
     /// Splice the incarnation the eager open would have published, with
     /// its maintenance clock. Gestures and bootstraps never defer.
-    fn open(&mut self, home: &Home, number: u64) -> Result<(), Error> {
+    fn open(&mut self, home: &Home) -> Result<(), Error> {
         let delta = RootDelta::Incarnation {
-            number,
+            number: home.incarnation(),
             declarations: home.shared.declarations.binding,
             bootstrap: None,
         };
@@ -113,7 +113,9 @@ impl Batch {
         self.steps.len().saturating_sub(usize::from(self.opening))
     }
 
+    /// The deferred incarnation is one more WAL record and one more change.
     pub(super) fn full(&self, bytes: usize, changes: usize) -> bool {
+        let changes = changes + usize::from(self.opening);
         self.records() > 0
             && (self.bytes + bytes > Store::MAX_BATCH_BYTES || changes > Store::MAX_BATCH_RECORDS)
     }

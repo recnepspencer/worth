@@ -1,6 +1,7 @@
 //! Cold admission of a clean image, the first writer, and the boundary
 //! between them: opening, reading and closing a clean home write nothing,
 //! and only the first record reserves the epoch and logs the incarnation.
+mod abandoned_claims;
 mod activation;
 mod segment_adoption;
 mod wal_adoption;
@@ -205,4 +206,26 @@ fn simultaneous_first_leases_publish_a_single_incarnation() {
         }
     });
     assert_eq!(home.last_lsn().get(), base + 1);
+}
+
+#[test]
+fn resuming_a_missing_lease_writes_nothing() {
+    let disk = RamDisk::new();
+    let home = open(&disk, schema(), &clock());
+    // The ticket is logged; its lease never reaches the media.
+    let ticket = home.begin_upload(principal(3)).unwrap().lease();
+    drop(home);
+    disk.crash();
+    let (home, report) = reopen(&disk);
+    assert!(!report.writer_active);
+    assert!(home.resume_upload(principal(3), ticket).is_err());
+    let missing = worth_store::LeaseId::new(u64::from(report.epoch) << 32 | 7);
+    assert!(matches!(
+        home.blobs().resume(missing),
+        Err(worth_store::Error::LeaseMissing { .. })
+    ));
+    unchanged(&home);
+    drop(home);
+    let (_, again) = reopen(&disk);
+    assert_eq!((again.epoch, again.writer_active), (report.epoch, false));
 }

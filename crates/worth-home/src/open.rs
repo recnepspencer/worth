@@ -5,10 +5,11 @@
 //! incarnation so claims of the previous process are fenced off. Replay
 //! runs no producer and no action: derived outputs are rows.
 //!
-//! A clean store image whose root holds no gesture, memory-only branch or
-//! live claim to retire defers that incarnation, as the store defers its
-//! epoch: opening it, reading it and previewing against it write nothing.
-//! The first cut that logs a record logs the incarnation first.
+//! A clean store image whose root holds no gesture or memory-only branch
+//! to retire defers that incarnation, as the store defers its epoch:
+//! opening it, reading it and previewing against it write nothing. The
+//! first cut that logs a record logs the incarnation first. Claims of the
+//! previous process are abandoned from the open on, logged or not.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64};
@@ -58,7 +59,6 @@ pub struct OpenReport {
 
 /// A clean open's incarnation, logged by its first record.
 pub(crate) struct Opening {
-    pub(crate) number: u64,
     /// The recovered clock. A close that read no later time keeps nothing.
     pub(crate) clock: i64,
 }
@@ -197,7 +197,8 @@ pub(super) fn replay_prefix(
 /// deferred its epoch, and no branch reference holds what the incarnation
 /// retires (a gesture) or a close discards (a memory-only branch). Claims
 /// of the previous process stay fenced: every cut decides on the new
-/// incarnation. Only references are read, so a cold root loads nothing.
+/// incarnation, and deadline reads and the census already count it.
+/// Only references are read, so a cold root loads nothing.
 fn deferrable(store: &Store, root: &DbRoot) -> Result<bool, Error> {
     if store.epoch_reserved() || !root.reference(MAIN)?.is_live() {
         return Ok(false);
@@ -271,12 +272,16 @@ impl Home {
             store.recover_archive_blobs(lsn, refs)?;
         }
         let deferred = !checkpoint_before_open && bootstrap.is_none() && deferrable(&store, &root)?;
-        let home = Self::assemble(store, schema, config, declarations, root, clock)?;
+        let home = Self::assemble(
+            store,
+            schema,
+            config,
+            declarations,
+            (root, incarnation),
+            clock,
+        )?;
         if deferred {
-            home.writer()?.opening = Some(Opening {
-                number: incarnation,
-                clock,
-            });
+            home.writer()?.opening = Some(Opening { clock });
         } else {
             home.publish_incarnation(incarnation, bootstrap, checkpoint_before_open)?;
         }
@@ -326,7 +331,7 @@ impl Home {
         schema: Schema,
         config: HomeConfig,
         declarations: Declarations,
-        root: DbRoot,
+        (root, incarnation): (DbRoot, u64),
         clock: i64,
     ) -> Result<Self, Error> {
         let pages = root.pages.clone();
@@ -334,6 +339,7 @@ impl Home {
         let shared = Shared {
             declarations,
             schema,
+            incarnation,
             clock: super::clock::AuthorityClock::recovered(config.clock.clone(), clock),
             config,
             writer: Mutex::new(Writer {

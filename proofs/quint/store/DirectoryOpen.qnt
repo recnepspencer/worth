@@ -13,7 +13,7 @@
 // model and tested by crates/worth-store/tests/suite/writer_ownership.rs.
 // crates/worth-home/src/open.rs Home::open_from loads the checkpoint and
 // decodes/applies the WAL in upper. crates/worth-store/src/recovery/mod.rs
-// recover defers a clean image (TailRepair::Clean, durable_through at the last
+// reserve defers a clean image (TailRepair::Clean, durable_through at the last
 // LSN, no stale segment, unpublished index or non-deferrable blob repair) and
 // crates/worth-store/src/manifest/reserve.rs OpenManifest::reserve publishes the
 // epoch on the first write; crates/worth-home/src/open.rs open_from defers the

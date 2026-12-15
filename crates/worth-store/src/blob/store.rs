@@ -227,7 +227,9 @@ impl BlobStore {
 
     /// Resumes at the durable tail. Commit verifies the previous writer's
     /// chunks before publishing the object, even after a cold restart.
+    /// A missing or attached lease is refused before anything is written.
     pub fn resume(&self, lease: LeaseId) -> Result<BlobWriter, Error> {
+        self.inner.state()?.detached(lease)?;
         self.inner.reserve()?;
         let count = {
             let mut state = self.inner.state()?;

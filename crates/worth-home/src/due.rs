@@ -52,7 +52,7 @@ pub(super) fn decode_turn(fields: &[Value]) -> Result<(u64, u64), Error> {
 
 /// A deadline read needs only the two global indexes when all providers
 /// are enabled. Only a reservation needs the persisted turn.
-pub(super) fn lanes(root: &DbRoot, rotate: bool) -> Result<Page, Error> {
+pub(super) fn lanes(root: &DbRoot, incarnation: u64, rotate: bool) -> Result<Page, Error> {
     let rows = &root.home_rows;
     let posture = EffectPosture::of(rows)?;
     let last = if rotate && let Some(turn) = rows.get(&turn_key())? {
@@ -86,7 +86,9 @@ pub(super) fn lanes(root: &DbRoot, rotate: bool) -> Result<Page, Error> {
                 end = page.last().map(|&d| (d, 1));
                 // A page of future deadlines must not hide ready work.
                 for lane in [0, 1] {
-                    if let Some((_, id)) = first(root, ALL_DESTINATIONS, lane, u64::MAX)? {
+                    if let Some((_, id)) =
+                        first(root, incarnation, ALL_DESTINATIONS, lane, u64::MAX)?
+                    {
                         page.push(record(root, id)?.intent().destination);
                     }
                 }
@@ -115,15 +117,17 @@ pub(super) fn lanes(root: &DbRoot, rotate: bool) -> Result<Page, Error> {
 
 pub(super) fn first(
     root: &DbRoot,
+    incarnation: u64,
     dest: u64,
     lane: u32,
     until: u64,
 ) -> Result<Option<(u64, u64)>, Error> {
     let rows = &root.home_rows;
     let mut found = None;
-    // An old boot has no renewable leases. Skip all live claims by prefix.
+    // An old boot has no renewable leases, including the one a deferred
+    // open has not logged yet. Skip all live claims by prefix.
     if lane == 1
-        && let Some(last) = root.incarnation.get().checked_sub(1)
+        && let Some(last) = incarnation.checked_sub(1)
     {
         rows.scan_while(
             &(worth_relational::flight_key(dest, 0, 0)
@@ -206,7 +210,7 @@ impl Home {
             now: tick,
             schedules: Self::schedule_deadline(&root, branch, tick)?,
             effects: if with_effects {
-                Self::effect_deadline(&root)?.map(tick_of)
+                self.effect_deadline(&root)?.map(tick_of)
             } else {
                 None
             },
@@ -215,13 +219,13 @@ impl Home {
     }
 
     pub fn next_due(&self) -> Result<Option<Timestamp>, Error> {
-        Self::effect_deadline(&*self.root()?)
+        self.effect_deadline(&*self.root()?)
     }
 
-    fn effect_deadline(root: &DbRoot) -> Result<Option<Timestamp>, Error> {
+    fn effect_deadline(&self, root: &DbRoot) -> Result<Option<Timestamp>, Error> {
         let mut earliest = None;
-        for (d, l) in lanes(root, false)?.lanes {
-            if let Some((time, _)) = first(root, d, l, u64::MAX)? {
+        for (d, l) in lanes(root, self.incarnation(), false)?.lanes {
+            if let Some((time, _)) = first(root, self.incarnation(), d, l, u64::MAX)? {
                 earliest = Some(earliest.map_or(time, |v: u64| v.min(time)));
                 if time == 0 {
                     break;
@@ -253,7 +257,7 @@ impl Home {
         }
         let root = self.root()?;
         let now = self.effect_time()?;
-        for (dest, lane) in lanes(&root, true)?.lanes {
+        for (dest, lane) in lanes(&root, self.incarnation(), true)?.lanes {
             if lane != 0 {
                 continue;
             }
