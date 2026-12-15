@@ -153,9 +153,10 @@ pub use worth_relational::{
 };
 pub use worth_relational::{InvariantSetDigest, RolloutPosture};
 pub use worth_signal::{
-    AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor,
-    Error as SignalError, Graph, MissedTicks, NodeId, RetryLimit, RetryPolicy, Serving,
-    SharedWindow, Signal, Temporal, Tick, TickSpan, Wakes,
+    AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor, EdgeGraph,
+    Error as SignalError, FlightLook, FlightPolicy, FlightTable, FlightTicket, MissedTicks, NodeId,
+    Obligation, ObligationPool, ObligationTicket, RetryLimit, RetryPolicy, Serving, SharedWindow,
+    Signal, Temporal, Tick, TickSpan, Wakes,
 };
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,

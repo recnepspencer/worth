@@ -12,7 +12,7 @@ use std::{
 use worth_http::{Declares, Query, WorthQuery};
 use worth_query_host::{
     DisclosedEntity, DisclosedField, Frame, ImmediatePages, LiveDelivery, PageFrame, PrincipalId,
-    RowDelta, Session, Value,
+    RowDelta, Session, Timestamp, Value,
 };
 
 pub struct ProjectionStream<Q> {
@@ -93,7 +93,7 @@ impl<P: 'static> Routes<P> {
             principal,
             audience,
             fence: watch.delivery()?,
-            boundary: watch.next_posture_boundary()?.map(|t| t.unix_micros()),
+            boundary: watch.next_posture_boundary()?,
             poll: open(params, &watch)?,
             hash: None,
         })
@@ -103,7 +103,7 @@ pub(crate) struct Slot {
     pub principal: PrincipalId,
     pub audience: [u8; 32],
     fence: LiveDelivery,
-    pub boundary: Option<i64>,
+    pub boundary: Option<Timestamp>,
     poll: Poll,
     pub hash: Option<[u8; 32]>,
 }
@@ -119,7 +119,7 @@ impl Slot {
     pub fn authorized(&self) -> bool {
         matches!(self.fence.posture(), Ok(Some(_)))
     }
-    pub fn wake_deadline(&self) -> Option<i64> {
+    pub fn wake_deadline(&self) -> Option<Timestamp> {
         self.fence.wake_deadline()
     }
     pub fn evaluate(&mut self, reset: bool) -> Result<Option<Snapshot>, Error> {

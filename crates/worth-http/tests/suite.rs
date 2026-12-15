@@ -22,6 +22,7 @@ mod suite {
     mod requests;
     mod session_standing;
     mod sessions;
+    mod single_flight;
     mod transport;
     mod worker_handoff;
 }

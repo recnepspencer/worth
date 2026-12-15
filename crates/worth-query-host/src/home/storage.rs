@@ -5,7 +5,6 @@
 use std::time::Duration;
 
 use worth_store::{CacheStats, ReclaimLimits, ReclaimReport, ScrubReport, StorageBudgetEnvelope};
-use worth_value::Timestamp;
 
 use super::Core;
 use crate::lifecycle::FrontDoorOp;
@@ -72,9 +71,9 @@ impl<'h> HomeStorage<'h> {
     /// how many were retired. The retention watermark never falls.
     pub fn retire_keyed_runs(&self, older_than: Duration) -> Result<usize, Error> {
         self.core.admit(FrontDoorOp::RetireKeyedRuns)?;
-        let now = self.core.now()?.unix_micros();
-        let age = i64::try_from(older_than.as_micros()).unwrap_or(i64::MAX);
-        let cutoff = Timestamp::from_unix_micros(now.saturating_sub(age));
+        // A fraction of a microsecond widens the age: a receipt is kept
+        // a little longer, never retired early.
+        let cutoff = self.core.now()?.saturating_sub_duration(older_than);
         Ok(self.core.rel.retire_keyed_runs(cutoff)?)
     }
 

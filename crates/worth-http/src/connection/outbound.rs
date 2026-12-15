@@ -15,6 +15,7 @@ use std::{
     sync::Arc,
 };
 use worth_query_decl::WorthProgram;
+use worth_query_host::Timestamp;
 
 // The one fixed HTTP preamble is independent of the stream's frame budget.
 enum Packet {
@@ -86,7 +87,11 @@ impl Outbound {
 
     /// When the authority to send the first packet ends: a download's
     /// caller expires, or its standing may lapse.
-    pub fn boundary<P: WorthProgram>(&self, server: &WorthHttpServer<P>, now: i64) -> Option<i64> {
+    pub fn boundary<P: WorthProgram>(
+        &self,
+        server: &WorthHttpServer<P>,
+        now: Timestamp,
+    ) -> Option<Timestamp> {
         match &self.packets.front()?.1 {
             Packet::Live(owner) => owner.boundary(),
             Packet::Field(transfer) => {
@@ -250,7 +255,7 @@ impl ParkedConn {
         &mut self,
         writer: &mut impl Write,
         scratch: &mut [u8],
-        now: i64,
+        now: Timestamp,
         server: &WorthHttpServer<P>,
     ) -> Result<(), Error> {
         let limits = server.limits;

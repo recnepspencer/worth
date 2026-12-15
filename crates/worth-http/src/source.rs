@@ -2,9 +2,11 @@
 use crate::Error;
 use std::sync::Arc;
 use worth_query_decl::WorthQuery;
-use worth_query_host::{DisclosureFingerprint, Live, LiveDelivery, LiveStreamController};
+use worth_query_host::{
+    DisclosureFingerprint, Live, LiveDelivery, LiveStreamController, Timestamp,
+};
 
-type Evaluation<T> = Result<(T, Option<i64>), Error>;
+type Evaluation<T> = Result<(T, Option<Timestamp>), Error>;
 pub struct LiveSource<T> {
     poll: Box<dyn FnMut() -> Evaluation<T> + Send>,
     fence: LiveDelivery,
@@ -38,14 +40,14 @@ impl<T> LiveSource<T> {
                 let _keep = &controller;
                 let live = &mut handle.0;
                 let change = evaluate(live)?;
-                let boundary = live.next_posture_boundary()?.map(|t| t.unix_micros());
+                let boundary = live.next_posture_boundary()?;
                 Ok((change, boundary))
             }),
         })
     }
 
     /// The host graph's next paced change or retry, on the reactor clock.
-    pub fn wake_deadline(&self) -> Option<i64> {
+    pub fn wake_deadline(&self) -> Option<Timestamp> {
         self.fence.wake_deadline()
     }
 

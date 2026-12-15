@@ -5,9 +5,10 @@ use aws_lc_rs::{
     digest::{Context, SHA256},
     signature::{Ed25519KeyPair, UnparsedPublicKey, ED25519},
 };
-use std::fmt::Write;
+use std::{fmt::Write, time::Duration};
+use worth_query_host::Timestamp;
 pub(crate) const CURSOR_LEN: usize = 224;
-pub(crate) const LIFETIME: i64 = 30_000_000;
+pub(crate) const LIFETIME: Duration = Duration::from_secs(30);
 
 pub(crate) fn digest(parts: &[&[u8]]) -> [u8; 32] {
     let mut ctx = Context::new(&SHA256);
@@ -26,7 +27,7 @@ pub(crate) fn audience(cert: &[u8], path: &str, params: &[u8]) -> [u8; 32] {
 
 pub(crate) struct Lease {
     pub sequence: u64,
-    pub until: i64,
+    pub until: Timestamp,
     pub page: [u8; 32],
 }
 impl Lease {
@@ -34,7 +35,7 @@ impl Lease {
         let message = [
             peer.as_slice(),
             &self.sequence.to_be_bytes(),
-            &self.until.to_be_bytes(),
+            &self.until.unix_micros().to_be_bytes(),
             &self.page,
         ]
         .concat();
@@ -65,7 +66,7 @@ impl Lease {
         let (until, page) = tail.split_at_checked(8)?;
         Some(Self {
             sequence: u64::from_be_bytes(seq.try_into().ok()?),
-            until: i64::from_be_bytes(until.try_into().ok()?),
+            until: Timestamp::from_unix_micros(i64::from_be_bytes(until.try_into().ok()?)),
             page: page.try_into().ok()?,
         })
     }

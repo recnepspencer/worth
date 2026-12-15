@@ -3,18 +3,20 @@
 //! to send, fire or renew: those checks still run at the durable cut.
 use super::{Error, FrontDoorOp, Home, MAIN};
 use std::sync::Arc;
-use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
 use worth_home::tick_of;
 use worth_home::{EffectDriver, WorkDue};
-use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_signal::{
-    AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor, Graph,
+    AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor, EdgeGraph,
     NodeId, RetryLimit, RetryPolicy, Signal, Tick, TickSpan,
 };
 use worth_store::ReclaimLimits;
 
-const MINUTE: u64 = 60_000_000;
-const RETRY: TickSpan = match TickSpan::new(250_000) {
+/// How long maintenance waits after it last ran.
+const MAINTENANCE: TickSpan = match TickSpan::from_secs(60) {
+    Some(span) => span,
+    None => TickSpan::ONE,
+};
+const RETRY: TickSpan = match TickSpan::from_millis(250) {
     Some(span) => span,
     None => TickSpan::ONE,
 };
@@ -73,7 +75,7 @@ fn report_failure(error: Error, on_error: &dyn Fn(&Error)) -> Result<(), Error> 
 }
 
 impl Lane {
-    fn declare(graph: &mut Graph<u64, Input>, at: Option<Tick>) -> Result<Self, Error> {
+    fn declare(graph: &mut EdgeGraph<Input>, at: Option<Tick>) -> Result<Self, Error> {
         let input = graph.add_input((at, 0)).map_err(signal)?;
         let policy = AsyncPolicy {
             retry: RetryPolicy {
@@ -83,17 +85,11 @@ impl Lane {
             ..AsyncPolicy::once()
         };
         let request = graph
-            .add(
+            .add_demanded(
                 Signal::<u64, Input>::request(policy, move |r| Ok(*r.get(input)?))
                     .when(input, |v| v.0.is_some())
                     .at(input, |v| v.0.unwrap_or(Tick::ZERO)),
             )
-            .map_err(signal)?;
-        graph
-            .add(Signal::<u64, Input>::derive(move |r| {
-                r.serving(request)?;
-                Ok((None, 0))
-            }))
             .map_err(signal)?;
         Ok(Self {
             input,
@@ -109,7 +105,7 @@ struct Deadline {
 }
 
 impl Deadline {
-    fn declare(graph: &mut Graph<u64, Input>) -> Result<Self, Error> {
+    fn declare(graph: &mut EdgeGraph<Input>) -> Result<Self, Error> {
         let input = graph.add_input((None, 0)).map_err(signal)?;
         let ready = graph
             .add(
@@ -124,8 +120,7 @@ impl Deadline {
 
 /// One graph, one authority clock and one earliest wake for the driver.
 pub struct HomeWork<P> {
-    graph: Graph<u64, Input>,
-    work: Work,
+    graph: EdgeGraph<Input>,
     roots: DeliveryCursor<()>,
     pub(super) home: Home<P>,
     lanes: [(HomeTask, Lane); 3],
@@ -151,8 +146,8 @@ impl<P> Home<P> {
 impl<P> HomeWork<P> {
     fn new(home: Home<P>, roots: DeliveryCursor<()>) -> Result<Self, Error> {
         let now = tick_of(home.clock()?);
-        let mut graph = Graph::new();
-        let at = Some(Tick::new(now.get() + MINUTE));
+        let mut graph = EdgeGraph::new();
+        let at = now.after(MAINTENANCE);
         let lanes = [
             (HomeTask::Schedules, Lane::declare(&mut graph, None)?),
             (HomeTask::Effect, Lane::declare(&mut graph, None)?),
@@ -166,11 +161,6 @@ impl<P> HomeWork<P> {
             lanes,
             home,
             refresh: true,
-            work: Work::new(
-                ExecutionRequestPolicy::Serial,
-                ExecutionBudget::new(None, None),
-                CancellationSource::new().token(),
-            ),
         })
     }
 }
@@ -196,11 +186,7 @@ impl<P: 'static> HomeWork<P> {
     }
 
     fn commit(&mut self, batch: Batch<u64, Input>) -> Result<(), Error> {
-        let seq = self.graph.revision().seq().get() + 1;
-        self.graph
-            .commit(Stamp::new(RecoveryEpoch::FIRST, CommitSeq::new(seq)), batch)
-            .map_err(signal)?;
-        Ok(())
+        self.graph.commit(batch).map_err(signal)
     }
 
     /// Bind each graph start to its operation on this Home. An adapter
@@ -271,7 +257,7 @@ impl<P: 'static> HomeWork<P> {
         let mut batch = Batch::new();
         batch.advance_clock(tick_of(self.home.clock()?));
         self.commit(batch)?;
-        let ready = self.graph.get(self.retry.ready, &self.work);
+        let ready = self.graph.get(self.retry.ready);
         Ok(ready.map_err(signal)? == Some(&(Some(at), 0)))
     }
 
@@ -325,7 +311,7 @@ impl<P: 'static> HomeWork<P> {
     }
 
     fn issue(&mut self) -> Result<Vec<IssuedWork>, Error> {
-        let settled = self.graph.settle_eager(&self.work).map_err(signal)?;
+        let settled = self.graph.settle().map_err(signal)?;
         self.refresh = settled.changed().contains(&self.lease.ready)
             && self
                 .graph
@@ -384,8 +370,10 @@ impl<P: 'static> HomeWork<P> {
             Completion::Failed
         } else {
             // Advance even if the next effect has the same due instant.
-            let at = (job.task == HomeTask::Maintenance).then(|| Tick::new(now.get() + MINUTE));
-            batch.set(lane.input, (at, self.graph.revision().seq().get() + 1));
+            let at = now
+                .after(MAINTENANCE)
+                .filter(|_| job.task == HomeTask::Maintenance);
+            batch.set(lane.input, (at, self.graph.commits() + 1));
             Completion::Succeeded((None, 0))
         };
         batch.complete(lane.request, job.token, outcome);

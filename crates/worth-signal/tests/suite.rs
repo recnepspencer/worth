@@ -16,6 +16,8 @@ mod suite {
     mod delivery_window;
     mod dirty_cone;
     mod early_cutoff;
+    mod edge_flights;
+    mod edge_obligations;
     mod explain_causes;
     mod joint;
     mod lean_scheduler_vectors;
@@ -42,6 +44,7 @@ mod suite {
     mod staged_acceptance;
     mod storage_faults;
     mod temporal_gates;
+    mod tick_spans;
     mod tolerance;
     mod wave_faults;
 }

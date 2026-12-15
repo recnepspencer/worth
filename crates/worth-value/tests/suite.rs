@@ -21,4 +21,5 @@ mod suite {
     mod schema_laws;
     mod secrets;
     mod shared_values;
+    mod timestamp_spans;
 }

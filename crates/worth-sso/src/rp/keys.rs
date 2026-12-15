@@ -1,34 +1,43 @@
 //! What each external provider publishes, fetched once for every sign-in
-//! that needs it. One async node per issuer owns the fetch: the caller
-//! whose settlement starts its attempt fetches, every other caller waits
-//! for that attempt or is served the keys it already has. The node is
-//! deferred `.at` the instant its keys age out, so a refresh starts only
-//! when a caller moves the clock there, with no thread of its own.
+//! that needs it. A single flight per issuer owns the fetch: the caller
+//! whose look starts its attempt fetches, every other caller waits for
+//! that attempt or is served the keys it already has. Keys age out after
+//! an hour and refresh only when a caller moves the clock there, with no
+//! thread of their own.
 use super::{ProviderRequest, Transport};
 use crate::{wire::json::Json, Error};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use std::{
-    collections::BTreeMap,
-    num::NonZeroU32,
-    sync::{Arc, Condvar, Mutex, MutexGuard},
-    time::Duration,
-};
+use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc};
+use worth_http::{SingleFlight, Unserved};
 use worth_query_host::{
-    AsyncPolicy, Backoff, Batch, CancellationSource, CancellationToken, Command, CommitSeq,
-    Completion, CompletionToken, ExecutionBudget, ExecutionRequestPolicy, Graph, NodeId,
-    RecoveryEpoch, RetryLimit, RetryPolicy, Serving, Signal, Stamp, Tick, TickSpan, Timestamp,
-    Work,
+    Backoff, CancellationToken, FlightPolicy, RetryLimit, RetryPolicy, TickSpan, Timestamp,
 };
 
-/// How long fetched keys serve before a refresh is due, in microseconds.
-const MAX_AGE: u64 = 3_600_000_000;
-/// How long after a fetch began a token naming an unknown key, or a
-/// caller finding the fetches failed, may begin the next one, so forged
-/// key ids cannot drive a fetch per request.
-const COOLDOWN: i64 = 60_000_000;
-/// How long a waiter sleeps between looks at its leader, and how many.
-const LOOK: Duration = Duration::from_millis(50);
-const LOOKS: u32 = 600;
+/// Three tries a fetch, backing off from a second to half a minute. Keys
+/// serve for an hour, and stale for one more while a refresh runs. A token
+/// naming an unknown key, or a caller finding the fetches failed, may
+/// begin the next fetch a minute after the last began, so forged key ids
+/// cannot drive a fetch per request.
+const POLICY: FlightPolicy = FlightPolicy {
+    retry: RetryPolicy {
+        limit: RetryLimit::Attempts(NonZeroU32::MIN.saturating_add(2)),
+        backoff: Backoff::Exponential {
+            initial: secs(1),
+            cap: secs(30),
+        },
+    },
+    max_age: secs(3600),
+    stale: secs(3600),
+    cooldown: secs(60),
+};
+
+/// `n` seconds; every span above is positive.
+const fn secs(n: u64) -> TickSpan {
+    match TickSpan::from_secs(n) {
+        Some(span) => span,
+        None => TickSpan::ONE,
+    }
+}
 
 /// A provider's signing key.
 #[derive(Debug, PartialEq)]
@@ -46,130 +55,17 @@ pub(crate) struct Published {
     pub keys: BTreeMap<String, Jwk>,
 }
 
-#[derive(Clone, PartialEq)]
-enum Slot {
-    /// When the next fetch may start.
-    Due(Tick),
-    Fetched(Arc<Published>),
-}
-
-struct Flight {
-    graph: Graph<u64, Slot>,
-    due: NodeId,
-    request: NodeId,
-    seq: u64,
-    /// The latest clock the graph was moved to.
-    clock: Tick,
-    /// When the latest fetch began.
-    attempted_at: Option<i64>,
-    leading: bool,
-}
-
 /// Each issuer's published keys, shared by every sign-in.
 pub(crate) struct ProviderKeys {
     transport: Transport,
-    flights: Mutex<BTreeMap<Box<str>, Flight>>,
-    landed: Condvar,
-}
-
-fn work() -> Work {
-    Work::new(
-        ExecutionRequestPolicy::Serial,
-        ExecutionBudget::new(None, None),
-        CancellationSource::new().token(),
-    )
-}
-
-fn unavailable<E>(_: E) -> Error {
-    Error::ProviderUnavailable
-}
-
-fn tick(at: i64) -> Tick {
-    Tick::new(u64::try_from(at).unwrap_or(0))
-}
-
-impl Flight {
-    fn new(now: Tick) -> Result<Self, Error> {
-        let mut graph = Graph::new();
-        let due = graph.add_input(Slot::Due(now)).map_err(unavailable)?;
-        let span = |micros| TickSpan::new(micros).ok_or(Error::ProviderUnavailable);
-        let policy = AsyncPolicy {
-            retry: RetryPolicy {
-                limit: RetryLimit::Attempts(NonZeroU32::new(3).ok_or(Error::ProviderUnavailable)?),
-                backoff: Backoff::Exponential {
-                    initial: span(1_000_000)?,
-                    cap: span(30_000_000)?,
-                },
-            },
-            stale_while_revalidate: Some(span(2 * MAX_AGE)?),
-            ..AsyncPolicy::once()
-        };
-        let request = Signal::request(policy, move |r| r.get(due).cloned());
-        let request = request.at(due, |slot| match slot {
-            Slot::Due(at) => *at,
-            Slot::Fetched(_) => Tick::ZERO,
-        });
-        let request = graph.add(request).map_err(unavailable)?;
-        // A reader keeps the request demanded.
-        graph
-            .add(Signal::derive(move |r| r.get(request).cloned()))
-            .map_err(unavailable)?;
-        Ok(Self {
-            graph,
-            due,
-            request,
-            seq: 0,
-            clock: Tick::ZERO,
-            attempted_at: None,
-            leading: false,
-        })
-    }
-
-    fn commit(&mut self, batch: Batch<u64, Slot>) -> Result<Option<CompletionToken>, Error> {
-        self.seq += 1;
-        let stamp = Stamp::new(RecoveryEpoch::FIRST, CommitSeq::new(self.seq));
-        self.graph.commit(stamp, batch).map_err(unavailable)?;
-        let report = self.graph.settle_eager(&work()).map_err(unavailable)?;
-        Ok(report.commands().iter().find_map(|command| match command {
-            Command::Start { token, .. } => Some(token.clone()),
-            Command::Cancel { .. } => None,
-        }))
-    }
-
-    /// Moves the clock to `now`, never back; the attempt it starts, if any.
-    fn advance(&mut self, now: i64) -> Result<Option<CompletionToken>, Error> {
-        self.clock = self.clock.max(tick(now));
-        let mut batch = Batch::new();
-        batch.advance_clock(self.clock);
-        self.commit(batch)
-    }
-
-    /// Asks for a fetch now; the attempt it starts, if any.
-    fn refetch(&mut self) -> Result<Option<CompletionToken>, Error> {
-        let mut batch = Batch::new();
-        batch.set(self.due, Slot::Due(self.clock));
-        self.commit(batch)
-    }
-
-    /// What the request serves, and whether its fetches failed.
-    fn serving(&self) -> (Option<Arc<Published>>, bool) {
-        match self.graph.serving(self.request) {
-            Ok(
-                Serving::Ready(Slot::Fetched(p))
-                | Serving::StaleWhileRevalidating(Slot::Fetched(p)),
-            ) => (Some(Arc::clone(p)), false),
-            Ok(Serving::Failed) => (None, true),
-            _ => (None, false),
-        }
-    }
+    flights: SingleFlight<Box<str>, Arc<Published>>,
 }
 
 impl ProviderKeys {
     pub(crate) fn new(transport: Transport) -> Self {
         Self {
             transport,
-            flights: Mutex::default(),
-            landed: Condvar::new(),
+            flights: SingleFlight::new(POLICY),
         }
     }
 
@@ -186,10 +82,6 @@ impl ProviderKeys {
         (self.transport)(ProviderRequest { url, form, cancel })
     }
 
-    fn lock(&self) -> Result<MutexGuard<'_, BTreeMap<Box<str>, Flight>>, Error> {
-        self.flights.lock().map_err(unavailable)
-    }
-
     /// What `issuer` publishes, holding key `kid` when one is named. It is
     /// fetched when nothing is, when what is has aged out, and when it
     /// lacks `kid` and the last fetch is a cooldown old.
@@ -200,70 +92,14 @@ impl ProviderKeys {
         kid: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<Arc<Published>, Error> {
-        let now = now.unix_micros();
-        let mut flights = self.lock()?;
-        for _ in 0..LOOKS {
-            if cancel.is_cancelled() {
-                return Err(Error::ProviderUnavailable);
-            }
-            if !flights.contains_key(issuer) {
-                flights.insert(issuer.into(), Flight::new(tick(now))?);
-            }
-            let flight = flights.get_mut(issuer).ok_or(Error::ProviderUnavailable)?;
-            let mut started = flight.advance(now)?;
-            let (held, failed) = flight.serving();
-            let lacks = |p: &Published| kid.is_some_and(|kid| !p.keys.contains_key(kid));
-            let cooled = flight
-                .attempted_at
-                .is_none_or(|at| now >= at.saturating_add(COOLDOWN));
-            let stuck = failed || held.as_deref().is_some_and(lacks);
-            if started.is_none() && !flight.leading && cooled && stuck {
-                started = flight.refetch()?;
-            }
-            if let Some(token) = started {
-                flight.leading = true;
-                flight.attempted_at = Some(now);
-                drop(flights);
-                let leading = Leading {
-                    keys: self,
-                    issuer,
-                    token: Some(token),
-                    now,
-                };
-                let fetched = self.fetch(issuer, cancel);
-                flights = leading.land(fetched)?;
-                continue;
-            }
-            match held {
-                Some(p) if !lacks(&p) => return Ok(p),
-                Some(_) | None if flight.leading => {
-                    flights = self
-                        .landed
-                        .wait_timeout(flights, LOOK)
-                        .map_err(unavailable)?
-                        .0;
-                }
-                Some(_) => return Err(Error::FederationRefused),
-                None => return Err(Error::ProviderUnavailable),
-            }
-        }
-        Err(Error::ProviderUnavailable)
-    }
-
-    /// Ends the attempt `token` leads with what it fetched and wakes
-    /// every caller waiting on it.
-    fn land(
-        &self,
-        issuer: &str,
-        token: CompletionToken,
-        fetched: Result<Published, Error>,
-        now: i64,
-    ) -> Result<MutexGuard<'_, BTreeMap<Box<str>, Flight>>, Error> {
-        let mut flights = self.lock()?;
-        let flight = flights.get_mut(issuer).ok_or(Error::ProviderUnavailable)?;
-        land(flight, token, fetched, now);
-        self.landed.notify_all();
-        Ok(flights)
+        let holds = |p: &Arc<Published>| kid.is_none_or(|kid| p.keys.contains_key(kid));
+        let fetch = || self.fetch(issuer, cancel).map(Arc::new);
+        let issuer = Box::from(issuer);
+        let published = self.flights.get(&issuer, now, holds, cancel, fetch);
+        published.map_err(|unserved| match unserved {
+            Unserved::Unsatisfied => Error::FederationRefused,
+            Unserved::Unavailable => Error::ProviderUnavailable,
+        })
     }
 
     fn fetch(&self, issuer: &str, cancel: &CancellationToken) -> Result<Published, Error> {
@@ -287,55 +123,6 @@ impl ProviderKeys {
             token: url("token_endpoint")?.into(),
             keys: keys(&jwks.ok_or(Error::ProviderUnavailable)?),
         })
-    }
-}
-
-/// The attempt a caller leads while it fetches. Dropped before it lands,
-/// as when the transport panics, it lands as failed, so no caller waits
-/// on a leader that is gone and the next one may fetch.
-struct Leading<'a> {
-    keys: &'a ProviderKeys,
-    issuer: &'a str,
-    token: Option<CompletionToken>,
-    now: i64,
-}
-
-impl<'a> Leading<'a> {
-    fn land(
-        mut self,
-        fetched: Result<Published, Error>,
-    ) -> Result<MutexGuard<'a, BTreeMap<Box<str>, Flight>>, Error> {
-        let token = self.token.take().ok_or(Error::ProviderUnavailable)?;
-        self.keys.land(self.issuer, token, fetched, self.now)
-    }
-}
-
-impl Drop for Leading<'_> {
-    fn drop(&mut self) {
-        if let Some(token) = self.token.take() {
-            let failed = Err(Error::ProviderUnavailable);
-            drop(self.keys.land(self.issuer, token, failed, self.now));
-        }
-    }
-}
-
-/// Ends the attempt `token` with what it fetched and, after a success,
-/// defers the next fetch until the keys age out.
-fn land(flight: &mut Flight, token: CompletionToken, fetched: Result<Published, Error>, now: i64) {
-    flight.leading = false;
-    let ok = fetched.is_ok();
-    let completion = fetched.map_or(Completion::Failed, |p| {
-        Completion::Succeeded(Slot::Fetched(Arc::new(p)))
-    });
-    let mut batch = Batch::new();
-    batch.complete(flight.request, token, completion);
-    if flight.commit(batch).is_ok() && ok {
-        let next = tick(now).max(flight.clock).get().saturating_add(MAX_AGE);
-        let mut batch = Batch::new();
-        batch.set(flight.due, Slot::Due(Tick::new(next)));
-        // A refused deferral leaves the keys due now: the next caller
-        // refreshes them.
-        flight.commit(batch).ok();
     }
 }
 

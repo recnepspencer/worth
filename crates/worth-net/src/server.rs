@@ -39,7 +39,7 @@ impl<P: WorthProgram> Service<P> {
     fn open_session(&self, key: &[u8]) -> Result<Session<P>, Error> {
         Ok(self.home.session(self.active(key)?)?)
     }
-    fn connect(&self, core: &mut SlabReactor<Peer>, now: i64) -> Result<ConnectionId, Error> {
+    fn connect(&self, core: &mut SlabReactor<Peer>, now: Timestamp) -> Result<ConnectionId, Error> {
         if self.draining {
             return Err(Error::Draining);
         }
@@ -125,8 +125,8 @@ impl<P: WorthProgram> WorthNetServer<P> {
     pub(crate) fn home(&self) -> &Home<P> {
         &self.service.home
     }
-    pub(crate) fn now(&self) -> Result<i64, Error> {
-        Ok(self.home().clock()?.unix_micros())
+    pub(crate) fn now(&self) -> Result<Timestamp, Error> {
+        Ok(self.home().clock()?)
     }
     pub fn connect(&mut self) -> Result<ConnectionId, Error> {
         let now = self.now()?;

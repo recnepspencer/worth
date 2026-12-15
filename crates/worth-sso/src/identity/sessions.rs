@@ -75,7 +75,7 @@ impl Terms {
         audience: &str,
         ttls: (Duration, Duration),
     ) -> Result<Self, Error> {
-        let micros = |d: Duration| u64::try_from(d.as_micros()).map_err(|_| Error::SessionRefused);
+        let micros = |d| Timestamp::whole_micros(d).map_err(|_| Error::SessionRefused);
         let (ttl, refresh_ttl) = (micros(ttls.0)?, micros(ttls.1)?);
         let longest = micros(MAX_ACCESS_TTL)?;
         if audience.is_empty() || ttl == 0 || ttl > refresh_ttl || ttl > longest {
@@ -93,11 +93,9 @@ impl Terms {
 
 /// `micros` after `at`.
 pub(super) fn after(at: Timestamp, micros: u64) -> Result<Timestamp, Error> {
-    i64::try_from(micros)
-        .ok()
-        .and_then(|micros| at.unix_micros().checked_add(micros))
-        .map(Timestamp::from_unix_micros)
-        .ok_or(Error::SessionRefused)
+    let span = Duration::from_micros(micros);
+    at.checked_add_whole_micros(span)
+        .map_err(|_| Error::SessionRefused)
 }
 
 pub(super) fn draw_family_id() -> Result<[u8; 16], Error> {
