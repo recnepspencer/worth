@@ -112,8 +112,9 @@ fn require_keys(opened: &Fenced, key: &[Value]) -> Result<(), Error> {
 /// metadata read by a session that may enter its branch, not a branch
 /// row: no row grant reaches it, so the rights the session holds on its
 /// branch decide each field as its policy asks, through the one
-/// disclosure of a branch record. A program never stores a secret in
-/// one; were it to, it would disclose only as a secret.
+/// disclosure of a branch record. A sealed secret is withheld from a
+/// session that may not reveal it, so sealed and unset look alike, and
+/// discloses as its envelope to one that may; never as plaintext.
 fn disclose_home(opened: &Fenced, home: &HomeLayout, row: &[Value]) -> Result<Slots, Error> {
     let policies = home.fields.iter().map(|field| field.shape().policy());
     let disclosure = opened.branch_disclosure(&RowShape::new(policies.clone()))?;

@@ -126,6 +126,7 @@ mod suite {
     mod schedule_definers;
     mod schedule_reads;
     mod scope_twins;
+    mod sealed_home_records;
     mod secret_reveal;
     mod settlement_indexes;
     mod spatial_and_each_indexes;

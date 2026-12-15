@@ -7,7 +7,8 @@
 //! the branch itself. A branch row whose field names a home entity keeps
 //! it alive: deleting a home entity a branch head references refuses. An
 //! action reads a durable keyed record through its own transaction, so a
-//! read-check-write of one is atomic.
+//! read-check-write of one is atomic, and reads a sealed secret in one
+//! only when its actor may reveal it.
 
 use std::collections::BTreeSet;
 
