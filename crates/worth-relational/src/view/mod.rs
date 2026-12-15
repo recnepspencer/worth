@@ -18,7 +18,6 @@ mod lookup;
 mod merge;
 mod merge_visibility;
 mod naming;
-mod optional;
 mod posture;
 mod probe;
 mod query;
@@ -59,12 +58,10 @@ pub use posture::AuthorityPosture;
 pub use posture::{next_boundary, posture_lanes, posture_of, relation_bound, upcoming};
 
 type ViewFacts<'a> = Facts<'a, RowCursor<'a>, RowCursor<'a>>;
-pub use query::Select;
 pub use reader::Reader;
 pub use reveal::{RevealAuthorization, RevealRequest};
 
 /// A consistent, audience-scoped read of one commit of one branch.
-#[derive(Clone)]
 pub struct ReadView {
     pub(crate) schema: Schema,
     pub(crate) root: Arc<DbRoot>,
@@ -87,6 +84,27 @@ pub struct ReadView {
 }
 
 impl ReadView {
+    /// The same snapshot, pin and evidence as `self`: only this module's
+    /// own answers (a revision, a separate answer) derive one, so a reader
+    /// never holds two handles on one fence.
+    fn share(&self) -> Self {
+        Self {
+            schema: self.schema.clone(),
+            root: self.root.clone(),
+            branch: self.branch,
+            selected: self.selected.clone(),
+            head: self.head.clone(),
+            audience: self.audience,
+            projected: self.projected.clone(),
+            access: self.access.clone(),
+            observed: self.observed.clone(),
+            disclosed: self.disclosed.clone(),
+            entered: self.entered.clone(),
+            aspects_read: self.aspects_read.clone(),
+            held: self.held.clone(),
+        }
+    }
+
     pub fn schema(&self) -> &Schema {
         &self.schema
     }

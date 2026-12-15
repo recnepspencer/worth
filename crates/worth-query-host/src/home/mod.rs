@@ -57,8 +57,6 @@ pub(crate) struct Core {
     pub(crate) program: ProgramDecl,
     pub(crate) lowered: Arc<Lowered>,
     pub(crate) config: HomeConfig,
-    /// How many volatile entities this process has minted.
-    pub(crate) volatile: AtomicU64,
     observations: observed::Channels,
     pub(crate) released_rows: AtomicU64,
     pub(crate) replica: Mutex<replica::Routes>,
@@ -309,7 +307,6 @@ impl Core {
             program,
             lowered,
             config,
-            volatile: AtomicU64::new(0),
             transactions: Arc::new(Mutex::new(TransactionLog::new())),
             occupied: Occupancy::default(),
         };

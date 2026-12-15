@@ -159,7 +159,7 @@ impl<P, A> Draft<'_, P, A> {
         if home.scope != RowScope::Home {
             return Err(Error::unsupported(
                 name,
-                "a volatile row is observed through the session, never written by an action",
+                "only a home entity is written whole by an action",
             ));
         }
         if self.core.speculative(self.view.branch())? {

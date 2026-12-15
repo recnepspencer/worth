@@ -6,7 +6,7 @@ use worth_authz::{
     AuthChallenge, AuthChallengePolicy, AuthenticatedEvent, FreshAuthIssuer, FreshAuthRefusal,
     FreshAuthRequest, FreshAuthenticator, IntentDigest,
 };
-use worth_home::HomeConfig;
+use worth_home::{HomeConfig, ReleaseFence};
 use worth_id::HomeId;
 use worth_relational::DriverOutcome;
 use worth_value::{ManualClock, MonotonicInstant};
@@ -189,7 +189,7 @@ fn a_clock_outage_cannot_seize_a_lease_fire_work_or_disclose() {
         Err(Error::TimeUnavailable)
     ));
     assert_eq!(
-        home.can_release(&[&issued], None),
+        home.release_after(ReleaseFence::Views(&[&issued]), None, || Ok::<_, Error>(())),
         Err(Error::TimeUnavailable)
     );
     assert!(matches!(home.fire_due(MAIN), Err(Error::TimeUnavailable)));

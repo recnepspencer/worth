@@ -1,6 +1,5 @@
-//! Disclosed queries: selection with filter, order and paging, aggregates,
-//! BM25 ranking, spatial and ordered index probes and arenas. Hidden
-//! rows never reach a filter, a page boundary, an aggregate or a score.
+//! Disclosed index reads: BM25 ranking, spatial and ordered index probes
+//! and arenas. Hidden rows never reach a score or a probe's answer.
 //!
 //! An index probe narrows to the index's candidate rows only when every
 //! indexed field is [`FieldPolicy::Open`], decided from the schema before
@@ -14,10 +13,7 @@ use std::collections::BTreeSet;
 use std::ops::{Range, RangeBounds};
 use std::sync::Arc;
 
-use worth_authz::{
-    Aggregate, AggregateValue, DisclosedField, DisclosedRow, Disclosure, FieldAccess, FieldPolicy,
-    Page, PageCursor, RankedRow, RowFilter, RowOrder, RowShape,
-};
+use worth_authz::{DisclosedField, FieldAccess, FieldPolicy, RankedRow, RowShape};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::Aabb;
 use worth_value::Value;
@@ -27,54 +23,6 @@ use super::{DisclosedFields, ReadView};
 use crate::indexes::{aabb_of, corpus_error, Arena, KeyRange};
 use crate::rows::{aspect_key, directory_range, Cell, DirectoryRow, RowKey, Scope, NO_ITEM};
 use crate::Error;
-
-/// Which rows of one aspect a selection reads, and how it pages them.
-#[derive(Clone, Copy)]
-pub struct Select<'a> {
-    aspect: SchemaAspectId,
-    cluster: Option<u64>,
-    filter: Option<&'a RowFilter>,
-    order: Option<&'a RowOrder>,
-    limit: usize,
-    after: Option<&'a PageCursor>,
-}
-
-impl<'a> Select<'a> {
-    pub fn new(aspect: SchemaAspectId) -> Self {
-        Self {
-            aspect,
-            cluster: None,
-            filter: None,
-            order: None,
-            limit: usize::MAX,
-            after: None,
-        }
-    }
-
-    #[must_use]
-    pub fn in_cluster(mut self, cluster: u64) -> Self {
-        self.cluster = Some(cluster);
-        self
-    }
-
-    #[must_use]
-    pub fn filter(mut self, filter: &'a RowFilter) -> Self {
-        self.filter = Some(filter);
-        self
-    }
-
-    #[must_use]
-    pub fn order(mut self, order: &'a RowOrder) -> Self {
-        self.order = Some(order);
-        self
-    }
-
-    #[must_use]
-    pub fn page(mut self, limit: usize, after: Option<&'a PageCursor>) -> Self {
-        (self.limit, self.after) = (limit, after);
-        self
-    }
-}
 
 impl ReadView {
     /// Every row of `aspect` in `cluster` (or every cluster), with its
@@ -109,51 +57,6 @@ impl ReadView {
             }
         })?;
         Ok(found)
-    }
-
-    /// The visible rows of `rows` as the audience observes them.
-    fn project(
-        &self,
-        disclosure: &Disclosure<'_>,
-        shape: &RowShape,
-        rows: &[(EntityId, Cell)],
-    ) -> Result<Vec<DisclosedRow>, Error> {
-        let mut disclosed = Vec::with_capacity(rows.len());
-        for (entity, cell) in rows {
-            if let DisclosedLookup::Visible(at) = self.locate_in(*entity, disclosure)? {
-                disclosed.extend(disclosure.project(at.row(), shape, cell)?);
-            }
-        }
-        // Only rows the audience observes count as disclosed: a row whose
-        // every field it may not read tells nothing, set or not.
-        let observed = disclosed.iter().filter(|row| row.observed()).count();
-        self.note_projected(rows.len(), observed);
-        Ok(disclosed)
-    }
-
-    /// Every visible row the selection reads, filtered, before paging.
-    fn disclosed(&self, select: &Select<'_>) -> Result<Vec<DisclosedRow>, Error> {
-        let shape = self.shape(select.aspect)?;
-        let found = self.aspect_rows(select.aspect, select.cluster)?;
-        let rows = self.disclose(|disclosure| self.project(disclosure, &shape, &found))?;
-        Ok(match select.filter {
-            Some(filter) => filter.retain(rows)?,
-            None => rows,
-        })
-    }
-
-    /// One page of the selection, in its order.
-    pub fn select(&self, select: &Select<'_>) -> Result<Page, Error> {
-        let order = select.order.cloned().unwrap_or_default();
-        Ok(order.page(self.disclosed(select)?, select.limit.max(1), select.after)?)
-    }
-
-    pub fn aggregate(
-        &self,
-        select: &Select<'_>,
-        aggregate: Aggregate,
-    ) -> Result<AggregateValue, Error> {
-        Ok(aggregate.over(&self.disclosed(select)?)?)
     }
 
     /// The `limit` best visible rows of the text index on `aspect`. The

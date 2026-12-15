@@ -5,7 +5,7 @@ use crate::Error;
 use std::collections::BTreeMap;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{cell, LoggedWrite, RowSpace};
-use worth_relational::{record_key, DbRoot};
+use worth_relational::{keyed_fields, keyed_row, record_key, DbRoot};
 use worth_value::{BlobRef, InlineBytes, Value};
 
 /// One history line.
@@ -82,7 +82,7 @@ impl HomeRecords {
     }
 
     fn fields(&self, space: &str, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
-        fields(self.get(Self::record_id(space, key))?, key)
+        keyed_fields(self.get(Self::record_id(space, key))?, key)
     }
 
     pub fn named_branch(&self, name: &str) -> Result<Option<BranchId>, Error> {
@@ -164,15 +164,6 @@ pub(super) fn governing(root: &DbRoot, branch: BranchId, continues: Option<Branc
         .unwrap_or(branch)
 }
 
-fn fields(row: Option<Vec<Value>>, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
-    let Some(mut row) = row else { return Ok(None) };
-    if !matches!(row.first(), Some(Value::Bytes(tag)) if tag.as_bytes() == key) {
-        return Err(Error::Corrupt("record key"));
-    }
-    row.remove(0);
-    Ok(Some(row))
-}
-
 pub(super) fn keys(row: Option<Vec<Value>>) -> Result<Vec<InlineBytes>, Error> {
     row.unwrap_or_default()
         .into_iter()
@@ -215,7 +206,7 @@ fn branch_names(
     let mut names = Vec::new();
     for id in ids {
         let key = id.get().to_le_bytes();
-        if let Some(row) = fields(get(HomeRecords::record_id(LABEL, &key))?, &key)? {
+        if let Some(row) = keyed_fields(get(HomeRecords::record_id(LABEL, &key))?, &key)? {
             names.push((label(&row)?.to_owned(), id));
         }
     }
@@ -292,7 +283,7 @@ impl<'a> Records<'a> {
             Some(write) => write.after.as_ref().map(|cell| cell.to_vec()),
             None => self.rows.get(&address)?.map(|r| r.cell().to_vec()),
         };
-        fields(row, key)
+        keyed_fields(row, key)
     }
 
     pub(super) fn lines(&self) -> Result<Vec<HistoryLine>, Error> {
@@ -306,12 +297,7 @@ impl<'a> Records<'a> {
         value: Option<Vec<Value>>,
     ) -> Result<(), Error> {
         let address = record_key(HomeRecords::record_id(space, key));
-        let after = if let Some(mut row) = value {
-            row.insert(0, Value::Bytes(InlineBytes::try_new(key.to_vec())?));
-            Some(cell(row))
-        } else {
-            None
-        };
+        let after = value.map(|row| keyed_row(key, row).map(cell)).transpose()?;
         self.writes.push(LoggedWrite::authored(address, after));
         Ok(())
     }

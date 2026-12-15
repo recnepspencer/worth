@@ -3,9 +3,9 @@ use super::blob_gc::Reachability;
 use crate::{BreakGlassAudit, ProbeResumption};
 use worth_id::{BranchId, CommitId, EntityId, Stamp};
 use worth_relational::{Advance, Move, RootDelta};
-use worth_relational::{CommitMeta, EffectIntent, Error, AUDIT_DESTINATION};
+use worth_relational::{CommitMeta, EffectIntent, EffectPayload, Error, AUDIT_DESTINATION};
 use worth_store::VerifiedChain;
-use worth_value::Value;
+use worth_value::{InlineBytes, Value};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AuditEvent {
@@ -54,19 +54,51 @@ pub enum AuditEffect {
     Outbound(EffectIntent),
 }
 
+/// The operation each operator audit is logged under. Disjoint, so one
+/// decoder reads every audit and none can be taken for another.
+const ELEVATED: u64 = 1;
+const PROBE_RESUMED: u64 = 2;
+
 impl AuditEffect {
     /// Reads `intent`. An operator audit this build cannot read is
     /// corruption, never an ordinary or absent effect.
-    fn of(intent: EffectIntent) -> Result<Self, Error> {
+    pub fn of(intent: &EffectIntent) -> Result<Self, Error> {
         if intent.destination != AUDIT_DESTINATION {
-            return Ok(Self::Outbound(intent));
+            return Ok(Self::Outbound(intent.clone()));
         }
-        if let Some(resumption) = ProbeResumption::read(&intent)? {
-            return Ok(Self::ProbeResumed(resumption));
+        let EffectPayload::Inline(bytes) = &intent.payload else {
+            return Err(Error::Corrupt("operator audit payload"));
+        };
+        match intent.operation {
+            ELEVATED => Ok(Self::Elevated(BreakGlassAudit::decode(bytes.as_bytes())?)),
+            PROBE_RESUMED => Ok(Self::ProbeResumed(ProbeResumption::decode(
+                bytes.as_bytes(),
+            )?)),
+            _ => Err(Error::Corrupt("unknown operator audit")),
         }
-        BreakGlassAudit::read(&intent)?
-            .map(Self::Elevated)
-            .ok_or(Error::Corrupt("unknown operator audit"))
+    }
+
+    /// The intent the ledger logs for this effect: an operator audit framed
+    /// under its own operation, an outbound effect as it was asked. The
+    /// inverse of [`Self::of`].
+    pub fn intent(self) -> Result<EffectIntent, Error> {
+        let (operation, bytes) = match self {
+            Self::Elevated(audit) => (ELEVATED, audit.encode()?),
+            Self::ProbeResumed(resumption) => (PROBE_RESUMED, resumption.encode()?),
+            Self::Outbound(intent) => return Ok(intent),
+        };
+        Ok(EffectIntent {
+            destination: AUDIT_DESTINATION,
+            operation,
+            payload: EffectPayload::Inline(InlineBytes::try_new(bytes)?),
+        })
+    }
+}
+
+impl BreakGlassAudit {
+    /// This elevation as the ledger logs it.
+    pub(crate) fn intent(self) -> Result<EffectIntent, Error> {
+        AuditEffect::Elevated(self).intent()
     }
 }
 
@@ -167,7 +199,7 @@ pub fn audit_publications(chain: &VerifiedChain) -> Result<Vec<AuditPublication>
                 });
             }
             for intent in effects {
-                let effect = AuditEffect::of(intent)?;
+                let effect = AuditEffect::of(&intent)?;
                 if let (RecordedAccount::Unattributed, AuditEffect::Elevated(audit)) =
                     (&publication.account, &effect)
                 {

@@ -48,12 +48,21 @@ fn no_op_decisions_revalidate_home_and_branch_reads() {
                 );
             } else {
                 assert!(
-                    matches!(answer, Err(Error::NotFound(id)) if id == w.row.id()),
+                    refused_or_withheld(&answer, w.row.id()),
                     "{change}: {answer:?}"
                 );
             }
         }
     }
+}
+
+/// A decision whose authority moved under it answers one of two ways,
+/// whichever the publication race decides: rerun under the authority that
+/// stands now, which no longer sees `row`, or withheld whole on the
+/// authority it was decided under. Never the decision itself.
+fn refused_or_withheld<R>(answer: &Result<Acted<R>, Error>, row: worth_id::EntityId) -> bool {
+    matches!(answer, Err(Error::NotFound(id)) if *id == row)
+        || matches!(answer, Ok(Acted::Withheld))
 }
 
 /// After arming, allow exactly the account and seal samples through
@@ -127,13 +136,18 @@ fn expiring(ability: Ability, after_seal: bool, run: Run, write: bool) {
     assert!(read, "{ability:?}: {answer:?}");
     assert_eq!(timer.remaining.load(Ordering::SeqCst), 0);
     if after_seal {
+        // Refused at publication, or that refusal withheld since the window
+        // it was decided under has closed: never the decision.
         assert!(
-            matches!(answer, Err(Error::ObservationUnavailable)),
+            matches!(
+                answer,
+                Err(Error::ObservationUnavailable) | Ok(Acted::Withheld)
+            ),
             "{ability:?}: {answer:?}"
         );
     } else {
         assert!(
-            matches!(answer, Err(Error::NotFound(id)) if id == w.row.id()),
+            refused_or_withheld(&answer, w.row.id()),
             "{ability:?}: {answer:?}"
         );
     }

@@ -74,7 +74,7 @@ pub use stages::check_preview_changes;
 pub use stages::CommitStage;
 pub use tx::Tx;
 pub use tx_delegated::DelegatedChange;
-pub use tx_home::{record_id, record_key};
+pub use tx_home::{keyed_fields, keyed_row, record_id, record_key};
 
 impl Prepared {
     /// Seal once before Home queues a submission or takes its lanes.

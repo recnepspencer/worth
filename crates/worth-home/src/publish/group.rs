@@ -26,7 +26,7 @@ pub(crate) enum FenceCheck {
 
 use crate::Error;
 use crate::{CommitOutcome, Home};
-use worth_relational::{DbRoot, Prepared};
+use worth_relational::Prepared;
 use worth_relational::{Fence, GatePass, GatedOp};
 
 pub(crate) struct Submission {
@@ -34,7 +34,6 @@ pub(crate) struct Submission {
     pub branch: BranchId,
     pub lease: Option<EntityId>,
     pub prepared: Box<Prepared>,
-    pub published: Option<Arc<DbRoot>>,
     pub expected: Option<worth_relational::ExpectedHeadToken>,
     pub requires_time: bool,
     pub lease_deadline: Option<Timestamp>,

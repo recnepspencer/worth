@@ -237,7 +237,7 @@ pub(super) fn evaluate_page<P, Q: WorthQuery>(
         }
     };
     let repeats = last.is_some_and(|(prior, total)| *prior == rows && total == folded);
-    match admit_page(pinned.posture()? == posture, repeats) {
+    match admit_page(pinned.holds(posture)?, repeats) {
         PageAdmission::Deliver => {
             let frame = match (last, point) {
                 (Some((last, _)), Some(point)) if last.len() <= 1 => point_frame(last, point),

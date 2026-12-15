@@ -103,7 +103,7 @@ fn new_entity(
     })
 }
 
-/// The declared `scope = branch | home | volatile`, or `default`.
+/// The declared `scope = branch | home`, or `default`.
 pub(crate) fn row_scope(attrs: &mut Attrs, default: &str) -> Result<TokenStream> {
     let entry = attrs.take("scope")?;
     let word = match &entry {
@@ -113,10 +113,9 @@ pub(crate) fn row_scope(attrs: &mut Attrs, default: &str) -> Result<TokenStream>
     match word.as_str() {
         "branch" => Ok(quote!(::worth_query_decl::RowScope::Branch)),
         "home" => Ok(quote!(::worth_query_decl::RowScope::Home)),
-        "volatile" => Ok(quote!(::worth_query_decl::RowScope::Volatile)),
         _ => Err(Error::new(
             entry.map_or_else(|| attrs.span(), |entry| entry.span()),
-            "scope is `branch`, `home` or `volatile`",
+            "scope is `branch` or `home`",
         )),
     }
 }

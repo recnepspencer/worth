@@ -7,6 +7,7 @@
 //! without exposing the plaintext to the host.
 
 use worth_authz::{Ability, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights};
+use worth_home::ReleaseFence;
 use worth_id::EntityId;
 use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
 use worth_relational::{FreshAuthSpend, ReadView, RevealAuthorization, RevealRequest, StepUp};
@@ -69,14 +70,20 @@ impl<'s, P> SessionSecrets<'s, P> {
             field_name: field.name(),
             intent: reveal_intent(id, field),
         };
-        let (deadline, spend) = self.spend_for(&cell, proof)?;
-        let view = self.session.pin()?.pinned().view()?;
-        let authorized = self.authorize(&view, (&cell, kms), spend)?;
-        let answer = ReadView::reveal_field(authorized, keys);
-        if !self.session.core.rel.can_release(&[&view], deadline)? {
-            return Err(Error::ReleaseUnavailable);
-        }
-        Ok(answer?)
+        let core = &self.session.core;
+        core.admit(FrontDoorOp::Secrets)?;
+        // The step-up is decided, and its proof spent, through the view
+        // taken before the spend; the plaintext is released through the
+        // one taken after it, to the proof's deadline.
+        let decided = self.session.pin()?.pinned().view()?;
+        core.release_after(ReleaseFence::Views(&[&*decided]), None, || {
+            let (deadline, spend) = self.spend_for(&decided, &cell, proof)?;
+            let view = self.session.pin()?.pinned().view()?;
+            core.release_after(ReleaseFence::Views(&[&*view]), deadline, || {
+                let authorized = self.authorize(&view, (&cell, kms), spend)?;
+                Ok(ReadView::reveal_field(authorized, keys)?)
+            })
+        })
     }
 
     /// Leave to reveal `cell` on `view`, which shows its proof spent; one
@@ -108,28 +115,24 @@ impl<'s, P> SessionSecrets<'s, P> {
         })
     }
 
-    /// Admits the step-up for `cell` and spends its proof in a durable
-    /// commit, answering when it goes stale and its one spend.
+    /// Admits the step-up for `cell` on `view` and spends its proof in a
+    /// durable commit, answering when it goes stale and its one spend.
     fn spend_for(
         &self,
+        view: &ReadView,
         cell: &Cell,
         proof: &FreshAuthProof,
     ) -> Result<(Option<Timestamp>, FreshAuthSpend), Error> {
         let core = &self.session.core;
-        core.admit(FrontDoorOp::Secrets)?;
         let refused = Error::StepUpRequired(cell.entity);
         let policy = core.config.fresh_auth.as_ref().ok_or(refused)?;
-        let snapshot = self.session.pin()?;
-        core.require_live(snapshot.pinned().branch())?;
+        core.require_live(view.branch())?;
         let step = StepUp {
             policy,
             intent: cell.intent,
             needed: Rights::of(&[Ability::Reveal]),
         };
-        let decided = snapshot
-            .pinned()
-            .view()?
-            .step_up(cell.entity, step, Some(proof))?;
+        let decided = view.step_up(cell.entity, step, Some(proof))?;
         let FreshAuthDecision::Allowed(admission) = decided else {
             return Err(Error::StepUpRequired(cell.entity));
         };

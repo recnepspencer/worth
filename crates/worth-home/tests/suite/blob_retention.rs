@@ -72,7 +72,7 @@ fn a_transaction_view_outlives_its_transaction_and_the_last_branch() {
     home.delete_branch(branch, None, worth_home::DeleteNote::None)
         .unwrap();
     drop(tx);
-    let kept = view.clone();
+    let kept = view.revision(view.commit()).unwrap();
     drop(view);
     assert_eq!(home.census().unwrap().pinned_snapshots, 1);
     let removed = sweep(&home);

@@ -1,8 +1,7 @@
 //! What an auditor reads of a probe an operator resumed.
 use super::*;
 use worth_home::{
-    audit_publications, inspect_prefix, AuditEffect, AuditEvent, BreakGlassAudit, ProbeResumption,
-    RecordedAccount,
+    audit_publications, inspect_prefix, AuditEffect, AuditEvent, ProbeResumption, RecordedAccount,
 };
 use worth_store::{ArchivePlan, BackupArchive, BackupRequest, DirectoryMode, RecoveryLimits};
 
@@ -80,7 +79,10 @@ fn an_archive_exports_a_resumed_probe_beside_the_effects_it_sends() {
     // The ledger holds it as an audit that is no elevation, so a restore
     // checking every row accepts it.
     let recorded = home.effect(resumed.effects()[0]).unwrap();
-    assert_eq!(BreakGlassAudit::of(&recorded).unwrap(), None);
+    assert!(matches!(
+        AuditEffect::of(recorded.intent()),
+        Ok(AuditEffect::ProbeResumed(_))
+    ));
     inspect_prefix(
         &chain,
         chain.point(tip.through()).unwrap(),
@@ -90,4 +92,21 @@ fn an_archive_exports_a_resumed_probe_beside_the_effects_it_sends() {
         limits,
     )
     .unwrap();
+}
+
+/// An operation number is the audit's kind, never its subject: the
+/// resumption of effect 1 reads back as that resumption, not as the
+/// elevation audit that shares the number 1.
+#[test]
+fn a_resumed_probe_of_any_effect_reads_back_as_a_resumption() {
+    for effect in [0, 1, 2, u64::MAX] {
+        let resumption = AuditEffect::ProbeResumed(ProbeResumption {
+            effect,
+            generation: 1,
+            revision: 1,
+            resumed: worth_value::Timestamp::from_unix_micros(7),
+        });
+        let intent = resumption.clone().intent().unwrap();
+        assert_eq!(AuditEffect::of(&intent).unwrap(), resumption);
+    }
 }

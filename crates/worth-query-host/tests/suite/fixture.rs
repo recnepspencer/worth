@@ -113,14 +113,6 @@ pub struct Unit {
     pub supplier: Option<BoundedString<16>>,
 }
 
-/// Where a user's cursor rests on a part, for as long as the process runs.
-#[derive(WorthRecord)]
-#[worth(record = "cad.cursor", scope = volatile, key(part))]
-pub struct Cursor {
-    pub part: EntityRef<Part>,
-    pub x: i64,
-}
-
 /// A supplier every branch shares; an order keeps it alive.
 #[derive(WorthSchema)]
 #[worth(entity = "cad.supplier", scope = home)]
@@ -132,13 +124,6 @@ pub struct Supplier {
 #[worth(entity = "cad.order")]
 pub struct Order {
     pub supplier: EntityRef<Supplier>,
-}
-
-/// Who is looking at the drawing now.
-#[derive(WorthSchema)]
-#[worth(entity = "cad.presence", scope = volatile)]
-pub struct Presence {
-    pub at: i64,
 }
 
 /// A mount point that exists only while some part holds it.
@@ -302,8 +287,8 @@ worth_program! {
     pub struct Cad;
     name: "cad.core",
     version: 1,
-    entities: [Part, Hole, Vault, Region, Mount, Supplier, Order, Presence],
-    records: [Drafted, Released, Unit, Cursor],
+    entities: [Part, Hole, Vault, Region, Mount, Supplier, Order],
+    records: [Drafted, Released, Unit],
     relations: [Attached, Holds],
     queries: [PartsAtX, PartsByName, Costly],
     indexes: [ByX, PartNotes, RegionsByArea, RegionsByTag],

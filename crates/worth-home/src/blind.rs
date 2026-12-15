@@ -180,13 +180,16 @@ impl Home {
 /// entity stands on either side, never withheld there. A merge preview's
 /// claim collisions and producer refusals decide the audience's answer only
 /// where it observes them, so a key part or a producer input it may not see
-/// never turns its preview (S8).
+/// never turns its preview (S8). Its views share `views`' evidence.
 pub(super) fn observing(
     (into, from): &(ReadView, ReadView),
     (head, source): (&RowSpace, &RowSpace),
-) -> Observes {
-    let sides = [(into.clone(), head.clone()), (from.clone(), source.clone())];
-    Arc::new(move |entity, input| {
+) -> Result<Observes, Error> {
+    let sides = [
+        (into.answer_on(into.branch())?, head.clone()),
+        (from.answer_on(from.branch())?, source.clone()),
+    ];
+    Ok(Arc::new(move |entity, input| {
         let [(target, _), _] = &sides;
         let (aspect, draft) = match input {
             Observation::Field(aspect, draft) => (aspect, draft),
@@ -255,7 +258,7 @@ pub(super) fn observing(
             }
         }
         observes_sources(&sides, candidate, entity)
-    })
+    }))
 }
 
 /// A child cannot disclose a hidden input. Follow one reverse

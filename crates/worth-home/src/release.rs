@@ -1,11 +1,37 @@
-//! Synchronous handoff needs only the published snapshot. No interest is
-//! registered, and user code never runs under the publication lock.
-use super::{Home, ReadView};
+//! The one release door. An answer, and an error whose shape depends on
+//! the reader's authority, stay private until [`Home::release_after`]
+//! judges every view behind them. Synchronous handoff needs only the
+//! published snapshot. No interest is registered, and user code never runs
+//! under the publication lock.
+use super::{CommitPreview, Home, ReadView};
 use crate::Error;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use worth_id::BranchId;
 use worth_relational::DbRoot;
 use worth_value::Timestamp;
+
+/// What an answer's release is judged by: the views it was disclosed
+/// through.
+#[derive(Clone, Copy)]
+pub enum ReleaseFence<'a> {
+    /// Released while each view's audience may still be told what it was
+    /// disclosed: the reached lanes compared at each original instant, then
+    /// the clock sampled once after the last lookup. A window crossing
+    /// invalidates even unchanged rows.
+    Views(&'a [&'a ReadView]),
+    /// A head-dependent aggregate: additionally the exact movement
+    /// generation checked during computation, even across an ABA rewind.
+    Head(&'a ReadView),
+    /// A history or home-row answer that also depends on `branch` in the
+    /// very same snapshot: both audiences compared at a single handoff.
+    Across(&'a ReadView, BranchId),
+    /// Views of the head `preview` would settle, never published: judged
+    /// on the published root while the reader's authority there still
+    /// covers them, and otherwise on what the commit would settle on that
+    /// root now.
+    Settled(&'a CommitPreview, &'a [&'a ReadView]),
+}
 
 impl Home {
     pub(super) fn check_health(&self) -> Result<(), Error> {
@@ -15,23 +41,37 @@ impl Home {
         Ok(())
     }
 
-    /// Compare the reached lanes at each original instant, then sample once
-    /// after the last lookup. A window crossing invalidates even unchanged rows.
-    pub fn can_release(
+    /// Runs `compute`, then judges `fence` to `deadline` whatever it
+    /// answered, a refusal included, and hands the answer over only when
+    /// every view behind it may still be released; otherwise
+    /// [`Error::ReleaseUnavailable`], however `compute` ended. Nothing
+    /// `compute` answers escapes before the fence is judged.
+    pub fn release_after<T, E: From<Error>>(
         &self,
-        views: &[&ReadView],
-        until: Option<Timestamp>,
-    ) -> Result<bool, Error> {
-        self.release(views, until, false)
+        fence: ReleaseFence<'_>,
+        deadline: Option<Timestamp>,
+        compute: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        let answer = compute();
+        let released = match fence {
+            ReleaseFence::Views(views) => self.release(views, deadline, false),
+            ReleaseFence::Head(view) => self.release(&[view], deadline, true),
+            ReleaseFence::Across(view, branch) if branch == view.branch() => {
+                self.release(&[view], deadline, false)
+            }
+            ReleaseFence::Across(view, branch) => view
+                .answer_on(branch)
+                .and_then(|other| self.release(&[view, &other], deadline, false)),
+            ReleaseFence::Settled(preview, views) => preview.releases(views, deadline),
+        };
+        match released {
+            Ok(true) => answer,
+            Ok(false) => Err(Error::ReleaseUnavailable.into()),
+            Err(unavailable) => Err(unavailable.into()),
+        }
     }
 
-    /// A head-dependent aggregate additionally requires the exact movement
-    /// generation checked during computation, even across an ABA rewind.
-    pub fn can_release_head(&self, view: &ReadView) -> Result<bool, Error> {
-        self.release(&[view], None, true)
-    }
-
-    fn release(
+    pub(super) fn release(
         &self,
         views: &[&ReadView],
         until: Option<Timestamp>,
@@ -107,21 +147,5 @@ impl Home {
             *until = (*until).into_iter().chain(end).min();
         }
         Ok(true)
-    }
-}
-
-impl Home {
-    /// A history or Home-row answer can depend on another branch in the
-    /// very same snapshot. Compare both audiences at a single handoff.
-    pub fn can_release_across(
-        &self,
-        view: &ReadView,
-        branch: worth_id::BranchId,
-    ) -> Result<bool, Error> {
-        if branch == view.branch() {
-            return self.can_release(&[view], None);
-        }
-        let other = view.answer_on(branch)?;
-        self.can_release(&[view, &other], None)
     }
 }

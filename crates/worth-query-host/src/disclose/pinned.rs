@@ -10,6 +10,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use worth_home::ReleaseFence;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::FieldId;
 use worth_relational::{FieldMerge, ReadView, Reader, RowDiff};
@@ -147,17 +148,18 @@ impl Pinned {
                 .try_open_view(self.origin.branch(), self.reader, None)?
                 .ok_or_else(stale)
         };
-        for _ in 0..2 {
+        again(|| {
             let head = open()?;
-            let result = head.view.group_total(&self.origin, slot, owner, bucket);
-            if self.core.rel.can_release_head(&head.view)? {
-                if matches!(result, Err(worth_relational::Error::AggregateOverflow)) {
-                    return Err(Error::AggregateOverflow { index });
+            let fence = ReleaseFence::Head(&head.view);
+            self.core.release_after(fence, None, || {
+                match head.view.group_total(&self.origin, slot, owner, bucket) {
+                    Err(worth_relational::Error::AggregateOverflow) => {
+                        Err(Error::AggregateOverflow { index })
+                    }
+                    total => Ok(total?),
                 }
-                return result.map_err(Error::from);
-            }
-        }
-        Err(Error::ReleaseUnavailable)
+            })
+        })
     }
 
     /// The held view, read even through a poisoned lock: every critical
@@ -196,8 +198,32 @@ impl Pinned {
         })
     }
 
-    pub(crate) fn releases(&self, view: &ReadView) -> Result<bool, Error> {
-        Ok(matches!(self.fence, Fence::Attempt) || self.core.rel.can_release(&[view], None)?)
+    /// What `compute` answers through `view` of this snapshot, a refusal
+    /// included, handed over only once the view may still be released
+    /// ([`Core::release_after`]). A write attempt's transaction fences
+    /// what it reads itself, so its answers are handed over as they are.
+    pub(crate) fn release_after<T>(
+        &self,
+        view: &ReadView,
+        compute: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        match self.fence {
+            Fence::Attempt => compute(),
+            Fence::Head | Fence::Confined(_) => {
+                (self.core).release_after(ReleaseFence::Views(&[view]), None, compute)
+            }
+        }
+    }
+
+    /// Whether the snapshot still discloses under `posture`, and what it
+    /// disclosed through its view may still be released: `false` once the
+    /// posture moved or a window it relied on closed.
+    pub(crate) fn holds(&self, posture: DisclosureFingerprint) -> Result<bool, Error> {
+        let view = self.view()?;
+        match self.release_after(&view, || Ok(self.posture()? == posture)) {
+            Err(Error::ReleaseUnavailable) => Ok(false),
+            held => held,
+        }
     }
 
     /// Keep a repeatable answer (including a refusal) private until handoff.
@@ -206,14 +232,10 @@ impl Pinned {
         &self,
         mut read: impl FnMut(&ReadView) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        for _ in 0..2 {
+        again(|| {
             let view = self.view()?;
-            let answer = read(&view);
-            if self.releases(&view)? {
-                return answer;
-            }
-        }
-        Err(Error::ReleaseUnavailable)
+            self.release_after(&view, || read(&view))
+        })
     }
 
     /// The view every read is answered through: the pinned commit under
@@ -280,18 +302,15 @@ impl Pinned {
 
 impl Pinned {
     pub(crate) fn snapshot_diff(&self, earlier: &Self) -> Result<Vec<RowDiff>, Error> {
-        for _ in 0..2 {
-            let from = earlier.view()?;
-            let to = self.view()?;
-            let answer = to.diff_from(&from);
-            if !Arc::ptr_eq(&self.core, &earlier.core) {
-                return Err(Error::ForeignView);
-            }
-            if self.core.rel.can_release(&[&from, &to], None)? {
-                return Ok(answer?);
-            }
+        if !Arc::ptr_eq(&self.core, &earlier.core) {
+            return Err(Error::ForeignView);
         }
-        Err(Error::ReleaseUnavailable)
+        again(|| {
+            let (from, to) = (earlier.view()?, self.view()?);
+            let fence = ReleaseFence::Views(&[&from, &to]);
+            self.core
+                .release_after(fence, None, || Ok(to.diff_from(&from)?))
+        })
     }
 
     pub(crate) fn field_merge(
@@ -309,17 +328,26 @@ impl Pinned {
         if matches!(self.fence, Fence::Attempt) {
             return Ok(self.held().why_merged(entity, aspect)?);
         }
-        for _ in 0..2 {
+        again(|| {
             let view = self.refenced(&self.held())?.view;
-            let answer = view.why_merged(entity, aspect)?;
-            let source = answer
-                .as_ref()
+            // The answer names the other branch it depends on; a refusal
+            // is released through the pinned branch alone.
+            let answer = view.why_merged(entity, aspect);
+            let source = (answer.as_ref().ok().and_then(Option::as_ref))
                 .and_then(|field| field.source_branch)
                 .unwrap_or(view.branch());
-            if self.core.rel.can_release_across(&view, source)? {
-                return Ok(answer);
-            }
-        }
-        Err(Error::ReleaseUnavailable)
+            let fence = ReleaseFence::Across(&view, source);
+            self.core.release_after(fence, None, || Ok(answer?))
+        })
+    }
+}
+
+/// Answers `attempt`, and once more when what it answered could not be
+/// released because the reader's posture moved under it: the retry reads
+/// under the posture that stands now. Never more than twice.
+pub(crate) fn again<T>(mut attempt: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
+    match attempt() {
+        Err(Error::ReleaseUnavailable) => attempt(),
+        answer => answer,
     }
 }

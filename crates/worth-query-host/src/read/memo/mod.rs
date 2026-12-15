@@ -15,6 +15,7 @@ mod persisted;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use worth_home::ReleaseFence;
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
     decode_atomic, encode_atomic, Declares, Evaluation, ProducerDecl, Reproducibility,
@@ -89,14 +90,15 @@ impl<P> PinnedSnapshot<P> {
                     Some(Lookup::Lead(leader)) => break (disclosure, Some((key, Some(leader)))),
                     None => break (disclosure, Some((key, None))),
                 };
-                let output = decode_atomic(&value)?;
-                if let Some(slot) = slot {
-                    slot.save(pinned, decl, &reading, &disclosure, &value)?;
-                }
-                // A hit has no read evidence. A stale hit leaves the
+                let hit = decode_atomic(&value);
+                // A hit has no read evidence: it is released, and saved,
+                // only while its exact view is. A stale hit leaves the
                 // producer unused, so it can still answer a fresh key.
                 if disclosure.current(pinned)? {
-                    return Ok(output);
+                    if let (Some(slot), Ok(_)) = (slot, &hit) {
+                        slot.save(pinned, decl, &reading, &disclosure, &value)?;
+                    }
+                    return Ok(hit?);
                 }
             }
             if refreshed {
@@ -112,18 +114,22 @@ impl<P> PinnedSnapshot<P> {
             ),
             program: self.program,
         };
-        let output = produce(&Confined {
+        let produced = produce(&Confined {
             snapshot: &snapshot,
             reading: decl.name(),
             reads: decl.read_set(),
             rows: reading.rows,
             fields: decl.memo_footprint().map(|footprint| footprint.fields()),
-        });
-        let encoded = output.as_ref().ok().map(encode_atomic).transpose()?;
+        })
+        .and_then(|output| Ok((encode_atomic(&output)?, output)));
         let views = snapshot.pinned().producer_views()?;
-        // A temporary grant can vanish, restoring the original fingerprint.
-        // Never publish a reading that crossed postures under either key.
-        if let (Some(encoded), Some((key, leader))) = (encoded, publication)
+        let evidence: Vec<_> = views.iter().map(Arc::as_ref).collect();
+        let fence = ReleaseFence::Views(&evidence);
+        let (encoded, output) = pinned.core.release_after(fence, None, || produced)?;
+        // Only a released reading is shared or saved. A temporary grant can
+        // vanish, restoring the original fingerprint: never publish one
+        // that crossed postures under either key.
+        if let Some((key, leader)) = publication
             && views.len() == 1
             && disclosure.current(pinned)?
         {
@@ -136,11 +142,7 @@ impl<P> PinnedSnapshot<P> {
                 slot.save(pinned, decl, &reading, &disclosure, &encoded)?;
             }
         }
-        let evidence: Vec<_> = views.iter().map(Arc::as_ref).collect();
-        if !pinned.core.rel.can_release(&evidence, None)? {
-            return Err(Error::ReleaseUnavailable);
-        }
-        output
+        Ok(output)
     }
 }
 
@@ -164,7 +166,11 @@ impl MemoDisclosure {
     fn current(&self, pinned: &Pinned) -> Result<bool, Error> {
         // A cached answer has no per-row evidence. Check its exact view
         // after the release sample, which can itself race a publication.
-        Ok(pinned.releases(&self.view)? && self.same_view(&Self::capture(pinned)?))
+        match pinned.release_after(&self.view, || Ok(())) {
+            Ok(()) => Ok(self.same_view(&Self::capture(pinned)?)),
+            Err(Error::ReleaseUnavailable) => Ok(false),
+            Err(failed) => Err(failed),
+        }
     }
 }
 

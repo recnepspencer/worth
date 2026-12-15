@@ -115,6 +115,7 @@ mod suite {
     mod relation_invariants;
     mod relation_posture_twins;
     mod relation_target_abilities;
+    mod release_refusals;
     mod renamed_views;
     mod reparenting;
     mod retention_races;

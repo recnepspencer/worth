@@ -124,16 +124,15 @@ fn branch_reads_hold(
 }
 
 /// The delta to publish on `now`, with the sealed head when it is still
-/// valid (`None`: the apply rebuilds the head from the delta).
+/// valid (`None`: the apply rebuilds the head from the delta). A commit
+/// that writes nothing is judged exactly as one that writes: its answer
+/// rests on every home and branch row it read, so it holds only while
+/// they do.
 pub(crate) fn admit_prepared(
     now: &DbRoot,
     prepared: &Prepared,
-    observed: bool,
     at: Option<Timestamp>,
 ) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error> {
-    if prepared.delta.is_none() && !observed {
-        return Ok(None);
-    }
     validate(&prepared.home_reads, &now.home_rows, false)?;
     // A home-only delta (records, effects) still rests on every branch row
     // its action read: an effect enqueued for a row since rewritten, undone
@@ -151,6 +150,7 @@ pub(crate) fn admit_prepared(
     // An observation-dependent answer can disclose a decision even
     // when the action produced no writes.
     let Some(delta @ RootDelta::Commit(record, _)) = &prepared.delta else {
+        let observed = !prepared.observations.is_empty();
         if observed || !prepared.reads.is_empty() || !prepared.probes.0.is_empty() {
             branch_reads_hold(now, prepared, at)?;
         }

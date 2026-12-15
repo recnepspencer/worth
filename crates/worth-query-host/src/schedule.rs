@@ -31,7 +31,8 @@ impl ScheduleRegistry {
             // The spine binds the principal that defined this schedule on
             // this branch before the handler runs; the write door's view
             // discloses to it.
-            write_in(core, tx, Some(&decl), |d| handler(d, occurrence)).map(|_| ())
+            let view = tx.view()?;
+            write_in(core, (tx, &view), Some(&decl), |d| handler(d, occurrence)).map(|_| ())
         });
         self.handlers.insert(action_id(&decl), (decl, run));
     }

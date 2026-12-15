@@ -25,7 +25,7 @@ pub(super) fn check_storage(
                 check_counters(entity)?;
                 check_keys(entity)?;
             }
-            RowScope::Home | RowScope::Volatile => check_home_entity(entity)?,
+            RowScope::Home => check_home_entity(entity)?,
         }
     }
     for record in parts.records {
@@ -35,7 +35,7 @@ pub(super) fn check_storage(
                 if catalog.entity(record.name(), of)?.scope() != RowScope::Branch {
                     return Err(Error::invalid(
                         record.name(),
-                        "an aspect belongs to a branch entity; key a record by a home or volatile entity instead",
+                        "an aspect belongs to a branch entity; key a record by a home entity instead",
                     ));
                 }
             }
@@ -124,7 +124,7 @@ fn check_changes(catalog: &Catalog<'_>, rule: &RuleDecl) -> Result<(), Error> {
 /// along a relation the program declares that joins the entity the path
 /// stands on to the next the way it is followed, into branch rows of the
 /// table the program declares; and no path is followed twice. A rule never
-/// reads along an edge the spine does not store, nor into home or volatile
+/// reads along an edge the spine does not store, nor into home
 /// rows.
 fn check_follows(catalog: &Catalog<'_>, rule: &RuleDecl) -> Result<(), Error> {
     let mut followed = Vec::new();
@@ -195,7 +195,7 @@ fn check_hop(
     if neighbor.scope() != RowScope::Branch {
         return Err(Error::invalid(
             rule.name(),
-            "an invariant follows relations into branch rows only; home and volatile rows never rewind with the branch it decides",
+            "an invariant follows relations into branch rows only; home rows never rewind with the branch it decides",
         ));
     }
     Ok(())
@@ -319,7 +319,7 @@ fn check_naming(catalog: &Catalog<'_>, scheme: &NamingSchemeDecl) -> Result<(), 
     Err(Error::invalid(scheme.name(), why))
 }
 
-/// A home or volatile entity is stored whole and declares no uniqueness,
+/// A home entity is stored whole and declares no uniqueness,
 /// owner, exclusive group or index.
 fn check_home_entity(entity: &EntityDecl) -> Result<(), Error> {
     let constrained = !entity.unique_decls().is_empty()
@@ -329,7 +329,7 @@ fn check_home_entity(entity: &EntityDecl) -> Result<(), Error> {
     if constrained {
         return Err(Error::invalid(
             entity.name(),
-            "a home or volatile entity declares no uniqueness, owner, one_of group or index",
+            "a home entity declares no uniqueness, owner, one_of group or index",
         ));
     }
     whole_row(entity.name(), entity.field_decls())

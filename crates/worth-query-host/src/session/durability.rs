@@ -77,7 +77,9 @@ impl<P> Session<P> {
             return Ok(None);
         }
         let view = self.core.open_view(branch, self.reader(), None)?;
-        let (token, speculative) = self.core.handoff(&view.view, view.view.branch_head())?;
+        let (token, speculative) = self
+            .core
+            .release_through(&view.view, || view.view.branch_head())?;
         Ok((!speculative).then_some((token, view)))
     }
 }

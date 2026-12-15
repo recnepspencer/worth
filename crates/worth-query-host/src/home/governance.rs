@@ -16,7 +16,7 @@
 //! rewound; the branch holds only the placement and its edges.
 
 use worth_authz::{BranchProtection, Grant, GrantTarget, PrincipalStatus};
-use worth_home::{BreakGlassAudit, BreakGlassRequest, Elevation, PostureChange};
+use worth_home::{AuditEffect, BreakGlassAudit, BreakGlassRequest, Elevation, PostureChange};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{Sharing, Tx};
 
@@ -145,7 +145,11 @@ impl<'h> Governance<'h> {
         let effects = self.core.rel.effects()?;
         Ok(effects
             .iter()
-            .filter_map(|record| BreakGlassAudit::of(record).transpose())
+            .filter_map(|record| match AuditEffect::of(record.intent()) {
+                Ok(AuditEffect::Elevated(audit)) => Some(Ok(audit)),
+                Ok(AuditEffect::ProbeResumed(_) | AuditEffect::Outbound(_)) => None,
+                Err(corrupt) => Some(Err(corrupt)),
+            })
             .collect::<Result<_, _>>()?)
     }
 

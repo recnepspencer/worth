@@ -235,7 +235,7 @@ impl Lowered {
         (self.aspects.get(record)).ok_or(Error::Undeclared { name: record })
     }
 
-    /// The layout of a keyed record or a home or volatile entity.
+    /// The layout of a keyed record or a home entity.
     pub(crate) fn home(&self, row: &'static str) -> Result<&HomeLayout, Error> {
         (self.homes.get(row)).ok_or(Error::Undeclared { name: row })
     }

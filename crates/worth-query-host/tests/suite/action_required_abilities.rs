@@ -63,8 +63,10 @@ fn a_revocation_landing_mid_attempt_refuses_the_approval_with_nothing_written() 
             }
             w.set(po, PurchaseOrder::APPROVED, true)
         });
+        // The approver's authority moved under the attempt: its refusal is
+        // withheld like any answer it decided.
         assert!(
-            matches!(refused, Err(Error::Authz(_))),
+            matches!(refused, Ok(Acted::Withheld)),
             "{run:?}: {refused:?}"
         );
         assert!(
@@ -97,7 +99,8 @@ fn an_approval_whose_grant_lapses_before_the_commit_seals_is_refused_with_nothin
         clock.advance(Duration::from_secs(10)).unwrap();
         w.set(po, PurchaseOrder::APPROVED, true)
     });
-    assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+    // The grant lapsed under the attempt: its refusal is withheld.
+    assert!(matches!(refused, Ok(Acted::Withheld)), "{refused:?}");
     assert!(!approver.pin().unwrap().view(po).unwrap().approved);
 }
 

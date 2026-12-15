@@ -27,7 +27,7 @@ use super::blind::{readable, readable_over};
 use super::merge_policy::triggered;
 use super::merge_preview::{MergeLanding, Reviewed};
 use super::Home;
-use crate::Error;
+use crate::{Error, ReleaseFence};
 use worth_relational::DbRoot;
 use worth_relational::Resolutions;
 use worth_relational::{admit, PreviewMergeOp};
@@ -77,17 +77,14 @@ impl Home {
     ) -> Result<(MergeLanding, MergeReadiness), Error> {
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
-        let mut reviewed =
-            self.reviewed(&pass, &root, (target, source), resolutions, Some(reader))?;
-        let readiness = self.readiness_of(&root, (target, source), &mut reviewed, (reader, lander));
-        if let Some((into, from)) = &reviewed.views
-            && !self.can_release(&[into, from], None)?
-        {
-            return Err(Error::Conflict(
-                worth_relational::ConflictReason::ReadSetChanged,
-            ));
-        }
-        Ok((reviewed.landing, readiness?))
+        let (into, from) = self.views_of(&root, (target, source), reader)?;
+        self.release_after(ReleaseFence::Views(&[&into, &from]), None, || {
+            let mut reviewed =
+                self.reviewed(&pass, &root, (target, source), resolutions, Some(reader))?;
+            let pair = (target, source);
+            let readiness = self.readiness_of(&root, pair, &mut reviewed, (reader, lander))?;
+            Ok((reviewed.landing, readiness))
+        })
     }
 
     fn readiness_of(

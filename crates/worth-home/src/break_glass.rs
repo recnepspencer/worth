@@ -14,21 +14,17 @@ use std::time::Duration;
 
 use worth_authz::{Ability, Audience, Authorizer, Decision, Grant, GrantTarget, PurposeId, Rights};
 use worth_id::{BranchId, Derivation, Domain, EntityId, SystemTable};
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, Timestamp};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, Timestamp};
 
 use super::publish::Receipt;
 use super::Home;
 use crate::Error;
-use worth_relational::EffectRecord;
 use worth_relational::{rights_masks, rights_of};
-use worth_relational::{EffectIntent, EffectPayload, AUDIT_DESTINATION};
 
 /// The longest an emergency elevation may last.
 pub const MAX_BREAK_GLASS_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 /// The longest reason an elevation may record, in bytes.
 pub const MAX_BREAK_GLASS_REASON: usize = 1024;
-/// The audit operation an elevation records.
-const ELEVATE: u64 = 1;
 
 /// Abilities no elevation grants, since what each does outlasts it: a
 /// protection, an approval, a fork, a deletion or a further elevation
@@ -121,25 +117,14 @@ type AuditWire = (
 );
 
 impl BreakGlassAudit {
-    /// The elevation `record` audits, or `None` for any other effect.
-    /// A malformed elevation is corruption, never an absent audit.
-    pub fn of(record: &EffectRecord) -> Result<Option<Self>, Error> {
-        Self::read(record.intent())
-    }
-
-    /// [`of`](Self::of) for an intent as it was logged.
-    pub(crate) fn read(intent: &EffectIntent) -> Result<Option<Self>, Error> {
-        if intent.destination != AUDIT_DESTINATION || intent.operation != ELEVATE {
-            return Ok(None);
-        }
-        let EffectPayload::Inline(bytes) = &intent.payload else {
-            return Err(Error::Corrupt("break-glass payload"));
-        };
-        let wire: AuditWire = decode_admitted(bytes.as_bytes(), DecodeBudget::STORED)
+    /// The elevation `bytes` record, as the operator audit codec frames
+    /// it. A malformed elevation is corruption.
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        let wire: AuditWire = decode_admitted(bytes, DecodeBudget::STORED)
             .map_err(|_| Error::Corrupt("break-glass audit"))?;
         let (principal, (grant, (branch, ((builtin, custom), (activated, (expires, reason)))))) =
             wire;
-        Ok(Some(Self {
+        Ok(Self {
             principal,
             grant,
             branch: BranchId::new(branch),
@@ -147,10 +132,10 @@ impl BreakGlassAudit {
             activated,
             expires,
             reason,
-        }))
+        })
     }
 
-    fn intent(&self) -> Result<EffectIntent, Error> {
+    pub(crate) fn encode(&self) -> Result<Vec<u8>, Error> {
         let wire: AuditWire = (
             self.principal,
             (
@@ -164,12 +149,7 @@ impl BreakGlassAudit {
                 ),
             ),
         );
-        let bytes = encode_column(&wire)?.into_vec();
-        Ok(EffectIntent {
-            destination: AUDIT_DESTINATION,
-            operation: ELEVATE,
-            payload: EffectPayload::Inline(InlineBytes::try_new(bytes)?),
-        })
+        Ok(encode_column(&wire)?.into_vec())
     }
 }
 

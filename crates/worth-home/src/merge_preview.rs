@@ -112,7 +112,8 @@ impl Home {
             .covers(schema.invariant_digest());
         let observer = views
             .as_ref()
-            .map(|views| observing(views, (head, source_rows)));
+            .map(|views| observing(views, (head, source_rows)))
+            .transpose()?;
         let mut captured = None;
         let (mut conflicts, landed, draft) = match (up_to_date, fast_forward) {
             (true, _) => {

@@ -5,7 +5,7 @@
 //! of authority, so nothing here can drift from the rows that decide.
 
 use worth_authz::{Ability, GrantTarget, RowDisclosure, RowShape};
-use worth_home::CommitPreview;
+use worth_home::{CommitPreview, ReleaseFence};
 use worth_id::{BranchId, CommitId};
 use worth_relational::{AuthorityPosture, ReadView, Reader};
 
@@ -160,32 +160,34 @@ impl Core {
         Ok(Fenced { posture, view })
     }
 
-    /// A synchronous answer is still private until this check, including
-    /// errors whose shape depends on the reader's authority.
-    pub(crate) fn handoff<T>(
+    /// The host's one release door ([`worth_home::Home::release_after`]):
+    /// runs `compute` and hands over what it answered, a refusal in the
+    /// caller's own type included, only once `fence` judges every view
+    /// behind it still releasable to `deadline`; otherwise
+    /// [`Error::ReleaseUnavailable`], however `compute` ended.
+    pub(crate) fn release_after<T, E: From<Error>>(
         &self,
-        view: &ReadView,
-        answer: Result<T, worth_relational::Error>,
-    ) -> Result<T, Error> {
-        if !self.rel.can_release(&[view], None)? {
-            return Err(Error::ReleaseUnavailable);
+        fence: ReleaseFence<'_>,
+        deadline: Option<Timestamp>,
+        compute: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        match self
+            .rel
+            .release_after::<_, Error>(fence, deadline, || Ok(compute()))
+        {
+            Ok(answer) => answer,
+            Err(withheld) => Err(withheld.into()),
         }
-        Ok(answer?)
     }
 
-    /// A follower response is still private. Re-open with this reader's
-    /// current authority before the source lets a typed row escape.
-    pub(crate) fn releases(&self, admitted: &Fenced, actor: Reader, expiry: i64) -> bool {
-        let branch = admitted.view.branch();
-        self.admit(crate::FrontDoorOp::Read).is_ok()
-            && matches!(
-                self.rel.principal_status(actor.principal()),
-                Ok(crate::PrincipalStatus::Active)
-            )
-            && self
-                .open_view(branch, actor, None)
-                .is_ok_and(|now| now.mark() == admitted.mark())
-            && self.now().is_ok_and(|now| now.unix_micros() < expiry)
+    /// [`Self::release_after`] of a synchronous answer read through `view`
+    /// alone.
+    pub(crate) fn release_through<T>(
+        &self,
+        view: &ReadView,
+        compute: impl FnOnce() -> Result<T, worth_relational::Error>,
+    ) -> Result<T, Error> {
+        self.release_after(ReleaseFence::Views(&[view]), None, || Ok(compute()?))
     }
 
     /// Refuses unless `actor` holds `ability` on `branch` itself, through
@@ -218,7 +220,7 @@ impl Core {
             GrantTarget::Entity(_) | GrantTarget::Scope(_) => Ability::Commit,
         };
         match self.decide(branch, actor, None, gate) {
-            Ok(view) => Ok(view.permits(ability, target)?),
+            Ok(view) => self.release_through(&view, || view.permits(ability, target)),
             Err(refused) if refuses(&refused, branch, gate) => Ok(false),
             Err(other) => Err(other),
         }

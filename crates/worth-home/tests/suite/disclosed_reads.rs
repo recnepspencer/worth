@@ -1,13 +1,11 @@
 //! Read views disclose rows by the audience's rights: scopes, sensitive
 //! and secret fields, and history fenced by the head's
-//! rights; queries, ranking and index probes never count hidden rows.
+//! rights; ranking and index probes never count hidden rows.
 
-use worth_authz::{
-    Ability, Aggregate, AggregateValue, DisclosedField, GrantTarget, RowOrder, SortDirection,
-};
+use worth_authz::{Ability, GrantTarget};
 use worth_id::ScopeKey;
 use worth_ptree::Aabb;
-use worth_relational::{Select, MAIN};
+use worth_relational::MAIN;
 use worth_value::Value;
 
 use super::fixture::{
@@ -63,41 +61,6 @@ fn a_historical_view_is_fenced_by_a_revocation_at_the_head() {
         .get(node, LABEL)
         .unwrap()
         .is_none());
-}
-
-#[test]
-fn selection_orders_pages_and_aggregates_only_visible_rows() {
-    let home = home();
-    let reader = principal(5);
-    admit(&home, reader, SCOPE, &[Ability::Read]);
-    for (name, rank) in [("c", 3), ("a", 1), ("b", 2)] {
-        labelled(&home, name, rank);
-    }
-    home.act(MAIN, |tx| {
-        let node = tx.create(NODE, 0, ELSEWHERE)?;
-        tx.put(node, LABEL, vec![text("z"), Value::Int(100)])
-    })
-    .unwrap();
-    let view = home.view(MAIN, reader, None).unwrap();
-    let order = RowOrder::new().then_by(1, SortDirection::Ascending);
-    let page = view
-        .select(&Select::new(LABEL).order(&order).page(2, None))
-        .unwrap();
-    let ranks: Vec<_> = page
-        .rows()
-        .iter()
-        .map(|row| row.field(1).and_then(DisclosedField::value).cloned())
-        .collect();
-    assert_eq!(ranks, vec![Some(Value::Int(1)), Some(Value::Int(2))]);
-    let next = view
-        .select(&Select::new(LABEL).order(&order).page(2, page.next()))
-        .unwrap();
-    assert_eq!(next.rows().len(), 1);
-    assert_eq!(
-        view.aggregate(&Select::new(LABEL), Aggregate::Sum(1))
-            .unwrap(),
-        AggregateValue::Sum(6)
-    );
 }
 
 #[test]

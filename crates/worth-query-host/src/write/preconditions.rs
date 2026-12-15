@@ -1,7 +1,7 @@
 //! Preconditions inside an action on a branch head, row stamp or field
 //! value, judged only once the writer is known to observe them.
 
-use worth_authz::Ability;
+use worth_authz::{Ability, DisclosedOptional};
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
 use worth_relational::ExpectedHeadToken;
@@ -69,8 +69,20 @@ impl<P, A> Draft<'_, P, A> {
         expected: Option<worth_value::Value>,
     ) -> Result<(), Error> {
         self.visible(entity)?;
-        let (aspect, _) = crate::disclose::disclosed_cell(self.core, self.view, entity, field)?;
+        let (aspect, _) = self.core.lowered.field_cell(entity.table(), field)?;
         let layout = self.core.lowered.layout(entity.table())?;
+        // Compared only once the writer observes the cell in full, so a
+        // precondition never confirms a guess at a withheld value; a
+        // withheld cell is never read.
+        let disclosed = self.view.fields(entity, &[aspect])?;
+        if !matches!(
+            disclosed.as_ref().map(|(_, cells)| cells.as_slice()),
+            Some([DisclosedOptional::Present(_) | DisclosedOptional::Absent])
+        ) {
+            // `field_cell` above found the field, so its name is always found.
+            let name = layout.fields.get(field).map_or("", |decl| decl.name());
+            return Err(Error::Withheld { field: name });
+        }
         let slot = (layout.slots.get(field)).ok_or(Error::unsupported(
             layout.name,
             "a field past the entity's declared fields",

@@ -117,7 +117,7 @@ impl<P, A> Draft<'_, P, A> {
         let reader = Reader::new(audience.principal()).for_purpose(audience.purpose());
         let fenced = Fenced {
             posture: self.view.posture()?.into(),
-            view: self.view.clone(),
+            view: self.view.revision(self.view.commit())?,
         };
         let pinned = Pinned::in_attempt(self.core.clone(), fenced, reader);
         let call = QueryCall {

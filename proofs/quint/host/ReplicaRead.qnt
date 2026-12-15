@@ -9,7 +9,7 @@
 // Assumptions:
 //   A1 A follower's response stays private until the source revalidates it:
 //      `Session::replicated_row` (crates/worth-query-host/src/session/replica.rs)
-//      releases slots only after `Core::releases`
+//      releases slots only after `Core::release_after`
 //      (crates/worth-query-host/src/home/fenced.rs) re-opens the view with the
 //      reader's authority now. Mutant `StaleRelease` releases without it.
 //   A2 `current` is one flag for the prefix, purpose, branch, posture and
@@ -21,7 +21,7 @@
 //
 // Modeled Rust paths:
 //   crates/worth-query-host/src/session/replica.rs: Session::replicated_row
-//   crates/worth-query-host/src/home/fenced.rs: Core::releases
+//   crates/worth-query-host/src/home/fenced.rs: Core::release_after
 //
 // Unmodeled Rust paths: the channel's crypto and transport loss
 //   (crates/worth-net), and the local evaluation a discarded response falls

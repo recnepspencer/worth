@@ -23,7 +23,7 @@ impl<P> SessionBranches<'_, P> {
         self.core().admit(FrontDoorOp::Branches)?;
         let opened = self.core().open_view(branch, self.session.reader(), None)?;
         self.core()
-            .handoff(&opened.view, opened.view.branch_tag(slot))
+            .release_through(&opened.view, || opened.view.branch_tag(slot))
     }
 
     /// Atomically creates, moves or deletes a tag. A stale comparison

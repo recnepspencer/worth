@@ -236,12 +236,6 @@ fn a_rule_reaching_rows_laid_out_otherwise_than_the_program_declares_is_refused(
     refused_as(&RENAMED, "plan.renamed_rule", "declared otherwise");
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.cursor", scope = volatile)]
-pub struct Cursor {
-    pub position: u32,
-}
-
 // All programs have a valid first watch. Change only the second input.
 macro_rules! declaration {
     ($watch:expr, $reads:expr) => {{
@@ -257,7 +251,7 @@ macro_rules! declaration {
         worth_program! {
             struct Plan;
             name: "plan.program",
-            entities: [Task, Ledger, Cursor],
+            entities: [Task, Ledger],
             rules: [Changes],
             authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
@@ -279,9 +273,7 @@ fn changed_row_rules_require_exact_branch_entities_for_watches_and_reads() {
     declaration!(Watch::rows::<Task>(), &[Task::ENTITY]).unwrap();
     for result in [
         declaration!(Watch::rows::<Ledger>(), &[]),
-        declaration!(Watch::rows::<Cursor>(), &[]),
         declaration!(Watch::rows::<Task>(), &[Ledger::ENTITY]),
-        declaration!(Watch::rows::<Task>(), &[Cursor::ENTITY]),
         declaration!(Watch::rows::<MisplacedTask>(), &[]),
         declaration!(Watch::rows::<Task>(), &[MisplacedTask::ENTITY]),
     ] {

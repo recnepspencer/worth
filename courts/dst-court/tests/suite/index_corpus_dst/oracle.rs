@@ -4,13 +4,14 @@ use std::collections::BTreeMap;
 use std::ops::Bound;
 
 use dst_court::Rng;
+use worth_authz::DisclosedOptional;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::Aabb;
-use worth_relational::{Error, ReadView, Select};
+use worth_relational::{Error, ReadView};
 use worth_value::Value;
 
 use super::declared::{corners, small, WORDS};
-use super::{ASPECTS, BOX, NUMBER, SPAN, TAGS, TEXT};
+use super::{ASPECTS, BOX, CARD, NUMBER, SPAN, TAGS, TEXT};
 
 /// Rows of an aspect in entity order.
 type Rows = Vec<(EntityId, Vec<Value>)>;
@@ -252,17 +253,17 @@ fn bm25(documents: &Rows, asked: &[&str]) -> BTreeMap<EntityId, f64> {
 
 /// Every aspect's rows as `view` discloses them, read without an index.
 pub(super) fn scan(view: &ReadView) -> Result<Scan, Error> {
+    let rows = view.scan_fields(CARD, None, &ASPECTS, None)?;
     let mut scan = Scan::new();
-    for aspect in ASPECTS {
-        let page = view.select(&Select::new(aspect))?;
-        let rows = page.rows().iter().map(|row| {
-            let values = row.fields().iter().map(|field| {
-                let value = field.value().expect("a visible row discloses its fields");
-                value.clone()
+    for (index, aspect) in ASPECTS.into_iter().enumerate() {
+        let cells = rows
+            .iter()
+            .filter_map(|(row, cells)| match cells.get(index)? {
+                DisclosedOptional::Present(cell) => Some((row.entity(), cell.to_vec())),
+                DisclosedOptional::Absent => None,
+                DisclosedOptional::Withheld => panic!("a visible row discloses its fields"),
             });
-            (row.row().entity(), values.collect())
-        });
-        scan.insert(aspect, rows.collect());
+        scan.insert(aspect, cells.collect());
     }
     Ok(scan)
 }

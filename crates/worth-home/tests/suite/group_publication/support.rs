@@ -1,5 +1,7 @@
-//! One last unit, two competing compare-and-set decisions, an independent
-//! snapshot read and an unchanged answer fenced on the private prefix.
+//! One last unit, two competing compare-and-set decisions, a snapshot read
+//! and an unchanged answer fenced on the private prefix. Even a read that
+//! writes nothing is judged on the prefix it would publish behind, so it
+//! too needs the winner's support.
 use super::*;
 use worth_id::Stamp;
 use worth_store::{ArchivePlan, BackupArchive, BackupRequest, DirectoryMode, RecoveryLimits};
@@ -101,8 +103,8 @@ fn experiment(end: End) {
         c.finish("snapshot read"),
         d.finish("fenced read"),
     );
-    assert_eq!(c.into_result().unwrap().stamp(), Stamp::ZERO);
     if end == End::Covered {
+        assert_eq!(c.into_result().unwrap().stamp(), Stamp::ZERO);
         let receipt = a.into_result().unwrap();
         assert_eq!(
             receipt.stamp(),
@@ -114,7 +116,7 @@ fn experiment(end: End) {
         ));
         assert_eq!(d.into_result().unwrap().stamp(), Stamp::ZERO);
     } else {
-        for dependent in [b, d] {
+        for dependent in [b, c, d] {
             assert!(
                 matches!(
                     dependent,

@@ -19,7 +19,15 @@ fn a_draft_cannot_disclose_reports_arriving_after_read_revocation() {
             Ok(())
         });
     assert!(!disclosed, "a refusal at commit would be too late");
-    assert!(matches!(result, Err(Error::NotFound(_))));
+    // Absent under the authority that stands now, or withheld whole on the
+    // authority the attempt was decided under: never the decision.
+    assert!(
+        matches!(
+            result,
+            Err(Error::NotFound(_)) | Ok(worth_query_host::Acted::Withheld)
+        ),
+        "{result:?}"
+    );
 }
 
 #[test]

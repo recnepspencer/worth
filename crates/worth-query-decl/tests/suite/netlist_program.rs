@@ -1,14 +1,14 @@
 //! A logic netlist: cells joined by an acyclic drive relation, a placement
 //! aspect indexed on a spatial grid, coupled required producers, a
-//! merge-only report, volatile probes and blob-backed waveforms.
+//! merge-only report and blob-backed waveforms.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, EntityRef, Evaluation, GraphLaw,
-    IndexKind, PersistentNameId, RebacPolicy, RecordPlacement, RowScope, SpatialBox, WorthAction,
-    WorthBinaryValue, WorthIndex, WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator,
-    WorthNameRole, WorthProducer, WorthProgram, WorthRecord, WorthRelation, WorthSchema,
+    IndexKind, PersistentNameId, RebacPolicy, SpatialBox, WorthAction, WorthBinaryValue,
+    WorthIndex, WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole,
+    WorthProducer, WorthProgram, WorthRecord, WorthRelation, WorthSchema,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -55,13 +55,6 @@ pub struct Placement {
 #[worth(relation = "netlist.drives", from = Cell, to = Cell, acyclic, no_self_edge, max_in = 8)]
 pub struct Drives {
     pub pin: PinSlot,
-}
-
-#[derive(WorthRecord)]
-#[worth(record = "netlist.probe", scope = volatile, key(cell))]
-pub struct Probe {
-    pub cell: EntityRef<Cell>,
-    pub level: bool,
 }
 
 #[derive(Debug, PartialEq, WorthBinaryValue)]
@@ -125,7 +118,7 @@ worth_program! {
     pub struct Netlist;
     name: "netlist.core",
     entities: [Cell, Waveform],
-    records: [Placement, Probe],
+    records: [Placement],
     relations: [Drives],
     actions: [Place],
     producers: [LogicLevels, TimingSlack, MergeReport],
@@ -134,17 +127,10 @@ worth_program! {
 }
 
 #[test]
-fn netlist_program_assembles_with_relations_aspects_and_volatile_records() {
+fn netlist_program_assembles_with_relations_and_aspects() {
     let program = Netlist::declaration().expect("the netlist assembles");
     assert!(program.schema("netlist.drives").is_some());
     assert!(program.schema("netlist.cell.placement").is_some());
-    assert!(matches!(
-        Probe::RECORD.placement(),
-        RecordPlacement::Keyed {
-            scope: RowScope::Volatile,
-            ..
-        }
-    ));
     let drives = Drives::RELATION;
     assert_eq!(
         (drives.from(), drives.to()),

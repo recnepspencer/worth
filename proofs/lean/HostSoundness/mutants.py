@@ -295,18 +295,17 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("governance: a gate may share a rule's id", V,
      "  (w.policy.gates.map (·.id) ++ w.policy.rules.map (·.id)).Nodup",
      "  (w.policy.rules.map (·.id)).Nodup"),
-    ("audit: an elevation is tried before the resumption", A,
-     "  | .resumption effect generation =>\n"
-     "    if effect = i.operation then .ok (.probeResumed effect generation) else .error .resumption\n",
-     "  | .resumption effect generation =>\n"
-     "    if i.operation = elevate then .error .elevation else\n"
-     "    if effect = i.operation then .ok (.probeResumed effect generation) else .error .resumption\n"),
-    ("audit: a resumption filed under another effect is believed", A,
-     "    if effect = i.operation then .ok (.probeResumed effect generation) else .error .resumption\n",
-     "    .ok (.probeResumed effect generation)\n"),
+    ("audit: an elevation filed under the resumption's operation is believed", A,
+     "    | .resumption effect generation => .ok (.probeResumed effect generation)\n",
+     "    | .resumption effect generation => .ok (.probeResumed effect generation)\n"
+     "    | .elevation principal => .ok (.elevated principal)\n"),
+    ("audit: a resumption filed under the elevation's operation is believed", A,
+     "    | .elevation principal => .ok (.elevated principal)\n",
+     "    | .elevation principal => .ok (.elevated principal)\n"
+     "    | .resumption effect generation => .ok (.probeResumed effect generation)\n"),
     ("audit: an unknown operator audit passes as an ordinary effect", A,
-     "    if i.operation = elevate then .error .elevation else .error .unknown\n",
-     "    if i.operation = elevate then .error .elevation else .ok (.outbound i)\n"),
+     "  else .error .unknown\n",
+     "  else .ok (.outbound i)\n"),
     ("audit: an audit nobody can read is passed over", A,
      "  let effects ← said.intents.mapM read\n",
      "  let effects ← pure (said.intents.filterMap fun i => (read i).toOption)\n"),

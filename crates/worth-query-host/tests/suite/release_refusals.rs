@@ -1,0 +1,236 @@
+//! One release door: whatever a read or an action answers, a value or a
+//! refusal, it is handed over only while the authority it was decided
+//! under still stands. A revocation that lands before the release refuses
+//! with `ReleaseUnavailable` and leaves no memo or cache behind; a
+//! zero-write action is judged on what it read like any other.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use worth_id::EntityId;
+use worth_query_host::{
+    Ability, Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Reading, Resolutions, Run, MAIN,
+};
+
+use super::bookmark_races::{race_clock, RaceClock};
+use super::fixture::{config_at, open_on, part, principal, text, Cad, Edit, Part, SeenSize};
+use super::fixture::{Supplier, EDITOR, SCOPE};
+use super::posture_isolation::{drive, refile};
+
+/// What `read` answers on a fresh world when `race` lands on the last
+/// clock reading `read` takes undisturbed: the release door's, after
+/// everything it computed. An undisturbed run counts the readings first,
+/// since a race landing earlier may shorten the read.
+pub(super) fn at_release<W, T>(
+    world: impl Fn(&Arc<RaceClock>) -> W,
+    race: impl Fn(&W) -> Box<dyn FnOnce() + Send>,
+    read: impl Fn(&W) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let raced = |nth, race: &dyn Fn(&W) -> Box<dyn FnOnce() + Send>| {
+        let clock = race_clock();
+        let world = world(&clock);
+        clock.arm(nth, race(&world));
+        let answer = read(&world);
+        (clock.ran(), answer)
+    };
+    let readings = (0..64)
+        .find(|&nth| !raced(nth, &|_| Box::new(|| ())).0)
+        .expect("a read takes fewer than 64 clock readings");
+    let last = readings
+        .checked_sub(1)
+        .expect("the read takes a clock reading");
+    let (ran, answer) = raced(last, &race);
+    assert!(ran, "the race lands on the release");
+    answer
+}
+
+/// A home on `clock` and its editor, granted `rights` as `editor`.
+fn editor_on(clock: &Arc<RaceClock>, rights: &[Ability]) -> (Home<Cad>, EntityId) {
+    let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
+    let editor = principal(&home, "editor", rights);
+    (home, editor)
+}
+
+/// Revokes the editor's grant on the scope its rows live in.
+fn revoke_editor(home: &Home<Cad>) -> Box<dyn FnOnce() + Send> {
+    let home = home.clone();
+    Box::new(move || {
+        let governance = home.governance();
+        let id = governance.grant_id(b"editor");
+        governance.revoke(GrantTarget::Scope(SCOPE), id).unwrap();
+    })
+}
+
+fn unavailable<T: std::fmt::Debug>(answer: Result<T, Error>) {
+    assert!(
+        matches!(answer, Err(Error::ReleaseUnavailable)),
+        "{answer:?}"
+    );
+}
+
+#[test]
+fn an_action_refusing_after_its_authority_is_revoked_is_withheld() {
+    let (home, editor) = super::fixture::editor_home();
+    let actor = home.session(principal(&home, "actor", EDITOR)).unwrap();
+    let (bolt, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bolt", 0, 0))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let governance = home.governance();
+    let refused = actor
+        .act::<Edit, _>(Run::Fresh, actor.principal(), None, |w| {
+            // A refusal shaped by a row the actor is about to lose.
+            let seen = w.row(bolt)?;
+            governance.revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"actor"))?;
+            Err::<(), _>(Error::NotFound(if seen.y == 0 {
+                bolt.id()
+            } else {
+                actor.principal()
+            }))
+        })
+        .and_then(Acted::executed);
+    unavailable(refused);
+}
+
+#[test]
+fn a_zero_write_action_is_judged_on_the_row_it_read() {
+    let (home, editor) = super::fixture::editor_home();
+    let (bolt, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bolt", 0, 1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let other = home.session(editor.principal()).unwrap();
+    let attempts = AtomicUsize::new(0);
+    let (seen, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            let y = w.row(bolt)?.y;
+            if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                other
+                    .act::<Edit, _>(Run::Fresh, other.principal(), None, |o| {
+                        o.set(bolt, Part::Y, 2)
+                    })
+                    .and_then(Acted::executed)?;
+            }
+            Ok(y)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(attempts.load(Ordering::SeqCst), 2, "the stale read retries");
+    assert_eq!(seen, 2, "never the row as it stood before the edit");
+}
+
+#[test]
+fn a_persisted_answer_revoked_mid_compute_is_refused_and_never_cached() {
+    let (home, editor, reader, (first, second, doc)) = drive();
+    let pin = reader.pin().unwrap();
+    let mut after_refile = None;
+    let produced = home.produce_persisted::<SeenSize>(&pin, Reading::of(b"size"), |reads| {
+        let size = reads.row(doc)?.size;
+        refile(&editor, doc, (first, second));
+        after_refile = Some(home.media_counters());
+        Ok(size)
+    });
+    unavailable(produced);
+    assert_eq!(home.memo_stats().unwrap().resident, 0);
+    let writes = home.media_counters().since(&after_refile.unwrap()).writes;
+    assert_eq!(writes, 0, "nothing reaches the persistent cache");
+    let pin = reader.pin().unwrap();
+    let again = home.produce_persisted::<SeenSize>(&pin, Reading::of(b"size"), |reads| {
+        Ok(reads.get(doc)?.map_or(-1, |doc| doc.size))
+    });
+    assert_eq!(again.unwrap(), -1, "recomputed under the reader's rights");
+}
+
+#[test]
+fn a_home_row_refusal_revoked_at_release_is_withheld() {
+    let world = |clock: &Arc<RaceClock>| {
+        let (home, editor) = editor_on(clock, EDITOR);
+        let editor = home.session(editor).unwrap();
+        let (acme, _) = editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.insert_home(Supplier { name: text("acme") })
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.delete_home(acme)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        (home, editor, acme)
+    };
+    let (_, editor, acme) = world(&race_clock());
+    let gone = editor.home_row(acme).map(drop);
+    assert!(matches!(gone, Err(Error::NotFound(_))), "{gone:?}");
+    unavailable(at_release(
+        world,
+        |(home, _, _)| revoke_editor(home),
+        |(_, editor, acme)| editor.home_row(*acme).map(drop),
+    ));
+}
+
+#[test]
+fn a_capability_answer_revoked_at_release_is_withheld() {
+    let world = |clock: &Arc<RaceClock>| {
+        let (home, editor) = editor_on(clock, EDITOR);
+        let editor = home.session(editor).unwrap();
+        (home, editor)
+    };
+    unavailable(at_release(
+        world,
+        |(home, _)| revoke_editor(home),
+        |(_, editor)| editor.can(Ability::Read, GrantTarget::Scope(SCOPE)),
+    ));
+}
+
+#[test]
+fn a_field_merge_revoked_at_release_is_decided_again_under_the_new_authority() {
+    let world = |clock: &Arc<RaceClock>| {
+        let rights = [EDITOR, &[Ability::Merge]].concat();
+        let (home, merger) = editor_on(clock, &rights);
+        let merger = home.session(merger).unwrap();
+        let (bolt, _) = merger
+            .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+                w.insert(part("bolt", 0, 0))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        let set = |x, y| {
+            merger
+                .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+                    w.set(bolt, Part::X, x)?;
+                    w.set(bolt, Part::Y, y)
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+        };
+        let feature = merger.branches().create("feature").unwrap();
+        merger.branches().switch(feature).unwrap();
+        set(5, 0);
+        merger.branches().switch(MAIN).unwrap();
+        // An edit on each side, so the merge lands as a merge commit.
+        set(0, 6);
+        merger
+            .branches()
+            .merge_branch(feature, &Resolutions::new(), None, None)
+            .unwrap();
+        let pin = merger.pin().unwrap();
+        (home, pin, bolt)
+    };
+    let (_, pin, bolt) = world(&race_clock());
+    assert!(pin.why_merged(bolt, Part::X).unwrap().is_some());
+    // A pinned head is refenced as authority moves: the release refuses
+    // the merge decided before the revocation, and the read decides again
+    // under the rights that stand, which no longer see the row.
+    let raced = at_release(
+        world,
+        |(home, _, _)| revoke_editor(home),
+        |(_, pin, bolt)| pin.why_merged(*bolt, Part::X),
+    );
+    assert!(matches!(raced, Ok(None)), "{raced:?}");
+}

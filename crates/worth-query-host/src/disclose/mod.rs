@@ -9,10 +9,10 @@ mod revision;
 
 pub use entity::DisclosedEntity;
 pub(crate) use entity::{
-    decode, disclose_fields, disclose_ordered, disclose_rows, disclose_scan, disclosed_cell,
-    observed, projected, record_slots, Slots,
+    decode, disclose_fields, disclose_ordered, disclose_rows, disclose_scan, observed, projected,
+    record_slots, Slots,
 };
-pub(crate) use pinned::Pinned;
+pub(crate) use pinned::{again, Pinned};
 pub(crate) use probe::probe;
 pub use revision::FieldRevision;
 pub use worth_query_decl::IndexProbe;

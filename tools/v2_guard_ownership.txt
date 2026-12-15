@@ -14,8 +14,6 @@ crates/worth-home/src/archive.rs reference ArchiveStatus EffectState
 crates/worth-home/src/audit.rs audit::audit_publications audit_publications
 crates/worth-home/src/backup.rs backup::Home::start_archive start_archive
 crates/worth-home/src/backup/rows.rs backup::rows::system_cell EffectDead EffectDead EffectDue EffectFlight EffectPosture EffectRetry EffectRetry EffectWait KeyedRuns LeaseExpiries LeaseState
-crates/worth-home/src/break_glass.rs break_glass::BreakGlassAudit::of EffectRecord
-crates/worth-home/src/break_glass.rs reference EffectRecord
 crates/worth-home/src/checkpoint.rs checkpoint::Home::checkpoint_locked EffectPosture
 crates/worth-home/src/close.rs close::Home::enter_writer EffectPosture
 crates/worth-home/src/config.rs config::HomeConfig EffectRetry

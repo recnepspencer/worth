@@ -3,7 +3,7 @@
 
 use std::marker::PhantomData;
 
-use worth_authz::{DisclosedField, DisclosedOptional, DisclosedRow, RowRef};
+use worth_authz::{DisclosedField, DisclosedRow, RowRef};
 use worth_exec::{ChargedBytes, Work};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
@@ -12,7 +12,6 @@ use worth_query_decl::{
 use worth_relational::{DisclosedFields, ReadView};
 use worth_value::Value;
 
-use crate::home::Core;
 use crate::schema::{holds, EntityLayout};
 use crate::Error;
 
@@ -146,26 +145,6 @@ pub(crate) fn record_slots(fields: &[FieldDecl], row: &DisclosedRow) -> Slots {
             other => other.cloned(),
         })
         .collect()
-}
-
-/// The stored cell of field `field` of row `entity`, once the reader is
-/// known to observe it in full; a precondition may compare it without
-/// confirming a guess at a withheld value.
-pub(crate) fn disclosed_cell(
-    core: &Core,
-    view: &ReadView,
-    entity: EntityId,
-    field: usize,
-) -> Result<(SchemaAspectId, usize), Error> {
-    let (aspect, position) = core.lowered.field_cell(entity.table(), field)?;
-    match view.optional(entity, aspect, position)? {
-        // `field_cell` above found the field, so its name is always found.
-        DisclosedOptional::Withheld => Err(Error::Withheld {
-            field: (core.lowered.layout(entity.table())?.fields.get(field))
-                .map_or("", FieldDecl::name),
-        }),
-        DisclosedOptional::Present(_) | DisclosedOptional::Absent => Ok((aspect, position)),
-    }
 }
 
 /// One row of `E` as its reader observes it: fields the reader may not

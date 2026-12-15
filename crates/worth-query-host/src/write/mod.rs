@@ -93,23 +93,23 @@ impl WriteLog {
 /// spine decides the program's invariants when the commit seals. Answers
 /// the summary the writes gave their commit; a refusal `write` raises is
 /// answered as it raised it, and the transaction is dropped uncommitted.
+/// Visibility is judged through `view`, the transaction's own view of the
+/// head it writes onto ([`Tx::view`]), on the very root it began on: the
+/// write door opens no second snapshot a commit landing in between could
+/// move, and the caller releases what the writes disclosed through it.
 pub(crate) fn write_in<P, A, R, E: From<Error>>(
     core: &Arc<Core>,
-    tx: &mut Tx,
+    (tx, view): (&mut Tx, &worth_relational::ReadView),
     decl: Option<&ActionDecl>,
     write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, E>,
-) -> Result<(R, WriteLog, worth_relational::ReadView), E> {
+) -> Result<(R, WriteLog), E> {
     let mut log = WriteLog {
         effects_admitted: decl.is_some_and(action::sends_effects),
         ..WriteLog::default()
     };
-    // Visibility is judged at the head the transaction writes onto,
-    // on the very root it began on: the write door opens no second
-    // snapshot a commit landing in between could move.
-    let view = tx.view().map_err(Error::from)?;
-    let answer = write(&mut Draft::new(tx, core, &view, &mut log))?;
+    let answer = write(&mut Draft::new(tx, core, view, &mut log))?;
     if let Some(decl) = decl {
         action::confine(decl, &log)?;
     }
-    Ok((answer, log, view))
+    Ok((answer, log))
 }

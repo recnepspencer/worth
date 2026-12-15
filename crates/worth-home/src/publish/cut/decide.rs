@@ -86,12 +86,11 @@ impl Home {
         action: Option<(&Submission, Details)>,
     ) -> CommitOutcome {
         let (action, details) = action.unzip();
-        let published = action.and_then(|action| action.published.clone());
         let (base, version, mut basis) = match self.enter_writer(pass) {
             Ok(writer) => (
                 writer.root.clone(),
                 writer.home_version,
-                published.map_or_else(|| Basis::writer(&writer), Basis::Published),
+                Basis::writer(&writer),
             ),
             Err(error) => return CommitOutcome::ProvenNoEffect(error),
         };
@@ -111,8 +110,7 @@ impl Home {
         // A deferred incarnation moves home rows inside this very cut.
         if (moved || cut.batch.opening())
             && (matches!(decided, Decided::Ready(_))
-                || matches!(decided, Decided::Nothing(_))
-                    && action.is_some_and(|a| !a.prepared.unobserved()))
+                || matches!(decided, Decided::Nothing(_)) && action.is_some())
         {
             basis = cut.basis();
             let root = cut.batch.root.clone();
