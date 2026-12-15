@@ -22,19 +22,22 @@ impl IdentityHome {
     /// session of `auth`'s terms, within a minute.
     pub fn issue_code(&self, auth: SubjectAuth<'_>) -> Result<AuthCode, Error> {
         let terms = Terms::new(&auth)?;
-        self.require_active(terms.subject.as_bytes())?;
-        let (code, now) = (AuthCode::draw()?, self.now()?);
-        let grant = CodeGrant {
-            digest: bytes(&code.digest())?,
-            subject: terms.subject,
-            purpose: terms.purpose,
-            audience: terms.audience,
-            ttl: terms.ttl,
-            refresh_ttl: terms.refresh_ttl,
-            expires_at: after(now, AUTH_CODE_TTL)?,
-            family: None,
-        };
-        self.act(|w| Ok(w.put_record(grant.clone())?))?;
+        let code = AuthCode::draw()?;
+        let digest = bytes(&code.digest())?;
+        self.act(|w| {
+            self.require_active(terms.subject.as_bytes())?;
+            let now = self.now()?;
+            Ok(w.put_record(CodeGrant {
+                digest: digest.clone(),
+                subject: terms.subject.clone(),
+                purpose: terms.purpose,
+                audience: terms.audience.clone(),
+                ttl: terms.ttl,
+                refresh_ttl: terms.refresh_ttl,
+                expires_at: after(now, AUTH_CODE_TTL)?,
+                family: None,
+            })?)
+        })?;
         Ok(code)
     }
 
@@ -43,8 +46,9 @@ impl IdentityHome {
     /// [`Error::TokenReuseDetected`].
     pub fn exchange_code(&self, code: &AuthCode, audience: &str) -> Result<IssuedSession, Error> {
         let digest = code.digest();
-        let (id, refresh, now) = (draw_family_id()?, RefreshTokenSecret::draw()?, self.now()?);
-        let exchange = self.act(|w| {
+        let (id, refresh) = (draw_family_id()?, RefreshTokenSecret::draw()?);
+        let (exchange, now) = self.act(|w| {
+            let now = self.now()?;
             let mut grant = w
                 .read::<CodeGrant>(&key(&digest)?)?
                 .ok_or(Error::UnknownGrant)?;
@@ -61,7 +65,7 @@ impl IdentityHome {
                     Some(family) if !ended(w, &family)? => end(w, family)?,
                     _ => {}
                 }
-                return Ok(Exchange::Replayed(begun_id));
+                return Ok((Exchange::Replayed(begun_id), now));
             }
             if now >= grant.expires_at {
                 return Err(Error::Expired);
@@ -77,7 +81,7 @@ impl IdentityHome {
             let family = begin(w, &terms, id, refresh.digest(), now)?;
             grant.family = Some(bytes(&id)?);
             w.put_record(grant)?;
-            Ok(Exchange::Began(family))
+            Ok((Exchange::Began(family), now))
         })?;
         match exchange {
             Exchange::Began(family) => self.issued(&family, refresh, now),

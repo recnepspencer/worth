@@ -130,9 +130,14 @@ impl IdentityHome {
     /// the refresh token that rotates it.
     pub fn issue_session(&self, auth: SubjectAuth<'_>) -> Result<IssuedSession, Error> {
         let terms = Terms::new(&auth)?;
-        self.require_active(terms.subject.as_bytes())?;
-        let (id, refresh, now) = (draw_family_id()?, RefreshTokenSecret::draw()?, self.now()?);
-        let family = self.act(|w| begin(w, &terms, id, refresh.digest(), now))?;
+        let (id, refresh) = (draw_family_id()?, RefreshTokenSecret::draw()?);
+        let (family, now) = self.act(|w| {
+            // Decided after the attempt took its head, so a deactivation
+            // either refuses it here or ends the family it begins.
+            self.require_active(terms.subject.as_bytes())?;
+            let now = self.now()?;
+            Ok((begin(w, &terms, id, refresh.digest(), now)?, now))
+        })?;
         self.issued(&family, refresh, now)
     }
 
@@ -146,8 +151,9 @@ impl IdentityHome {
         audience: &str,
     ) -> Result<IssuedSession, Error> {
         let digest = presented.digest().to_bytes();
-        let (next, now) = (RefreshTokenSecret::draw()?, self.now()?);
-        let rotation = self.act(|w| {
+        let next = RefreshTokenSecret::draw()?;
+        let (rotation, now) = self.act(|w| {
+            let now = self.now()?;
             let grant = w.read::<RefreshGrant>(&key(&digest)?)?;
             let grant = grant.ok_or(Error::UnknownGrant)?;
             let family = w.read::<Family>(&key(grant.family.as_bytes())?)?;
@@ -161,7 +167,7 @@ impl IdentityHome {
             if grant.generation != family.generation || !w.spend_nonce(USED_REFRESH, &digest)? {
                 let id = family_id(&family);
                 end(w, family)?;
-                return Ok(Rotation::Reused(id));
+                return Ok((Rotation::Reused(id), now));
             }
             self.require_active(family.subject.as_bytes())?;
             if now >= family.refresh_expires_at {
@@ -171,7 +177,7 @@ impl IdentityHome {
             family.refresh = bytes(&next.digest().to_bytes())?;
             w.put_record(grant_of(&family)?)?;
             w.put_record(family.clone())?;
-            Ok(Rotation::Rotated(family))
+            Ok((Rotation::Rotated(family), now))
         })?;
         match rotation {
             Rotation::Rotated(family) => self.issued(&family, next, now),

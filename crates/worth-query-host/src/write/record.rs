@@ -140,7 +140,8 @@ impl<P, A> Draft<'_, P, A> {
     }
 
     /// Refuses unless the writer holds `ability` on the branch, decided
-    /// through the transaction so a revocation meanwhile conflicts it.
+    /// through the transaction so a revocation meanwhile, or a grant
+    /// window closing before the seal, conflicts it.
     pub(super) fn require_tracked(&mut self, ability: Ability) -> Result<(), Error> {
         match self.tx.allows_on_branch(ability)? {
             true => Ok(()),
@@ -243,14 +244,14 @@ impl<P, A> Draft<'_, P, A> {
     }
 
     /// Refuses a durable home write named `name` on a speculative or inert
-    /// branch, or by a writer without `Write` on the branch.
+    /// branch, or by a writer without `Write` on the branch from now until
+    /// the commit seals.
     pub(super) fn admit_durable(&mut self, name: &'static str) -> Result<(), Error> {
         if self.core.speculative(self.view.branch())? {
             return Err(Error::SpeculativeEffect { action: name });
         }
         self.core.require_live(self.view.branch())?;
-        self.view.require_on_branch(Ability::Write)?;
-        Ok(())
+        self.require_tracked(Ability::Write)
     }
 }
 

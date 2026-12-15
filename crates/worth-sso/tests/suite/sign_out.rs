@@ -3,7 +3,14 @@
 //! exactly the streams they end, and refuse the requests that follow.
 use super::{fixture::*, front_door::*};
 use http::{header::AUTHORIZATION, HeaderMap, HeaderValue};
+use std::{
+    sync::{mpsc, Arc, Mutex, PoisonError},
+    thread,
+    time::Duration,
+};
+use worth_query_host::{CursorKey, Home, HomeConfig, RamDisk, RamMedia};
 use worth_sso::*;
+use worth_value::{Clock, Error as ValueError, ManualClock, MonotonicInstant};
 
 #[test]
 fn ending_one_login_closes_its_stream_and_leaves_the_other_device_signed_in() -> Test {
@@ -122,5 +129,90 @@ fn the_reason_an_ended_login_is_refused_is_that_it_ended() -> Test {
         Error::FamilyRevoked
     );
     assert!(credentials.verify(&bearer(&laptop)?, NOW).is_ok());
+    Ok(())
+}
+
+type Interruption = Box<dyn FnOnce() + Send>;
+
+/// A clock that, once armed, lands one interruption at the given wall
+/// reading after it: another caller's operation, between two steps of
+/// the call reading the clock.
+struct Interrupting {
+    clock: ManualClock,
+    armed: Mutex<Option<(u32, Interruption)>>,
+}
+
+impl Interrupting {
+    fn arm(&self, at_reading: u32, interrupt: impl FnOnce() + Send + 'static) {
+        let mut armed = self.armed.lock().unwrap_or_else(PoisonError::into_inner);
+        *armed = Some((at_reading, Box::new(interrupt)));
+    }
+}
+
+impl Clock for Interrupting {
+    fn monotonic(&self) -> MonotonicInstant {
+        self.clock.monotonic()
+    }
+
+    fn wall(&self) -> Result<worth_query_host::Timestamp, ValueError> {
+        let due = {
+            let mut armed = self.armed.lock().unwrap_or_else(PoisonError::into_inner);
+            match armed.take() {
+                Some((1, interrupt)) => Some(interrupt),
+                Some((reading, interrupt)) => {
+                    *armed = Some((reading - 1, interrupt));
+                    None
+                }
+                None => None,
+            }
+        };
+        if let Some(interrupt) = due {
+            interrupt();
+        }
+        self.clock.wall()
+    }
+}
+
+#[test]
+fn a_sign_in_racing_the_deactivation_of_its_subject_never_stands() -> Test {
+    let clock = Arc::new(Interrupting {
+        clock: ManualClock::new(NOW),
+        armed: Mutex::new(None),
+    });
+    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
+    let (home, _) = Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let idp = IdentityHome::open(home, Arc::new(Custody::new()?).key_custody())?;
+    idp.register_subject(subject(CLERK))?;
+    let (deactivated, done) = (mpsc::channel(), mpsc::channel());
+    let (by, landed) = (idp.clone(), deactivated.0);
+    // A sign-in reads the time as its attempt opens, holding the home's
+    // published state, where no commit can land; then for its own terms,
+    // inside the attempt and after its subject check: the deactivation
+    // lands there, once the sign-in has seen its subject active.
+    clock.arm(2, move || {
+        // A send fails only once the test stopped waiting.
+        (landed.send(by.deactivate_subject(subject(CLERK)).is_ok())).unwrap_or_default();
+    });
+    let (signing, finished) = (idp.clone(), done.0);
+    thread::spawn(move || {
+        (finished.send(signing.issue_session(auth(subject(CLERK))))).unwrap_or_default();
+    });
+    let raced = (done.1.recv_timeout(Duration::from_secs(30)))
+        .map_err(|_| "the sign-in never finished: the deactivation could not land")?;
+    assert_eq!(deactivated.1.try_recv(), Ok(true));
+    // Whether the sign-in landed before the deactivation or ran after it,
+    // nothing of it stands, even once the subject is active again.
+    idp.register_subject(subject(CLERK))?;
+    match raced {
+        Err(Error::PrincipalSuspended) => {}
+        Ok(session) => {
+            assert!(!idp.is_family_active(session.family_id)?);
+            assert_refused!(
+                idp.rotate_refresh(&session.refresh, AUDIENCE),
+                Error::FamilyRevoked
+            );
+        }
+        Err(other) => return Err(other.into()),
+    }
     Ok(())
 }

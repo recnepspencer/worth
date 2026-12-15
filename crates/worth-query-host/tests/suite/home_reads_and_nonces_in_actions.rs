@@ -1,12 +1,21 @@
 //! A write reads a keyed home record and spends a program nonce inside
 //! its own attempt: the read joins the attempt's read set, so a change
 //! landing mid-attempt reruns it rather than losing an update; a nonce is
-//! spent once across racing writers; and a spent nonce outlives the undo
-//! of the commit that spent it.
+//! spent once across racing writers; a spent nonce outlives the undo of
+//! the commit that spent it; and a branch right that lapses before the
+//! commit seals lands neither the read nor the write it admitted.
 
-use worth_query_host::{Acted, Error, Run, Session, Value};
+use std::{sync::Arc, time::Duration};
 
-use super::fixture::{editor_home, part, principal, text, Cad, Edit, Unit, VIEWER};
+use worth_query_host::{
+    Ability, Acted, Draft, Error, Grant, GrantTarget, ManualClock, RamDisk, RamMedia, Run, Session,
+    Timestamp, Value, MAIN,
+};
+
+use super::fixture::{
+    clock, config_at, editor_home, open_on, part, principal, rights_on, text, Cad, Edit, Unit,
+    EDITOR, VIEWER,
+};
 
 const SPACE: &str = "cad.invoice";
 
@@ -176,4 +185,77 @@ fn a_spent_nonce_outlives_the_undo_of_its_commit() {
         .unwrap()
         .0;
     assert!(!again, "an undone commit's nonce stays spent");
+}
+
+/// When the clerk's window on main closes.
+const LAPSES: Timestamp = Timestamp::from_unix_micros(5_000_000);
+
+/// A home on a clock the test moves, its unit priced at 1 by an editor,
+/// and a clerk holding `lasting` on main for good and `lapsing` there
+/// until [`LAPSES`].
+fn lapsing(
+    lasting: &[Ability],
+    lapsing: &[Ability],
+) -> (Arc<ManualClock>, Session<Cad>, Session<Cad>) {
+    let clock = clock();
+    let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.put_record(unit(1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let clerk = principal(&home, "clerk", lasting);
+    let governance = home.governance();
+    let main = GrantTarget::Branch(MAIN);
+    let id = governance.grant_id(b"clerk until it lapses");
+    let window = Grant::allow(id, clerk, rights_on(main, lapsing), main);
+    governance.grant(&window.expiring_at(LAPSES)).unwrap();
+    (clock, editor, home.session(clerk).unwrap())
+}
+
+/// Runs `write` as the clerk, the window closing after its work and
+/// before its commit seals.
+fn across_the_lapse<R>(
+    clock: &ManualClock,
+    clerk: &Session<Cad>,
+    mut write: impl FnMut(&mut Draft<'_, Cad, Edit>) -> Result<R, Error>,
+) -> Result<R, Error> {
+    clerk
+        .act::<Edit, _>(Run::Fresh, clerk.principal(), None, |w| {
+            let wrote = write(w)?;
+            clock.advance(Duration::from_secs(10)).unwrap();
+            Ok(wrote)
+        })
+        .and_then(Acted::executed)
+        .map(|(wrote, _)| wrote)
+}
+
+#[test]
+fn a_record_read_under_a_lapsing_right_lands_nothing_once_it_lapses_before_the_seal() {
+    let reads = [Ability::Read, Ability::ReadSensitive];
+    let (clock, editor, clerk) = lapsing(&[Ability::Write], &reads);
+    let landed = across_the_lapse(&clock, &clerk, |w| {
+        let read = w.record::<Unit>(&[Value::text("mm")])?.expect("seeded");
+        w.spend_nonce(SPACE, &read.per_metre.to_le_bytes())
+    });
+    // A withheld reply would hide a commit that landed: check the home.
+    assert!(!editor.is_nonce_spent(SPACE, &1_i64.to_le_bytes()).unwrap());
+    assert!(matches!(landed, Err(Error::Authz(_))), "{landed:?}");
+}
+
+/// A reader who may commit for good, so only `Write` lapses.
+const COMMITS: &[Ability] = &[Ability::Read, Ability::Commit];
+
+#[test]
+fn a_durable_write_under_a_lapsing_right_lands_nothing_once_it_lapses_before_the_seal() {
+    let (clock, editor, clerk) = lapsing(COMMITS, &[Ability::Write]);
+    let spent = across_the_lapse(&clock, &clerk, |w| w.spend_nonce(SPACE, b"code-1"));
+    assert!(!editor.is_nonce_spent(SPACE, b"code-1").unwrap());
+    assert!(matches!(spent, Err(Error::Authz(_))), "{spent:?}");
+    let (clock, editor, clerk) = lapsing(COMMITS, &[Ability::Write]);
+    let put = across_the_lapse(&clock, &clerk, |w| w.put_record(unit(7)));
+    assert_eq!(rate(&editor), 1);
+    assert!(matches!(put, Err(Error::Authz(_))), "{put:?}");
 }

@@ -35,6 +35,10 @@ impl IdentityHome {
 
     /// Deactivates `subject` and signs it out everywhere: none of its
     /// sessions stands again, even if it is reactivated.
+    ///
+    /// Deactivating first is what closes a racing sign-in: one that saw
+    /// the subject active read the logout count before the sign-out, so
+    /// the sign-out either ends its family or makes it run again.
     pub fn deactivate_subject(&self, subject: SubjectId) -> Result<(), Error> {
         let g = self.0.home.governance();
         let (principal, _) = g.find_principal(&subject.principal_key())?;

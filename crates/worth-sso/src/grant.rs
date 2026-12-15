@@ -4,7 +4,7 @@
 //! usable grant.
 use crate::Error;
 use aws_lc_rs::{
-    digest::{digest, SHA384},
+    digest::{Context, SHA384},
     rand::{SecureRandom, SystemRandom},
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -39,9 +39,14 @@ impl Opaque {
         Zeroizing::new(URL_SAFE_NO_PAD.encode(*self.0))
     }
 
+    /// Streams the grant into the hash, so its bytes are never copied
+    /// into a buffer that outlives this call unwiped.
     fn digest(&self, domain: &[u8]) -> [u8; 48] {
+        let mut hash = Context::new(&SHA384);
+        hash.update(domain);
+        hash.update(&*self.0);
         let mut out = [0; 48];
-        out.copy_from_slice(digest(&SHA384, &[domain, &*self.0].concat()).as_ref());
+        out.copy_from_slice(hash.finish().as_ref());
         out
     }
 }
