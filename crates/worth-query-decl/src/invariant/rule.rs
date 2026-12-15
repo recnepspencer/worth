@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use super::bound::{WorthBoundChangeRule, WorthBoundInvariant};
 use super::follow::{Follow, FollowDecl};
 use super::rows::{ScopeRows, StoredRow};
 use super::scope::{ChangedKey, KeyChange, Scope, ScopeSelect};
@@ -117,7 +118,8 @@ pub trait WorthInvariant: 'static {
 }
 
 /// A declared rule with its typed steps behind plain function pointers, as
-/// a program lists it.
+/// a program lists it. A host-bound rule's decision is no part of it: each
+/// home binds one ([`crate::RuleBinding`]).
 #[derive(Clone, Copy, Debug)]
 pub struct RuleDecl {
     name: &'static str,
@@ -126,7 +128,8 @@ pub struct RuleDecl {
     input: RuleInput,
 }
 
-/// A row callback never receives a measured value.
+/// A row callback never receives a measured value. A host-bound rule
+/// declares what it reads; each home binds the closure that decides it.
 #[derive(Clone, Copy, Debug)]
 pub enum RuleInput {
     Changes {
@@ -134,10 +137,18 @@ pub enum RuleInput {
         reads: &'static [crate::EntityDecl],
         check: fn(&RuleChanges<'_>) -> Result<(), Violation>,
     },
+    BoundChanges {
+        watch: &'static [Watch],
+        reads: &'static [crate::EntityDecl],
+    },
     Rows {
         follows: fn() -> Vec<FollowDecl>,
         prepare: fn(&KeyChange) -> Result<ScopeSelect, Error>,
         check: fn(ScopeSelect, &[StoredRow]) -> Result<(), Error>,
+    },
+    BoundRows {
+        follows: fn() -> Vec<FollowDecl>,
+        prepare: fn(&KeyChange) -> Result<ScopeSelect, Error>,
     },
     Nonnegative {
         index: crate::IndexDecl,
@@ -151,9 +162,9 @@ impl<I: WorthInvariant> WorthRule for I {
         entity: <I::Entity as crate::WorthRow>::ROW_NAME,
         table: <I::Entity as WorthEntity>::ENTITY.table(),
         input: RuleInput::Rows {
-            follows: follows::<I>,
-            prepare: prepare::<I>,
-            check: check::<I>,
+            follows: || follows(I::FOLLOWS),
+            prepare: |change| prepare(change, I::prepare_scope),
+            check: |scope, rows| decide(I::NAME, I::FOLLOWS, (scope, rows), I::check),
         },
     };
 }
@@ -187,6 +198,43 @@ impl RuleDecl {
         }
     }
 
+    /// A changed-row rule whose decision each home binds with
+    /// `HomeBuilder::bind_changes`, reading what `R` declares.
+    pub const fn bound_changes<R: WorthBoundChangeRule>() -> Self {
+        const {
+            assert!(
+                !R::WATCH.is_empty(),
+                "a changed-row rule needs at least one watch"
+            )
+        }
+        let [first, ..] = R::WATCH else {
+            unreachable!()
+        };
+        Self {
+            name: R::NAME,
+            entity: first.entity().name(),
+            table: first.entity().table(),
+            input: RuleInput::BoundChanges {
+                watch: R::WATCH,
+                reads: R::READS,
+            },
+        }
+    }
+
+    /// A scoped invariant whose check each home binds with
+    /// `HomeBuilder::bind_invariant`, over the scopes `I` prepares.
+    pub const fn bound_invariant<I: WorthBoundInvariant>() -> Self {
+        Self {
+            name: I::NAME,
+            entity: <I::Entity as crate::WorthRow>::ROW_NAME,
+            table: <I::Entity as WorthEntity>::ENTITY.table(),
+            input: RuleInput::BoundRows {
+                follows: || follows(I::FOLLOWS),
+                prepare: |change| prepare(change, I::prepare_scope),
+            },
+        }
+    }
+
     /// Protect each bucket of the installed index, including blind writes.
     pub const fn nonnegative<I: crate::GroupIndex>(name: &'static str) -> Self
     where
@@ -210,7 +258,10 @@ impl RuleDecl {
     /// Declared dependency for rule inspection.
     pub fn measure(&self) -> Option<crate::IndexDecl> {
         match self.input {
-            RuleInput::Rows { .. } | RuleInput::Changes { .. } => None,
+            RuleInput::Rows { .. }
+            | RuleInput::BoundRows { .. }
+            | RuleInput::Changes { .. }
+            | RuleInput::BoundChanges { .. } => None,
             RuleInput::Nonnegative { index, .. } => Some(index),
         }
     }
@@ -233,16 +284,20 @@ impl RuleDecl {
     /// their neighbours.
     pub fn follows(&self) -> Vec<FollowDecl> {
         match self.input {
-            RuleInput::Rows { follows, .. } => follows(),
-            RuleInput::Nonnegative { .. } | RuleInput::Changes { .. } => Vec::new(),
+            RuleInput::Rows { follows, .. } | RuleInput::BoundRows { follows, .. } => follows(),
+            RuleInput::Nonnegative { .. }
+            | RuleInput::Changes { .. }
+            | RuleInput::BoundChanges { .. } => Vec::new(),
         }
     }
 
     /// The scope `change` affects.
     pub fn prepare(&self, change: &KeyChange) -> Result<ScopeSelect, Error> {
         match self.input {
-            RuleInput::Rows { prepare, .. } => prepare(change),
-            RuleInput::Changes { .. } => Err(Error::invalid(
+            RuleInput::Rows { prepare, .. } | RuleInput::BoundRows { prepare, .. } => {
+                prepare(change)
+            }
+            RuleInput::Changes { .. } | RuleInput::BoundChanges { .. } => Err(Error::invalid(
                 self.name,
                 "a changed-row rule has no row scope",
             )),
@@ -253,11 +308,13 @@ impl RuleDecl {
         }
     }
 
-    /// Checks the rows of one scope.
+    /// Checks the rows of one scope by the rule's declared check; a
+    /// host-bound rule is checked by its home's binding ([`crate::RuleCheck`]).
     pub fn check(&self, scope: ScopeSelect, rows: &[StoredRow]) -> Result<(), Error> {
         match self.input {
             RuleInput::Rows { check, .. } => check(scope, rows),
-            RuleInput::Changes { .. } => Err(Error::invalid(
+            RuleInput::BoundRows { .. } => Err(super::bound::unbound(self.name)),
+            RuleInput::Changes { .. } | RuleInput::BoundChanges { .. } => Err(Error::invalid(
                 self.name,
                 "a changed-row rule requires deltas",
             )),
@@ -269,19 +326,29 @@ impl RuleDecl {
     }
 }
 
-fn follows<I: WorthInvariant>() -> Vec<FollowDecl> {
-    I::FOLLOWS.iter().map(Follow::decl).collect()
+fn follows<E: WorthEntity>(follows: &'static [Follow<E>]) -> Vec<FollowDecl> {
+    follows.iter().map(Follow::decl).collect()
 }
 
-fn prepare<I: WorthInvariant>(change: &KeyChange) -> Result<ScopeSelect, Error> {
-    Ok(I::prepare_scope(ChangedKey::admit(change)?).select())
+fn prepare<E: WorthEntity>(
+    change: &KeyChange,
+    scope: fn(ChangedKey<'_, E>) -> Scope<E>,
+) -> Result<ScopeSelect, Error> {
+    Ok(scope(ChangedKey::admit(change)?).select())
 }
 
-fn check<I: WorthInvariant>(scope: ScopeSelect, rows: &[StoredRow]) -> Result<(), Error> {
+/// Admits one scope's rows as rows of `E` following `follows`, and
+/// decides them by `check`: a violation refuses as rule `name`.
+pub(super) fn decide<E: WorthEntity>(
+    name: &'static str,
+    follows: &'static [Follow<E>],
+    (scope, rows): (ScopeSelect, &[StoredRow]),
+    check: impl FnOnce(&Scope<E>, ScopeRows<'_, E>) -> Result<(), Violation>,
+) -> Result<(), Error> {
     let scope = Scope::admit(scope)?;
-    let rows = ScopeRows::admit(rows, I::FOLLOWS)?;
-    I::check(&scope, rows).map_err(|violation| Error::RuleViolated {
-        rule: I::NAME,
+    let rows = ScopeRows::admit(rows, follows)?;
+    check(&scope, rows).map_err(|violation| Error::RuleViolated {
+        rule: name,
         message: violation.described(),
     })
 }

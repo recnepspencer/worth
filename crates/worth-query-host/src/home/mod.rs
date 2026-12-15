@@ -255,24 +255,17 @@ impl<P> Home<P> {
 }
 
 impl<P: WorthProgram> Home<P> {
-    /// Opens the home on `source` with the implementations `producers`
-    /// gives its declared producers.
+    /// Opens the home on `source` with the implementations `bound` gives
+    /// its declared producers and host-bound rules.
     pub(crate) fn open_with(
         source: StoreSource,
         config: HomeConfig,
-        producers: &ProducerRegistry,
+        bound: (&ProducerRegistry, &crate::rules::RuleRegistry),
         schedules: ScheduleRegistry,
         owner: Option<InitialOwner>,
     ) -> Result<(Self, OpenReport), Error> {
         let program = P::declaration()?;
-        let (core, report) = Core::open(
-            source,
-            program,
-            P::authorization(),
-            config,
-            producers,
-            owner,
-        )?;
+        let (core, report) = Core::open(source, program, P::authorization(), config, bound, owner)?;
         Ok((Self::from_core(core, Arc::new(schedules))?, report))
     }
 }
@@ -283,10 +276,10 @@ impl Core {
         program: ProgramDecl,
         authorization: worth_query_decl::BranchAuthorization,
         config: HomeConfig,
-        producers: &ProducerRegistry,
+        bound: (&ProducerRegistry, &crate::rules::RuleRegistry),
         owner: Option<InitialOwner>,
     ) -> Result<(Arc<Self>, OpenReport), Error> {
-        let lowered = backup::lower(&program, &authorization, &config, producers)?;
+        let lowered = backup::lower(&program, &authorization, &config, bound)?;
         let (rel, report) = worth_home::Home::open_from(
             source,
             lowered.schema.clone(),

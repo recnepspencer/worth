@@ -86,7 +86,9 @@ pub(super) fn check_storage(
 
 /// Every watch and keyed read must resolve to the exact branch declaration.
 fn check_changes(catalog: &Catalog<'_>, rule: &RuleDecl) -> Result<(), Error> {
-    let RuleInput::Changes { watch, reads, .. } = rule.input() else {
+    let (RuleInput::Changes { watch, reads, .. } | RuleInput::BoundChanges { watch, reads }) =
+        rule.input()
+    else {
         return Ok(());
     };
     if watch.is_empty() {

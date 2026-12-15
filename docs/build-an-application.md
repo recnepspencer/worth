@@ -318,6 +318,54 @@ const TO_PROJECT: FollowPath<Task, Project> =
 //     task.reached(TO_PROJECT)?.any(|p| p.get(Project::ARCHIVED))?
 ```
 
+**Host-bound rules.** A rule that depends on a home's configuration (a tenant's
+budget, a plant's allowed materials) declares everything except its check.
+`WorthBoundInvariant` declares `NAME`, `Entity`, `FOLLOWS` and
+`prepare_scope` like `WorthInvariant`. `WorthBoundChangeRule` declares the
+`NAME`, `WATCH` and `READS` of a `RuleDecl::changes` rule. The program lists
+the rule as usual, and each home binds its own closure when it opens:
+
+```rust
+pub struct ProjectCap;
+
+impl WorthBoundInvariant for ProjectCap {
+    const NAME: &'static str = "pm.project_cap";
+    type Entity = Task;
+
+    fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
+        Scope::children_of(changed.parent())
+    }
+}
+
+impl WorthRule for ProjectCap {
+    const RULE: RuleDecl = RuleDecl::bound_invariant::<ProjectCap>();
+}
+// A changed-row rule uses `RuleDecl::bound_changes::<R>()` instead.
+
+let cap = Arc::new(tenant.task_cap);
+let (home, _) = Home::<Planner>::builder(media, config)
+    .bind_invariant::<ProjectCap>(move |_, tasks| match tasks.iter().count() > *cap {
+        true => Err(Violation::new("project over its task cap")),
+        false => Ok(()),
+    })
+    .open()?;
+```
+
+`bind_invariant` and `bind_changes` compile only for a bound rule of the
+right kind that the program declares. A refusal is `Error::Invariant`, the
+same as for a declared rule, and rows are checked against the declaration
+before the closure sees them. Every door lowers the program the same way:
+`open`, `open_replica`, `restore_isolated`, `restore_through`,
+`open_isolated` and `installed_release`. Each refuses with
+`Error::Declaration` before touching the media if a declared bound rule has
+no closure, if a rule is bound twice, or if a closure was made for another
+declaration. Two homes of one program in one process keep separate closures.
+A reopened home decides each new commit, three-way merge, cherry-pick and
+revert by the closures it binds now. A fast-forward, undo and redo land
+commits that were already decided, and existing rows are not checked again
+until a write touches them. The program's rule-set digest covers what each
+rule declares, not the closure or function that decides it.
+
 **Actions.**
 
 - `writes(..)` is the action's whole write-set. The derive implements
@@ -474,8 +522,9 @@ learns nothing about grants or groups it may not see.
   neither a checkpoint nor a journal.
 - Both run the same engine above the `Media` seam.
 - `Home::builder(media, config)` additionally registers producer
-  functions (`.produce::<W, E>(..)`) and schedule handlers
-  (`.on_schedule::<A>(..)`) before `.open()`.
+  functions (`.produce::<W, E>(..)`), schedule handlers
+  (`.on_schedule::<A>(..)`) and host-bound rule closures
+  (`.bind_invariant::<I>(..)`, `.bind_changes::<R>(..)`) before `.open()`.
 
 For separate **New** and **Open** commands, pass the path directly to
 the builder. A drive application can enroll its owner on creation and look
@@ -503,8 +552,8 @@ assert_eq!((found, status), (owner, PrincipalStatus::Active));
 cannot reopen the winner's home, even after it closes. `ExistingOnly`
 requires an existing lock file, a matching `HomeId` and a checkpoint
 root or journal record. It leaves missing paths and empty media untouched.
-Both use the ordinary writer lock and accept the same producer and schedule
-registrations. Under that lock, recovery loads the checkpoint manifest
+Both use the ordinary writer lock and accept the same producer, schedule
+and rule registrations. Under that lock, recovery loads the checkpoint manifest
 and replays the journal suffix before changing any stored bytes. A foreign
 Home or incompatible image refused during admission keeps its epoch and
 all its artifacts. A successful reopen runs normal recovery and advances

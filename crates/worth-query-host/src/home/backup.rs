@@ -1,4 +1,5 @@
 use super::{HomeConfig, Lowered, ProducerRegistry};
+use crate::rules::RuleRegistry;
 use crate::Error;
 use std::marker::PhantomData;
 use std::path::Path;
@@ -12,15 +13,16 @@ pub(crate) fn lower(
     program: &ProgramDecl,
     authorization: &BranchAuthorization,
     config: &HomeConfig,
-    producers: &ProducerRegistry,
+    (producers, rules): (&ProducerRegistry, &RuleRegistry),
 ) -> Result<Lowered, Error> {
     config.check(program)?;
+    rules.admit(program)?;
     let governed = program.governed(authorization);
     let outputs = |layouts: &_, indexes: &_| producers.outputs(program, layouts, indexes);
     Lowered::lower(
         program,
         governed.policy().clone(),
-        (config.transitions, &outputs),
+        (config.transitions, &outputs, rules),
     )
 }
 
@@ -39,11 +41,11 @@ pub struct InstalledRelease<P> {
 impl<P: WorthProgram> InstalledRelease<P> {
     pub(crate) fn new(
         config: &HomeConfig,
-        producers: &ProducerRegistry,
+        bound: (&ProducerRegistry, &RuleRegistry),
         deployment: [u8; 32],
     ) -> Result<Self, Error> {
         let program = P::declaration()?;
-        let lowered = lower(&program, &P::authorization(), config, producers)?;
+        let lowered = lower(&program, &P::authorization(), config, bound)?;
         Ok(Self {
             home: config.home,
             deployment,

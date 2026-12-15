@@ -71,9 +71,10 @@ pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};
 pub use invariant::{
     BranchGateDecl, BranchPolicyDecl, ChangedKey, Delta, Follow, FollowDecl, FollowDirection,
     FollowHop, FollowPath, GateReads, IndexProbe, KeyChange, Landing, LandingMove, LinkChange,
-    LinkDelta, LoweredGate, Prior, Row, RowsAreReadInCheck, RuleChanges, RuleDecl, RuleInput,
-    Scope, ScopeRows, ScopeSelect, StoredRow, Violation, Watch, WorthBranchPolicy, WorthGate,
-    WorthInvariant, WorthRule, MAX_FOLLOW_HOPS,
+    LinkDelta, LoweredGate, Prior, Row, RowsAreReadInCheck, RuleBinding, RuleChanges, RuleCheck,
+    RuleDecl, RuleInput, Scope, ScopeRows, ScopeSelect, StoredRow, Violation, Watch,
+    WorthBoundChangeRule, WorthBoundInvariant, WorthBranchPolicy, WorthGate, WorthInvariant,
+    WorthRule, MAX_FOLLOW_HOPS,
 };
 pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};
