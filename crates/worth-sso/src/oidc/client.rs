@@ -36,10 +36,14 @@ impl OidcClient {
     }
 
     /// Lets the client request `scope`; a token granted it acts only for
-    /// `purpose`, when one is named.
+    /// `purpose`, when one is named. Naming a scope again, `openid`
+    /// included, replaces its purpose.
     #[must_use]
     pub fn scope(mut self, scope: &str, purpose: Option<PurposeId>) -> Self {
-        self.scopes.push((scope.into(), purpose));
+        match self.scopes.iter_mut().find(|(name, _)| **name == *scope) {
+            Some((_, confines)) => *confines = purpose,
+            None => self.scopes.push((scope.into(), purpose)),
+        }
         self
     }
 
@@ -60,6 +64,17 @@ impl OidcClient {
     pub fn backchannel_logout_uri(mut self, uri: &str) -> Self {
         self.backchannel_logout_uri = Some(uri.into());
         self
+    }
+
+    /// A non-empty id, scope names that are single non-empty words, and
+    /// return pages that are non-empty and carry no fragment.
+    pub(crate) fn is_well_formed(&self) -> bool {
+        let page = |uri: &str| !uri.is_empty() && !uri.contains('#');
+        let word = |name: &str| !name.is_empty() && !name.contains(char::is_whitespace);
+        !self.id.is_empty()
+            && self.scopes.iter().all(|(name, _)| word(name))
+            && self.redirect_uris.iter().all(|uri| page(uri))
+            && self.post_logout_redirect_uris.iter().all(|uri| page(uri))
     }
 
     /// The purpose a space-separated `scope` request confines tokens to.

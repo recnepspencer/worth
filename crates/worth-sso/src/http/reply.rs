@@ -4,11 +4,7 @@
 //! unregistered client.
 use crate::{grant::CookieSecret, Error};
 use bytes::Bytes;
-use http::{
-    header::{self, HeaderName},
-    request::Parts,
-    HeaderValue, Response, StatusCode,
-};
+use http::{header, request::Parts, HeaderValue, Response, StatusCode};
 use std::time::Duration;
 use worth_query_decl::WorthBinaryValue;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
@@ -77,21 +73,34 @@ pub(super) fn decode<T: WorthBinaryValue>(body: &[u8]) -> Result<T, Error> {
     decode_admitted(body, DecodeBudget::STORED).map_err(|_| Error::CredentialRefused)
 }
 
-fn header_is(parts: &Parts, name: HeaderName, expected: &str) -> bool {
-    let mut values = parts.headers.get_all(name).iter();
-    values
-        .next()
-        .is_some_and(|value| value.as_bytes() == expected.as_bytes())
-        && values.next().is_none()
+/// The request's one `Content-Type`.
+fn content_type(parts: &Parts) -> Option<&str> {
+    let mut values = parts.headers.get_all(header::CONTENT_TYPE).iter();
+    let value = values.next()?.to_str().ok();
+    values.next().is_none().then_some(value?)
 }
 
-/// A body of `media`. A browser sends an `/auth` body of the binary type
-/// cross-site only after a CORS preflight, which these routes never pass.
+/// A body of the route's media type. A browser sends an `/auth` body of
+/// the binary type cross-site only after a CORS preflight, which these
+/// routes never pass, so that type is matched exactly. An OAuth form may
+/// name its type in any case and add `charset=utf-8`, as `fetch` does.
 pub(super) fn require_media(parts: &Parts, binary: bool) -> Result<(), Error> {
-    let media = if binary { BINARY } else { FORM };
-    header_is(parts, header::CONTENT_TYPE, media)
-        .then_some(())
-        .ok_or(Error::MissingCredential)
+    let given = content_type(parts).ok_or(Error::MissingCredential)?;
+    let admitted = if binary {
+        given == BINARY
+    } else {
+        let mut terms = given.split(';').map(str::trim);
+        let media = terms
+            .next()
+            .is_some_and(|media| media.eq_ignore_ascii_case(FORM));
+        let charset = terms.next().is_none_or(|param| {
+            let (name, value) = param.split_once('=').unwrap_or_default();
+            name.trim().eq_ignore_ascii_case("charset")
+                && value.trim().eq_ignore_ascii_case("utf-8")
+        });
+        media && charset && terms.next().is_none()
+    };
+    admitted.then_some(()).ok_or(Error::MissingCredential)
 }
 
 /// The one session cookie the request carries.

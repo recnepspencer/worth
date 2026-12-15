@@ -38,9 +38,16 @@ impl Sso {
         }
     }
 
-    /// The browser session the request's cookie holds.
+    /// The browser session the request's cookie holds, with a fresh
+    /// access token.
     fn caller(&self, parts: &Parts) -> Result<BrowserAccess, Error> {
         self.idp.cookie_access(&cookie(parts)?)
+    }
+
+    /// The principal key the request's cookie signed in, for a route that
+    /// needs no access token and so signs none.
+    fn signed_in_key(&self, parts: &Parts) -> Result<Box<[u8]>, Error> {
+        self.idp.cookie_subject(&cookie(parts)?)
     }
 
     fn challenge(&self, challenge: [u8; 32], user: &[u8]) -> Reply {
@@ -90,20 +97,18 @@ pub(super) fn login_finish(sso: &Sso, _: &Parts, body: &[u8]) -> Reply {
 }
 
 pub(super) fn register_begin(sso: &Sso, parts: &Parts, _: &[u8]) -> Reply {
-    let caller = sso.caller(parts)?;
-    let challenge = sso
-        .idp
-        .begin_ceremony(REGISTER, Some(&caller.principal_key))?;
-    sso.challenge(challenge, &caller.principal_key)
+    let principal_key = sso.signed_in_key(parts)?;
+    let challenge = sso.idp.begin_ceremony(REGISTER, Some(&principal_key))?;
+    sso.challenge(challenge, &principal_key)
 }
 
 pub(super) fn register_finish(sso: &Sso, parts: &Parts, body: &[u8]) -> Reply {
-    let caller = sso.caller(parts)?;
+    let principal_key = sso.signed_in_key(parts)?;
     let created = decode::<NewPasskey>(body)?;
     sso.idp.register_passkey(
         &sso.config.rp,
         sso.demands(),
-        &caller.principal_key,
+        &principal_key,
         created.attestation_object.as_bytes(),
         created.client_data_json.as_bytes(),
     )?;
@@ -111,7 +116,7 @@ pub(super) fn register_finish(sso: &Sso, parts: &Parts, body: &[u8]) -> Reply {
 }
 
 pub(super) fn totp_enroll(sso: &Sso, parts: &Parts, body: &[u8]) -> Reply {
-    let subject = Sso::subject(&sso.caller(parts)?.principal_key)?;
+    let subject = Sso::subject(&sso.signed_in_key(parts)?)?;
     let alg = if decode::<TotpEnroll>(body)?.sha256 {
         TotpAlg::Sha256
     } else {
@@ -141,11 +146,9 @@ pub(super) fn recovery_redeem(sso: &Sso, _: &Parts, body: &[u8]) -> Reply {
 /// Draws the nonce a step-up assertion binds; the assertion itself is the
 /// body of the application route that asked for it.
 pub(super) fn step_up_begin(sso: &Sso, parts: &Parts, _: &[u8]) -> Reply {
-    let caller = sso.caller(parts)?;
-    let nonce = sso
-        .idp
-        .begin_ceremony(STEP_UP, Some(&caller.principal_key))?;
-    sso.challenge(nonce, &caller.principal_key)
+    let principal_key = sso.signed_in_key(parts)?;
+    let nonce = sso.idp.begin_ceremony(STEP_UP, Some(&principal_key))?;
+    sso.challenge(nonce, &principal_key)
 }
 
 pub(super) fn session(sso: &Sso, parts: &Parts, _: &[u8]) -> Reply {
@@ -172,12 +175,12 @@ pub(super) fn tx_view(sso: &Sso, parts: &Parts, _: &[u8]) -> Reply {
 /// Gives the waiting authorization a code for the signed-in user, and
 /// answers where to send the browser.
 pub(super) fn tx_complete(sso: &Sso, parts: &Parts, body: &[u8]) -> Reply {
-    let caller = sso.caller(parts)?;
+    let principal_key = sso.signed_in_key(parts)?;
     let tx = TxId::from_wire(decode::<AuthTxComplete>(body)?.tx.as_str())?;
     let request = sso.idp.pending_authorization(&tx)?;
     let client = sso.config.client_named(&request.client)?;
     let auth = SubjectAuth {
-        subject: Sso::subject(&caller.principal_key)?,
+        subject: Sso::subject(&principal_key)?,
         purpose: request.purpose,
         audience: &client.audience,
         ttl: sso.config.ttl,

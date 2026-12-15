@@ -27,6 +27,8 @@ mod suite {
     mod front_door;
     mod oidc_client;
     mod oidc_flow;
+    mod oidc_registration;
+    mod oidc_requests;
     mod one_time_codes;
     mod passkey_device;
     mod passkeys;

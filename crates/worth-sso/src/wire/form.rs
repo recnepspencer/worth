@@ -33,9 +33,13 @@ fn decode(bytes: &[u8]) -> Option<String> {
         out.push(match byte {
             b'+' => b' ',
             b'%' => {
-                let hex = std::str::from_utf8(bytes.get(at..at + 2)?).ok()?;
+                let hex = bytes.get(at..at + 2)?;
                 at += 2;
-                u8::from_str_radix(hex, 16).ok()?
+                // `from_str_radix` alone would read `+a` as ten.
+                if !hex.iter().all(u8::is_ascii_hexdigit) {
+                    return None;
+                }
+                u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?
             }
             byte => byte,
         });

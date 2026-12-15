@@ -67,6 +67,24 @@ fn only_a_fresh_reveal_returns_plaintext_even_after_rotation() -> Test {
     Ok(())
 }
 
+/// Twin worlds that differ only in whether the row still exists: a caller
+/// who may not reveal it gets the same challenge, byte for byte, with or
+/// without a fresh credential.
+#[test]
+fn a_reveal_refuses_a_deleted_row_as_it_refuses_a_withheld_one() -> Test {
+    let (kept, gone) = (world()?, world()?);
+    (gone.home.session(gone.owner)?)
+        .act::<Edit, _>(Run::Fresh, gone.owner, None, |d| d.delete(gone.vault))?
+        .executed()?;
+    for body in [&b""[..], b"first", b"invalid"] {
+        assert_eq!(
+            secret(&gone, "viewer", "reveal", body, 401)?,
+            secret(&kept, "viewer", "reveal", body, 401)?
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn a_reusable_policy_never_releases_plaintext() -> Test {
     let w = open(&RamDisk::new(), 1, false)?;

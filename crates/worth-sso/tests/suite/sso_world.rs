@@ -94,7 +94,7 @@ pub fn inline(bytes: &[u8]) -> Test<InlineBytes> {
 }
 
 /// The OAuth client every world registers.
-fn notes() -> OidcClient {
+pub fn notes() -> OidcClient {
     OidcClient::new(CLIENT, CALLBACK)
         .scope("notes", None)
         .post_logout_redirect_uri(GOODBYE)
@@ -123,6 +123,14 @@ impl World {
 
     /// A world whose provider `configure` adjusts.
     pub fn with(configure: impl FnOnce(SsoConfig) -> SsoConfig) -> Test<Self> {
+        Self::serving(notes(), configure)
+    }
+
+    /// A world whose one OAuth client is `client`, not [`notes`].
+    pub fn serving(
+        client: OidcClient,
+        configure: impl FnOnce(SsoConfig) -> SsoConfig,
+    ) -> Test<Self> {
         let clock = Arc::new(ManualClock::new(NOW));
         let custody = Arc::new(Custody::new()?);
         let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
@@ -132,7 +140,7 @@ impl World {
         let config = SsoConfig::new(ORIGIN)?
             .login_ui("/login")
             .audience(AUDIENCE)
-            .client(notes())
+            .client(client)
             .on_backchannel_logout(move |sent| {
                 if let Ok(mut log) = log.lock() {
                     log.push([sent.client_id, sent.uri, sent.logout_token].map(str::to_owned));

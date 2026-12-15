@@ -12,10 +12,16 @@ use crate::{
     AuthCode, Error, IssuedSession, RefreshTokenSecret,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use http::request::Parts;
+use http::{request::Parts, Method};
 
-fn query(parts: &Parts) -> Result<Form, Error> {
-    Form::parse(parts.uri.query().unwrap_or_default().as_bytes()).ok_or(Error::ClientRefused)
+/// The request's parameters: the form body of a POST, else the query.
+fn asked(parts: &Parts, body: &[u8]) -> Result<Form, Error> {
+    let text = if parts.method == Method::POST {
+        body
+    } else {
+        parts.uri.query().unwrap_or_default().as_bytes()
+    };
+    Form::parse(text).ok_or(Error::ClientRefused)
 }
 
 fn field<'a>(form: &'a Form, name: &str) -> Result<&'a str, Error> {
@@ -38,8 +44,8 @@ pub(super) fn jwks(sso: &Sso, _: &Parts, _: &[u8]) -> Reply {
 
 /// Admits an authorization request against its client's registration and
 /// sends the browser to the login page with the transaction that holds it.
-pub(super) fn authorize(sso: &Sso, parts: &Parts, _: &[u8]) -> Reply {
-    let asked = query(parts)?;
+pub(super) fn authorize(sso: &Sso, parts: &Parts, body: &[u8]) -> Reply {
+    let asked = asked(parts, body)?;
     let client = sso.config.client_named(field(&asked, "client_id")?)?;
     let redirect_uri = field(&asked, "redirect_uri")?;
     let mut challenge = [0; 32];
@@ -54,13 +60,20 @@ pub(super) fn authorize(sso: &Sso, parts: &Parts, _: &[u8]) -> Reply {
     {
         return Err(Error::ClientRefused);
     }
-    let scope = field(&asked, "scope")?;
+    let (scope, state, nonce) = (
+        field(&asked, "scope")?,
+        field(&asked, "state")?,
+        field(&asked, "nonce")?,
+    );
+    if state.is_empty() || nonce.is_empty() {
+        return Err(Error::ClientRefused);
+    }
     let tx = sso.idp.begin_authorization(&AuthRequest {
         client: client.id.to_string(),
         redirect_uri: redirect_uri.into(),
         code_challenge: challenge,
-        state: field(&asked, "state")?.into(),
-        nonce: field(&asked, "nonce")?.into(),
+        state: state.into(),
+        nonce: nonce.into(),
         scope: scope.into(),
         purpose: client.purpose_of(scope)?,
     })?;
@@ -123,11 +136,7 @@ pub(super) fn revoke(sso: &Sso, _: &Parts, body: &[u8]) -> Reply {
 /// RP-initiated logout: ends the session an ID token this provider signed
 /// names, then returns to the client's registered page, if it named one.
 pub(super) fn logout(sso: &Sso, parts: &Parts, body: &[u8]) -> Reply {
-    let asked = if body.is_empty() {
-        query(parts)?
-    } else {
-        Form::parse(body).ok_or(Error::ClientRefused)?
-    };
+    let asked = asked(parts, body)?;
     let claims = signed_claims(sso.idp.ring(), field(&asked, "id_token_hint")?);
     let claims = claims.ok_or(Error::SignatureInvalid)?;
     let claim = |name| {
@@ -163,9 +172,12 @@ pub(super) fn logout(sso: &Sso, parts: &Parts, body: &[u8]) -> Reply {
     match (back, asked.get("state")) {
         (None, _) => done(),
         (Some(back), None) => redirect(back),
-        (Some(back), Some(state)) => redirect(&format!(
-            "{back}?state={}",
-            crate::wire::form::encode(state)
-        )),
+        (Some(back), Some(state)) => {
+            let joiner = if back.contains('?') { '&' } else { '?' };
+            redirect(&format!(
+                "{back}{joiner}state={}",
+                crate::wire::form::encode(state)
+            ))
+        }
     }
 }

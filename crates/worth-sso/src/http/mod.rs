@@ -53,7 +53,7 @@ const NONE: usize = 0;
 
 /// Every path, whether it takes a POST, its largest body, its handler and
 /// its one refusal.
-const ROUTES: [(&str, bool, usize, Route, fn() -> Response<Bytes>); 19] = [
+const ROUTES: [(&str, bool, usize, Route, fn() -> Response<Bytes>); 20] = [
     (
         "/auth/passkey/login/begin",
         true,
@@ -150,6 +150,13 @@ const ROUTES: [(&str, bool, usize, Route, fn() -> Response<Bytes>); 19] = [
         "/oauth/authorize",
         false,
         NONE,
+        oauth_routes::authorize,
+        || oauth_refused("invalid_request"),
+    ),
+    (
+        "/oauth/authorize",
+        true,
+        BODY,
         oauth_routes::authorize,
         || oauth_refused("invalid_request"),
     ),

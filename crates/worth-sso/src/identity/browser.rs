@@ -43,6 +43,18 @@ impl IdentityHome {
 
     /// A fresh access token for the family `cookie` holds, while it admits.
     pub(crate) fn cookie_access(&self, cookie: &CookieSecret) -> Result<BrowserAccess, Error> {
+        let (family, now) = self.cookie_admits(cookie)?;
+        self.browser_access(&family, now)
+    }
+
+    /// The principal key `cookie` signed in, while its family admits,
+    /// without signing an access token.
+    pub(crate) fn cookie_subject(&self, cookie: &CookieSecret) -> Result<Box<[u8]>, Error> {
+        let (family, _) = self.cookie_admits(cookie)?;
+        Ok(family.subject.as_bytes().into())
+    }
+
+    fn cookie_admits(&self, cookie: &CookieSecret) -> Result<(Family, Timestamp), Error> {
         let mut session = self.session()?;
         let grant = session.read::<CookieGrant>(&key(&cookie.digest())?)?;
         let grant = grant.ok_or(Error::UnknownGrant)?;
@@ -52,7 +64,7 @@ impl IdentityHome {
         if !self.0.revocations.admits(family_id(&family), now)? {
             return Err(Error::FamilyRevoked);
         }
-        self.browser_access(&family, now)
+        Ok((family, now))
     }
 
     fn browser_access(&self, family: &Family, now: Timestamp) -> Result<BrowserAccess, Error> {

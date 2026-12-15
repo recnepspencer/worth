@@ -1606,7 +1606,9 @@ let admits = sso.authenticator(); // the HttpAuthenticator for application route
 
 `SsoConfig::client` registers an OpenID Connect client
 (`OidcClient::new(id, redirect_uri)`, public and using PKCE). Its `scope`
-can name the purpose that the access token acts for. Discovery is at
+can name the purpose that the access token acts for; naming a scope again,
+`openid` included, replaces its purpose. A request whose scopes name two
+purposes is refused. `/oauth/authorize` takes a GET query or a form POST. Discovery is at
 `/.well-known/openid-configuration`. An authorization request without a
 browser sign-in redirects to the login page with `?tx=<id>`.
 

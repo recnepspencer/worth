@@ -38,9 +38,13 @@ impl SsoConfig {
         let authority = issuer
             .strip_prefix("https://")
             .ok_or(Error::InvalidConfig)?;
-        let host = authority.split(':').next().unwrap_or_default();
-        let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-.:".contains(&b);
-        if host.is_empty() || !authority.bytes().all(allowed) {
+        let (host, port) = match authority.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        };
+        let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-.".contains(&b);
+        let number = |port: &str| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit());
+        if host.is_empty() || !host.bytes().all(allowed) || !port.is_none_or(number) {
             return Err(Error::InvalidConfig);
         }
         Ok(Self {
@@ -122,8 +126,9 @@ impl SsoConfig {
         let mut ids: Vec<&str> = self.clients.iter().map(|client| &*client.id).collect();
         ids.sort_unstable();
         let unique = ids.windows(2).all(|pair| pair.first() != pair.get(1));
-        let registered = self.clients.iter().all(|c| !c.id.is_empty());
-        if page.is_empty() || page.contains(['?', '#']) || !unique || !registered {
+        let registered = self.clients.iter().all(OidcClient::is_well_formed);
+        let lifetimes = !self.ttl.is_zero() && self.ttl <= self.refresh_ttl;
+        if page.is_empty() || page.contains(['?', '#']) || !unique || !registered || !lifetimes {
             return Err(Error::InvalidConfig);
         }
         Ok(())
