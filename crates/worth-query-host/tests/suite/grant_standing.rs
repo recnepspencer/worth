@@ -51,7 +51,7 @@ impl Plane {
     fn stands(&self, grant: &Grant) -> bool {
         self.home
             .governance()
-            .grant_stands(grant.target(), grant.id())
+            .grant_stands(grant.target(), grant.id(), None)
             .unwrap()
     }
 
@@ -66,11 +66,11 @@ fn a_direct_grant_stands_only_while_present_live_and_held_by_an_active_subject()
     let p = Plane::open();
     let governance = p.home.governance();
     let absent = governance.grant_id(b"never installed");
-    assert!(!governance.grant_stands(ON_A, absent).unwrap());
+    assert!(!governance.grant_stands(ON_A, absent, None).unwrap());
     let direct = p.grant("ada@a", p.ada, |g| g);
     assert!(p.stands(&direct));
     assert!(!governance
-        .grant_stands(GrantTarget::Scope(TEAM_B), direct.id())
+        .grant_stands(GrantTarget::Scope(TEAM_B), direct.id(), None)
         .unwrap());
     governance.deactivate_principal(p.ada).unwrap();
     assert!(!p.stands(&direct), "a suspended subject holds nothing");

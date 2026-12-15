@@ -57,6 +57,7 @@ impl Error {
                 parent,
                 fault,
             },
+            Self::GrantWithdrawn { grant, target } => Error::GrantWithdrawn { grant, target },
             Self::FreshAuthRefused { refusal } => Error::FreshAuthRefused { refusal },
             Self::DeleteForbidden { branch } => Error::DeleteForbidden { branch },
             Self::MergeAsSourceForbidden { branch } => Error::MergeAsSourceForbidden { branch },

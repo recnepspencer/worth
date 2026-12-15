@@ -33,6 +33,7 @@ impl Error {
             Self::MissingRight { .. } => ErrorSpec::new("AUTHZ_MISSING_RIGHT", Authz, false, false, 403, "Ask an owner for the grant this operation needs."),
             Self::RowsOutOfReach { .. } => ErrorSpec::new("AUTHZ_ROWS_OUT_OF_REACH", Authz, false, false, 403, "Ask an owner for the right on every row the operation touches."),
             Self::DelegationBroken { .. } => ErrorSpec::new("AUTHZ_DELEGATION_BROKEN", Authz, false, false, 403, "Re-grant the delegated right from a grant that still holds."),
+            Self::GrantWithdrawn { .. } => ErrorSpec::new("AUTHZ_GRANT_WITHDRAWN", Authz, false, false, 403, "Act on a grant that is installed, live and held for this purpose."),
             Self::FreshAuthRefused { .. } => ErrorSpec::new("AUTHZ_FRESH_AUTH_REFUSED", Authz, false, false, 401, "Present a fresh step-up proof that answers the challenge."),
             Self::DirectWriteForbidden { .. } => ErrorSpec::new("AUTHZ_DIRECT_WRITE_FORBIDDEN", Protection, false, false, 403, "Write on a fork and merge it into the protected branch."),
             Self::DeleteForbidden { .. } => ErrorSpec::new("AUTHZ_DELETE_FORBIDDEN", Protection, false, false, 403, "Lift the branch's delete protection first."),

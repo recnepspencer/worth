@@ -1,0 +1,69 @@
+//! Standing an action or a governance change relies on, read through the
+//! transaction's tracked home draft: a principal's, a grant's and an
+//! effect's. A change to any row read meanwhile refuses the commit at the
+//! fence, so the caller runs again and decides on the new rows.
+
+use worth_authz::{Authorizer, FactReader, GrantTarget, PrincipalStatus, PurposeId};
+use worth_id::EntityId;
+use worth_value::Timestamp;
+
+use super::tx::Tx;
+use crate::effects::is_live;
+use crate::{effect_key, Error};
+
+impl Tx {
+    /// `principal`'s standing as committed when this transaction began,
+    /// never as its own writes leave it; `Unknown` for one never
+    /// registered.
+    pub fn principal_status(&mut self, principal: EntityId) -> Result<PrincipalStatus, Error> {
+        self.with_facts(|facts| facts.principal_status(principal))
+    }
+
+    /// Refuses unless `principal` is active
+    /// ([`worth_authz::Error::PrincipalInactive`]).
+    pub fn require_principal_active(&mut self, principal: EntityId) -> Result<(), Error> {
+        match self.principal_status(principal)? {
+            PrincipalStatus::Active => Ok(()),
+            PrincipalStatus::Suspended | PrincipalStatus::Unknown => {
+                Err(worth_authz::Error::PrincipalInactive { principal }.into())
+            }
+        }
+    }
+
+    /// Refuses unless grant `grant` on `target`, held by `subject`, stands
+    /// at `at` for `purpose` ([`Authorizer::grant_stands_until`]). The
+    /// grant, every ancestor and each holder's standing join the read set,
+    /// and the commit is refused once the grant lapses before it seals.
+    pub fn require_grant_stands(
+        &mut self,
+        (target, grant): (GrantTarget, EntityId),
+        subject: EntityId,
+        at: Timestamp,
+        purpose: Option<PurposeId>,
+    ) -> Result<(), Error> {
+        let policy = self.schema.policy().clone();
+        let until = self.with_facts(|facts| {
+            let authorizer = Authorizer::new(facts, &policy);
+            authorizer.grant_stands_until((target, grant), Some(subject), at, purpose)
+        })??;
+        self.observations.validity.retain(until);
+        Ok(())
+    }
+
+    /// Refuses with [`Error::EffectClosed`] unless effect `effect`, sent
+    /// from this transaction's branch, is live: neither settled nor parked.
+    /// One refusal covers an effect absent or sent elsewhere, so it tells
+    /// nothing of the ledger beyond the branch. Its ledger row joins the
+    /// read set, so a completion, cancellation or dead letter landing
+    /// before the seal makes the caller run again.
+    pub fn require_effect_live(&mut self, effect: u64) -> Result<(), Error> {
+        let row = self.home.get(&effect_key(effect))?;
+        match row
+            .map(|fields| is_live(&fields, self.branch))
+            .transpose()?
+        {
+            Some(true) => Ok(()),
+            Some(false) | None => Err(Error::EffectClosed { effect }),
+        }
+    }
+}

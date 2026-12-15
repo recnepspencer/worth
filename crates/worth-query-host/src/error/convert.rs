@@ -72,6 +72,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::NothingToRedo
             | Rel::EffectAlreadySent { .. }
             | Rel::StaleClaim { .. }
+            | Rel::EffectClosed { .. }
             | Rel::EffectState { .. }
             | Rel::EffectPinMismatch { .. }
             | Rel::GestureActive(_)
