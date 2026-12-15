@@ -133,6 +133,9 @@ domains! {
     KeyedEntity => "worth.keyed-entity.v1",
     /// A hybrid signing key's id from both of its public keys.
     SsoSigningKey => "worth.sso.signing-key.v1",
+    /// A downstream application's domain-separated content digest,
+    /// sub-scoped by its non-empty application label via [`Derivation::application`].
+    Application => "worth.application.v1",
 }
 
 /// A running domain-separated SHA-256 over one domain's input grammar.
@@ -145,6 +148,14 @@ impl Derivation {
         hash.update(domain.label().as_bytes());
         hash.update([0]);
         Self(hash)
+    }
+
+    /// Starts a domain-separated SHA-256 derivation for a downstream
+    /// application under [`Domain::Application`], length-framing `label`
+    /// (for example `"worth.build.analysis.receipt.v1"`). Distinct labels
+    /// never collide with one another or with any kernel [`Domain`].
+    pub fn application(label: &str) -> Self {
+        Self::new(Domain::Application).framed(label.as_bytes())
     }
 
     /// Appends a field whose width the domain's grammar fixes.
