@@ -1,0 +1,15 @@
+//! A lease token is only what `JobHost::verify` returns: nothing builds
+//! one from a job id and integers.
+use worth_jobs::{JobId, JobLeaseToken};
+
+fn forge(job: JobId) -> JobLeaseToken {
+    JobLeaseToken {
+        effect: 1,
+        generation: 1,
+        job,
+    }
+}
+
+fn main() {
+    let _ = forge;
+}

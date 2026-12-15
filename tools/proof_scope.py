@@ -99,6 +99,7 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
         "proofs/quint/conformance/authority_expiry.itf.json",
     ),
     "sso-token-lifecycle": ("proofs/quint/sso/",),
+    "jobs-external-admission": ("proofs/quint/jobs/",),
     "store": ("proofs/quint/store/",),
     "relational": (
         "proofs/quint/relational/",

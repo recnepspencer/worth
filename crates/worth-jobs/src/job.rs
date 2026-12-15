@@ -1,0 +1,115 @@
+//! The typed contract of one kind of external work: what the worker is
+//! given, what it returns, which declared action admits the result, for
+//! which purpose and on whose authority.
+use std::time::Duration;
+
+use worth_query_decl::{WorthAction, WorthBinaryValue};
+use worth_query_host::{EntityId, GrantTarget, PrincipalId, PurposeId, Timestamp};
+
+use crate::Error;
+
+/// The longest lease one attempt may hold. The effect ledger reclaims an
+/// attempt at its first status question after the lease expires, and asks
+/// at most a minute apart, 32 times, under the default retry policy: a
+/// lease within this bound is never dead-lettered for want of a question.
+pub const MAX_JOB_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+/// One kind of work done outside the home and admitted back into it.
+///
+/// Its dispatch is an ordinary effect sent to `(DESTINATION, OPERATION)`,
+/// so the program declares `Declares<Effect, JobDispatch<Self>>`. Its
+/// result lands only through `Admit`, run as the job's agent for
+/// `PURPOSE`. `Admit` declares `writes(worth_jobs::JobRun)`: the same commit
+/// marks the job completed.
+// v2-guard: law-trait
+pub trait WorthJob: 'static {
+    const DESTINATION: u64;
+    const OPERATION: u64;
+    const PURPOSE: PurposeId;
+    const ADMISSION: AdmissionMode;
+    /// What the worker is given. It identifies the job: two jobs of one
+    /// kind with equal inputs are the same job.
+    type Input: WorthBinaryValue + Clone + Send + 'static;
+    /// What the worker returns.
+    type Output: WorthBinaryValue + Send + 'static;
+    /// The declared action that admits a result.
+    type Admit: WorthAction;
+}
+
+/// Where a job's result lands.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AdmissionMode {
+    /// On `MAIN`, in the admission commit.
+    Direct,
+    /// On an intake branch, landing on `MAIN` only through a governed
+    /// merge. Not admitted yet: enqueueing, serving or completing such a
+    /// job refuses with [`Error::StagingUnavailable`].
+    StagingBranch(StagingPolicy),
+}
+
+impl AdmissionMode {
+    /// Refuses a mode this release cannot admit.
+    pub(crate) fn require_direct(self) -> Result<(), Error> {
+        match self {
+            Self::Direct => Ok(()),
+            Self::StagingBranch(_) => Err(Error::StagingUnavailable),
+        }
+    }
+}
+
+/// How staged results are kept apart from `MAIN`.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StagingPolicy {
+    pub branch_prefix: &'static str,
+    pub max_open_branches: u16,
+    pub require_quorum: bool,
+}
+
+/// On whose authority a job's result is admitted. It is decided again at
+/// admission, against the home's clock, never frozen at enqueue.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum JobAuthority {
+    /// A workload principal acting on its own grants.
+    Workload(PrincipalId),
+    /// `agent` acting through grant `grant` on `target`, which another
+    /// principal delegated to it. The admission refuses once that principal
+    /// is deactivated or the grant is revoked or out of its window. The
+    /// agent should hold its rights on the admitted rows only through it.
+    Delegated {
+        agent: PrincipalId,
+        grant: EntityId,
+        target: GrantTarget,
+    },
+}
+
+impl JobAuthority {
+    /// The principal the admission acts as.
+    pub fn agent(&self) -> PrincipalId {
+        match self {
+            Self::Workload(agent) | Self::Delegated { agent, .. } => *agent,
+        }
+    }
+}
+
+/// How one job runs.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct JobOptions {
+    pub authority: JobAuthority,
+    /// How long each attempt's lease lasts on the home's clock.
+    pub timeout: Duration,
+    /// How many attempts may be issued before the job is dead-lettered.
+    pub max_attempts: u32,
+}
+
+impl JobOptions {
+    /// The lease in microseconds, once the options are in range.
+    pub(crate) fn lease_micros(&self) -> Result<u64, Error> {
+        let micros = Timestamp::whole_micros(self.timeout).map_err(|_| Error::InvalidConfig)?;
+        if micros == 0 || self.timeout > MAX_JOB_TIMEOUT || self.max_attempts == 0 {
+            return Err(Error::InvalidConfig);
+        }
+        Ok(micros)
+    }
+}

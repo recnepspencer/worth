@@ -493,6 +493,7 @@ dependencies = [
  "worth-home",
  "worth-http",
  "worth-id",
+ "worth-jobs",
  "worth-merge",
  "worth-ptree",
  "worth-query-decl",
@@ -1859,6 +1860,20 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "sha2",
+]
+
+[[package]]
+name = "worth-jobs"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http",
+ "trybuild",
+ "worth-http",
+ "worth-query-decl",
+ "worth-query-host",
+ "worth-sso",
+ "worth-value",
 ]
 
 [[package]]

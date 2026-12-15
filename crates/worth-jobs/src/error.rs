@@ -1,0 +1,112 @@
+//! Why a job was not enqueued, leased or admitted.
+use std::fmt;
+
+/// A refusal of this crate. A lease refusal never says more than which
+/// fence refused it, so a worker learns nothing of other jobs.
+#[derive(Clone, Debug)]
+pub enum Error {
+    /// The home refused a read or write.
+    Home(worth_query_host::Error),
+    /// Signing or verifying a lease failed.
+    Signing(worth_sso::Error),
+    /// A lease, input or output does not encode or decode.
+    Codec(worth_value::Error),
+    /// The lease is malformed, not signed by this host's key, or names
+    /// another home, recovery epoch or job.
+    LeaseRefused,
+    /// The home's clock reached the lease's expiry.
+    LeaseExpired,
+    /// The lease names an attempt that is not the job's live one: it was
+    /// reclaimed, fenced or reissued.
+    StaleAttempt,
+    /// The job already ended: completed, refused or dead-lettered.
+    JobEnded,
+    /// The job's authority no longer stands at admission: its agent or the
+    /// principal that delegated to it is deactivated, or the delegated
+    /// grant is revoked or out of its window. Nothing landed.
+    RefusedAuthority,
+    /// [`AdmissionMode::StagingBranch`](crate::AdmissionMode::StagingBranch)
+    /// is not admitted yet; nothing was enqueued, served or admitted.
+    StagingUnavailable,
+    /// A job with this input is already enqueued in this home. Put an
+    /// identifier in the input to enqueue identical work twice.
+    JobExists,
+    /// No job with this id, or no handler for its kind.
+    UnknownJob,
+    /// Options need a timeout of 1µs to [`MAX_JOB_TIMEOUT`](crate::MAX_JOB_TIMEOUT)
+    /// and at least one attempt,
+    /// and a kind is served once.
+    InvalidConfig,
+}
+
+impl From<worth_query_host::Error> for Error {
+    fn from(error: worth_query_host::Error) -> Self {
+        Self::Home(error)
+    }
+}
+
+impl From<worth_query_decl::Error> for Error {
+    fn from(error: worth_query_decl::Error) -> Self {
+        Self::Home(error.into())
+    }
+}
+
+impl From<worth_sso::Error> for Error {
+    fn from(error: worth_sso::Error) -> Self {
+        Self::Signing(error)
+    }
+}
+
+impl From<worth_value::Error> for Error {
+    fn from(error: worth_value::Error) -> Self {
+        Self::Codec(error)
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Home(error) => write!(f, "the home refused: {error}"),
+            Self::Signing(error) => write!(f, "lease signing failed: {error}"),
+            Self::Codec(error) => write!(f, "a job message does not decode: {error}"),
+            Self::LeaseRefused => f.write_str("the lease is not one this home issued"),
+            Self::LeaseExpired => f.write_str("the lease expired; the job will be reissued"),
+            Self::StaleAttempt => {
+                f.write_str("the lease's attempt was reclaimed; drop this result")
+            }
+            Self::JobEnded => f.write_str("the job already ended; drop this result"),
+            Self::RefusedAuthority => f.write_str(
+                "the job's authority no longer stands; its result was refused and nothing landed",
+            ),
+            Self::StagingUnavailable => {
+                f.write_str("staging-branch admission is not available yet; admit directly")
+            }
+            Self::JobExists => f.write_str(
+                "a job with this input is already enqueued; add an identifier to the input",
+            ),
+            Self::UnknownJob => f.write_str("no job by this id or kind is served here"),
+            Self::InvalidConfig => f.write_str(
+                "a job needs a timeout of 1µs to fifteen minutes and at least one attempt, and a kind is served once",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Home(error) => Some(error),
+            Self::Signing(error) => Some(error),
+            Self::Codec(error) => Some(error),
+            Self::LeaseRefused
+            | Self::LeaseExpired
+            | Self::StaleAttempt
+            | Self::JobEnded
+            | Self::RefusedAuthority
+            | Self::StagingUnavailable
+            | Self::JobExists
+            | Self::UnknownJob
+            | Self::InvalidConfig => None,
+        }
+    }
+}

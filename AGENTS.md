@@ -46,7 +46,7 @@ never describe a focused pass as a full gate pass.
 
 ## The crate DAG
 
-The workspace has one Cargo DAG of 19 core packages including three transport edges. `tools/v2_guard.py`
+The workspace has one Cargo DAG of 20 core packages including four edges. `tools/v2_guard.py`
 pins every edge:
 
 ```text
@@ -69,6 +69,7 @@ pins every edge:
 17 worth-net         ← http, host
 18 worth-devtools    ← host, store
 19 worth-sso         ← value, decl, host, http
+20 worth-jobs        ← value, decl, host, http, sso
 ```
 
 - `packages/*` are userland and may import only `worth-query-decl`,

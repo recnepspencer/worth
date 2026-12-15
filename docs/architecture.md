@@ -160,7 +160,7 @@ It does not authenticate history or certify unread lazy pages.
 ## 2. The Cargo DAG
 
 `tools/v2_guard.py` pins the dependency edges, the size ceilings and the token
-rules on every PR. The 19 core packages appear in guard order. Each arrow lists direct dependencies.
+rules on every PR. The 20 core packages appear in guard order. Each arrow lists direct dependencies.
 
 ```text
  1 worth-id          ← (none)
@@ -182,6 +182,7 @@ rules on every PR. The 19 core packages appear in guard order. Each arrow lists 
 17 worth-net         ← http, host
 18 worth-devtools    ← host, store
 19 worth-sso         ← value, decl, host, http, net
+20 worth-jobs        ← value, decl, host, http, sso
 packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
 courts/*                    ← tier-2 test crates; no core package may depend on one
 ```
@@ -225,13 +226,14 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 | `worth-net` | 2,930 | 4,000 | 12,107 |
 | `worth-devtools` | 4,462 | 7,000 | 4,462 |
 | `worth-sso` | 9,177 | 10,000 | 9,177 |
+| `worth-jobs` | 1,539 | 6,000 | 1,539 |
 | **total** | **197,717** | 285,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
 leaves stay small:
 
-- `worth-id` sits under seventeen packages, so it holds only opaque handles,
+- `worth-id` sits under eighteen packages, so it holds only opaque handles,
   fences and the registries every package shares: derivation domains
   (`Domain`), reserved system tables (`SystemTable`) and refusal specs
   (`ErrorSpec`).
