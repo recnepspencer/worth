@@ -5,19 +5,14 @@
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 use worth_query_host::{
-    CancellationToken, FlightLook, FlightPolicy, FlightTable, FlightTicket, Tick, Timestamp,
+    try_tick_of, CancellationToken, FlightLook, FlightPolicy, FlightTable, FlightTicket, Tick,
+    Timestamp,
 };
 
 /// How long a waiter sleeps between looks at its leader, and how many
 /// such sleeps may pass without any completion before it gives up.
 const LOOK: Duration = Duration::from_millis(50);
 const QUIET_LOOKS: u32 = 600;
-
-/// `at` on a tick clock counting microseconds from the Unix epoch; `None`
-/// before it, where no edge clock runs.
-pub(crate) fn tick_at(at: Timestamp) -> Option<Tick> {
-    u64::try_from(at.unix_micros()).ok().map(Tick::new)
-}
 
 /// Why a flight served no value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -67,7 +62,7 @@ impl<K: Ord + Clone, V: Clone + PartialEq + Send + Sync> SingleFlight<K, V> {
         cancel: &CancellationToken,
         mut fetch: impl FnMut() -> Result<V, E>,
     ) -> Result<V, Unserved> {
-        let now = tick_at(now).ok_or(Unserved::Unavailable)?;
+        let now = try_tick_of(now).ok_or(Unserved::Unavailable)?;
         self.serve(key, now, &satisfies, cancel, &mut || fetch().ok())
     }
 

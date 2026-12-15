@@ -114,7 +114,7 @@ impl Slot {
     }
 
     pub fn authorized(&self, now: Timestamp) -> bool {
-        self.boundary().is_none_or(|at| now < at) && self.continuous()
+        self.boundary().is_none_or(|at| !at.is_expired_at(now)) && self.continuous()
     }
 
     fn continuous(&self) -> bool {
@@ -196,7 +196,7 @@ impl State {
         self.boundary = boundary;
         let (page, changes) = match change {
             // The reactor observes the live graph directly through the fence.
-            Change::Pending(_wake) => return Ok(None),
+            Change::Pending => return Ok(None),
             Change::Quiet => return Ok(None),
             Change::Page(page, changes) => (page, changes),
         };
@@ -264,7 +264,7 @@ impl Peer {
     ) -> Result<Option<Delivery>, Error> {
         let mut held = self.slot.state.lock().map_err(|_| Error::Transport)?;
         let state = held.as_mut().ok_or(Error::Unauthorized)?;
-        if state.boundary.is_some_and(|at| now >= at) {
+        if state.boundary.is_some_and(|at| at.is_expired_at(now)) {
             return Err(Error::Unauthorized);
         }
         // Rearm before evaluating, so a later change wakes the reactor again.

@@ -1,15 +1,15 @@
 //! Protocol requests that are answered off the reactor. One obligation
 //! pool owns what each request waits for: its start, deadline,
 //! withdrawal and answer.
-use crate::{flight::tick_at, framing, router::protocol::WorkerHandler, server::Permit};
+use crate::{framing, router::protocol::WorkerHandler, server::Permit};
 use crate::{Error, Worker};
 use bytes::Bytes;
 use http::request::Parts;
 use mio::Waker;
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 use worth_query_host::{
-    CancellationToken, Completion, Obligation, ObligationPool, ObligationTicket, Serving, TickSpan,
-    Timestamp,
+    timestamp_of, try_tick_of, CancellationToken, Completion, Obligation, ObligationPool,
+    ObligationTicket, Serving, TickSpan, Timestamp,
 };
 
 /// Enough for a few slow peers. More requests than this wait their turn
@@ -91,7 +91,7 @@ impl Waiting {
 
     /// Start a call on the worker. Its deadline runs from `call.now`.
     pub fn ask(&mut self, call: Call, permit: Permit) -> Result<Obligation, Error> {
-        let now = tick_at(call.now).ok_or(Error::Transport)?;
+        let now = try_tick_of(call.now).ok_or(Error::Transport)?;
         let asked = self.pool.ask(now).map_err(|_| Error::Transport)?;
         let (pending, ticket, cancel) = asked;
         let ticket = Ticket {
@@ -105,7 +105,7 @@ impl Waiting {
     /// Expire and withdraw requests, then take in whatever the worker
     /// finished. The answer to a withdrawn or expired request is dropped.
     pub fn turn(&mut self, now: Timestamp) -> Result<(), Error> {
-        let now = tick_at(now).ok_or(Error::Transport)?;
+        let now = try_tick_of(now).ok_or(Error::Transport)?;
         self.pool.advance(now).map_err(|_| Error::Transport)?;
         while let Some(worker) = &mut self.worker
             && let Some((ticket, answer)) = worker.completed()?
@@ -131,8 +131,7 @@ impl Waiting {
 
     /// When the earliest unanswered request expires.
     pub fn next_wake(&self) -> Option<Timestamp> {
-        let at = i64::try_from(self.pool.next_wake()?.get());
-        Some(at.map_or(Timestamp::MAX, Timestamp::from_unix_micros))
+        self.pool.next_wake().map(timestamp_of)
     }
 
     /// Most servers mount no such route, so the threads start on demand.

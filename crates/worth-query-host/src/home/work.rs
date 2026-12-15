@@ -3,13 +3,13 @@
 //! to send, fire or renew: those checks still run at the durable cut.
 use super::{Error, FrontDoorOp, Home, MAIN};
 use std::sync::Arc;
-use worth_home::tick_of;
-use worth_home::{EffectDriver, WorkDue};
+use worth_home::{tick_of, timestamp_of, EffectDriver, WorkDue};
 use worth_signal::{
     AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor, EdgeGraph,
     NodeId, RetryLimit, RetryPolicy, Signal, Tick, TickSpan,
 };
 use worth_store::ReclaimLimits;
+use worth_value::Timestamp;
 
 /// How long maintenance waits after it last ran.
 const MAINTENANCE: TickSpan = match TickSpan::from_secs(60) {
@@ -178,6 +178,11 @@ impl<P: 'static> HomeWork<P> {
         } else {
             self.graph.next_wake()
         }
+    }
+
+    /// [`next_wake`](Self::next_wake) on the home clock.
+    pub fn wake_deadline(&self) -> Option<Timestamp> {
+        self.next_wake().map(timestamp_of)
     }
 
     /// A newly available effect driver adds demand even without a write.

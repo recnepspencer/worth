@@ -13,7 +13,17 @@ use worth_relational::{cell, Cell, Definition, RowKey, SystemCluster};
 /// The schedule tick of a wall-clock instant: microseconds since the Unix
 /// epoch, clamped at zero.
 pub fn tick_of(instant: Timestamp) -> Tick {
-    Tick::new(u64::try_from(instant.unix_micros()).unwrap_or(0))
+    try_tick_of(instant).unwrap_or(Tick::ZERO)
+}
+
+/// [`tick_of`], refusing an instant before the epoch instead of clamping.
+pub fn try_tick_of(instant: Timestamp) -> Option<Tick> {
+    u64::try_from(instant.unix_micros()).ok().map(Tick::new)
+}
+
+/// The instant of an epoch tick; one past `i64` never passes.
+pub fn timestamp_of(tick: Tick) -> Timestamp {
+    i64::try_from(tick.get()).map_or(Timestamp::MAX, Timestamp::from_unix_micros)
 }
 
 /// A schedule's frontier on one branch: its activation tick, the

@@ -13,14 +13,13 @@ fn the_driver_tracks_the_lease_successor_without_issuing_a_send() {
     let mut work = o.home.home_work(|| {}).unwrap();
     let mut turn = || {
         assert!(work.advance(None, &|_| unreachable!()).unwrap().is_empty());
-        work.next_wake().unwrap().get()
+        work.wake_deadline().unwrap()
     };
     let maintenance = turn();
     let grant = o.acquire(None).unwrap();
-    let end = u64::try_from(grant.expires_at.unix_micros()).unwrap();
-    assert_eq!(turn(), end);
+    assert_eq!(turn(), grant.expires_at);
     o.time.advance(TTL).unwrap();
-    assert_eq!(turn(), end);
+    assert_eq!(turn(), grant.expires_at);
     assert_eq!(turn(), maintenance);
     assert_eq!(o.state(), Some(grant));
 }

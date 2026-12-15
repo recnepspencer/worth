@@ -132,7 +132,7 @@ pub use merge_inputs::MergeOptions;
 pub use merge_preview::MergeLanding;
 pub use merging::MergePreview;
 pub use noted::{DeleteNote, ForkNote, ForkPlan, ForkProtection};
-pub use occurrence::{tick_of, Occurrence};
+pub use occurrence::{tick_of, timestamp_of, try_tick_of, Occurrence};
 pub use open::OpenReport;
 pub use publish::{CommitOutcome, Receipt};
 pub use publish::{Dispatch, Probe, ProviderAttempt};
