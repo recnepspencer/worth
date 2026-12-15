@@ -1,6 +1,8 @@
 use super::{
-    Need, Segment, TailBatch, UnflushedWalTail, WalLog, WalState, WalTip, SEGMENT_HEADER_BYTES,
+    Need, RecordPayload, Segment, TailBatch, UnflushedWalTail, WalLog, WalState, WalTip,
+    SEGMENT_HEADER_BYTES,
 };
+use crate::wal::frame::decode_segment_header;
 use crate::wal::segments::retirable;
 use crate::Error;
 use worth_id::usize_to_u64;
@@ -56,10 +58,44 @@ impl WalState {
 /// retirement, including every later segment in this loan.
 pub struct WalLoan<'a> {
     log: &'a WalLog,
-    pub(crate) segments: Vec<Segment>,
-    pub(crate) first: u64,
-    pub(crate) starts_at: u64,
-    pub(crate) ends: Vec<u64>,
+    segments: Vec<Segment>,
+    first: u64,
+    starts_at: u64,
+    ends: Vec<u64>,
+}
+
+impl WalLoan<'_> {
+    /// The one reader of lent frames: each frame's LSN and exact bytes, in
+    /// order, after checking that each segment it enters belongs to this
+    /// home and starts where the loan says. Callers decode each frame.
+    pub(crate) fn read_frames(&self) -> Result<Vec<(u64, Vec<u8>)>, Error> {
+        let media = self.log.media.as_ref();
+        let mut frames = Vec::with_capacity(self.ends.len());
+        let mut segments = self.segments.iter().peekable();
+        let mut offset = self.starts_at;
+        let mut current = None;
+        for (lsn, &end) in (self.first..).zip(&self.ends) {
+            if let Some(segment) = segments.next_if(|seg| seg.first_lsn <= lsn) {
+                let name = segment.name();
+                let header = media.read_range(&name, 0, SEGMENT_HEADER_BYTES)?;
+                if decode_segment_header(&name, &header, self.log.home)? != segment.first_lsn
+                    || !header.ends_with(&[0; 4])
+                {
+                    return Err(Error::ArchiveDiverged);
+                }
+                if lsn == segment.first_lsn {
+                    offset = usize_to_u64(SEGMENT_HEADER_BYTES);
+                }
+                current = Some(name);
+            }
+            let name = current.as_ref().ok_or(Error::ArchiveDiverged)?;
+            let len = usize::try_from(end.checked_sub(offset).ok_or(Error::ArchiveDiverged)?)
+                .map_err(|_| Error::Exhausted)?;
+            frames.push((lsn, media.read_range(name, offset, len)?));
+            offset = end;
+        }
+        Ok(frames)
+    }
 }
 
 impl Drop for WalLoan<'_> {
@@ -85,19 +121,15 @@ impl WalLog {
             .ok_or(Error::Exhausted)
     }
 
-    /// Only the replica receiver owns this log. Preserve the source frame
-    /// verbatim, including its epoch. The ordinary cohort owns sync and rolls.
-    pub(crate) fn import(&self, lsn: u64, bytes: &[u8]) -> Result<(), Error> {
-        {
-            let mut state = self.lock();
-            self.health.check()?;
-            if state.next_lsn != lsn {
-                return Err(Error::ArchiveDiverged);
-            }
-            state.next_lsn = lsn.checked_add(1).ok_or(Error::Exhausted)?;
-            state.tail.push(lsn, |out| out.extend_from_slice(bytes));
+    /// Only the replica receiver owns this log, so nothing else can take
+    /// `lsn` between the check and the reservation. An imported payload keeps
+    /// its source epoch and re-encodes to the source's exact frame.
+    pub(crate) fn import(&self, lsn: u64, payload: RecordPayload) -> Result<(), Error> {
+        if self.last_lsn().checked_add(1) != Some(lsn) {
+            return Err(Error::ArchiveDiverged);
         }
-        self.drive(lsn, super::Need::Durable)
+        let (reserved, _) = self.reserve(&[payload], Vec::new(), false)?;
+        self.drive(reserved, Need::Durable)
     }
 
     pub(crate) fn loan(&self, after: u64, through: u64) -> Result<WalLoan<'_>, Error> {

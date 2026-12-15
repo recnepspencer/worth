@@ -1,8 +1,6 @@
 use super::Store;
-use crate::wal::{decode_segment_header, strict_frame};
-use crate::wal::{WalLoan, SEGMENT_HEADER_BYTES};
+use crate::wal::{strict_frame, WalLoan};
 use crate::{Error, RecoveredRecord, RecoveryReader};
-use worth_id::usize_to_u64;
 
 pub struct DurableRange<'a> {
     store: &'a Store,
@@ -87,37 +85,14 @@ impl DurableRange<'_> {
     }
 
     pub(crate) fn original_frames(&self) -> Result<Vec<(Vec<u8>, RecoveredRecord)>, Error> {
-        let mut frames = Vec::with_capacity(self.loan.ends.len());
-        let mut segments = self.loan.segments.iter().peekable();
-        let mut offset = self.loan.starts_at;
         let mut epoch = 1;
-        let mut current = None;
-        for (expected, &end) in (self.loan.first..).zip(&self.loan.ends) {
-            if let Some(segment) = segments.next_if(|seg| seg.first_lsn <= expected) {
-                let name = segment.name();
-                let header = self
-                    .store
-                    .media
-                    .read_range(&name, 0, SEGMENT_HEADER_BYTES)?;
-                if decode_segment_header(&name, &header, self.store.home)? != segment.first_lsn
-                    || !header.ends_with(&[0; 4])
-                {
-                    return Err(Error::ArchiveDiverged);
-                }
-                if expected == segment.first_lsn {
-                    offset = usize_to_u64(SEGMENT_HEADER_BYTES);
-                }
-                current = Some(name);
-            }
-            let name = current.as_ref().ok_or(Error::ArchiveDiverged)?;
-            let len = usize::try_from(end.checked_sub(offset).ok_or(Error::ArchiveDiverged)?)
-                .map_err(|_| Error::Exhausted)?;
-            let bytes = self.store.media.read_range(name, offset, len)?;
-            let record: RecoveredRecord =
-                strict_frame(&bytes, expected, epoch, self.store.epoch.get())?.into();
+        let max_epoch = self.store.epoch.get();
+        let lent = self.loan.read_frames()?;
+        let mut frames = Vec::with_capacity(lent.len());
+        for (lsn, bytes) in lent {
+            let record: RecoveredRecord = strict_frame(&bytes, lsn, epoch, max_epoch)?.into();
             epoch = record.stamp().epoch().get();
             frames.push((bytes, record));
-            offset = end;
         }
         Ok(frames)
     }

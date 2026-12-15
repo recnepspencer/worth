@@ -140,22 +140,9 @@ impl WalLog {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Assigns a contiguous run and drives its last LSN to `need` (`None`:
-    /// leave it in the tail unless the tail is over its byte budget).
-    pub(crate) fn append(
-        &self,
-        records: &[RecordPayload<'_>],
-        need: Option<Need>,
-        blobs: Vec<crate::PinnedBlobs>,
-        maintenance: bool,
-    ) -> Result<u64, Error> {
-        let (lsn, spill) = self.reserve(records, blobs, maintenance)?;
-        if let Some(need) = need.or_else(|| spill.then_some(Need::Written)) {
-            self.drive(lsn, need)?;
-        }
-        Ok(lsn)
-    }
-
+    /// Assigns the next contiguous LSNs to `records` in the unflushed tail.
+    /// The one place a frame enters the log. The flag reports a tail over its
+    /// byte budget, which the caller must drive to at least `Written`.
     pub(crate) fn reserve(
         &self,
         records: &[RecordPayload<'_>],

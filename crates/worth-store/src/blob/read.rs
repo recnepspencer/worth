@@ -47,7 +47,11 @@ impl BlobStore {
 
     /// An overlay reads its store through and never writes to it: a chunk
     /// beneath it that fails to verify is refused, never quarantined.
-    fn reader_quarantining(&self, blob: BlobId, quarantine: bool) -> Result<BlobReader, Error> {
+    pub(super) fn reader_quarantining(
+        &self,
+        blob: BlobId,
+        quarantine: bool,
+    ) -> Result<BlobReader, Error> {
         if let Some(under) = self.beneath(blob)? {
             return under.reader_quarantining(blob, false);
         }
