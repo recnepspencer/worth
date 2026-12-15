@@ -73,7 +73,7 @@ impl<P> PinnedSnapshot<P> {
         Ok(Self::from_view(core, fenced, reader))
     }
 
-    fn from_view(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
+    pub(crate) fn from_view(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
         Self {
             pinned: Arc::new(Pinned::new(core.clone(), disclosed, reader)),
             program: PhantomData,

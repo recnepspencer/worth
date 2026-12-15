@@ -46,6 +46,9 @@ pub struct ExpectedHeadToken {
     pub(crate) branch: BranchId,
     pub(crate) head: CommitId,
     pub(crate) movement_generation: u64,
+    // Two copies of a home can fork the same branch number at the same
+    // commit. A speculative copy must never satisfy a durable review.
+    speculative: bool,
 }
 
 impl ExpectedHeadToken {
@@ -151,6 +154,11 @@ impl BranchRef {
         self.gesture_of.is_some()
     }
 
+    /// A head whose changes can be discarded without a durable landing.
+    pub fn is_speculative(&self) -> bool {
+        self.durability == DurabilityPolicy::MemoryOnly || self.is_gesture()
+    }
+
     /// The rule set this branch's rows are known to keep. An undo, redo or
     /// checkout restores the stamp of the commit it moves to.
     pub fn reconciled_invariants(&self) -> InvariantSetDigest {
@@ -164,6 +172,7 @@ impl BranchRef {
             branch: self.id,
             head: self.head,
             movement_generation: self.movement_generation,
+            speculative: self.is_speculative(),
         }
     }
 }
