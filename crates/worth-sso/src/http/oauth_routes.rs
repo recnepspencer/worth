@@ -14,6 +14,7 @@ use crate::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use http::{request::Parts, Method};
+use worth_http::append_query_param;
 
 /// The request's parameters: the form body of a POST, else the query.
 fn asked(parts: &Parts, body: &[u8]) -> Result<Form, Error> {
@@ -204,12 +205,6 @@ pub(super) fn logout(sso: &Sso, parts: &Parts, body: &[u8]) -> Reply {
     match (back, asked.get("state")) {
         (None, _) => done(),
         (Some(back), None) => redirect(back),
-        (Some(back), Some(state)) => {
-            let joiner = if back.contains('?') { '&' } else { '?' };
-            redirect(&format!(
-                "{back}{joiner}state={}",
-                crate::wire::form::encode(state)
-            ))
-        }
+        (Some(back), Some(state)) => redirect(&append_query_param(back, "state", state)),
     }
 }

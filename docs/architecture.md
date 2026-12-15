@@ -206,25 +206,26 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,330 | 1,500 | 175,052 |
-| `worth-value` | 4,298 | 12,000 | 134,725 |
-| `worth-expr` | 12,267 | 16,000 | 58,789 |
-| `worth-ptree` | 3,218 | 8,000 | 131,954 |
-| `worth-exec` | 3,236 | 7,000 | 110,996 |
-| `worth-merge` | 4,954 | 8,500 | 104,459 |
-| `worth-signal` | 10,576 | 20,000 | 107,760 |
-| `worth-store` | 16,822 | 42,000 | 114,006 |
-| `worth-authz` | 8,761 | 10,000 | 118,160 |
-| `worth-schema` | 2,321 | 5,000 | 99,505 |
-| `worth-relational` | 44,098 | 56,000 | 97,184 |
-| `worth-home` | 16,458 | 20,000 | 53,086 |
-| `worth-macros` | 3,427 | 10,000 | 49,949 |
-| `worth-query-decl` | 9,894 | 10,500 | 46,522 |
-| `worth-query-host` | 22,606 | 24,000 | 36,628 |
-| `worth-http` | 6,512 | 8,000 | 9,488 |
-| `worth-net` | 2,976 | 4,000 | 2,976 |
-| `worth-devtools` | 4,534 | 7,000 | 4,534 |
-| **total** | **178,288** | 269,500 | |
+| `worth-id` | 1,352 | 1,500 | 191,502 |
+| `worth-value` | 4,793 | 12,000 | 151,108 |
+| `worth-expr` | 12,267 | 16,000 | 69,149 |
+| `worth-ptree` | 3,253 | 8,000 | 147,978 |
+| `worth-exec` | 3,237 | 7,000 | 126,497 |
+| `worth-merge` | 4,420 | 8,500 | 119,324 |
+| `worth-signal` | 10,677 | 20,000 | 123,260 |
+| `worth-store` | 17,213 | 42,000 | 129,796 |
+| `worth-authz` | 8,772 | 10,000 | 134,048 |
+| `worth-schema` | 2,321 | 5,000 | 114,904 |
+| `worth-relational` | 48,865 | 56,000 | 112,583 |
+| `worth-home` | 17,208 | 20,000 | 63,718 |
+| `worth-macros` | 3,479 | 10,000 | 60,361 |
+| `worth-query-decl` | 10,372 | 10,500 | 56,882 |
+| `worth-query-host` | 23,949 | 24,000 | 46,510 |
+| `worth-http` | 7,908 | 8,000 | 18,099 |
+| `worth-net` | 2,929 | 4,000 | 10,191 |
+| `worth-devtools` | 4,462 | 7,000 | 4,462 |
+| `worth-sso` | 7,262 | 10,000 | 7,262 |
+| **total** | **194,739** | 279,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the

@@ -6,6 +6,7 @@ use crate::{grant::CookieSecret, Error};
 use bytes::Bytes;
 use http::{header, request::Parts, HeaderValue, Response, StatusCode};
 use std::time::Duration;
+use worth_http::matches_media_type;
 use worth_query_decl::WorthBinaryValue;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
@@ -89,16 +90,12 @@ pub(super) fn require_media(parts: &Parts, binary: bool) -> Result<(), Error> {
     let admitted = if binary {
         given == BINARY
     } else {
-        let mut terms = given.split(';').map(str::trim);
-        let media = terms
-            .next()
-            .is_some_and(|media| media.eq_ignore_ascii_case(FORM));
-        let charset = terms.next().is_none_or(|param| {
+        let charset = given.split_once(';').is_none_or(|(_, param)| {
             let (name, value) = param.split_once('=').unwrap_or_default();
             name.trim().eq_ignore_ascii_case("charset")
                 && value.trim().eq_ignore_ascii_case("utf-8")
         });
-        media && charset && terms.next().is_none()
+        matches_media_type(given, FORM) && charset
     };
     admitted.then_some(()).ok_or(Error::MissingCredential)
 }

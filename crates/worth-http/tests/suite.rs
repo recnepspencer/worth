@@ -14,8 +14,8 @@ mod suite {
     mod live_sockets;
     mod live_wakes;
     mod mounts;
-    mod protocol_methods;
     mod post_quantum_tls;
+    mod protocol_methods;
     mod protocol_routes;
     mod publication;
     mod refusal_twins;

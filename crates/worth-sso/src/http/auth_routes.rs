@@ -14,11 +14,12 @@ use crate::{
     grant::TxId,
     identity::{BrowserAccess, PasskeyAssertion, REGISTER, SIGN_IN, STEP_UP},
     webauthn::ceremony::Demands,
-    wire::form::{self, Form},
+    wire::form::Form,
     Error, RecoveryCode, SubjectAuth, TotpAlg,
 };
 use http::request::Parts;
 use std::time::Duration;
+use worth_http::append_query_param;
 use worth_query_decl::BoundedString;
 use worth_value::InlineBytes;
 
@@ -187,18 +188,9 @@ pub(super) fn tx_complete(sso: &Sso, parts: &Parts, body: &[u8]) -> Reply {
         refresh_ttl: sso.config.refresh_ttl,
     };
     let code = sso.idp.complete_authorization(&tx, auth)?;
-    let joiner = if request.redirect_uri.contains('?') {
-        '&'
-    } else {
-        '?'
-    };
-    let location = format!(
-        "{}{joiner}code={}&state={}&iss={}",
-        request.redirect_uri,
-        *code.to_wire(),
-        form::encode(&request.state),
-        form::encode(&sso.config.issuer),
-    );
+    let location = append_query_param(&request.redirect_uri, "code", &code.to_wire());
+    let location = append_query_param(&location, "state", &request.state);
+    let location = append_query_param(&location, "iss", &sso.config.issuer);
     binary(&Redirect {
         location: bounded(&location)?,
     })
