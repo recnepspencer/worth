@@ -112,6 +112,8 @@ impl Tx {
         &mut self,
         entity: EntityId,
     ) -> Result<(ActionSubject, u64), Error> {
+        // An absent subject discloses exactly as a hidden one does.
+        self.rows.note_disclosure();
         let directory = self
             .rows
             .get_committed(&directory_key(entity))?
@@ -139,11 +141,13 @@ impl Tx {
     /// the tracked drafts, so a revocation landing since refuses this
     /// transaction at the fence.
     pub fn permits(&mut self, ability: Ability, entity: EntityId) -> Result<bool, Error> {
+        // An absent row discloses exactly as a hidden one does.
+        let audience = self.audience()?;
+        self.rows.note_disclosure();
         let Some(placement) = self.rows.get_committed(&directory_key(entity))? else {
             return Ok(false);
         };
         let row = RowRef::new(entity, DirectoryRow::decode(&placement)?.scope);
-        let audience = self.audience()?;
         let policy = self.schema.policy().clone();
         let decided = self.with_auth_facts(|facts| {
             let access = Authorizer::new(facts, &policy).access(audience)?;
@@ -310,7 +314,9 @@ impl FieldReader<'_> {
         entity: EntityId,
         aspects: &[worth_id::SchemaAspectId],
     ) -> Result<Option<Vec<bool>>, Error> {
-        // A live placement absent on the committed basis is our own birth.
+        // An absent row discloses exactly as a hidden one does. A live
+        // placement absent on the committed basis is our own birth.
+        self.rows.note_disclosure();
         if !self.exists(entity)? {
             return Ok(None);
         }
