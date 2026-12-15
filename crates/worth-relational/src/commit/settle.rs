@@ -79,7 +79,7 @@ pub(super) fn settle_derived(
     let mut report = DerivedReport::default();
     let mut indexes = schema.staged_indexes().then(|| tx.indexes.clone());
     if let Some(roots) = &mut indexes {
-        roots.advance_stage(&schema, &authored, changes.iter())?;
+        roots.advance_stage(&schema, (&authored, &tx.blobs.emitted), changes.iter())?;
     }
     let mut stages = Stages {
         entered: None,
@@ -300,7 +300,7 @@ impl Stages<'_> {
         }
         fence_reads(tx, &self.state, &refreshed)?;
         if let Some(roots) = &mut self.indexes {
-            roots.advance_stage(&tx.schema, &rows, outputs.iter())?;
+            roots.advance_stage(&tx.schema, (&rows, &tx.blobs.emitted), outputs.iter())?;
         }
         self.materialized.0.extend(outputs);
         self.materialized.1 = rows;

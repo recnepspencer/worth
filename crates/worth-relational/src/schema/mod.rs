@@ -23,6 +23,7 @@ use worth_id::{SchemaAspectId, TableId};
 use crate::rows::PRESENCE;
 use crate::Error;
 pub use derived::{decl_numbers, DerivedDecl};
+pub(crate) use index::{Blobs, Staged};
 pub use index::{ExtractInput, Extractor};
 pub(crate) use invariant::{ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
 pub use invariant::{InvariantChanges, InvariantDecl};

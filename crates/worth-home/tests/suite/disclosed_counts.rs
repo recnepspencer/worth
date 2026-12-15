@@ -146,7 +146,7 @@ fn a_probe_can_match_an_open_key_without_returning_a_withheld_column() {
     .unwrap();
     let view = home.view(MAIN, reader, None).unwrap();
     let rows = view
-        .probe_fields(LEVEL, KeyProbe::Exact(&Value::Int(7)), &[LEVEL])
+        .probe_fields(LEVEL, KeyProbe::Exact(&Value::Int(7)), &[LEVEL], None)
         .unwrap();
     assert_eq!(
         (rows.len(), view.rows_projected(), view.rows_disclosed()),
@@ -154,7 +154,7 @@ fn a_probe_can_match_an_open_key_without_returning_a_withheld_column() {
     );
     assert_eq!(rows[0].1, [DisclosedOptional::Withheld]);
     assert!(view
-        .probe_fields(LEVEL, KeyProbe::Exact(&Value::Int(9)), &[LEVEL])
+        .probe_fields(LEVEL, KeyProbe::Exact(&Value::Int(9)), &[LEVEL], None)
         .unwrap()
         .is_empty());
 }

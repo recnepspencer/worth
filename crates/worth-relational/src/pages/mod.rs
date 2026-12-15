@@ -369,3 +369,12 @@ impl<K, V, S> PagedTreeStore<K, V, S> {
         self.pages.decoded_bytes()
     }
 }
+
+/// The reference the commit's blob store answers for `bytes` once it
+/// stores them, without storing them: a blob's id is the SHA-256 of its
+/// bytes.
+pub(crate) fn blob_ref(bytes: &[u8]) -> worth_value::BlobRef {
+    use sha2::{Digest, Sha256};
+    let content: [u8; 32] = Sha256::digest(bytes).into();
+    worth_value::BlobRef::new(content, content, worth_id::usize_to_u64(bytes.len()))
+}

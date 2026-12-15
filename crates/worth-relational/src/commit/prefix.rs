@@ -4,7 +4,7 @@ use super::FieldReader;
 use crate::indexes::box_of;
 use crate::indexes::{IndexImpact, IndexProbe, IndexQuery, IndexSet, IndexedChange};
 use crate::rows::{cell, Cell, Draft, RowKey};
-use crate::schema::{DerivedOutput, IndexDecl, Schema};
+use crate::schema::{DerivedOutput, IndexDecl, Schema, Staged};
 use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
@@ -105,23 +105,25 @@ impl IndexSet {
     pub(super) fn advance_stage<'a>(
         &mut self,
         schema: &Schema,
-        rows: &crate::rows::RowSpace,
+        (rows, staged): (&crate::rows::RowSpace, &Staged),
         changes: impl Iterator<Item = &'a crate::rows::RowChange>,
     ) -> Result<(), Error> {
         let originals = changes
             .map(|c| (c.key, c.before.as_ref().map(|a| a.cell().clone())))
             .collect();
-        self.advance_prefix(schema, &mut Draft::new(rows.clone()), &originals)
+        self.advance_prefix(schema, &mut Draft::new(rows.clone()), &originals, staged)
             .map(drop)
     }
 
     /// Advance from the opening head (or the preceding accepted stage).
-    /// A deletion retires all keys. A rekey retires before installing.
+    /// A deletion retires all keys. A rekey retires before installing. An
+    /// extractor reads the blobs the commit `staged` ahead of the store.
     pub(super) fn advance_prefix(
         &mut self,
         schema: &Schema,
         rows: &mut Draft,
         originals: &Originals,
+        staged: &Staged,
     ) -> Result<Vec<(Option<EntityId>, IndexImpact)>, Error> {
         let mut affected = BTreeSet::new();
         for decl in schema.indexes() {
@@ -217,8 +219,8 @@ impl IndexSet {
             })
             .collect();
         changes.sort_by_key(|change| change.after.is_some());
-        self.apply(schema, &changes, IndexDecl::probeable)?;
-        exact.extend(self.impacts(schema, &changes)?);
+        self.apply(schema, &changes, IndexDecl::probeable, staged)?;
+        exact.extend(self.impacts(schema, &changes, staged)?);
         Ok(exact)
     }
 }

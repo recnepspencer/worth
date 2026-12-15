@@ -284,8 +284,13 @@ fn derived_holds(
             .snapshot
             .as_ref()
             .ok_or(Error::Corrupt("missing sealed snapshot"))?;
-        let indexes =
-            super::feed::feed_indexes(schema, head.indexes.clone(), (rows, &after), &changes)?;
+        let staged = record.derived.staged_blobs();
+        let indexes = super::feed::feed_indexes(
+            schema,
+            head.indexes.clone(),
+            ((rows, &after), &staged),
+            &changes,
+        )?;
         for watch in watches {
             if watch.observe(schema, &sealed.indexes, &sealed.rows)?
                 != watch.observe(schema, &indexes, &after)?

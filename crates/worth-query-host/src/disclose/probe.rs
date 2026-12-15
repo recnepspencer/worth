@@ -22,12 +22,15 @@ pub(crate) fn probe<E>(
     let fields = layout.field_aspects();
     let predicate = Predicate::new(index, lowered.plan, probe)?;
     let aspect = predicate.aspect;
+    // A previewed commit's blobs are in its overlay, not yet the home's.
+    let blobs = Some(pinned.blobs());
     pinned.read(|view| {
+        let keyed = |key| view.probe_fields(aspect, key, &fields, blobs);
         let rows = match &predicate.query {
-            IndexQuery::Exact(k) => view.probe_fields(aspect, KeyProbe::Exact(k), &fields)?,
-            IndexQuery::All(k) => view.probe_fields(aspect, KeyProbe::All(k), &fields)?,
-            IndexQuery::Any(k) => view.probe_fields(aspect, KeyProbe::Any(k), &fields)?,
-            IndexQuery::Range(a, b) => view.probe_fields(aspect, KeyProbe::Range(a, b), &fields)?,
+            IndexQuery::Exact(k) => keyed(KeyProbe::Exact(k))?,
+            IndexQuery::All(k) => keyed(KeyProbe::All(k))?,
+            IndexQuery::Any(k) => keyed(KeyProbe::Any(k))?,
+            IndexQuery::Range(a, b) => keyed(KeyProbe::Range(a, b))?,
             IndexQuery::Neighbor { .. } => {
                 view.neighbor_fields(aspect, &predicate.query, &fields)?
             }

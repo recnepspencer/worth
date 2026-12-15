@@ -328,7 +328,7 @@ impl Tx {
         let indexes = feed_indexes(
             &self.schema,
             self.indexes.clone(),
-            (self.rows.base(), &rows),
+            ((self.rows.base(), &rows), &self.blobs.emitted),
             &changes,
         )?;
         Ok(Snapshot {

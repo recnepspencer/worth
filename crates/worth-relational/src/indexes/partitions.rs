@@ -17,6 +17,7 @@ impl IndexSet {
         &mut self,
         schema: &Schema,
         changes: &[IndexedChange<'_>],
+        staged: &crate::schema::Staged,
     ) -> Result<(), Error> {
         let mut groups: BTreeMap<Key, Vec<IndexedChange<'_>>> = BTreeMap::new();
         for change in changes {
@@ -56,7 +57,8 @@ impl IndexSet {
                 Some(root) => (*root).clone(),
                 None => Self::empty_slot(schema, &self.pages, pos, decl)?,
             };
-            Self::feed_slot(&self.pages, schema, &group, decl, &mut slot)?;
+            let blobs = crate::schema::Blobs::stored(&self.pages).staged(staged);
+            Self::feed_slot(blobs, schema, &group, decl, &mut slot)?;
             let empty = match &slot {
                 IndexSlot::Spatial(idx) => idx.0.is_empty(),
                 IndexSlot::Interval(idx) => idx.0.tree().is_empty(),

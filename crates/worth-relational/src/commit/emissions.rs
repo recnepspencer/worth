@@ -13,9 +13,10 @@ use handoff::{slot_key, Settled};
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_store::BlobStore;
 use worth_value::Value;
 
-use super::Tx;
+use super::{seal::stored, Tx};
 use crate::constraints::{check_shape, preview_sees};
 use crate::rows::{
     aspect_key, directory_key, ownership, require, source_record, Cell, DirectoryRow,
@@ -213,12 +214,14 @@ fn placement(
 /// Writes one subject's set. An omitted row is unclaimed until any set of
 /// the settlement claims it, and only then keeps its links. So neither the
 /// order of a wave's subjects nor that of its waves decides what returns.
+/// A cell it writes stores the blobs the set staged for it in `blobs`
+/// (`None`: a merge preview, which only names them).
 pub(super) fn materialize(
     tx: &mut Tx,
     decl: &DerivedDecl,
     subject: EntityId,
     at: DirectoryRow,
-    rows: &Emissions,
+    (rows, blobs): (&Emissions, Option<&BlobStore>),
     names: &mut Pending,
 ) -> Result<(), Error> {
     let writer = ownership(subject, decl.output());
@@ -303,6 +306,7 @@ pub(super) fn materialize(
             let key = aspect_key(place, child, aspect);
             if tx.rows.get(&key)?.as_deref() != Some(fields) {
                 check_shape(&tx.schema, child, aspect, fields)?;
+                land_blobs(tx, (rows, blobs), fields)?;
                 tx.note_endpoints(aspect);
                 tx.rows.put(key, fields.clone().into())?;
             }
@@ -314,6 +318,29 @@ pub(super) fn materialize(
     }
     (names.lent).retain(|(from, local)| *from != writer || rows.rows.contains_key(local));
     names.plan(writer, owner, current, rows);
+    Ok(())
+}
+
+/// Stores the content of each blob `cell` names that the set staged, under
+/// the very reference the cell holds, and keeps it for the indexes the
+/// commit feeds before its blobs reach the store. A reference the set did
+/// not stage was stored before, which the seal verifies.
+fn land_blobs(
+    tx: &mut Tx,
+    (rows, blobs): (&Emissions, Option<&BlobStore>),
+    cell: &[Value],
+) -> Result<(), Error> {
+    for blob in cell.iter().filter_map(Value::held_blob) {
+        let Some(content) = rows.blobs.content(blob) else {
+            continue;
+        };
+        if stored(blobs, content.as_bytes(), &mut tx.blobs.outputs)? != *blob {
+            return Err(Error::Corrupt(
+                "an emitted blob stored under another reference",
+            ));
+        }
+        tx.blobs.emitted.insert(*blob, content.clone());
+    }
     Ok(())
 }
 

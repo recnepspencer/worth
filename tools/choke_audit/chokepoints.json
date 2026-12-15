@@ -230,7 +230,7 @@
         {"dir": "crates/worth-id/src"},
         {"dir": "crates/worth-store/src/blob"},
         {"file": "crates/worth-relational/src/commit/settle.rs"},
-        {"file": "crates/worth-relational/src/derived/state.rs"}
+        {"file": "crates/worth-relational/src/pages/mod.rs"}
       ],
       "why": "hashes with `sha2` outside `worth-id` and the plain content digests of blob bytes; every other digest is a `worth_id::Derivation` in one `Domain`, so no two kinds of digest collide and no label is spelled twice"
     },

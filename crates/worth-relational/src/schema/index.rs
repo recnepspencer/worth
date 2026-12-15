@@ -1,33 +1,84 @@
 //! Index declarations. Every index is a derived structure fed by row changes.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::SchemaAspectId;
-use worth_value::{BlobRef, Value};
+use worth_store::{BlobId, BlobStore};
+use worth_value::{BlobRef, InlineBytes, Value};
 
 use super::IndexDecl;
 use crate::pages::Pages;
 use crate::Error;
 
+/// The content of the blobs a commit's producers attached, by reference,
+/// while the commit is unpublished and its blobs not yet stored.
+pub(crate) type Staged = BTreeMap<BlobRef, InlineBytes>;
+
+/// Where an extractor reads a blob: the content a commit staged, then a
+/// preview's overlay of the home's blobs, then the home's blob store.
+#[derive(Clone, Copy)]
+pub(crate) struct Blobs<'a> {
+    staged: Option<&'a Staged>,
+    overlay: Option<&'a BlobStore>,
+    pages: &'a Pages,
+}
+
+impl<'a> Blobs<'a> {
+    /// The blobs the home has stored.
+    pub(crate) fn stored(pages: &'a Pages) -> Self {
+        Self {
+            staged: None,
+            overlay: None,
+            pages,
+        }
+    }
+
+    /// Also the content `staged`, ahead of the store.
+    pub(crate) fn staged(self, staged: &'a Staged) -> Self {
+        Self {
+            staged: Some(staged),
+            ..self
+        }
+    }
+
+    /// Also the blobs `overlay` holds, ahead of the store.
+    pub(crate) fn overlaid(self, overlay: Option<&'a BlobStore>) -> Self {
+        Self { overlay, ..self }
+    }
+
+    fn read(&self, blob: &BlobRef) -> Result<Vec<u8>, Error> {
+        if let Some(content) = self.staged.and_then(|staged| staged.get(blob)) {
+            return Ok(content.as_bytes().to_vec());
+        }
+        let id = BlobId::from_bytes(blob.chunk_root());
+        match self.overlay {
+            Some(overlay) if overlay.contains(id)? => Ok(overlay.read_all(id)?),
+            _ => self.pages.blob(blob),
+        }
+    }
+}
+
 /// What an [`Extractor`] reads: one row's fields, and the bytes of any blob
 /// they refer to.
 pub struct ExtractInput<'a> {
     fields: &'a [Value],
-    pages: &'a Pages,
+    blobs: Blobs<'a>,
 }
 
 impl<'a> ExtractInput<'a> {
-    pub(crate) fn new(fields: &'a [Value], pages: &'a Pages) -> Self {
-        Self { fields, pages }
+    pub(crate) fn new(fields: &'a [Value], blobs: Blobs<'a>) -> Self {
+        Self { fields, blobs }
     }
 
     pub fn fields(&self) -> &'a [Value] {
         self.fields
     }
 
-    /// The bytes `blob` refers to, from the home's blob store.
+    /// The bytes `blob` refers to: content the commit being settled
+    /// attached and has not yet stored, or else from the home's blob store.
     pub fn blob(&self, blob: &BlobRef) -> Result<Vec<u8>, Error> {
-        self.pages.blob(blob)
+        self.blobs.read(blob)
     }
 }
 
