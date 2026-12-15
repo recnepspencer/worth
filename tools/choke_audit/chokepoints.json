@@ -72,10 +72,9 @@
       "match": {"kind": "method", "names": ["wall"]},
       "allow": [
         {"file": "crates/worth-home/src/clock.rs", "fn": "AuthorityClock::sample"},
-        {"file": "crates/worth-query-host/src/config/mod.rs", "fn": "HomeConfig::effect_retry"},
-        {"file": "crates/worth-home/src/replica/grant.rs", "fn": "Replica::admit"}
+        {"file": "crates/worth-query-host/src/config/mod.rs", "fn": "HomeConfig::effect_retry"}
       ],
-      "why": "only the open clock, pre-open configuration and the independent replica admission read wall time"
+      "why": "only the authority clock and pre-open configuration read wall time; a replica latches its admissions on its own authority clock"
     },
     {
       "id": "authority-wall-qualified",
@@ -97,6 +96,7 @@
       "allow": [
         {"file": "crates/worth-home/src/publish/driving.rs", "fn": "AdmittedDriver::run"},
         {"file": "crates/worth-home/src/merging.rs", "fn": "Home::merge_branch"},
+        {"file": "crates/worth-home/src/merge_preview.rs", "fn": "Home::merged"},
         {"file": "crates/worth-home/src/transition.rs", "fn": "Home::with_program_transition"},
         {"file": "crates/worth-home/src/reconcile.rs", "fn": "Home::reconcile_branch"},
         {"file": "crates/worth-relational/src/git/counter.rs", "fn": "SharedCounters::between"},
@@ -448,9 +448,9 @@
       "match": {"kind": "path", "call": true, "paths": [["reconcile_by_law"]]},
       "allow": [
         {"file": "crates/worth-relational/src/commit/tx_laws.rs", "fn": "Tx::reconcile"},
-        {"file": "crates/worth-home/src/merging.rs", "fn": "Home::merge_branch"}
+        {"file": "crates/worth-home/src/reconcile.rs", "fn": "fast_forward_reconciled"}
       ],
-      "why": "runs the whole-branch reconcile outside a transaction's own transition and the fast-forward that makes none; every other door reconciles through `Tx::reconcile`"
+      "why": "runs the whole-branch reconcile outside a transaction's own transition and the fast-forward that makes none (shared by a fast-forward merge and its trusted preview); every other door reconciles through `Tx::reconcile`"
     }
   ],
   "seals": [

@@ -34,9 +34,8 @@ pub fn deadline(now: u64, delta: u64) -> Result<u64, Error> {
         .ok_or(Error::Schema("effect deadline overflow"))
 }
 fn micros(value: Duration) -> Result<u64, Error> {
-    u64::try_from(value.as_micros())
-        .ok()
-        .filter(|n| *n > 0 && Duration::from_micros(*n) == value && i64::try_from(*n).is_ok())
+    crate::span::whole_micros(value)
+        .map(i64::cast_unsigned)
         .ok_or(Error::Schema("invalid effect duration"))
 }
 impl EffectRetry {

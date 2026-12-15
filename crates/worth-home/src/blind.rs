@@ -13,7 +13,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 
 use super::merge_inputs::MergeInputs;
 use super::merge_inputs::Planning;
-use worth_relational::{GatePass, PreviewMergeOp};
+use worth_relational::{GatePass, InvariantSetDigest, PreviewMergeOp};
 /// Only a law refusal can concern a newly emitted entity, and a law
 /// names exactly one row. Decide visibility before dropping its ancestry.
 pub(super) type Blocked = (Vec<MergeConflict>, Option<EntityId>);
@@ -25,6 +25,8 @@ pub(super) struct Merge<'m> {
     /// The target branch and the source head merged into it.
     pub(super) target: (BranchId, CommitId),
     pub(super) inputs: &'m MergeInputs,
+    /// The rule-set stamp the source's rows carry.
+    pub(super) carried: InvariantSetDigest,
     /// The keys whose manual conditions the merge may not judge: rows its
     /// reader may not read.
     pub(super) blind: &'m BTreeSet<RowKey>,
@@ -63,10 +65,10 @@ impl Home {
                 && into.schema().emitted(conflict.entity().table())
             {
                 disclosed == Some(conflict.entity())
-            } else if conflict.kind() == ConflictKind::Manual {
-                // Blind manual changes escalate unconditionally, without comparing values.
-                into.exists(conflict.entity())? || from.exists(conflict.entity())?
             } else {
+                // A blind manual change escalates without comparing values,
+                // but is told, as any conflict is, only where its entity
+                // reads on every side it stands on.
                 preview_sees(merge.observes.as_ref(), conflict.entity())?
             };
             match visible {

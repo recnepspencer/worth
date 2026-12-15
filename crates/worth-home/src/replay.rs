@@ -178,6 +178,7 @@ impl Home {
             tx.schema(),
             &mut keys,
         )?;
+        let mut told = BTreeSet::new();
         if let Some(by) = by {
             // The replay carries the commit's rows out of the source: the
             // actor must read every one of them there, as a merge would.
@@ -206,6 +207,7 @@ impl Home {
                     read_protected(&mut tx, reader, side, &judged)?;
                 }
             }
+            told = judged.into_owned();
         }
         // Only past the source read: that the commit sent an effect is a
         // fact about its rows, told to no actor who may not read them.
@@ -218,17 +220,27 @@ impl Home {
         // included) stamps every row it writes, the merged ones too.
         tx.record_movement(kind);
         tx.set_advance(advancing);
-        let conflicts = self.three_way_on(
+        let merged = self.three_way_on(
             &mut tx,
             rows,
             &keys,
             (&Resolutions::new(), &BTreeSet::new()),
             shared,
             super::merge_inputs::Planning::Compute,
-        )?;
-        if !conflicts.is_empty() {
+        );
+        if !matches!(&merged, Ok(conflicts) if conflicts.is_empty()) {
+            if let Some(by) = by {
+                // S8: that the target changed a row since, how many, or a
+                // law the replay breaks there is told only to an actor
+                // reading there each row it writes and each conflicting one.
+                told.extend(merged.iter().flatten().map(|c| c.row_key()));
+                let target = tx.branch_draft().base().clone();
+                let rows = touched_rows(&told, [&target, before, after])?;
+                let reader = Audience::new(by.actor, branch, self.now()?);
+                read_source(&mut tx, reader, &target, &rows)?;
+            }
             return Err(Error::MergeConflicts {
-                conflicts: conflicts.len(),
+                conflicts: merged?.len(),
             });
         }
         // Whoever authored the replayed commit stands behind this one too.
@@ -352,16 +364,16 @@ impl Home {
         });
         let unjudged = BTreeSet::new();
         let decided = (&Resolutions::new(), &unjudged);
-        let conflicts = self.merge_on(
+        let merged = self.merge_on(
             &mut tx,
             &inputs,
             decided,
             super::merge_inputs::Planning::Compute,
-        )?;
-        let (mut judged, mut restamped) = inputs.landing_keys(&tx)?;
-        if !conflicts.is_empty() {
+        );
+        if !matches!(&merged, Ok(conflicts) if conflicts.is_empty()) {
             if let Some(actor) = by {
-                judged.extend(conflicts.iter().map(|c| c.row_key()));
+                // S8: a law the adoption breaks is told as its conflicts are.
+                let judged = inputs.told_keys(&tx, &merged)?;
                 let target = tx.branch_draft().base().clone();
                 let rows =
                     inputs.touched(tx.schema(), &judged, &target, Some(tx.branch_draft()))?;
@@ -370,9 +382,10 @@ impl Home {
                 read_source(&mut tx, reader.on_branch(gesture), &inputs.source, &rows)?;
             }
             return Err(Error::MergeConflicts {
-                conflicts: conflicts.len(),
+                conflicts: merged?.len(),
             });
         }
+        let (_, mut restamped) = inputs.landing_keys(&tx)?;
         inputs.attempt_removals(&mut tx)?;
         super::merge_touches::note_landing(&mut tx, note, &mut restamped)?;
         self.commit_with(

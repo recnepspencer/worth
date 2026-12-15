@@ -19,7 +19,7 @@ use worth_value::{decode_admitted, encode_column, DecodeBudget, Timestamp};
 use super::publish::Receipt;
 use super::Home;
 use crate::Error;
-use worth_relational::{rights_masks, rights_of};
+use worth_relational::{rights_masks, rights_of, whole_micros};
 
 /// The longest an emergency elevation may last.
 pub const MAX_BREAK_GLASS_TTL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -40,8 +40,9 @@ fn never_elevated() -> Rights {
 }
 
 /// Refuses a request reaching past its branch or its time: a target that
-/// is another branch, a right [`never_elevated`], or a time not positive or
-/// longer than [`MAX_BREAK_GLASS_TTL`]; answers the time in micros.
+/// is another branch, a right [`never_elevated`], or a time not positive,
+/// not whole microseconds or longer than [`MAX_BREAK_GLASS_TTL`]; answers
+/// the time in micros.
 fn confined(request: &BreakGlassRequest) -> Result<i64, Error> {
     if matches!(request.target, GrantTarget::Branch(target) if target != request.branch) {
         return Err(Error::BreakGlass(
@@ -165,9 +166,9 @@ fn ttl_micros(ttl: Duration) -> Result<i64, Error> {
     match (ttl.is_zero(), ttl > MAX_BREAK_GLASS_TTL) {
         (true, _) => Err(Error::BreakGlass("an elevation must last a positive time")),
         (false, true) => Err(Error::BreakGlass("an elevation may last at most a day")),
-        (false, false) => {
-            i64::try_from(ttl.as_micros()).map_err(|_| Error::BreakGlass("elevation too long"))
-        }
+        (false, false) => whole_micros(ttl).ok_or(Error::BreakGlass(
+            "an elevation lasts a whole number of microseconds",
+        )),
     }
 }
 

@@ -12,7 +12,7 @@ use crate::Error;
 use worth_relational::Schema;
 use worth_relational::{is_lineage_row, NameHolder, Record};
 use worth_relational::{Cell, ClusterSpec, Draft, Edge, LoggedWrite, RowKey, RowRead, RowSpace};
-use worth_relational::{Destination, Tx};
+use worth_relational::{Destination, MergeConflict, Tx};
 
 /// Cleanup is established on the source's own change. The target may
 /// already have dropped the edge, but a resolution that restores it or
@@ -103,6 +103,28 @@ impl MergeInputs {
             }
         }
         Ok((written, restamped))
+    }
+
+    /// The keys a merge that did not come out clean tells of only to an
+    /// actor admitted to every one (S8): each key it lands and each
+    /// conflicting one, or, when `merged` broke off, each key it would
+    /// have written but those it only restamps.
+    pub(crate) fn told_keys(
+        &self,
+        tx: &Tx,
+        merged: &Result<Vec<MergeConflict>, Error>,
+    ) -> Result<BTreeSet<RowKey>, Error> {
+        let (mut told, restamped) = self.landing_keys(tx)?;
+        match merged {
+            Ok(conflicts) => told.extend(conflicts.iter().map(MergeConflict::row_key)),
+            Err(_) => {
+                told.extend(&self.keys);
+                for (key, _) in restamped {
+                    told.remove(&key);
+                }
+            }
+        }
+        Ok(told)
     }
 
     /// Attempts every removal of an adopted gesture that the parent made

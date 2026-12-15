@@ -26,7 +26,6 @@ use super::lanes::LaneSet;
 use super::{Home, HomeConfig, Shared, Writer};
 use crate::Error;
 use worth_relational::Pages;
-use worth_relational::RowSpace;
 use worth_relational::Schema;
 use worth_relational::{admit, OpenOp};
 use worth_relational::{apply, DbRoot, LogPosition, RootDelta, MAIN};
@@ -365,7 +364,6 @@ impl Home {
             begun: AtomicU64::new(0),
             actions: RwLock::new(BTreeMap::new()),
             live: Mutex::new(super::live::Live::default()),
-            volatile: RwLock::new((RowSpace::new(&pages), 0)),
             keyed: Default::default(),
             admission: Default::default(),
             pins: Default::default(),

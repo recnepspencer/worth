@@ -100,7 +100,8 @@ struct Import {
 }
 pub struct Replica {
     stream: Mutex<grant::Stream>,
-    clock: Arc<dyn worth_value::Clock>,
+    /// Latched: a follower clock set back never reopens an expired grant.
+    clock: crate::clock::AuthorityClock,
     import: Mutex<Import>,
     published: RwLock<Option<Applied>>,
     schema: Schema,
@@ -140,7 +141,7 @@ impl Replica {
         let received = store.point();
         let replica = Self {
             stream: Mutex::default(),
-            clock: config.clock,
+            clock: crate::clock::AuthorityClock::recovered(config.clock, i64::MIN),
             import: Mutex::new(Import {
                 store,
                 pending: None,

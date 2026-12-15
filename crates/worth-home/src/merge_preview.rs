@@ -22,6 +22,7 @@ use worth_merge::{MergeAdvance, MergePlanDigest};
 use super::blind::{observing, Blocked, Merge};
 use super::merge_inputs::{merge_inputs, written, MergeInputs, Planning};
 use super::merging::{merge_advancing, MergePreview};
+use super::reconcile::fast_forward_reconciled;
 use super::Home;
 use crate::Error;
 use worth_relational::RefMove;
@@ -30,7 +31,7 @@ use worth_relational::{admit, GatePass, PreviewMergeOp};
 use worth_relational::{directory_key, Draft, RowKey, AUTHORED, PRESENCE};
 use worth_relational::{follow_identified_edges, settle_unsealed, DbRoot, Tx};
 use worth_relational::{ConflictKind, MergeConflict, Resolutions};
-use worth_relational::{FloorCheck, Observation};
+use worth_relational::{FloorCheck, InvariantSetDigest, Observation};
 use worth_relational::{Landing, ReadView, Reader};
 
 /// What merging would do now and, when it would land, what it would land
@@ -104,10 +105,8 @@ impl Home {
         let fast_forward = advance == MergeAdvance::FastForward
             && !self.lands_by_commit(root, (target, source), &inputs, &visible)?;
         let schema = &self.shared.schema;
-        let covered = root
-            .reference(source)?
-            .reconciled
-            .covers(schema.invariant_digest());
+        let carried = root.reference(source)?.reconciled;
+        let covered = carried.covers(schema.invariant_digest());
         let observer = views
             .as_ref()
             .map(|views| observing(views, (head, source_rows)))
@@ -123,14 +122,18 @@ impl Home {
                 )
             }
             (false, true) => {
-                if schema.has_floors() && Transition::FastForward.laws().reconcile.required(covered)
-                {
-                    FloorCheck::review(
-                        schema,
-                        &root.commit(from)?.snapshot.indexes,
-                        source_rows,
-                        observer.as_ref(),
-                    )?;
+                // Trusted, judged as the fast-forward is; a reader is told
+                // only of floors over groups it observes.
+                match &observer {
+                    None => drop(fast_forward_reconciled(schema, root, from, carried)?),
+                    Some(observes)
+                        if schema.has_floors()
+                            && Transition::FastForward.laws().reconcile.required(covered) =>
+                    {
+                        let indexes = &root.commit(from)?.snapshot.indexes;
+                        FloorCheck::review(schema, indexes, source_rows, observes)?;
+                    }
+                    Some(_) => {}
                 }
                 let shown = match &views {
                     Some((view, source_view)) => {
@@ -148,6 +151,7 @@ impl Home {
                     root,
                     target: (target, from),
                     inputs: &inputs,
+                    carried,
                     blind: &blind,
                     observes: observer,
                 };
@@ -162,17 +166,12 @@ impl Home {
                         self.unseen_kept(&merge, resolutions, conflicts, views)?
                     }
                 };
-                if let Some(tx) = &merged
+                if let (Some(tx), Some(observes)) = (&merged, merge.observes.as_ref())
                     && schema.has_floors()
                     && tx.transition().laws().reconcile.required(covered)
                 {
                     let snapshot = tx.candidate(None)?;
-                    FloorCheck::review(
-                        schema,
-                        &snapshot.indexes,
-                        &snapshot.rows,
-                        merge.observes.as_ref(),
-                    )?;
+                    FloorCheck::review(schema, &snapshot.indexes, &snapshot.rows, observes)?;
                 }
                 let shown = match (&merged, &views) {
                     (Some(tx), Some((view, source))) => Some(landing(view, tx, source)?),
@@ -266,18 +265,20 @@ impl Home {
         let mut tx = self.begin_on(merge.pass, merge.root.clone(), target, None)?;
         tx.set_advance(merge_advancing(from));
         tx.set_previewer(merge.observes.clone());
-        self.merged(tx, merge.inputs, (resolutions, merge.blind), planning)
+        let inputs = (merge.inputs, merge.carried);
+        self.merged(tx, inputs, (resolutions, merge.blind), planning)
     }
 
     /// The transaction holding the three-way merge of `inputs` onto the
     /// begun `tx`, or the conflicts it would meet: its row conflicts, else
     /// the law or row rule its merged rows break — the unique claims the
     /// merge moves included — as one [`ConflictKind::Law`] conflict at the
-    /// entity refused.
+    /// entity refused. Trusted, it is judged as the merge commit is: over
+    /// the whole branch when the source rows' stamp `carried` is stale.
     fn merged(
         &self,
         mut tx: Tx,
-        inputs: &MergeInputs,
+        (inputs, carried): (&MergeInputs, InvariantSetDigest),
         decided: (&Resolutions, &BTreeSet<RowKey>),
         planning: Planning<'_>,
     ) -> Result<Result<Tx, Blocked>, Error> {
@@ -287,6 +288,11 @@ impl Home {
         };
         if !conflicts.is_empty() {
             return Ok(Err((conflicts, None)));
+        }
+        if tx.previewer().is_none()
+            && let Err(refused) = tx.reconcile(carried)
+        {
+            return Ok(Err((law_conflicts(Err(refused))?, None)));
         }
         // The identified edges follow the merged rows, and the derived
         // outputs (unique keys and index projections among them) settle

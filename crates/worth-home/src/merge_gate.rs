@@ -6,7 +6,9 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::{Audience, BranchAuthorization, BranchOperation, BranchProtection, MergeRequest};
+use worth_authz::{
+    Audience, BranchAuthorization, BranchOperation, BranchProtection, MergeRequest, Rights,
+};
 use worth_id::BranchId;
 
 use super::merge_policy::{triggered, MergeAdmitted, MergeEvidence};
@@ -16,7 +18,7 @@ use crate::Error;
 use worth_relational::GateLanding;
 use worth_relational::{require_gates, Facts};
 use worth_relational::{with_bypass, DbRoot, Tx};
-use worth_relational::{BranchRef, Sharing};
+use worth_relational::{BranchRef, Schema, Sharing};
 use worth_relational::{RowKey, RowRead, RowSpace};
 
 /// Whether every merge into a branch must pass the merge gate.
@@ -44,6 +46,20 @@ impl MergeGovernance {
 }
 
 use super::merge_touches::{Changes, Writes};
+
+/// The rights merging `source` asks beyond its rows: a source not
+/// reconciled to the program's floors is judged completely, classes
+/// outside its diff included, so only the program's transition ability
+/// may merge it, and a program declaring none refuses it.
+fn unreconciled_floors(schema: &Schema, source: &BranchRef) -> Result<Option<Rights>, Error> {
+    if !schema.has_floors() || source.reconciled.covers(schema.invariant_digest()) {
+        return Ok(None);
+    }
+    let admin = schema
+        .transition_ability()
+        .ok_or(Error::BranchNeedsReconciliation { branch: source.id })?;
+    Ok(Some(Rights::of(&[admin])))
+}
 
 impl Home {
     /// Admits a merge into `target` through the merge gate, reading grants,
@@ -126,12 +142,8 @@ impl Home {
             .source_facts(at_source)
             .approved_by_all(&approvers)
             .resolving(resolving);
-        if schema.has_floors() && !source.reconciled.covers(schema.invariant_digest()) {
-            // A complete check also judges classes outside the source diff.
-            let admin = schema
-                .transition_ability()
-                .ok_or(Error::BranchNeedsReconciliation { branch: source.id })?;
-            request = request.requiring(worth_authz::Rights::of(&[admin]));
+        if let Some(rights) = unreconciled_floors(schema, source)? {
+            request = request.requiring(rights);
         }
         if let Some(evidence) = evidence {
             request = request.authored_by(&evidence.authors);
@@ -222,11 +234,14 @@ impl Home {
             };
             let at_source = facts.with_branch(&inputs.source);
             let audience = Audience::new(actor, target.id, now);
-            let request = MergeRequest::new(audience, source.id, &touched)
+            let mut request = MergeRequest::new(audience, source.id, &touched)
                 .target_rights(&writes.required)
                 .protected_by(merging)
                 .source_protected_by(source_protection)
                 .source_facts(&at_source);
+            if let Some(rights) = unreconciled_floors(&self.shared.schema, source)? {
+                request = request.requiring(rights);
+            }
             let admitted = BranchAuthorization::all_from(policy)
                 .merge_gate()
                 .admit(facts, &request);

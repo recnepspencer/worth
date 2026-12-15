@@ -22,10 +22,9 @@ use worth_relational::{admit, MergeBranchOp, Transition};
 use worth_relational::{
     merge_rows, reconcile_holders, MergeConflict, MergeSides, Resolutions, SharedCounters,
 };
-use worth_relational::{reconcile_by_law, FloorCheck};
 use worth_relational::{Advance, Advancing, MergeSeal, Move, RootDelta, Tx};
-use worth_relational::{Draft, RowKey, RowSpace};
 use worth_relational::{GateLanding, RefMove};
+use worth_relational::{RowKey, RowSpace};
 
 /// What merging would do now.
 // v2-guard: plain-data
@@ -243,11 +242,6 @@ impl Home {
         if advance == MergeAdvance::FastForward
             && !self.lands_by_commit(&root, (target, source), &inputs, keys)?
         {
-            // Reconcile the selected commit's own rows and root together.
-            let drafts = (
-                &mut Draft::new(source_rows.clone()),
-                &mut Draft::new(root.home_rows.clone()),
-            );
             let schema = &self.shared.schema;
             if schema.has_floors() && !carried.covers(rules) {
                 self.admit_on_head(
@@ -258,10 +252,7 @@ impl Home {
                     &mut Default::default(),
                 )?;
             }
-            let selected = root.commit(from)?;
-            let floors = FloorCheck::Selected(&selected.snapshot.indexes);
-            let fenced =
-                reconcile_by_law(Transition::FastForward, carried, schema, drafts, floors)?;
+            let fenced = super::reconcile::fast_forward_reconciled(schema, &root, from, carried)?;
             let reconciled = if fenced { rules } else { carried };
             let lanes = self.lanes(&[target, source])?;
             return self
@@ -320,16 +311,7 @@ impl Home {
         if !matches!(&result, Ok(conflicts) if conflicts.is_empty()) {
             // S8: whether conflicts remain, and how many, is told only to
             // an actor admitted to merge every row they and the merge touch.
-            let (mut judged, restamped) = inputs.landing_keys(&tx)?;
-            match &result {
-                Ok(conflicts) => judged.extend(conflicts.iter().map(|c| c.row_key())),
-                Err(_) => {
-                    judged.extend(&inputs.keys);
-                    for (key, _) in restamped {
-                        judged.remove(&key);
-                    }
-                }
-            }
+            let judged = inputs.told_keys(&tx, &result)?;
             let source_ref = *tx.opening_root().reference(source)?;
             let reference = tx.opening_ref();
             self.admit_before_conflicts(

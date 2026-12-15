@@ -44,23 +44,6 @@ pub enum PrincipalPolicy {
     Approver,
 }
 
-/// Which part of the moved branch's policy decides an operation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PolicyCheck {
-    /// No policy applies: the operation moves no ref.
-    None,
-    /// Every gate of the target's policy, over the sealed commit's tracked
-    /// draft; a gate the mover may bypass is recorded on the commit.
-    GatesAtSeal,
-    /// Every gate at seal for a merge commit, or under the writer lock for
-    /// a fast-forward (which records no bypass); and the quorum of every
-    /// approval rule the merge triggers.
-    GatesAndQuorum,
-    /// Every gate over the head the ref moves to, under the writer lock,
-    /// with no bypass: the move makes no commit to record one on.
-    GatesUnderLock,
-}
-
 /// Whether replaying a change from another branch requires the right to
 /// read that branch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -91,80 +74,6 @@ pub enum ProtectionCheck {
     BranchFrom,
 }
 
-/// What must hold of the branch an operation acts on.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BranchPrecondition {
-    /// The operation acts on no branch.
-    None,
-    /// The branch exists.
-    Exists,
-    /// The branch head is still exactly the one the caller expected.
-    HeadAtExpected,
-    /// The target head is still the one the merge plan was made against.
-    HeadAtPlan,
-    /// The branch has an undo group to rewind.
-    HasUndo,
-    /// The branch has an undone group to replay.
-    HasRedo,
-    /// The branch has no gesture open over it.
-    NoOpenGesture,
-    /// The branch is an open gesture.
-    IsGesture,
-    /// The branch is not `MAIN` and has no gesture open over it.
-    DeletableNotMain,
-}
-
-/// What a successful operation publishes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Publication {
-    /// Nothing: a holder, a preview or a report.
-    Nothing,
-    /// One commit on the branch.
-    Commit,
-    /// Nothing when up to date, a fast-forward, or a merge commit.
-    CommitOrFastForward,
-    /// The branch head moves to a commit it already has in its history.
-    BranchMove,
-    /// A new branch.
-    Fork,
-    /// The branch ref goes away.
-    BranchDelete,
-    /// The branch's sharing and its protection row.
-    Sharing,
-    /// Home rows only (tags, memo entries, the effect ledger, receipts).
-    HomeRows,
-    /// The store's checkpoint.
-    Checkpoint,
-    /// The ref of each memory-only branch whose protection allows deleting
-    /// it goes away, each in a delta of its own; then the store's
-    /// checkpoint.
-    DiscardsThenCheckpoint,
-    /// A new incarnation of the home.
-    Incarnation,
-    /// A new home seeded from this one; this home is unchanged.
-    Environment,
-}
-
-/// What a concurrent change can refuse the operation with.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ConflictSurface {
-    /// Nothing concurrent can refuse it.
-    None,
-    /// The fence revalidates every read and rebases the delta.
-    ReadSet,
-    /// Read-set revalidation, with any head movement also refusing a
-    /// transaction fenced by [`Tx::expect_head`](crate::Tx::expect_head).
-    ReadSetOrExpectedHead,
-    /// Three-way conflicts refuse it, then the fence revalidates the reads.
-    ThreeWayThenReadSet,
-    /// Any movement of the branch head refuses it.
-    ExpectedHead,
-    /// Conflicts, a changed plan or a moved target refuse it.
-    MergePlan,
-    /// Decided against the newest root under the writer lock.
-    NewestRoot,
-}
-
 /// How one operation that publishes a commit or moves a branch passes
 /// through the lifecycle. Every field is a decision the table states.
 // v2-guard: plain-data
@@ -174,10 +83,6 @@ pub struct CommitStageSpec {
     pub principal: PrincipalPolicy,
     pub source_read: SourceRead,
     pub protection: ProtectionCheck,
-    pub branch: BranchPrecondition,
-    pub publishes: Publication,
-    pub conflict: ConflictSurface,
-    pub policy: PolicyCheck,
 }
 
 /// How one home-scoped operation passes through the lifecycle.
@@ -187,7 +92,4 @@ pub struct HomeStageSpec {
     pub fence: Fence,
     pub principal: PrincipalPolicy,
     pub protection: ProtectionCheck,
-    pub branch: BranchPrecondition,
-    pub publishes: Publication,
-    pub conflict: ConflictSurface,
 }
