@@ -295,11 +295,16 @@ impl Chunk {
 
 pub(crate) fn problem(e: &Error) -> Bytes {
     let (status, body) = e.problem();
-    reply(
+    let challenge = if let Error::StepUp(challenge) = e {
+        format!("WWW-Authenticate: {}\r\n", challenge.header_value())
+    } else {
+        String::new()
+    };
+    framed(
         status,
         "application/problem+json",
         &body.to_string(),
-        None,
+        &challenge,
         true,
     )
 }
@@ -312,8 +317,13 @@ pub(crate) fn reply(
     close: bool,
 ) -> Bytes {
     let tag = etag.map_or_else(String::new, |s| format!("ETag: \"{s}\"\r\n"));
+    framed(status, media, body, &tag, close)
+}
+
+/// A whole reply; `headers` are complete header lines.
+fn framed(status: StatusCode, media: &str, body: &str, headers: &str, close: bool) -> Bytes {
     let connection = if close { "Connection: close\r\n" } else { "" };
-    Bytes::from(format!("HTTP/1.1 {status}\r\nContent-Type: {media}\r\nCache-Control: private, no-store\r\n{tag}{connection}Content-Length: {}\r\n\r\n{body}",body.len()))
+    Bytes::from(format!("HTTP/1.1 {status}\r\nContent-Type: {media}\r\nCache-Control: private, no-store\r\n{headers}{connection}Content-Length: {}\r\n\r\n{body}",body.len()))
 }
 
 /// A protocol handler's own response. Message boundaries stay with this

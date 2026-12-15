@@ -3,7 +3,7 @@ use crate::router::table::RouteEntry;
 use crate::{
     codec::QueryParams,
     framing::{get, Body, Head},
-    Error, WorthHttpRouter,
+    Error, StepUpChallenge, WorthHttpRouter,
 };
 use bytes::Bytes;
 use http::StatusCode;
@@ -13,8 +13,8 @@ use worth_query_decl::{
     WorthAction, WorthEntity, WorthProgram, WritableField, WritesField,
 };
 use worth_query_host::{
-    reveal_intent, FreshAuthProof, GrantTarget, IntentDigest, KeyProvider, KmsScope, PrincipalId,
-    Run, SecretSlot, Session,
+    self as host, reveal_intent, FreshAuthProof, GrantTarget, IntentDigest, KeyProvider, KmsScope,
+    PrincipalId, Run, SecretSlot, Session,
 };
 use zeroize::Zeroizing;
 
@@ -23,6 +23,10 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     /// to the provider's active key, or a fresh credential to reveal.
     /// The trusted issuer must bind the proof to the verified event,
     /// retaining its nonce and time across repeated presentations.
+    ///
+    /// A reveal whose credential the issuer refuses, empty included, or
+    /// whose proof is stale, spent or not enough for the row, answers
+    /// `401` with the [`StepUpChallenge`] to authenticate for.
     pub fn secret<A, E, S, const I: u16>(
         &mut self,
         path: &'static str,
@@ -83,7 +87,8 @@ impl Operation {
         let op = match get(&head.headers, "secret-operation")? {
             Some("seal") if size > 0 => Operation::Seal,
             Some("rotate") if size == 0 => Operation::Rotate,
-            Some("reveal") if size > 0 => Operation::Reveal,
+            // An empty reveal asks which step-up it needs.
+            Some("reveal") => Operation::Reveal,
             _ => return Err(Error::Invalid),
         };
         Ok((op, size))
@@ -144,17 +149,20 @@ impl Authority {
                 )?;
             }
             Operation::Reveal => {
-                let proof = issue(
-                    session.principal(),
-                    reveal_intent(id, field),
-                    GrantTarget::Entity(id.id()),
-                    body,
-                )
-                .ok_or(Error::Missing)?;
-                let plain = session
-                    .secrets()
+                let (intent, target) = (reveal_intent(id, field), GrantTarget::Entity(id.id()));
+                // Asked for before any row is read, so it says nothing of one.
+                let step_up = || Error::StepUp(Box::new(StepUpChallenge::new(intent, [target])));
+                let proof = issue(session.principal(), intent, target, body).ok_or_else(step_up)?;
+                let plain = (session.secrets())
                     .reveal(id, field, &proof, keys.as_ref(), kms)
-                    .map_err(|_| Error::Missing)?;
+                    .map_err(|error| {
+                        // A row the caller may not reveal refuses alike.
+                        if matches!(error, host::Error::StepUpRequired(_)) {
+                            step_up()
+                        } else {
+                            Error::Missing
+                        }
+                    })?;
                 let bytes = encode_column(plain.expose())
                     .map_err(|_| Error::Encoding)?
                     .into_vec();

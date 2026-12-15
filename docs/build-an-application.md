@@ -1581,6 +1581,14 @@ the fresh credential and returns a private, non-cacheable canonical
 column. Decode it with `decode_admitted` and wipe the client buffers
 after use. Ordinary queries expose no plaintext.
 
+A reveal without a credential, or with one the issuer refuses, returns
+401 with `WWW-Authenticate: WorthStepUp intent="<hex>", coverage="<hex>"`.
+So does a stale or spent proof, or a row the caller may not reveal. The
+values are the `IntentDigest` and the canonical coverage
+(`StepUpChallenge::canonical_coverage`) the next credential must
+authenticate. An empty reveal body asks for this challenge without
+presenting anything.
+
 A 503 with code `INDETERMINATE` means recovery must resolve the outcome
 of an attachment, seal or rotation. Check the resulting field after
 recovery before deciding whether to repeat the action.

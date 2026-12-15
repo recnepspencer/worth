@@ -23,6 +23,9 @@ pub enum Error {
     Transport,
     Encoding,
     Configuration,
+    /// The request needs a fresh step-up for this challenge.
+    #[cfg(feature = "http")]
+    StepUp(Box<crate::StepUpChallenge>),
     #[cfg(feature = "http")]
     UnsupportedCodec {
         method: &'static str,
@@ -109,6 +112,13 @@ impl Error {
                 Authz,
                 false,
                 "Supply valid credentials.",
+            ),
+            Self::StepUp(_) => (
+                401,
+                "STEP_UP_REQUIRED",
+                Authz,
+                false,
+                "Authenticate afresh for the challenge in WWW-Authenticate.",
             ),
             Self::TooLarge => (
                 413,
