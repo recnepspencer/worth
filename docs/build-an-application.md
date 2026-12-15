@@ -352,14 +352,19 @@ let (home, _) = Home::<Planner>::builder(media, config)
 ```
 
 `bind_invariant` and `bind_changes` compile only for a bound rule of the
-right kind that the program declares. A refusal is `Error::Invariant`, the
+right kind that the program lists in its `rules`. A refusal is `Error::Invariant`, the
 same as for a declared rule, and rows are checked against the declaration
 before the closure sees them. Every door lowers the program the same way:
 `open`, `open_replica`, `restore_isolated`, `restore_through`,
 `open_isolated` and `installed_release`. Each refuses with
 `Error::Declaration` before touching the media if a declared bound rule has
-no closure, if a rule is bound twice, or if a closure was made for another
-declaration. Two homes of one program in one process keep separate closures.
+no closure, if a rule is bound twice, or if a closure was made for any type
+but the one whose declaration the program lists (even a same-named twin
+over the same rows). Every rule, bound or declared, must name its entity,
+and each entity it follows into, exactly as the program declares it: the
+same table with fields in another order or under other names refuses with
+`Error::Declaration`. A refusal's message reaches the writer as written:
+name the rule's condition, never a neighbour's field values. Two homes of one program in one process keep separate closures.
 A reopened home decides each new commit, three-way merge, cherry-pick and
 revert by the closures it binds now. A fast-forward, undo and redo land
 commits that were already decided, and existing rows are not checked again

@@ -1,7 +1,7 @@
 //! Binding the closures that decide a program's host-bound rules for one
 //! home, so each home of a program may carry its own runtime configuration.
 use worth_query_decl::{
-    Declares, RuleBinding, RuleChanges, Scope, ScopeRows, Violation, WorthBoundChangeRule,
+    DeclaresRule, RuleBinding, RuleChanges, Scope, ScopeRows, Violation, WorthBoundChangeRule,
     WorthBoundInvariant, WorthProgram,
 };
 
@@ -61,6 +61,25 @@ impl<P: WorthProgram> HomeBuilder<P> {
     ///     let _ = builder.bind_changes::<Allowed>(|_| Ok(()));
     /// }
     /// ```
+    ///
+    /// Nor does a declaration the program lists as anything but a rule,
+    /// even one shaped as a host-bound rule:
+    ///
+    /// ```compile_fail
+    /// # use worth_query_decl::*;
+    /// # #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
+    /// impl WorthBoundChangeRule for Tag {
+    ///     const NAME: &'static str = "tag.allowed";
+    ///     const WATCH: &'static [Watch] = &[Watch::rows::<Tag>()];
+    /// }
+    /// worth_program! {
+    ///     pub struct Tags; name: "tag.program", entities: [Tag],
+    ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    /// }
+    /// fn bind(builder: worth_query_host::HomeBuilder<Tags>) {
+    ///     let _ = builder.bind_changes::<Tag>(|_| Ok(()));
+    /// }
+    /// ```
     #[must_use]
     pub fn bind_changes<R>(
         mut self,
@@ -68,7 +87,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     ) -> Self
     where
         R: WorthBoundChangeRule,
-        P: Declares<R>,
+        P: DeclaresRule<R>,
     {
         self.rules.bind(RuleBinding::changes::<R>(check));
         self
@@ -113,7 +132,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     ) -> Self
     where
         I: WorthBoundInvariant,
-        P: Declares<I>,
+        P: DeclaresRule<I>,
     {
         self.rules.bind(RuleBinding::invariant::<I>(check));
         self

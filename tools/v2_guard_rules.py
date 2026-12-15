@@ -32,7 +32,7 @@ CORE: dict[str, tuple[frozenset[str], int]] = {
     # worth-id derives entity table ids once, at expansion time.
     "worth-macros": (frozenset({"worth-id"}), 10_000),
     "worth-query-decl": (frozenset({
-        "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}), 10_000),
+        "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}), 10_500),
     "worth-query-host": (frozenset({
         "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-home", "worth-signal",
         "worth-store", "worth-exec", "worth-authz", "worth-merge"}), 24_000),

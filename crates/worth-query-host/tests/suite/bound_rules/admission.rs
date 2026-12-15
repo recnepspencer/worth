@@ -1,13 +1,14 @@
 //! A home opens only once every host-bound rule its program declares holds
-//! exactly one closure made for it. Every other builder refuses with the
-//! rule it names, before it touches the media.
+//! exactly one closure made for it, over rows laid out exactly as the
+//! program declares them. Every other builder refuses with the rule it
+//! names, before it touches the media.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, RuleDecl, Watch, WorthBoundChangeRule,
-    WorthRule,
+    worth_program, BranchAuthorization, ChangedKey, RebacPolicy, RuleBinding, RuleDecl, Scope,
+    Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthRule, WorthSchema,
 };
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-use worth_query_host::{Home, RamDisk, RamMedia};
+use worth_query_host::{Error, Home, RamDisk, RamMedia};
 
 use super::super::directory_open::{image, in_directory};
 use super::super::fixture::HOME;
@@ -110,4 +111,106 @@ fn a_closure_made_for_another_declaration_refuses() {
         LOAD,
         OTHER,
     );
+}
+
+/// Named, typed and following like [`Load`] but scoped by row, and
+/// declaring [`Load`]'s own declaration as its rule.
+pub struct TwinLoad;
+
+impl WorthBoundInvariant for TwinLoad {
+    const NAME: &'static str = LOAD;
+    type Entity = Item;
+
+    fn prepare_scope(changed: ChangedKey<'_, Item>) -> Scope<Item> {
+        Scope::row(changed.entity())
+    }
+}
+
+impl WorthRule for TwinLoad {
+    const RULE: RuleDecl = RuleDecl::bound_invariant::<Load>();
+}
+
+worth_program! {
+    pub struct Twins;
+    name: "lot.program",
+    version: 1,
+    entities: [Lot, Item],
+    rules: [Kinds, TwinLoad],
+    actions: [Stock],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn a_closure_made_for_a_same_named_twin_never_decides_the_rule() {
+    let twin = || RuleBinding::invariant::<TwinLoad>(|_, _| Ok(()));
+    assert!(matches!(
+        RuleDecl::of::<TwinLoad>().decided_by(Some(twin())),
+        Err(worth_query_decl::Error::RuleBinding { rule, reason }) if rule == LOAD && reason == OTHER
+    ));
+    let builder = Home::<Twins>::builder(RamMedia::new(&RamDisk::new()), config())
+        .bind_changes::<Kinds>(|_| Ok(()))
+        .bind_invariant::<TwinLoad>(|_, _| Ok(()));
+    super::unbound(builder.open(), LOAD, OTHER);
+}
+
+/// `lot.item` with its kind and weight in each other's slots: the same
+/// name, owner, key, table and slot types, laid out otherwise.
+#[derive(WorthSchema)]
+#[worth(entity = "lot.item", owned_by = Lot, key = slot)]
+pub struct SwappedItem {
+    pub slot: u16,
+    pub weight: i64,
+    pub kind: i64,
+}
+
+/// A load bound over the swapped layout, which would sum kinds as weights.
+pub struct SwappedLoad;
+
+impl WorthBoundInvariant for SwappedLoad {
+    const NAME: &'static str = "lot.swapped_load";
+    type Entity = SwappedItem;
+
+    fn prepare_scope(changed: ChangedKey<'_, SwappedItem>) -> Scope<SwappedItem> {
+        Scope::children_of(changed.parent())
+    }
+}
+
+impl WorthRule for SwappedLoad {
+    const RULE: RuleDecl = RuleDecl::bound_invariant::<SwappedLoad>();
+}
+
+worth_program! {
+    pub struct Swapped;
+    name: "lot.program",
+    version: 1,
+    entities: [Lot, Item],
+    rules: [SwappedLoad],
+    actions: [Stock],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn a_rule_over_rows_laid_out_otherwise_refuses_before_the_media() {
+    assert_eq!(SwappedItem::ENTITY.table(), Item::ENTITY.table());
+    in_directory("bound-reshaped", |path| {
+        let builder = Home::<Swapped>::directory(path, CreateOnly, config())
+            .bind_invariant::<SwappedLoad>(|_, rows| {
+                let mut weight = 0;
+                for row in rows.iter() {
+                    weight += row.get(SwappedItem::WEIGHT)?;
+                }
+                assert!(weight >= 0);
+                Ok(())
+            });
+        match builder.open() {
+            Err(Error::Declaration(refused)) => assert!(matches!(
+                *refused,
+                worth_query_decl::Error::InvalidDeclaration { item, reason }
+                    if item == "lot.swapped_load" && reason.contains("declared otherwise")
+            )),
+            Err(other) => panic!("expected the reshaped rule refused, got {other:?}"),
+            Ok(_) => panic!("expected the reshaped rule refused"),
+        }
+        assert!(image(path).is_empty(), "nothing was created");
+    });
 }

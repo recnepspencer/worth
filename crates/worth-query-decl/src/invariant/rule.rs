@@ -1,5 +1,6 @@
 //! `WorthInvariant`: one trait, two steps, one read per scope.
 
+use std::any::TypeId;
 use std::fmt;
 
 use super::bound::{WorthBoundChangeRule, WorthBoundInvariant};
@@ -7,7 +8,7 @@ use super::follow::{Follow, FollowDecl};
 use super::rows::{ScopeRows, StoredRow};
 use super::scope::{ChangedKey, KeyChange, Scope, ScopeSelect};
 use super::{RuleChanges, Watch, WorthRule};
-use crate::{Error, FieldRef, FieldType, WorthEntity, WorthRow};
+use crate::{EntityDecl, Error, FieldRef, FieldType, WorthEntity, WorthRow};
 
 /// Why a rule refused a candidate, and the declared fields that witness it.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -123,9 +124,13 @@ pub trait WorthInvariant: 'static {
 #[derive(Clone, Copy, Debug)]
 pub struct RuleDecl {
     name: &'static str,
-    entity: &'static str,
-    table: worth_id::TableId,
+    /// The exact declaration of the entity the rule decides, which the
+    /// program must declare identically.
+    subject: EntityDecl,
     input: RuleInput,
+    /// The host-bound rule type, so only a binding made for that very
+    /// type decides it; `None` for a rule deciding by its declared check.
+    bound_type: Option<fn() -> TypeId>,
 }
 
 /// A row callback never receives a measured value. A host-bound rule
@@ -159,13 +164,13 @@ pub enum RuleInput {
 impl<I: WorthInvariant> WorthRule for I {
     const RULE: RuleDecl = RuleDecl {
         name: I::NAME,
-        entity: <I::Entity as crate::WorthRow>::ROW_NAME,
-        table: <I::Entity as WorthEntity>::ENTITY.table(),
+        subject: <I::Entity as WorthEntity>::ENTITY,
         input: RuleInput::Rows {
             follows: || follows(I::FOLLOWS),
             prepare: |change| prepare(change, I::prepare_scope),
             check: |scope, rows| decide(I::NAME, I::FOLLOWS, (scope, rows), I::check),
         },
+        bound_type: None,
     };
 }
 
@@ -185,16 +190,15 @@ impl RuleDecl {
         check: fn(&RuleChanges<'_>) -> Result<(), Violation>,
     ) -> Self {
         const { assert!(N > 0, "a changed-row rule needs at least one watch") }
-        let first = watch[0].entity();
         Self {
             name,
-            entity: first.name(),
-            table: first.table(),
+            subject: *watch[0].entity(),
             input: RuleInput::Changes {
                 watch,
                 reads,
                 check,
             },
+            bound_type: None,
         }
     }
 
@@ -210,28 +214,30 @@ impl RuleDecl {
         let [first, ..] = R::WATCH else {
             unreachable!()
         };
+        let bound_type: fn() -> TypeId = TypeId::of::<R>;
         Self {
             name: R::NAME,
-            entity: first.entity().name(),
-            table: first.entity().table(),
+            subject: *first.entity(),
             input: RuleInput::BoundChanges {
                 watch: R::WATCH,
                 reads: R::READS,
             },
+            bound_type: Some(bound_type),
         }
     }
 
     /// A scoped invariant whose check each home binds with
     /// `HomeBuilder::bind_invariant`, over the scopes `I` prepares.
     pub const fn bound_invariant<I: WorthBoundInvariant>() -> Self {
+        let bound_type: fn() -> TypeId = TypeId::of::<I>;
         Self {
             name: I::NAME,
-            entity: <I::Entity as crate::WorthRow>::ROW_NAME,
-            table: <I::Entity as WorthEntity>::ENTITY.table(),
+            subject: <I::Entity as WorthEntity>::ENTITY,
             input: RuleInput::BoundRows {
                 follows: || follows(I::FOLLOWS),
                 prepare: |change| prepare(change, I::prepare_scope),
             },
+            bound_type: Some(bound_type),
         }
     }
 
@@ -242,12 +248,12 @@ impl RuleDecl {
     {
         Self {
             name,
-            entity: I::On::ROW_NAME,
-            table: I::On::ENTITY.table(),
+            subject: I::On::ENTITY,
             input: RuleInput::Nonnegative {
                 index: I::INDEX,
                 owner: I::Owner::ENTITY.table(),
             },
+            bound_type: None,
         }
     }
 
@@ -272,12 +278,22 @@ impl RuleDecl {
 
     /// The entity whose changed keys the rule watches.
     pub const fn entity(&self) -> &'static str {
-        self.entity
+        self.subject.name()
     }
 
     /// The table of the watched entity's rows.
     pub const fn table(&self) -> worth_id::TableId {
-        self.table
+        self.subject.table()
+    }
+
+    /// The exact declaration of the watched entity.
+    pub(crate) const fn subject(&self) -> &EntityDecl {
+        &self.subject
+    }
+
+    /// Whether both are host-bound rules declared by the very same type.
+    pub(super) fn bound_by_same_type(&self, other: &Self) -> bool {
+        (self.bound_type.zip(other.bound_type)).is_some_and(|(made, declared)| made() == declared())
     }
 
     /// The relations the rule reads along, in the order its rows carry

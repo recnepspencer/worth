@@ -15,7 +15,9 @@ use crate::{EntityDecl, Error, WorthEntity};
 /// A changed-row rule ([`RuleDecl::changes`]) whose decision each home
 /// binds: `HomeBuilder::bind_changes::<Self>(..)`. Declare it with
 /// `impl WorthRule for R { const RULE: RuleDecl = RuleDecl::bound_changes::<R>(); }`
-/// and list it in the program's `rules`.
+/// and list it in the program's `rules`. A refusal's message reaches the
+/// writer as written: name the rule's condition, never a neighbour's field
+/// values.
 // v2-guard: law-trait
 pub trait WorthBoundChangeRule: 'static {
     /// The persisted rule name.
@@ -29,7 +31,9 @@ pub trait WorthBoundChangeRule: 'static {
 /// A scoped invariant ([`crate::WorthInvariant`]) whose check each home
 /// binds: `HomeBuilder::bind_invariant::<Self>(..)`. Declare it with
 /// `impl WorthRule for I { const RULE: RuleDecl = RuleDecl::bound_invariant::<I>(); }`
-/// and list it in the program's `rules`.
+/// and list it in the program's `rules`. A refusal's message reaches the
+/// writer as written: name the rule's condition, never a neighbour's field
+/// values.
 // v2-guard: law-trait
 pub trait WorthBoundInvariant: 'static {
     /// The persisted rule name.
@@ -92,8 +96,9 @@ impl RuleBinding {
         self.made_for.name()
     }
 
-    /// Whether this binding was made for `rule`: the same host-bound kind,
-    /// name and subject, and the same watches and reads or followed paths.
+    /// Whether this binding was made for `rule`: declared by the very same
+    /// host-bound type, of the same kind over the same subject, with the
+    /// same watches and reads or followed paths.
     fn made_for(&self, rule: &RuleDecl) -> bool {
         let made = &self.made_for;
         let same = match (made.input(), rule.input()) {
@@ -109,7 +114,7 @@ impl RuleBinding {
             }
             _ => false,
         };
-        same && made.name() == rule.name() && made.table() == rule.table()
+        same && made.bound_by_same_type(rule) && made.subject() == rule.subject()
     }
 }
 

@@ -22,6 +22,15 @@ pub struct Slot {
     pub load: u32,
 }
 
+/// `dock.slot` with its two fields in the other order: the same name,
+/// owner, key, table and slot types, laid out otherwise.
+#[derive(WorthSchema)]
+#[worth(entity = "dock.slot", owned_by = Bay, key = position)]
+pub struct SwappedSlot {
+    pub load: u32,
+    pub position: u32,
+}
+
 #[derive(WorthSchema)]
 #[worth(entity = "dock.loose")]
 pub struct Loose {
@@ -74,6 +83,54 @@ impl WorthBoundInvariant for BoundSingle {
     }
 }
 
+/// Named, typed and following like `dock.load` but scoped by row, and
+/// declaring `dock.load`'s own declaration as its rule.
+pub struct TwinLoad;
+
+impl WorthBoundInvariant for TwinLoad {
+    const NAME: &'static str = "dock.load";
+    type Entity = Slot;
+
+    fn prepare_scope(changed: ChangedKey<'_, Slot>) -> Scope<Slot> {
+        Scope::row(changed.entity())
+    }
+}
+
+impl WorthRule for TwinLoad {
+    const RULE: RuleDecl = RuleDecl::bound_invariant::<BoundLoad>();
+}
+
+/// A host-bound and a declared rule over the reordered slot layout.
+pub struct SwappedLoad;
+
+impl WorthBoundInvariant for SwappedLoad {
+    const NAME: &'static str = "dock.swapped_load";
+    type Entity = SwappedSlot;
+
+    fn prepare_scope(changed: ChangedKey<'_, SwappedSlot>) -> Scope<SwappedSlot> {
+        Scope::children_of(changed.parent())
+    }
+}
+
+impl WorthRule for SwappedLoad {
+    const RULE: RuleDecl = RuleDecl::bound_invariant::<SwappedLoad>();
+}
+
+pub struct SwappedFloor;
+
+impl WorthInvariant for SwappedFloor {
+    const NAME: &'static str = "dock.swapped_floor";
+    type Entity = SwappedSlot;
+
+    fn prepare_scope(changed: ChangedKey<'_, SwappedSlot>) -> Scope<SwappedSlot> {
+        Scope::row(changed.entity())
+    }
+
+    fn check(_: &Scope<SwappedSlot>, _: ScopeRows<'_, SwappedSlot>) -> Result<(), Violation> {
+        Ok(())
+    }
+}
+
 pub struct BoundSlots;
 
 impl WorthBoundChangeRule for BoundSlots {
@@ -110,6 +167,22 @@ worth_program! {
     name: "dock.strays",
     entities: [Bay, Slot],
     rules: [BoundLoose],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+worth_program! {
+    pub struct SwappedBound;
+    name: "dock.swapped_bound",
+    entities: [Bay, Slot],
+    rules: [SwappedLoad],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+worth_program! {
+    pub struct SwappedDeclared;
+    name: "dock.swapped_declared",
+    entities: [Bay, Slot],
+    rules: [SwappedFloor],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -209,6 +282,25 @@ fn a_binding_decides_only_the_declaration_it_was_made_for() {
 }
 
 #[test]
+fn a_binding_made_for_a_same_named_twin_never_decides_another_type_s_rule() {
+    let twin = || RuleBinding::invariant::<TwinLoad>(|_, rows| over(rows, 10));
+    binding_refused(
+        RuleDecl::of::<TwinLoad>().decided_by(Some(twin())),
+        "dock.load",
+    );
+    binding_refused(
+        RuleDecl::of::<BoundLoad>().decided_by(Some(twin())),
+        "dock.load",
+    );
+    assert!(RuleDecl::bound_invariant::<TwinLoad>()
+        .decided_by(Some(twin()))
+        .is_ok());
+    assert!(RuleDecl::of::<TwinLoad>()
+        .decided_by(Some(loads(10)))
+        .is_ok());
+}
+
+#[test]
 fn a_bound_changed_row_rule_decides_net_edits_through_declared_reads_only() {
     let rule = RuleDecl::of::<BoundSlots>();
     let refusing = RuleBinding::changes::<BoundSlots>(|changes| {
@@ -256,4 +348,20 @@ fn a_program_admits_bound_rules_only_over_its_declared_rows() {
         Strays::declaration(),
         Err(Error::Undeclared { by, missing, .. }) if by == "dock.loose_rows" && missing == "dock.loose"
     ));
+}
+
+#[test]
+fn a_program_refuses_rules_over_its_entity_laid_out_otherwise() {
+    assert_eq!(SwappedSlot::ENTITY.table(), Slot::ENTITY.table());
+    assert_ne!(SwappedSlot::ENTITY, Slot::ENTITY);
+    for (outcome, rule) in [
+        (SwappedBound::declaration(), "dock.swapped_load"),
+        (SwappedDeclared::declaration(), "dock.swapped_floor"),
+    ] {
+        assert!(matches!(
+            outcome,
+            Err(Error::InvalidDeclaration { item, reason })
+                if item == rule && reason.contains("declared otherwise")
+        ));
+    }
 }

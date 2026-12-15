@@ -52,11 +52,15 @@ pub(super) fn check_storage(
         }
     }
     for rule in parts.rules {
-        if catalog.entity(rule.name(), rule.entity())?.scope() != RowScope::Branch {
+        let subject = catalog.entity(rule.name(), rule.entity())?;
+        if subject.scope() != RowScope::Branch {
             return Err(Error::invalid(
                 rule.name(),
                 "an invariant is declared over a branch entity's rows",
             ));
+        }
+        if subject != rule.subject() {
+            return Err(Error::invalid(rule.name(), RESHAPED));
         }
         check_changes(catalog, rule)?;
         check_follows(catalog, rule)?;
@@ -185,14 +189,8 @@ fn check_hop(
         ));
     }
     let neighbor = catalog.entity(rule.name(), hop.neighbor())?;
-    if neighbor.table() != hop.neighbor_table() {
-        return Err(Error::invalid(
-            rule.name(),
-            format!(
-                "the rule reaches `{}` rows in another table than the program declares",
-                hop.neighbor()
-            ),
-        ));
+    if neighbor != hop.reaches() {
+        return Err(Error::invalid(rule.name(), RESHAPED));
     }
     if neighbor.scope() != RowScope::Branch {
         return Err(Error::invalid(
@@ -202,6 +200,8 @@ fn check_hop(
     }
     Ok(())
 }
+
+const RESHAPED: &str = "the rule reads an entity declared otherwise than the program declares it";
 
 /// Whether `field` is kept in its own aspect rather than its row: a
 /// counter or a secret.
