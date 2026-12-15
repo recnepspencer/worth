@@ -19,6 +19,11 @@
 // crates/worth-relational/src/derived/wave/dag/history.rs FootprintIndex::refresh and crates/worth-relational/src/derived/wave/dag/index/wire.rs
 // FootprintIndex::take restore the selected image (UndoOld, SkipLog,
 // StaleOpen). Witnesses exercise each edit, recovery and refusal.
+// Op 13 includes a clean middle root blocked by stock in the authored
+// graph (SkipCleanRank). Its unknown new image delays a dirty successor.
+// crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock/cascade.rs
+// supplies the measured edit. The Rust courts also cover repeated wakes,
+// adjacency ranges and projection replacement, outside this finite model.
 // Environment: one partition, two observed reader ranks, one history cell.
 // For stock operations, six other ranks contribute only to the wave count.
 // Size and orientation are binary. A kernel reads an earlier cut iff they meet.
@@ -62,6 +67,15 @@ module Refined {
     { ...initial, op: op, waves: 3 + (if (fallback) 3 else if (wait) 2 else 1),
       result: if (stale) 3 else 2, resolved: published == dimension, posting: x == dimension or y == dimension }
   }
+  // A clean placement used to be at 8. Only the stock and the last
+  // placement are edited. The first kernel now contributes to the second.
+  pure val bridge: St = {
+    val blocked = defect != "skipClean"
+    val earlier = if (blocked) 2 else 8
+    val conflict = meets(earlier, 2)
+    { ...initial, op: 13, resolved: blocked, posting: conflict,
+      waves: 3 + (if (conflict) 2 else 1), result: if (conflict) 3 else 2 }
+  }
   pure def advance(s: St, op: int, src: int): St = {
     val allowed = if (defect == "loose") src <= 1 else src < 1
     val restore = op == 3 or op == 4
@@ -77,7 +91,8 @@ module Refined {
       left(wide, turn), right(wide, turn))
     val edge = wait and defect != "miss" and op != 7
     val bad = hit and not(edge) and defect != "swallow" and (edited or op == 7)
-    if (op >= 10 and allowed) stock(s, op)
+    if (op == 13 and allowed) bridge
+    else if (op >= 10 and allowed) stock(s, op)
     else if (op == 9 and allowed) vacated
     else if (not(allowed) or bad)
       { ...s, op: op, source: src, accepted: allowed, refused: true, waves: 0 }
@@ -90,7 +105,9 @@ module Refined {
       result: if (hit) 3 else 2 }
   }
   pure def safe(s: St): bool =
-    if (s.op >= 10) and {
+    if (s.op == 13) and {
+      s.resolved, s.posting, not(s.refused), s.result == 3, s.waves == 5
+    } else if (s.op >= 10) and {
       s.source == 0, s.resolved, s.posting, not(s.refused), s.result == 2,
       s.waves == (if (s.op == 10) 4 else if (s.op == 11) 5 else 6)
     } else and {
@@ -107,13 +124,14 @@ module Refined {
   var state: St
   action init = state' = initial
   action step = {
-    nondet op = 1.to(12).oneOf()
+    nondet op = 1.to(13).oneOf()
     nondet src = 0.to(2).oneOf()
     all { op != 7 or (state.op < 10 and state.resolved), op < 10 or src == 0,
       op != 11 or state.op == 10,
       state' = advance(if (state.op >= 10 and op != 11) initial else state, op, src) }
   }
   val Safe = safe(state)
+  val witnessBridge = state.op == 13 and state.waves == 5
   val witnessStock = state.op == 10 and state.waves == 4
   val witnessShift = state.op == 11 and state.waves == 5
   val witnessMixed = state.op == 12 and state.waves == 6
@@ -129,6 +147,7 @@ module Refined {
   val witnessOpen = state.op == 6 and state.posting and state.accepted
 }
 module Refines { import Refined(defect = "").* }
+module SkipCleanRank { import Refined(defect = "skipClean").* }
 module SkipStock { import Refined(defect = "prefix").* }
 module LostStockRetraction { import Refined(defect = "lost").* }
 module SkipBarrier { import Refined(defect = "barrier").* }
@@ -148,14 +167,14 @@ module RefinedTrace {
   action init = start
   action step = model' = model
   action replay(o: Observation): bool = all {
-    1 <= o.op, o.op <= 12, o.op != 7 or model.resolved,
+    1 <= o.op, o.op <= 13, o.op != 7 or model.resolved,
     o.op != 11 or model.op == 10,
     model' = M::advance(if (model.op >= 10 and o.op != 11) M::initial else model, o.op, 0)
   }
   def matches(o: Observation): bool = and {
     M::safe(model), model.op == o.op, model.waves == o.waves,
-    o.left == (if (model.op >= 10) M::firstCut(if (model.op == 11) 10 else 4) else if (model.op == 9) 10 else M::left(model.wide, model.turn)),
-    o.right == (if (model.op >= 10) M::nextCut(if (model.op == 11) 10 else 4) else if (model.op == 9) 0 else M::right(model.wide, model.turn)),
+    o.left == (if (model.op == 13) 2 else if (model.op >= 10) M::firstCut(if (model.op == 11) 10 else 4) else if (model.op == 9) 10 else M::left(model.wide, model.turn)),
+    o.right == (if (model.op == 13) 2 else if (model.op >= 10) M::nextCut(if (model.op == 11) 10 else 4) else if (model.op == 9) 0 else M::right(model.wide, model.turn)),
     o.result == model.result, o.refused == (if (model.refused) 1 else 0)
   }
 }

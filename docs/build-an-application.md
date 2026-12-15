@@ -1009,6 +1009,25 @@ kernel, return `Footprint::All` just for that instance from the stage
 projection. Without an authored declaration the default barrier applies
 within each stage and declares no cross-stage rank dependencies.
 
+A single-stage partition runs one dependency graph. Two independent
+chains of 16 roots each take 16 waves, even if their ranks are grouped
+by chain. In a multi-stage partition, an earlier blocked placement can
+still change its downstream extent. Even a currently clean placement
+can wake when the stock publishes. WORTH therefore holds later ranks
+behind that placement until its predecessor finishes. It reuses the
+authored graph as the pending set shrinks and rebuilds reachability when
+new roots enter. A chain of universal prerequisites can still require
+one pass per rank and stage.
+
+A spatial intersection discovered during a later stage can wake a
+previously settled placement. For example, a boss can change a cut
+that determines a hole's location. WORTH checks the recorded reads
+against the new postings and restarts a covered placement. It projects
+the hole again before running its kernel. The previous image stays in
+the plan for retractions. A previous intersection alone cannot predict
+a new one. Declare cross-stage dependencies on the authored footprint,
+including reads of emitted row existence and empty adjacency ranges.
+
 One projection per root table and stage covers the siblings and their
 emissions at that level. The declared prerequisite creates a tracked
 read. An upstream edit can therefore wake a consumer without editing

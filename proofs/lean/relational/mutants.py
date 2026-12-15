@@ -21,6 +21,7 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("prefix: ignore a clean predecessor", "Refined.lean", "inPrefix [stockRoot, middle, successor]", "inPrefix [stockRoot, successor]"),
     ("prefix: skip blocked rank", "Refined.lean", "v.rank < w.rank", "v.rank ≤ w.rank"),
     ("prefix: derive before stock settles", "Refined.lean", "let jobs := derive settled", "let jobs := derive s"),
     ("prefix: discard the retiring image", "Refined.lean",

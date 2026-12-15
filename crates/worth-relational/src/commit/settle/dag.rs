@@ -10,6 +10,7 @@ use crate::derived::{
     wave::{Dag, Item},
 };
 use crate::schema::Order;
+pub(super) use prefix::Prefix;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Stages<'_> {
@@ -64,6 +65,7 @@ struct Frontier {
     stage: Option<u16>,
     prefix: BTreeSet<Item>,
     rescan: bool,
+    restarting: BTreeSet<Item>,
     roots: BTreeMap<Item, u64>,
     pending: BTreeMap<Item, BTreeMap<u16, BTreeSet<Target>>>,
     projections: BTreeSet<Target>,
@@ -75,13 +77,14 @@ struct Frontier {
 impl Frontier {
     fn enqueue(
         &mut self,
-        stages: &Stages<'_>,
+        stages: &mut Stages<'_>,
         schema: &Schema,
         nodes: Vec<NodeId>,
         published: &BTreeSet<Target>,
     ) -> Result<bool, Error> {
         let state = &stages.state;
         let mut added = false;
+        let mut repeated = BTreeSet::new();
         for node in nodes {
             let Some(target) = state.target_of(node) else {
                 continue;
@@ -96,11 +99,45 @@ impl Frontier {
                     continue;
                 }
                 if let Some(current) = self.stage {
-                    // A newly woken lower stage may depend on this very
-                    // publication. A reader already accepted before its
-                    // writer, however, had an uncovered dependency.
                     if stage < current && published.contains(&target) {
-                        return Err(Error::FootprintViolation);
+                        // A clean writer can wake through another stage.
+                        // Check the previously recorded dependencies against
+                        // the new postings, including formerly empty probes.
+                        // Unrelated writers in the wave need no reader edge.
+                        let rows = &stages.materialized.1;
+                        state
+                            .verify_footprints(
+                                schema,
+                                (rows, rows),
+                                stages
+                                    .indexes
+                                    .as_ref()
+                                    .ok_or(Error::Corrupt("missing DAG roots"))?,
+                                &[],
+                                &BTreeMap::from([(target, item)]),
+                                &|id| preview_sees(self.preview.as_ref(), id),
+                            )
+                            .map_err(|error| {
+                                if matches!(error, Error::Producer(_)) {
+                                    Error::FootprintViolation
+                                } else {
+                                    error
+                                }
+                            })?;
+                        self.restarting.insert(item);
+                    }
+                    if stage <= current {
+                        // Includes mid-drain arrivals and deferred restarts.
+                        // A higher layer may already have been planned from
+                        // the previous output without ever having run.
+                        for (_, images) in stages.projected.range_mut((
+                            std::ops::Bound::Excluded(stage),
+                            std::ops::Bound::Unbounded,
+                        )) {
+                            if let Some(image) = images.get_mut(&item) {
+                                image.invalidate();
+                            }
+                        }
                     }
                     if !self.prefix.contains(&item) || stage < current {
                         self.rescan |= stages.entered.is_some();
@@ -112,11 +149,12 @@ impl Frontier {
                         continue;
                     }
                 }
-                // commit_phase routes changed rows/ranges through the graph's
-                // recorded reads and both posting images through Subscriptions.
-                // An accepted reader in that delta saw an incomplete prefix.
+                // Graph invalidation brings along the placement's whole
+                // downstream chain. Attribute these marks after seeing the
+                // entire delta, independent of node registration order.
                 if self.completed.contains_key(&target) {
-                    return Err(Error::FootprintViolation);
+                    repeated.insert(item);
+                    continue;
                 }
                 let key = state
                     .output_of(node)
@@ -134,6 +172,11 @@ impl Frontier {
                     self.projections.insert(target);
                 }
             }
+        }
+        // Direct conflicts are still checked against this wave's writes
+        // in drain. Only a validated restart can defer a completed target.
+        if !repeated.is_subset(&self.restarting) {
+            return Err(Error::FootprintViolation);
         }
         Ok(added)
     }
@@ -188,6 +231,7 @@ impl Publication<'_> {
         stages: &mut Stages<'_>,
         nodes: Vec<NodeId>,
         work: &Work,
+        prefix: &mut Prefix,
     ) -> Result<(), Error> {
         let schema = self.tx.schema.clone();
         let mut queue = Frontier {
@@ -195,22 +239,10 @@ impl Publication<'_> {
             ..Default::default()
         };
         if schema.refined() {
-            self.select_prefix(stages, &nodes, work, &mut queue)?;
+            self.select_prefix(stages, &nodes, work, &mut queue, prefix)?;
         }
         let stage = queue.stage.unwrap_or_default();
         queue.enqueue(stages, &schema, nodes, self.targets)?;
-        // Only projections downstream of the roots that are actually
-        // restarting can be stale. Retain completed prerequisite images.
-        if queue.stage.is_some() {
-            for (_, images) in stages
-                .projected
-                .range_mut((std::ops::Bound::Excluded(stage), std::ops::Bound::Unbounded))
-            {
-                for item in queue.roots.keys() {
-                    images.remove(item);
-                }
-            }
-        }
         stages.entered = Some(Vec::new());
 
         while !queue.rescan && !queue.roots.is_empty() {
@@ -293,12 +325,8 @@ impl Publication<'_> {
                     continue;
                 }
                 if !self.publish(stages, settled, Vec::new())? {
-                    replan |= queue.enqueue(
-                        stages,
-                        &self.tx.schema,
-                        stages.state.unsettled(),
-                        self.targets,
-                    )?;
+                    let pending = stages.state.unsettled();
+                    replan |= queue.enqueue(stages, &self.tx.schema, pending, self.targets)?;
                     continue;
                 }
                 queue.completed.extend(members);

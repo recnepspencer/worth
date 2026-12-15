@@ -82,6 +82,22 @@ impl Schema {
         binding.map(|_| stage)
     }
 
+    // A declaration elsewhere in the program cannot add stages to an
+    // independent disclosure class. Include clean tables in this test.
+    pub(crate) fn cross_stage_owner(&self, table: TableId) -> bool {
+        let owner = |t| self.classes().child(t).map(|c| c.owner);
+        let class = owner(table);
+        let mut levels = self
+            .0
+            .footprints
+            .iter()
+            .filter(|(t, _)| owner(**t) == class)
+            .flat_map(|(_, stages)| stages.keys());
+        levels
+            .next()
+            .is_some_and(|first| levels.any(|stage| stage != first))
+    }
+
     pub(crate) fn prerequisite_stages(&self) -> impl Iterator<Item = u16> {
         self.0
             .footprints

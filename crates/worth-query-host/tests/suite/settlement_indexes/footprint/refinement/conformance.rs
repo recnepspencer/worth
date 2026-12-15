@@ -132,5 +132,7 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
     {
         trace.record(10 + i as i64, values, waves, false);
     }
+    let (values, waves) = super::super::stock::cascade::bridge(4);
+    trace.record(13, values, waves, false);
     trace.check();
 }

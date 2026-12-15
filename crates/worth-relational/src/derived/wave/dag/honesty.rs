@@ -7,7 +7,7 @@ use crate::rows::{source_record, DirectoryRow, Edge, EmissionSource, RowKey};
 
 use crate::derived::{signal, subscriptions::Subscriptions, Target};
 use crate::indexes::IndexSet;
-use crate::rows::{directory_key, RowChange};
+use crate::rows::{directory_key, RowChange, Scope, SystemCluster};
 use worth_signal::SettledRead;
 
 fn anchor(schema: &Schema, key: &RowKey) -> Result<EntityId, Error> {
@@ -172,23 +172,38 @@ impl DerivedState {
                         members.get(&t).is_some_and(earlier)
                     }
                     SettledRead::Row { key, .. } => {
-                        if refined.is_some() && key.bundled() {
-                            check(
-                                key.entity(),
-                                schema
-                                    .ranked_stage(key.aspect())
-                                    .max(emitter(key.entity().table())),
-                            )?;
+                        if refined.is_some() {
+                            let id = key.entity();
+                            let owner = emitter(id.table());
+                            if key.bundled() {
+                                check(id, schema.ranked_stage(key.aspect()).max(owner))?;
+                            } else if key == directory_key(id) || key == source_record(id) {
+                                // exists() reads placement and provenance without
+                                // necessarily requesting any field in the bundle.
+                                check(id, owner)?;
+                            }
                         }
                         points.get(&key).is_some_and(earlier)
                     }
                     SettledRead::Range {
                         low, high, part, ..
-                    } => ranges.range(low..=high).any(|(_, keys)| {
-                        keys.iter().any(|&(aspect, r)| {
-                            earlier(&r) && part.is_none_or(|p| p.aspect() == aspect)
+                    } => {
+                        // in_range/out_range differ only in their item bounds.
+                        // Even an empty adjacency observes this exact anchor.
+                        if refined.is_some()
+                            && low.scope() == Scope::Branch
+                            && (low.cluster() == SystemCluster::RelationOut.id()
+                                || low.cluster() == SystemCluster::RelationIn.id())
+                            && let Some(writer) = schema.link_emitter(low.aspect().get())
+                        {
+                            check(low.entity(), schema.ranked_stage(writer))?;
+                        }
+                        ranges.range(low..=high).any(|(_, keys)| {
+                            keys.iter().any(|&(aspect, r)| {
+                                earlier(&r) && part.is_none_or(|p| p.aspect() == aspect)
+                            })
                         })
-                    }),
+                    }
                 };
                 if conflict {
                     return Err(Error::FootprintViolation);

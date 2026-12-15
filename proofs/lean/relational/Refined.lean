@@ -12,6 +12,12 @@ Modeled Rust paths under crates/worth-relational/src
 * crates/worth-relational/src/commit/settle/dag/prefix.rs Publication::select_prefix
   keeps a contiguous ready prefix per partition (skip-blocked-rank mutant).
   prefix_waits protects all later ranks behind a blocked prerequisite.
+  Its job list includes reachable clean vertices. The first dirty wave
+  determines which clean vertices still have incoming edges. The bridge
+  edit in crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock/cascade.rs
+  checks this cut. The model assumes that re-entering a lower stage
+  invalidates every downstream projection before reuse. Concurrent wake
+  discovery and attribution of adjacency reads are tested in Rust only.
   crates/worth-relational/src/commit/settle/dag.rs Publication::dag drains prerequisites first.
   pipeline_serial composes settled prerequisite waves with dependent
   projection and execution (early-prefix mutant). The environment supplies
@@ -222,13 +228,21 @@ def stock (width : Nat) (barrier : Bool) : List Nat :=
   let s := waves 1 prior (fun _ => 0)
   [extents s 0, extents s 1, 3 + rounds 8 (kernels s), pipeline prior kernels (fun _ => 0) 2]
 
-def vector : List Nat := [4,5,3,3,0,3,3,2,0,3,1,2,8,9,3,3,10,0,3,2,0,4,4,2,10,0,5,2,0,4,6,2]
+def bridgeEdit : List Nat :=
+  let stockRoot := feature 0 0
+  let middle := feature 1 8 [0]
+  let successor := feature 2 16
+  let early := inPrefix [stockRoot, middle, successor] successor
+  let moved : Rows := fun i => if i == 0 && early then 8 else 2
+  measure (fun i => if i == 0 then 8 else 16) moved 3
+
+def vector : List Nat := [4,5,3,3,0,3,3,2,0,3,1,2,8,9,3,3,10,0,3,2,0,4,4,2,10,0,5,2,0,4,6,2,2,2,5,3]
 def observed :=
   let base := offsets 3 false
   let close := offsets 1 false
   measure base close ++ measure close base ++ measure base base 0 ++
     measure base (offsets 3 true) ++ measure (fun i => 4 * i) (fun i => 10 - 10 * i) ++
-    stock 4 false ++ stock 10 false ++ stock 4 true
+    stock 4 false ++ stock 10 false ++ stock 4 true ++ bridgeEdit
 set_option maxRecDepth 4096 in
 theorem conforms : observed = vector ∧ admits 1 1 = false ∧
     publish (feature 1 8) (feature 2 18 [] [1]) = false ∧

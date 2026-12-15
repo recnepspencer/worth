@@ -127,14 +127,31 @@ impl DerivedReads<'_, '_> {
         let Some(writer) = self.schema.link_emitter(kind) else {
             return Ok(());
         };
-        let (table, out) = self
+        let (local, out) = self
             .schema
             .link_anchor(link, writer)
             .map_err(|_| self.out_of_order())?;
-        if matches!(
-            (direction, out),
-            (WalkDirection::Out, true) | (WalkDirection::In, false)
-        ) {
+        let table = match direction {
+            WalkDirection::Out => link.from(),
+            WalkDirection::In => link.to(),
+            WalkDirection::Both => {
+                self.check_link_order(kind, WalkDirection::Out, anchor)?;
+                return self.check_link_order(kind, WalkDirection::In, anchor);
+            }
+        };
+        // A subject-to-local link is stored under the emitted endpoint.
+        // In a refined pipeline we can also validate the subject's rank
+        // and authored edge on its side, even for an empty adjacency.
+        // Each returned local endpoint is checked independently by exists.
+        let subject_side = self.schema.refined()
+            && self.schema.emitter(local) == Some(writer)
+            && self.schema.aspect(writer).is_ok_and(|a| a.table() == table);
+        if subject_side
+            || matches!(
+                (direction, out),
+                (WalkDirection::Out, true) | (WalkDirection::In, false)
+            )
+        {
             let phase = self.point_phase(writer)?;
             // The schema gives no such link to an endpoint of another table.
             let Some(id) = anchor.filter(|id| id.table() == table) else {
