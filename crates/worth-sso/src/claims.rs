@@ -50,8 +50,8 @@ pub struct WorkloadClaims {
 }
 
 /// A user's delegation to a workload: the token is the workload's, with
-/// the workload's purpose, and it ends with the user's sign-in, at the
-/// latest at `until`.
+/// the workload's purpose. The delegation ends when its subject signs out
+/// everywhere or the workload is revoked, and at the latest at `until`.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OnBehalfOf {

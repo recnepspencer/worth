@@ -59,9 +59,23 @@ impl HttpAuthenticator for Auth {
                 expires_at: Some(LAPSE),
                 ..caller(b"owner")
             }),
+            b"standing" => Some(AuthenticatedCaller {
+                session_id: Some([1; 16]),
+                ..caller(b"owner")
+            }),
             b"viewer" => Some(caller(b"viewer")),
             _ => None,
         }
+    }
+
+    /// The `standing` login never expires but stops standing at `LAPSE`.
+    fn is_session_active(&self, caller: &AuthenticatedCaller, now: Timestamp) -> bool {
+        let standing = caller.session_id.is_none() || now < LAPSE;
+        standing && caller.expires_at.is_none_or(|at| now < at)
+    }
+
+    fn standing_deadline(&self, caller: &AuthenticatedCaller, _: Timestamp) -> Option<Timestamp> {
+        caller.session_id.map(|_| LAPSE)
     }
 }
 

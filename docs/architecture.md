@@ -1295,7 +1295,7 @@ without asking it per request. `publish_watermark` signs a
 `RevocationDelta` (every family and sign-out whose tokens may still be live,
 and the keys trusted and retired) under the next epoch, and writes it as the
 `RevocationWatermark` row. `next_publish_at` asks for one at once after a
-revocation, and otherwise as a heartbeat every `PUBLISH_INTERVAL` (10 s).
+revocation or a key retirement, and otherwise as a heartbeat every `PUBLISH_INTERVAL` (10 s).
 `net_server` serves that row over `worth-net`: a PQ-mTLS peer is the
 registered, unrevoked workload whose certificate it presents, and only a
 `Service` workload may follow the stream. The App Home feeds every frame to a
@@ -1306,7 +1306,12 @@ admits a token only while the cache is fresh. From the exact microsecond the
 newest verified delta is `RevocationPolicy::max_staleness` old (30 s by
 default), it refuses every token and closes every stream, through
 `standing_deadline`, until a fresh delta arrives. A partition therefore fails
-closed rather than open. `RevocationHealth` reports the epoch, the lag and
+closed rather than open. The cache follows each token by its session and
+expiry, so a stream stands only while the key that signed its token is
+trusted, across a rotation in either arrival order. It judges expiry at the
+later of its own clock and the newest delta's issue, because the window drops
+a revocation once the identity home's clock passes the tokens it ends: an
+App Home clock running behind cannot readmit them. `RevocationHealth` reports the epoch, the lag and
 whether the cache has stopped admitting. `proofs/quint/sso/token_lifecycle.qnt`
 checks this bus under partition (`FailClosedOnStaleness`,
 `RevocationNeverForgotten`) and kills four mutants, a trace from a real

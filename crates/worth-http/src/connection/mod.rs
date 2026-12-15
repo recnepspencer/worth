@@ -93,7 +93,7 @@ impl ParkedConn {
         };
         [
             self.deadlines.next(),
-            self.out.boundary(),
+            self.out.boundary(server, now),
             self.mode.caller().and_then(Caller::expires_at),
             self.mode
                 .caller()

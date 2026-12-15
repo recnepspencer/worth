@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     federation::{PrincipalCutoff, RevocationDelta, SignedRevocationDelta, PUBLISH_INTERVAL},
-    Error,
+    Error, KeyId,
 };
 use std::sync::PoisonError;
 use worth_net::{ProjectionStream, WorthNetServer};
@@ -61,6 +61,7 @@ impl IdentityHome {
                 return Err(Error::WindowFull);
             }
             window.published_epoch = EPOCH.count(w)?;
+            window.published_retired = retired(&delta.retired_kids);
             window.published_at = Some(now);
             window.write(w)?;
             w.in_scope(WATERMARK_SCOPE);
@@ -76,14 +77,17 @@ impl IdentityHome {
     }
 
     /// When the watermark should next be published: now, if a family or a
-    /// subject's sessions ended since the last one, else a heartbeat
-    /// [`PUBLISH_INTERVAL`] after it.
+    /// subject's sessions ended or a signing key retired since the last
+    /// one, else a heartbeat [`PUBLISH_INTERVAL`] after it.
     pub fn next_publish_at(&self) -> Result<Timestamp, Error> {
         let mut session = self.session()?;
         let window = Window::read(&mut session)?;
         let now = self.now()?;
+        let retired_unchanged = retired(&self.0.ring.retired()) == window.published_retired;
         match window.published_at {
-            Some(at) if EPOCH.count(&mut session)? == window.published_epoch => {
+            Some(at)
+                if retired_unchanged && EPOCH.count(&mut session)? == window.published_epoch =>
+            {
                 let interval = u64::try_from(PUBLISH_INTERVAL.as_micros()).unwrap_or(u64::MAX);
                 after(at, interval)
             }
@@ -111,4 +115,9 @@ impl IdentityHome {
             .map_err(refused)?;
         Ok(server)
     }
+}
+
+/// A count of retired keys, as the window records it.
+fn retired(kids: &[KeyId]) -> u64 {
+    u64::try_from(kids.len()).unwrap_or(u64::MAX)
 }

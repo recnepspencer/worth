@@ -171,31 +171,35 @@ fn a_partial_download_owns_the_last_gc_pin_through_its_final_byte() -> Test {
 }
 
 #[test]
-fn a_stalled_download_ends_when_its_session_expires() -> Test {
+fn a_stalled_download_ends_when_its_session_expires_or_stops_standing() -> Test {
     let disk = RamDisk::new();
     let w = open(&disk, 1, true)?;
     post(&w, &[7; 50_000])?;
     let (owner, viewer, vault) = (w.owner, w.viewer, w.vault);
     drop(w);
-    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(42)));
-    let (home, issuer) = database_at(RamMedia::new(&disk), 1, true, clock.clone())?;
-    let w = make(home, owner, viewer, vault, issuer, MAIN)?;
-    let mut r = w.server.reactor()?;
-    let id = r.connect(None)?;
-    let mut window = Window {
-        out: Vec::new(),
-        remaining: 3000,
-    };
-    let input = request("GET", "/file", "lapsing", "", b"");
-    assert!(r.step(id, &input, &mut window)?.wants_write);
-    // The session has a second left, less than the ten a stalled write has.
-    assert_eq!(r.next_timeout()?, Some(Duration::from_secs(1)));
-    clock.advance(Duration::from_secs(1))?;
-    assert_eq!(r.next_timeout()?, Some(Duration::ZERO));
-    window.remaining = 1000;
-    assert!(r.step(id, &[], &mut window)?.closed);
-    assert_eq!(window.out.len(), 3000);
-    assert_eq!(w.home.census()?.total(), 0);
+    for credential in ["lapsing", "standing"] {
+        let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(42)));
+        let (home, issuer) = database_at(RamMedia::new(&disk), 1, true, clock.clone())?;
+        let w = make(home, owner, viewer, vault, issuer, MAIN)?;
+        let mut r = w.server.reactor()?;
+        let id = r.connect(None)?;
+        let mut window = Window {
+            out: Vec::new(),
+            remaining: 3000,
+        };
+        let input = request("GET", "/file", credential, "", b"");
+        assert!(r.step(id, &input, &mut window)?.wants_write);
+        // A second is left, less than the ten a stalled write has.
+        let second = Some(Duration::from_secs(1));
+        assert_eq!(r.next_timeout()?, second, "{credential}");
+        clock.advance(Duration::from_secs(1))?;
+        assert_eq!(r.next_timeout()?, Some(Duration::ZERO), "{credential}");
+        window.remaining = 1000;
+        assert!(r.step(id, &[], &mut window)?.closed, "{credential}");
+        assert_eq!(window.out.len(), 3000);
+        drop(r);
+        assert_eq!(w.home.census()?.total(), 0);
+    }
     Ok(())
 }
 

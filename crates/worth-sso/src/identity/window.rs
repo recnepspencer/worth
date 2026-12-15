@@ -45,6 +45,8 @@ pub(crate) struct Window {
     pub principals: Vec<PrincipalEntry>,
     /// The revocation epoch the last watermark carried.
     pub published_epoch: u64,
+    /// How many retired keys the last watermark carried.
+    pub published_retired: u64,
     pub published_at: Option<Timestamp>,
 }
 
@@ -55,6 +57,7 @@ impl Window {
                 families: Vec::new(),
                 principals: Vec::new(),
                 published_epoch: 0,
+                published_retired: 0,
                 published_at: None,
             });
         };

@@ -22,6 +22,7 @@ mod suite {
     mod auth_codes;
     mod custody;
     mod durability;
+    mod federated_standing;
     mod federation;
     mod federation_trace;
     mod fixture;
