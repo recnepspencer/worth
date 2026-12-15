@@ -30,7 +30,7 @@ pub trait HttpAuthenticator: Send + Sync + 'static {
     /// idle stream notices an ended session at its next keepalive, within
     /// 30 seconds. Expiry is enforced whatever this returns.
     fn is_session_active(&self, caller: &AuthenticatedCaller, now: Timestamp) -> bool {
-        caller.expires_at.is_none_or(|at| now < at)
+        caller.expires_at.is_none_or(|at| !at.is_expired_at(now))
     }
 
     /// The next instant at which [`is_session_active`](Self::is_session_active)
@@ -96,7 +96,7 @@ pub(crate) fn active<P>(
 ) -> Result<PrincipalId, Error> {
     let now = home.clock()?;
     if caller.principal_key.len() > 256
-        || caller.expires_at.is_some_and(|at| now >= at)
+        || caller.expires_at.is_some_and(|at| at.is_expired_at(now))
         || !auth.is_session_active(caller, now)
     {
         return Err(Error::Unauthorized);

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use worth_query_decl::{FieldDecl, FieldType, ValueKind, WorthAction, WorthQuery, WorthRow};
 use worth_query_host::{
     Aggregate, DisclosedEntity, DisclosedField, EntityId, Frame, GroupDelta, GroupFrame, Grouped,
-    Live, PageFrame, RowDelta, Tick, Value,
+    Live, PageFrame, RowDelta, Value,
 };
 
 /// A parameterless GET using the built-in scalar encoder. The same typed
@@ -278,7 +278,7 @@ pub(crate) fn page<Q: WorthQuery, C: QueryCodec<Q>>(
 
 pub(crate) enum Change {
     Page(Json, Option<Vec<Json>>),
-    Pending(Tick),
+    Pending,
     Quiet,
 }
 
@@ -292,7 +292,7 @@ pub(crate) fn rows<Q: WorthQuery, C: QueryCodec<Q>>(
             None
         }
         Frame::Quiet => return Ok(Change::Quiet),
-        Frame::Pending { until } => return Ok(Change::Pending(until)),
+        Frame::Pending { .. } => return Ok(Change::Pending),
         Frame::Delta(deltas) => {
             let mut changes = Vec::new();
             for delta in deltas {
@@ -332,7 +332,7 @@ pub(crate) fn groups<Q: WorthQuery, C: GroupCodec<Q>>(
             None
         }
         Frame::Quiet => return Ok(Change::Quiet),
-        Frame::Pending { until } => return Ok(Change::Pending(until)),
+        Frame::Pending { .. } => return Ok(Change::Pending),
         Frame::Delta(deltas) => {
             let mut changes = Vec::new();
             for delta in deltas {

@@ -11,7 +11,6 @@ use worth_relational::{AuthorityPosture, ReadView, Reader};
 
 use super::Core;
 use crate::{Error, Unknown};
-use worth_signal::Tick;
 use worth_value::Timestamp;
 
 /// Whether `error` is the refusal [`Core::open_view`] and
@@ -289,10 +288,6 @@ impl InspectionRevision {
 
     /// Clock time participates in the same invalidation as journal changes.
     pub fn elapsed(&self, now: Timestamp) -> bool {
-        self.until.is_some_and(|until| {
-            let tick = |time: Timestamp| Tick::new(time.unix_micros().cast_unsigned() ^ (1 << 63));
-            let gate = worth_signal::Temporal::AtOrAfter(tick(until));
-            gate.decide(Default::default(), false, tick(now)).gate() == worth_signal::Gate::Eligible
-        })
+        self.until.is_some_and(|until| until.is_expired_at(now))
     }
 }

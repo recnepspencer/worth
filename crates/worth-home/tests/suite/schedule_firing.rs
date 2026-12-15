@@ -3,6 +3,7 @@
 //! and catching up missed periods when asked to.
 
 mod checkpoint_posture;
+mod epoch_ticks;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Barrier, Mutex};

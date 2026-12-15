@@ -4,9 +4,9 @@ use super::{Error, Home, HomeWork, ScheduleRegistry};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use worth_exec::BackgroundWorker;
-use worth_home::tick_of;
-use worth_home::EffectDriver;
+use worth_home::{tick_of, timestamp_of, EffectDriver};
 use worth_signal::Tick;
+use worth_value::Timestamp;
 
 #[derive(Default)]
 struct Flags {
@@ -132,14 +132,25 @@ impl<'a, P: 'static> HomeWorker<'a, P> {
         }
     }
 
+    /// [`next_wake`](Self::next_wake) on the home clock.
+    pub fn wake_deadline(&self) -> Option<Timestamp> {
+        self.next_wake().map(timestamp_of)
+    }
+
+    /// How long until [`next_wake`](Self::next_wake) at `now`, in tick space.
+    pub fn wake_in(&self, now: Timestamp) -> Option<Duration> {
+        let at = self.next_wake()?.ceiling().map_or(u64::MAX, Tick::get);
+        Some(Duration::from_micros(at.saturating_sub(tick_of(now).get())))
+    }
+
     /// Advance until the graph has no more work due at the current time.
     /// Use step instead when producers may continuously enqueue work.
     pub fn drain_due(&mut self) -> Result<usize, Error> {
         let mut count = 0;
         loop {
             count += self.step()?;
-            let now = tick_of(self.work.home.clock()?);
-            if self.next_wake().is_none_or(|at| at > now) {
+            let now = self.work.home.clock()?;
+            if self.wake_in(now).is_none_or(|wait| !wait.is_zero()) {
                 return Ok(count);
             }
         }
@@ -173,11 +184,8 @@ impl<P: 'static> HomeWorker<'static, P> {
     fn run(&mut self) -> Result<(), Error> {
         while self.interrupt.begin()? {
             self.turn()?;
-            let now = tick_of(self.work.home.clock()?);
-            let timeout = self
-                .work
-                .next_wake()
-                .map(|at| Duration::from_micros(at.get().saturating_sub(now.get())));
+            let now = self.work.home.clock()?;
+            let timeout = self.work.wake_in(now);
             self.interrupt.wait(timeout)?;
         }
         Ok(())

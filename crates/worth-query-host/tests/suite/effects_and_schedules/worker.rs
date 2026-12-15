@@ -24,6 +24,7 @@ impl WorthEffect for Notice {
 }
 impl Declares<Effect, Notice> for Ops {}
 
+mod clock_bounds;
 mod isolation;
 
 fn opened(time: &Arc<ManualClock>) -> (Home<Ops>, Session<Ops>) {
@@ -103,15 +104,10 @@ fn scheduled_message_is_decoded_again_for_a_probe_without_resending() {
     );
     let row = home.effects().effect(id).unwrap();
     assert_eq!(row.state(), EffectState::Uncertain);
-    let due = row.next_due().unwrap().unix_micros();
-    assert_eq!(
-        worker.next_wake().unwrap().get(),
-        u64::try_from(due).unwrap()
-    );
-    time.advance(Duration::from_micros(
-        u64::try_from(due - 2_000_000).unwrap(),
-    ))
-    .unwrap();
+    let due = row.next_due().unwrap();
+    assert_eq!(worker.wake_deadline(), Some(due));
+    let wait = u64::try_from(due.unix_micros() - 2_000_000).unwrap();
+    time.advance(Duration::from_micros(wait)).unwrap();
     worker.drain_due().unwrap();
     let row = home.effects().effect(id).unwrap();
     assert_eq!(
