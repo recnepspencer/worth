@@ -303,28 +303,14 @@ LIVE_CONTROLS = [
 def planted(ws: Workspace, rel: str, text: str) -> Workspace:
     unit = next(u for u in ws.units if u.rel == rel)
     source = (ROOT / rel).read_text() + "\n" + text + "\n"
-    units = [Unit(u.crate, u.rel, u.module, parse(source, u.module)) if u is unit else u for u in ws.units]
+    units = [Unit(u.crate, u.rel, u.module, source) if u is unit else u for u in ws.units]
     return Workspace(ws.root, units, ws.deps)
-
-
-def memoized_scan():
-    """`check.confine_unit`, scanning each parsed file once per rule: a plant
-    parses one file anew and shares every other `Unit`, so only the planted
-    file is scanned again while every rule still aggregates the whole tree."""
-    seen: dict[tuple[Unit, str], tuple[list[str], set[int]]] = {}
-
-    def scan(unit: Unit, rule: dict):
-        key = unit, rule["id"]
-        if key not in seen:
-            seen[key] = check.confine_unit(unit, rule)
-        return seen[key]
-    return scan
 
 
 def live_cases(report: Report) -> None:
     ws = load(ROOT)
     manifest = check.load_manifest(HERE / "chokepoints.json")
-    base, scan = check.run(ws, manifest), memoized_scan()
+    base, scan = check.run(ws, manifest), check.memoized()
     report.expect("live: the real manifest holds on the real tree", not base, base)
     ids = {r["id"] for r in manifest["confine"]}
     report.expect("live: every real confinement rule has a plant", ids == set(LIVE_PLANTS), sorted(ids ^ set(LIVE_PLANTS)))
@@ -361,7 +347,9 @@ def widened(ws: Workspace, seal: dict) -> Workspace:
         for t in src.types:
             if not owner and t.name == name:
                 t.vis = "pub"
-    units = [Unit(u.crate, u.rel, u.module, src) if u is unit else u for u in ws.units]
+    wide = Unit(unit.crate, unit.rel, unit.module, unit.text)
+    wide.src = src
+    units = [wide if u is unit else u for u in ws.units]
     return Workspace(ws.root, units, ws.deps)
 
 

@@ -1,14 +1,18 @@
 //! The one table of mounted paths. A path has one gate, so no second
 //! lookup can reach a handler past a different admission rule.
 use super::{dev_feed::Feed, media::Route, protocol::Protocol, MountedAction, Query};
-use crate::{framing::Head, Error, WorthHttpRouter};
-use std::collections::btree_map::Entry;
+use crate::{
+    framing::{Head, Method},
+    Error, WorthHttpRouter,
+};
+use std::collections::{btree_map::Entry, BTreeMap};
 
 pub(crate) enum RouteEntry<P> {
     Json(Methods<Query<P>, MountedAction<P>>),
     Field(Route<P>),
     Feed(Feed),
-    Protocol(Methods<Protocol, Protocol>),
+    /// One handler per method. Its path may end in one `/*` segment.
+    Protocol(BTreeMap<Method, Protocol>),
 }
 
 /// What stands between a request head and its handler.
@@ -52,15 +56,24 @@ impl<G, W> Methods<G, W> {
 
 impl<P> WorthHttpRouter<P> {
     pub(super) fn insert(&mut self, path: &'static str, route: RouteEntry<P>) -> Result<(), Error> {
-        let upgrades = path == "/ws" && !matches!(route, RouteEntry::Json(_));
-        if !path.starts_with('/') || path.contains(['?', '#']) || upgrades || self.sealed() {
+        // Only a protocol route may end in one wildcard segment.
+        let fixed = path
+            .strip_suffix("/*")
+            .filter(|_| matches!(route, RouteEntry::Protocol(_)));
+        let refused = fixed.unwrap_or(path).contains(['?', '#', '*'])
+            || path == "/ws" && !matches!(route, RouteEntry::Json(_));
+        if !path.starts_with('/') || refused || self.sealed() {
             return Err(Error::Configuration);
         }
         match self.routes.entry(path) {
             Entry::Vacant(slot) => drop(slot.insert(route)),
             Entry::Occupied(mut slot) => match (slot.get_mut(), route) {
                 (RouteEntry::Json(held), RouteEntry::Json(new)) => held.join(new)?,
-                (RouteEntry::Protocol(held), RouteEntry::Protocol(new)) => held.join(new)?,
+                (RouteEntry::Protocol(held), RouteEntry::Protocol(new))
+                    if new.keys().all(|method| !held.contains_key(method)) =>
+                {
+                    held.extend(new)
+                }
                 _ => return Err(Error::Configuration),
             },
         }
@@ -75,19 +88,27 @@ impl<P> WorthHttpRouter<P> {
     }
 
     pub(crate) fn gate(&self, head: &Head) -> Result<AuthGate<'_, P>, Error> {
-        Ok(match self.routes.get(head.route()) {
+        let route = head.route();
+        // An exact path beats a protocol route's wildcard for its last segment.
+        let found = self.routes.get(route).or_else(|| {
+            let (prefix, last) = route.rsplit_once('/')?;
+            let wild = self.routes.get(format!("{prefix}/*").as_str());
+            wild.filter(|entry| !last.is_empty() && matches!(entry, RouteEntry::Protocol(_)))
+        });
+        if let Some(RouteEntry::Protocol(methods)) = found {
+            return Ok(AuthGate::Protocol(
+                methods.get(&head.method).ok_or(Error::Missing)?,
+            ));
+        }
+        if !matches!(head.method, Method::Get | Method::Post) {
+            return Err(Error::Invalid);
+        }
+        Ok(match found {
             Some(RouteEntry::Field(route)) => AuthGate::Session(Some(route)),
-            Some(RouteEntry::Protocol(methods)) => AuthGate::Protocol(
-                if head.post {
-                    &methods.post
-                } else {
-                    &methods.get
-                }
-                .as_ref()
-                .ok_or(Error::Missing)?,
-            ),
             // An unknown path is refused only after the caller is known.
-            Some(RouteEntry::Json(_) | RouteEntry::Feed(_)) | None => AuthGate::Session(None),
+            Some(RouteEntry::Json(_) | RouteEntry::Feed(_) | RouteEntry::Protocol(_)) | None => {
+                AuthGate::Session(None)
+            }
         })
     }
 

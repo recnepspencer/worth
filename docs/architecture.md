@@ -1172,10 +1172,13 @@ write. A parked stream wakes exactly at its expiry. The authenticator never
 registers users.
 
 One table maps each path to one kind of route, so a path cannot be reached
-past a different admission rule. `protocol_route` mounts a GET or POST
-endpoint that authenticates the message itself, such as a signed webhook or
-an identity protocol exchange. It receives the request head, the exact body
-bytes and the home's time. Its own limit can lower `max_body_bytes` but not
+past a different admission rule. `protocol_route` mounts a GET, POST, PUT,
+PATCH or DELETE endpoint that authenticates the message itself, such as a
+signed webhook, an identity protocol exchange or a SCIM resource. Each method
+at a path has its own handler, and only POST, PUT and PATCH carry a body. A
+path may end in one `/*` segment, which matches exactly one non-empty last
+segment; an exact path wins over it. Other routes answer GET and POST only.
+It receives the request head, the exact body bytes and the home's time. Its own limit can lower `max_body_bytes` but not
 raise it. It is given no session, and the generated client contract does not
 describe it. `async_protocol_route` mounts the same endpoint for a handler
 that may block, such as one that calls another service. The handler also

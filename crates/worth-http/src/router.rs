@@ -13,6 +13,7 @@ use crate::{
     live::{Alarm, Peer, Source, Streams},
     wire, ActionCodec, ClientContractError, Error, GroupCodec, QueryCodec,
 };
+use serde::Deserialize as _;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -223,7 +224,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             if shape.is_some_and(|shape| !ActionShape::accepts(&shape.input, &action.input)) {
                 return Err(Error::Invalid);
             }
-            let input = serde_json::from_value(action.input.clone()).map_err(|_| Error::Invalid)?;
+            let input = C::Input::deserialize(&action.input).map_err(|_| Error::Invalid)?;
             let subject = C::subject(&input, session.principal());
             let run = action.run(session.principal(), subject, A::ACTION.name())?;
             let acted = session.try_act::<A, _, Error>(run, subject, None, |draft| {
@@ -239,16 +240,10 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 }
                 Ok(value)
             })?;
-            match acted {
-                Acted::Executed(result, _) => Ok(json!({"outcome":"Executed","result":result})),
-                Acted::Replayed { .. } => {
-                    Ok(json!({"outcome":"Replayed","committed":true,"route":path}))
-                }
-                Acted::InFlight => Err(Error::InFlight),
-                Acted::Conflict => Err(Error::Conflict),
-                Acted::Withheld => Err(worth_query_host::Error::ReleaseUnavailable.into()),
-                Acted::Indeterminate(_) => Err(Error::Indeterminate),
-            }
+            Ok(match acted_error(acted)? {
+                Some(result) => json!({"outcome":"Executed","result":result}),
+                None => json!({"outcome":"Replayed","committed":true,"route":path}),
+            })
         });
         let action = MountedAction { shape, write };
         self.insert(path, RouteEntry::Json(Methods::post(action)))
@@ -284,6 +279,19 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             reactor,
             |controller, dirty| (query.subscribe)(controller, params, dirty),
         )
+    }
+}
+
+/// What a committed action returned, `None` for a replay of an earlier
+/// commit, or the refusal for one that did not commit.
+pub(crate) fn acted_error<T>(outcome: Acted<T>) -> Result<Option<T>, Error> {
+    match outcome {
+        Acted::Executed(result, _) => Ok(Some(result)),
+        Acted::Replayed { .. } => Ok(None),
+        Acted::InFlight => Err(Error::InFlight),
+        Acted::Conflict => Err(Error::Conflict),
+        Acted::Withheld => Err(worth_query_host::Error::ReleaseUnavailable.into()),
+        Acted::Indeterminate(_) => Err(Error::Indeterminate),
     }
 }
 

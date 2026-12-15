@@ -52,7 +52,7 @@ impl<A: WorthAction, C: DescribableActionCodec<A>> JsonAction<A, C> {
     }
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug)]
 pub(crate) struct ActionShape {
     pub(crate) input: Fields,
     pub(crate) output: Fields,

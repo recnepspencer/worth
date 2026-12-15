@@ -1,6 +1,6 @@
 //! One named file per typed field. Keep only the part head or a possible
 //! delimiter. The body of a false delimiter belongs to the file.
-use crate::{Error, HttpLimits};
+use crate::{framing::matches_media_type, Error, HttpLimits};
 use worth_query_host::BlobUpload;
 
 enum State {
@@ -31,8 +31,8 @@ impl Multipart {
         limits: HttpLimits,
         open: impl Fn() -> Result<BlobUpload, Error> + Send + 'static,
     ) -> Result<Self, Error> {
-        let (kind, params) = media.split_once(';').ok_or(Error::Invalid)?;
-        if !kind.trim().eq_ignore_ascii_case("multipart/form-data") {
+        let (_, params) = media.split_once(';').ok_or(Error::Invalid)?;
+        if !matches_media_type(media, "multipart/form-data") {
             return Err(Error::Invalid);
         }
         let (name, boundary, rest) = parameter(params)?;

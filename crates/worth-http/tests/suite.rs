@@ -8,11 +8,13 @@ mod suite {
     mod delivery;
     mod fences;
     mod fields;
+    mod header_values;
     mod live_audiences;
     mod live_authority;
     mod live_sockets;
     mod live_wakes;
     mod mounts;
+    mod protocol_methods;
     mod protocol_routes;
     mod publication;
     mod refusal_twins;

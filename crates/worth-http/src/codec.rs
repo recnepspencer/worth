@@ -1,5 +1,5 @@
 mod action;
-use crate::{wire::id, Error};
+use crate::{framing::Head, wire::id, Error};
 pub(crate) use action::ActionShape;
 pub use action::{DescribableActionCodec, JsonAction, JsonRecord};
 use serde::{de::DeserializeOwned, Serialize};
@@ -58,8 +58,30 @@ pub(crate) fn decode<Q: WorthQuery, C: QueryCodec<Q>>(params: &Json) -> Result<Q
     }
 }
 
+/// The one JSON value a request target carries as base64url `?params=`,
+/// the same value a Subscribe frame carries. Null when there is none.
+pub struct QueryParams(pub(crate) Json);
+
+impl QueryParams {
+    pub(crate) fn of(head: &Head) -> Result<Self, Error> {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+        let Some(text) = head.query_param("params")? else {
+            return Ok(Self(Json::Null));
+        };
+        let bytes = URL_SAFE_NO_PAD.decode(text).map_err(|_| Error::Invalid)?;
+        serde_json::from_slice(&bytes)
+            .map(Self)
+            .map_err(|_| Error::Invalid)
+    }
+
+    /// The parameters as the route's own serde type.
+    pub fn decode<T: DeserializeOwned>(&self) -> Result<T, Error> {
+        T::deserialize(&self.0).map_err(|_| Error::Invalid)
+    }
+}
+
 /// The JSON representation, including the range of each integer.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Scalar {
     Bool,
     I32,
@@ -165,13 +187,13 @@ fn selected<Q: WorthQuery, T>(
         .map(|(i, slot)| Ok((Q::From::FIELDS.get(i).ok_or(Error::Encoding)?, slot)))
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug)]
 pub(crate) enum Projection {
     Page(PageShape),
     Group(Scalar),
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug)]
 pub(crate) struct PageShape {
     pub(crate) entity: &'static str,
     pub(crate) fields: Vec<(&'static str, Scalar)>,

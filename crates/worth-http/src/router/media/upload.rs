@@ -1,13 +1,13 @@
 use super::{download::download, multipart::Multipart, Payload, Reply, Route};
 use crate::router::table::RouteEntry;
 use crate::{
-    framing::{get, Body, Head},
+    codec::QueryParams,
+    framing::{get, matches_media_type, Body, Head},
     Error, HttpLimits, WorthHttpRouter,
 };
 use aws_lc_rs::hmac;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
 use http::StatusCode;
-use serde_json::Value;
 use std::sync::Arc;
 use worth_query_decl::{
     decode_admitted, encode_column, BlobSlot, Declares, DecodeBudget, EntityRef, FieldRef,
@@ -16,7 +16,7 @@ use worth_query_decl::{
 use worth_query_host::{BlobUpload, BranchId, Derivation, Domain, Run, Session, StagedBlobId};
 use zeroize::Zeroizing;
 
-type Resolve<E> = dyn Fn(&Value) -> Result<(BranchId, EntityRef<E>), Error> + Send + Sync;
+type Resolve<E> = dyn Fn(&QueryParams) -> Result<(BranchId, EntityRef<E>), Error> + Send + Sync;
 
 /// Fixed destinations take null params. An application-defined resolver
 /// can serve arbitrary params but is opaque to client generation.
@@ -26,9 +26,9 @@ pub enum BlobTarget<E> {
 }
 
 impl<E> BlobTarget<E> {
-    fn resolve(&self, params: &Value) -> Result<(BranchId, EntityRef<E>), Error> {
+    fn resolve(&self, params: &QueryParams) -> Result<(BranchId, EntityRef<E>), Error> {
         match self {
-            Self::Fixed(branch, id) if params.is_null() => Ok((*branch, *id)),
+            Self::Fixed(branch, id) if params.0.is_null() => Ok((*branch, *id)),
             Self::Fixed(..) => Err(Error::Invalid),
             Self::Custom(resolve) => resolve(params),
         }
@@ -102,7 +102,7 @@ impl Destination {
                 .switch(branch)
                 .map_err(|_| Error::Missing)?;
         }
-        if !head.post && !head.headers.contains_key("upload-token") {
+        if !head.post() && !head.headers.contains_key("upload-token") {
             let reader = session
                 .blobs()
                 .open(id, field)
@@ -127,9 +127,13 @@ impl Destination {
             field.name(),
             session,
             move |session, staged| {
-                super::check_commit(session.act::<A, _>(Run::Fresh, id.id(), None, |draft| {
-                    draft.attach_blob(id, field, staged)
-                })?)
+                crate::router::acted_error(session.act::<A, _>(
+                    Run::Fresh,
+                    id.id(),
+                    None,
+                    |draft| draft.attach_blob(id, field, staged),
+                )?)
+                .map(drop)
             },
         )
     }
@@ -187,7 +191,7 @@ fn receive<P: WorthProgram>(
         return Err(Error::Invalid);
     }
     let session = Arc::new(session);
-    let (writer, form, complete) = match (head.post, op, token, offset) {
+    let (writer, form, complete) = match (head.post(), op, token, offset) {
         (true, Some("create"), None, None) if matches!(head.body, Body::Fixed(0)) => {
             let mut writer = session.blobs().writer()?;
             if writer.flush().is_err() {
@@ -212,7 +216,7 @@ fn receive<P: WorthProgram>(
         }
         (true, Some("append" | "finish"), Some(token), Some(offset)) => {
             if !offset.bytes().all(|c| c.is_ascii_digit())
-                || media.is_some_and(|m| m != "application/octet-stream")
+                || media.is_some_and(|m| !matches_media_type(m, "application/octet-stream"))
             {
                 return Err(Error::Invalid);
             }

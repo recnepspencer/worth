@@ -8,7 +8,7 @@ mod typescript;
 use crate::codec::{ActionShape, PageShape, Projection, Scalar, Unsupported};
 use crate::ClientContractError;
 pub use directory::SyncReport;
-use serde_json::Value;
+use openapi::quote;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_host::{Derivation, Domain};
 
@@ -19,7 +19,7 @@ pub enum ClientTarget {
     Python,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug)]
 struct Operation<'a> {
     path: &'static str,
     slug: String,
@@ -28,21 +28,21 @@ struct Operation<'a> {
     live: String,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug)]
 struct Post<'a> {
     path: &'static str,
     slug: String,
     shape: &'a ActionShape,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug)]
 struct Group {
     path: &'static str,
     slug: String,
     key: Scalar,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug)]
 struct Media {
     path: &'static str,
     slug: String,
@@ -86,8 +86,57 @@ fn slug(name: &str) -> String {
         .join("_")
 }
 
-fn quote(value: &str) -> String {
-    Value::from(value).to_string()
+fn count(len: usize) -> Result<u64, ClientContractError> {
+    u64::try_from(len).map_err(|_| ClientContractError::Encoding)
+}
+
+fn texts(derivation: Derivation, fields: &[&str]) -> Derivation {
+    fields
+        .iter()
+        .fold(derivation, |d, field| d.framed(field.as_bytes()))
+}
+
+fn record(d: Derivation, fields: &[(&str, Scalar)]) -> Result<Derivation, ClientContractError> {
+    let counted = d.u64(count(fields.len())?);
+    Ok(fields.iter().fold(counted, |d, (key, kind)| {
+        texts(d, &[key, &format!("{kind:?}")])
+    }))
+}
+
+/// Every name, path and field type a generated client depends on, each one
+/// length-framed and every list counted, so no two plans share a digest.
+fn digest(
+    routes: &[Operation<'_>],
+    actions: &[Post<'_>],
+    groups: &[Group],
+    media: &[Media],
+) -> Result<[u8; 32], ClientContractError> {
+    let mut d = Derivation::new(Domain::HttpRepresentation)
+        .framed(b"worth.http.client.v2")
+        .u64(count(routes.len())?);
+    for route in routes {
+        let page = [
+            route.path,
+            &route.slug,
+            &route.entity,
+            route.projection.entity,
+        ];
+        d = record(texts(d, &page), &route.projection.fields)?.framed(route.live.as_bytes());
+    }
+    d = d.u64(count(actions.len())?);
+    for action in actions {
+        let head = texts(d, &[action.path, &action.slug]);
+        d = record(record(head, &action.shape.input)?, &action.shape.output)?;
+    }
+    d = d.u64(count(groups.len())?);
+    for group in groups {
+        d = texts(d, &[group.path, &group.slug, &format!("{:?}", group.key)]);
+    }
+    d = d.u64(count(media.len())?);
+    for item in media {
+        d = texts(d, &[item.path, &item.slug, item.field]);
+    }
+    Ok(d.finish())
 }
 
 pub(crate) fn digest_hex(bytes: &[u8]) -> String {
@@ -262,17 +311,13 @@ impl<'a> ClientContract<'a> {
                 }),
             }
         }
-        let bytes =
-            serde_json::to_vec(&("worth.http.client.v1", &routes, &actions, &groups, &media))
-                .map_err(|_| ClientContractError::Encoding)?;
+        let digest = digest(&routes, &actions, &groups, &media)?;
         Ok(Self {
             routes,
             actions,
             groups,
             media,
-            digest: Derivation::new(Domain::HttpRepresentation)
-                .framed(&bytes)
-                .finish(),
+            digest,
         })
     }
 

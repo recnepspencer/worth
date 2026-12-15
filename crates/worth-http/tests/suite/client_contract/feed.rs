@@ -35,6 +35,9 @@ fn feed_is_absent_by_default_and_never_serves_unlisted_paths() -> Test {
             ("python/file?path=routes\\post_flags.py", 400),
             ("python/file?path=%2e%2e%2fruntime.py", 400),
             ("python/file?path=.worth-client-manifest.json", 404),
+            ("python/file?path=missing.py&path=runtime.py", 400),
+            ("python/file?name=runtime.py", 400),
+            ("python/file?path=%zz", 400),
         ] {
             let id = reactor.connect(None)?;
             let path = format!("/_devtools/client-contract/{suffix}");
@@ -47,6 +50,14 @@ fn feed_is_absent_by_default_and_never_serves_unlisted_paths() -> Test {
             );
             reactor.disconnect(id);
         }
+        // A client builds the file target with the same encoder.
+        let file = "/_devtools/client-contract/python/file";
+        let path = append_query_param(file, "path", "routes/post_flags.py");
+        let id = reactor.connect(None)?;
+        let reply = step(&mut reactor, id, &request("GET", &path, "", ""))?;
+        let expected = if enabled { 200 } else { 404 };
+        assert!(reply.starts_with(format!("HTTP/1.1 {expected} ").as_bytes()));
+        reactor.disconnect(id);
         let id = reactor.connect(None)?;
         let reply = step(
             &mut reactor,

@@ -1,20 +1,59 @@
 //! Strict HTTP/1.1 message boundaries. A refused head always closes the
 //! connection. Body storage is created only after the caller is admitted.
+mod target;
+
 use crate::{Error, HttpLimits};
 use bytes::Bytes;
-use http::{
-    header, request::Parts, HeaderMap, HeaderName, HeaderValue, Method, Response, StatusCode,
-};
+use http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, Response, StatusCode};
+pub use target::{append_query_param, matches_media_type};
+
+/// The request methods served. Session routes take only `Get` and `Post`.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Method {
+    Get,
+    Post,
+    Put,
+    Patch,
+    Delete,
+}
+
+impl Method {
+    pub const ALL: [Self; 5] = [Self::Get, Self::Post, Self::Put, Self::Patch, Self::Delete];
+
+    pub fn http(self) -> http::Method {
+        match self {
+            Self::Get => http::Method::GET,
+            Self::Post => http::Method::POST,
+            Self::Put => http::Method::PUT,
+            Self::Patch => http::Method::PATCH,
+            Self::Delete => http::Method::DELETE,
+        }
+    }
+
+    /// The served method of that name, if any.
+    pub fn of(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.http().as_str() == name)
+    }
+
+    /// Whether a request of this method may carry a body.
+    pub fn carries_body(self) -> bool {
+        matches!(self, Self::Post | Self::Put | Self::Patch)
+    }
+}
 
 pub(crate) struct Head {
     pub path: String,
-    pub post: bool,
+    pub method: Method,
     pub close: bool,
     pub headers: HeaderMap,
     pub body: Body,
 }
 
 impl Head {
+    pub fn post(&self) -> bool {
+        self.method == Method::Post
+    }
+
     pub fn route(&self) -> &str {
         self.path
             .split_once('?')
@@ -32,7 +71,7 @@ impl Head {
     /// The head as a protocol handler reads it. The target is unchanged.
     pub fn into_parts(self) -> Result<Parts, Error> {
         let mut request = http::Request::new(());
-        *request.method_mut() = if self.post { Method::POST } else { Method::GET };
+        *request.method_mut() = self.method.http();
         *request.uri_mut() = self.path.parse().map_err(|_| Error::Invalid)?;
         *request.headers_mut() = self.headers;
         Ok(request.into_parts().0)
@@ -91,11 +130,8 @@ fn parse(bytes: &[u8], limits: HttpLimits) -> Result<Head, Error> {
     {
         return Err(Error::Invalid);
     }
-    let post = match req.method {
-        Some("GET") => false,
-        Some("POST") => true,
-        _ => return Err(Error::Invalid),
-    };
+    let method = req.method.and_then(Method::of).ok_or(Error::Invalid)?;
+    let carries = method.carries_body();
     let path = req
         .path
         .filter(|p| p.starts_with('/') && !p.contains('#'))
@@ -121,7 +157,7 @@ fn parse(bytes: &[u8], limits: HttpLimits) -> Result<Head, Error> {
         get(&headers, "transfer-encoding")?,
     ) {
         (Some(_), Some(_)) => return Err(Error::Invalid),
-        (None, Some(te)) if te.eq_ignore_ascii_case("chunked") && post => {
+        (None, Some(te)) if te.eq_ignore_ascii_case("chunked") && carries => {
             Body::Chunked(Chunk::Size(Vec::new()), 0)
         }
         (None, Some(_)) => return Err(Error::Invalid),
@@ -130,7 +166,7 @@ fn parse(bytes: &[u8], limits: HttpLimits) -> Result<Head, Error> {
                 return Err(Error::Invalid);
             }
             let len = len.parse().map_err(|_| Error::Invalid)?;
-            if !post && len != 0 {
+            if !carries && len != 0 {
                 return Err(Error::Invalid);
             }
             Body::Fixed(len)
@@ -139,7 +175,7 @@ fn parse(bytes: &[u8], limits: HttpLimits) -> Result<Head, Error> {
     };
     Ok(Head {
         path,
-        post,
+        method,
         close: token(&headers, "connection", "close"),
         headers,
         body,
@@ -157,10 +193,7 @@ pub(crate) fn token(headers: &HeaderMap, name: &str, wanted: &str) -> bool {
     headers
         .get(name)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| {
-            v.split(',')
-                .any(|item| item.trim().eq_ignore_ascii_case(wanted))
-        })
+        .is_some_and(|v| v.split(',').any(|item| matches_media_type(item, wanted)))
 }
 
 impl Body {

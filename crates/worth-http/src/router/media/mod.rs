@@ -5,23 +5,12 @@ mod secret;
 mod upload;
 pub use upload::BlobTarget;
 
-use crate::{framing::Head, Error, HttpLimits};
+use crate::{codec::QueryParams, framing::Head, Error, HttpLimits};
 use bytes::Bytes;
 use http::StatusCode;
-use serde_json::Value;
 use std::io::Take;
-use worth_query_host::{Acted, BlobReader, Session};
+use worth_query_host::{BlobReader, Session};
 use zeroize::Zeroizing;
-
-fn check_commit<T>(outcome: Acted<T>) -> Result<(), Error> {
-    match outcome {
-        Acted::Executed(..) | Acted::Replayed { .. } => Ok(()),
-        Acted::InFlight => Err(Error::InFlight),
-        Acted::Conflict => Err(Error::Conflict),
-        Acted::Withheld => Err(worth_query_host::Error::ReleaseUnavailable.into()),
-        Acted::Indeterminate(_) => Err(Error::Indeterminate),
-    }
-}
 
 pub(crate) enum Route<P> {
     Blob(Option<&'static str>, Box<Begin<P>>),
@@ -29,7 +18,7 @@ pub(crate) enum Route<P> {
 }
 
 type Begin<P> =
-    dyn Fn(Session<P>, &Head, &Value, HttpLimits) -> Result<Payload, Error> + Send + Sync;
+    dyn Fn(Session<P>, &Head, &QueryParams, HttpLimits) -> Result<Payload, Error> + Send + Sync;
 
 pub(crate) enum Payload {
     Ready(Reply),
@@ -96,18 +85,16 @@ impl Reply {
                 String::new()
             }
             Data::Empty => "Content-Length: 0\r\n".to_owned(),
-            Data::Secret(bytes) => format!(
-                "Content-Type: application/octet-stream\r\nContent-Length: {}\r\n",
-                bytes.len()
-            ),
-            Data::Blob(reader) => format!(
-                "Content-Type: application/octet-stream\r\nContent-Length: {}\r\n",
-                reader.limit()
-            ),
+            Data::Secret(bytes) => octets(bytes.len()),
+            Data::Blob(reader) => octets(reader.limit()),
         };
         Bytes::from(format!(
             "HTTP/1.1 {}\r\nCache-Control: private, no-store\r\n{connection}{}{length}\r\n",
             self.status, self.headers
         ))
     }
+}
+
+fn octets(length: impl std::fmt::Display) -> String {
+    format!("Content-Type: application/octet-stream\r\nContent-Length: {length}\r\n")
 }

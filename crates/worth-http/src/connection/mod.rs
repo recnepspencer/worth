@@ -125,7 +125,7 @@ impl ParkedConn {
             self.heartbeat(now, limits);
         }
         // Flush fences every write, but a turn may have nothing to write.
-        if !self.abort && !self.mode.authorized(server, None, now) {
+        if !self.abort && !self.mode.authorized(server, None, None, now) {
             self.revoke(limits);
         }
     }
@@ -275,7 +275,7 @@ impl ParkedConn {
             _ => {}
         }
         let incoming = if op == 1 {
-            serde_json::from_slice(&data).map_err(|_| Error::Invalid)
+            crate::wire::json(&data)
         } else {
             WorthBin::decode(&data)
         };
@@ -340,7 +340,9 @@ impl ParkedConn {
                     key: Some(key),
                     expected: expected.map(crate::ExpectedHead::into_cursor),
                 };
-                let value = server.router.write(&server.open_session(caller)?, action)?;
+                let value = server
+                    .router
+                    .write(&server.open_session(&server.standing(caller)?)?, action)?;
                 return Ok(Some(WorthFrame::Answer(value)));
             }
             WorthFrame::Action { .. }
@@ -359,7 +361,7 @@ impl ParkedConn {
             return Err(Error::Conflict);
         }
         self.peer = Some(server.router.subscribe(
-            server.open_session(caller)?,
+            server.open_session(&server.standing(caller)?)?,
             &path,
             &params,
             reactor,
