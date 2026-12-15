@@ -938,6 +938,50 @@ If the closure changes for the same field, call
 `builder.footprint_versioned(Feature::BOUNDS, 2, project)` and increment
 the version with each change. The default version is 1.
 
+**Projecting a settled prerequisite.** When a local field cannot predict
+overlap, compute an open, inline producer output on the same authored
+root. For example, `ResolveOffset` can read a shared origin and a local
+offset, then return the resolved coordinate as an `i64`.
+
+```rust,ignore
+#[derive(WorthProducer)]
+#[worth(producer = "schedule.occupy", evaluation = fresh, output = u64,
+        required, reads(Booking), rank = Booking::POSITION,
+        owner = Booking::TRACK, footprint = ResolveOffset)]
+pub struct Occupy;
+
+let builder = builder
+    .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
+    .stage_footprint::<Occupy>(1, |x| {
+        Footprint::Interval { low: x, high: x + 1 }.into()
+    });
+```
+
+The first argument versions the projection. Register both producers as
+usual. The callback receives the declared source's output type. The
+source must be an open ranked output on this root, small enough to
+materialize inline. A missing projection or a fixed stage at or before
+the source refuses open. Automatic stages include the source edge in
+cycle detection and longest-path inference.
+
+Declaring a stage projection switches the ranked pipeline to stage-first
+settlement. Even at an earlier rank, a later stage is unavailable to
+point reads and `probe_earlier`. Within a stage, one projection per root
+table covers every sibling and its emissions at that level. Other stages
+use the table's authored declaration or a universal barrier. A declared
+prerequisite creates a tracked read. An upstream edit can therefore wake
+a consumer without editing that consumer's own row. Each stage waits for
+lower stages to drain. During an edit, the planner checks both the prior
+and newly resolved extents of each dirty root. An earlier producer's old
+index entries remain visible until it publishes. A later probe of a
+vacated region must wait for that retraction, even when the dependency
+runs through an initially clean intermediate root. This can serialize
+newly disjoint roots for the edit that separates them. Only the new
+extent persists for the next edit. The paged index stores each stage
+separately and binds the projection to its source,
+consumer and version. A read of an unrelated same-stage output refuses
+publication even when that predecessor was already current.
+
 Each wave runs all ready roots
 on the current graph and publishes their keyed results in precedence
 order. A sibling dependency missing from the declaration refuses the
@@ -945,7 +989,9 @@ commit with `Error::FootprintViolation`, even for an empty probe or a
 caught pending read. A declaration grants no additional read authority.
 `committed.derived()` reports `footprint_updates`, `dag_waves` and
 `dag_nodes_executed`. These count root projections, ready frontiers and
-root dispatches respectively. Stage batches count separately.
+root dispatches respectively. With stage projections each stage has its
+own frontiers. Two disjoint consumers following one resolution wave
+therefore report two waves in total. Stage batches count separately.
 
 Without a footprint, each ranked chain can use a worker to evaluate against its own
 private emissions. Settlement checks each result in rank and stage order.
@@ -1698,6 +1744,13 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   Untouched, absent and withheld fields return `None`, as does an ordinary
   commit. A stable name reference can report `LineagePrecedence` when
   its disclosed record changes.
+- **Durable review.** Capture `let (basis, snapshot) = session.durable_head_pin()?`
+  to export or review one durable head. Read from `snapshot` and pass `basis`
+  to `act_expected` to approve exactly that revision. For the token alone,
+  use `session.durable_expected_head()?`. Both refuse memory-only forks and
+  gestures with `Error::SpeculativeBranch`. After adoption, select the parent
+  to review the landed change. Use `session.is_speculative()?` or
+  `session.branches().is_speculative(branch)?` for UI hints only.
 - **Conditional actions.** Capture `let basis = session.expected_head()?`
   when reviewing an edit. Call `draft.expect_head(&basis)?` before staging
   it in `act` or `try_act`, with either `Run::Fresh` or `Run::Keyed`. For a

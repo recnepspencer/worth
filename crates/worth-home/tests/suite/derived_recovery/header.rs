@@ -55,3 +55,50 @@ fn footprint_headers_require_both_nonempty_tree_roots() {
         }
     }
 }
+
+#[test]
+fn stage_directories_reject_reordered_duplicate_unsealed_or_ambiguous_roots() {
+    use worth_relational::HeadWire;
+    use worth_value::{decode_admitted, encode_column, DecodeBudget, WorthBinaryValue};
+
+    let lane = (1_u64, (0_u8, (0_u64, None::<worth_id::EntityId>)));
+    let cover = ((lane, lane), ((1_u64, 1_u64), ([0_u64; 3], [0_u64; 3])));
+    let pair = (Some((1_u64, 1_u64)), Some((2_u64, cover)));
+    let binding = [4_u8; 32];
+    for (flags, stages, tamper) in [
+        (16_u8, vec![0_u16, 1], false),
+        (16, vec![0, 1], true),
+        (16, vec![1, 0], false),
+        (16, vec![1, 1], false),
+        (16, vec![0], false),
+        (16, vec![], false),
+        (24, vec![0, 1], false),
+    ] {
+        let header = (1_u64, ([7_u8; 32], (worth_id::Stamp::ZERO, flags)));
+        let layers = stages
+            .iter()
+            .map(|&stage| (stage, pair))
+            .collect::<Vec<_>>();
+        let mut seal = worth_id::derive(
+            worth_id::Domain::Declarations,
+            &[
+                b"footprint-stages-v1",
+                &binding,
+                encode_column(&layers).unwrap().as_bytes(),
+            ],
+        );
+        if tamper {
+            seal[0] ^= 1;
+        }
+        let mut bytes = encode_column(&(header, (None::<u64>, (binding, (layers, seal)))))
+            .unwrap()
+            .into_vec();
+        bytes[..8].copy_from_slice(&HeadWire::FINGERPRINT.wire_tag().to_le_bytes());
+        let head = decode_admitted::<HeadWire>(&bytes, DecodeBudget::STORED);
+        if flags == 16 && stages == [0, 1] && !tamper {
+            assert_eq!(encode_column(&head.unwrap()).unwrap().as_bytes(), bytes);
+        } else {
+            assert!(matches!(head, Err(worth_value::Error::OutOfRange { .. })));
+        }
+    }
+}

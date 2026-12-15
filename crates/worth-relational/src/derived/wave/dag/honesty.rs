@@ -6,6 +6,7 @@ use crate::derived::wave::Visible;
 use crate::rows::{source_record, DirectoryRow, Edge, EmissionSource, RowKey};
 
 use crate::derived::{signal, subscriptions::Subscriptions, Target};
+use crate::indexes::IndexSet;
 use crate::rows::{directory_key, RowChange};
 use worth_signal::SettledRead;
 
@@ -68,6 +69,7 @@ impl DerivedState {
         &self,
         schema: &Schema,
         (before, after): (&RowSpace, &RowSpace),
+        indexes: &IndexSet,
         writes: &[RowChange],
         members: &BTreeMap<Target, Item>,
         sees: &Visible<'_>,
@@ -116,18 +118,57 @@ impl DerivedState {
             let Some(node) = self.node_of(target) else {
                 continue;
             };
+            let refined = schema
+                .ranked_stage(schema.numbered(target.0)?.output())
+                .filter(|_| schema.refined());
+            let check = |id| -> Result<(), Error> {
+                if let Some(stage) = refined
+                    && let Some(item) = publisher(schema, after, id)?
+                    && earlier(&item)
+                    && sees(item.1)?
+                {
+                    self.footprints.require_edge(stage, item.1, root)?;
+                }
+                Ok(())
+            };
+            let same_stage = |aspect| refined.is_some() && schema.ranked_stage(aspect) == refined;
             let mut probes = self.watches(node);
             for probe in &mut probes {
                 probe.limit = probe.limit.min(limit);
+                if refined.is_some() {
+                    let index = schema.aspect(probe.aspect)?;
+                    if schema.emitter(index.table()).is_some_and(same_stage)
+                        || same_stage(probe.aspect)
+                        || index.index_sources().iter().copied().any(same_stage)
+                    {
+                        for (_, id, _) in probe.observe(schema, indexes, after)?.entries() {
+                            check(*id)?;
+                        }
+                    }
+                }
             }
             watches.replace(target, probes);
             for read in self.graph.recorded_reads(node).map_err(signal)? {
                 let conflict = match read {
-                    SettledRead::Node { node: writer, .. } => self
-                        .target_of(writer)
-                        .and_then(|t| members.get(&t))
-                        .is_some_and(earlier),
-                    SettledRead::Row { key, .. } => points.get(&key).is_some_and(earlier),
+                    SettledRead::Node { node: writer, .. } => {
+                        let Some(t) = self.target_of(writer) else {
+                            continue;
+                        };
+                        if refined.is_some() && same_stage(schema.numbered(t.0)?.output()) {
+                            check(t.1)?;
+                        }
+                        members.get(&t).is_some_and(earlier)
+                    }
+                    SettledRead::Row { key, .. } => {
+                        if refined.is_some()
+                            && key.bundled()
+                            && (same_stage(key.aspect())
+                                || schema.emitter(key.entity().table()).is_some_and(same_stage))
+                        {
+                            check(key.entity())?;
+                        }
+                        points.get(&key).is_some_and(earlier)
+                    }
                     SettledRead::Range {
                         low, high, part, ..
                     } => ranges.range(low..=high).any(|(_, keys)| {

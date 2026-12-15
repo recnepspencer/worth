@@ -1,7 +1,26 @@
 use super::HomeBuilder;
-use worth_query_decl::{Declares, FieldRef, FieldType, RankedFootprint, WorthEntity, WorthProgram};
+use worth_query_decl::{
+    Declares, FieldRef, FieldType, RankedFootprint, StageFootprint, WorthEntity, WorthProducer,
+    WorthProgram,
+};
 
 impl<P: WorthProgram> HomeBuilder<P> {
+    /// Project the footprint for W's stage. The source selected by
+    /// `#[worth(footprint = Source)]` must settle on the same root first.
+    /// Increment the version whenever the projection changes.
+    #[must_use]
+    pub fn stage_footprint<W: StageFootprint>(
+        mut self,
+        version: u64,
+        extract: impl Fn(<W::Source as WorthProducer>::Output) -> RankedFootprint
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        self.producers.stage_footprint::<W>(version, extract);
+        self
+    }
+
     /// Compute a conservative footprint once per dirty ranked root from
     /// one open authored field. It covers every stage and emitted child.
     #[must_use]

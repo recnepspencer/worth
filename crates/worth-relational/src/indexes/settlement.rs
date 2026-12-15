@@ -36,7 +36,7 @@ pub enum Observation {
 }
 
 impl Observation {
-    fn entries(&self) -> &[Entry] {
+    pub(crate) fn entries(&self) -> &[Entry] {
         match self {
             Self::First(hit) => hit.as_slice(),
             Self::All(entries) => entries,

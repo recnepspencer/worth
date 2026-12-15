@@ -123,11 +123,7 @@ impl Core {
     /// Whether `branch` is speculative: memory-only, or a gesture not yet
     /// adopted. What would outlive its rewind never runs on it.
     pub(crate) fn speculative(&self, branch: BranchId) -> Result<bool, Error> {
-        let reference = self.rel.branch(branch)?;
-        Ok(
-            reference.durability() == worth_relational::DurabilityPolicy::MemoryOnly
-                || reference.is_gesture(),
-        )
+        Ok(self.rel.branch(branch)?.is_speculative())
     }
 
     /// Refuses when `branch`'s protection forbids `operation`: a change

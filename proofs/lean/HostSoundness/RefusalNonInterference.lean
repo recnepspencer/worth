@@ -64,8 +64,9 @@ Declassified on purpose, so outside the guarantee:
      model is `mint`; production told that refusal under a code of its own,
      `a_told_collision_leaks`.
   D2 A gate's published tag, and that the gate refused under it.
-  D3 To a holder of Enter on a branch: that its head moved, that a gesture is
-     open, and which commits exist. Commits are named by digest.
+  D3 To a holder of Enter on a branch: that its head moved, whether it is
+     speculative, that a gesture is open, and which commits exist. The session
+     retains the fact it entered a gesture after its removal. Commits are named by digest.
   D4 To a reader of every row a commit wrote, and to a writer of every row an
      undo passes: whether its effect was sent.
   D5 Time taken, a write that lost its race too often (`HOST_CONTENDED`), and
@@ -785,6 +786,7 @@ def adjudicated : List (String × Ruling) := [
   ("REL_BRANCH_NEEDS_RECONCILIATION", .branch),
   ("HOST_CONTENDED", .branch), ("HOST_UNKNOWN_BOOKMARK", .branch), ("HOST_GESTURE_OPEN", .branch),
   ("HOST_SPECULATIVE_EFFECT", .branch), ("HOST_SNAPSHOT_STALE", .branch),
+  ("HOST_SPECULATIVE_BRANCH", .branch),
   ("MERGE_WALK_BUDGET_EXHAUSTED", .branch), ("MERGE_NO_COMMON_ANCESTOR", .branch),
   -- What the caller is shown.
   ("REL_UNKNOWN_NAME", .shown), ("REL_NAMING", .shown), ("REL_EFFECT_CANNOT_REWIND", .shown),

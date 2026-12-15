@@ -6,12 +6,34 @@
 //! dimensions the partition work is bounded per posting independently of
 //! clean population. Only actual hits reach the Cartesian product.
 use super::{
-    index::{ordered, signed},
-    Arc, BTreeMap, BTreeSet, Dag, Error, Footprint, Item, RankedFootprint,
+    extent::{ordered, signed},
+    EntityId, Footprint, RankedFootprint,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
 };
 
+type Item = (u64, EntityId);
 type Root = (usize, Item, Vec<Arc<RankedFootprint>>);
-pub(super) fn connect(roots: &[Root], dag: &mut Dag) -> Result<(), Error> {
+/// Report precedence pairs in a single rank-sorted partition of validated
+/// postings. A root may carry several images. The visitor drops equal ranks
+/// and coalesces duplicate edges before dispatch.
+pub fn footprint_edges<E>(
+    roots: &[Root],
+    mut edge: impl FnMut(usize, usize) -> Result<(), E>,
+) -> Result<(), E> {
+    let (boxes, intervals) = key_edges(roots, &mut edge)?;
+    intersections(&boxes, &mut edge)?;
+    intersections(&intervals, &mut edge)
+}
+
+type Regions = (Vec<Entry<6>>, Vec<Entry<2>>);
+
+fn key_edges<E>(
+    roots: &[Root],
+    edge: &mut impl FnMut(usize, usize) -> Result<(), E>,
+) -> Result<Regions, E> {
     let mut earlier = BTreeMap::new();
     let mut barriers = Vec::new();
     let mut since = Vec::new();
@@ -26,19 +48,18 @@ pub(super) fn connect(roots: &[Root], dag: &mut Dag) -> Result<(), Error> {
         for (slot, (_, id), values) in group {
             let item = *slot;
             for &writer in &barriers {
-                dag.edge(writer, item)?
+                edge(writer, item)?
             }
             for posting in values {
-                super::validate_footprint(posting)?;
                 for named in posting.references() {
                     if let Some(&writer) = earlier.get(named) {
-                        dag.edge(writer, item)?
+                        edge(writer, item)?
                     }
                 }
                 match posting.extent() {
                     Footprint::All => {
                         for &writer in &since {
-                            dag.edge(writer, item)?
+                            edge(writer, item)?
                         }
                         here.push(item);
                     }
@@ -67,7 +88,7 @@ pub(super) fn connect(roots: &[Root], dag: &mut Dag) -> Result<(), Error> {
             let previous = keys.entry(key).or_default();
             for &writer in previous.iter() {
                 for &reader in &current {
-                    dag.edge(writer, reader)?
+                    edge(writer, reader)?
                 }
             }
             *previous = current.into_iter().collect();
@@ -78,13 +99,15 @@ pub(super) fn connect(roots: &[Root], dag: &mut Dag) -> Result<(), Error> {
         }
         since.extend(group.iter().map(|r| r.0));
     }
-    intersections(&boxes, dag)?;
-    intersections(&intervals, dag)
+    Ok((boxes, intervals))
 }
 
 type Entry<const D: usize> = (usize, [u64; D], [u64; D]);
 
-fn intersections<const D: usize>(postings: &[Entry<D>], dag: &mut Dag) -> Result<(), Error> {
+fn intersections<const D: usize, E>(
+    postings: &[Entry<D>],
+    edge: &mut impl FnMut(usize, usize) -> Result<(), E>,
+) -> Result<(), E> {
     if postings.len() < 2 {
         return Ok(());
     }
@@ -98,7 +121,7 @@ fn intersections<const D: usize>(postings: &[Entry<D>], dag: &mut Dag) -> Result
             for a in left {
                 for b in &right {
                     if a.0 < b.0 {
-                        dag.edge(a.0, b.0)?;
+                        edge(a.0, b.0)?;
                     }
                 }
             }

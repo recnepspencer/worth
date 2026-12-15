@@ -1,4 +1,4 @@
-//! A Kahn frontier owns all stages of its roots. Emitted subjects join
+//! A Kahn frontier owns one refined stage or all legacy stages. Emitted subjects join
 //! their root before it releases dependents. Only newly marked targets
 //! enter the queue after publication, including index projections.
 use super::{Error, NodeId, Publication, Schema, Stages, Target, Work};
@@ -59,6 +59,7 @@ impl Stages<'_> {
 
 #[derive(Default)]
 struct Frontier {
+    stage: Option<u16>,
     roots: BTreeMap<Item, u64>,
     pending: BTreeMap<Item, BTreeMap<u16, BTreeSet<Target>>>,
     projections: BTreeSet<Target>,
@@ -85,6 +86,20 @@ impl Frontier {
             }
             let d = schema.numbered(target.0)?;
             if let Order::Ranked { stage, .. } = d.order {
+                let item = state.item(schema, &stages.materialized.1, node)?;
+                if !preview_sees(self.preview.as_ref(), item.1)? {
+                    continue;
+                }
+                if let Some(current) = self.stage {
+                    if stage > current {
+                        // Still marked in the graph. Its own frontier will
+                        // plan after all lower-stage publications.
+                        continue;
+                    }
+                    if stage < current {
+                        return Err(Error::FootprintViolation);
+                    }
+                }
                 // commit_phase routes changed rows/ranges through the graph's
                 // recorded reads and both posting images through Subscriptions.
                 // An accepted reader in that delta saw an incomplete prefix.
@@ -94,10 +109,6 @@ impl Frontier {
                 let key = state
                     .output_of(node)
                     .ok_or(Error::Corrupt("missing output key"))?;
-                let item = state.item(schema, &stages.materialized.1, node)?;
-                if !preview_sees(self.preview.as_ref(), item.1)? {
-                    continue;
-                }
                 added |= self.roots.insert(item, key.cluster()).is_none();
                 self.pending
                     .entry(item)
@@ -167,7 +178,25 @@ impl Publication<'_> {
         work: &Work,
     ) -> Result<(), Error> {
         let schema = self.tx.schema.clone();
+        let mut first = None;
+        if schema.refined() {
+            // settle_stage has already filtered withheld preview roots.
+            for &node in &nodes {
+                if let Some((n, _)) = stages.state.target_of(node)
+                    && let Order::Ranked { stage, .. } = schema.numbered(n)?.order
+                {
+                    first = Some(first.map_or(stage, |s: u16| s.min(stage)));
+                }
+            }
+        }
+        let stage = first.unwrap_or_default();
+        // Name resolution can wake an earlier stage again. Retire every
+        // projection whose prerequisite could now change.
+        if first.is_some() {
+            stages.projected.retain(|&s, _| s <= stage);
+        }
         let mut queue = Frontier {
+            stage: first,
             preview: self.tx.previewer.clone(),
             ..Default::default()
         };
@@ -175,16 +204,17 @@ impl Publication<'_> {
         stages.entered = Some(Vec::new());
 
         while !queue.roots.is_empty() {
-            let count = stages.projected.len();
-            let mut dag = stages.state.footprints.plan(
-                &schema,
+            let projected = stages.projected.entry(stage).or_default();
+            let count = projected.len();
+            let mut dag = stages.state.footprints.layer(stage).plan(
+                (&schema, stage),
                 (self.tx.rows.base(), &stages.materialized.1),
                 &queue.roots,
-                &mut stages.projected,
+                projected,
                 work,
                 &|id| preview_sees(queue.preview.as_ref(), id),
             )?;
-            self.report.footprint_updates += stages.projected.len() - count;
+            self.report.footprint_updates += projected.len() - count;
             self.drain(stages, work, &mut queue, &mut dag)?;
         }
         stages.entered = None;
@@ -265,7 +295,7 @@ impl Publication<'_> {
                 let entered = stages.entered.replace(Vec::new()).unwrap_or_default();
                 replan |= queue.enqueue(stages, &self.tx.schema, entered)?;
             }
-            if wave.len() > 1 {
+            if wave.len() > 1 || queue.stage.is_some() {
                 let writes = stages
                     .materialized
                     .0
@@ -274,6 +304,10 @@ impl Publication<'_> {
                 stages.state.verify_footprints(
                     &self.tx.schema,
                     (&before, &stages.materialized.1),
+                    stages
+                        .indexes
+                        .as_ref()
+                        .ok_or(Error::Corrupt("missing DAG roots"))?,
                     writes,
                     &queue.completed,
                     &|id| preview_sees(queue.preview.as_ref(), id),

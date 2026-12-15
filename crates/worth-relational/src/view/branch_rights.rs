@@ -20,6 +20,14 @@ use crate::schema::Schema;
 use crate::Error;
 
 impl ReadView {
+    /// The branch head token and whether it is speculative, both from
+    /// this view's root, even when the selected commit is historical.
+    pub fn branch_head(&self) -> Result<(crate::ExpectedHeadToken, bool), Error> {
+        self.require_on_branch(Ability::Enter)?;
+        let reference = self.root.reference(self.branch)?;
+        Ok((reference.token(self.root.home), reference.is_speculative()))
+    }
+
     /// Whether the audience holds `ability` on the view's branch itself —
     /// through a grant on the branch, not on one of its rows or scopes. A
     /// suspended principal holds nothing.

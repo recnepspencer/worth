@@ -5,12 +5,80 @@ use super::{
 };
 use crate::schema::ClassSide;
 use std::sync::Arc;
-use worth_query_decl::{FieldRef, FieldType, RankedFootprint, WorthEntity};
+use worth_query_decl::{
+    decode_atomic, FieldRef, FieldType, RankedFootprint, StageFootprint, WorthEntity, WorthProducer,
+};
 
 pub(super) type Binding =
     Box<dyn Fn(&EntityLayout, DerivedDecl) -> Result<DerivedDecl, Error> + Send + Sync>;
 
+pub(super) struct Projection {
+    consumer: super::ProducerDecl,
+    source: super::ProducerDecl,
+    bind: Box<dyn Fn(DerivedDecl) -> DerivedDecl + Send + Sync>,
+}
+
 impl ProducerRegistry {
+    pub(crate) fn stage_footprint<W: StageFootprint>(
+        &mut self,
+        version: u64,
+        extract: impl Fn(<W::Source as WorthProducer>::Output) -> RankedFootprint
+            + Send
+            + Sync
+            + 'static,
+    ) {
+        let extract = Arc::new(extract);
+        let source = super::aspect_id(W::Source::NAME, "produced", 0);
+        self.stages.insert(
+            W::NAME,
+            Projection {
+                consumer: W::PRODUCER,
+                source: W::Source::PRODUCER,
+                bind: Box::new(move |d| {
+                    let extract = extract.clone();
+                    d.footprint_versioned(source, version, move |cell| {
+                        let [value] = cell else {
+                            return Err(worth_relational::Error::Schema(
+                                "missing stage footprint input",
+                            ));
+                        };
+                        let value = decode_atomic(value).map_err(|_| {
+                            worth_relational::Error::Schema(
+                                "a stage footprint requires an inline producer output",
+                            )
+                        })?;
+                        Ok(extract(value))
+                    })
+                }),
+            },
+        );
+    }
+
+    pub(super) fn bind_projection(
+        &self,
+        registration: &super::Registration,
+        output: &mut ProducedOutput,
+    ) -> Result<(), Error> {
+        let decl = &registration.decl;
+        let name = decl.name();
+        match (decl.footprint_source(), self.stages.get(name)) {
+            (None, None) => Ok(()),
+            (Some(source), Some(p))
+                if p.consumer == *decl
+                    && self.registered.get(source).is_some_and(|r| {
+                        r.decl == p.source && r.subject == registration.subject
+                    }) =>
+            {
+                output.derived = (p.bind)(output.derived.clone());
+                Ok(())
+            }
+            _ => Err(Error::unsupported(
+                name,
+                "register stage_footprint with the declared producer on this root",
+            )),
+        }
+    }
+
     pub(crate) fn footprint<
         E: WorthEntity,
         T: FieldType + 'static,
@@ -64,6 +132,11 @@ impl ProducerRegistry {
         program: &ProgramDecl,
         layouts: &BTreeMap<TableId, EntityLayout>,
     ) -> Result<BTreeMap<TableId, Order>, Error> {
+        for &name in self.stages.keys() {
+            if !self.registered.contains_key(name) {
+                return Err(Error::ProducerUnregistered { producer: name });
+            }
+        }
         let mut orders = BTreeMap::new();
         for registration in self.registered.values() {
             let Some((rank, owner, _)) = registration.decl.rank() else {

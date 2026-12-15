@@ -39,6 +39,7 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::StepUpRequired(_) => "worth.step_up_required",
         HostError::Withheld { .. } => "worth.withheld",
         HostError::GestureOpen(_) => "worth.gesture_open",
+        HostError::SpeculativeBranch { .. } => "worth.speculative_branch",
         HostError::SpeculativeEffect { .. } => "worth.speculative_effect",
         HostError::UndeclaredWrite { .. } => "worth.undeclared_write",
         HostError::SnapshotStale { .. } => "worth.snapshot_stale",
