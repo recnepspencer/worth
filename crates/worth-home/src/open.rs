@@ -4,6 +4,12 @@
 //! reading the checkpoint or a replayed record carries, then move to a new
 //! incarnation so claims of the previous process are fenced off. Replay
 //! runs no producer and no action: derived outputs are rows.
+//!
+//! A clean store image whose root holds no gesture or memory-only branch
+//! to retire defers that incarnation, as the store defers its epoch:
+//! opening it, reading it and previewing against it write nothing. The
+//! first cut that logs a record logs the incarnation first. Claims of the
+//! previous process are abandoned from the open on, logged or not.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64};
@@ -40,10 +46,21 @@ pub struct OpenReport {
     pub checkpoint_loads: u64,
     /// WAL records replayed after it.
     pub replayed: usize,
-    /// The incarnation this open runs as.
+    /// The incarnation this open runs as: logged by the open, or, when
+    /// deferred, by the first record it logs.
     pub incarnation: u64,
-    /// The store's recovery epoch for this open.
+    /// The store's recovery epoch for this open, reserved with the
+    /// incarnation's record when deferred.
     pub epoch: u32,
+    /// Whether the open logged its incarnation itself. A clean image
+    /// defers it, so the open writes nothing.
+    pub writer_active: bool,
+}
+
+/// A clean open's incarnation, logged by its first record.
+pub(crate) struct Opening {
+    /// The recovered clock. A close that read no later time keeps nothing.
+    pub(crate) clock: i64,
 }
 
 /// Bound the suffix added by repeated lost open replies. Checkpoint
@@ -176,6 +193,23 @@ pub(super) fn replay_prefix(
     })
 }
 
+/// Whether the incarnation may wait for the first record: the store
+/// deferred its epoch, and no branch reference holds what the incarnation
+/// retires (a gesture) or a close discards (a memory-only branch). Claims
+/// of the previous process stay fenced: every cut decides on the new
+/// incarnation, and deadline reads and the census already count it.
+/// Only references are read, so a cold root loads nothing.
+fn deferrable(store: &Store, root: &DbRoot) -> Result<bool, Error> {
+    if store.epoch_reserved() || !root.reference(MAIN)?.is_live() {
+        return Ok(false);
+    }
+    Ok(!root.branches.values().any(|reference| {
+        reference.gesture.is_some()
+            || reference.gesture_of.is_some()
+            || reference.durability == worth_relational::DurabilityPolicy::MemoryOnly
+    }))
+}
+
 impl Home {
     pub fn open(
         media: impl Media + 'static,
@@ -237,27 +271,20 @@ impl Home {
         for (lsn, refs) in charges {
             store.recover_archive_blobs(lsn, refs)?;
         }
-        let home = Self::assemble(store, schema, config, declarations, root, clock)?;
-        if checkpoint_before_open {
-            // The checkpoint fence already compares this exact writer tip
-            // with durable coverage. Defer only while the archive lags.
-            match home.checkpoint() {
-                Ok(_) | Err(Error::Store(worth_store::Error::ArchiveBehind)) => {}
-                Err(error) => return Err(error),
-            }
+        let deferred = !checkpoint_before_open && bootstrap.is_none() && deferrable(&store, &root)?;
+        let home = Self::assemble(
+            store,
+            schema,
+            config,
+            declarations,
+            (root, incarnation),
+            clock,
+        )?;
+        if deferred {
+            home.writer()?.opening = Some(Opening { clock });
+        } else {
+            home.publish_incarnation(incarnation, bootstrap, checkpoint_before_open)?;
         }
-        let pass = admit::<OpenOp>(&home.shared.admission)?;
-        home.publish_home(&pass, LaneSet::none(), |_, _| {
-            Ok::<_, Error>(Some((
-                RootDelta::Incarnation {
-                    number: incarnation,
-                    declarations: declarations.binding,
-                    bootstrap,
-                },
-                None,
-            )))
-        })?
-        .into_result()?;
         let report = OpenReport {
             created: !from_checkpoint && replayed == 0,
             from_checkpoint,
@@ -265,8 +292,38 @@ impl Home {
             replayed,
             incarnation,
             epoch: home.shared.store.epoch().get(),
+            writer_active: !deferred,
         };
         Ok((home, report))
+    }
+
+    fn publish_incarnation(
+        &self,
+        number: u64,
+        bootstrap: Option<Genesis>,
+        checkpoint_before_open: bool,
+    ) -> Result<(), Error> {
+        if checkpoint_before_open {
+            // The checkpoint fence already compares this exact writer tip
+            // with durable coverage. Defer only while the archive lags.
+            match self.checkpoint() {
+                Ok(_) | Err(Error::Store(worth_store::Error::ArchiveBehind)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let pass = admit::<OpenOp>(&self.shared.admission)?;
+        self.publish_home(&pass, LaneSet::none(), |_, _| {
+            Ok::<_, Error>(Some((
+                RootDelta::Incarnation {
+                    number,
+                    declarations: self.shared.declarations.binding,
+                    bootstrap,
+                },
+                None,
+            )))
+        })?
+        .into_result()
+        .map(drop)
     }
 
     pub(super) fn assemble(
@@ -274,7 +331,7 @@ impl Home {
         schema: Schema,
         config: HomeConfig,
         declarations: Declarations,
-        root: DbRoot,
+        (root, incarnation): (DbRoot, u64),
         clock: i64,
     ) -> Result<Self, Error> {
         let pages = root.pages.clone();
@@ -282,6 +339,7 @@ impl Home {
         let shared = Shared {
             declarations,
             schema,
+            incarnation,
             clock: super::clock::AuthorityClock::recovered(config.clock.clone(), clock),
             config,
             writer: Mutex::new(Writer {
@@ -289,6 +347,7 @@ impl Home {
                 home_version: 0,
                 shown: Default::default(),
                 since_checkpoint: None,
+                opening: None,
             }),
             group: Default::default(),
             shown: Condvar::new(),

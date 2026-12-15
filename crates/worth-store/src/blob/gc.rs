@@ -107,6 +107,7 @@ impl BlobStore {
         live: &[BlobId],
         limits: ReclaimLimits,
     ) -> Result<ReclaimReport, Error> {
+        self.inner.reserve()?;
         let mut state = self.inner.state()?;
         let budget = ReclaimBudget {
             max_artifacts: limits.max_artifacts,

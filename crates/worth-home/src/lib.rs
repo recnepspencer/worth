@@ -165,12 +165,18 @@ pub(crate) struct Writer {
     /// While a checkpoint flushes off every lane: the deltas spliced since
     /// its snapshot, spliced again onto the cold root it opens.
     pub(crate) since_checkpoint: Option<Vec<(Arc<Staged>, LogPosition)>>,
+    /// A clean open's incarnation, not yet logged: the first cut that logs
+    /// a record logs it first.
+    pub(crate) opening: Option<open::Opening>,
 }
 
 pub(crate) struct Shared {
     pub(crate) schema: Schema,
     declarations: declarations::Declarations,
     pub(crate) store: Store,
+    /// The incarnation this process runs as, logged or deferred: claims of
+    /// every earlier one are abandoned.
+    incarnation: u64,
     pub(crate) config: HomeConfig,
     pub(crate) writer: Mutex<Writer>,
     group: publish::group::Queue,
@@ -365,6 +371,12 @@ impl Home {
 }
 
 impl Home {
+    /// The incarnation this process runs as. A deferred open has not
+    /// logged it yet, but the previous process's claims are dead already.
+    pub(crate) fn incarnation(&self) -> u64 {
+        self.shared.incarnation
+    }
+
     /// Keep checkpoint pages and blobs stable while other writers continue.
     fn checkpoint_guard(&self) -> Result<MutexGuard<'_, ()>, Error> {
         self.shared

@@ -181,7 +181,9 @@ fn a_commit_past_the_stored_items_is_refused_before_it_is_logged() {
     assert_eq!(reopened.branch(MAIN).unwrap().head(), head);
 }
 
-/// A strict incarnation may be durable even though open never returned.
+/// A strict incarnation may be durable even though the operation that
+/// logged it never returned: the open, or, after a clean image deferred
+/// it, the first operation that needed it.
 /// Compare with the live observations before the crash, including the
 /// adoption that must be replayed before retiring the abandoned gesture.
 #[test]
@@ -286,7 +288,14 @@ fn interrupt_incarnations(
         };
         let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, edge);
         let opened = Home::open(RamMedia::with_faults(disk, plan), schema(), config.clone());
-        assert!(opened.is_err());
+        // Only a reply lost after its coverage leaves a clean image.
+        if cycle % 2 == 1 && cycle > 1 {
+            let (home, report) = opened.unwrap();
+            assert!(!report.writer_active);
+            assert!(home.checkpoint().is_err());
+        } else {
+            assert!(opened.is_err());
+        }
         assert_eq!(disk.crashes(), cycle as u64 + 1);
         if cycle == 1 {
             frame = wal() - baseline;

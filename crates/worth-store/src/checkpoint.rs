@@ -158,6 +158,8 @@ impl Store {
         start: Option<Enrollment>,
         poll: bool,
     ) -> Result<CheckpointReceipt, Error> {
+        // A checkpoint publishes this open's manifest: its epoch first.
+        self.reserve_epoch()?;
         let manifest = self.checkpoint_manifest(poll)?;
         Self::check_hold(&manifest, through)?;
         let last = self.wal.last_lsn();

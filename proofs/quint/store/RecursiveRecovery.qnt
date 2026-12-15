@@ -3,7 +3,7 @@
 // durability before serving. Progress: even a failed cleanup reaches a
 // published append within seven completed steps after faults stop.
 // Environment: one writer, valid checkpoint at LSN 1 with an unretired WAL
-// file and an adopted blob segment. Fair lock and successful I/O are counted
+// file and an adopted blob segment no index file covers. Fair lock and successful I/O are counted
 // by completions, not wall time. Atomic replacement has old/new outcomes.
 // crates/worth-store/src/recovery/mod.rs: inspect and PendingRecovery::admit
 // (DeletesBeforeAdmission), retry after failure (StallsAfterFailure), reserve (ReusesReservation), stale WAL cleanup.

@@ -123,9 +123,36 @@ latest receipt floor. Only the checkpoint cut permits retirement.
 
 Recovery verifies a gap-free sequence from the checkpoint through the
 greatest of checkpoint, recovery cut and durable end before changing bytes.
-It syncs the accepted prefix and retained WAL directory entries, then
-publishes its cut and floor together with
-a new epoch before repairing any torn suffix. A crash can interrupt this
+A clean image writes nothing on open. Every scanned record must already lie
+within the published durable end, with no torn tail, stale file or
+unpublished index, and the only repairs owed must be syncs of an unsealed
+WAL tip or of an adopted blob segment and its directory. The image must
+also hold a root or a record; creation stays eager. Such an image may be a
+checkpoint with an empty WAL, or WAL records the manifest already covers.
+The store
+then reports, without publishing, the epoch its first write will reserve
+(`Store::epoch_reserved` is false). `Home::open`, previews and pure reads
+leave every file byte-identical, and `OpenReport` shows `writer_active`
+false with the epoch and incarnation that first write will take.
+
+The first real mutation activates the writer: a commit or act with a
+non-empty delta, a staging lease, a backup, a checkpoint, blob
+reclamation, or a close after a read advanced the authority clock.
+Refusals and empty actions discard their private prefix without WAL I/O.
+`manifest/reserve.rs::OpenManifest::reserve` applies the owed syncs, then
+publishes the epoch and cut by one atomic replacement.
+`worth-home` `Batch::new` places the incarnation frame ahead of the first
+action, so both share one assignment and one full sync. Recovery can see
+the incarnation alone if the action's frame tore. A reservation that fails,
+or a panic inside it, fuses the store, so no later write can issue the
+unpublished epoch. A blob tip its index file covers needs no directory sync,
+because an index is written only after the roll's durable replacement.
+A process that exits between renaming a segment and indexing it leaves an
+unindexed tip, which the reservation syncs before admitting appends.
+
+Recovery of any other image syncs the accepted prefix and retained WAL
+directory entries, then publishes its cut and floor together with a new
+epoch before repairing any torn suffix. A crash can interrupt this
 sequence again. Loss of protected bytes is corruption and prevents open.
 The guarantee assumes surviving media that honor sync and atomic replace.
 It does not authenticate history or certify unread lazy pages.

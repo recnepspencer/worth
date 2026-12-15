@@ -171,12 +171,14 @@ pub(crate) fn load(
         let is_newest = Some(segment) == newest;
         let found = recover(media, &mut index, &mut objects, segment, is_newest, repairs)?;
         index.adopt(segment, found.len, found.tail, is_newest && found.valid);
-    }
-    // A process can exit inside roll after the rename. The adopted tip
-    // may serve new appends without another directory flush, even when
-    // recovery found just its header.
-    if newest.is_some() {
-        repairs.push(BlobRepair::SyncNamespace(SEGMENTS_DIR));
+        // A process can exit inside roll after the rename: the adopted tip
+        // may serve new appends without another directory flush, even when
+        // recovery found just its header. Its index is written only after
+        // roll's durable replace returned, so a tip its index covers
+        // witnesses that flush and needs none.
+        if is_newest && !(found.valid && !found.tail) {
+            repairs.push(BlobRepair::SyncNamespace(SEGMENTS_DIR));
+        }
     }
     let mut committed = BTreeSet::new();
     for object in objects {
@@ -267,7 +269,7 @@ fn recover(
         len = at;
     }
     if len > scanned_from {
-        repairs.push(BlobRepair::Sync(name));
+        repairs.push(BlobRepair::SyncSegment(name));
     }
     Ok(Recovered {
         len,

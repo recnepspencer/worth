@@ -87,6 +87,8 @@ pub(crate) enum Gated {
     PageWrite,
     /// Count completed reads by artifact on a cold open without parking.
     RecoveryReads,
+    /// Apply [`GatedMedia::fail_next`] to namespace syncs of one directory.
+    Adopt(&'static str),
 }
 
 /// A [`RamMedia`] with a [`Gate`] in front of one kind of operation, whose
@@ -221,6 +223,9 @@ impl Media for GatedMedia {
 
     fn sync_namespace(&self, dir: &str) -> Result<(), Error> {
         self.alive()?;
+        if matches!(self.gated, Gated::Adopt(adopted) if adopted == dir) {
+            self.check_fault(MediaOp::SyncNamespace)?;
+        }
         self.inner.sync_namespace(dir)
     }
 

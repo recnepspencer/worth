@@ -90,16 +90,24 @@ pub(super) fn reopen_final(sim: &mut Sim, trace: &mut Trace) {
     // Lose two consecutive open replies, one after syncing the
     // incarnation and one after publishing its receipt. No edits to the
     // acknowledged model or caller-side gesture retirement are allowed.
+    // A clean image defers its incarnation to the first write: that open
+    // replies without touching the media, so there is no reply to lose.
     for edge in [FaultEffect::CrashBefore, FaultEffect::CrashAfter] {
         trace.note(format_args!("interrupt incarnation coverage {edge:?}"));
-        let before = sim.disk.crashes();
+        let (before, manifest) = (sim.disk.crashes(), sim.disk.contents("manifest"));
         let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, edge);
         let opened = Home::open(
             RamMedia::with_faults(&sim.disk, plan),
             schema((0, 1)),
             config(&sim.clock, &sim.pool),
         );
-        assert!(opened.is_err());
+        if let Ok((_, report)) = opened {
+            assert!(!report.writer_active, "an eager open outlived its crash");
+            assert_eq!(sim.disk.crashes(), before);
+            assert_eq!(sim.disk.contents("manifest"), manifest);
+            trace.note("a clean open deferred its incarnation");
+            break;
+        }
         assert_eq!(sim.disk.crashes(), before + 1);
     }
     let home = open(&sim.disk, &sim.clock, &sim.pool, &mut sim.rng, trace, false);

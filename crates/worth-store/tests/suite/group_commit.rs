@@ -22,9 +22,9 @@ fn a_full_batch_assigns_one_contiguous_durable_prefix_or_refuses_before_append()
     frames.push(b"overflow");
     assert!(store.commit_batch(&frames, strict).is_err());
     frames.pop();
-    let large = vec![0; Store::MAX_BATCH_BYTES];
+    let large = vec![0; Store::MAX_BATCH_BYTES + 1];
     assert!(matches!(
-        store.commit_batch(&[b"x", &large], strict),
+        store.commit_batch(&[&large, b"x"], strict),
         Err(Error::TooLarge { .. })
     ));
     assert_eq!(store.last_lsn().get(), 0);
@@ -48,6 +48,32 @@ fn a_full_batch_assigns_one_contiguous_durable_prefix_or_refuses_before_append()
         assert_eq!(record.lsn().get(), i as u64 + 1);
         assert_eq!(record.payload(), bytes);
     }
+}
+
+#[test]
+fn a_record_larger_than_a_group_stays_intact_behind_a_small_predecessor() {
+    let disk = RamDisk::new();
+    let (store, _) = crate::open_ram(&disk, config(1));
+    let large = vec![7; Store::MAX_BATCH_BYTES + 1];
+    let strict = Durability::StrictFullSync;
+    let before = store.media_counters();
+    let last = store
+        .commit_batch(&[b"x", &large], strict)
+        .unwrap()
+        .durable()
+        .unwrap();
+    assert_eq!(last.lsn().get(), 2);
+    let spent = store.media_counters().since(&before);
+    assert_eq!((spent.writes, spent.full_syncs), (1, 1));
+    assert!(matches!(
+        store.commit_batch(&[b"x", &large, b"y"], strict),
+        Err(Error::TooLarge { .. })
+    ));
+    disk.crash();
+    drop(store);
+    let (_, recovered) = crate::open_ram(&disk, config(1));
+    let payloads: Vec<_> = recovered.records().iter().map(|r| r.payload()).collect();
+    assert_eq!(payloads, [b"x".as_slice(), &large]);
 }
 
 const THREADS: usize = 16;

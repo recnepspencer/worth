@@ -19,6 +19,7 @@ macro_rules! seen {
 }
 
 mod authority;
+mod cold_dry_run;
 mod on_disk;
 mod release_fence;
 mod rule_refusals;

@@ -140,7 +140,15 @@ impl Home {
             declarations,
             binding,
         )?;
-        let child = Self::assemble(store, schema, config, declarations, root, clock)?;
+        let incarnation = root.incarnation.get();
+        let child = Self::assemble(
+            store,
+            schema,
+            config,
+            declarations,
+            (root, incarnation),
+            clock,
+        )?;
         Ok(Restored::Child(Box::new(child), report))
     }
 
@@ -162,6 +170,14 @@ impl Home {
                 }
                 load(reader, roots, config.home, declarations, binding)
             })?;
-        Self::assemble(store, schema, config, declarations, root, clock)
+        let incarnation = root.incarnation.get();
+        Self::assemble(
+            store,
+            schema,
+            config,
+            declarations,
+            (root, incarnation),
+            clock,
+        )
     }
 }

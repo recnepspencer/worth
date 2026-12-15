@@ -24,7 +24,7 @@ impl Home {
             ..Details::default()
         };
         let mut wakes = Vec::new();
-        let mut cut = Cut::new(self, self.enter_writer(pass)?, &mut wakes, false);
+        let mut cut = Cut::new(self, self.enter_writer(pass)?, &mut wakes, false)?;
         cut.accept(
             Basis::Published(root),
             Decided::<Error>::Nothing(validity),
@@ -103,15 +103,21 @@ impl Home {
             }
             Err(error) => return CommitOutcome::ProvenNoEffect(error),
         };
-        if writer.home_version != version
+        let moved = writer.home_version != version;
+        let mut cut = match Cut::new(self, writer, wakes, false) {
+            Ok(cut) => cut,
+            Err(error) => return CommitOutcome::ProvenNoEffect(error),
+        };
+        // A deferred incarnation moves home rows inside this very cut.
+        if (moved || cut.batch.opening())
             && (matches!(decided, Decided::Ready(_))
                 || matches!(decided, Decided::Nothing(_))
                     && action.is_some_and(|a| !a.prepared.unobserved()))
         {
-            basis = Basis::writer(&writer);
-            decided = self.prepare(&writer.root, lanes, &mut decide);
+            basis = cut.basis();
+            let root = cut.batch.root.clone();
+            decided = self.prepare(&root, lanes, &mut decide);
         }
-        let mut cut = Cut::new(self, writer, wakes, false);
         cut.accept(basis, decided, (), details.unwrap_or_default(), action);
         cut.one()
             .map(CommitOutcome::from)
@@ -162,10 +168,13 @@ impl Home {
             Ok(writer) => writer,
             Err(error) => return Ok(Released::ProvenNoEffect(error)),
         };
-        let basis = Basis::writer(&writer);
         let mut wakes = Vec::new();
         let maintenance = matches!(Op::LIFECYCLE, OpenOp::LIFECYCLE | CloseOp::LIFECYCLE);
-        let mut cut = Cut::new(self, writer, &mut wakes, maintenance);
+        let mut cut = match Cut::new(self, writer, &mut wakes, maintenance) {
+            Ok(cut) => cut,
+            Err(error) => return Ok(Released::ProvenNoEffect(error)),
+        };
+        let basis = cut.basis();
         let mut limits = Validity::default();
         match decide(&cut.batch.root, &mut limits, &mut cut.batch.reply) {
             Ok((decision, answer)) => {
@@ -183,6 +192,26 @@ impl Home {
         }
         let result = cut.one();
         self.release_lanes(lanes, wakes);
+        result
+    }
+
+    /// Log a clean open's deferred incarnation before an operation that
+    /// needs this open's identity but logs no record of its own: a
+    /// checkpoint, a backup or a close that must keep a later clock.
+    pub(crate) fn log_incarnation<Op: GatedOp>(&self, pass: &GatePass<Op>) -> Result<(), Error> {
+        if self.writer()?.opening.is_none() {
+            return Ok(());
+        }
+        let writer = self.enter_writer(pass)?;
+        let mut wakes = Vec::new();
+        let result = super::Batch::new(self, &writer, true).and_then(|batch| {
+            batch
+                .activate(self, writer, &mut wakes)
+                .map_err(|failure| match failure {
+                    super::Failure::Rejected(error) | super::Failure::Uncertain(error) => error,
+                })
+        });
+        self.release_lanes(LaneSet::none(), wakes);
         result
     }
 }

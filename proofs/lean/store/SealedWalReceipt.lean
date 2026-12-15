@@ -31,8 +31,12 @@ Assumptions:
      rounds (crates/worth-store/src/wal/group_commit.rs), the receipt type
      (crates/worth-store/src/durability.rs).
   A2 Recovery syncs the prefix, reserves the epoch and cut durably, then
-     repairs the tail: `recover`, `repair_tail`
-     (crates/worth-store/src/recovery/mod.rs).
+     repairs the tail (crates/worth-store/src/recovery/mod.rs `reserve`,
+     crates/worth-store/src/recovery/repair.rs `repair_tail`, or for a clean
+     image crates/worth-store/src/manifest/reserve.rs `OpenManifest::reserve`
+     on its first write). A clean image, synced in full, permits reads
+     before this sequence (`deferRead`); reading alone cannot append or
+     mint, and `Store::reserve_epoch` guards every append.
   A3 Environment: a crash keeps at least the synced prefix.
   Reachability: `trace_is_reachable` proves the conformance run is a run of
   the relation the theorems quantify over.
@@ -56,6 +60,7 @@ structure Stamp where
 
 inductive Phase where
   | down
+  | reading
   | reserved
   | serving (epoch : Nat)
   deriving DecidableEq
@@ -94,9 +99,14 @@ inductive Step : State → State → Prop where
       Step s { s with phase := .down, log := s.log.take k }
   /-- Recovery syncs the prefix it found. -/
   | settle {s : State} (down : s.phase = .down) : Step s { s with synced := s.log.length }
+  /-- A clean image serves reads without writing or issuing. The model
+  abstracts away pages and repairs, keeping the stable-prefix condition. -/
+  | deferRead {s : State} (down : s.phase = .down) (stable : s.synced = s.log.length) :
+      Step s { s with phase := .reading }
   /-- Recovery reserves the next epoch and records the cut, durably, before
   it touches the tail. -/
-  | reserve {s : State} (down : s.phase = .down) (settled : s.synced = s.log.length) :
+  | reserve {s : State} (ready : s.phase = .down ∨ s.phase = .reading)
+      (settled : s.synced = s.log.length) :
       Step s { s with manifest := s.manifest + 1, cut := s.log.length, phase := .reserved }
   /-- The torn tail is truncated and commits are served in the reserved epoch. -/
   | serve {s : State} (reserved : s.phase = .reserved) :
@@ -113,7 +123,7 @@ def DurableReceipts (s : State) : Prop :=
 def FreshEpochs (s : State) : Prop :=
   (∀ x ∈ s.issued, x.epoch ≤ s.manifest) ∧
     match s.phase with
-    | .down => True
+    | .down | .reading => True
     | .reserved => ∀ x ∈ s.issued, x.epoch < s.manifest
     | .serving e => e = s.manifest ∧ ∀ x ∈ s.issued, x.epoch = e → x.lsn ≤ s.log.length
 
@@ -182,7 +192,8 @@ theorem inv_step {s t : State} (inv : Inv s) (step : Step s t) : Inv t := by
     intro r mem
     obtain ⟨i, h, _, eq⟩ := hr r mem
     exact ⟨i, h, h, eq⟩
-  | reserve down settled =>
+  | deferRead _ _ => exact ⟨hs, hc, hr, ⟨hle, trivial⟩, hu⟩
+  | reserve ready settled =>
     refine ⟨hs, by simp; omega, hr, ⟨fun x mem => Nat.le_succ_of_le (hle x mem), ?_⟩, hu⟩
     simp only
     exact fun x mem => Nat.lt_succ_of_le (hle x mem)
@@ -303,5 +314,57 @@ theorem trace_vector_conforms : (run opened traceOps).2 = traceVector.toList := 
 
 theorem trace_is_reachable : Reachable (run opened traceOps).1 :=
   run_is_reachable opened_is_reachable rfl traceOps
+
+/-! A deferred reader: two clean readers, a lost first memory append, then
+a strict write at the same LSN in a fresh epoch. -/
+
+/-- Power loss, then a clean open that only reads. -/
+def readAgain (s : State) : State :=
+  { s with phase := .reading, log := s.log.take s.synced }
+
+/-- A reader's first write: reserve the next epoch with the cut, then serve. -/
+def activate (s : State) : State :=
+  { s with phase := .serving (s.manifest + 1), manifest := s.manifest + 1, cut := s.log.length }
+
+/-- The epoch the store reports: a reader's is the one its first write
+reserves, which the manifest does not yet hold. -/
+def reported (s : State) : Nat :=
+  match s.phase with
+  | .reading => s.manifest + 1
+  | _ => s.manifest
+
+theorem activation_runs_the_reported_epoch {s : State} (reading : s.phase = .reading) :
+    (activate s).phase = .serving (reported s) := by
+  simp [activate, reported, reading]
+
+theorem readAgain_reachable {s : State} (reach : Reachable s) : Reachable (readAgain s) := by
+  have le := (reachable_inv reach).synced_le
+  have lost := Reachable.step reach (Step.crash (k := s.synced) (by omega) le)
+  exact Reachable.step lost (Step.deferRead rfl (by simp [Nat.min_eq_left le]))
+
+theorem activate_reachable {s : State} (reach : Reachable s) :
+    Reachable (activate (readAgain s)) := by
+  have le := (reachable_inv reach).synced_le
+  have reserved := Reachable.step (readAgain_reachable reach)
+    (Step.reserve (Or.inr rfl) (by simp [readAgain, Nat.min_eq_left le]))
+  exact Reachable.step reserved (Step.serve rfl)
+
+def checkpoint := strict opened
+def reader := readAgain checkpoint
+def lostAppend := append (activate (readAgain reader))
+def rewritten := strict (activate (readAgain lostAppend))
+
+theorem deferred_reachable : Reachable rewritten := by
+  have base : Reachable checkpoint := (exec_is_reachable opened_is_reachable rfl 1).1
+  have first := activate_reachable (readAgain_reachable base)
+  have lost : Reachable lostAppend := Reachable.step first (Step.append rfl)
+  exact (exec_is_reachable (activate_reachable lost) rfl 1).1
+
+/-- Per state: the reported epoch and the last LSN. -/
+def deferredVector : Array Nat := #[1, 1, 2, 1, 2, 1, 2, 2, 3, 1, 3, 2]
+
+theorem deferred_conforms :
+    [checkpoint, reader, readAgain reader, lostAppend, readAgain lostAppend, rewritten].flatMap
+      (fun s => [reported s, s.log.length]) = deferredVector.toList := by decide
 
 end SealedWalReceipt

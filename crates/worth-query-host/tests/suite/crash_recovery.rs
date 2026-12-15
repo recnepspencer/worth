@@ -118,6 +118,8 @@ fn a_crash_before_the_commit_sync_loses_only_that_commit() {
         let plan = FaultPlan::crash_at(MediaOp::Sync, opening + 1, FaultEffect::CrashBefore);
         let home = open_on(RamMedia::with_faults(&disk, plan), config());
         let session = home.session(editor).unwrap();
+        // The clean reopen defers its epoch; reserving it syncs no WAL and
+        // this home holds no blob segment, so the first sync is the record's.
         assert!(session
             .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| w
                 .insert(part("lost", 2, 2)))

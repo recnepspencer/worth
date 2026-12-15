@@ -283,7 +283,8 @@ impl Home {
     /// Capture under the writer, flush off-lane, then resplice the suffix
     /// onto the cold root so the store cache owns checkpoint residency.
     pub fn checkpoint(&self) -> Result<u64, Error> {
-        admit::<CheckpointOp>(&self.shared.admission)?;
+        let pass = admit::<CheckpointOp>(&self.shared.admission)?;
+        self.log_incarnation(&pass)?;
         self.checkpoint_unlocked()
     }
 

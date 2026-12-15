@@ -300,6 +300,14 @@ fn an_archive_exports_every_publication_as_the_lean_model_says() {
     let steps = story(&home, lost);
     drop(home);
     let home = opened();
+    // A clean reopen defers its incarnation. A checkpoint needs it, logs
+    // it under maintenance, and is then fenced by the lagging archive.
+    let deferred = home.last_lsn();
+    assert!(matches!(
+        home.checkpoint(),
+        Err(worth_home::Error::Store(worth_store::Error::ArchiveBehind))
+    ));
+    assert_eq!(home.last_lsn().get(), deferred.get() + 1);
     let mut tip = None;
     for _ in 0..steps.len() {
         let status = home.archive_step(&mut archive, 4).unwrap();

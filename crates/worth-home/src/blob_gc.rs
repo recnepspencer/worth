@@ -232,6 +232,7 @@ impl Home {
     ) -> Result<R, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
         let _held = self.hold(&pass, Role::PinnedSnapshot)?;
+        self.log_incarnation(&pass)?;
         let poll = mode == Inventory::Replica;
         let guard = if poll {
             self.shared.checkpointing.try_lock().map_err(|e| match e {
@@ -290,6 +291,7 @@ impl Home {
     /// collected because a later WAL entry removed its last branch.
     pub fn reclaim_blobs(&self, limits: ReclaimLimits) -> Result<ReclaimReport, Error> {
         let pass = admit::<CheckpointOp>(&self.shared.admission)?;
+        self.log_incarnation(&pass)?;
         self.store().check_checkpoint(self.store().last_lsn())?;
         let more = self.expire_uploads()?;
         let _one = self.checkpoint_guard()?;

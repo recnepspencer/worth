@@ -101,6 +101,7 @@ impl Store {
         ArchiveControl { store }: ArchiveControl<'_>,
         receipt: &BackupReceipt,
     ) -> Result<ArchiveStatus, Error> {
+        store.reserve_epoch()?;
         let mut m = store.manifest.lock()?;
         let mut a = m.archive.filter(|a| a.live()).ok_or(Error::ArchiveState)?;
         let cut = receipt.cut;
@@ -135,6 +136,7 @@ impl Store {
             .checkpoints
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.reserve_epoch()?;
         let mut m = self.manifest.lock()?;
         let mut a = m
             .archive
@@ -160,6 +162,7 @@ impl Store {
         expected: Enrollment,
         next: RangeReceipt,
     ) -> Result<ArchiveStatus, Error> {
+        self.reserve_epoch()?;
         let mut m = self.manifest.lock()?;
         let a = Enrollment {
             ack: Some(next),

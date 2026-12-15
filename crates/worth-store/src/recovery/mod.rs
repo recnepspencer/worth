@@ -7,20 +7,29 @@
 //! manifest whose epoch is at least the one any later frame will carry, so a
 //! second recovery finds the same prefix and reserves a fresh epoch again:
 //! no `(epoch, LSN)` stamp is ever issued for two different records.
+//!
+//! An admitted image that needs no repair (the durable prefix ends where
+//! the manifest says, with nothing torn, stale or unpublished, and no blob
+//! repair beyond a sync) may defer the reservation to the first write
+//! (see `manifest::reserve`): such an open writes nothing at all.
 
 mod reader;
+mod repair;
 pub(crate) mod scan;
+pub(crate) use repair::repair_tail;
+use repair::{publish, unpublished_indexes, unsealed};
 pub(crate) use scan::scan as scan_log;
 
 pub use reader::RecoveryReader;
 
-use worth_id::{usize_to_u64, HomeId, RecoveryEpoch, Stamp};
+use worth_id::{HomeId, RecoveryEpoch, Stamp};
 
-use crate::manifest::{Manifest, MANIFEST_NAME};
-use crate::media::{read_all, sync_full, FusedMedia};
+use crate::blob::recover::BlobRepair;
+use crate::manifest::{Deferred, Manifest, MANIFEST_NAME};
+use crate::media::{read_all, FusedMedia};
 use crate::pages::{index_name, PageTable};
 use crate::recovery::scan::{TailRepair, WalScan};
-use crate::wal::{create_segment, Segment, WalTip, SEGMENT_HEADER_BYTES, WAL_DIR};
+use crate::wal::WalTip;
 use crate::{DirectoryMode, Error, Lsn, Media, PageRef};
 
 /// One record the WAL held beyond the last checkpoint.
@@ -109,6 +118,8 @@ pub(crate) struct Recovered {
     pub(crate) manifest: Manifest,
     pub(crate) tip: WalTip,
     pub(crate) recovery: Recovery,
+    /// The reservation a clean image still owes, when deferred.
+    pub(crate) deferred: Option<Deferred>,
 }
 
 fn admitted_manifest(
@@ -153,7 +164,11 @@ pub(crate) struct PendingRecovery {
 
 /// Only a successful rebuild can turn a scan into permission to repair.
 /// Neither the scan nor the permission survives this open.
-struct AdmittedRepair(PendingRecovery);
+struct AdmittedRepair {
+    pending: PendingRecovery,
+    repairs: Vec<BlobRepair>,
+    may_defer: bool,
+}
 
 impl PendingRecovery {
     pub(crate) fn reader(
@@ -163,14 +178,22 @@ impl PendingRecovery {
     ) -> RecoveryReader {
         RecoveryReader::new(&self.previous, pages, blobs)
     }
+    /// Rebuild, then reserve and repair. With `may_defer`, a clean image
+    /// keeps its reservation and deferrable blob syncs for the first write.
     pub(crate) fn admit<T, E: From<Error>>(
         self,
         media: &dyn Media,
         reader: RecoveryReader,
+        (repairs, may_defer): (Vec<BlobRepair>, bool),
         rebuild: impl FnOnce(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
     ) -> Result<(Recovered, T), E> {
         let value = rebuild(reader, &self.previous.roots, &self.scan.records)?;
-        Ok((reserve(media, AdmittedRepair(self))?, value))
+        let admitted = AdmittedRepair {
+            pending: self,
+            repairs,
+            may_defer,
+        };
+        Ok((reserve(media, admitted)?, value))
     }
 }
 
@@ -208,37 +231,50 @@ pub(crate) fn inspect(
 
 /// Make the accepted prefix durable before publishing its cut. Only the
 /// durable reservation permits repair, retirement and further appends.
-fn reserve(media: &dyn Media, AdmittedRepair(pending): AdmittedRepair) -> Result<Recovered, Error> {
+fn reserve(media: &dyn Media, admitted: AdmittedRepair) -> Result<Recovered, Error> {
+    let AdmittedRepair {
+        pending,
+        repairs,
+        may_defer,
+    } = admitted;
     let PendingRecovery {
         previous,
         scan,
         epoch,
     } = pending;
-    if let Some(segment) = scan.chain.last() {
-        sync_full(media, &segment.name())?;
-        // A process may have exited after syncing the header but before
-        // persisting its name. Even an empty retained tip will serve appends.
-        media.sync_namespace(WAL_DIR)?;
+    let unpublished = unpublished_indexes(media, &previous)?;
+    let clean = match scan.repair {
+        TailRepair::Clean { segment } => Some(segment),
+        TailRepair::Truncate { .. } | TailRepair::Recreate { .. } | TailRepair::Create { .. } => {
+            None
+        }
     }
-    let manifest = Manifest {
-        epoch: epoch.get(),
-        recovery_cut: scan.last_lsn,
-        durable_through: scan.last_lsn,
-        ..previous
+    .filter(|_| {
+        may_defer
+            && !(previous.roots.is_empty() && scan.records.is_empty())
+            && scan.last_lsn == previous.durable_through
+            && scan.stale.is_empty()
+            && unpublished.is_empty()
+            && repairs.iter().all(BlobRepair::deferrable)
+    });
+    let (manifest, (mut tip, truncated_bytes), deferred) = match clean {
+        Some(segment) => {
+            // A clean tail needs no repair: this only names the tip.
+            let tip = repair_tail(media, previous.home, &scan)?;
+            let deferred = Deferred {
+                epoch: epoch.get(),
+                last: scan.last_lsn,
+                unsealed: unsealed(&previous, segment, scan.last_lsn),
+                repairs,
+            };
+            (previous, tip, Some(deferred))
+        }
+        None => {
+            let (manifest, tip) = publish(media, previous, &scan, epoch, (unpublished, repairs))?;
+            (manifest, tip, None)
+        }
     };
-    media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
-    let (mut tip, truncated_bytes) = repair_tail(media, manifest.home, &scan)?;
     tip.ends = scan.ends;
-    for &index in &scan.stale {
-        media.remove(
-            &Segment {
-                index,
-                first_lsn: 0,
-            }
-            .name(),
-        )?;
-    }
-    remove_unpublished_indexes(media, &manifest)?;
     let report = RecoveryReport {
         epoch,
         recovery_cut: Lsn::new(scan.last_lsn),
@@ -257,61 +293,8 @@ fn reserve(media: &dyn Media, AdmittedRepair(pending): AdmittedRepair) -> Result
         manifest,
         tip,
         recovery,
+        deferred,
     })
-}
-
-/// Cuts the torn tail (only after the epoch reservation is durable) and
-/// makes sure an active segment exists.
-pub(crate) fn repair_tail(
-    media: &dyn Media,
-    home: HomeId,
-    scan: &WalScan,
-) -> Result<(WalTip, u64), Error> {
-    // A clean or cut tail keeps the scanned last segment active; a created
-    // one follows every scanned segment.
-    let sealed_before_last = || {
-        scan.chain
-            .split_last()
-            .map(|(_, sealed)| sealed.to_vec())
-            .unwrap_or_default()
-    };
-    let (sealed, active, active_len, truncated) = match scan.repair {
-        TailRepair::Clean { segment } => (sealed_before_last(), segment, scan.active_len, 0),
-        TailRepair::Truncate {
-            segment,
-            valid_end,
-            len,
-        } => {
-            media.truncate(&segment.name(), valid_end)?;
-            (sealed_before_last(), segment, valid_end, len - valid_end)
-        }
-        TailRepair::Recreate { index } | TailRepair::Create { index } => {
-            let segment = Segment {
-                index,
-                first_lsn: scan.last_lsn + 1,
-            };
-            if matches!(scan.repair, TailRepair::Recreate { .. }) {
-                media.remove(&segment.name())?;
-            }
-            create_segment(media, home, segment)?;
-            (
-                scan.chain.clone(),
-                segment,
-                usize_to_u64(SEGMENT_HEADER_BYTES),
-                0,
-            )
-        }
-    };
-    Ok((
-        WalTip {
-            ends: Default::default(),
-            sealed,
-            active,
-            active_len,
-            last_lsn: scan.last_lsn,
-        },
-        truncated,
-    ))
 }
 
 /// Decode the published index before reserving the epoch. A broken
@@ -322,15 +305,4 @@ pub(crate) fn load_pages(media: &dyn Media, manifest: &Manifest) -> Result<PageT
     }
     let current = index_name(manifest.page_index);
     PageTable::decode_index(&current, &read_all(media, &current)?)
-}
-
-fn remove_unpublished_indexes(media: &dyn Media, manifest: &Manifest) -> Result<(), Error> {
-    let current = index_name(manifest.page_index);
-    for file in media.list("pages")? {
-        let name = format!("pages/{file}");
-        if file.starts_with("index-") && name != current {
-            media.remove(&name)?;
-        }
-    }
-    Ok(())
 }

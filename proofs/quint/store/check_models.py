@@ -16,7 +16,8 @@ macro-steps and four terms. Replay cluster.itf.json from worth-store
 an early publication in the same trace to fail. Also replay the ITF traces
 `directory.itf.json` from worth-query-host (tests/suite/directory_open/trace.rs)
 through `DirectoryOpenTrace`, and the worth-store traces: `recovery.itf.json`
-(tests/suite/formal_vectors.rs) through `DoubleCrashRecoveryTrace`, and
+(tests/suite/formal_vectors.rs) and `deferred.itf.json`
+(tests/suite/formal_vectors/deferred.rs) through `DoubleCrashRecoveryTrace`, and
 `checkpoint.itf.json` and `blob_gc.itf.json` (tests/suite/quint_traces.rs)
 through `UnifiedCheckpointTrace` and `BlobStagingGcTrace`, and `backup.itf.json`
 (tests/suite/backup.rs) through `CheckpointBackupTrace`. Replay `archive.itf.json`
@@ -56,6 +57,8 @@ RUNS: list[tuple[str, str, bool, str]] = [
     ("IgnoresHome", "Safe", False, DIRECTORY),
     ("WritesOnRefusal", "Safe", False, DIRECTORY),
     ("StealsLock", "Safe", False, DIRECTORY),
+    ("ReservesEagerly", "Safe", False, DIRECTORY),
+    ("DefersRepair", "Safe", False, DIRECTORY),
     ("Recovers", "Safe", True, RECOVERY),
     ("Retries", "Safe", True, "20"),
     ("ReusesReservation", "Fresh", False, "4"),
@@ -70,6 +73,7 @@ RUNS: list[tuple[str, str, bool, str]] = [
     ("ResetsCoverage", "ReceiptsCovered", False, RECOVERY),
     ("RepairsBeforeChecking", "EvidenceKept", False, RECOVERY),
     ("SkipsTailRepair", "RepairedBeforeServing", False, RECOVERY),
+    ("IssuesBeforeReservation", "FramesWithinReservation", False, RECOVERY),
     ("Checkpoints", "Recoverable", True, CHECKPOINT),
     ("DeletesBeforePublishing", "Recoverable", False, CHECKPOINT),
     ("PublishesBeforeTheIndex", "Recoverable", False, CHECKPOINT),
@@ -97,11 +101,14 @@ WITNESSES: list[tuple[str, str, str]] = [
     ("OpensDirectory", "witnessCompetition", DIRECTORY),
     ("OpensDirectory", "witnessCreators", DIRECTORY),
     ("OpensDirectory", "witnessReopen", DIRECTORY),
+    ("OpensDirectory", "witnessCleanReopen", DIRECTORY),
     ("OpensDirectory", "witnessInterrupted", DIRECTORY),
     ("OpensDirectory", "witnessUpper", DIRECTORY),
     ("Recovers", "witnessDoubleCrashReplay", RECOVERY),
     ("Recovers", "witnessDamageRefusal", RECOVERY),
     ("Recovers", "witnessRepeatedRecovery", RECOVERY),
+    ("Recovers", "witnessDeferred", RECOVERY),
+    ("Recovers", "witnessDeferredLog", RECOVERY),
     ("Checkpoints", "witnessPublishedAndRetired", CHECKPOINT),
     ("Collects", "witnessReaderAlone", BLOBS),
     ("Collects", "witnessLeaseSurvivesSweep", BLOBS),
@@ -117,6 +124,7 @@ TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (HERE / "RecursiveRecovery.qnt", "RecursiveRecoveryTrace", HERE / "recursive.itf.json"),
     (HERE / "DirectoryOpen.qnt", "DirectoryOpenTrace", HERE / "directory.itf.json"),
     (HERE / "DoubleCrashRecoveryTrace.qnt", "DoubleCrashRecoveryTrace", HERE / "recovery.itf.json"),
+    (HERE / "DoubleCrashRecoveryTrace.qnt", "DoubleCrashRecoveryTrace", HERE / "deferred.itf.json"),
     (HERE / "UnifiedCheckpoint.qnt", "UnifiedCheckpointTrace", HERE / "checkpoint.itf.json"),
     (HERE / "BlobStagingGc.qnt", "BlobStagingGcTrace", HERE / "blob_gc.itf.json"),
     (HERE / "WitnessedAudit.qnt", "WitnessedAuditTrace", HERE / "audit.itf.json"),
