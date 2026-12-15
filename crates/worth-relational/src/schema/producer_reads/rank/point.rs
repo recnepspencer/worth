@@ -16,13 +16,12 @@ impl DerivedReads<'_, '_> {
             Some(Position::Terminal(stage)) => Phase::Terminal(stage),
             Some(Position::Ranked { .. }) | None => Phase::Terminal(0),
         };
-        let phase = self.schema.phase(writer).filter(|at| {
-            *at < end
-                && !matches!((self.position, *at),
-                (Some(Position::Ranked {stage, ..}), Phase::Ranked(source))
-                    if source > stage && self.schema.refined())
-        });
-        phase.ok_or_else(|| self.out_of_order())
+        // The rank is known only after disclosure. check_rank enforces
+        // strict precedence, including for a completed prerequisite chain.
+        self.schema
+            .phase(writer)
+            .filter(|at| *at < end)
+            .ok_or_else(|| self.out_of_order())
     }
 
     /// What ordering a read of `table` needs from the schema: its writer's
@@ -71,21 +70,38 @@ impl DerivedReads<'_, '_> {
             Some(Position::Ranked { rank, stage }) => (rank, stage),
             None | Some(Position::Terminal(_)) => return Ok(()),
         };
-        let rank = if self.schema.emitted(id.table()) {
-            self.inherited_rank(id)?
-                .ok_or_else(|| self.out_of_order())?
+        let (rank, root) = if self.schema.emitted(id.table()) {
+            let inherited = self
+                .inherited_rank(id)?
+                .ok_or_else(|| self.out_of_order())?;
+            (inherited.rank, inherited.root)
         } else if let Some(field) = self.schema.rank_field(id.table()) {
-            if id == self.subject {
+            let rank = if id == self.subject {
                 current
             } else {
                 authored_rank(self.tracked(&aspect_key(place, id, field))?.as_deref())?
-            }
+            };
+            (rank, id)
         } else if phase.is_none() {
             return Ok(());
         } else {
             return Err(self.out_of_order());
         };
-        if (rank, phase) < (current, Some(Phase::Ranked(at))) {
+        if rank < current {
+            return Ok(());
+        }
+        // A stage edge orders the root's own emissions. An equal-rank
+        // peer in a different chain is not a strict prerequisite.
+        if rank == current
+            && phase < Some(Phase::Ranked(at))
+            && (!self.schema.refined()
+                || id == self.subject
+                || root == self.subject
+                || self.schema.emitted(self.subject.table())
+                    && self
+                        .inherited_rank(self.subject)?
+                        .is_some_and(|r| r.root == root))
+        {
             return Ok(());
         }
         Err(self.out_of_order())
@@ -111,14 +127,31 @@ impl DerivedReads<'_, '_> {
         let Some(writer) = self.schema.link_emitter(kind) else {
             return Ok(());
         };
-        let (table, out) = self
+        let (local, out) = self
             .schema
             .link_anchor(link, writer)
             .map_err(|_| self.out_of_order())?;
-        if matches!(
-            (direction, out),
-            (WalkDirection::Out, true) | (WalkDirection::In, false)
-        ) {
+        let table = match direction {
+            WalkDirection::Out => link.from(),
+            WalkDirection::In => link.to(),
+            WalkDirection::Both => {
+                self.check_link_order(kind, WalkDirection::Out, anchor)?;
+                return self.check_link_order(kind, WalkDirection::In, anchor);
+            }
+        };
+        // A subject-to-local link is stored under the emitted endpoint.
+        // In a refined pipeline we can also validate the subject's rank
+        // and authored edge on its side, even for an empty adjacency.
+        // Each returned local endpoint is checked independently by exists.
+        let subject_side = self.schema.refined()
+            && self.schema.emitter(local) == Some(writer)
+            && self.schema.aspect(writer).is_ok_and(|a| a.table() == table);
+        if subject_side
+            || matches!(
+                (direction, out),
+                (WalkDirection::Out, true) | (WalkDirection::In, false)
+            )
+        {
             let phase = self.point_phase(writer)?;
             // The schema gives no such link to an endpoint of another table.
             let Some(id) = anchor.filter(|id| id.table() == table) else {

@@ -74,6 +74,37 @@ impl Schema {
         self.0.refined
     }
 
+    // The first stage cannot itself have a derived binding: the source
+    // would have to be a still earlier stage on this very root. An explicit
+    // authored extent therefore also describes cross-rank prerequisites.
+    pub(crate) fn prerequisite_stage(&self, table: TableId) -> Option<u16> {
+        let (stage, binding) = self.footprint_stages(table).next()?;
+        binding.map(|_| stage)
+    }
+
+    // A declaration elsewhere in the program cannot add stages to an
+    // independent disclosure class. Include clean tables in this test.
+    pub(crate) fn cross_stage_owner(&self, table: TableId) -> bool {
+        let owner = |t| self.classes().child(t).map(|c| c.owner);
+        let class = owner(table);
+        let mut levels = self
+            .0
+            .footprints
+            .iter()
+            .filter(|(t, _)| owner(**t) == class)
+            .flat_map(|(_, stages)| stages.keys());
+        levels
+            .next()
+            .is_some_and(|first| levels.any(|stage| stage != first))
+    }
+
+    pub(crate) fn prerequisite_stages(&self) -> impl Iterator<Item = u16> {
+        self.0
+            .footprints
+            .keys()
+            .filter_map(|&table| self.prerequisite_stage(table))
+    }
+
     pub(crate) fn footprint_stages(
         &self,
         table: TableId,

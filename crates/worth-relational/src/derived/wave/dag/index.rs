@@ -82,17 +82,36 @@ impl FootprintIndex {
     // image must still justify a read, even when only the reader ran.
     pub(super) fn require_edge(
         &self,
+        schema: &super::Schema,
         stage: u16,
+        writer_stage: u16,
         writer: EntityId,
         reader: EntityId,
     ) -> Result<(), Error> {
-        if writer == reader {
-            return Ok(());
-        }
-        let layer = self.layers.get(&stage).ok_or(Error::FootprintViolation)?;
-        let (_, _, a) = layer.get(writer)?.ok_or(Error::FootprintViolation)?;
-        let (_, _, b) = layer.get(reader)?.ok_or(Error::FootprintViolation)?;
+        // A later-stage read is justified by the very authored edge that
+        // drained the lower rank. Its local layer number may differ.
+        let posting = |id: EntityId| {
+            let at = if writer_stage > stage {
+                schema.prerequisite_stage(id.table()).ok_or_else(|| {
+                    Error::Producer("missing authored prerequisite footprint".into())
+                })?
+            } else {
+                stage
+            };
+            self.layers
+                .get(&at)
+                .ok_or(Error::FootprintViolation)?
+                .get(id)?
+                .ok_or(Error::FootprintViolation)
+        };
+        let (_, _, a) = posting(writer)?;
+        let (_, _, b) = posting(reader)?;
         if !b.covers(writer, &a) {
+            if writer_stage > stage {
+                return Err(Error::Producer(
+                    "read outside the ranked prerequisite footprint".into(),
+                ));
+            }
             return Err(Error::FootprintViolation);
         }
         Ok(())

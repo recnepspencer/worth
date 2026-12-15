@@ -982,14 +982,56 @@ materialize inline. A missing projection or a fixed stage at or before
 the source refuses open. Automatic stages include the source edge in
 cycle detection and longest-path inference.
 
-Declaring a stage projection switches the ranked pipeline to stage-first
-settlement. Even at an earlier rank, a later stage is unavailable to
-point reads and `probe_earlier`. Within a stage, one projection per root
-table covers every sibling and its emissions at that level. Other stages
-use the table's authored declaration or a universal barrier. A declared
-prerequisite creates a tracked read. An upstream edit can therefore wake
-a consumer without editing that consumer's own row. Each stage waits for
-lower stages to drain. During an edit, the planner checks both the prior
+**Using an earlier rank's finished output.** A placement at stage zero
+can need the stock geometry produced at stage one of a lower rank. Give
+the authored roots a footprint that identifies this dependency before
+the placement runs. For a single stock at rank zero, use
+
+```rust,ignore
+let builder = builder.footprint(Feature::POSITION, |rank| {
+    if rank == 0 { Footprint::All } else { Footprint::Keys(vec![rank]) }
+});
+```
+
+For individual dependencies use `referencing` on the authored footprint
+to name the prerequisite roots. A point read or `probe_earlier` can then
+consume their later-stage outputs and postings. Use a fixed stage for a
+placement that reads its own downstream writer's emitted table at lower
+ranks only. Automatic inference treats that table as a same-item input.
+
+WORTH finishes every stage in the ready prefix of each partition before
+advancing past a blocked rank. Within that prefix it settles lower stages
+first, then projects each dependent stage from its tracked source. In the
+example, the stock finishes first. The independent placements run together
+and their disjoint kernels share the next wave. An explicit authored
+`Footprint::All` on every root orders every chain. To handle one dynamic
+kernel, return `Footprint::All` just for that instance from the stage
+projection. Without an authored declaration the default barrier applies
+within each stage and declares no cross-stage rank dependencies.
+
+A single-stage partition runs one dependency graph. Two independent
+chains of 16 roots each take 16 waves, even if their ranks are grouped
+by chain. In a multi-stage partition, an earlier blocked placement can
+still change its downstream extent. Even a currently clean placement
+can wake when the stock publishes. WORTH therefore holds later ranks
+behind that placement until its predecessor finishes. It reuses the
+authored graph as the pending set shrinks and rebuilds reachability when
+new roots enter. A chain of universal prerequisites can still require
+one pass per rank and stage.
+
+A spatial intersection discovered during a later stage can wake a
+previously settled placement. For example, a boss can change a cut
+that determines a hole's location. WORTH checks the recorded reads
+against the new postings and restarts a covered placement. It projects
+the hole again before running its kernel. The previous image stays in
+the plan for retractions. A previous intersection alone cannot predict
+a new one. Declare cross-stage dependencies on the authored footprint,
+including reads of emitted row existence and empty adjacency ranges.
+
+One projection per root table and stage covers the siblings and their
+emissions at that level. The declared prerequisite creates a tracked
+read. An upstream edit can therefore wake a consumer without editing
+that consumer's own row. During an edit, the planner checks both the prior
 and newly resolved extents of each dirty root. An earlier producer's old
 index entries remain visible until it publishes. A later probe of a
 vacated region must wait for that retraction, even when the dependency

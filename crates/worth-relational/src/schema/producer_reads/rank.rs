@@ -114,6 +114,7 @@ impl DerivedReads<'_, '_> {
         if self.schema.emitted(self.subject.table()) {
             self.admit_fields(field)?;
             self.inherited_rank(self.subject)?
+                .map(|r| r.rank)
                 .ok_or_else(|| Unproduced::refused("missing inherited rank"))
         } else {
             authored_rank(self.get(self.subject, field)?.as_deref())
@@ -153,15 +154,18 @@ impl DerivedReads<'_, '_> {
         if !self.schema.emitted(self.subject.table()) {
             return Ok(None);
         }
-        self.inherited_rank(self.subject)
+        Ok(self.inherited_rank(self.subject)?.map(|r| r.rank))
     }
 
-    fn inherited_rank(&mut self, id: EntityId) -> Result<Option<u64>, Unproduced> {
+    fn inherited_rank(
+        &mut self,
+        id: EntityId,
+    ) -> Result<Option<crate::rows::RootRank>, Unproduced> {
         self.tracked(&crate::rows::source_record(id))?
             .as_deref()
             .map(crate::rows::EmissionSource::decode)
             .transpose()
-            .map(|rank| rank.and_then(|source| source.rank).map(|r| r.rank))
+            .map(|rank| rank.and_then(|source| source.rank))
             .map_err(|_| Unproduced::refused("invalid inherited rank"))
     }
 
@@ -208,11 +212,6 @@ impl DerivedReads<'_, '_> {
         earlier: bool,
     ) -> Result<Option<u64>, Unproduced> {
         match (self.position, self.schema.phase(writer)) {
-            (Some(Position::Ranked { stage, .. }), Some(Phase::Ranked(at)))
-                if earlier && at > stage && self.schema.refined() =>
-            {
-                return Err(self.out_of_order());
-            }
             (Some(Position::Ranked { rank, stage }), Some(Phase::Ranked(at)))
                 if earlier || at == stage =>
             {

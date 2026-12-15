@@ -1,0 +1,126 @@
+use super::*;
+
+// A fresh calculation from the authored layout. Check every emitted row,
+// every point lookup and a covering scan (including any orphaned postings).
+fn check(s: &Session<Shop>, ids: &[Id]) {
+    let pin = s.pin().unwrap();
+    let stock = pin.row(ids[0]).unwrap();
+    let all = SpatialBox::new([-30., -1.], [140., 140.]).unwrap();
+    assert_eq!(
+        pin.probe::<Areas>(&IndexProbe::overlapping(all).unwrap())
+            .unwrap()
+            .len(),
+        ids.len()
+    );
+    let offsets = if stock.start == 4 {
+        [0., 4., 36., 48., 60., 72., 84., 96., 108.]
+    } else {
+        [10., 0., 42., 54., 66., 78., 90., 102., 114.]
+    };
+    for &id in ids {
+        let row = pin.row(id).unwrap();
+        let (b, label) = if row.position == 0 {
+            let height = if stock.marker { 2. } else { 1. };
+            (
+                SpatialBox::new([-20., 0.], [-20. + stock.start as f64, height]).unwrap(),
+                stock.start as u64 + 100 * u64::from(stock.marker),
+            )
+        } else {
+            let x = offsets[row.start as usize - 1];
+            let b = if stock.marker {
+                SpatialBox::new([0.1, x], [0.2, x + 0.1]).unwrap()
+            } else {
+                area(x)
+            };
+            (b, row.position + row.end as u64)
+        };
+        assert_eq!(pin.produced::<Place, _>(id).unwrap(), Some(b));
+        assert_eq!(pin.produced::<Machine, _>(id).unwrap(), Some(label));
+        let hits = pin
+            .probe::<Areas>(&IndexProbe::overlapping(b).unwrap())
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        let span = hits[0].decode().unwrap();
+        assert_eq!((span.label, span.area), (label, b));
+    }
+}
+
+fn sequence(workers: usize, seed: usize) -> Vec<Vec<u8>> {
+    let disk = RamDisk::new();
+    let log = Arc::<TrackWork>::default();
+    let mut home = open_shop(&disk, workers, false, log.clone());
+    let (mut s, mut ids, _) = start(&home);
+    let who = s.principal();
+    let track = s.pin().unwrap().row(ids[0]).unwrap().track;
+    let mut pages = vec![];
+    let (mut wide, mut turn) = (false, false);
+    // Rotate the operation order and the crash boundary independently.
+    // Rank 9 is added or removed on alternating passes.
+    for step in 0..10 {
+        let op = (seed + step) % 5;
+        let a = 1 + (seed + step) % 6;
+        let (_, receipt) = s
+            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                match op {
+                    0 => {
+                        wide = !wide;
+                        d.set(ids[0], Booking::START, if wide { 10 } else { 4 })?;
+                    }
+                    1 => {
+                        turn = !turn;
+                        d.set(ids[0], Booking::MARKER, turn)?;
+                    }
+                    2 if ids.len() == 9 => ids.push(d.insert(booking(track, 9, 9, 0, 0.))?),
+                    2 => d.delete(ids.pop().unwrap())?,
+                    3 => {
+                        d.set(ids[a], Booking::POSITION, a as u64 + 1)?;
+                        d.set(ids[a + 1], Booking::POSITION, a as u64)?;
+                        ids.swap(a, a + 1);
+                    }
+                    _ => {
+                        for &id in &ids[1..=2] {
+                            d.set(id, Booking::END, (step + 1) as i64)?;
+                        }
+                    }
+                }
+                Ok(())
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        assert_eq!(receipt.derived().speculated_attempted, 0);
+        if op == 4 {
+            // A retiring image must not survive into a later label-only edit.
+            assert_eq!(receipt.derived().dag_waves, 1);
+        }
+        check(&s, &ids);
+        if (step + seed * 2).is_multiple_of(3) {
+            // Lose volatile state before the checkpoint, forcing WAL replay.
+            disk.crash();
+            drop(s);
+            drop(home);
+            home = open_shop(&disk, workers, false, log.clone());
+            s = home.session(who).unwrap();
+            check(&s, &ids);
+        }
+        home.checkpoint().unwrap();
+        pages.push(disk.contents("pages/slots.dat").unwrap());
+    }
+    drop(s);
+    drop(home);
+    let home = open_shop(&disk, workers, false, log);
+    check(&home.session(who).unwrap(), &ids);
+    home.checkpoint().unwrap();
+    pages.push(disk.contents("pages/slots.dat").unwrap());
+    pages
+}
+
+#[test]
+fn stock_edits_reordering_and_crashes_preserve_exact_postings_across_worker_counts() {
+    for seed in 0..5 {
+        let serial = sequence(1, seed);
+        let parallel = sequence(4, seed);
+        for (step, (a, b)) in serial.iter().zip(&parallel).enumerate() {
+            assert!(a == b, "seed {seed}, step {step}");
+        }
+    }
+}

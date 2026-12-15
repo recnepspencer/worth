@@ -1,0 +1,224 @@
+//! Rank zero publishes stock geometry at stage one. Every other rank's
+//! stage zero needs both that output and its materialized spatial posting.
+mod admission;
+pub(super) mod cascade;
+mod reads;
+mod recovery;
+mod restart;
+use super::*;
+use worth_query_host::Unproduced;
+
+#[derive(WorthProducer)]
+#[worth(producer="shop.place",evaluation=fresh,output=SpatialBox<2>,reads(Booking,Span),
+ required,rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+pub struct Place;
+
+#[derive(WorthProducer)]
+#[worth(producer="shop.machine",evaluation=fresh,output=u64,reads(Booking,Span),emits(Span),
+ required,rank=Booking::POSITION,owner=Booking::TRACK,footprint=Place)]
+pub struct Machine;
+
+worth_program! {
+    pub struct Shop;
+    name:"shop.parts",
+    entities:[Track,Booking,Span],
+    indexes:[Areas],
+    actions:[Edit],
+    producers:[Machine,Place],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+type Id = EntityRef<Booking>;
+
+#[derive(Default)]
+struct TrackWork {
+    counts: Counts,
+    running: AtomicUsize,
+    peak: AtomicUsize,
+}
+
+fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -> Home<Shop> {
+    let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
+    let projected = log.clone();
+    Home::<Shop>::builder(RamMedia::new(disk), config().workers(policy))
+        .footprint(Booking::POSITION, |rank| {
+            if rank == 0 {
+                Footprint::All
+            } else {
+                Footprint::Keys(vec![rank])
+            }
+        })
+        .stage_footprint::<Machine>(1, move |b| {
+            projected.counts.layers.fetch_add(1, SeqCst);
+            let [x, y] = b.min();
+            if mixed && x == 48. {
+                return Footprint::All.into();
+            }
+            Footprint::SpatialBox3D {
+                min: [x, y, 0.],
+                max: [b.max()[0], b.max()[1], 1.],
+            }
+            .into()
+        })
+        .produce::<Place, Booking>(|r, id| {
+            let local = r.field(id, Booking::START)?;
+            if r.rank()? == Some(0) {
+                let height = if r.field(id, Booking::MARKER)? {
+                    2.
+                } else {
+                    1.
+                };
+                return Ok(SpatialBox::new([-20., 0.], [-20. + local as f64, height]).unwrap());
+            }
+            let stock = *r
+                .earlier::<Booking>()?
+                .first()
+                .ok_or_else(|| Unproduced::refused("missing stock"))?;
+            let frame = r.produced::<Machine, _>(stock)?.unwrap();
+            let track = r.field(id, Booking::TRACK)?;
+            let probe = IndexProbe::overlapping(area(-19.)).unwrap();
+            let hits = r.probe_earlier::<Areas>(track, &probe)?;
+            if hits.len() != 1 || r.field(hits[0], Span::LABEL)? != frame {
+                return Err(Unproduced::refused("stock posting and dimension disagree"));
+            }
+            let width = frame % 100;
+            let offset = match local {
+                1 => {
+                    if width == 4 {
+                        0
+                    } else {
+                        width
+                    }
+                }
+                2 => {
+                    if width == 4 {
+                        width
+                    } else {
+                        0
+                    }
+                }
+                _ => local as u64 * 12 + width - 4,
+            };
+            let x = offset as f64;
+            Ok(if frame >= 100 {
+                SpatialBox::new([0.1, x], [0.2, x + 0.1]).unwrap()
+            } else {
+                area(x)
+            })
+        })
+        .produce_rows::<Machine, Booking>(move |r, id, rows| {
+            let track = r.field(id, Booking::TRACK)?;
+            let rank = r.rank()?.unwrap();
+            let b = r.produced::<Place, _>(id)?.unwrap();
+            log.counts.calls.lock().unwrap().push(rank);
+            let mut label = if rank == 0 {
+                (b.max()[0] + 20.) as u64 + if b.max()[1] == 2. { 100 } else { 0 }
+            } else {
+                let active = log.running.fetch_add(1, SeqCst) + 1;
+                log.peak.fetch_max(active, SeqCst);
+                if workers > 1 {
+                    log.counts.gate.rendezvous(2);
+                }
+                let mut result = rank;
+                for hit in r.probe_earlier::<Areas>(track, &IndexProbe::overlapping(b).unwrap())? {
+                    result += r.field(hit, Span::LABEL)?;
+                }
+                log.running.fetch_sub(1, SeqCst);
+                result
+            };
+            label += r.field(id, Booking::END)? as u64;
+            rows.put(
+                b"volume",
+                Span {
+                    track,
+                    area: b,
+                    start: 0,
+                    end: 1,
+                    label,
+                },
+            )?;
+            Ok(label)
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+fn start(home: &Home<Shop>) -> (Session<Shop>, Vec<Id>, DerivedReport) {
+    let who = principal(home, "designer", EDITOR);
+    let s = home.session(who).unwrap();
+    let (ids, receipt) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            let mut ids = vec![d.insert(booking(track, 0, 4, 0, 0.))?];
+            for rank in 1..=8 {
+                ids.push(d.insert(booking(track, rank, rank as i64, 0, 0.))?);
+            }
+            Ok(ids)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    (s, ids, receipt.derived())
+}
+
+fn observe(s: &Session<Shop>, ids: &[Id]) -> [i64; 3] {
+    let pin = s.pin().unwrap();
+    let x = |i: usize| pin.produced::<Place, _>(ids[i]).unwrap().unwrap().min()[0] as i64;
+    [
+        x(1),
+        x(2),
+        pin.produced::<Machine, _>(ids[2]).unwrap().unwrap() as i64,
+    ]
+}
+
+type Snapshots = Vec<([i64; 3], usize)>;
+pub(super) fn run(workers: usize, mixed: bool) -> (Snapshots, Vec<u8>) {
+    let disk = RamDisk::new();
+    let log = Arc::<TrackWork>::default();
+    let home = open_shop(&disk, workers, mixed, log.clone());
+    let (s, ids, initial) = start(&home);
+    let mut states = vec![];
+    let mut record = |s: &Session<Shop>, report: DerivedReport| {
+        assert_eq!(
+            (report.speculated_attempted, report.speculated_rejected),
+            (0, 0)
+        );
+        assert_eq!(log.counts.layers.swap(0, SeqCst), 9);
+        let mut calls = std::mem::take(&mut *log.counts.calls.lock().unwrap());
+        assert_eq!(calls.first(), Some(&0));
+        calls.sort_unstable();
+        assert_eq!(calls, (0..=8).collect::<Vec<_>>());
+        states.push((observe(s, &ids), report.dag_waves));
+    };
+    record(&s, initial);
+    assert!(log.peak.load(SeqCst) >= workers.min(2));
+    if !mixed {
+        let (_, receipt) = s
+            .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+                d.set(ids[0], Booking::START, 10)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        record(&s, receipt.derived());
+    }
+    home.checkpoint().unwrap();
+    (states, disk.contents("pages/slots.dat").unwrap())
+}
+
+#[test]
+fn eight_dependent_features_share_a_wave_after_the_stock_has_published() {
+    for mixed in [false, true] {
+        let (states, serial) = run(1, mixed);
+        let (parallel, pages) = run(4, mixed);
+        assert_eq!(parallel, states);
+        assert!(serial == pages);
+        if mixed {
+            assert_eq!(states, [([0, 4, 2], 6)]);
+        } else {
+            assert_eq!(states, [([0, 4, 2], 4), ([10, 0, 2], 5)]);
+        }
+    }
+}

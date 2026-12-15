@@ -100,7 +100,8 @@ impl FootprintIndex {
         let rank = rank_of(schema, rows, id)?;
         if projected
             .and_then(|p| p.get(&stage))
-            .is_some_and(|seen| seen.contains_key(&(rank, id)))
+            .and_then(|seen| seen.get(&(rank, id)))
+            .is_some_and(|image| image.current)
         {
             return Ok(false);
         }
