@@ -249,8 +249,10 @@ fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
         clock.advance(Duration::from_secs(10)).unwrap();
         Ok(())
     });
-    // The disclosure lapsed under the attempt: its refusal is withheld.
-    assert!(matches!(outcome, Ok(Acted::Withheld)), "{outcome:?}");
+    assert!(
+        matches!(outcome, Err(Error::NotFound(row)) if row == id),
+        "{outcome:?}"
+    );
     r.author
         .act_approved(Run::Fresh, &plan, None, |_, _| Ok(()))
         .unwrap();
