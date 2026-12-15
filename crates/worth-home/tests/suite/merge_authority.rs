@@ -14,7 +14,7 @@ use worth_value::Value;
 
 use super::fixture::{
     as_actor, home, labelled, lifecycle, on, principal, shared_main_with_fork, text, ACTOR, LABEL,
-    LINK, NODE, OWNS,
+    LINK, NODE, OWNS, SCOPE,
 };
 
 /// A partition the actor holds no row grant on.
@@ -241,4 +241,115 @@ fn a_cherry_pick_of_rows_the_actor_may_not_read_on_the_source_lands_nothing() {
     let picked = home.cherry_pick(MAIN, edit, ReplayActor::Principal(by), None);
     assert!(out_of_reach(picked, Ability::Read, fork));
     assert_eq!(label_of(&home, node).unwrap()[0], text("base"));
+}
+
+/// Picks onto `MAIN` an edit of `seen` and of `hidden`, naming it `name`,
+/// after `MAIN` put `hidden` under an owner the actor is denied, out of its
+/// sight there without changing `hidden`'s own rows, and, by `world`,
+/// changed `seen`, `hidden`, or both, then ran `setup`.
+fn pick_beside_hidden(
+    world: (bool, bool),
+    name: &str,
+    setup: impl FnOnce(&mut worth_relational::Tx) -> Result<(), Error>,
+) -> Result<worth_home::Receipt, Error> {
+    let home = home();
+    let seen = labelled(&home, "seen", 1);
+    let hidden = labelled(&home, "hidden", 1);
+    let warden = labelled(&home, "warden", 1);
+    let fork = shared_main_with_fork(&home);
+    home.act(MAIN, |tx| lifecycle(tx, principal(ACTOR), MAIN))
+        .unwrap();
+    for (slot, ability) in [(5, Ability::Read), (6, Ability::Write)] {
+        denies_actor(&home, slot, ability, GrantTarget::Entity(warden));
+    }
+    let edit = home
+        .act(fork, |tx| {
+            tx.put(seen, LABEL, vec![text("fork seen"), Value::Int(2)])?;
+            tx.put(hidden, LABEL, vec![text(name), Value::Int(2)])
+        })
+        .unwrap()
+        .1
+        .commit()
+        .unwrap();
+    home.act(MAIN, |tx| {
+        if world.0 {
+            tx.put(seen, LABEL, vec![text("main seen"), Value::Int(3)])?;
+        }
+        if world.1 {
+            tx.put(hidden, LABEL, vec![text("main hidden"), Value::Int(3)])?;
+        }
+        setup(tx)?;
+        tx.relate(OWNS, hidden, warden)
+    })
+    .unwrap();
+    let by = ReplayAs {
+        actor: principal(ACTOR),
+        source: fork,
+    };
+    home.cherry_pick(MAIN, edit, ReplayActor::Principal(by), None)
+}
+
+/// S8: beside a conflict the actor sees, whether the target also changed a
+/// row out of its sight since never shows in the refused pick.
+#[test]
+fn a_cherry_pick_is_refused_alike_whether_or_not_a_hidden_row_conflicts() {
+    let refusals: Vec<String> = [false, true]
+        .into_iter()
+        .map(|hidden_changed| {
+            let picked = pick_beside_hidden((true, hidden_changed), "fork hidden", |_| Ok(()));
+            let shown = format!("{picked:?}");
+            assert!(out_of_reach(picked, Ability::Read, MAIN), "{shown}");
+            shown
+        })
+        .collect();
+    assert_eq!(refusals[0], refusals[1]);
+}
+
+/// A row out of the actor's sight on `MAIN`, holding `taken`.
+fn hidden_holder(tx: &mut worth_relational::Tx) -> Result<(), Error> {
+    let rights = Rights::of(&[Ability::Read, Ability::Write]);
+    let (holder, keeper) = (tx.create(NODE, 0, SCOPE)?, tx.create(NODE, 0, SCOPE)?);
+    let id = EntityId::new(TableId::new(97), 7, 0);
+    tx.grant(&Grant::deny(
+        id,
+        principal(ACTOR),
+        rights,
+        GrantTarget::Entity(keeper),
+    ))?;
+    tx.put(holder, LABEL, vec![text("taken"), Value::Int(1)])?;
+    tx.relate(OWNS, holder, keeper)
+}
+
+/// S8: a name the pick writes that a row out of sight already holds is
+/// never told as a broken law, only as rows the pick may not reach; beside
+/// a conflict the actor sees, the refusal is the same whoever holds it.
+#[test]
+fn a_cherry_pick_is_refused_alike_whether_or_not_a_hidden_row_holds_its_name() {
+    for seen_changed in [false, true] {
+        let refusals: Vec<String> = [false, true]
+            .into_iter()
+            .map(|claimed| {
+                let setup = |tx: &mut worth_relational::Tx| match claimed {
+                    true => hidden_holder(tx),
+                    false => Ok(()),
+                };
+                let picked = pick_beside_hidden((seen_changed, false), "taken", setup);
+                let shown = format!("{picked:?}");
+                assert!(
+                    matches!(
+                        picked,
+                        Err(Error::Authz(worth_authz::Error::RowsOutOfReach {
+                            branch: MAIN,
+                            ..
+                        }))
+                    ),
+                    "{shown}"
+                );
+                shown
+            })
+            .collect();
+        if seen_changed {
+            assert_eq!(refusals[0], refusals[1]);
+        }
+    }
 }

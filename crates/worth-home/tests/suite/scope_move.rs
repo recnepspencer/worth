@@ -1,7 +1,7 @@
 //! Placement changes preserve identity, graph laws and per-scope indexes.
 
-use worth_authz::{Ability, GrantTarget, RebacPolicy};
-use worth_home::{ForkNote, Home, MergeOptions, ReplayActor};
+use worth_authz::{Ability, Error as Refused, GrantTarget, RebacPolicy};
+use worth_home::{ForkNote, Home, MergeOptions, ReplayActor, ReplayActor::Principal};
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{
     cluster_of, ConflictKind, DurabilityPolicy, Error, MergeDecision, NameSpec, ReadView,
@@ -49,23 +49,23 @@ fn adopting_a_move_rechecks_the_original_visibility_and_both_writes() {
         tx.move_scope(row, dest).unwrap();
         home.commit(tx).into_result().unwrap();
         let head = home.branch(MAIN).unwrap().head();
+        let refused = |needed| match home.adopt_gesture(gesture, Principal(writer), None) {
+            Err(Error::Authz(Refused::RowsOutOfReach { ability, .. })) => ability == needed,
+            _ => false,
+        };
         for scope in [SCOPE, dest] {
             admit(&home, writer, scope, &[Ability::Read]);
-            assert!(matches!(
-                home.adopt_gesture(gesture, ReplayActor::Principal(writer), None),
-                Err(Error::Authz(worth_authz::Error::RowsOutOfReach {
-                    ability: Ability::Write,
-                    ..
-                }))
-            ));
+            assert!(refused(Ability::Write));
             admit(&home, writer, scope, edit);
         }
         // The gesture's destination is still visible and both writes remain.
+        // A row the writer may not read where it stands is unknown to its
+        // direct write, and refuses its adoption as unread there, as a
+        // target change to it would (S8).
         admit(&home, writer, SCOPE, &[Ability::Write]);
         let mut direct = home.begin(MAIN, Some(writer)).unwrap();
         assert_eq!(direct.move_scope(row, dest), Err(Error::UnknownEntity(row)));
-        let adopted = home.adopt_gesture(gesture, ReplayActor::Principal(writer), None);
-        assert_eq!(adopted.unwrap_err(), Error::UnknownEntity(row));
+        assert!(refused(Ability::Read));
         assert_eq!(home.branch(MAIN).unwrap().head(), head);
         admit(&home, writer, SCOPE, edit);
         home.adopt_gesture(gesture, ReplayActor::Principal(writer), None)

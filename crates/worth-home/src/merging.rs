@@ -311,16 +311,7 @@ impl Home {
         if !matches!(&result, Ok(conflicts) if conflicts.is_empty()) {
             // S8: whether conflicts remain, and how many, is told only to
             // an actor admitted to merge every row they and the merge touch.
-            let (mut judged, restamped) = inputs.landing_keys(&tx)?;
-            match &result {
-                Ok(conflicts) => judged.extend(conflicts.iter().map(|c| c.row_key())),
-                Err(_) => {
-                    judged.extend(&inputs.keys);
-                    for (key, _) in restamped {
-                        judged.remove(&key);
-                    }
-                }
-            }
+            let judged = inputs.told_keys(&tx, &result)?;
             let source_ref = *tx.opening_root().reference(source)?;
             let reference = tx.opening_ref();
             self.admit_before_conflicts(
