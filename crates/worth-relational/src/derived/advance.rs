@@ -47,11 +47,11 @@ pub(crate) fn commit_phase(
         .subscriptions
         .affected(schema, (before, rows), changes, causes)?;
     let mut targets = target_changes(state, schema, changes)?;
-    for change in changes {
-        if is_directory(&change.key) && change.after.is_none() {
-            state.footprints.remove(change.key.entity())?;
-        }
-    }
+    // Other images wait for settlement, which still plans with the prior.
+    let deleted = changes
+        .iter()
+        .filter(|change| change.after.is_none() && is_directory(&change.key));
+    state.footprints.retire(deleted.map(|c| c.key))?;
     targets
         .declare
         .extend(state.wake(schema, changes, &affected));

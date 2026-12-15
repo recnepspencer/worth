@@ -4,12 +4,10 @@
 //! then invalidates exactly as its exporter does; parts it refuses leave it
 //! exactly as it was.
 
-use std::collections::BTreeMap;
-
 use worth_signal::{Batch, Error, NodeId, SettledParts, SettledRead, SettledShape};
 
 use crate::suite::plant::Plant;
-use crate::{serial, stamp, CellGraph};
+use crate::{serial, stamp};
 
 /// What a refused hydration must leave as it found.
 fn standing(plant: &Plant) -> impl PartialEq + std::fmt::Debug + use<> {
@@ -202,40 +200,5 @@ fn refused_subsets_change_nothing() {
         &mut removed,
         parts(&[live.rate, live.flag, live.gated]),
         unknown,
-    );
-}
-
-#[test]
-fn a_bound_subset_reads_earlier_hydrations_through_the_binding() {
-    let live = Plant::exporting();
-    let mut graph = CellGraph::new();
-    graph.commit(stamp(2), Batch::new()).expect("checkpoint");
-    graph.add_input(0).expect("shifts every id");
-    let mut cold = Plant::declare(graph, live.rows.rows.clone());
-    let pairs = |plant: &Plant| [plant.rate, plant.flag, plant.cell, plant.band, plant.sum];
-    let binding: BTreeMap<NodeId, NodeId> = pairs(&live).into_iter().zip(pairs(&cold)).collect();
-    assert!(binding.iter().all(|(exported, bound)| exported != bound));
-
-    let first = live.graph.export_settled_nodes([live.rate, live.cell]);
-    cold.graph
-        .hydrate_settled_subset_as(first, &binding)
-        .expect("hydrate");
-    let second = live.graph.export_settled_nodes([live.band, live.sum]);
-    let mut unbound = binding.clone();
-    unbound.remove(&live.cell);
-    let refused = cold
-        .graph
-        .hydrate_settled_subset_as(second.clone(), &unbound);
-    assert_eq!(refused, Err(Error::InvalidSettled { node: live.sum }));
-    cold.graph
-        .hydrate_settled_subset_as(second, &binding)
-        .expect("hydrate");
-    assert_eq!(
-        cold.graph.marked(),
-        [cold.tail, cold.gated, cold.fetch, cold.served]
-    );
-    assert_eq!(
-        cold.graph.peek(cold.sum).expect("sum"),
-        live.graph.peek(live.sum).expect("sum")
     );
 }

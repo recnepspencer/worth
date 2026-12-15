@@ -8,10 +8,8 @@
 //! What an async node serves changes only while it settles itself: after its
 //! request changed, an attempt ended, or the clock moved.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
-
-use worth_id::Stamp;
 
 use crate::graph::batch::Batch;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
@@ -19,7 +17,7 @@ use crate::graph::node::NodeId;
 use crate::graph::obligation::{
     Completion, CompletionToken, Event, ObligationParts, Phase, Record, Serving, View,
 };
-use crate::graph::report::{Invalidation, SettleReport};
+use crate::graph::report::SettleReport;
 use crate::graph::Graph;
 use crate::Error;
 
@@ -56,24 +54,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         self.branch.obligations.export(|node| self.id(node))
     }
 
-    /// Replaces the obligations `parts` describe, as one commit at `stamp`:
-    /// each named async node then serves what its restored record allows.
-    /// Refuses, with no effect, a stale stamp, a node that is not async or
-    /// is named twice, and any record no sequence of transitions could
-    /// have produced, whose waiters are not derived nodes, or that has
-    /// issued more than `u64::MAX / 2` attempts, which leaves every
-    /// restored obligation room for more attempts than any run can start.
-    pub fn hydrate_obligations(
-        &mut self,
-        stamp: Stamp,
-        parts: Vec<ObligationParts<V>>,
-    ) -> Result<Invalidation, Error<N::Error>> {
-        let mut batch = Batch::new();
-        batch.restores = parts;
-        self.commit(stamp, batch)
-    }
-
-    /// Refuses `batch`'s completions and restores unless every one applies.
+    /// Refuses `batch`'s completions unless every one applies.
     pub(super) fn admit_async(&self, batch: &Batch<K, V, R, N>) -> Result<(), Error<N::Error>> {
         let now = batch.clock.unwrap_or(self.branch.clock);
         let mut staged: BTreeMap<usize, Record> = BTreeMap::new();
@@ -105,27 +86,13 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             let next = record.complete(token.attempt, succeeded, now)?;
             staged.insert(node.index(), next);
         }
-        let mut restored = BTreeSet::new();
-        for part in &batch.restores {
-            self.check(part.node)?;
-            self.branch.obligations.restored(part)?;
-            let derived = |waiter: &NodeId| {
-                self.check(*waiter).is_ok() && !self.schema.is_input(waiter.index())
-            };
-            if !part.waiters.iter().all(derived) {
-                return Err(Error::InvalidRecord { node: part.node });
-            }
-            if !restored.insert(part.node) {
-                return Err(Error::DuplicateObligation { node: part.node });
-            }
-        }
         Ok(())
     }
 
-    /// Applies admitted completions and restores; each node they touch
+    /// Applies admitted completions; each node they touch
     /// enters the dirty cone, to serve its new state when it settles.
     pub(super) fn write_async(&mut self, batch_async: AsyncWrites<V>, seeds: &mut Vec<usize>) {
-        if batch_async.completions.is_empty() && batch_async.restores.is_empty() {
+        if batch_async.completions.is_empty() {
             return;
         }
         let now = self.branch.clock;
@@ -135,14 +102,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 obligations.complete(node, attempt.attempt, completion, now);
             debug_assert!(completed.is_ok(), "admitted completion refused");
             seeds.push(node.index());
-        }
-        for part in batch_async.restores {
-            let node = part.node.index();
-            seeds.push(node);
-            let restored: Result<_, Error> = obligations.restored(&part);
-            if let Ok(record) = restored {
-                obligations.restore(part, record);
-            }
         }
     }
 
@@ -174,9 +133,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let branch = &mut self.branch;
         let obligations = Arc::make_mut(&mut branch.obligations);
         obligations.track(node);
-        if before.needs_validation {
-            obligations.update(node, |o| o.needs_validation = false);
-        }
         if before.request.is_none() {
             for &waiter in &before.record.waiters {
                 obligations.detach(node, waiter);
@@ -242,5 +198,4 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 /// The async writes of one batch, taken out of it for applying.
 pub(super) struct AsyncWrites<V> {
     pub(crate) completions: Vec<(NodeId, CompletionToken, Completion<V>)>,
-    pub(crate) restores: Vec<ObligationParts<V>>,
 }

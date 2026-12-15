@@ -16,7 +16,7 @@
 // DerivedReads::check_rank in crates/worth-relational/src/schema/producer_reads/rank/point.rs and
 // settled_ranks in crates/worth-relational/src/schema/producer_reads/rank.rs admit strict lower ranks.
 // Frontier::enqueue and Publication::drain reject blocked reads (Swallow).
-// crates/worth-relational/src/derived/wave/dag/history.rs FootprintIndex::refresh and crates/worth-relational/src/derived/wave/dag/index/wire.rs
+// crates/worth-relational/src/derived/wave/dag/history.rs FootprintIndex::sync_keys and crates/worth-relational/src/derived/wave/dag/index/wire.rs
 // FootprintIndex::take restore the selected image (UndoOld, SkipLog,
 // StaleOpen). Witnesses exercise each edit, recovery and refusal.
 // Op 13 includes a clean middle root blocked by stock in the authored

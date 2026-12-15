@@ -1,5 +1,5 @@
 //! Cold reopen of what a graph remembers beyond its reads: the anchor a
-//! tolerant reader compares against, an output cut off early, a history
+//! tolerance band is measured from, an output cut off early, a history
 //! node's previous output, and an open `When` gate. Parts that would start
 //! a node clean when its graph could not have settled it are refused with
 //! nothing changed.
@@ -14,7 +14,7 @@ use worth_signal::{
 use crate::{serial, set_inputs};
 
 /// Inputs `level` and `gate`; `smooth` follows `level` within 5 and
-/// `coarse` reads it within tolerance; `sign` is the sign of `level` and
+/// `coarse` reads it; `sign` is the sign of `level` and
 /// `signed` reads it; `history` sums every `level` it saw; `gated` doubles
 /// `level` while `gate` is set. `runs` counts derived evaluations.
 pub struct Ledger {
@@ -50,7 +50,7 @@ impl Ledger {
         let coarse = graph
             .add(Signal::<u64, i64>::derive(move |reads| {
                 run();
-                Ok(*reads.get_within_tolerance(smooth)?)
+                Ok(*reads.get(smooth)?)
             }))
             .expect("coarse");
         let run = tick();
@@ -130,7 +130,7 @@ impl Ledger {
 
     /// Commits that move every kind of remembered state: the first is
     /// beyond tolerance of the anchor 5 but not of the last output 8, so a
-    /// reopen that lost the anchor would skip `coarse`.
+    /// reopen that lost the anchor would not move `smooth`'s tolerant stamp.
     pub fn steps(&self) -> Vec<Vec<(NodeId, i64)>> {
         vec![
             vec![(self.level, 11)],
@@ -151,7 +151,7 @@ pub fn exporting() -> (Graph<u64, i64>, Ledger) {
     assert_eq!(report.evaluated(), 6);
     ledger.runs();
     ledger.step(&mut graph, 1, &[(ledger.level, 8)]);
-    assert_eq!(ledger.values(&graph)[2..4], [Some(8), Some(5)]);
+    assert_eq!(ledger.values(&graph)[2..4], [Some(8), Some(8)]);
     (graph, ledger)
 }
 
@@ -173,6 +173,14 @@ fn anchors_cutoffs_history_and_gates_survive_a_cold_reopen() {
         let runs = ledger.step(&mut live, seq, &writes);
         assert_eq!(reopened.step(&mut cold, seq, &writes), runs, "commit {seq}");
         assert_eq!(reopened.values(&cold), ledger.values(&live), "commit {seq}");
+        let tolerant = |graph: &Graph<u64, i64>, smooth| {
+            graph.explain(smooth).expect("explain").tolerant_changed_at
+        };
+        assert_eq!(
+            tolerant(&cold, reopened.smooth),
+            tolerant(&live, ledger.smooth),
+            "commit {seq}"
+        );
     }
 }
 

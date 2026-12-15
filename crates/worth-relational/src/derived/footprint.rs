@@ -97,13 +97,8 @@ impl Footprint {
                         return Ok(false);
                     }
                 }
-            } else if key.bundled()
-                && schema.derived().iter().any(|d| {
-                    d.output() == key.aspect()
-                        || d.rank_input() == Some(key.aspect())
-                        || d.footprint_binding()
-                            .is_some_and(|(field, _)| field == key.aspect())
-                })
+            } else if key.bundled() && schema.derived().iter().any(|d| d.output() == key.aspect())
+                || schema.footprint_relevant(key)
             {
                 return Ok(false);
             }

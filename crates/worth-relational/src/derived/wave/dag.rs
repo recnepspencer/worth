@@ -30,8 +30,48 @@ type Images = BTreeMap<Item, Image>;
 pub(crate) type Projections = BTreeMap<u16, Images>;
 pub(crate) type Item = (u64, EntityId);
 
-fn validate_footprint(posting: &RankedFootprint) -> Result<(), Error> {
-    posting.validate().map_err(Error::Schema)
+/// The one projection of a root's scheduling image at `stage`, checked
+/// against the closed-coordinate contract before anything plans or posts
+/// it. A stage without a bound input stays a universal barrier.
+pub(crate) fn project_root(
+    schema: &Schema,
+    rows: &RowSpace,
+    id: EntityId,
+    stage: u16,
+) -> Result<Arc<RankedFootprint>, Error> {
+    let posting = match schema.footprint(id.table(), stage) {
+        Some(binding) => {
+            let input = field(rows, id, binding.0)?;
+            (binding.1)(input.as_deref().unwrap_or_default())?
+        }
+        None => Footprint::All.into(),
+    };
+    posting.validate().map_err(Error::Schema)?;
+    Ok(Arc::new(posting))
+}
+
+/// A posting across one change. Until publication retracts the prior
+/// image, a probe can still hit it.
+pub(crate) struct PostingDelta<T>(Option<T>, Option<T>);
+
+impl<T: PartialEq> PostingDelta<T> {
+    pub(crate) fn between(old: Option<T>, new: Option<T>) -> Self {
+        Self(old, new)
+    }
+
+    /// The current image, then the prior one while it still differs.
+    pub(crate) fn images(self) -> impl Iterator<Item = T> {
+        let Self(old, new) = self;
+        let old = old.filter(|old| new.as_ref() != Some(old));
+        new.into_iter().chain(old)
+    }
+
+    /// Both images, prior first, and none when the posting did not move.
+    pub(crate) fn moved(self) -> impl Iterator<Item = T> {
+        let Self(old, new) = self;
+        let moved = old != new;
+        old.into_iter().chain(new).filter(move |_| moved)
+    }
 }
 
 impl DerivedState {
@@ -89,33 +129,22 @@ impl index::Layer {
         let count = dirty.len();
         let updates = work.map_ordered(&dirty, |piece, &(_, id)| {
             piece.checkpoint()?;
-            let Some(binding) = schema.footprint(id.table(), stage) else {
-                return Ok::<_, Error>(vec![Arc::new(Footprint::All.into())]);
-            };
-            let input = field(rows.1, id, binding.0)?;
-            let new = Arc::new((binding.1)(input.as_deref().unwrap_or_default())?);
-            let mut images = vec![new.clone()];
+            let new = project_root(schema, rows.1, id, stage)?;
             // Until publication retracts this root's prior emissions, a
             // probe can still hit them. Plan with both images, persist only
             // the new one, and keep the prior one across frontier replans.
-            let old = if let Some((_, _, prior)) = self.get(id)? {
-                Some(prior)
-            } else if rows.0.get(&directory_key(id))?.is_some() {
-                let prior = field(rows.0, id, binding.0)?;
-                if prior == input {
-                    None
-                } else {
-                    Some(Arc::new((binding.1)(prior.as_deref().unwrap_or_default())?))
+            let old = match self.get(id)? {
+                Some((_, _, prior)) => Some(prior),
+                None if rows.0.get(&directory_key(id))?.is_some() => {
+                    Some(project_root(schema, rows.0, id, stage)?)
                 }
-            } else {
-                None
+                None => None,
             };
-            if let Some(prior) = old
-                && prior != new
-            {
-                images.push(prior)
-            }
-            Ok(images)
+            Ok::<_, Error>(
+                PostingDelta::between(old, Some(new))
+                    .images()
+                    .collect::<Vec<_>>(),
+            )
         })?;
         for (item, mut images) in dirty.into_iter().zip(updates) {
             let cluster = *roots

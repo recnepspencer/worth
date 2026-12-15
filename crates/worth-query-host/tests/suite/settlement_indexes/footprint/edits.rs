@@ -307,3 +307,60 @@ pub(super) fn vacated() -> ([i64; 3], usize) {
         outcome.waves,
     )
 }
+
+// A deleted root's posting is retired as its deletion commits, before
+// planning. A stale posting would bridge the disjoint survivors around it.
+fn delete_between(dag: bool, cold: bool) -> (Vec<u64>, usize) {
+    let disk = RamDisk::new();
+    let open = |disk: &RamDisk| opening(disk, dag, Visits::default());
+    let home = open(&disk);
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who).unwrap();
+    let (items, _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            let mut items = Vec::new();
+            for (rank, a, b) in [(1, 0., 2.), (2, 1., 4.), (3, 3., 6.)] {
+                let mut row = booking(track, rank, 0, 1, a);
+                row.area = bounds(a, b);
+                items.push(d.insert(row)?);
+            }
+            Ok(items)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    drop(s);
+    let home = if cold {
+        home.checkpoint().unwrap();
+        drop(home);
+        open(&disk)
+    } else {
+        home
+    };
+    let s = home.session(who).unwrap();
+    let (_, receipt) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.delete(items[1])?;
+            d.set(items[0], Booking::END, 2)?;
+            d.set(items[2], Booking::END, 3)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let pin = s.pin().unwrap();
+    let labels = [items[0], items[2]]
+        .into_iter()
+        .map(|id| pin.produced::<Pocket, _>(id).unwrap().unwrap())
+        .collect();
+    (labels, receipt.derived().dag_waves)
+}
+
+#[test]
+fn a_deleted_root_never_bridges_its_disjoint_survivors() {
+    for cold in [false, true] {
+        let (serial, _) = delete_between(false, cold);
+        assert_eq!(delete_between(true, cold), (serial, 1), "cold {cold}");
+    }
+}

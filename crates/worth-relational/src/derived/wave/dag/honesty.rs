@@ -1,7 +1,9 @@
 //! Check complete root waves, including reads by a later layer after a
 //! sibling's output has already become current. A pending producer wait
 //! or an invalidation during the wave is refused earlier by the frontier.
-use super::{rank_of, BTreeMap, DerivedState, EntityId, Error, Item, RowSpace, Schema};
+use super::{
+    rank_of, BTreeMap, DerivedState, EntityId, Error, Item, PostingDelta, RowSpace, Schema,
+};
 use crate::derived::wave::Visible;
 use crate::rows::{source_record, DirectoryRow, Edge, EmissionSource, RowKey};
 
@@ -111,10 +113,8 @@ impl DerivedState {
             {
                 let old = inherited(schema, before, id)?;
                 let new = inherited(schema, after, id)?;
-                if old != new {
-                    for (posting, writer) in old.into_iter().chain(new) {
-                        add(posting, writer)?
-                    }
+                for (posting, writer) in PostingDelta::between(old, new).moved() {
+                    add(posting, writer)?
                 }
             }
         }

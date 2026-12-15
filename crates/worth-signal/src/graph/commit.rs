@@ -163,7 +163,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
         let writes = AsyncWrites {
             completions: batch.completions,
-            restores: batch.restores,
         };
         self.write_async(writes, seeds);
         let removed = !batch.removals.is_empty();

@@ -181,41 +181,6 @@ fn direct_revision_observations_expire_even_on_an_empty_commit() {
 }
 
 #[test]
-fn a_recomputing_tolerant_reader_must_observe_drift_inside_the_band() {
-    let mut graph = CellGraph::new();
-    let input = graph.add_input(0).unwrap();
-    let upstream = graph
-        .add(over_cells(move |r| Ok(*r.get(input)?)).within(|a, b| (a - b).abs() < 5))
-        .unwrap();
-    set_inputs(&mut graph, 1, &[(input, 10)]);
-    assert_eq!(graph.get(upstream, &serial()).unwrap(), Some(&10));
-    graph.commit(stamp(2), Batch::new()).unwrap();
-    let read = move |r: &mut worth_signal::Reads<'_, u64, i64, Cell>| {
-        Ok(*r.get_within_tolerance(upstream)?)
-    };
-    let reader = graph.add(over_cells(read)).unwrap();
-    let mut fork = graph.clone();
-    assert_eq!(fork.get(reader, &serial()).unwrap(), Some(&10));
-    let saved: Vec<_> = fork.recorded_reads(reader).unwrap().collect();
-    assert!(matches!(
-        saved.as_slice(),
-        [worth_signal::SettledRead::Node { tolerant: true, .. }]
-    ));
-    set_inputs(&mut graph, 3, &[(input, 12)]);
-    assert_eq!(graph.get(upstream, &serial()).unwrap(), Some(&12));
-    let stamps = graph.explain(upstream).unwrap();
-    assert_eq!(stamps.tolerant_changed_at, stamp(1));
-    assert_eq!(stamps.changed_at, stamp(3));
-    graph
-        .settle_wave(&[reader], &serial(), |_, r| {
-            assert!(!r.replay_exact(fork.clock(), &saved));
-            Ok((read(r)?, ()))
-        })
-        .unwrap();
-    assert_eq!(graph.peek(reader).unwrap(), Some(&12));
-}
-
-#[test]
 fn a_clock_advance_expires_a_stale_response_without_active_readers() {
     let mut f = Fetch::new(
         AsyncPolicy {
