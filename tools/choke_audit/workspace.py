@@ -2,7 +2,8 @@
 
 A unit is one source file: its crate, its path under the repository root,
 its module path inside the crate (`src/a/mod.rs` and `src/a.rs` are `a`,
-`src/a/b.rs` is `a::b`) and its parsed items, which never change once read:
+`src/a/b.rs` is `a::b`) and its parsed items, parsed on first use and never
+changed once read:
 its identifier and import indexes are built once, on first use, and the same
 text at the same path is the same unit in every load. Crate dependencies come from
 each crate's `Cargo.toml`, with `package =` aliases resolved, so a name is
@@ -21,12 +22,16 @@ from functools import cached_property
 from rust_ast import Fn, SourceFile, TypeDef, flatten_use, parse
 
 
-@dataclass(eq=False)              # one parse of one file: compared and hashed by identity
+@dataclass(eq=False)              # one read of one file: compared and hashed by identity
 class Unit:
     crate: str
     rel: str                       # path under the repository root
     module: tuple[str, ...]
-    src: SourceFile
+    text: str                      # the source as read; parsed only when first needed
+
+    @cached_property
+    def src(self) -> SourceFile:
+        return parse(self.text, self.module)
 
     def where(self, line: int) -> str:
         return f"{self.rel}:{line}"
@@ -88,6 +93,7 @@ class Workspace:
         return out
 
 
+@functools.cache
 def module_of(src_dir: pathlib.Path, path: pathlib.Path) -> tuple[str, ...]:
     parts = path.relative_to(src_dir).with_suffix("").parts
     if parts and parts[-1] == "mod":
@@ -97,8 +103,9 @@ def module_of(src_dir: pathlib.Path, path: pathlib.Path) -> tuple[str, ...]:
     return tuple(parts)
 
 
-def manifest_deps(manifest: pathlib.Path) -> frozenset[str]:
-    data = tomllib.loads(manifest.read_text())
+@functools.cache
+def manifest_deps(text: str) -> frozenset[str]:
+    data = tomllib.loads(text)
     out = set()
     for name, spec in data.get("dependencies", {}).items():
         real = spec.get("package", name) if isinstance(spec, dict) else name
@@ -108,13 +115,27 @@ def manifest_deps(manifest: pathlib.Path) -> frozenset[str]:
 
 @functools.cache
 def unit(crate: str, rel: str, module: tuple[str, ...], text: str) -> Unit:
-    return Unit(crate, rel, module, parse(text, module))
+    return Unit(crate, rel, module, text)
+
+
+def read_utf8(path: pathlib.Path) -> str:
+    return path.read_text(encoding="utf-8")  # Rust source is UTF-8 on every host
+
+
+def rust_files(directory: pathlib.Path) -> list[pathlib.Path]:
+    return sorted(directory.rglob("*.rs"))
+
+
+@functools.cache
+def rel_of(root: pathlib.Path, path: pathlib.Path) -> str:
+    return path.relative_to(root).as_posix()
 
 
 def load(root: pathlib.Path, files: dict[str, str] | None = None,
-         read: Callable[[pathlib.Path], str] = pathlib.Path.read_text) -> Workspace:
-    """Parses every `crates/*/src/**/*.rs` under `root`, each read by `read`,
-    or, given `files` (repository-relative path -> source), exactly those
+         read: Callable[[pathlib.Path], str] = read_utf8,
+         walk: Callable[[pathlib.Path], list[pathlib.Path]] = rust_files) -> Workspace:
+    """Parses every `crates/*/src/**/*.rs` under `root`, each listed by `walk`
+    and read by `read`, or, given `files` (repository-relative path -> source), exactly those
     files, with no manifests read: dependencies are then every other crate in
     the set."""
     ws = Workspace(root)
@@ -132,8 +153,8 @@ def load(root: pathlib.Path, files: dict[str, str] | None = None,
         if not src_dir.is_dir():
             continue
         if (crate_dir / "Cargo.toml").is_file():
-            ws.deps[crate_dir.name] = manifest_deps(crate_dir / "Cargo.toml")
-        for path in sorted(src_dir.rglob("*.rs")):
+            ws.deps[crate_dir.name] = manifest_deps(read(crate_dir / "Cargo.toml"))
+        for path in walk(src_dir):
             module = module_of(src_dir, path)
-            ws.units.append(unit(crate_dir.name, path.relative_to(root).as_posix(), module, read(path)))
+            ws.units.append(unit(crate_dir.name, rel_of(root, path), module, read(path)))
     return ws

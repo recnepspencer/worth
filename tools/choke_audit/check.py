@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+from collections.abc import Callable
 
 from lexer import angle_end, matching
 from patterns import in_pattern, pattern_context
@@ -96,6 +97,18 @@ def starts(m: dict) -> set[str]:
     if m["kind"] == "path":
         return {segs[0] for segs in m["paths"]} | set(m.get("crate_paths", ()))
     return {m["type"]} if m["kind"] == "construct" else set(m["names"])
+
+
+def needs(m: dict) -> set[str] | None:
+    """Words a file's text must contain for `m` to match in it, or None when
+    any file can match. Every token is a slice of the text, so a file lacking
+    all of them is decided without parsing it."""
+    kind = m["kind"]
+    if kind == "catch_all":
+        return None
+    if kind == "use":
+        return {m["path"][0]}
+    return {m["trait"]} if kind == "trait_impl" else starts(m)
 
 
 def hits(unit: Unit, m: dict) -> list[int]:
@@ -175,6 +188,9 @@ def confine_unit(unit: Unit, rule: dict) -> tuple[list[str], set[int]]:
     used: set[int] = set()
     if crates and unit.crate not in crates or files and unit.rel not in files:
         return errors, used
+    words = needs(rule["match"])
+    if words is not None and not any(word in unit.text for word in words):
+        return errors, used
     line_kinds = rule["match"]["kind"] in ("use", "trait_impl")
     for h in hits(unit, rule["match"]):
         line = h if line_kinds else unit.src.tokens[h][2]
@@ -188,16 +204,22 @@ def confine_unit(unit: Unit, rule: dict) -> tuple[list[str], set[int]]:
     return errors, used
 
 
-def check_confine(ws: Workspace, rule: dict, errors: list[str], scan=confine_unit) -> None:
-    used: set[int] = set()
-    for unit in ws.units:
-        found, spent = scan(unit, rule)
-        errors.extend(found)
-        used.update(spent)
-    for n in range(len(rule["allow"])):
-        if n not in used:
-            errors.append(f"tools/choke_audit/chokepoints.json: [{rule['id']}] allow entry "
-                          f"{json.dumps(rule['allow'][n])} matches nothing; the manifest is stale")
+def confine(unit: Unit, rules: list[dict]) -> list[tuple[list[str], set[int]]]:
+    """What each rule reports in one file, and which `allow` entries it uses."""
+    return [confine_unit(unit, rule) for rule in rules]
+
+
+def memoized() -> Callable[[Unit, list[dict]], list[tuple[list[str], set[int]]]]:
+    """`confine` for one manifest's rules, remembered per parsed file: a
+    workspace that differs from an earlier one in a few files is scanned only
+    in those, while every rule still aggregates the whole tree."""
+    seen: dict[Unit, list[tuple[list[str], set[int]]]] = {}
+
+    def scan(unit: Unit, rules: list[dict]) -> list[tuple[list[str], set[int]]]:
+        if unit not in seen:
+            seen[unit] = confine(unit, rules)
+        return seen[unit]
+    return scan
 
 
 def seal_vis(unit: Unit, item: str) -> tuple[str, int] | None:
@@ -234,12 +256,21 @@ def check_seal(ws: Workspace, seal: dict, errors: list[str]) -> None:
                       f"seal `{seal['max']}`: {seal['why']}")
 
 
-def run(ws: Workspace, manifest: dict, scan=confine_unit) -> list[str]:
-    """Every error, in manifest and file order. `scan` is `confine_unit`, or
-    a memo of it for a caller that checks many nearly equal workspaces."""
+def run(ws: Workspace, manifest: dict, scan=confine) -> list[str]:
+    """Every error, in manifest and file order. `scan` is `confine`, or a
+    `memoized` one for a caller that checks many nearly equal workspaces."""
+    rules = manifest["confine"]
+    found = [scan(unit, rules) for unit in ws.units]
     errors: list[str] = []
-    for rule in manifest["confine"]:
-        check_confine(ws, rule, errors, scan)
+    for n, rule in enumerate(rules):
+        used: set[int] = set()
+        for per_rule in found:
+            reported, spent = per_rule[n]
+            errors.extend(reported)
+            used |= spent
+        errors.extend(f"tools/choke_audit/chokepoints.json: [{rule['id']}] allow entry "
+                      f"{json.dumps(entry)} matches nothing; the manifest is stale"
+                      for k, entry in enumerate(rule["allow"]) if k not in used)
     for seal in manifest["seals"]:
         check_seal(ws, seal, errors)
     return errors

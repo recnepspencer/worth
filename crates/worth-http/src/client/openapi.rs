@@ -1,6 +1,11 @@
 use super::{ClientContract, Media, Scalar};
 use serde_json::{json, Map, Value};
 
+/// A JSON string literal, which generated TypeScript and Python both accept.
+pub(super) fn quote(value: &str) -> String {
+    Value::from(value).to_string()
+}
+
 fn schema(kind: Scalar) -> Value {
     match kind {
         Scalar::Bool => json!({"type":"boolean"}),

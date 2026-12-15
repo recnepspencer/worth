@@ -1,13 +1,10 @@
 //! Endpoints whose callers authenticate by message, not by session:
 //! identity protocol exchanges and signed webhooks.
-use super::{
-    table::{Methods, RouteEntry},
-    WorthHttpRouter,
-};
-use crate::Error;
+use super::{table::RouteEntry, WorthHttpRouter};
+use crate::{framing, Error};
 use bytes::Bytes;
 use http::{request::Parts, Method, Response};
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 use worth_query_decl::WorthProgram;
 use worth_query_host::{CancellationToken, Timestamp};
 
@@ -31,9 +28,14 @@ pub(crate) struct Protocol {
 }
 
 impl<P: WorthProgram> WorthHttpRouter<P> {
-    /// Mount a GET or POST handler that receives the request head, the
-    /// exact body bytes and the home's time. No credential is checked and
-    /// no session opens: the handler must verify the message itself.
+    /// Mount a GET, POST, PUT, PATCH or DELETE handler that receives the
+    /// request head, the exact body bytes and the home's time. No
+    /// credential is checked and no session opens: the handler must verify
+    /// the message itself. GET and DELETE requests carry no body.
+    ///
+    /// A path may end in one `/*` segment, such as `/scim/v2/Users/*`,
+    /// which matches exactly one non-empty segment there. A route mounted
+    /// at the exact path wins. Any other `*` is a configuration error.
     ///
     /// A body may reach the smaller of the route's limit and
     /// `HttpLimits::max_body_bytes`. The response keeps the handler's
@@ -100,13 +102,10 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             max_body_bytes,
             handler,
         };
-        let methods = if method == Method::GET {
-            Methods::get(route)
-        } else if method == Method::POST {
-            Methods::post(route)
-        } else {
-            return Err(Error::Configuration);
-        };
-        self.insert(path, RouteEntry::Protocol(methods))
+        let method = framing::Method::of(method.as_str()).ok_or(Error::Configuration)?;
+        self.insert(
+            path,
+            RouteEntry::Protocol(BTreeMap::from([(method, route)])),
+        )
     }
 }

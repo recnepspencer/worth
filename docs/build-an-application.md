@@ -1508,7 +1508,8 @@ routes.secret::<Edit, _, _, _>(
 For generated clients mount the fixed blob before planning and keep
 secret routes on a separate router. `BlobTarget::Fixed` accepts null
 parameters. Use `BlobTarget::Custom(Box::new(resolve))` for an application
-resolver of arbitrary JSON parameters on a server-only router.
+resolver on a server-only router; it reads the request's parameters with
+`QueryParams::decode` into its own type.
 
 The generated `media_drawing` takes a `MediaAdapter` that adds credentials,
 forwards method, path, optional raw body and headers, and returns status,

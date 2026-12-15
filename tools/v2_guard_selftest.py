@@ -166,7 +166,6 @@ cases += [
 # Intra-package module DAG (v2_guard_cycle_cases.py).
 from v2_guard_cycle_cases import CYCLE, CYCLE_CASES  # noqa: E402
 cases += CYCLE_CASES
-
 # Manifests by real package name; lint configuration that checks itself.
 REOPEN = 're-opens a workspace-denied lint'
 cases += [
@@ -248,8 +247,9 @@ cases += [
 
 from v2_guard_host_cases import HOST_CASES, HOST_CONTROLS  # noqa: E402
 from v2_guard_ownership_cases import OWNERSHIP_CASES, OWNERSHIP_CONTROLS  # noqa: E402
-cases += HOST_CASES + OWNERSHIP_CASES
-controls += HOST_CONTROLS + OWNERSHIP_CONTROLS
+from v2_guard_codec_cases import CODEC_CASES, CODEC_CONTROLS  # noqa: E402
+cases += HOST_CASES + OWNERSHIP_CASES + CODEC_CASES
+controls += HOST_CONTROLS + OWNERSHIP_CONTROLS + CODEC_CONTROLS
 
 def edited(rel, old, new):
     """(text, text with one edit applied); a missing file or anchor raises."""
@@ -293,7 +293,7 @@ fails = shard = 0
 if sys.argv[1:2] == ['--shard']:
     shard, count = map(int, sys.argv[2:])
     assert 0 <= shard < count <= len(cases)
-    cases, controls = cases[shard::count], controls[shard::count]
+    cases, controls = cases[count - 1 - shard::count], controls[count - 1 - shard::count]  # shard zero, with the fixed plants, gets fewest
 elif OWNERSHIP_ONLY:
     cases, controls, shard = OWNERSHIP_CASES, OWNERSHIP_CONTROLS, 1
 elif sys.argv[1:] == ['--edge']:

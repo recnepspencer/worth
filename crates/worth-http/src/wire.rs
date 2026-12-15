@@ -7,6 +7,11 @@ use worth_query_host::{Derivation, Domain, EntityId};
 pub type WorthFrame = crate::BinaryFrame<Value>;
 pub type WorthBin = crate::BinaryCodec<Value>;
 
+/// A JSON request body or text frame. Malformed input is the caller's error.
+pub(crate) fn json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, Error> {
+    serde_json::from_slice(bytes).map_err(|_| Error::Invalid)
+}
+
 pub(crate) fn canonical(value: &Value) -> Result<Vec<u8>, Error> {
     rmp_serde::to_vec(value).map_err(|_| Error::Encoding)
 }

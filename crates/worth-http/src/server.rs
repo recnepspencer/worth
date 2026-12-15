@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 use worth_query_decl::WorthProgram;
-use worth_query_host::{DeliveryCursor, Home, PrincipalId, Session};
+use worth_query_host::{DeliveryCursor, Home, PrincipalId, PurposeId, Session};
 
 pub struct WorthHttpServer<P> {
     pub(crate) home: Home<P>,
@@ -57,6 +57,13 @@ impl Drop for Permit {
 /// A client cannot name the principal directly. Only the hosting credential
 /// verifier and an active directory record can create this value.
 pub(crate) struct Caller(Box<AuthenticatedCaller>);
+
+/// A caller found active by this turn's standing check. Only
+/// [`WorthHttpServer::standing`] makes one, and a session opens only from one.
+pub(crate) struct Standing {
+    principal: PrincipalId,
+    purpose: Option<PurposeId>,
+}
 
 impl Caller {
     pub fn expires_at(&self) -> Option<i64> {
@@ -132,23 +139,29 @@ impl<P: WorthProgram> WorthHttpServer<P> {
         })
     }
 
-    pub(crate) fn authorize(&self, headers: &HeaderMap) -> Result<Caller, Error> {
+    /// The credential's caller. Its standing is checked by [`Self::standing`].
+    pub(crate) fn authenticate(&self, headers: &HeaderMap) -> Result<Caller, Error> {
         let caller = self
             .auth
             .authenticate(headers, self.home.clock()?)
             .ok_or(Error::Unauthorized)?;
-        let caller = Caller(Box::new(caller));
-        self.check_standing(&caller)?;
-        Ok(caller)
+        Ok(Caller(Box::new(caller)))
     }
 
-    pub(crate) fn check_standing(&self, caller: &Caller) -> Result<PrincipalId, Error> {
-        admission::active(&self.home, self.auth.as_ref(), &caller.0)
+    /// The one standing gate: the directory record is active now. Each
+    /// turn that serves a caller asks once and acts on the witness.
+    pub(crate) fn standing(&self, caller: &Caller) -> Result<Standing, Error> {
+        Ok(Standing {
+            principal: admission::active(&self.home, self.auth.as_ref(), &caller.0)?,
+            purpose: caller.0.purpose,
+        })
     }
 
-    pub(crate) fn open_session(&self, caller: &Caller) -> Result<Session<P>, Error> {
-        let principal = self.check_standing(caller)?;
-        Ok(self.home.session(principal)?.with_purpose(caller.0.purpose))
+    pub(crate) fn open_session(&self, standing: &Standing) -> Result<Session<P>, Error> {
+        Ok(self
+            .home
+            .session(standing.principal)?
+            .with_purpose(standing.purpose))
     }
 
     pub(crate) fn draining(&self) -> bool {

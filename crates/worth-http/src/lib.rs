@@ -59,12 +59,14 @@ pub use client::{ClientBundle, ClientContract, ClientTarget, SyncReport};
 #[cfg(feature = "http")]
 pub use codec::{
     ActionCodec, DescribableActionCodec, DescribableCodec, GroupCodec, JsonAction, JsonGroupKey,
-    JsonPage, JsonRecord, QueryCodec,
+    JsonPage, JsonRecord, QueryCodec, QueryParams,
 };
 pub use error::Error;
 /// Contract planning uses the same error enum as the HTTP mount it describes.
 #[cfg(feature = "http")]
 pub use error::Error as ClientContractError;
+#[cfg(feature = "http")]
+pub use framing::{append_query_param, matches_media_type};
 #[cfg(feature = "http")]
 pub use reactor::Reactor;
 #[cfg(feature = "http")]
