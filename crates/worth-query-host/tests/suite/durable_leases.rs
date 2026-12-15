@@ -365,13 +365,14 @@ fn a_renewal_behind_the_writer_loses_at_exact_equality() {
         let writer = scope.spawn(|| {
             organize(&admin, |w| {
                 w.set(other, Employee::NAME, text("changed"))?;
-                // Skip seal refresh and park at the decision under the writer.
+                // Skip the account's sample and park at the seal refresh.
                 let gate = gate.clone();
                 let time = clock.clone();
                 clock.arm(1, move || {
                     gate.wait();
                     gate.wait();
                     time.advance(TTL);
+                    gate.wait();
                 });
                 Ok(())
             })
@@ -379,10 +380,11 @@ fn a_renewal_behind_the_writer_loses_at_exact_equality() {
         gate.wait();
         changed(organize(&admin, |w| {
             let renewal = w.renew_lease(subject, first.generation, TTL * 2)?;
-            // The draft was admitted while the first writer held the lane.
-            // Let that writer advance time before handing the lane over.
+            // The draft was admitted while the writer was parked. Every
+            // sample from the account on must see its advance.
             let gate = gate.clone();
             clock.arm(0, move || {
+                gate.wait();
                 gate.wait();
             });
             Ok(renewal)
