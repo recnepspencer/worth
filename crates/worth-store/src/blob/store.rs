@@ -1,7 +1,7 @@
 //! `BlobStore`: its shared state, staging leases, upload and abort.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use crate::blob::index::BlobIndex;
 use crate::blob::index_file::persist;
@@ -36,7 +36,14 @@ pub(crate) struct BlobsInner {
     state: Mutex<BlobsState>,
     /// The store an overlay reads through to; an overlay never writes it.
     pub(crate) under: Option<BlobStore>,
+    /// The deferred epoch every write here must reserve first; an overlay
+    /// has none, since it never writes the store's media.
+    gate: OnceLock<EpochGate>,
 }
+
+/// The store's deferred epoch reservation (the manifest's), which every
+/// write here runs first.
+pub(crate) type EpochGate = Arc<dyn Fn(&dyn Media) -> Result<(), Error> + Send + Sync>;
 
 /// What a lease's log on media holds. A failed append fuses the store (see
 /// `FusedMedia`), so no flush ever appends after one; a failed replace
@@ -172,6 +179,7 @@ impl BlobStore {
                 health,
                 state: Mutex::new(state),
                 under: None,
+                gate: OnceLock::new(),
             }),
         }
     }
@@ -191,6 +199,7 @@ impl BlobStore {
                 health: Health::default(),
                 state: Mutex::new(BlobsState::new(BTreeMap::new(), index)),
                 under: Some(self.clone()),
+                gate: OnceLock::new(),
             }),
         }
     }
@@ -198,6 +207,7 @@ impl BlobStore {
     /// Starts a resumable upload under a fresh staging lease. Nothing
     /// reaches the media until the first batch flushes.
     pub fn writer(&self) -> Result<BlobWriter, Error> {
+        self.inner.reserve()?;
         let mut state = self.inner.state()?;
         let lease = state.issue_lease(self.inner.epoch)?;
         state.writers += 1;
@@ -218,6 +228,7 @@ impl BlobStore {
     /// Resumes at the durable tail. Commit verifies the previous writer's
     /// chunks before publishing the object, even after a cold restart.
     pub fn resume(&self, lease: LeaseId) -> Result<BlobWriter, Error> {
+        self.inner.reserve()?;
         let count = {
             let mut state = self.inner.state()?;
             let open = state.detached(lease)?;
@@ -282,6 +293,13 @@ impl BlobStore {
         self.inner.state_unchecked().young.clear();
     }
 
+    /// Writes here first publish the store's deferred epoch, if any.
+    pub(crate) fn gate(&self, gate: Option<EpochGate>) {
+        if let Some(gate) = gate {
+            drop(self.inner.gate.set(gate));
+        }
+    }
+
     /// Persists the index of every segment whose entries changed: at most
     /// one sync and one index file per such segment (called by a
     /// checkpoint).
@@ -292,6 +310,13 @@ impl BlobStore {
 }
 
 impl BlobsInner {
+    /// Reserve the deferred epoch before the first lease, append or pass.
+    pub(crate) fn reserve(&self) -> Result<(), Error> {
+        self.gate
+            .get()
+            .map_or(Ok(()), |gate| gate(self.media.as_ref()))
+    }
+
     /// The state, refused once the store's media failed (see
     /// `FusedMedia`).
     pub(crate) fn state(&self) -> Result<MutexGuard<'_, BlobsState>, Error> {

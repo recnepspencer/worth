@@ -1,6 +1,7 @@
 //! The open store: one home's WAL, pages and blobs on one media.
 
 mod cursor;
+mod epoch;
 pub use cursor::{CoveredRange, DurableRange};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -38,7 +39,7 @@ pub struct Store {
     pub(crate) wal: WalLog,
     pub(crate) pages: PagedNodeStore,
     pub(crate) blobs: BlobStore,
-    pub(crate) manifest: OpenManifest,
+    pub(crate) manifest: Arc<OpenManifest>,
     pub(crate) checkpoints: Mutex<()>,
 }
 
@@ -76,12 +77,14 @@ impl Store {
 
     /// Opens the requested target under the store's writer lock.
     pub fn open_from(source: StoreSource, config: StoreConfig) -> Result<(Self, Recovery), Error> {
-        Self::writer(source, config, None, |_, _, _| Ok(()))
+        Self::writer(source, config, None, false, |_, _, _| Ok(()))
             .map(|(store, recovery, ())| (store, recovery))
     }
 
     /// Rebuild the upper layer once, under the writer lock, before the
     /// first recovery write. A refusal drops the scan and all repair work.
+    /// A clean image (nothing to repair beyond a sync) opens without a
+    /// write; its first write reserves the epoch instead.
     ///
     /// Scan access grants no independent permission to reserve or repair.
     /// ```compile_fail,E0603
@@ -95,7 +98,7 @@ impl Store {
         config: StoreConfig,
         admit: impl FnOnce(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
     ) -> Result<(Self, T), E> {
-        Self::writer(source, config, None, admit).map(|(store, _, value)| (store, value))
+        Self::writer(source, config, None, true, admit).map(|(store, _, value)| (store, value))
     }
 
     /// Seed empty media strictly above the supplied LSN and epoch.
@@ -105,7 +108,7 @@ impl Store {
         config: StoreConfig,
         floor: Stamp,
     ) -> Result<(Self, Recovery), Error> {
-        Self::writer(source, config, Some(floor), |_, _, _| Ok(()))
+        Self::writer(source, config, Some(floor), false, |_, _, _| Ok(()))
             .map(|(store, recovery, ())| (store, recovery))
     }
 
@@ -174,6 +177,7 @@ impl Store {
         source: StoreSource,
         config: StoreConfig,
         floor: Option<Stamp>,
+        may_defer: bool,
         admit: impl FnOnce(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
     ) -> Result<(Self, Recovery, T), E> {
         let Opening {
@@ -190,24 +194,25 @@ impl Store {
         })?;
         let health = media.health();
         let reader = pending.reader(&pages, &blobs);
-        let (recovered, value) = pending.admit(media.as_ref(), reader, admit)?;
+        let (recovered, value) =
+            pending.admit(media.as_ref(), reader, (repairs, may_defer), admit)?;
         let Recovered {
             manifest,
             tip,
             recovery,
+            deferred,
         } = recovered;
-        for repair in repairs {
-            repair.apply(media.as_ref())?;
-        }
+        let manifest = Arc::new(OpenManifest::new(manifest, health, deferred));
+        blobs.gate(manifest.gate());
         let wal = open_wal(tip);
         let store = Self {
             media,
             home: config.home,
-            epoch: RecoveryEpoch::new(manifest.epoch),
+            epoch: recovery.report.epoch,
             wal,
             pages,
             blobs,
-            manifest: OpenManifest::new(manifest, health),
+            manifest,
             checkpoints: Mutex::new(()),
         };
         if let Some(enrollment) = store.manifest.lock()?.archive.filter(|a| a.live()) {
@@ -232,8 +237,8 @@ impl Store {
     /// Maximum number of records assigned together under the WAL lock.
     pub const MAX_BATCH_RECORDS: usize = 256;
 
-    /// Combined encoded payload limit. A larger individual action stays
-    /// intact and is subject to the ordinary single-frame limit.
+    /// Limit on the payload grouped ahead of a batch's last record, which
+    /// may be one larger action up to the ordinary single-frame limit.
     pub const MAX_BATCH_BYTES: usize = 256 << 10;
 
     /// Check single-frame admission without assigning a WAL position.
@@ -281,10 +286,8 @@ impl Store {
             .map(|bytes| RecordPayload::new(bytes))
             .collect::<Result<Vec<_>, _>>()
             .map_err(Rejected)?;
-        let bytes = records
-            .iter()
-            .map(|r| worth_id::usize_to_u64(r.len()))
-            .sum::<u64>();
+        let ahead = records.split_last().map_or(&[][..], |(_, ahead)| ahead);
+        let bytes = worth_id::usize_to_u64(ahead.iter().map(|r| r.len()).sum());
         if bytes > worth_id::usize_to_u64(Self::MAX_BATCH_BYTES) {
             return Err(Rejected(Error::TooLarge {
                 bytes,
@@ -301,6 +304,7 @@ impl Store {
         blobs: &[crate::BlobCharges],
         maintenance: bool,
     ) -> Result<PendingCommit<T>, AppendFailure> {
+        self.reserve_epoch().map_err(AppendFailure::Rejected)?;
         let pins = blobs
             .iter()
             .map(|row| self.blobs.pin_charges(row))
@@ -378,11 +382,6 @@ impl Store {
 
     pub fn home(&self) -> HomeId {
         self.home
-    }
-
-    /// The recovery epoch this open reserved.
-    pub fn epoch(&self) -> RecoveryEpoch {
-        self.epoch
     }
 
     pub fn pages(&self) -> &PagedNodeStore {

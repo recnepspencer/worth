@@ -1,11 +1,16 @@
 //! Splice privately, assign the whole WAL batch, then install under the writer.
+//!
+//! A clean open defers its incarnation. Every cut of that open splices it
+//! first, at the next LSN, and decides on the root after it; it reaches
+//! the WAL only together with the first record that needs it, in the same
+//! assignment and sync. A cut that logs nothing else writes nothing.
 use super::{Change, Need, Prepared};
 use crate::publish::group::Submission;
 use crate::Error;
-use crate::{blob_gc::Reachability, close::WriterGuard, shown::Showing, Home};
+use crate::{blob_gc::Reachability, close::WriterGuard, shown::Showing, Home, Writer};
 use std::sync::Arc;
 use worth_id::{CommitSeq, Stamp};
-use worth_relational::{splice, DbRoot, LogPosition, Staged};
+use worth_relational::{splice, DbRoot, LogPosition, RootDelta, Staged};
 use worth_store::{AppendFailure, Error as StoreError, Store};
 
 pub(super) enum Failure {
@@ -41,13 +46,15 @@ pub(super) struct Batch {
     charges: Option<Vec<worth_store::BlobCharges>>,
     pub(super) maintenance: bool,
     pub(super) reply: super::provider::ReplyExpiry,
+    /// Whether `steps` begins with the open's deferred incarnation.
+    opening: bool,
 }
 
 impl Batch {
-    pub(super) fn new(home: &Home, root: &Arc<DbRoot>, maintenance: bool) -> Self {
+    pub(super) fn new(home: &Home, writer: &Writer, maintenance: bool) -> Result<Self, Error> {
         let start = home.last_lsn().get();
-        Self {
-            root: root.clone(),
+        let mut batch = Self {
+            root: writer.root.clone(),
             start,
             last: start,
             bytes: 0,
@@ -57,11 +64,57 @@ impl Batch {
             charges: home.store().archive_holding().then(Vec::new),
             maintenance,
             reply: Default::default(),
+            opening: false,
+        };
+        if let Some(opening) = &writer.opening {
+            batch.open(home, opening.number)?;
         }
+        Ok(batch)
+    }
+
+    /// Whether this cut decides on the open's deferred incarnation.
+    pub(super) fn opening(&self) -> bool {
+        self.opening
+    }
+
+    /// Splice the incarnation the eager open would have published, with
+    /// its maintenance clock. Gestures and bootstraps never defer.
+    fn open(&mut self, home: &Home, number: u64) -> Result<(), Error> {
+        let delta = RootDelta::Incarnation {
+            number,
+            declarations: home.shared.declarations.binding,
+            bootstrap: None,
+        };
+        let mut prepared = home.prepare_delta(
+            &self.root,
+            &crate::lanes::LaneSet::none(),
+            (delta, None),
+            Default::default(),
+        )?;
+        Store::validate_record(prepared.log.bytes())?;
+        let at = self.next(home)?;
+        let mut next = (*self.root).clone();
+        splice(&mut next, &mut prepared.staged, at)?;
+        let bytes = prepared.log.finish(home.shared.clock.maintenance_floor())?;
+        self.push(home, prepared.staged, prepared.sync, (next, at), bytes)?;
+        self.opening = true;
+        Ok(())
+    }
+
+    fn next(&self, home: &Home) -> Result<LogPosition, Error> {
+        let lsn = self.last.checked_add(1).ok_or(StoreError::Exhausted)?;
+        Ok(LogPosition {
+            lsn,
+            stamp: Stamp::new(home.store().epoch(), CommitSeq::new(lsn)),
+        })
+    }
+
+    fn records(&self) -> usize {
+        self.steps.len().saturating_sub(usize::from(self.opening))
     }
 
     pub(super) fn full(&self, bytes: usize, changes: usize) -> bool {
-        !self.steps.is_empty()
+        self.records() > 0
             && (self.bytes + bytes > Store::MAX_BATCH_BYTES || changes > Store::MAX_BATCH_RECORDS)
     }
 
@@ -74,11 +127,7 @@ impl Batch {
         // This is the last size refusal with proof of no effect. The same
         // error from media during append or receipt publication is ambiguous.
         Store::validate_record(prepared.log.bytes())?;
-        let lsn = self.last.checked_add(1).ok_or(StoreError::Exhausted)?;
-        let at = LogPosition {
-            lsn,
-            stamp: Stamp::new(home.store().epoch(), CommitSeq::new(lsn)),
-        };
+        let at = self.next(home)?;
         let mut next = (*self.root).clone();
         let mut effects = splice(&mut next, &mut prepared.staged, at)?;
         // The decision point. Release all revision locks before any I/O.
@@ -107,38 +156,46 @@ impl Batch {
             effects = splice(&mut next, &mut prepared.staged, at)?;
         }
         let bytes = prepared.log.finish(clock)?;
-        if let Some(charges) = &mut self.charges {
-            let logged = Reachability::logged(&bytes)?;
-            charges.push(Reachability::suffix(&next, &logged.delta)?);
-        }
-        let staged = Arc::new(prepared.staged);
-        let showing = Showing {
-            reconcile: staged.moves_reconciliation(&self.root),
-            posture: home.posture_change(lsn, &staged, (&self.root, &next)),
-            need: if prepared.sync {
-                Need::Covered
-            } else {
-                Need::Assigned
-            },
-            ordered: staged.touches_home() || staged.moves_branch_set(),
-        };
-        let change = Change {
+        let (staged, need) = self.push(home, prepared.staged, prepared.sync, (next, at), bytes)?;
+        Ok(Some(Change {
             commit: staged.commit,
             branch: staged.branch,
             at,
             effects,
-            need: showing.need,
+            need,
+        }))
+    }
+
+    fn push(
+        &mut self,
+        home: &Home,
+        staged: Staged,
+        sync: bool,
+        (next, at): (DbRoot, LogPosition),
+        bytes: Vec<u8>,
+    ) -> Result<(Arc<Staged>, Need), Error> {
+        if let Some(charges) = &mut self.charges {
+            let logged = Reachability::logged(&bytes)?;
+            charges.push(Reachability::suffix(&next, &logged.delta)?);
+        }
+        let staged = Arc::new(staged);
+        let showing = Showing {
+            reconcile: staged.moves_reconciliation(&self.root),
+            posture: home.posture_change(at.lsn, &staged, (&self.root, &next)),
+            need: if sync { Need::Covered } else { Need::Assigned },
+            ordered: staged.touches_home() || staged.moves_branch_set(),
         };
-        self.last = lsn;
+        let need = showing.need;
+        self.last = at.lsn;
         self.root = Arc::new(next);
         self.bytes += bytes.len();
         self.steps.push(Step {
             bytes,
-            staged,
+            staged: staged.clone(),
             at,
             showing,
         });
-        Ok(Some(change))
+        Ok((staged, need))
     }
 
     pub(super) fn flush(
@@ -147,9 +204,32 @@ impl Batch {
         writer: WriterGuard<'_>,
         wakes: &mut Vec<worth_signal::Wakes>,
     ) -> Result<(), Failure> {
-        if self.steps.is_empty() {
+        if self.records() == 0 {
             return Ok(());
         }
+        self.publish(home, writer, wakes)
+    }
+
+    /// Log the deferred incarnation alone, for an operation that needs this
+    /// open's identity without a record of its own.
+    pub(super) fn activate(
+        self,
+        home: &Home,
+        writer: WriterGuard<'_>,
+        wakes: &mut Vec<worth_signal::Wakes>,
+    ) -> Result<(), Failure> {
+        if !self.opening {
+            return Ok(());
+        }
+        self.publish(home, writer, wakes)
+    }
+
+    fn publish(
+        self,
+        home: &Home,
+        writer: WriterGuard<'_>,
+        wakes: &mut Vec<worth_signal::Wakes>,
+    ) -> Result<(), Failure> {
         // A gesture can be cancelled during an unrelated unwind. Disarm
         // on every ordinary return, including a handled storage error.
         let mut publishing = Publishing(Some(home));
@@ -201,6 +281,8 @@ impl Batch {
                 )));
             }
         };
+        // The incarnation holds its LSN now. No later cut repeats it.
+        writer.opening = None;
         let sync = self
             .steps
             .iter()

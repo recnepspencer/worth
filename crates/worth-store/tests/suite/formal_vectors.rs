@@ -4,6 +4,8 @@
 //! produces a recorded vector; these tests parse the same vector out of the
 //! Lean source and require the production store to produce it too.
 
+mod deferred;
+
 use std::io::Write;
 
 use worth_store::{

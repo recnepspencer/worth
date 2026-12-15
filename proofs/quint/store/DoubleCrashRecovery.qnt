@@ -2,7 +2,8 @@
 // Safe: never reissue a stamp, roll back a published prefix, issue outside
 // reservation, or answer beyond synced and manifest-covered ends. Permanent
 // damage below coverage must refuse without changing the evidence.
-// crates/worth-store/src/recovery/mod.rs::reserve syncs the retained WAL
+// crates/worth-store/src/recovery/mod.rs::reserve, or for a clean image
+// crates/worth-store/src/manifest/reserve.rs::OpenManifest::reserve, syncs the retained WAL
 // and its namespace (modeled as one stable prefix) before publishing
 // (RecordsAnUnsyncedCut), reserves durably before repair (ReservesInMemory,
 // ReusesTheEpoch), completes repair before serving (SkipsTailRepair).
@@ -12,7 +13,11 @@
 // crates/worth-store/src/wal/group_commit.rs::drive then manifest coverage
 // (MintsBeforeSync, AnswersOnSync).
 // crates/worth-store/src/checkpoint.rs::checkpoint retains the sealed end and the
-// latest published floor even for a trailing cut (ResetsCoverage). Atomic
+// latest published floor even for a trailing cut (ResetsCoverage). A clean
+// image (crates/worth-store/src/recovery/mod.rs: a stable, fully covered log behind a checkpoint or
+// a non-empty WAL, no torn tail, no damage) enters "reading" without a write;
+// Store::reserve_epoch guards every append and blob lease before it issues
+// (IssuesBeforeReservation), and activation runs the whole sequence. Atomic
 // replacement and prefix-preserving crashes are media assumptions. Damage is a
 // separate offline loss of readability within protected WAL, with the original log
 // as ghost evidence. Witnesses cover interrupted recovery, repeated crashes and
@@ -115,6 +120,20 @@ module DoubleCrashRecovery {
 
   pure val reserveFrom = if (SETTLE_FIRST) "settled" else "down"
 
+  // An image recovery admits without a write: something to serve, all of
+  // it synced and covered, with no torn tail and no damage.
+  pure def clean(st: State): bool = and {
+    st.phase == "down", st.checkpoint > 0 or length(st.log) > 0,
+    st.synced == length(st.log), st.covered == length(st.log),
+    not(st.torn), st.damage < 0,
+  }
+
+  // A deferred reader reports the epoch it will run as, which only its
+  // first write reserves.
+  pure def deferred(st: State): State = {
+    ...st, phase: "reading", epoch: st.manifest + 1, seen: st.log
+  }
+
   def mintable(i: int): bool = i < length(s.log) and (DEFECT == "unsynced" or (i < s.synced and (DEFECT == "uncovered" or i < s.covered)))
 
   action init = s' = initial
@@ -134,7 +153,9 @@ module DoubleCrashRecovery {
             s' = { ...crashed(s, k), torn: true } },
       all { s.phase == "down", readable(s) < s.covered, s' = refused(s) },
       all { s.synced <= k, s.damage < 0 or k == length(s.log), s' = crashed(s, k) },
-      all { s.phase == "down", readable(s) >= s.covered, s' = settled(s) },
+      all { clean(s), s' = deferred(s) },
+      all { s.phase == "reading", DEFECT == "early", s' = appended(s) },
+      all { s.phase == "down" or s.phase == "reading", readable(s) >= s.covered, s' = settled(s) },
       all { s.phase == reserveFrom, readable(s) >= s.covered, s' = reserved(s) },
       all { s.phase == "reserved", s' = served(s) },
     }
@@ -157,11 +178,19 @@ module DoubleCrashRecovery {
   val EvidenceKept = s.damage < 0 or (length(s.log) == s.evidence and
     (s.phase == "down" or s.phase == "refused"))
   val RepairedBeforeServing = s.phase != "serving" or not(s.torn)
-  val Safe = RepairedBeforeServing and ReceiptsCovered and EvidenceKept and s.cut <= s.covered and ReceiptsDurable and StampsNeverReissued and ReplayedPrefixKept and FramesWithinReservation
+  // A deferred reader issued nothing and reads exactly the covered log.
+  val ReadersStable = s.phase != "reading" or
+    (s.epoch == s.manifest + 1 and length(s.log) == s.covered and not(s.torn))
+  val Safe = ReadersStable and RepairedBeforeServing and ReceiptsCovered and EvidenceKept and s.cut <= s.covered and ReceiptsDurable and StampsNeverReissued and ReplayedPrefixKept and FramesWithinReservation
 
   val witnessDamageRefusal = s.phase == "refused" and s.receipts.exists(r => r.lsn > readable(s) and r.lsn <= s.cohort)
   val witnessRepeatedRecovery = s.phase == "serving" and s.receipts.exists(r => r.epoch == s.epoch)
     and Set("down", "settled", "reserved").subseteq(s.interruptions)
+
+  // Witnesses: a reader deferred behind a checkpoint, and one deferred over
+  // WAL records no checkpoint holds.
+  val witnessDeferred = s.phase == "reading" and s.checkpoint > 0
+  val witnessDeferredLog = s.phase == "reading" and length(s.log) > s.checkpoint
 
   // Witness: a crash interrupted a recovery, and a later recovery reserved
   // its epoch over a non-empty replayed prefix.

@@ -6,8 +6,10 @@
 //! LSN, generation, page index and roots), and the first WAL segment that
 //! checkpoint still needs.
 
+mod reserve;
 mod voter;
-use std::sync::atomic::{AtomicU64, Ordering};
+pub(crate) use reserve::Deferred;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 pub(crate) use voter::VoterState;
 pub use voter::{ClusterConfig, ClusterGenesis, ClusterId, LogCoord, MemberKey, StoreRole};
@@ -210,6 +212,9 @@ pub(crate) struct OpenManifest {
     open: u64,
     current: Mutex<Manifest>,
     health: Health,
+    /// The clean recovery whose epoch is not yet published, if any.
+    deferred: Mutex<Option<Deferred>>,
+    reserved: AtomicBool,
 }
 
 /// Only an already published manifest can witness this open's coverage.
@@ -225,11 +230,15 @@ impl Coverage {
 }
 
 impl OpenManifest {
-    pub(crate) fn new(current: Manifest, health: Health) -> Self {
+    /// `current` is published; with `deferred`, its epoch is not yet the
+    /// one this open issues (see [`OpenManifest::reserve`]).
+    pub(crate) fn new(current: Manifest, health: Health, deferred: Option<Deferred>) -> Self {
         Self {
             open: NEXT_OPEN.fetch_add(1, Ordering::Relaxed),
             current: Mutex::new(current),
             health,
+            reserved: AtomicBool::new(deferred.is_none()),
+            deferred: Mutex::new(deferred),
         }
     }
 

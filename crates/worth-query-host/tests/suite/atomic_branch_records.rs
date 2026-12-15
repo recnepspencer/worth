@@ -4,36 +4,56 @@
 //! and a branch that forbids branching from it still keeps its own
 //! history.
 
-use worth_query_host::{Acted, BranchId, BranchProtection, RamDisk, RamMedia, Run, MAIN};
+use worth_query_host::{Acted, BranchId, BranchProtection, EntityId, RamDisk, RamMedia, Run, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
-use super::fixture::{config, editor_home, open_on, part, principal, Edit, OWNER};
+use super::fixture::{config, editor_home, open_on, part, principal, Cad, Edit, OWNER};
 
-/// Runs `crashing` on a home whose second sync from now crashes, then
-/// answers the reopened home's editor session.
-fn crash_at_second_sync(
-    disk: &RamDisk,
-    editor: worth_query_host::EntityId,
-    crashing: impl FnOnce(&worth_query_host::Session<super::fixture::Cad>),
-) -> (
-    worth_query_host::Home<super::fixture::Cad>,
-    worth_query_host::EntityId,
+type Session = worth_query_host::Session<Cad>;
+
+/// Crashes `crashing` before and after each sync and each manifest replace
+/// it performs, on a fresh world from `build` each time, and checks the
+/// editor's session on the reopened home. The points are counted on an
+/// identical twin, from the open, so a deferred epoch reservation is swept
+/// with the operation's own record.
+fn crash_throughout<T>(
+    build: impl Fn() -> (RamDisk, EntityId, T),
+    crashing: impl Fn(&Session),
+    check: impl Fn(&Session, &T),
 ) {
-    let opening = open_on(RamMedia::new(disk), config())
-        .media_counters()
-        .file_syncs();
-    {
-        let plan = FaultPlan::crash_at(MediaOp::Sync, opening + 2, FaultEffect::CrashBefore);
-        let home = open_on(RamMedia::with_faults(disk, plan), config());
+    let (twin, editor, _) = build();
+    let (opening, spent) = {
+        let home = open_on(RamMedia::new(&twin), config());
+        let opening = home.media_counters();
         crashing(&home.session(editor).unwrap());
+        (opening, home.media_counters().since(&opening))
+    };
+    assert!(spent.file_syncs() > 0 && spent.atomic_replaces > 0);
+    let points = (1..=spent.file_syncs())
+        .map(|n| (MediaOp::Sync, opening.file_syncs() + n))
+        .chain(
+            (1..=spent.atomic_replaces)
+                .map(|n| (MediaOp::AtomicReplace, opening.atomic_replaces + n)),
+        );
+    for (op, at) in points {
+        for effect in [FaultEffect::CrashBefore, FaultEffect::CrashAfter] {
+            let (disk, editor, world) = build();
+            {
+                let plan = FaultPlan::crash_at(op, at, effect);
+                let home = open_on(RamMedia::with_faults(&disk, plan), config());
+                crashing(&home.session(editor).unwrap());
+            }
+            assert_eq!(disk.crashes(), 1, "{op:?} {at} {effect:?}");
+            let home = open_on(RamMedia::new(&disk), config());
+            check(&home.session(editor).unwrap(), &world);
+        }
     }
-    (open_on(RamMedia::new(disk), config()), editor)
 }
 
 #[test]
 fn a_crash_while_creating_a_named_branch_never_leaves_it_unnamed_or_unprotected() {
-    let disk = RamDisk::new();
-    let (editor, probe) = {
+    let build = || {
+        let disk = RamDisk::new();
         let home = open_on(RamMedia::new(&disk), config());
         let editor = principal(&home, "editor", OWNER);
         let before = home.media_counters();
@@ -44,32 +64,35 @@ fn a_crash_while_creating_a_named_branch_never_leaves_it_unnamed_or_unprotected(
         assert_eq!(session.branches().create("probe").unwrap(), probe);
         let syncs = home.media_counters().since(&before).syncs();
         assert_eq!(syncs, 3, "a create, a delete and a create sync once each");
-        (editor, probe)
+        drop((session, home));
+        (disk, editor, probe)
     };
-    let (home, editor) = crash_at_second_sync(&disk, editor, |session| {
-        let _ = session.branches().create("release/1.0");
-    });
-    let session = home.session(editor).unwrap();
-    match session.branches().lookup("release/1.0") {
-        Ok(release) => assert!(session
-            .branches()
-            .protection(release)
-            .unwrap()
-            .forbids_direct_writes()),
-        Err(_) => {
-            let orphan = BranchId::new(probe.get() + 1);
-            assert!(
-                session.branches().switch(orphan).is_err(),
-                "an unnamed fork survived"
-            );
-        }
-    }
+    crash_throughout(
+        build,
+        |session| {
+            let _ = session.branches().create("release/1.0");
+        },
+        |session, probe| match session.branches().lookup("release/1.0") {
+            Ok(release) => assert!(session
+                .branches()
+                .protection(release)
+                .unwrap()
+                .forbids_direct_writes()),
+            Err(_) => {
+                let orphan = BranchId::new(probe.get() + 1);
+                assert!(
+                    session.branches().switch(orphan).is_err(),
+                    "an unnamed fork survived"
+                );
+            }
+        },
+    );
 }
 
 #[test]
 fn a_crash_while_deleting_a_named_branch_never_leaves_its_name_behind() {
-    let disk = RamDisk::new();
-    let editor = {
+    let build = || {
+        let disk = RamDisk::new();
         let home = open_on(RamMedia::new(&disk), config());
         let editor = principal(&home, "editor", OWNER);
         home.session(editor)
@@ -77,22 +100,25 @@ fn a_crash_while_deleting_a_named_branch_never_leaves_its_name_behind() {
             .branches()
             .create("feature")
             .unwrap();
-        editor
+        drop(home);
+        (disk, editor, ())
     };
-    let (home, editor) = crash_at_second_sync(&disk, editor, |session| {
-        let _ = session.branches().delete("feature");
-    });
-    let session = home.session(editor).unwrap();
-    match session.branches().lookup("feature") {
-        Ok(feature) => session.branches().switch(feature).unwrap(),
-        Err(_) => {
-            let again = session.branches().create("feature").map(|_| ());
-            assert!(
-                again.is_ok(),
-                "a stale name holds the deleted branch's place: {again:?}"
-            );
-        }
-    }
+    crash_throughout(
+        build,
+        |session| {
+            let _ = session.branches().delete("feature");
+        },
+        |session, ()| match session.branches().lookup("feature") {
+            Ok(feature) => session.branches().switch(feature).unwrap(),
+            Err(_) => {
+                let again = session.branches().create("feature").map(|_| ());
+                assert!(
+                    again.is_ok(),
+                    "a stale name holds the deleted branch's place: {again:?}"
+                );
+            }
+        },
+    );
 }
 
 #[test]
@@ -124,8 +150,8 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
         (MediaOp::Sync, FaultEffect::CrashAfter, true),
         (MediaOp::AtomicReplace, FaultEffect::CrashBefore, true),
     ] {
-        let disk = RamDisk::new();
-        let (editor, head) = {
+        let world = || {
+            let disk = RamDisk::new();
             let home = open_on(RamMedia::new(&disk), config());
             let editor = principal(&home, "editor", OWNER);
             let session = home.session(editor).unwrap();
@@ -133,16 +159,30 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
                 .act::<Edit, _>(Run::Fresh, editor, None, |w| w.insert(part("bolt", 1, 1)))
                 .and_then(Acted::executed)
                 .unwrap();
-            (editor, session.pin().unwrap().commit())
+            let head = session.pin().unwrap().commit();
+            drop((session, home));
+            (disk, editor, head)
         };
-        let opening = open_on(RamMedia::new(&disk), config()).media_counters();
-        let before = if op == MediaOp::Sync {
-            opening.file_syncs()
-        } else {
-            opening.atomic_replaces
+        let count = |m: worth_store::MediaCounterSnapshot| {
+            if op == MediaOp::Sync {
+                m.file_syncs()
+            } else {
+                m.atomic_replaces
+            }
         };
-        // One record moves the head and keeps the future.
-        let plan = FaultPlan::crash_at(op, before + 1, effect);
+        // One record moves the head and keeps the future. It is the undo's
+        // last sync and last replace: a clean reopen defers its epoch, which
+        // the undo reserves first, so count the undo on an identical twin.
+        let (twin, editor, _) = world();
+        let undo = {
+            let home = open_on(RamMedia::new(&twin), config());
+            let before = home.media_counters();
+            home.session(editor).unwrap().history().undo().unwrap();
+            count(home.media_counters().since(&before))
+        };
+        let (disk, editor, head) = world();
+        let opening = count(open_on(RamMedia::new(&disk), config()).media_counters());
+        let plan = FaultPlan::crash_at(op, opening + undo, effect);
         {
             let home = open_on(RamMedia::with_faults(&disk, plan), config());
             let error = home.session(editor).unwrap().history().undo().unwrap_err();

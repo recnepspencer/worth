@@ -140,7 +140,16 @@ fn audit_bank_window_preserves_every_durable_move() {
         home.close().unwrap();
         drop(home);
         let reopened = open();
+        let sealed = drain(&reopened, &mut dst);
+        // A clean reopen logs nothing. The signed interval ends with the
+        // reopened incarnation, which the checkpoint logs before it waits for
+        // the archive to take that frame.
+        assert!(matches!(
+            reopened.checkpoint(),
+            Err(worth_query_host::Error::ArchiveBehind)
+        ));
         let tip = drain(&reopened, &mut dst);
+        assert_eq!(tip.through(), sealed.through() + 1);
         let coverage = dst.coverage(tip, limits).unwrap();
         let signer = AuditSigner {
             key_id: [10; 32],

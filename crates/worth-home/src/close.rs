@@ -70,13 +70,16 @@ impl Home {
 
     /// The live holders of this home now, by role.
     pub fn census(&self) -> Result<HolderCensus, Error> {
-        self.census_of(&*self.root()?)
+        let opening = self.writer()?.opening.as_ref().map(|o| o.number);
+        self.census_of(&*self.root()?, opening)
     }
 
     /// The census against `root`: under the writer lock, the root the
     /// last publication installed, which a reader's published root may
-    /// still trail while that publication syncs.
-    fn census_of(&self, root: &DbRoot) -> Result<HolderCensus, Error> {
+    /// still trail while that publication syncs. Until a deferred
+    /// incarnation is logged, claims of the root's own belong to the
+    /// previous process, as they would once it is.
+    fn census_of(&self, root: &DbRoot, opening: Option<u64>) -> Result<HolderCensus, Error> {
         let admission = &self.shared.admission;
         let gestures = root
             .branches
@@ -86,7 +89,7 @@ impl Home {
         let subscriptions = self.shared.live.lock().map_err(|_| Error::Poisoned)?.len();
         // An archived claim is evidence, never a holder of this process.
         let in_flight = if root.reference(worth_relational::MAIN)?.is_live() {
-            root.home_rows.current_flights(root.incarnation.get())?
+            (root.home_rows).current_flights(opening.unwrap_or(root.incarnation.get()))?
         } else {
             0
         };
@@ -118,10 +121,17 @@ impl Home {
             return Ok(());
         }
         self.discard_speculative(&pass)?;
+        // A clean open that logged nothing keeps nothing, unless a read
+        // latched a later clock: that must survive into the checkpoint.
+        if !self.unchanged()? {
+            self.log_incarnation(&pass)?;
+        }
         if self.drained(true)? {
             return Ok(());
         }
-        if self.branch(worth_relational::MAIN)?.is_live() {
+        // Sealed: only a deferral `unchanged` kept is still pending here.
+        let opened = self.writer()?.opening.is_none();
+        if opened && self.branch(worth_relational::MAIN)?.is_live() {
             if self.store().archive_holding() {
                 self.cover_held_tail()?;
             }
@@ -143,7 +153,8 @@ impl Home {
         match admission.state() {
             HomeLifecycle::Closed => return Ok(true),
             HomeLifecycle::Open | HomeLifecycle::Closing => {
-                let census = self.census_of(&writer.root)?;
+                let opening = writer.opening.as_ref().map(|o| o.number);
+                let census = self.census_of(&writer.root, opening)?;
                 if census.total() > 0 {
                     return Err(Error::HoldersRemain(census));
                 }
@@ -187,6 +198,17 @@ impl Home {
         Ok(())
     }
 
+    /// Whether this open still defers its incarnation and read no time
+    /// later than it recovered.
+    fn unchanged(&self) -> Result<bool, Error> {
+        let latest = self.shared.clock.latest();
+        Ok(self
+            .writer()?
+            .opening
+            .as_ref()
+            .is_some_and(|o| o.clock == latest))
+    }
+
     /// Where this home stands in its lifecycle now.
     pub fn lifecycle(&self) -> HomeLifecycle {
         self.shared.admission.state()
@@ -198,14 +220,19 @@ impl Home {
     }
 
     /// Counts an active upload until commit, abort or drop. A parked log
-    /// survives independently of the close census.
+    /// survives independently of the close census. A clean open's first
+    /// lease logs its deferred incarnation with the epoch it reserved.
     pub fn stage_blob(&self) -> Result<BlobWriter, Error> {
-        // The lease exists before the fence is checked, as a holder is
-        // counted first: a close either counts it or this aborts it.
+        // A closed door mints no lease, so it reserves no epoch. The lease
+        // exists before the fence is checked again, as a holder is counted
+        // first: a close either counts it or this aborts it.
+        let pass = admit::<StageBlobOp>(&self.shared.admission)?;
         let writer = self.shared.store.blobs().writer()?;
-        if let Err(closed) = admit::<StageBlobOp>(&self.shared.admission) {
+        let admitted =
+            (pass.recheck(&self.shared.admission)).and_then(|()| self.log_incarnation(&pass));
+        if let Err(refused) = admitted {
             drop(writer.abort());
-            return Err(closed);
+            return Err(refused);
         }
         Ok(writer)
     }

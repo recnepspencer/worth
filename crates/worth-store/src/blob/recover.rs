@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use crate::blob::index_file::load;
 use crate::blob::lease::{lease_name, parse_lease, replay};
+use crate::blob::segment::SEGMENTS_DIR;
 use crate::blob::store::{BlobSettings, BlobsState, LeaseLog, OpenLease};
 use crate::blob::{BlobStore, LEASES_DIR};
 use crate::media::{sync_full, Health};
@@ -25,7 +26,10 @@ use crate::{Error, Media};
 pub(crate) enum BlobRepair {
     Remove(String),
     Truncate(String, u64),
+    /// A lease log kept for resumption.
     Sync(String),
+    /// A segment whose scanned tail may sit only in the page cache.
+    SyncSegment(String),
     SyncNamespace(&'static str),
 }
 
@@ -34,8 +38,20 @@ impl BlobRepair {
         match self {
             Self::Remove(name) => media.remove(&name),
             Self::Truncate(name, end) => media.truncate(&name, end),
-            Self::Sync(name) => sync_full(media, &name),
+            Self::Sync(name) | Self::SyncSegment(name) => sync_full(media, &name),
             Self::SyncNamespace(dir) => media.sync_namespace(dir),
+        }
+    }
+
+    /// Only a segment sync may wait for the epoch reservation: every
+    /// append that could build on an unsynced tail reserves first, and
+    /// reading it changes nothing. A removal, a cut or a kept lease is a
+    /// recovery decision that must be durable before the store opens.
+    pub(crate) fn deferrable(&self) -> bool {
+        match self {
+            Self::SyncSegment(_) => true,
+            Self::SyncNamespace(dir) => *dir == SEGMENTS_DIR,
+            Self::Remove(_) | Self::Truncate(..) | Self::Sync(_) => false,
         }
     }
 }

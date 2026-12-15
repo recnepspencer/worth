@@ -167,14 +167,26 @@ impl<'a, E, T> Cut<'a, E, T> {
         writer: WriterGuard<'a>,
         wakes: &'a mut Vec<worth_signal::Wakes>,
         maintenance: bool,
-    ) -> Self {
-        let batch = Batch::new(home, &writer.root, maintenance);
-        Self {
+    ) -> Result<Self, Error> {
+        let batch = Batch::new(home, &writer, maintenance)?;
+        Ok(Self {
             home,
             writer,
             wakes,
             batch,
             candidates: Vec::new(),
+        })
+    }
+
+    /// The basis of the cut's first decision. A deferred incarnation is
+    /// a predecessor inside this cut, logged only with its successors.
+    fn basis(&self) -> Basis {
+        if self.batch.opening() {
+            Basis::Writer {
+                through: self.batch.last,
+            }
+        } else {
+            Basis::writer(&self.writer)
         }
     }
 
@@ -329,8 +341,9 @@ impl Home {
     ) {
         let mut waiting = group.into_iter();
         while !waiting.as_slice().is_empty() {
-            let writer = match self.enter_writer(pass) {
-                Ok(writer) => writer,
+            let entered = self.enter_writer(pass);
+            let mut cut = match entered.and_then(|writer| Cut::new(self, writer, wakes, false)) {
+                Ok(cut) => cut,
                 Err(error) => {
                     for caller in waiting {
                         caller.finish(CommitOutcome::ProvenNoEffect(error.clone()));
@@ -338,7 +351,6 @@ impl Home {
                     return;
                 }
             };
-            let mut cut = Cut::new(self, writer, wakes, false);
             let mut used = 0;
             for caller in waiting.as_mut_slice() {
                 let action = &mut caller.action;
@@ -349,7 +361,7 @@ impl Home {
                         through: cut.batch.last,
                     }
                 } else {
-                    Basis::writer(&cut.writer)
+                    cut.basis()
                 };
                 let decided = if action.fence.admits(self.lifecycle()) {
                     self.prepare(basis.root(&cut.batch.root), lanes, |root, _| {

@@ -17,6 +17,18 @@ fn reopen(home: Home, disk: &RamDisk, iteration: usize) -> Home {
         .0
 }
 
+/// A clean reopen logs nothing. The checkpoint the lagging archive fences
+/// still needs this open's incarnation, logged under maintenance first.
+fn incarnate(home: Home) -> Home {
+    let tip = home.last_lsn().get();
+    assert!(matches!(
+        home.checkpoint(),
+        Err(Error::Store(Storage::ArchiveBehind))
+    ));
+    assert_eq!(home.last_lsn().get(), tip + 1);
+    home
+}
+
 fn drain(home: &Home, dst: &mut BackupArchive) {
     let last = home.last_lsn().get();
     let mut through = worth_store::Store::archive_status(home.archive_control())
@@ -63,6 +75,11 @@ fn archive_pressure_allows_45_reopens_then_drain_and_normal_writes() {
             let status = worth_store::Store::archive_status(home.archive_control())
                 .unwrap()
                 .unwrap();
+            assert_eq!(status.held_bytes, held);
+            home = incarnate(home);
+            let status = worth_store::Store::archive_status(home.archive_control())
+                .unwrap()
+                .unwrap();
             assert!(status.held_bytes > held);
             held = status.held_bytes;
             assert_eq!(status.acknowledged.is_none(), starting);
@@ -106,6 +123,10 @@ fn archive_reopen_bounds_an_acknowledged_incarnation_run() {
     worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
     for i in 1..=129 {
         home = reopen(home, &disk, i);
+        // The 129th open bounds the run itself and logs its own incarnation.
+        if i < 129 {
+            home = incarnate(home);
+        }
     }
     // A lagging archive still fences the automatic checkpoint at open.
     let last = home.last_lsn().get();

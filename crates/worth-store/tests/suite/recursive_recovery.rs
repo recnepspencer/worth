@@ -154,6 +154,11 @@ fn observed(disk: &RamDisk, op: &str, namespaces: u64) -> Vec<(&'static str, Str
 #[test]
 fn recursive_recovery_trace_keeps_its_obligations_across_failed_cleanup() {
     let disk = interrupted_checkpoint();
+    // A lost index (only a longer scan) leaves the tip adopted unwitnessed:
+    // every recovery owes its directory sync until one completes.
+    let media = RamMedia::new(&disk);
+    media.remove("blobs/segments/0000000000000001.idx").unwrap();
+    media.sync_namespace("blobs/segments").unwrap();
     let mut states = vec![observed(&disk, "start", 0)];
     for (label, op, nth) in [
         ("prefix", MediaOp::Sync, 1),

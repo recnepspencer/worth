@@ -35,6 +35,11 @@ impl AuthorityClock {
         Ok(Accepted(Timestamp::from_unix_micros(wall.max(previous))))
     }
 
+    /// The latest reading, without sampling.
+    pub(super) fn latest(&self) -> i64 {
+        self.latest.load(Ordering::SeqCst)
+    }
+
     // A floor is evidence for recovery only. It cannot authorize an operation.
     pub(super) fn maintenance_floor(&self) -> i64 {
         self.sample().map_or_else(

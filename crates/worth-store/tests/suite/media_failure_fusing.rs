@@ -235,3 +235,40 @@ fn a_crash_reported_by_a_read_or_a_dropped_remove_fuses_the_store() {
         assert_eq!(store.blobs().writer().err(), Some(Error::Crashed), "{op:?}");
     }
 }
+
+/// A clean image opens with its epoch unpublished. A media panic while the
+/// first write publishes it takes the reservation with it, so the store
+/// fuses: no later write may run as an epoch the manifest never named.
+#[test]
+fn a_panic_while_reserving_a_deferred_epoch_fuses_the_store() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use worth_store::StoreSource;
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1));
+    let one = store.commit(b"one", Durability::StrictFullSync, ());
+    one.unwrap().durable().unwrap();
+    drop(store);
+    let armed = Arc::new(AtomicBool::new(true));
+    let trip = armed.clone();
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_hook(move |op, name, at| {
+        let reserving = (op, name, at) == (MediaOp::AtomicReplace, "manifest", Landing::Before);
+        if reserving && trip.swap(false, Ordering::SeqCst) {
+            panic!("interrupted reservation");
+        }
+        Ok(())
+    });
+    let source = StoreSource::Shared(Arc::new(media));
+    let (store, ()) =
+        Store::open_admitted(source, config(1), |_, _, _| Ok::<_, Error>(())).unwrap();
+    let epoch = store.epoch();
+    assert!(!store.epoch_reserved());
+    let commit = |bytes: &[u8]| store.commit(bytes, Durability::StrictFullSync, ());
+    assert!(catch_unwind(AssertUnwindSafe(|| commit(b"two"))).is_err());
+    assert!(!armed.load(Ordering::SeqCst));
+    assert_eq!(commit(b"three").err(), Some(Error::Poisoned));
+    assert_eq!(store.blobs().writer().err(), Some(Error::Poisoned));
+    drop(store);
+    let (store, recovered) = open_ram(&disk, config(1));
+    assert_eq!(recovered.records().len(), 1);
+    assert!(store.epoch() >= epoch);
+}

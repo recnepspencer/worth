@@ -74,6 +74,11 @@ module RepairsBeforeChecking {
     from "./DoubleCrashRecovery"
 }
 
+module IssuesBeforeReservation {
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "early").*
+    from "./DoubleCrashRecovery"
+}
+
 module SkipsTailRepair {
   import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "skip").*
     from "./DoubleCrashRecovery"
@@ -165,6 +170,12 @@ module WritesOnRefusal {
 }
 module StealsLock {
   import DirectoryOpen(defect = "steal").* from "./DirectoryOpen"
+}
+module ReservesEagerly {
+  import DirectoryOpen(defect = "eager").* from "./DirectoryOpen"
+}
+module DefersRepair {
+  import DirectoryOpen(defect = "lazy").* from "./DirectoryOpen"
 }
 
 module Retries {
