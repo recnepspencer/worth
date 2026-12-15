@@ -66,6 +66,7 @@ pub(super) fn get_reference(
         undo_group,
         clock,
         rewinds,
+        undo_rewinds: 0,
         gesture: gesture.map(BranchId::new),
         gesture_of: gesture_of.map(BranchId::new),
         pinned,

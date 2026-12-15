@@ -114,19 +114,11 @@ pub fn aspect_of(physical: &RowKey, aspect: SchemaAspectId) -> RowKey {
 
 impl RowSpace {
     pub fn new(pages: &Pages) -> Self {
-        Self(
-            PTree::new(PagedTreeStore::over(pages)),
-            LeaseWake::Resident(None),
-            Default::default(),
-        )
+        Self::from_tree(PTree::new(PagedTreeStore::over(pages)))
     }
 
     pub fn from_tree(tree: RowTree) -> Self {
-        Self(
-            tree,
-            LeaseWake::Cold(Default::default()),
-            Default::default(),
-        )
+        Self(tree, LeaseWake::default(), Default::default())
     }
 
     /// The physical tree, for what persists it or tracks reads on it.

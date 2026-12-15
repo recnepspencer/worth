@@ -40,6 +40,7 @@ impl Opened {
                 undo_group: 0,
                 clock: source.clock,
                 rewinds: 0,
+                undo_rewinds: 0,
                 gesture: None,
                 gesture_of: self.gesture_of,
                 pinned: self.pinned,

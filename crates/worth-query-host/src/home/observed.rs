@@ -70,7 +70,7 @@ impl Entry {
         let Some(owner) = &self.owner else {
             return Ok(false);
         };
-        owner.valid(core, now)
+        owner.valid(now)
     }
 }
 
@@ -172,7 +172,7 @@ impl Core {
             .get(&subject)
             .filter(|e| e.registration == registration);
         let owner = match entry.and_then(|e| e.owner.as_ref()) {
-            Some(owner) if owner.valid(self, now)? => Some(owner),
+            Some(owner) if owner.valid(now)? => Some(owner),
             _ => None,
         };
         match (connection, owner) {

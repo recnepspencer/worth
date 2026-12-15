@@ -95,6 +95,10 @@ pub struct BranchRef {
     pub clock: u64,
     /// How many times the head moved backwards or sideways (undo, redo).
     pub rewinds: u64,
+    /// How many undos and redos moved the head since the home opened. A
+    /// fast-forward counts as a rewind but not here. Never persisted, so
+    /// volatile observations follow it only for this process.
+    pub undo_rewinds: u64,
     /// The gesture branch open on this branch, if any.
     pub gesture: Option<BranchId>,
     /// The branch this gesture branch will be adopted into.
