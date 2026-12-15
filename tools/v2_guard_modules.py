@@ -26,9 +26,9 @@ DEAD_EXPORT_ALLOW = {
             "Arena", "ExtractInput",
             "PageCodec", "PagedTreeStore"), _H2B),
         **dict.fromkeys((
-            "BranchPrecondition", "CommitLifecycle", "CommitStageSpec", "ConflictSurface",
+            "CommitLifecycle", "CommitStageSpec",
             "EditConflict", "EntityLifecycle", "EntityStageSpec",
-            "HomeOperation", "HomeStageSpec", "NameStanding", "PolicyCheck", "ProtectionCheck",
+            "HomeOperation", "HomeStageSpec", "NameStanding", "ProtectionCheck",
             "Restoration", "SourceRead", "Writability"), _LIFECYCLE),
         **dict.fromkeys((
             "GroupName",

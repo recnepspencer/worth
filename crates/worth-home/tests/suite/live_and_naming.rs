@@ -243,23 +243,6 @@ fn deleting_a_record_conflicts_with_a_racing_repeat_reference() {
 }
 
 #[test]
-fn volatile_observations_are_shared_but_not_durable() {
-    let disk = worth_store::RamDisk::new();
-    let clock = super::fixture::clock();
-    let home = super::fixture::open(&disk, super::fixture::schema(), &clock);
-    let channel = EntityId::new(TableId::new(80), 1, 0);
-    home.observe(channel, LABEL, Some(vec![Value::Int(3)]))
-        .unwrap();
-    assert_eq!(
-        home.observed(channel, LABEL).unwrap(),
-        Some(vec![Value::Int(3)])
-    );
-    drop(home);
-    let reopened = super::fixture::open(&disk, super::fixture::schema(), &clock);
-    assert_eq!(reopened.observed(channel, LABEL).unwrap(), None);
-}
-
-#[test]
 fn a_home_records_snapshot_reads_one_root_without_a_transaction() {
     let home = home();
     let record = EntityId::new(TableId::new(70), 3, 0);

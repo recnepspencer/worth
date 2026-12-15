@@ -37,6 +37,7 @@ mod pages;
 mod rows;
 mod schedule;
 mod schema;
+mod span;
 mod tags;
 mod view;
 mod walks;
@@ -65,10 +66,9 @@ pub use git::{
 };
 pub use indexes::{Arena, IndexQuery, KeyProbe};
 pub use lifecycle::{
-    BranchPrecondition, CommitLifecycle, CommitStageSpec, ConflictSurface, EditConflict,
-    EntityLifecycle, EntityStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,
-    HomeStageSpec, NameStanding, PolicyCheck, PrincipalPolicy, ProtectionCheck, Publication,
-    Restoration, SourceRead, Writability,
+    CommitLifecycle, CommitStageSpec, EditConflict, EntityLifecycle, EntityStageSpec, Fence,
+    HolderCensus, HomeLifecycle, HomeOperation, HomeStageSpec, NameStanding, PrincipalPolicy,
+    ProtectionCheck, Restoration, SourceRead, Writability,
 };
 pub use naming::{
     Birth, EntityName, GroupName, GroupPart, Lineage, LineageOp, MergePosture, NameHolder,
@@ -88,6 +88,7 @@ pub use schema::{
     RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl,
     Unproduced, WalkDirection, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
+pub use span::whole_micros;
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
     AuthorityPosture, CausalField, CommitLog, DerivedCauseTree, DisclosedCommit, DisclosedFields,

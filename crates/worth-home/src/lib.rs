@@ -97,7 +97,6 @@ mod tags;
 mod transition;
 mod uploads;
 mod visible;
-mod volatile;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -108,7 +107,6 @@ use worth_store::Store;
 use worth_value::Timestamp;
 
 pub use worth_relational::Error;
-use worth_relational::RowSpace;
 use worth_relational::Schema;
 use worth_relational::{admit, Admission, PinSnapshotOp, Role};
 use worth_relational::{BranchRef, ExpectedHeadToken};
@@ -200,8 +198,6 @@ pub(crate) struct Shared {
     pub(crate) live: Mutex<live::Live>,
     clock: clock::AuthorityClock,
     poisoned: AtomicBool,
-    /// Observed channels and their sequence; never logged.
-    pub(crate) volatile: RwLock<(RowSpace, u64)>,
     /// Keyed runs executing now.
     pub(crate) keyed: keyed::InFlight,
     /// The close fence and the counts of sessions and snapshots.

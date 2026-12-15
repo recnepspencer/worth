@@ -63,10 +63,10 @@ impl Home {
                 && into.schema().emitted(conflict.entity().table())
             {
                 disclosed == Some(conflict.entity())
-            } else if conflict.kind() == ConflictKind::Manual {
-                // Blind manual changes escalate unconditionally, without comparing values.
-                into.exists(conflict.entity())? || from.exists(conflict.entity())?
             } else {
+                // A blind manual change escalates without comparing values,
+                // but is told, as any conflict is, only where its entity
+                // reads on every side it stands on.
                 preview_sees(merge.observes.as_ref(), conflict.entity())?
             };
             match visible {

@@ -2,10 +2,7 @@
 //! effect ledger and maintenance — and the one table stating how each
 //! passes through the lifecycle.
 
-use super::stage::{
-    BranchPrecondition as B, ConflictSurface as C, Fence as F, HomeStageSpec, PrincipalPolicy as P,
-    ProtectionCheck as X, Publication as U,
-};
+use super::stage::{Fence as F, HomeStageSpec, PrincipalPolicy as P, ProtectionCheck as X};
 
 /// A home-scoped operation: it moves no branch head.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -97,73 +94,46 @@ impl HomeOperation {
                 fence: F::Publication,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::None,
-                publishes: U::Incarnation,
-                conflict: C::None,
             },
             Self::PinSnapshot | Self::Subscribe => HomeStageSpec {
                 fence: F::HolderEntry,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::Exists,
-                publishes: U::Nothing,
-                conflict: C::None,
             },
             Self::HoldSession | Self::StageBlob => HomeStageSpec {
                 fence: F::HolderEntry,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::None,
-                publishes: U::Nothing,
-                conflict: C::None,
             },
             Self::Fork => HomeStageSpec {
                 fence: F::Publication,
                 principal: P::Trusted,
                 protection: X::BranchFrom,
-                branch: B::Exists,
-                publishes: U::Fork,
-                conflict: C::NewestRoot,
             },
             Self::ForkHistoryLine => HomeStageSpec {
                 fence: F::Publication,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::Exists,
-                publishes: U::Fork,
-                conflict: C::NewestRoot,
             },
             Self::DeleteBranch => HomeStageSpec {
                 fence: F::Publication,
                 principal: P::Trusted,
                 protection: X::Delete,
-                branch: B::DeletableNotMain,
-                publishes: U::BranchDelete,
-                conflict: C::NewestRoot,
             },
             Self::SetSharing => HomeStageSpec {
                 fence: F::Publication,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::Exists,
-                publishes: U::Sharing,
-                conflict: C::NewestRoot,
             },
             Self::BeginGesture => HomeStageSpec {
                 fence: F::EntryThenPublication,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::NoOpenGesture,
-                publishes: U::Fork,
-                conflict: C::NewestRoot,
             },
             Self::CancelGesture => HomeStageSpec {
                 fence: F::Drain,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::IsGesture,
-                publishes: U::BranchDelete,
-                conflict: C::NewestRoot,
             },
             Self::TagFrontier
             | Self::WriteRecords
@@ -173,9 +143,6 @@ impl HomeOperation {
                 fence: F::Publication,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::None,
-                publishes: U::HomeRows,
-                conflict: C::NewestRoot,
             },
             // The approval names one plan of one merge: the plan is decided
             // and the approver judged on the newest root, under the writer
@@ -184,57 +151,36 @@ impl HomeOperation {
                 fence: F::Publication,
                 principal: P::Approver,
                 protection: X::None,
-                branch: B::HeadAtPlan,
-                publishes: U::HomeRows,
-                conflict: C::NewestRoot,
             },
             Self::MemoPut => HomeStageSpec {
                 fence: F::Publication,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::None,
-                publishes: U::HomeRows,
-                conflict: C::None,
             },
             Self::ReportEffect => HomeStageSpec {
                 fence: F::Drain,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::None,
-                publishes: U::HomeRows,
-                conflict: C::NewestRoot,
             },
             Self::DriveEffects => HomeStageSpec {
                 fence: F::EntryThenPublication,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::None,
-                publishes: U::HomeRows,
-                conflict: C::NewestRoot,
             },
             Self::EnvironmentFork => HomeStageSpec {
                 fence: F::WriterOnly,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::None,
-                publishes: U::Environment,
-                conflict: C::None,
             },
             Self::Checkpoint => HomeStageSpec {
                 fence: F::WriterOnly,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::None,
-                publishes: U::Checkpoint,
-                conflict: C::None,
             },
             Self::Close => HomeStageSpec {
                 fence: F::CloseItself,
                 principal: P::Trusted,
                 protection: X::None,
-                branch: B::None,
-                publishes: U::DiscardsThenCheckpoint,
-                conflict: C::None,
             },
         }
     }

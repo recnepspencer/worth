@@ -243,16 +243,18 @@ fn hidden_rows_the_source_drops_names_or_claims_never_reach_a_review() {
 }
 
 #[test]
-fn a_row_moved_out_of_sight_escalates_its_manual_field_alike_cut_or_raised() {
+fn a_row_moved_out_of_sight_is_reviewed_alike_kept_cut_or_raised() {
     let review = |price| {
         let policy = BranchPolicyDecl::new(POLICY);
         reviewed(&world(policy, Secret::MovedAway(price), Main::Moved).0)
     };
-    let (cut, raised) = (review(5), review(15));
-    assert_eq!(cut, raised);
+    // Its manual field escalates unjudged where the source holds it out of
+    // sight, so whether its price moved is told to no one.
+    let kept = review(10);
+    assert_eq!(review(5), kept);
+    assert_eq!(review(15), kept);
     let manual = format!("{:?}", ConflictKind::Manual);
-    assert_eq!(cut.0.matches(&manual).count(), 1, "{}", cut.0);
-    assert_eq!(cut.1, None, "the escalation blocks the landing");
+    assert_eq!(kept.0.matches(&manual).count(), 0, "{}", kept.0);
 }
 
 #[test]

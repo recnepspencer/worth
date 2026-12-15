@@ -227,6 +227,15 @@ impl Home {
             super::merge_inputs::Planning::Compute,
         )?;
         if !conflicts.is_empty() {
+            if let Some(by) = by {
+                // S8: that the target changed a row since, and how many,
+                // is told only to an actor reading each one where it stands.
+                let keys: BTreeSet<_> = conflicts.iter().map(|c| c.row_key()).collect();
+                let target = tx.branch_draft().base().clone();
+                let rows = touched_rows(&keys, [&target, before, after])?;
+                let reader = Audience::new(by.actor, branch, self.now()?);
+                read_source(&mut tx, reader, &target, &rows)?;
+            }
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),
             });

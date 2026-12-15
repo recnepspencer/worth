@@ -186,6 +186,39 @@ fn a_merge_reads_its_rows_as_the_source_holds_them() {
 }
 
 #[test]
+fn a_cherry_pick_never_tells_its_actor_of_a_conflict_on_a_row_it_may_not_read_on_the_target() {
+    let home = home();
+    let node = labelled(&home, "base", 1);
+    let fork = shared_main_with_fork(&home);
+    home.act(MAIN, |tx| lifecycle(tx, principal(ACTOR), MAIN))
+        .unwrap();
+    let edit = home
+        .act(fork, |tx| {
+            tx.put(node, LABEL, vec![text("fork"), Value::Int(2)])
+        })
+        .unwrap()
+        .1
+        .commit()
+        .unwrap();
+    home.act(MAIN, |tx| {
+        tx.put(node, LABEL, vec![text("main"), Value::Int(3)])?;
+        tx.move_scope(node, FOREIGN)
+    })
+    .unwrap();
+    let by = ReplayAs {
+        actor: principal(ACTOR),
+        source: fork,
+    };
+    let picked = home.cherry_pick(MAIN, edit, ReplayActor::Principal(by), None);
+    assert!(out_of_reach(picked, Ability::Read, MAIN));
+    let trusted = home.cherry_pick(MAIN, edit, ReplayActor::System, None);
+    assert!(
+        matches!(trusted, Err(Error::MergeConflicts { conflicts: 1 })),
+        "{trusted:?}"
+    );
+}
+
+#[test]
 fn a_cherry_pick_of_rows_the_actor_may_not_read_on_the_source_lands_nothing() {
     let home = home();
     let node = labelled(&home, "base", 1);

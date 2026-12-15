@@ -20,8 +20,7 @@ pub use entity::{
 };
 pub use home_table::HomeOperation;
 pub use stage::{
-    BranchPrecondition, CommitStageSpec, ConflictSurface, Fence, HomeStageSpec, PolicyCheck,
-    PrincipalPolicy, ProtectionCheck, Publication, SourceRead,
+    CommitStageSpec, Fence, HomeStageSpec, PrincipalPolicy, ProtectionCheck, SourceRead,
 };
 pub use state::{HolderCensus, HomeLifecycle};
 

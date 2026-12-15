@@ -146,7 +146,9 @@ fn breaking_glass_needs_the_ability_a_reason_and_a_bounded_time() {
     );
     let (home, _, _) = responder_home(true);
     assert!(BreakGlassReason::new("  ").is_err());
-    for ttl in [Duration::ZERO, Duration::from_secs(24 * 60 * 60 + 1)] {
+    let fractional = [Duration::from_nanos(500), Duration::from_nanos(1_500)];
+    let bounds = [Duration::ZERO, Duration::from_secs(24 * 60 * 60 + 1)];
+    for ttl in bounds.into_iter().chain(fractional) {
         let refused = home.activate_break_glass(&request(ttl)).unwrap_err();
         assert_eq!(refused.spec().code, "REL_BREAK_GLASS", "{ttl:?}");
     }
