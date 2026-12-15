@@ -76,12 +76,9 @@ pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>, overlap: i128) -> Dec
             };
         }
         FieldOutcome::CounterOutOfRange => Err(ConflictKind::CounterOutOfRange),
-        FieldOutcome::BothModified
-        | FieldOutcome::Members(_)
-        | FieldOutcome::ConcurrentAddRemove
-        | FieldOutcome::SetRemovalForbidden
-        | FieldOutcome::HistoryUnavailable
-        | FieldOutcome::AsymmetricComparator => Err(ConflictKind::BothModified),
+        FieldOutcome::BothModified | FieldOutcome::HistoryUnavailable => {
+            Err(ConflictKind::BothModified)
+        }
     };
     (resolution, outcome)
 }

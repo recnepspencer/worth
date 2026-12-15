@@ -204,7 +204,8 @@ pub fn reconcile_by_law(
 }
 
 /// Checks every law of `spine` over the whole branch: every entity's rules
-/// and reachability, and every edge as if it were added now.
+/// and reachability, every edge as if it were added now, and every unique
+/// key, whose claims it rebuilds from the rows.
 fn check_all(
     schema: &Schema,
     draft: &mut Draft,
@@ -238,6 +239,7 @@ fn check_all(
                 laws::check_reachability(schema, draft, *entity)?;
             }
         }
+        unique::reclaim_all(schema, draft, &entities)?;
     }
     if spine.co_disclosure.enforced() {
         disclosure::check_every_class(schema, draft, &entities)?;

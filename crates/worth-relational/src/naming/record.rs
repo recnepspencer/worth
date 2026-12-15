@@ -10,7 +10,7 @@ use worth_id::{usize_to_u64, EntityId, SchemaAspectId, ScopeKey};
 use worth_value::{InlineBytes, PersistentNameId, Value};
 
 use super::name::{Discriminator, Grammar, NameHolder, RelationEdge};
-use crate::rows::{cell, key_entities, Cell, Draft, NameHolderRow, RowKey, Scope, SystemCluster};
+use crate::rows::{cell, key_entities, Cell, RowKey, Scope, SystemCluster};
 use crate::Error;
 use worth_schema::SplitKey;
 
@@ -355,28 +355,4 @@ pub(crate) fn holder_key(holder: NameHolder) -> Option<RowKey> {
 /// Whether `key` holds a lineage record.
 pub fn is_lineage_row(key: &RowKey) -> bool {
     key.scope() == Scope::Branch && key.cluster() == SystemCluster::Names.id()
-}
-
-/// `name`'s lineage record on the branch `rows` reads, if it was born there.
-pub(crate) fn lineage_record(
-    rows: &mut Draft,
-    name: PersistentNameId,
-) -> Result<Option<Record>, Error> {
-    rows.get(&lineage_key(name))?
-        .map(|cell| Record::decode(&cell))
-        .transpose()
-}
-
-/// The live name `holder` holds, by its index row.
-pub fn held_by(rows: &mut Draft, holder: NameHolder) -> Result<Option<PersistentNameId>, Error> {
-    let Some(index) = holder_key(holder) else {
-        return Ok(None);
-    };
-    let Some(cell) = rows.get(&index)? else {
-        return Ok(None);
-    };
-    let name = NameHolderRow::decode(&cell)?.name;
-    Ok(lineage_record(rows, name)?
-        .filter(|record| record.state == NameState::Live { holder })
-        .map(|_| name))
 }

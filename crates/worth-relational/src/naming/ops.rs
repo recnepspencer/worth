@@ -9,10 +9,9 @@ use worth_value::PersistentNameId;
 
 use super::name::{Discriminator, Grammar, NameHolder, RelationEdge};
 use super::posture::PostureCheck;
-use super::record::{
-    held_by, holder_key, lineage_key, lineage_record, LineageOp, NameState, Record,
-};
-use crate::rows::{locate, Draft, NameHolderRow};
+use super::record::{holder_key, lineage_key, LineageOp, NameState, Record};
+use super::standing::{held_by, lineage_record, placed, release_index};
+use crate::rows::{Draft, NameHolderRow};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -87,15 +86,7 @@ impl Naming<'_> {
 
     /// The scopes of `holder`'s entities, when every one of them exists.
     pub(crate) fn placed(&mut self, holder: NameHolder) -> Result<Option<Vec<ScopeKey>>, Error> {
-        let entities = holder.entities();
-        let mut scopes = Vec::with_capacity(entities.len());
-        for entity in entities {
-            match locate(self.rows, entity)? {
-                Some(placement) => scopes.push(placement.scope),
-                None => return Ok(None),
-            }
-        }
-        Ok((!scopes.is_empty()).then_some(scopes))
+        placed(self.rows, holder)
     }
 
     /// Retires the live name `holder` holds, as the holder goes away, and
@@ -147,18 +138,12 @@ impl Naming<'_> {
         holder: NameHolder,
         name: PersistentNameId,
     ) -> Result<(), Error> {
-        let Some(key) = holder_key(holder) else {
-            return Ok(());
-        };
-        match self.rows.get(&key)? {
-            Some(cell) if NameHolderRow::decode(&cell)?.name == name => {
-                if let NameHolder::Relation(edge) = holder {
-                    (self.authored_edge)(edge);
-                }
-                self.rows.delete(key)
-            }
-            _ => Ok(()),
+        if release_index(self.rows, holder, name)?
+            && let NameHolder::Relation(edge) = holder
+        {
+            (self.authored_edge)(edge);
         }
+        Ok(())
     }
 
     /// Births `new` (a live record whose name its grammar mints) under the

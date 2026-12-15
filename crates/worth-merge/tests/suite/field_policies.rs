@@ -124,14 +124,10 @@ pub fn outcome(outcome: &FieldOutcome) -> &'static str {
         FieldOutcome::Target => "target",
         FieldOutcome::Source => "source",
         FieldOutcome::Count(_) => "count",
-        FieldOutcome::Members(_) => "members",
         FieldOutcome::Entries(_) => "entries",
         FieldOutcome::BothModified => "both_modified",
-        FieldOutcome::ConcurrentAddRemove => "concurrent_add_remove",
-        FieldOutcome::SetRemovalForbidden => "set_removal_forbidden",
         FieldOutcome::CounterOutOfRange => "counter_out_of_range",
         FieldOutcome::HistoryUnavailable => "history_unavailable",
-        FieldOutcome::AsymmetricComparator => "asymmetric_comparator",
     }
 }
 

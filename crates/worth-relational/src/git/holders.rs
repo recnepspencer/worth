@@ -9,8 +9,8 @@ use worth_value::PersistentNameId;
 
 use super::merge::{ConflictKind, MergeConflict, Resolutions, Side};
 use crate::naming::{
-    held_by, holder_key, is_lineage_row, lineage_key, lineage_record, LineageOp, NameHolder,
-    NameState, Record,
+    held_by, holder_key, is_lineage_row, lineage_key, lineage_record, placed, release_index,
+    LineageOp, NameHolder, NameState, Record,
 };
 use crate::rows::{Cell, Draft, NameHolderRow, RowKey, RowRead, RowSpace};
 use crate::Error;
@@ -30,10 +30,8 @@ pub fn reconcile_holders(
     for (key, after) in written.iter().filter(|(key, _)| is_lineage_row(key)) {
         if let Some(row) = sides.0.get(key)? {
             let old = Record::decode(row.cell())?;
-            if let NameState::Live { holder } = old.state
-                && let Some(index) = holder_key(holder)
-            {
-                release(rows, index, old.name)?;
+            if let NameState::Live { holder } = old.state {
+                release_index(rows, holder, old.name)?;
             }
         }
         if let Some(after) = after {
@@ -88,17 +86,15 @@ fn chosen<'a>(
     Ok(None)
 }
 
-/// Clears index row `index` if it still points at `name`.
-fn release(rows: &mut Draft, index: RowKey, name: PersistentNameId) -> Result<(), Error> {
-    match rows.get(&index)? {
-        Some(cell) if NameHolderRow::decode(&cell)?.name == name => rows.delete(index),
-        _ => Ok(()),
-    }
-}
-
-/// Retires `name`, which lost its holder to another live name.
+/// Retires `name`, which lost its holder to another live name or to the
+/// holder's delete, noting the scopes the holder stands in after the
+/// merge, when it stands, so the retired name is disclosed where its
+/// holder was last placed rather than where the losing side placed it.
 fn retire(rows: &mut Draft, name: PersistentNameId, clock: u64) -> Result<(), Error> {
     let mut record = lineage_record(rows, name)?.ok_or(Error::UnknownName(name))?;
+    if let Some(scopes) = placed(rows, record.state.holder())? {
+        record.scopes = scopes;
+    }
     record.retire(LineageOp::Retire, clock);
     rows.put(lineage_key(name), record.cell())
 }
@@ -166,9 +162,7 @@ pub fn settle_dead_name(
         && chosen(sides, side, remap, holder, &[name])?.is_none()
     {
         retire(rows, name, clock)?;
-        if let Some(index) = holder_key(holder) {
-            release(rows, index, name)?;
-        }
+        release_index(rows, holder, name)?;
         Ok(None)
     } else {
         Ok(Some(MergeConflict::new(key, ConflictKind::ModifyDelete)))

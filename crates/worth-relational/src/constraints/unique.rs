@@ -175,6 +175,40 @@ pub(crate) fn move_claims(
     Ok(())
 }
 
+/// Rebuilds every unique claim of the branch from its rows: drops every
+/// claim row, then takes one for each unique field of every placed entity
+/// in `entities`, so a key rolled out over rows the branch never touched
+/// refuses two of them sharing a value, and claims each for the rows
+/// written after. A claim of a key the program no longer declares goes
+/// with the rest. Every row read is recorded, so the writer fence
+/// re-proves it.
+pub(crate) fn reclaim_all(
+    schema: &Schema,
+    draft: &mut Draft,
+    entities: &[EntityId],
+) -> Result<(), Error> {
+    let claims = RowKey::cluster_range(Scope::Branch, SystemCluster::Unique.id());
+    let mut held = Vec::new();
+    draft.scan(&claims, |key, _| held.push(*key))?;
+    for key in held {
+        draft.delete(key)?;
+    }
+    let keyed: BTreeSet<SchemaAspectId> = schema.unique().iter().map(|decl| decl.aspect).collect();
+    let mut taken: Vec<Held> = Vec::new();
+    for entity in entities.iter().copied() {
+        let Some(placement) = locate(draft, entity)? else {
+            continue;
+        };
+        for aspect in &keyed {
+            let key = RowKey::new(Scope::Branch, placement.cluster, entity, *aspect);
+            if let Some(fields) = draft.get(&key)? {
+                taken.push((entity, placement, *aspect, Some(fields)));
+            }
+        }
+    }
+    move_claims(schema, draft, (&[], &taken), None)
+}
+
 /// Moves the unique claims of every entity a merge wrote from the rows as
 /// committed (the target head) to the merged rows in `draft`.
 ///
