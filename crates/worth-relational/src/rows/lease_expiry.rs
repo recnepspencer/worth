@@ -1,9 +1,7 @@
-//! A durable entry per (deadline, subject) and a resident projection of
-//! deadline multiplicities. Both follow Home rows through the same batch
-//! application, including WAL replay. A cold checkpoint seeks directly in
-//! the durable index without rebuilding the projection from a scan.
+//! A durable entry per (deadline, subject), ordered by deadline. The next
+//! wake is one successor seek in that index, warm or cold alike, and a
+//! root keeps the interval that seek answered until a deadline changes.
 
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use worth_id::{EntityId, TableId};
@@ -25,108 +23,35 @@ pub(crate) fn expiry_key(at: Timestamp, subject: EntityId) -> RowKey {
     RowKey::system(SystemCluster::LeaseExpiries, instant, PRESENCE).with_item(subject)
 }
 
-/// Eight radix levels, at most 256 children each. Every edit copies only
-/// its path. A leaf counts subjects so releasing one tie preserves others.
+/// The interval answered by the last successor seek. Clones of one root
+/// share it; a space that never asks for a wake never allocates it.
 #[derive(Clone, Default)]
-pub(super) struct Deadlines {
-    children: BTreeMap<u8, Arc<Deadlines>>,
-    count: u64,
-}
-
-impl Deadlines {
-    fn edit(&mut self, key: &[u8], add: bool) -> Result<(), Error> {
-        if let Some((byte, rest)) = key.split_first() {
-            let child = Arc::make_mut(self.children.entry(*byte).or_default());
-            child.edit(rest, add)?;
-            if child.children.is_empty() && child.count == 0 {
-                self.children.remove(byte);
-            }
-        } else {
-            self.count = match add {
-                true => self.count.checked_add(1),
-                false => self.count.checked_sub(1),
-            }
-            .ok_or(Error::Corrupt("lease expiry multiplicity"))?;
-        }
-        Ok(())
-    }
-
-    /// At most one path along the bound and one to the next minimum.
-    fn first(&self, low: &[u8], prefix: u64) -> Option<u64> {
-        let Some((&byte, rest)) = low.split_first() else {
-            return (self.count != 0).then_some(prefix);
-        };
-        let append = |digit| (prefix << 8) | u64::from(digit);
-        if let Some(equal) = self.children.get(&byte)
-            && let Some(found) = equal.first(rest, append(byte))
-        {
-            return Some(found);
-        }
-        let (&digit, higher) = self.children.range(byte.checked_add(1)?..).next()?;
-        higher.minimum(append(digit))
-    }
-
-    fn minimum(&self, prefix: u64) -> Option<u64> {
-        if self.count != 0 {
-            return Some(prefix);
-        }
-        let (&digit, child) = self.children.first_key_value()?;
-        child.minimum((prefix << 8) | u64::from(digit))
-    }
-}
-
-/// Cold roots cache exactly the interval answered by a successor seek.
-/// Branch trees never allocate a wake projection.
-#[derive(Clone)]
-pub(super) enum LeaseWake {
-    Resident(Option<Arc<Deadlines>>),
-    Cold(OnceLock<Arc<Mutex<Option<Window>>>>),
-}
+pub(super) struct LeaseWake(OnceLock<Arc<Mutex<Option<Window>>>>);
 
 #[derive(Clone, Copy)]
-pub(super) struct Window {
+struct Window {
     from: Timestamp,
     next: Option<Timestamp>,
 }
 
 impl LeaseWake {
-    pub(super) fn apply(&mut self, changes: &[RowChange]) -> Result<(), Error> {
-        for change in changes {
-            if change.key.cluster() != SystemCluster::LeaseExpiries.id()
-                || change.before.is_some() == change.after.is_some()
-            {
-                continue;
-            }
-            match self {
-                Self::Resident(root) => {
-                    let deadlines = Arc::make_mut(root.get_or_insert_with(Arc::default));
-                    let key = change.key.entity().slot().to_be_bytes();
-                    deadlines.edit(&key, change.after.is_some())?;
-                }
-                Self::Cold(cached) => {
-                    *cached = OnceLock::new();
-                    break;
-                }
-            }
+    /// Forgets the interval once a batch adds or removes a deadline.
+    pub(super) fn apply(&mut self, changes: &[RowChange]) {
+        if changes.iter().any(|change| {
+            change.key.cluster() == SystemCluster::LeaseExpiries.id()
+                && change.before.is_some() != change.after.is_some()
+        }) {
+            self.0 = OnceLock::new();
         }
-        Ok(())
     }
-}
 
-impl RowSpace {
-    pub fn lease_expiry(&self, now: Timestamp) -> Result<Option<Timestamp>, Error> {
-        let Some(start) = ordered(now).checked_add(1) else {
-            return Ok(None);
-        };
-        let cached = match &self.1 {
-            LeaseWake::Resident(root) => {
-                return Ok(root
-                    .as_ref()
-                    .and_then(|dates| dates.first(&start.to_be_bytes(), 0))
-                    .map(timestamp));
-            }
-            LeaseWake::Cold(cached) => cached.get_or_init(Arc::default),
-        };
+    /// The cached answer while `now` lies in the interval, else `seek`'s.
+    fn answer(
+        &self,
+        now: Timestamp,
+        seek: impl FnOnce() -> Result<Option<Timestamp>, Error>,
+    ) -> Result<Option<Timestamp>, Error> {
+        let cached = self.0.get_or_init(Arc::default);
         let mut window = cached.lock().map_err(|_| Error::Poisoned)?;
         if let Some(hit) = *window
             && now >= hit.from
@@ -134,14 +59,28 @@ impl RowSpace {
         {
             return Ok(hit.next);
         }
-        let low = expiry_key(timestamp(start), NO_ITEM);
-        let high = *RowKey::cluster_range(Scope::Home, SystemCluster::LeaseExpiries.id()).end();
-        let mut next = None;
-        self.scan_while(&(low..=high), |key, _| {
-            next = Some(timestamp(key.entity().slot()));
-            Ok(false)
-        })?;
+        let next = seek()?;
         *window = Some(Window { from: now, next });
         Ok(next)
+    }
+}
+
+impl RowSpace {
+    /// The first lease deadline after `now`: one successor seek in the
+    /// durable index, which is ordered by `(deadline, subject)`.
+    pub fn lease_expiry(&self, now: Timestamp) -> Result<Option<Timestamp>, Error> {
+        let Some(start) = ordered(now).checked_add(1) else {
+            return Ok(None);
+        };
+        self.1.answer(now, || {
+            let low = expiry_key(timestamp(start), NO_ITEM);
+            let high = *RowKey::cluster_range(Scope::Home, SystemCluster::LeaseExpiries.id()).end();
+            let mut next = None;
+            self.scan_while(&(low..=high), |key, _| {
+                next = Some(timestamp(key.entity().slot()));
+                Ok(false)
+            })?;
+            Ok(next)
+        })
     }
 }

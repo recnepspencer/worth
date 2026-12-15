@@ -46,7 +46,6 @@ struct Waiting {
 pub(super) struct Publication {
     pub root: Arc<DbRoot>,
     pub transitions: Vec<Transition>,
-    pub rewinds: Vec<(BranchId, u64)>,
 }
 
 pub(super) struct Transition {
@@ -62,14 +61,10 @@ impl Publication {
         Self {
             root: root.clone(),
             transitions: Vec::new(),
-            rewinds: Vec::new(),
         }
     }
 
     fn advance(&mut self, waiting: Waiting, newest: Option<&Arc<DbRoot>>) -> Result<(), Error> {
-        if let Some(branch) = waiting.staged.rewind {
-            self.rewinds.push((branch, waiting.at.lsn));
-        }
         let before = (waiting.showing.reconcile
             || waiting.showing.posture.is_some()
             || !waiting.staged.changes.is_empty())

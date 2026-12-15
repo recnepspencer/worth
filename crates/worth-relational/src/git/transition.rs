@@ -75,6 +75,7 @@ pub fn transition(reference: &BranchRef, movement: Movement) -> Result<BranchRef
             next.head = to;
             next.movement_generation += 1;
             next.rewinds += 1;
+            next.undo_rewinds += 1;
         }
         Movement::Redo { to } => {
             let tip = reference.redo_tip.ok_or(Error::NothingToRedo)?;
@@ -82,6 +83,7 @@ pub fn transition(reference: &BranchRef, movement: Movement) -> Result<BranchRef
             next.redo_tip = (to != tip).then_some(tip);
             next.movement_generation += 1;
             next.rewinds += 1;
+            next.undo_rewinds += 1;
         }
         Movement::OpenGesture(gesture) => next.gesture = Some(gesture),
         Movement::SetSharing(sharing) => {

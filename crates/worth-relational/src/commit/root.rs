@@ -85,6 +85,7 @@ impl DbRoot {
             undo_group: 0,
             clock: 0,
             rewinds: 0,
+            undo_rewinds: 0,
             gesture: None,
             gesture_of: None,
             pinned: false,

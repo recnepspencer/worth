@@ -126,9 +126,6 @@ impl Home {
         }
         {
             let mut published = self.shared.published.write().map_err(|_| Error::Poisoned)?;
-            for (branch, lsn) in next.rewinds {
-                self.shared.lanes.note_rewind(branch, lsn)?;
-            }
             *published = next.root;
             if !cleared.is_empty() && self.shared.reconciliation.observed() {
                 for edge in cleared {
