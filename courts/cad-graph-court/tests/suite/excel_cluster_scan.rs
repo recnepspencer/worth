@@ -83,14 +83,16 @@ fn a_cluster_scan_over_sixty_five_thousand_rows_ignores_other_clusters_after_a_c
 
     // Compare settlement and publication separately from paging in the
     // edited row. The complete cold edit must also stay below the former
-    // 1,024-cell cost (725 allocations, including graph hydration).
+    // 1,024-cell cost (725 allocations, including graph hydration), plus
+    // the 46 a clean open now leaves to its first write: publishing the
+    // store epoch and the incarnation record. Neither grows with the rows.
     let cost = |home: &Home, outside| {
         let ((receipt, commit), total) = allocations_during(|| {
             let mut tx = home.begin(MAIN, None).unwrap();
             tx.put(outside, VALUE, int(6)).unwrap();
             allocations_during(|| home.commit(tx).into_result().unwrap())
         });
-        assert!(total.count <= 725, "{total:?}");
+        assert!(total.count <= 725 + 46, "{total:?}");
         assert_eq!(receipt.derived().phases, 0);
         (receipt, commit)
     };
