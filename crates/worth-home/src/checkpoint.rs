@@ -111,8 +111,8 @@ impl WorthBinaryValue for Manifest {
 /// Persists every resident node `root` reaches and answers its manifest
 /// body, recording `clock` as the authority clock's high-water mark, and
 /// links. Some flushed trees are built for the pass and dropped
-/// in it (each branch's derived parts); the content-keyed memo is what
-/// keeps their reused addresses from aliasing.
+/// in it (each branch's derived parts); the pass's memo keys nodes by ids
+/// never given out twice, so their reused addresses cannot alias.
 fn flush(
     root: &DbRoot,
     clock: i64,

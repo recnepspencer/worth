@@ -11,6 +11,7 @@
 )]
 
 mod suite {
+    mod checkpoint_flush;
     mod lease_counters;
     mod page_cache;
     mod refusal_specs;

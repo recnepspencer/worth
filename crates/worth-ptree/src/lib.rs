@@ -50,7 +50,7 @@ pub use edit::Edit;
 pub use error::Error;
 pub use interval::{Interval, IntervalEdit, IntervalIndex, IntervalSummary};
 pub use iter::Iter;
-pub use node::{Child, Link, Node, NodeBody};
+pub use node::{Child, Link, Node, NodeBody, NodeId};
 pub use postings::Postings;
 pub use query::RangeCursor;
 pub use spatial::{Aabb, BoxSummary, GridKey, SpatialEdit, SpatialIndex};
