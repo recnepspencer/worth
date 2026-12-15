@@ -54,6 +54,7 @@ application facades remain `worth-query-decl` and `worth-query-host`.
 |---|---|---|
 | Derivation domains | `worth-id/src/derive.rs::Domain` | Every domain-separated digest label, pinned byte for byte. |
 | Derivation builder | `worth-id/src/derive.rs::Derivation` | Fixed and length-framed fields, words and slots of one digest. |
+| Application digests | `worth-id/src/derive.rs::Derivation::application` | A downstream application's digest under `Domain::Application`, sub-scoped by its length-framed label, so it never borrows a kernel domain. |
 | Name ids | `worth-id/src/derive.rs::name_id` | The 32-bit id a `(space, name)` pair derives. |
 | Reserved system tables | `worth-id/src/system_table.rs::SystemTable` | Every engine-owned table id, proved above `TableId::MAX_DERIVED`. |
 | Declared table ids | `worth-id/src/entity.rs::TableId::derive` | A declared table's id, folded out of the reserved band. |
