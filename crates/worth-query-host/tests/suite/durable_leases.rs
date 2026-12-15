@@ -13,6 +13,7 @@ use super::fixture::org::{organize, owner_grant, staff, Employee, Org, STAFF};
 use super::fixture::{clock, text, HOME};
 
 mod authority;
+mod deadlines;
 mod recovery;
 mod work;
 

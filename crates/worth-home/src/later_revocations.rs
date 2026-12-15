@@ -194,7 +194,7 @@ fn grant_change(key: RowKey, was: Option<&Cell>, is: Option<&Cell>) -> Result<Ch
         (Some(was), Some(is)) if allow(&was) && allow(&is) => {
             // Narrowing a delegated allow can mend a chain that was broken
             // at the point, and one left alone may have broken since.
-            let delegated = was.parent_grant().is_some() || is.parent_grant().is_some();
+            let delegated = was.is_delegated() || is.is_delegated();
             match was.allowed_by_both(&is).filter(|_| !delegated) {
                 Some(both) if both == was => Change::Keeps,
                 Some(both) => row(both),

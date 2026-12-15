@@ -1,5 +1,5 @@
-//! Lease mutations belong to the declared action's transaction. The
-//! global wake belongs to the Home owner alone.
+//! Lease mutations and deadlines belong to the declared action's
+//! transaction. The global wake belongs to the Home owner alone.
 
 use std::time::Duration;
 
@@ -43,6 +43,22 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
     /// On MAIN, release a generation without erasing its high-water mark.
     pub fn release_lease(&mut self, subject: PrincipalId, generation: u64) -> Result<(), Error> {
         Ok(self.tx.release_lease(subject, generation)?)
+    }
+
+    /// The home's clock, read afresh. Rely on a reading only through
+    /// [`Self::require_before`]: a commit may seal later.
+    pub fn now(&self) -> Result<Timestamp, Error> {
+        self.core.now()
+    }
+
+    /// Refuses with [`Error::LeaseChanged`] once `deadline` has passed, now
+    /// and again when the commit seals; the earliest deadline required wins.
+    pub fn require_before(&mut self, deadline: Timestamp) -> Result<(), Error> {
+        if deadline.is_expired_at(self.now()?) {
+            return Err(Error::LeaseChanged);
+        }
+        self.tx.require_before(deadline);
+        Ok(())
     }
 }
 

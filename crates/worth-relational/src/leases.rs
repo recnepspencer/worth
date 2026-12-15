@@ -49,6 +49,8 @@ impl ReadView {
 impl Tx {
     /// Tracked standing reads fence concurrent suspensions. A relational
     /// transaction can also suspend a participant in its own Home draft.
+    /// Only a live lease this transaction writes is judged: a deadline
+    /// from [`Tx::require_before`] relies on no participant's standing.
     pub fn check_lease_standing(&self) -> Result<(), Error> {
         if self.lease_deadline.is_none() {
             return Ok(());
@@ -58,6 +60,23 @@ impl Tx {
             .iter()
             .any(|key| key.cluster() == SystemCluster::Principals.id())
         {
+            return Ok(());
+        }
+        let mut live = Vec::new();
+        for key in writes
+            .into_iter()
+            .filter(|key| key.cluster() == SystemCluster::Leases.id())
+        {
+            let fields = self
+                .home
+                .peek(&key)?
+                .ok_or(Error::Corrupt("missing lease high-water"))?;
+            let row = LeaseState::decode(key.entity(), &fields)?;
+            if !row.released {
+                live.extend([row.subject, row.holder]);
+            }
+        }
+        if live.is_empty() {
             return Ok(());
         }
         let active = |id| -> Result<(), Error> {
@@ -71,21 +90,7 @@ impl Tx {
             Ok(())
         };
         active(self.audience()?.principal())?;
-        for key in writes
-            .into_iter()
-            .filter(|key| key.cluster() == SystemCluster::Leases.id())
-        {
-            let fields = self
-                .home
-                .peek(&key)?
-                .ok_or(Error::Corrupt("missing lease high-water"))?;
-            let row = LeaseState::decode(key.entity(), &fields)?;
-            if !row.released {
-                active(row.subject)?;
-                active(row.holder)?;
-            }
-        }
-        Ok(())
+        live.into_iter().try_for_each(active)
     }
 
     fn active_principal(&mut self, id: EntityId) -> Result<(), Error> {

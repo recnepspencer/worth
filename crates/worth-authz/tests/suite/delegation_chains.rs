@@ -254,3 +254,22 @@ fn a_delegation_from_an_emergency_elevation_stays_on_its_branch() {
     assert_eq!(fault(&world, &confined, at(0)), None);
     assert_eq!(held(&world, 3, 0), rights(&[Ability::Read]));
 }
+
+#[test]
+fn a_delegation_lapses_while_its_grantor_is_deactivated() {
+    let mut world = FactWorld::new();
+    world.push(
+        Grant::allow(grant_id(1), principal(1), rights(&[Ability::Read]), scope()).delegable(),
+    );
+    let lent = world.push(delegated(2, 2, &[Ability::Read], 1));
+    assert_eq!(held(&world, 2, 0), rights(&[Ability::Read]));
+    world.suspended.insert(principal(1));
+    assert_eq!(
+        fault(&world, &lent, at(0)),
+        Some(DelegationFault::GrantorSuspended),
+        "a deactivated principal holds no right, so it lends none"
+    );
+    assert_eq!(held(&world, 2, 0), Rights::NONE);
+    world.suspended.remove(&principal(1));
+    assert_eq!(held(&world, 2, 0), rights(&[Ability::Read]));
+}

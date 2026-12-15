@@ -327,6 +327,16 @@ impl<P> Home<P> {
         self.core.now()
     }
 
+    /// The id this home was opened under. A fork or restored child has another.
+    pub fn home_id(&self) -> worth_id::HomeId {
+        self.core.rel.home_id()
+    }
+
+    /// The recovery epoch this open stamps under. Every reopen begins a later one.
+    pub fn recovery_epoch(&self) -> worth_id::RecoveryEpoch {
+        self.core.rel.epoch()
+    }
+
     /// The checked program this home runs.
     pub fn program(&self) -> &ProgramDecl {
         &self.core.program

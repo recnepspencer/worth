@@ -169,3 +169,41 @@ fn only_the_canonical_text_of_a_token_is_read() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn an_application_domain_signature_verifies_only_in_its_own_domain() -> Test {
+    let custody = Custody::drawing(SEEDS)?;
+    let (key, _) = HybridSigningKey::create(&custody, custody.binding())?;
+    let public = key.verifying_key();
+    let signature = key.sign_in_domain(b"acme.lease.v1\0", b"job 7")?;
+    public.verify_in_domain(b"acme.lease.v1\0", b"job 7", &signature)?;
+    assert_refused!(
+        public.verify_in_domain(b"acme.lease.v2\0", b"job 7", &signature),
+        Error::SignatureInvalid
+    );
+    assert_refused!(
+        public.verify_in_domain(b"acme.lease.v1\0", b"job 8", &signature),
+        Error::SignatureInvalid
+    );
+    // A domain of this crate's own, or one that does not end in its only
+    // NUL, could frame the same bytes as a token, delta or ID token.
+    for domain in [
+        &b"worth.sso.access-token.v1\0"[..],
+        b"acme.lease.v1",
+        b"acme\0lease\0",
+        b"\0",
+        b"",
+    ] {
+        assert_refused!(
+            key.sign_in_domain(domain, b"job 7"),
+            Error::DomainRefused,
+            domain
+        );
+        assert_refused!(
+            public.verify_in_domain(domain, b"job 7", &signature),
+            Error::DomainRefused,
+            domain
+        );
+    }
+    Ok(())
+}
