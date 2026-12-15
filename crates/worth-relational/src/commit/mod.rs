@@ -43,6 +43,7 @@ mod tx_home;
 mod tx_laws;
 mod tx_naming;
 mod tx_scope;
+mod tx_standing;
 
 pub use apply::{apply, diff_rows, LogPosition};
 pub(crate) use authorized::committed_facts;

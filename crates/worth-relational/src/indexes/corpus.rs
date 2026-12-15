@@ -162,6 +162,7 @@ pub(crate) fn corpus_error(error: worth_authz::Error<Error>) -> Error {
             parent,
             fault,
         },
+        A::GrantWithdrawn { grant, target } => A::GrantWithdrawn { grant, target },
         A::FreshAuthRefused { refusal } => A::FreshAuthRefused { refusal },
         A::DeleteForbidden { branch } => A::DeleteForbidden { branch },
         A::MergeAsSourceForbidden { branch } => A::MergeAsSourceForbidden { branch },

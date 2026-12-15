@@ -125,6 +125,11 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
                 "grant {grant:?} is delegated through {parent:?}, which cannot stand behind it \
                  ({fault:?}); re-delegate from a live, delegable allow on the same target"
             ),
+            Self::GrantWithdrawn { grant, target } => write!(
+                f,
+                "grant {grant:?} on {target:?} does not stand: absent, a deny, outside its \
+                 window, or held by another subject or for another purpose"
+            ),
             Self::FreshAuthRefused { refusal } => write!(
                 f,
                 "the fresh authentication does not satisfy the challenge ({refusal:?}); \

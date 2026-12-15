@@ -4,6 +4,7 @@
 
 pub(crate) mod backup;
 mod fenced;
+mod govern;
 mod governance;
 mod isolated;
 pub use isolated::{IsolatedHome, RestoreReport};
@@ -35,9 +36,11 @@ pub use backup::{
 };
 pub(crate) use fenced::{discloses_alike, Fenced, Mark};
 pub use fenced::{DisclosureFingerprint, InspectionRevision};
+pub use govern::GovernanceTx;
+pub(crate) use govern::{lost_race, ATTEMPTS};
 pub use governance::{Governance, PrincipalId};
 pub use observed::{ObservedValue, ReportConnection, ReportStatus};
-pub(crate) use records::{corrupt, program_space};
+pub(crate) use records::{corrupt, program_space, read_keyed, write_keyed};
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
 pub use work::{HomeTask, HomeTurn, HomeWork, IssuedWork};

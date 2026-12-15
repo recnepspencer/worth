@@ -4,7 +4,7 @@
 //! are the home's own rows for governance and registration checks.
 //! No authority row is disclosed to a principal.
 
-use worth_authz::{Authorizer, FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus};
+use worth_authz::{Authorizer, FactReader, Grant, GrantTarget, PrincipalStatus, PurposeId};
 use worth_id::{EntityId, Stamp};
 
 use super::Home;
@@ -52,22 +52,19 @@ impl Home {
         })
     }
 
-    /// Whether grant `grant` on `target` stands at the home's clock: live,
-    /// held by an active subject, and granting some right behind a parent
-    /// chain [`Authorizer::delegated_rights`] admits. An absent or revoked
-    /// grant does not stand.
-    pub fn grant_stands(&self, target: GrantTarget, grant: EntityId) -> Result<bool, Error> {
+    /// Whether grant `grant` on `target` stands at the home's clock for
+    /// `purpose`, as [`Authorizer::grant_stands_until`] alone decides.
+    pub fn grant_stands(
+        &self,
+        target: GrantTarget,
+        grant: EntityId,
+        purpose: Option<PurposeId>,
+    ) -> Result<bool, Error> {
         let now = self.now()?;
         let policy = self.shared.schema.policy();
         self.authority(|facts| {
-            facts.grant(target, grant).is_some_and(|held| {
-                held.effect() == GrantEffect::Allow
-                    && held.is_live_at(now)
-                    && facts.principal_status(held.subject()) == PrincipalStatus::Active
-                    && Authorizer::new(facts, policy)
-                        .delegated_rights(&held, now)
-                        .is_ok_and(|rights| !rights.is_empty())
-            })
+            let authorizer = Authorizer::new(facts, policy);
+            (authorizer.grant_stands_until((target, grant), None, now, purpose)).is_ok()
         })
     }
 

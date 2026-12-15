@@ -8,7 +8,9 @@ use worth_id::EntityId;
 use worth_value::Timestamp;
 
 use super::{Audience, Authorizer};
-use crate::facts::{Grant, GrantEffect, GrantParts, GrantTarget, PrincipalStatus, Rights};
+use crate::facts::{
+    Grant, GrantEffect, GrantParts, GrantTarget, PrincipalStatus, PurposeId, Rights,
+};
 use crate::Error;
 
 /// The longest parent chain a delegated grant may have. A deeper chain
@@ -151,6 +153,41 @@ impl Authorizer<'_> {
             child = link;
         }
         Ok(rights)
+    }
+
+    /// Until when grant `grant` on `target` stands, judged at `at`: an
+    /// allow, live, open to `purpose` as an audience acting for it is
+    /// judged, held by `subject` when one is named, its subject active, and
+    /// granting some right behind a chain
+    /// [`delegated_rights`](Self::delegated_rights) admits. Every link only
+    /// attenuates its parent, so the grant's own expiry is its chain's
+    /// earliest: `Ok(None)` never lapses. Refuses naming why it does not
+    /// stand.
+    pub fn grant_stands_until(
+        &self,
+        (target, grant): (GrantTarget, EntityId),
+        subject: Option<EntityId>,
+        at: Timestamp,
+        purpose: Option<PurposeId>,
+    ) -> Result<Option<Timestamp>, Error> {
+        let withdrawn = Error::GrantWithdrawn { grant, target };
+        let held = (self.facts().grant(target, grant))
+            .filter(|held| {
+                held.effect() == GrantEffect::Allow
+                    && held.is_live_at(at)
+                    && held.applies_to(purpose)
+                    && subject.is_none_or(|subject| held.subject() == subject)
+            })
+            .ok_or(withdrawn.clone())?;
+        if self.facts().principal_status(held.subject()) != PrincipalStatus::Active {
+            return Err(Error::PrincipalInactive {
+                principal: held.subject(),
+            });
+        }
+        match self.delegated_rights(&held, at)?.is_empty() {
+            true => Err(withdrawn),
+            false => Ok(held.expires_at()),
+        }
     }
 
     /// Whether `actor` may install `child` on its own authority: an active

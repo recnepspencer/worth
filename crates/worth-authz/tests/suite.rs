@@ -24,6 +24,7 @@ mod suite {
     mod early_exit;
     mod fresh_reauth;
     mod governance_gates;
+    mod grant_standing;
     mod grant_windows;
     mod lean_conformance;
     mod membership_closure;

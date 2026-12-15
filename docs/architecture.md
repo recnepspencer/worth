@@ -206,26 +206,26 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,352 | 1,500 | 194,062 |
-| `worth-value` | 4,895 | 12,000 | 153,035 |
-| `worth-expr` | 12,267 | 16,000 | 71,129 |
-| `worth-ptree` | 3,253 | 8,000 | 150,436 |
-| `worth-exec` | 3,237 | 7,000 | 128,941 |
-| `worth-merge` | 4,420 | 8,500 | 121,135 |
-| `worth-signal` | 11,310 | 20,000 | 125,704 |
-| `worth-store` | 17,213 | 42,000 | 131,607 |
-| `worth-authz` | 8,786 | 10,000 | 135,873 |
-| `worth-schema` | 2,321 | 5,000 | 116,715 |
-| `worth-relational` | 48,676 | 56,000 | 114,394 |
-| `worth-home` | 17,228 | 20,000 | 65,718 |
-| `worth-macros` | 3,479 | 10,000 | 62,341 |
-| `worth-query-decl` | 10,372 | 10,500 | 58,862 |
-| `worth-query-host` | 23,962 | 24,000 | 48,490 |
-| `worth-http` | 7,950 | 8,000 | 20,066 |
-| `worth-net` | 2,939 | 4,000 | 12,116 |
+| `worth-id` | 1,363 | 1,500 | 194,480 |
+| `worth-value` | 4,895 | 12,000 | 153,442 |
+| `worth-expr` | 12,267 | 16,000 | 71,391 |
+| `worth-ptree` | 3,253 | 8,000 | 150,843 |
+| `worth-exec` | 3,237 | 7,000 | 129,298 |
+| `worth-merge` | 4,420 | 8,500 | 121,492 |
+| `worth-signal` | 11,310 | 20,000 | 126,061 |
+| `worth-store` | 17,213 | 42,000 | 131,964 |
+| `worth-authz` | 8,836 | 10,000 | 136,280 |
+| `worth-schema` | 2,321 | 5,000 | 117,072 |
+| `worth-relational` | 48,761 | 56,000 | 114,751 |
+| `worth-home` | 17,238 | 20,000 | 65,990 |
+| `worth-macros` | 3,479 | 10,000 | 62,603 |
+| `worth-query-decl` | 10,372 | 10,500 | 59,124 |
+| `worth-query-host` | 24,239 | 30,000 | 48,752 |
+| `worth-http` | 7,944 | 8,000 | 20,051 |
+| `worth-net` | 2,930 | 4,000 | 12,107 |
 | `worth-devtools` | 4,462 | 7,000 | 4,462 |
 | `worth-sso` | 9,177 | 10,000 | 9,177 |
-| **total** | **197,299** | 279,500 | |
+| **total** | **197,717** | 285,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the

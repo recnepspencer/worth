@@ -15,12 +15,12 @@
 //! The standing (registered, active, suspended) stays here, never
 //! rewound; the branch holds only the placement and its edges.
 
-use worth_authz::{BranchProtection, Grant, GrantTarget, PrincipalStatus};
+use worth_authz::{BranchProtection, Grant, GrantTarget, PrincipalStatus, PurposeId};
 use worth_home::{AuditEffect, BreakGlassAudit, BreakGlassRequest, Elevation, PostureChange};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{Sharing, Tx};
 
-use super::Core;
+use super::{Core, GovernanceTx};
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
@@ -38,15 +38,12 @@ impl<'h> Governance<'h> {
     }
 
     /// One home-row change, published in its own transaction without
-    /// moving any branch.
+    /// moving any branch, run again when a racing commit moved a row it read.
     fn change(
         &self,
-        write: impl FnOnce(&mut Tx) -> Result<(), worth_relational::Error>,
+        write: impl Fn(&mut Tx) -> Result<(), worth_relational::Error>,
     ) -> Result<(), Error> {
-        let mut tx = self.core.open_home_tx(FrontDoorOp::Governance)?;
-        write(&mut tx)?;
-        self.core.rel.commit(tx).into_result()?;
-        Ok(())
+        super::govern::transact(self.core, |g: &mut GovernanceTx<'_, ()>| Ok(write(g.tx)?))
     }
 
     /// The principal named `key` (a login, a service account), registered
@@ -82,13 +79,19 @@ impl<'h> Governance<'h> {
         Ok(self.core.rel.grants_on(target)?)
     }
 
-    /// Whether grant `grant` on `target` stands at the home's clock: live,
-    /// held by an active subject, and granting some right behind a parent
-    /// chain whose every ancestor is live, delegable and lent by an active
-    /// grantor. An absent or revoked grant does not stand.
-    pub fn grant_stands(&self, target: GrantTarget, grant: EntityId) -> Result<bool, Error> {
+    /// Whether grant `grant` on `target` stands at the home's clock for
+    /// `purpose`: live, open to that purpose, held by an active subject,
+    /// and granting some right behind a parent chain whose every ancestor
+    /// is live, delegable and lent by an active grantor. An absent or
+    /// revoked grant does not stand.
+    pub fn grant_stands(
+        &self,
+        target: GrantTarget,
+        grant: EntityId,
+        purpose: Option<PurposeId>,
+    ) -> Result<bool, Error> {
         self.core.admit(FrontDoorOp::Governance)?;
-        Ok(self.core.rel.grant_stands(target, grant)?)
+        Ok(self.core.rel.grant_stands(target, grant, purpose)?)
     }
 
     /// The grant id `label` names in this home; the same label always

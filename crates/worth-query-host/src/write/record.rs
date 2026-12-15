@@ -120,9 +120,7 @@ impl<P, A> Draft<'_, P, A> {
                 self.visible(*entity)?;
             }
         }
-        let key = home.key_bytes(key)?;
-        let id = worth_relational::record_id(&crate::home::program_space(home), &key);
-        let Some(row) = worth_relational::keyed_fields(self.tx.record(id)?, &key)? else {
+        let Some(row) = crate::home::read_keyed(self.tx, home, key)? else {
             return Ok(None);
         };
         let shape = RowShape::new(home.fields.iter().map(|field| field.shape().policy()));
@@ -169,12 +167,7 @@ impl<P, A> Draft<'_, P, A> {
                 self.visible(*entity)?;
             }
         }
-        self.tx.write_program_record(
-            &crate::home::program_space(home),
-            &home.key_bytes(key)?,
-            fields,
-        )?;
-        Ok(())
+        crate::home::write_keyed(self.tx, home, key, fields)
     }
 
     /// Inserts `row` as a new home entity.

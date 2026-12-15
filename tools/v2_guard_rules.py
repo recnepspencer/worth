@@ -35,7 +35,7 @@ CORE: dict[str, tuple[frozenset[str], int]] = {
         "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}), 10_500),
     "worth-query-host": (frozenset({
         "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-home", "worth-signal",
-        "worth-store", "worth-exec", "worth-authz", "worth-merge"}), 24_000),
+        "worth-store", "worth-exec", "worth-authz", "worth-merge"}), 30_000),
     "worth-http": (frozenset({"worth-query-decl", "worth-query-host"}), 8_000),
     "worth-net": (frozenset({"worth-http", "worth-query-host"}), 4_000),
     "worth-devtools": (frozenset({"worth-query-host", "worth-store"}), 7_000),

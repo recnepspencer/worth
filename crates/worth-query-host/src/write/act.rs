@@ -15,20 +15,16 @@ use worth_authz::FreshAuthProof;
 use worth_home::{CommitOutcome, Receipt};
 use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::WorthAction;
-use worth_relational::{ActionPlan, ConflictReason, Reader};
+use worth_relational::{ActionPlan, Reader};
 
 use super::action::{action_intent, ActionRun};
 use super::{keyed, Acted, Draft, Run};
 use crate::diagnostics::TransactionKind;
-use crate::home::Core;
+use crate::home::{lost_race, Core, ATTEMPTS};
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 use worth_id::{CommitId, Stamp};
 use worth_relational::DerivedReport;
-
-/// How many times a fresh run writes before it gives up on a contended
-/// head.
-const ATTEMPTS: u8 = 8;
 
 /// Runs action `A` on `subject` on `branch` for `actor`, as `run` says;
 /// a refusal `write` raises lands nothing and is answered as raised.
@@ -184,18 +180,4 @@ impl Committed {
     pub fn effects(&self) -> &[u64] {
         self.receipt.effects()
     }
-}
-
-/// Whether a refused commit lost the branch to another commit, so the
-/// write may run again on the new head.
-fn lost_race(error: &worth_relational::Error) -> bool {
-    matches!(
-        error,
-        worth_relational::Error::HeadMoved { .. }
-            | worth_relational::Error::Conflict(
-                ConflictReason::ReadSetChanged
-                    | ConflictReason::WriteWrite
-                    | ConflictReason::Rewound
-            )
-    )
 }

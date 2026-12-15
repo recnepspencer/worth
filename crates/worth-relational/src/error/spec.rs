@@ -88,6 +88,7 @@ impl Error {
             Self::NothingToRedo => ErrorSpec::new("REL_NOTHING_TO_REDO", Conflict, FINAL, SAFE, 409, "Undo a commit before asking to redo one."),
             Self::EffectAlreadySent { .. } => ErrorSpec::new("REL_EFFECT_ALREADY_SENT", Conflict, FINAL, SAFE, 409, "Revert with a compensating commit instead of undoing."),
             Self::StaleClaim { .. } => ErrorSpec::new("REL_STALE_CLAIM", Conflict, FINAL, SAFE, 409, "Discard the late result; a newer claim owns the effect."),
+            Self::EffectClosed { .. } => ErrorSpec::new("REL_EFFECT_CLOSED", Conflict, FINAL, ORACLE, 409, "Decide on an effect this branch sent that is still pending or in flight."),
             Self::EffectState { .. } => ErrorSpec::new("REL_EFFECT_STATE", Conflict, FINAL, SAFE, 409, "Re-read the effect and request a transition its state allows."),
             Self::ForeignView => ErrorSpec::new("REL_FOREIGN_VIEW", Validation, FINAL, SAFE, 422, "Take a read view of this home for the same principal and purpose."),
             Self::EffectPinMismatch { .. } => ErrorSpec::new("REL_EFFECT_PIN_MISMATCH", Validation, FINAL, SAFE, 422, "Deliver the report to the home and branch that enqueued the effect."),

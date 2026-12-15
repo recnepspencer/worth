@@ -72,7 +72,7 @@ pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{
     audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint, Governance,
-    Home, HomeStorage, HomeTask, HomeTurn, HomeWork, HomeWorker, InspectionRevision,
+    GovernanceTx, Home, HomeStorage, HomeTask, HomeTurn, HomeWork, HomeWorker, InspectionRevision,
     InstalledRelease, IsolatedHome, IssuedWork, ObservedValue, PrincipalId, ReadReplica,
     ReplicaConnection, ReplicaSite, ReplicaSource, ReportConnection, ReportStatus, RestoreReport,
     RunningHomeWorker, TimeSelection, VerifiedBase, VerifiedPrefix,

@@ -47,6 +47,13 @@ pub(crate) fn dispose(
     Ok(())
 }
 
+/// Whether ledger row `fields` was sent from `branch` and is still live:
+/// neither settled nor parked.
+pub(crate) fn is_live(fields: &[worth_value::Value], branch: BranchId) -> Result<bool, Error> {
+    let row = record::decode_effect(fields)?;
+    Ok(row.origin == branch && !row.state.is_terminal() && !row.progress.disposition.parked())
+}
+
 pub fn ledger_range() -> std::ops::RangeInclusive<RowKey> {
     effect_key(0)..=effect_key(u64::MAX)
 }
