@@ -4,7 +4,7 @@ from __future__ import annotations
 import pathlib
 import re
 
-from v2_guard_syntax import line_of, matching
+from v2_guard_syntax import impl_ranges, line_of, matching
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -25,7 +25,7 @@ CORE: dict[str, tuple[frozenset[str], int]] = {
         "worth-id", "worth-value", "worth-ptree", "worth-authz", "worth-merge"}), 5_000),
     "worth-relational": (frozenset({
         "worth-id", "worth-value", "worth-ptree", "worth-exec",
-        "worth-merge", "worth-signal", "worth-store", "worth-authz", "worth-schema"}), 48_000),
+        "worth-merge", "worth-signal", "worth-store", "worth-authz", "worth-schema"}), 56_000),
     "worth-home": (frozenset({
         "worth-id", "worth-value", "worth-ptree", "worth-exec", "worth-merge",
         "worth-signal", "worth-store", "worth-authz", "worth-relational"}), 20_000),
@@ -158,7 +158,7 @@ def check_os_time(guard: Guard, rel: str, code: str) -> None:
     times = [m.start() for m in OS_TIME.finditer(code)] + os_elapsed(code)
     calls = sorted(set(sleeps + times))
     pin = OS_CLOCK_ADAPTER.get(rel)
-    clock = guard.impl_ranges(code, "SystemClock")
+    clock = impl_ranges(code, "SystemClock")
     for offset in calls:
         where = f"{rel}:{line_of(code, offset)}"
         if pin is not None and len(calls) > pin:

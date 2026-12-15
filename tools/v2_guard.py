@@ -73,11 +73,18 @@ from v2_guard_rules import (CORE, DETERMINISTIC, PROC_MACRO, ROOT, USERLAND_FACA
                             check_package_lints, check_workspace_lints)
 from v2_guard_sources import SourceChecks
 from v2_guard_syntax import line_of, sanitize
+from v2_guard_tree import Tree
 
 EDGE_SHELLS = {"worth-http", "worth-net"}
 RUNTIMES = {"mio", "httparse", "rustls", "aws-lc-rs"}
 FORBIDDEN = {"tokio", "hyper", "hyper-util", "h2", "tokio-rustls", "axum", "axum-core", "tower", "tower-http", "tower-service",
               "multer", "actix-web", "warp", "tonic", "prost", "ring"}
+
+
+def cargo_tree(*select: str) -> subprocess.CompletedProcess[str]:
+    """Cargo's active dependency graph of `select`, on every target and feature."""
+    return subprocess.run(["cargo", "tree", "--locked", *select, "--target", "all", "--all-features",
+                           "--prefix", "none"], cwd=ROOT, text=True, capture_output=True)
 
 
 def resolved_dependencies() -> dict[str, set[str]]:
@@ -104,9 +111,10 @@ def resolved_dependencies() -> dict[str, set[str]]:
 
 
 class Guard(SourceChecks):
-    def __init__(self) -> None:
-        self.errors: list[str] = []
-        self.warnings: list[str] = []
+    def __init__(self, cargo_tree=cargo_tree) -> None:
+        super().__init__()
+        self.tree = Tree()
+        self.cargo_tree = cargo_tree
         self.loc: dict[str, int] = {}
         # Core packages each package declares as a prod dependency.
         self.deps: dict[str, set[str]] = {}
@@ -143,12 +151,6 @@ class Guard(SourceChecks):
                 if key.split()[0] == "serde_json":
                     self.error(where, "serde_json is banned in the engine production graph")
                 todo.extend(self.resolved.get(key, ()))
-
-    def error(self, where: str, msg: str) -> None:
-        self.errors.append(f"{where}: {msg}")
-
-    def warn(self, where: str, msg: str) -> None:
-        self.warnings.append(f"{where}: {msg}")
 
     # -- manifests -----------------------------------------------------------
     def dependencies(self, manifest: dict, kinds: tuple[str, ...]) -> dict[str, dict]:
@@ -226,7 +228,7 @@ class Guard(SourceChecks):
         return seen
 
     def has_kms(self, crate: pathlib.Path) -> bool:
-        return any("LocalKmsProvider" in p.read_text() for p in (crate / "src").rglob("*.rs"))
+        return any("LocalKmsProvider" in self.tree.read(p) for p in self.tree.rust(crate / "src"))
 
     def run(self) -> int:
         root = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
@@ -235,15 +237,13 @@ class Guard(SourceChecks):
         check_workspace_lints(self, root)
         # WebPKI records its optional ring backend in Cargo.lock even when
         # disabled. Inspect Cargo's active feature graph on every target.
-        tree = subprocess.run(["cargo", "tree", "--locked", "--workspace", "--target", "all",
-                               "--all-features", "--prefix", "none"], cwd=ROOT, text=True, capture_output=True)
+        tree = self.cargo_tree("--workspace")
         if tree.returncode:
             self.error("Cargo.lock", "cannot resolve TLS providers: " + tree.stderr.strip())
         elif re.search(r"(?m)^ring v", tree.stdout):
             self.error("Cargo.lock", "ring is forbidden; use AWS-LC")
         if "crates/worth-net" in workspace:
-            net = subprocess.run(["cargo", "tree", "--locked", "-p", "worth-net", "--target", "all",
-                                  "--all-features", "--prefix", "none"], cwd=ROOT, text=True, capture_output=True)
+            net = self.cargo_tree("-p", "worth-net")
             if net.returncode:
                 self.error("Cargo.lock", "cannot resolve worth-net dependencies: " + net.stderr.strip())
             elif re.search(r"(?m)^serde_json v", net.stdout):
@@ -340,21 +340,21 @@ class Guard(SourceChecks):
         return 1 if self.cycles else 0
 
 
-def main() -> int:
-    guard = Guard()
+def main(argv: list[str], guard: Guard | None = None) -> int:
+    guard = guard or Guard()
     check_rows_and_capabilities(guard)
     check_host_shadow_state(guard)
     v2_guard_doors.check_doors(guard, ROOT, sanitize, line_of)
-    base = sys.argv[sys.argv.index("--ownership-base") + 1] if "--ownership-base" in sys.argv else None
+    base = argv[argv.index("--ownership-base") + 1] if "--ownership-base" in argv else None
     v2_guard_ownership.check(guard, ROOT, base)
     status = guard.run()
-    if "--table" in sys.argv[1:]:
+    if "--table" in argv:
         guard.table()
-    if "--blast-radius" in sys.argv[1:]:
+    if "--blast-radius" in argv:
         status |= guard.blast_radius()
     return status
 
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

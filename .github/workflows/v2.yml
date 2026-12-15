@@ -66,13 +66,16 @@ jobs:
         # change that moves one fails here rather than at the next full run.
         run: python3 -B tools/v2_guard_selftest.py --check-anchors
       - name: Choke points stay confined and sealed
-        # Under a second: tools/choke_audit/chokepoints.json over crates/*/src.
+        # A few seconds: tools/choke_audit/chokepoints.json over crates/*/src.
         run: python3 -B tools/choke_audit.py --check
       - name: Choke-point audit kills planted bypasses
-        # About two seconds, so it runs on every change: synthetic clean and
-        # mutant pairs for every rule, and one live plant per real rule.
+        # Seconds, so it runs on every change: synthetic clean and mutant
+        # pairs for every rule, and one live plant per real rule. Each live
+        # plant rescans only the files it changed.
         run: python3 -B tools/choke_audit/selftest.py
       - name: Guard rules catch planted violations
+        # One process per core, each running the guard in process over its
+        # own scratch copy and rescanning only the files a plant changed.
         if: steps.selftest.outputs.run == 'true'
         run: python3 -B tools/v2_guard_selftest.py
 

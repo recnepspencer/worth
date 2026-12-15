@@ -30,11 +30,11 @@ DISCLOSURE_OWNER = "worth-authz"
 def check_doors(guard, root: pathlib.Path, sanitize: Callable[[str], str],
                 line_of: Callable[[str, int], int]) -> None:
     host = root / HOST
-    for path in sorted(host.rglob("*.rs")):
+    for path in guard.tree.rust(host):
         inner = path.relative_to(host).as_posix()
         if inner == FENCED_READ_FILE:
             continue
-        code = sanitize(path.read_text())
+        code = sanitize(guard.tree.read(path))
         for m in DIRECT_SPINE_READ.finditer(code):
             guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
                         "reads a spine view or posture outside `Core::open_view`; take the view and the "
@@ -45,10 +45,9 @@ def check_doors(guard, root: pathlib.Path, sanitize: Callable[[str], str],
             guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
                         "opens an authenticated spine transaction outside `Core::open_tx`; writes take the "
                         "one write door in home/mod.rs")
-    for path in sorted((root / "crates").glob("*/src/**/*.rs")):
-        if path.relative_to(root / "crates").parts[0] == DISCLOSURE_OWNER:
-            continue
-        code = sanitize(path.read_text())
+    crates = sorted(c for c in (root / "crates").iterdir() if c.name != DISCLOSURE_OWNER)
+    for path in (p for crate in crates for p in guard.tree.rust(crate / "src")):
+        code = sanitize(guard.tree.read(path))
         for m in DISCLOSED_VARIANT.finditer(code):
             if not matched_not_built(code, m.end()):
                 guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",

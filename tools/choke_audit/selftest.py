@@ -307,21 +307,37 @@ def planted(ws: Workspace, rel: str, text: str) -> Workspace:
     return Workspace(ws.root, units, ws.deps)
 
 
+def memoized_scan():
+    """`check.confine_unit`, scanning each parsed file once per rule: a plant
+    parses one file anew and shares every other `Unit`, so only the planted
+    file is scanned again while every rule still aggregates the whole tree."""
+    seen: dict[tuple[Unit, str], tuple[list[str], set[int]]] = {}
+
+    def scan(unit: Unit, rule: dict):
+        key = unit, rule["id"]
+        if key not in seen:
+            seen[key] = check.confine_unit(unit, rule)
+        return seen[key]
+    return scan
+
+
 def live_cases(report: Report) -> None:
     ws = load(ROOT)
     manifest = check.load_manifest(HERE / "chokepoints.json")
-    base = check.run(ws, manifest)
+    base, scan = check.run(ws, manifest), memoized_scan()
     report.expect("live: the real manifest holds on the real tree", not base, base)
     ids = {r["id"] for r in manifest["confine"]}
     report.expect("live: every real confinement rule has a plant", ids == set(LIVE_PLANTS), sorted(ids ^ set(LIVE_PLANTS)))
+    report.expect("live: confinement rule ids are unique", len(ids) == len(manifest["confine"]), sorted(ids))
+    report.expect("live: a memoized check reports what a fresh one does", check.run(ws, manifest, scan) == base)
     for rid, (rel, text) in sorted(LIVE_PLANTS.items()):
-        out = [e for e in check.run(planted(ws, rel, text), manifest) if f"[{rid}]" in e]
+        out = [e for e in check.run(planted(ws, rel, text), manifest, scan) if f"[{rid}]" in e]
         report.pair(f"live confine {rid}", [e for e in base if f"[{rid}]" in e], out)
     for rid, rel, text in LIVE_SPELLINGS:
-        out = [e for e in check.run(planted(ws, rel, text), manifest) if f"[{rid}]" in e]
+        out = [e for e in check.run(planted(ws, rel, text), manifest, scan) if f"[{rid}]" in e]
         report.pair(f"live confine {rid}: {text.split('{', 1)[1].strip()[:48]}", [], out)
     for label, rel, text in LIVE_CONTROLS:
-        out = check.run(planted(ws, rel, text), manifest)
+        out = check.run(planted(ws, rel, text), manifest, scan)
         report.expect(f"live control: {label}", out == base, out)
     for seal in manifest["seals"]:
         out = [e for e in check.run(widened(ws, seal), {"confine": [], "seals": [seal]}) if f"[{seal['id']}]" in e]
