@@ -32,13 +32,19 @@ pub(super) enum Checked<'a, T> {
 }
 
 impl BlobStore {
-    /// Whether the blob is stored.
+    /// Whether the blob is stored (for an overlay: in it or under it).
     pub fn contains(&self, blob: BlobId) -> Result<bool, Error> {
-        Ok(self.inner.state()?.index.object(&blob).is_some())
+        match self.beneath(blob)? {
+            Some(under) => under.contains(blob),
+            None => Ok(self.inner.state()?.index.object(&blob).is_some()),
+        }
     }
 
     /// A seekable reader over the blob.
     pub fn reader(&self, blob: BlobId) -> Result<BlobReader, Error> {
+        if let Some(under) = self.beneath(blob)? {
+            return under.reader(blob);
+        }
         let pin = self.pin(&mut *self.inner.state()?, blob);
         let record = self.object(blob)?;
         Ok(BlobReader::new(pin, record.len, record.chunks))
@@ -46,7 +52,19 @@ impl BlobStore {
 
     /// The whole blob.
     pub fn read_all(&self, blob: BlobId) -> Result<Vec<u8>, Error> {
+        if let Some(under) = self.beneath(blob)? {
+            return under.read_all(blob);
+        }
         self.read_bytes(blob, true)
+    }
+
+    /// The store an overlay reads `blob` from when it holds none itself.
+    fn beneath(&self, blob: BlobId) -> Result<Option<&BlobStore>, Error> {
+        let Some(under) = &self.inner.under else {
+            return Ok(None);
+        };
+        let held = self.inner.state()?.index.object(&blob).is_some();
+        Ok((!held).then_some(under))
     }
 
     /// Admission must report damaged chunks without quarantining them.

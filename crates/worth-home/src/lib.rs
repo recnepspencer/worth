@@ -46,6 +46,7 @@ mod break_glass;
 mod checkpoint;
 mod clock;
 mod close;
+mod commit_preview;
 mod config;
 mod declarations;
 mod deleted;
@@ -120,6 +121,7 @@ pub use break_glass::{
     MAX_BREAK_GLASS_TTL,
 };
 pub use close::SessionHold;
+pub use commit_preview::CommitPreview;
 pub use config::HomeConfig;
 pub use divergence::Divergence;
 pub use due::WorkDue;

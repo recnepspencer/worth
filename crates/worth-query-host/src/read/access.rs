@@ -136,7 +136,7 @@ impl<P> PinnedSnapshot<P> {
             |view| match read_output(pinned, view, entity.id(), W::NAME)? {
                 Some(worth_value::Value::Blob(blob)) => {
                     let id = worth_store::BlobId::from_bytes(blob.chunk_root());
-                    let bytes = pinned.core.rel.blobs().read_all(id)?;
+                    let bytes = pinned.blobs().read_all(id)?;
                     Ok(Some(worth_value::decode_admitted(
                         &bytes,
                         worth_value::DecodeBudget::STORED,

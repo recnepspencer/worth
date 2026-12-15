@@ -241,7 +241,7 @@ impl Home {
     /// leaves the home: the one revoking the last of them is admitted. A
     /// reconciling commit — one that checked every rule — is what such a
     /// branch still admits.
-    fn rollout_admits(&self, tx: &mut Tx) -> Result<(), Error> {
+    pub(super) fn rollout_admits(&self, tx: &mut Tx) -> Result<(), Error> {
         let schema = &self.shared.schema;
         let pending = match self.shared.config.rollout {
             RolloutPosture::Strict if !tx.reconciles() => {

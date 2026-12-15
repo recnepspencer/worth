@@ -85,8 +85,8 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<E>,
     {
-        let core = &self.pinned().core;
-        core.admit(FrontDoorOp::Blobs)?;
+        let pinned = self.pinned();
+        pinned.core.admit(FrontDoorOp::Blobs)?;
         self.with_row(id, |row| {
             let row = row.ok_or(Error::NotFound(id.id()))?;
             let Some(value) = row.field(field) else {
@@ -100,8 +100,8 @@ impl<P> PinnedSnapshot<P> {
             let Value::Blob(blob) = value else {
                 return Err(crate::home::corrupt("blob field"));
             };
-            let blobs = core.rel.blobs();
-            Ok(Some(blobs.reader(BlobId::from_bytes(blob.chunk_root()))?))
+            let blob = BlobId::from_bytes(blob.chunk_root());
+            Ok(Some(pinned.blobs().reader(blob)?))
         })
     }
 }

@@ -5,6 +5,7 @@
 //! of authority, so nothing here can drift from the rows that decide.
 
 use worth_authz::{Ability, GrantTarget, RowDisclosure, RowShape};
+use worth_home::CommitPreview;
 use worth_id::{BranchId, CommitId};
 use worth_relational::{AuthorityPosture, ReadView, Reader};
 
@@ -141,6 +142,20 @@ impl Core {
         at: Option<CommitId>,
     ) -> Result<Fenced, Error> {
         let view = self.decide(branch, actor, at, Ability::Enter)?;
+        let posture = view.posture()?.into();
+        Ok(Fenced { posture, view })
+    }
+
+    /// `actor`'s view of the settled head `preview` would publish, with
+    /// the posture it discloses under there, refused unless `actor` may
+    /// enter the branch on that head.
+    pub(crate) fn preview_view(
+        &self,
+        preview: &CommitPreview,
+        actor: Reader,
+    ) -> Result<Fenced, Error> {
+        let view = preview.view(actor)?;
+        view.require_on_branch(Ability::Enter)?;
         let posture = view.posture()?.into();
         Ok(Fenced { posture, view })
     }

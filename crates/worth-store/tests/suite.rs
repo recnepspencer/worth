@@ -14,6 +14,7 @@ mod suite {
     mod blob_compaction_crashes;
     mod blob_disk;
     mod blob_lease_log_bounds;
+    mod blob_overlays;
     mod blob_recovery_index;
     mod blob_segment_compaction;
     mod blob_staging;

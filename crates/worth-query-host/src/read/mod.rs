@@ -22,6 +22,7 @@ pub use memo::{Confined, Reading};
 
 use worth_authz::PurposeId;
 use worth_relational::Reader;
+use worth_store::BlobStore;
 
 use crate::disclose::Pinned;
 use crate::home::{Core, DisclosureFingerprint, Fenced};
@@ -76,6 +77,19 @@ impl<P> PinnedSnapshot<P> {
     pub(crate) fn from_view(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
         Self {
             pinned: Arc::new(Pinned::new(core.clone(), disclosed, reader)),
+            program: PhantomData,
+        }
+    }
+
+    /// Pins the settled head of a previewed commit, never published, its
+    /// blobs read through the preview's in-memory overlay.
+    pub(crate) fn previewed(
+        (core, blobs): (&Arc<Core>, BlobStore),
+        disclosed: Fenced,
+        reader: Reader,
+    ) -> Self {
+        Self {
+            pinned: Arc::new(Pinned::previewed((core.clone(), blobs), disclosed, reader)),
             program: PhantomData,
         }
     }

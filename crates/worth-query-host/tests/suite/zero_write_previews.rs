@@ -1,0 +1,257 @@
+//! A previewed action settles every derived output and judges every rule
+//! exactly as its commit would, yet leaves the home's directory, its log
+//! and its blob store untouched: what `inspect` reads lives only in memory.
+
+mod authority;
+mod on_disk;
+mod rule_refusals;
+mod sequencing;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+use worth_query_decl::{
+    worth_program, BlobField, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, RuleChanges,
+    RuleDecl, Scope, ScopeRows, Violation, Watch, WorthAction, WorthBoundChangeRule,
+    WorthBoundInvariant, WorthProducer, WorthRule, WorthSchema,
+};
+use worth_query_host::{
+    Acted, CursorKey, DirectoryMode, Draft, Error, Home, HomeBuilder, HomeConfig,
+    MediaCounterSnapshot, PinnedSnapshot, RamDisk, RamMedia, Run, Session, StagedBlobId,
+};
+
+use super::directory_open::image;
+use super::fixture::{clock, Drawing, HOME};
+
+#[derive(WorthSchema)]
+#[worth(entity = "sheet.sheet")]
+pub struct Sheet {
+    pub kind: i64,
+    pub size: u32,
+    #[worth(sensitive)]
+    pub drawing: Option<BlobField<Drawing>>,
+}
+
+/// A sheet's rendering: `size` bytes, out of line past one page.
+#[derive(WorthProducer)]
+#[worth(producer = "sheet.render", evaluation = fresh, output = Vec<u8>, reads(Sheet), required)]
+pub struct Render;
+
+#[derive(WorthAction)]
+#[worth(action = "sheet.draw", writes(Sheet))]
+pub struct Draw {}
+
+pub const KINDS: &str = "sheet.kinds";
+pub const BUDGET: &str = "sheet.budget";
+pub const FOREIGN: &str = "sheet kind not drawn here";
+pub const OVER: &str = "sheets over their budget (witnesses: sheet.sheet.size)";
+pub const KIND: i64 = 1;
+pub const STRANGE: i64 = 2;
+/// The total size every sheet of the home may render to.
+pub const ALLOWANCE: i64 = 100_000;
+
+/// Every sheet is of a kind its home draws.
+pub struct Kinds;
+
+impl WorthBoundChangeRule for Kinds {
+    const NAME: &'static str = KINDS;
+    const WATCH: &'static [Watch] = &[Watch::rows::<Sheet>()];
+}
+
+impl WorthRule for Kinds {
+    const RULE: RuleDecl = RuleDecl::bound_changes::<Kinds>();
+}
+
+/// Every sheet of the table renders to at most the home's allowance.
+pub struct Budget;
+
+impl WorthBoundInvariant for Budget {
+    const NAME: &'static str = BUDGET;
+    type Entity = Sheet;
+
+    fn prepare_scope(_: ChangedKey<'_, Sheet>) -> Scope<Sheet> {
+        Scope::table()
+    }
+}
+
+impl WorthRule for Budget {
+    const RULE: RuleDecl = RuleDecl::bound_invariant::<Budget>();
+}
+
+worth_program! {
+    pub struct Sheets;
+    name: "sheet.program",
+    version: 1,
+    entities: [Sheet],
+    rules: [Kinds, Budget],
+    actions: [Draw],
+    producers: [Render],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// The rendering of a sheet of `size`: a pattern no two sizes share a
+/// prefix of with zeros.
+pub fn rendering(size: u32) -> Vec<u8> {
+    (0..size)
+        .map(|at| u8::try_from(at % 251).unwrap())
+        .collect()
+}
+
+fn drawn(changes: &RuleChanges<'_>) -> Result<(), Violation> {
+    for delta in changes.changed::<Sheet>()? {
+        if delta.after.is_some_and(|sheet| sheet.kind != KIND) {
+            return Err(Violation::new(FOREIGN));
+        }
+    }
+    Ok(())
+}
+
+fn within(rows: ScopeRows<'_, Sheet>) -> Result<(), Violation> {
+    let mut total = 0;
+    for row in rows.iter() {
+        total += i64::from(row.get(Sheet::SIZE)?);
+    }
+    match total > ALLOWANCE {
+        true => Err(Violation::new("sheets over their budget").witness(Sheet::SIZE)),
+        false => Ok(()),
+    }
+}
+
+/// `builder` with the rendering producer and both rules bound.
+pub fn bound(builder: HomeBuilder<Sheets>) -> HomeBuilder<Sheets> {
+    builder
+        .produce::<Render, Sheet>(|r, id| Ok(rendering(r.field(id, Sheet::SIZE)?)))
+        .bind_changes::<Kinds>(drawn)
+        .bind_invariant::<Budget>(|_, rows| within(rows))
+}
+
+pub fn config() -> HomeConfig {
+    HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
+}
+
+/// The home in directory `path`, opened as `mode` asks.
+pub fn opened(path: &Path, mode: DirectoryMode) -> Home<Sheets> {
+    bound(Home::<Sheets>::directory(path, mode, config()))
+        .open()
+        .unwrap()
+        .0
+}
+
+/// A fresh home in memory.
+pub fn ram() -> Home<Sheets> {
+    bound(Home::builder(RamMedia::new(&RamDisk::new()), config()))
+        .open()
+        .unwrap()
+        .0
+}
+
+pub fn sheet(size: u32) -> Sheet {
+    Sheet {
+        kind: KIND,
+        size,
+        drawing: None,
+    }
+}
+
+/// Runs `write` as one committed drawing on the session's branch, with the
+/// commit's WAL position.
+pub fn draw<T>(
+    session: &Session<Sheets>,
+    write: impl FnMut(&mut Draft<'_, Sheets, Draw>) -> Result<T, Error>,
+) -> Result<(T, u64), Error> {
+    session
+        .act::<Draw, _>(Run::Fresh, session.principal(), None, write)
+        .and_then(Acted::executed)
+        .map(|(value, committed)| (value, committed.lsn()))
+}
+
+/// Previews `write` as one drawing on the session's branch and inspects
+/// the settled head.
+pub fn preview<W, R>(
+    session: &Session<Sheets>,
+    write: impl FnOnce(&mut Draft<'_, Sheets, Draw>) -> Result<W, Error>,
+    inspect: impl FnOnce(W, &PinnedSnapshot<Sheets>) -> Result<R, Error>,
+) -> Result<R, Error> {
+    session.preview_act::<Draw, W, R>(session.principal(), None, write, inspect)
+}
+
+/// Previews `write`, failing the test if a refused preview still inspects.
+pub fn refused_preview<W>(
+    session: &Session<Sheets>,
+    write: impl FnOnce(&mut Draft<'_, Sheets, Draw>) -> Result<W, Error>,
+) -> Error {
+    preview(session, write, |_, _| -> Result<(), Error> {
+        panic!("a refused preview never inspects")
+    })
+    .unwrap_err()
+}
+
+/// Stages `bytes` for attachment under the session's custody.
+pub fn upload(session: &Session<Sheets>, bytes: &[u8]) -> StagedBlobId {
+    let mut writer = session.blobs().writer().unwrap();
+    writer.push(bytes).unwrap();
+    writer.commit().unwrap()
+}
+
+/// What a row of the directory holds: its length and SHA-256.
+pub type Print = Option<(u64, [u8; 32])>;
+
+/// Every file and directory of a home, by relative path.
+pub type Prints = BTreeMap<PathBuf, Print>;
+
+/// Every file and directory under `root`, by relative path, with each
+/// file's length and SHA-256.
+pub fn fingerprint(root: &Path) -> Prints {
+    image(root)
+        .into_iter()
+        .map(|(path, bytes)| {
+            let relative = path.strip_prefix(root).unwrap().to_owned();
+            let print = bytes.map(|bytes| {
+                let length = u64::try_from(bytes.len()).unwrap();
+                (length, Sha256::digest(&bytes).into())
+            });
+            (relative, print)
+        })
+        .collect()
+}
+
+/// Every counter of an operation that changes the media.
+pub fn writes(counters: MediaCounterSnapshot) -> [u64; 8] {
+    [
+        counters.writes,
+        counters.write_bytes,
+        counters.full_syncs,
+        counters.barrier_syncs,
+        counters.namespace_syncs,
+        counters.atomic_replaces,
+        counters.truncations,
+        counters.removals,
+    ]
+}
+
+/// Runs `check` and asserts the home's directory and media saw no write.
+pub fn untouched<T>(home: &Home<Sheets>, root: &Path, check: impl FnOnce() -> T) -> T {
+    let (before, counted) = (fingerprint(root), writes(home.media_counters()));
+    let answer = check();
+    assert_eq!(writes(home.media_counters()), counted);
+    assert_eq!(fingerprint(root), before);
+    answer
+}
+
+/// Everything `snapshot` shows of `sheet`: its fields, its rendering and
+/// its drawing's bytes, each as the reader is allowed to observe them.
+pub fn seen(snapshot: &PinnedSnapshot<Sheets>, sheet: EntityRef<Sheet>) -> String {
+    let view = snapshot.view(sheet).map(|view| (view.kind, view.size));
+    let rendering = snapshot.produced::<Render, _>(sheet);
+    let drawing = snapshot
+        .open_blob(sheet, Sheet::DRAWING)
+        .map(|reader| reader.map(read_out));
+    format!("{view:?} {rendering:?} {drawing:?}")
+}
+
+pub fn read_out(mut reader: worth_query_host::BlobReader) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut reader, &mut bytes).unwrap();
+    bytes
+}

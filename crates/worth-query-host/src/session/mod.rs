@@ -18,6 +18,7 @@ mod landing;
 mod log;
 mod merges;
 mod observed;
+mod preview;
 mod records;
 mod replica;
 mod review;

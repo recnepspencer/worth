@@ -25,6 +25,7 @@ mod query;
 mod reader;
 mod release;
 mod reveal;
+mod settled;
 mod tx_view;
 mod walks;
 

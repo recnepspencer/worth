@@ -11,53 +11,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_query_decl::{FieldId, FieldType};
-use worth_relational::{DisclosedCommit, FieldMerge, MergeDecision, ReadView, Reader, RowDiff};
-use worth_value::Value;
+use worth_query_decl::FieldId;
+use worth_relational::{FieldMerge, ReadView, Reader, RowDiff};
+use worth_store::BlobStore;
 
 use crate::home::{Core, DisclosureFingerprint, Fenced};
-use crate::{Error, PrincipalId, Timestamp, TransactionKind, Unknown};
-
-/// One disclosed first-parent change, newest first in a history.
-// v2-guard: plain-data
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct FieldRevision<T> {
-    pub commit: CommitId,
-    pub kind: TransactionKind,
-    /// The disclosed value after the write, absent for a clear.
-    pub after: Option<T>,
-    pub at: Timestamp,
-    pub summary: String,
-    pub actor: Option<PrincipalId>,
-    pub replayed_from: Option<CommitId>,
-    pub merge_decision: Option<MergeDecision>,
-}
-
-impl<T> FieldRevision<T> {
-    fn from_account(
-        account: DisclosedCommit,
-        after: Option<T>,
-        merge_decision: Option<MergeDecision>,
-    ) -> Self {
-        let actor = account.actor.value().and_then(|value| {
-            if let Value::Entity(id) = value {
-                Some(*id)
-            } else {
-                None
-            }
-        });
-        Self {
-            commit: account.commit,
-            kind: account.kind.into(),
-            after,
-            at: account.at,
-            summary: account.summary,
-            actor,
-            replayed_from: account.replayed_from,
-            merge_decision,
-        }
-    }
-}
+use crate::{Error, Unknown};
 
 /// A pinned snapshot's state: the home, the reader, the commit it
 /// shows and the view current for the posture it was disclosed under.
@@ -65,6 +24,9 @@ pub(crate) struct Pinned {
     pub(crate) core: Arc<Core>,
     pub(crate) reader: Reader,
     fence: Fence,
+    /// Where the blobs the pinned rows refer to are read: the home's, or a
+    /// previewed commit's in-memory overlay of them.
+    blobs: BlobStore,
     // Immutable acquisition evidence, never replaced by a refenced view.
     origin: Arc<ReadView>,
     current: Mutex<Disclosed>,
@@ -92,19 +54,38 @@ impl Pinned {
     /// the principal's posture at the head moves.
     pub(crate) fn new(core: Arc<Core>, fenced: Fenced, reader: Reader) -> Self {
         let Fenced { posture, view } = fenced;
-        Self::fenced_by(core, reader, Fence::Head, posture, Arc::new(view))
+        let blobs = core.rel.blobs().clone();
+        Self::fenced_by((core, blobs), reader, Fence::Head, posture, Arc::new(view))
     }
 
     /// Pins a write attempt's view of the head it began on, disclosed
     /// under the authority the attempt began with for as long as it lives:
     /// the attempt's transaction, not the head, fences that authority.
     pub(crate) fn in_attempt(core: Arc<Core>, fenced: Fenced, reader: Reader) -> Self {
+        let blobs = core.rel.blobs().clone();
+        Self::previewed((core, blobs), fenced, reader)
+    }
+
+    /// Pins a previewed commit's settled head, never published, disclosed
+    /// under the authority it was settled with, as an attempt's view is:
+    /// its blobs read through the preview's in-memory overlay.
+    pub(crate) fn previewed(
+        (core, blobs): (Arc<Core>, BlobStore),
+        fenced: Fenced,
+        reader: Reader,
+    ) -> Self {
         let Fenced { posture, view } = fenced;
-        Self::fenced_by(core, reader, Fence::Attempt, posture, Arc::new(view))
+        Self::fenced_by(
+            (core, blobs),
+            reader,
+            Fence::Attempt,
+            posture,
+            Arc::new(view),
+        )
     }
 
     fn fenced_by(
-        core: Arc<Core>,
+        (core, blobs): (Arc<Core>, BlobStore),
         reader: Reader,
         fence: Fence,
         posture: DisclosureFingerprint,
@@ -114,6 +95,7 @@ impl Pinned {
             core,
             reader,
             fence,
+            blobs,
             origin: view.clone(),
             current: Mutex::new(Disclosed {
                 posture,
@@ -130,7 +112,7 @@ impl Pinned {
         view: &Arc<ReadView>,
     ) -> Self {
         Self::fenced_by(
-            self.core.clone(),
+            (self.core.clone(), self.blobs.clone()),
             self.reader,
             Fence::Confined(self.clone()),
             posture,
@@ -188,6 +170,11 @@ impl Pinned {
 
     pub(crate) fn branch(&self) -> BranchId {
         self.held().branch()
+    }
+
+    /// The blobs the pinned rows refer to.
+    pub(crate) fn blobs(&self) -> &BlobStore {
+        &self.blobs
     }
 
     pub(crate) fn commit(&self) -> CommitId {
@@ -334,58 +321,5 @@ impl Pinned {
             }
         }
         Err(Error::ReleaseUnavailable)
-    }
-
-    pub(crate) fn revisions<T: FieldType>(
-        &self,
-        entity: EntityId,
-        field: FieldId,
-        limit: usize,
-    ) -> Result<Vec<FieldRevision<T>>, Error> {
-        let layout = self.core.lowered.layout(entity.table())?;
-        let slot = layout
-            .slots
-            .get(field.index())
-            .ok_or(Error::unsupported(layout.name, "a declared field"))?;
-        self.read(|view| {
-            let mut revisions = Vec::new();
-            if limit == 0 || !view.allows_on_branch(crate::Ability::Read)? {
-                return Ok(revisions);
-            }
-            // The relational history includes changes to revealable envelopes.
-            // Only typed revisions consume the limit. Continue from the last
-            // candidate, skipping that commit because the walk is inclusive.
-            let mut at = view.clone();
-            let mut skip = 0;
-            while revisions.len() < limit {
-                let count = (limit - revisions.len()).saturating_add(skip);
-                let commits = at.why_changed(entity, slot.aspect, count)?;
-                let exhausted = commits.len() < count;
-                for commit in commits.into_iter().skip(skip) {
-                    at = view.revision(commit)?;
-                    let Some(account) = at.commit_meta()? else {
-                        continue;
-                    };
-                    let Some((_, fields)) = at.fields(entity, &[slot.aspect])? else {
-                        continue;
-                    };
-                    let Some(verdict) = fields.into_iter().next() else {
-                        continue;
-                    };
-                    let after = match super::observed(slot.disclosed(verdict)?.as_ref())? {
-                        crate::Disclosed::Present(value) => Some(value),
-                        crate::Disclosed::Absent => None,
-                        crate::Disclosed::Withheld => continue,
-                    };
-                    let decision = at.why_merged(entity, slot.aspect)?.map(|m| m.decision);
-                    revisions.push(FieldRevision::from_account(account, after, decision));
-                }
-                if exhausted {
-                    break;
-                }
-                skip = 1;
-            }
-            Ok(revisions)
-        })
     }
 }
