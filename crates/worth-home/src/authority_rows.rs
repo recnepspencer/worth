@@ -4,7 +4,7 @@
 //! are the home's own rows for governance and registration checks.
 //! No authority row is disclosed to a principal.
 
-use worth_authz::{Authorizer, FactReader, Grant, GrantTarget, PrincipalStatus};
+use worth_authz::{Authorizer, FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus};
 use worth_id::{EntityId, Stamp};
 
 use super::Home;
@@ -61,7 +61,8 @@ impl Home {
         let policy = self.shared.schema.policy();
         self.authority(|facts| {
             facts.grant(target, grant).is_some_and(|held| {
-                held.is_live_at(now)
+                held.effect() == GrantEffect::Allow
+                    && held.is_live_at(now)
                     && facts.principal_status(held.subject()) == PrincipalStatus::Active
                     && Authorizer::new(facts, policy)
                         .delegated_rights(&held, now)

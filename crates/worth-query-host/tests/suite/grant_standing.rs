@@ -133,3 +133,43 @@ fn a_delegated_grant_lapses_with_its_parent_or_its_parents_delegability() {
     p.grant("ada@a", p.ada, |g| g);
     assert!(!p.stands(&lent));
 }
+
+#[test]
+fn a_deny_grant_does_not_stand() {
+    let p = Plane::open();
+    let governance = p.home.governance();
+    let rights = Rights::of(&[Ability::Read]);
+    let deny_id = governance.grant_id(b"deny-only");
+    let deny = Grant::deny(deny_id, p.bob, rights, ON_A);
+    governance.grant(&deny).unwrap();
+    assert!(
+        !p.stands(&deny),
+        "a deny grant withholds rather than grants"
+    );
+
+    // Replacing an allow under the same id with a deny withdraws standing.
+    let allowed = p.grant("replaced", p.bob, |g| g);
+    assert!(p.stands(&allowed));
+    let replaced = Grant::deny(allowed.id(), p.bob, rights, ON_A);
+    governance.grant(&replaced).unwrap();
+    assert!(!p.stands(&replaced));
+}
+
+#[test]
+fn a_multi_hop_delegated_grant_lapses_when_its_grandparent_is_deactivated() {
+    let p = Plane::open();
+    let carol = staff(&p.home, "carol", &[]);
+    let governance = p.home.governance();
+    let root = p.grant("ada@a", p.ada, Grant::delegable);
+    let mid = p.grant("bob@a", p.bob, |g| g.delegable().delegated_from(root.id()));
+    let leaf = p.grant("carol@a", carol, |g| g.delegated_from(mid.id()));
+    assert!(p.stands(&leaf));
+    governance.deactivate_principal(p.ada).unwrap();
+    assert!(!p.stands(&mid));
+    assert!(
+        !p.stands(&leaf),
+        "deactivating the grandparent withdraws the entire chain"
+    );
+    governance.register_principal(b"ada").unwrap();
+    assert!(p.stands(&leaf));
+}
