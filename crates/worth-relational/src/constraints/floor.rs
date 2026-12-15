@@ -22,18 +22,16 @@ pub enum FloorCheck<'a> {
 }
 
 impl FloorCheck<'_> {
-    /// A preview of an uncovered source must also consider unchanged
-    /// visible groups. This observation cannot issue a coverage stamp.
+    /// A reader's preview of an uncovered source must also consider
+    /// unchanged groups it observes. This observation cannot issue a
+    /// coverage stamp; a trusted preview reconciles as the merge does.
     pub fn review(
         schema: &Schema,
         base: &IndexSet,
         rows: &RowSpace,
-        observes: Option<&Observes>,
+        observes: &Observes,
     ) -> Result<(), Error> {
-        let mut check = match observes {
-            Some(reader) => FloorCheck::Review(base, reader, rows),
-            None => FloorCheck::Selected(base),
-        };
+        let mut check = FloorCheck::Review(base, observes, rows);
         let mut draft = Draft::new(rows.clone());
         for rule in schema.invariants() {
             if let crate::schema::InvariantInput::Nonnegative(aspect) = rule.input {

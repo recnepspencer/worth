@@ -126,7 +126,7 @@ impl Replica {
             }
             *last = sequence;
         }
-        if expiry <= at || self.clock.wall()?.unix_micros() >= expiry {
+        if expiry <= at || self.clock.sample()?.timestamp().unix_micros() >= expiry {
             return Err(worth_store::Error::ReplicaRole.into());
         }
         let reader = Reader::new(principal).for_purpose(purpose.map(PurposeId::new));

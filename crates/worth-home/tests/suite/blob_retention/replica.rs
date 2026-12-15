@@ -232,3 +232,52 @@ fn replica_pruned_tag_target_only_ends_coverage_when_checkpointed() {
         Err(Error::Store(worth_store::Error::OutsideCoverage))
     ));
 }
+
+#[test]
+fn replica_grant_past_its_expiry_stays_refused_when_the_follower_clock_is_set_back() {
+    use super::super::emergency_elevation::SetClock;
+    use std::sync::atomic::AtomicI64;
+    use worth_home::{HomeConfig, ReplicaGrant};
+    use worth_id::{derive, Domain};
+    use worth_relational::Reader;
+    let source = open(&RamDisk::new(), schema(), &clock());
+    let who = principal(1);
+    admit(&source, who, SCOPE, &[Ability::Read]);
+    let row = source.act(MAIN, |tx| {
+        let row = tx.create(NODE, 0, SCOPE)?;
+        tx.put(row, LABEL, vec![Value::Int(1)])?;
+        Ok(row)
+    });
+    let row = row.unwrap().0;
+    let time = Arc::new(SetClock(AtomicI64::new(1_000_000)));
+    let r = Replica::open(
+        StoreSource::Shared(Arc::new(RamMedia::new(&RamDisk::new()))),
+        schema(),
+        HomeConfig::new(HOME, time.clone()),
+        DEPLOYMENT,
+        binding(),
+    )
+    .unwrap();
+    let (_, base) = source.replica_base(binding(), DEPLOYMENT).unwrap();
+    let point = r.receive(&base.into_bytes(), [0; 32]).unwrap();
+    r.apply().unwrap();
+    let key = [7; 32];
+    let client = r.challenge(&key).unwrap();
+    r.connected(client, [1; 32]).unwrap();
+    let connection = Replica::connection(binding().channel, client, [1; 32]);
+    let view = source.view(MAIN, Reader::new(who), None).unwrap();
+    let request = |sequence| {
+        let body = ReplicaGrant::encode(&view, point, connection, sequence, row, 3_000_000);
+        let body = body.unwrap();
+        let tag = derive(
+            Domain::RecoveryRange,
+            &[b"single read", &key, &binding().channel, &body],
+        );
+        r.admit(&key, &[tag.as_slice(), &body].concat()).map(drop)
+    };
+    request(1).unwrap();
+    time.shift(5_000_000);
+    assert!(request(2).is_err(), "expired");
+    time.shift(-5_000_000);
+    assert!(request(3).is_err(), "a clock set back never restores it");
+}

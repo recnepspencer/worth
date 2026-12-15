@@ -116,6 +116,7 @@ mod suite {
     mod page_security_headers;
     mod partition_isolation;
     mod partition_moves;
+    mod pending_source_previews;
     mod producer_fences;
     mod quint_traces;
     mod readiness_twins;
