@@ -20,6 +20,7 @@ mod suite {
     mod publication;
     mod refusal_twins;
     mod requests;
+    mod session_standing;
     mod sessions;
     mod transport;
     mod worker_handoff;

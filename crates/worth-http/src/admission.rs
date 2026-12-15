@@ -32,6 +32,18 @@ pub trait HttpAuthenticator: Send + Sync + 'static {
     fn is_session_active(&self, caller: &AuthenticatedCaller, now: Timestamp) -> bool {
         caller.expires_at.is_none_or(|at| now < at)
     }
+
+    /// The next instant at which [`is_session_active`](Self::is_session_active)
+    /// may turn false with no request or write to prompt it. An idle stream
+    /// is checked again at that instant, as at its expiry. Answer from
+    /// memory; a later answer after a refresh moves the check later.
+    fn standing_deadline(
+        &self,
+        _caller: &AuthenticatedCaller,
+        _now: Timestamp,
+    ) -> Option<Timestamp> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -137,7 +137,10 @@ impl<P: WorthProgram> Reactor<'_, P> {
     pub fn next_timeout(&self) -> Result<Option<Duration>, Error> {
         let now = self.now()?;
         let waiting = &self.shared.waiting;
-        let parked = self.core.next_timeout(now, |c| c.deadline(now, waiting));
+        let server = self.server;
+        let parked = self
+            .core
+            .next_timeout(now, |c| c.deadline(now, waiting, server));
         let expiry = waiting
             .next_wake()
             .map(|at| Duration::from_micros(u64::try_from(at.saturating_sub(now)).unwrap_or(0)));

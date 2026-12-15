@@ -1212,8 +1212,10 @@ and a live stream is never shared across purposes. Its `expires_at` and
 refuses the credential from its expiry on, and asks `is_session_active`
 whether the login still stands. It requires both, and an active principal,
 before each body chunk, before opening a session and before each stream
-write. A parked stream wakes exactly at its expiry. The authenticator never
-registers users.
+write. A parked stream wakes exactly at its expiry, and at the instant
+`standing_deadline` names, when the login may stop standing with no request
+to prompt a check; a later answer after a refresh moves that wake. The
+authenticator never registers users.
 
 `worth-sso` supplies an authenticator for signed access tokens. A token is
 signed twice over the same bytes, once with ML-DSA-65 and once with Ed25519,
