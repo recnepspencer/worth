@@ -66,8 +66,8 @@ pub(crate) struct Standing {
 }
 
 impl Caller {
-    pub fn expires_at(&self) -> Option<i64> {
-        self.0.expires_at.map(|at| at.unix_micros())
+    pub fn expires_at(&self) -> Option<Timestamp> {
+        self.0.expires_at
     }
 }
 
@@ -149,10 +149,8 @@ impl<P: WorthProgram> WorthHttpServer<P> {
     }
 
     /// When the authenticator next has to be asked whether `caller` stands.
-    pub(crate) fn standing_deadline(&self, caller: &Caller, now: i64) -> Option<i64> {
-        self.auth
-            .standing_deadline(&caller.0, Timestamp::from_unix_micros(now))
-            .map(|at| at.unix_micros())
+    pub(crate) fn standing_deadline(&self, caller: &Caller, now: Timestamp) -> Option<Timestamp> {
+        self.auth.standing_deadline(&caller.0, now)
     }
 
     /// The one standing gate: the directory record is active now. Each

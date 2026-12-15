@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 use worth_query_decl::WorthProgram;
-use worth_query_host::DeliveryCursor;
+use worth_query_host::{DeliveryCursor, Timestamp};
 
 const SCRATCH: usize = 16384;
 
@@ -119,7 +119,7 @@ impl<P: WorthProgram> Reactor<'_, P> {
         server: &WorthHttpServer<P>,
         core: &mut SlabReactor<ParkedConn>,
         tls: Option<&TlsConfig>,
-        now: i64,
+        now: Timestamp,
     ) -> Result<ConnectionId, Error> {
         let permit = server.admit(true)?;
         let tls = tls.map(|cfg| cfg.open().map(Box::new)).transpose()?;
@@ -131,8 +131,8 @@ impl<P: WorthProgram> Reactor<'_, P> {
     pub fn parked_bytes(&self) -> usize {
         self.core.parked_bytes()
     }
-    fn now(&self) -> Result<i64, Error> {
-        Ok(self.server.home.clock()?.unix_micros())
+    fn now(&self) -> Result<Timestamp, Error> {
+        Ok(self.server.home.clock()?)
     }
     pub fn next_timeout(&self) -> Result<Option<Duration>, Error> {
         let now = self.now()?;
@@ -141,9 +141,7 @@ impl<P: WorthProgram> Reactor<'_, P> {
         let parked = self
             .core
             .next_timeout(now, |c| c.deadline(now, waiting, server));
-        let expiry = waiting
-            .next_wake()
-            .map(|at| Duration::from_micros(u64::try_from(at.saturating_sub(now)).unwrap_or(0)));
+        let expiry = waiting.next_wake().map(|at| at.remaining_at(now));
         Ok(parked.into_iter().chain(expiry).min())
     }
     pub fn wait(&mut self, bound: Option<Duration>) -> Result<bool, Error> {
@@ -201,7 +199,7 @@ fn drive<P: WorthProgram>(
     conn: &mut ParkedConn,
     server: &WorthHttpServer<P>,
     shared: &mut Shared,
-    now: i64,
+    now: Timestamp,
     input: &[u8],
     turn: &mut Turn<'_, impl Write>,
     scratch: &mut [u8],

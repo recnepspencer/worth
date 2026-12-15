@@ -5,7 +5,7 @@ use crate::rows::{cell, policy_key, LoggedWrite, RowSpace};
 use crate::Error;
 use std::time::Duration;
 use worth_id::{Derivation, Domain};
-use worth_value::Value;
+use worth_value::{Timestamp, Value};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EffectRetry {
@@ -33,9 +33,11 @@ pub fn deadline(now: u64, delta: u64) -> Result<u64, Error> {
         .filter(|v| i64::try_from(*v).is_ok())
         .ok_or(Error::Schema("effect deadline overflow"))
 }
+/// A positive span in whole microseconds that fits a timestamp's range.
 fn micros(value: Duration) -> Result<u64, Error> {
-    crate::span::whole_micros(value)
-        .map(i64::cast_unsigned)
+    Timestamp::whole_micros(value)
+        .ok()
+        .filter(|micros| *micros > 0 && i64::try_from(*micros).is_ok())
         .ok_or(Error::Schema("invalid effect duration"))
 }
 impl EffectRetry {

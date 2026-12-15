@@ -12,6 +12,7 @@ use reports::Reporter;
 use rustls::ServerConfig;
 use std::{io::Write, sync::Arc};
 use worth_http::WorthProgram;
+use worth_query_host::Timestamp;
 
 pub(crate) struct Peer {
     tls: Channel,
@@ -21,7 +22,7 @@ pub(crate) struct Peer {
     shipping: Option<Box<replica::Shipping>>,
     reporter: Option<Box<Reporter>>,
     queue: Option<Box<Queue>>,
-    until: i64,
+    until: Timestamp,
     closing: bool,
     started: bool,
     pub(crate) read_again: bool,
@@ -37,7 +38,7 @@ struct Subscription {
     resume: Option<Box<[u8; 32]>>,
 }
 impl Peer {
-    pub(super) fn new(tls: Arc<ServerConfig>, now: i64) -> Result<Self, Error> {
+    pub(super) fn new(tls: Arc<ServerConfig>, now: Timestamp) -> Result<Self, Error> {
         Ok(Self {
             tls: Channel::new(tls)?,
             decoder: wire::Decoder::default(),
@@ -46,16 +47,16 @@ impl Peer {
             reporter: None,
             shipping: None,
             queue: None,
-            until: now.saturating_add(lease::LIFETIME),
+            until: now.saturating_add_duration(lease::LIFETIME),
             closing: false,
             started: false,
             read_again: false,
             renew: false,
         })
     }
-    pub(crate) fn deadline(&self) -> Option<i64> {
+    pub(crate) fn deadline(&self) -> Option<Timestamp> {
         Some(if self.read_again {
-            i64::MIN
+            Timestamp::MIN
         } else if let Some(shipping) = &self.shipping {
             self.until.min(shipping.poll)
         } else {
@@ -71,7 +72,7 @@ impl Peer {
         }
         self.queue.get_or_insert_default().blob(stream, data)
     }
-    fn finish(&mut self, frame: WorthFrame, now: i64) -> Result<(), Error> {
+    fn finish(&mut self, frame: WorthFrame, now: Timestamp) -> Result<(), Error> {
         self.stream = None;
         self.reporter = None;
         self.shipping = None;
@@ -83,10 +84,10 @@ impl Peer {
             return Err(Error::Unauthorized);
         }
         self.closing = true;
-        self.until = now.saturating_add(lease::LIFETIME);
+        self.until = now.saturating_add_duration(lease::LIFETIME);
         Ok(())
     }
-    fn deny<P: WorthProgram>(&mut self, service: &Service<P>, now: i64) -> Result<(), Error> {
+    fn deny<P: WorthProgram>(&mut self, service: &Service<P>, now: Timestamp) -> Result<(), Error> {
         let withdrawn = self.stream.as_ref().is_some_and(|s| s.slot.withdrawn())
             && self
                 .tls
@@ -102,7 +103,11 @@ impl Peer {
             now,
         )
     }
-    fn authorized<P: WorthProgram>(&self, service: &Service<P>, now: i64) -> Result<bool, Error> {
+    fn authorized<P: WorthProgram>(
+        &self,
+        service: &Service<P>,
+        now: Timestamp,
+    ) -> Result<bool, Error> {
         let principal = match service.active(&self.tls.identity()?.directory) {
             Ok(id) => id,
             Err(Error::Unauthorized) => return Ok(false),
@@ -116,7 +121,7 @@ impl Peer {
         }
         Ok(self.stream.as_ref().is_none_or(|s| {
             s.slot.principal == principal
-                && s.slot.boundary.is_none_or(|t| now < t)
+                && s.slot.boundary.is_none_or(|t| !t.is_expired_at(now))
                 && s.slot.authorized()
         }))
     }
@@ -124,7 +129,7 @@ impl Peer {
         &mut self,
         service: &mut Service<P>,
         waker: &Arc<Waker>,
-        now: i64,
+        now: Timestamp,
         packet: Packet,
     ) -> Result<(), Error> {
         let frame = match packet {
@@ -180,7 +185,7 @@ impl Peer {
         &mut self,
         service: &mut Service<P>,
         waker: &Arc<Waker>,
-        now: i64,
+        now: Timestamp,
         request: Request,
     ) -> Result<(), Error> {
         if self.stream.is_some() || self.reporter.is_some() {
@@ -207,7 +212,9 @@ impl Peer {
         self.stream = Some(Box::new(Subscription {
             slot,
             sequence,
-            resume: previous.filter(|l| l.until > now).map(|l| Box::new(l.page)),
+            resume: previous
+                .filter(|l| !l.until.is_expired_at(now))
+                .map(|l| Box::new(l.page)),
         }));
         Ok(())
     }
@@ -269,7 +276,7 @@ impl Peer {
         &mut self,
         service: &mut Service<P>,
         waker: &Arc<Waker>,
-        now: i64,
+        now: Timestamp,
         plain: &[u8],
     ) -> Result<(), Error> {
         if !self.authenticated {
@@ -279,7 +286,7 @@ impl Peer {
         if !self.authorized(service, now)? {
             return self.deny(service, now);
         }
-        if now >= self.until {
+        if self.until.is_expired_at(now) {
             return self.finish(WorthFrame::Withdraw, now);
         }
         if !service.draining {
@@ -306,12 +313,12 @@ impl Peer {
         &mut self,
         service: &mut Service<P>,
         waker: &Arc<Waker>,
-        now: i64,
+        now: Timestamp,
         input: &[u8],
         out: Option<&mut dyn Write>,
         scratch: &mut [u8],
     ) -> Result<Progress, Error> {
-        if (self.closing || !self.tls.ready()) && now >= self.until {
+        if (self.closing || !self.tls.ready()) && self.until.is_expired_at(now) {
             return Err(Error::Transport);
         }
         let consumed = input.len().min(MAX_FRAME_BYTES);
@@ -366,7 +373,7 @@ impl Peer {
         })
     }
 }
-fn expiry(now: i64, slot: &Slot) -> i64 {
-    let until = now.saturating_add(lease::LIFETIME);
+fn expiry(now: Timestamp, slot: &Slot) -> Timestamp {
+    let until = now.saturating_add_duration(lease::LIFETIME);
     slot.boundary.map_or(until, |t| t.min(until))
 }

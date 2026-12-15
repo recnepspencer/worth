@@ -48,7 +48,7 @@ impl IdentityHome {
             }
         };
         let ttl =
-            u64::try_from(spec.max_token_ttl.as_micros()).map_err(|_| Error::WorkloadRefused)?;
+            Timestamp::whole_micros(spec.max_token_ttl).map_err(|_| Error::WorkloadRefused)?;
         let audience = BoundedString::new(&*spec.audience).map_err(|_| Error::WorkloadRefused)?;
         let (name, family) = (bytes(spec.name.as_bytes())?, bytes(&draw_family_id()?)?);
         // The records first, so a name taken or revoked is refused before

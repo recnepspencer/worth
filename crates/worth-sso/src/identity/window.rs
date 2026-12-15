@@ -75,9 +75,11 @@ impl Window {
         for entry in &mut window.families {
             entry.until.get_or_insert(after(now, entry.ttl)?);
         }
-        let longest = u64::try_from(MAX_ACCESS_TTL.as_micros()).unwrap_or(u64::MAX);
         for entry in &mut window.principals {
-            entry.until.get_or_insert(after(now, longest)?);
+            let longest = now.checked_add_whole_micros(MAX_ACCESS_TTL);
+            entry
+                .until
+                .get_or_insert(longest.map_err(|_| Error::SessionRefused)?);
         }
         window
             .families

@@ -4,6 +4,7 @@ use crate::Error;
 use mio::{Poll, Token, Waker};
 use slab::Slab;
 use std::{sync::Arc, time::Duration};
+use worth_query_host::Timestamp;
 
 const WAKE: Token = Token(usize::MAX);
 const LISTENER: Token = Token(usize::MAX - 1);
@@ -39,7 +40,7 @@ pub struct SlabReactor<C> {
     poll: Poll,
     waker: Arc<Waker>,
     connections: Slab<Entry<C>>,
-    accept_after: Option<i64>,
+    accept_after: Option<Timestamp>,
     generation: u64,
     scratch: Box<[u8; SCRATCH * 2]>,
 }
@@ -110,12 +111,16 @@ impl<C> SlabReactor<C> {
             .map(|e| &mut e.conn)
             .ok_or(Error::Missing)
     }
-    pub fn next_timeout(&self, now: i64, deadline: impl Fn(&C) -> Option<i64>) -> Option<Duration> {
+    pub fn next_timeout(
+        &self,
+        now: Timestamp,
+        deadline: impl Fn(&C) -> Option<Timestamp>,
+    ) -> Option<Duration> {
         self.entries()
             .filter_map(|(_, c)| deadline(c))
             .chain(self.accept_after)
             .min()
-            .map(|at| Duration::from_micros(u64::try_from(at.saturating_sub(now)).unwrap_or(0)))
+            .map(|at| at.remaining_at(now))
     }
     pub fn wait(&mut self, timeout: Option<Duration>) -> Result<bool, Error> {
         let mut events = mio::Events::with_capacity(8);

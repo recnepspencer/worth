@@ -234,6 +234,12 @@ LIVE_PLANTS = {
                               "fn bypass(s: &S, d: &mut D, c: &[C]) { let _ = check_stage(s, d, c, Transition::Undo.laws(), floors); }"),
     "relational-reconcile-by-law": ("crates/worth-home/src/transition.rs",
                                     "fn bypass(s: &S, d: Ds) { let _ = reconcile_by_law(Transition::Commit, V, s, d, floors); }"),
+    "duration-micros-owner": ("crates/worth-sso/src/assertion.rs",
+                              "fn bypass(d: Duration) -> u128 { d.as_micros() }"),
+    "duration-micros-owner-qualified": ("crates/worth-net/src/lease.rs",
+                                        "fn bypass(d: Duration) -> u128 { Duration::as_micros(&d) }"),
+    "signal-graph-owner": ("crates/worth-http/src/pending.rs",
+                           "fn bypass() { let _ = worth_signal::Graph::<u64, u64>::new(); }"),
 }
 # Spellings a lexical rule could miss, planted into real files too.
 LIVE_SPELLINGS = [
@@ -252,6 +258,14 @@ LIVE_SPELLINGS = [
     ("exec-worker-creation", "crates/worth-id/src/lib.rs", "fn bypass() { std::thread::Builder::new(); }"),
     ("exec-worker-creation", "crates/worth-query-host/src/lib.rs", "use rayon::{prelude::*, join as fork};"),
     ("exec-thread-import", "crates/worth-merge/src/lib.rs", "fn bypass() { use std::{thread as workers}; }"),
+    ("duration-micros-owner", "crates/worth-http/src/connection/deadlines.rs",
+     "fn bypass(d: Duration) -> u128 { d.as_micros() }"),
+    ("duration-micros-owner", "crates/worth-value/src/clock.rs", "fn bypass(d: Duration) -> u128 { d.as_micros() }"),
+    ("signal-graph-owner", "crates/worth-sso/src/rp/keys.rs", "fn bypass() { let _ = Graph::new(); }"),
+    ("signal-graph-owner", "crates/worth-query-host/src/memo/store.rs",
+     "type Reading = Graph<u64, u64>; fn bypass() { let _ = Reading::default(); }"),
+    ("signal-graph-owner", "crates/worth-http/src/lib.rs",
+     "fn bypass() { use worth_signal::{Batch, Graph as Edge}; }"),
     ("store-fuse-at-birth", "crates/worth-store/src/wal/segments.rs",
      "fn bypass(m: M) { let _ = crate::media::fused::FusedMedia::new::<D>(m); }"),
     ("home-effect-transitions", "crates/worth-relational/src/lib.rs", "fn bypass() { let _ = reserve_effect; }"),

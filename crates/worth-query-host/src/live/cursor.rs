@@ -67,7 +67,7 @@ pub struct LiveDelivery(
 impl LiveDelivery {
     /// Earliest graph wake translated to the reactor clock at observation.
     /// Only monotonic time advances the graph.
-    pub fn wake_deadline(&self) -> Option<i64> {
+    pub fn wake_deadline(&self) -> Option<Timestamp> {
         self.1.upgrade()?.deadline()
     }
 

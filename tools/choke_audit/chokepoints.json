@@ -451,6 +451,27 @@
         {"file": "crates/worth-home/src/reconcile.rs", "fn": "fast_forward_reconciled"}
       ],
       "why": "runs the whole-branch reconcile outside a transaction's own transition and the fast-forward that makes none (shared by a fast-forward merge and its trusted preview); every other door reconciles through `Tx::reconcile`"
+    },
+    {
+      "id": "duration-micros-owner",
+      "match": {"kind": "method", "names": ["as_micros"]},
+      "allow": [
+        {"file": "crates/worth-value/src/scalar/temporal.rs"},
+        {"file": "crates/worth-signal/src/time/tick.rs"}
+      ],
+      "why": "turns a `Duration` into microseconds outside the two time owners; a configured span takes `Timestamp::whole_micros` or `TickSpan::from_whole_micros`, a transport deadline `Timestamp::saturating_add_duration` or `TickSpan::from_duration_ceil`, so no span is silently truncated, clamped or wrapped"
+    },
+    {
+      "id": "duration-micros-owner-qualified",
+      "match": {"kind": "path", "paths": [["Duration", "as_micros"]]},
+      "allow": [],
+      "why": "a qualified `Duration::as_micros` bypasses the two time owners"
+    },
+    {
+      "id": "signal-graph-owner",
+      "match": {"kind": "path", "paths": [["Graph"]]},
+      "allow": [{"crate": "worth-relational"}, {"crate": "worth-signal"}],
+      "why": "names the raw signal `Graph` outside the MVCC derived engine and the signal kernel; an edge takes `EdgeGraph`, `ObligationPool` or `FlightTable`, which own the commit sequence, serial work and demand an edge would otherwise fake"
     }
   ],
   "seals": [

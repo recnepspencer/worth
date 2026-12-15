@@ -56,7 +56,7 @@ pub struct RevocationHealth {
 pub struct FederatedRevocationCache(Arc<Cache>);
 
 struct Cache {
-    staleness: i64,
+    staleness: Duration,
     pinned: BTreeMap<KeyId, Arc<HybridVerifyingKey>>,
     state: RwLock<State>,
 }
@@ -89,12 +89,11 @@ struct Admitted {
 }
 
 impl State {
-    fn fresh_until(&self, staleness: i64) -> Option<Timestamp> {
-        let at = self.verified_at?.unix_micros().saturating_add(staleness);
-        Some(Timestamp::from_unix_micros(at))
+    fn fresh_until(&self, staleness: Duration) -> Option<Timestamp> {
+        Some(self.verified_at?.saturating_add_duration(staleness))
     }
 
-    fn fresh(&self, staleness: i64, now: Timestamp) -> bool {
+    fn fresh(&self, staleness: Duration, now: Timestamp) -> bool {
         self.fresh_until(staleness).is_some_and(|until| now < until)
     }
 
@@ -125,9 +124,14 @@ impl FederatedRevocationCache {
         let pinned: BTreeMap<_, _> = (pinned.into_iter())
             .map(|key| (key.key_id(), Arc::new(key)))
             .collect();
-        let staleness = i64::try_from(policy.max_staleness.as_micros());
-        let staleness = staleness.map_err(|_| Error::InvalidConfig)?;
-        if pinned.is_empty() || policy.max_staleness <= PUBLISH_INTERVAL {
+        let staleness = policy.max_staleness;
+        let whole = Timestamp::whole_micros(staleness).ok();
+        if whole
+            .and_then(|micros| i64::try_from(micros).ok())
+            .is_none()
+            || pinned.is_empty()
+            || staleness <= PUBLISH_INTERVAL
+        {
             return Err(Error::InvalidConfig);
         }
         Ok(Self(Arc::new(Cache {
@@ -150,8 +154,9 @@ impl FederatedRevocationCache {
         let key = self.0.pinned.get(&signer).ok_or(Error::DeltaRefused)?;
         let delta = delta.open(key)?;
         let mut state = self.write();
-        let issued = delta.issued_at.unix_micros();
-        let stale = now.unix_micros() >= issued.saturating_add(self.0.staleness);
+        let stale = (delta.issued_at)
+            .saturating_add_duration(self.0.staleness)
+            .is_expired_at(now);
         let signer_trusted = !state.retired.contains(&signer)
             && delta.active_kids.contains(&signer)
             && !delta.retired_kids.contains(&signer);

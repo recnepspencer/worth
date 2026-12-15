@@ -7,10 +7,8 @@ use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
-use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_signal::{
-    AsyncPolicy, Batch, Command, Completion, CompletionToken, Graph, NodeId, Serving, Signal,
+    AsyncPolicy, Batch, Command, Completion, CompletionToken, EdgeGraph, NodeId, Serving, Signal,
 };
 use worth_value::Value;
 
@@ -151,7 +149,7 @@ pub(crate) enum Lookup<'a> {
     Lead(Leader<'a>),
 }
 
-type Reading = Graph<u64, Option<Arc<Value>>>;
+type Reading = EdgeGraph<Option<Arc<Value>>>;
 
 struct Flight {
     owner: std::thread::ThreadId,
@@ -160,14 +158,6 @@ struct Flight {
     // Park synchronous callers until the settled graph is available. Its
     // serving decision is the only source of the shared value.
     settled: Arc<OnceLock<Reading>>,
-}
-
-fn work() -> Work {
-    Work::new(
-        ExecutionRequestPolicy::Serial,
-        ExecutionBudget::new(None, None),
-        CancellationSource::new().token(),
-    )
 }
 
 impl MemoStore {
@@ -202,7 +192,7 @@ impl MemoStore {
         let request = flight.request;
         let read = Signal::derive(move |r| r.get(request).cloned());
         let reader = flight.graph.add(read).map_err(signal)?;
-        let report = flight.graph.settle_eager(&work()).map_err(signal)?;
+        let report = flight.graph.settle().map_err(signal)?;
         let [Command::Start { token, .. }] = report.commands() else {
             let settled = flight.settled.clone();
             drop(memo);
@@ -280,9 +270,7 @@ impl Drop for Leader<'_> {
             .take()
             .map_or(Completion::Failed, |v| Completion::Succeeded(Some(v)));
         batch.complete(flight.request, self.token.clone(), outcome);
-        let stamp = Stamp::new(RecoveryEpoch::FIRST, CommitSeq::new(1));
-        if flight.graph.commit(stamp, batch).is_ok()
-            && flight.graph.settle_eager(&work()).is_ok()
+        if flight.graph.commit_and_settle(batch).is_ok()
             && let FlightKey::Produce(key) = self.key
             && let Ok(Serving::Ready(Some(value))) = flight.graph.serving(flight.request)
         {

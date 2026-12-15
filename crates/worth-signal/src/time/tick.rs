@@ -1,6 +1,11 @@
 //! Clock readings and positive clock spans.
 
 use std::num::NonZeroU64;
+use std::time::Duration;
+
+const MICROS_PER_SEC: u64 = 1_000_000;
+const MICROS_PER_MILLI: u64 = 1_000;
+const NANOS_PER_MICRO: u32 = 1_000;
 
 /// A reading of the caller's monotonic clock, in the caller's unit.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -71,6 +76,43 @@ impl TickSpan {
 
     pub const fn get(self) -> u64 {
         self.0.get()
+    }
+
+    /// `secs` seconds on a microsecond clock, or `None` for zero or a span
+    /// past `u64` microseconds.
+    pub const fn from_secs(secs: u64) -> Option<Self> {
+        match secs.checked_mul(MICROS_PER_SEC) {
+            Some(micros) => Self::new(micros),
+            None => None,
+        }
+    }
+
+    /// `millis` milliseconds on a microsecond clock, or `None` for zero or
+    /// a span past `u64` microseconds.
+    pub const fn from_millis(millis: u64) -> Option<Self> {
+        match millis.checked_mul(MICROS_PER_MILLI) {
+            Some(micros) => Self::new(micros),
+            None => None,
+        }
+    }
+
+    /// `duration` on a microsecond clock exactly: `None` unless it is
+    /// positive, whole microseconds and fits `u64`. For configured spans.
+    pub fn from_whole_micros(duration: Duration) -> Option<Self> {
+        if !duration.subsec_nanos().is_multiple_of(NANOS_PER_MICRO) {
+            return None;
+        }
+        Self::new(u64::try_from(duration.as_micros()).ok()?)
+    }
+
+    /// `duration` on a microsecond clock, rounded up so a timeout never
+    /// fires early: a positive fraction of a tick is [`TickSpan::ONE`], and
+    /// a span past `u64` microseconds saturates at `u64::MAX`, a wait that
+    /// never ends. `None` only for [`Duration::ZERO`].
+    pub fn from_duration_ceil(duration: Duration) -> Option<Self> {
+        let fraction = !duration.subsec_nanos().is_multiple_of(NANOS_PER_MICRO);
+        let micros = duration.as_micros() + u128::from(fraction);
+        Self::new(u64::try_from(micros).unwrap_or(u64::MAX))
     }
 
     /// This span `factor` times over, saturating.

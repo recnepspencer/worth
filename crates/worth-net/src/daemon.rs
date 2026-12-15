@@ -14,7 +14,7 @@ use std::{
 };
 use worth_http::{Worker, WorthProgram};
 use worth_query_host::{
-    EffectDriver, Error as HostError, HomeTask, HomeWork, IssuedWork, RefusalKind,
+    EffectDriver, Error as HostError, HomeTask, HomeWork, IssuedWork, RefusalKind, Timestamp,
 };
 
 /// One slot for each possible simultaneous graph start.
@@ -168,20 +168,17 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
     fn timeout(&self) -> Result<Option<Duration>, Error> {
         let now = self.server.now()?;
         let peers = self.server.core.next_timeout(now, |c| c.deadline());
+        // Home work wakes on the home clock: microseconds since the epoch.
         let Some(at) = self
             .graph
             .next_wake()
             .filter(|_| !self.draining)
             .and_then(|at| i64::try_from(at.get()).ok())
+            .map(Timestamp::from_unix_micros)
         else {
             return Ok(peers);
         };
-        Ok(peers
-            .into_iter()
-            .chain([Duration::from_micros(
-                u64::try_from(at.saturating_sub(now)).unwrap_or(0),
-            )])
-            .min())
+        Ok(peers.into_iter().chain([at.remaining_at(now)]).min())
     }
     pub fn serve(mut self, mut listener: TcpListener) -> Result<(), Error> {
         self.serving = true;

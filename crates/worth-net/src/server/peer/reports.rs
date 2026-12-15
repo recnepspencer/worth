@@ -5,7 +5,7 @@ use crate::{
     Error, WorthFrame,
 };
 use worth_http::WorthProgram;
-use worth_query_host::{Error as HostError, RefusalKind, ReportConnection, Session, Timestamp};
+use worth_query_host::{Error as HostError, RefusalKind, ReportConnection, Session};
 
 // Only the local server sees these errors. A failed command closes the
 // connection without sending a receipt or exposing host diagnostics.
@@ -54,8 +54,7 @@ impl Peer {
         }
         .issue(&service.signer, &audience)?;
         let bytes = wire::encode(&WorthFrame::UpToDate { cursor })?;
-        let connection =
-            enroll(&session, Timestamp::from_unix_micros(self.until)).map_err(refusal)?;
+        let connection = enroll(&session, self.until).map_err(refusal)?;
         self.reporter = Some(Box::new(Reporter {
             channel,
             connection,

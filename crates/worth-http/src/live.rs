@@ -12,7 +12,7 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, Weak};
 use worth_query_host::{
     BranchId, DeliveryCursor, EntityId, LiveStreamController, PurposeId, Session, SharedWindow,
-    Wakes,
+    Timestamp, Wakes,
 };
 
 /// Publications that carry no value. A listener acts once, then hears
@@ -109,11 +109,11 @@ pub(crate) struct Slot {
 impl Slot {
     /// When the audience's authority next changes. This is independent of
     /// the next debounce or evaluation deadline.
-    pub fn boundary(&self) -> Option<i64> {
+    pub fn boundary(&self) -> Option<Timestamp> {
         self.state.lock().ok()?.as_ref()?.boundary
     }
 
-    pub fn authorized(&self, now: i64) -> bool {
+    pub fn authorized(&self, now: Timestamp) -> bool {
         self.boundary().is_none_or(|at| now < at) && self.continuous()
     }
 
@@ -127,7 +127,7 @@ impl Slot {
 
 struct State {
     source: Source,
-    boundary: Option<i64>,
+    boundary: Option<Timestamp>,
     latest: Latest,
     /// One cursor for each reactor with peers here, however many they are.
     reactors: Vec<(Weak<Alarm>, DeliveryCursor<()>)>,
@@ -243,7 +243,7 @@ impl Peer {
         &self.slot
     }
 
-    pub fn until(&self, now: i64) -> Option<i64> {
+    pub fn until(&self, now: Timestamp) -> Option<Timestamp> {
         if self.revisions.pending() {
             return Some(now);
         }
@@ -257,7 +257,11 @@ impl Peer {
             .min()
     }
 
-    pub fn poll(&mut self, now: i64, resume: Option<&str>) -> Result<Option<Delivery>, Error> {
+    pub fn poll(
+        &mut self,
+        now: Timestamp,
+        resume: Option<&str>,
+    ) -> Result<Option<Delivery>, Error> {
         let mut held = self.slot.state.lock().map_err(|_| Error::Transport)?;
         let state = held.as_mut().ok_or(Error::Unauthorized)?;
         if state.boundary.is_some_and(|at| now >= at) {

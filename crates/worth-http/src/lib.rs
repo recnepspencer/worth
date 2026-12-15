@@ -29,6 +29,7 @@ mod codec;
 #[cfg(feature = "http")]
 mod connection;
 mod error;
+mod flight;
 #[cfg(feature = "http")]
 mod framing;
 #[cfg(feature = "http")]
@@ -67,6 +68,7 @@ pub use error::Error;
 /// Contract planning uses the same error enum as the HTTP mount it describes.
 #[cfg(feature = "http")]
 pub use error::Error as ClientContractError;
+pub use flight::{SingleFlight, Unserved};
 #[cfg(feature = "http")]
 pub use framing::{append_query_param, matches_media_type};
 #[cfg(feature = "http")]

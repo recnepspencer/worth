@@ -24,10 +24,10 @@ fn lease_key(subject: EntityId) -> RowKey {
 fn deadline(now: Timestamp, ttl: Duration) -> Result<Timestamp, Error> {
     let invalid =
         Error::Schema("a lease needs a positive, representable TTL in whole microseconds");
-    crate::span::whole_micros(ttl)
-        .and_then(|micros| now.unix_micros().checked_add(micros))
-        .map(Timestamp::from_unix_micros)
-        .ok_or(invalid)
+    if ttl.is_zero() {
+        return Err(invalid);
+    }
+    now.checked_add_whole_micros(ttl).map_err(|_| invalid)
 }
 
 impl ReadView {
