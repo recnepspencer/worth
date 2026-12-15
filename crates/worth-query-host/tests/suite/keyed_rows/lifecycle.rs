@@ -1,0 +1,86 @@
+//! A keyed row lives on its branch like any other: it is edited, deleted
+//! and inserted again under its key, undone and redone, checkpointed and
+//! reopened cold, and a gesture inserting it lands only on adoption.
+
+use worth_query_decl::EntityRef;
+use worth_query_host::{Acted, Draft, Error, RamDisk, RamMedia, Run, Session, WorkspaceGesture};
+
+use super::super::fixture::{
+    config, editor_home, open_on, part, principal, Cad, Edit, Part, EDITOR, SCOPE,
+};
+use super::{edit, taken};
+
+fn bolt() -> EntityRef<Part> {
+    EntityRef::keyed(SCOPE, b"bolt")
+}
+
+fn x_of(session: &Session<Cad>) -> Result<i64, Error> {
+    Ok(session.pin()?.view(bolt())?.x)
+}
+
+#[test]
+fn a_keyed_row_is_edited_deleted_and_inserted_again_under_its_key() {
+    let (_home, editor) = editor_home();
+    edit(&editor, |w| w.insert_keyed(b"bolt", part("bolt", 1, 0))).unwrap();
+    edit(&editor, |w| w.set(bolt(), Part::X, 2)).unwrap();
+    assert_eq!(x_of(&editor).unwrap(), 2);
+    edit(&editor, |w| w.delete(bolt())).unwrap();
+    assert!(matches!(x_of(&editor), Err(Error::NotFound(id)) if id == bolt().id()));
+    let again = edit(&editor, |w| w.insert_keyed(b"bolt", part("bolt", 3, 0))).unwrap();
+    assert_eq!((again, x_of(&editor).unwrap()), (bolt(), 3));
+    // Undo walks back through the second life, the deletion and the edit.
+    editor.history().undo().unwrap();
+    assert!(matches!(x_of(&editor), Err(Error::NotFound(_))));
+    editor.history().undo().unwrap();
+    assert_eq!(x_of(&editor).unwrap(), 2);
+    editor.history().redo().unwrap();
+    editor.history().redo().unwrap();
+    assert_eq!(x_of(&editor).unwrap(), 3);
+    taken(
+        edit(&editor, |w| w.insert_keyed(b"bolt", part("bolt", 4, 0))),
+        bolt(),
+    );
+}
+
+#[test]
+fn a_keyed_row_is_found_by_its_key_after_a_checkpoint_and_a_cold_reopen() {
+    let disk = RamDisk::new();
+    let writer = {
+        let home = open_on(RamMedia::new(&disk), config());
+        let writer = principal(&home, "writer", EDITOR);
+        let session = home.session(writer).unwrap();
+        edit(&session, |w| w.insert_keyed(b"bolt", part("bolt", 5, 0))).unwrap();
+        home.checkpoint().unwrap();
+        edit(&session, |w| w.set(bolt(), Part::X, 6)).unwrap();
+        drop(session);
+        home.close().unwrap();
+        writer
+    };
+    let home = open_on(RamMedia::new(&disk), config());
+    let session = home.session(writer).unwrap();
+    assert_eq!(x_of(&session).unwrap(), 6);
+    taken(
+        edit(&session, |w| w.insert_keyed(b"bolt", part("bolt", 7, 0))),
+        bolt(),
+    );
+}
+
+#[test]
+fn a_gesture_inserting_a_key_lands_on_adoption_and_leaves_nothing_cancelled() {
+    let (_home, editor) = editor_home();
+    let insert = |gesture: &WorkspaceGesture<Cad>, x| {
+        let write = |w: &mut Draft<'_, Cad, Edit>| w.insert_keyed(b"bolt", part("bolt", x, 0));
+        (gesture.act::<Edit, _>(Run::Fresh, gesture.principal(), None, write))
+            .and_then(Acted::executed)
+            .unwrap();
+        assert_eq!(gesture.pin().unwrap().view(bolt()).unwrap().x, x);
+    };
+    let cancelled = editor.begin_gesture().unwrap();
+    insert(&cancelled, 1);
+    cancelled.cancel().unwrap();
+    assert!(matches!(x_of(&editor), Err(Error::NotFound(_))));
+    let adopted = editor.begin_gesture().unwrap();
+    insert(&adopted, 2);
+    adopted.adopt().unwrap();
+    assert_eq!(x_of(&editor).unwrap(), 2);
+}

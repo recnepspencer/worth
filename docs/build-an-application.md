@@ -734,7 +734,7 @@ of a quorum action goes through `act_approved`.
 
 **`Draft` methods.**
 
-- rows: `insert`, `insert_owned`, `reparent`, `move_scope`, `put`, `set`, `clear`, `add`
+- rows: `insert`, `insert_keyed`, `insert_owned`, `reparent`, `move_scope`, `put`, `set`, `clear`, `add`
   (for `Counter`), `delete`;
 - `draft.row(id)?` requires the full row and `draft.get(id)?` returns an
   optional full row. Both see the attempt's own writes. A withheld field
@@ -751,6 +751,22 @@ of a quorum action goes through `act_approved`.
 - secrets: `seal`, `rotate`;
 - effects and time: `send_effect`, `schedule`, `unschedule`;
 - commit metadata: `summary(..)`, `in_scope(..)`.
+
+**Keyed rows.** `draft.insert_keyed(key, row)?` inserts a branch row under
+the id its table, the draft's scope and `key` derive, the same on every
+branch. Readers and later writers reach it with
+`EntityRef::<Part>::keyed(scope, key)` without a lookup. A key already
+taken refuses with the uniqueness law and never overwrites; a key taken
+out of the writer's sight refuses with `Error::NotFound` for that id; the
+scope's write right is checked before the key is. Two writers racing for a
+key land one row. Two branches that insert a key alike merge into one row
+carrying both branches' children and relations; plain fields they set
+unalike conflict as `BothModified` (`choose_field` resolves them), and
+fields declaring a merge law merge by it. Owned rows,
+principals, rows disclosed with an owner, and home rows take no key. The
+key names the row, not one lifetime: after a delete it inserts again under
+the same id, and a row moved with `move_scope` keeps the id of its first
+scope.
 
 **Moving a row.** Declare `#[worth(writes(Task))]` on the action and call
 `draft.move_scope(task, destination)?` with an `EntityRef<Task>` and a
@@ -786,7 +802,7 @@ calculations. Ordinary actions have no caller budget or cancellation token.
 Evaluations must be deterministic and may repeat. Read through the supplied
 view under the action's opening authority. Keep both callbacks free of
 external effects. Only the serial stage can write. It supports `set`,
-`insert`, `insert_owned`, `relate`, `unrelate` and `delete` within the
+`insert`, `insert_keyed`, `insert_owned`, `relate`, `unrelate` and `delete` within the
 action's declared writes. Attachments and effects stay outside the batch.
 
 For example, a book owns entries with a spatial index on their areas. A

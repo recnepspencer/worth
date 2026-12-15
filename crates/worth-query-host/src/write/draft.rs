@@ -137,11 +137,15 @@ impl<P, A> EditStage<'_, P, A> {
         layout: &EntityLayout,
         slots: Vec<Option<Value>>,
         parent: Option<EntityId>,
-        placement: Placement,
+        placement: Placement<'_>,
     ) -> Result<EntityId, Error> {
+        // A keyed row is judged as the new row it is, never against one
+        // its key may name already: that one may be hidden.
         let known = match placement {
             Placement::Principal(id) => Some(id),
-            Placement::Scoped | Placement::Owner | Placement::Child(_) => None,
+            Placement::Scoped | Placement::Owner | Placement::Child(_) | Placement::ByKey(_) => {
+                None
+            }
         };
         let empty = vec![None; layout.fields.len()];
         let prepared = self.prepare(
@@ -158,6 +162,7 @@ impl<P, A> EditStage<'_, P, A> {
                 self.tx.insert(id, self.scope)?;
                 id
             }
+            Placement::ByKey(key) => self.tx.insert_keyed(layout.table, self.scope, key)?,
         };
         self.apply(layout, entity, prepared)?;
         self.log.created.insert(entity);
@@ -165,11 +170,12 @@ impl<P, A> EditStage<'_, P, A> {
     }
 }
 
-pub(super) enum Placement {
+pub(super) enum Placement<'k> {
     Scoped,
     Owner,
     Child(EntityId),
     Principal(EntityId),
+    ByKey(&'k [u8]),
 }
 
 struct Prepared {

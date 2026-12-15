@@ -2,13 +2,18 @@
 //! them: an owner row alone in a cluster derived from its own identity,
 //! and a child row in its owner's cluster and scope, pointing at it
 //! through the class's `via`. A placer that creates class rows only here
-//! never meets the laws' refusals.
+//! never meets the laws' refusals. A keyed row is placed by the same laws
+//! from its key alone, so every branch placing one key places one row.
 
+use worth_authz::RowRef;
 use worth_id::{usize_to_u64, Derivation, Domain, EntityId, ScopeKey, TableId};
 use worth_value::GraphBreach;
 
+use super::authorized::admit_writes;
 use super::Tx;
-use crate::rows::{in_range, require, sources, RESERVED_CLUSTERS};
+use crate::rows::{
+    cluster_of, directory_key, in_range, locate, require, sources, RESERVED_CLUSTERS,
+};
 use crate::Error;
 
 /// The cluster owner row `entity` is created in: derived from its identity
@@ -68,6 +73,54 @@ impl Tx {
         }
         let entity = self.mint(table);
         self.insert(entity, owner_cluster(entity), scope)?;
+        Ok(entity)
+    }
+
+    /// Inserts the row of `table` that `key` names in `scope`
+    /// ([`EntityId::keyed`]): in the scope's cluster, or an owner table's
+    /// in the one its identity derives, so branches inserting one key
+    /// place one row alike and merge it as one. The actor's right to write
+    /// the row there is admitted before its existence is probed: a writer
+    /// refused the scope learns nothing of what the scope holds. A row the
+    /// key already names refuses as a uniqueness breach where the writer
+    /// sees it, and as [`Error::UnknownEntity`] where it does not, naming
+    /// only the id the writer derived. A child table's rows are placed by
+    /// their owner, never by a key.
+    pub fn insert_keyed(
+        &mut self,
+        table: TableId,
+        scope: ScopeKey,
+        key: &[u8],
+    ) -> Result<EntityId, Error> {
+        let entity = EntityId::keyed(table, scope, key);
+        let cluster = match (
+            self.schema.disclosure_owner_table(table),
+            self.schema.in_disclosure_class(table),
+        ) {
+            (true, _) => owner_cluster(entity),
+            (false, true) => {
+                return Err(Error::Schema(
+                    "a row disclosed with an owner is created under it, never by a key",
+                ))
+            }
+            (false, false) => cluster_of(scope),
+        };
+        self.schema.require_authored(table)?;
+        if let Some(actor) = self.actor {
+            admit_writes(self, actor, &[RowRef::new(entity, scope)], &[])?;
+        }
+        if locate(&mut self.rows, entity)?.is_some() {
+            let committed = self.rows.get_committed(&directory_key(entity))?.is_some();
+            return Err(if committed && !self.visible(entity)? {
+                Error::UnknownEntity(entity)
+            } else {
+                Error::Law {
+                    law: GraphBreach::Uniqueness,
+                    entity,
+                }
+            });
+        }
+        self.insert(entity, cluster, scope)?;
         Ok(entity)
     }
 

@@ -23,6 +23,20 @@ impl<P, A> Draft<'_, P, A> {
         self.field_stage().insert(row)
     }
 
+    /// Inserts `row` as the entity `key` names in the draft's scope
+    /// ([`EditStage::insert_keyed`](super::EditStage::insert_keyed)).
+    pub fn insert_keyed<E: WorthEntity>(
+        &mut self,
+        key: &[u8],
+        row: E,
+    ) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<E>,
+        A: Writes<E>,
+    {
+        self.field_stage().insert_keyed(key, row)
+    }
+
     /// Places registered principal `principal` on the branch as `row` of
     /// the program's principal entity, under the very id the home
     /// registered it as, so relations and path rules reach the principal
