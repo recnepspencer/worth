@@ -21,7 +21,7 @@ class Tree:
 
     def read(self, path: pathlib.Path) -> str:
         if path not in self.texts:
-            self.texts[path] = path.read_text()
+            self.texts[path] = path.read_text(encoding="utf-8")  # Rust source is UTF-8 on every host
         return self.texts[path]
 
     def rust(self, directory: pathlib.Path) -> list[pathlib.Path]:

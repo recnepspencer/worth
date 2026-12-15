@@ -118,6 +118,10 @@ def unit(crate: str, rel: str, module: tuple[str, ...], text: str) -> Unit:
     return Unit(crate, rel, module, text)
 
 
+def read_utf8(path: pathlib.Path) -> str:
+    return path.read_text(encoding="utf-8")  # Rust source is UTF-8 on every host
+
+
 def rust_files(directory: pathlib.Path) -> list[pathlib.Path]:
     return sorted(directory.rglob("*.rs"))
 
@@ -128,7 +132,7 @@ def rel_of(root: pathlib.Path, path: pathlib.Path) -> str:
 
 
 def load(root: pathlib.Path, files: dict[str, str] | None = None,
-         read: Callable[[pathlib.Path], str] = pathlib.Path.read_text,
+         read: Callable[[pathlib.Path], str] = read_utf8,
          walk: Callable[[pathlib.Path], list[pathlib.Path]] = rust_files) -> Workspace:
     """Parses every `crates/*/src/**/*.rs` under `root`, each listed by `walk`
     and read by `read`, or, given `files` (repository-relative path -> source), exactly those
