@@ -324,17 +324,10 @@ fn stage_commit(
                     &delta,
                     (id, crate::rows::phase_stamp(clock, phase)),
                 )?;
-                if let Some((deferred, footprints)) = settled
-                    && let BranchDerived::Cold { parts, .. } = &mut entry
-                {
-                    parts.deferred = deferred;
-                    parts.footprints = footprints;
-                } else if let BranchDerived::Cold { parts, .. } = &mut entry
-                    && schema.has_footprints()
-                {
-                    parts
-                        .footprints
-                        .refresh(schema, &snapshot.rows, &commit.writes)?;
+                if let BranchDerived::Cold { parts, .. } = &mut entry {
+                    let (deferred, footprints) = settled.unzip();
+                    parts.deferred = deferred.unwrap_or(parts.deferred);
+                    parts.advance_footprints(schema, &snapshot.rows, &commit.writes, footprints)?;
                 }
                 Some(entry)
             }

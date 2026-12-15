@@ -123,7 +123,7 @@ impl FootprintIndex {
             .or_insert_with(|| Layer::new(&self.pages))
     }
 
-    pub(crate) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
+    pub(super) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
         for layer in self.layers.values_mut() {
             layer.remove(id)?;
         }
@@ -168,15 +168,15 @@ impl Layer {
         }
         value.lanes().try_for_each(|(lane, area)| visit(lane, area))
     }
-    pub(crate) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
+    pub(super) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
         if let Some(v) = self.get(id)? {
             self.change(id, &v, false)?;
             self.by_id = self.by_id.remove(&id)?;
         }
         Ok(())
     }
+    // Every image comes from `project_root`, which checked it.
     pub(super) fn put(&mut self, id: EntityId, posting: Posting) -> Result<(), Error> {
-        super::validate_footprint(&posting.2)?;
         if let Some(old) = self.get(id)? {
             if old == posting {
                 return Ok(());

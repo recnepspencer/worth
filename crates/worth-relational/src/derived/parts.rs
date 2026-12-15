@@ -14,8 +14,9 @@ use worth_value::{
 use super::footprint::Footprint;
 use super::persist::{DerivedParts, Read, Settled};
 use super::state::{DerivedState, Target};
+use super::wave::FootprintIndex;
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
-use crate::rows::{RowKey, RowSpace};
+use crate::rows::{LoggedWrite, RowKey, RowSpace};
 use crate::schema::{DerivedOutput, Produced, ProducerFailure, Schema};
 use crate::Error;
 
@@ -56,6 +57,27 @@ impl ColdParts {
             |target, settled| entries.push((*target, settled.clone())),
         )?;
         Ok(entries)
+    }
+
+    /// Carry the scheduling index over one commit's `writes` to `rows`. A
+    /// settlement hands over the index it already synced; cold, replayed
+    /// and history moves reproject only the roots the writes moved.
+    pub(crate) fn advance_footprints(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        writes: &[LoggedWrite],
+        settled: Option<FootprintIndex>,
+    ) -> Result<(), Error> {
+        match settled {
+            Some(index) => self.footprints = index,
+            None => {
+                let keys = writes.iter().map(|w| w.key);
+                self.footprints
+                    .sync_keys(schema, rows, keys, None, &|_| Ok(true))?;
+            }
+        }
+        Ok(())
     }
 }
 

@@ -14,19 +14,18 @@ pub(super) use prefix::Prefix;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Stages<'_> {
+    /// Planning needs every image of the head it starts from.
     pub(super) fn restore_footprints(&mut self, tx: &super::Tx) -> Result<(), Error> {
+        let sees = |id| preview_sees(tx.previewer.as_ref(), id);
+        let base = tx.rows.base();
         self.state
             .footprints
-            .ensure(&tx.schema, tx.rows.base(), &|id| {
-                preview_sees(tx.previewer.as_ref(), id)
-            })
+            .sync_keys(&tx.schema, base, [], None, &sees)
+            .map(drop)
     }
 
     pub(super) fn finish_footprints(&mut self, tx: &super::Tx) -> Result<usize, Error> {
-        if !tx.schema.has_footprints() {
-            return Ok(0);
-        }
-        self.state.footprints.update(
+        self.state.footprints.sync_keys(
             &tx.schema,
             &self.materialized.1,
             self.materialized.0.iter().map(|c| c.key),

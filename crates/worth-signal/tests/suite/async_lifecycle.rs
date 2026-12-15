@@ -132,97 +132,22 @@ fn stale_value_is_served_only_within_the_revalidation_window() {
 }
 
 #[test]
-fn invalidating_an_idle_obligation_changes_nothing_and_still_hydrates() {
+fn invalidating_an_idle_obligation_changes_nothing() {
     let mut f = Fetch::new(AsyncPolicy::once(), 0);
     assert_eq!(f.set(f.query, 2), []);
     let parts = f.graph.export_obligations();
     assert_eq!((parts[0].phase, parts[0].stale_since), (Phase::Idle, None));
-    let mut rebuilt = Fetch::declare(AsyncPolicy::once(), 0);
-    rebuilt.set(rebuilt.query, 2);
-    assert_eq!(rebuilt.hydrate(parts.clone()), Ok(vec![]));
-    assert_eq!(rebuilt.graph.export_obligations(), parts);
 }
 
 #[test]
-fn exported_attempt_keeps_running_in_a_rebuilt_graph_until_its_result_arrives() {
-    let policy = AsyncPolicy {
-        timeout: Some(span(5)),
-        ..AsyncPolicy::once()
-    };
-    let f = Fetch::new(policy, 2);
-    let parts = f.graph.export_obligations();
-    let mut rebuilt = Fetch::declare(policy, 2);
-    assert_eq!(rebuilt.hydrate(parts.clone()), Ok(vec![]));
-    assert_eq!(rebuilt.graph.export_obligations(), parts);
-    rebuilt.tokens = f.tokens.clone();
-    assert_eq!(rebuilt.complete(0, Completion::Succeeded(3)), Ok(vec![]));
-    assert_eq!((rebuilt.shown(0), rebuilt.shown(1)), (3, 3));
-    // A request the reads no longer make is superseded on the first
-    // settle, whether the graph was rebuilt or has settled before.
-    let mut moved = parts;
-    moved[0].request = Some(99);
-    for mut target in [Fetch::declare(policy, 2), Fetch::new(policy, 2)] {
-        let actual = target.hydrate(moved.clone());
-        assert_eq!(actual, Ok(vec![target.cancel(0), target.start(1, 1)]));
-    }
-}
-
-#[test]
-fn contradictory_or_foreign_obligation_records_are_refused_with_no_effect() {
+fn a_completion_for_a_node_that_is_not_async_is_refused_with_no_effect() {
     let f = Fetch::new(AsyncPolicy::once(), 1);
-    let part = f.obligation();
     let mut target = Fetch::new(AsyncPolicy::once(), 1);
     let before = target.graph.export_obligations();
-    let refused = |mutate: &dyn Fn(&mut worth_signal::ObligationParts<i64>)| {
-        let mut part = part.clone();
-        mutate(&mut part);
-        part
-    };
-    let cases = [
-        (
-            vec![refused(&|p| p.waiters.clear())],
-            Error::InvalidRecord { node: f.fetch },
-        ),
-        (
-            vec![refused(&|p| p.waiters = vec![f.query])],
-            Error::InvalidRecord { node: f.fetch },
-        ),
-        (
-            vec![refused(&|p| p.request = None)],
-            Error::InvalidRecord { node: f.fetch },
-        ),
-        (
-            vec![refused(&|p| p.next_attempt = 0)],
-            Error::InvalidRecord { node: f.fetch },
-        ),
-        (
-            vec![refused(&|p| p.node = f.query)],
-            Error::NotAsync { node: f.query },
-        ),
-        (
-            vec![part.clone(), part.clone()],
-            Error::DuplicateObligation { node: f.fetch },
-        ),
-    ];
-    for (parts, error) in cases {
-        assert_eq!(target.hydrate(parts), Err(error));
-        assert_eq!(target.graph.export_obligations(), before);
-    }
     let mut batch = Batch::new();
     batch.complete(f.query, f.tokens[&0].clone(), Completion::Succeeded(1));
     assert_eq!(target.commit(batch), Err(Error::NotAsync { node: f.query }));
-}
-
-#[test]
-fn hydrated_waiter_that_no_longer_reads_the_node_is_released() {
-    let parts = Fetch::new(AsyncPolicy::once(), 2)
-        .graph
-        .export_obligations();
-    let mut live = Fetch::new(AsyncPolicy::once(), 2);
-    assert_eq!(live.set(live.flags[1], 0), []);
-    assert_eq!(live.hydrate(parts), Ok(vec![]));
-    assert_eq!(live.obligation().waiters, [live.readers[0]]);
-    assert_eq!(live.set(live.flags[0], 0), [live.cancel(0)]);
+    assert_eq!(target.graph.export_obligations(), before);
 }
 
 #[test]

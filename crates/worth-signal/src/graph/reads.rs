@@ -99,12 +99,6 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
         Ok(self.graph.served(node.index()))
     }
 
-    /// The current output of `node`, re-evaluating the reader only when the
-    /// node moves beyond its declared tolerance.
-    pub fn get_within_tolerance(&mut self, node: NodeId) -> Result<&'g V, Pending> {
-        self.node(node, !self.external)
-    }
-
     fn node(&mut self, node: NodeId, tolerant: bool) -> Result<&'g V, Pending> {
         self.observe(node, tolerant)?;
         let (value, held) = self

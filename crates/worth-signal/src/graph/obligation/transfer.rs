@@ -1,13 +1,9 @@
-//! Obligations as plain data: exported for persistence or transfer, and
-//! restored only after the record is shown to be one some sequence of
-//! transitions could have produced.
-
-use std::collections::BTreeSet;
+//! Obligations as plain data, exported for inspection, and the consistency
+//! check every recorded transition keeps.
 
 use super::{ObligationParts, ObligationTable, Phase, RetryLimit, Supersede};
 use crate::graph::obligation::record::Record;
 use crate::graph::NodeId;
-use crate::Error;
 
 impl<V: Clone> ObligationTable<V> {
     /// Every obligation in node order, naming nodes through `id_of`.
@@ -35,81 +31,11 @@ impl<V: Clone> ObligationTable<V> {
             })
             .collect()
     }
-
-    /// The most attempts a hydrated record may have issued. Far below
-    /// `u64::MAX`, so a restored obligation can never run out of attempt
-    /// ids however many attempts it starts after.
-    const HYDRATION_ATTEMPT_CEILING: u64 = u64::MAX / 2;
-
-    /// The record `part` describes under its node's policy, refused if no
-    /// sequence of transitions could have produced it or it has issued
-    /// more than [`Self::HYDRATION_ATTEMPT_CEILING`] attempts.
-    pub(in crate::graph) fn restored<E>(
-        &self,
-        part: &ObligationParts<V>,
-    ) -> Result<Record, Error<E>> {
-        let node = part.node;
-        let obligation = self.get(node.index()).ok_or(Error::NotAsync { node })?;
-        let waiters: BTreeSet<usize> = part.waiters.iter().map(|w| w.index()).collect();
-        let record = Record {
-            policy: obligation.record.policy,
-            phase: part.phase,
-            next_attempt: part.next_attempt,
-            published: part.result.is_some(),
-            stale_since: part.stale_since,
-            rerun: part.rerun,
-            deferred: part.deferred,
-            waiters,
-        };
-        let starts_need_request = part.request.is_some() || record.waiters.is_empty();
-        let issued = match (&part.issued, part.phase) {
-            (Some(token), Phase::Running { attempt, .. }) => {
-                token.node == node && token.attempt == attempt
-            }
-            (None, Phase::Running { .. }) | (Some(_), _) => false,
-            (None, _) => true,
-        };
-        if !issued
-            || part.next_attempt > Self::HYDRATION_ATTEMPT_CEILING
-            || record.waiters.len() != part.waiters.len()
-            || record.waiters.contains(&node.index())
-            || !starts_need_request
-            || !record.is_consistent(false)
-        {
-            return Err(Error::InvalidRecord { node });
-        }
-        Ok(record)
-    }
-
-    /// Replaces the obligation of `part`'s node with `record` and the
-    /// request and result `part` carries.
-    pub(crate) fn restore(&mut self, part: ObligationParts<V>, record: Record) {
-        let node = part.node.index();
-        let new = record.waiters.clone();
-        let Some(old) = self.update(node, |obligation| {
-            obligation.issued = part.issued;
-            obligation.pending_refresh = false;
-            obligation.needs_validation = true;
-            obligation.request = part.request;
-            obligation.result = part.result;
-            std::mem::replace(&mut obligation.record, record)
-        }) else {
-            return;
-        };
-        self.cancellations.retain(|(id, _)| *id != part.node);
-        for waiter in old.waiters {
-            self.forget(waiter, node);
-        }
-        self.track(node);
-        for waiter in new {
-            self.await_on(waiter, node);
-        }
-    }
 }
 
 impl Record {
     /// Check the phase and attempt history. A pull or committed rerun can
-    /// leave demand awaiting dispatch. Restore always tracks it for settlement.
+    /// leave demand awaiting dispatch.
     pub(crate) fn is_consistent(&self, reconciling: bool) -> bool {
         // A removed reader's slot is gone immediately. Its replacement
         // can still be discovered in this settlement.

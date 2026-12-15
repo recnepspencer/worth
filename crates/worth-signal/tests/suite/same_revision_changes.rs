@@ -161,33 +161,6 @@ fn pending_debounce_restarts_its_quiet_span_when_a_producer_takes_its_key_over()
 }
 
 #[test]
-fn move_within_tolerance_spares_tolerant_readers_and_one_beyond_reaches_them() {
-    for (value, tolerant_sees) in [(52, 50), (60, 60)] {
-        let (mut graph, source) = source_of_fifty();
-        let near = |anchor: &i64, next: &i64| (anchor - next).abs() < 5;
-        let reader = graph.add(row_reader(source).within(near)).expect("reader");
-        let exact = graph
-            .add(over_cells(move |reads| Ok(*reads.get(reader)?)))
-            .expect("exact");
-        let runs = Arc::new(AtomicU64::new(0));
-        let tick = counted(&runs);
-        let tolerant = over_cells(move |reads| {
-            tick();
-            Ok(*reads.get_within_tolerance(reader)?)
-        });
-        let tolerant = graph.add(tolerant).expect("tolerant");
-        graph.settle_eager(&serial()).expect("settle");
-        runs.store(0, Ordering::Relaxed);
-
-        produce(&mut graph, source, value);
-        assert_eq!(graph.peek(exact).expect("peek"), Some(&value));
-        assert_eq!(graph.peek(tolerant).expect("peek"), Some(&tolerant_sees));
-        let tolerant_runs = u64::from(tolerant_sees == value);
-        assert_eq!(runs.load(Ordering::Relaxed), tolerant_runs, "to {value}");
-    }
-}
-
-#[test]
 fn subset_hydration_after_a_producer_is_declared_refuses_a_stale_reader_of_hydrated_nodes() {
     // `down` reads `reader` and is lazy, so settling leaves it unevaluated.
     let declare = |graph: &mut CellGraph, source: SourceId| -> (NodeId, NodeId) {

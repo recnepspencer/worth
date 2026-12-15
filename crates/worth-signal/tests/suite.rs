@@ -9,7 +9,6 @@
 )]
 mod suite {
     mod async_graph;
-    mod async_hydration;
     mod async_lifecycle;
     mod composition_vectors;
     mod declaration;
@@ -293,16 +292,6 @@ impl Fetch {
         batch.advance_clock(Tick::new(self.now));
         self.seq += 1;
         self.graph.commit(stamp(self.seq), batch)?;
-        Ok(self.settle())
-    }
-
-    /// Hydrates `parts` at the next stamp, then settles.
-    pub fn hydrate(
-        &mut self,
-        parts: Vec<ObligationParts<i64>>,
-    ) -> Result<Vec<Command<i64>>, Error> {
-        self.seq += 1;
-        self.graph.hydrate_obligations(stamp(self.seq), parts)?;
         Ok(self.settle())
     }
 

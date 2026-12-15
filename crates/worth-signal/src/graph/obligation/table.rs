@@ -48,8 +48,6 @@ pub(crate) struct Obligation<V> {
     pub(crate) view: View,
     pub(crate) gate_wake: Option<Tick>,
     pub(crate) pending_refresh: bool,
-    /// Restored work must be checked against the local request and gate.
-    pub(crate) needs_validation: bool,
 }
 
 impl<V> Obligation<V> {
@@ -97,7 +95,6 @@ impl<V: Clone> ObligationTable<V> {
             view: View::Loading,
             gate_wake: None,
             pending_refresh: false,
-            needs_validation: false,
         };
         self.put(id.index(), obligation);
     }

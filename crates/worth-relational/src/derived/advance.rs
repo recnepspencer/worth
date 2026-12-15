@@ -47,11 +47,14 @@ pub(crate) fn commit_phase(
         .subscriptions
         .affected(schema, (before, rows), changes, causes)?;
     let mut targets = target_changes(state, schema, changes)?;
-    for change in changes {
-        if is_directory(&change.key) && change.after.is_none() {
-            state.footprints.remove(change.key.entity())?;
-        }
-    }
+    // Retire a deleted root's postings before any plan can reach them.
+    // Other images wait for settlement, which still plans with the prior.
+    let deleted = changes
+        .iter()
+        .filter(|change| change.after.is_none() && is_directory(&change.key));
+    state
+        .footprints
+        .sync_keys(schema, rows, deleted.map(|c| c.key), None, &|_| Ok(true))?;
     targets
         .declare
         .extend(state.wake(schema, changes, &affected));

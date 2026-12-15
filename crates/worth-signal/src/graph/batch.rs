@@ -6,7 +6,7 @@ use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
 
 use crate::graph::node::NodeId;
-use crate::graph::obligation::{Completion, CompletionToken, ObligationParts};
+use crate::graph::obligation::{Completion, CompletionToken};
 use crate::graph::source::SourceId;
 use crate::time::Tick;
 
@@ -30,7 +30,6 @@ where
     pub(crate) rows: Vec<Snapshot<K, R, N>>,
     pub(crate) clock: Option<Tick>,
     pub(crate) completions: Vec<(NodeId, CompletionToken, Completion<V>)>,
-    pub(crate) restores: Vec<ObligationParts<V>>,
     pub(crate) removals: Vec<NodeId>,
 }
 
@@ -57,7 +56,6 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Batch<K, V, R, N> {
             rows: Vec::new(),
             clock: None,
             completions: Vec::new(),
-            restores: Vec::new(),
             removals: Vec::new(),
         }
     }
@@ -129,7 +127,6 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Batch<K, V, R, N> {
             && self.rows.is_empty()
             && self.clock.is_none()
             && self.completions.is_empty()
-            && self.restores.is_empty()
             && self.removals.is_empty()
     }
 }
