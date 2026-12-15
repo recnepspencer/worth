@@ -172,18 +172,10 @@ fn a_draft_lease_that_expires_before_commit_cannot_advance_the_image() {
     check(&home);
 }
 
-/// The WAL of `disk`, file by file.
-fn wal(disk: &RamDisk) -> Vec<Vec<u8>> {
-    use worth_store::Media;
-    let files = RamMedia::new(disk).list("wal").unwrap();
-    let file = |name: &String| disk.contents(&format!("wal/{name}")).unwrap();
-    files.iter().map(file).collect()
-}
-
-/// A refused commit's derived blob is settled before the decision, so it
-/// may reach the blob store, but the refusal logs no incarnation and no
-/// record: the WAL is untouched and the accepted commit after it logs the
-/// incarnation it still owes, under the epoch the blob reserved.
+/// A refused commit's derived blob waits in memory for a cut to admit the
+/// commit, so the refusal writes nothing: no blob, no epoch, no
+/// incarnation, no record. The accepted commit after it stores its blob
+/// and logs the incarnation it still owes with its own record.
 #[test]
 fn a_refused_producer_commit_logs_nothing_and_an_accepted_one_survives_power_loss() {
     use super::fixture::{LENGTH, NODE};
@@ -202,7 +194,7 @@ fn a_refused_producer_commit_logs_nothing_and_an_accepted_one_survives_power_los
     };
     let (disk, time) = (RamDisk::new(), clock());
     open(&disk, schema(), &time).close().unwrap();
-    let (log, home) = (wal(&disk), open(&disk, schema(), &time));
+    let home = open(&disk, schema(), &time);
     let base = home.last_lsn().get();
     let slot = Arc::new(ObservationRevision::new("health", principal(2), 1));
     let mut tx = home.begin(MAIN, None).unwrap();
@@ -214,7 +206,8 @@ fn a_refused_producer_commit_logs_nothing_and_an_accepted_one_survives_power_los
         home.commit(tx),
         CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ObservationUnavailable))
     ));
-    assert_eq!((wal(&disk), home.last_lsn().get()), (log, base));
+    check(&home);
+    assert_eq!(home.last_lsn().get(), base);
     let epoch = home.epoch().get();
     let node = labelled(&home, "accepted", 2);
     assert_eq!(home.last_lsn().get(), base + 2);

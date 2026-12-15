@@ -30,7 +30,8 @@ pub(super) use cut::Details;
 pub(crate) use cut::ProviderCall;
 pub use cut::{Dispatch, Probe, ProviderAttempt, Receipt};
 use worth_relational::{stage, DbRoot, LoggedDelta, RootDelta, Staged, Validity};
-use worth_relational::{DurabilityPolicy, Snapshot};
+use worth_relational::{DurabilityPolicy, PreparedLog, Snapshot};
+use worth_store::Store;
 
 /// Whether `delta` must survive a power loss before it is shown.
 fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
@@ -46,6 +47,16 @@ fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
         RootDelta::Delete { branch, home } => durable(branch) || !home.is_empty(),
         RootDelta::Home { .. } | RootDelta::Incarnation { .. } => true,
     }
+}
+
+/// `delta` encoded as the WAL record that would publish it, refused as the
+/// store refuses a record one frame cannot carry. A commit and its preview
+/// both pass here. It is the last size refusal with proof of no effect:
+/// the same error from media during append is ambiguous.
+pub(crate) fn record(delta: RootDelta) -> Result<PreparedLog, Error> {
+    let log = LoggedDelta::prepare(delta)?;
+    Store::validate_record(log.bytes())?;
+    Ok(log)
 }
 
 /// A delta decided, staged and encoded, waiting for the home lane.
@@ -103,7 +114,7 @@ impl Home {
         }
         Ok(Prepared {
             sync: needs_sync(base, &delta, &staged),
-            log: LoggedDelta::prepare(delta)?,
+            log: record(delta)?,
             staged,
             validity,
         })
