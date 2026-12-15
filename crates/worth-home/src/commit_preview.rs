@@ -1,6 +1,7 @@
 //! Previewing a commit entirely in memory: the transaction is admitted,
 //! sealed and decided exactly as [`Home::commit`] would, every derived
-//! output settled and every law, constraint and bound rule judged, but
+//! output settled, every law, constraint and bound rule judged and the
+//! record it would log measured against the store's frame limit, but
 //! its delta is applied to the root it began on in memory and never
 //! published. A preview writes nothing: no WAL record, no LSN, no branch,
 //! no checkpoint. Derived blobs land in an overlay of the home's blob
@@ -145,11 +146,14 @@ impl Home {
                 Ok(base.clone())
             }
             Some((mut delta, sealed)) => {
-                prepared.check_fresh(|| self.now(), fresh.lease_deadline)?;
                 self.bind_effect_policy(base, &mut delta)?;
                 let position = self.next_position()?;
-                let schema = &self.shared.schema;
-                Ok(Arc::new(apply(base, schema, &delta, position, sealed)?))
+                let root = apply(base, &self.shared.schema, &delta, position, sealed)?;
+                // The record the commit would log, refused as its log would
+                // refuse it, before the clock is judged, as the commit does.
+                super::publish::record(delta)?;
+                prepared.check_fresh(|| self.now(), fresh.lease_deadline)?;
+                Ok(Arc::new(root))
             }
         }
     }

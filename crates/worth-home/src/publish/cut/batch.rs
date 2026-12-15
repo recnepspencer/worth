@@ -44,6 +44,9 @@ pub(super) struct Batch {
     bytes: usize,
     steps: Vec<Step>,
     charges: Option<Vec<worth_store::BlobCharges>>,
+    /// The derived blobs of the cut's actions, stored ahead of their
+    /// records and held until the cut is published.
+    pins: Vec<worth_store::BlobPin>,
     pub(super) maintenance: bool,
     pub(super) reply: super::provider::ReplyExpiry,
     /// Whether `steps` begins with the open's deferred incarnation.
@@ -62,6 +65,7 @@ impl Batch {
             // Enrollment starts under the writer. A provisional hold can
             // disappear, but a cut must charge every record or none.
             charges: home.store().archive_holding().then(Vec::new),
+            pins: Vec::new(),
             maintenance,
             reply: Default::default(),
             opening: false,
@@ -91,7 +95,6 @@ impl Batch {
             (delta, None),
             Default::default(),
         )?;
-        Store::validate_record(prepared.log.bytes())?;
         let at = self.next(home)?;
         let mut next = (*self.root).clone();
         splice(&mut next, &mut prepared.staged, at)?;
@@ -126,9 +129,6 @@ impl Batch {
         mut prepared: Prepared,
         action: Option<&Submission>,
     ) -> Result<Option<Change>, Error> {
-        // This is the last size refusal with proof of no effect. The same
-        // error from media during append or receipt publication is ambiguous.
-        Store::validate_record(prepared.log.bytes())?;
         let at = self.next(home)?;
         let mut next = (*self.root).clone();
         let mut effects = splice(&mut next, &mut prepared.staged, at)?;
@@ -153,9 +153,13 @@ impl Batch {
                 (retirement, None),
                 Default::default(),
             )?;
-            Store::validate_record(prepared.log.bytes())?;
             next = (*self.root).clone();
             effects = splice(&mut next, &mut prepared.staged, at)?;
+        } else if let Some(action) = action {
+            // Decided, and its record fits a frame: only now do the
+            // action's derived blobs reach the store, ahead of the record
+            // naming them. A refused action leaves the store untouched.
+            self.pins.extend(action.blobs.flush_overlay()?);
         }
         let bytes = prepared.log.finish(clock)?;
         let (staged, need) = self.push(home, prepared.staged, prepared.sync, (next, at), bytes)?;

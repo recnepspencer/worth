@@ -1,5 +1,6 @@
 //! An overlay holds the blobs written through it in memory and reads
-//! every other blob through to its store, which it never writes.
+//! every other blob through to its store, which it never writes until it
+//! is flushed there.
 
 use std::io::{Read, Seek, SeekFrom};
 
@@ -74,4 +75,37 @@ fn an_overlay_refuses_a_rotted_chunk_beneath_it_without_quarantining_it() {
     assert_eq!(store.blobs().inventory().unwrap().quarantined, 0);
     corrupt(store.blobs().read_all(blob));
     assert_eq!(store.blobs().inventory().unwrap().quarantined, 1);
+}
+
+#[test]
+fn a_flushed_overlay_stores_its_blobs_durably_under_the_same_ids() {
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1));
+    let committed = Seed::new(6).bytes(1_000);
+    let kept = store.blobs().put(&committed).unwrap();
+    assert!(matches!(
+        store.blobs().flush_overlay(),
+        Err(Error::InvalidConfig { .. })
+    ));
+    let counted = store.media_counters();
+    assert!(store.blobs().overlay().flush_overlay().unwrap().is_empty());
+    assert_eq!(store.media_counters(), counted);
+    let overlay = store.blobs().overlay();
+    let spanning = Seed::new(7).bytes(150_000);
+    let held = [
+        overlay.put(&spanning).unwrap(),
+        overlay.put(&committed).unwrap(),
+    ];
+    assert_eq!(held[1], kept);
+    let pins = overlay.flush_overlay().unwrap();
+    let mut pinned: Vec<_> = pins.iter().map(|pin| pin.id()).collect();
+    let mut expected = held.to_vec();
+    pinned.sort();
+    expected.sort();
+    assert_eq!(pinned, expected);
+    drop((pins, overlay, store));
+    disk.crash();
+    let (store, _) = open_ram(&disk, config(1));
+    assert_eq!(store.blobs().read_all(held[0]).unwrap(), spanning);
+    assert_eq!(store.blobs().read_all(kept).unwrap(), committed);
 }

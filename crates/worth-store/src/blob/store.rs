@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use crate::blob::index::BlobIndex;
 use crate::blob::index_file::persist;
 use crate::blob::lease::{lease_name, LeaseRecord};
-use crate::blob::{BlobId, BlobWriter, ChunkId, LeaseId};
+use crate::blob::{BlobId, BlobPin, BlobWriter, ChunkId, LeaseId};
 use crate::media::Health;
 use crate::{Error, Media, RamDisk, RamMedia};
 
@@ -202,6 +202,35 @@ impl BlobStore {
                 gate: OnceLock::new(),
             }),
         }
+    }
+
+    /// Stores every blob written to this overlay in the store beneath it,
+    /// durably, each pinned there until the caller publishes a reference
+    /// to it. Content addressing names each one there exactly as here. An
+    /// overlay that holds no blob writes and allocates nothing.
+    pub fn flush_overlay(&self) -> Result<Vec<BlobPin>, Error> {
+        let Some(under) = &self.inner.under else {
+            return Err(Error::InvalidConfig {
+                reason: "only an overlay flushes into the store beneath it",
+            });
+        };
+        let held: Vec<BlobId> = self
+            .inner
+            .state()?
+            .index
+            .objects()
+            .map(|(id, _)| id)
+            .collect();
+        held.into_iter()
+            .map(|blob| {
+                let record = self.object(blob)?;
+                let mut writer = under.writer()?;
+                for chunk in &record.chunks {
+                    writer.push(&self.checked_chunk(chunk, false)?)?;
+                }
+                writer.commit_pinned()
+            })
+            .collect()
     }
 
     /// Starts a resumable upload under a fresh staging lease. Nothing
