@@ -81,7 +81,11 @@ pub(crate) fn logouts(subject: &[u8]) -> Chain<'_> {
     }
 }
 
-impl Chain<'_> {
+impl<'a> Chain<'a> {
+    pub(crate) const fn new(space: &'static str, name: &'a [u8]) -> Self {
+        Self { space, name }
+    }
+
     fn step(&self, n: u64) -> Vec<u8> {
         [self.name, &n.to_be_bytes()].concat()
     }

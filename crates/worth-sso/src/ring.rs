@@ -174,6 +174,11 @@ impl HybridKeyRing {
             .ok_or_else(|| keys.refusal(id))
     }
 
+    /// Every key trusted to verify: the active one and the retiring ones.
+    pub(crate) fn trusted(&self) -> Vec<Arc<HybridVerifyingKey>> {
+        self.read().verifying.values().cloned().collect()
+    }
+
     fn read(&self) -> RwLockReadGuard<'_, Keys> {
         self.0.read().unwrap_or_else(PoisonError::into_inner)
     }

@@ -1,6 +1,9 @@
 //! A classical signature never stands in for the hybrid one unless a
 //! verifier opted in to that algorithm and that key.
-use super::fixture::*;
+use super::{
+    fixture::*,
+    formal_vectors::{lean_vector, HYBRID_SIG},
+};
 use aws_lc_rs::{
     rand::SystemRandom,
     signature::{EcdsaKeyPair, Ed25519KeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING},
@@ -123,6 +126,32 @@ fn genuine_classical_tokens_pass_only_a_verifier_that_listed_their_algorithm() -
             "{policy:?}"
         );
     }
+    Ok(())
+}
+
+/// The table `HybridSig.lean` proves of its model: rows are policies,
+/// columns the hybrid, EdDSA and ES256 tokens.
+#[test]
+fn each_policy_lets_through_the_algorithms_the_lean_model_does() -> Test {
+    let c = &Classical::new()?;
+    c.attach()?;
+    let tokens = [c.hybrid.token(), c.eddsa_token(&c.eddsa)?, c.es256_token()?];
+    let policies = [
+        TokenPolicy::HybridPqOnly,
+        TokenPolicy::InteropAllowed(&[]),
+        TokenPolicy::InteropAllowed(&[InteropAlg::EdDsa]),
+        TokenPolicy::InteropAllowed(&[InteropAlg::Es256]),
+        EVERY,
+    ];
+    let table: Vec<u8> = policies
+        .iter()
+        .flat_map(|&policy| {
+            tokens
+                .iter()
+                .map(move |token| u8::from(c.verify(policy, token).is_ok()))
+        })
+        .collect();
+    assert_eq!(table, lean_vector(HYBRID_SIG, "admissionVector")?);
     Ok(())
 }
 

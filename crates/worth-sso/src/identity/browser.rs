@@ -1,0 +1,66 @@
+//! Browser sign-ins: a family held by an `HttpOnly` cookie instead of a
+//! refresh token, so no script sees a grant. The cookie mints short access
+//! tokens until its family ends; it never rotates, so tabs never race.
+use super::{
+    ledger::Ledger,
+    records::{bytes, key, CookieGrant, Family},
+    sessions::{begin, draw_family_id, family_id, Terms},
+    IdentityHome, SubjectAuth,
+};
+use crate::{grant::CookieSecret, Error, RefreshTokenSecret};
+use worth_query_host::Timestamp;
+
+/// A browser's access token, minted from its cookie.
+pub(crate) struct BrowserAccess {
+    pub principal_key: Box<[u8]>,
+    pub access: String,
+    pub expires_at: Timestamp,
+}
+
+impl IdentityHome {
+    /// Signs `auth.subject` in on a browser: a new family and its cookie.
+    pub(crate) fn sign_in_browser(
+        &self,
+        auth: SubjectAuth<'_>,
+    ) -> Result<(CookieSecret, BrowserAccess), Error> {
+        let terms = Terms::new(&auth)?;
+        let (id, cookie) = (draw_family_id()?, CookieSecret::draw()?);
+        // The family's refresh token is never handed out.
+        let refresh = RefreshTokenSecret::draw()?.digest();
+        let digest = bytes(&cookie.digest())?;
+        let (family, now) = self.act(|w| {
+            self.require_active(terms.subject.as_bytes())?;
+            let now = self.now()?;
+            let family = begin(w, &terms, id, refresh, now)?;
+            w.put_record(CookieGrant {
+                digest: digest.clone(),
+                family: bytes(&id)?,
+            })?;
+            Ok((family, now))
+        })?;
+        Ok((cookie, self.browser_access(&family, now)?))
+    }
+
+    /// A fresh access token for the family `cookie` holds, while it admits.
+    pub(crate) fn cookie_access(&self, cookie: &CookieSecret) -> Result<BrowserAccess, Error> {
+        let mut session = self.session()?;
+        let grant = session.read::<CookieGrant>(&key(&cookie.digest())?)?;
+        let grant = grant.ok_or(Error::UnknownGrant)?;
+        let family = session.read::<Family>(&key(grant.family.as_bytes())?)?;
+        let family = family.ok_or(Error::UnknownGrant)?;
+        let now = self.now()?;
+        if !self.0.revocations.admits(family_id(&family), now)? {
+            return Err(Error::FamilyRevoked);
+        }
+        self.browser_access(&family, now)
+    }
+
+    fn browser_access(&self, family: &Family, now: Timestamp) -> Result<BrowserAccess, Error> {
+        let (access, expires_at) = self.access_token(family, now)?;
+        Ok(BrowserAccess {
+            principal_key: family.subject.as_bytes().into(),
+            access,
+            expires_at,
+        })
+    }
+}

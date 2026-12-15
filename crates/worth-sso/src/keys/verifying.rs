@@ -153,14 +153,18 @@ impl HybridVerifyingKey {
         Ok(claims)
     }
 
-    /// Both halves are always evaluated, and both must verify.
     fn verifies_both(&self, token: &UnverifiedToken) -> bool {
-        let Some((ml_dsa_65, ed25519)) = token.signature().split_at_checked(ML_DSA_65_SIGNATURE)
-        else {
+        self.verifies_hybrid(token.signed(), token.signature())
+    }
+
+    /// Whether `signature` is this key's ML-DSA-65 signature of `signed`
+    /// followed by its Ed25519 one. Both halves are always evaluated, and
+    /// both must verify.
+    pub(crate) fn verifies_hybrid(&self, signed: &[u8], signature: &[u8]) -> bool {
+        let Some((ml_dsa_65, ed25519)) = signature.split_at_checked(ML_DSA_65_SIGNATURE) else {
             return false;
         };
-        self.ml_dsa_65.verifies(token.signed(), ml_dsa_65)
-            & self.ed25519.verifies(token.signed(), ed25519)
+        self.ml_dsa_65.verifies(signed, ml_dsa_65) & self.ed25519.verifies(signed, ed25519)
     }
 }
 

@@ -19,6 +19,17 @@ pub(crate) const USED_REFRESH: &str = "worth.sso.refresh";
 pub(crate) const USED_CODE: &str = "worth.sso.code";
 pub(crate) const ENDED_FAMILY: &str = "worth.sso.family-ended";
 pub(crate) const RETIRED_KEY: &str = "worth.sso.key-retired";
+pub(crate) const USED_CEREMONY: &str = "worth.sso.ceremony";
+pub(crate) const USED_RECOVERY: &str = "worth.sso.recovery";
+pub(crate) const USED_TOTP_STEP: &str = "worth.sso.totp-step";
+pub(crate) const USED_TX: &str = "worth.sso.tx";
+
+/// An OAuth client id, at most.
+pub(crate) const CLIENT: usize = 128;
+/// A redirect URI, at most.
+pub(crate) const URI: usize = 2048;
+/// A `state`, `nonce` or `scope` parameter, at most.
+pub(crate) const PARAM: usize = 512;
 
 /// One sign-in on one device, and the refresh chain it rotates through.
 #[derive(Clone, Debug, WorthRecord)]
@@ -93,11 +104,103 @@ pub(crate) struct Counter {
     pub count: u64,
 }
 
+/// A subject's passkey, keyed by the SHA-256 of its credential id.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.passkey", key(credential))]
+pub(crate) struct Passkey {
+    pub credential: InlineBytes<32>,
+    pub subject: InlineBytes<PRINCIPAL_KEY>,
+    /// The COSE algorithm identifier.
+    pub alg: i64,
+    pub public_key: InlineBytes<65>,
+    pub sign_count: u64,
+    pub backed_up: bool,
+}
+
+/// A WebAuthn challenge the home drew, for one ceremony until it expires.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.ceremony", key(challenge))]
+pub(crate) struct Ceremony {
+    pub challenge: InlineBytes<32>,
+    pub kind: u8,
+    /// Who must answer it; any subject's passkey may answer a sign-in.
+    pub subject: Option<InlineBytes<PRINCIPAL_KEY>>,
+    pub expires_at: Timestamp,
+}
+
+/// A recovery code's digest, valid while its set is the subject's latest.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.recovery_code", key(digest))]
+pub(crate) struct RecoveryGrant {
+    pub digest: InlineBytes<48>,
+    pub subject: InlineBytes<PRINCIPAL_KEY>,
+    pub set: u64,
+}
+
+/// A subject's TOTP seed, sealed under the home's custody.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.totp", key(subject))]
+pub(crate) struct TotpSeed {
+    pub subject: InlineBytes<PRINCIPAL_KEY>,
+    pub seed: SecretEnvelope,
+    /// 0 for HMAC-SHA1, 1 for HMAC-SHA256.
+    pub algorithm: u8,
+}
+
+/// An authorization request waiting for its user to sign in.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.auth_tx", key(tx))]
+pub(crate) struct AuthTx {
+    pub tx: InlineBytes<48>,
+    pub client: BoundedString<CLIENT>,
+    pub redirect_uri: BoundedString<URI>,
+    pub code_challenge: InlineBytes<32>,
+    pub state: BoundedString<PARAM>,
+    pub nonce: BoundedString<PARAM>,
+    pub scope: BoundedString<PARAM>,
+    pub purpose: Option<u32>,
+    pub expires_at: Timestamp,
+}
+
+/// What an OIDC code binds beyond its session: the client, the exact
+/// redirect, the PKCE challenge and the ID token's nonce.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.oidc_code", key(digest))]
+pub(crate) struct OidcCode {
+    pub digest: InlineBytes<48>,
+    pub client: BoundedString<CLIENT>,
+    pub redirect_uri: BoundedString<URI>,
+    pub code_challenge: InlineBytes<32>,
+    pub nonce: BoundedString<PARAM>,
+}
+
+/// A browser's cookie: the digest of its grant and the family it holds.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.cookie", key(digest))]
+pub(crate) struct CookieGrant {
+    pub digest: InlineBytes<48>,
+    pub family: InlineBytes<16>,
+}
+
 /// Writes the identity home's records. Only this crate runs it.
 #[derive(WorthAction)]
 #[worth(
     action = "worth.sso.record",
-    writes(Family, RefreshGrant, CodeGrant, SigningKey, KeyRing, Counter)
+    writes(
+        Family,
+        RefreshGrant,
+        CodeGrant,
+        SigningKey,
+        KeyRing,
+        Counter,
+        Passkey,
+        Ceremony,
+        RecoveryGrant,
+        TotpSeed,
+        AuthTx,
+        OidcCode,
+        CookieGrant
+    )
 )]
 pub(crate) struct Record {}
 
@@ -106,7 +209,8 @@ pub(crate) struct Record {}
 worth_program! {
     pub struct Identity;
     name: "worth.sso.identity",
-    records: [Family, RefreshGrant, CodeGrant, SigningKey, KeyRing, Counter],
+    records: [Family, RefreshGrant, CodeGrant, SigningKey, KeyRing, Counter, Passkey, Ceremony,
+        RecoveryGrant, TotpSeed, AuthTx, OidcCode, CookieGrant],
     actions: [Record],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }

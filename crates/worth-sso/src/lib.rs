@@ -43,22 +43,30 @@ mod codec;
 mod error;
 mod framing;
 mod grant;
+mod http;
 mod identity;
 mod key_id;
 mod keys;
+mod oidc;
 mod policy;
 mod ring;
+mod webauthn;
+mod wire;
 
 pub use claims::TokenClaims;
 pub use codec::TokenVerifier;
 pub use error::Error;
 pub use framing::UnverifiedToken;
-pub use grant::{AuthCode, RefreshTokenDigest, RefreshTokenSecret};
+pub use grant::{AuthCode, RecoveryCode, RefreshTokenDigest, RefreshTokenSecret};
+pub use http::{BackchannelLogout, SsoConfig, WorthSso};
 pub use identity::{
-    Identity, IdentityHome, IssuedSession, KeyCustody, RestoredIdentity, RevocationView,
-    SsoAuthenticator, SubjectAuth, SubjectId,
+    step_up_challenge, Identity, IdentityHome, IssuedSession, KeyCustody, PasskeyAssertion,
+    RestoredIdentity, RevocationView, SsoAuthenticator, SsoStepUpAuthenticator, StepUpAssertion,
+    StepUpCredential, SubjectAuth, SubjectId, TotpAlg, TotpEnrollment,
 };
 pub use key_id::KeyId;
 pub use keys::{HybridSigningKey, HybridVerifyingKey};
+pub use oidc::OidcClient;
 pub use policy::{InteropAlg, TokenPolicy};
 pub use ring::{HybridKeyRing, KeyState};
+pub use webauthn::cose::CoseAlg;

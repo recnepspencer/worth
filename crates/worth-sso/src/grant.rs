@@ -14,6 +14,9 @@ use zeroize::Zeroizing;
 const GRANT: usize = 32;
 const REFRESH_DOMAIN: &[u8] = b"worth.sso.refresh.v1\0";
 const CODE_DOMAIN: &[u8] = b"worth.sso.code.v1\0";
+const RECOVERY_DOMAIN: &[u8] = b"worth.sso.recovery.v1\0";
+const TX_DOMAIN: &[u8] = b"worth.sso.tx.v1\0";
+const COOKIE_DOMAIN: &[u8] = b"worth.sso.cookie.v1\0";
 
 /// The raw bytes of a grant, wiped on drop.
 struct Opaque(Zeroizing<[u8; GRANT]>);
@@ -119,3 +122,54 @@ impl fmt::Debug for AuthCode {
         f.write_str("AuthCode(..)")
     }
 }
+
+/// A grant that reaches the identity home only as the SHA-384 digest of
+/// its domain and bytes.
+macro_rules! opaque_grant {
+    ($(#[$doc:meta])* $vis:vis $name:ident, $domain:expr) => {
+        $(#[$doc])*
+        $vis struct $name(Opaque);
+
+        impl $name {
+            pub(crate) fn draw() -> Result<Self, Error> {
+                Opaque::draw().map(Self)
+            }
+
+            /// Reads the 43 base64url characters a client sends back.
+            pub fn from_wire(text: &str) -> Result<Self, Error> {
+                Opaque::from_wire(text).map(Self)
+            }
+
+            /// The text to hand the client, wiped on drop.
+            pub fn to_wire(&self) -> Zeroizing<String> {
+                self.0.to_wire()
+            }
+
+            pub(crate) fn digest(&self) -> [u8; 48] {
+                self.0.digest($domain)
+            }
+        }
+
+        impl fmt::Debug for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(concat!(stringify!($name), "(..)"))
+            }
+        }
+    };
+}
+
+opaque_grant!(
+    /// A one-time recovery code, redeemed once for a session.
+    pub RecoveryCode,
+    RECOVERY_DOMAIN
+);
+opaque_grant!(
+    /// An authorization request's id, handed to the login page.
+    pub(crate) TxId,
+    TX_DOMAIN
+);
+opaque_grant!(
+    /// A browser's session cookie.
+    pub(crate) CookieSecret,
+    COOKIE_DOMAIN
+);

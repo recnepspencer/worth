@@ -3,22 +3,35 @@
 //! nonces, which no branch undo, checkout or fork rewinds, so rolling back
 //! an application never returns an ended session or a used grant.
 mod authenticator;
+mod browser;
 mod codes;
 mod keys;
 mod ledger;
+mod oidc;
+mod passkeys;
 mod records;
+mod recovery;
 mod restored;
 mod revocation;
 mod sessions;
+mod stepup;
 mod subjects;
+mod totp;
 
 pub use authenticator::SsoAuthenticator;
+pub(crate) use browser::BrowserAccess;
 pub use keys::KeyCustody;
+pub(crate) use oidc::AuthRequest;
+pub use passkeys::PasskeyAssertion;
+pub(crate) use passkeys::{random, REGISTER, SIGN_IN, STEP_UP};
 pub use records::Identity;
 pub use restored::RestoredIdentity;
 pub use revocation::RevocationView;
 pub use sessions::{IssuedSession, SubjectAuth};
+pub use stepup::{step_up_challenge, SsoStepUpAuthenticator, StepUpAssertion, StepUpCredential};
+pub(crate) use subjects::hex;
 pub use subjects::SubjectId;
+pub use totp::{TotpAlg, TotpEnrollment};
 
 use crate::{codec::TokenVerifier, policy::TokenPolicy, ring::HybridKeyRing, Error};
 use records::Record;
@@ -106,7 +119,7 @@ impl IdentityHome {
         self.0.service
     }
 
-    fn now(&self) -> Result<Timestamp, Error> {
+    pub(crate) fn now(&self) -> Result<Timestamp, Error> {
         Ok(self.0.home.clock()?)
     }
 

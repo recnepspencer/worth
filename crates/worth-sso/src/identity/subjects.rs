@@ -22,7 +22,29 @@ impl SubjectId {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+impl SubjectId {
+    /// The subject a [`principal_key`](Self::principal_key) names.
+    pub fn from_principal_key(key: &[u8]) -> Option<Self> {
+        let text = std::str::from_utf8(key).ok()?;
+        let (org, sub) = text.strip_prefix("worth:org:")?.split_once(":sub:")?;
+        let id = Self::new(unhex(org)?, unhex(sub)?);
+        (*id.principal_key() == *key).then_some(id)
+    }
+}
+
+fn unhex(text: &str) -> Option<[u8; 16]> {
+    let mut out = [0; 16];
+    let pairs = text.as_bytes().chunks(2);
+    if text.len() != 32 {
+        return None;
+    }
+    for (byte, pair) in out.iter_mut().zip(pairs) {
+        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    Some(out)
+}
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 

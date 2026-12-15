@@ -1,0 +1,30 @@
+{
+  "imports": ["HybridSig", "PurposeAttenuation", "StepUpSoundness", "AuthNonInterference"],
+  "theorems": [
+    {"name": "HybridSig.hybrid_verify_conjunctive",
+     "type": "∀ (key : HybridSig.Key) (alg : HybridSig.TokenAlg) (signed signature : List UInt8), HybridSig.verifies key HybridSig.TokenPolicy.hybridPqOnly alg signed signature = true ↔ alg = HybridSig.TokenAlg.hybrid ∧ HybridSig.mlDsa65Signature ≤ signature.length ∧ key.mlDsa65 signed (List.take HybridSig.mlDsa65Signature signature) = true ∧ key.ed25519 signed (List.drop HybridSig.mlDsa65Signature signature) = true"},
+    {"name": "HybridSig.a_broken_classical_half_forges_nothing",
+     "type": "∀ (key : HybridSig.Key) (forged : HybridSig.Verifier) (alg : HybridSig.TokenAlg) (signed signature : List UInt8), key.mlDsa65 signed (List.take HybridSig.mlDsa65Signature signature) = false → HybridSig.verifies (HybridSig.classicalBroken key forged) HybridSig.TokenPolicy.hybridPqOnly alg signed signature = false"},
+    {"name": "HybridSig.a_broken_post_quantum_half_forges_nothing",
+     "type": "∀ (key : HybridSig.Key) (forged : HybridSig.Verifier) (alg : HybridSig.TokenAlg) (signed signature : List UInt8), key.ed25519 signed (List.drop HybridSig.mlDsa65Signature signature) = false → HybridSig.verifies (HybridSig.postQuantumBroken key forged) HybridSig.TokenPolicy.hybridPqOnly alg signed signature = false"},
+    {"name": "HybridSig.admission_vector",
+     "type": "(List.flatMap (fun policy => List.map (fun alg => if HybridSig.verifies HybridSig.everyKeyVerifies policy alg [] (List.replicate HybridSig.mlDsa65Signature 0) = true then (1 : UInt8) else 0) HybridSig.algs) HybridSig.policies) = HybridSig.admissionVector.toList"},
+    {"name": "PurposeAttenuation.token_purpose_refines_principal",
+     "type": "∀ {resolve : Nat → Option (Nat × PurposeAttenuation.Standing)} {claims : PurposeAttenuation.Claims} {now : Nat} {familyActive : Bool} {caller : PurposeAttenuation.Caller} {grants : List PurposeAttenuation.Grant} {target : Nat}, PurposeAttenuation.callerOf resolve claims now familyActive = some caller → PurposeAttenuation.permits grants caller.principal caller.purpose target = true → resolve claims.principalKey = some (caller.principal, PurposeAttenuation.Standing.active) ∧ caller.purpose = claims.purpose ∧ (∃ grant ∈ grants, grant.holder = caller.principal ∧ grant.target = target ∧ grant.effect = PurposeAttenuation.Effect.allow ∧ (grant.purpose = none ∨ grant.purpose = claims.purpose)) ∧ ∀ grant ∈ grants, grant.holder = caller.principal → grant.target = target → grant.effect ≠ PurposeAttenuation.Effect.deny"},
+    {"name": "PurposeAttenuation.another_purpose_opens_nothing",
+     "type": "∀ {resolve : Nat → Option (Nat × PurposeAttenuation.Standing)} {claims : PurposeAttenuation.Claims} {now : Nat} {familyActive : Bool} {caller : PurposeAttenuation.Caller} {grant : PurposeAttenuation.Grant} {purpose : Nat}, PurposeAttenuation.callerOf resolve claims now familyActive = some caller → grant.effect = PurposeAttenuation.Effect.allow → grant.purpose = some purpose → claims.purpose ≠ some purpose → PurposeAttenuation.permits [grant] caller.principal caller.purpose grant.target = false"},
+    {"name": "PurposeAttenuation.admits_vector",
+     "type": "(List.flatMap (fun bound => List.map (fun acting => if PurposeAttenuation.admits bound acting = true then (1 : UInt8) else 0) [none, some 1, some 2]) ([none, some 1, some 2] : List (Option Nat))) = PurposeAttenuation.admitsVector.toList"},
+    {"name": "StepUpSoundness.stepup_single_use_intent_bound",
+     "type": "∀ {resolve : List UInt8 → Option Nat} {active : List UInt8 → Bool} {state next : StepUpSoundness.State} {now : Nat} {request : StepUpSoundness.Request} {presented : StepUpSoundness.Assertion} {intent coverage nonce : List UInt8}, presented.signed = StepUpSoundness.preimage presented.signer intent coverage nonce → intent.length = request.intent.length → nonce.length = presented.nonce.length → StepUpSoundness.verify resolve active state now request presented = some next → intent = request.intent ∧ coverage = request.coverage ∧ nonce = presented.nonce ∧ resolve presented.signer = some request.principal ∧ active presented.signer = true ∧ (∃ c ∈ state.ceremonies, c.nonce = presented.nonce ∧ c.kind = StepUpSoundness.Kind.stepUp ∧ c.subject = some presented.signer ∧ now < c.expiresAt) ∧ ∀ (later : Nat) (other : StepUpSoundness.Request), StepUpSoundness.verify resolve active next later other presented = none"},
+    {"name": "StepUpSoundness.step_up_vector",
+     "type": "StepUpSoundness.preimage StepUpSoundness.fixtureKey StepUpSoundness.fixtureIntent StepUpSoundness.fixtureCoverage StepUpSoundness.fixtureNonce = StepUpSoundness.stepUpVector.toList"},
+    {"name": "AuthNonInterference.auth_refusal_indistinguishable",
+     "type": "∀ (route : AuthNonInterference.Route) (first second : AuthNonInterference.World) (credential : Nat) {reasonFirst reasonSecond : AuthNonInterference.Reason}, AuthNonInterference.signIn first credential = Except.error reasonFirst → AuthNonInterference.signIn second credential = Except.error reasonSecond → AuthNonInterference.respond route (AuthNonInterference.signIn first credential) = AuthNonInterference.respond route (AuthNonInterference.signIn second credential)"},
+    {"name": "AuthNonInterference.refusal_ignores_its_reason",
+     "type": "∀ (route : AuthNonInterference.Route) (first second : AuthNonInterference.Reason), AuthNonInterference.respond route (Except.error first) = AuthNonInterference.respond route (Except.error second)"},
+    {"name": "AuthNonInterference.refusal_vectors",
+     "type": "AuthNonInterference.wire (AuthNonInterference.refused AuthNonInterference.Route.auth) = AuthNonInterference.authRefusalVector.toList ∧ AuthNonInterference.wire (AuthNonInterference.refused AuthNonInterference.Route.token) = AuthNonInterference.tokenRefusalVector.toList ∧ AuthNonInterference.wire (AuthNonInterference.refused AuthNonInterference.Route.otherOauth) = AuthNonInterference.requestRefusalVector.toList"}
+  ],
+  "allowed_axioms": []
+}

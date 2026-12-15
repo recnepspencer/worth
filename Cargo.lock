@@ -1988,6 +1988,7 @@ dependencies = [
  "aws-lc-rs",
  "bank-program",
  "base64",
+ "bytes",
  "http",
  "trybuild",
  "worth-http",

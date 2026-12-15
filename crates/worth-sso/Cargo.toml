@@ -17,6 +17,7 @@ worth-query-host.workspace = true
 worth-http = { workspace = true, features = ["http"] }
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.22"
+bytes = "1"
 http = "1"
 zeroize.workspace = true
 

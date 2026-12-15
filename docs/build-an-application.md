@@ -1593,6 +1593,49 @@ A 503 with code `INDETERMINATE` means recovery must resolve the outcome
 of an attachment, seal or rotation. Check the resulting field after
 recovery before deciding whether to repeat the action.
 
+### Sign users in with passkeys, OpenID Connect and step-up
+
+`worth-sso` serves an identity home over the same router. Open it and
+mount its routes:
+
+```rust
+let sso = WorthSso::open(&identity, &kms, SsoConfig::new("https://app.example.com")?.login_ui("/login"))?;
+sso.mount(&mut router)?;
+let admits = sso.authenticator(); // the HttpAuthenticator for application routes
+```
+
+`SsoConfig::client` registers an OpenID Connect client
+(`OidcClient::new(id, redirect_uri)`, public and using PKCE). Its `scope`
+can name the purpose that the access token acts for. Discovery is at
+`/.well-known/openid-configuration`. An authorization request without a
+browser sign-in redirects to the login page with `?tx=<id>`.
+
+The login page uses the TypeScript that `WorthSso::typescript_client()`
+returns. It has no dependencies and speaks the binary `/auth` routes:
+
+```ts
+const auth = createWorthAuth("/auth");
+const user = await auth.signInWithPasskey();          // or signInWithTotp, redeemRecoveryCode
+const tx = await auth.authTx(new URLSearchParams(location.search).get("tx")!);
+location.assign(await tx.complete());                 // back to the client with a code
+const secret = await auth.stepUp("/api/secret", { headers: { "Secret-Operation": "reveal" } });
+```
+
+A protected reveal trusts the step-up authenticator as its fresh-auth
+issuer. Bind the application home once it is open:
+
+```rust
+let step_up = sso.step_up_authenticator();
+let issuer = Arc::new(FreshAuthIssuer::new(step_up.clone()));
+let policy = AuthChallengePolicy::new(max_age).trusting(&issuer).single_use();
+let (app, _) = Home::<Vault>::open(media, config.fresh_auth(policy))?;
+step_up.bind(&app)?;
+```
+
+`auth.stepUp` reads the 401 challenge and signs it with a passkey, so the
+proof covers only that intent and coverage. Each proof works once. Every
+`/auth` refusal is the same empty 401, whatever the reason.
+
 ## 6. Read through `Session::pin`
 
 ```rust

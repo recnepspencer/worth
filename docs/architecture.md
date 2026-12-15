@@ -954,7 +954,7 @@ base on fresh media and never delays a writer.
 | Layer | Mechanism | Scope on `master` |
 |---|---|---|
 | **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 9 kernels: `value_codec`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
-| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
+| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `SsoSoundness` (hybrid signatures, purpose attenuation, single-use step-up, indistinguishable refusals), `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
 | **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, effect ownership, restore after revocation, whole-system lifecycle |
 | **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, derived completeness, indexes and text corpora, effect custody, restored access, host session, governance |
 
@@ -1245,6 +1245,35 @@ an ended family, a retired key, a sign-out) is a program nonce, so a restore
 that applies later revocations keeps them though it rewinds the records, and
 `revocation_epoch` only grows. `proofs/quint/sso/token_lifecycle.qnt` models
 this lifecycle, and a trace from a real identity home replays through it.
+
+`WorthSso::open` puts an identity home behind HTTP, and `WorthSso::mount`
+serves it as protocol routes. The `/auth` routes are for the application's
+own pages. Their POST bodies are `WorthBinaryValue` bytes, and a browser
+sign-in is a `worth_sso` cookie limited to `/auth`, `HttpOnly`, `Secure` and
+`SameSite=Strict`. A passkey (WebAuthn, ES256 or EdDSA) signs in or
+registers against a challenge that lives five minutes and is answered once.
+User verification is required unless the configuration lowers it, and a
+`sign_count` that does not increase is refused. A recovery code signs in
+once; a TOTP code (RFC 6238) is accepted once per time step. Every refusal
+on `/auth` is the same empty 401, so a caller cannot tell an unknown
+credential from a suspended subject or a spent challenge.
+
+The OAuth routes make the home an OpenID Connect provider for registered
+public clients using PKCE: discovery, JWKS, authorize, token, revoke and
+RP-initiated logout. The scope a client asks for chooses the purpose of the
+access token, and ID tokens are signed only with the hybrid key. Requests and
+answers are strict JSON and form bodies. The token route refuses with one
+fixed `invalid_grant` body, and the others with one fixed `invalid_request`.
+
+`SsoStepUpAuthenticator` is the `FreshAuthenticator` behind a step-up
+route. The browser asks `/auth/stepup/begin` for a nonce and signs a
+challenge over the principal key, the intent digest, the canonical coverage
+and that nonce with a passkey that requires user verification. The
+assertion proves fresh authentication once, for that intent only.
+`proofs/lean/SsoSoundness` proves that hybrid verification needs both
+halves, that a token's purpose only narrows what its principal may do, that
+a step-up assertion is single-use and bound to its intent, and that refusals
+are indistinguishable. Rust tests replay its vectors.
 
 `TlsConfig::post_quantum_only` refuses any client that cannot agree on
 X25519MLKEM768 with AES-256-GCM. `TlsConfig::new` also accepts classical key

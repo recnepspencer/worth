@@ -23,12 +23,22 @@ mod suite {
     mod custody;
     mod durability;
     mod fixture;
+    mod formal_vectors;
     mod front_door;
+    mod oidc_client;
+    mod oidc_flow;
+    mod one_time_codes;
+    mod passkey_device;
+    mod passkeys;
     mod refresh;
+    mod refusals;
     mod restore;
     mod rotation;
     mod sealed_surface;
     mod sign_out;
     mod signatures;
+    mod sso_messages;
+    mod sso_world;
+    mod step_up;
     mod token_lifecycle_trace;
 }

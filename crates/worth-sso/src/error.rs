@@ -52,6 +52,17 @@ pub enum Error {
     SessionRefused,
     /// The claims name no principal, or one longer than a directory key.
     ClaimsRefused,
+    /// A passkey assertion, recovery code or one-time password does not
+    /// prove the subject, or its challenge expired or was answered.
+    CredentialRefused,
+    /// An OAuth request names an unregistered client, redirect, scope or
+    /// PKCE method.
+    ClientRefused,
+    /// The subject failed too many one-time passwords this hour.
+    TooManyAttempts,
+    /// A [`WorthSso`](crate::WorthSso) setting is malformed, or a router
+    /// already serves one of its paths.
+    InvalidConfig,
 }
 
 impl From<worth_value::Error> for Error {
@@ -118,6 +129,18 @@ impl fmt::Display for Error {
             Self::ClaimsRefused => {
                 f.write_str("a token names a principal by a directory key of 1 to 256 bytes")
             }
+            Self::CredentialRefused => {
+                f.write_str("the credential does not prove the subject; begin the ceremony again")
+            }
+            Self::ClientRefused => f.write_str(
+                "the request names an unregistered client, redirect URI or scope, or lacks S256 PKCE",
+            ),
+            Self::TooManyAttempts => {
+                f.write_str("too many one-time passwords failed; wait for the next hour")
+            }
+            Self::InvalidConfig => f.write_str(
+                "the issuer must be an https origin without a path, the login page a path or URL without a query, each client registered once with a redirect URI, and no other route may hold an /auth, /oauth or /.well-known path",
+            ),
         }
     }
 }

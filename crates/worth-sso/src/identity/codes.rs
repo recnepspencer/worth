@@ -2,14 +2,35 @@
 //! for its session. A code presented again ends the session it began.
 use super::{
     ledger::{end, ended, Ledger},
-    records::{bytes, key, CodeGrant, Family, USED_CODE},
+    records::{bytes, key, CodeGrant, Family, Identity, Record, USED_CODE},
     sessions::{after, begin, draw_family_id, family_id, Terms},
     IdentityHome, IssuedSession, SubjectAuth,
 };
 use crate::{grant::AuthCode, Error, RefreshTokenSecret};
+use worth_query_decl::InlineBytes;
+use worth_query_host::{Draft, Timestamp};
 
 /// How long a code may wait for its exchange, in microseconds.
 const AUTH_CODE_TTL: u64 = 60_000_000;
+
+/// Issues the code digested as `digest` for `terms` in this attempt.
+pub(super) fn put_code(
+    w: &mut Draft<'_, Identity, Record>,
+    terms: &Terms,
+    digest: &InlineBytes<48>,
+    now: Timestamp,
+) -> Result<(), Error> {
+    Ok(w.put_record(CodeGrant {
+        digest: digest.clone(),
+        subject: terms.subject.clone(),
+        purpose: terms.purpose,
+        audience: terms.audience.clone(),
+        ttl: terms.ttl,
+        refresh_ttl: terms.refresh_ttl,
+        expires_at: after(now, AUTH_CODE_TTL)?,
+        family: None,
+    })?)
+}
 
 enum Exchange {
     Began(Family),
@@ -26,17 +47,7 @@ impl IdentityHome {
         let digest = bytes(&code.digest())?;
         self.act(|w| {
             self.require_active(terms.subject.as_bytes())?;
-            let now = self.now()?;
-            Ok(w.put_record(CodeGrant {
-                digest: digest.clone(),
-                subject: terms.subject.clone(),
-                purpose: terms.purpose,
-                audience: terms.audience.clone(),
-                ttl: terms.ttl,
-                refresh_ttl: terms.refresh_ttl,
-                expires_at: after(now, AUTH_CODE_TTL)?,
-                family: None,
-            })?)
+            put_code(w, &terms, &digest, self.now()?)
         })?;
         Ok(code)
     }

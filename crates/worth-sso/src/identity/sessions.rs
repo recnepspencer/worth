@@ -227,14 +227,30 @@ impl IdentityHome {
         self.0.revocations.admits(family_id, self.now()?)
     }
 
-    /// The tokens of `family` after its latest rotation. Its access token
-    /// expires no later than the family may rotate.
+    /// The tokens of `family` after its latest rotation.
     pub(super) fn issued(
         &self,
         family: &Family,
         refresh: RefreshTokenSecret,
         now: Timestamp,
     ) -> Result<IssuedSession, Error> {
+        let (access, expires_at) = self.access_token(family, now)?;
+        Ok(IssuedSession {
+            family_id: family_id(family),
+            access,
+            refresh,
+            expires_at,
+            refresh_expires_at: family.refresh_expires_at,
+        })
+    }
+
+    /// A new access token of `family`, expiring no later than the family
+    /// may rotate.
+    pub(super) fn access_token(
+        &self,
+        family: &Family,
+        now: Timestamp,
+    ) -> Result<(String, Timestamp), Error> {
         let expires_at = after(now, family.ttl)?.min(family.refresh_expires_at);
         let claims = TokenClaims {
             principal_key: family.subject.as_bytes().into(),
@@ -243,13 +259,7 @@ impl IdentityHome {
             session_id: family_id(family),
             expires_at,
         };
-        Ok(IssuedSession {
-            family_id: claims.session_id,
-            access: encode(&self.0.ring, &claims)?,
-            refresh,
-            expires_at,
-            refresh_expires_at: family.refresh_expires_at,
-        })
+        Ok((encode(&self.0.ring, &claims)?, expires_at))
     }
 }
 
