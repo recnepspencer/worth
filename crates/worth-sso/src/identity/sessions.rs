@@ -4,10 +4,14 @@
 use super::{
     ledger::{end, ended, logouts, Ledger, EPOCH},
     records::{bytes, key, Family, Identity, Record, RefreshGrant, AUDIENCE, USED_REFRESH},
+    window::Window,
     IdentityHome, SubjectId,
 };
 use crate::{
-    claims::TokenClaims, codec::encode, grant::RefreshTokenDigest, Error, RefreshTokenSecret,
+    claims::{TokenClaims, MAX_ACCESS_TTL},
+    codec::encode,
+    grant::RefreshTokenDigest,
+    Error, RefreshTokenSecret,
 };
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use std::time::Duration;
@@ -23,7 +27,8 @@ pub struct SubjectAuth<'a> {
     pub purpose: Option<PurposeId>,
     /// The one service its access tokens are for.
     pub audience: &'a str,
-    /// Each access token's lifetime: at least 1µs.
+    /// Each access token's lifetime: at least 1µs, at most
+    /// [`MAX_ACCESS_TTL`].
     pub ttl: Duration,
     /// How long the family may rotate, from its sign-in: at least `ttl`.
     pub refresh_ttl: Duration,
@@ -55,7 +60,8 @@ impl Terms {
     pub(super) fn new(auth: &SubjectAuth<'_>) -> Result<Self, Error> {
         let micros = |d: Duration| u64::try_from(d.as_micros()).map_err(|_| Error::SessionRefused);
         let (ttl, refresh_ttl) = (micros(auth.ttl)?, micros(auth.refresh_ttl)?);
-        if auth.audience.is_empty() || ttl == 0 || ttl > refresh_ttl {
+        let longest = micros(MAX_ACCESS_TTL)?;
+        if auth.audience.is_empty() || ttl == 0 || ttl > refresh_ttl || ttl > longest {
             return Err(Error::SessionRefused);
         }
         Ok(Self {
@@ -166,7 +172,7 @@ impl IdentityHome {
             }
             if grant.generation != family.generation || !w.spend_nonce(USED_REFRESH, &digest)? {
                 let id = family_id(&family);
-                end(w, family)?;
+                end(w, family, now)?;
                 return Ok((Rotation::Reused(id), now));
             }
             self.require_active(family.subject.as_bytes())?;
@@ -193,10 +199,11 @@ impl IdentityHome {
     /// Ending it again changes nothing.
     pub fn logout(&self, family_id: [u8; 16]) -> Result<(), Error> {
         self.act(|w| {
+            let now = self.now()?;
             let family = w.read::<Family>(&key(&family_id)?)?;
             let family = family.ok_or(Error::UnknownGrant)?;
             if !ended(w, &family)? {
-                end(w, family)?;
+                end(w, family, now)?;
             }
             Ok(())
         })?;
@@ -208,7 +215,10 @@ impl IdentityHome {
     pub fn logout_everywhere(&self, subject: SubjectId) -> Result<(), Error> {
         let principal_key = subject.principal_key();
         self.act(|w| {
-            logouts(&principal_key).bump(w)?;
+            let now = self.now()?;
+            let mut window = Window::settled(w, now)?;
+            window.signed_out(&principal_key, logouts(&principal_key).bump(w)?)?;
+            window.write(w)?;
             Ok(EPOCH.bump(w).map(drop)?)
         })?;
         self.0.revocations.signed_out(&principal_key);
@@ -257,7 +267,9 @@ impl IdentityHome {
             purpose: family.purpose.map(PurposeId::new),
             audience: family.audience.as_str().into(),
             session_id: family_id(family),
+            sign_outs: family.logout,
             expires_at,
+            workload: None,
         };
         Ok((encode(&self.0.ring, &claims)?, expires_at))
     }

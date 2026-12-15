@@ -32,5 +32,6 @@ mod suite {
     mod ptree_dst;
     mod relational_home_dst;
     mod restore_access_dst;
+    mod sso_revocation_dst;
     mod store_dst;
 }

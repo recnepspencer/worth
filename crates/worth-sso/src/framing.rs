@@ -8,6 +8,9 @@ use worth_query_decl::{BoundedString, WorthBinaryValue};
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
 const ACCESS_TOKEN_DOMAIN: &[u8] = b"worth.sso.access-token.v1\0";
+/// What a workload's private key JWT signs, so it never verifies as an
+/// access token, nor an access token as it.
+pub(crate) const CLIENT_ASSERTION_DOMAIN: &[u8] = b"worth.sso.client-assertion.v1\0";
 /// A hybrid token with the longest admitted principal key is under 6 KiB.
 const MAX_TOKEN_BYTES: usize = 8 * 1024;
 
@@ -30,6 +33,11 @@ pub struct UnverifiedToken {
 
 impl UnverifiedToken {
     pub fn parse(token: &str) -> Result<Self, Error> {
+        Self::parse_in(ACCESS_TOKEN_DOMAIN, token)
+    }
+
+    /// Reads a token framed under `domain`.
+    pub(crate) fn parse_in(domain: &[u8], token: &str) -> Result<Self, Error> {
         if token.len() > MAX_TOKEN_BYTES {
             return Err(Error::MalformedToken);
         }
@@ -45,7 +53,7 @@ impl UnverifiedToken {
         let header_bytes = segment(header)?;
         let header = decode_admitted::<Header>(&header_bytes, DecodeBudget::STORED)
             .map_err(|_| Error::MalformedToken)?;
-        let (signed, payload_at) = signing_input(&header_bytes, &segment(payload)?);
+        let (signed, payload_at) = signing_input(domain, &header_bytes, &segment(payload)?);
         Ok(Self {
             alg: TokenAlg::from_wire_name(header.alg.as_str()).ok_or(Error::AlgorithmRefused)?,
             key_id: KeyId::new(header.kid),
@@ -91,12 +99,22 @@ pub(crate) fn seal_hybrid(
     payload: &[u8],
     sign: impl FnOnce(&[u8]) -> Result<Vec<u8>, Error>,
 ) -> Result<String, Error> {
+    seal_in(ACCESS_TOKEN_DOMAIN, key_id, payload, sign)
+}
+
+/// Frames `payload` under a hybrid header in `domain` and signs it.
+pub(crate) fn seal_in(
+    domain: &[u8],
+    key_id: KeyId,
+    payload: &[u8],
+    sign: impl FnOnce(&[u8]) -> Result<Vec<u8>, Error>,
+) -> Result<String, Error> {
     let header = encode_column(&Header {
         alg: BoundedString::new(TokenAlg::Hybrid.wire_name()).map_err(|_| Error::MalformedToken)?,
         kid: key_id.to_bytes(),
     })?
     .into_vec();
-    let signature = sign(&signing_input(&header, payload).0)?;
+    let signature = sign(&signing_input(domain, &header, payload).0)?;
     Ok([header.as_slice(), payload, &signature]
         .map(|bytes| URL_SAFE_NO_PAD.encode(bytes))
         .join("."))
@@ -109,8 +127,8 @@ fn segment(text: &str) -> Result<Vec<u8>, Error> {
 }
 
 /// The signed bytes, and where the payload starts in them.
-fn signing_input(header: &[u8], payload: &[u8]) -> (Vec<u8>, usize) {
-    let mut signed = [ACCESS_TOKEN_DOMAIN, header, &[0]].concat();
+fn signing_input(domain: &[u8], header: &[u8], payload: &[u8]) -> (Vec<u8>, usize) {
+    let mut signed = [domain, header, &[0]].concat();
     let payload_at = signed.len();
     signed.extend_from_slice(payload);
     (signed, payload_at)

@@ -60,6 +60,22 @@ pub enum Error {
     ClientRefused,
     /// The subject failed too many one-time passwords this hour.
     TooManyAttempts,
+    /// A workload's name, audience or token lifetime is out of range, or
+    /// its name or certificate is already registered.
+    WorkloadRefused,
+    /// The workload was revoked.
+    WorkloadRevoked,
+    /// A client assertion was presented after its `jti` was used.
+    AssertionReplayed,
+    /// A revocation delta is not signed by both halves of a pinned key
+    /// the delta trusts, does not advance the epoch, or is already stale.
+    DeltaRefused,
+    /// The App Home's revocations are older than its policy allows.
+    RevocationStale,
+    /// The live revocations no longer fit the window or one delta.
+    WindowFull,
+    /// An App Home follows as many sessions as it may.
+    TooManySessions,
     /// A [`WorthSso`](crate::WorthSso) setting is malformed, or a router
     /// already serves one of its paths.
     InvalidConfig,
@@ -137,6 +153,25 @@ impl fmt::Display for Error {
             ),
             Self::TooManyAttempts => {
                 f.write_str("too many one-time passwords failed; wait for the next hour")
+            }
+            Self::WorkloadRefused => f.write_str(
+                "a workload needs a new name of 1 to 64 bytes of [a-z0-9._-], an unregistered certificate, an audience of 1 to 128 bytes and a token lifetime of 1µs to one hour",
+            ),
+            Self::WorkloadRevoked => f.write_str("the workload was revoked; register a new one"),
+            Self::AssertionReplayed => {
+                f.write_str("the client assertion's jti was already used; sign a new assertion")
+            }
+            Self::DeltaRefused => f.write_str(
+                "the revocation delta is not signed by a pinned key it trusts, does not advance the epoch, or is stale",
+            ),
+            Self::RevocationStale => f.write_str(
+                "revocations from the identity home are stale; reconnect to its watermark",
+            ),
+            Self::WindowFull => f.write_str(
+                "too many revocations are still live to publish; wait until their tokens expire",
+            ),
+            Self::TooManySessions => {
+                f.write_str("the App Home follows as many sessions as it may; retry later")
             }
             Self::InvalidConfig => f.write_str(
                 "the issuer must be an https origin without a path, the login page a path or URL without a query, each client registered once with a redirect URI, and no other route may hold an /auth, /oauth or /.well-known path",

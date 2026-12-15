@@ -6,6 +6,7 @@ use super::{
     Sso,
 };
 use crate::{
+    assertion::UnverifiedAssertion,
     identity::{hex, AuthRequest},
     oidc::{discovery as document, id_token, jwks as keys, signed_claims, TokenSubject},
     wire::{form::Form, json as text},
@@ -91,8 +92,47 @@ fn token_body(sso: &Sso, issued: &IssuedSession, id_token: Option<String>) -> Re
     json(text::object(members))
 }
 
+/// The RFC 7523 assertion type a workload authenticates with.
+const JWT_BEARER: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+
+/// `client_credentials` for a workload: its client assertion is its only
+/// credential. `on_behalf_of`, the hex id of a delegation it holds, makes
+/// the token act for that delegation's user.
+fn workload_token(sso: &Sso, form: &Form) -> Reply {
+    if field(form, "client_assertion_type")? != JWT_BEARER {
+        return Err(Error::ClientRefused);
+    }
+    let assertion = field(form, "client_assertion")?;
+    let client_id = UnverifiedAssertion::parse(assertion)?.issuer().to_owned();
+    if form.get("client_id").is_some_and(|id| id != client_id) {
+        return Err(Error::ClientRefused);
+    }
+    let delegation = form.get("on_behalf_of").map(unhex).transpose()?;
+    let endpoint = format!("{}/oauth/token", sso.config.issuer);
+    let access = sso.idp.workload_token(assertion, &endpoint, delegation)?;
+    let expires_in = (access.expires_at.unix_micros() - sso.idp.now()?.unix_micros()) / 1_000_000;
+    json(text::object(vec![
+        ("access_token", text::quote(&access.access)),
+        ("token_type", text::quote("Bearer")),
+        ("expires_in", expires_in.max(0).to_string()),
+    ]))
+}
+
+/// A 16-byte id written as 32 lowercase hex digits.
+fn unhex(text: &str) -> Result<[u8; 16], Error> {
+    let id = (0..16u8).try_fold([0; 16], |mut id, at| {
+        let pair = text.get(usize::from(at) * 2..usize::from(at) * 2 + 2)?;
+        *id.get_mut(usize::from(at))? = u8::from_str_radix(pair, 16).ok()?;
+        Some(id)
+    });
+    id.filter(|id| hex(id) == text).ok_or(Error::ClaimsRefused)
+}
+
 pub(super) fn token(sso: &Sso, _: &Parts, body: &[u8]) -> Reply {
     let form = Form::parse(body).ok_or(Error::ClientRefused)?;
+    if form.get("grant_type") == Some("client_credentials") {
+        return workload_token(sso, &form);
+    }
     let client = sso.config.client_named(field(&form, "client_id")?)?;
     let grant_type = field(&form, "grant_type")?;
     if grant_type == "refresh_token" {
@@ -149,15 +189,7 @@ pub(super) fn logout(sso: &Sso, parts: &Parts, body: &[u8]) -> Reply {
         return Err(Error::ClaimsRefused);
     }
     let client = sso.config.client_named(claim("aud")?)?;
-    let sid = claim("sid")?;
-    let family = (0..16u8).try_fold([0; 16], |mut id, at| {
-        let pair = sid.get(usize::from(at) * 2..usize::from(at) * 2 + 2)?;
-        *id.get_mut(usize::from(at))? = u8::from_str_radix(pair, 16).ok()?;
-        Some(id)
-    });
-    let family = family
-        .filter(|id| hex(id) == sid)
-        .ok_or(Error::ClaimsRefused)?;
+    let family = unhex(claim("sid")?)?;
     // A refused return page ends nothing.
     let back = asked.get("post_logout_redirect_uri");
     if back.is_some_and(|back| {

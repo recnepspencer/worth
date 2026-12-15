@@ -22,6 +22,8 @@ mod suite {
     mod auth_codes;
     mod custody;
     mod durability;
+    mod federation;
+    mod federation_trace;
     mod fixture;
     mod formal_vectors;
     mod front_door;
@@ -43,4 +45,6 @@ mod suite {
     mod sso_world;
     mod step_up;
     mod token_lifecycle_trace;
+    mod workload_mtls;
+    mod workloads;
 }

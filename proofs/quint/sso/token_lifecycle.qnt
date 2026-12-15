@@ -382,3 +382,224 @@ module TokenLifecycleTrace {
   }
   def matches(o: State): bool = trace == o and Model::safe(model)
 }
+
+// Assumptions & Code-Path Map: the revocation bus
+// System guarantee (FederatedSafe, the conjunction of two invariants): an
+// App Home following its identity home's signed watermark admits no
+// revoked session once it could have heard of the revocation.
+// - FailClosedOnStaleness: from `MAX_STALENESS` ticks after a family
+//   ended on, no App Home admits it, however the network partitions,
+//   delays, reorders, repeats or drops the deltas between them.
+// - RevocationNeverForgotten: a family a delta the App Home applied named
+//   revoked is never admitted there again.
+// A delta is the identity home's epoch, the families its window holds,
+// and when it was signed; signatures are not modeled (both halves of a
+// pinned key sign each one: crates/worth-sso/tests/suite/federation.rs).
+// Every family begins at tick 0 with an access token living `TTL` ticks;
+// a refresh issues a later token, and an ended family is refreshed no
+// more. The trace's tick is 10 seconds, `TTL` 30 and `MAX_STALENESS` 20.
+//
+// Assumptions, each after the mutant that drops it:
+// - IgnoresStaleness: an App Home admits only while its newest verified
+//   delta was issued less than `MAX_STALENESS` ago, the bound refused.
+//   `FederatedRevocationCache::admit` and `stands` in
+//   crates/worth-sso/src/federation/cache.rs
+// - StampsArrival: a delta counts as issued when it was signed, not when
+//   it arrived, so a delayed delta buys no freshness.
+//   `FederatedRevocationCache::apply` in crates/worth-sso/src/federation/cache.rs
+// - AcceptsRollback: a delta replaces the cache only with a higher epoch.
+//   `FederatedRevocationCache::apply` in crates/worth-sso/src/federation/cache.rs
+// - PrunesEarly: the window keeps an ended family until every access token
+//   it issued has expired.
+//   `Window::settled` in crates/worth-sso/src/identity/window.rs
+// Environment: the window stamps an ending at the first publish after it,
+// and the trace publishes within the ending's tick; a later stamp keeps the
+// entry longer, which only refuses more. The identity home and App Home
+// clocks agree; `apply` clamps a future issue time to its own clock.
+//
+// Modeled Rust paths:
+// - crates/worth-sso/src/identity/watermark.rs: publish_watermark;
+// - crates/worth-sso/src/identity/window.rs: Window::settled;
+// - crates/worth-sso/src/federation/cache.rs: FederatedRevocationCache::
+//   apply, admit, health, fresh_until;
+// - crates/worth-sso/src/identity/sessions.rs: rotate_refresh, logout.
+// crates/worth-sso/tests/suite/federation_trace.rs records
+// revocation_federation.itf.json from a real identity home and an App
+// Home's cache and authenticator; RevocationFederationTrace replays it.
+//
+// Unmodeled Rust paths, each with the suite that tests it:
+// - sign-out and deactivation cutoffs, delegations and key retirement in
+//   a delta: crates/worth-sso/tests/suite/federation.rs;
+// - the worth-net stream and its PQ-mTLS admission:
+//   crates/worth-sso/tests/suite/workload_mtls.rs;
+// - the front door's 401 and stream close at the staleness instant:
+//   crates/worth-sso/tests/suite/federation.rs and courts/dst-court.
+module RevocationFederation {
+  // "none", or the one production rule this instance breaks.
+  const defect: str
+  const FAMILIES: Set[int]
+  const TTL: int
+  const MAX_STALENESS: int
+
+  type Delta = { epoch: int, revoked: Set[int], issuedAt: int }
+  // AppHomeCache: the newest delta it verified, and when that was issued.
+  type Cache = { has: bool, epoch: int, revoked: Set[int], verifiedAt: int }
+  type St = {
+    clock: int,
+    // The identity home: its last epoch, its ended families and when each
+    // ended, and when each family's newest access token expires.
+    epoch: int, ended: Set[int], endedAt: int -> int, until: int -> int,
+    // NetworkPartition: every delta signed, which the network may deliver
+    // late, out of order, twice or never, and nothing while partitioned.
+    sent: Set[Delta], partitioned: bool,
+    cache: Cache,
+    // The last call and what it answered; `epoch` of a delta it named.
+    op: str, family: int, named: int, outcome: str,
+    // Ghost: every family a delta the cache applied named revoked.
+    learned: Set[int],
+  }
+
+  pure val opened: St = {
+    clock: 0, epoch: 0, ended: Set(), endedAt: FAMILIES.mapBy(_ => 0), until: FAMILIES.mapBy(_ => TTL),
+    sent: Set(), partitioned: false,
+    cache: { has: false, epoch: 0, revoked: Set(), verifiedAt: 0 },
+    op: "open", family: 0, named: 0, outcome: "ok", learned: Set(),
+  }
+
+  pure def fresh(w: St): bool = w.cache.has and w.clock < w.cache.verifiedAt + MAX_STALENESS
+  // `admit`: fresh (unless the defect ignores it), not revoked, unexpired.
+  pure def admits(w: St, f: int): bool = and {
+    w.cache.has,
+    defect == "ignores-staleness" or fresh(w),
+    not(w.cache.revoked.contains(f)),
+    w.clock < w.until.get(f),
+  }
+  // `Window::settled` keeps an ended family until its tokens expire.
+  pure def kept(w: St, f: int): bool =
+    if (defect == "prunes-early") w.clock + 1 < w.endedAt.get(f) + TTL
+    else w.clock < w.endedAt.get(f) + TTL
+
+  pure def did(w: St, op: str, family: int, named: int, outcome: str): St =
+    { ...w, op: op, family: family, named: named, outcome: outcome }
+
+  pure def refreshed(w: St, f: int): St =
+    if (w.ended.contains(f)) did(w, "refresh", f, 0, "revoked")
+    else did({ ...w, until: w.until.set(f, w.clock + TTL) }, "refresh", f, 0, "ok")
+
+  pure def endedFamily(w: St, f: int): St =
+    if (w.ended.contains(f)) did(w, "end", f, 0, "ok")
+    else did({ ...w, ended: w.ended.union(Set(f)), endedAt: w.endedAt.set(f, w.clock) }, "end", f, 0, "ok")
+
+  pure def published(w: St): St = {
+    val d = { epoch: w.epoch + 1, revoked: w.ended.filter(f => kept(w, f)), issuedAt: w.clock }
+    did({ ...w, epoch: d.epoch, sent: w.sent.union(Set(d)) }, "publish", 0, d.epoch, "ok")
+  }
+
+  // `apply`: refused unless its epoch is higher and it is not yet stale.
+  pure def delivered(w: St, d: Delta): St = {
+    val newer = if (defect == "accepts-rollback") d.epoch != w.cache.epoch else d.epoch > w.cache.epoch
+    if (not(newer) or w.clock >= d.issuedAt + MAX_STALENESS) did(w, "deliver", 0, d.epoch, "refused")
+    else {
+      val at = if (defect == "stamps-arrival") w.clock
+        else if (d.issuedAt < w.clock) d.issuedAt else w.clock
+      did({ ...w, cache: { has: true, epoch: d.epoch, revoked: d.revoked, verifiedAt: at },
+        learned: w.learned.union(d.revoked) }, "deliver", 0, d.epoch, "ok")
+    }
+  }
+
+  pure def advanced(w: St): St = did({ ...w, clock: w.clock + 1 }, "advance", 0, 0, "ok")
+  pure def partition(w: St): St = did({ ...w, partitioned: true }, "partition", 0, 0, "ok")
+  pure def heal(w: St): St = did({ ...w, partitioned: false }, "heal", 0, 0, "ok")
+
+  pure def failClosedOnStaleness(w: St): bool = FAMILIES.forall(f =>
+    (w.ended.contains(f) and w.clock >= w.endedAt.get(f) + MAX_STALENESS) implies not(admits(w, f)))
+  pure def revocationNeverForgotten(w: St): bool = w.learned.forall(f => not(admits(w, f)))
+  pure def federatedSafe(w: St): bool = failClosedOnStaleness(w) and revocationNeverForgotten(w)
+
+  var s: St
+
+  action init = s' = opened
+  action step = {
+    nondet f = FAMILIES.oneOf()
+    any {
+      s' = refreshed(s, f),
+      s' = endedFamily(s, f),
+      s' = published(s),
+      all { not(s.partitioned), s.sent != Set(), nondet d = s.sent.oneOf() s' = delivered(s, d) },
+      s' = advanced(s),
+      all { not(s.partitioned), s' = partition(s) },
+      all { s.partitioned, s' = heal(s) },
+    }
+  }
+
+  val FailClosedOnStaleness = failClosedOnStaleness(s)
+  val RevocationNeverForgotten = revocationNeverForgotten(s)
+  val FederatedSafe = federatedSafe(s)
+
+  // Cut off from its identity home, an App Home that had followed it
+  // refuses a token that was never revoked and has not expired.
+  val witnessPartitionFailsClosed = and {
+    s.partitioned, s.cache.has, not(fresh(s)),
+    FAMILIES.exists(f => not(s.ended.contains(f)) and s.clock < s.until.get(f) and not(admits(s, f))),
+  }
+  // A delta ends one family at the App Home while another still serves.
+  val witnessRevocationReachesAppHome = and {
+    s.op == "deliver", s.outcome == "ok",
+    FAMILIES.exists(f => s.ended.contains(f) and s.clock < s.until.get(f) and not(admits(s, f))),
+    FAMILIES.exists(f => admits(s, f)),
+  }
+}
+
+// Two families; a token lives three ticks and a cache two.
+module Federation {
+  import RevocationFederation(defect="none", FAMILIES=1.to(2), TTL=3, MAX_STALENESS=2).*
+}
+module IgnoresStaleness {
+  import RevocationFederation(defect="ignores-staleness", FAMILIES=1.to(2), TTL=3, MAX_STALENESS=2).*
+}
+module StampsArrival {
+  import RevocationFederation(defect="stamps-arrival", FAMILIES=1.to(2), TTL=3, MAX_STALENESS=2).*
+}
+module AcceptsRollback {
+  import RevocationFederation(defect="accepts-rollback", FAMILIES=1.to(2), TTL=3, MAX_STALENESS=2).*
+}
+module PrunesEarly {
+  import RevocationFederation(defect="prunes-early", FAMILIES=1.to(2), TTL=3, MAX_STALENESS=2).*
+}
+
+// Replays the trace a real identity home and App Home recorded through
+// `crates/worth-sso/tests/suite/federation_trace.rs`.
+module RevocationFederationTrace {
+  import RevocationFederation(defect="none", FAMILIES=1.to(2), TTL=3, MAX_STALENESS=2) as Model
+
+  // `op`, `family` and `named` are the call and its arguments: families
+  // are numbered from 1 as they signed in, `named` is the epoch a publish
+  // signed or a delivery carried. `admitted` holds the families whose
+  // newest access token the App Home's authenticator admits; `epoch` and
+  // `stale` are the cache's health.
+  type State = {
+    op: str, family: int, named: int, outcome: str, admitted: Set[int], epoch: int, stale: bool,
+  }
+  var model: Model::St
+  var trace: State
+
+  pure def observe(w: Model::St, o: State): State = { ...o,
+    outcome: w.outcome, admitted: Model::FAMILIES.filter(f => Model::admits(w, f)),
+    epoch: w.cache.epoch, stale: not(Model::fresh(w)),
+  }
+  pure val opening: State = { op: "open", family: 0, named: 0, outcome: "ok", admitted: Set(), epoch: 0, stale: true }
+  action start = all { model' = Model::opened, trace' = observe(Model::opened, opening) }
+  action init = start
+  action step = all { model' = model, trace' = trace }
+  action replay(o: State): bool = {
+    val after = if (o.op == "refresh") Model::refreshed(model, o.family)
+      else if (o.op == "end") Model::endedFamily(model, o.family)
+      else if (o.op == "publish") Model::published(model)
+      else if (o.op == "deliver") Model::delivered(model, model.sent.filter(d => d.epoch == o.named).getOnlyElement())
+      else if (o.op == "advance") Model::advanced(model)
+      else if (o.op == "partition") Model::partition(model)
+      else Model::heal(model)
+    all { o.op != "deliver" or not(model.partitioned), model' = after, trace' = observe(after, o) }
+  }
+  def matches(o: State): bool = trace == o and Model::federatedSafe(model)
+}

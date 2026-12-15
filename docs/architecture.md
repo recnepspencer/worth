@@ -181,7 +181,7 @@ rules on every PR. The 19 core packages appear in guard order. Each arrow lists 
 16 worth-http        ← decl, host
 17 worth-net         ← http, host
 18 worth-devtools    ← host, store
-19 worth-sso         ← value, decl, host, http
+19 worth-sso         ← value, decl, host, http, net
 packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
 courts/*                    ← tier-2 test crates; no core package may depend on one
 ```
@@ -1276,6 +1276,54 @@ assertion proves fresh authentication once, for that intent only.
 halves, that a token's purpose only narrows what its principal may do, that
 a step-up assertion is single-use and bound to its intent, and that refusals
 are indistinguishable. Rust tests replay its vectors.
+
+A workload is a service principal of the identity home: a worker, a webhook
+receiver, a plugin or another home's service. `register_workload` records its
+`WorkloadSpec` (one purpose, one audience, a token lifetime of at most an
+hour) and makes it a directory principal. Its credential is a public key or a
+certificate fingerprint; no type holds a shared secret, and a compile-fail
+case keeps it so. A workload signs an RFC 7523 client assertion with both
+halves of its hybrid key and exchanges it at the token route as
+`client_credentials`. The assertion is accepted once: its `jti` is spent as a
+program nonce with the token it buys. `delegate` lets a workload act for a
+user who consented, as an `on_behalf_of` claim. The delegation ends when the
+user signs out everywhere or the workload is revoked. `revoke_workload` ends
+it for good.
+
+An App Home in another process learns revocations from the identity home
+without asking it per request. `publish_watermark` signs a
+`RevocationDelta` (every family and sign-out whose tokens may still be live,
+and the keys trusted and retired) under the next epoch, and writes it as the
+`RevocationWatermark` row. `next_publish_at` asks for one at once after a
+revocation, and otherwise as a heartbeat every `PUBLISH_INTERVAL` (10 s).
+`net_server` serves that row over `worth-net`: a PQ-mTLS peer is the
+registered, unrevoked workload whose certificate it presents, and only a
+`Service` workload may follow the stream. The App Home feeds every frame to a
+`FederatedRevocationCache`, which refuses a delta that fails either
+signature, names an unpinned or retired signer, does not raise the epoch, or
+was issued `max_staleness` ago or more. `SsoAuthenticator::federated_to_identity_home`
+admits a token only while the cache is fresh. From the exact microsecond the
+newest verified delta is `RevocationPolicy::max_staleness` old (30 s by
+default), it refuses every token and closes every stream, through
+`standing_deadline`, until a fresh delta arrives. A partition therefore fails
+closed rather than open. `RevocationHealth` reports the epoch, the lag and
+whether the cache has stopped admitting. `proofs/quint/sso/token_lifecycle.qnt`
+checks this bus under partition (`FailClosedOnStaleness`,
+`RevocationNeverForgotten`) and kills four mutants, a trace from a real
+identity home and App Home replays through it, and `courts/dst-court`
+drives random revocations, partitions, drops and corrupted deltas against it.
+
+Not yet built: the production loop that keeps the bus moving. The identity
+home's `WorthNetDaemon` has no hook that calls `publish_watermark` at
+`next_publish_at`, and no reactor driver runs an App Home's `WorthNetClient`
+and feeds the cache; today the embedding service drives both. A delta that
+would exceed one 12 KiB frame is refused with `WindowFull`, and App Homes
+then fail closed once their copy is stale, so a deployment with more live
+revocations than fit needs a larger frame or a shorter token lifetime. The
+revocation window is a home record, not a program nonce. A restored identity
+home is read only through `RestoredIdentity`, which does not publish, so the
+window it rewinds is for inspection; resuming the bus from a restore would
+first need the window rebuilt from the revocations the restore applied.
 
 `TlsConfig::post_quantum_only` refuses any client that cannot agree on
 X25519MLKEM768 with AES-256-GCM. `TlsConfig::new` also accepts classical key

@@ -2,9 +2,12 @@
 //! action, through a session, and in a restored child. A family's end and
 //! a counter's steps are program nonces, so they survive what rewinds the
 //! records: the records say only what the nonces have not overtaken.
-use super::records::{bytes, key, Counter, Family, Identity, Record, ENDED_FAMILY};
+use super::{
+    records::{bytes, key, Counter, Family, Identity, Record, ENDED_FAMILY},
+    window::Window,
+};
 use worth_query_decl::{Declares, Record as Kept, WorthRecord};
-use worth_query_host::{Draft, Error, IsolatedHome, PrincipalId, Session, Value};
+use worth_query_host::{Draft, Error, IsolatedHome, PrincipalId, Session, Timestamp, Value};
 
 /// The identity home's reads.
 pub(crate) trait Ledger {
@@ -126,10 +129,34 @@ pub(crate) fn ended(ledger: &mut impl Ledger, family: &Family) -> Result<bool, E
         || logouts(family.subject.as_bytes()).count(ledger)? > family.logout)
 }
 
-/// Ends `family` in this attempt and counts the revocation.
-pub(crate) fn end(w: &mut Draft<'_, Identity, Record>, mut family: Family) -> Result<(), Error> {
-    w.spend_nonce(ENDED_FAMILY, family.family.as_bytes())?;
-    family.revoked = true;
-    w.put_record(family)?;
-    EPOCH.bump(w).map(drop)
+/// Ends `family` in this attempt, counts the revocation, and adds it to
+/// the window other homes learn it from. `now` is read in this attempt.
+pub(crate) fn end(
+    w: &mut Draft<'_, Identity, Record>,
+    family: Family,
+    now: Timestamp,
+) -> Result<(), crate::Error> {
+    end_all(w, vec![family], now)
+}
+
+/// Ends every family of `families` in this attempt, as [`end`] does one.
+/// The window is settled once, so none of them is stamped by the attempt
+/// that ends it.
+pub(crate) fn end_all(
+    w: &mut Draft<'_, Identity, Record>,
+    families: Vec<Family>,
+    now: Timestamp,
+) -> Result<(), crate::Error> {
+    let mut window = Window::settled(w, now)?;
+    for family in &families {
+        window.ended(family);
+    }
+    window.write(w)?;
+    for mut family in families {
+        w.spend_nonce(ENDED_FAMILY, family.family.as_bytes())?;
+        family.revoked = true;
+        w.put_record(family)?;
+        EPOCH.bump(w)?;
+    }
+    Ok(())
 }

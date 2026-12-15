@@ -81,7 +81,8 @@ impl SsoConfig {
     }
 
     /// How long access tokens and whole sessions last. Defaults to five
-    /// minutes and twelve hours.
+    /// minutes and twelve hours; an access token lives at most
+    /// [`MAX_ACCESS_TTL`](crate::MAX_ACCESS_TTL).
     #[must_use]
     pub fn session_lifetimes(mut self, access: Duration, session: Duration) -> Self {
         (self.ttl, self.refresh_ttl) = (access, session);
@@ -127,7 +128,9 @@ impl SsoConfig {
         ids.sort_unstable();
         let unique = ids.windows(2).all(|pair| pair.first() != pair.get(1));
         let registered = self.clients.iter().all(OidcClient::is_well_formed);
-        let lifetimes = !self.ttl.is_zero() && self.ttl <= self.refresh_ttl;
+        let lifetimes = !self.ttl.is_zero()
+            && self.ttl <= self.refresh_ttl
+            && self.ttl <= crate::MAX_ACCESS_TTL;
         if page.is_empty() || page.contains(['?', '#']) || !unique || !registered || !lifetimes {
             return Err(Error::InvalidConfig);
         }

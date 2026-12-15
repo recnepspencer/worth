@@ -2,9 +2,9 @@
 //! refresh token, so no script sees a grant. The cookie mints short access
 //! tokens until its family ends; it never rotates, so tabs never race.
 use super::{
-    ledger::Ledger,
+    ledger::{ended, Ledger},
     records::{bytes, key, CookieGrant, Family},
-    sessions::{begin, draw_family_id, family_id, Terms},
+    sessions::{begin, draw_family_id, Terms},
     IdentityHome, SubjectAuth,
 };
 use crate::{grant::CookieSecret, Error, RefreshTokenSecret};
@@ -54,14 +54,19 @@ impl IdentityHome {
         Ok(family.subject.as_bytes().into())
     }
 
+    /// The clock is read before the family, and the family's end from the
+    /// home rather than memory, so a family that ends after this read was
+    /// still standing when its token's lifetime began: the revocation
+    /// window keeps it long enough.
     fn cookie_admits(&self, cookie: &CookieSecret) -> Result<(Family, Timestamp), Error> {
+        let now = self.now()?;
         let mut session = self.session()?;
         let grant = session.read::<CookieGrant>(&key(&cookie.digest())?)?;
         let grant = grant.ok_or(Error::UnknownGrant)?;
         let family = session.read::<Family>(&key(grant.family.as_bytes())?)?;
         let family = family.ok_or(Error::UnknownGrant)?;
-        let now = self.now()?;
-        if !self.0.revocations.admits(family_id(&family), now)? {
+        let active = self.require_active(family.subject.as_bytes()).is_ok();
+        if !active || now >= family.refresh_expires_at || ended(&mut session, &family)? {
             return Err(Error::FamilyRevoked);
         }
         Ok((family, now))

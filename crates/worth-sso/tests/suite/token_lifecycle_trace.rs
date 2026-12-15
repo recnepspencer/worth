@@ -62,21 +62,21 @@ const SCRIPT: [Call; 27] = [
     Call::Exchange(3),
 ];
 
-fn int(value: usize) -> String {
+pub fn int(value: usize) -> String {
     format!("{{ \"#bigint\": \"{value}\" }}")
 }
 
-fn string(value: &str) -> String {
+pub fn string(value: &str) -> String {
     format!("\"{value}\"")
 }
 
-fn set(members: &[usize]) -> String {
+pub fn set(members: &[usize]) -> String {
     let members: Vec<String> = members.iter().map(|&m| int(m)).collect();
     format!("{{ \"#set\": [{}] }}", members.join(", "))
 }
 
 /// An ITF trace of flat record states, one line per state.
-fn itf(states: &[Vec<(&str, String)>]) -> String {
+pub fn itf(states: &[Vec<(&str, String)>]) -> String {
     let lines: Vec<String> = states
         .iter()
         .enumerate()

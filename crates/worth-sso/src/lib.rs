@@ -38,9 +38,11 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod assertion;
 mod claims;
 mod codec;
 mod error;
+mod federation;
 mod framing;
 mod grant;
 mod http;
@@ -52,17 +54,24 @@ mod policy;
 mod ring;
 mod webauthn;
 mod wire;
+mod workload;
 
-pub use claims::TokenClaims;
+pub use assertion::MAX_ASSERTION_LIFETIME;
+pub use claims::{OnBehalfOf, TokenClaims, WorkloadClaims, MAX_ACCESS_TTL};
 pub use codec::TokenVerifier;
 pub use error::Error;
+pub use federation::{
+    FederatedRevocationCache, PrincipalCutoff, RevocationDelta, RevocationHealth, RevocationPolicy,
+    SignedRevocationDelta, PUBLISH_INTERVAL,
+};
 pub use framing::UnverifiedToken;
 pub use grant::{AuthCode, RecoveryCode, RefreshTokenDigest, RefreshTokenSecret};
 pub use http::{BackchannelLogout, SsoConfig, WorthSso};
 pub use identity::{
-    step_up_challenge, Identity, IdentityHome, IssuedSession, KeyCustody, PasskeyAssertion,
-    RestoredIdentity, RevocationView, SsoAuthenticator, SsoStepUpAuthenticator, StepUpAssertion,
-    StepUpCredential, SubjectAuth, SubjectId, TotpAlg, TotpEnrollment,
+    step_up_challenge, watermark_stream, Identity, IdentityHome, IssuedSession, KeyCustody,
+    PasskeyAssertion, RestoredIdentity, RevocationView, RevocationWatermark, SsoAuthenticator,
+    SsoStepUpAuthenticator, StepUpAssertion, StepUpCredential, SubjectAuth, SubjectId, TotpAlg,
+    TotpEnrollment, Watermark, WorkloadToken,
 };
 pub use key_id::KeyId;
 pub use keys::{HybridSigningKey, HybridVerifyingKey};
@@ -70,3 +79,6 @@ pub use oidc::OidcClient;
 pub use policy::{InteropAlg, TokenPolicy};
 pub use ring::{HybridKeyRing, KeyState};
 pub use webauthn::cose::CoseAlg;
+pub use workload::{
+    CertFingerprint, WorkloadCredential, WorkloadKind, WorkloadRegistration, WorkloadSpec,
+};

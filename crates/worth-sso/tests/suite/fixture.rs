@@ -142,7 +142,9 @@ pub fn claims(subject: SubjectId, issued: &IssuedSession) -> TokenClaims {
         purpose: None,
         audience: AUDIENCE.into(),
         session_id: issued.family_id,
+        sign_outs: 0,
         expires_at: EXPIRY,
+        workload: None,
     }
 }
 

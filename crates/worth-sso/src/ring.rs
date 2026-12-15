@@ -179,6 +179,21 @@ impl HybridKeyRing {
         self.read().verifying.values().cloned().collect()
     }
 
+    /// Every key that verifies now: what an App Home pins in its
+    /// [`FederatedRevocationCache`](crate::FederatedRevocationCache).
+    pub fn verifying_keys(&self) -> Vec<HybridVerifyingKey> {
+        self.read()
+            .verifying
+            .values()
+            .map(|key| (**key).clone())
+            .collect()
+    }
+
+    /// Every key this ring retired.
+    pub(crate) fn retired(&self) -> Vec<KeyId> {
+        self.read().retired.iter().copied().collect()
+    }
+
     fn read(&self) -> RwLockReadGuard<'_, Keys> {
         self.0.read().unwrap_or_else(PoisonError::into_inner)
     }

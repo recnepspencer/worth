@@ -73,7 +73,7 @@ impl IdentityHome {
                 };
                 let begun_id = begun.as_ref().map(family_id);
                 match begun {
-                    Some(family) if !ended(w, &family)? => end(w, family)?,
+                    Some(family) if !ended(w, &family)? => end(w, family, now)?,
                     _ => {}
                 }
                 return Ok((Exchange::Replayed(begun_id), now));

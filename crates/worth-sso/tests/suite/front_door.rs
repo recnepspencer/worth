@@ -40,11 +40,11 @@ pub struct World {
     account: EntityRef<Account>,
 }
 
-/// Registers subject `n` in the bank home, able to read and write its
-/// rows.
-fn member(home: &Home<Bank>, n: u8) -> Test<PrincipalId> {
+/// Registers the principal `key` in the bank home, able to read and
+/// write its rows; `n` names its grants.
+fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<PrincipalId> {
     let g = home.governance();
-    let who = g.register_principal(&subject(n).principal_key())?;
+    let who = g.register_principal(key)?;
     for (label, rights, target) in [
         (
             b"enter",
@@ -65,6 +65,11 @@ fn member(home: &Home<Bank>, n: u8) -> Test<PrincipalId> {
 
 impl World {
     pub fn open() -> Test<Self> {
+        Self::admitting(|idp| Ok(idp.idp.authenticator(TokenPolicy::HybridPqOnly, AUDIENCE)))
+    }
+
+    /// A bank home whose front door admits by `credentials`.
+    pub fn admitting(credentials: impl FnOnce(&Idp) -> Test<SsoAuthenticator>) -> Test<Self> {
         let idp = Idp::new()?;
         let config = HomeConfig::new(
             HomeId::from_bytes([8; 16]),
@@ -72,8 +77,8 @@ impl World {
             CursorKey::new([3; 32]),
         );
         let (home, _) = Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config)?;
-        let clerk = member(&home, CLERK)?;
-        member(&home, TELLER)?;
+        let clerk = member(&home, &subject(CLERK).principal_key(), CLERK)?;
+        member(&home, &subject(TELLER).principal_key(), TELLER)?;
         let account = home
             .session(clerk)?
             .act::<Update, _>(Run::Fresh, clerk, None, |d| {
@@ -91,7 +96,7 @@ impl World {
             .0;
         let mut routes = WorthHttpRouter::<Bank>::new();
         routes.paced_query::<Board, Page>("/board", Pace::immediate())?;
-        let credentials = idp.idp.authenticator(TokenPolicy::HybridPqOnly, AUDIENCE);
+        let credentials = credentials(&idp)?;
         let limits = HttpLimits::default();
         Ok(Self {
             server: WorthHttpServer::new(home.clone(), routes, credentials, limits)?,
@@ -111,6 +116,12 @@ impl World {
             })?
             .executed()?;
         Ok(())
+    }
+
+    /// Admits the principal `key` to the bank home's rows; `n` names its
+    /// grants.
+    pub fn admit(&self, key: &[u8], n: u8) -> Test {
+        member(&self.home, key, n).map(drop)
     }
 
     /// Registers subject `n` with the identity home and signs it in.

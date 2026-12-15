@@ -17,6 +17,9 @@ mod sessions;
 mod stepup;
 mod subjects;
 mod totp;
+mod watermark;
+mod window;
+mod workloads;
 
 pub use authenticator::SsoAuthenticator;
 pub(crate) use browser::BrowserAccess;
@@ -24,7 +27,7 @@ pub use keys::KeyCustody;
 pub(crate) use oidc::AuthRequest;
 pub use passkeys::PasskeyAssertion;
 pub(crate) use passkeys::{random, REGISTER, SIGN_IN, STEP_UP};
-pub use records::Identity;
+pub use records::{Identity, RevocationWatermark, Watermark};
 pub use restored::RestoredIdentity;
 pub use revocation::RevocationView;
 pub use sessions::{IssuedSession, SubjectAuth};
@@ -32,6 +35,8 @@ pub use stepup::{step_up_challenge, SsoStepUpAuthenticator, StepUpAssertion, Ste
 pub(crate) use subjects::hex;
 pub use subjects::SubjectId;
 pub use totp::{TotpAlg, TotpEnrollment};
+pub use watermark::watermark_stream;
+pub use workloads::WorkloadToken;
 
 use crate::{codec::TokenVerifier, policy::TokenPolicy, ring::HybridKeyRing, Error};
 use records::Record;
@@ -77,6 +82,13 @@ impl IdentityHome {
             service,
             Rights::of(&rights),
             GrantTarget::Branch(MAIN),
+        ))?;
+        // The watermark is the one row the identity home writes.
+        g.grant(&Grant::allow(
+            g.grant_id(b"worth.sso.service.watermark"),
+            service,
+            Rights::of(&[Ability::Read, Ability::Write]),
+            GrantTarget::Scope(watermark::WATERMARK_SCOPE),
         ))?;
         let ring = HybridKeyRing::open_or_create(home.session(service)?, &custody)?;
         let revocations = RevocationView::new(home.clone(), service);
