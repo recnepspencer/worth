@@ -37,19 +37,43 @@ pub fn ask(r: &mut Reactor<'_, Bank>, request: &[u8]) -> Test<ConnectionId> {
     Ok(id)
 }
 
-/// Runs the reactor until connection `id` is sent its response's head.
-pub fn reply(r: &mut Reactor<'_, Bank>, id: ConnectionId) -> Test<String> {
-    let mut out = Vec::new();
-    for _ in 0..64 {
-        r.step(id, &[], &mut out)?;
-        if out.windows(4).any(|w| w == b"\r\n\r\n") {
-            return Ok(String::from_utf8(out)?);
+/// Runs the reactor until every connection in `ids` has received its
+/// response head, stepping all of them so an earlier finisher never
+/// keeps the shared worker wake busy while another is still finishing.
+pub fn replies(r: &mut Reactor<'_, Bank>, ids: &[ConnectionId]) -> Test<Vec<String>> {
+    let mut slots: Vec<(ConnectionId, Vec<u8>, bool)> =
+        ids.iter().map(|&id| (id, Vec::new(), false)).collect();
+    for _ in 0..256 {
+        let mut progressed = false;
+        for (id, buf, done) in &mut slots {
+            if *done {
+                continue;
+            }
+            let before = buf.len();
+            r.step(*id, &[], buf)?;
+            if buf.len() > before {
+                progressed = true;
+            }
+            if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                *done = true;
+            }
         }
-        if !r.wait(Some(PATIENCE))? {
-            break;
+        if slots.iter().all(|(_, _, done)| *done) {
+            return slots
+                .into_iter()
+                .map(|(_, buf, _)| Ok(String::from_utf8(buf)?))
+                .collect();
+        }
+        if !progressed {
+            r.wait(Some(Duration::from_millis(50)))?;
         }
     }
     Err("the answer never came".into())
+}
+
+/// Runs the reactor until connection `id` is sent its response's head.
+pub fn reply(r: &mut Reactor<'_, Bank>, id: ConnectionId) -> Test<String> {
+    Ok(replies(r, &[id])?.pop().ok_or("the answer never came")?)
 }
 
 #[test]
@@ -64,8 +88,7 @@ fn sign_ins_waiting_on_a_providers_keys_share_one_fetch() -> Test {
     thread::sleep(QUIET);
     assert_eq!(fetches(&w.okta), (1, 1));
     release.send(())?;
-    for id in [first].into_iter().chain(waiting) {
-        let answer = reply(&mut r, id)?;
+    for answer in replies(&mut r, &[first, waiting[0], waiting[1]])? {
         assert!(answer.starts_with("HTTP/1.1 302 "), "{answer}");
     }
     assert_eq!(fetches(&w.okta), (1, 1));
