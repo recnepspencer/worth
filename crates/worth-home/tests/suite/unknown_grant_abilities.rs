@@ -135,13 +135,15 @@ fn backup_inspection_rejects_an_unknown_right_on_a_deny() {
 #[test]
 fn break_glass_audit_with_unknown_right_is_corrupt_instead_of_absent() {
     use super::emergency_elevation::{request, responder_on, TTL};
-    use worth_home::BreakGlassAudit;
+    use worth_home::AuditEffect;
     let disk = RamDisk::new();
     let (home, _, _) = responder_on(&disk, true);
     let elevation = home.activate_break_glass(&request(TTL)).unwrap();
     let id = elevation.receipt.effects()[0];
     let record = home.effect(id).unwrap();
-    let audit = BreakGlassAudit::of(&record).unwrap().unwrap();
+    let AuditEffect::Elevated(audit) = AuditEffect::of(record.intent()).unwrap() else {
+        panic!("an elevation audit");
+    };
     home.checkpoint().unwrap();
     drop(home);
     // Replace only the audit payload, leaving the grant itself valid.
@@ -165,7 +167,7 @@ fn break_glass_audit_with_unknown_right_is_corrupt_instead_of_absent() {
     corrupt_record(&disk, &wire(1), &wire(1 | (1 << 12)));
     let home = open(&disk, schema(), &clock());
     assert!(matches!(
-        BreakGlassAudit::of(&home.effect(id).unwrap()),
+        AuditEffect::of(home.effect(id).unwrap().intent()),
         Err(Error::Corrupt("unknown built-in ability"))
     ));
 }

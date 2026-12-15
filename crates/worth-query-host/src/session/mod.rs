@@ -32,7 +32,7 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, Weak};
 
 use worth_authz::{Ability, FreshAuthProof, GrantTarget, PurposeId};
-use worth_home::SessionHold;
+use worth_home::{ReleaseFence, SessionHold};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{Declares, WorthAction};
 use worth_relational::{ExpectedHeadToken, Reader, MAIN};
@@ -241,15 +241,9 @@ impl<P> Session<P> {
     pub fn lease(&self, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {
         self.core.admit(FrontDoorOp::Read)?;
         let fenced = self.core.open_view(self.branch()?, self.reader(), None)?;
-        let result = fenced.view.lease(subject);
-        if !self
-            .core
-            .rel
-            .can_release_across(&fenced.view, crate::MAIN)?
-        {
-            return Err(Error::ReleaseUnavailable);
-        }
-        Ok(result?)
+        let fence = ReleaseFence::Across(&fenced.view, crate::MAIN);
+        self.core
+            .release_after(fence, None, || Ok(fenced.view.lease(subject)?))
     }
 
     /// The current head and movement generation for a conditional action.
@@ -257,7 +251,9 @@ impl<P> Session<P> {
     pub fn expected_head(&self) -> Result<ExpectedHeadToken, Error> {
         self.core.admit(FrontDoorOp::Read)?;
         let head = self.core.open_view(self.branch()?, self.reader(), None)?;
-        let (token, _) = self.core.handoff(&head.view, head.view.branch_head())?;
+        let (token, _) = self
+            .core
+            .release_through(&head.view, || head.view.branch_head())?;
         Ok(token)
     }
 

@@ -24,6 +24,7 @@ impl From<worth_relational::Error> for Error {
             Rel::HeadMoved { branch } => Self::HeadMoved { branch },
             Rel::InvalidInitialOwner(why) => Self::unsupported("initial_owner", why),
             Rel::LeaseChanged => Self::LeaseChanged,
+            Rel::ReleaseUnavailable => Self::ReleaseUnavailable,
             Rel::ForeignView => Self::ForeignView,
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
             Rel::FootprintViolation => Self::FootprintViolation,

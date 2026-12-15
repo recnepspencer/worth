@@ -11,12 +11,13 @@ use worth_authz::{
 use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::{ActionDecl, ActionWrite, EffectPosture, WorthAction};
 use worth_relational::{ActionPlan, ReadView, Reader, StepUp, Tx};
-use worth_value::Timestamp;
 
 use super::{Run, WriteLog};
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
+use worth_home::ReleaseFence;
+use worth_value::Timestamp;
 
 /// The intent a step-up proof must be issued for to run action `A` on
 /// `subject`.
@@ -119,39 +120,41 @@ impl ActionRun {
             .map(|ability| (ability, self.subject))
     }
 
-    pub(super) fn releases(&self, core: &Core, attempt: Option<&ReadView>) -> bool {
-        self.releases_judged(attempt, |views, deadline| {
-            Ok(core.rel.can_release(views, deadline)?)
-        })
+    /// What `compute` answers, a refusal included, handed over only once
+    /// every disclosure behind it may still be released
+    /// ([`Core::release_after`]) to the admitted step-up's deadline: the
+    /// admission's, and every disclosure the final `attempt` made,
+    /// queries included. A replay relies on admission alone.
+    pub(super) fn release_after<T, E: From<Error>>(
+        &self,
+        core: &Core,
+        attempt: Option<&ReadView>,
+        compute: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        let views: Vec<&ReadView> = self.view.iter().chain(attempt).collect();
+        match (views.is_empty(), self.deadline(&views)) {
+            (false, Ok(deadline)) => {
+                core.release_after(ReleaseFence::Views(&views), deadline, compute)
+            }
+            // Nothing to judge by releases nothing, whatever was answered.
+            (true, _) => match compute() {
+                Ok(_) | Err(_) => Err(Error::ReleaseUnavailable.into()),
+            },
+            (false, Err(refused)) => match compute() {
+                Ok(_) | Err(_) => Err(refused.into()),
+            },
+        }
     }
 
-    /// As [`Self::releases`], with the views and the admission's deadline
-    /// handed to `judge`, which may hold further disclosures to the same
-    /// deadline.
-    pub(super) fn releases_judged(
-        &self,
-        attempt: Option<&ReadView>,
-        judge: impl FnOnce(&[&ReadView], Option<Timestamp>) -> Result<bool, Error>,
-    ) -> bool {
-        let Some(view) = attempt.or(self.view.as_ref()) else {
-            return false;
-        };
-        let check = || -> Result<bool, Error> {
-            let deadline = self
-                .admission
-                .map(|a| a.deadline(view.audience().principal(), self.intent))
-                .transpose()
-                .map_err(worth_authz::Error::from)?
-                .flatten();
-            // A replay relies on admission alone. An execution also relies on
-            // every disclosure made by its final attempt, including queries.
-            if let (Some(admitted), Some(attempt)) = (&self.view, attempt) {
-                judge(&[admitted, attempt], deadline)
-            } else {
-                judge(&[view], deadline)
-            }
-        };
-        check().unwrap_or(false)
+    /// Until when the admitted step-up lets what `views` disclosed be
+    /// released; `None` with no step-up, or no time limit.
+    pub(super) fn deadline(&self, views: &[&ReadView]) -> Result<Option<Timestamp>, Error> {
+        match (self.admission, views.first()) {
+            (Some(admission), Some(view)) => Ok(admission
+                .deadline(view.audience().principal(), self.intent)
+                .map_err(worth_authz::Error::from)?),
+            (None, _) | (Some(_), None) => Ok(None),
+        }
     }
 
     pub(crate) fn decl(&self) -> &ActionDecl {

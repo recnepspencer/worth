@@ -14,10 +14,9 @@ use crate::Error;
 pub enum RowScope {
     /// Authored state: forks with branches and rewinds on undo.
     Branch,
-    /// Home-wide records: never fork or rewind with a branch.
+    /// Home-wide records: never fork or rewind with a branch. Observed,
+    /// never persisted state is a [`WorthObservedChannel`](crate::WorthObservedChannel).
     Home,
-    /// Process-local observed state: never persisted.
-    Volatile,
 }
 
 /// A uniqueness constraint over field positions.

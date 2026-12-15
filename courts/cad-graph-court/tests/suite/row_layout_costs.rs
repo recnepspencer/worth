@@ -119,7 +119,7 @@ fn taking_a_head_allocates_nothing_and_an_edit_allocates_alike_at_any_size() {
         let edited = made[made.len() / 2];
         move_points(&home, &[edited], 0);
         let view = head(&home);
-        let (_, cloned) = allocations_during(|| view.clone());
+        let (_, cloned) = allocations_during(|| view.revision(view.commit()).unwrap());
         let ((), edit) = allocations_during(|| move_points(&home, &[edited], 1));
         spent.push((count, cloned.count, edit.count));
     }

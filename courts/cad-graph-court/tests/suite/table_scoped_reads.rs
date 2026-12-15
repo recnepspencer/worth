@@ -6,7 +6,7 @@
 use worth_authz::FieldPolicy;
 use worth_home::Home;
 use worth_id::{SchemaAspectId, TableId};
-use worth_relational::{AspectDecl, IndexDecl, ReadView, Schema, Select, MAIN};
+use worth_relational::{AspectDecl, IndexDecl, ReadView, Schema, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
 
@@ -88,12 +88,12 @@ fn cold_loads(disk: &RamDisk, read: impl Fn(&ReadView)) -> u64 {
 fn document_reads(unrelated: usize) -> [u64; 3] {
     let disk = checkpointed(unrelated);
     let every = cold_loads(&disk, |view| {
-        let page = view.select(&Select::new(GUARDED)).unwrap();
-        assert_eq!(page.rows().len(), DOCS);
+        let rows = view.scan_fields(DOC, None, &[GUARDED], None).unwrap();
+        assert_eq!(rows.len(), DOCS);
     });
     let in_cluster = cold_loads(&disk, |view| {
-        let select = Select::new(GUARDED).in_cluster(CLUSTER);
-        assert_eq!(view.select(&select).unwrap().rows().len(), DOCS);
+        let rows = view.scan_fields(DOC, Some(CLUSTER), &[GUARDED], None);
+        assert_eq!(rows.unwrap().len(), DOCS);
     });
     let probed = cold_loads(&disk, |view| {
         assert_eq!(view.probe_exact(GUARDED, &text("tag")).unwrap().len(), DOCS);

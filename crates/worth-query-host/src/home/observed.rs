@@ -18,6 +18,7 @@ use worth_value::Timestamp;
 
 use super::{Core, PrincipalId};
 use crate::Error;
+use worth_home::ReleaseFence;
 
 /// The current report as of the home's clock. Stale payloads are withheld.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -250,38 +251,46 @@ impl Core {
         // replacement excluded, authorize against the live head before
         // looking up even the presence of this particular subject.
         let view = self.open_view(branch, actor, None)?.view;
-        if !view.permits(Ability::Read, GrantTarget::Entity(subject))? {
-            return Err(Error::NotFound(subject));
-        }
-        let epoch = self.rel.observation_epoch(&view)?;
-        let Some(entry) = slots
-            .get(&branch)
-            .filter(|local| local.epoch == epoch)
-            .and_then(|local| local.entries.get(&subject))
-        else {
-            return Ok(ObservedValue::Absent);
-        };
-        let Some(slot) = &entry.slot else {
-            return Ok(ObservedValue::Absent);
-        };
-        if !self.rel.registration_current(subject, entry.registration)? {
-            return Ok(ObservedValue::Absent);
-        }
-        let stale = ObservedValue::Stale {
-            expired_at: slot.deadline,
-        };
-        if view.audience().at() >= slot.deadline {
-            return self.handoff(&view, Ok(stale));
-        }
-        if let Some(tx) = tx {
-            tx.require_observation(&slot.revision, slot.deadline)?;
-        }
-        let (bytes, observed_at, end) = (slot.bytes.clone(), slot.observed_at, slot.deadline);
-        drop(slots);
-        let value = C::decode_report(&bytes)?;
-        if !self.rel.can_release(&[&view], Some(end))? {
-            return self.handoff(&view, Ok(stale));
-        }
-        Ok(ObservedValue::Fresh { value, observed_at })
+        // Whether the subject is readable, whether it reported and what,
+        // even a report that no longer decodes, are told only through the
+        // view they were decided on.
+        self.release_after(ReleaseFence::Views(&[&view]), None, || {
+            if !view.permits(Ability::Read, GrantTarget::Entity(subject))? {
+                return Err(Error::NotFound(subject));
+            }
+            let epoch = self.rel.observation_epoch(&view)?;
+            let Some(entry) = slots
+                .get(&branch)
+                .filter(|local| local.epoch == epoch)
+                .and_then(|local| local.entries.get(&subject))
+            else {
+                return Ok(ObservedValue::Absent);
+            };
+            let Some(slot) = &entry.slot else {
+                return Ok(ObservedValue::Absent);
+            };
+            if !self.rel.registration_current(subject, entry.registration)? {
+                return Ok(ObservedValue::Absent);
+            }
+            let stale = ObservedValue::Stale {
+                expired_at: slot.deadline,
+            };
+            if view.audience().at() >= slot.deadline {
+                return Ok(stale);
+            }
+            if let Some(tx) = tx {
+                tx.require_observation(&slot.revision, slot.deadline)?;
+            }
+            let (bytes, observed_at, end) = (slot.bytes.clone(), slot.observed_at, slot.deadline);
+            drop(slots);
+            let value = C::decode_report(&bytes)?;
+            // A report that lapses before it is handed over is stale.
+            let fresh = ReleaseFence::Views(&[&view]);
+            match self.release_after(fresh, Some(end), || Ok::<_, Error>(())) {
+                Ok(()) => Ok(ObservedValue::Fresh { value, observed_at }),
+                Err(Error::ReleaseUnavailable) => Ok(stale),
+                Err(failed) => Err(failed),
+            }
+        })
     }
 }

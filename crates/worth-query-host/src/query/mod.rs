@@ -18,7 +18,7 @@ pub(crate) use search::search;
 pub use search::Ranked;
 
 use self::cursor::Binding;
-use crate::disclose::{disclose_rows, DisclosedEntity, Pinned, Slots};
+use crate::disclose::{again, disclose_rows, DisclosedEntity, Pinned, Slots};
 use crate::schema::EntityLayout;
 use crate::Error;
 
@@ -79,14 +79,10 @@ pub(crate) struct QueryCall<'q> {
 }
 
 pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E>, Error> {
-    for _ in 0..2 {
+    again(|| {
         let matcher = Matcher::new(pinned, call.decl, &call.params)?;
-        let answer = page(pinned, &call, &matcher);
-        if pinned.releases(&matcher.view)? {
-            return answer;
-        }
-    }
-    Err(Error::ReleaseUnavailable)
+        pinned.release_after(&matcher.view, || page(pinned, &call, &matcher))
+    })
 }
 
 fn page<E>(

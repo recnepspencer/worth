@@ -1,16 +1,15 @@
 //! Records and rows outside every branch: an aspect record is exclusive
 //! with its group and disclosed like its row; a keyed home record and a
-//! home entity are shared by every branch and never rewind; a volatile row
-//! is observed at once; and a branch row keeps the home entity it names
-//! alive.
+//! home entity are shared by every branch and never rewind; and a branch
+//! row keeps the home entity it names alive.
 
 use worth_query_host::{
     Ability, Acted, DisclosedField, Error, Grant, GrantTarget, PurposeId, Rights, Run, Value, MAIN,
 };
 
 use super::fixture::{
-    editor_home, entrant, part, principal, text, Cursor, Drafted, Edit, Order, Part, Presence,
-    Released, Supplier, Unit, VIEWER,
+    editor_home, entrant, part, principal, text, Drafted, Edit, Order, Released, Supplier, Unit,
+    VIEWER,
 };
 
 #[test]
@@ -132,27 +131,6 @@ fn a_keyed_home_record_is_shared_by_every_branch_and_never_rewinds() {
 }
 
 #[test]
-fn a_volatile_record_is_keyed_by_an_entity_the_writer_sees() {
-    let (_home, editor) = editor_home();
-    let (bolt, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
-            w.insert(part("bolt", 1, 1))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-    editor.observe_record(Cursor { part: bolt, x: 4 }).unwrap();
-    let key = [Value::Entity(bolt.id())];
-    let cursor = editor.record::<Cursor>(&key).unwrap().unwrap();
-    assert_eq!(cursor.decode().unwrap().x, 4);
-    editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(bolt))
-        .and_then(Acted::executed)
-        .unwrap();
-    let gone = editor.observe_record(Cursor { part: bolt, x: 5 });
-    assert!(matches!(gone, Err(Error::NotFound(_))), "{gone:?}");
-}
-
-#[test]
 fn a_home_entity_lives_while_a_branch_row_references_it() {
     let (_home, editor) = editor_home();
     let ((acme, order), _) = editor
@@ -198,22 +176,6 @@ fn a_home_entity_lives_while_a_branch_row_references_it() {
         "{speculative:?}"
     );
     gesture.cancel().unwrap();
-}
-
-#[test]
-fn a_volatile_entity_is_observed_and_cleared_without_a_commit() {
-    let (_home, editor) = editor_home();
-    let before = editor.pin().unwrap().commit();
-    let here = editor.observe(Presence { at: 3 }).unwrap();
-    assert_eq!(editor.home_row(here).unwrap().decode().unwrap().at, 3);
-    editor.observe_at(here, None).unwrap();
-    assert!(matches!(editor.home_row(here), Err(Error::NotFound(_))));
-    assert_eq!(
-        editor.pin().unwrap().commit(),
-        before,
-        "observing commits nothing"
-    );
-    let _ = Part::X;
 }
 
 #[test]

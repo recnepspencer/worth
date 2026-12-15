@@ -71,7 +71,7 @@ impl Pinned {
             // The relational history includes changes to revealable envelopes.
             // Only typed revisions consume the limit. Continue from the last
             // candidate, skipping that commit because the walk is inclusive.
-            let mut at = view.clone();
+            let mut at = view.revision(view.commit())?;
             let mut skip = 0;
             while revisions.len() < limit {
                 let count = (limit - revisions.len()).saturating_add(skip);

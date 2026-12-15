@@ -1,9 +1,8 @@
 //! Records and home-wide rows lowered. An aspect record is one more aspect
 //! on its entity's table, exclusive with the other members of its `one_of`
-//! group. A keyed record, and an entity declared `home` or `volatile`,
-//! lives outside every branch: a durable home record that never forks or
-//! rewinds, or a volatile observation that never reaches the log. Such a
-//! row is read and written whole, so its fields are open or sensitive; a
+//! group. A keyed record, and an entity declared `home`, lives outside
+//! every branch: a durable home record that never forks or rewinds. Such
+//! a row is read and written whole, so its fields are open or sensitive; a
 //! secret or merge-additive field is refused at lowering.
 
 use std::collections::BTreeMap;
@@ -25,8 +24,7 @@ pub(crate) struct AspectLayout {
     pub(crate) fields: &'static [FieldDecl],
 }
 
-/// A row outside every branch: a keyed record, or a home or volatile
-/// entity.
+/// A row outside every branch: a keyed record, or a home entity.
 #[derive(Clone, Debug)]
 pub(crate) struct HomeLayout {
     pub(crate) name: &'static str,
@@ -53,7 +51,7 @@ fn whole_row(fields: &[FieldDecl]) -> Vec<FieldPolicy> {
 }
 
 impl HomeLayout {
-    /// A home or volatile entity, which assembly admits only stored whole
+    /// A home entity, which assembly admits only stored whole
     /// and without uniqueness, owner, exclusive group or index.
     pub(super) fn entity(decl: &EntityDecl) -> Self {
         Self {
@@ -151,7 +149,7 @@ pub(super) fn lower_records(
             RecordPlacement::Aspect { of } => {
                 let layout = layouts.get(&TableId::derive(of)).ok_or(Error::unsupported(
                     name,
-                    "an aspect of a home or volatile entity is not lowered; key a record by the entity",
+                    "an aspect of a home entity is not lowered; key a record by the entity",
                 ))?;
                 let aspect = aspect_id(name, "record", 0);
                 builder = builder.aspect(AspectDecl::fields(aspect, layout.table, &policies));

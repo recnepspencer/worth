@@ -385,10 +385,9 @@
       "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "reference", "names": ["admit_on_root"]},
       "allow": [
-        {"file": "crates/worth-home/src/session.rs", "fn": "Submission::decide"},
-        {"file": "crates/worth-home/src/commit_preview.rs", "fn": "Home::settle"}
+        {"file": "crates/worth-home/src/session.rs", "fn": "Home::validate_prepared"}
       ],
-      "why": "submits a transaction outside the Home session fence, or the preview fence that runs it unpublished"
+      "why": "submits a transaction outside `Home::validate_prepared`, the one validation the Home session fence and the preview fence that runs it unpublished share"
     },
     {
       "id": "relational-derived-reads-subject",
@@ -403,6 +402,24 @@
       "match": {"kind": "reference", "names": ["judged"], "call": true},
       "allow": [{"file": "crates/worth-home/src/live.rs", "fn": "Home::notify_live"}],
       "why": "narrows a commit's changes by a subscription's footprint outside `Home::notify_live`; a footprint narrows only the program rows that reach the release fence there, so system rows still move postures and every posture move still wakes"
+    },
+    {
+      "id": "home-release-judge",
+      "crates": ["worth-home", "worth-query-host", "worth-net", "worth-devtools"],
+      "match": {"kind": "reference", "names": ["still_disclosed"], "call": true},
+      "allow": [{"file": "crates/worth-home/src/release.rs", "fn": "Home::matches"}],
+      "why": "judges whether a view may still be released outside the release door; an answer is handed over only by `Home::release_after`, after it judges every view behind the answer, a refusal included"
+    },
+    {
+      "id": "home-release-door",
+      "crates": ["worth-home", "worth-query-host", "worth-net", "worth-devtools"],
+      "match": {"kind": "reference", "names": ["release_on", "releases"], "call": true},
+      "allow": [
+        {"file": "crates/worth-home/src/release.rs", "fn": "Home::release_after"},
+        {"file": "crates/worth-home/src/release.rs", "fn": "Home::release"},
+        {"file": "crates/worth-home/src/commit_preview.rs", "fn": "CommitPreview::releases"}
+      ],
+      "why": "judges a release outside `Home::release_after`; the door runs the answer first and judges it whatever it answered, so no caller can release a value or a refusal on its own judgement"
     },
     {
       "id": "relational-transition-registry-exhaustive",
@@ -582,6 +599,12 @@
     {"id": "live-footprint-judged", "file": "crates/worth-home/src/live/footprint.rs", "item": "judged", "max": "pub(super)",
      "why": "a footprint narrows a commit's changes only inside the live module, ahead of its release fence"},
     {"id": "live-watch-footprint", "file": "crates/worth-home/src/live.rs", "item": "Interest.footprint", "max": "private",
-     "why": "a query's footprint is narrowed only by `Subscription::narrow`"}
+     "why": "a query's footprint is narrowed only by `Subscription::narrow`"},
+    {"id": "home-release", "file": "crates/worth-home/src/release.rs", "item": "Home::release", "max": "pub(super)",
+     "why": "a release is judged for a caller only by `Home::release_after`, which runs the answer before it judges"},
+    {"id": "home-release-on", "file": "crates/worth-home/src/release.rs", "item": "Home::release_on", "max": "pub(super)",
+     "why": "a release is judged for a caller only by `Home::release_after`, which runs the answer before it judges"},
+    {"id": "home-release-settled", "file": "crates/worth-home/src/commit_preview.rs", "item": "CommitPreview::releases", "max": "pub(super)",
+     "why": "a previewed head is released only through `ReleaseFence::Settled` at `Home::release_after`"}
   ]
 }

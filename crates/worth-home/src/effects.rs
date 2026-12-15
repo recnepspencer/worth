@@ -116,7 +116,7 @@ impl Home {
             revise_effect(&mut row, EffectRevision::ResumeProbe(resumed))?;
             let mut delta = rewrite(&row);
             if let RootDelta::Home { effects, .. } = &mut delta {
-                effects.push(audit.intent()?);
+                effects.push(crate::AuditEffect::ProbeResumed(audit).intent()?);
             }
             Ok(Some((delta, None)))
         })?

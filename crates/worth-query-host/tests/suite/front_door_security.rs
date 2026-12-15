@@ -15,8 +15,8 @@ use worth_query_host::{
 };
 
 use super::fixture::{
-    grant, guarded_home, issuer, part, principal, text, Cad, Cursor, Edit, Part, PartsByName,
-    Vault, EDITOR, SCOPE,
+    grant, guarded_home, issuer, part, principal, text, Cad, Edit, Part, PartsByName, Unit, Vault,
+    EDITOR, SCOPE,
 };
 
 /// A home with one part and one vault, written by an editor, and a
@@ -161,7 +161,9 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             None,
             |w| w.set(part, Part::X, 9),
         )),
-        FrontDoorOp::HomeRows => outcome(session.observe_record(Cursor { part, x: 1 })),
+        FrontDoorOp::HomeRows => {
+            outcome(session.record::<Unit>(&[worth_query_host::Value::text("mm")]))
+        }
         FrontDoorOp::Governance => outcome(home.governance().register_principal(b"late")),
         FrontDoorOp::DelegatedGovernance => {
             let never = session.governance().grant_id(b"court");

@@ -1,7 +1,7 @@
 //! Committed batches survive a crash on directory and RAM media; gesture
 //! work that was never adopted does not.
 
-use worth_query_host::{Acted, FsMedia, Home, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Error, FsMedia, Home, RamDisk, RamMedia, Run, RunKey};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::fixture::{config, open_on, part, principal, Cad, Edit, Part, EDITOR};
@@ -254,4 +254,39 @@ fn a_failed_checkpoint_write_rejects_one_unassigned_commit_then_stops_the_driver
     let next = commit();
     assert!(next.is_fatal(), "{next:?}");
     assert!(matches!(next, worth_query_host::Error::Relational(e) if matches!(*e, Rel::Poisoned)));
+}
+
+#[test]
+fn a_failed_keyed_commit_is_told_as_the_home_failure_it_is() {
+    use worth_relational::Error as Rel;
+    let disk = RamDisk::new();
+    let editor = {
+        let home = open_on(RamMedia::new(&disk), config());
+        principal(&home, "editor", EDITOR)
+    };
+    let plan = FaultPlan::crash_at(MediaOp::Write, 1, FaultEffect::CrashBefore);
+    let home = open_on(RamMedia::with_faults(&disk, plan), config());
+    let session = home.session(editor).unwrap();
+    let commit = |raw| {
+        let key = RunKey::unbounded([raw; 32]);
+        let keyed = Run::Keyed {
+            key,
+            request: [raw; 32],
+        };
+        session.act::<Edit, _>(keyed, editor, None, |w| w.insert(part("lost", 2, 2)))
+    };
+    assert!(home.checkpoint().is_err());
+    // A failed home refuses every caller alike: never withheld as an
+    // answer that might have landed.
+    let first = commit(1);
+    assert!(
+        matches!(&first, Err(Error::Relational(e))
+        if matches!(**e, Rel::Store(worth_store::Error::Crashed))),
+        "{first:?}"
+    );
+    let next = commit(2);
+    assert!(
+        matches!(&next, Err(Error::Relational(e)) if matches!(**e, Rel::Poisoned)),
+        "{next:?}"
+    );
 }

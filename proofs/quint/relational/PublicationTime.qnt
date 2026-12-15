@@ -4,7 +4,7 @@
 // greater of wall and recovered coverage. Store supplies an intact prefix.
 // crates/worth-relational/src/commit/observations.rs owns the last lock (wait),
 // crates/worth-relational/src/commit/logged.rs finishes only after this check. An
-// install can preserve or revoke a grant. Home::can_release
+// install can preserve or revoke a grant. Home::release_after
 // (crates/worth-home/src/release.rs) decides whether
 // crates/worth-query-host/src/write/act.rs may return the installed answer. Safe
 // requires exactly one installation and the right reply in both cases. The Rust

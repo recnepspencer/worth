@@ -1,4 +1,4 @@
-//! Records: aspects attached to an entity, and keyed global or volatile
+//! Records: aspects attached to an entity, and keyed global
 //! records that have no generational identity.
 
 use worth_authz::RowShape;

@@ -60,12 +60,23 @@ impl Submission {
                 super::replay::custody_admits(root, node, *reverting)?;
             }
         }
-        let at = self
-            .prepared
-            .probe_audience()
-            .map(|_| self.home.now())
-            .transpose()?;
-        self.prepared.admit_on_root(root, at)
+        self.home.validate_prepared(&self.prepared, root)
+    }
+}
+
+impl Home {
+    /// What `prepared` would publish on `root`, decided alike for a commit
+    /// and for its in-memory preview, whether it writes or not: refused
+    /// unless every home and branch row it read, every observation it
+    /// relied on and every probe it made (judged at the clock now) still
+    /// holds on `root`.
+    pub(super) fn validate_prepared(
+        &self,
+        prepared: &Prepared,
+        root: &DbRoot,
+    ) -> Result<Decision, Error> {
+        let at = prepared.probe_audience().map(|_| self.now()).transpose()?;
+        prepared.admit_on_root(root, at)
     }
 }
 
@@ -188,7 +199,6 @@ impl Home {
         let requires_time =
             tx.requires_clock() || Op::LIFECYCLE == worth_relational::FireScheduleOp::LIFECYCLE;
         let lease_deadline = tx.lease_deadline();
-        let base = tx.opening_root().clone();
         let merge_from = merge.as_ref().and_then(MergeSeal::source);
         match Prepared::seal_tx(
             tx,
@@ -201,12 +211,6 @@ impl Home {
                 branches.extend(prepared.adopted());
                 branches.extend(merge_from);
                 let strict = prepared.durable();
-                // admit_prepared reads no writer state for an unfenced,
-                // observation-free read. Retain its actual published basis.
-                let independent = prepared.delta().is_none()
-                    && prepared.unobserved()
-                    && expected.is_none()
-                    && matches!(check, FenceCheck::Ordinary);
                 let action = Submission {
                     home: self.clone(),
                     branch: prepared.branch(),
@@ -217,7 +221,6 @@ impl Home {
                     expected,
                     check,
                     prepared: Box::new(prepared),
-                    published: independent.then_some(base),
                 };
                 if strict && branches.len() == 1 {
                     return self.submit(pass, action);

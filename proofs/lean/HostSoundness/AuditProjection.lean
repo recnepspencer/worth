@@ -28,18 +28,21 @@ Assumptions:
      home-only write. They are exported as unattributed because nobody is
      recorded, which docs/build-an-application.md tells an auditor.
      `a_move_records_nobody` states it.
-  A4 An elevation's encoding never opens with the resumption's twelve byte
-     tag. If it did the export would refuse it as a malformed resumption, so
-     it could not be lost in silence.
-  A5 A reader of a resumption compares its effect with the operation that
-     carried it: `ProbeResumption::read`
-     (crates/worth-home/src/probe_resumption.rs). Mutant
-     `audit: a resumption filed under another effect is believed`.
+  A4 Neither operator audit's encoding decodes as the other's, so one filed
+     under the other's operation refuses the export as malformed and cannot
+     be lost in silence.
+  A5 An operator audit is read by its operation alone, which names its kind
+     and never its subject: `AuditEffect::of`
+     (crates/worth-home/src/audit.rs) reads elevations under one operation
+     and resumptions under another, whatever effect a resumption resumed.
+     Mutant `audit: a resumption filed under the elevation's operation is
+     believed`.
 
 Modeled Rust paths:
-  - crates/worth-home/src/audit.rs (`audit_publications`, `AuditEffect::of`)
-  - crates/worth-home/src/probe_resumption.rs (`ProbeResumption::read`)
-  - crates/worth-home/src/break_glass.rs (`BreakGlassAudit::read`)
+  - crates/worth-home/src/audit.rs (`audit_publications`, `AuditEffect::of`,
+    `AuditEffect::intent`)
+  - crates/worth-home/src/probe_resumption.rs (`ProbeResumption::decode`)
+  - crates/worth-home/src/break_glass.rs (`BreakGlassAudit::decode`)
   - crates/worth-relational/src/commit/record.rs (`merge_source`)
 
 Unmodeled Rust paths:
@@ -156,18 +159,22 @@ def auditDestination : Nat := 18446744073709551615
 /-- The operation an elevation is filed under. -/
 def elevate : Nat := 1
 
-/-- `AuditEffect::of`: the resumption is tried first, since its operation is
-whatever effect it resumed. -/
+/-- The operation a resumption is filed under, whatever effect it resumed. -/
+def resume : Nat := 2
+
+/-- `AuditEffect::of`: an operator audit's operation says which audit it is,
+and its payload must be that audit. -/
 def read (i : Intent) : Except Fault Effect :=
   if i.destination ≠ auditDestination then .ok (.outbound i) else
-  match i.payload with
-  | .resumption effect generation =>
-    if effect = i.operation then .ok (.probeResumed effect generation) else .error .resumption
-  | .tornResumption => .error .resumption
-  | .elevation principal =>
-    if i.operation = elevate then .ok (.elevated principal) else .error .unknown
-  | .blob _ | .bytes _ =>
-    if i.operation = elevate then .error .elevation else .error .unknown
+  if i.operation = elevate then
+    match i.payload with
+    | .elevation principal => .ok (.elevated principal)
+    | _ => .error .elevation
+  else if i.operation = resume then
+    match i.payload with
+    | .resumption effect generation => .ok (.probeResumed effect generation)
+    | _ => .error .resumption
+  else .error .unknown
 
 structure Reading where
   event : Event
@@ -253,7 +260,7 @@ def ownAccount : Delta → Option Nat
 def sent : Effect → Intent
   | .outbound intent => intent
   | .probeResumed effect generation =>
-    ⟨auditDestination, effect, .resumption effect generation⟩
+    ⟨auditDestination, resume, .resumption effect generation⟩
   | .elevated principal => ⟨auditDestination, elevate, .elevation principal⟩
 
 def names : Effect → Option Nat
@@ -343,14 +350,15 @@ theorem read_is_lossless {i : Intent} {e : Effect} (h : read i = .ok e) : sent e
   · rename_i hd
     have hd : destination = auditDestination := by simpa using hd
     subst hd
-    cases payload <;> simp only at h
-    case tornResumption => simp at h
-    all_goals
-      split at h
-      · first
-          | (cases h; simp_all [sent])
-          | simp at h
-      · simp at h
+    split at h
+    · rename_i he
+      subst he
+      cases payload <;> cases h <;> rfl
+    · split at h
+      · rename_i hr
+        subst hr
+        cases payload <;> cases h <;> rfl
+      · cases h
 
 theorem effects_are_lossless {intents : List Intent} {effects : List Effect}
     (h : intents.mapM read = .ok effects) : effects.map sent = intents := by
@@ -528,7 +536,7 @@ def inline : Intent := ⟨3, 1, .bytes 5⟩
 def later : Intent := ⟨3, 2, .bytes 5⟩
 def stored : Intent := ⟨3, 3, .blob 9⟩
 def glass : Intent := ⟨auditDestination, elevate, .elevation responder⟩
-def resumed : Intent := ⟨auditDestination, 9, .resumption 9 1⟩
+def resumed : Intent := ⟨auditDestination, resume, .resumption 9 1⟩
 
 /-- Every kind of publication a home makes, in the order the suite makes them. -/
 def story : List Delta :=
@@ -621,12 +629,14 @@ theorem an_undo_is_told_by_its_home_rows :
     (exported (records story)).map (fun history => history[1]?.map (·.writes)) =
       .ok (some [⟨50, true, some 2⟩]) := by decide
 
-/-- A resumption of effect 1 would be filed under the operation of an
-elevation, and reading elevations first would refuse it. The order keeps the
-export from resting on how the home numbers its effects. -/
-theorem an_operation_does_not_say_what_an_audit_is :
-    let first : Intent := ⟨auditDestination, elevate, .resumption 1 1⟩
-    first.operation = glass.operation ∧ read first = .ok (.probeResumed 1 1) ∧
+/-- An operation names an audit's kind, never its subject: the resumption of
+effect 1, whose number is an elevation's operation, is filed under the
+resumption's own and read back as itself. Filed under the elevation's, it
+refuses the export rather than passing as an elevation. So the export never
+rests on how the home numbers its effects. -/
+theorem an_operation_says_which_audit_it_is :
+    read (sent (.probeResumed elevate 1)) = .ok (.probeResumed elevate 1) ∧
+      read ⟨auditDestination, elevate, .resumption elevate 1⟩ = .error .elevation ∧
       read glass = .ok (.elevated responder) := by decide
 
 /-- Counting only a commit's own account would export broken glass as
@@ -639,7 +649,7 @@ theorem a_commits_own_account_is_not_enough :
 /-- Passing over an audit no one can read would leave a history that looks
 whole. -/
 theorem an_unreadable_audit_is_not_an_absent_one :
-    let torn : Record := ⟨1, 1000, .home [] [⟨auditDestination, 1, .tornResumption⟩]⟩
+    let torn : Record := ⟨1, 1000, .home [] [⟨auditDestination, resume, .tornResumption⟩]⟩
     let foreign : Record := ⟨2, 1000, .home [] [⟨auditDestination, 7, .bytes 5⟩]⟩
     exported [torn] = .error .resumption ∧ exported [foreign] = .error .unknown ∧
       exported [⟨3, 1000, .home [] [⟨auditDestination, 1, .blob 5⟩]⟩] = .error .elevation := by

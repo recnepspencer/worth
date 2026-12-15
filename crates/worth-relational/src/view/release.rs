@@ -30,6 +30,14 @@ impl ReadView {
             .map(|row| row.cell().to_vec()))
     }
 
+    /// The fields of program record `key` of `space` on this view's own
+    /// root, as [`Self::home_record`] reads it; a row stored under other
+    /// key bytes is corruption.
+    pub fn keyed_record(&self, space: &str, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
+        let row = self.home_record(crate::commit::record_id(space, key))?;
+        crate::commit::keyed_fields(row, key)
+    }
+
     pub fn answer_on(&self, branch: BranchId) -> Result<Self, Error> {
         let mut other = Self::at(
             self.schema.clone(),
@@ -49,7 +57,7 @@ impl ReadView {
         }
         Arc::new(Self {
             observed: Some(Arc::default()),
-            ..(**self).clone()
+            ..self.share()
         })
     }
 

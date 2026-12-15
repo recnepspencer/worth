@@ -137,13 +137,13 @@ impl<'a> Catalog<'a> {
     }
 }
 
+const HOME_TO_BRANCH: &str = "edges cannot point from home rows into branch rows";
+
 /// Whether a row in scope `from` may durably point at a row in scope `to`.
 fn may_reference(from: RowScope, to: RowScope) -> bool {
     matches!(
         (from, to),
-        (RowScope::Branch, RowScope::Branch | RowScope::Home)
-            | (RowScope::Home, RowScope::Home)
-            | (RowScope::Volatile, _)
+        (RowScope::Branch, RowScope::Branch | RowScope::Home) | (RowScope::Home, RowScope::Home)
     )
 }
 
@@ -346,7 +346,7 @@ fn check_relation(catalog: &Catalog<'_>, relation: &RelationDecl) -> Result<(), 
         ));
     }
     if !may_reference(from.scope(), to.scope()) {
-        return Err(Error::invalid(relation.name(), "edges cannot point from persisted rows into volatile rows, or from home rows into branch rows"));
+        return Err(Error::invalid(relation.name(), HOME_TO_BRANCH));
     }
     check_fields(
         catalog,

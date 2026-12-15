@@ -49,7 +49,7 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
             if *key != worth_relational::effect_key(record.id()) {
                 return Err(Error::Corrupt("effect ledger key"));
             }
-            crate::BreakGlassAudit::of(&record)?;
+            crate::AuditEffect::of(record.intent())?;
             if record.dispatch_enabled() {
                 worth_relational::EffectRetry::load(&root.home_rows, record.policy_revision())?;
             }

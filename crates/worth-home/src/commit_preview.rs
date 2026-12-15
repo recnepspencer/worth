@@ -54,19 +54,19 @@ impl CommitPreview {
     }
 
     /// Whether what `views` of the settled head disclosed may still be
-    /// released, as [`Home::can_release`] judges a published head's views:
+    /// released, as [`Home::release_after`] judges a published head's views:
     /// on the published root when the reader's authority there still
     /// covers them, and otherwise on what the commit would settle on that
     /// root now, so rows and edges only the commit makes judge as the
     /// commit would leave them. A commit that would no longer settle there
     /// (a commit on that root loses the race, as its retry would) releases
     /// nothing.
-    pub fn can_release(
+    pub(super) fn releases(
         &self,
         views: &[&ReadView],
         until: Option<Timestamp>,
     ) -> Result<bool, Error> {
-        if self.home.can_release(views, until)? {
+        if self.home.release(views, until, false)? {
             return Ok(true);
         }
         self.home.release_on(views, until, false, |published| {
@@ -128,17 +128,16 @@ impl Home {
     }
 
     /// `prepared` decided on `base` as a commit publishing there would be
-    /// and its delta applied in memory: refused as that commit would be,
-    /// its observations judged fresh as they would be even when it
-    /// changes nothing.
+    /// ([`Home::validate_prepared`]) and its delta applied in memory:
+    /// refused as that commit would be, its observations judged fresh as
+    /// they would be even when it changes nothing.
     fn settle(
         &self,
         prepared: &Prepared,
         base: &Arc<DbRoot>,
         fresh: Freshness,
     ) -> Result<Arc<DbRoot>, Error> {
-        let at = prepared.probe_audience().map(|_| self.now()).transpose()?;
-        match prepared.admit_on_root(base, at)? {
+        match self.validate_prepared(prepared, base)? {
             None => {
                 if !prepared.unobserved() || fresh.requires_time || fresh.lease_deadline.is_some() {
                     prepared.check_fresh(|| self.now(), fresh.lease_deadline)?;

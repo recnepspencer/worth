@@ -36,7 +36,6 @@ DEAD_EXPORT_ALLOW = {
             "NameKind", "OfGroup", "OfRelation", "PersistentName",
             "RelationName"), _SIGNATURE),
         "MAX_COMMIT_SUMMARY": "the bound Tx::note refuses past; an embedder sizes summaries by it",
-        "Select": "the paged aspect scan an embedder of the relational spine pages rows by; the host reads entities field by field",
     },
 }
 

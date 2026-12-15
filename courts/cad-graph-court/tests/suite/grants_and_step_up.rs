@@ -178,14 +178,21 @@ fn an_optional_field_is_present_absent_or_withheld_by_what_the_reader_may_see() 
         let unset = PARTS_IN.create(tx, 0, SEEN)?;
         Ok((part(tx, SEEN)?, unset, part(tx, HIDDEN)?))
     });
-    let view = parts.home.view(MAIN, READER, None).unwrap();
-    let optional = |entity| view.optional(entity, SHAPE, 0).unwrap();
-    assert_eq!(optional(set), DisclosedOptional::Present(Value::Int(1)));
-    assert_eq!(optional(unset), DisclosedOptional::Absent);
-    assert_eq!(optional(hidden), DisclosedOptional::Withheld);
-    let admin = parts.home.view(MAIN, ADMIN, None).unwrap();
-    let opened = admin.optional(hidden, SHAPE, 0).unwrap();
-    assert_eq!(opened, DisclosedOptional::Present(Value::Int(1)));
+    // A hidden row answers as no row at all, never which field it holds.
+    let shape = |principal, entity| {
+        let view = parts.home.view(MAIN, principal, None).unwrap();
+        let fields = view.fields(entity, &[SHAPE]).unwrap();
+        fields.map(|(_, cells)| match &cells[..] {
+            [DisclosedOptional::Present(cell)] => DisclosedOptional::Present(cell.to_vec()),
+            [DisclosedOptional::Absent] => DisclosedOptional::Absent,
+            _ => DisclosedOptional::Withheld,
+        })
+    };
+    let one = DisclosedOptional::Present(vec![Value::Int(1)]);
+    assert_eq!(shape(READER, set), Some(one.clone()));
+    assert_eq!(shape(READER, unset), Some(DisclosedOptional::Absent));
+    assert_eq!(shape(READER, hidden), None);
+    assert_eq!(shape(ADMIN, hidden), Some(one));
 }
 
 #[test]

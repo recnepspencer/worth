@@ -44,6 +44,10 @@ pub enum Error {
     /// integrity check while a tree loaded it.
     Store(worth_store::Error),
     DecisionUnavailable,
+    /// What was disclosed to answer can no longer be released to its
+    /// reader: its authority moved, or a window it relied on closed, while
+    /// the answer was worked out. Nothing of the answer is told.
+    ReleaseUnavailable,
     TimeUnavailable,
     OutcomeUnknown(Box<Error>),
     NameTaken,
@@ -284,6 +288,7 @@ impl fmt::Display for Error {
             Self::Authz(e) => write!(f, "authorization: {e}"),
             Self::TimeUnavailable => f.write_str("authority time unavailable"),
             Self::DecisionUnavailable => f.write_str("the decision depended on an unavailable publication"),
+            Self::ReleaseUnavailable => f.write_str("release unavailable"),
             Self::OutcomeUnknown(e) => write!(f, "publication outcome unknown: {e}"),
             Self::NameTaken => f.write_str("the branch or bookmark name is already in use"),
             Self::Store(e) => write!(f, "store: {e}"),

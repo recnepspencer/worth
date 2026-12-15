@@ -8,11 +8,11 @@
 
 use std::ops::RangeInclusive;
 
-use worth_authz::{Ability, FieldPolicy, Grant, GrantTarget, Rights};
+use worth_authz::{Ability, DisclosedOptional, FieldPolicy, Grant, GrantTarget, Rights};
 use worth_home::{Home, HomeConfig};
 use worth_id::{EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_ptree::Aabb;
-use worth_relational::{AspectDecl, IndexDecl, ReadView, Schema, Select, Tx, MAIN};
+use worth_relational::{AspectDecl, IndexDecl, ReadView, Schema, Tx, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
 
@@ -138,20 +138,21 @@ fn scanned(
     aspect: SchemaAspectId,
     keep: impl Fn(&[i64]) -> Option<i64>,
 ) -> Vec<EntityId> {
-    let page = view.select(&Select::new(aspect)).unwrap();
-    let mut kept: Vec<(i64, EntityId)> = page
-        .rows()
+    let rows = view.scan_fields(ITEM, None, &[aspect], None).unwrap();
+    let mut kept: Vec<(i64, EntityId)> = rows
         .iter()
-        .filter_map(|row| {
-            let values: Option<Vec<i64>> = row
-                .fields()
+        .filter_map(|(row, cells)| {
+            let [DisclosedOptional::Present(cell)] = &cells[..] else {
+                return None;
+            };
+            let values: Option<Vec<i64>> = cell
                 .iter()
-                .map(|field| match field.value() {
-                    Some(Value::Int(value)) => Some(*value),
+                .map(|value| match value {
+                    Value::Int(value) => Some(*value),
                     _ => None,
                 })
                 .collect();
-            keep(&values?).map(|key| (key, row.row().entity()))
+            keep(&values?).map(|key| (key, row.entity()))
         })
         .collect();
     kept.sort_unstable();

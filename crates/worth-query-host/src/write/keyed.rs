@@ -13,6 +13,7 @@ use worth_id::BranchId;
 use worth_relational::{Reader, Tx};
 use worth_value::Timestamp;
 
+use super::act::withheld;
 use super::action::ActionRun;
 use super::{Acted, Draft};
 use crate::error::IdempotencyUnknownReason;
@@ -71,10 +72,11 @@ impl RunKey {
     }
 }
 
-/// A keyed run's refusal inside the spine's run: the front door's own, or
-/// the one the caller's writes raised, kept as raised.
+/// A keyed run's refusal inside the spine's run: the front door's own,
+/// the home's, or the one the caller's writes raised, kept as raised.
 enum Refused<E> {
     Host(Error),
+    Home(worth_relational::Error),
     Caller(E),
 }
 
@@ -86,7 +88,7 @@ impl<E> From<Error> for Refused<E> {
 
 impl<E> From<worth_relational::Error> for Refused<E> {
     fn from(error: worth_relational::Error) -> Self {
-        Self::Host(error.into())
+        Self::Home(error)
     }
 }
 
@@ -94,6 +96,7 @@ impl<E: From<Error>> Refused<E> {
     fn raised(self) -> E {
         match self {
             Self::Host(error) => error.into(),
+            Self::Home(error) => Error::from(error).into(),
             Self::Caller(error) => error,
         }
     }
@@ -115,43 +118,45 @@ pub(super) fn run<P, A, R, E: From<Error>>(
         .requiring(action.required());
     let mut basis = None;
     let mut attempts = 0_u8;
-    let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
-        attempts = attempts.saturating_add(1);
-        action.seal(tx)?;
-        let written = super::write_in(core, tx, Some(action.decl()), &mut write);
-        let (answer, log, view) = written.map_err(Refused::Caller)?;
-        basis = Some(view);
-        action.fence(tx, principal)?;
-        super::note(core, tx, principal, log.summary)?;
-        Ok::<_, Refused<E>>(answer)
-    });
-    let outcome = outcome.map_err(Refused::raised)?;
-    let reply = match outcome {
-        KeyedOutcome::Executed(answer, receipt) => {
-            let committed = super::act::landed(core, (branch, actor), receipt, attempts);
-            Acted::Executed(answer, committed)
-        }
-        KeyedOutcome::Replayed {
-            stamp,
-            issued,
-            effects,
-        } => replayed_effects(stamp, issued, effects)?,
-        KeyedOutcome::InFlight => Acted::InFlight,
-        KeyedOutcome::Conflict => Acted::Conflict,
-        KeyedOutcome::Indeterminate(error) => Acted::indeterminate(error),
-        KeyedOutcome::IdempotencyUnknown => {
-            if !action.releases(core, None) {
-                return Ok(Acted::Withheld);
+    // The final attempt's view, when one ran, is what its answer rests on.
+    let attempt = || -> Result<Acted<R>, Refused<E>> {
+        let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
+            attempts = attempts.saturating_add(1);
+            let view = basis.insert(tx.view()?);
+            action.seal(tx)?;
+            let written = super::write_in(core, (tx, &*view), Some(action.decl()), &mut write);
+            let (answer, log) = written.map_err(Refused::Caller)?;
+            action.fence(tx, principal)?;
+            super::note(core, tx, principal, log.summary)?;
+            Ok::<_, Refused<E>>(answer)
+        });
+        Ok(match outcome? {
+            KeyedOutcome::Executed(answer, receipt) => {
+                let committed = super::act::landed(core, (branch, actor), receipt, attempts);
+                Acted::Executed(answer, committed)
             }
-            let reason = IdempotencyUnknownReason::RetentionExpired;
-            return Err(Error::IdempotencyUnknown { reason }.into());
-        }
+            KeyedOutcome::Replayed {
+                stamp,
+                issued,
+                effects,
+            } => replayed_effects(stamp, issued, effects)?,
+            KeyedOutcome::InFlight => Acted::InFlight,
+            KeyedOutcome::Conflict => Acted::Conflict,
+            KeyedOutcome::Indeterminate(error) => Acted::indeterminate(error),
+            KeyedOutcome::IdempotencyUnknown => {
+                let reason = IdempotencyUnknownReason::RetentionExpired;
+                return Err(Error::IdempotencyUnknown { reason }.into());
+            }
+        })
     };
-    if action.releases(core, basis.as_ref()) {
-        Ok(reply)
-    } else {
-        Ok(Acted::Withheld)
-    }
+    // A failed home refuses every caller alike, whatever any of them may
+    // see: told without a release, as an unkeyed run's is.
+    let answer = match attempt() {
+        Err(Refused::Home(error)) if error.is_fatal() => return Err(Error::from(error).into()),
+        answer => answer.map_err(Refused::raised),
+    };
+    let released = action.release_after(core, basis.as_ref(), || Ok(answer));
+    withheld(released)
 }
 
 fn replayed_effects<R>(

@@ -30,6 +30,24 @@ pub fn record_id(space: &str, key: &[u8]) -> EntityId {
     )
 }
 
+/// The stored row of the keyed record `key`: its key bytes, so a digest
+/// collision never reads as another record, then its fields.
+pub fn keyed_row(key: &[u8], mut fields: Vec<Value>) -> Result<Vec<Value>, Error> {
+    fields.insert(0, Value::Bytes(InlineBytes::try_new(key.to_vec())?));
+    Ok(fields)
+}
+
+/// The fields of the keyed record `key` stored as `row`. A row stored
+/// under other key bytes is corruption, never another record's or none.
+pub fn keyed_fields(row: Option<Vec<Value>>, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
+    let Some(mut row) = row else { return Ok(None) };
+    if !matches!(row.first(), Some(Value::Bytes(tag)) if tag.as_bytes() == key) {
+        return Err(Error::Corrupt("record key"));
+    }
+    row.remove(0);
+    Ok(Some(row))
+}
+
 // A digest alone cannot tell a program key from a branch registry key.
 // Raw IDs may write application rows only.
 fn require_application_record(record: EntityId) -> Result<(), Error> {
@@ -148,10 +166,7 @@ impl Tx {
         }
         let id = record_id(space, key);
         match fields {
-            Some(mut fields) => {
-                fields.insert(0, Value::Bytes(InlineBytes::try_new(key.to_vec())?));
-                self.put_record_fields(id, fields)
-            }
+            Some(fields) => self.put_record_fields(id, keyed_row(key, fields)?),
             None if self.record(id)?.is_some() => self.remove_record(id),
             None => Ok(()),
         }

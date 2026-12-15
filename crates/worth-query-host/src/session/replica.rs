@@ -1,6 +1,8 @@
 use crate::{disclose::Slots, Error, FrontDoorOp, Session, Value};
 use worth_authz::DisclosedOptional;
+use worth_home::ReleaseFence;
 use worth_query_decl::{Declares, EntityRef, WorthEntity};
+use worth_value::Timestamp;
 
 type Row = Option<Vec<Option<Option<Value>>>>;
 fn decode(row: Row, width: usize) -> Option<Option<Slots>> {
@@ -46,17 +48,35 @@ impl<P> Session<P> {
         let actor = self.reader();
         let admitted = core.open_view(branch, actor, None)?;
         let route = core.replica.lock()?.connection.upgrade();
-        if let Some(route) = route
-            && let Some((row, expiry, point)) = route.request(core, &admitted, id)
-            && let Some(slots) = decode(row, core.lowered.layout(id.table())?.slots.len())
-            && self.branch()? == branch
-            && core.releases(&admitted, actor, expiry)
-            && route.eligible(core, &admitted, point)
-        {
-            core.released_rows
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            return Ok(Some(slots));
+        let Some(route) = route else {
+            return Ok(None);
+        };
+        let Some((row, expiry, point)) = route.request(core, &admitted, id) else {
+            return Ok(None);
+        };
+        let Some(slots) = decode(row, core.lowered.layout(id.table())?.slots.len()) else {
+            return Ok(None);
+        };
+        // A follower response is still private: released through the
+        // admitted view before it expires, and only if the reader,
+        // re-admitted with its authority once the release is judged, still
+        // stands where it was admitted.
+        let fence = ReleaseFence::Views(&[&admitted.view]);
+        let expiry = Some(Timestamp::from_unix_micros(expiry));
+        let stands = || -> Result<bool, Error> {
+            core.admit(FrontDoorOp::Read)?;
+            let status = core.rel.principal_status(actor.principal())?;
+            Ok(self.branch()? == branch
+                && matches!(status, crate::PrincipalStatus::Active)
+                && core.open_view(branch, actor, None)?.mark() == admitted.mark()
+                && route.eligible(core, &admitted, point))
+        };
+        let released = core.release_after(fence, expiry, || Ok::<_, Error>(()));
+        if released.is_err() || !stands().unwrap_or(false) {
+            return Ok(None);
         }
-        Ok(None)
+        core.released_rows
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(Some(slots))
     }
 }

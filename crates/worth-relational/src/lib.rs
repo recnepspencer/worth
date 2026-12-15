@@ -92,7 +92,7 @@ pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
     AuthorityPosture, CausalField, CommitLog, DerivedCauseTree, DisclosedCommit, DisclosedFields,
     EntityLineage, FieldMerge, ImpactReport, LandedEdge, LandedRow, ReadView, Reader,
-    RevealAuthorization, RevealRequest, RowDiff, Select, StepUp, WatchFootprint,
+    RevealAuthorization, RevealRequest, RowDiff, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;
@@ -100,11 +100,12 @@ pub use worth_signal::CausalBudget;
 pub use worth_value::RankedFootprint;
 
 pub use commit::{
-    apply, check_preview_changes, diff_rows, expectation_digest, follow_identified_edges, lanes_of,
-    moves_relation, record_id, record_key, resplice, settle_unsealed, sharing_fields, sharing_of,
-    splice, stage, unavailable, with_bypass, Advance, Advancing, DbRoot, DeclarationBinding,
-    Destination, Expectation, LogPosition, LoggedDelta, MergeSeal, Move, PendingSpends, Prepared,
-    PreparedLog, Remap, RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
+    apply, check_preview_changes, diff_rows, expectation_digest, follow_identified_edges,
+    keyed_fields, keyed_row, lanes_of, moves_relation, record_id, record_key, resplice,
+    settle_unsealed, sharing_fields, sharing_of, splice, stage, unavailable, with_bypass, Advance,
+    Advancing, DbRoot, DeclarationBinding, Destination, Expectation, LogPosition, LoggedDelta,
+    MergeSeal, Move, PendingSpends, Prepared, PreparedLog, Remap, RootDelta, SnapshotPin,
+    SnapshotPins, Staged, Step, Validity,
 };
 pub use constraints::{
     approval_key, approvals_of, check_shape, class_grant, each_grant, fork_plane, gate_scope,

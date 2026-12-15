@@ -122,7 +122,7 @@ fn evaluate_groups<P, Q: WorthQuery>(
     state: &mut State<'_>,
 ) -> Result<Option<Untyped>, Error> {
     let (snapshot, posture, ()) = advance::<P, Q, _>(audience, state, |_, _, _| Ok(()))?;
-    let held = snapshot.pinned().posture()? == posture;
+    let held = snapshot.pinned().holds(posture)?;
     let rebuilt = state.admitted.touched.rebuilt;
     let Some(fold) = state.admitted.fold() else {
         return Err(Error::unsupported("live", "a grouped view folds a field"));

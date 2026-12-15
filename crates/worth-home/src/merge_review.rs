@@ -8,7 +8,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
 use super::{Home, Receipt};
-use crate::Error;
+use crate::{Error, ReleaseFence};
 use worth_relational::{admit, GatePass, PreviewMergeOp, WriteRecordsOp};
 use worth_relational::{ConflictKind, Resolutions, Side};
 use worth_relational::{DbRoot, RootDelta};
@@ -78,7 +78,9 @@ impl Home {
         let bound = heads(&root, pair)?;
         let mut accepted = Resolutions::new();
         let mut selected = Vec::new();
-        let mut review = self.reviewed(preview, &root, pair, &accepted, Some(reader))?;
+        let views = self.views_of(&root, pair, reader)?;
+        let seen = Some((reader, &views));
+        let mut review = self.reviewed(preview, &root, pair, &accepted, seen)?;
         let [into, from] = bound;
         if choices
             .plan(root.home, into, from, &review.plan.1)?
@@ -108,7 +110,7 @@ impl Home {
             if accepted == *choices {
                 break;
             }
-            review = self.reviewed(preview, &root, pair, &accepted, Some(reader))?;
+            review = self.reviewed(preview, &root, pair, &accepted, seen)?;
         }
         Ok(MergeReviewRow {
             heads: bound,
@@ -117,7 +119,9 @@ impl Home {
     }
 
     /// No draft, different heads and newly withheld choices answer alike.
-    /// The returned digest seals exactly these choices on this root.
+    /// The returned digest seals exactly these choices on this root; what
+    /// the draft discloses, a refusal included, is released only through
+    /// both views.
     pub fn resume_merge_review(
         &self,
         pair: Pair,
@@ -131,15 +135,17 @@ impl Home {
         };
         let draft = MergeReviewRow::decode(row.cell())?;
         let views = self.views_of(&root, pair, reader)?;
-        if heads(&root, pair)? != draft.heads || !self.can_review(&root, &views, &draft.choices)? {
-            return Ok(None);
-        }
-        let choices = resolutions(&draft.choices);
-        let (_, _, _, digest) = self.plan(&root, pair.0, pair.1, &choices)?;
-        if !self.can_release(&[&views.0, &views.1], None)? {
-            return Ok(None);
-        }
-        Ok(Some((choices, digest)))
+        let fence = ReleaseFence::Views(&[&views.0, &views.1]);
+        self.release_after(fence, None, || {
+            if heads(&root, pair)? != draft.heads
+                || !self.can_review(&root, &views, &draft.choices)?
+            {
+                return Ok(None);
+            }
+            let choices = resolutions(&draft.choices);
+            let (_, _, _, digest) = self.plan(&root, pair.0, pair.1, &choices)?;
+            Ok(Some((choices, digest)))
+        })
     }
 
     /// Forget only this principal's record, including one no longer readable.

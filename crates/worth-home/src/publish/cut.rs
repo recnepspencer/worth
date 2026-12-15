@@ -354,9 +354,7 @@ impl Home {
             let mut used = 0;
             for caller in waiting.as_mut_slice() {
                 let action = &mut caller.action;
-                let basis = if let Some(root) = action.published.clone() {
-                    Basis::Published(root)
-                } else if used > 0 {
+                let basis = if used > 0 {
                     Basis::Writer {
                         through: cut.batch.last,
                     }

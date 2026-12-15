@@ -21,7 +21,7 @@ pub enum FrontDoorOp {
     Transition,
     /// `Session::act` under an idempotency key.
     KeyedRun,
-    /// Home and volatile rows and keyed records.
+    /// Home rows and keyed records.
     HomeRows,
     /// Principals, grants and branch protection.
     Governance,

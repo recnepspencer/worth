@@ -38,6 +38,7 @@ every_variant! {
     Error::NameTaken => Error::NameTaken,
     Error::TimeUnavailable => Error::TimeUnavailable,
     Error::DecisionUnavailable => Error::DecisionUnavailable,
+    Error::ReleaseUnavailable => Error::ReleaseUnavailable,
     Error::OutcomeUnknown(_) => Error::OutcomeUnknown(Box::new(Error::Poisoned)),
     Error::Id(_) => Error::Id(worth_id::Error::CounterExhausted),
     Error::Value(_) => Error::Value(worth_value::Error::InvalidUtf8),

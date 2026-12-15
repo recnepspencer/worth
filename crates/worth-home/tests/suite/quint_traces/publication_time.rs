@@ -114,10 +114,11 @@ fn publication_time_tracks_only_covered_samples_across_crashes() {
         }
         let written = || i64::try_from(home.last_lsn().get() - start).unwrap();
         record(op, read(&home), false, written(), "", false, false);
-        reply = if home.can_release(&[&view], None).unwrap() {
-            "executed"
-        } else {
-            "withheld"
+        let fence = worth_home::ReleaseFence::Views(&[&view]);
+        reply = match home.release_after(fence, None, || Ok::<_, Error>(())) {
+            Ok(()) => "executed",
+            Err(Error::ReleaseUnavailable) => "withheld",
+            Err(failed) => panic!("{failed}"),
         };
         installs = written();
         record("reply", read(&home), false, installs, reply, false, false);

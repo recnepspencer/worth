@@ -75,24 +75,22 @@ impl Home {
     /// it would land — every manual condition on a row it may not read
     /// escalates unjudged, and every conflict it may not see is kept on the
     /// target — so its answer is a function of what it may see alone.
-    pub(super) fn reviewed(
+    pub(super) fn reviewed<'v>(
         &self,
         pass: &GatePass<PreviewMergeOp>,
         root: &Arc<DbRoot>,
         (target, source): (BranchId, BranchId),
         resolutions: &Resolutions,
-        reader: Option<Reader>,
-    ) -> Result<Reviewed, Error> {
+        seen: Option<(Reader, &'v (ReadView, ReadView))>,
+    ) -> Result<Reviewed<'v>, Error> {
         let (into, from, (advance, bases), digest) =
             self.plan(root, target, source, resolutions)?;
         let up_to_date = advance == MergeAdvance::UpToDate;
         let inputs = merge_inputs(root, (into, from), &bases)?;
         let head = &root.head(target)?.snapshot.rows;
         let source_rows = &root.commit(from)?.snapshot.rows;
-        let views = match reader {
-            Some(reader) => Some(self.views_of(root, (target, source), reader)?),
-            None => None,
-        };
+        let reader = seen.map(|(reader, _)| reader);
+        let views = seen.map(|(_, views)| views);
         let (visible, blind) = match &views {
             Some(views) => (
                 self.visible_keys(views, (head, source_rows), &inputs.source_keys)?,
@@ -112,7 +110,8 @@ impl Home {
             .covers(schema.invariant_digest());
         let observer = views
             .as_ref()
-            .map(|views| observing(views, (head, source_rows)));
+            .map(|views| observing(views, (head, source_rows)))
+            .transpose()?;
         let mut captured = None;
         let (mut conflicts, landed, draft) = match (up_to_date, fast_forward) {
             (true, _) => {
@@ -324,7 +323,7 @@ pub(super) type Planned = (
 );
 
 /// A preview worked out on one root, with what readiness reads of it.
-pub(super) struct Reviewed {
+pub(super) struct Reviewed<'v> {
     pub(super) landing: MergeLanding,
     /// The source head, the merge bases and the plan's digest.
     pub(super) plan: (CommitId, Vec<CommitId>, MergePlanDigest),
@@ -333,8 +332,9 @@ pub(super) struct Reviewed {
     /// there, every conflict the reader may not see kept on the target;
     /// `None` while a conflict it sees (or a law) blocks the merge.
     pub(super) draft: Option<(RefMove, Draft)>,
-    /// The reader's views of the target and the source.
-    pub(super) views: Option<(ReadView, ReadView)>,
+    /// The reader's views of the target and the source: the very views
+    /// its answer is released through, so they hold what it read.
+    pub(super) views: Option<&'v (ReadView, ReadView)>,
     /// The source's changed keys the reader reads (all, with no reader).
     pub(super) visible: BTreeSet<RowKey>,
 }

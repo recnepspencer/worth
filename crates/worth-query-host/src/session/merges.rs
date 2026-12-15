@@ -61,11 +61,8 @@ impl<P> SessionBranches<'_, P> {
         let reader = self.session.reader();
         let left = core.open_view(branch, reader, None)?;
         let right = core.open_view(other, reader, None)?;
-        let answer = core.rel.divergence((branch, other));
-        if !core.rel.can_release(&[&left.view, &right.view], None)? {
-            return Err(Error::ReleaseUnavailable);
-        }
-        Ok(answer?)
+        let fence = worth_home::ReleaseFence::Views(&[&left.view, &right.view]);
+        core.release_after(fence, None, || Ok(core.rel.divergence((branch, other))?))
     }
 
     /// The disclosed review of merging `source` into the session's branch,

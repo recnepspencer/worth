@@ -23,15 +23,8 @@ impl<P> PinnedSnapshot<P> {
         let fenced = pinned
             .core
             .open_view(self.branch(), pinned.reader, Some(self.commit()))?;
-        let answer = fenced.view.lease(subject);
-        if !pinned
-            .core
-            .rel
-            .can_release_across(&fenced.view, crate::MAIN)?
-        {
-            return Err(Error::ReleaseUnavailable);
-        }
-        Ok(answer?)
+        let fence = worth_home::ReleaseFence::Across(&fenced.view, crate::MAIN);
+        (pinned.core).release_after(fence, None, || Ok(fenced.view.lease(subject)?))
     }
 
     /// The full row, or `None` if absent or invisible. For entities with

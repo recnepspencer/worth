@@ -12,11 +12,11 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 
 use cad_graph_court::slots::{flip_slot, slot_count};
-use cad_graph_court::{body, clock, config, reader, schema, Body, READER, TAG};
+use cad_graph_court::{body, clock, config, reader, schema, Body, FACE, READER, TAG};
 use worth_home::{Home, OpenReport};
 use worth_id::EntityId;
 use worth_ptree::{Count, Edit, PTree};
-use worth_relational::{Error, PagedTreeStore, Select, MAIN};
+use worth_relational::{Error, PagedTreeStore, MAIN};
 use worth_store::{
     Error as StoreError, FsMedia, MediaCounterSnapshot, RamDisk, RamMedia, SharedCachePool,
     StorageBudgetEnvelope, Store, StoreConfig,
@@ -197,7 +197,7 @@ fn a_damaged_tree_page_refuses_the_read_that_reaches_it_with_a_typed_integrity_e
     assert!(is_corrupt(&refused), "{refused:?}");
     let scan = home
         .view(MAIN, READER, None)
-        .and_then(|view| view.select(&Select::new(TAG)))
+        .and_then(|view| view.scan_fields(FACE, None, &[TAG], None))
         .expect_err("a scan refuses too");
     assert!(is_corrupt(&scan), "{scan:?}");
 }

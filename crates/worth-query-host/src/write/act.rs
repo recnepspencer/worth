@@ -65,30 +65,57 @@ fn fresh<P, A, R, E: From<Error>>(
 ) -> Result<Acted<R>, E> {
     for attempts in 1..=ATTEMPTS {
         let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
-        action.seal(&mut tx)?;
-        let (answer, log, view) = super::write_in(core, &mut tx, Some(action.decl()), &mut write)?;
-        action.fence(&mut tx, actor.principal())?;
-        super::note(core, &mut tx, actor.principal(), log.summary)?;
-        let fenced = tx.head_fenced();
-        let outcome = core.rel.commit(tx);
-        let reply = match outcome {
-            CommitOutcome::Committed(receipt) => {
-                let committed = landed(core, (branch, actor), receipt, attempts);
-                Acted::Executed(answer, committed)
-            }
-            CommitOutcome::ProvenNoEffect(error) if !fenced && lost_race(&error) => {
-                continue;
-            }
-            CommitOutcome::ProvenNoEffect(error) => return Err(Error::from(error).into()),
-            CommitOutcome::Indeterminate(error) => Acted::indeterminate(error),
+        let view = tx.view().map_err(Error::from)?;
+        // Everything the attempt answers, a refusal included, rests on
+        // what its writes disclosed through `view`.
+        let attempt = || -> Result<Ended<R>, E> {
+            action.seal(&mut tx)?;
+            let decl = Some(action.decl());
+            let (answer, log) = super::write_in(core, (&mut tx, &view), decl, &mut write)?;
+            action.fence(&mut tx, actor.principal())?;
+            super::note(core, &mut tx, actor.principal(), log.summary)?;
+            let fenced = tx.head_fenced();
+            Ok(match core.rel.commit(tx) {
+                CommitOutcome::Committed(receipt) => {
+                    let committed = landed(core, (branch, actor), receipt, attempts);
+                    Ended::Answered(Acted::Executed(answer, committed))
+                }
+                CommitOutcome::ProvenNoEffect(error) if !fenced && lost_race(&error) => Ended::Lost,
+                CommitOutcome::ProvenNoEffect(error) if error.is_fatal() => {
+                    Ended::HomeFailed(error)
+                }
+                CommitOutcome::ProvenNoEffect(error) => return Err(Error::from(error).into()),
+                CommitOutcome::Indeterminate(error) => Ended::Answered(Acted::indeterminate(error)),
+            })
         };
-        return if action.releases(core, Some(&view)) {
-            Ok(reply)
-        } else {
-            Ok(Acted::Withheld)
+        let answer = match attempt() {
+            Ok(Ended::Lost) => continue,
+            Ok(Ended::HomeFailed(error)) => return Err(Error::from(error).into()),
+            Ok(Ended::Answered(reply)) => Ok(reply),
+            Err(refused) => Err(refused),
         };
+        return withheld(action.release_after(core, Some(&view), || Ok(answer)));
     }
     Err(Error::Contended { attempts: ATTEMPTS }.into())
+}
+
+/// How one fresh attempt ended, before its release is judged.
+enum Ended<R> {
+    /// It lost a race: it wrote nothing and answers nothing, so it runs
+    /// again.
+    Lost,
+    /// The home refused it as it refuses every caller, whatever any of
+    /// them may see: told without a release.
+    HomeFailed(worth_relational::Error),
+    /// Its answer, released only once judged.
+    Answered(Acted<R>),
+}
+
+/// What an action's run answered once released, or [`Acted::Withheld`]
+/// when no part of it could be, a refusal alike, so whether the run landed
+/// is never told. A release that cannot be judged releases nothing.
+pub(super) fn withheld<R, E>(released: Result<Result<Acted<R>, E>, Error>) -> Result<Acted<R>, E> {
+    released.unwrap_or(Ok(Acted::Withheld))
 }
 
 /// Announces a landed write and answers what it made.

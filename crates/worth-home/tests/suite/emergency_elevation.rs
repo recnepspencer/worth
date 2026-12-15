@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_home::{
-    BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ForkNote, Home, HomeConfig, ReplayActor,
+    AuditEffect, BreakGlassReason, BreakGlassRequest, ForkNote, Home, HomeConfig, ReplayActor,
 };
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_relational::{
@@ -200,9 +200,9 @@ fn no_undo_or_revert_passes_an_elevations_audit() {
     let record = home.effect(*effect).unwrap();
     assert_eq!(record.state(), EffectState::Completed);
     assert!(!record.is_dispatchable());
-    let audit = BreakGlassAudit::of(&record)
-        .unwrap()
-        .expect("an elevation audit");
+    let AuditEffect::Elevated(audit) = AuditEffect::of(record.intent()).unwrap() else {
+        panic!("an elevation audit");
+    };
     assert_eq!(audit.principal, principal(RESPONDER));
     assert_eq!(audit.grant, elevation.grant.id());
     assert_eq!(audit.reason, "pager: incident 42");

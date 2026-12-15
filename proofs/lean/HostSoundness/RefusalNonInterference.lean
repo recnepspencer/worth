@@ -754,6 +754,7 @@ def adjudicated : List (String × Ruling) := [
   ("HOST_UNDECLARED_EFFECT", .request), ("HOST_INVALID_REPORT", .request),
   ("HOST_LIVE_CLOSED", .request), ("HOST_IDEMPOTENCY_UNKNOWN", .shown),
   ("HOST_NOT_EXECUTED", .shown), ("HOST_RELEASE_UNAVAILABLE", .request),
+  ("REL_RELEASE_UNAVAILABLE", .request),
   ("MERGE_DUPLICATE_PLAN_SUBJECT", .request), ("MERGE_MALFORMED_PLAN_DIGEST", .request),
   -- The home as a whole.
   ("REL_IDENTITY", .home), ("REL_TIME_UNAVAILABLE", .home), ("REL_DECISION_UNAVAILABLE", .home),

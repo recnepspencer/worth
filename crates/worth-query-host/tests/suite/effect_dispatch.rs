@@ -2,6 +2,7 @@
 //! enqueue under the fork's own effect authority.
 
 mod isolation;
+mod resumption;
 
 use std::sync::Mutex;
 use std::time::Duration;

@@ -39,14 +39,14 @@ impl ReadView {
     /// this history, even if the branch later disappears.
     pub fn revision(&self, commit: CommitId) -> Result<Self, Error> {
         if commit == self.commit() {
-            return Ok(self.clone());
+            return Ok(self.share());
         }
         if self.root.graph.advance(self.commit(), commit)?.0 != MergeAdvance::UpToDate {
             return Err(Error::UnknownCommit(commit));
         }
         Ok(Self {
             selected: self.root.commit(commit)?,
-            ..self.clone()
+            ..self.share()
         })
     }
 

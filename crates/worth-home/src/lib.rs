@@ -142,6 +142,7 @@ pub use publish::{DriveReport, EffectDriver, ProviderFence};
 pub use readiness::{ApprovalProgress, MergeReadiness};
 pub use reconcile::{Reconciled, ReconciliationStatus};
 pub use record_edit::{Bookmark, HistoryLine, RecordChange};
+pub use release::ReleaseFence;
 pub use replay::{CommitNote, ReplayActor, ReplayAs};
 pub use restore::{LaterAuthority, Restored};
 pub use retention::LineRetirement;

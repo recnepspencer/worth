@@ -391,6 +391,6 @@ impl crate::commit::Prepared {
                 .probe_boundary
                 .set(next_boundary(root, actor.as_of(at))?);
         }
-        crate::commit::admit_prepared(root, self, !self.observations.is_empty(), at)
+        crate::commit::admit_prepared(root, self, at)
     }
 }

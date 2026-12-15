@@ -51,6 +51,7 @@ impl Error {
             Self::Authz(error) => error.spec(),
             Self::TimeUnavailable => ErrorSpec::new("REL_TIME_UNAVAILABLE", Unavailable, RETRY, SAFE, 503, "Authority time unavailable."),
             Self::DecisionUnavailable => ErrorSpec::new("REL_DECISION_UNAVAILABLE", Unavailable, RETRY, SAFE, 503, "Retry against a recovered home."),
+            Self::ReleaseUnavailable => ErrorSpec::new("REL_RELEASE_UNAVAILABLE", Unavailable, FINAL, SAFE, 403, "Ask again under the authority the reader holds now."),
             Self::OutcomeUnknown(_) => ErrorSpec::new("REL_OUTCOME_UNKNOWN", Unavailable, FINAL, ORACLE, 503, "Check the recovered outcome before retrying."),
             Self::NameTaken => ErrorSpec::new("REL_NAME_TAKEN", Conflict, FINAL, ORACLE, 409, "Pick another name."),
             Self::Store(error) => error.spec(),

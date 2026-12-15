@@ -340,7 +340,7 @@ fn a_paged_text_corpus_reopens_cold_with_its_ranking_and_no_reindexing() {
     let before = scan.tree_loads().unwrap();
     scan.view(MAIN, READER, None)
         .unwrap()
-        .select(&worth_relational::Select::new(TEXT).page(1, None))
+        .scan_fields(DOC, None, &[TEXT], None)
         .unwrap();
     let scanned = scan.tree_loads().unwrap() - before;
     drop(scan);

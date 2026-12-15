@@ -3,7 +3,7 @@ use super::super::fixture::{admit, clock, open, principal, SCOPE};
 use super::super::governed::{distinct, review};
 use super::{builder, insert, measure, schema, setup, view, MEMO, PRICE, SHEET, SUM};
 use worth_authz::Ability;
-use worth_relational::{ActionPlan, DerivedDecl, DerivedOutput, Error, Schema, Select, MAIN};
+use worth_relational::{ActionPlan, DerivedDecl, DerivedOutput, Error, Schema, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
@@ -29,7 +29,7 @@ fn action_approval_digest_depends_on_the_subject_and_not_its_index() {
 }
 
 #[test]
-fn measured_aspects_cannot_be_probed_through_a_precondition_or_selection() {
+fn measured_aspects_cannot_be_probed_through_a_precondition_or_a_read() {
     let disk = RamDisk::new();
     let (home, owner) = setup(&disk);
     let row = home.act(MAIN, |tx| insert(tx, owner, 7, 100)).unwrap().0;
@@ -38,10 +38,7 @@ fn measured_aspects_cannot_be_probed_through_a_precondition_or_selection() {
     let home = open(&disk, schema(), &clock());
     let pin = view(&home);
     let loads = home.tree_loads().unwrap();
-    assert!(matches!(
-        pin.select(&Select::new(SUM)),
-        Err(Error::UnknownAspect(SUM))
-    ));
+    assert!(matches!(pin.get(row, SUM), Err(Error::UnknownAspect(SUM))));
     assert_eq!(home.tree_loads().unwrap(), loads);
     for expected in [
         vec![],
