@@ -2,8 +2,25 @@
 //! exactly as its commit would, yet leaves the home's directory, its log
 //! and its blob store untouched: what `inspect` reads lives only in memory.
 
+/// Everything a pinned snapshot or a preview shows of a sheet: its
+/// fields, its rendering and its drawing's bytes, each as the reader is
+/// allowed to observe them.
+macro_rules! seen {
+    ($snapshot:expr, $sheet:expr) => {{
+        use crate::suite::zero_write_previews::{read_out, Render, Sheet};
+        let (snapshot, sheet) = ($snapshot, $sheet);
+        let view = snapshot.view(sheet).map(|view| (view.kind, view.size));
+        let rendering = snapshot.produced::<Render, _>(sheet);
+        let drawing = snapshot
+            .open_blob(sheet, Sheet::DRAWING)
+            .map(|reader| reader.map(read_out));
+        format!("{view:?} {rendering:?} {drawing:?}")
+    }};
+}
+
 mod authority;
 mod on_disk;
+mod release_fence;
 mod rule_refusals;
 mod sequencing;
 
@@ -12,13 +29,13 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, RuleChanges,
-    RuleDecl, Scope, ScopeRows, Violation, Watch, WorthAction, WorthBoundChangeRule,
-    WorthBoundInvariant, WorthProducer, WorthRule, WorthSchema,
+    worth_program, BlobField, BranchAuthorization, ChangedKey, RebacPolicy, RuleChanges, RuleDecl,
+    Scope, ScopeRows, Violation, Watch, WorthAction, WorthBoundChangeRule, WorthBoundInvariant,
+    WorthProducer, WorthRule, WorthSchema,
 };
 use worth_query_host::{
     Acted, CursorKey, DirectoryMode, Draft, Error, Home, HomeBuilder, HomeConfig,
-    MediaCounterSnapshot, PinnedSnapshot, RamDisk, RamMedia, Run, Session, StagedBlobId,
+    MediaCounterSnapshot, PreviewSnapshot, RamDisk, RamMedia, Run, Session, StagedBlobId,
 };
 
 use super::directory_open::image;
@@ -171,7 +188,7 @@ pub fn draw<T>(
 pub fn preview<W, R>(
     session: &Session<Sheets>,
     write: impl FnOnce(&mut Draft<'_, Sheets, Draw>) -> Result<W, Error>,
-    inspect: impl FnOnce(W, &PinnedSnapshot<Sheets>) -> Result<R, Error>,
+    inspect: impl FnOnce(W, &PreviewSnapshot<'_, Sheets>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session.preview_act::<Draw, W, R>(session.principal(), None, write, inspect)
 }
@@ -237,17 +254,6 @@ pub fn untouched<T>(home: &Home<Sheets>, root: &Path, check: impl FnOnce() -> T)
     assert_eq!(writes(home.media_counters()), counted);
     assert_eq!(fingerprint(root), before);
     answer
-}
-
-/// Everything `snapshot` shows of `sheet`: its fields, its rendering and
-/// its drawing's bytes, each as the reader is allowed to observe them.
-pub fn seen(snapshot: &PinnedSnapshot<Sheets>, sheet: EntityRef<Sheet>) -> String {
-    let view = snapshot.view(sheet).map(|view| (view.kind, view.size));
-    let rendering = snapshot.produced::<Render, _>(sheet);
-    let drawing = snapshot
-        .open_blob(sheet, Sheet::DRAWING)
-        .map(|reader| reader.map(read_out));
-    format!("{view:?} {rendering:?} {drawing:?}")
 }
 
 pub fn read_out(mut reader: worth_query_host::BlobReader) -> Vec<u8> {

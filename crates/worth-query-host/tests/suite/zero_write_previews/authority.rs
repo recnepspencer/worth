@@ -11,7 +11,7 @@ use super::super::fixture::{
     entrant, grant, guarded_home, issuer, part, principal, Edit, Invoice, Part, EDITED_ELSEWHERE,
     EDITOR, OWNER, SCOPE, VIEWER,
 };
-use super::{draw, preview, ram, refused_preview, seen, sheet, upload, Draw, Sheet, Sheets};
+use super::{draw, preview, ram, refused_preview, sheet, upload, Draw, Sheet, Sheets};
 
 /// Asserts previewing `write` meets the very error committing it does.
 fn refused_alike<T: std::fmt::Debug>(
@@ -85,7 +85,7 @@ fn a_preview_hides_and_withholds_exactly_what_the_committed_head_does() {
     };
     let (previewed, unseen) = preview(&clerk, filed, |filed, snapshot| {
         assert!(!snapshot.exists(hidden)?);
-        Ok((seen(snapshot, filed), seen(snapshot, hidden)))
+        Ok((seen!(snapshot, filed), seen!(snapshot, hidden)))
     })
     .unwrap();
     let missing = Err::<(), _>(Error::NotFound(hidden.id()));
@@ -93,14 +93,14 @@ fn a_preview_hides_and_withholds_exactly_what_the_committed_head_does() {
     assert!(previewed.contains("Withheld"), "{previewed}");
     let (filed, _) = draw(&clerk, filed).unwrap();
     let pin = clerk.pin().unwrap();
-    assert_eq!(previewed, seen(&pin, filed));
-    assert_eq!(unseen, seen(&pin, hidden));
+    assert_eq!(previewed, seen!(&pin, filed));
+    assert_eq!(unseen, seen!(&pin, hidden));
     let owned = preview(
         &owner,
         |_| Ok(()),
-        |(), snapshot| Ok(seen(snapshot, hidden)),
+        |(), snapshot| Ok(seen!(snapshot, hidden)),
     );
-    assert_eq!(owned.unwrap(), seen(&owner.pin().unwrap(), hidden));
+    assert_eq!(owned.unwrap(), seen!(&owner.pin().unwrap(), hidden));
 }
 
 #[test]

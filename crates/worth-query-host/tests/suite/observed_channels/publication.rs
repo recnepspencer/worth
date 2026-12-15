@@ -1,7 +1,7 @@
 //! Interleave changes inside the action, after its transaction opened.
-use worth_query_host::{Error, GrantTarget, ReportStatus, Run};
+use worth_query_host::{Draft, Error, GrantTarget, ReportStatus, Run};
 
-use super::{health, Assign, Health, Label, Worker, World, KEYED};
+use super::{health, Assign, Cell, Health, Label, Worker, World, KEYED};
 use crate::suite::fixture::{text, SCOPE};
 
 #[test]
@@ -90,4 +90,47 @@ fn all_dependencies_must_hold_even_when_read_more_than_once() {
         });
     assert!(matches!(answer, Err(Error::ObservationUnavailable)));
     assert_eq!(w.planner.pin().unwrap().row(w.row).unwrap().allocated, 0);
+}
+
+#[test]
+fn a_zero_write_preview_refuses_an_expired_or_superseded_observation_as_its_commit_does() {
+    let w = World::new();
+    let read = |draft: &mut Draft<'_, Cell, Assign>, after: &dyn Fn()| {
+        let report = draft.require_fresh::<Health>(w.row.id())?;
+        after();
+        Ok(report.free_millis)
+    };
+    let previewed = |after: &dyn Fn()| {
+        w.planner.preview_act::<Assign, _, _>(
+            w.row.id(),
+            None,
+            |d| read(d, after),
+            |free, _| Ok(free),
+        )
+    };
+    let acted = |after: &dyn Fn()| {
+        w.planner
+            .act::<Assign, _>(Run::Fresh, w.row.id(), None, |d| read(d, after))
+            .map(drop)
+    };
+    let unavailable = |answer: Result<(), Error>| {
+        assert!(
+            matches!(answer, Err(Error::ObservationUnavailable)),
+            "{answer:?}"
+        );
+    };
+    w.worker.report(1, health(20)).unwrap();
+    assert_eq!(previewed(&|| {}).unwrap(), 20);
+    for (sequence, refused) in [(2, true), (3, false)] {
+        let supersede = || {
+            w.worker.report(sequence, health(21)).unwrap();
+        };
+        match refused {
+            true => unavailable(previewed(&supersede).map(drop)),
+            false => unavailable(acted(&supersede)),
+        }
+    }
+    unavailable(previewed(&|| w.wait(15_000_000)).map(drop));
+    w.worker.report(4, health(22)).unwrap();
+    unavailable(acted(&|| w.wait(15_000_000)));
 }

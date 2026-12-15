@@ -7,13 +7,13 @@ use std::path::Path;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-use worth_query_host::{Home, Session, StagedBlobId};
+use worth_query_host::{Error, Home, Session, StagedBlobId};
 
 use super::super::directory_open::in_directory;
 use super::super::fixture::{principal, EDITOR};
 use super::{
-    draw, fingerprint, opened, preview, read_out, rendering, sheet, untouched, upload, Render,
-    Sheet, Sheets,
+    draw, fingerprint, opened, preview, read_out, refused_preview, rendering, sheet, untouched,
+    upload, Render, Sheet, Sheets,
 };
 
 /// The drawing a drafter attaches: past one page, so out of line.
@@ -151,7 +151,7 @@ fn twin(path: &Path, previews: bool) -> (Outcome, [super::Prints; 2]) {
     let home = opened(path, ExistingOnly);
     let (drafter, _) = home.governance().find_principal(b"drafter").unwrap();
     let pin = home.session(drafter).unwrap().pin().unwrap();
-    let reopened = [base, large].map(|sheet| super::seen(&pin, sheet)).to_vec();
+    let reopened = [base, large].map(|sheet| seen!(&pin, sheet)).to_vec();
     drop((pin, home));
     let outcome = Outcome { lsn, reopened };
     (outcome, [closed, fingerprint(path)])
@@ -168,5 +168,33 @@ fn a_home_that_previewed_closes_and_reopens_byte_identical_to_its_twin() {
             assert!(seen.reopened[0].contains(&format!("{:?}", drawing())));
             assert!(seen.reopened[1].contains(&format!("{:?}", rendering(50_000))));
         });
+    });
+}
+
+#[test]
+fn a_write_refusing_after_staging_edits_and_a_drawing_leaves_every_file_unchanged() {
+    in_directory("preview-early-refusal", |root| {
+        let drafted = drafted(root);
+        let Drafted {
+            home,
+            session,
+            base,
+            staged,
+            lsn,
+            ..
+        } = &drafted;
+        let (base, staged) = (*base, *staged);
+        let refused = untouched(home, root, || {
+            refused_preview(session, |w| -> Result<(), Error> {
+                let wide = w.insert(sheet(40_000))?;
+                w.attach_blob(wide, Sheet::DRAWING, staged)?;
+                w.set(base, Sheet::SIZE, 30_000)?;
+                Err(Error::NotFound(wide.id()))
+            })
+        });
+        assert!(matches!(refused, Error::NotFound(_)), "{refused:?}");
+        assert_eq!(session.pin().unwrap().view(base).unwrap().size, 100);
+        let ((), next) = draw(session, |w| w.attach_blob(base, Sheet::DRAWING, staged)).unwrap();
+        assert_eq!(next, lsn + 1);
     });
 }

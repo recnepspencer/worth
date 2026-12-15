@@ -60,11 +60,19 @@ impl BlobStore {
         Ok(report)
     }
 
-    /// Whether every chunk of `blob` is present and verifies.
+    /// Whether every chunk of `blob` is present and verifies (for an
+    /// overlay: in it, or in the store beneath it, which it never writes).
     pub fn verify(&self, blob: BlobId) -> Result<bool, Error> {
+        self.verified(blob, true)
+    }
+
+    fn verified(&self, blob: BlobId, quarantine: bool) -> Result<bool, Error> {
+        if let Some(under) = self.beneath(blob)? {
+            return under.verified(blob, false);
+        }
         let record = self.object(blob)?;
         for chunk in &record.chunks {
-            match self.read_chunk(chunk) {
+            match self.checked_chunk(chunk, quarantine) {
                 Ok(_) => {}
                 Err(Error::ChunkCorrupt { .. }) => return Ok(false),
                 Err(error) => return Err(error),

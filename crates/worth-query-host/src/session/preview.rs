@@ -5,7 +5,7 @@ use worth_id::EntityId;
 use worth_query_decl::{Declares, WorthAction};
 
 use super::Session;
-use crate::read::PinnedSnapshot;
+use crate::read::PreviewSnapshot;
 use crate::write::Draft;
 use crate::Error;
 
@@ -18,15 +18,18 @@ impl<P> Session<P> {
     /// Nothing reaches the home: no WAL record, no LSN, no branch, no
     /// stored blob; derived blobs live in memory only while `inspect` runs.
     /// A refusal is the typed one the commit would have met. `inspect`
-    /// sees the head as the actor would observe it once committed, and its
-    /// answer is handed over only while the actor's authority still stands
-    /// ([`Error::ReleaseUnavailable`] otherwise).
+    /// sees the head as the actor would observe it once committed, through
+    /// a [`PreviewSnapshot`] lent for the call alone. What it answers, a
+    /// refusal included, is handed over only while the actor's authority
+    /// still covers every row and edge it was disclosed, as the settled head
+    /// would stand on the home's head now ([`Error::ReleaseUnavailable`]
+    /// otherwise).
     pub fn preview_act<A: WorthAction, W, R>(
         &self,
         subject: EntityId,
         proof: Option<&FreshAuthProof>,
         write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, Error>,
-        inspect: impl FnOnce(W, &PinnedSnapshot<P>) -> Result<R, Error>,
+        inspect: impl FnOnce(W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error>
     where
         P: Declares<A>,

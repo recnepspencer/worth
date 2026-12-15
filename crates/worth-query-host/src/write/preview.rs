@@ -16,19 +16,21 @@ use super::action::{action_intent, ActionRun};
 use super::{Draft, Run};
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
-use crate::read::PinnedSnapshot;
+use crate::read::{PinnedSnapshot, PreviewSnapshot};
 use crate::Error;
 
 /// Previews action `A` on `subject` on `branch` for `actor`: `write`
 /// drafts it, and `inspect` reads its settled head with what `write`
-/// answered. The answer is handed over only when the action's own
-/// disclosures may still be released, as a committed one's would be.
+/// answered. What `inspect` answers, a refusal included, is handed over
+/// only when every disclosure behind it may still be released, as a
+/// committed action's would be: the attempt's own, and every row and edge
+/// `inspect` observed on the settled head.
 pub(crate) fn preview<P, A: WorthAction, W, R>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
     (subject, proof): (EntityId, Option<&FreshAuthProof>),
     write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, Error>,
-    inspect: impl FnOnce(W, &PinnedSnapshot<P>) -> Result<R, Error>,
+    inspect: impl FnOnce(W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     let declared = (A::ACTION, subject, action_intent::<A>(subject));
     let action = ActionRun::admit(core, (branch, actor), declared, proof, None, Run::Fresh)?;
@@ -40,9 +42,18 @@ pub(crate) fn preview<P, A: WorthAction, W, R>(
     let preview = core.rel.preview_commit(tx)?;
     let settled = core.preview_view(&preview, actor)?;
     let snapshot = PinnedSnapshot::previewed((core, preview.blobs().clone()), settled, actor);
-    let answer = inspect(written, &snapshot)?;
-    match action.releases(core, Some(&view)) {
-        true => Ok(answer),
+    let answer = inspect(written, &PreviewSnapshot::lend(&snapshot));
+    // The settled head is never refenced: its one view holds every row
+    // and edge `inspect` was disclosed.
+    let released =
+        snapshot.pinned().view().is_ok_and(|seen| {
+            action.releases_judged(Some(&view), |views, deadline| {
+                Ok(core.rel.can_release(views, deadline)?
+                    && preview.can_release(&[&seen], deadline)?)
+            })
+        });
+    match released {
+        true => answer,
         false => Err(Error::ReleaseUnavailable),
     }
 }

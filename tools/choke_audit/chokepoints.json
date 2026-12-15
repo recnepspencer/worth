@@ -277,7 +277,7 @@
       "crates": ["worth-query-host"],
       "match": {"kind": "method", "names": ["why_changed", "why_merged", "diff_from"]},
       "allow": [
-        {"file": "crates/worth-query-host/src/disclose/pinned.rs", "fn": "Pinned::revisions"},
+        {"file": "crates/worth-query-host/src/disclose/revision.rs", "fn": "Pinned::revisions"},
         {"file": "crates/worth-query-host/src/disclose/pinned.rs", "fn": "Pinned::field_merge"},
         {"file": "crates/worth-query-host/src/disclose/pinned.rs", "fn": "Pinned::snapshot_diff"}
       ],
@@ -374,15 +374,21 @@
       "id": "home-seal-tx",
       "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "reference", "names": ["seal_tx"]},
-      "allow": [{"file": "crates/worth-home/src/session.rs", "fn": "Home::commit_with"}],
-      "why": "submits a transaction outside the Home session fence"
+      "allow": [
+        {"file": "crates/worth-home/src/session.rs", "fn": "Home::commit_with"},
+        {"file": "crates/worth-home/src/commit_preview.rs", "fn": "Home::preview_admitted"}
+      ],
+      "why": "submits a transaction outside the Home session fence, or the preview fence that runs it unpublished"
     },
     {
       "id": "home-admit-on-root",
       "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "reference", "names": ["admit_on_root"]},
-      "allow": [{"file": "crates/worth-home/src/session.rs", "fn": "Submission::decide"}],
-      "why": "submits a transaction outside the Home session fence"
+      "allow": [
+        {"file": "crates/worth-home/src/session.rs", "fn": "Submission::decide"},
+        {"file": "crates/worth-home/src/commit_preview.rs", "fn": "Home::settle"}
+      ],
+      "why": "submits a transaction outside the Home session fence, or the preview fence that runs it unpublished"
     },
     {
       "id": "relational-derived-reads-subject",
@@ -501,6 +507,8 @@
      "why": "the read door is the front door's own, never part of its public API"},
     {"id": "spine-posture-door", "file": "crates/worth-query-host/src/home/fenced.rs", "item": "Core::posture", "max": "pub(crate)",
      "why": "the posture door is the front door's own, never part of its public API"},
+    {"id": "spine-preview-door", "file": "crates/worth-query-host/src/home/fenced.rs", "item": "Core::preview_view", "max": "pub(crate)",
+     "why": "the settled head of an unpublished commit is read only through the front door's preview, never its public API"},
     {"id": "spine-write-door", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core::open_tx", "max": "pub(crate)",
      "why": "the write door is the front door's own, never part of its public API"},
     {"id": "spine-home-write-door", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core::open_home_tx", "max": "pub(crate)",

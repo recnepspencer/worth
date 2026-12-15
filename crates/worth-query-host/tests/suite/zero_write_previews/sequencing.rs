@@ -5,7 +5,7 @@
 use std::sync::Barrier;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{PinnedSnapshot, Session};
+use worth_query_host::{PreviewSnapshot, Session};
 
 use super::super::fixture::{principal, EDITOR};
 use super::{draw, preview, ram, sheet, Render, Sheet, Sheets, ALLOWANCE};
@@ -22,7 +22,7 @@ fn filling(committed: u32) -> u32 {
 fn previewed(
     session: &Session<Sheets>,
     committed: u32,
-    inspect: impl FnOnce(&PinnedSnapshot<Sheets>) -> usize,
+    inspect: impl FnOnce(&PreviewSnapshot<'_, Sheets>) -> usize,
 ) -> EntityRef<Sheet> {
     let size = filling(committed);
     preview(
@@ -48,7 +48,7 @@ fn previews_between_commits_leave_no_rows_and_no_log_positions_behind() {
     let (mut committed, mut fillers) = (Vec::new(), Vec::new());
     for _ in 0..3 {
         for _ in 0..2 {
-            let shown = |snapshot: &PinnedSnapshot<Sheets>| {
+            let shown = |snapshot: &PreviewSnapshot<'_, Sheets>| {
                 let exists = |sheet| snapshot.exists(sheet).unwrap();
                 assert!(!fillers.iter().copied().any(exists));
                 committed
