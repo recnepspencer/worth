@@ -15,6 +15,10 @@ fn an_epoch_tick_maps_to_its_instant_and_saturates_past_the_latest() {
         Timestamp::MAX
     );
     assert_eq!(timestamp_of(Tick::new(u64::MAX)), Timestamp::MAX);
+    assert_eq!(
+        timestamp_of(Tick::from_nanos(1_001).unwrap()),
+        Timestamp::from_unix_micros(2)
+    );
 }
 
 #[test]

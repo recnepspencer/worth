@@ -21,9 +21,12 @@ pub fn try_tick_of(instant: Timestamp) -> Option<Tick> {
     u64::try_from(instant.unix_micros()).ok().map(Tick::new)
 }
 
-/// The instant of an epoch tick; one past `i64` never passes.
+/// The instant of an epoch tick, rounding any fractional tick up and
+/// saturating past `i64::MAX` at [`Timestamp::MAX`].
 pub fn timestamp_of(tick: Tick) -> Timestamp {
-    i64::try_from(tick.get()).map_or(Timestamp::MAX, Timestamp::from_unix_micros)
+    tick.ceiling()
+        .and_then(|at| i64::try_from(at.get()).ok())
+        .map_or(Timestamp::MAX, Timestamp::from_unix_micros)
 }
 
 /// A schedule's frontier on one branch: its activation tick, the

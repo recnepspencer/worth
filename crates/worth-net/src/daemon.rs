@@ -168,10 +168,8 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
     fn timeout(&self) -> Result<Option<Duration>, Error> {
         let now = self.server.now()?;
         let peers = self.server.core.next_timeout(now, |c| c.deadline());
-        let Some(at) = self.graph.wake_deadline().filter(|_| !self.draining) else {
-            return Ok(peers);
-        };
-        Ok(peers.into_iter().chain([at.remaining_at(now)]).min())
+        let work = (!self.draining).then(|| self.graph.wake_in(now)).flatten();
+        Ok(peers.into_iter().chain(work).min())
     }
     pub fn serve(mut self, mut listener: TcpListener) -> Result<(), Error> {
         self.serving = true;

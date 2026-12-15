@@ -24,6 +24,7 @@ impl WorthEffect for Notice {
 }
 impl Declares<Effect, Notice> for Ops {}
 
+mod clock_bounds;
 mod isolation;
 
 fn opened(time: &Arc<ManualClock>) -> (Home<Ops>, Session<Ops>) {
