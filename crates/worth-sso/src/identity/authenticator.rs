@@ -116,7 +116,7 @@ impl HttpAuthenticator for SsoAuthenticator {
 
 /// The token of the only `Authorization` header. A second header is refused
 /// rather than chosen between.
-fn bearer(headers: &HeaderMap) -> Result<&str, Error> {
+pub(crate) fn bearer(headers: &HeaderMap) -> Result<&str, Error> {
     let mut values = headers.get_all(AUTHORIZATION).iter();
     let (Some(value), None) = (values.next(), values.next()) else {
         return Err(Error::MissingCredential);

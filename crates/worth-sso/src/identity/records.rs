@@ -25,6 +25,16 @@ pub(crate) const USED_TOTP_STEP: &str = "worth.sso.totp-step";
 pub(crate) const USED_TX: &str = "worth.sso.tx";
 pub(crate) const USED_ASSERTION: &str = "worth.sso.assertion";
 pub(crate) const REVOKED_WORKLOAD: &str = "worth.sso.workload-revoked";
+pub(crate) const USED_FEDERATION: &str = "worth.sso.federation-tx";
+
+/// An external provider's id, at most.
+pub(crate) const PROVIDER: usize = 32;
+/// A group's name at its provider, at most.
+pub(crate) const GROUP: usize = 128;
+/// The most groups a principal is claimed into, and members a group has.
+pub(crate) const MEMBERS: usize = 1024;
+/// A provider id, `:` and a SCIM `userName`, at most.
+pub(crate) const NAME: usize = PROVIDER + 1 + PARAM;
 
 /// A workload's name, at most.
 pub(crate) const WORKLOAD_NAME: usize = 64;
@@ -221,6 +231,57 @@ pub(crate) struct WorkloadCert {
     pub name: InlineBytes<WORKLOAD_NAME>,
 }
 
+/// An external OpenID provider whose sign-ins this home accepts.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.federation", key(id))]
+pub(crate) struct Federation {
+    pub id: InlineBytes<PROVIDER>,
+    pub issuer: BoundedString<URI>,
+    pub client_id: BoundedString<CLIENT>,
+    /// The algorithms its ID tokens may use, one bit per `InteropAlg`.
+    pub algs: u8,
+    pub group_claim: Option<BoundedString<GROUP>>,
+}
+
+/// A sign-in sent to an external provider, until its callback returns.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.federated_tx", key(state))]
+pub(crate) struct FederatedTx {
+    pub state: InlineBytes<48>,
+    pub provider: BoundedString<PROVIDER>,
+    pub nonce: BoundedString<64>,
+    pub verifier: BoundedString<64>,
+    pub expires_at: Timestamp,
+}
+
+/// A principal of an external provider: the name SCIM provisioned it
+/// under, and the groups its provider's ID tokens last claimed.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.federated_user", key(principal))]
+pub(crate) struct FederatedUser {
+    pub principal: InlineBytes<PRINCIPAL_KEY>,
+    pub user_name: Option<BoundedString<PARAM>>,
+    pub claimed: BTreeSet<BoundedString<GROUP>>,
+}
+
+/// Which principal a provider's SCIM client named `userName`, keyed by
+/// `<provider>:<userName>`.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.federated_name", key(name))]
+pub(crate) struct FederatedName {
+    pub name: InlineBytes<NAME>,
+    pub principal: InlineBytes<PRINCIPAL_KEY>,
+}
+
+/// A group SCIM provisioned, and the principal keys of the members SCIM
+/// gave it.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.federated_group", key(principal))]
+pub(crate) struct FederatedGroup {
+    pub principal: InlineBytes<PRINCIPAL_KEY>,
+    pub members: BTreeSet<InlineBytes<PRINCIPAL_KEY>>,
+}
+
 /// The revocations other homes must still learn of, and when the
 /// watermark was last published.
 #[derive(Clone, WorthRecord)]
@@ -266,6 +327,11 @@ pub struct RevocationWatermark;
         Workload,
         WorkloadCert,
         RevocationWindow,
+        Federation,
+        FederatedTx,
+        FederatedUser,
+        FederatedName,
+        FederatedGroup,
         Watermark
     )
 )]
@@ -279,7 +345,7 @@ worth_program! {
     entities: [Watermark],
     records: [Family, RefreshGrant, CodeGrant, SigningKey, KeyRing, Counter, Passkey, Ceremony,
         RecoveryGrant, TotpSeed, AuthTx, OidcCode, CookieGrant, Workload, WorkloadCert,
-        RevocationWindow],
+        RevocationWindow, Federation, FederatedTx, FederatedUser, FederatedName, FederatedGroup],
     actions: [Record],
     queries: [RevocationWatermark],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())

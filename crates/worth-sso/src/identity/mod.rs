@@ -5,10 +5,12 @@
 mod authenticator;
 mod browser;
 mod codes;
+mod federation;
 mod keys;
 mod ledger;
 mod oidc;
 mod passkeys;
+mod provisioning;
 mod records;
 mod recovery;
 mod restored;
@@ -21,19 +23,22 @@ mod watermark;
 mod window;
 mod workloads;
 
+pub(crate) use authenticator::bearer;
 pub use authenticator::SsoAuthenticator;
 pub(crate) use browser::BrowserAccess;
+pub(crate) use federation::Provider;
 pub use keys::KeyCustody;
 pub(crate) use oidc::AuthRequest;
 pub use passkeys::PasskeyAssertion;
 pub(crate) use passkeys::{random, REGISTER, SIGN_IN, STEP_UP};
+pub(crate) use provisioning::ScimUser;
 pub use records::{Identity, RevocationWatermark, Watermark};
 pub use restored::RestoredIdentity;
 pub use revocation::RevocationView;
 pub use sessions::{IssuedSession, SubjectAuth};
 pub use stepup::{step_up_challenge, SsoStepUpAuthenticator, StepUpAssertion, StepUpCredential};
-pub(crate) use subjects::hex;
 pub use subjects::SubjectId;
+pub(crate) use subjects::{hex, unhex};
 pub use totp::{TotpAlg, TotpEnrollment};
 pub use watermark::watermark_stream;
 pub use workloads::WorkloadToken;
@@ -61,6 +66,9 @@ struct Inner {
     /// Serializes key changes, so the ring changes in the order its
     /// records do.
     key_changes: Mutex<()>,
+    /// Serializes principal standing: registration, deactivation and the
+    /// group memberships federation and SCIM keep.
+    standing: Mutex<()>,
     revocations: RevocationView,
 }
 
@@ -98,6 +106,7 @@ impl IdentityHome {
             custody,
             ring,
             key_changes: Mutex::new(()),
+            standing: Mutex::new(()),
             revocations,
         })))
     }

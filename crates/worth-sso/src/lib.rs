@@ -52,6 +52,7 @@ mod keys;
 mod oidc;
 mod policy;
 mod ring;
+mod rp;
 mod webauthn;
 mod wire;
 mod workload;
@@ -66,7 +67,7 @@ pub use federation::{
 };
 pub use framing::UnverifiedToken;
 pub use grant::{AuthCode, RecoveryCode, RefreshTokenDigest, RefreshTokenSecret};
-pub use http::{BackchannelLogout, SsoConfig, WorthSso};
+pub use http::{mount_scim_routes, BackchannelLogout, SsoConfig, WorthSso, SCIM_AUDIENCE};
 pub use identity::{
     step_up_challenge, watermark_stream, Identity, IdentityHome, IssuedSession, KeyCustody,
     PasskeyAssertion, RestoredIdentity, RevocationView, RevocationWatermark, SsoAuthenticator,
@@ -78,6 +79,7 @@ pub use keys::{HybridSigningKey, HybridVerifyingKey};
 pub use oidc::OidcClient;
 pub use policy::{InteropAlg, TokenPolicy};
 pub use ring::{HybridKeyRing, KeyState};
+pub use rp::{FederatedSubject, OidcProviderConfig, ProviderRequest};
 pub use webauthn::cose::CoseAlg;
 pub use workload::{
     CertFingerprint, WorkloadCredential, WorkloadKind, WorkloadRegistration, WorkloadSpec,

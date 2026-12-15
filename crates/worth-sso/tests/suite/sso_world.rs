@@ -4,11 +4,14 @@
 //! logouts the provider delivers.
 pub use super::sso_messages::*;
 use super::{fixture::*, passkey_device::*};
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField,
-    WorthAction, WorthBinaryValue, WorthSchema,
+    WorthAction, WorthBinaryValue, WorthProgram, WorthSchema,
 };
 use worth_query_host::{
     Ability, AuthChallengePolicy, CursorKey, FreshAuthIssuer, Grant, GrantTarget, Home, HomeConfig,
@@ -24,6 +27,8 @@ pub const CLIENT: &str = "notes";
 pub const CALLBACK: &str = "https://notes.example.com/cb";
 pub const GOODBYE: &str = "https://notes.example.com/bye";
 pub const BACKCHANNEL: &str = "https://notes.example.com/backchannel";
+/// Only a defect waits this long.
+pub const PATIENCE: Duration = Duration::from_secs(5);
 /// How old a step-up proof may be, in microseconds.
 const MAX_AGE: u64 = 60_000_000;
 
@@ -209,38 +214,15 @@ impl World {
             delivered,
         })
     }
+}
 
+/// The browser's requests to a world's front door.
+pub trait Front {
     /// Every byte of the response to `request`, on its own connection.
-    pub fn exchange(&self, request: &[u8]) -> Test<Reply> {
-        let mut r = self.server.reactor()?;
-        let id = r.connect(None)?;
-        let (mut out, mut rest, mut turns) = (Vec::new(), request, 0);
-        loop {
-            turns += 1;
-            assert!(turns < 2048, "the exchange did not finish");
-            let p = r.step(id, rest, &mut out)?;
-            rest = rest.split_at(p.consumed).1;
-            if p.closed || (rest.is_empty() && !p.wants_write && !p.needs_step) {
-                break;
-            }
-        }
-        r.disconnect(id);
-        let at = out
-            .windows(4)
-            .position(|s| s == b"\r\n\r\n")
-            .ok_or("no head")?;
-        let head = String::from_utf8(out.get(..at).ok_or("head")?.to_vec())?;
-        let status = head.split(' ').nth(1).ok_or("no status")?.parse()?;
-        let body = out.get(at + 4..).ok_or("body")?.to_vec();
-        Ok(Reply {
-            status,
-            head,
-            body,
-            raw: out,
-        })
-    }
+    fn exchange(&self, request: &[u8]) -> Test<Reply>;
+    fn sso(&self) -> &WorthSso;
 
-    pub fn send(&self, method: &str, path: &str, headers: &str, body: &[u8]) -> Test<Reply> {
+    fn send(&self, method: &str, path: &str, headers: &str, body: &[u8]) -> Test<Reply> {
         let mut request = format!(
             "{method} {path} HTTP/1.1\r\nHost: app.example.com\r\n{headers}Content-Length: {}\r\n\r\n",
             body.len()
@@ -251,7 +233,7 @@ impl World {
     }
 
     /// A `/auth` POST of a binary body, with the browser's cookie if any.
-    pub fn post(&self, path: &str, cookie: Option<&str>, body: &[u8]) -> Test<Reply> {
+    fn post(&self, path: &str, cookie: Option<&str>, body: &[u8]) -> Test<Reply> {
         let cookie = cookie
             .map(|c| format!("Cookie: worth_sso={c}\r\n"))
             .unwrap_or_default();
@@ -259,22 +241,22 @@ impl World {
         self.send("POST", path, &headers, body)
     }
 
-    pub fn get(&self, path: &str, cookie: Option<&str>) -> Test<Reply> {
+    fn get(&self, path: &str, cookie: Option<&str>) -> Test<Reply> {
         let cookie = cookie
             .map(|c| format!("Cookie: worth_sso={c}\r\n"))
             .unwrap_or_default();
         self.send("GET", path, &cookie, b"")
     }
 
-    pub fn form(&self, path: &str, body: &str) -> Test<Reply> {
+    fn form(&self, path: &str, body: &str) -> Test<Reply> {
         let headers = "Content-Type: application/x-www-form-urlencoded\r\n";
         self.send("POST", path, headers, body.as_bytes())
     }
 
     /// Registers subject `n` and signs it in with a fresh recovery code,
     /// as a new user bootstraps; returns the browser's cookie.
-    pub fn recover(&self, n: u8) -> Test<String> {
-        let idp = self.sso.identity();
+    fn recover(&self, n: u8) -> Test<String> {
+        let idp = self.sso().identity();
         idp.register_subject(subject(n))?;
         let codes = idp.issue_recovery_codes(subject(n), 1)?;
         let code = codes.first().ok_or("one code")?.to_wire();
@@ -285,13 +267,13 @@ impl World {
     }
 
     /// Registers `device` to the browser holding `cookie`.
-    pub fn enroll(&self, cookie: &str, device: &Device) -> Test<Reply> {
+    fn enroll(&self, cookie: &str, device: &Device) -> Test<Reply> {
         let begun = self.post("/auth/passkey/register/begin", Some(cookie), b"")?;
         let (object, client_data) = device.create(&begun.decode::<CeremonyChallenge>()?.challenge);
         self.register(cookie, &object, &client_data)
     }
 
-    pub fn register(&self, cookie: &str, object: &[u8], client_data: &[u8]) -> Test<Reply> {
+    fn register(&self, cookie: &str, object: &[u8], client_data: &[u8]) -> Test<Reply> {
         let created = NewPasskey {
             attestation_object: inline(object)?,
             client_data_json: inline(client_data)?,
@@ -303,23 +285,84 @@ impl World {
         )
     }
 
-    pub fn login_challenge(&self) -> Test<[u8; 32]> {
+    fn login_challenge(&self) -> Test<[u8; 32]> {
         Ok(self
             .post("/auth/passkey/login/begin", None, b"")?
             .decode::<CeremonyChallenge>()?
             .challenge)
     }
 
-    pub fn finish_login(&self, assertion: &PasskeyAssertion) -> Test<Reply> {
+    fn finish_login(&self, assertion: &PasskeyAssertion) -> Test<Reply> {
         self.post("/auth/passkey/login/finish", None, &binary(assertion)?)
     }
 
     /// Signs in with `device`: a new cookie and the session it holds.
-    pub fn sign_in(&self, device: &mut Device) -> Test<(String, BrowserSession)> {
+    fn sign_in(&self, device: &mut Device) -> Test<(String, BrowserSession)> {
         let challenge = self.login_challenge()?;
         let reply = self.finish_login(&device.get(&challenge)?)?;
         Ok((reply.cookie()?, reply.decode()?))
     }
+}
+
+impl Front for World {
+    fn exchange(&self, request: &[u8]) -> Test<Reply> {
+        exchange(&self.server, request)
+    }
+
+    fn sso(&self) -> &WorthSso {
+        &self.sso
+    }
+}
+
+/// Every byte of the response to `request` on a connection of its own,
+/// waiting on the reactor while a handler answers on a worker thread.
+pub fn exchange<P: WorthProgram>(server: &WorthHttpServer<P>, request: &[u8]) -> Test<Reply> {
+    let mut r = server.reactor()?;
+    let id = r.connect(None)?;
+    let (mut out, mut rest, mut turns) = (Vec::new(), request, 0);
+    loop {
+        turns += 1;
+        assert!(turns < 2048, "the exchange did not finish");
+        let p = r.step(id, rest, &mut out)?;
+        rest = rest.split_at(p.consumed).1;
+        let idle = rest.is_empty() && !p.wants_write && !p.needs_step;
+        if p.closed || (idle && answered(&out)) {
+            break;
+        }
+        if idle && !r.wait(Some(PATIENCE))? {
+            return Err("the answer never came".into());
+        }
+    }
+    r.disconnect(id);
+    let at = out
+        .windows(4)
+        .position(|s| s == b"\r\n\r\n")
+        .ok_or("no head")?;
+    let head = String::from_utf8(out.get(..at).ok_or("head")?.to_vec())?;
+    let status = head.split(' ').nth(1).ok_or("no status")?.parse()?;
+    let body = out.get(at + 4..).ok_or("body")?.to_vec();
+    Ok(Reply {
+        status,
+        head,
+        body,
+        raw: out,
+    })
+}
+
+/// Whether `out` holds a whole response: its head, and the body its
+/// `Content-Length` promises.
+fn answered(out: &[u8]) -> bool {
+    let Some(at) = out.windows(4).position(|s| s == b"\r\n\r\n") else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(out.get(..at).unwrap_or_default()).to_ascii_lowercase();
+    let length = head
+        .lines()
+        .find_map(|l| l.strip_prefix("content-length: "));
+    let length = length
+        .and_then(|l| l.trim().parse::<usize>().ok())
+        .unwrap_or(0);
+    out.len() >= at + 4 + length
 }
 
 /// Registers subject `n` in `app`, able to read, write and reveal.

@@ -17,7 +17,11 @@ const COOKIE: &str = "worth_sso";
 
 pub(super) type Reply = Result<Response<Bytes>, Error>;
 
-fn respond(status: StatusCode, media: Option<&'static str>, body: Vec<u8>) -> Response<Bytes> {
+pub(super) fn respond(
+    status: StatusCode,
+    media: Option<&'static str>,
+    body: Vec<u8>,
+) -> Response<Bytes> {
     let mut response = Response::new(Bytes::from(body));
     *response.status_mut() = status;
     let headers = response.headers_mut();
@@ -102,15 +106,20 @@ pub(super) fn require_media(parts: &Parts, binary: bool) -> Result<(), Error> {
 
 /// The one session cookie the request carries.
 pub(super) fn cookie(parts: &Parts) -> Result<CookieSecret, Error> {
+    CookieSecret::from_wire(cookie_named(parts, COOKIE)?)
+}
+
+/// The value of the one cookie `name` the request carries.
+pub(super) fn cookie_named<'a>(parts: &'a Parts, name: &str) -> Result<&'a str, Error> {
     let mut found = parts
         .headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|line| line.split(';'))
-        .filter_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='));
+        .filter_map(|pair| pair.trim().strip_prefix(name)?.strip_prefix('='));
     match (found.next(), found.next()) {
-        (Some(value), None) => CookieSecret::from_wire(value),
+        (Some(value), None) => Ok(value),
         (Some(_), Some(_)) | (None, Some(_) | None) => Err(Error::MissingCredential),
     }
 }

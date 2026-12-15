@@ -58,16 +58,33 @@ pub(super) struct Terms {
 
 impl Terms {
     pub(super) fn new(auth: &SubjectAuth<'_>) -> Result<Self, Error> {
+        let key = auth.subject.principal_key();
+        Self::keyed(
+            &key,
+            auth.purpose,
+            auth.audience,
+            (auth.ttl, auth.refresh_ttl),
+        )
+    }
+
+    /// The terms of a sign-in by the principal `principal_key` names, its
+    /// access and refresh lifetimes `ttls`.
+    pub(super) fn keyed(
+        principal_key: &[u8],
+        purpose: Option<PurposeId>,
+        audience: &str,
+        ttls: (Duration, Duration),
+    ) -> Result<Self, Error> {
         let micros = |d: Duration| u64::try_from(d.as_micros()).map_err(|_| Error::SessionRefused);
-        let (ttl, refresh_ttl) = (micros(auth.ttl)?, micros(auth.refresh_ttl)?);
+        let (ttl, refresh_ttl) = (micros(ttls.0)?, micros(ttls.1)?);
         let longest = micros(MAX_ACCESS_TTL)?;
-        if auth.audience.is_empty() || ttl == 0 || ttl > refresh_ttl || ttl > longest {
+        if audience.is_empty() || ttl == 0 || ttl > refresh_ttl || ttl > longest {
             return Err(Error::SessionRefused);
         }
         Ok(Self {
-            subject: bytes(&auth.subject.principal_key())?,
-            purpose: auth.purpose.map(PurposeId::get),
-            audience: BoundedString::new(auth.audience).map_err(|_| Error::SessionRefused)?,
+            subject: bytes(principal_key)?,
+            purpose: purpose.map(PurposeId::get),
+            audience: BoundedString::new(audience).map_err(|_| Error::SessionRefused)?,
             ttl,
             refresh_ttl,
         })
@@ -213,15 +230,19 @@ impl IdentityHome {
 
     /// Ends every sign-in of `subject`, including any it began meanwhile.
     pub fn logout_everywhere(&self, subject: SubjectId) -> Result<(), Error> {
-        let principal_key = subject.principal_key();
+        self.sign_out_key(&subject.principal_key())
+    }
+
+    /// Ends every sign-in of the principal `principal_key` names.
+    pub(crate) fn sign_out_key(&self, principal_key: &[u8]) -> Result<(), Error> {
         self.act(|w| {
             let now = self.now()?;
             let mut window = Window::settled(w, now)?;
-            window.signed_out(&principal_key, logouts(&principal_key).bump(w)?)?;
+            window.signed_out(principal_key, logouts(principal_key).bump(w)?)?;
             window.write(w)?;
             Ok(EPOCH.bump(w).map(drop)?)
         })?;
-        self.0.revocations.signed_out(&principal_key);
+        self.0.revocations.signed_out(principal_key);
         Ok(())
     }
 

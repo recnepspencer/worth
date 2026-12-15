@@ -15,7 +15,7 @@ use crate::{
     identity::{BrowserAccess, PasskeyAssertion, REGISTER, SIGN_IN, STEP_UP},
     webauthn::ceremony::Demands,
     wire::form::Form,
-    Error, RecoveryCode, SubjectAuth, TotpAlg,
+    Error, RecoveryCode, TotpAlg,
 };
 use http::request::Parts;
 use std::time::Duration;
@@ -60,15 +60,11 @@ impl Sso {
     }
 
     /// A new browser session for `principal_key`, and its cookie.
-    fn signed_in(&self, principal_key: &[u8]) -> Reply {
-        let auth = SubjectAuth {
-            subject: Self::subject(principal_key)?,
-            purpose: None,
-            audience: &self.config.audience,
-            ttl: self.config.ttl,
-            refresh_ttl: self.config.refresh_ttl,
-        };
-        let (cookie, access) = self.idp.sign_in_browser(auth)?;
+    pub(super) fn signed_in(&self, principal_key: &[u8]) -> Reply {
+        let ttls = (self.config.ttl, self.config.refresh_ttl);
+        let (cookie, access) =
+            self.idp
+                .sign_in_browser(principal_key, &self.config.audience, ttls)?;
         with_cookie(
             session_of(&access),
             &cookie.to_wire(),
@@ -180,14 +176,9 @@ pub(super) fn tx_complete(sso: &Sso, parts: &Parts, body: &[u8]) -> Reply {
     let tx = TxId::from_wire(decode::<AuthTxComplete>(body)?.tx.as_str())?;
     let request = sso.idp.pending_authorization(&tx)?;
     let client = sso.config.client_named(&request.client)?;
-    let auth = SubjectAuth {
-        subject: Sso::subject(&principal_key)?,
-        purpose: request.purpose,
-        audience: &client.audience,
-        ttl: sso.config.ttl,
-        refresh_ttl: sso.config.refresh_ttl,
-    };
-    let code = sso.idp.complete_authorization(&tx, auth)?;
+    let ttls = (sso.config.ttl, sso.config.refresh_ttl);
+    let terms = (request.purpose, &*client.audience, ttls);
+    let code = sso.idp.complete_authorization(&tx, &principal_key, terms)?;
     let location = append_query_param(&request.redirect_uri, "code", &code.to_wire());
     let location = append_query_param(&location, "state", &request.state);
     let location = append_query_param(&location, "iss", &sso.config.issuer);

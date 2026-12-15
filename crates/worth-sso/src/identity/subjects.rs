@@ -27,21 +27,19 @@ impl SubjectId {
     pub fn from_principal_key(key: &[u8]) -> Option<Self> {
         let text = std::str::from_utf8(key).ok()?;
         let (org, sub) = text.strip_prefix("worth:org:")?.split_once(":sub:")?;
-        let id = Self::new(unhex(org)?, unhex(sub)?);
+        let half = |text| unhex(text)?.try_into().ok();
+        let id = Self::new(half(org)?, half(sub)?);
         (*id.principal_key() == *key).then_some(id)
     }
 }
 
-fn unhex(text: &str) -> Option<[u8; 16]> {
-    let mut out = [0; 16];
+/// The bytes `text` writes as lowercase hex digits, two to a byte.
+pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
     let pairs = text.as_bytes().chunks(2);
-    if text.len() != 32 {
-        return None;
-    }
-    for (byte, pair) in out.iter_mut().zip(pairs) {
-        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
-    }
-    Some(out)
+    let bytes: Vec<u8> = pairs
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+        .collect::<Option<_>>()?;
+    (hex(&bytes) == text).then_some(bytes)
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -57,15 +55,9 @@ impl IdentityHome {
 
     /// Deactivates `subject` and signs it out everywhere: none of its
     /// sessions stands again, even if it is reactivated.
-    ///
-    /// Deactivating first is what closes a racing sign-in: one that saw
-    /// the subject active read the logout count before the sign-out, so
-    /// the sign-out either ends its family or makes it run again.
     pub fn deactivate_subject(&self, subject: SubjectId) -> Result<(), Error> {
-        let g = self.0.home.governance();
-        let (principal, _) = g.find_principal(&subject.principal_key())?;
-        g.deactivate_principal(principal)?;
-        self.logout_everywhere(subject)
+        let _standing = self.standing();
+        self.set_standing(&subject.principal_key(), false)
     }
 
     /// Refuses a subject that is not registered and active.

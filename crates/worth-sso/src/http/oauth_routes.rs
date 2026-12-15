@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     assertion::UnverifiedAssertion,
-    identity::{hex, AuthRequest},
+    identity::{unhex, AuthRequest},
     oidc::{discovery as document, id_token, jwks as keys, signed_claims, TokenSubject},
     wire::{form::Form, json as text},
     AuthCode, Error, IssuedSession, RefreshTokenSecret,
@@ -108,7 +108,7 @@ fn workload_token(sso: &Sso, form: &Form) -> Reply {
     if form.get("client_id").is_some_and(|id| id != client_id) {
         return Err(Error::ClientRefused);
     }
-    let delegation = form.get("on_behalf_of").map(unhex).transpose()?;
+    let delegation = form.get("on_behalf_of").map(id_of).transpose()?;
     let endpoint = format!("{}/oauth/token", sso.config.issuer);
     let access = sso.idp.workload_token(assertion, &endpoint, delegation)?;
     let expires_in = (access.expires_at.unix_micros() - sso.idp.now()?.unix_micros()) / 1_000_000;
@@ -120,13 +120,9 @@ fn workload_token(sso: &Sso, form: &Form) -> Reply {
 }
 
 /// A 16-byte id written as 32 lowercase hex digits.
-fn unhex(text: &str) -> Result<[u8; 16], Error> {
-    let id = (0..16u8).try_fold([0; 16], |mut id, at| {
-        let pair = text.get(usize::from(at) * 2..usize::from(at) * 2 + 2)?;
-        *id.get_mut(usize::from(at))? = u8::from_str_radix(pair, 16).ok()?;
-        Some(id)
-    });
-    id.filter(|id| hex(id) == text).ok_or(Error::ClaimsRefused)
+fn id_of(text: &str) -> Result<[u8; 16], Error> {
+    let id = unhex(text).and_then(|bytes| bytes.try_into().ok());
+    id.ok_or(Error::ClaimsRefused)
 }
 
 pub(super) fn token(sso: &Sso, _: &Parts, body: &[u8]) -> Reply {
@@ -190,7 +186,7 @@ pub(super) fn logout(sso: &Sso, parts: &Parts, body: &[u8]) -> Reply {
         return Err(Error::ClaimsRefused);
     }
     let client = sso.config.client_named(claim("aud")?)?;
-    let family = unhex(claim("sid")?)?;
+    let family = id_of(claim("sid")?)?;
     // A refused return page ends nothing.
     let back = asked.get("post_logout_redirect_uri");
     if back.is_some_and(|back| {

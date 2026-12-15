@@ -3,16 +3,20 @@
 //! routes speak the JSON and forms their standards fix.
 mod auth_routes;
 mod config;
+mod federation_routes;
 mod messages;
 mod oauth_routes;
 mod reply;
+mod scim;
 
 pub use config::{BackchannelLogout, SsoConfig};
+pub use scim::{mount_scim_routes, SCIM_AUDIENCE};
 
 use crate::{
     identity::{IdentityHome, KeyCustody, PasskeyAssertion, StepUpAssertion, SubjectId},
     oidc::{logout_token, TokenSubject},
     policy::TokenPolicy,
+    rp::ProviderKeys,
     Error, Identity, SsoAuthenticator, SsoStepUpAuthenticator,
 };
 use bytes::Bytes;
@@ -25,7 +29,7 @@ use reply::{auth_refused, oauth_refused, require_media, Reply};
 use std::sync::Arc;
 use worth_http::WorthHttpRouter;
 use worth_query_decl::{WorthBinaryValue, WorthProgram};
-use worth_query_host::Home;
+use worth_query_host::{CancellationToken, Home};
 
 /// An identity provider: passkeys, one-time passwords, recovery codes,
 /// step-up and OpenID Connect, kept in one identity home.
@@ -44,6 +48,8 @@ pub struct WorthSso(Arc<Sso>);
 struct Sso {
     idp: IdentityHome,
     config: SsoConfig,
+    /// Each external provider's published keys, when federation is served.
+    keys: Option<ProviderKeys>,
 }
 
 type Route = fn(&Sso, &Parts, &[u8]) -> Reply;
@@ -183,7 +189,8 @@ impl WorthSso {
     ) -> Result<Self, Error> {
         config.check()?;
         let idp = IdentityHome::open(home.clone(), custody.clone())?;
-        Ok(Self(Arc::new(Sso { idp, config })))
+        let keys = config.transport.clone().map(ProviderKeys::new);
+        Ok(Self(Arc::new(Sso { idp, config, keys })))
     }
 
     /// The identity home, to register subjects and issue recovery codes.
@@ -231,6 +238,31 @@ impl WorthSso {
             };
             router
                 .protocol_route(method, path, max_body, handler)
+                .map_err(|_| Error::InvalidConfig)?;
+        }
+        self.mount_federation(router)
+    }
+
+    /// Serves sign-in at external providers, when a transport reaches them.
+    fn mount_federation<P: WorthProgram>(
+        &self,
+        router: &mut WorthHttpRouter<P>,
+    ) -> Result<(), Error> {
+        if self.0.keys.is_none() {
+            return Ok(());
+        }
+        type Federated = fn(&Sso, &Parts, &CancellationToken) -> Reply;
+        let federated: [(&'static str, Federated); 2] = [
+            (federation_routes::START, federation_routes::start),
+            (federation_routes::CALLBACK, federation_routes::callback),
+        ];
+        for (path, route) in federated {
+            let sso = Arc::clone(&self.0);
+            let handler = move |parts: &Parts, _: Bytes, _, cancel: &CancellationToken| {
+                Ok(route(&sso, parts, cancel).unwrap_or_else(|_| auth_refused()))
+            };
+            router
+                .async_protocol_route(Method::GET, path, NONE, handler)
                 .map_err(|_| Error::InvalidConfig)?;
         }
         Ok(())
@@ -302,6 +334,8 @@ impl Sso {
         Ok(())
     }
 
+    /// The native subject `principal_key` names, for the credentials only
+    /// a native subject enrolls.
     fn subject(principal_key: &[u8]) -> Result<SubjectId, Error> {
         SubjectId::from_principal_key(principal_key).ok_or(Error::ClaimsRefused)
     }

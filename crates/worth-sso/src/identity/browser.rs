@@ -5,9 +5,10 @@ use super::{
     ledger::{ended, Ledger},
     records::{bytes, key, CookieGrant, Family},
     sessions::{begin, draw_family_id, Terms},
-    IdentityHome, SubjectAuth,
+    IdentityHome,
 };
 use crate::{grant::CookieSecret, Error, RefreshTokenSecret};
+use std::time::Duration;
 use worth_query_host::Timestamp;
 
 /// A browser's access token, minted from its cookie.
@@ -18,12 +19,16 @@ pub(crate) struct BrowserAccess {
 }
 
 impl IdentityHome {
-    /// Signs `auth.subject` in on a browser: a new family and its cookie.
+    /// Signs the principal `principal_key` names in on a browser, for
+    /// `audience`, with access and session lifetimes `ttls`: a new family
+    /// and its cookie.
     pub(crate) fn sign_in_browser(
         &self,
-        auth: SubjectAuth<'_>,
+        principal_key: &[u8],
+        audience: &str,
+        ttls: (Duration, Duration),
     ) -> Result<(CookieSecret, BrowserAccess), Error> {
-        let terms = Terms::new(&auth)?;
+        let terms = Terms::keyed(principal_key, None, audience, ttls)?;
         let (id, cookie) = (draw_family_id()?, CookieSecret::draw()?);
         // The family's refresh token is never handed out.
         let refresh = RefreshTokenSecret::draw()?.digest();

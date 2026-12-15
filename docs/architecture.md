@@ -206,26 +206,26 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,352 | 1,500 | 191,502 |
-| `worth-value` | 4,793 | 12,000 | 151,108 |
-| `worth-expr` | 12,267 | 16,000 | 69,149 |
-| `worth-ptree` | 3,253 | 8,000 | 147,978 |
-| `worth-exec` | 3,237 | 7,000 | 126,497 |
-| `worth-merge` | 4,420 | 8,500 | 119,324 |
-| `worth-signal` | 10,677 | 20,000 | 123,260 |
-| `worth-store` | 17,213 | 42,000 | 129,796 |
-| `worth-authz` | 8,772 | 10,000 | 134,048 |
-| `worth-schema` | 2,321 | 5,000 | 114,904 |
-| `worth-relational` | 48,865 | 56,000 | 112,583 |
-| `worth-home` | 17,208 | 20,000 | 63,718 |
-| `worth-macros` | 3,479 | 10,000 | 60,361 |
-| `worth-query-decl` | 10,372 | 10,500 | 56,882 |
-| `worth-query-host` | 23,949 | 24,000 | 46,510 |
-| `worth-http` | 7,908 | 8,000 | 18,099 |
-| `worth-net` | 2,929 | 4,000 | 10,191 |
+| `worth-id` | 1,352 | 1,500 | 193,447 |
+| `worth-value` | 4,793 | 12,000 | 153,053 |
+| `worth-expr` | 12,267 | 16,000 | 71,094 |
+| `worth-ptree` | 3,253 | 8,000 | 149,923 |
+| `worth-exec` | 3,237 | 7,000 | 128,442 |
+| `worth-merge` | 4,420 | 8,500 | 121,269 |
+| `worth-signal` | 10,677 | 20,000 | 125,205 |
+| `worth-store` | 17,213 | 42,000 | 131,741 |
+| `worth-authz` | 8,772 | 10,000 | 135,993 |
+| `worth-schema` | 2,321 | 5,000 | 116,849 |
+| `worth-relational` | 48,865 | 56,000 | 114,528 |
+| `worth-home` | 17,208 | 20,000 | 65,663 |
+| `worth-macros` | 3,479 | 10,000 | 62,306 |
+| `worth-query-decl` | 10,372 | 10,500 | 58,827 |
+| `worth-query-host` | 23,949 | 24,000 | 48,455 |
+| `worth-http` | 7,908 | 8,000 | 20,044 |
+| `worth-net` | 2,929 | 4,000 | 12,136 |
 | `worth-devtools` | 4,462 | 7,000 | 4,462 |
-| `worth-sso` | 7,262 | 10,000 | 7,262 |
-| **total** | **194,739** | 279,500 | |
+| `worth-sso` | 9,207 | 10,000 | 9,207 |
+| **total** | **196,684** | 279,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -1330,6 +1330,23 @@ revocation window is a home record, not a program nonce. A restored identity
 home is read only through `RestoredIdentity`, which does not publish, so the
 window it rewinds is for inspection; resuming the bus from a restore would
 first need the window rebuilt from the revocations the restore applied.
+
+The identity home is also the relying party of external OpenID providers
+(`register_federation`). Their classical ID tokens are verified once, at the
+`/auth/federation` routes, and exchanged for a native session, so App Homes
+still admit only hybrid-signed tokens. A user is the principal
+`idp:<provider>:sub:<sub>`; `FederatedSubject` is the only way to name one,
+so an email claim cannot choose it. The callback is an `async_protocol_route`
+that reaches providers through the embedding service's transport. One
+`Signal::request` per issuer fetches discovery and keys for every waiting
+sign-in, deferred `.at` the moment the keys age out, so the cache needs no
+thread and moves only with the home's clock. Admission rechecks the
+principal's standing under the lock SCIM deactivation takes, and
+deactivation signs the principal out everywhere, so a sign-in that was
+waiting on the provider while SCIM offboarded its user does not stand.
+`mount_scim_routes` serves SCIM 2.0 to the provider's own workload; its
+users and groups are the same principals and governance memberships the
+sign-ins use.
 
 `TlsConfig::post_quantum_only` refuses any client that cannot agree on
 X25519MLKEM768 with AES-256-GCM. `TlsConfig::new` also accepts classical key

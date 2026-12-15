@@ -1,6 +1,11 @@
 //! What a [`WorthSso`](super::WorthSso) serves: its issuer, its login page,
 //! the sessions it begins and the OAuth clients it answers.
-use crate::{oidc::OidcClient, webauthn::ceremony::RelyingParty, Error};
+use crate::{
+    oidc::OidcClient,
+    rp::{ProviderRequest, Transport},
+    webauthn::ceremony::RelyingParty,
+    Error,
+};
 use std::{fmt, sync::Arc, time::Duration};
 
 /// A session that `client_id` holds has ended. Deliver `logout_token` to
@@ -29,6 +34,7 @@ pub struct SsoConfig {
     pub(crate) device_bound: bool,
     pub(crate) clients: Vec<OidcClient>,
     pub(crate) on_logout: Option<LogoutHook>,
+    pub(crate) transport: Option<Transport>,
 }
 
 impl SsoConfig {
@@ -61,6 +67,7 @@ impl SsoConfig {
             device_bound: false,
             clients: Vec::new(),
             on_logout: None,
+            transport: None,
         })
     }
 
@@ -119,6 +126,18 @@ impl SsoConfig {
         deliver: impl Fn(BackchannelLogout<'_>) + Send + Sync + 'static,
     ) -> Self {
         self.on_logout = Some(Arc::new(deliver));
+        self
+    }
+
+    /// Serves sign-in at the external providers the identity home
+    /// registers, reaching them through `transport`. A transport may
+    /// authenticate this client to a provider's token endpoint.
+    #[must_use]
+    pub fn federation_transport(
+        mut self,
+        transport: impl Fn(ProviderRequest<'_>) -> Result<Vec<u8>, Error> + Send + Sync + 'static,
+    ) -> Self {
+        self.transport = Some(Arc::new(transport));
         self
     }
 

@@ -79,6 +79,21 @@ pub enum Error {
     /// A [`WorthSso`](crate::WorthSso) setting is malformed, or a router
     /// already serves one of its paths.
     InvalidConfig,
+    /// An external provider's registration, answer or ID token is refused:
+    /// its issuer, audience, nonce, algorithm, signature, `at_hash`, time
+    /// window or subject.
+    FederationRefused,
+    /// An external provider's metadata, keys or token endpoint could not
+    /// be reached, or the request was cancelled.
+    ProviderUnavailable,
+    /// A SCIM request is malformed, or names a member that is not
+    /// provisioned.
+    ProvisioningRefused,
+    /// No SCIM user or group by this id is provisioned.
+    NotProvisioned,
+    /// A SCIM user or group by this id or `userName` is already
+    /// provisioned.
+    AlreadyProvisioned,
 }
 
 impl From<worth_value::Error> for Error {
@@ -176,6 +191,19 @@ impl fmt::Display for Error {
             Self::InvalidConfig => f.write_str(
                 "the issuer must be an https origin without a path, the login page a path or URL without a query, each client registered once with a redirect URI, and no other route may hold an /auth, /oauth or /.well-known path",
             ),
+            Self::FederationRefused => f.write_str(
+                "the external provider or its ID token is refused: check its id ([a-z0-9-], 1 to 32 bytes), issuer, client id, algorithms and clock",
+            ),
+            Self::ProviderUnavailable => {
+                f.write_str("the external provider could not be reached; retry")
+            }
+            Self::ProvisioningRefused => {
+                f.write_str("the SCIM request is malformed or names a member never provisioned")
+            }
+            Self::NotProvisioned => f.write_str("no SCIM resource by this id is provisioned"),
+            Self::AlreadyProvisioned => {
+                f.write_str("a SCIM resource by this id or userName is already provisioned")
+            }
         }
     }
 }

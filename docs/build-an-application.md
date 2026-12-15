@@ -1638,6 +1638,61 @@ step_up.bind(&app)?;
 proof covers only that intent and coverage. Each proof works once. Every
 `/auth` refusal is the same empty 401, whatever the reason.
 
+### Accept sign-ins from Okta or Entra and provision users with SCIM
+
+The identity home can also be the relying party of external OpenID
+providers. Register each provider, and give `SsoConfig` the transport that
+reaches them; the federation routes mount with the others:
+
+```rust
+identity.register_federation(OidcProviderConfig {
+    id: "okta",                                  // part of every principal key it names
+    issuer: "https://corp.okta.com",
+    client_id: "bank",
+    allowed_algs: &[InteropAlg::Es256],          // nothing else is verified
+    group_claim: Some("groups"),                 // optional group sync
+})?;
+let config = config.federation_transport(|request| https_call(request)); // GET, or POST of request.form
+```
+
+A link to `/auth/federation/start/okta` sends the browser to the provider
+with a state, a nonce and a PKCE challenge, and sets a state cookie. The
+provider returns to `/auth/federation/callback/okta`, which redeems the
+code, verifies the ID token against the provider's published keys, and
+checks `iss`, `aud` (and `azp` when it names several audiences), `exp`,
+`nbf`, the nonce and `at_hash`. It then signs the user in with a native
+session and redirects to the login page, so App Homes still admit only
+hybrid-signed tokens. Every failure is the same 401. Both routes are
+`async_protocol_route`s: a slow provider holds up no other request.
+
+The user is the principal `idp:okta:sub:<sub>`. An email claim never names
+it, because a provider may give an address to someone else. Read a user's
+standing through a `FederatedSubject`:
+
+```rust
+let user = FederatedSubject::from_principal_key(&claims.principal_key);
+let (principal, status) = identity.federated_principal(&user.unwrap())?;
+```
+
+Keys are fetched once per provider for every sign-in that needs them, with
+no thread of their own. They are refetched an hour after they were fetched,
+or when a token names an unknown key, at most once a minute.
+
+SCIM 2.0 serves the provider's provisioning client:
+
+```rust
+mount_scim_routes(&mut router, &identity, SCIM_PURPOSE)?;
+identity.register_workload(WorkloadSpec::new("okta", WorkloadKind::Worker, credential, SCIM_PURPOSE, SCIM_AUDIENCE, ttl)?)?;
+```
+
+The client is the workload named like the provider, with a hybrid token for
+`SCIM_AUDIENCE` and that purpose, acting for no user. It reaches only its
+own provider's users and groups; everyone else gets one 401. Users are
+created, found with `filter=userName eq "..."` (a list needs a filter),
+replaced and patched; groups gain and lose members. `active: false` or a
+DELETE deactivates the user, ends every session and closes its streams.
+A sign-in that was waiting on the provider at that moment does not stand.
+
 ## 6. Read through `Session::pin`
 
 ```rust

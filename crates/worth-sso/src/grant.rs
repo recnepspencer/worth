@@ -17,6 +17,7 @@ const CODE_DOMAIN: &[u8] = b"worth.sso.code.v1\0";
 const RECOVERY_DOMAIN: &[u8] = b"worth.sso.recovery.v1\0";
 const TX_DOMAIN: &[u8] = b"worth.sso.tx.v1\0";
 const COOKIE_DOMAIN: &[u8] = b"worth.sso.cookie.v1\0";
+const FEDERATION_DOMAIN: &[u8] = b"worth.sso.federation.v1\0";
 
 /// The raw bytes of a grant, wiped on drop.
 struct Opaque(Zeroizing<[u8; GRANT]>);
@@ -172,4 +173,9 @@ opaque_grant!(
     /// A browser's session cookie.
     pub(crate) CookieSecret,
     COOKIE_DOMAIN
+);
+opaque_grant!(
+    /// The `state` of a sign-in sent to an external provider.
+    pub(crate) FederationState,
+    FEDERATION_DOMAIN
 );

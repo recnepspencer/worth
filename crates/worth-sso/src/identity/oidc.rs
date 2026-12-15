@@ -6,7 +6,7 @@ use super::{
     ledger::Ledger,
     records::{bytes, key, AuthTx, CookieGrant, Family, OidcCode, RefreshGrant, USED_TX},
     sessions::{after, Terms},
-    IdentityHome, IssuedSession, SubjectAuth,
+    IdentityHome, IssuedSession,
 };
 use crate::{
     grant::{AuthCode, CookieSecret, TxId},
@@ -16,6 +16,7 @@ use aws_lc_rs::{
     constant_time::verify_slices_are_equal,
     digest::{digest, SHA256},
 };
+use std::time::Duration;
 use worth_query_decl::BoundedString;
 use worth_query_host::PurposeId;
 
@@ -95,9 +96,10 @@ impl IdentityHome {
     pub(crate) fn complete_authorization(
         &self,
         tx: &TxId,
-        auth: SubjectAuth<'_>,
+        principal_key: &[u8],
+        (purpose, audience, ttls): (Option<PurposeId>, &str, (Duration, Duration)),
     ) -> Result<AuthCode, Error> {
-        let terms = Terms::new(&auth)?;
+        let terms = Terms::keyed(principal_key, purpose, audience, ttls)?;
         let (code, digest) = (AuthCode::draw()?, tx.digest());
         let code_digest = bytes(&code.digest())?;
         self.act(|w| {
