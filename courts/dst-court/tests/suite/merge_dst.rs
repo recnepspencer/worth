@@ -143,8 +143,6 @@ fn bases_agree(rng: &mut Rng, step: usize, trace: &mut Trace) {
         FieldOutcome::BothModified,
         FieldOutcome::Count(delta(2)),
         FieldOutcome::Count(delta(3)),
-        FieldOutcome::Members(vec![1, 2]),
-        FieldOutcome::Members(vec![2, 1]),
         FieldOutcome::Entries(vec![SetEntry { member: 1, tag: 0 }]),
         FieldOutcome::Entries(vec![SetEntry { member: 1, tag: 1 }]),
     ];

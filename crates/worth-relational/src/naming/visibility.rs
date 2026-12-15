@@ -1,4 +1,11 @@
-//! Disclosure of names after their holders leave the graph.
+//! Disclosure of names to an audience: the one rule a transaction's naming
+//! and a read view both apply. A live name is disclosed when its holder
+//! stands (an edge's forward row too) and the audience sees every entity
+//! holding it where it stands now; a retired one where its holder was last
+//! placed. An emitted name's owner must stand and be seen either way. A
+//! group is disclosed through any disclosed live member.
+
+use super::standing::{lineage_record, placed, scope_of, stands_in, NameRows};
 use super::{NameHolder, Naming, Record};
 use crate::Error;
 use worth_authz::{Audience, RowRef};
@@ -9,6 +16,102 @@ impl Record {
     pub(crate) fn disclosers(&self) -> Vec<EntityId> {
         self.owner
             .map_or_else(|| self.state.holder().entities(), |owner| vec![owner])
+    }
+}
+
+/// An audience reading names over rows as they stand now.
+pub(crate) trait NameAudience: NameRows {
+    /// Whether the audience sees `row`; `standing` when the row stands now
+    /// rather than where a retired name's holder was last placed.
+    fn sees(&mut self, row: RowRef, standing: bool) -> Result<bool, Error>;
+}
+
+/// Whether the audience may see what `record` names: a name whose holder it
+/// may not see reads as one never born, whether it lives or is retired.
+pub(crate) fn disclosed(audience: &mut impl NameAudience, record: &Record) -> Result<bool, Error> {
+    if record.state.holder() != NameHolder::Group {
+        return holder_disclosed(audience, record);
+    }
+    for name in &record.members {
+        if let Some(member) = lineage_record(audience, *name)?
+            && member.state.is_live()
+            && holder_disclosed(audience, &member)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// [`disclosed`] for a name held by entities or an edge, not a group. An
+/// emitted name's owner must stand and be seen wherever the name is.
+pub(crate) fn holder_disclosed(
+    audience: &mut impl NameAudience,
+    record: &Record,
+) -> Result<bool, Error> {
+    if let Some(owner) = record.owner {
+        let Some(at) = scope_of(audience, owner)? else {
+            return Ok(false);
+        };
+        if !audience.sees(RowRef::new(owner, at), true)? {
+            return Ok(false);
+        }
+    }
+    let holder = record.state.holder();
+    if record.state.is_live() {
+        if !stands_in(audience, holder, |_| false)? {
+            return Ok(false);
+        }
+        let Some(scopes) = placed(audience, holder)? else {
+            return Ok(false);
+        };
+        for (entity, scope) in holder.entities().into_iter().zip(scopes) {
+            if !audience.sees(RowRef::new(entity, scope), true)? {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+    let entities = record.disclosers();
+    if entities.len() != record.scopes.len() {
+        return Ok(false);
+    }
+    for (entity, scope) in entities.into_iter().zip(&record.scopes) {
+        if !audience.sees(RowRef::new(entity, *scope), false)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// A transaction's naming as one audience sees it.
+struct Seen<'n, 'a> {
+    naming: &'n mut Naming<'a>,
+    reader: Audience,
+}
+
+impl NameRows for Seen<'_, '_> {
+    fn row(&mut self, key: &crate::rows::RowKey) -> Result<Option<crate::rows::Cell>, Error> {
+        self.naming.rows.row(key)
+    }
+
+    fn contains(&mut self, key: &crate::rows::RowKey) -> Result<bool, Error> {
+        self.naming.rows.contains(key)
+    }
+}
+
+impl NameAudience for Seen<'_, '_> {
+    /// A row this action created has no committed audience yet and hides
+    /// nothing from the actor creating it; seal authorizes it. A retired
+    /// name's holder is off the head too, yet it is not a row this action
+    /// created.
+    fn sees(&mut self, row: RowRef, standing: bool) -> Result<bool, Error> {
+        let rows = &mut *self.naming.rows;
+        let created = standing
+            && rows
+                .get_committed(&crate::rows::directory_key(row.entity()))?
+                .is_none();
+        Ok(created || (self.naming.visible)(rows, self.reader, row)?)
     }
 }
 
@@ -30,12 +133,16 @@ impl Naming<'_> {
         let Some(reader) = self.audience else {
             return Ok(());
         };
+        let mut seen = Seen {
+            naming: self,
+            reader,
+        };
         for entity in holder.entities() {
-            let seen = match crate::rows::locate(self.rows, entity)? {
-                Some(at) => self.row_visible(reader, RowRef::new(entity, at.scope))?,
+            let shown = match scope_of(&mut seen, entity)? {
+                Some(scope) => seen.sees(RowRef::new(entity, scope), true)?,
                 None => false,
             };
-            if !seen {
+            if !shown {
                 return Err(Error::UnknownEntity(entity));
             }
         }
@@ -43,71 +150,18 @@ impl Naming<'_> {
     }
 
     /// A guessed occurrence grants no authority to see a prior holder.
-    /// Retired names retain their last placement. A group is disclosed
-    /// through any visible live member, as in the public read view.
+    /// Trusted actions have no audience. In particular, reviving a
+    /// dissolved group does not require a surviving former member.
     pub(crate) fn is_disclosed(&mut self, old: &Record) -> Result<bool, Error> {
-        // Trusted actions have no audience. In particular, reviving a
-        // dissolved group does not require a surviving former member.
         let Some(reader) = self.audience else {
             return Ok(true);
         };
-        if old.state.holder() != NameHolder::Group {
-            return self.holder_visible(reader, old);
-        }
-        for name in &old.members {
-            if let Some(member) = self.read(*name)?
-                && member.state.is_live()
-                && self.holder_visible(reader, &member)?
-            {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
-    /// Whether `reader` may see a row that stands now. One this action
-    /// created has no committed audience yet and hides nothing from the
-    /// actor creating it; seal authorizes it.
-    fn row_visible(&mut self, reader: Audience, row: RowRef) -> Result<bool, Error> {
-        let key = crate::rows::directory_key(row.entity());
-        Ok(self.rows.get_committed(&key)?.is_none() || (self.visible)(self.rows, reader, row)?)
-    }
-
-    fn holder_visible(&mut self, reader: Audience, record: &Record) -> Result<bool, Error> {
-        let holder = record.state.holder();
-        let live = record.state.is_live();
-        let scopes = if live {
-            let Some(scopes) = self.placed(holder)? else {
-                return Ok(false);
-            };
-            scopes
-        } else {
-            record.scopes.clone()
-        };
-        if let Some(owner) = record.owner {
-            let Some(at) = crate::rows::locate(self.rows, owner)? else {
-                return Ok(false);
-            };
-            if !(self.visible)(self.rows, reader, RowRef::new(owner, at.scope))? {
-                return Ok(false);
-            }
-        }
-        let entities = record.disclosers();
-        if entities.len() != scopes.len() {
-            return Ok(false);
-        }
-        for (entity, scope) in entities.into_iter().zip(scopes) {
-            let row = RowRef::new(entity, scope);
-            // A retired name's holder is off the head too, yet it is not
-            // a row this action created.
-            let seen = match live {
-                true => self.row_visible(reader, row)?,
-                false => (self.visible)(self.rows, reader, row)?,
-            };
-            if !seen {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        disclosed(
+            &mut Seen {
+                naming: self,
+                reader,
+            },
+            old,
+        )
     }
 }

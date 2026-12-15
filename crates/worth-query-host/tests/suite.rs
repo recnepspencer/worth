@@ -118,6 +118,7 @@ mod suite {
     mod renamed_views;
     mod reparenting;
     mod retention_races;
+    mod retired_name_scopes;
     mod same_branch_rebase;
     mod schedule_definers;
     mod schedule_reads;
@@ -132,6 +133,7 @@ mod suite {
     mod typed_batches;
     mod typed_splits;
     mod undeclared_rows;
+    mod unique_rollout;
     mod whole_reads;
     mod wide_rows;
     mod worker_vectors;

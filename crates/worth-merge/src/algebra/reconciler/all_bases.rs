@@ -13,11 +13,9 @@ verus! {
         match (left, right) {
             (FieldOutcome::Count(left), FieldOutcome::Count(right)) =>
                 left.value() == right.value(),
-            (FieldOutcome::Members(left), FieldOutcome::Members(right)) => left@ == right@,
             (FieldOutcome::Entries(left), FieldOutcome::Entries(right)) => left@ == right@,
-            (FieldOutcome::Count(_), _) | (FieldOutcome::Members(_), _)
-            | (FieldOutcome::Entries(_), _) | (_, FieldOutcome::Count(_))
-            | (_, FieldOutcome::Members(_)) | (_, FieldOutcome::Entries(_)) => false,
+            (FieldOutcome::Count(_), _) | (FieldOutcome::Entries(_), _)
+            | (_, FieldOutcome::Count(_)) | (_, FieldOutcome::Entries(_)) => false,
             (left, right) => left == right,
         }
     }
@@ -26,30 +24,6 @@ verus! {
         forall|i: int, j: int| #![trigger outcomes[i], outcomes[j]]
             0 <= i < outcomes.len() && 0 <= j < outcomes.len()
                 ==> effectively_equal(outcomes[i], outcomes[j])
-    }
-}
-
-verus_loop_fn! {
-    fn same_tags(left: &Vec<u64>, right: &Vec<u64>) -> (same: bool);
-    ensures { same == (left@ == right@), }
-    init {
-        let mut index: usize = 0;
-        if left.len() != right.len() {
-            return false;
-        }
-    }
-    while (index < left.len() && left.get(index) == right.get(index))
-    invariant {
-        left@.len() == right@.len(),
-        index <= left@.len(),
-        forall|i: int| 0 <= i < index ==> left@[i] == right@[i],
-    }
-    decreases { left.len() - index }
-    step { index += 1; }
-    after {
-        let same = index == left.len();
-        verified! { if same { assert(left@ =~= right@); } }
-        same
     }
 }
 
@@ -98,18 +72,14 @@ verus_fn! {
     body {
         match (left, right) {
             (FieldOutcome::Count(left), FieldOutcome::Count(right)) => same_count(*left, *right),
-            (FieldOutcome::Members(left), FieldOutcome::Members(right)) => same_tags(left, right),
             (FieldOutcome::Entries(left), FieldOutcome::Entries(right)) => {
                 same_entries(left, right)
             }
             (FieldOutcome::Target, FieldOutcome::Target)
             | (FieldOutcome::Source, FieldOutcome::Source)
             | (FieldOutcome::BothModified, FieldOutcome::BothModified)
-            | (FieldOutcome::ConcurrentAddRemove, FieldOutcome::ConcurrentAddRemove)
-            | (FieldOutcome::SetRemovalForbidden, FieldOutcome::SetRemovalForbidden)
             | (FieldOutcome::CounterOutOfRange, FieldOutcome::CounterOutOfRange)
-            | (FieldOutcome::HistoryUnavailable, FieldOutcome::HistoryUnavailable)
-            | (FieldOutcome::AsymmetricComparator, FieldOutcome::AsymmetricComparator) => true,
+            | (FieldOutcome::HistoryUnavailable, FieldOutcome::HistoryUnavailable) => true,
             _ => false,
         }
     }

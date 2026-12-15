@@ -80,18 +80,12 @@ verus_items! {
         /// `LastWriterWins`, whose writes differ by stamp as well as bytes.
         Source,
         Count(SignedDelta),
-        /// The live add tags of a set member.
-        Members(Vec<u64>),
         /// An additive set's merged entries, ascending.
         Entries(Vec<SetEntry>),
         BothModified,
-        ConcurrentAddRemove,
-        SetRemovalForbidden,
         CounterOutOfRange,
         /// Retained history contradicts itself, so nothing is decided.
         HistoryUnavailable,
-        /// A comparator declared symmetric is not.
-        AsymmetricComparator,
     }
 }
 

@@ -2,16 +2,17 @@
 //! appear in answers. A hidden live descendant can keep an exact lookup
 //! ambiguous without revealing its identity or placement.
 
+use worth_authz::RowRef;
 use worth_id::EntityId;
 use worth_value::PersistentNameId;
 
 use super::ReadView;
 use crate::naming::{
-    holder_key, lineage_key, resolve_raw, typed, EntityName, GroupName, Lineage, LineageSource,
-    NameHolder, NameKind, NameSelection, NameState, OfEntity, OfGroup, PersistentName, Record,
-    RelationEdge, RelationName, ResolvedName,
+    disclosed, held, holder_disclosed, lineage_record, resolve_raw, typed, EntityName, GroupName,
+    Lineage, LineageSource, NameAudience, NameHolder, NameKind, NameRows, NameSelection, NameState,
+    OfEntity, OfGroup, PersistentName, Record, RelationEdge, RelationName, ResolvedName,
 };
-use crate::rows::{out_key, NameHolderRow};
+use crate::rows::{Cell, RowKey};
 use crate::Error;
 
 /// A live entity name and its immediately adjacent visible names. Raw
@@ -30,10 +31,7 @@ impl LineageSource for &ReadView {
     type Fault = Error;
 
     fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, Error> {
-        self.rows()
-            .get(&lineage_key(name))?
-            .map(|row| Record::decode(row.cell()))
-            .transpose()
+        lineage_record(&mut Viewed(self), name)
     }
 
     /// A live holder by what the audience sees now; a retired one by the
@@ -41,61 +39,37 @@ impl LineageSource for &ReadView {
     /// disclosure of what it named. A group, live or retired, by the
     /// members the audience sees now.
     fn visible(&mut self, record: &Record) -> Result<bool, Error> {
-        match record.state {
-            NameState::Live {
-                holder: NameHolder::Entity(entity),
-            } => return self.exists(entity),
-            NameState::Live {
-                holder: NameHolder::Relation(edge),
-            } => return self.edge_visible(edge),
-            NameState::Live {
-                holder: NameHolder::Group,
-            }
-            | NameState::Retired {
-                last_holder: NameHolder::Group,
-            } => return Ok(!self.members_of(record)?.is_empty()),
-            NameState::Retired { .. } => {}
-        };
-        if let Some(owner) = record.owner
-            && !self.exists(owner)?
-        {
-            return Ok(false);
-        }
-        let entities = record.disclosers();
-        if entities.len() != record.scopes.len() {
-            return Ok(false);
-        }
-        for (entity, scope) in entities.into_iter().zip(&record.scopes) {
-            if !self.may_see(entity, *scope)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        disclosed(&mut Viewed(self), record)
+    }
+}
+
+/// A read view's audience over its own snapshot.
+struct Viewed<'v>(&'v ReadView);
+
+impl NameRows for Viewed<'_> {
+    fn row(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
+        (&mut self.0.rows()).row(key)
+    }
+}
+
+impl NameAudience for Viewed<'_> {
+    fn sees(&mut self, row: RowRef, _: bool) -> Result<bool, Error> {
+        self.0.may_see(row.entity(), row.scope())
     }
 }
 
 impl ReadView {
-    fn edge_visible(&self, edge: RelationEdge) -> Result<bool, Error> {
-        Ok(self.exists(edge.from())?
-            && self.exists(edge.to())?
-            && self
-                .rows()
-                .get(&out_key(edge.from(), edge.relation(), edge.to()))?
-                .is_some())
-    }
-
-    /// The visible live holders of a group's members.
+    /// The live holders of a group's members the audience sees.
     fn members_of(&self, group: &Record) -> Result<Vec<EntityId>, Error> {
         let mut visible = Vec::new();
         for member in &group.members {
-            let Some(row) = self.rows().get(&lineage_key(*member))? else {
+            let Some(record) = lineage_record(&mut Viewed(self), *member)? else {
                 continue;
             };
-            let record = Record::decode(row.cell())?;
             if let NameState::Live {
                 holder: NameHolder::Entity(entity),
             } = record.state
-                && self.exists(entity)?
+                && holder_disclosed(&mut Viewed(self), &record)?
             {
                 visible.push(entity);
             }
@@ -104,27 +78,21 @@ impl ReadView {
         Ok(visible)
     }
 
-    /// The live name `holder` holds, if the audience may see the holder.
+    /// The live name `holder` holds, if the audience may see it.
     fn held_by(&self, holder: NameHolder) -> Result<Option<PersistentNameId>, Error> {
-        let Some(key) = holder_key(holder) else {
+        let mut view = Viewed(self);
+        let Some(name) = held(&mut view, holder)? else {
             return Ok(None);
         };
-        let Some(row) = self.rows().get(&key)? else {
+        let Some(record) = lineage_record(&mut view, name)? else {
             return Ok(None);
         };
-        let name = NameHolderRow::decode(row.cell())?.name;
-        let record = (&mut &*self).record(name)?;
-        Ok(record
-            .filter(|record| record.state == NameState::Live { holder })
-            .map(|_| name))
+        Ok(holder_disclosed(&mut view, &record)?.then_some(name))
     }
 
     /// The name `entity` holds; `None` when it holds none or the audience
     /// may not see it.
     pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
-        if !self.exists(entity)? {
-            return Ok(None);
-        }
         Ok(self
             .held_by(NameHolder::Entity(entity))?
             .map(PersistentName::minted))
@@ -164,9 +132,6 @@ impl ReadView {
 
     /// The name relation edge `edge` holds, when the audience sees the edge.
     pub fn relation_name_of(&self, edge: RelationEdge) -> Result<Option<RelationName>, Error> {
-        if !self.edge_visible(edge)? {
-            return Ok(None);
-        }
         Ok(self
             .held_by(NameHolder::Relation(edge))?
             .map(PersistentName::minted))

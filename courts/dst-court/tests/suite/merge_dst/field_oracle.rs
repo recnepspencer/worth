@@ -17,7 +17,6 @@ use super::law_oracle::{additive, last_writer, resolved, richer};
 pub enum Resolved {
     Image(Option<Vec<u8>>),
     Count(i128),
-    Members(Vec<u64>),
     /// A last-writer-wins write: stamp, rank and value.
     Write(u64, u64, Vec<u8>),
     Presence(FieldPresence),
@@ -31,16 +30,12 @@ pub fn resolve(sides: &FieldSides, outcome: &FieldOutcome) -> Resolved {
         FieldOutcome::Target => Resolved::Image(sides.target.clone()),
         FieldOutcome::Source => Resolved::Image(sides.source.clone()),
         FieldOutcome::Count(count) => Resolved::Count(count.to_i128().expect("in range")),
-        FieldOutcome::Members(members) => Resolved::Members(members.clone()),
         FieldOutcome::Entries(entries) => {
             Resolved::Entries(entries.iter().map(|e| (e.member, e.tag)).collect())
         }
         FieldOutcome::BothModified => Resolved::Refused("both modified"),
-        FieldOutcome::ConcurrentAddRemove => Resolved::Refused("concurrent add/remove"),
-        FieldOutcome::SetRemovalForbidden => Resolved::Refused("set removal forbidden"),
         FieldOutcome::CounterOutOfRange => Resolved::Refused("counter out of range"),
         FieldOutcome::HistoryUnavailable => Resolved::Refused("history unavailable"),
-        FieldOutcome::AsymmetricComparator => Resolved::Refused("asymmetric comparator"),
     }
 }
 

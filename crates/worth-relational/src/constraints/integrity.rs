@@ -25,7 +25,7 @@
 
 use worth_id::EntityId;
 
-use crate::naming::{held_by, NameHolder, NameState, Record, RelationEdge};
+use crate::naming::{held_by, stands_in, NameHolder, NameState, Record, RelationEdge};
 use crate::rows::{
     all_edges, in_key, locate, out_key, Cell, ClusterSpec, DirectoryRow, Draft, Edge,
     ReferentialRule, RowChange, RowKey, Scope, NO_ITEM, RECORD_REFERENCE,
@@ -213,13 +213,5 @@ pub fn stands(
     holder: NameHolder,
     pending: impl Fn(EntityId) -> bool,
 ) -> Result<bool, Error> {
-    Ok(match holder {
-        NameHolder::Entity(entity) => locate(draft, entity)?.is_some(),
-        NameHolder::Relation(edge) => {
-            draft.contains(&out_key(edge.from(), edge.relation(), edge.to()))?
-                && (pending(edge.from()) || locate(draft, edge.from())?.is_some())
-                && (pending(edge.to()) || locate(draft, edge.to())?.is_some())
-        }
-        NameHolder::Group => true,
-    })
+    stands_in(draft, holder, pending)
 }
