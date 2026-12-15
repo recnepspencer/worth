@@ -1,8 +1,30 @@
 //! Operations shared by ordinary drafts and serial ordered stages.
-use super::EditStage;
+use super::{draft::Placement, EditStage};
+use crate::home::Core;
+use crate::schema::EntityLayout;
 use crate::Error;
 use worth_id::EntityId;
 use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthOwned, WorthRelation, Writes};
+
+/// The layout of `E`, a row inserted standing alone: neither owned by a
+/// parent nor a principal's own row.
+fn free_standing<E: WorthEntity>(core: &Core) -> Result<&EntityLayout, Error> {
+    let layout = core.lowered.layout(E::ENTITY.table())?;
+    if layout.owner.is_some() {
+        return Err(Error::unsupported(
+            E::ROW_NAME,
+            "an owned row is inserted with insert_owned under its parent",
+        ));
+    }
+    if E::ENTITY.is_principal() {
+        return Err(Error::unsupported(
+            E::ROW_NAME,
+            "a principal's row is placed with place_principal under the id it was registered as",
+        ));
+    }
+    Ok(layout)
+}
+
 impl<P, A> EditStage<'_, P, A> {
     /// Inserts `row` as a new entity.
     pub fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
@@ -10,20 +32,30 @@ impl<P, A> EditStage<'_, P, A> {
         P: Declares<E>,
         A: Writes<E>,
     {
-        let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        if layout.owner.is_some() {
-            return Err(Error::unsupported(
-                E::ROW_NAME,
-                "an owned row is inserted with insert_owned under its parent",
-            ));
-        }
-        if E::ENTITY.is_principal() {
-            return Err(Error::unsupported(
-                E::ROW_NAME,
-                "a principal's row is placed with place_principal under the id it was registered as",
-            ));
-        }
+        let layout = free_standing::<E>(self.core)?;
         let entity = self.create(layout, row.into_slots()?, None)?;
+        Ok(EntityRef::new(entity)?)
+    }
+
+    /// Inserts `row` as the entity `key` names in the draft's scope,
+    /// [`EntityRef::keyed`]: the same row on every branch, so branches
+    /// inserting one key with equal fields merge it as one row, and with
+    /// different fields conflict field by field. A row the key already
+    /// names refuses (a breach of uniqueness where the writer sees it,
+    /// [`Error::NotFound`] where it does not), and a writer refused the
+    /// scope is refused before the key is looked up. Rows disclosed with
+    /// an owner are created under it, never by a key.
+    pub fn insert_keyed<E: WorthEntity>(
+        &mut self,
+        key: &[u8],
+        row: E,
+    ) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<E>,
+        A: Writes<E>,
+    {
+        let layout = free_standing::<E>(self.core)?;
+        let entity = self.born(layout, row.into_slots()?, None, Placement::ByKey(key))?;
         Ok(EntityRef::new(entity)?)
     }
 

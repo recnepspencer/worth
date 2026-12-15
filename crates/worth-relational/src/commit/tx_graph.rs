@@ -249,6 +249,14 @@ impl super::FieldWrites<'_> {
     ) -> Result<EntityId, Error> {
         self.tx.create_child(table, owner)
     }
+    pub fn insert_keyed(
+        &mut self,
+        table: worth_id::TableId,
+        scope: worth_id::ScopeKey,
+        key: &[u8],
+    ) -> Result<EntityId, Error> {
+        self.tx.insert_keyed(table, scope, key)
+    }
     pub fn insert(&mut self, principal: EntityId, scope: worth_id::ScopeKey) -> Result<(), Error> {
         self.tx.insert(principal, crate::cluster_of(scope), scope)
     }

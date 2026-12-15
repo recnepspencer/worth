@@ -2,7 +2,9 @@
 //! a child is placed in its owner's cluster and scope and related to it
 //! in the same step, so rows made through it always meet the class laws.
 
+use worth_id::EntityId;
 use worth_relational::{Error, MAIN};
+use worth_value::GraphBreach;
 
 use super::co_disclosure_world::{World, CELL, LOOSE, SHEET, VALUE};
 use super::fixture::SCOPE;
@@ -66,4 +68,27 @@ fn the_class_move_bound_includes_the_last_child_and_refuses_one_more_atomically(
         }
         Ok(())
     });
+}
+
+#[test]
+fn a_key_inserted_again_without_an_audience_refuses_as_taken() {
+    let world = World::new();
+    let sheet = world.act(|tx| tx.insert_keyed(SHEET, SCOPE, b"plan"));
+    assert_eq!(sheet, EntityId::keyed(SHEET, SCOPE, b"plan"));
+    // A keyed owner takes the cluster its identity derives, as any owner.
+    world.act(|tx| tx.create_child(CELL, sheet).map(drop));
+    let loose = world.act(|tx| tx.insert_keyed(LOOSE, SCOPE, b"plan"));
+    for (table, entity) in [(SHEET, sheet), (LOOSE, loose)] {
+        let again = world
+            .home
+            .act(MAIN, |tx| tx.insert_keyed(table, SCOPE, b"plan"));
+        assert!(
+            matches!(again, Err(Error::Law { law: GraphBreach::Uniqueness, entity: id }) if id == entity),
+            "{again:?}"
+        );
+    }
+    let child = world
+        .home
+        .act(MAIN, |tx| tx.insert_keyed(CELL, SCOPE, b"plan"));
+    assert!(matches!(child, Err(Error::Schema(_))), "{child:?}");
 }

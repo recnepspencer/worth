@@ -9,8 +9,8 @@ use proptest::prelude::*;
 use sha2::{Digest, Sha256};
 use worth_id::{
     derive, name_id, CanonicalUniqueVec, CommitId, Derivation, Domain, EntityId, Error, HomeId,
-    HomeIncarnation, HomeIncarnationFence, LinearResource, NonEmpty, Stamp, SystemTable, TableId,
-    TerminalState,
+    HomeIncarnation, HomeIncarnationFence, LinearResource, NonEmpty, ScopeKey, Stamp, SystemTable,
+    TableId, TerminalState,
 };
 
 /// SHA-256 of `parts` concatenated: the oracle the derivation tests compare against.
@@ -249,6 +249,7 @@ const LABELS: [&str; Domain::ALL.len()] = [
     "worth.audit.link.v1",
     "worth.audit.anchor.v1",
     "worth.cluster.genesis.v1",
+    "worth.keyed-entity.v1",
 ];
 
 #[test]
@@ -306,6 +307,30 @@ fn table_and_slot_derivations_read_the_digest_little_endian() {
     let slot = sha256(&[b"worth.principal.v1\0", &5u64.to_le_bytes(), b"alice"]);
     let word = u64::from_le_bytes(slot[..8].try_into().unwrap());
     assert_eq!(Domain::Principal.slot(b"alice"), word >> 1);
+}
+
+#[test]
+fn a_keyed_row_handle_is_its_table_scope_and_framed_key_digest() {
+    let table = TableId::new(9);
+    let digest = sha256(&[
+        b"worth.keyed-entity.v1\0",
+        &9u32.to_le_bytes(),
+        &4u64.to_le_bytes(),
+        &2u64.to_le_bytes(),
+        b"ab",
+    ]);
+    let word = u64::from_le_bytes(digest[..8].try_into().unwrap());
+    let keyed = EntityId::keyed(table, ScopeKey::new(4), b"ab");
+    assert_eq!(keyed, EntityId::new(table, word >> 1, 0));
+    let others = [
+        EntityId::keyed(TableId::new(10), ScopeKey::new(4), b"ab"),
+        EntityId::keyed(table, ScopeKey::new(5), b"ab"),
+        EntityId::keyed(table, ScopeKey::new(4), b"abc"),
+        EntityId::new(table, Domain::Slot.slot(b"ab"), 0),
+    ];
+    for other in others {
+        assert_ne!(keyed.slot(), other.slot(), "{other}");
+    }
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::{derive, Domain};
+use crate::{derive, Derivation, Domain, ScopeKey};
 
 /// The table an entity row lives in.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -89,6 +89,21 @@ impl EntityId {
 
     pub const fn generation(self) -> u32 {
         self.generation
+    }
+
+    /// The row of `table` that caller key `key` names in disclosure scope
+    /// `scope`: the same handle on every branch, so rows two branches
+    /// insert under one key are one row when they merge. Keys of another
+    /// table or scope never share it, and no minted row's slot does. A
+    /// keyed handle names its key rather than one lifetime: a row deleted
+    /// and inserted again under its key comes back under this handle.
+    pub fn keyed(table: TableId, scope: ScopeKey, key: &[u8]) -> Self {
+        let slot = Derivation::new(Domain::KeyedEntity)
+            .fixed(&table.0.to_le_bytes())
+            .u64(scope.get())
+            .framed(key)
+            .slot();
+        Self::new(table, slot, 0)
     }
 
     /// The handle for the same slot after the row it named was deleted.

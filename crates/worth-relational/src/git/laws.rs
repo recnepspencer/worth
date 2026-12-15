@@ -217,9 +217,13 @@ fn counted(
     overlap: i128,
 ) -> Result<FieldSides, ConflictKind> {
     let read = |side: &Option<Atom>| count(side.as_ref().map(Atom::cell));
-    let (Some(base), Some(target), Some(source)) = (read(sides.0), read(sides.1), read(sides.2))
-    else {
+    let (Some(target), Some(source)) = (read(sides.1), read(sides.2)) else {
         return Err(ConflictKind::ModifyDelete);
+    };
+    // Both sides created the counter apart, at counts that differ: no
+    // common origin says which events the other side's count repeats.
+    let Some(base) = read(sides.0) else {
+        return Err(ConflictKind::BothModified);
     };
     let events = |event, side: i64| {
         let mut events = Vec::with_capacity(1 + usize::from(overlap != 0));

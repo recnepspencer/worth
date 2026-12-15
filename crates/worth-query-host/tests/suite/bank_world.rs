@@ -16,6 +16,7 @@ mod field_merges;
 mod formula_disclosure;
 mod formula_fields;
 mod identified_edges;
+mod keyed_accounts;
 mod live_board;
 mod partitions;
 mod pocket_actions;

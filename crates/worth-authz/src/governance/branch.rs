@@ -1,6 +1,6 @@
 //! One authorization policy for every branch operation.
 
-use worth_id::{BranchId, EntityId};
+use worth_id::{BranchId, EntityId, ScopeKey};
 
 use super::merge::require_on_branch;
 use super::{BranchOperation, BranchProtection, QuorumExpr, RebacMergeGate, RuleId};
@@ -45,6 +45,33 @@ impl BranchAuthorization {
             actor: request.actor.principal(),
             branch,
             rows: request.rows.len().saturating_add(request.linked.len()),
+        })
+    }
+
+    /// Admits `actor` writing a row it has yet to name into `scope`, or
+    /// refuses it: commit on the branch under `protection`, and write on
+    /// the scope as a row holding no grant, edge or path of its own would
+    /// have it ([`Access::check_scope`]). It reads nothing of any row, so a
+    /// writer refused here learns nothing of what the scope holds; the
+    /// row it then writes is judged in full as its commit seals.
+    pub fn authorize_scope_write(
+        &self,
+        facts: &dyn FactReader,
+        actor: Audience,
+        protection: BranchProtection,
+        scope: ScopeKey,
+    ) -> Result<(), Error> {
+        let access = self.active_access(facts, actor)?;
+        let branch = actor.branch();
+        protection.require(BranchOperation::DirectWrite, branch)?;
+        require_on_branch(&access, Ability::Commit, branch)?;
+        if access.check_scope(Ability::Write, scope).is_allowed() {
+            return Ok(());
+        }
+        Err(Error::RowsOutOfReach {
+            ability: Ability::Write,
+            branch,
+            unreachable: 1,
         })
     }
 
