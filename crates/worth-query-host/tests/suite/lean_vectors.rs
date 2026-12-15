@@ -29,6 +29,8 @@ const POSTURE: &str = include_str!("../../../../proofs/lean/HostSoundness/Postur
 /// `b + RETENTION` with this retention.
 const RETENTION: Duration = Duration::from_secs(30);
 
+mod delegation;
+
 /// The body of the Lean definition `name`: the rest of its line and the
 /// indented lines continuing it.
 pub(super) fn definition<'a>(lean: &'a str, name: &str) -> &'a str {

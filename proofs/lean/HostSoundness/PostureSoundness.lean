@@ -17,7 +17,7 @@ The disclosure it must decide is the authorizer's
 belongs to transitively, live in their window, on a target covering the row (an
 entity, a scope, the branch, or, under `inherit_through`, an entity the row is
 related to), deny dominating, a delegated allow only behind a live, delegable allow
-chain on the same target, a conflict rule withholding through relation edges, plus
+chain on the same target whose grantors are active, a conflict rule withholding through relation edges, plus
 the branch's protection.
 
 `posture_completeness`: across ANY sequence of grants, revocations,
@@ -71,8 +71,14 @@ Assumptions:
   A6 A grant is live on `valid_from <= now < expires_at`
      (`Grant::is_live_at`, crates/worth-authz/src/facts/grant.rs); a
      delegated grant needs every ancestor a live, delegable allow on the
-     same target, at most 8 deep (`Authorizer::delegated_rights`,
-     crates/worth-authz/src/rebac/delegation.rs). Mutant: expiry inclusive.
+     same target held by an active subject, at most 8 deep
+     (`Authorizer::delegated_rights`, `Authorizer::parent_link`,
+     `DelegationFault::GrantorSuspended`,
+     crates/worth-authz/src/rebac/delegation.rs); the ancestor's subject is
+     in `Reach`, so its standing is a folded lane. Vectors:
+     `delegation_allowed_while_grantor_active`,
+     `delegation_withheld_once_grantor_suspended`. Mutants: expiry
+     inclusive; a delegation stands while its grantor is deactivated.
   Load-bearing hypotheses: `untracked_window_is_missed` (the `Tracked`
   invariant), `unbound_relation_move_is_missed` (epoch binding).
   Reachability: `revocation_moves_posture`, `bob_grant_keeps_alice_posture`.
@@ -262,7 +268,7 @@ def chainOk (A : Auth) (now : Nat) (t : Target) : Nat → Holding → Prop
   | 0, h => h.parent = none
   | n + 1, h => ∀ x, h.parent = some x →
       ∃ l, A.grants x t = some l ∧ l.allow = true ∧ l.delegable = true ∧ live l now ∧
-        chainOk A now t n l
+        A.active l.subject = true ∧ chainOk A now t n l
 
 def Applies (pol : Policy) (A : Auth) (d : Data) (P B : Nat) (r : Row) (now : Nat)
     (allow : Bool) : Prop :=
@@ -659,11 +665,13 @@ theorem chain_transfer {A A' : Auth} {P B now now' : Nat} {t : Target}
   | zero => intro h _ _ c; exact c
   | succ n ih =>
     intro h ⟨i, hi⟩ hr c x hx
-    obtain ⟨l, hl, a, dl, lv, rest⟩ := c x hx
+    obtain ⟨l, hl, a, dl, lv, act, rest⟩ := c x hx
     have rl : Reach A P l.subject := Reach.parent hr hi rfl hx hl
     have fl := folded_laneOf rl hb
     have hl' := ((ag.same _ fl).2.2.2 x t l rfl).mp hl
-    exact ⟨l, hl', a, dl, (live_transfer ag hl fl).mp lv, ih l ⟨x, hl⟩ rl rest⟩
+    have fs : Folded A P B (.subject l.subject) := rl
+    have act' := ((ag.same _ fs).2.2.1 l.subject rfl).1 ▸ act
+    exact ⟨l, hl', a, dl, (live_transfer ag hl fl).mp lv, act', ih l ⟨x, hl⟩ rl rest⟩
 
 theorem applies_transfer {pol : Policy} {A A' : Auth} {d d' : Data} {P B now now' : Nat}
     {r : Row} {a : Bool} (ag : Agree A A' P B now now')
@@ -1206,5 +1214,71 @@ theorem unbound_relation_move_is_missed :
   simp only [disclosure, decision_allowed (nodeny filed) rfl via,
     decision_withheld (nodeny noEdges) rfl unfiled] at this
   cases this
+
+/-- Alice (subject 0) holds grant 1, a delegable allow on scope 9; Bob
+(subject 7) holds grant 2, delegated from it. `alice` is her standing. -/
+def aliceDelegates : Holding := ⟨0, true, true, none, none, none⟩
+def bobDelegated : Holding := ⟨7, true, false, none, none, some 1⟩
+
+def delegatedHome (alice : Bool) : Auth where
+  lanes := fun _ => ⟨0, []⟩
+  groups := fun _ _ => false
+  grants := fun i t =>
+    if i = 1 ∧ t = .scope 9 then some aliceDelegates
+    else if i = 2 ∧ t = .scope 9 then some bobDelegated else none
+  active := fun p => if p = 0 then alice else true
+  prot := fun _ => 0
+
+theorem delegatedHome_member {alice : Bool} {s : Nat} (h : Member (delegatedHome alice) 7 s) :
+    s = 7 := by
+  induction h with
+  | self => rfl
+  | group _ hg _ => simp [delegatedHome] at hg
+
+/-- Bob's delegated grant opens row 5 while Alice stands. -/
+theorem delegation_allowed_while_grantor_active (now : Nat) :
+    decision plain (delegatedHome true) noEdges 7 0 row59 now = .allowed := by
+  have deny : ¬ Applies plain (delegatedHome true) noEdges 7 0 row59 now false := by
+    rintro ⟨i, t, h, hg, ha, -⟩
+    simp only [delegatedHome] at hg
+    by_cases k : i = 1 ∧ t = .scope 9
+    · simp [k] at hg; subst hg; simp [aliceDelegates] at ha
+    · by_cases k2 : i = 2 ∧ t = .scope 9
+      · simp [k2] at hg; subst hg; simp [bobDelegated] at ha
+      · simp [k, k2] at hg
+  have allow : Applies plain (delegatedHome true) noEdges 7 0 row59 now true := by
+    refine ⟨2, .scope 9, bobDelegated, by simp [delegatedHome], rfl, Member.self,
+      by simp [delegatedHome],
+      ⟨fun v e => by simp [bobDelegated] at e, fun e k => by simp [bobDelegated] at k⟩, rfl, ?_⟩
+    intro _ x hx
+    simp [bobDelegated] at hx; subst hx
+    refine ⟨aliceDelegates, by simp [delegatedHome], rfl, rfl,
+      ⟨fun v e => by simp [aliceDelegates] at e, fun e k => by simp [aliceDelegates] at k⟩,
+      by simp [delegatedHome], ?_⟩
+    intro x hx
+    simp [aliceDelegates] at hx
+  exact decision_allowed deny rfl allow
+
+/-- Once Alice is deactivated, Bob's grant delegated from hers opens
+nothing (`Authorizer::parent_link`, `DelegationFault::GrantorSuspended`). -/
+theorem delegation_withheld_once_grantor_suspended (now : Nat) :
+    decision plain (delegatedHome false) noEdges 7 0 row59 now = .withheld := by
+  have none_ : ∀ a, ¬ Applies plain (delegatedHome false) noEdges 7 0 row59 now a := by
+    rintro a ⟨i, t, h, hg, ha, hm, -, -, -, hch⟩
+    have hs := delegatedHome_member hm
+    simp only [delegatedHome] at hg
+    by_cases k : i = 1 ∧ t = .scope 9
+    · simp [k] at hg; subst hg; simp [aliceDelegates] at hs
+    · by_cases k2 : i = 2 ∧ t = .scope 9
+      · simp [k2] at hg; subst hg
+        obtain ⟨rfl, rfl⟩ := k2
+        cases a with
+        | false => simp [bobDelegated] at ha
+        | true =>
+          obtain ⟨l, hl, -, -, -, act, -⟩ := hch rfl 1 rfl
+          simp [delegatedHome] at hl; subst hl
+          simp [delegatedHome, aliceDelegates] at act
+      · simp [k, k2] at hg
+  exact decision_withheld (none_ false) rfl (none_ true)
 
 end PostureSoundness

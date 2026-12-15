@@ -153,6 +153,22 @@ impl HybridVerifyingKey {
         Ok(claims)
     }
 
+    /// Refuses unless both halves of `signature` sign `message` in
+    /// `domain`, as [`HybridSigningKey::sign_in_domain`] did.
+    ///
+    /// [`HybridSigningKey::sign_in_domain`]: crate::HybridSigningKey::sign_in_domain
+    pub fn verify_in_domain(
+        &self,
+        domain: &[u8],
+        message: &[u8],
+        signature: &[u8],
+    ) -> Result<(), Error> {
+        match self.verifies_hybrid(&super::in_domain(domain, message)?, signature) {
+            true => Ok(()),
+            false => Err(Error::SignatureInvalid),
+        }
+    }
+
     fn verifies_both(&self, token: &UnverifiedToken) -> bool {
         self.verifies_hybrid(token.signed(), token.signature())
     }

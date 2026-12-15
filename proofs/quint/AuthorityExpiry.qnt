@@ -13,8 +13,9 @@
 //   last.
 //   `is_live_at` in crates/worth-authz/src/facts/grant.rs
 // - IgnoresParent: a delegated grant is worth nothing once its parent is not
-//   in force.
-//   `delegated_rights` in crates/worth-authz/src/rebac/delegation.rs
+//   in force. A parent whose subject is deactivated does not stand either
+//   (`DelegationFault::GrantorSuspended`), so `stands` abstracts both.
+//   `delegated_rights`, `parent_link` in crates/worth-authz/src/rebac/delegation.rs
 // - WidensWindow: nor once its window is not within its parent's.
 //   `attenuates` in crates/worth-authz/src/rebac/delegation.rs
 // - JudgesAtSeal: the instant of publication is judged too.

@@ -462,6 +462,16 @@
       "why": "turns a `Duration` into microseconds outside the two time owners, by method, qualified path or a renamed `Duration`; a configured span takes `Timestamp::whole_micros` or `TickSpan::from_whole_micros`, a transport deadline `Timestamp::saturating_add_duration` or `TickSpan::from_duration_ceil`, so no span is silently truncated, clamped or wrapped"
     },
     {
+      "id": "grant-parent-walk",
+      "match": {"kind": "reference", "names": ["parent_grant"]},
+      "allow": [
+        {"dir": "crates/worth-authz/src"},
+        {"file": "crates/worth-relational/src/constraints/grant_rows.rs", "fn": "grant_cell"},
+        {"file": "crates/worth-relational/src/constraints/branch_plane.rs", "fn": "ForkGrantCeiling::clamp"}
+      ],
+      "why": "reads a grant's parent outside `worth-authz` and the two field-by-field copies of a grant row (its cell codec and a fork's clamped copy); whether a delegated grant stands is `Authorizer::delegated_rights` alone, every ancestor's window, delegability and grantor standing included, and `Governance::grant_stands` answers it for an application. `Grant::is_delegated` says only that a parent exists"
+    },
+    {
       "id": "signal-graph-owner",
       "match": {"kind": "path", "paths": [["Graph"]]},
       "allow": [{"crate": "worth-relational"}, {"crate": "worth-signal"}],

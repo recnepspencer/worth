@@ -87,9 +87,16 @@ fn paused_forks_preserve_the_parent_frontier_without_reading_cold_definitions() 
         .set_effect_posture(EffectPosture::Scoped([7].into()))
         .unwrap();
     child.checkpoint().unwrap();
+    assert_eq!(child.home_id(), HomeId::from_bytes([2; 16]));
+    assert_ne!(child.home_id(), parent.home_id());
+    let before_crash = child.recovery_epoch();
     drop(child);
     disk.crash();
     let child = open(&disk, 2);
+    assert!(
+        child.recovery_epoch() > before_crash,
+        "every reopen begins a later epoch"
+    );
     quiet(&child);
     child.set_schedule_posture(Running).unwrap();
     let (nested, _) = child

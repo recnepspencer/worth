@@ -67,12 +67,28 @@ impl<'h> Governance<'h> {
         Ok((principal, self.core.rel.principal_status(principal)?))
     }
 
+    /// `principal`'s standing as the home's rows hold it: `Unknown` for one
+    /// never registered.
+    pub fn principal_status(&self, principal: PrincipalId) -> Result<PrincipalStatus, Error> {
+        self.core.admit(FrontDoorOp::Governance)?;
+        Ok(self.core.rel.principal_status(principal)?)
+    }
+
     /// Every grant installed on `target`, in grant-id order, whether its
     /// window is open, not yet open or lapsed: what [`Self::grant`]
     /// installed and [`Self::revoke`] has not removed.
     pub fn list_grants(&self, target: GrantTarget) -> Result<Vec<Grant>, Error> {
         self.core.admit(FrontDoorOp::Governance)?;
         Ok(self.core.rel.grants_on(target)?)
+    }
+
+    /// Whether grant `grant` on `target` stands at the home's clock: live,
+    /// held by an active subject, and granting some right behind a parent
+    /// chain whose every ancestor is live, delegable and lent by an active
+    /// grantor. An absent or revoked grant does not stand.
+    pub fn grant_stands(&self, target: GrantTarget, grant: EntityId) -> Result<bool, Error> {
+        self.core.admit(FrontDoorOp::Governance)?;
+        Ok(self.core.rel.grant_stands(target, grant)?)
     }
 
     /// The grant id `label` names in this home; the same label always

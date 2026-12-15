@@ -68,6 +68,13 @@ impl HybridSigningKey {
         })
     }
 
+    /// Both halves' signature of `message` in an application's `domain`,
+    /// such as `b"acme.lease.v1\0"`: one label outside `worth.sso.`, ending
+    /// in its only NUL. [`HybridVerifyingKey::verify_in_domain`] checks it.
+    pub fn sign_in_domain(&self, domain: &[u8], message: &[u8]) -> Result<Vec<u8>, Error> {
+        self.sign(&super::in_domain(domain, message)?)
+    }
+
     /// The ML-DSA-65 signature of `message` followed by the Ed25519 one.
     pub(crate) fn sign(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
         let mut signature = vec![0; ML_DSA_65_SIGNING.signature_len()];

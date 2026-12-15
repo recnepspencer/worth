@@ -44,7 +44,8 @@ pub struct Tx {
     pub(crate) imported: super::emissions::Remap,
     pub(crate) home: Draft,
     pub(crate) indexes: IndexSet,
-    /// Earliest deadline relied upon by a successful acquisition or renewal.
+    /// Earliest deadline relied upon by a lease acquisition or renewal, or
+    /// required by [`Tx::require_before`].
     pub(crate) lease_deadline: Option<worth_value::Timestamp>,
     pub(crate) effects: Vec<EffectIntent>,
     pub(crate) kind: CommitKind,

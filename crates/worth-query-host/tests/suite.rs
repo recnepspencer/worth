@@ -69,6 +69,7 @@ mod suite {
     mod gesture_vectors;
     mod gestures_and_media;
     mod governance_reads;
+    mod grant_standing;
     mod graph_and_names;
     mod graph_walks;
     mod history_tree;

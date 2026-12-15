@@ -291,6 +291,13 @@ impl Grant {
         self.parent_grant
     }
 
+    /// Whether this grant is delegated from a parent grant row. Only
+    /// [`Authorizer::delegated_rights`](crate::Authorizer::delegated_rights)
+    /// decides whether that parent chain stands.
+    pub fn is_delegated(&self) -> bool {
+        self.parent_grant.is_some()
+    }
+
     pub fn is_delegable(&self) -> bool {
         self.delegable
     }

@@ -78,6 +78,11 @@ impl Tx {
     pub fn lease_deadline(&self) -> Option<Timestamp> {
         self.lease_deadline
     }
+    /// Seals the commit only strictly before `deadline`: the earliest
+    /// deadline relied upon wins, judged under the writer lane.
+    pub fn require_before(&mut self, deadline: Timestamp) {
+        self.lease_deadline = Some(self.lease_deadline.map_or(deadline, |at| at.min(deadline)));
+    }
     pub fn requires_clock(&self) -> bool {
         self.authority.requires_clock()
     }

@@ -8,7 +8,7 @@ use worth_id::EntityId;
 use worth_value::Timestamp;
 
 use super::{Audience, Authorizer};
-use crate::facts::{Grant, GrantEffect, GrantParts, GrantTarget, Rights};
+use crate::facts::{Grant, GrantEffect, GrantParts, GrantTarget, PrincipalStatus, Rights};
 use crate::Error;
 
 /// The longest parent chain a delegated grant may have. A deeper chain
@@ -26,6 +26,9 @@ pub enum DelegationFault {
     ParentNotDelegable,
     /// The parent's window does not hold the instant decided.
     ParentNotLive,
+    /// The parent's subject, who delegated the child, is deactivated: a
+    /// suspended principal holds no right, so it lends none.
+    GrantorSuspended,
     /// The parent is a deny; only an allow can be delegated.
     ParentIsDeny,
     /// The chain returns to a grant it already passed.
@@ -50,10 +53,12 @@ pub enum DelegationFault {
 ///
 /// Both grants are taken apart field by field with no rest pattern, so a
 /// field added to [`Grant`] stops this compiling until the delegation rule
-/// decides it. The fields left unbound are decided elsewhere: identity and
-/// subject never constrain a delegation, the parent's target, effect and
-/// delegability are checked by [`Authorizer::parent_link`], and the
-/// child's own parent link is the chain being walked.
+/// decides it. The fields left unbound are decided elsewhere: identity
+/// never constrains a delegation, and subjects need not match; the
+/// parent's target, effect, delegability and its subject's standing (a
+/// suspended grantor's parent does not stand) are checked by
+/// [`Authorizer::parent_link`], and the child's own parent link is the
+/// chain being walked.
 fn attenuates(child: &Grant, parent: &Grant) -> Result<(), DelegationFault> {
     let GrantParts {
         id: _,
@@ -208,6 +213,8 @@ impl Authorizer<'_> {
             Err(DelegationFault::ParentNotDelegable)
         } else if !link.is_live_at(at) {
             Err(DelegationFault::ParentNotLive)
+        } else if self.facts().principal_status(link.subject()) == PrincipalStatus::Suspended {
+            Err(DelegationFault::GrantorSuspended)
         } else {
             Ok(link)
         }

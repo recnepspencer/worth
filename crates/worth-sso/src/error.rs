@@ -33,6 +33,9 @@ pub enum Error {
     AlgorithmRefused,
     /// A required signature does not verify.
     SignatureInvalid,
+    /// A signing domain is this crate's own, or is not one NUL-terminated
+    /// label holding no other NUL.
+    DomainRefused,
     /// The home's clock reached the token's, code's or family's expiry.
     Expired,
     /// The token is for another audience than the one checking it.
@@ -145,6 +148,9 @@ impl fmt::Display for Error {
                 f.write_str("the token policy does not admit this signature algorithm")
             }
             Self::SignatureInvalid => f.write_str("a required token signature does not verify"),
+            Self::DomainRefused => f.write_str(
+                "a signing domain is one label outside `worth.sso.`, with a single NUL at its end",
+            ),
             Self::Expired => f.write_str("the token or grant has expired; sign in again"),
             Self::AudienceRefused => f.write_str("the token was issued for another audience"),
             Self::FamilyRevoked => f.write_str("the session has ended; sign in again"),
