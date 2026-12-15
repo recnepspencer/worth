@@ -94,17 +94,23 @@ impl Home {
     /// history, must still land as a merge commit, judged over the source
     /// keys `keys` (all of them for the merge itself; a preview judges only
     /// those its principal may read): the source changed a row of an
-    /// aspect with manual fields, which only a merge decides, or the
-    /// target's policy triggers an approval rule, whose approvers only a
-    /// commit records.
+    /// aspect with manual fields, which only a merge decides; the target's
+    /// policy triggers an approval rule, whose approvers only a commit
+    /// records; or the source is not reconciled to a program declaring
+    /// unique keys, whose claims over the rows it lands only a commit
+    /// writes (a moved ref would stamp the target reconciled without them).
     pub(super) fn lands_by_commit(
         &self,
         root: &DbRoot,
-        target: BranchId,
+        (target, source): (BranchId, BranchId),
         inputs: &MergeInputs,
         keys: &BTreeSet<RowKey>,
     ) -> Result<bool, Error> {
         let schema = &self.shared.schema;
+        let reconciled = root.reference(source)?.reconciled;
+        if !schema.unique().is_empty() && !reconciled.covers(schema.invariant_digest()) {
+            return Ok(true);
+        }
         let manual = |key: &RowKey| {
             key.scope() == Scope::Branch
                 && key.cluster() < RESERVED_CLUSTERS

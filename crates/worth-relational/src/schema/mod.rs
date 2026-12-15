@@ -113,7 +113,8 @@ impl Schema {
         self.0.relations.values()
     }
 
-    pub(crate) fn unique(&self) -> &[UniqueDecl] {
+    /// The unique keys the program declares.
+    pub fn unique(&self) -> &[UniqueDecl] {
         &self.0.unique
     }
 
