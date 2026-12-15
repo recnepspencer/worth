@@ -1,9 +1,9 @@
 use super::ParkedConn;
 use crate::{
-    live::Slot, pending::Pending, server::Caller, socket, wire::Encoded, HttpLimits, WorthFrame,
-    WorthHttpServer,
+    live::Slot, server::Caller, socket, wire::Encoded, HttpLimits, WorthFrame, WorthHttpServer,
 };
 use worth_query_decl::WorthProgram;
+use worth_query_host::{Obligation, Timestamp};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum Via {
@@ -14,7 +14,7 @@ pub(super) enum Via {
 pub(super) enum Mode {
     Http,
     /// A handler off the reactor owes the answer to the last request.
-    Pending(Pending),
+    Pending(Obligation),
     Live(Caller, Via),
     /// A stream keeps its caller until the last byte has left.
     Closing(Option<(Caller, Via)>),
@@ -36,7 +36,7 @@ impl Mode {
         server: &WorthHttpServer<P>,
         transfer: Option<&Caller>,
         stream: Option<&Slot>,
-        now: i64,
+        now: Timestamp,
     ) -> bool {
         self.caller()
             .into_iter()

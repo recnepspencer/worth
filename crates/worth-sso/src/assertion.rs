@@ -104,9 +104,8 @@ impl UnverifiedAssertion {
         if p.aud.as_str() != audience {
             return Err(Error::AudienceRefused);
         }
-        let lifetime = i64::try_from(MAX_ASSERTION_LIFETIME.as_micros()).unwrap_or(i64::MAX);
-        let latest = now.unix_micros().saturating_add(lifetime);
-        if now >= p.exp || p.exp.unix_micros() > latest {
+        let latest = now.saturating_add_duration(MAX_ASSERTION_LIFETIME);
+        if p.exp.is_expired_at(now) || p.exp > latest {
             return Err(Error::Expired);
         }
         Ok(Assertion { jti: p.jti })

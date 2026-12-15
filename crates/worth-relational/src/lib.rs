@@ -37,7 +37,6 @@ mod pages;
 mod rows;
 mod schedule;
 mod schema;
-mod span;
 mod tags;
 mod view;
 mod walks;
@@ -88,7 +87,6 @@ pub use schema::{
     RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl,
     Unproduced, WalkDirection, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
-pub use span::whole_micros;
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
     AuthorityPosture, CausalField, CommitLog, DerivedCauseTree, DisclosedCommit, DisclosedFields,

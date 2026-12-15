@@ -19,7 +19,7 @@ use worth_value::{decode_admitted, encode_column, DecodeBudget, Timestamp};
 use super::publish::Receipt;
 use super::Home;
 use crate::Error;
-use worth_relational::{rights_masks, rights_of, whole_micros};
+use worth_relational::{rights_masks, rights_of};
 
 /// The longest an emergency elevation may last.
 pub const MAX_BREAK_GLASS_TTL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -166,9 +166,12 @@ fn ttl_micros(ttl: Duration) -> Result<i64, Error> {
     match (ttl.is_zero(), ttl > MAX_BREAK_GLASS_TTL) {
         (true, _) => Err(Error::BreakGlass("an elevation must last a positive time")),
         (false, true) => Err(Error::BreakGlass("an elevation may last at most a day")),
-        (false, false) => whole_micros(ttl).ok_or(Error::BreakGlass(
-            "an elevation lasts a whole number of microseconds",
-        )),
+        (false, false) => Timestamp::whole_micros(ttl)
+            .ok()
+            .and_then(|micros| i64::try_from(micros).ok())
+            .ok_or(Error::BreakGlass(
+                "an elevation lasts a whole number of microseconds",
+            )),
     }
 }
 

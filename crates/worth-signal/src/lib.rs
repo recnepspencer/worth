@@ -29,6 +29,7 @@
 //! ```
 
 mod delivery;
+mod edge;
 mod error;
 mod graph;
 mod kernel;
@@ -36,6 +37,10 @@ mod time;
 
 pub use delivery::{
     Delivery, DeliveryCursor, DeliveryWindow, DirtySignal, SharedWindow, SubscriberId, Wakes,
+};
+pub use edge::{
+    EdgeGraph, FlightLook, FlightPolicy, FlightTable, FlightTicket, Obligation, ObligationPool,
+    ObligationTicket,
 };
 pub use error::Error;
 pub use graph::{

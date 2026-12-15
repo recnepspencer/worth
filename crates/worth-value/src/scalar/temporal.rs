@@ -1,11 +1,26 @@
-//! Civil dates and UTC instants on the proleptic Gregorian calendar.
-use std::{fmt, str::FromStr};
+//! Civil dates and UTC instants on the proleptic Gregorian calendar, and
+//! the one place a `Duration` becomes microseconds.
+//!
+//! A span becomes microseconds one of three ways, each named for its use:
+//! a configured span (a TTL, a lifetime) must be whole microseconds or it
+//! is refused; a transport deadline rounds a fraction up and saturates, so
+//! it never fires early and never wraps; a clock reading truncates to the
+//! microsecond it falls in, so it never reads the future.
+use std::{fmt, str::FromStr, time::Duration};
 
 use crate::Error;
 
 const MICROS_PER_DAY: i64 = 86_400_000_000;
+const NANOS_PER_MICRO: u32 = 1_000;
 const INVALID_DATE: Error = Error::InvalidText { what: "civil date" };
 const DATE_RANGE: Error = Error::OutOfRange { what: "civil date" };
+const SUB_MICRO: Error = Error::OutOfRange {
+    what: "duration in whole microseconds",
+};
+const SPAN_RANGE: Error = Error::OutOfRange {
+    what: "duration in microseconds",
+};
+const INSTANT_RANGE: Error = Error::OutOfRange { what: "timestamp" };
 
 /// A calendar day, counted from 1970-01-01.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -30,6 +45,83 @@ impl Timestamp {
         self.micros_since_unix_epoch
     }
 
+    /// The earliest representable instant.
+    pub const MIN: Self = Self::from_unix_micros(i64::MIN);
+    /// The latest representable instant: a deadline that never passes.
+    pub const MAX: Self = Self::from_unix_micros(i64::MAX);
+    /// 1970-01-01T00:00:00Z.
+    pub const UNIX_EPOCH: Self = Self::from_unix_micros(0);
+
+    /// `duration` in microseconds, refused with [`Error::OutOfRange`] when
+    /// it carries a fraction of a microsecond or exceeds `u64`. Every
+    /// configured span (a TTL, a lifetime, an interval) passes here, so
+    /// none is silently truncated.
+    pub fn whole_micros(duration: Duration) -> Result<u64, Error> {
+        if !duration.subsec_nanos().is_multiple_of(NANOS_PER_MICRO) {
+            return Err(SUB_MICRO);
+        }
+        u64::try_from(duration.as_micros()).map_err(|_| SPAN_RANGE)
+    }
+
+    /// The instant `duration` after this one, refused rather than truncated
+    /// or wrapped: see [`Timestamp::whole_micros`].
+    pub fn checked_add_whole_micros(self, duration: Duration) -> Result<Self, Error> {
+        let micros = i64::try_from(Self::whole_micros(duration)?).map_err(|_| INSTANT_RANGE)?;
+        let at = self.micros_since_unix_epoch.checked_add(micros);
+        at.map(Self::from_unix_micros).ok_or(INSTANT_RANGE)
+    }
+
+    /// The instant `duration` before this one, refused rather than
+    /// truncated or wrapped: see [`Timestamp::whole_micros`].
+    pub fn checked_sub_whole_micros(self, duration: Duration) -> Result<Self, Error> {
+        let micros = i64::try_from(Self::whole_micros(duration)?).map_err(|_| INSTANT_RANGE)?;
+        let at = self.micros_since_unix_epoch.checked_sub(micros);
+        at.map(Self::from_unix_micros).ok_or(INSTANT_RANGE)
+    }
+
+    /// A transport deadline `duration` after this instant. A positive
+    /// fraction of a microsecond rounds up, so a deadline never fires
+    /// before its span has passed, and overflow saturates at
+    /// [`Timestamp::MAX`], a deadline that never passes.
+    pub fn saturating_add_duration(self, duration: Duration) -> Self {
+        let at = i128::from(self.micros_since_unix_epoch) + ceil_micros(duration);
+        Self::from_unix_micros(i64::try_from(at).unwrap_or(i64::MAX))
+    }
+
+    /// A cutoff `duration` before this instant, the mirror of
+    /// [`Timestamp::saturating_add_duration`]: a fraction rounds the span
+    /// up, so the cutoff never lands later than asked, and underflow
+    /// saturates at [`Timestamp::MIN`].
+    pub fn saturating_sub_duration(self, duration: Duration) -> Self {
+        let at = i128::from(self.micros_since_unix_epoch) - ceil_micros(duration);
+        Self::from_unix_micros(i64::try_from(at).unwrap_or(i64::MIN))
+    }
+
+    /// The reading `elapsed` after this instant, within the microsecond it
+    /// falls in: a clock reading truncates, it never rounds into the
+    /// future. Refused when it leaves the representable range.
+    pub fn checked_add_elapsed(self, elapsed: Duration) -> Result<Self, Error> {
+        let micros = i64::try_from(elapsed.as_micros()).map_err(|_| INSTANT_RANGE)?;
+        let at = self.micros_since_unix_epoch.checked_add(micros);
+        at.map(Self::from_unix_micros).ok_or(INSTANT_RANGE)
+    }
+
+    /// Whether this deadline has passed at `now`. A deadline bounds the
+    /// half-open span `[start, deadline)`, so it has passed at itself.
+    pub const fn is_expired_at(self, now: Self) -> bool {
+        now.micros_since_unix_epoch >= self.micros_since_unix_epoch
+    }
+
+    /// How long remains until this deadline at `now`; zero once
+    /// [expired](Timestamp::is_expired_at).
+    pub fn remaining_at(self, now: Self) -> Duration {
+        if self.is_expired_at(now) {
+            return Duration::ZERO;
+        }
+        let left = self.micros_since_unix_epoch;
+        Duration::from_micros(left.abs_diff(now.micros_since_unix_epoch))
+    }
+
     /// The UTC civil date containing this instant.
     pub fn utc_date(self) -> CivilDate {
         let days = self.micros_since_unix_epoch.div_euclid(MICROS_PER_DAY);
@@ -43,6 +135,15 @@ impl Timestamp {
             }),
         }
     }
+}
+
+/// `duration` in microseconds, a positive fraction of one rounded up. A
+/// `Duration` holds under 2^85 microseconds, so this fits and the
+/// caller's `i64` instant can move by it in `i128` without overflow.
+fn ceil_micros(duration: Duration) -> i128 {
+    let fraction = !duration.subsec_nanos().is_multiple_of(NANOS_PER_MICRO);
+    let whole = i128::try_from(duration.as_micros()).unwrap_or(i128::MAX >> 1);
+    whole + i128::from(fraction)
 }
 
 const DAYS_PER_ERA: i64 = 146_097;

@@ -4,7 +4,6 @@
 use super::{
     ledger::{Chain, EPOCH},
     records::{Identity, RevocationWatermark, Watermark, SIGNED_DELTA_BYTES},
-    sessions::after,
     window::Window,
     IdentityHome,
 };
@@ -88,8 +87,8 @@ impl IdentityHome {
             Some(at)
                 if retired_unchanged && EPOCH.count(&mut session)? == window.published_epoch =>
             {
-                let interval = u64::try_from(PUBLISH_INTERVAL.as_micros()).unwrap_or(u64::MAX);
-                after(at, interval)
+                at.checked_add_whole_micros(PUBLISH_INTERVAL)
+                    .map_err(|_| Error::SessionRefused)
             }
             _ => Ok(now),
         }

@@ -95,10 +95,11 @@ impl Clock for SystemClock {
                 .map_err(|_| Error::OutOfRange {
                     what: "system wall clock",
                 })?;
-        let micros = i64::try_from(since_epoch.as_micros()).map_err(|_| Error::OutOfRange {
-            what: "system wall clock",
-        })?;
-        Ok(Timestamp::from_unix_micros(micros))
+        Timestamp::UNIX_EPOCH
+            .checked_add_elapsed(since_epoch)
+            .map_err(|_| Error::OutOfRange {
+                what: "system wall clock",
+            })
     }
 }
 
@@ -123,13 +124,13 @@ impl ManualClock {
             what: "manual clock",
         };
         let nanos = u64::try_from(by.as_nanos()).map_err(|_| overflow.clone())?;
-        let micros = i64::try_from(by.as_micros()).map_err(|_| overflow.clone())?;
         let current = self.monotonic.load(Ordering::SeqCst);
         let next = current.checked_add(nanos).ok_or(overflow.clone())?;
-        let wall = self.wall_micros.load(Ordering::SeqCst);
-        let next_wall = wall.checked_add(micros).ok_or(overflow)?;
+        let wall = Timestamp::from_unix_micros(self.wall_micros.load(Ordering::SeqCst));
+        let next_wall = wall.checked_add_elapsed(by).map_err(|_| overflow)?;
         self.monotonic.store(next, Ordering::SeqCst);
-        self.wall_micros.store(next_wall, Ordering::SeqCst);
+        self.wall_micros
+            .store(next_wall.unix_micros(), Ordering::SeqCst);
         Ok(())
     }
 }

@@ -87,9 +87,7 @@ impl<P> WorthNetClient<P> {
         self.lease.as_ref().map(|l| l.sequence)
     }
     pub fn lease_deadline(&self) -> Option<Timestamp> {
-        self.lease
-            .as_ref()
-            .map(|l| Timestamp::from_unix_micros(l.until))
+        self.lease.as_ref().map(|l| l.until)
     }
     pub fn wants_write(&self) -> bool {
         !self.tls.pending().is_empty() || self.tls.ready() && !self.outgoing.is_empty()
@@ -197,7 +195,7 @@ impl<P> WorthNetClient<P> {
         self.closed = true;
         self.outgoing.clear();
     }
-    fn observe(&mut self, frame: &WorthFrame, now: i64) -> Result<(), Error> {
+    fn observe(&mut self, frame: &WorthFrame, now: Timestamp) -> Result<(), Error> {
         if self.channel.is_some()
             && !matches!(frame, WorthFrame::Withdraw | WorthFrame::Revoked)
             && !(self.lease.is_none() && matches!(frame, WorthFrame::UpToDate { .. }))
@@ -211,7 +209,9 @@ impl<P> WorthNetClient<P> {
                 let audience = self.audience.as_ref().ok_or(Error::Invalid)?;
                 let lease =
                     Lease::verify(&self.verifier, audience, cursor).ok_or(Error::Unauthorized)?;
-                if lease.until <= now || self.sequence().is_some_and(|s| s >= lease.sequence) {
+                if lease.until.is_expired_at(now)
+                    || self.sequence().is_some_and(|s| s >= lease.sequence)
+                {
                     return Err(Error::Unauthorized);
                 }
                 self.lease = Some(lease);
@@ -244,12 +244,12 @@ impl<P> WorthNetClient<P> {
         if self
             .lease
             .as_ref()
-            .is_some_and(|l| l.until <= now.unix_micros())
+            .is_some_and(|l| l.until.is_expired_at(now))
         {
             self.withdraw();
             return Ok(vec![WorthFrame::Withdraw]);
         }
-        let result = self.exchange(input, out, now.unix_micros());
+        let result = self.exchange(input, out, now);
         if result.is_err() {
             self.withdraw();
         }
@@ -259,7 +259,7 @@ impl<P> WorthNetClient<P> {
         &mut self,
         input: &[u8],
         out: &mut dyn Write,
-        now: i64,
+        now: Timestamp,
     ) -> Result<Vec<WorthFrame>, Error> {
         let mut scratch = [0; MAX_FRAME_BYTES * 2];
         let mut frames = Vec::new();

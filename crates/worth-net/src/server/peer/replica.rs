@@ -11,8 +11,14 @@ use crate::{
 };
 use mio::Waker;
 use std::sync::Arc;
+use std::time::Duration;
 use worth_http::WorthProgram;
-use worth_query_host::{PrincipalId, ReplicaConnection, ReplicaPoint, ReplicaSite, ReplicaSource};
+use worth_query_host::{
+    PrincipalId, ReplicaConnection, ReplicaPoint, ReplicaSite, ReplicaSource, Timestamp,
+};
+
+/// How long a parked socket waits before its shipping is polled again.
+const PARKED_POLL: Duration = Duration::from_millis(250);
 
 pub(super) struct Shipping {
     sealed: Sealed,
@@ -26,8 +32,8 @@ pub(super) struct Shipping {
     offset: usize,
     credit: bool,
     retired: bool,
-    pub(super) poll: i64,
-    heartbeat: i64,
+    pub(super) poll: Timestamp,
+    heartbeat: Timestamp,
     ping_outstanding: bool,
 }
 impl Shipping {
@@ -70,7 +76,7 @@ impl Shipping {
     fn send<P>(
         &mut self,
         source: ReplicaSource<'_, P>,
-        now: i64,
+        now: Timestamp,
     ) -> Result<Option<Vec<u8>>, Error> {
         let Some(resume) = &self.resume else {
             return Ok(None);
@@ -95,9 +101,9 @@ impl Shipping {
                     self.object = bytes;
                     self.offset = 0;
                 }
-                Ok(None) if !self.ping_outstanding && now >= self.heartbeat => {
+                Ok(None) if !self.ping_outstanding && self.heartbeat.is_expired_at(now) => {
                     self.ping_outstanding = true;
-                    self.heartbeat = now.saturating_add(lease::LIFETIME / 3);
+                    self.heartbeat = now.saturating_add_duration(lease::LIFETIME / 3);
                     return self.sealed.control(PING, &[]).map(Some);
                 }
                 Ok(None) => return Ok(None),
@@ -131,7 +137,7 @@ impl Peer {
         &mut self,
         service: &Service<P>,
         waker: &Arc<Waker>,
-        now: i64,
+        now: Timestamp,
         packet: &[u8],
     ) -> Result<(), Error> {
         if self.stream.is_some() || self.reporter.is_some() {
@@ -140,7 +146,7 @@ impl Peer {
         if let Some(shipping) = &mut self.shipping {
             let source = service.home.replica_source(shipping.site.clone())?;
             shipping.receive(source, packet)?;
-            self.until = now.saturating_add(lease::LIFETIME);
+            self.until = now.saturating_add_duration(lease::LIFETIME);
             return Ok(());
         }
         if self.queue.is_some() {
@@ -175,7 +181,7 @@ impl Peer {
             retired: false,
             ping_outstanding: false,
             poll: now,
-            heartbeat: now.saturating_add(lease::LIFETIME / 3),
+            heartbeat: now.saturating_add_duration(lease::LIFETIME / 3),
         }));
         self.queue
             .get_or_insert_default()
@@ -184,12 +190,12 @@ impl Peer {
     pub(super) fn ship<P: WorthProgram>(
         &mut self,
         service: &Service<P>,
-        now: i64,
+        now: Timestamp,
     ) -> Result<(), Error> {
         if let Some(shipping) = &mut self.shipping {
             // A parked socket must not leave an expired deadline spinning
             // the shared reactor while it waits for its next writable edge.
-            shipping.poll = now.saturating_add(250_000);
+            shipping.poll = now.saturating_add_duration(PARKED_POLL);
             if self.started || self.queue.is_some() {
                 return Ok(());
             }

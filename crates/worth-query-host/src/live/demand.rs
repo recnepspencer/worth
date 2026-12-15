@@ -3,11 +3,12 @@
 //! wins, including while an earlier change is waiting or being retried.
 
 use std::sync::{Arc, Mutex};
-use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
+use std::time::Duration;
 use worth_signal::{
-    AsyncPolicy, Backoff, Batch, Command, Completion, Graph, NodeId, Phase, RetryLimit,
+    AsyncPolicy, Backoff, Batch, Command, Completion, EdgeGraph, NodeId, Phase, RetryLimit,
     RetryPolicy, Serving, Signal, Tick, TickSpan,
 };
+use worth_value::Timestamp;
 
 use super::{Frame, Pace};
 use crate::{home::Core, kernel::PollPlan, Error};
@@ -21,11 +22,18 @@ pub(super) struct Demand {
 // disclosed. None keeps the same forced request live through backoff.
 type Version = (u64, Option<u64>);
 
-const MAX_BACKOFF_MICROS: u64 = 1_000_000;
+const FIRST_BACKOFF: TickSpan = match TickSpan::from_millis(1) {
+    Some(span) => span,
+    None => TickSpan::ONE,
+};
+const MAX_BACKOFF: TickSpan = match TickSpan::from_secs(1) {
+    Some(span) => span,
+    None => TickSpan::ONE,
+};
 
 struct Refresh {
     core: Arc<Core>,
-    graph: Graph<u64, Version>,
+    graph: EdgeGraph<Version>,
     eligible: NodeId,
     authority: NodeId,
     changes: NodeId,
@@ -56,7 +64,7 @@ impl Demand {
         self.active.lock().ok()?.as_ref()?.checked_wake().ok()?
     }
 
-    pub(super) fn deadline(&self) -> Option<i64> {
+    pub(super) fn deadline(&self) -> Option<Timestamp> {
         let (wake, core) = {
             let active = self.active.lock().ok()?;
             let refresh = active.as_ref()?;
@@ -66,13 +74,13 @@ impl Demand {
         // afresh even if wall time jumped while the socket was parked.
         let now = core.config.clock.monotonic().nanos() / 1000;
         if now >= wake.get() {
-            return Some(i64::MIN);
+            return Some(Timestamp::MIN);
         }
         let Ok(wall) = core.now() else {
-            return Some(i64::MIN);
+            return Some(Timestamp::MIN);
         };
-        let delay = i64::try_from(wake.get().saturating_sub(now)).unwrap_or(i64::MAX);
-        Some(wall.unix_micros().saturating_add(delay))
+        let delay = Duration::from_micros(wake.get().saturating_sub(now));
+        Some(wall.saturating_add_duration(delay))
     }
 
     pub(super) fn poll<R, D>(
@@ -111,7 +119,7 @@ impl Demand {
 
 impl Refresh {
     fn new(core: &Arc<Core>, pace: Pace) -> Result<Self, worth_signal::Error> {
-        let mut graph = Graph::new();
+        let mut graph = EdgeGraph::new();
         let authority = graph.add_input((0, Some(0)))?;
         let changes = graph.add_input((0, None))?;
         let changed = Signal::<u64, Version>::derive(move |r| r.get(changes).copied())
@@ -124,16 +132,15 @@ impl Refresh {
             retry: RetryPolicy {
                 limit: RetryLimit::WhileDemanded,
                 backoff: Backoff::Exponential {
-                    initial: TickSpan::new(1_000).ok_or(worth_signal::Error::TimeOverflow)?,
-                    cap: TickSpan::new(MAX_BACKOFF_MICROS)
-                        .ok_or(worth_signal::Error::TimeOverflow)?,
+                    initial: FIRST_BACKOFF,
+                    cap: MAX_BACKOFF,
                 },
             },
             ..AsyncPolicy::once()
         };
         // A gate opening during a failed forced read cannot supersede
         // its backoff. Once disclosed, only a later edge starts new work.
-        let request = graph.add(Signal::<u64, Version>::request(policy, move |r| {
+        graph.add_demanded(Signal::request(policy, move |r| {
             let &(force, covered) = r.get(authority)?;
             let Some(covered) = covered else {
                 return Ok((force, None));
@@ -146,7 +153,6 @@ impl Refresh {
             }
             Ok((force, Some(r.get(eligible)?.0)))
         }))?;
-        graph.add(Signal::derive(move |r| r.get(request).copied()))?;
         Ok(Self {
             graph,
             eligible,
@@ -169,8 +175,8 @@ impl Refresh {
             check_native(tick)?;
             // A reachable gate can mask an unreachable retry only within
             // one maximum backoff of the native clock limit.
-            if tick.get() > u64::MAX / 1_000 - MAX_BACKOFF_MICROS {
-                for obligation in self.graph.export_obligations() {
+            if tick.get() > u64::MAX / 1_000 - MAX_BACKOFF.get() {
+                for obligation in self.graph.obligations() {
                     if let Phase::Backoff { retry_at, .. } = obligation.phase {
                         check_native(retry_at)?;
                     }
@@ -206,16 +212,8 @@ impl Refresh {
         plan: PollPlan,
         evaluate: impl FnOnce() -> Result<Option<Frame<R, D>>, Error>,
     ) -> Result<Option<Frame<R, D>>, Error> {
-        let work = Work::new(
-            ExecutionRequestPolicy::Serial,
-            ExecutionBudget::new(None, None),
-            CancellationSource::new().token(),
-        );
-        let id = worth_relational::Error::Id;
-        let stamp = self.graph.revision().next_commit().map_err(id)?;
-        let batch = self.observations(plan, stamp.seq().get())?;
-        self.graph.commit(stamp, batch).map_err(signal)?;
-        let settled = self.graph.settle_eager(&work).map_err(signal)?;
+        let batch = self.observations(plan, self.graph.commits() + 1)?;
+        let settled = self.graph.commit_and_settle(batch).map_err(signal)?;
         // Validate native reachability before the evaluator publishes rows.
         self.checked_wake()?;
         let [Command::Start {
@@ -250,10 +248,7 @@ impl Refresh {
             }
         };
         done.complete(*node, token.clone(), outcome);
-        self.graph
-            .commit(stamp.next_commit().map_err(id)?, done)
-            .map_err(signal)?;
-        self.graph.settle_eager(&work).map_err(signal)?;
+        self.graph.commit_and_settle(done).map_err(signal)?;
         result
     }
 }

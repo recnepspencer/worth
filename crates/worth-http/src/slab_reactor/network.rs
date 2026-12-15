@@ -4,6 +4,10 @@ use mio::{
     Events, Interest, Token,
 };
 use std::{collections::BTreeSet, io, time::Duration};
+use worth_query_host::Timestamp;
+
+/// How long a refused accept waits before the poller retries it.
+const ACCEPT_RETRY: Duration = Duration::from_millis(50);
 
 impl<C> SlabReactor<C> {
     pub fn stop_accepting(&mut self) {
@@ -28,15 +32,14 @@ impl<C> SlabReactor<C> {
     pub fn dispatch(
         &self,
         events: &Events,
-        now: i64,
-        deadline: impl Fn(&C) -> Option<i64>,
+        now: Timestamp,
+        deadline: impl Fn(&C) -> Option<Timestamp>,
     ) -> (bool, Vec<(ConnectionId, bool)>) {
         let (mut ready, accepting, writable) = self.readiness(events);
-        ready.extend(
-            self.connections
-                .iter()
-                .filter_map(|(i, e)| deadline(&e.conn).is_some_and(|at| at <= now).then_some(i)),
-        );
+        ready.extend(self.connections.iter().filter_map(|(i, e)| {
+            let due = deadline(&e.conn).is_some_and(|at| at.is_expired_at(now));
+            due.then_some(i)
+        }));
         let ids = ready
             .into_iter()
             .filter_map(|index| {
@@ -48,7 +51,8 @@ impl<C> SlabReactor<C> {
                 Some((id, writable.contains(&index)))
             })
             .collect();
-        (self.accept_after.map_or(accepting, |at| at <= now), ids)
+        let retry = self.accept_after;
+        (retry.map_or(accepting, |at| at.is_expired_at(now)), ids)
     }
     fn readiness(&self, events: &Events) -> (BTreeSet<usize>, bool, BTreeSet<usize>) {
         let mut ready = BTreeSet::new();
@@ -120,7 +124,7 @@ impl<C> SlabReactor<C> {
     }
     pub fn accept_ready<E: From<Error>>(
         &mut self,
-        now: i64,
+        now: Timestamp,
         mut next: impl FnMut() -> io::Result<TcpStream>,
         mut admit: impl FnMut(&mut Self) -> Result<Option<ConnectionId>, E>,
     ) -> Result<(), E> {
@@ -138,7 +142,7 @@ impl<C> SlabReactor<C> {
                 Err(_) => {
                     // Resource pressure can leave the accept queue readable
                     // without another edge. Retry on the poller's timer.
-                    self.accept_after = Some(now.saturating_add(50_000));
+                    self.accept_after = Some(now.saturating_add_duration(ACCEPT_RETRY));
                     return Ok(());
                 }
             }

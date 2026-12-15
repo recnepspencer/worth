@@ -20,6 +20,7 @@ use mode::{Mode, Via};
 use outbound::Outbound;
 use std::sync::Arc;
 use worth_query_decl::WorthProgram;
+use worth_query_host::Timestamp;
 
 /// What the connections of one reactor have in common.
 pub(crate) struct Shared {
@@ -45,7 +46,7 @@ pub(crate) struct ParkedConn {
 }
 
 impl ParkedConn {
-    pub fn new(permit: Permit, tls: Option<Box<Tls>>, now: i64, limits: HttpLimits) -> Self {
+    pub fn new(permit: Permit, tls: Option<Box<Tls>>, now: Timestamp, limits: HttpLimits) -> Self {
         Self {
             _permit: permit,
             tls,
@@ -82,10 +83,10 @@ impl ParkedConn {
     /// An unanswered request expires with `Waiting::next_wake` instead.
     pub fn deadline<P: WorthProgram>(
         &self,
-        now: i64,
+        now: Timestamp,
         waiting: &Waiting,
         server: &WorthHttpServer<P>,
-    ) -> Option<i64> {
+    ) -> Option<Timestamp> {
         let owed = match &self.mode {
             Mode::Pending(pending) => (!matches!(waiting.answer(pending), Ok(None))).then_some(now),
             Mode::Closing(_) => self.peer.as_ref().and_then(|peer| peer.slot().boundary()),
@@ -107,7 +108,7 @@ impl ParkedConn {
 
     pub fn prepare<P: WorthProgram>(
         &mut self,
-        now: i64,
+        now: Timestamp,
         server: &WorthHttpServer<P>,
         waiting: &Waiting,
     ) {
@@ -139,7 +140,7 @@ impl ParkedConn {
     }
 
     /// Queue the answer this connection waited for, if it has come.
-    fn collect(&mut self, now: i64, waiting: &Waiting, limits: HttpLimits) {
+    fn collect(&mut self, now: Timestamp, waiting: &Waiting, limits: HttpLimits) {
         let Mode::Pending(pending) = &self.mode else {
             return;
         };
@@ -158,7 +159,7 @@ impl ParkedConn {
         }
     }
 
-    fn heartbeat(&mut self, now: i64, limits: HttpLimits) {
+    fn heartbeat(&mut self, now: Timestamp, limits: HttpLimits) {
         let bytes = if matches!(self.mode, Mode::Live(_, Via::Events)) {
             Bytes::from_static(b": keepalive\n\n")
         } else {
@@ -171,7 +172,7 @@ impl ParkedConn {
         }
     }
 
-    fn deliver(&mut self, now: i64, resume: Option<&str>, limits: HttpLimits) {
+    fn deliver(&mut self, now: Timestamp, resume: Option<&str>, limits: HttpLimits) {
         let Some(peer) = &mut self.peer else {
             return;
         };
@@ -203,7 +204,7 @@ impl ParkedConn {
         &mut self,
         server: &WorthHttpServer<P>,
         input: &mut &[u8],
-        now: i64,
+        now: Timestamp,
         shared: &mut Shared,
         verified_chunk: &mut bool,
     ) {
@@ -261,7 +262,7 @@ impl ParkedConn {
         server: &WorthHttpServer<P>,
         op: u8,
         data: Vec<u8>,
-        now: i64,
+        now: Timestamp,
         reactor: &Arc<Alarm>,
     ) {
         match op {
@@ -316,7 +317,7 @@ impl ParkedConn {
         server: &WorthHttpServer<P>,
         frame: WorthFrame,
         text: bool,
-        now: i64,
+        now: Timestamp,
         reactor: &Arc<Alarm>,
     ) -> Result<Option<WorthFrame>, Error> {
         let Mode::Live(caller, Via::Socket) = &self.mode else {
