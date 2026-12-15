@@ -5,11 +5,10 @@
 //! never meets the laws' refusals. A keyed row is placed by the same laws
 //! from its key alone, so every branch placing one key places one row.
 
-use worth_authz::RowRef;
 use worth_id::{usize_to_u64, Derivation, Domain, EntityId, ScopeKey, TableId};
 use worth_value::GraphBreach;
 
-use super::authorized::admit_writes;
+use super::authorized::admit_scope_write;
 use super::Tx;
 use crate::rows::{
     cluster_of, directory_key, in_range, locate, require, sources, RESERVED_CLUSTERS,
@@ -80,10 +79,12 @@ impl Tx {
     /// ([`EntityId::keyed`]): in the scope's cluster, or an owner table's
     /// in the one its identity derives, so branches inserting one key
     /// place one row alike and merge it as one. The actor's right to write
-    /// the row there is admitted before its existence is probed: a writer
-    /// refused the scope learns nothing of what the scope holds. A row the
+    /// the scope is admitted before the key is probed, judged on the scope
+    /// alone and never on a row the key may name already: a writer refused
+    /// the scope learns nothing of what it holds. A row the
     /// key already names refuses as a uniqueness breach where the writer
-    /// sees it, and as [`Error::UnknownEntity`] where it does not, naming
+    /// sees it or no audience writes, and as [`Error::UnknownEntity`]
+    /// where the writer does not see it, naming
     /// only the id the writer derived. A child table's rows are placed by
     /// their owner, never by a key.
     pub fn insert_keyed(
@@ -107,11 +108,13 @@ impl Tx {
         };
         self.schema.require_authored(table)?;
         if let Some(actor) = self.actor {
-            admit_writes(self, actor, &[RowRef::new(entity, scope)], &[])?;
+            admit_scope_write(self, actor, scope)?;
         }
         if locate(&mut self.rows, entity)?.is_some() {
+            let audience = self.actor.is_some() || self.observer.is_some();
             let committed = self.rows.get_committed(&directory_key(entity))?.is_some();
-            return Err(if committed && !self.visible(entity)? {
+            let hidden = audience && committed && !self.field_reader()?.visible(entity)?;
+            return Err(if hidden {
                 Error::UnknownEntity(entity)
             } else {
                 Error::Law {

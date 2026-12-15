@@ -98,6 +98,44 @@ fn an_account_opened_unalike_on_two_branches_asks_only_about_its_disagreement() 
 }
 
 #[test]
+fn an_account_opened_on_two_branches_with_unequal_balances_asks_which_balance_stands() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let opened = |balance| {
+        move |w: &mut Draft<'_, Bank, Teller>| {
+            w.in_scope(NORTH);
+            let owner = w.insert_keyed(b"ada", Customer { name: text("ada") })?;
+            let balance = Counter::new(balance);
+            w.insert_keyed(
+                b"ada",
+                Account {
+                    balance,
+                    ..account(owner, hub, "ada")
+                },
+            )?;
+            Ok(())
+        }
+    };
+    let (fork, review) = diverge(&teller, opened(200), opened(100));
+    // No common opening says which deposits one balance repeats of the
+    // other's, so neither the sum nor either side is taken unasked.
+    let conflicts = review.field_conflicts();
+    let fields: Vec<_> = conflicts.iter().map(|c| (c.entity, c.field)).collect();
+    assert_eq!(fields, [(ada().id(), "balance")], "{conflicts:?}");
+    let kinds: Vec<_> = review.conflicts().iter().map(|c| c.kind()).collect();
+    assert_eq!(kinds, [ConflictKind::BothModified]);
+    let mut resolutions = Resolutions::new();
+    resolutions.choose_field(ada(), Account::BALANCE, Side::Source);
+    merge(&teller, fork, &resolutions);
+    let merged = teller.pin().unwrap().view(ada()).unwrap();
+    assert_eq!(
+        (merged.balance, merged.available_credit),
+        (Counter::new(200), 300)
+    );
+}
+
+#[test]
 fn a_keyed_account_meets_its_invariant_and_its_sub_accounts_take_no_key() {
     let home = home();
     let teller = member(&home, "teller", TELLER);

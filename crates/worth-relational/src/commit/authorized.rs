@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::{Ability, Audience, BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::Work;
+use worth_id::ScopeKey;
 use worth_store::BlobStore;
 
 use super::settle::{settle_derived, Settlement};
@@ -178,6 +179,22 @@ pub(super) fn admit_writes(
         BranchAuthorization::all_from(schema.policy().clone())
             .authorize_write(facts, &request)
             .map(|_| ())
+    })??)
+}
+
+/// A row about to be inserted under a name its writer chose must pass
+/// this check before the name is probed: it judges the scope alone, never
+/// a row the name may already hold. The seal judges the inserted row.
+pub(super) fn admit_scope_write(
+    tx: &mut Tx,
+    actor: Audience,
+    scope: ScopeKey,
+) -> Result<(), Error> {
+    let (schema, branch, sharing) = (tx.schema.clone(), tx.branch, tx.reference.sharing);
+    Ok(tx.with_facts(|facts| {
+        let protection = schema.enforced(facts.protection(branch, sharing.protection()));
+        BranchAuthorization::all_from(schema.policy().clone())
+            .authorize_scope_write(facts, actor, protection, scope)
     })??)
 }
 

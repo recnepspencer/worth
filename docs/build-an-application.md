@@ -755,18 +755,20 @@ of a quorum action goes through `act_approved`.
 **Keyed rows.** `draft.insert_keyed(key, row)?` inserts a branch row under
 the id its table, the draft's scope and `key` derive, the same on every
 branch. Readers and later writers reach it with
-`EntityRef::<Part>::keyed(scope, key)` without a lookup. A key already
-taken refuses with the uniqueness law and never overwrites; a key taken
-out of the writer's sight refuses with `Error::NotFound` for that id; the
-scope's write right is checked before the key is. Two writers racing for a
-key land one row. Two branches that insert a key alike merge into one row
-carrying both branches' children and relations; plain fields they set
-unalike conflict as `BothModified` (`choose_field` resolves them), and
-fields declaring a merge law merge by it. Owned rows,
-principals, rows disclosed with an owner, and home rows take no key. The
-key names the row, not one lifetime: after a delete it inserts again under
-the same id, and a row moved with `move_scope` keeps the id of its first
-scope.
+`EntityRef::<Part>::keyed(scope, key)` without a lookup. The writer needs
+`Write` on the scope itself, checked before the key is: a right reaching
+rows only through a relation or path rule does not admit a keyed insert.
+A key already taken refuses with the uniqueness law and never overwrites;
+a key taken out of the writer's sight refuses with `Error::NotFound` for
+that id. Two writers racing for a key land one row. Two branches that
+insert a key alike merge into one row carrying both branches' children
+and relations. Plain fields they set unalike, and counters they open at
+unequal counts, conflict as `BothModified` (`choose_field` resolves
+them); other fields merge by their declared law. Owned rows, principals,
+rows disclosed with an owner, and home rows take no key. The key names
+the row, not one lifetime: after a delete it inserts again under the same
+id, and a row moved with `move_scope` keeps the id of its first scope, so
+the key there stays taken.
 
 **Moving a row.** Declare `#[worth(writes(Task))]` on the action and call
 `draft.move_scope(task, destination)?` with an `EntityRef<Task>` and a

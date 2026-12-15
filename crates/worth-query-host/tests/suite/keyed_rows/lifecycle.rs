@@ -6,7 +6,7 @@ use worth_query_decl::EntityRef;
 use worth_query_host::{Acted, Draft, Error, RamDisk, RamMedia, Run, Session, WorkspaceGesture};
 
 use super::super::fixture::{
-    config, editor_home, open_on, part, principal, Cad, Edit, Part, EDITOR, SCOPE,
+    config, editor_home, open_on, part, principal, Cad, Edit, Part, EDITED_ELSEWHERE, EDITOR, SCOPE,
 };
 use super::{edit, taken};
 
@@ -40,6 +40,26 @@ fn a_keyed_row_is_edited_deleted_and_inserted_again_under_its_key() {
         edit(&editor, |w| w.insert_keyed(b"bolt", part("bolt", 4, 0))),
         bolt(),
     );
+}
+
+#[test]
+fn a_keyed_row_moved_to_another_scope_keeps_the_key_it_was_inserted_under() {
+    let (_home, editor) = editor_home();
+    let [elsewhere, _] = EDITED_ELSEWHERE;
+    edit(&editor, |w| w.insert_keyed(b"bolt", part("bolt", 1, 0))).unwrap();
+    edit(&editor, |w| w.move_scope(bolt(), elsewhere)).unwrap();
+    assert_eq!(x_of(&editor).unwrap(), 1, "the handle follows the row");
+    // Its first scope's key still names it; the new scope's names another.
+    taken(
+        edit(&editor, |w| w.insert_keyed(b"bolt", part("bolt", 2, 0))),
+        bolt(),
+    );
+    let other = edit(&editor, |w| {
+        w.in_scope(elsewhere)
+            .insert_keyed(b"bolt", part("bolt", 3, 0))
+    });
+    assert_eq!(other.unwrap(), EntityRef::keyed(elsewhere, b"bolt"));
+    assert_eq!(editor.pin().unwrap().view(bolt()).unwrap().x, 1);
 }
 
 #[test]

@@ -5,9 +5,11 @@
 //! inserted would be told nowhere else.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Error, GrantTarget};
+use worth_query_host::{Ability, Acted, Error, GrantTarget, Run, MAIN};
 
 use super::super::fixture::{editor_home, grant, part, principal, Part, EDITED_ELSEWHERE, EDITOR};
+use super::super::fixture::{Doc, DriveEdit, FiledIn, SCOPE};
+use super::super::posture_isolation::drive;
 use super::edit;
 
 #[test]
@@ -72,4 +74,51 @@ fn a_writer_outside_a_scope_is_refused_alike_whether_its_key_is_taken() {
         format!("{:?}", refused.unwrap_err())
     };
     assert_eq!(refusal(true), refusal(false));
+}
+
+#[test]
+fn a_writer_reaching_a_scope_only_through_a_folder_is_refused_alike_whether_its_key_is_filed_there()
+{
+    // The outsider writes what the folder files and holds no right on the
+    // scope itself: a hidden doc filed in the folder must not admit it.
+    let refusal = |taken: bool| {
+        let (home, editor, _, (folder, _, _)) = drive();
+        let outsider = home.governance().register_principal(b"outsider").unwrap();
+        let on_folder = GrantTarget::Entity(folder.id());
+        grant(
+            &home,
+            ("outsider folder", outsider),
+            &[Ability::Write],
+            on_folder,
+        );
+        grant(
+            &home,
+            ("outsider main", outsider),
+            &[Ability::Write],
+            GrantTarget::Branch(MAIN),
+        );
+        let file = |session: &worth_query_host::Session<_>, size| {
+            session
+                .act::<DriveEdit, _>(Run::Fresh, session.principal(), None, |w| {
+                    let doc = w.insert_keyed(b"secret", Doc { size })?;
+                    w.relate::<FiledIn>(doc, folder)?;
+                    Ok(doc)
+                })
+                .and_then(Acted::executed)
+                .map(|(doc, _)| doc)
+        };
+        if taken {
+            assert_eq!(
+                file(&editor, 1).unwrap(),
+                EntityRef::keyed(SCOPE, b"secret")
+            );
+        }
+        let head = editor.pin().unwrap().commit();
+        let refused = file(&home.session(outsider).unwrap(), 2);
+        assert_eq!(editor.pin().unwrap().commit(), head);
+        format!("{:?}", refused.unwrap_err())
+    };
+    let free = refusal(false);
+    assert!(free.contains("RowsOutOfReach"), "{free}");
+    assert_eq!(refusal(true), free);
 }

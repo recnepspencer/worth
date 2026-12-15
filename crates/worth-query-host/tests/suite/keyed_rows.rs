@@ -132,6 +132,14 @@ fn owned_principal_and_home_rows_are_never_inserted_by_key() {
         w.insert_keyed(b"acme", Supplier { name: text("acme") })
     });
     assert!(home_row.is_err(), "{home_row:?}");
+    let chart = super::fixture::org::chart();
+    let principal_row = super::fixture::org::organize(&chart.hr, |w| {
+        w.insert_keyed(b"eve", super::fixture::org::Employee { name: text("eve") })
+    });
+    assert!(
+        matches!(principal_row, Err(Error::Unsupported { .. })),
+        "{principal_row:?}"
+    );
 }
 
 #[test]
