@@ -124,6 +124,11 @@ impl DerivedReads<'_, '_> {
         if let Order::Ranked { field, stage, .. } = decl.order {
             let rank = self.subject_rank(field)?;
             self.position = Some(Position::Ranked { rank, stage });
+            // A declared prerequisite is a graph dependency even when
+            // the body only uses it indirectly through a probe.
+            if let Some((source, _)) = decl.footprint_binding() {
+                self.produced(self.subject, source)?;
+            }
         } else {
             self.position = decl.terminal.map(Position::Terminal);
         }
@@ -203,6 +208,11 @@ impl DerivedReads<'_, '_> {
         earlier: bool,
     ) -> Result<Option<u64>, Unproduced> {
         match (self.position, self.schema.phase(writer)) {
+            (Some(Position::Ranked { stage, .. }), Some(Phase::Ranked(at)))
+                if earlier && at > stage && self.schema.refined() =>
+            {
+                return Err(self.out_of_order());
+            }
             (Some(Position::Ranked { rank, stage }), Some(Phase::Ranked(at)))
                 if earlier || at == stage =>
             {

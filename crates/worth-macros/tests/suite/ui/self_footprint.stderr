@@ -1,0 +1,5 @@
+error: a footprint must come from an earlier producer
+ --> tests/suite/ui/self_footprint.rs:3:57
+  |
+3 |         rank = Entry::POSITION, owner = Entry::ACCOUNT, footprint = Balance)]
+  |                                                         ^^^^^^^^^

@@ -2,37 +2,17 @@
 //! posting from a path-copy scratch tree, so a dense key is visited once.
 use super::{Arc, EntityId, Error, Footprint, Item, RankedFootprint};
 use crate::pages::{PagedTreeStore, Pages};
+use std::collections::BTreeMap;
 use worth_ptree::{Count, PTree, Summary};
 
 mod wire;
 pub(crate) use wire::FootprintWire;
 type Tree<K, V, S> = PTree<K, V, S, PagedTreeStore<K, V, S>>;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Lane {
-    Population,
-    Barrier,
-    Key(u64),
-    Reader(EntityId),
-    Interval,
-    Spatial,
-}
-
+use worth_value::{FootprintBounds as Bounds, FootprintLane as Lane};
 type Axis = [u64; 3];
 type Partition = (u64, Lane);
 type Key = (Partition, Axis, Item);
-
-#[derive(Clone, Copy, Default, PartialEq)]
-struct Bounds {
-    low: Axis,
-    high: Axis,
-}
-impl Bounds {
-    fn meets(self, other: Self) -> bool {
-        self.low.iter().zip(other.high).all(|(&a, b)| a <= b)
-            && other.low.iter().zip(self.high).all(|(&a, b)| a <= b)
-    }
-}
 
 #[derive(Clone, PartialEq)]
 struct Envelope {
@@ -81,61 +61,68 @@ impl Summary<Key, Bounds> for Cover {
     }
 }
 
-pub(super) fn ordered(x: f64) -> u64 {
-    let bits = (x + 0.0).to_bits();
-    if bits >> 63 == 0 {
-        bits ^ (1 << 63)
-    } else {
-        !bits
-    }
-}
-pub(super) fn signed(x: i64) -> u64 {
-    x.cast_unsigned() ^ (1 << 63)
-}
-
-fn lanes(
-    value: &RankedFootprint,
-    mut visit: impl FnMut(Lane, Bounds) -> Result<(), Error>,
-) -> Result<(), Error> {
-    match value.extent() {
-        Footprint::All => visit(Lane::Barrier, Bounds::default()),
-        Footprint::Keys(keys) => {
-            for &k in keys {
-                visit(Lane::Key(k), Bounds::default())?
-            }
-            Ok(())
-        }
-        Footprint::Interval { low, high } => visit(
-            Lane::Interval,
-            Bounds {
-                low: [signed(*low), 0, 0],
-                high: [signed(*high), 0, 0],
-            },
-        ),
-        Footprint::SpatialBox3D { min, max } => visit(
-            Lane::Spatial,
-            Bounds {
-                low: min.map(ordered),
-                high: max.map(ordered),
-            },
-        ),
-    }
-}
-
 pub(super) type Posting = (u64, u64, Arc<RankedFootprint>);
 #[derive(Clone)]
 pub(crate) struct FootprintIndex {
-    by_id: Tree<EntityId, Posting, Count>,
-    reverse: Tree<Key, Bounds, Cover>,
+    layers: BTreeMap<u16, Layer>,
+    pages: Pages,
     pub(super) rebuild: bool,
 }
 
 impl FootprintIndex {
     pub(crate) fn new(pages: &Pages) -> Self {
         Self {
+            layers: BTreeMap::new(),
+            pages: pages.clone(),
+            rebuild: false,
+        }
+    }
+
+    // A clean predecessor is not in the dispatched wave. Its persisted
+    // image must still justify a read, even when only the reader ran.
+    pub(super) fn require_edge(
+        &self,
+        stage: u16,
+        writer: EntityId,
+        reader: EntityId,
+    ) -> Result<(), Error> {
+        if writer == reader {
+            return Ok(());
+        }
+        let layer = self.layers.get(&stage).ok_or(Error::FootprintViolation)?;
+        let (_, _, a) = layer.get(writer)?.ok_or(Error::FootprintViolation)?;
+        let (_, _, b) = layer.get(reader)?.ok_or(Error::FootprintViolation)?;
+        if !b.covers(writer, &a) {
+            return Err(Error::FootprintViolation);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn layer(&mut self, stage: u16) -> &mut Layer {
+        self.layers
+            .entry(stage)
+            .or_insert_with(|| Layer::new(&self.pages))
+    }
+
+    pub(crate) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
+        for layer in self.layers.values_mut() {
+            layer.remove(id)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Layer {
+    by_id: Tree<EntityId, Posting, Count>,
+    reverse: Tree<Key, Bounds, Cover>,
+}
+
+impl Layer {
+    fn new(pages: &Pages) -> Self {
+        Self {
             by_id: PTree::new(PagedTreeStore::over(pages)),
             reverse: PTree::new(PagedTreeStore::over(pages)),
-            rebuild: false,
         }
     }
     pub(super) fn get(&self, id: EntityId) -> Result<Option<Posting>, Error> {
@@ -160,7 +147,7 @@ impl FootprintIndex {
         for &source in value.references() {
             visit(Lane::Reader(source), Bounds::default())?
         }
-        lanes(value, &mut visit)
+        value.lanes().try_for_each(|(lane, area)| visit(lane, area))
     }
     pub(crate) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
         if let Some(v) = self.get(id)? {
@@ -192,7 +179,7 @@ impl FootprintIndex {
             return Ok(Vec::new());
         }
         let mut hits = std::collections::BTreeSet::new();
-        let mut query = |lane, area: Bounds| {
+        let mut query = |lane, area: Bounds| -> Result<(), Error> {
             let p = (cluster, lane);
             self.reverse.visit(
                 ..,
@@ -217,7 +204,9 @@ impl FootprintIndex {
         } else {
             query(Lane::Reader(id), Bounds::default())?;
             query(Lane::Barrier, Bounds::default())?;
-            lanes(value, &mut query)?;
+            value
+                .lanes()
+                .try_for_each(|(lane, area)| query(lane, area))?;
         }
         hits.into_iter()
             .map(|item| {

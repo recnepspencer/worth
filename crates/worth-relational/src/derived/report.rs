@@ -31,7 +31,7 @@ pub struct DerivedReport {
     pub dag_waves: usize,
     /// Dirty ranked roots released by these frontiers.
     pub dag_nodes_executed: usize,
-    /// Authored footprint projections evaluated for this commit.
+    /// Authored and prerequisite footprint projections evaluated for this commit.
     pub footprint_updates: usize,
     /// Largest number of rank chains dispatched together (one for serial work).
     pub max_in_flight: usize,

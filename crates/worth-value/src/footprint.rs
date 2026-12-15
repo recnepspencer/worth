@@ -1,4 +1,12 @@
 //! Scheduling declarations for a ranked item. Coordinates are closed.
+mod directory;
+mod extent;
+mod overlap;
+
+pub use directory::{FootprintCover, FootprintWire};
+pub use extent::{Bounds as FootprintBounds, Lane as FootprintLane};
+pub use overlap::footprint_edges;
+
 use crate::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
 use worth_id::EntityId;
 

@@ -27,7 +27,9 @@ impl FootprintIndex {
         })?;
         for id in ids {
             if sees(id)? {
-                self.replace(schema, rows, id, None)?;
+                for (stage, _) in schema.footprint_stages(id.table()) {
+                    self.replace(schema, rows, id, stage, None)?;
+                }
             }
         }
         self.rebuild = false;
@@ -65,20 +67,18 @@ impl FootprintIndex {
             let Some(rank) = schema.rank_field(id.table()) else {
                 continue;
             };
-            if !schema.emitted(id.table())
-                && (key == directory_key(id)
+            for (stage, binding) in schema.footprint_stages(id.table()) {
+                if key == directory_key(id)
                     || key.bundled()
-                        && (rank == key.aspect()
-                            || schema
-                                .footprint(id.table())
-                                .is_some_and(|b| b.0 == key.aspect())))
-            {
-                ids.insert(id);
+                        && (rank == key.aspect() || binding.is_some_and(|b| b.0 == key.aspect()))
+                {
+                    ids.insert((stage, id));
+                }
             }
         }
         let mut count = 0;
-        for id in ids {
-            if sees(id)? && self.replace(schema, rows, id, projected)? {
+        for (stage, id) in ids {
+            if sees(id)? && self.replace(schema, rows, id, stage, projected)? {
                 count += 1;
             }
         }
@@ -90,6 +90,7 @@ impl FootprintIndex {
         schema: &Schema,
         rows: &RowSpace,
         id: EntityId,
+        stage: u16,
         projected: Option<&Projections>,
     ) -> Result<bool, Error> {
         let Some(place) = rows.get(&directory_key(id))? else {
@@ -97,16 +98,19 @@ impl FootprintIndex {
             return Ok(false);
         };
         let rank = rank_of(schema, rows, id)?;
-        if projected.is_some_and(|seen| seen.contains_key(&(rank, id))) {
+        if projected
+            .and_then(|p| p.get(&stage))
+            .is_some_and(|seen| seen.contains_key(&(rank, id)))
+        {
             return Ok(false);
         }
-        let posting = if let Some(binding) = schema.footprint(id.table()) {
+        let posting = if let Some(binding) = schema.footprint(id.table(), stage) {
             let input = field(rows, id, binding.0)?;
             (binding.1)(input.as_deref().unwrap_or_default())?
         } else {
             Footprint::All.into()
         };
-        self.put(
+        self.layer(stage).put(
             id,
             (
                 DirectoryRow::decode(place.cell())?.cluster,

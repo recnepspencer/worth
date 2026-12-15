@@ -1,0 +1,128 @@
+use super::*;
+
+#[derive(Default)]
+struct Trace {
+    states: Vec<String>,
+    vector: Vec<i64>,
+}
+
+impl Trace {
+    fn record(&mut self, op: i64, values: [i64; 3], waves: usize, refused: bool) {
+        let [left, right, result] = values;
+        if waves > 0 {
+            self.vector.extend([left, right, waves as i64, result]);
+        }
+        let fields = ["op", "left", "right", "waves", "result", "refused"]
+            .into_iter()
+            .zip([op, left, right, waves as i64, result, i64::from(refused)])
+            .map(|(k, v)| format!(r##""{k}": {{ "#bigint": "{v}" }}"##))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let index = self.states.len() + 1;
+        self.states.push(format!(
+            r##"    {{ "#meta": {{ "index": {index} }}, {fields} }}"##
+        ));
+    }
+
+    fn check(self) {
+        let source = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../proofs/lean/relational/Refined.lean"
+        ));
+        let vector = source
+            .split_once("def vector : List Nat := [")
+            .unwrap()
+            .1
+            .split_once(']')
+            .unwrap()
+            .0
+            .split(',')
+            .map(|s| s.trim().parse::<i64>().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(self.vector, vector);
+        let states = self.states.join(",\n");
+        let produced = format!(
+            r##"{{
+  "#meta": {{ "format": "ITF" }},
+  "vars": ["trace"],
+  "states": [
+    {{ "#meta": {{ "index": 0 }} }},
+{states}
+  ]
+}}
+"##
+        );
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../proofs/quint/relational/refined.itf.json"
+        );
+        if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
+            std::fs::write(path, &produced).unwrap();
+        }
+        assert_eq!(produced, std::fs::read_to_string(path).unwrap());
+    }
+}
+
+#[test]
+fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
+    let mut trace = Trace::default();
+    let disk = RamDisk::new();
+    let counts = Arc::<Counts>::default();
+    let home = layout(&disk, 8, 2, counts.clone(), 1);
+    let (s, ids, _) = seed(&home, 2);
+    let who = s.principal();
+    counts.calls.lock().unwrap().clear();
+    counts.layers.store(0, SeqCst);
+    for (op, active) in [(1, true), (1, false), (2, true)] {
+        if op == 2 {
+            home.checkpoint().unwrap();
+        }
+        let report = change(&s, ids[0], op == 2, active).unwrap();
+        assert_plan(report, &counts, 2);
+        trace.record(op, observe(&s, &ids), report.dag_waves, false);
+        if !active {
+            // After retraction only the new disjoint images persist.
+            let (_, edit) = s
+                .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                    d.set(ids[1], Booking::AREA, area(1.))?;
+                    d.set(ids[2], Booking::AREA, area(2.))
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+            let touch = edit.derived();
+            assert_eq!(touch.dag_waves, 1);
+            assert_eq!(touch.dag_nodes_executed, 2);
+            assert_eq!(touch.speculated_attempted, 0);
+            trace.record(8, observe(&s, &ids), touch.dag_waves, false);
+            counts.calls.lock().unwrap().clear();
+            counts.layers.store(0, SeqCst);
+        }
+    }
+    s.history().undo().unwrap();
+    assert_eq!(observe(&s, &ids), [0, 3, 2]);
+    trace.record(3, observe(&s, &ids), 0, false);
+    s.history().redo().unwrap();
+    assert_eq!(observe(&s, &ids), [8, 9, 3]);
+    trace.record(4, observe(&s, &ids), 0, false);
+    drop(s);
+    drop(home);
+    for op in [5, 6] {
+        let home = layout(&disk, 8, 2, Arc::default(), 1);
+        let s = home.session(who).unwrap();
+        assert_eq!(observe(&s, &ids), [8, 9, 3]);
+        trace.record(op, observe(&s, &ids), 0, false);
+        home.checkpoint().unwrap();
+    }
+    let home = layout(&disk, 8, 2, Arc::default(), 2);
+    let s = home.session(who).unwrap();
+    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.set(ids[0], Booking::MARKER, false)?;
+        d.set(ids[0], Booking::START, 1)
+    });
+    let refused = matches!(result, Err(Error::FootprintViolation));
+    assert!(refused);
+    trace.record(7, observe(&s, &ids), 0, refused);
+    let (values, waves) = super::super::edits::vacated();
+    trace.record(9, values, waves, false);
+    trace.check();
+}

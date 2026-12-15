@@ -40,7 +40,10 @@ mod codec;
 mod error;
 mod footprint;
 mod key_range;
-pub use footprint::{Footprint, RankedFootprint};
+pub use footprint::{
+    footprint_edges, Footprint, FootprintBounds, FootprintCover, FootprintLane, FootprintWire,
+    RankedFootprint,
+};
 mod scalar;
 mod schema;
 mod secrets;

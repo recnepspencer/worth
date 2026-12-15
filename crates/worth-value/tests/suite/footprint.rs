@@ -37,3 +37,62 @@ fn stored_images_round_trip_closed_extents_and_reject_malformed_coordinates() {
         ));
     }
 }
+
+#[test]
+fn persisted_point_checks_agree_with_pairwise_wave_edges() {
+    use std::sync::Arc;
+    use worth_id::{EntityId, TableId};
+    let id = |n| EntityId::new(TableId::new(1), n, 0);
+    let postings = [
+        Footprint::All.into(),
+        Footprint::Keys(vec![]).into(),
+        Footprint::Keys(vec![3, 2, 3]).into(),
+        Footprint::Keys(vec![2, 9]).into(),
+        Footprint::Keys(vec![]).referencing([id(1)]),
+        Footprint::Interval {
+            low: i64::MIN,
+            high: 0,
+        }
+        .into(),
+        Footprint::Interval {
+            low: 0,
+            high: i64::MAX,
+        }
+        .into(),
+        Footprint::SpatialBox3D {
+            min: [-1.; 3],
+            max: [-0.; 3],
+        }
+        .into(),
+        Footprint::SpatialBox3D {
+            min: [0.; 3],
+            max: [1.; 3],
+        }
+        .into(),
+        Footprint::SpatialBox3D {
+            min: [0., 0., 2.],
+            max: [3.; 3],
+        }
+        .into(),
+    ];
+    for earlier in &postings {
+        for later in &postings {
+            let roots = [
+                (0, (1, id(1)), vec![Arc::new(earlier.clone())]),
+                (1, (2, id(2)), vec![Arc::new(later.clone())]),
+            ];
+            let mut covered = false;
+            worth_value::footprint_edges(&roots, |a, b| {
+                assert_eq!((a, b), (0, 1));
+                covered = true;
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+            assert_eq!(
+                later.covers(id(1), earlier),
+                covered,
+                "{earlier:?} {later:?}"
+            );
+        }
+    }
+}

@@ -1,11 +1,87 @@
 //! Compare the same probes and keyed rows against strict serial execution.
 use super::*;
+use worth_query_decl::{Declares, Emits, WorthProgram};
+use worth_query_host::{ProducerReads, RowSet, Unproduced};
+
+type Visits = Arc<Mutex<Vec<(u64, i64)>>>;
+
+#[derive(WorthProducer)]
+#[worth(producer="schedule.area",evaluation=fresh,output=SpatialBox<2>,reads(Booking),required,
+ rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+pub struct ResolveArea;
+
+#[derive(WorthProducer)]
+#[worth(producer="schedule.reserve",evaluation=fresh,output=u64,reads(Booking,Span),required,
+ emits(Span),rank=Booking::POSITION,owner=Booking::TRACK,footprint=ResolveArea)]
+pub struct Reserve;
+
+worth_program! {
+    pub struct Schedule;
+    name:"schedule.spans",
+    entities:[Track,Booking,Span],
+    indexes:[Areas],
+    actions:[Edit],
+    producers:[ResolveArea,Reserve],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
 
 fn bounds(a: f64, b: f64) -> SpatialBox<2> {
     SpatialBox::new([a, 0.0], [b, 1.0]).unwrap()
 }
 
-fn opening(disk: &RamDisk, dag: bool, calls: Calls) -> Home<Model> {
+fn spatial(b: SpatialBox<2>) -> Footprint {
+    let [a, c] = b.min();
+    let [x, y] = b.max();
+    Footprint::SpatialBox3D {
+        min: [a, c, 0.],
+        max: [x, y, 1.],
+    }
+}
+
+fn reserve<W: WorthProducer + Emits<Span>>(
+    r: &mut ProducerReads<'_, '_, '_>,
+    id: EntityRef<Booking>,
+    rows: &mut RowSet<W>,
+    area: SpatialBox<2>,
+    calls: &Visits,
+) -> Result<u64, Unproduced> {
+    let track = r.field(id, Booking::TRACK)?;
+    let mut label = r.field(id, Booking::END)? as u64;
+    let rank = r.rank()?.unwrap();
+    calls.lock().unwrap().push((rank, area.min()[0] as i64));
+    for hit in r.probe_earlier::<Areas>(track, &IndexProbe::overlapping(area).unwrap())? {
+        label += r.field(hit, Span::LABEL)?;
+    }
+    rows.put(
+        b"span",
+        Span {
+            area,
+            label,
+            track,
+            start: 0,
+            end: 10,
+        },
+    )?;
+    Ok(label)
+}
+
+fn staged(disk: &RamDisk, workers: usize, calls: Visits) -> Home<Schedule> {
+    let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
+    let builder = Home::<Schedule>::builder(RamMedia::new(disk), config().workers(policy))
+        .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
+        .stage_footprint::<Reserve>(1, |b| spatial(b).into())
+        .produce::<ResolveArea, Booking>(|r, id| r.field(id, Booking::AREA));
+    builder
+        .produce_rows::<Reserve, Booking>(move |r, id, rows| {
+            let area = r.produced::<ResolveArea, _>(id)?.unwrap();
+            reserve(r, id, rows, area, &calls)
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+fn opening(disk: &RamDisk, dag: bool, calls: Visits) -> Home<Model> {
     let policy = if dag {
         ExecutionRequestPolicy::Automatic(8.try_into().unwrap())
     } else {
@@ -13,38 +89,14 @@ fn opening(disk: &RamDisk, dag: bool, calls: Calls) -> Home<Model> {
     };
     let builder = Home::<Model>::builder(RamMedia::new(disk), config().workers(policy));
     let builder = if dag {
-        builder.footprint(Booking::AREA, |b| {
-            let [a, c] = b.min();
-            let [x, y] = b.max();
-            Footprint::SpatialBox3D {
-                min: [a, c, 0.],
-                max: [x, y, 1.],
-            }
-        })
+        builder.footprint(Booking::AREA, spatial)
     } else {
         builder
     };
     builder
         .produce_rows::<Pocket, Booking>(move |r, id, rows| {
-            let track = r.field(id, Booking::TRACK)?;
             let area = r.field(id, Booking::AREA)?;
-            let mut label = r.field(id, Booking::END)? as u64;
-            let rank = r.rank()?.unwrap();
-            calls.lock().unwrap().push(rank);
-            for hit in r.probe_earlier::<Areas>(track, &IndexProbe::overlapping(area).unwrap())? {
-                label += r.field(hit, Span::LABEL)?;
-            }
-            rows.put(
-                b"span",
-                Span {
-                    area,
-                    label,
-                    track,
-                    start: 0,
-                    end: 10,
-                },
-            )?;
-            Ok(label)
+            reserve(r, id, rows, area, &calls)
         })
         .open()
         .unwrap()
@@ -55,13 +107,46 @@ fn opening(disk: &RamDisk, dag: bool, calls: Calls) -> Home<Model> {
 enum EditKind {
     Move,
     Shrink,
+    Vacate,
+    Retract,
     Pair,
     Single,
 }
+enum Plan {
+    Serial,
+    Authored,
+    Derived,
+}
+
+struct Outcome {
+    labels: Vec<u64>,
+    waves: usize,
+    visits: Vec<(u64, i64)>,
+}
+
 fn run(kind: EditKind, dag: bool, cold: bool) -> Vec<u64> {
+    exercise::<Model, Pocket>(
+        kind,
+        cold,
+        |disk, calls| opening(disk, dag, calls),
+        if dag { Plan::Authored } else { Plan::Serial },
+    )
+    .labels
+}
+
+fn exercise<P, W>(
+    kind: EditKind,
+    cold: bool,
+    open: impl Fn(&RamDisk, Visits) -> Home<P>,
+    plan: Plan,
+) -> Outcome
+where
+    P: WorthProgram + Declares<W> + Declares<Track> + Declares<Booking> + Declares<Edit>,
+    W: WorthProducer<Output = u64>,
+{
     let disk = RamDisk::new();
-    let calls = Calls::default();
-    let home = opening(&disk, dag, calls.clone());
+    let calls = Visits::default();
+    let home = open(&disk, calls.clone());
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (items, _) = s
@@ -72,7 +157,8 @@ fn run(kind: EditKind, dag: bool, cold: bool) -> Vec<u64> {
             })?;
             let boxes = match kind {
                 EditKind::Move | EditKind::Shrink => vec![(1, 0., 5.), (7, 4., 6.)],
-                EditKind::Pair => vec![(1, 0., 2.), (2, 1., 4.), (3, 3., 6.)],
+                EditKind::Vacate => vec![(1, 0., 1.), (2, 4., 5.)],
+                EditKind::Pair | EditKind::Retract => vec![(1, 0., 2.), (2, 1., 4.), (3, 3., 6.)],
                 EditKind::Single => vec![(1, 0., 2.), (2, 1., 4.), (3, 3., 6.), (4, 1.5, 8.)],
             };
             let mut items = Vec::new();
@@ -89,7 +175,7 @@ fn run(kind: EditKind, dag: bool, cold: bool) -> Vec<u64> {
     let home = if cold {
         home.checkpoint().unwrap();
         drop(home);
-        opening(&disk, dag, calls.clone())
+        open(&disk, calls.clone())
     } else {
         home
     };
@@ -106,6 +192,15 @@ fn run(kind: EditKind, dag: bool, cold: bool) -> Vec<u64> {
                 d.set(items[0], Booking::AREA, bounds(x, x + 1.))?;
                 d.set(items[1], Booking::END, 2)
             }
+            EditKind::Vacate => {
+                d.set(items[0], Booking::AREA, bounds(10., 11.))?;
+                d.set(items[1], Booking::AREA, bounds(0., 1.))?;
+                d.set(items[1], Booking::END, 2)
+            }
+            EditKind::Retract => {
+                d.set(items[0], Booking::AREA, bounds(10., 11.))?;
+                d.set(items[2], Booking::END, 3)
+            }
             EditKind::Pair => {
                 d.set(items[0], Booking::END, 2)?;
                 d.set(items[2], Booking::END, 3)
@@ -114,18 +209,30 @@ fn run(kind: EditKind, dag: bool, cold: bool) -> Vec<u64> {
         })
         .and_then(Acted::executed)
         .unwrap();
-    if dag {
-        let report = receipt.derived();
+    let report = receipt.derived();
+    let visits = calls.lock().unwrap().clone();
+    if !matches!(plan, Plan::Serial) {
         assert_eq!(report.speculated_attempted, 0);
-        assert_eq!(report.footprint_updates, items.len());
-        assert_eq!(report.dag_waves, items.len());
-        assert_eq!(calls.lock().unwrap().len(), items.len());
+        if matches!(plan, Plan::Authored) {
+            assert_eq!(report.footprint_updates, items.len());
+        }
+        assert_eq!(
+            report.dag_waves,
+            items.len() + usize::from(matches!(plan, Plan::Derived))
+        );
+        assert_eq!(visits.len(), items.len());
+        assert!(visits.windows(2).all(|pair| pair[0].0 < pair[1].0));
     }
     let pin = s.pin().unwrap();
-    items
+    let labels = items
         .into_iter()
-        .map(|id| pin.produced::<Pocket, _>(id).unwrap().unwrap())
-        .collect()
+        .map(|id| pin.produced::<W, _>(id).unwrap().unwrap())
+        .collect();
+    Outcome {
+        labels,
+        waves: report.dag_waves,
+        visits,
+    }
 }
 
 fn differential(kind: EditKind, expected: &[u64]) {
@@ -150,4 +257,53 @@ fn editing_both_ends_waits_for_the_clean_intermediate() {
 #[test]
 fn a_forked_wake_waits_for_the_newly_dirty_middle_reader() {
     differential(EditKind::Single, &[2, 3, 4, 10]);
+}
+
+fn compare(kind: EditKind, expected: &[u64]) {
+    for cold in [false, true] {
+        let serial = run(kind, false, cold);
+        assert_eq!(serial, expected);
+        for workers in [1, 8] {
+            let outcome = exercise::<Schedule, Reserve>(
+                kind,
+                cold,
+                |disk, calls| staged(disk, workers, calls),
+                Plan::Derived,
+            );
+            assert_eq!(outcome.labels, serial);
+        }
+    }
+}
+
+#[test]
+fn readers_wait_for_moved_and_shrunken_spans_to_leave_the_index() {
+    compare(EditKind::Move, &[1, 2]);
+    compare(EditKind::Shrink, &[1, 2]);
+}
+
+#[test]
+fn moving_into_a_vacated_box_sees_the_retracted_index() {
+    compare(EditKind::Vacate, &[1, 2]);
+}
+
+#[test]
+fn retraction_wakes_the_clean_middle_before_its_dirty_successor() {
+    compare(EditKind::Retract, &[1, 1, 4]);
+}
+
+pub(super) fn vacated() -> ([i64; 3], usize) {
+    let outcome = exercise::<Schedule, Reserve>(
+        EditKind::Vacate,
+        true,
+        |disk, calls| staged(disk, 8, calls),
+        Plan::Derived,
+    );
+    (
+        [
+            outcome.visits[0].1,
+            outcome.visits[1].1,
+            outcome.labels[1] as i64,
+        ],
+        outcome.waves,
+    )
 }

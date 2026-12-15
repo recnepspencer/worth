@@ -1,0 +1,5 @@
+error: footprint = Source requires rank and owner
+ --> tests/suite/ui/unranked_footprint.rs:3:9
+  |
+3 |         footprint = Source)]
+  |         ^^^^^^^^^
