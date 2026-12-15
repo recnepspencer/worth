@@ -28,26 +28,38 @@ fn anchor(schema: &Schema, key: &RowKey) -> Result<EntityId, Error> {
     )
 }
 
-fn publisher(schema: &Schema, rows: &RowSpace, id: EntityId) -> Result<Option<Item>, Error> {
-    if schema.emitted(id.table()) {
+/// A ranked writer: its rank and root, and the root's partition. Ranks
+/// order only one partition, and a reader never sees another's rows.
+type Writer = (u64, EntityId, u64);
+
+fn cluster(rows: &RowSpace, id: EntityId) -> Result<Option<u64>, Error> {
+    rows.get(&directory_key(id))?
+        .map(|place| Ok(DirectoryRow::decode(place.cell())?.cluster))
+        .transpose()
+}
+
+fn publisher(schema: &Schema, rows: &RowSpace, id: EntityId) -> Result<Option<Writer>, Error> {
+    let (rank, root) = if schema.emitted(id.table()) {
         let Some(cell) = rows.get(&source_record(id))? else {
             return Ok(None);
         };
-        Ok(EmissionSource::decode(cell.cell())?
-            .rank
-            .map(|r| (r.rank, r.root)))
+        let Some(r) = EmissionSource::decode(cell.cell())?.rank else {
+            return Ok(None);
+        };
+        (r.rank, r.root)
     } else if schema.rank_field(id.table()).is_some() && rows.get(&directory_key(id))?.is_some() {
-        Ok(Some((rank_of(schema, rows, id)?, id)))
+        (rank_of(schema, rows, id)?, id)
     } else {
-        Ok(None)
-    }
+        return Ok(None);
+    };
+    Ok(cluster(rows, root)?.map(|c| (rank, root, c)))
 }
 
 fn inherited(
     schema: &Schema,
     rows: &RowSpace,
     id: EntityId,
-) -> Result<Option<(RowKey, Item)>, Error> {
+) -> Result<Option<(RowKey, Writer)>, Error> {
     let Some(field) = schema.rank_field(id.table()) else {
         return Ok(None);
     };
@@ -76,7 +88,7 @@ impl DerivedState {
     ) -> Result<(), Error> {
         let mut points = BTreeMap::new();
         let mut ranges = BTreeMap::<_, Vec<_>>::new();
-        let mut add = |key: RowKey, writer: Item| -> Result<(), Error> {
+        let mut add = |key: RowKey, writer: Writer| -> Result<(), Error> {
             if sees(writer.1)? {
                 points.insert(key, writer);
                 ranges
@@ -111,7 +123,10 @@ impl DerivedState {
             if !sees(root)? {
                 continue;
             }
-            let earlier = |&(r, id): &Item| id != root && r < rank;
+            let home = cluster(after, root)?.ok_or(Error::Corrupt("unplaced rank root"))?;
+            // Another partition's writes are invisible here, and its ranks
+            // are incomparable, so neither may refuse nor order this read.
+            let earlier = |&(r, id, c): &Writer| id != root && r < rank && c == home;
             let Some(node) = self.node_of(target) else {
                 continue;
             };
@@ -122,6 +137,7 @@ impl DerivedState {
                 if let (Some(stage), Some(at)) = (refined, writer)
                     && let Some(item) = publisher(schema, after, id)?
                     && item.1 != root
+                    && item.2 == home
                     && sees(item.1)?
                 {
                     if item.0 >= rank {
@@ -169,7 +185,12 @@ impl DerivedState {
                         if refined.is_some() {
                             check(t.1, schema.ranked_stage(schema.numbered(t.0)?.output()))?;
                         }
-                        members.get(&t).is_some_and(earlier)
+                        match members.get(&t) {
+                            Some(&(r, id)) => {
+                                cluster(after, id)?.is_some_and(|c| earlier(&(r, id, c)))
+                            }
+                            None => false,
+                        }
                     }
                     SettledRead::Row { key, .. } => {
                         if refined.is_some() {
