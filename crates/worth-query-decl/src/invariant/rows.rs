@@ -175,11 +175,11 @@ impl<'a, E: WorthEntity> Row<'a, E> {
         &self,
         path: FollowDecl,
     ) -> Result<ScopeRows<'a, N>, Error> {
-        let at = (self.follows.iter()).position(|follow| {
-            follow.decl() == path
-                && path.neighbor() == N::ROW_NAME
-                && path.neighbor_table() == N::ENTITY.table()
-        });
+        let into_n = path
+            .hops()
+            .last()
+            .is_some_and(|end| *end.reaches() == N::ENTITY);
+        let at = (self.follows.iter()).position(|follow| into_n && follow.decl() == path);
         let rows = at.and_then(|at| self.row.neighbors.get(at)).ok_or_else(|| {
             let hops: Vec<String> = (path.hops())
                 .map(|hop| format!("`{}` {:?}", hop.relation(), hop.direction()))

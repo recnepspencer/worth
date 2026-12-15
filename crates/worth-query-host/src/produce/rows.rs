@@ -326,8 +326,7 @@ impl<W: WorthProducer> RowSet<W> {
                 .get(&table)
                 .ok_or_else(|| Unproduced::refused("unknown emitted table"))?;
             if slots.len() != layout.slots.len()
-                || layout.name != entity.name()
-                || layout.fields != entity.field_decls()
+                || reads.inputs.declared.get(&table) != Some(entity)
             {
                 return Err(Unproduced::refused("wrong emitted row layout"));
             }

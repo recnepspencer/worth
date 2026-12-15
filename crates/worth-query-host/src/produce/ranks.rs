@@ -4,6 +4,7 @@ use super::{
     ProgramDecl, TableId,
 };
 use crate::schema::ClassSide;
+use std::any::TypeId;
 use std::sync::Arc;
 use worth_query_decl::{
     decode_atomic, FieldRef, FieldType, RankedFootprint, StageFootprint, WorthEntity, WorthProducer,
@@ -12,9 +13,11 @@ use worth_query_decl::{
 pub(super) type Binding =
     Box<dyn Fn(&EntityLayout, DerivedDecl) -> Result<DerivedDecl, Error> + Send + Sync>;
 
+/// A stage footprint, bound only to the very producer types it was
+/// registered for.
 pub(super) struct Projection {
-    consumer: super::ProducerDecl,
-    source: super::ProducerDecl,
+    consumer: TypeId,
+    source: TypeId,
     bind: Box<dyn Fn(DerivedDecl) -> DerivedDecl + Send + Sync>,
 }
 
@@ -27,13 +30,17 @@ impl ProducerRegistry {
             + Sync
             + 'static,
     ) {
+        if self.stages.contains_key(W::NAME) {
+            self.twice.get_or_insert(W::NAME);
+            return;
+        }
         let extract = Arc::new(extract);
         let source = super::aspect_id(W::Source::NAME, "produced", 0);
         self.stages.insert(
             W::NAME,
             Projection {
-                consumer: W::PRODUCER,
-                source: W::Source::PRODUCER,
+                consumer: TypeId::of::<W>(),
+                source: TypeId::of::<W::Source>(),
                 bind: Box::new(move |d| {
                     let extract = extract.clone();
                     d.footprint_versioned(source, version, move |cell| {
@@ -64,9 +71,9 @@ impl ProducerRegistry {
         match (decl.footprint_source(), self.stages.get(name)) {
             (None, None) => Ok(()),
             (Some(source), Some(p))
-                if p.consumer == *decl
+                if p.consumer == registration.producer
                     && self.registered.get(source).is_some_and(|r| {
-                        r.decl == p.source && r.subject == registration.subject
+                        r.producer == p.source && r.subject == registration.subject
                     }) =>
             {
                 output.derived = (p.bind)(output.derived.clone());
@@ -90,42 +97,42 @@ impl ProducerRegistry {
         version: u64,
         extract: impl Fn(T) -> F + Send + Sync + 'static,
     ) {
+        if self.footprints.contains_key(&E::ENTITY.table()) {
+            self.twice.get_or_insert(E::ROW_NAME);
+            return;
+        }
         let extract = Arc::new(extract);
-        self.footprints.insert(
-            E::ENTITY.table(),
-            Box::new(move |layout, index| {
-                let name = field.name();
-                let slot = *layout
-                    .slots
-                    .get(field.index())
-                    .ok_or(Error::Undeclared { name })?;
-                let source = layout
-                    .fields
-                    .get(field.index())
-                    .ok_or(Error::Undeclared { name })?;
-                if source.derivation().is_some()
-                    || source.formula().is_some()
-                    || source.shape().policy() != worth_authz::FieldPolicy::Open
-                {
-                    return Err(Error::unsupported(
-                        name,
-                        "footprints require an open stored field",
-                    ));
-                }
-                let extract = extract.clone();
-                Ok(
-                    index.footprint_versioned(slot.aspect, version, move |cell| {
-                        let invalid =
-                            |_| worth_relational::Error::Schema("invalid footprint field");
-                        let value = slot.value(cell).map_err(invalid)?;
-                        let value = T::read_slot(value.as_ref(), name).map_err(|_| {
-                            worth_relational::Error::Schema("invalid footprint value")
-                        })?;
-                        Ok(extract(value).into())
-                    }),
-                )
-            }),
-        );
+        let bind: Binding = Box::new(move |layout, index| {
+            let name = field.name();
+            let slot = *layout
+                .slots
+                .get(field.index())
+                .ok_or(Error::Undeclared { name })?;
+            let source = layout
+                .fields
+                .get(field.index())
+                .ok_or(Error::Undeclared { name })?;
+            if source.derivation().is_some()
+                || source.formula().is_some()
+                || source.shape().policy() != worth_authz::FieldPolicy::Open
+            {
+                return Err(Error::unsupported(
+                    name,
+                    "footprints require an open stored field",
+                ));
+            }
+            let extract = extract.clone();
+            Ok(
+                index.footprint_versioned(slot.aspect, version, move |cell| {
+                    let invalid = |_| worth_relational::Error::Schema("invalid footprint field");
+                    let value = slot.value(cell).map_err(invalid)?;
+                    let value = T::read_slot(value.as_ref(), name)
+                        .map_err(|_| worth_relational::Error::Schema("invalid footprint value"))?;
+                    Ok(extract(value).into())
+                }),
+            )
+        });
+        self.footprints.insert(E::ENTITY.table(), (E::ENTITY, bind));
     }
     pub(super) fn orders(
         &self,
@@ -190,7 +197,13 @@ impl ProducerRegistry {
                 ));
             }
         }
-        for (table, bind) in &self.footprints {
+        for (table, (entity, bind)) in &self.footprints {
+            if program.entity(entity.name()) != Some(entity) {
+                return Err(Error::unsupported(
+                    entity.name(),
+                    "a footprint's entity is declared otherwise than the program declares it",
+                ));
+            }
             let order = orders
                 .get_mut(table)
                 .ok_or(Error::unsupported("footprint", "missing rank declaration"))?;

@@ -22,6 +22,7 @@ mod suite {
     mod field_types;
     mod follow_paths;
     mod formula_assembly;
+    mod gate_subject_identity;
     mod governance_declarations;
     mod group_index;
     mod invariant_scopes;

@@ -65,7 +65,12 @@ pub(super) fn lower_rule(
                     "expected a declared measured index",
                 ));
             };
-            if *table != layout.table || *class != owner {
+            // The group's owner is the program's own declaration, not a
+            // same-named twin sharing its table.
+            if *table != layout.table
+                || *class != owner.table()
+                || program.entity(owner.name()) != Some(&owner)
+            {
                 return Err(Error::unsupported(decl.name(), "foreign group class"));
             }
             return Ok(InvariantDecl::nonnegative(decl.name(), *table, *aspect));
