@@ -94,6 +94,61 @@ fn replica_gap_is_retriable_but_an_incompatible_history_is_quarantined() {
     assert_eq!(replica.reseed(), Some(ReseedReason::Diverged));
     assert!(receive(&mut replica, &b).is_err());
 }
+/// Restart recovery owns every interrupted receive: the prepared point is
+/// adopted only with its frame, a torn frame is cut, and a retry converges.
+#[test]
+fn a_receive_interrupted_at_any_write_restarts_at_one_point_and_converges() {
+    use FaultEffect::{CrashAfter, CrashBefore, TornWrite};
+    let (store, _) = open_ram(&RamDisk::new(), config(1));
+    append(&store, 1);
+    let (mut cursor, base) = export(&store);
+    append(&store, 2);
+    let (a, b) = (
+        next(&store, &mut cursor).unwrap(),
+        next(&store, &mut cursor).unwrap(),
+    );
+    let (mid, end) = (a.point(), b.point());
+    let (base, a, b) = (base.into_bytes(), a.into_bytes(), b.into_bytes());
+    let mut interrupted = 0;
+    for op in [
+        MediaOp::Append,
+        MediaOp::Sync,
+        MediaOp::AtomicReplace,
+        MediaOp::Truncate,
+    ] {
+        for (n, effect) in (1..=4).flat_map(|n| {
+            [CrashBefore, CrashAfter, TornWrite { keep: 30 }].map(|effect| (n, effect))
+        }) {
+            let disk = RamDisk::new();
+            let mut replica = open(&disk);
+            replica
+                .install(&base, [7; 32], |_| Ok::<_, Error>(()))
+                .unwrap();
+            receive(&mut replica, &a).unwrap();
+            drop(replica);
+            let faulty = RamMedia::with_faults(&disk, FaultPlan::crash_at(op, n, effect));
+            let source = StoreSource::Shared(Arc::new(faulty));
+            if let Ok((mut replica, _)) = ReplicaStore::open(source, config(1), binding()) {
+                interrupted += usize::from(receive(&mut replica, &b).is_err());
+            }
+            disk.crash();
+            let case = format!("{op:?} {n} {effect:?}");
+            let mut replica = open(&disk);
+            assert!([Some(mid), Some(end)].contains(&replica.point()), "{case}");
+            receive(&mut replica, &b).expect(&case);
+            assert_eq!(receive(&mut replica, &a).expect(&case), None, "{case}");
+            drop(replica);
+            let source = StoreSource::Shared(Arc::new(RamMedia::new(&disk)));
+            let (replica, records) = ReplicaStore::open(source, config(1), binding()).unwrap();
+            assert_eq!((replica.point(), records.len()), (Some(end), 2), "{case}");
+        }
+    }
+    assert!(
+        interrupted >= 12,
+        "only {interrupted} faults landed inside receive"
+    );
+}
+
 #[test]
 fn replica_cursor_does_not_prevent_checkpoint_retirement() {
     let (store, _) = open_ram(&RamDisk::new(), config(1).with_segment_bytes(4096));

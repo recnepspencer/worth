@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::{Ability, Authorizer, Disclosure, RowRef, RowShape};
+use worth_authz::Ability;
 use worth_id::{EntityId, ScopeKey, TableId};
 use worth_value::WorthBinaryValue;
 
@@ -25,16 +25,9 @@ impl Tx {
         apply: impl FnOnce(&mut Naming<'_>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let clock = self.commit_clock()?;
-        let audience = self.actor.or(self.observer);
+        let audience = self.authority.disclosure_audience();
         let schema = &self.schema;
-        let mut visible = |rows: &mut crate::rows::Draft, reader, row: RowRef| {
-            super::authorized::committed_facts(&mut self.home, rows, |facts| {
-                let access = Authorizer::new(facts, schema.policy()).access(reader)?;
-                Ok(Disclosure::at_head(access)
-                    .row(row, &RowShape::new([]))?
-                    .is_visible())
-            })?
-        };
+        let mut visible = Tx::naming_visibility(&mut self.home, schema.policy());
         apply(&mut Naming {
             schema,
             rows: &mut self.rows,
@@ -187,7 +180,7 @@ impl Tx {
     /// like every holder-index change, is authorized at seal.
     fn naming_writer(&mut self, entity: EntityId) -> Result<bool, Error> {
         Ok(self.exists(entity)?
-            && ((self.actor.is_none() && self.observer.is_none())
+            && (self.authority.disclosure_audience().is_none()
                 || self
                     .rows
                     .get_committed(&crate::rows::directory_key(entity))?

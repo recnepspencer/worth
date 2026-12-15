@@ -5,7 +5,7 @@ use crate::enrollment::replica::{ReplicaEnrollment, Role};
 use crate::manifest::{Manifest, MANIFEST_NAME};
 use crate::media::{read_all, sync_full, FusedMedia};
 use crate::recovery::{load_pages, repair_tail, scan::scan};
-use crate::wal::{WalLog, WAL_DIR};
+use crate::wal::{RecordPayload, WalLog, WAL_DIR};
 use crate::{
     BlobCharges, BlobStore, DirectoryMode, Error, Media, PageRef, PagedNodeStore, RecoveredRecord,
     RecoveryReader, ReplicaBinding, ReplicaPoint, Store, StoreConfig, StoreSource, VerifiedChain,
@@ -284,7 +284,7 @@ impl ReplicaStore {
         self.commit_import(ext, token)?;
         Ok(Some(candidate))
     }
-    fn extension<'a>(&mut self, bytes: &'a [u8]) -> Result<Option<transfer::Extension<'a>>, Error> {
+    fn extension(&mut self, bytes: &[u8]) -> Result<Option<transfer::Extension>, Error> {
         let (kind, input) = transfer::open(bytes)?;
         if kind != 2 || self.state.role != Role::Replica {
             return Err(Error::ReplicaRole);
@@ -328,11 +328,7 @@ impl ReplicaStore {
         }
         Ok(point)
     }
-    fn commit_import(
-        &mut self,
-        ext: transfer::Extension<'_>,
-        token: [u8; 32],
-    ) -> Result<(), Error> {
+    fn commit_import(&mut self, ext: transfer::Extension, token: [u8; 32]) -> Result<(), Error> {
         for &id in ext.refs.keys() {
             ext.objects.blobs().copy_blob(id, &self.blobs)?;
         }
@@ -341,10 +337,10 @@ impl ReplicaStore {
             prepared: Some((ext.point, token)),
             ..self.state
         })?;
-        self.wal
-            .as_ref()
-            .ok_or(Error::ReplicaRole)?
-            .import(ext.point.lsn, ext.frame)?;
+        self.wal.as_ref().ok_or(Error::ReplicaRole)?.import(
+            ext.point.lsn,
+            RecordPayload::imported(ext.record.payload(), ext.record.stamp().epoch().get())?,
+        )?;
         self.publish(ReplicaEnrollment {
             prepared: None,
             durable: ext.point,

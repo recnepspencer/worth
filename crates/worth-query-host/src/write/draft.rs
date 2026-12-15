@@ -7,9 +7,8 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use worth_authz::DisclosedOptional;
 use worth_id::{EntityId, SchemaAspectId, ScopeKey};
-use worth_relational::{ReadView, StagedBlobId, Tx};
+use worth_relational::{FieldWrites, ReadView, StagedBlobId, Tx};
 use worth_value::Value;
 
 use super::{record::HomeReferences, EditStage, WriteLog};
@@ -69,10 +68,13 @@ impl<'a, P, A> Draft<'a, P, A> {
 
     /// Refuses `entity` unless this attempt created it or the writer may
     /// see it on the head the transaction began on; the check joins the
-    /// transaction's read set, so the commit rebases onto a moved head
-    /// only while the row stays visible there.
+    /// transaction's read set through its disclosure gate, so the commit
+    /// rebases onto a moved head only while the row stays visible there,
+    /// and refuses when the writer's grant lapses before it seals.
     pub(super) fn visible(&mut self, entity: EntityId) -> Result<(), Error> {
-        match self.log.fields.created.contains(&entity) || self.tx.visible(entity)? {
+        match self.log.fields.created.contains(&entity)
+            || self.tx.field_reader()?.visible(entity)?
+        {
             true => Ok(()),
             false => Err(Error::NotFound(entity)),
         }
@@ -82,7 +84,6 @@ impl<'a, P, A> Draft<'a, P, A> {
         EditStage::new(
             self.tx.field_writes(),
             self.core,
-            self.view,
             self.scope,
             &mut self.log.fields,
             None,
@@ -218,18 +219,25 @@ impl<P, A> EditStage<'_, P, A> {
             ));
         }
         // Whether the writer wrote `field` of the row in this attempt, or
-        // may read it as the row began.
-        let mut disclosed = |field: usize| -> Result<bool, Error> {
+        // may read it as the row began, decided through the transaction's
+        // disclosure gate.
+        let created = entity.is_some_and(|entity| self.created(entity));
+        let EditStage {
+            tx,
+            core,
+            log,
+            prior,
+            ..
+        } = self;
+        let disclosed = |tx: &mut FieldWrites<'_>, field: usize| -> Result<bool, Error> {
             let Some(entity) = entity else {
                 return Ok(true);
             };
-            Ok(self.created(entity)
-                || self.log.formulas.contains(&(entity, field))
-                || self
-                    .prior
-                    .is_some_and(|log| log.formulas.contains(&(entity, field)))
-                || (self.view.fields(entity, &[layout.aspect_of(field)?])?)
-                    .is_some_and(|(_, v)| !v.contains(&DisclosedOptional::Withheld)))
+            Ok(created
+                || log.formulas.contains(&(entity, field))
+                || prior.is_some_and(|log| log.formulas.contains(&(entity, field)))
+                || (tx.disclosed_aspects(entity, &[layout.aspect_of(field)?])?)
+                    .is_some_and(|allowed| allowed.iter().all(|&seen| seen)))
         };
         let attachment = if let Written::Attachment(index, staged) = written {
             Some((layout.aspect_of(index)?, staged))
@@ -240,21 +248,17 @@ impl<P, A> EditStage<'_, P, A> {
                 {
                     // Check disclosure first. Matching a withheld value must
                     // have exactly the same outcome as guessing it wrong.
-                    let unchanged_slot = disclosed(index)? && before.0.get(index) == Some(slot);
+                    let unchanged_slot = disclosed(tx, index)? && before.0.get(index) == Some(slot);
                     if !unchanged_slot {
-                        self.tx
-                            .check_blob_field(entity, layout.aspect_of(index)?, *blob)?;
+                        tx.check_blob_field(entity, layout.aspect_of(index)?, *blob)?;
                     }
                 }
             }
             None
         };
-        check_written(
-            &self.core.program,
-            layout,
-            (after.0, written),
-            &mut disclosed,
-        )?;
+        check_written(&core.program, layout, (after.0, written), &mut |field| {
+            disclosed(tx, field)
+        })?;
         Ok(Prepared {
             written,
             attachment,

@@ -179,17 +179,16 @@ impl Store {
         ReplicaTransfer::finish(point, out)
     }
 }
-pub(super) struct Extension<'a> {
+pub(super) struct Extension {
     pub previous: ReplicaPoint,
     pub point: ReplicaPoint,
-    pub frame: &'a [u8],
     pub record: RecoveredRecord,
     pub objects: Store,
     pub refs: BlobCharges,
 }
-impl<'a> Extension<'a> {
+impl Extension {
     pub(super) fn decode(
-        mut input: LeReader<'a>,
+        mut input: LeReader<'_>,
         stream: AuditStream,
         home: worth_id::HomeId,
     ) -> Result<Self, Error> {
@@ -206,7 +205,6 @@ impl<'a> Extension<'a> {
         Ok(Self {
             previous,
             point,
-            frame,
             record,
             objects,
             refs,

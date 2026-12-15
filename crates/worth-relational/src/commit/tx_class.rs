@@ -107,11 +107,11 @@ impl Tx {
             (false, false) => cluster_of(scope),
         };
         self.schema.require_authored(table)?;
-        if let Some(actor) = self.actor {
+        if let Some(actor) = self.authority.write_actor() {
             admit_scope_write(self, actor, scope)?;
         }
         if locate(&mut self.rows, entity)?.is_some() {
-            let audience = self.actor.is_some() || self.observer.is_some();
+            let audience = self.authority.disclosure_audience().is_some();
             let committed = self.rows.get_committed(&directory_key(entity))?.is_some();
             let hidden = audience && committed && !self.field_reader()?.visible(entity)?;
             return Err(if hidden {

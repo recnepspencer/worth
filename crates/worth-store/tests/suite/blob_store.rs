@@ -2,7 +2,9 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
-use worth_store::{crc32c, BlobId, BlobStore, Error, RamDisk, ReclaimLimits, Store};
+use worth_store::{
+    crc32c, BlobId, BlobStore, Error, MediaCounterSnapshot, RamDisk, ReclaimLimits, Store,
+};
 
 use crate::suite::blob_disk::{hex, locate, occurrences, sha256};
 use crate::{config, open_ram, Seed};
@@ -73,20 +75,26 @@ fn blob_readers_seek_and_read_across_chunk_boundaries() {
     );
 }
 
-/// Rewrites the blob's object record to claim `len` bytes, resealing its
-/// frame's checksum, so the record is well-formed but claims bytes its
-/// chunks lack. An object frame is a `u32` length, a kind byte, the blob
-/// id, the committing lease, then the record (its length first), and a
-/// CRC32C of everything before it.
-fn overstate_length(disk: &RamDisk, blob: BlobId, len: u64) {
+/// Overwrites `value` at `field` bytes into the blob's object record and
+/// reseals the frame's checksum, so the record stays well-formed but lies.
+/// An object frame is a `u32` length, a kind byte, the blob id, the
+/// committing lease, then the record (its `u64` length, a `u32` chunk count
+/// and the chunk ids), and a CRC32C of everything before it.
+fn rewrite_record(disk: &RamDisk, blob: BlobId, field: usize, value: &[u8]) {
     let (segment, at) = locate(disk, &blob.to_bytes());
     let start = at - 5;
+    let field = at + 40 + field;
     let mut bytes = disk.contents(&segment).unwrap();
     let declared = u32::from_le_bytes(bytes[start..start + 4].try_into().unwrap()) as usize;
-    bytes[at + 40..at + 48].copy_from_slice(&len.to_le_bytes());
+    bytes[field..field + value.len()].copy_from_slice(value);
     let crc = crc32c(&bytes[start..start + 4 + declared]);
-    assert!(disk.corrupt(&segment, at + 40, &len.to_le_bytes()));
+    assert!(disk.corrupt(&segment, field, value));
     assert!(disk.corrupt(&segment, start + 4 + declared, &crc.to_le_bytes()));
+}
+
+/// The record claims `len` bytes its chunks lack.
+fn overstate_length(disk: &RamDisk, blob: BlobId, len: u64) {
+    rewrite_record(disk, blob, 0, &len.to_le_bytes());
 }
 
 #[test]
@@ -111,6 +119,44 @@ fn reading_into_a_chunk_shorter_than_the_object_length_is_corruption_not_the_end
     assert!(
         reader.read_to_end(&mut all).is_err(),
         "a truncated blob never reads as a shorter one"
+    );
+}
+
+#[test]
+fn verifying_a_blob_checks_the_whole_object_and_never_writes() {
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1));
+    let blobs = store.blobs();
+    let bytes = [30, 31, 32, 33].map(|seed| Seed::new(seed).bytes(150_000));
+    let [short, swapped, intact, rotten] = [0, 1, 2, 3].map(|i| put(blobs, &bytes[i]));
+    // Each chunk verifies, but the record claims a length they do not tile.
+    overstate_length(&disk, short, 3 * (64 << 10));
+    // Each chunk verifies and the length holds, but the second chunk is
+    // another blob's: only the whole-blob digest catches it.
+    let foreign = sha256(&bytes[2][64 << 10..128 << 10]);
+    rewrite_record(&disk, swapped, 12 + 32, &foreign);
+    let (segment, at) = locate(&disk, &bytes[3][..64]);
+    assert!(disk.corrupt(&segment, at + 100, b"rot"));
+    let writes = |counters| MediaCounterSnapshot {
+        reads: 0,
+        read_bytes: 0,
+        ..counters
+    };
+    let before = writes(store.media_counters());
+    let verdicts = [short, swapped, intact, rotten].map(|blob| blobs.verify(blob).unwrap());
+    assert_eq!(verdicts, [false, false, true, false]);
+    assert_eq!(
+        writes(store.media_counters()),
+        before,
+        "verify is read-only"
+    );
+    assert_eq!(blobs.inventory().unwrap().quarantined, 0);
+    let scrub = blobs.scrub_step(usize::MAX).unwrap();
+    let rotten_chunk = hex(&sha256(&bytes[3][..64 << 10]));
+    assert_eq!(
+        scrub.corrupt_chunks,
+        [rotten_chunk],
+        "the scrub still finds it"
     );
 }
 
