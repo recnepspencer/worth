@@ -22,17 +22,9 @@ impl BlobPin {
 }
 
 impl BlobStore {
+    /// The whole object holds: [`BlobReader::verify_whole`].
     pub(crate) fn verify_object(&self, id: BlobId) -> Result<(), Error> {
-        use sha2::{Digest, Sha256};
-        let mut hash = Sha256::new();
-        self.reader(id)?.visit_chunks(|chunk| {
-            hash.update(chunk);
-            Ok(())
-        })?;
-        if <[u8; 32]>::from(hash.finalize()) != id.to_bytes() {
-            return Err(Error::ArchiveDiverged);
-        }
-        Ok(())
+        self.reader(id)?.verify_whole()
     }
 
     /// Acquire before WAL assignment. The pin and the length come from
@@ -126,6 +118,23 @@ impl BlobReader {
 
     pub fn is_empty(&self) -> bool {
         self.len == 0
+    }
+
+    /// The one whole-object check: every chunk verifies, the chunks tile
+    /// the recorded length, and together they hash to the blob's id.
+    /// Damage is [`Error::ChunkCorrupt`], [`Error::Corrupt`] (a chunk
+    /// length) or [`Error::ArchiveDiverged`] (the whole-blob digest).
+    pub(crate) fn verify_whole(&self) -> Result<(), Error> {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        self.visit_chunks(|chunk| {
+            hash.update(chunk);
+            Ok(())
+        })?;
+        if <[u8; 32]>::from(hash.finalize()) != self.content_digest() {
+            return Err(Error::ArchiveDiverged);
+        }
+        Ok(())
     }
 
     pub fn visit_chunks(

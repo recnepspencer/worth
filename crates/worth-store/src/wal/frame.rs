@@ -93,7 +93,10 @@ fn segment_header(bytes: &[u8]) -> Option<&[u8]> {
 #[derive(Clone, Copy)]
 pub(crate) struct RecordPayload<'a> {
     bytes: &'a [u8],
-    cluster_epoch: Option<u32>,
+    /// The epoch the frame carries instead of the log's own: a cluster
+    /// term, or the source epoch of a record a replica imports.
+    epoch: Option<u32>,
+    kind: u8,
     declared_len: u32,
 }
 
@@ -109,19 +112,30 @@ impl<'a> RecordPayload<'a> {
         let declared_len = u32::try_from(bytes.len()).map_err(|_| too_large())?;
         Ok(Self {
             bytes,
-            cluster_epoch: None,
+            epoch: None,
+            kind: KIND_RECORD,
             declared_len,
         })
     }
 
     pub(crate) fn clustered(bytes: &'a [u8], epoch: u32) -> Result<Self, Error> {
         Ok(Self {
-            cluster_epoch: Some(epoch),
+            epoch: Some(epoch),
+            kind: CLUSTER_FRAME,
             ..Self::new(bytes)?
         })
     }
+
+    /// A replicated record, re-framed exactly as its source wrote it.
+    pub(crate) fn imported(bytes: &'a [u8], epoch: u32) -> Result<Self, Error> {
+        Ok(Self {
+            epoch: Some(epoch),
+            ..Self::new(bytes)?
+        })
+    }
+
     pub(super) fn is_cluster(self) -> bool {
-        self.cluster_epoch.is_some()
+        self.kind == CLUSTER_FRAME
     }
 
     /// The bytes the encoded frame occupies.
@@ -133,7 +147,7 @@ impl<'a> RecordPayload<'a> {
 /// Appends one record frame to `out`.
 pub(super) fn encode_frame(out: &mut Vec<u8>, lsn: u64, epoch: u32, payload: RecordPayload<'_>) {
     let [s0, s1, s2, s3, s4, s5, s6, s7] = lsn.to_le_bytes();
-    let [e0, e1, e2, e3] = payload.cluster_epoch.unwrap_or(epoch).to_le_bytes();
+    let [e0, e1, e2, e3] = payload.epoch.unwrap_or(epoch).to_le_bytes();
     let fields = [
         s0,
         s1,
@@ -147,11 +161,7 @@ pub(super) fn encode_frame(out: &mut Vec<u8>, lsn: u64, epoch: u32, payload: Rec
         e1,
         e2,
         e3,
-        if payload.is_cluster() {
-            CLUSTER_FRAME
-        } else {
-            KIND_RECORD
-        },
+        payload.kind,
         0,
         0,
         0,

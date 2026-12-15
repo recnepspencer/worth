@@ -60,24 +60,19 @@ impl BlobStore {
         Ok(report)
     }
 
-    /// Whether every chunk of `blob` is present and verifies (for an
-    /// overlay: in it, or in the store beneath it, which it never writes).
+    /// Whether the whole blob still holds: every chunk is present and
+    /// verifies, the chunks tile its recorded length, and their bytes hash
+    /// to `blob` (for an overlay: in it, or in the store beneath it). A
+    /// read-only check: a damaged chunk is reported, never quarantined;
+    /// [`BlobStore::scrub_step`] owns quarantine. A record that does not
+    /// read is an error.
     pub fn verify(&self, blob: BlobId) -> Result<bool, Error> {
-        self.verified(blob, true)
-    }
-
-    fn verified(&self, blob: BlobId, quarantine: bool) -> Result<bool, Error> {
-        if let Some(under) = self.beneath(blob)? {
-            return under.verified(blob, false);
-        }
-        let record = self.object(blob)?;
-        for chunk in &record.chunks {
-            match self.checked_chunk(chunk, quarantine) {
-                Ok(_) => {}
-                Err(Error::ChunkCorrupt { .. }) => return Ok(false),
-                Err(error) => return Err(error),
+        match self.reader_quarantining(blob, false)?.verify_whole() {
+            Ok(()) => Ok(true),
+            Err(Error::ChunkCorrupt { .. } | Error::Corrupt { .. } | Error::ArchiveDiverged) => {
+                Ok(false)
             }
+            Err(error) => Err(error),
         }
-        Ok(true)
     }
 }

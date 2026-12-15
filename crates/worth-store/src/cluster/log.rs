@@ -190,15 +190,10 @@ impl ClusterStore {
     pub(super) fn frame(&self, lsn: u64) -> Result<Vec<u8>, Error> {
         let prev = self.coord(lsn.checked_sub(1).ok_or(Error::OutsideCoverage)?)?;
         let point = self.coord(lsn)?;
-        let loan = self.wal.loan(prev.lsn, lsn)?;
-        let name = loan.segments.first().ok_or(Error::OutsideCoverage)?.name();
-        let len = loan
-            .ends
-            .first()
-            .and_then(|e| e.checked_sub(loan.starts_at))
-            .and_then(|n| usize::try_from(n).ok())
-            .ok_or(Error::OutsideCoverage)?;
-        let bytes = self.media.read_range(&name, loan.starts_at, len)?;
+        let Ok([(_, bytes)]) = <[_; 1]>::try_from(self.wal.loan(prev.lsn, lsn)?.read_frames()?)
+        else {
+            return Err(Error::OutsideCoverage);
+        };
         let term = epoch(point.term)?;
         let frame = strict_kind(&bytes, lsn, term, term, CLUSTER_FRAME)?;
         if extend(self.durable.config, prev, frame.payload, &self.blobs)? != point {
@@ -237,12 +232,8 @@ impl ClusterStore {
         } else {
             Vec::new()
         };
-        let lsn = self.wal.append(
-            &[record],
-            Some(Need::Durable),
-            holds,
-            decode(bytes)?.barrier,
-        )?;
+        let (lsn, _) = self.wal.reserve(&[record], holds, decode(bytes)?.barrier)?;
+        self.wal.drive(lsn, Need::Durable)?;
         if lsn != point.lsn || self.wal.synced_through() != lsn {
             return self.checked(Err(Error::ForeignCommit));
         }

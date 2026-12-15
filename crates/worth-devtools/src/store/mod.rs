@@ -132,8 +132,9 @@ impl StoreDirectory {
             true => passing("pages", format!("{pages} reachable pages verify")),
             false => failing("pages", "reachable pages fail their checksum", broken),
         });
-        // Chunks first: verifying a blob quarantines a rotten chunk, which
-        // the scrub would then no longer see to name.
+        // The scrub names and quarantines rotten chunks. Verifying each blob
+        // is read-only and also catches a record whose chunks no longer make
+        // up the blob it names.
         let scrub = scrub_pass(&opened, usize::MAX)?;
         let mut corrupt: Vec<String> = (scrub.corrupt_chunks.iter())
             .map(|chunk| format!("chunk {chunk}"))
