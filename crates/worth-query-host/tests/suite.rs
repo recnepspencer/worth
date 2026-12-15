@@ -78,6 +78,7 @@ mod suite {
     mod keyed_idempotency;
     mod keyed_outputs;
     mod keyed_rows;
+    mod lapsing_reads;
     mod lean_vectors;
     mod lifecycle;
     mod live_changes;

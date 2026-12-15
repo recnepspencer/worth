@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use worth_authz::{Ability, Audience};
+use worth_authz::Ability;
 use worth_exec::ExecutionBudget;
 use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_ptree::Aabb;
@@ -37,10 +37,8 @@ pub struct Tx {
     pub(crate) branch: BranchId,
     pub(crate) reference: BranchRef,
     pub(super) head_fence: HeadFence,
-    pub(crate) actor: Option<Audience>,
-    /// Whom [`Tx::view`] discloses to without an actor: the principal an
-    /// unauthenticated program transition was authorized for.
-    pub(crate) observer: Option<Audience>,
+    /// Whom it acts, discloses or is accounted for as.
+    pub(crate) authority: TxAuthority,
     pub(crate) rows: Draft,
     /// Source identities by exact writer key while re-settling merged intent.
     pub(crate) imported: super::emissions::Remap,
@@ -95,7 +93,10 @@ pub struct Tx {
     ranked_births: std::collections::BTreeMap<(EntityId, SchemaAspectId), u64>,
 }
 
+mod authority;
 mod open;
+
+pub(crate) use authority::TxAuthority;
 
 impl Tx {
     pub fn branch(&self) -> BranchId {
@@ -106,7 +107,9 @@ impl Tx {
     /// begun for, or the definer a schedule firing runs as; `None` when
     /// unauthenticated.
     pub fn actor(&self) -> Option<EntityId> {
-        self.actor.map(|audience| audience.principal())
+        self.authority
+            .write_actor()
+            .map(|audience| audience.principal())
     }
 
     /// Records `meta` as the account of the commit this transaction makes;

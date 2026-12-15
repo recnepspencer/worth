@@ -48,19 +48,23 @@ impl BranchAuthorization {
         })
     }
 
-    /// Admits `actor` writing a row it has yet to name into `scope`, or
-    /// refuses it: commit on the branch under `protection`, and write on
-    /// the scope as a row holding no grant, edge or path of its own would
-    /// have it ([`Access::check_scope`]). It reads nothing of any row, so a
-    /// writer refused here learns nothing of what the scope holds; the
-    /// row it then writes is judged in full as its commit seals.
+    /// Admits `probe`'s actor writing a row it has yet to name into the
+    /// probe's scope, or refuses it: commit on the branch under the probe's
+    /// protection, and write on the scope as a row holding no grant, edge
+    /// or path of its own would have it ([`Access::check_scope`]). A probe
+    /// names no row, so a writer refused here learns nothing of what the
+    /// scope holds; the row it then writes is judged in full as its commit
+    /// seals.
     pub fn authorize_scope_write(
         &self,
         facts: &dyn FactReader,
-        actor: Audience,
-        protection: BranchProtection,
-        scope: ScopeKey,
+        probe: &ScopeWriteProbe,
     ) -> Result<(), Error> {
+        let ScopeWriteProbe {
+            actor,
+            protection,
+            scope,
+        } = *probe;
         let access = self.active_access(facts, actor)?;
         let branch = actor.branch();
         protection.require(BranchOperation::DirectWrite, branch)?;
@@ -232,6 +236,27 @@ impl<'a> WriteRequest<'a> {
     #[must_use]
     pub fn linking(self, linked: &'a [(RowRef, Ability)]) -> Self {
         Self { linked, ..self }
+    }
+}
+
+/// A write into a scope before the row it writes has an identity the
+/// decision may read: who writes, under which protection, into which
+/// scope. It holds no row, so a decision on it cannot depend on, or
+/// disclose, any fact of a row whose identity the writer chose or guessed.
+#[derive(Clone, Copy, Debug)]
+pub struct ScopeWriteProbe {
+    actor: Audience,
+    protection: BranchProtection,
+    scope: ScopeKey,
+}
+
+impl ScopeWriteProbe {
+    pub fn new(actor: Audience, protection: BranchProtection, scope: ScopeKey) -> Self {
+        Self {
+            actor,
+            protection,
+            scope,
+        }
     }
 }
 

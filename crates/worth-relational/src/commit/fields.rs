@@ -305,6 +305,15 @@ impl FieldWrites<'_> {
         self.tx.field_reader()?.visible(entity)
     }
 
+    /// As [`FieldReader::disclosed_aspects`] answers it.
+    pub fn disclosed_aspects(
+        &mut self,
+        entity: EntityId,
+        aspects: &[SchemaAspectId],
+    ) -> Result<Option<Vec<bool>>, Error> {
+        self.tx.field_reader()?.disclosed_aspects(entity, aspects)
+    }
+
     pub fn get(
         &mut self,
         entity: EntityId,

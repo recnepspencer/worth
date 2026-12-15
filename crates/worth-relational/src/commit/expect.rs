@@ -139,7 +139,7 @@ impl Tx {
         self.rows.note_range_read(&range)?;
         // The stamp the writer was shown: over the rows its audience
         // observes, as `ReadView::stamp` answers it.
-        match self.actor.or(self.observer) {
+        match self.authority.disclosure_audience() {
             Some(_) => self.view()?.stamp(entity),
             None => Ok(self.rows.base().range_stamp(&range)?.newest),
         }

@@ -102,7 +102,7 @@ impl Tx {
 
     /// Refuses `change` unless the actor, active, may make it.
     fn admit_delegated(&mut self, change: DelegatedChange) -> Result<(), Error> {
-        let actor = self.actor.ok_or(Error::Schema(
+        let actor = self.authority.write_actor().ok_or(Error::Schema(
             "delegated governance acts as an authenticated principal",
         ))?;
         if !self.may_govern(actor, change)? {

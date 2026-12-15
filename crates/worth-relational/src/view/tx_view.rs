@@ -1,19 +1,30 @@
 //! A transaction's own read view: the head it began on, from the very root
 //! its writes read, disclosed to its actor for the purpose it acts for. A
 //! front door judges what its writer may see through this view, never
-//! through a second snapshot that a commit landing in between could move,
-//! and judges whether one row is visible through [`Tx::visible`], whose
-//! reads join the transaction's read set; a read of a whole table through
-//! the view joins it through [`Tx::read_table`].
+//! through a second snapshot that a commit landing in between could move.
+//!
+//! Every decision a transaction makes on what its audience may see or do
+//! before it seals — row visibility ([`FieldReader::visible`]), a permission
+//! ([`Tx::permits`]), a branch right ([`Tx::allows_on_branch`]), a whole
+//! table ([`Tx::read_table`]), a name's holder — reads its authorization
+//! facts through one gate, [`Tx::with_auth_facts`]. The gate marks the
+//! transaction as having disclosed, so [`Tx::refresh_authority`] refuses it
+//! when a grant boundary falls between its opening and its seal; the
+//! facts it reads join the tracked read set, so the writer fence re-proves
+//! them. Write admission at seal, which runs after that refresh, reads
+//! through [`Tx::with_facts`] instead.
 
 use std::collections::BTreeSet;
 
-use worth_authz::{Ability, Audience, Authorizer, Disclosure, GrantTarget, RowRef, RowShape};
+use worth_authz::{
+    Ability, Audience, Authorizer, Disclosure, GrantTarget, RebacPolicy, RowRef, RowShape,
+};
 use worth_id::{EntityId, TableId};
 
 use super::{next_boundary, ReadView};
-use crate::commit::{FieldReader, Tx};
-use crate::rows::{directory_key, directory_range, DirectoryRow, RowKey, Scope};
+use crate::commit::{committed_facts, FieldReader, Tx};
+use crate::constraints::Facts;
+use crate::rows::{directory_key, directory_range, Committed, DirectoryRow, Draft, RowKey, Scope};
 use crate::schema::ActionSubject;
 use crate::{ConflictReason, Error};
 use worth_value::Timestamp;
@@ -58,9 +69,8 @@ impl Tx {
 
     /// Fence even caught denials and a grant expiring between seal and publication.
     pub(crate) fn group_audience(&mut self) -> Result<Audience, Error> {
-        let actor = self
-            .actor
-            .ok_or(Error::Schema("group reads require an actor"))?;
+        let actor =
+            (self.authority.write_actor()).ok_or(Error::Schema("group reads require an actor"))?;
         self.fence_group_access(actor)?;
         if !self.allows_on_branch(Ability::Enter)? {
             return Err(Error::Authz(worth_authz::Error::MissingRight {
@@ -72,15 +82,28 @@ impl Tx {
         Ok(actor)
     }
 
-    /// Whether `entity` exists on the head this transaction began on and
-    /// its audience may see it there, as [`ReadView::exists`] answers it.
-    /// Its placement and every authorization fact deciding it are read
-    /// through the tracked drafts, so a commit that moves, deletes or
-    /// hides the row since — or changes who may see it — refuses this one
-    /// at the fence instead of letting it rebase onto a head where the
-    /// writer could not see what it wrote.
-    pub fn visible(&mut self, entity: EntityId) -> Result<bool, Error> {
-        self.field_reader()?.committed_visibility(entity)
+    /// Runs `decide` over authorization facts as committed when this action
+    /// began, as [`Tx::with_facts`] does, for a decision on what the
+    /// audience may see or do before the commit seals. The one gate for
+    /// such decisions: it marks the transaction as having disclosed, so a
+    /// grant boundary between its opening and its seal refuses it.
+    pub(crate) fn with_auth_facts<R>(
+        &mut self,
+        decide: impl FnOnce(&Facts<'_, Committed<'_>, Committed<'_>>) -> R,
+    ) -> Result<R, Error> {
+        auth_facts(&mut self.home, &mut self.rows, decide)
+    }
+
+    /// Whether a naming operation's audience sees a row, decided through
+    /// [`Tx::with_auth_facts`] on the branch draft the operation borrows.
+    pub(crate) fn naming_visibility<'a>(
+        home: &'a mut Draft,
+        policy: &'a RebacPolicy,
+    ) -> impl FnMut(&mut Draft, Audience, RowRef) -> Result<bool, Error> + 'a {
+        move |rows, audience, row| {
+            let seen = visible_rows(home, rows, policy, audience, &[row])?;
+            Ok(seen.first().copied().unwrap_or(false))
+        }
     }
 
     /// Fence the placement, disclosure facts and all stored aspects of the
@@ -106,7 +129,7 @@ impl Tx {
     pub(crate) fn require_action_subject(&mut self, row: RowRef) -> Result<ActionSubject, Error> {
         let schema = self.schema.clone();
         let actor = self.audience()?;
-        self.with_facts(|facts| schema.require_action_subject(facts, actor, row))?
+        self.with_auth_facts(|facts| schema.require_action_subject(facts, actor, row))?
     }
 
     /// Whether the audience may exercise `ability` on `entity` at the head
@@ -122,7 +145,7 @@ impl Tx {
         let row = RowRef::new(entity, DirectoryRow::decode(&placement)?.scope);
         let audience = self.audience()?;
         let policy = self.schema.policy().clone();
-        let decided = self.with_facts(|facts| {
+        let decided = self.with_auth_facts(|facts| {
             let access = Authorizer::new(facts, &policy).access(audience)?;
             let seen = Disclosure::at_head(access.clone()).row(row, &RowShape::new([]))?;
             Ok::<_, worth_authz::Error>(
@@ -166,7 +189,7 @@ impl Tx {
     pub fn allows_on_branch(&mut self, ability: Ability) -> Result<bool, Error> {
         let audience = self.audience()?;
         let (policy, branch) = (self.schema.policy().clone(), self.branch);
-        let decided = self.with_facts(|facts| {
+        let decided = self.with_auth_facts(|facts| {
             let access = Authorizer::new(facts, &policy).access(audience)?;
             Ok::<_, worth_authz::Error>(access.check_branch(ability, branch).is_allowed())
         })?;
@@ -221,25 +244,63 @@ impl Tx {
         // action made no volatile observation and sealed immediately.
         self.retain_boundary(boundary);
         self.refresh_probe_authority(now);
-        self.actor = self.actor.map(|actor| actor.as_of(now));
-        self.observer = self.observer.map(|observer| observer.as_of(now));
+        self.authority = self.authority.as_of(now);
         Ok(())
     }
 
     /// Who this transaction discloses to: its actor, or the principal its
     /// program transition was authorized for.
     pub(crate) fn audience(&self) -> Result<Audience, Error> {
-        self.actor.or(self.observer).ok_or(Error::Schema(
+        (self.authority.disclosure_audience()).ok_or(Error::Schema(
             "an unauthenticated transaction has no audience to disclose to",
         ))
     }
 }
 
+/// The gate behind [`Tx::with_auth_facts`], for a reader that already
+/// borrows the transaction's drafts.
+fn auth_facts<R>(
+    home: &mut Draft,
+    rows: &mut Draft,
+    decide: impl FnOnce(&Facts<'_, Committed<'_>, Committed<'_>>) -> R,
+) -> Result<R, Error> {
+    rows.note_disclosure();
+    committed_facts(home, rows, decide)
+}
+
+/// Whether `audience` sees each of `rows` at the head.
+fn visible_rows(
+    home: &mut Draft,
+    rows: &mut Draft,
+    policy: &RebacPolicy,
+    audience: Audience,
+    refs: &[RowRef],
+) -> Result<Vec<bool>, Error> {
+    let decided = auth_facts(home, rows, |facts| {
+        let disclosure = Disclosure::at_head(Authorizer::new(facts, policy).access(audience)?);
+        (refs.iter())
+            .map(|row| Ok(disclosure.row(*row, &RowShape::new([]))?.is_visible()))
+            .collect::<Result<Vec<_>, worth_authz::Error>>()
+    })?;
+    Ok(decided?)
+}
+
 impl FieldReader<'_> {
-    /// Tracked committed visibility, including a negative directory lookup.
+    /// Whether `entity` exists on the head this transaction began on and
+    /// its audience may see it there, as [`ReadView::exists`] answers it.
+    /// Its placement, including a negative lookup, and every authorization
+    /// fact deciding it are read through the tracked drafts, so a commit
+    /// that moves, deletes or hides the row since — or changes who may see
+    /// it — refuses this one at the fence instead of letting it rebase onto
+    /// a head where the writer could not see what it wrote.
     pub fn visible(&mut self, entity: EntityId) -> Result<bool, Error> {
         self.rows.note_disclosure();
-        self.committed_visibility(entity)
+        let Some(placement) = self.rows.get_committed(&directory_key(entity))? else {
+            return Ok(false);
+        };
+        let row = RowRef::new(entity, DirectoryRow::decode(&placement)?.scope);
+        self.decide_rows(&[row])
+            .map(|visible| visible.first().copied().unwrap_or(false))
     }
 
     /// Field decisions on the opening placement. Track the facts behind
@@ -277,7 +338,7 @@ impl FieldReader<'_> {
         };
         let row = RowRef::new(entity, DirectoryRow::decode(&at)?.scope);
         let (schema, audience) = (self.schema, self.audience);
-        crate::commit::committed_facts(self.home, self.rows, |facts| {
+        auth_facts(self.home, self.rows, |facts| {
             let disclosure =
                 Disclosure::at_head(Authorizer::new(facts, schema.policy()).access(audience)?);
             let disclosure = match release {
@@ -298,27 +359,16 @@ impl FieldReader<'_> {
         })?
     }
 
-    fn committed_visibility(&mut self, entity: EntityId) -> Result<bool, Error> {
-        let Some(placement) = self.rows.get_committed(&directory_key(entity))? else {
-            return Ok(false);
-        };
-        let row = RowRef::new(entity, DirectoryRow::decode(&placement)?.scope);
-        self.decide_rows(&[row])
-            .map(|visible| visible.first().copied().unwrap_or(false))
-    }
-
     /// Whether the audience sees each of `rows` at the head, every fact
     /// deciding it read through the tracked drafts.
     pub(crate) fn decide_rows(&mut self, rows: &[RowRef]) -> Result<Vec<bool>, Error> {
-        let audience = self.audience;
-        let policy = self.schema.policy().clone();
-        let decided = crate::commit::committed_facts(self.home, self.rows, |facts| {
-            let disclosure = Disclosure::at_head(Authorizer::new(facts, &policy).access(audience)?);
-            (rows.iter())
-                .map(|row| Ok(disclosure.row(*row, &RowShape::new([]))?.is_visible()))
-                .collect::<Result<Vec<_>, worth_authz::Error>>()
-        })?;
-        Ok(decided?)
+        visible_rows(
+            self.home,
+            self.rows,
+            self.schema.policy(),
+            self.audience,
+            rows,
+        )
     }
 }
 

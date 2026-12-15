@@ -105,7 +105,7 @@ impl Tx {
     /// A replay has no erase call. Recover cleanup from the settled net
     /// change, before any caller note can author a link or transfer a name.
     pub fn note_detachments(&mut self, writes: &[(RowKey, Option<Cell>)]) -> Result<(), Error> {
-        if self.actor.is_none() {
+        if self.authority.write_actor().is_none() {
             return Ok(());
         }
         let destination = Destination::Candidate(&self.rows);

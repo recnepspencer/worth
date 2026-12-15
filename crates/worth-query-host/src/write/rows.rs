@@ -57,7 +57,7 @@ impl<P, A> Draft<'_, P, A> {
         let tx = &mut *self.tx;
         if principal.table() != layout.table
             || !tx.principal_registered(principal)?
-            || (tx.exists(principal)? && !tx.visible(principal)?)
+            || (tx.exists(principal)? && !tx.field_reader()?.visible(principal)?)
         {
             return Err(Error::NotFound(principal));
         }
