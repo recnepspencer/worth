@@ -158,7 +158,8 @@ impl Tx {
     }
 
     fn put_record_fields(&mut self, record: EntityId, fields: Vec<Value>) -> Result<(), Error> {
-        if self.actor.or(self.observer).is_some() && fields.iter().any(|v| v.held_blob().is_some())
+        if self.authority.disclosure_audience().is_some()
+            && fields.iter().any(|v| v.held_blob().is_some())
         {
             return Err(super::unavailable());
         }
@@ -276,7 +277,7 @@ impl Tx {
             Some(old) => Definition::decode(spec.id(), &old)?.generation + 1,
             None => 1,
         };
-        let actor = self.actor.map(|audience| audience.principal());
+        let actor = (self.authority.write_actor()).map(|audience| audience.principal());
         self.rows.put(
             key,
             Definition {

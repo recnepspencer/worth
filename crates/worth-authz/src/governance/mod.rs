@@ -10,7 +10,7 @@ mod protection;
 mod quorum;
 mod subject;
 
-pub use branch::{BranchAuthorization, WriteAdmission, WriteRequest};
+pub use branch::{BranchAuthorization, ScopeWriteProbe, WriteAdmission, WriteRequest};
 pub use duty::require_distinct_recorded_actor;
 pub use lifecycle::BranchAdmission;
 pub use merge::{MergeAdmission, MergeRequest, RebacMergeGate};

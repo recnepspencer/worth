@@ -1,9 +1,9 @@
 //! Where a transaction stands: the clock its commit takes, the head it
 //! began on and the disclosure scope of one entity.
 
-use worth_authz::RowRef;
 use worth_id::{EntityId, ScopeKey};
 
+use super::authorized::{admit_scope_write, admit_writes, CommittedRowRef};
 use super::{Advance, Tx};
 use crate::constraints::move_claims;
 use crate::rows::{
@@ -84,18 +84,28 @@ impl Tx {
 
     /// A direct move and an adopted move both read the original placement
     /// on this transaction's head. The destination only requires write.
+    /// The action's own birth has no committed identity to judge: both
+    /// scopes are judged as a scope write, before any claim is probed.
     fn admit_move(&mut self, entity: EntityId, from: ScopeKey, to: ScopeKey) -> Result<(), Error> {
-        if (self.actor.is_some() || self.observer.is_some())
-            && self.rows.get_committed(&directory_key(entity))?.is_some()
-            && !self.visible(entity)?
+        let committed = CommittedRowRef::committed(&mut self.rows, entity)?;
+        if self.authority.disclosure_audience().is_some()
+            && committed.is_some()
+            && !self.field_reader()?.visible(entity)?
         {
             return Err(Error::UnknownEntity(entity));
         }
-        if let Some(actor) = self.actor {
-            let rows = [from, to].map(|at| RowRef::new(entity, at));
-            super::authorized::admit_writes(self, actor, &rows, &[])?;
+        let Some(actor) = self.authority.write_actor() else {
+            return Ok(());
+        };
+        match committed {
+            Some(row) => {
+                let rows = [from, to].map(|scope| row.in_scope(scope));
+                admit_writes(self, actor, &rows, &[])
+            }
+            None => [from, to]
+                .into_iter()
+                .try_for_each(|scope| admit_scope_write(self, actor, scope)),
         }
-        Ok(())
     }
 
     /// Check adopted moves before probing claims. For every merge, retire

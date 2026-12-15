@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use super::{authorized::admit_writes, probes::IndexProbe, Tx};
+use super::authorized::{admit_scope_write, admit_writes, CommittedRowRef};
+use super::tx::TxAuthority;
+use super::{probes::IndexProbe, Tx};
 use crate::constraints::{owner_of, FloorEdits};
 use crate::indexes::{Contribution, GroupEdit, IndexSet};
 use crate::rows::{
@@ -97,21 +99,10 @@ impl Tx {
         if subjects.is_empty() {
             return Ok(());
         }
-        let actor = if self.actor.is_some() {
-            let actor = self.group_audience()?;
-            self.decide_required()?;
-            let mut writes = BTreeSet::new();
-            for subject in subjects {
-                for at in subject.old.into_iter().chain(subject.new) {
-                    writes.insert(RowRef::new(subject.id, at.scope));
-                }
-            }
-            admit_writes(self, actor, &Vec::from_iter(writes), &[])?;
-            actor
-        } else if let Some(mover) = self.governed.mover {
-            mover
-        } else {
-            return Ok(());
+        let actor = match self.authority {
+            TxAuthority::Principal(_) => self.admit_class_writes(subjects)?,
+            TxAuthority::MergeMovement(mover) => mover,
+            TxAuthority::SystemHome | TxAuthority::ObservedTransition(_) => return Ok(()),
         };
         // Follow actual class edges before comparing a possibly guessed
         // owner field with them. A deletion has only a committed edge.
@@ -136,7 +127,7 @@ impl Tx {
             if old.is_none() && self.transition == crate::lifecycle::Transition::Commit {
                 // Only an action's own birth may rely on creation authority.
                 let at = new.ok_or_else(|| unreadable(actor))?;
-                admit_writes(self, actor, &[RowRef::new(owner, at.scope)], &[])?;
+                admit_scope_write(self, actor, at.scope)?;
                 continue;
             }
             if self.transition != crate::lifecycle::Transition::Commit
@@ -167,12 +158,41 @@ impl Tx {
         Ok(())
     }
 
+    /// Every class row the action touches, where it was and where it
+    /// lands, must be writable by the actor before any measured verdict.
+    fn admit_class_writes(&mut self, subjects: &[Subject]) -> Result<Audience, Error> {
+        let actor = self.group_audience()?;
+        self.decide_required()?;
+        let mut writes = BTreeSet::new();
+        for subject in subjects {
+            match CommittedRowRef::committed(&mut self.rows, subject.id)? {
+                Some(row) => {
+                    writes.extend(
+                        subject
+                            .old
+                            .into_iter()
+                            .chain(subject.new)
+                            .map(|at| row.in_scope(at.scope)),
+                    );
+                }
+                // The action's own birth has no identity to judge yet.
+                None => {
+                    if let Some(at) = subject.new {
+                        admit_scope_write(self, actor, at.scope)?;
+                    }
+                }
+            }
+        }
+        admit_writes(self, actor, &Vec::from_iter(writes), &[])?;
+        Ok(actor)
+    }
+
     // A movement may remove the very relation that made a class readable.
     // Candidate visibility can only narrow the committed decision above.
     fn read_landed_classes(&mut self, actor: Audience, owners: &[RowRef]) -> Result<(), Error> {
         let rows = RefCell::new(self.rows.fork());
         let policy = self.schema.policy().clone();
-        let result = self.with_facts(|facts| {
+        let result = self.with_auth_facts(|facts| {
             let landed = facts.with_branch(&rows);
             let decision = (|| {
                 let reader = Disclosure::at_head(Authorizer::new(&landed, &policy).access(actor)?);
@@ -206,8 +226,8 @@ impl Tx {
             }
         } else {
             // A negative base lookup alone conveys no authority. Require a
-            // real placement and the same committed write proof as creation.
-            admit_writes(self, actor, &[destination], &[])?;
+            // real placement and the same scope write proof as creation.
+            admit_scope_write(self, actor, at.scope)?;
         }
         if !self.rows.contains(&presence_key(at, owner))? {
             return Err(Error::UnknownEntity(owner));
@@ -285,7 +305,7 @@ impl Projection {
                 && let Some(((prior, _, _), _)) = before
                 && prior != owner
                 && edit.1.is_some()
-                && !tx.visible(id)?
+                && !tx.field_reader()?.visible(id)?
             {
                 return Err(Error::UnknownEntity(id));
             }

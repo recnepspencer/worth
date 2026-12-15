@@ -111,7 +111,8 @@ impl Tx {
         aspect: SchemaAspectId,
         fields: Vec<Value>,
     ) -> Result<(), Error> {
-        if self.actor.or(self.observer).is_some() && fields.iter().any(|v| v.held_blob().is_some())
+        if self.authority.disclosure_audience().is_some()
+            && fields.iter().any(|v| v.held_blob().is_some())
         {
             let [Value::Blob(blob)] = fields.as_slice() else {
                 return Err(unavailable());
@@ -122,7 +123,7 @@ impl Tx {
     }
 
     fn staged(&mut self, id: StagedBlobId) -> Result<(EntityId, BlobRef), Error> {
-        let actor = self.actor.or(self.observer).ok_or_else(unavailable)?;
+        let actor = (self.authority.disclosure_audience()).ok_or_else(unavailable)?;
         let fields = self.home.get(&id.key())?;
         match id.held(
             self.base.home,
@@ -221,7 +222,7 @@ impl Tx {
         }
         for effect in &self.effects {
             if let EffectPayload::Blob(blob) = effect.payload {
-                if self.actor.or(self.observer).is_some() {
+                if self.authority.disclosure_audience().is_some() {
                     return Err(unavailable());
                 }
                 self.blobs.retain(store, blob)?;

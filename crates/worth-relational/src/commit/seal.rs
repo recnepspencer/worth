@@ -114,7 +114,7 @@ pub(crate) fn seal(
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
     follow_identified_edges(&mut tx)?;
-    let track = tx.actor.is_some() || merge.is_some();
+    let track = tx.authority.write_actor().is_some() || merge.is_some();
     let restamped = match &mut merge {
         Some(MergeSeal::Branch { restamped, .. } | MergeSeal::Direct { restamped }) => {
             std::mem::take(restamped)

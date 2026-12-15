@@ -36,9 +36,6 @@ pub(crate) struct ActionQuorum {
 /// The governance a commit carries beyond its rows.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Governed {
-    /// The principal a movement is made for when its transaction binds no
-    /// actor (a merge's), judged at the instant the movement was admitted.
-    pub(crate) mover: Option<Audience>,
     /// For a merge: the source head and every base it lands from.
     pub(crate) landing: Option<(CommitId, Vec<CommitId>)>,
     /// The commit a pick or revert replays.
@@ -61,7 +58,7 @@ impl Tx {
     /// mover a merge names, else the principal a program transition was
     /// authorized for.
     fn principal(&self) -> Option<Audience> {
-        self.actor.or(self.governed.mover).or(self.observer)
+        self.authority.account_principal()
     }
 
     /// The movement the target's gates decide, made by the commit's
@@ -165,9 +162,8 @@ impl Tx {
     /// The same tally before user writes and when the commit seals.
     /// An expired grant can change the tally even without a row change.
     pub(crate) fn decide_action_quorum(&mut self, quorum: &ActionQuorum) -> Result<(), Error> {
-        let actor = self
-            .actor
-            .ok_or(Error::Schema("an action needs an actor"))?;
+        let actor =
+            (self.authority.write_actor()).ok_or(Error::Schema("an action needs an actor"))?;
         let auth = BranchAuthorization::all_from(self.schema.policy().clone());
         let (approvers, bypassed) = self.with_facts(|facts| {
             with_bypass(&[&quorum.rule], (facts, auth.policy(), actor), |rules| {

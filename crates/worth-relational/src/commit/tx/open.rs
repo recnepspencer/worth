@@ -1,6 +1,7 @@
 //! Opening a transaction and forking its unpublished settlement inputs.
 use super::super::record::Advance;
 use super::*;
+use worth_authz::Audience;
 
 impl Tx {
     pub(in crate::commit) fn open(
@@ -37,8 +38,7 @@ impl Tx {
             branch,
             reference,
             head_fence: HeadFence::Unset,
-            actor,
-            observer: None,
+            authority: TxAuthority::opened(actor),
             rows: Draft::new(head.snapshot.rows.clone()),
             imported: Default::default(),
             home: Draft::new(base.home_rows.clone()),
@@ -84,10 +84,11 @@ impl Tx {
             self.schema.clone(),
             self.base.clone(),
             (self.branch, self.reference),
-            self.actor,
+            None,
             (self.transition, self.nonce),
             (self.held.0.snapshot(), self.held.1.clone()),
         )?;
+        tx.authority = self.authority;
         tx.rows = self.rows.over_prefix(prefix);
         tx.home = self.home.fork();
         tx.indexes = self.indexes.clone();

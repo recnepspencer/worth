@@ -215,7 +215,9 @@ impl Tx {
         self.active_principal(holder)?;
         // Unplaced workers are eligible. Fence even an absent placement,
         // and never let a draft deletion hide a committed placement.
-        if self.rows.get_committed(&directory_key(holder))?.is_some() && !self.visible(holder)? {
+        if self.rows.get_committed(&directory_key(holder))?.is_some()
+            && !self.field_reader()?.visible(holder)?
+        {
             return Err(Error::UnknownEntity(holder));
         }
         let now = now(&self.held.1)?;

@@ -79,13 +79,13 @@ impl Tx {
         self.lease_deadline
     }
     pub fn requires_clock(&self) -> bool {
-        self.actor.is_some() || self.observer.is_some()
+        self.authority.requires_clock()
     }
     pub fn bind_transition(&mut self, observer: Audience) {
-        self.observer = Some(observer);
+        self.authority = self.authority.observing(observer);
     }
     pub fn bind_schedule(&mut self, actor: Audience) {
-        self.actor = Some(actor);
+        self.authority = super::tx::TxAuthority::Principal(actor);
     }
     pub fn schedule_draft(&mut self) -> &mut Draft {
         &mut self.home
@@ -133,7 +133,7 @@ impl Tx {
         approvers: Vec<EntityId>,
         bypassed: Vec<GateId>,
     ) {
-        self.governed.mover = mover;
+        self.authority = self.authority.admitted(mover);
         self.governed.approvers = approvers;
         self.governed.bypassed = bypassed;
     }

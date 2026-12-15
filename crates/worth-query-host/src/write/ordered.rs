@@ -6,7 +6,7 @@ use worth_id::ScopeKey;
 use worth_query_decl::{
     Declares, EntityRef, FieldRef, FieldType, WorthEntity, WritableField, WritesField,
 };
-use worth_relational::{FieldReader, FieldWrites, ReadView};
+use worth_relational::{FieldReader, FieldWrites};
 
 use super::reads::Fields;
 use super::{Draft, FieldLog};
@@ -60,7 +60,6 @@ impl<'a, P, A> EditView<'a, P, A> {
 pub struct EditStage<'a, P, A> {
     pub(super) tx: FieldWrites<'a>,
     pub(super) core: &'a Core,
-    pub(super) view: &'a ReadView,
     pub(super) scope: ScopeKey,
     pub(super) log: &'a mut FieldLog,
     pub(super) prior: Option<&'a FieldLog>,
@@ -71,7 +70,6 @@ impl<'a, P, A> EditStage<'a, P, A> {
     pub(super) fn new(
         tx: FieldWrites<'a>,
         core: &'a Core,
-        view: &'a ReadView,
         scope: ScopeKey,
         log: &'a mut FieldLog,
         prior: Option<&'a FieldLog>,
@@ -79,7 +77,6 @@ impl<'a, P, A> EditStage<'a, P, A> {
         Self {
             tx,
             core,
-            view,
             scope,
             log,
             prior,
@@ -141,7 +138,7 @@ impl<P, A> Draft<'_, P, A> {
         if items.is_empty() {
             return Ok(());
         }
-        let (core, view, scope) = (self.core, self.view, self.scope);
+        let (core, scope) = (self.core, self.scope);
         let mut added = FieldLog::default();
         let prior = &self.log.fields;
         self.tx
@@ -153,7 +150,7 @@ impl<P, A> Draft<'_, P, A> {
                     evaluate(&mut reader, item).map_err(Refused)
                 },
                 |tx, delta| {
-                    let mut fields = EditStage::new(tx, core, view, scope, &mut added, Some(prior));
+                    let mut fields = EditStage::new(tx, core, scope, &mut added, Some(prior));
                     stage(&mut fields, delta).map_err(Refused)
                 },
             )
