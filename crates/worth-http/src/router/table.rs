@@ -56,10 +56,10 @@ impl<G, W> Methods<G, W> {
 
 impl<P> WorthHttpRouter<P> {
     pub(super) fn insert(&mut self, path: &'static str, route: RouteEntry<P>) -> Result<(), Error> {
-        // Only a protocol route may end in one wildcard segment.
+        // Only a protocol route may end in one wildcard segment, never at the root.
         let fixed = path
             .strip_suffix("/*")
-            .filter(|_| matches!(route, RouteEntry::Protocol(_)));
+            .filter(|prefix| !prefix.is_empty() && matches!(route, RouteEntry::Protocol(_)));
         let refused = fixed.unwrap_or(path).contains(['?', '#', '*'])
             || path == "/ws" && !matches!(route, RouteEntry::Json(_));
         if !path.starts_with('/') || refused || self.sealed() {

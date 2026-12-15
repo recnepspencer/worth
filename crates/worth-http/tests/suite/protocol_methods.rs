@@ -201,6 +201,8 @@ fn a_wildcard_not_in_the_last_segment_or_on_a_session_route_is_a_configuration_e
         "/scim/Users*",
         "/scim/v2/Users/*x",
         "/*/Users",
+        "/*",
+        "/a/**",
     ] {
         let refused = mount(&mut routes, &log, Method::GET, path, "");
         let refused = refused.err().and_then(|e| e.downcast::<Error>().ok());
