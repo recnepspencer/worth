@@ -103,8 +103,9 @@ enum Decide {
 #[derive(Clone, Copy, Debug)]
 pub struct BranchGateDecl {
     name: &'static str,
-    entity: &'static str,
-    table: worth_id::TableId,
+    /// The exact declaration of the entity the gate decides, which the
+    /// program must declare identically.
+    subject: EntityDecl,
     prepare: Prepare,
     decide: Decide,
     reasons: &'static [&'static str],
@@ -115,8 +116,7 @@ impl BranchGateDecl {
     pub const fn of<G: WorthGate>() -> Self {
         Self {
             name: G::NAME,
-            entity: <G::Entity as crate::WorthRow>::ROW_NAME,
-            table: <G::Entity as WorthEntity>::ENTITY.table(),
+            subject: <G::Entity as WorthEntity>::ENTITY,
             prepare: Prepare::Typed(prepare::<G>),
             decide: Decide::Typed(check::<G>),
             reasons: G::REASONS,
@@ -134,8 +134,7 @@ impl BranchGateDecl {
     ) -> Self {
         Self {
             name,
-            entity: <E as crate::WorthRow>::ROW_NAME,
-            table: E::ENTITY.table(),
+            subject: E::ENTITY,
             prepare: Prepare::Untyped {
                 select: scope,
                 admit: admit_scope::<E>,
@@ -166,11 +165,11 @@ impl BranchGateDecl {
     }
 
     pub const fn entity(&self) -> &'static str {
-        self.entity
+        self.subject.name()
     }
 
     pub const fn table(&self) -> worth_id::TableId {
-        self.table
+        self.subject.table()
     }
 
     pub const fn bypass(&self) -> Option<AbilityId> {
@@ -178,8 +177,16 @@ impl BranchGateDecl {
     }
 
     /// The gate made decidable over `entity`'s rows: an expression gate's
-    /// expression admitted over its fields.
+    /// expression admitted over its fields. Refused unless `entity` is
+    /// exactly the declaration the gate was made over: a same-named twin
+    /// shares the table, never the fields or policies the gate decides.
     pub fn lower(&self, entity: &EntityDecl) -> Result<LoweredGate, Error> {
+        if *entity != self.subject {
+            return Err(Error::invalid(
+                self.name,
+                "the gate reads an entity declared otherwise than the program declares it",
+            ));
+        }
         let filter = match self.decide {
             Decide::Typed(_) => None,
             Decide::Expression(source) => Some(entity.admit_expression(self.name, source)?),

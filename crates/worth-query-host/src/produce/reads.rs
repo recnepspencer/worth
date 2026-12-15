@@ -13,20 +13,26 @@ use std::collections::BTreeMap;
 
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    decode_atomic, EntityRef, FieldRef, FieldType, RelationDecl, WorthEntity, WorthProducer,
-    WorthRelation,
+    decode_atomic, EntityDecl, EntityRef, FieldRef, FieldType, RelationDecl, WorthEntity,
+    WorthProducer, WorthRelation,
 };
 use worth_relational::{DerivedOutput, DerivedReads, Unproduced, WalkDirection};
 
 use crate::schema::EntityLayout;
 
 pub(super) struct Inputs {
+    /// The exact declaration of the producer's subject entity.
+    pub(super) subject: EntityDecl,
+    /// The program's own declaration of every entity the producer reads
+    /// or emits: a row type is admitted only if it is exactly this one,
+    /// never a same-named twin sharing its table.
+    pub(super) declared: BTreeMap<TableId, EntityDecl>,
     pub(super) naming: &'static [worth_query_decl::NamingSchemeDecl],
     pub(super) indexes: BTreeMap<&'static str, crate::schema::LoweredIndex>,
     pub(super) emitted: BTreeMap<TableId, EntityLayout>,
     pub(super) layouts: BTreeMap<TableId, EntityLayout>,
     pub(super) relations: &'static [RelationDecl],
-    pub(super) outputs: BTreeMap<&'static str, TableId>,
+    pub(super) outputs: BTreeMap<&'static str, EntityDecl>,
 }
 
 /// The tracked reads of one producer evaluation.
@@ -61,7 +67,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
                 E::ROW_NAME
             ))
         })?;
-        if layout.name != E::ROW_NAME || layout.fields != E::ENTITY.field_decls() {
+        if !self.declares::<E>() {
             return Err(Unproduced::refused(
                 "producer read a different row declaration",
             ));
@@ -74,6 +80,11 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             )));
         }
         Ok(layout)
+    }
+
+    /// Whether `E` is exactly the program's declaration of its table.
+    fn declares<E: WorthEntity>(&self) -> bool {
+        self.inputs.declared.get(&E::ENTITY.table()) == Some(&E::ENTITY)
     }
 
     /// Whether row `id` exists on the branch: the subject, or a row
@@ -160,7 +171,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             .inputs
             .indexes
             .get(name)
-            .filter(|index| index.table == I::On::ENTITY.table())
+            .filter(|index| index.table == I::On::ENTITY.table() && self.declares::<I::On>())
             .ok_or_else(|| {
                 Unproduced::refused("probe requires a declared index on a declared input")
             })?;
@@ -170,7 +181,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     /// Subjects of this producer strictly before its authored rank, in
     /// rank order within this owner. Even an empty prefix is tracked.
     pub fn earlier<E: WorthEntity>(&mut self) -> Result<Vec<EntityRef<E>>, Unproduced> {
-        if E::ENTITY.table() != self.subject.table() {
+        if E::ENTITY != self.inputs.subject {
             return Err(Unproduced::refused(
                 "earlier requires the producer's subject type",
             ));
@@ -212,7 +223,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
                 "producer adjacency requires a declared relation without an independent edge row",
             ));
         }
-        if !self.inputs.layouts.contains_key(&E::ENTITY.table()) {
+        if !self.inputs.layouts.contains_key(&E::ENTITY.table()) || !self.declares::<E>() {
             return Err(Unproduced::refused(
                 "producer reads must declare both endpoints",
             ));
@@ -232,7 +243,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         id: EntityRef<E>,
     ) -> Result<Option<W::Output>, Unproduced> {
         self.layout(id)?;
-        if self.inputs.outputs.get(W::NAME) != Some(&E::ENTITY.table()) {
+        if self.inputs.outputs.get(W::NAME) != Some(&E::ENTITY) {
             return Err(Unproduced::refused(
                 "no such required output on this entity",
             ));

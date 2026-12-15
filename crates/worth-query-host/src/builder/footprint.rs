@@ -8,15 +8,67 @@ impl<P: WorthProgram> HomeBuilder<P> {
     /// Project the footprint for W's stage. The source selected by
     /// `#[worth(footprint = Source)]` must settle on the same root first.
     /// Increment the version whenever the projection changes.
+    ///
+    /// ```
+    /// # use worth_query_decl::*;
+    /// # #[derive(WorthSchema)] #[worth(entity = "plan.track")] pub struct Track { pub code: i64 }
+    /// # #[derive(WorthSchema)] #[worth(entity = "plan.job", disclosed_with = Track)]
+    /// # pub struct Job { pub track: EntityRef<Track>, pub position: u64 }
+    /// #[derive(WorthProducer)]
+    /// #[worth(producer = "plan.extent", evaluation = fresh, output = u64, reads(Job), required,
+    ///     rank = Job::POSITION, owner = Job::TRACK, stage = 0)]
+    /// pub struct Extent;
+    /// #[derive(WorthProducer)]
+    /// #[worth(producer = "plan.place", evaluation = fresh, output = u64, reads(Job), required,
+    ///     rank = Job::POSITION, owner = Job::TRACK, footprint = Extent)]
+    /// pub struct Place;
+    /// worth_program! {
+    ///     pub struct Plan; name: "plan.program", entities: [Track, Job],
+    ///     producers: [Extent, Place],
+    ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    /// }
+    /// fn project(builder: worth_query_host::HomeBuilder<Plan>) {
+    ///     let _ = builder.stage_footprint::<Place>(1, |at| Footprint::Keys(vec![at]).into());
+    /// }
+    /// ```
+    ///
+    /// Only a stage the program declares projects:
+    ///
+    /// ```compile_fail
+    /// # use worth_query_decl::*;
+    /// # #[derive(WorthSchema)] #[worth(entity = "plan.track")] pub struct Track { pub code: i64 }
+    /// # #[derive(WorthSchema)] #[worth(entity = "plan.job", disclosed_with = Track)]
+    /// # pub struct Job { pub track: EntityRef<Track>, pub position: u64 }
+    /// #[derive(WorthProducer)]
+    /// #[worth(producer = "plan.extent", evaluation = fresh, output = u64, reads(Job), required,
+    ///     rank = Job::POSITION, owner = Job::TRACK, stage = 0)]
+    /// pub struct Extent;
+    /// #[derive(WorthProducer)]
+    /// #[worth(producer = "plan.place", evaluation = fresh, output = u64, reads(Job), required,
+    ///     rank = Job::POSITION, owner = Job::TRACK, footprint = Extent)]
+    /// pub struct Place;
+    /// worth_program! {
+    ///     pub struct Plan; name: "plan.program", entities: [Track, Job],
+    ///     producers: [Extent],
+    ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    /// }
+    /// fn project(builder: worth_query_host::HomeBuilder<Plan>) {
+    ///     let _ = builder.stage_footprint::<Place>(1, |at| Footprint::Keys(vec![at]).into());
+    /// }
+    /// ```
     #[must_use]
-    pub fn stage_footprint<W: StageFootprint>(
+    pub fn stage_footprint<W>(
         mut self,
         version: u64,
         extract: impl Fn(<W::Source as WorthProducer>::Output) -> RankedFootprint
             + Send
             + Sync
             + 'static,
-    ) -> Self {
+    ) -> Self
+    where
+        W: StageFootprint,
+        P: Declares<W> + Declares<W::Source>,
+    {
         self.producers.stage_footprint::<W>(version, extract);
         self
     }

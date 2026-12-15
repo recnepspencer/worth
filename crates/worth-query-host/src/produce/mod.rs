@@ -14,6 +14,7 @@ mod reads;
 mod rows;
 pub use rows::{Emit, Endpoint, NamePlan, RowSet, Slot};
 
+use std::any::TypeId;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -45,7 +46,12 @@ pub(crate) enum Production {
 
 struct Registration {
     decl: ProducerDecl,
-    subject: (&'static str, TableId),
+    /// The producer type, so only a stage registered for that very type
+    /// binds to it.
+    producer: TypeId,
+    /// The exact declaration of the subject entity, which the program
+    /// must declare identically.
+    subject: EntityDecl,
     run: Run,
     production: Production,
 }
@@ -62,13 +68,15 @@ struct Order {
 #[derive(Default)]
 pub(crate) struct ProducerRegistry {
     stages: BTreeMap<&'static str, ranks::Projection>,
-    footprints: BTreeMap<TableId, ranks::Binding>,
+    footprints: BTreeMap<TableId, (EntityDecl, ranks::Binding)>,
     registered: BTreeMap<&'static str, Registration>,
+    /// The first producer, stage or footprint registered twice.
+    twice: Option<&'static str>,
 }
 
 impl ProducerRegistry {
-    /// Registers `produce` as producer `W` over the rows of `E`; a later
-    /// registration of the same producer replaces it.
+    /// Registers `produce` as producer `W` over the rows of `E`; a second
+    /// registration of the same producer refuses every open.
     pub(crate) fn register<W: WorthProducer, E: WorthEntity>(
         &mut self,
         produce: impl Fn(&mut ProducerReads<'_, '_, '_>, EntityRef<E>) -> Result<W::Output, Unproduced>
@@ -91,6 +99,10 @@ impl ProducerRegistry {
             + Sync
             + 'static,
     ) {
+        if self.registered.contains_key(W::NAME) {
+            self.twice.get_or_insert(W::NAME);
+            return;
+        }
         let run: Run = Arc::new(move |reads, entity| {
             let id = EntityRef::<E>::new(entity).map_err(refusal)?;
             let mut rows = RowSet::new();
@@ -103,10 +115,10 @@ impl ProducerRegistry {
             let inline = InlineBytes::try_new(bytes).map_err(refusal)?;
             Ok(DerivedOutput::Inline(vec![Value::Bytes(inline)]))
         });
-        let subject = (E::ROW_NAME, E::ENTITY.table());
         let registration = Registration {
             decl: W::PRODUCER,
-            subject,
+            producer: TypeId::of::<W>(),
+            subject: E::ENTITY,
             run,
             production,
         };
@@ -121,6 +133,9 @@ impl ProducerRegistry {
         layouts: &BTreeMap<TableId, EntityLayout>,
         indexes: &BTreeMap<&'static str, crate::schema::LoweredIndex>,
     ) -> Result<Vec<ProducedOutput>, Error> {
+        if let Some(name) = self.twice {
+            return Err(Error::unsupported(name, "is registered twice on one home"));
+        }
         for decl in program.parts().producers.iter().filter(|d| d.is_required()) {
             if !self.registered.contains_key(decl.name()) {
                 return Err(Error::ProducerUnregistered {
@@ -176,9 +191,10 @@ impl ProducerRegistry {
             subject,
             run,
             production,
+            ..
         } = registration;
         let name = decl.name();
-        self.admit(program, decl, *subject)?;
+        self.admit(program, decl, subject)?;
         if !decl.automatic_stage() && !decl.upstream().is_empty() {
             return Err(Error::unsupported(
                 name,
@@ -208,7 +224,7 @@ impl ProducerRegistry {
             .filter_map(|entity| layouts.get(&entity.table()))
             .map(|layout| (layout.table, layout.clone()))
             .collect();
-        if !read.contains_key(&subject.1) {
+        if !read.contains_key(&subject.table()) {
             return Err(Error::unsupported(
                 name,
                 "a required producer settles over the rows of a branch entity it reads",
@@ -222,7 +238,13 @@ impl ProducerRegistry {
             "only a required producer settles in the commit",
         ))?;
         let aspect = aspect_id(name, "produced", 0);
+        let declared = (decl.read_set().iter().copied().chain(decl.emitted()))
+            .filter_map(|row| program.entity(row))
+            .map(|entity| (entity.table(), *entity))
+            .collect();
         let read = reads::Inputs {
+            subject: *subject,
+            declared,
             indexes: indexes
                 .iter()
                 .filter(|(_, i)| read.contains_key(&i.table))
@@ -235,7 +257,7 @@ impl ProducerRegistry {
             outputs: self
                 .registered
                 .iter()
-                .map(|(&name, r)| (name, r.subject.1))
+                .map(|(&name, r)| (name, r.subject))
                 .collect(),
         };
         let emitted_tables: std::collections::BTreeSet<TableId> = program
@@ -295,26 +317,33 @@ impl ProducerRegistry {
         }
         Ok(ProducedOutput {
             producer: name,
-            table: subject.1,
-            aspect: AspectDecl::fields(aspect, subject.1, &[policy]),
+            table: subject.table(),
+            aspect: AspectDecl::fields(aspect, subject.table(), &[policy]),
             derived,
         })
     }
 
     /// Refuses a registration the commit cannot settle: a producer that is
-    /// not required, reads an entity outside its subject's co-disclosure
-    /// class, or is coupled to one over other rows.
+    /// not required, settles over an entity declared otherwise than the
+    /// program declares it, reads an entity outside its subject's
+    /// co-disclosure class, or is coupled to one over other rows.
     fn admit(
         &self,
         program: &ProgramDecl,
         decl: &ProducerDecl,
-        subject: (&'static str, TableId),
+        subject: &EntityDecl,
     ) -> Result<(), Error> {
         let name = decl.name();
+        if program.entity(subject.name()) != Some(subject) {
+            return Err(Error::unsupported(
+                name,
+                "a producer's subject is declared otherwise than the program declares it",
+            ));
+        }
         if !decl.is_required() {
             return Err(Error::unsupported(name, "only a required producer settles in the commit; memoize a fresh one with PinnedSnapshot::produce"));
         }
-        if !decl.read_set().contains(&subject.0) {
+        if !decl.read_set().contains(&subject.name()) {
             return Err(Error::unsupported(
                 name,
                 "a required producer settles over the rows of an entity it reads",
@@ -330,22 +359,22 @@ impl ProducerRegistry {
                 else {
                     break;
                 };
-                root = parent.subject.0;
+                root = parent.subject.name();
             }
             program
                 .entity(root)
                 .and_then(EntityDecl::disclosure_owner)
                 .map_or(root, |owner| owner.owner())
         };
-        if (decl.read_set().iter()).any(|read| class(read) != class(subject.0)) {
+        if (decl.read_set().iter()).any(|read| class(read) != class(subject.name())) {
             return Err(Error::unsupported(
                 name,
                 "a required producer's output is disclosed with its subject row, so it reads only that row's entity and those disclosed with the same owner",
             ));
         }
         for partner in decl.coupled_with() {
-            let over = self.registered.get(partner).map(|other| other.subject.1);
-            if over.is_some_and(|table| table != subject.1) {
+            let over = self.registered.get(partner).map(|other| &other.subject);
+            if over.is_some_and(|other| other != subject) {
                 return Err(Error::unsupported(
                     name,
                     "coupled producers settle together, over the rows of one entity",

@@ -157,7 +157,8 @@ pub enum RuleInput {
     },
     Nonnegative {
         index: crate::IndexDecl,
-        owner: worth_id::TableId,
+        /// The exact declaration of the group's owner entity.
+        owner: EntityDecl,
     },
 }
 
@@ -251,7 +252,7 @@ impl RuleDecl {
             subject: I::On::ENTITY,
             input: RuleInput::Nonnegative {
                 index: I::INDEX,
-                owner: I::Owner::ENTITY.table(),
+                owner: I::Owner::ENTITY,
             },
             bound_type: None,
         }
