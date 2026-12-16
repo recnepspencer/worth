@@ -1,0 +1,60 @@
+//! External jobs for WORTH programs. An action enqueues a typed job in its
+//! own commit; the home's effect ledger claims, retries, probes and
+//! dead-letters its dispatch; each attempt carries a lease signed by
+//! ML-DSA-65 and Ed25519 that binds the home, its recovery epoch, the
+//! attempt's claim generation and the job; and the result lands only
+//! through a fenced commit of the job's declared action, while its
+//! authority still stands on the home clock.
+//!
+//! ```
+//! use std::sync::Arc;
+//! use worth_jobs::{Error, JobHost, JobRun, SettleJob, SignedJobLease};
+//! use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
+//! use worth_query_host::{EntityId, Home, KmsScope, LocalKmsProvider, Timestamp};
+//! use worth_value::{MasterKey, SecretBinding};
+//! # use worth_query_host::{CursorKey, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia};
+//! worth_program! {
+//!     pub struct Desk;
+//!     name: "desk",
+//!     records: [JobRun],
+//!     actions: [SettleJob],
+//!     authorization: BranchAuthorization::all_from(RebacPolicy::new())
+//! }
+//! # let home_id = HomeId::from_bytes([1; 16]);
+//! # let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
+//! # let config = HomeConfig::new(home_id, clock, CursorKey::new([7; 32]));
+//! # let (home, _) = Home::<Desk>::open(RamMedia::new(&RamDisk::new()), config)?;
+//! # let kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([7; 32]));
+//! # let scope = KmsScope::new("desk.jobs")?;
+//! let binding = SecretBinding { home: home_id, entity: EntityId::from_le_bytes([0; 16]),
+//!     aspect: "desk.lease_key", field: "seeds", scope: &scope };
+//! let (signer, _sealed) = worth_sso::HybridSigningKey::create(&kms, binding)?;
+//! let jobs = JobHost::open(home, signer)?;
+//! // Only a lease this host signed, for this home and epoch, is a token.
+//! let forged = SignedJobLease::from_bytes(&[0; 64]);
+//! assert!(matches!(jobs.verify(&forged), Err(Error::LeaseRefused)));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+#![forbid(unsafe_code)]
+
+mod admit;
+mod dispatch;
+mod error;
+mod host;
+mod http;
+mod job;
+mod lease;
+mod record;
+mod serve;
+
+pub use admit::JobAdmission;
+pub use dispatch::{enqueue, EnqueuesJob, JobDispatch};
+pub use error::Error;
+pub use host::{JobHost, JobProgram};
+pub use http::{
+    JobCompletion, JobCompletionReceipt, JobCompletions, COMPLETE_PATH, MAX_COMPLETION_BYTES,
+};
+pub use job::{AdmissionMode, JobAuthority, JobOptions, StagingPolicy, WorthJob, MAX_JOB_TIMEOUT};
+pub use lease::{JobLeaseToken, SignedJobLease};
+pub use record::{JobId, JobRun, JobStatus, SettleJob};
+pub use serve::LeasedJob;

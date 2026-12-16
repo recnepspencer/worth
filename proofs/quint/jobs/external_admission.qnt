@@ -1,0 +1,338 @@
+// Assumptions & Code-Path Map
+// System guarantee (Safe, the conjunction of six invariants): over any
+// interleaving of enqueue, claim, lease expiry and reclaim, late zombie
+// completions, mid-flight deactivation, crash, backup and restore, an
+// environment fork and webhook delivery around undo, a job lands at most
+// one authorized result, no stale, foreign or pre-restore worker writes,
+// and no revoked authority lands on MAIN.
+// - AtMostOneAdmittedResultPerJob: a job's result lands at most once.
+// - StaleGenerationNeverAdmits: no completion carrying a claim generation
+//   older than the ledger's lands.
+// - RevokedDelegationNeverLandsOnMain: no result lands while the job's
+//   authority (its agent, the grant delegated to it, the grantor) does not
+//   stand on the home clock.
+// - ForkNeverMutatesProdOrDispatches: an environment fork sends nothing,
+//   and no lease issued by one home lands in another.
+// - RestoreFencesPreRestoreWorkers: no lease issued before a restore lands
+//   after it.
+// - WebhookDedupMonotonicAcrossUndo: an undo on MAIN never forgets a
+//   dedupe receipt, so no webhook is admitted twice.
+// One job; a lease is the home, recovery epoch, claim generation and
+// expiry it binds (its signature, job and agent are checked first and
+// refused alike: crates/worth-jobs/tests/suite/epochs.rs). Time moves in
+// ticks; a lease lives `LEASE` ticks and the trace's tick is 30 seconds.
+//
+// Assumptions, each after the mutant that drops it:
+// - NoGenerationFence: an admission requires the lease's generation to be
+//   the job's live, unfenced attempt and the ledger's current claim.
+//   `JobRun::require_live` in crates/worth-jobs/src/record.rs, and
+//   `Inner::gate` in crates/worth-jobs/src/admit.rs
+// - NoDelegationCheck: an admission requires the job's authority to stand
+//   at the home clock, and ends the job refused when it does not.
+//   `opened` and `Inner::admitted` in crates/worth-jobs/src/admit.rs;
+//   `Draft::require_grant_stands` in
+//   crates/worth-query-host/src/write/standing.rs and
+//   `Tx::require_grant_stands` in
+//   crates/worth-relational/src/commit/tx_standing.rs, which decide it by
+//   `Authorizer::grant_stands_until` (with `Authorizer::delegated_rights`
+//   and `Authorizer::parent_link`) in
+//   crates/worth-authz/src/rebac/delegation.rs
+// - NoEpochCheck: a lease verifies only at the home's present recovery
+//   epoch. `JobLeaseToken::verify` in crates/worth-jobs/src/lease.rs
+// Environment: the effect ledger may claim the job's dispatch again at any
+// time it holds the claim unsettled (`reclaim`: a retired in-flight claim,
+// a crash); a status question past the lease's expiry fences the attempt
+// before the ledger sends again (`JobRun::probe`). The job's record is a
+// home record: no undo rewinds it, and the admission reads and ends it in
+// its own commit, so a fence or reissue racing an admission moves what the
+// admission read. The model checks an admission's expiry, record, claim
+// and authority atomically with it, as the admission commit decides each
+// until it seals: its lease unexpired (`Draft::require_before` in
+// crates/worth-query-host/src/write/leases.rs;
+// crates/worth-jobs/tests/suite/epochs.rs,
+// a_lease_expiring_before_its_admission_seals_lands_nothing and
+// a_fence_landing_while_an_admission_is_drafted_refuses_that_admission),
+// the job's record re-read, so a racing landing of the same result is
+// answered landed and any other refused
+// (crates/worth-jobs/tests/suite/lifecycle.rs), its dispatch unsettled
+// (`Draft::require_effect_live` in
+// crates/worth-query-host/src/write/standing.rs;
+// crates/worth-jobs/tests/suite/epochs.rs,
+// a_dispatch_settled_while_its_admission_is_drafted_lands_nothing), and a
+// named delegation standing through tracked authority reads and its
+// window (`Draft::require_grant_stands`;
+// crates/worth-jobs/tests/suite/authority.rs, the
+// ..._while_its_admission_is_drafted_lands_nothing tests).
+// Every reopen and every restore begins a later recovery epoch
+// (`Store::epoch`); the model lets a restore keep the home id, so the epoch
+// alone must fence it, though production also gives a restored child a
+// distinct id. A fork's id differs from its parent's and its effect
+// posture starts inert (`Home::environment_fork`). Webhook receipts are
+// keyed runs (`RunKey`, crates/worth-query-host/src/write/keyed.rs), which
+// no undo, checkout or fork rewinds; the inbox itself is Phase 2.
+//
+// Modeled Rust paths:
+// - crates/worth-jobs/src/dispatch.rs: enqueue, EnqueuesJob::stage;
+// - crates/worth-jobs/src/serve.rs: dispatch, reconcile;
+// - crates/worth-jobs/src/record.rs: JobRun::issue, probe, require_live,
+//   completed_by, complete, refuse;
+// - crates/worth-jobs/src/admit.rs: JobHost::complete_job, opened,
+//   Inner::gate, Inner::admitted;
+// - crates/worth-jobs/src/lease.rs: JobLeaseToken::verify, LeaseTerms::sign.
+// crates/worth-jobs/tests/suite/admission_trace.rs records
+// external_admission.itf.json from a real home and jobs host;
+// ExternalAdmissionTrace replays it.
+//
+// Unmodeled Rust paths, each with the suite that tests it:
+// - signatures, tampered and foreign leases:
+//   crates/worth-jobs/tests/suite/epochs.rs;
+// - the HTTP completion route: crates/worth-jobs/tests/suite/http.rs;
+// - the compile-time seals: crates/worth-jobs/tests/suite/sealed_surface.rs;
+// - randomized delays, expiries, zombies, deactivations, crashes and forks
+//   against an independent oracle: courts/dst-court (job_admission_dst).
+module ExternalAdmission {
+  // "none", or the one production rule this instance breaks.
+  const defect: str
+  const MAX_ATTEMPTS: int
+  const LEASE: int
+  const SLOTS: Set[int]
+  const WEBHOOKS: Set[int]
+
+  pure val PROD: int = 1
+  pure val FORK: int = 2
+
+  type Lease = { home: int, epoch: int, gen: int, expires: int }
+  // `state` is "pending", "running", "completed", "refused" or "dead".
+  type Job = { state: str, attempt: int, fenced: int, expires: int }
+  // The ledger's claim of the job's dispatch: its generation, whether it
+  // is due to be sent, and whether it is settled.
+  type Claim = { gen: int, due: bool, settled: bool }
+  type St = {
+    clock: int, epoch: int, stands: bool, job: Job, claim: Claim,
+    // The leases workers hold, by slot in issue order; `issued` slots used.
+    leases: int -> Lease, issued: int,
+    // MAIN's results of the job, and the archive's point, once cut.
+    landed: int, cut: bool, pointJob: Job, pointClaim: Claim, pointLanded: int,
+    // The epoch the last restore began, 0 for none.
+    restoredAt: int,
+    // The fork, once made: its effect posture admits nothing.
+    forked: bool, forkJob: Job, forkSent: int,
+    // Webhook receipts, the webhooks MAIN holds, and how often each landed.
+    receipts: Set[int], onMain: Set[int], admitted: int -> int,
+    // The last call and what it answered.
+    op: str, slot: int, outcome: str,
+    // Ghost: a stale, revoked, pre-restore or foreign admission landed.
+    staleLanded: bool, revokedLanded: bool, preRestoreLanded: bool, foreignLanded: bool,
+  }
+
+  pure val none: Lease = { home: 0, epoch: 0, gen: 0, expires: 0 }
+  pure val enqueued: Job = { state: "pending", attempt: 0, fenced: 0, expires: 0 }
+  pure val fresh: Claim = { gen: 0, due: true, settled: false }
+  pure val opened: St = {
+    clock: 0, epoch: 1, stands: true, job: enqueued, claim: fresh,
+    leases: SLOTS.mapBy(_ => none), issued: 0,
+    landed: 0, cut: false, pointJob: enqueued, pointClaim: fresh, pointLanded: 0,
+    restoredAt: 0,
+    forked: false, forkJob: enqueued, forkSent: 0,
+    receipts: Set(), onMain: Set(), admitted: WEBHOOKS.mapBy(_ => 0),
+    op: "enqueue", slot: 0, outcome: "ok",
+    staleLanded: false, revokedLanded: false, preRestoreLanded: false, foreignLanded: false,
+  }
+
+  pure def ended(j: Job): bool = Set("completed", "refused", "dead").contains(j.state)
+  pure def call(w: St, op: str, slot: int, outcome: str): St = { ...w, op: op, slot: slot, outcome: outcome }
+
+  // A claimed dispatch: `JobRun::issue` commits the attempt, then its lease
+  // is signed and handed to a worker. Past the last attempt the job is
+  // dead and the claim fails.
+  pure def dispatched(w: St): St = {
+    val gen = w.claim.gen + 1
+    if (ended(w.job)) call({ ...w, claim: { ...w.claim, due: false, settled: true } }, "dispatch", 0, "ended")
+    else if (gen > MAX_ATTEMPTS)
+      call({ ...w, job: { ...w.job, state: "dead" }, claim: { gen: gen, due: false, settled: true } }, "dispatch", 0, "dead")
+    else {
+      val lease = { home: PROD, epoch: w.epoch, gen: gen, expires: w.clock + LEASE }
+      val slot = w.issued + 1
+      call({ ...w,
+        job: { ...w.job, state: "running", attempt: gen, expires: lease.expires },
+        claim: { gen: gen, due: false, settled: false },
+        leases: if (SLOTS.contains(slot)) w.leases.set(slot, lease) else w.leases,
+        issued: if (SLOTS.contains(slot)) slot else w.issued,
+      }, "dispatch", slot, "ok")
+    }
+  }
+  // The ledger claims the dispatch again while it is unsettled.
+  pure def reclaimed(w: St): St = call({ ...w, claim: { ...w.claim, due: true } }, "reclaim", 0, "ok")
+  // A status question: an ended job settles its claim; an attempt past
+  // its expiry is fenced, and only then is the job due again.
+  pure def probed(w: St): St =
+    if (ended(w.job)) call({ ...w, claim: { ...w.claim, due: false, settled: true } }, "probe", 0, "confirmed")
+    else if (w.job.state == "running" and w.clock >= w.job.expires and w.job.fenced < w.job.attempt)
+      call({ ...w, job: { ...w.job, fenced: w.job.attempt }, claim: { ...w.claim, due: true } }, "probe", 0, "fenced")
+    else call(w, "probe", 0, "uncertain")
+  pure def advanced(w: St): St = call({ ...w, clock: w.clock + 1 }, "advance", 0, "ok")
+  pure def deactivated(w: St): St = call({ ...w, stands: false }, "deactivate", 0, "ok")
+  pure def crashed(w: St): St = call({ ...w, epoch: w.epoch + 1 }, "crash", 0, "ok")
+  pure def cutAt(w: St): St =
+    call({ ...w, cut: true, pointJob: w.job, pointClaim: w.claim, pointLanded: w.landed }, "cut", 0, "ok")
+  // The home becomes its archive's point, at a later epoch.
+  pure def restored(w: St): St =
+    call({ ...w, job: w.pointJob, claim: w.pointClaim, landed: w.pointLanded,
+      epoch: w.epoch + 1, restoredAt: w.epoch + 1 }, "restore", 0, "ok")
+  pure def forkedFrom(w: St): St = call({ ...w, forked: true, forkJob: w.job }, "fork", 0, "ok")
+  // The fork's worker: its posture is inert, so nothing is ever claimed.
+  pure def forkDriven(w: St): St = call(w, "forkDrive", 0, "inert")
+
+  // `complete_job`, in the order a worker is told why it was refused.
+  pure def admission(w: St, l: Lease, home: int, epoch: int, j: Job, c: Claim): str =
+    if (l.home != home or (defect != "no-epoch" and l.epoch != epoch)) "lease-refused"
+    else if (w.clock >= l.expires) "expired"
+    else if (ended(j)) "ended"
+    else if (defect != "no-generation" and or {
+      j.state != "running", j.attempt != l.gen, j.fenced >= l.gen, j.expires != l.expires,
+      c.gen != l.gen, c.settled,
+    }) "stale"
+    else if (defect != "no-delegation" and not(w.stands)) "refused"
+    else "ok"
+  pure def completed(w: St, slot: int): St = {
+    val l = w.leases.get(slot)
+    val answer = admission(w, l, PROD, w.epoch, w.job, w.claim)
+    if (answer == "ok") call({ ...w,
+      job: { ...w.job, state: "completed" }, landed: w.landed + 1,
+      staleLanded: w.staleLanded or l.gen < w.claim.gen,
+      revokedLanded: w.revokedLanded or not(w.stands),
+      preRestoreLanded: w.preRestoreLanded or (w.restoredAt > 0 and l.epoch < w.restoredAt),
+      foreignLanded: w.foreignLanded or l.home != PROD,
+    }, "complete", slot, "ok")
+    else if (answer == "refused") call({ ...w, job: { ...w.job, state: "refused" } }, "complete", slot, "refused")
+    else call(w, "complete", slot, answer)
+  }
+  // A production lease presented to the fork.
+  pure def forkCompleted(w: St, slot: int): St = {
+    val l = w.leases.get(slot)
+    val answer = admission(w, l, FORK, w.epoch, w.forkJob, w.claim)
+    call({ ...w, foreignLanded: w.foreignLanded or answer == "ok" }, "forkComplete", slot, answer)
+  }
+  // A webhook lands once per receipt; a duplicate is answered from it.
+  pure def delivered(w: St, h: int): St =
+    if (w.receipts.contains(h)) call(w, "webhook", h, "dedup")
+    else call({ ...w, receipts: w.receipts.union(Set(h)), onMain: w.onMain.union(Set(h)),
+      admitted: w.admitted.set(h, w.admitted.get(h) + 1) }, "webhook", h, "ok")
+  // An undo on MAIN takes back the webhooks' rows, never their receipts.
+  pure def undone(w: St): St = call({ ...w, onMain: Set() }, "undo", 0, "ok")
+
+  pure def atMostOneAdmittedResultPerJob(w: St): bool = w.landed <= 1
+  pure def staleGenerationNeverAdmits(w: St): bool = not(w.staleLanded)
+  pure def revokedDelegationNeverLandsOnMain(w: St): bool = not(w.revokedLanded)
+  pure def forkNeverMutatesProdOrDispatches(w: St): bool = w.forkSent == 0 and not(w.foreignLanded)
+  pure def restoreFencesPreRestoreWorkers(w: St): bool = not(w.preRestoreLanded)
+  pure def webhookDedupMonotonicAcrossUndo(w: St): bool = and {
+    WEBHOOKS.forall(h => w.admitted.get(h) <= 1),
+    w.onMain.subseteq(w.receipts),
+  }
+  pure def safe(w: St): bool = and {
+    atMostOneAdmittedResultPerJob(w), staleGenerationNeverAdmits(w),
+    revokedDelegationNeverLandsOnMain(w), forkNeverMutatesProdOrDispatches(w),
+    restoreFencesPreRestoreWorkers(w), webhookDedupMonotonicAcrossUndo(w),
+  }
+
+  var s: St
+
+  action init = s' = opened
+  action step = {
+    nondet slot = SLOTS.oneOf()
+    nondet h = WEBHOOKS.oneOf()
+    any {
+      all { s.claim.due, not(s.claim.settled), s' = dispatched(s) },
+      all { s.job.state == "running", not(s.claim.settled), s' = reclaimed(s) },
+      all { not(s.claim.settled), s' = probed(s) },
+      s' = advanced(s),
+      all { s.stands, s' = deactivated(s) },
+      s' = crashed(s),
+      s' = cutAt(s),
+      all { s.cut, s' = restored(s) },
+      all { not(s.forked), s' = forkedFrom(s) },
+      all { s.forked, s' = forkDriven(s) },
+      all { slot <= s.issued, s' = completed(s, slot) },
+      all { s.forked, slot <= s.issued, s' = forkCompleted(s, slot) },
+      s' = delivered(s, h),
+      s' = undone(s),
+    }
+  }
+
+  val AtMostOneAdmittedResultPerJob = atMostOneAdmittedResultPerJob(s)
+  val StaleGenerationNeverAdmits = staleGenerationNeverAdmits(s)
+  val RevokedDelegationNeverLandsOnMain = revokedDelegationNeverLandsOnMain(s)
+  val ForkNeverMutatesProdOrDispatches = forkNeverMutatesProdOrDispatches(s)
+  val RestoreFencesPreRestoreWorkers = restoreFencesPreRestoreWorkers(s)
+  val WebhookDedupMonotonicAcrossUndo = webhookDedupMonotonicAcrossUndo(s)
+  val Safe = safe(s)
+
+  // The ledger claims the job again while attempt 1 still holds an
+  // unexpired lease; attempt 1 comes back and is refused as stale.
+  val witnessReclaimAndRejectZombie = and {
+    s.op == "complete", s.outcome == "stale",
+    s.leases.get(s.slot).gen < s.job.attempt, s.clock < s.leases.get(s.slot).expires,
+  }
+  // The authority lapsed mid-flight: the live attempt's result is refused,
+  // the job ends refused and MAIN holds nothing.
+  val witnessRevokedDelegationQuarantined = and {
+    s.op == "complete", s.outcome == "refused", s.job.state == "refused", s.landed == 0,
+  }
+  // After a restore, a worker leased before it presents an otherwise live
+  // lease and is refused.
+  val witnessRestoreFencesOldWorker = and {
+    s.op == "complete", s.outcome == "lease-refused", s.restoredAt > 0,
+    s.leases.get(s.slot).epoch < s.restoredAt, s.leases.get(s.slot).home == PROD,
+    s.clock < s.leases.get(s.slot).expires,
+  }
+}
+
+// Two attempts, a lease of two ticks, three lease slots and two webhooks.
+module Admission {
+  import ExternalAdmission(defect="none", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
+}
+
+module NoGenerationFence {
+  import ExternalAdmission(defect="no-generation", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
+}
+module NoDelegationCheck {
+  import ExternalAdmission(defect="no-delegation", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
+}
+module NoEpochCheck {
+  import ExternalAdmission(defect="no-epoch", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
+}
+
+// Replays the trace a real home and jobs host recorded through
+// `crates/worth-jobs/tests/suite/admission_trace.rs`.
+module ExternalAdmissionTrace {
+  import ExternalAdmission(defect="none", MAX_ATTEMPTS=3, LEASE=2, SLOTS=1.to(4), WEBHOOKS=1.to(2)) as Model
+
+  // `op` and `slot` are the call: a lease slot numbers the job's leases in
+  // the order they were issued, 0 for none. `status` and `attempt` are
+  // where the job stands after it, and `landed` the results of it MAIN
+  // holds. The model holds one job: "enqueue" begins the next afresh, at
+  // the home's clock and recovery epoch, with its authority standing.
+  type State = { op: str, slot: int, outcome: str, status: str, attempt: int, landed: int }
+  var model: Model::St
+  var trace: State
+
+  pure def observe(w: Model::St, o: State): State = { ...o,
+    outcome: w.outcome, status: w.job.state, attempt: w.job.attempt, landed: w.landed,
+  }
+  pure val opening: State = { op: "enqueue", slot: 0, outcome: "ok", status: "pending", attempt: 0, landed: 0 }
+  action start = all { model' = Model::opened, trace' = observe(Model::opened, opening) }
+  action init = start
+  action step = all { model' = model, trace' = trace }
+  action replay(o: State): bool = {
+    val after = if (o.op == "enqueue") { ...Model::opened, clock: model.clock, epoch: model.epoch }
+      else if (o.op == "dispatch") Model::dispatched(model)
+      else if (o.op == "expire") Model::dispatched(Model::probed(Model::advanced(Model::advanced(model))))
+      else if (o.op == "advance") Model::advanced(model)
+      else if (o.op == "deactivate") Model::deactivated(model)
+      else if (o.op == "crash") Model::crashed(model)
+      else Model::completed(model, o.slot)
+    all { model' = after, trace' = observe(after, o) }
+  }
+  def matches(o: State): bool = trace == o and Model::safe(model)
+}

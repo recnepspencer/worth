@@ -85,7 +85,7 @@ from v2_guard_sources import SourceChecks
 from v2_guard_syntax import line_of, sanitize
 from v2_guard_tree import Tree
 
-EDGE_SHELLS = {"worth-http", "worth-net", "worth-sso"}
+EDGE_SHELLS = {"worth-http", "worth-net", "worth-sso", "worth-jobs"}
 RUNTIMES = {"mio", "httparse", "rustls", "aws-lc-rs"}
 FORBIDDEN = {"tokio", "hyper", "hyper-util", "h2", "tokio-rustls", "axum", "axum-core", "tower", "tower-http", "tower-service",
               "multer", "actix-web", "warp", "tonic", "prost", "ring", "toml", "toml_edit"}

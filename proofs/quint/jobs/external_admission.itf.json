@@ -1,0 +1,24 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "enqueue", "slot": { "#bigint": "0" }, "outcome": "ok", "status": "pending", "attempt": { "#bigint": "0" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "dispatch", "slot": { "#bigint": "1" }, "outcome": "ok", "status": "running", "attempt": { "#bigint": "1" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "advance", "slot": { "#bigint": "0" }, "outcome": "ok", "status": "running", "attempt": { "#bigint": "1" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 3 }, "op": "expire", "slot": { "#bigint": "2" }, "outcome": "ok", "status": "running", "attempt": { "#bigint": "2" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 4 }, "op": "complete", "slot": { "#bigint": "1" }, "outcome": "expired", "status": "running", "attempt": { "#bigint": "2" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 5 }, "op": "crash", "slot": { "#bigint": "0" }, "outcome": "ok", "status": "running", "attempt": { "#bigint": "2" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 6 }, "op": "complete", "slot": { "#bigint": "2" }, "outcome": "lease-refused", "status": "running", "attempt": { "#bigint": "2" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 7 }, "op": "expire", "slot": { "#bigint": "3" }, "outcome": "ok", "status": "running", "attempt": { "#bigint": "3" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 8 }, "op": "complete", "slot": { "#bigint": "3" }, "outcome": "ok", "status": "completed", "attempt": { "#bigint": "3" }, "landed": { "#bigint": "1" } },
+    { "#meta": { "index": 9 }, "op": "complete", "slot": { "#bigint": "2" }, "outcome": "lease-refused", "status": "completed", "attempt": { "#bigint": "3" }, "landed": { "#bigint": "1" } },
+    { "#meta": { "index": 10 }, "op": "enqueue", "slot": { "#bigint": "0" }, "outcome": "ok", "status": "pending", "attempt": { "#bigint": "0" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 11 }, "op": "dispatch", "slot": { "#bigint": "1" }, "outcome": "ok", "status": "running", "attempt": { "#bigint": "1" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 12 }, "op": "advance", "slot": { "#bigint": "0" }, "outcome": "ok", "status": "running", "attempt": { "#bigint": "1" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 13 }, "op": "deactivate", "slot": { "#bigint": "0" }, "outcome": "ok", "status": "running", "attempt": { "#bigint": "1" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 14 }, "op": "complete", "slot": { "#bigint": "1" }, "outcome": "refused", "status": "refused", "attempt": { "#bigint": "1" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 15 }, "op": "complete", "slot": { "#bigint": "1" }, "outcome": "ended", "status": "refused", "attempt": { "#bigint": "1" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 16 }, "op": "advance", "slot": { "#bigint": "0" }, "outcome": "ok", "status": "refused", "attempt": { "#bigint": "1" }, "landed": { "#bigint": "0" } },
+    { "#meta": { "index": 17 }, "op": "complete", "slot": { "#bigint": "1" }, "outcome": "expired", "status": "refused", "attempt": { "#bigint": "1" }, "landed": { "#bigint": "0" } }
+  ]
+}

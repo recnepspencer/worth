@@ -1,0 +1,26 @@
+[package]
+name = "worth-jobs"
+description = "External jobs for WORTH programs: enqueued with their action, leased under post-quantum signatures and admitted back through a fenced commit."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-value.workspace = true
+worth-query-decl.workspace = true
+worth-query-host.workspace = true
+worth-http = { workspace = true, features = ["http"] }
+worth-sso.workspace = true
+bytes = "1"
+http = "1"
+
+[dev-dependencies]
+trybuild.workspace = true
+
+[lints]
+workspace = true

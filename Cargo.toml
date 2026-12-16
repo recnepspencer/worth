@@ -19,6 +19,7 @@ members = [
     "crates/worth-http",
     "crates/worth-net",
     "crates/worth-sso",
+    "crates/worth-jobs",
     "packages/bank-program",
     "crates/worth-devtools",
     "packages/worth-review-pkg",
@@ -53,6 +54,7 @@ worth-query-host = { path = "crates/worth-query-host" }
 worth-http = { path = "crates/worth-http", default-features = false }
 worth-net = { path = "crates/worth-net" }
 worth-sso = { path = "crates/worth-sso" }
+worth-jobs = { path = "crates/worth-jobs" }
 aes-gcm = { version = "0.10.3", default-features = false, features = ["aes"] }
 chacha20poly1305 = { version = "0.10", default-features = false }
 getrandom = "0.3"

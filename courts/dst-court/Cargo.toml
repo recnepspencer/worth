@@ -20,6 +20,7 @@ worth-authz.workspace = true
 worth-devtools = { path = "../../crates/worth-devtools" }
 worth-exec.workspace = true
 worth-id.workspace = true
+worth-jobs.workspace = true
 worth-merge.workspace = true
 worth-query-decl.workspace = true
 worth-query-host.workspace = true
