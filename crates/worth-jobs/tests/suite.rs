@@ -7,6 +7,10 @@ mod suite {
     mod http;
     mod lifecycle;
     mod outbound_webhook;
+    mod plugin_lifecycle;
+    mod plugin_mart;
+    mod plugin_recovery;
+    mod plugin_world;
     mod sealed_surface;
     mod staging_jobs;
     mod staging_races;

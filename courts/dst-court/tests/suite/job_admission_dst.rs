@@ -8,7 +8,8 @@
 //! The oracle reads each lease off its dispatch and records every job's
 //! attempt, expiry and landing. It holds each dispatch to the fence: the
 //! next generation of an open job, at the present epoch, within its
-//! attempts. It predicts every completion's answer in the order a worker
+//! attempts, for an agent still active: one no longer active ends the job
+//! refused instead of being sent a lease. It predicts every completion's answer in the order a worker
 //! is told why it was refused (foreign or pre-crash lease, expiry, the
 //! same landing replayed, an ended job, a superseded attempt, authority
 //! that no longer stands on the home clock), and after every step requires
@@ -64,6 +65,7 @@ fn job_admission_dst() {
         "staged result waits at the cap",
         "staged result replayed after its intake closed",
         "refused: staged workload deactivated",
+        "refused at dispatch: agent deactivated",
         "unapproved landing refused",
         "intake landed under approval",
         "intake rejected",
@@ -283,6 +285,7 @@ fn pump(w: &mut World, span: i64) {
             matches!(j.state, State::Pending | State::Running),
             "job {job} sent after it ended"
         );
+        assert!(w.agent_active(j), "job {job} sent for a deactivated agent");
         assert_eq!(attempt, j.attempt + 1, "job {job}'s next generation");
         assert!(
             attempt <= u64::from(MAX_ATTEMPTS),
@@ -313,8 +316,8 @@ fn pump(w: &mut World, span: i64) {
         });
     }
     let now = w.now();
+    let active: Vec<bool> = w.jobs.iter().map(|j| w.agent_active(j)).collect();
     for (i, j) in w.jobs.iter_mut().enumerate() {
-        assert_ne!(j.state, State::Pending, "job {i} was never sent");
         let status = w
             .live
             .as_ref()
@@ -322,6 +325,21 @@ fn pump(w: &mut World, span: i64) {
             .jobs
             .status(j.id)
             .expect("a status");
+        // A dispatch ends a job whose agent is no longer active instead.
+        let open = matches!(j.state, State::Pending | State::Running);
+        if open && matches!(status, JobStatus::RefusedAuthority { .. }) {
+            assert!(
+                !active[i],
+                "job {i} refused at dispatch for an active agent"
+            );
+            assert!(
+                j.state == State::Pending || now >= j.expires,
+                "job {i} refused while live"
+            );
+            j.state = State::Refused;
+            w.coverage.note("refused at dispatch: agent deactivated");
+        }
+        assert_ne!(j.state, State::Pending, "job {i} was never sent");
         if j.state == State::Running && matches!(status, JobStatus::DeadLettered { .. }) {
             assert!(
                 j.attempt == u64::from(MAX_ATTEMPTS) && now >= j.expires,

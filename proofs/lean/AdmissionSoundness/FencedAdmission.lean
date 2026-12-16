@@ -1,0 +1,127 @@
+/-
+Why a job's result lands only through the lease of its live attempt, at
+the home's present recovery epoch: a zombie worker's lease, an attempt a
+probe fenced and a lease issued before a crash all land nothing.
+-/
+
+/- Assumptions & Code-Path Map
+System guarantee: an admission that lands names this home at its present
+recovery epoch and the job's latest, unfenced, unexpired attempt
+(`fenced_admission_matches_active_generation`); a superseded attempt never
+lands (`a_superseded_attempt_never_lands`), nor one a probe fenced
+(`a_fenced_attempt_never_lands`).
+
+Assumptions:
+  A1 A lease is admitted only once its signature verifies and it names
+     this home at its present recovery epoch: `JobLeaseToken::verify`
+     (crates/worth-jobs/src/lease.rs). Mutant: the `recovery_epoch` check
+     omitted.
+  A2 The admission commit requires the lease unexpired and its attempt
+     live, unfenced and the job's latest: `opened` in
+     crates/worth-jobs/src/admit.rs and `JobRun::require_live`
+     (crates/worth-jobs/src/record.rs). Mutant: the `generation` check
+     omitted.
+  A3 Each issued attempt takes the next generation, and a probe of an
+     expired one fences it before the ledger sends again: `JobRun::issue`
+     and `JobRun::probe` (crates/worth-jobs/src/record.rs).
+  A4 A crash and reopen advances the recovery epoch; the platform's own
+     proofs cover that (`RecoveryEpoch` in worth-home).
+  Reachability: `fenced_admission_is_reachable` lands attempt 2's lease,
+  and refuses attempt 1's, attempt 2's after a reopen and after a probe
+  fenced it.
+
+Modeled Rust paths: crates/worth-jobs/src/lease.rs,
+  crates/worth-jobs/src/admit.rs, crates/worth-jobs/src/record.rs.
+
+Unmodeled Rust paths: signature verification (HybridSig in SsoSoundness),
+  the agent's standing and delegations (crates/worth-jobs/src/admit.rs,
+  checked by the worth-jobs authority suite), staged intakes
+  (StagingQuarantine.lean).
+-/
+
+namespace FencedAdmission
+
+structure Host where
+  home : Nat
+  epoch : Nat
+  deriving DecidableEq, Repr
+
+structure Lease where
+  home : Nat
+  epoch : Nat
+  generation : Nat
+  expiresAt : Nat
+  deriving DecidableEq, Repr
+
+structure Run where
+  running : Bool
+  attempt : Nat
+  fenced : Nat
+  expiresAt : Nat
+  deriving DecidableEq, Repr
+
+/-- `JobLeaseToken::verify`: the lease names this home at its epoch. -/
+def verify (host : Host) (lease : Lease) : Bool :=
+  lease.home == host.home && lease.epoch == host.epoch
+
+/-- `JobRun::require_live`. -/
+def requireLive (run : Run) (lease : Lease) : Bool :=
+  run.running && run.attempt == lease.generation && decide (run.fenced < lease.generation) &&
+    run.expiresAt == lease.expiresAt
+
+/-- Whether an admission at `now` of `lease` lands. -/
+def admits (host : Host) (run : Run) (lease : Lease) (now : Nat) : Bool :=
+  verify host lease && decide (now < lease.expiresAt) && requireLive run lease
+
+/-- `JobRun::issue`: the next attempt, its lease and the run it leaves. -/
+def issue (host : Host) (run : Run) (now span : Nat) : Lease × Run :=
+  let next := run.attempt + 1
+  ({ home := host.home, epoch := host.epoch, generation := next, expiresAt := now + span },
+   { run with running := true, attempt := next, expiresAt := now + span })
+
+/-- `JobRun::probe` of generation `g` at `now`: an expired attempt is fenced. -/
+def probe (run : Run) (g now : Nat) : Run :=
+  if run.attempt == g && run.expiresAt ≤ now then { run with fenced := max run.fenced g } else run
+
+theorem fenced_admission_matches_active_generation (host : Host) (run : Run) (lease : Lease)
+    (now : Nat) (landed : admits host run lease now = true) :
+    lease.home = host.home ∧ lease.epoch = host.epoch ∧ run.running = true ∧
+      lease.generation = run.attempt ∧ run.fenced < run.attempt ∧ now < run.expiresAt := by
+  simp only [admits, verify, requireLive, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+    at landed
+  obtain ⟨⟨⟨home, epoch⟩, unexpired⟩, ⟨⟨running, attempt⟩, fence⟩, expires⟩ := landed
+  exact ⟨home, epoch, running, attempt.symm, attempt ▸ fence, expires ▸ unexpired⟩
+
+theorem a_superseded_attempt_never_lands (host : Host) (run : Run) (lease : Lease) (now : Nat)
+    (superseded : lease.generation < run.attempt) :
+    admits host run lease now = false := by
+  cases landed : admits host run lease now
+  · rfl
+  · have := (fenced_admission_matches_active_generation host run lease now landed).2.2.2.1
+    omega
+
+theorem a_fenced_attempt_never_lands (host : Host) (run : Run) (lease : Lease) (now later : Nat)
+    (expired : run.expiresAt ≤ now) :
+    admits host (probe run lease.generation now) lease later = false := by
+  cases landed : admits host (probe run lease.generation now) lease later
+  · rfl
+  · have facts := fenced_admission_matches_active_generation host _ lease later landed
+    by_cases same : run.attempt = lease.generation
+    · simp [probe, same, expired] at facts
+      omega
+    · simp [probe, same] at facts
+      omega
+
+def host : Host := ⟨7, 1⟩
+def reopened : Host := ⟨7, 2⟩
+def first : Lease × Run := issue host ⟨false, 0, 0, 0⟩ 10 60
+def second : Lease × Run := issue host (probe first.2 1 70) 70 60
+
+theorem fenced_admission_is_reachable :
+    admits host second.2 second.1 80 = true ∧
+    admits host second.2 first.1 80 = false ∧
+    admits reopened second.2 second.1 80 = false ∧
+    admits host (probe second.2 2 130) second.1 80 = false := by
+  decide
+
+end FencedAdmission

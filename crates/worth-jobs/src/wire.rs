@@ -290,7 +290,13 @@ pub(crate) fn reply<T>(received: Result<T, Error>) -> Response<Bytes> {
             | Error::UnknownJob
             | Error::UnknownWebhook
             | Error::IngressOverPrivileged
-            | Error::InvalidConfig,
+            | Error::InvalidConfig
+            | Error::ManifestRefused
+            | Error::PluginOverPrivileged
+            | Error::PluginConflict
+            | Error::PluginInactive
+            | Error::UnknownPlugin
+            | Error::UndeclaredRoute,
         ) => StatusCode::SERVICE_UNAVAILABLE,
     };
     let mut response = Response::new(Bytes::new());

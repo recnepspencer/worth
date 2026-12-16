@@ -1,0 +1,133 @@
+/-
+Why a staged job's admission never changes `MAIN`: its result lands on an
+intake branch, and the agent that lands it can commit nothing on `MAIN`.
+-/
+
+/- Assumptions & Code-Path Map
+System guarantee: a staged admission whose agent passed the quarantine
+check lands on its intake, never on `MAIN`, and its agent holds no right
+that commits or writes on `MAIN` (`quarantined_job_cannot_touch_main`); a
+staged plugin's manifest installs only grants that pass that check
+(`a_staged_manifest_installs_a_quarantined_agent`).
+
+Assumptions:
+  A1 A staged result is admitted on the intake branch its job, attempt and
+     result name, forked from `MAIN` under a fresh branch id, so never
+     `MAIN` itself: `complete_job` (crates/worth-jobs/src/admit.rs) and the
+     intake fork in crates/worth-jobs/src/staging.rs. Mutant: the staged
+     result written to `MAIN`.
+  A2 Before each staged admission, `require_quarantined`
+     (crates/worth-jobs/src/staging.rs) refuses an agent any allow
+     reaching it on `MAIN` holds one of `ESCAPES` (crates/worth-jobs/src/staging.rs).
+     Mutant: the check dropped.
+  A3 A staged plugin's manifest is refused any right in `ADMIN` and, on
+     `MAIN`, any in `WRITES_MAIN`, both in
+     crates/worth-jobs/src/plugin/manifest.rs (`escalates`), and its
+     install grants exactly its entries. Mutant: the staged plugin's
+     write on `MAIN` let through.
+  A4 Committing on a branch needs `Commit` or `Write` there; group grants
+     reach the agent as its own (`grants_reaching`), and denies only
+     narrow, so they are not modelled.
+  Reachability: `a_staged_admission_is_reachable` lands a staged result
+  of an agent with `Enter` and `Read` on `MAIN` on intake 5, while an
+  agent holding `Commit` on `MAIN` is refused.
+
+Modeled Rust paths: crates/worth-jobs/src/admit.rs,
+  crates/worth-jobs/src/staging.rs, crates/worth-jobs/src/plugin/manifest.rs.
+
+Unmodeled Rust paths: intake capacity, quorum approval and landing an
+  intake on `MAIN` (crates/worth-jobs/tests/suite/staging_recovery.rs and
+  the dst-court `job_admission_dst` simulator).
+-/
+
+namespace StagingQuarantine
+
+inductive Ability where
+  | enter | read | commit | write | merge | approve | fork | protect | breakGlass | delete
+  deriving DecidableEq, Repr
+
+/-- `MAIN`'s branch id. -/
+def main : Nat := 0
+
+/-- What a staged agent may hold on `MAIN` no allow of. -/
+def escapes : List Ability := [.commit, .write, .merge, .approve, .protect, .breakGlass]
+
+/-- What no plugin may hold anywhere, and what a staged one may not hold on `MAIN`. -/
+def admin : List Ability := [.merge, .approve, .fork, .protect, .breakGlass, .delete]
+def writesMain : List Ability := [.commit, .write]
+
+structure Grant where
+  holder : Nat
+  branch : Nat
+  rights : List Ability
+  deriving DecidableEq, Repr
+
+/-- `require_quarantined`: no grant reaching `agent` on `MAIN` holds an escaping right. -/
+def quarantined (grants : List Grant) (agent : Nat) : Bool :=
+  !grants.any fun g => g.holder == agent && g.branch == main && escapes.any (· ∈ g.rights)
+
+/-- Whether `agent` can commit on `branch`. -/
+def touches (grants : List Grant) (agent branch : Nat) : Bool :=
+  grants.any fun g => g.holder == agent && g.branch == branch &&
+    (Ability.commit ∈ g.rights || Ability.write ∈ g.rights)
+
+/-- Where an admission lands: a staged one on its intake. -/
+def landing (staged : Bool) (intake : Nat) : Nat :=
+  if staged then intake else main
+
+/-- One manifest entry: a branch and its rights. -/
+structure Spec where
+  branch : Nat
+  rights : List Ability
+  deriving DecidableEq, Repr
+
+/-- `escalates`: a right no plugin may hold, or a staged one's write on `MAIN`. -/
+def escalates (spec : Spec) (staged : Bool) : Bool :=
+  admin.any (· ∈ spec.rights) ||
+    (staged && spec.branch == main && writesMain.any (· ∈ spec.rights))
+
+def install (agent : Nat) (specs : List Spec) : List Grant :=
+  specs.map fun s => { holder := agent, branch := s.branch, rights := s.rights }
+
+theorem quarantined_job_cannot_touch_main (grants : List Grant) (agent intake : Nat)
+    (checked : quarantined grants agent = true) (forked : intake ≠ main) :
+    landing true intake ≠ main ∧ touches grants agent main = false := by
+  refine ⟨by simpa [landing] using forked, ?_⟩
+  simp only [quarantined, Bool.not_eq_true', List.any_eq_false] at checked
+  simp only [touches, List.any_eq_false]
+  intro g mem
+  have := checked g mem
+  simp only [escapes, List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true,
+    beq_iff_eq, Bool.or_eq_true, decide_eq_true_eq, not_and] at this ⊢
+  intro holds rights
+  exact this holds (rights.elim Or.inl fun h => Or.inr (Or.inl h))
+
+theorem a_staged_manifest_installs_a_quarantined_agent (agent : Nat) (specs : List Spec)
+    (refused : specs.all (fun s => !escalates s true) = true) :
+    quarantined (install agent specs) agent = true := by
+  simp only [List.all_eq_true, Bool.not_eq_true'] at refused
+  simp only [quarantined, install, Bool.not_eq_true', List.any_eq_false, List.mem_map]
+  rintro g ⟨s, mem, rfl⟩
+  have := refused s mem
+  simp only [escalates, admin, writesMain, escapes, List.any_cons, List.any_nil, Bool.or_false,
+    Bool.or_eq_false_iff, Bool.and_eq_false_imp, beq_iff_eq, decide_eq_false_iff_not,
+    Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, not_and, Bool.true_and] at this ⊢
+  rintro ⟨-, onMain⟩ (h | h | h | h | h | h)
+  · exact (this.2 onMain).1 h
+  · exact (this.2 onMain).2 h
+  · exact this.1.1 h
+  · exact this.1.2.1 h
+  · exact this.1.2.2.2.1 h
+  · exact this.1.2.2.2.2.1 h
+
+def reader : List Spec := [⟨main, [.enter, .read]⟩, ⟨7, [.read, .write]⟩]
+def committer : List Spec := [⟨main, [.enter, .commit]⟩]
+
+theorem a_staged_admission_is_reachable :
+    reader.all (fun s => !escalates s true) = true ∧
+    quarantined (install 3 reader) 3 = true ∧ landing true 5 = 5 ∧
+    committer.all (fun s => !escalates s true) = false ∧
+    quarantined (install 3 committer) 3 = false := by
+  decide
+
+end StagingQuarantine

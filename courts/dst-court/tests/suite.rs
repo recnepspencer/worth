@@ -29,6 +29,7 @@ mod suite {
     mod matrix_run;
     mod merge_dst;
     mod pinned_pages_dst;
+    mod plugin_certification;
     mod power_loss;
     mod ptree_dst;
     mod relational_home_dst;

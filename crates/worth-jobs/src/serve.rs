@@ -1,6 +1,7 @@
 //! Dispatch and reconciliation of job effects. A claimed dispatch first
-//! commits the attempt it issues, then signs that attempt's lease and
-//! hands it to a worker; a status question about an attempt whose lease
+//! commits the attempt it issues, which requires the job's agent to be
+//! active in that commit and otherwise ends the job refused, then signs
+//! that attempt's lease and hands it to a worker; a status question about an attempt whose lease
 //! has expired fences that attempt in a commit before it lets the ledger
 //! send the job again. For a staged kind, each closes the intakes no
 //! attempt it closed or ended can record any more.
@@ -60,7 +61,7 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     let generation = send.attempt().generation();
     let effect = send.pin().effect();
     let job = message.job();
-    let issued = inner.settle(job, |run, now| run.issue(generation, effect, now))?;
+    let issued = inner.issue(job, generation, effect)?;
     let ended = match issued {
         Issued::Lease(expires_at) => Ok(expires_at),
         Issued::Exhausted => Err(DriverOutcome::Failed),

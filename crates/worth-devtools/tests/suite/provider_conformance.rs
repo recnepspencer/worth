@@ -1,7 +1,7 @@
 //! The provider checks pass a provider that keeps the effect contract and
 //! name the fault of each one that breaks it.
 
-mod courier;
+pub(super) mod courier;
 
 use courier::{Courier, Defect};
 use worth_devtools::{
@@ -35,14 +35,14 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-type HostResult<T> = Result<T, worth_query_host::Error>;
+pub(super) type HostResult<T> = Result<T, worth_query_host::Error>;
 
-fn open(media: RamMedia, config: HomeConfig) -> HostResult<Home<Post>> {
+pub(super) fn open(media: RamMedia, config: HomeConfig) -> HostResult<Home<Post>> {
     Ok(Home::<Post>::open(media, config)?.0)
 }
 
 /// Ships `parcels` parcels in one commit, the first numbered `number`.
-fn ship(home: &Home<Post>, number: u64, parcels: u64) -> HostResult<()> {
+pub(super) fn ship(home: &Home<Post>, number: u64, parcels: u64) -> HostResult<()> {
     let governance = home.governance();
     let clerk = governance.register_principal(b"clerk")?;
     let main = GrantTarget::Branch(MAIN);

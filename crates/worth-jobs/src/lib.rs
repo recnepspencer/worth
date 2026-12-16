@@ -4,7 +4,10 @@
 //! ML-DSA-65 and Ed25519 that binds the home, its recovery epoch, the
 //! attempt's claim generation and the job; and the result lands only
 //! through a fenced commit of the job's declared action, while its
-//! authority still stands on the home clock.
+//! authority still stands on the home clock. A remote plugin enters only
+//! through [`PluginHost`]: installed from a publisher-signed
+//! [`PluginManifest`] with least grants, served only its declared lanes
+//! and providers, and severed on every plane by one suspension.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -51,6 +54,7 @@ mod job;
 mod job_quarantine;
 mod lease;
 mod outbound;
+mod plugin;
 mod record;
 mod serve;
 mod staging;
@@ -74,6 +78,10 @@ pub use ingress::{
 pub use job::{AdmissionMode, JobAuthority, JobOptions, StagingPolicy, WorthJob, MAX_JOB_TIMEOUT};
 pub use lease::{JobLeaseToken, SignedJobLease};
 pub use outbound::{OutboundSigner, OutboundWebhooks, SignedWebhook, EFFECT_HEADER};
+pub use plugin::{
+    GrantSpec, InstalledPlugin, PluginAdmission, PluginHost, PluginId, PluginManifest,
+    PluginManifestSpec, PluginProgram, PluginRecord, PluginSession, PluginState, WebhookRouteSpec,
+};
 pub use record::{JobId, JobRun, JobStatus, SettleJob};
 pub use serve::LeasedJob;
 pub use staging::Intakes;

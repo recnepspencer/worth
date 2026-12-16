@@ -155,6 +155,12 @@ fn refusal(error: &Error) -> StatusCode {
         | Error::BodyTooLarge
         | Error::UnknownWebhook
         | Error::IngressOverPrivileged
-        | Error::InvalidConfig => StatusCode::SERVICE_UNAVAILABLE,
+        | Error::InvalidConfig
+        | Error::ManifestRefused
+        | Error::PluginOverPrivileged
+        | Error::PluginConflict
+        | Error::PluginInactive
+        | Error::UnknownPlugin
+        | Error::UndeclaredRoute => StatusCode::SERVICE_UNAVAILABLE,
     }
 }

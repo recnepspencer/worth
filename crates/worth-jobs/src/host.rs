@@ -4,11 +4,12 @@ use std::sync::Arc;
 
 use worth_query_decl::{Action, Declares, Record, WorthProgram};
 use worth_query_host::{
-    Ability, Grant, GrantTarget, Home, PrincipalId, Rights, Run, Timestamp, MAIN,
+    Ability, Draft, Grant, GrantTarget, Home, PrincipalId, RefusalKind, Rights, Run, Timestamp,
+    MAIN,
 };
 use worth_sso::HybridSigningKey;
 
-use crate::record::Attempt;
+use crate::record::{Attempt, Issued};
 use crate::{
     Error, Intakes, JobId, JobLeaseToken, JobRun, JobStatus, SettleJob, SignedJobLease, WorthJob,
 };
@@ -154,13 +155,46 @@ impl<P: JobProgram> Inner<P> {
         job: JobId,
         mut change: impl FnMut(&mut JobRun, Timestamp) -> Result<R, Error>,
     ) -> Result<R, Error> {
+        self.settle_in(job, |_, run, now| change(run, now))
+    }
+
+    /// Issues attempt `generation` of effect `effect` to job `job`, in a
+    /// commit that requires the job's agent active until it seals: no lease
+    /// is handed to a deactivated agent, such as a suspended plugin, and
+    /// its job ends refused instead, so the ledger sends it no more.
+    pub fn issue(&self, job: JobId, generation: u64, effect: u64) -> Result<Issued, Error> {
+        let issued = self.settle_in(job, |d, run, now| {
+            if !run.is_ended() {
+                d.require_principal_active(run.authority()?.agent())?;
+            }
+            run.issue(generation, effect, now)
+        });
+        match issued {
+            Err(Error::Home(error)) if error.kind() == RefusalKind::Authz => {
+                self.settle(job, |run, _| {
+                    if !run.is_ended() {
+                        run.refuse();
+                    }
+                    Ok(Issued::Ended)
+                })
+            }
+            issued => issued,
+        }
+    }
+
+    fn settle_in<R>(
+        &self,
+        job: JobId,
+        mut change: impl FnMut(&mut Draft<'_, P, SettleJob>, &mut JobRun, Timestamp) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         let session = self.home.session(self.service)?;
         let key = job.key()?;
         let acted =
             session.try_act::<SettleJob, _, Error>(Run::Fresh, self.service, None, |d| {
                 let before = d.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
                 let mut run = before.clone();
-                let answer = change(&mut run, d.now()?)?;
+                let now = d.now()?;
+                let answer = change(d, &mut run, now)?;
                 if run != before {
                     d.put_record(run)?;
                 }

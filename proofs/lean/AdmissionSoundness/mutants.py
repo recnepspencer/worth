@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Kill the plugin admission soundness models' mutants.
+
+Usage: python3 proofs/lean/AdmissionSoundness/mutants.py
+
+Each mutant copies this project to a temporary directory, plants one
+realistic defect (the purpose filter bypassed, a replayed or older event
+admitted, a staged result written to `MAIN`, a lease admitted from another
+recovery epoch or generation, and their neighbours) and requires
+`lake build` to fail: a theorem or reachability witness must notice. The
+checkout is never edited.
+"""
+
+from __future__ import annotations
+
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
+
+# (label, file, production text (exactly once), mutant text)
+S8 = "PluginS8.lean"
+M = "MonotonicIngress.lean"
+Q = "StagingQuarantine.lean"
+F = "FencedAdmission.lean"
+MUTANTS: list[tuple[str, str, str, str]] = [
+    ("(a) the purpose filter is bypassed", S8,
+     "  | some purpose => acting == some purpose",
+     "  | some _ => true"),
+    ("a read-only entry is installed unbound", S8,
+     "purpose := if !spec.branch && spec.reads && !spec.writes then some purpose else none }",
+     "purpose := none }"),
+    ("(b) `>=` for `>`: the admitted sequence is admitted again", M,
+     "  | some last => decide (seq ≤ last)",
+     "  | some last => decide (seq < last)"),
+    ("(b) the sequence guard is dropped", M,
+     "  if stale state.cursor event.seq then state\n  else { cursor",
+     "  { cursor"),
+    ("(c) a staged result is written to MAIN", Q,
+     "  if staged then intake else main",
+     "  if staged then main else main"),
+    ("the quarantine check is dropped", Q,
+     "  !grants.any fun g => g.holder == agent && g.branch == main && escapes.any (· ∈ g.rights)",
+     "  true"),
+    ("a staged plugin's write on MAIN is let through", Q,
+     "    (staged && spec.branch == main && writesMain.any (· ∈ spec.rights))",
+     "    false"),
+    ("(d) the recovery_epoch check is omitted", F,
+     "  lease.home == host.home && lease.epoch == host.epoch",
+     "  lease.home == host.home"),
+    ("(d) the generation check is omitted", F,
+     "  run.running && run.attempt == lease.generation && decide",
+     "  run.running && decide"),
+    ("an expired attempt's probe fences nothing", F,
+     "then { run with fenced := max run.fenced g } else run",
+     "then run else run"),
+    ("an expired lease is admitted", F,
+     "  verify host lease && decide (now < lease.expiresAt) && requireLive run lease",
+     "  verify host lease && requireLive run lease"),
+]
+
+
+def build(project: pathlib.Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([str(LAKE), "build"], cwd=project, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+
+
+def kill(label: str, name: str, production: str, mutant: str) -> bool:
+    source = (HERE / name).read_text(encoding="utf-8")
+    if source.count(production) != 1:
+        print(f"| {label} | stale: production text occurs {source.count(production)} times |")
+        return False
+    with tempfile.TemporaryDirectory() as scratch:
+        project = pathlib.Path(scratch) / "AdmissionSoundness"
+        shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake", "mutants.py"))
+        (project / name).write_text(source.replace(production, mutant), encoding="utf-8")
+        result = build(project)
+    errors = (result.stdout + result.stderr).count("error:")
+    killed = result.returncode != 0 and errors > 0
+    print(f"| {label} | {'killed' if killed else 'SURVIVED'} | {errors} |")
+    return killed
+
+
+def main() -> int:
+    if build(HERE).returncode != 0:
+        print("the unmutated project does not build", file=sys.stderr)
+        return 1
+    print("| Mutant | Result | Lean errors |\n|---|---|---|")
+    survivors = [m[0] for m in MUTANTS if not kill(*m)]
+    for label in survivors:
+        print(f"survived: {label}", file=sys.stderr)
+    return 1 if survivors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
