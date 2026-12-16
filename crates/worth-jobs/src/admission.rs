@@ -80,10 +80,10 @@ where
             return self.reject(key, RejectReason::Malformed);
         };
         let reply = H::correlation(&event);
-        if let Some(correlation) = reply {
-            if !self.answers(correlation)? {
-                return self.reject(key, RejectReason::UnknownCorrelation);
-            }
+        if let Some(correlation) = reply
+            && !self.answers(correlation)?
+        {
+            return self.reject(key, RejectReason::UnknownCorrelation);
         }
         match self.land(key, &event, reply.map(|c| c.event)) {
             Ok((status, Some(seen))) => {
@@ -134,12 +134,11 @@ where
                 }
                 (self.admit)(d, event)?;
                 d.put_record(ExternalCursor::at(cursor, version.seq)?)?;
-                if let Some(event) = reply {
-                    if d.record::<WebhookReply>(&WebhookReply::key(event)?)?
+                if let Some(event) = reply
+                    && d.record::<WebhookReply>(&WebhookReply::key(event)?)?
                         .is_none()
-                    {
-                        d.put_record(WebhookReply::of(event, key)?)?;
-                    }
+                {
+                    d.put_record(WebhookReply::of(event, key)?)?;
                 }
                 let at = d.now()?;
                 inbox.admit(at);
