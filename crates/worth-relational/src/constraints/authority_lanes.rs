@@ -237,6 +237,8 @@ fn in_a_lane(key: &RowKey) -> bool {
         && !(key.cluster() == SystemCluster::HomeGrants.id() && granted_branch(key).is_some())
         && ClusterSpec::of(key).is_ok_and(|spec| spec.disclosure == DisclosureInput::Decides)
         && key.cluster() != SystemCluster::BranchProtections.id()
+        // Scope declarations are global and fenced only for completeness.
+        && key.cluster() != SystemCluster::DisclosureScopes.id()
 }
 
 /// The clusters whose rows lie in lanes, in id order.

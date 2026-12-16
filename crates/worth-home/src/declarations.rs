@@ -122,6 +122,11 @@ impl Declarations {
             Some(name) => program.framed(name.as_bytes()),
             None => program,
         };
+        // A program image predating scope declarations cannot certify
+        // that every historical placement has a governance entry.
+        if schema.program_name().is_some() {
+            hash = hash.fixed(b"disclosure-scopes-v1");
+        }
         let binding = (identity.finish(), hash.finish());
         // Scheduling metadata may change without invalidating durable
         // outputs or WAL records. Bind the cache separately to both.

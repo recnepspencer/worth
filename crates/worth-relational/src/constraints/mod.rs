@@ -47,7 +47,7 @@ pub use gates::{gate_scope, require_gates, Moved};
 pub use genesis::Genesis;
 pub use genesis::InitialOwner;
 pub use grant_rows::grant_named;
-pub(crate) use grant_rows::{check_grant_target, grant_key};
+pub(crate) use grant_rows::{check_grant_target, declare_scopes, grant_key};
 pub use grant_rows::{each_grant, grant_at, grant_cell, rights_masks, rights_of};
 pub(crate) use integrity::check_referential_integrity;
 pub use integrity::stands;

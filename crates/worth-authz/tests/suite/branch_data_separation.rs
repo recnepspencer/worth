@@ -193,3 +193,61 @@ fn an_emergency_grant_on_another_branch_opens_it_from_nowhere() {
         );
     }
 }
+
+#[test]
+fn coverage_refuses_possible_policy_denials_without_walking_even_an_empty_graph() {
+    use super::world::PARENT;
+    use worth_authz::{Hop, PathRule};
+    let mut world = contractor();
+    world.allow_scopes(principal(1), &[Ability::ReadSensitive], &[PUBLIC]);
+    let facts = CountingFacts::new(&world, Voucher::Unknown);
+    let certify = |policy: RebacPolicy| {
+        Authorizer::new(&facts, &policy)
+            .access(audience())
+            .expect("access")
+            .has_unrestricted_read_disclosure(true, true)
+    };
+    assert!(certify(RebacPolicy::new().inherit_through(PARENT)));
+    let read = rights(&[Ability::Read]);
+    assert!(!certify(RebacPolicy::new().deny_on_relation(PARENT, read)));
+    let path = PathRule::deny(read).hop(Hop::out(PARENT));
+    assert!(!certify(RebacPolicy::new().path(path)));
+    assert_eq!(facts.expansions(), (0, 0));
+}
+
+#[test]
+fn a_windowed_entity_deny_precludes_coverage_exactly_when_it_hides_the_row() {
+    use super::world::grant_id;
+    let mut world = contractor();
+    let row = row(PUBLIC, 1);
+    world.push(
+        worth_authz::Grant::deny(
+            grant_id(20),
+            principal(1),
+            rights(&[Ability::Read]),
+            GrantTarget::Entity(row.entity()),
+        )
+        .starting_at(at(3))
+        .expiring_at(at(6)),
+    );
+    let policy = RebacPolicy::new().inherit_through(super::world::PARENT);
+    for (time, visible) in [(2, true), (3, false), (6, true)] {
+        let facts = CountingFacts::new(&world, Voucher::Unknown);
+        let access = Authorizer::new(&facts, &policy)
+            .access(audience().as_of(at(time)))
+            .expect("access");
+        assert_eq!(
+            access.has_unrestricted_read_disclosure(false, false),
+            visible
+        );
+        assert_eq!(facts.expansions(), (0, 0));
+        assert_eq!(facts.grant_reads_of(GrantTarget::Entity(row.entity())), 0);
+        assert_eq!(
+            access
+                .check(Ability::Read, row)
+                .expect("decision")
+                .is_allowed(),
+            visible
+        );
+    }
+}

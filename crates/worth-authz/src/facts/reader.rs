@@ -22,8 +22,8 @@ pub enum PrincipalStatus {
 ///
 /// The reader owns no decision. It answers what the facts are, and this crate
 /// decides what they allow. Every method appends into a caller-owned buffer so
-/// one evaluation reuses its allocations; order is irrelevant and duplicates
-/// are harmless.
+/// one evaluation reuses its allocations. Unless a method specifies an
+/// order, order is irrelevant and duplicates are harmless.
 pub trait FactReader {
     fn principal_status(&self, principal: EntityId) -> PrincipalStatus;
 
@@ -52,6 +52,14 @@ pub trait FactReader {
     /// The stored value of `field` of `entity`, or `None` when the entity or
     /// the field is absent: what a path-rule predicate compares.
     fn field(&self, entity: EntityId, field: FieldRef) -> Option<Value>;
+
+    /// Every declared scope once in ascending order (including empty
+    /// scopes), and every scope and entity grant grouped by target, with
+    /// scope groups in ascending order. Readers without a complete
+    /// inventory cannot certify unrestricted reads.
+    fn disclosure_grants(&self, _scopes: &mut Vec<ScopeKey>, _grants: &mut Vec<Grant>) -> bool {
+        false
+    }
 
     /// Every grant whose target is exactly `target`, expired ones included.
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>);

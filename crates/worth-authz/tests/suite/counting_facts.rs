@@ -86,6 +86,22 @@ impl FactReader for CountingFacts<'_> {
         self.world.field(entity, field)
     }
 
+    fn disclosure_grants(&self, scopes: &mut Vec<ScopeKey>, grants: &mut Vec<Grant>) -> bool {
+        grants.extend(
+            self.world
+                .grants
+                .iter()
+                .filter(|g| !matches!(g.target(), GrantTarget::Branch(_))),
+        );
+        grants.sort_by_key(Grant::target);
+        scopes.extend(grants.iter().filter_map(|g| match g.target() {
+            GrantTarget::Scope(scope) => Some(scope),
+            GrantTarget::Entity(_) | GrantTarget::Branch(_) => None,
+        }));
+        scopes.dedup();
+        true
+    }
+
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>) {
         *self.grant_reads.borrow_mut().entry(target).or_default() += 1;
         self.world.grants_on(target, grants);

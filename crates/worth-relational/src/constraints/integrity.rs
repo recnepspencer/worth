@@ -41,6 +41,7 @@ fn dangling(entity: EntityId, what: &'static str) -> Error {
 pub(crate) fn check_referential_integrity(
     draft: &mut Draft,
     changes: &[RowChange],
+    governed: Option<&crate::rows::RowSpace>,
 ) -> Result<(), Error> {
     for change in changes
         .iter()
@@ -56,7 +57,7 @@ pub(crate) fn check_referential_integrity(
             (ReferentialRule::PlacedInCluster, Some(_)) => placed_in(draft, key)?,
             (ReferentialRule::Directory, _) => {
                 let before = change.before.as_ref().map(|row| row.cell());
-                directory(draft, key.entity(), (before, after))?;
+                directory(draft, key.entity(), (before, after), governed)?;
             }
             (ReferentialRule::HalfEdge, _) => {
                 if let Some(edge) = Edge::from_row(key) {
@@ -103,12 +104,22 @@ fn directory(
     draft: &mut Draft,
     entity: EntityId,
     (before, after): (Option<&Cell>, Option<&Cell>),
+    governed: Option<&crate::rows::RowSpace>,
 ) -> Result<(), Error> {
+    let moved_to = after.map(|cell| DirectoryRow::decode(cell)).transpose()?;
+    // Entity and path grants may authorize a placement on their own.
+    // Program scopes must be declared independently of any such rows.
+    // Declarations never disappear, so this needs no recheck at the fence.
+    if let (Some(home), Some(at)) = (governed, moved_to)
+        && at.scope.get() != 0
+        && home.get(&super::grant_rows::scope_key(at.scope))?.is_none()
+    {
+        return Err(dangling(entity, "undeclared disclosure scope"));
+    }
     let Some(before) = before else {
         return Ok(());
     };
     let DirectoryRow { cluster, scope: _ } = DirectoryRow::decode(before)?;
-    let moved_to = after.map(|cell| DirectoryRow::decode(cell)).transpose()?;
     if moved_to.is_some_and(
         |DirectoryRow {
              cluster: now,
