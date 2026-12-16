@@ -79,6 +79,31 @@ impl<'h> Governance<'h> {
         Ok(self.core.rel.grants_on(target)?)
     }
 
+    /// Every group `principal` belongs to through one or more memberships,
+    /// ascending; never `principal` itself, even on a membership cycle.
+    pub fn principal_groups(&self, principal: PrincipalId) -> Result<Vec<PrincipalId>, Error> {
+        self.core.admit(FrontDoorOp::Governance)?;
+        Ok(self.core.rel.principal_groups(principal)?)
+    }
+
+    /// Every grant `principal` itself holds on any target (entities,
+    /// scopes and each branch, a fork's inherited grants included), in
+    /// `(target, id)` order, whether its window is open or not: what
+    /// [`Self::list_grants`] lists for that subject.
+    pub fn grants_held_by(&self, principal: PrincipalId) -> Result<Vec<Grant>, Error> {
+        self.core.admit(FrontDoorOp::Governance)?;
+        Ok(self.core.rel.grants_held_by(principal)?)
+    }
+
+    /// Every grant held by `principal` or by one of its
+    /// [`Self::principal_groups`], read from one published root, in
+    /// `(target, id)` order: everything that may reach it, before any
+    /// standing, window or deny is decided.
+    pub fn grants_reaching(&self, principal: PrincipalId) -> Result<Vec<Grant>, Error> {
+        self.core.admit(FrontDoorOp::Governance)?;
+        Ok(self.core.rel.grants_reaching(principal)?)
+    }
+
     /// Whether grant `grant` on `target` stands at the home's clock for
     /// `purpose`: live, open to that purpose, held by an active subject,
     /// and granting some right behind a parent chain whose every ancestor
