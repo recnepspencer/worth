@@ -6,8 +6,6 @@ use worth_value::Value;
 pub enum DerivedOutput {
     /// Stored as the output aspect's fields.
     Inline(Vec<Value>),
-    /// Stored in the home's blob store; the output aspect holds one `Blob` field.
-    Blob(Vec<u8>),
     /// No row: the output aspect is removed (a projection whose inputs are
     /// incomplete).
     Absent,

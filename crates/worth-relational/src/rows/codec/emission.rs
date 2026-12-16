@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::{InlineBytes, PersistentNameId, Value};
 
-use crate::rows::{RowKey, SystemCluster, NO_ITEM, PRESENCE};
+use crate::rows::{cell, RowKey, StoredCell, SystemCluster, NO_ITEM, PRESENCE};
 use crate::Error;
 
 pub(crate) fn ownership(subject: EntityId, output: SchemaAspectId) -> RowKey {
@@ -41,7 +41,8 @@ pub(crate) struct OwnershipRow {
 }
 
 impl OwnershipRow {
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub(crate) fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         let corrupt = || Error::Corrupt("emitted row key");
         let (key, settled) = match fields {
             [Value::Bytes(key)] => (key, None),
@@ -73,7 +74,7 @@ impl OwnershipRow {
         })
     }
 
-    pub(crate) fn cell(self) -> crate::rows::Cell {
+    pub(crate) fn cell(self) -> StoredCell {
         let mut fields = vec![Value::Bytes(self.key)];
         if let Some(KeptMerge { keeper, absorbed }) = self.settled {
             fields.push(Value::Bytes(keeper));
@@ -81,7 +82,7 @@ impl OwnershipRow {
                 fields.extend([Value::Bytes(key), Value::name(name)]);
             }
         }
-        fields.into()
+        cell(fields)
     }
 }
 
@@ -100,7 +101,8 @@ pub(crate) struct RootRank {
 }
 
 impl EmissionSource {
-    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         match fields {
             [Value::Entity(subject)] => Ok(Self {
                 subject: *subject,
@@ -117,21 +119,20 @@ impl EmissionSource {
         }
     }
 
-    pub(crate) fn cell(self) -> crate::rows::Cell {
+    pub(crate) fn cell(self) -> StoredCell {
         let subject = Value::Entity(self.subject);
         match self.rank {
-            Some(position) => [
+            Some(position) => cell(vec![
                 subject,
                 Value::Entity(position.root),
                 Value::UInt(position.rank),
-            ]
-            .into(),
-            None => [subject].into(),
+            ]),
+            None => cell(vec![subject]),
         }
     }
 }
 
-pub fn validate_emission(key: &RowKey, fields: &[Value]) -> Result<(), Error> {
+pub fn validate_emission(key: &RowKey, fields: &StoredCell) -> Result<(), Error> {
     if *key == source_record(key.entity()) {
         EmissionSource::decode(fields).map(drop)
     } else if key.aspect() != PRESENCE && key.item() != NO_ITEM {

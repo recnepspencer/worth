@@ -106,7 +106,7 @@ impl WorthBinaryValue for Genesis {
         let mut previous = None;
         for row in grants {
             let target = target_of(row.key).map_err(|_| bad())?;
-            let fields = row.after.as_deref().ok_or_else(bad)?;
+            let fields = row.after.as_ref().ok_or_else(bad)?;
             let grant = decode_grant(target, fields).map_err(|_| bad())?;
             if previous.is_some_and(|last| last >= target)
                 || grant.rights().is_empty()

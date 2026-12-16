@@ -16,7 +16,8 @@ use worth_value::Timestamp;
 
 use super::grant_rows::{decode_grant, grant_at, granted_branch, ENTITY_TARGET};
 use crate::rows::{
-    Cell, ClusterSpec, DisclosureInput, GrantRow, RowChange, RowKey, RowSpace, Scope, SystemCluster,
+    ClusterSpec, DisclosureInput, GrantRow, RowChange, RowKey, RowSpace, Scope, StoredCell,
+    SystemCluster,
 };
 use crate::Error;
 
@@ -155,7 +156,7 @@ impl Lanes {
 
     /// Places the row at `key`, as `after` holds it stamped `stamp`, or
     /// removes it when `after` is `None`.
-    fn place(&mut self, key: RowKey, after: Option<(&Cell, Stamp)>) -> Result<(), Error> {
+    fn place(&mut self, key: RowKey, after: Option<(&StoredCell, Stamp)>) -> Result<(), Error> {
         let entity_grant =
             key.cluster() == SystemCluster::HomeGrants.id() && key.aspect() == ENTITY_TARGET;
         if let Some(lane) = self.placed.remove(&key)
@@ -200,7 +201,7 @@ impl Lanes {
 
 /// The lane the row at `key` holding `cell` decides, and the row as a
 /// posture reads it.
-fn classify(key: &RowKey, cell: &Cell, stamp: Stamp) -> Result<(Lane, LaneRow), Error> {
+fn classify(key: &RowKey, cell: &StoredCell, stamp: Stamp) -> Result<(Lane, LaneRow), Error> {
     let row = |reach, window| LaneRow {
         stamp,
         window,

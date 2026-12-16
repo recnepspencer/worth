@@ -181,7 +181,7 @@ fn byte_limit_keeps_actions_intact_and_hidden_siblings_out_of_live_delivery() {
     let media = GatedMedia::new(&RamDisk::new(), Gated::Manifest, &gate);
     let table = Schema::builder()
         .table(NODE)
-        .aspect(AspectDecl::fields(LABEL, NODE, &[FieldPolicy::Open]))
+        .aspect(AspectDecl::fields(LABEL, NODE, &[FieldPolicy::Open; 9]))
         .build()
         .unwrap();
     let home = Home::open_shared(media, table, config(&clock())).unwrap().0;
@@ -195,8 +195,9 @@ fn byte_limit_keeps_actions_intact_and_hidden_siblings_out_of_live_delivery() {
     for (scope, size) in [(SCOPE, 140), (ScopeKey::new(7), 1), (SCOPE, 140)] {
         let mut tx = home.begin(MAIN, None).unwrap();
         let id = tx.create(NODE, 0, scope).unwrap();
-        tx.put(id, LABEL, vec![Value::text("a".repeat(size << 10))])
-            .unwrap();
+        // Nine fields, each short enough to stay in the record.
+        let field = Value::text("a".repeat((size << 10) / 9));
+        tx.put(id, LABEL, vec![field; 9]).unwrap();
         workers.push(enqueue(&home, tx));
     }
     gate.release();

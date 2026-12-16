@@ -9,6 +9,7 @@
 //! History stores reversible changes, so a move needs no producer calls.
 
 mod advance;
+mod blobs;
 mod checkpoint;
 mod deferred;
 mod delta;
@@ -34,7 +35,7 @@ pub(crate) use advance::commit_phase;
 pub use checkpoint::{put_heads, take_heads, HeadWire};
 pub(crate) use delta::DerivedDelta;
 pub(crate) use fault::signal;
-pub(crate) use heads::BranchDerived;
+pub use heads::BranchDerived;
 pub use heads::DerivedHeads;
 pub(crate) use rewind::rebase_holds;
-pub(crate) use state::{blob_ref, DerivedState, Target};
+pub(crate) use state::{DerivedState, Target};

@@ -40,7 +40,8 @@ pub fn stage(
         changes: Vec::new(),
         footprint: Vec::new(),
     };
-    match delta {
+    let delta = delta.warmed(base.home_rows.pages())?;
+    match &*delta {
         RootDelta::Commit(commit, source) => {
             stage_commit(base, schema, (commit, *source), sealed, &mut staged)?
         }

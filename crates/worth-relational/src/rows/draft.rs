@@ -9,7 +9,7 @@ use std::sync::Arc;
 use worth_id::Stamp;
 
 use super::candidate::RowCandidate;
-use super::cell::{Cell, Phase, RowVersion};
+use super::cell::{Phase, RowVersion, StoredCell};
 use super::key::RowKey;
 use super::read::RowCursor;
 use super::space::{RangeStamp, RowChange, RowSpace};
@@ -83,7 +83,7 @@ impl ReadSet {
 pub struct Draft {
     candidate: Arc<RowCandidate>,
     reads: ReadSet,
-    originals: Option<BTreeMap<RowKey, Option<Cell>>>,
+    originals: Option<BTreeMap<RowKey, Option<StoredCell>>>,
 }
 
 impl Draft {
@@ -140,7 +140,7 @@ impl Draft {
         Ok(())
     }
 
-    pub fn get(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    pub fn get(&mut self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         // Record the base stamp and serve an unedited cell in one descent.
         if let Entry::Vacant(entry) = self.reads.points.entry(Reverse(*key)) {
             let base = self.candidate.base().get(key)?;
@@ -158,7 +158,7 @@ impl Draft {
     pub fn scan(
         &mut self,
         range: &RangeInclusive<RowKey>,
-        mut each: impl FnMut(&RowKey, &Cell),
+        mut each: impl FnMut(&RowKey, &StoredCell),
     ) -> Result<(), Error> {
         if !range.is_empty()
             && !self.candidate.overlaps(range)
@@ -176,7 +176,7 @@ impl Draft {
         &mut self,
         range: &RangeInclusive<RowKey>,
         committed: bool,
-        mut each: impl FnMut(&RowKey, &Cell) -> Result<bool, Error>,
+        mut each: impl FnMut(&RowKey, &StoredCell) -> Result<bool, Error>,
     ) -> Result<(), Error> {
         self.note_range(range)?;
         if committed {
@@ -194,7 +194,7 @@ impl Draft {
     fn scan_resident(
         &mut self,
         range: &RangeInclusive<RowKey>,
-        each: &mut dyn FnMut(&RowKey, &Cell),
+        each: &mut dyn FnMut(&RowKey, &StoredCell),
     ) -> bool {
         let mut cursor = RowCursor::new(self.candidate.base());
         let Some((seen, rows)) = cursor.adjacency(range) else {
@@ -222,7 +222,7 @@ impl Draft {
         self.originals = Some(BTreeMap::new());
     }
 
-    pub fn end_stage(&mut self) -> BTreeMap<RowKey, Option<Cell>> {
+    pub fn end_stage(&mut self) -> BTreeMap<RowKey, Option<StoredCell>> {
         self.originals.take().unwrap_or_default()
     }
 
@@ -238,7 +238,7 @@ impl Draft {
 
     /// Writes `cell` at `key`. A write depends on the version it replaces,
     /// so two commits writing one row never both land on a stale base.
-    pub fn put(&mut self, key: RowKey, cell: Cell) -> Result<(), Error> {
+    pub fn put(&mut self, key: RowKey, cell: StoredCell) -> Result<(), Error> {
         self.note_write(key)?;
         Arc::make_mut(&mut self.candidate).put(key, cell);
         Ok(())
@@ -252,7 +252,7 @@ impl Draft {
 
     /// Writes `cell` at `key` stamped by this commit even when the cell is
     /// unchanged ([`RowCandidate::restamp`]).
-    pub fn restamp(&mut self, key: RowKey, cell: Cell) -> Result<(), Error> {
+    pub fn restamp(&mut self, key: RowKey, cell: StoredCell) -> Result<(), Error> {
         self.note_write(key)?;
         Arc::make_mut(&mut self.candidate).restamp(key, cell);
         Ok(())
@@ -260,7 +260,7 @@ impl Draft {
 
     /// The fields at `key` without recording a dependency: for maintenance
     /// whose outcome the fence re-derives (index feeding).
-    pub fn peek(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    pub fn peek(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         self.candidate.get(key)
     }
 
@@ -296,7 +296,7 @@ impl Draft {
 
     /// The fields at `key` as committed when the draft began, ignoring its
     /// own writes; still a recorded read.
-    pub fn get_committed(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    pub fn get_committed(&mut self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         let row = self.base().get(key)?;
         self.reads
             .points
@@ -309,7 +309,7 @@ impl Draft {
     pub(crate) fn scan_committed(
         &mut self,
         range: &RangeInclusive<RowKey>,
-        mut each: impl FnMut(&RowKey, &Cell),
+        mut each: impl FnMut(&RowKey, &StoredCell),
     ) -> Result<(), Error> {
         if self.scan_resident(range, &mut each) {
             return Ok(());

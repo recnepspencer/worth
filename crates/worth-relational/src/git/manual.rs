@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 
 use worth_authz::AbilityId;
 
-use crate::rows::{Cell, RowKey, Scope, RESERVED_CLUSTERS};
+use crate::rows::{RowKey, Scope, StoredCell, RESERVED_CLUSTERS};
 use crate::schema::Schema;
 
 /// How a merge treats manual fields.
@@ -37,7 +37,11 @@ pub(super) fn manual_escalation(
     schema: &Schema,
     key: &RowKey,
     mode: ManualMerge<'_>,
-    (bases, target, source): (&[Option<Cell>], &Option<Cell>, &Option<Cell>),
+    (bases, target, source): (
+        &[Option<StoredCell>],
+        &Option<StoredCell>,
+        &Option<StoredCell>,
+    ),
 ) -> Option<BTreeSet<AbilityId>> {
     let ManualMerge::Escalate { blind } = mode else {
         return None;
@@ -48,9 +52,21 @@ pub(super) fn manual_escalation(
     let decl = schema.aspect(key.aspect()).ok()?;
     let judged = !blind.contains(key);
     let (mut escalated, mut abilities) = (false, BTreeSet::new());
+    fn lent(cell: &Option<StoredCell>) -> Option<&[worth_value::Value]> {
+        cell.as_ref().and_then(StoredCell::inline)
+    }
+    let whole = |cell: &Option<StoredCell>| cell.is_none() || lent(cell).is_some();
     for base in bases {
-        let cells = (base.as_deref(), target.as_deref(), source.as_deref());
-        if let Some(field) = decl.escalated(cells, judged) {
+        // Compared as stored. A side holding a spilled field is never read
+        // here, so its predicate is not evaluated: its change escalates.
+        let field = if base == source || target == source {
+            None
+        } else if whole(base) && whole(target) && whole(source) {
+            decl.escalated((lent(base), lent(target), lent(source)), judged)
+        } else {
+            decl.escalated((None, None, Some(&[])), false)
+        };
+        if let Some(field) = field {
             escalated = true;
             abilities.extend(field.resolution_ability());
         }

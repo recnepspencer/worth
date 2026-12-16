@@ -18,7 +18,8 @@ use worth_value::Value;
 use super::followed::{self, Touched};
 use super::{changes, FloorCheck};
 use crate::rows::{
-    aspect_key, directory_key, directory_range, locate, targets, Cell, DirectoryRow, Draft, Edge,
+    aspect_key, directory_key, directory_range, locate, targets, DirectoryRow, Draft, Edge,
+    StoredCell,
 };
 use crate::schema::{ChangedRow, InvariantDecl, InvariantScope, OwnerEdge, Schema, ScopedRow};
 use crate::schema::{InvariantInput, ScopeCheck, ScopePrepare};
@@ -186,8 +187,8 @@ fn changed_rows(
         .chain(current.filter(|row| Some(*row) != prior)))
 }
 
-fn changed(entity: EntityId, scope: ScopeKey, parent: Option<Cell>) -> ChangedRow {
-    let parent = match parent.as_deref() {
+fn changed(entity: EntityId, scope: ScopeKey, parent: Option<StoredCell>) -> ChangedRow {
+    let parent = match parent.as_ref().and_then(StoredCell::inline) {
         Some([Value::Entity(parent)]) => Some(*parent),
         _ => None,
     };

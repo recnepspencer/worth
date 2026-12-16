@@ -230,8 +230,7 @@
       "allow": [
         {"dir": "crates/worth-id/src"},
         {"dir": "crates/worth-store/src/blob"},
-        {"file": "crates/worth-relational/src/commit/settle.rs"},
-        {"file": "crates/worth-relational/src/derived/state.rs"}
+        {"file": "crates/worth-relational/src/rows/spill.rs"}
       ],
       "why": "hashes with `sha2` outside `worth-id` and the plain content digests of blob bytes; every other digest is a `worth_id::Derivation` in one `Domain`, so no two kinds of digest collide and no label is spelled twice"
     },
@@ -653,6 +652,18 @@
     {"id": "home-release-on", "file": "crates/worth-home/src/release.rs", "item": "Home::release_on", "max": "pub(super)",
      "why": "a release is judged for a caller only by `Home::release_after`, which runs the answer before it judges"},
     {"id": "home-release-settled", "file": "crates/worth-home/src/commit_preview.rs", "item": "CommitPreview::releases", "max": "pub(super)",
-     "why": "a previewed head is released only through `ReleaseFence::Settled` at `Home::release_after`"}
+     "why": "a previewed head is released only through `ReleaseFence::Settled` at `Home::release_after`"},
+    {"id": "spill-ref-admitted", "file": "crates/worth-relational/src/rows/spill.rs", "item": "SpillRef::admitted", "max": "pub(crate)",
+     "why": "a long field's reference is minted only from bytes the row classified, or from a stored image the wire codec admitted"},
+    {"id": "spill-ref-kind", "file": "crates/worth-relational/src/rows/spill.rs", "item": "SpillRef.kind", "max": "private",
+     "why": "no embedder names the kind of a long field's bytes: a struct literal of `SpillRef` does not compile outside its module"},
+    {"id": "spill-ref-blob", "file": "crates/worth-relational/src/rows/spill.rs", "item": "SpillRef.blob", "max": "private",
+     "why": "no embedder names a blob as a long field's bytes: a struct literal of `SpillRef` does not compile outside its module"},
+    {"id": "stored-value-cold", "file": "crates/worth-relational/src/rows/spill.rs", "item": "StoredValue::cold", "max": "pub(crate)",
+     "why": "a stored field without its bytes comes only from a decoded page or log record"},
+    {"id": "stored-value-inline-only", "file": "crates/worth-relational/src/rows/spill.rs", "item": "StoredValue::inline_only", "max": "pub(crate)",
+     "why": "a field held in place is admitted only below the spill threshold, so a value has one stored image"},
+    {"id": "stored-value-materialize", "file": "crates/worth-relational/src/rows/spill.rs", "item": "StoredValue::materialize", "max": "pub(crate)",
+     "why": "a long field's bytes are read from the store only inside the relational crate, after `view/fields.rs::disclosable` has taken the row's verdict"}
   ]
 }

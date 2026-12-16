@@ -16,7 +16,6 @@ use std::collections::BTreeSet;
 use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::NodeId;
-use worth_store::BlobStore;
 
 use self::reads::fence_reads;
 use super::emissions::{claims, prepare_children, Pending};
@@ -36,13 +35,9 @@ pub(super) struct Settlement {
 
 /// The settlement of a transaction's derived outputs; `None` when the
 /// schema declares no output, or no landed lineage is left to settle and
-/// the action wrote nothing or the cold head proves its outputs still hold. `blobs` is
-/// `None` for a merge preview, which stores nothing.
-pub(super) fn settle_derived(
-    tx: &mut Tx,
-    work: &Work,
-    blobs: Option<&BlobStore>,
-) -> Result<Option<Settlement>, Error> {
+/// the action wrote nothing or the cold head proves its outputs still hold.
+/// Nothing is stored: a long output field is its reference until sealing.
+pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settlement>, Error> {
     let schema = tx.schema.clone();
     if schema.derived().is_empty() {
         return Ok(None);
@@ -112,7 +107,6 @@ pub(super) fn settle_derived(
             names: &mut names,
             targets: &mut targets,
             report: &mut report,
-            blobs,
             clock,
         };
         let before = cache.before(&stages);
@@ -314,7 +308,7 @@ impl Stages<'_> {
 /// and the unique claims they move.
 pub fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> Result<(), Error> {
     let work = Work::new(workers, tx.budget, CancellationToken::never());
-    settle_derived(tx, &work, None).map(drop)
+    settle_derived(tx, &work).map(drop)
 }
 
 /// Resolve any new dependencies discovered while settling before
@@ -383,18 +377,4 @@ fn phase_rows(base: &RowSpace, changes: &[RowChange], clock: u64) -> Result<RowS
     let mut rows = base.clone();
     rows.apply_phased(changes, clock)?;
     Ok(rows)
-}
-
-/// Whether `fields` already reference exactly `bytes`.
-fn holds_blob(fields: Option<&[worth_value::Value]>, bytes: &[u8]) -> bool {
-    use sha2::{Digest, Sha256};
-    use worth_id::usize_to_u64;
-    use worth_value::Value;
-    match fields {
-        Some([Value::Blob(blob)]) => {
-            blob.length() == usize_to_u64(bytes.len())
-                && blob.content_digest() == <[u8; 32]>::from(Sha256::digest(bytes))
-        }
-        _ => false,
-    }
 }

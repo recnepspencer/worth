@@ -3,7 +3,7 @@
 use worth_id::EntityId;
 use worth_value::{Timestamp, Value};
 
-use super::super::cell::{cell, Cell};
+use super::super::cell::{cell, StoredCell};
 use crate::Error;
 
 /// A stored grant: id, subject, built-in rights mask, allow or deny,
@@ -51,7 +51,7 @@ fn instant_of(value: &Value) -> Result<Option<Timestamp>, Error> {
 }
 
 impl GrantRow {
-    pub(crate) fn cell(self) -> Cell {
+    pub(crate) fn cell(self) -> StoredCell {
         let Self {
             id,
             subject,
@@ -84,7 +84,8 @@ impl GrantRow {
         ])
     }
 
-    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         let [Value::Entity(id), Value::Entity(subject), Value::UInt(builtin), Value::Bool(allow), expiry, Value::UInt(custom), start, parent, Value::Bool(delegable), purpose, ceiling, emergency] =
             fields
         else {

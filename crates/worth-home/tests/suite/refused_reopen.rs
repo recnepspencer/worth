@@ -4,11 +4,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use sha2::{Digest, Sha256};
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_home::{CommitOutcome, Home};
 use worth_relational::{ConflictReason, Error, ObservationRevision, MAIN};
 use worth_store::{RamDisk, RamMedia};
-use worth_value::{ManualClock, Timestamp, Value};
+use worth_value::{InlineBytes, ManualClock, Timestamp, Value};
 
 use super::fixture::{
     admit, clock, config, label, labelled, lifecycle, open, principal, schema, text, LABEL, SCOPE,
@@ -172,6 +173,11 @@ fn a_draft_lease_that_expires_before_commit_cannot_advance_the_image() {
     check(&home);
 }
 
+/// A derived output long enough to be stored outside its row.
+fn output() -> Vec<u8> {
+    vec![b'o'; worth_relational::SPILL_THRESHOLD_BYTES]
+}
+
 /// A refused commit's derived blob waits in memory for a cut to admit the
 /// commit, so the refusal writes nothing: no blob, no epoch, no
 /// incarnation, no record. The accepted commit after it stores its blob
@@ -187,7 +193,9 @@ fn a_refused_producer_commit_logs_nothing_and_an_accepted_one_survives_power_los
             .aspect(AspectDecl::fields(LABEL, NODE, &[FieldPolicy::Open; 2]))
             .aspect(AspectDecl::fields(LENGTH, NODE, &[FieldPolicy::Open]))
             .derived(DerivedDecl::new(LENGTH, &[LABEL], |_, _| {
-                Ok(DerivedOutput::Blob(b"output".to_vec()))
+                Ok(DerivedOutput::Inline(vec![Value::Bytes(
+                    InlineBytes::try_new(output()).unwrap(),
+                )]))
             }))
             .build()
             .unwrap()
@@ -221,9 +229,12 @@ fn a_refused_producer_commit_logs_nothing_and_an_accepted_one_survives_power_los
         .get(node, LENGTH)
         .unwrap()
         .unwrap();
-    let digest = row[0].held_blob().unwrap().content_digest();
-    let id = worth_store::BlobId::from_bytes(digest);
-    assert_eq!(home.blobs().read_all(id).unwrap(), b"output");
+    assert_eq!(
+        row[0],
+        Value::Bytes(InlineBytes::try_new(output()).unwrap())
+    );
+    let id = worth_store::BlobId::from_bytes(Sha256::digest(output()).into());
+    assert_eq!(home.blobs().read_all(id).unwrap(), output());
 }
 
 #[test]

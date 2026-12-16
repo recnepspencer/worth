@@ -8,11 +8,17 @@ use worth_home::HomeConfig;
 use worth_id::HomeId;
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, EffectIntent, EffectPayload, Schema, MAIN,
+    SPILL_THRESHOLD_BYTES,
 };
 use worth_store::{RamDisk, RamMedia, ReclaimLimits};
-use worth_value::{BlobRef, Value};
+use worth_value::{BlobRef, InlineBytes, Value};
 
 use super::fixture::{clock, open, principal, LABEL, LENGTH, NODE, SCOPE};
+
+/// A producer's output long enough to be stored outside its row.
+fn produced() -> InlineBytes {
+    InlineBytes::try_new(vec![b'p'; SPILL_THRESHOLD_BYTES]).unwrap()
+}
 
 #[test]
 fn producer_and_ledger_references_survive_collection_and_an_independent_environment_copy() {
@@ -21,7 +27,7 @@ fn producer_and_ledger_references_survive_collection_and_an_independent_environm
         .aspect(AspectDecl::fields(LABEL, NODE, &[FieldPolicy::Open]))
         .aspect(AspectDecl::fields(LENGTH, NODE, &[FieldPolicy::Open]))
         .derived(DerivedDecl::new(LENGTH, &[LABEL], |_, _| {
-            Ok(DerivedOutput::Blob(b"producer".to_vec()))
+            Ok(DerivedOutput::Inline(vec![Value::Bytes(produced())]))
         }))
         .build()
         .unwrap();
@@ -78,7 +84,10 @@ fn producer_and_ledger_references_survive_collection_and_an_independent_environm
             .map(|id| store.read_all(id).unwrap())
             .collect();
         contents.sort();
-        assert_eq!(contents, [b"ledger".to_vec(), b"producer".to_vec()]);
+        assert_eq!(
+            contents,
+            [b"ledger".to_vec(), produced().as_bytes().to_vec()]
+        );
     }
 }
 

@@ -8,7 +8,7 @@ use worth_signal::{Gate, MissedTicks, Temporal, TemporalState, Tick};
 use worth_value::{Timestamp, Value};
 
 use crate::Error;
-use worth_relational::{cell, Cell, Definition, RowKey, SystemCluster};
+use worth_relational::{cell, Definition, RowKey, StoredCell, SystemCluster};
 
 /// The schedule tick of a wall-clock instant: microseconds since the Unix
 /// epoch, clamped at zero.
@@ -85,7 +85,7 @@ impl Frontier {
         }
     }
 
-    pub(crate) fn cell(&self) -> Cell {
+    pub(crate) fn cell(&self) -> StoredCell {
         let Self {
             activation,
             generation,

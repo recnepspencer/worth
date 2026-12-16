@@ -93,7 +93,8 @@ application facades remain `worth-query-decl` and `worth-query-host`.
 | Declared actions | `worth-query-host/src/session/mod.rs::Session::act` | Typed, idempotent writes bounded by `Writes<E>` and `WritesField<E, F>`. `write::action::confine` checks ordinary and staged writes against `ActionDecl::written()`. |
 | Blob attachment | `worth-relational/src/commit/blobs.rs::Tx::consume_blobs` | Checks the settled target and spends the principal's ticket in the row's own commit. |
 | Upload custody | `worth-home/src/uploads.rs` | Owns non-rewinding deadlines, finish, abort and bounded expiry. |
-| Blob reachability | `worth-home/src/blob_gc.rs::Reachability::trace` | Walks branch heads, redo tips, tags and home rows for `Home::with_checkpoint_inventory` and environment copies. GC extends the same visited set with snapshots, pending publications and the WAL suffix. |
+| Blob reachability | `worth-home/src/blob_gc.rs::Reachability::trace` | Walks branch heads, redo tips, tags and home rows for `Home::with_checkpoint_inventory` and environment copies. GC extends the same visited set with snapshots, pending publications and the WAL suffix. A blob is held by an explicit blob field or by a long field alike (`StoredValue::held_blob`), in a row, in a commit's settled replacements (`DerivedDelta::held_blobs`) and in each head's settled records (`BranchDerived::held_blobs`), whether or not a row took the output. |
+| Long-field flush | `worth-relational/src/commit/spills.rs::keep_spills` | Stores the bytes of every long field a commit names and pins their blobs before the commit is logged; the pins hold until it is published. A refused transaction stores nothing. `worth-home/src/publish/cut/batch.rs::Batch::add` calls it for the home's own rows. |
 | Streaming and reclamation | `worth-store/src/blob/` | Verifies one chunk at a time on resume and protects leases, young objects and reader pins during collection. |
 
 ## 5. Query planning, indexes and row projection
@@ -117,6 +118,7 @@ application facades remain `worth-query-decl` and `worth-query-host`.
 | Synthetic projections | `worth-query-host/src/schema/projection.rs::Projection` | A unique key's digest, joined texts, interval bounds and box corners, lowered as tracked derived outputs of their source fields; never written by a draft, never merged. |
 | Query matcher | `worth-query-host/src/query/matcher.rs::Matcher` | Which rows a declared query admits, the fields it reads, its footprint. |
 | Row space | `worth-relational/src/rows/space.rs::RowSpace` | The keyed rows of one head and their structural diff. |
+| Stored cells | `worth-relational/src/rows/cell.rs::{cell, StoredCell}`, `worth-relational/src/rows/spill.rs::StoredValue` | A field is classified as it enters a row: a `Bytes` or `Text` of `SPILL_THRESHOLD_BYTES` (16 KiB) or more is a `SpillRef` to the blob of its bytes, every other field stays in place (`kernel/spill.rs::classify_spill`, proved a partition). Equality, structural diff, three-way merge and the LWW tiebreak read the reference alone, so a field in memory equals itself read back cold and no law takes `&Pages`. `StoredCell::materialize` reads the bytes on demand; `view/fields.rs::disclosable` takes the row's verdict first and never opens the blob of a field its audience is refused. |
 | Entity bundles | `worth-relational/src/rows/bundle.rs::EntityBundle` | All branch aspects of an entity in one tree entry. |
 | Typed reads | `worth-query-host/src/read/access.rs::PinnedSnapshot::query` | The consumer's query over one pinned snapshot. |
 
@@ -224,6 +226,7 @@ Undo cannot restore the deleted records.
 |---|---|---|
 | Column codec | `worth-value/src/codec/column.rs::encode_column` | The canonical little-endian bytes of a stored value; not ordered. |
 | Ordered keys | `worth-value/src/codec/ordered.rs::encode_key` | Key bytes sort as their values sort. `Value::ordered_key` tags them by kind. `worth-value/src/key_range.rs::KeyRange` encodes range endpoints and includes all tied IDs at closed bounds. |
+| Stored field image | `worth-relational/src/rows/codec/wire.rs::StoredValueWire` | One field on a page or in a log record: tag 0 and its canonical `Value`, or tag 1, its kind and the 73-byte `BlobRef` of its bytes. A value has one image: a field held in place at 16 KiB or more, and a reference no long field could have (`kernel/spill.rs::admit_stored_slot`), are refused encoding and decoding. An ordered index key is at most `indexes/ordered.rs::MAX_ORDERED_KEY_BYTES`, one byte short of a long field, and a longer one is refused with `Error::OverBudget`. |
 | Admitted decode | `worth-value/src/codec/column.rs::decode_admitted` | The only decoder of stored values, under a `DecodeBudget`. |
 | Column writer | `worth-value/src/codec/column.rs::ColumnWriter` | Typed writes that refuse what no reader admits. |
 | Row keys | `worth-relational/src/rows/key.rs::RowKey` | Scope, cluster, entity and aspect order of every row. |

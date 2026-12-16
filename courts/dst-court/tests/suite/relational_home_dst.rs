@@ -9,6 +9,9 @@
 //! revocations, sharing and protections move the security plane; disclosed
 //! reads, keyed runs, outbound effects and schedules run beside them; and
 //! the media crashes at seeded operations under a tight cache envelope.
+//! A third of the sensitive notes are long fields of 16 KiB to 128 KiB,
+//! stored outside their rows, and every checkpoint is followed by a blob
+//! sweep, which must leave each of them readable wherever it still is.
 //!
 //! After every step the touched branch is checked as each audience sees
 //! it: every live derived value equals a cold recomputation, every indexed
@@ -31,6 +34,7 @@ mod race;
 mod recovery;
 mod schedule;
 mod scope_move;
+mod spills;
 mod tally;
 
 use std::cell::RefCell;
@@ -42,7 +46,9 @@ use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_home::{CommitOutcome, Home, HomeConfig, Receipt};
 use worth_id::{BranchId, CommitId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{Error, MAIN};
-use worth_store::{Error as StoreError, RamDisk, SharedCachePool, StorageBudgetEnvelope};
+use worth_store::{
+    Error as StoreError, RamDisk, ReclaimLimits, SharedCachePool, StorageBudgetEnvelope,
+};
 use worth_value::{ManualClock, Timestamp, Value};
 
 use super::matrix_run::run_matrix;
@@ -323,8 +329,9 @@ fn act(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash>
         16 => schedule::schedule(sim, step, trace),
         17 => schedule::fire(sim, step, trace),
         18 => {
-            trace.op(step, "checkpoint");
+            trace.op(step, "checkpoint, then a blob sweep");
             must(sim.home().checkpoint(), "checkpoint")?;
+            must(sim.home().reclaim_blobs(ReclaimLimits::UNBOUNDED), "sweep")?;
             sim.tally.note("checkpoint");
             Ok(MAIN)
         }

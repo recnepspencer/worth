@@ -43,12 +43,35 @@
 //   A6 Environment: callers pass as `live` every blob they reference, and
 //      reference only blobs committed since the last checkpoint (the model's
 //      `reference` guard); two writers, three chunks, two blobs.
+//   A7 A `Bytes` or `Text` field of sixteen kibibytes or more is a blob its
+//      row refers to (`ColumnSpill`). The field is classified as it enters
+//      the transaction and its bytes wait in the overlay: `disposition`
+//      (crates/worth-relational/src/rows/spill.rs). Sealing stores them and
+//      pins each blob before the commit is logged: `keep_spills`
+//      (crates/worth-relational/src/commit/spills.rs), called for a home's
+//      own rows by `Batch::add` (crates/worth-home/src/publish/cut/batch.rs);
+//      mutants `FlushWalBeforeSpillBlob`, `ReleaseSpillPinBeforePublish`.
+//   A8 The home's trace names every long field its rows hold and every
+//      output a producer settled, whether or not a row took it: `trace` and
+//      `collect` (crates/worth-home/src/blob_gc.rs) over `held_blobs`
+//      (crates/worth-relational/src/rows/cell.rs,
+//      crates/worth-relational/src/derived/blobs.rs); mutants
+//      `DropSpillFromLiveTrace`, `DropDerivedSettledRoot`. The Lean model
+//      proofs/lean/store/BlobLiveSet.lean proves the trace over every root.
 //   Reachability: `witnessLeaseSurvivesSweep` (a sweep that deletes chunks
 //   while a lease holds a chunk no object needs) is witnessed by
 //   `run_quint.py witness`. Conformance: `BlobStagingGcTrace` replays
 //   `blob_gc.itf.json`, recorded by
 //   crates/worth-store/tests/suite/quint_traces.rs from a real store on a crashing
-//   `RamDisk`.
+//   `RamDisk`. `ColumnSpill` witnesses `witnessReclaimed` (a long field
+//   written, checkpointed, deleted and swept) and `witnessColdSettledKept`
+//   (a sweep that leaves a settled output no row holds, old and out of
+//   memory). `ColumnSpillTrace` replays `column_spill_gc.itf.json`, recorded
+//   by crates/worth-home/tests/suite/quint_traces/column_spill.rs from a real
+//   home. There blob 2 is a producer's long output, which its row takes as
+//   well: the only outputs no row takes today are rank postings, and those
+//   hold entities. The model keeps the two roots apart so that a trace
+//   naming one alone is refuted.
 //
 // Modeled Rust paths:
 //   crates/worth-store/src/blob/store.rs: BlobStore::writer, resume,
@@ -226,4 +249,194 @@ module BlobStagingGcTrace {
     o.leased == [s.leases.get(1).size(), s.leases.get(2).size()],
     Safe,
   }
+}
+
+// A long field, from the transaction that writes it to the pass that deletes
+// it. Blob 1 is a row's long field. Blob 2 is an output a producer settled
+// that no row holds. A transaction puts the field (classified, its bytes in
+// the overlay), flushes it (stored, young, pinned), logs its commit and is
+// published. A checkpoint ages every blob and drops published fields from
+// memory. A reader holds a snapshot and reads from it. A delete removes the
+// field from the head, and a sweep deletes what the trace does not name.
+module ColumnSpill {
+  // Whether a commit is logged only once the blobs it names are stored.
+  const FLUSH_BEFORE_LOG: bool
+  // Whether the trace names the long fields rows hold.
+  const TRACE_ROWS: bool
+  // Whether the trace names the settled outputs no row holds.
+  const TRACE_SETTLED: bool
+  // Whether a transaction's blobs stay pinned until it is published.
+  const HOLD_UNTIL_PUBLISHED: bool
+
+  import CheckpointSpill.* from "./UnifiedCheckpoint"
+
+  // `flushed` is the blobs of transactions flushed and not yet published.
+  // `retired`, `swept` and `passed` are ghosts: what a delete took off the
+  // head, what the last sweep deleted, and whether the last step was one.
+  type State = {
+    staged: Set[int],
+    stored: Set[int],
+    young: Set[int],
+    held: Set[int],
+    flushed: Set[int],
+    logged: Set[int],
+    rows: Set[int],
+    settled: Set[int],
+    resident: Set[int],
+    reading: Set[int],
+    retired: Set[int],
+    swept: Set[int],
+    passed: bool,
+  }
+
+  pure val initial: State = {
+    staged: Set(), stored: Set(), young: Set(), held: Set(), flushed: Set(), logged: Set(), rows: Set(),
+    settled: Set(), resident: Set(), reading: Set(), retired: Set(), swept: Set(), passed: false,
+  }
+
+  pure def one(blob: int): Set[int] = Set(blob)
+
+  pure def shown(s: State): Set[int] = s.rows.union(s.settled)
+
+  pure def entered(s: State, blob: int): State = {
+    ...s, staged: s.staged.union(one(blob)), resident: s.resident.union(one(blob)),
+  }
+
+  pure def flush(s: State, blob: int): State = {
+    ...s,
+    stored: s.stored.union(one(blob)),
+    young: s.young.union(one(blob)),
+    held: s.held.union(one(blob)),
+    flushed: s.flushed.union(one(blob)),
+  }
+
+  pure def log(s: State, blob: int): State = {
+    ...s, staged: s.staged.exclude(one(blob)), logged: s.logged.union(one(blob)),
+  }
+
+  pure def publish(s: State, blob: int): State = {
+    ...s,
+    logged: s.logged.exclude(one(blob)),
+    flushed: s.flushed.exclude(one(blob)),
+    held: s.held.exclude(one(blob)),
+    rows: if (blob == 1) s.rows.union(one(blob)) else s.rows,
+    settled: if (blob == 2) s.settled.union(one(blob)) else s.settled,
+    retired: s.retired.exclude(one(blob)),
+  }
+
+  pure def checkpoint(s: State): State = {
+    ...s, young: released(s.young), resident: evicted(s.resident, s.staged.union(s.logged)),
+  }
+
+  pure def delete(s: State, blob: int): State = {
+    ...s,
+    rows: s.rows.exclude(one(blob)),
+    settled: s.settled.exclude(one(blob)),
+    resident: s.resident.exclude(one(blob)),
+    retired: s.retired.union(one(blob)),
+  }
+
+  // The trace: the head, what readers hold and what commits not yet
+  // published name. The store adds the young and the pinned.
+  pure def sweep(s: State): State = {
+    val live = (if (TRACE_ROWS) s.rows else Set()).union(if (TRACE_SETTLED) s.settled else Set())
+      .union(s.reading).union(s.logged)
+    val kept = s.stored.filter(blob => live.contains(blob) or s.young.contains(blob) or s.held.contains(blob))
+    { ...s, stored: kept, swept: s.stored.exclude(kept), passed: true }
+  }
+
+  // Memory goes. A logged commit is replayed, so it is published; a
+  // transaction that logged nothing is gone.
+  pure def crash(s: State): State = {
+    ...s,
+    staged: Set(), young: Set(), held: Set(), flushed: Set(), logged: Set(), resident: Set(), reading: Set(),
+    rows: s.rows.union(s.logged.intersect(one(1))),
+    settled: s.settled.union(s.logged.intersect(one(2))),
+  }
+
+  pure def fresh(s: State, blob: int): bool =
+    not(s.staged.union(s.logged).union(shown(s)).contains(blob))
+
+  pure def allowed(s: State, op: str, blob: int): bool =
+    if (op == "put") fresh(s, blob)
+    else if (op == "flush") s.staged.contains(blob)
+    else if (op == "release") not(HOLD_UNTIL_PUBLISHED) and s.held.contains(blob)
+    else if (op == "log") s.staged.contains(blob) and (FLUSH_BEFORE_LOG implies s.flushed.contains(blob))
+    else if (op == "publish") s.logged.contains(blob)
+    else if (op == "read") s.reading.contains(blob)
+    else if (op == "delete") shown(s).contains(blob)
+    else true
+
+  pure def apply(s: State, op: str, blob: int): State =
+    val cleared = { ...s, swept: Set(), passed: false }
+    if (op == "put") entered(cleared, blob)
+    else if (op == "flush") flush(cleared, blob)
+    else if (op == "release") { ...cleared, held: s.held.exclude(one(blob)) }
+    else if (op == "log") log(cleared, blob)
+    else if (op == "publish") publish(cleared, blob)
+    else if (op == "checkpoint") checkpoint(cleared)
+    else if (op == "pin") { ...cleared, reading: shown(s) }
+    else if (op == "read") { ...cleared, resident: s.resident.union(one(blob)) }
+    else if (op == "unpin") { ...cleared, reading: Set() }
+    else if (op == "delete") delete(cleared, blob)
+    else if (op == "crash") crash(cleared)
+    else sweep(cleared)
+
+  var s: State
+
+  action init = s' = initial
+
+  action step = {
+    nondet op = Set("put", "flush", "release", "log", "publish", "checkpoint", "pin", "read", "unpin", "delete",
+      "crash", "sweep").oneOf()
+    nondet blob = Set(1, 2).oneOf()
+    all { allowed(s, op, blob), s' = apply(s, op, blob) }
+  }
+
+  // A logged commit names only stored blobs.
+  val LoggedResolve = s.logged.subseteq(s.stored)
+
+  // A transaction between its flush and its publication has its blobs.
+  val PendingResolve = s.flushed.subseteq(s.stored)
+
+  // Every long field a row holds can be read.
+  val RowsResolve = s.rows.subseteq(s.stored)
+
+  // So can every settled output no row holds.
+  val SettledResolve = s.settled.subseteq(s.stored)
+
+  // And everything a held snapshot reads.
+  val SnapshotsResolve = s.reading.subseteq(s.stored)
+
+  val Safe = LoggedResolve and PendingResolve and RowsResolve and SettledResolve and SnapshotsResolve
+
+  // Witness: the last sweep deleted a blob a delete took off the head.
+  val witnessReclaimed = s.swept.intersect(s.retired).size() > 0
+
+  // Witness: a sweep left a settled output that is old and out of memory.
+  val witnessColdSettledKept = and {
+    s.passed, s.settled.contains(2), s.stored.contains(2),
+    not(s.young.contains(2)), not(s.resident.contains(2)),
+  }
+}
+
+// Replays what a real home reported. Each state is one public operation and
+// the blobs the store held after it. A home commits in one call, so a
+// `commit` is the put, flush, log and publication of one transaction.
+module ColumnSpillTrace {
+  import ColumnSpill(FLUSH_BEFORE_LOG = true, TRACE_ROWS = true, TRACE_SETTLED = true,
+    HOLD_UNTIL_PUBLISHED = true).* from "./BlobStagingGc"
+
+  type Observation = { op: str, blob: int, stored: Set[int] }
+
+  pure def committed(st: State, blob: int): State =
+    apply(apply(apply(apply(st, "put", blob), "flush", blob), "log", blob), "publish", blob)
+
+  action start = s' = initial
+
+  action replay(o: Observation): bool =
+    if (o.op == "commit") all { fresh(s, o.blob), s' = committed(s, o.blob) }
+    else all { allowed(s, o.op, o.blob), s' = apply(s, o.op, o.blob) }
+
+  def matches(o: Observation): bool = s.stored == o.stored and Safe
 }

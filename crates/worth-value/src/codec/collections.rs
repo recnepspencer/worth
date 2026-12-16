@@ -64,12 +64,7 @@ impl<T: WorthBinaryValue> WorthBinaryValue for Vec<T> {
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        let count = input.take_items(T::MIN_WIRE_BYTES)?;
-        let mut items = ColumnReader::reserve(count)?;
-        for _ in 0..count {
-            items.push(input.read()?);
-        }
-        Ok(items)
+        input.list(|items| items, Vec::push)
     }
 }
 

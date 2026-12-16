@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use worth_id::{CommitSeq, RecoveryEpoch, SchemaAspectId, Stamp};
 
-use super::cell::{Atom, Cell};
+use super::cell::Atom;
+use super::cell::StoredCell;
 use crate::Error;
 
 /// One entity's aspects. `newest` is the stamp of the last rewrite, an
@@ -18,13 +19,13 @@ use crate::Error;
 pub struct EntityBundle {
     aspects: Arc<[SchemaAspectId]>,
     stamps: Box<[u64]>,
-    cells: Box<[Cell]>,
+    cells: Box<[StoredCell]>,
     newest: Stamp,
 }
 
 /// One aspect write a bundle takes: the fields, or `None` to remove the
 /// aspect, at the stamp of the commit phase that wrote it.
-pub(super) type AspectWrite = (SchemaAspectId, Option<Cell>, Stamp);
+pub(super) type AspectWrite = (SchemaAspectId, Option<StoredCell>, Stamp);
 
 /// A branch stamp as a bundle keeps it: its commit sequence. Every branch
 /// row is stamped by [`phase_stamp`](super::phase_stamp) in the first
@@ -49,7 +50,7 @@ impl EntityBundle {
     pub(crate) fn new(
         aspects: Arc<[SchemaAspectId]>,
         stamps: Box<[u64]>,
-        cells: Box<[Cell]>,
+        cells: Box<[StoredCell]>,
         newest: Stamp,
     ) -> Result<Self, Error> {
         let ascending = aspects
@@ -89,7 +90,7 @@ impl EntityBundle {
         &self.stamps
     }
 
-    pub(crate) fn cells(&self) -> &[Cell] {
+    pub(crate) fn cells(&self) -> &[StoredCell] {
         &self.cells
     }
 
@@ -106,7 +107,7 @@ impl EntityBundle {
     }
 
     /// The fields of `aspect`, if the entity holds it, lent in place.
-    pub(crate) fn cell(&self, aspect: SchemaAspectId) -> Option<&Cell> {
+    pub(crate) fn cell(&self, aspect: SchemaAspectId) -> Option<&StoredCell> {
         self.cells.get(self.aspects.binary_search(&aspect).ok()?)
     }
 
@@ -118,7 +119,7 @@ impl EntityBundle {
     fn atom_at(&self, at: usize) -> Option<(SchemaAspectId, Atom)> {
         let aspect = *self.aspects.get(at)?;
         let stamp = widened(*self.stamps.get(at)?);
-        let cell = Arc::clone(self.cells.get(at)?);
+        let cell = self.cells.get(at)?.clone();
         Some((aspect, Atom::new(stamp, cell)))
     }
 
@@ -131,7 +132,7 @@ impl EntityBundle {
         writes: &[AspectWrite],
     ) -> Result<Option<EntityBundle>, Error> {
         let mut newest = old.map(|bundle| bundle.newest);
-        let mut kept: Vec<(SchemaAspectId, u64, Cell)> =
+        let mut kept: Vec<(SchemaAspectId, u64, StoredCell)> =
             Vec::with_capacity(old.map_or(0, EntityBundle::len) + writes.len());
         let mut before = old.into_iter().flat_map(EntityBundle::raw).peekable();
         for (aspect, cell, stamp) in writes {
@@ -141,7 +142,7 @@ impl EntityBundle {
             }
             before.next_if(|(held, ..)| held == aspect);
             if let Some(cell) = cell {
-                kept.push((*aspect, compact(*stamp)?, Arc::clone(cell)));
+                kept.push((*aspect, compact(*stamp)?, cell.clone()));
             }
         }
         kept.extend(before);
@@ -164,13 +165,13 @@ impl EntityBundle {
         Self::new(aspects, stamps, cells, newest).map(Some)
     }
 
-    fn raw(&self) -> impl Iterator<Item = (SchemaAspectId, u64, Cell)> + '_ {
+    fn raw(&self) -> impl Iterator<Item = (SchemaAspectId, u64, StoredCell)> + '_ {
         let atoms = self
             .aspects
             .iter()
             .zip(self.stamps.iter())
             .zip(self.cells.iter());
-        atoms.map(|((aspect, stamp), cell)| (*aspect, *stamp, Arc::clone(cell)))
+        atoms.map(|((aspect, stamp), cell)| (*aspect, *stamp, cell.clone()))
     }
 }
 

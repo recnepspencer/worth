@@ -65,6 +65,9 @@ struct Prepared {
     log: worth_relational::PreparedLog,
     staged: Staged,
     sync: bool,
+    /// The delta's cells whose spilled bytes are still in memory, stored
+    /// by the cut that admits the delta (see `Batch::add`).
+    spills: Vec<worth_relational::StoredCell>,
 }
 
 /// What deciding a delta came to.
@@ -114,6 +117,7 @@ impl Home {
         }
         Ok(Prepared {
             sync: needs_sync(base, &delta, &staged),
+            spills: delta.unflushed(),
             log: record(delta, self.store().max_commit_bytes())?,
             staged,
             validity,

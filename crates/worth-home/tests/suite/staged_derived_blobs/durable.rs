@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use worth_home::Home;
 use worth_relational::{Error, MAIN};
-use worth_store::{BlobId, RamDisk, ReclaimLimits};
+use worth_store::{RamDisk, ReclaimLimits};
 
 use super::{blob_of, derived, name, open, schema};
 use crate::suite::fixture::{clock, config, LABEL, LENGTH};
@@ -56,8 +56,9 @@ fn an_admitted_blob_reads_back_after_a_cold_reopen_and_outlives_a_reclaim() {
     let node = home.act(MAIN, |tx| Ok(name(tx, "kept"))).unwrap().0;
     let mut tx = home.begin(MAIN, None).unwrap();
     let row = tx.get(node, LENGTH).unwrap().unwrap();
-    let id = BlobId::from_bytes(row[0].held_blob().unwrap().content_digest());
-    assert_eq!(id, blob_of("kept"));
+    let kept = worth_value::InlineBytes::try_new(derived("kept")).unwrap();
+    assert_eq!(row[0], worth_value::Value::Bytes(kept));
+    let id = blob_of("kept");
     drop(tx);
     home.close().unwrap();
     drop(home);

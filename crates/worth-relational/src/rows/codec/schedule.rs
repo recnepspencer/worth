@@ -3,7 +3,7 @@
 use worth_id::EntityId;
 use worth_value::Value;
 
-use super::super::cell::{cell, Cell};
+use super::super::cell::{cell, StoredCell};
 use crate::Error;
 
 /// A schedule definition: its action, generation, temporal combinator as
@@ -17,7 +17,7 @@ pub(crate) struct ScheduleRow {
 }
 
 impl ScheduleRow {
-    pub(crate) fn cell(self) -> Cell {
+    pub(crate) fn cell(self) -> StoredCell {
         let Self {
             action,
             generation,
@@ -35,7 +35,8 @@ impl ScheduleRow {
         cell(fields)
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub(crate) fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         let (fields, actor) = match *fields {
             [ref fields @ .., Value::Entity(actor)] => (fields, Some(actor)),
             ref fields => (fields, None),

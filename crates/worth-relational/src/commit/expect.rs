@@ -9,7 +9,7 @@ use worth_value::{encode_column, Value};
 
 use super::tx::Tx;
 use crate::git::ExpectedHeadToken;
-use crate::rows::{aspect_key, directory_key, DirectoryRow, RowKey, Scope};
+use crate::rows::{aspect_key, cell, directory_key, DirectoryRow, RowKey, Scope, StoredCell};
 use crate::Error;
 
 /// A mismatch is final even if the caller discards the error or
@@ -111,7 +111,12 @@ impl Tx {
                             .get_committed(&aspect_key(placement, entity, aspect))?,
                         None => None,
                     };
-                    (entity, found.as_deref().unwrap_or_default() == expected)
+                    // Compared as stored, so a spilled field is never read.
+                    let expected = StoredCell::from_values(expected)?;
+                    (
+                        entity,
+                        found.unwrap_or_else(|| cell(Vec::new())) == expected,
+                    )
                 }
             };
             if !holds {

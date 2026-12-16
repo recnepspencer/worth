@@ -9,9 +9,10 @@ use worth_value::{
     BlobRef, ColumnReader, ColumnWriter, Timestamp, TypeFingerprint, Value, WorthBinaryValue,
 };
 
+use super::spills::keep;
 use super::Tx;
 use crate::effects::EffectPayload;
-use crate::rows::{CustodyRow, LoggedWrite, RowKey, SystemCluster, PRESENCE};
+use crate::rows::{CustodyRow, LoggedWrite, RowKey, StoredCell, SystemCluster, PRESENCE};
 use crate::Error;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,7 +59,7 @@ impl StagedBlobId {
         home: HomeId,
         owner: EntityId,
         now: Timestamp,
-        fields: Option<&[Value]>,
+        fields: Option<&StoredCell>,
     ) -> Result<CustodyRow, Error> {
         if self.home != home || now >= self.expires {
             return Err(unavailable());
@@ -101,6 +102,8 @@ type Target = (EntityId, SchemaAspectId);
 pub(super) struct Attachments {
     pub(super) pending: Vec<(Target, StagedBlobId, BlobRef)>,
     pub(super) outputs: Vec<BlobPin>,
+    /// The spilled fields this commit has already stored.
+    spilled: std::collections::BTreeSet<BlobRef>,
 }
 
 impl Tx {
@@ -129,7 +132,7 @@ impl Tx {
             self.base.home,
             actor.principal(),
             actor.at(),
-            fields.as_deref(),
+            fields.as_ref(),
         )? {
             CustodyRow::Finished(owner, blob) => Ok((owner, blob)),
             CustodyRow::Uploading(_) | CustodyRow::Attached(_) => Err(unavailable()),
@@ -213,26 +216,45 @@ impl Tx {
         writes: &[LoggedWrite],
         home: &[LoggedWrite],
     ) -> Result<(), Error> {
-        for write in writes.iter().chain(home) {
-            for field in write.after.as_deref().unwrap_or_default() {
-                if let Some(blob) = field.held_blob() {
-                    self.blobs.retain(store, *blob)?;
-                }
-            }
+        for cell in writes.iter().chain(home).filter_map(|w| w.after.as_ref()) {
+            self.blobs.hold(store, cell)?;
         }
+        // A ledger row stores its payload as a row stores a field.
         for effect in &self.effects {
-            if let EffectPayload::Blob(blob) = effect.payload {
-                if self.authority.disclosure_audience().is_some() {
-                    return Err(unavailable());
-                }
-                self.blobs.retain(store, blob)?;
+            if let EffectPayload::Blob(_) = effect.payload
+                && self.authority.disclosure_audience().is_some()
+            {
+                return Err(unavailable());
             }
+            self.blobs.hold(store, &effect.payload.stored())?;
         }
         Ok(())
     }
 }
 
 impl Attachments {
+    /// Holds every blob `cell` names until publication.
+    pub(super) fn hold(&mut self, store: &BlobStore, cell: &StoredCell) -> Result<(), Error> {
+        self.flush(store, cell)?;
+        for blob in cell.held_blobs() {
+            if !self.spilled.contains(blob) {
+                self.retain(store, *blob)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Stores each spilled field of `cell` whose bytes are still in
+    /// memory, once per commit, and holds it until publication.
+    fn flush(&mut self, store: &BlobStore, cell: &StoredCell) -> Result<(), Error> {
+        for unflushed in cell.unflushed() {
+            if self.spilled.insert(*unflushed.0.blob()) {
+                keep(store, unflushed, &mut self.outputs)?;
+            }
+        }
+        Ok(())
+    }
+
     fn retain(&mut self, store: &BlobStore, blob: BlobRef) -> Result<(), Error> {
         if blob.content_digest() != blob.chunk_root() {
             return Err(unavailable());

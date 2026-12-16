@@ -3,7 +3,7 @@
 use worth_id::ScopeKey;
 
 use crate::indexes::{IndexSet, IndexedChange};
-use crate::rows::{directory_key, DirectoryRow, RowChange, RowSpace};
+use crate::rows::{directory_key, Atom, DirectoryRow, RowChange, RowSpace, StoredCell};
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 
@@ -28,7 +28,7 @@ pub(crate) fn feed_indexes(
     rows: (&RowSpace, &RowSpace),
     changes: &[RowChange],
 ) -> Result<IndexSet, Error> {
-    let mut watched = Vec::new();
+    let mut images = Vec::new();
     let text = |key: &crate::rows::RowKey| {
         schema
             .indexes()
@@ -84,16 +84,31 @@ pub(crate) fn feed_indexes(
                     .and_then(|atom| crate::rows::named(atom.cell()));
             }
         }
-        watched.push(IndexedChange {
+        // An index reads values, so a spilled field it watches is loaded here.
+        let image = |cell: Option<&StoredCell>| {
+            cell.map(|cell| cell.materialize(rows.1.pages()))
+                .transpose()
+        };
+        // Measured membership uses both projection images. Neither side's
+        // visibility can be inferred from the surviving directory row.
+        let scope = text(&change.key).then(|| scope_of(rows, change));
+        let before = image(change.before.as_ref().map(Atom::cell))?;
+        images.push((
             owners,
+            change,
+            before,
+            image(change.after.as_ref())?,
+            scope.transpose()?,
+        ));
+    }
+    let mut watched = Vec::with_capacity(images.len());
+    for (owners, change, before, after, text_scope) in &images {
+        watched.push(IndexedChange {
+            owners: *owners,
             key: &change.key,
-            before: change.before.as_ref().map(|row| row.cell().as_ref()),
-            after: change.after.as_deref(),
-            // Measured membership uses both projection images. Neither side's
-            // visibility can be inferred from the surviving directory row.
-            text_scope: text(&change.key)
-                .then(|| scope_of(rows, change))
-                .transpose()?,
+            before: before.as_deref(),
+            after: after.as_deref(),
+            text_scope: *text_scope,
         });
     }
     // A rekey has two physical rows but one posting per entity and

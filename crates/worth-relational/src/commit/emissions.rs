@@ -18,8 +18,8 @@ use worth_value::Value;
 use super::Tx;
 use crate::constraints::{check_shape, preview_sees};
 use crate::rows::{
-    aspect_key, directory_key, ownership, require, source_record, Cell, DirectoryRow,
-    EmissionSource, RootRank, RowChange, RowKey, PRESENCE,
+    aspect_key, directory_key, ownership, require, source_record, DirectoryRow, EmissionSource,
+    RootRank, RowChange, RowKey, StoredCell, PRESENCE,
 };
 use crate::schema::{DerivedDecl, Emissions, Local, Order};
 use crate::Error;
@@ -63,7 +63,8 @@ pub(super) fn prepare_children(
             if !preview_sees(tx.previewer.as_ref(), subject)? {
                 continue;
             }
-            let Some([Value::UInt(rank)]) = change.after.as_deref() else {
+            let Some([Value::UInt(rank)]) = change.after.as_ref().and_then(StoredCell::inline)
+            else {
                 continue;
             };
             for writer in schema.derived().iter().filter(|d| !d.emits.is_empty()) {
@@ -149,7 +150,7 @@ pub(super) fn erase_unclaimed(tx: &mut Tx, names: &mut Pending) -> Result<(), Er
 
 /// Takes `child` from readers; answers where it stood. Authored links wait
 /// for [`Pending::sweep`], as a later wave may claim the row.
-fn erase(tx: &mut Tx, child: EntityId) -> Result<Vec<(RowKey, Cell)>, Error> {
+fn erase(tx: &mut Tx, child: EntityId) -> Result<Vec<(RowKey, StoredCell)>, Error> {
     let mut stood = Vec::new();
     for key in [directory_key(child), source_record(child)] {
         stood.extend(tx.rows.get(&key)?.map(|cell| (key, cell)));
@@ -176,7 +177,7 @@ fn inherited(
         Ok((source.ok_or(Error::Corrupt("missing emitted row source"))?).rank)
     } else if let Order::Ranked { field, .. } = decl.order {
         let value = tx.rows.get(&aspect_key(at, subject, field))?;
-        let Some([Value::UInt(rank)]) = value.as_deref() else {
+        let Some([Value::UInt(rank)]) = value.as_ref().and_then(StoredCell::inline) else {
             return Err(Error::Corrupt("missing producer rank"));
         };
         Ok(Some(RootRank {
@@ -192,7 +193,7 @@ fn inherited(
 fn placement(
     tx: &Tx,
     table: TableId,
-    fields: &BTreeMap<u32, Vec<Value>>,
+    fields: &BTreeMap<u32, StoredCell>,
     (owner, at): (EntityId, DirectoryRow),
 ) -> Result<DirectoryRow, Error> {
     if !tx.schema.disclosed_output(table) {
@@ -203,7 +204,7 @@ fn placement(
     }
     let class = tx.schema.classes().child(table);
     if let Some(key) = class.and_then(|c| c.reference)
-        && (fields.get(&key.get())).and_then(|values| crate::rows::named(values)) != Some(owner)
+        && (fields.get(&key.get())).and_then(crate::rows::named) != Some(owner)
     {
         return Err(Error::Schema("emitted row outside writer partition"));
     }
@@ -301,10 +302,10 @@ pub(super) fn materialize(
         for (&aspect, fields) in fields {
             let aspect = SchemaAspectId::new(aspect);
             let key = aspect_key(place, child, aspect);
-            if tx.rows.get(&key)?.as_deref() != Some(fields) {
+            if tx.rows.get(&key)?.as_ref() != Some(fields) {
                 check_shape(&tx.schema, child, aspect, fields)?;
                 tx.note_endpoints(aspect);
-                tx.rows.put(key, fields.clone().into())?;
+                tx.rows.put(key, fields.clone())?;
             }
         }
     }

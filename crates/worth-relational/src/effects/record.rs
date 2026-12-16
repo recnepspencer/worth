@@ -4,9 +4,9 @@
 use worth_id::{
     BranchId, Derivation, Domain, EntityId, HomeId, HomeIncarnation, SchemaAspectId, TableId,
 };
-use worth_value::{BlobRef, InlineBytes, Value};
+use worth_value::{BlobRef, InlineBytes};
 
-use crate::rows::{Cell, EffectRow, PayloadCell, RowKey, SystemCluster};
+use crate::rows::{EffectRow, PayloadCell, RowKey, StoredCell, SystemCluster};
 use crate::Error;
 
 /// Where an effect's state machine stands.
@@ -109,6 +109,19 @@ impl EffectPayload {
             PayloadCell::Blob(blob) => Self::Blob(blob),
         }
     }
+
+    /// The payload as its ledger row stores it, so what seals, stages or
+    /// traces an effect stores and keeps the blob its row will name.
+    pub(crate) fn stored(&self) -> StoredCell {
+        self.cell().stored()
+    }
+
+    /// The blob the payload keeps alive: a committed blob's, or the one
+    /// its ledger row spills long inline bytes into. Every walk that
+    /// retains, copies or collects blobs asks this.
+    pub fn held_blob(&self) -> Option<BlobRef> {
+        self.stored().held_blobs().next().copied()
+    }
 }
 
 /// The destination reserved for audit records. An audit is delivered by
@@ -165,7 +178,7 @@ pub struct EffectRecord {
 #[derive(Debug)]
 pub struct ReplayEffects {
     pub(crate) branch: BranchId,
-    pub(crate) rows: Vec<(u64, Cell)>,
+    pub(crate) rows: Vec<(u64, StoredCell)>,
 }
 
 impl EffectRecord {
@@ -278,7 +291,7 @@ impl EffectRecord {
     }
 }
 
-pub fn encode_effect(record: &EffectRecord) -> Cell {
+pub fn encode_effect(record: &EffectRecord) -> StoredCell {
     let EffectRecord {
         id,
         intent:
@@ -311,7 +324,7 @@ pub fn encode_effect(record: &EffectRecord) -> Cell {
     .cell()
 }
 
-pub fn decode_effect(fields: &[Value]) -> Result<EffectRecord, Error> {
+pub fn decode_effect(fields: &StoredCell) -> Result<EffectRecord, Error> {
     let EffectRow {
         id,
         destination,

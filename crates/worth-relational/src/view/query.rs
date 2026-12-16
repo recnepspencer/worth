@@ -21,7 +21,7 @@ use worth_value::Value;
 use super::lookup::DisclosedLookup;
 use super::{DisclosedFields, ReadView};
 use crate::indexes::{aabb_of, corpus_error, Arena, KeyRange};
-use crate::rows::{aspect_key, directory_range, Cell, DirectoryRow, RowKey, Scope, NO_ITEM};
+use crate::rows::{aspect_key, directory_range, DirectoryRow, RowKey, Scope, StoredCell, NO_ITEM};
 use crate::Error;
 
 impl ReadView {
@@ -34,7 +34,7 @@ impl ReadView {
         &self,
         aspect: SchemaAspectId,
         cluster: Option<u64>,
-    ) -> Result<Vec<(EntityId, Cell)>, Error> {
+    ) -> Result<Vec<(EntityId, StoredCell)>, Error> {
         let table = self.schema.aspect(aspect)?.table();
         let mut found = Vec::new();
         let Some(cluster) = cluster else {
@@ -118,8 +118,9 @@ impl ReadView {
                     .map(|field| row.field(field).and_then(DisclosedField::value))
                     .collect();
                 if let Some(key) = matches(&values)? {
+                    let (pages, probed) = (self.rows().pages(), Some((aspect, row)));
                     let projected =
-                        selection.read(disclosure, row.row(), Some(bundle), Some((aspect, row)))?;
+                        selection.read(pages, disclosure, row.row(), Some(bundle), probed)?;
                     found.push((key, projected));
                 }
                 Ok(())

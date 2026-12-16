@@ -18,10 +18,10 @@ use worth_home::{CommitOutcome, Home};
 use worth_id::EntityId;
 use worth_relational::{
     AspectDecl, ConflictReason, DerivedDecl, DerivedOutput, Error, ObservationRevision, Schema, Tx,
-    MAIN,
+    MAIN, SPILL_THRESHOLD_BYTES,
 };
 use worth_store::{BlobId, Error as StoreError, Media, RamDisk, RamMedia};
-use worth_value::{ManualClock, Timestamp, Value};
+use worth_value::{InlineBytes, ManualClock, Timestamp, Value};
 
 use super::fixture::{clock, config, principal, LABEL, LENGTH, NODE, SCOPE};
 
@@ -30,9 +30,12 @@ use super::fixture::{clock, config, principal, LABEL, LENGTH, NODE, SCOPE};
 /// ceiling too.
 const CEILING: u64 = 16 << 20;
 
-/// What `name`'s derived blob holds.
+/// What `name`'s derived blob holds: an output just long enough to be
+/// stored outside its row.
 pub(super) fn derived(name: &str) -> Vec<u8> {
-    format!("derived from {}", &name[..name.len().min(16)]).into_bytes()
+    let mut bytes = format!("derived from {}", &name[..name.len().min(16)]).into_bytes();
+    bytes.resize(SPILL_THRESHOLD_BYTES, b'.');
+    bytes
 }
 
 /// The id the store gives `bytes`: their SHA-256.
@@ -40,7 +43,7 @@ pub(super) fn blob_of(name: &str) -> BlobId {
     BlobId::from_bytes(Sha256::digest(derived(name)).into())
 }
 
-/// `LABEL` is `[name: Text]`; `LENGTH` is a blob derived from it.
+/// `LABEL` is `[name: Text]`; `LENGTH` is a spilled field derived from it.
 pub(super) fn schema() -> Schema {
     Schema::builder()
         .table(NODE)
@@ -51,7 +54,8 @@ pub(super) fn schema() -> Schema {
                 Some(Value::Text(name)) => name.to_string(),
                 _ => String::new(),
             };
-            Ok(DerivedOutput::Blob(derived(&name)))
+            let output = InlineBytes::try_new(derived(&name)).unwrap();
+            Ok(DerivedOutput::Inline(vec![Value::Bytes(output)]))
         }))
         .build()
         .unwrap()
@@ -81,12 +85,14 @@ pub(super) fn name(tx: &mut Tx, name: &str) -> EntityId {
     node
 }
 
-/// Seventeen nodes named by a MiB each: a record past one frame, and so
-/// past [`CEILING`], but far within the default ceiling of 256 MiB.
+/// Eleven hundred nodes, each named by the longest text a row holds in
+/// place: a record past one frame, and so past [`CEILING`], but far within
+/// the default ceiling of 256 MiB. A longer name would leave the record.
 fn oversized(home: &Home) -> Tx {
     let mut tx = home.begin(MAIN, None).unwrap();
-    for n in 0..17 {
-        name(&mut tx, &format!("{n:016}{}", "x".repeat(1 << 20)));
+    let padding = "x".repeat(SPILL_THRESHOLD_BYTES - 1 - 16);
+    for n in 0..1100 {
+        name(&mut tx, &format!("{n:016}{padding}"));
     }
     tx
 }

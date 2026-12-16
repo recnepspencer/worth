@@ -2,6 +2,7 @@
 //! Numeric table and aspect ids are stored in their canonical wire widths.
 
 use super::{DerivedReads, Unproduced};
+use crate::rows::StoredCell;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{
@@ -29,7 +30,7 @@ pub(crate) enum PlannedName {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Emissions {
-    pub(crate) rows: BTreeMap<Local, BTreeMap<u32, Vec<Value>>>,
+    pub(crate) rows: BTreeMap<Local, BTreeMap<u32, StoredCell>>,
     pub(crate) links: BTreeSet<(u32, (EmittedEndpoint, EmittedEndpoint))>,
     pub(crate) names: BTreeMap<Local, PlannedName>,
 }
@@ -41,7 +42,7 @@ impl Emissions {
 }
 
 impl WorthBinaryValue for Emissions {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.emissions", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.emissions", 3);
     const MIN_WIRE_BYTES: usize = 12;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.rows)?;
@@ -156,6 +157,9 @@ impl DerivedReads<'_, '_> {
         }
         let mut row = BTreeMap::new();
         for (aspect, values) in fields {
+            // Classified as it is captured, like every field a row stores.
+            let values = StoredCell::from_values(values)
+                .map_err(|_| Unproduced::refused("an emitted field exceeds the stored budget"))?;
             if self.schema.produces(aspect) || row.insert(aspect.get(), values).is_some() {
                 return Err(Unproduced::refused("duplicate or derived emitted field"));
             }

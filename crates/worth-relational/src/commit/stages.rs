@@ -111,27 +111,23 @@ pub fn check_preview_changes(
     changes: &[crate::rows::RowChange],
     production: Option<&crate::rows::RowSpace>,
 ) -> Result<(), Error> {
+    use crate::rows::{Atom, StoredCell, StoredValue};
     use worth_value::Value;
-    let secrets = |fields: &[Value], other: &[Value]| {
-        let secret = |(_, v): &(usize, &Value)| matches!(v, Value::Secret(_));
-        fields
-            .iter()
-            .enumerate()
-            .filter(secret)
-            .eq(other.iter().enumerate().filter(secret))
+    let secrets = |fields: Option<&StoredCell>| {
+        let secret = |(_, v): &(usize, StoredValue)| matches!(v.inline(), Some(Value::Secret(_)));
+        let slots = fields.into_iter().flat_map(StoredCell::slots);
+        slots.enumerate().filter(secret).collect::<Vec<_>>()
     };
     for change in changes {
-        let before = change.before.as_ref().map(|a| a.cell().as_ref());
-        let after = change.after.as_deref();
+        let before = change.before.as_ref().map(Atom::cell);
+        let after = change.after.as_ref();
         let schedule = change.key.cluster() == crate::rows::SystemCluster::Schedules.id();
-        if before == after
-            || (!schedule && secrets(before.unwrap_or_default(), after.unwrap_or_default()))
-        {
+        if before == after || (!schedule && secrets(before) == secrets(after)) {
             continue;
         }
         if let Some(source) = production {
             let row = source.get(&change.key)?;
-            let admitted = row.as_ref().map(|a| a.cell().as_ref());
+            let admitted = row.as_ref().map(Atom::cell);
             if admitted == after {
                 continue;
             }

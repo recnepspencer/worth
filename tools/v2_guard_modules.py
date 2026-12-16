@@ -16,6 +16,7 @@ EXPORT_CONSUMERS = {
 _H2B = "H2-B: arenas, pages and inbound live changes are not yet driven by the host"
 _LIFECYCLE = "lifecycle registry: the tables the lifecycle-gates court certifies exhaustively"
 _SIGNATURE = "named by a public signature the host calls; the host uses the value without naming the type"
+_STORED_FIELD = "what a public `StoredCell` signature answers with; the host's compile-fail fences name them to prove no embedder constructs one"
 DEAD_EXPORT_ALLOW = {
     "worth-home": {
         "LiveChange": _H2B, "CommitNote": _SIGNATURE,
@@ -36,6 +37,8 @@ DEAD_EXPORT_ALLOW = {
             "NameKind", "OfGroup", "OfRelation", "PersistentName",
             "RelationName"), _SIGNATURE),
         "MAX_COMMIT_SUMMARY": "the bound Tx::note refuses past; an embedder sizes summaries by it",
+        **dict.fromkeys(("SpillKind", "SpillRef", "StoredValue"), _STORED_FIELD),
+        "SPILL_THRESHOLD_BYTES": "the size at which a field is stored outside its row; an embedder sizes fields by it",
     },
 }
 

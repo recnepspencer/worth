@@ -200,7 +200,7 @@ impl Home {
             tx.requires_clock() || Op::LIFECYCLE == worth_relational::FireScheduleOp::LIFECYCLE;
         let lease_deadline = tx.lease_deadline();
         let merge_from = merge.as_ref().and_then(MergeSeal::source);
-        // Sealing writes nothing: derived blobs wait in memory until the
+        // Sealing writes nothing: long fields wait in memory until the
         // cut admits the commit (see `Batch::add`).
         let blobs = self.shared.store.blobs().overlay();
         match Prepared::seal_tx(tx, merge, self.shared.config.workers, &blobs) {

@@ -27,8 +27,8 @@ use worth_id::EntityId;
 
 use crate::naming::{held_by, stands_in, NameHolder, NameState, Record, RelationEdge};
 use crate::rows::{
-    all_edges, in_key, locate, out_key, Cell, ClusterSpec, DirectoryRow, Draft, Edge,
-    ReferentialRule, RowChange, RowKey, Scope, NO_ITEM, RECORD_REFERENCE,
+    all_edges, in_key, locate, out_key, ClusterSpec, DirectoryRow, Draft, Edge, ReferentialRule,
+    RowChange, RowKey, Scope, StoredCell, NO_ITEM, RECORD_REFERENCE,
 };
 use crate::Error;
 
@@ -103,10 +103,10 @@ fn placed_in(draft: &mut Draft, key: &RowKey) -> Result<(), Error> {
 fn directory(
     draft: &mut Draft,
     entity: EntityId,
-    (before, after): (Option<&Cell>, Option<&Cell>),
+    (before, after): (Option<&StoredCell>, Option<&StoredCell>),
     governed: Option<&crate::rows::RowSpace>,
 ) -> Result<(), Error> {
-    let moved_to = after.map(|cell| DirectoryRow::decode(cell)).transpose()?;
+    let moved_to = after.map(DirectoryRow::decode).transpose()?;
     // Entity and path grants may authorize a placement on their own.
     // Program scopes must be declared independently of any such rows.
     // Declarations never disappear, so this needs no recheck at the fence.
@@ -182,7 +182,7 @@ fn half_edge(draft: &mut Draft, edge: Edge, present: bool) -> Result<(), Error> 
 }
 
 /// A live lineage record names a holder that stands.
-fn lineage(draft: &mut Draft, cell: &Cell) -> Result<(), Error> {
+fn lineage(draft: &mut Draft, cell: &StoredCell) -> Result<(), Error> {
     let record = Record::decode(cell)?;
     if let NameState::Live { holder } = record.state
         && !stands(draft, holder, |_| false)?

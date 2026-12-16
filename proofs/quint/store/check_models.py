@@ -2,7 +2,7 @@
 """Check the store Quint models, witness their scenarios, refute every mutant
 and replay every recorded trace.
 
-Usage: python3 proofs/quint/store/check_models.py [--jobs N]
+Usage: python3 proofs/quint/store/check_models.py [--jobs N] [--replica | --part PART]
 
 Each model as built is simulated (`quint run`) and then verified by Apalache
 up to its step bound; each mutant must be refuted (Apalache finds the
@@ -24,7 +24,8 @@ through `DirectoryOpenTrace`, and the worth-store traces: `recovery.itf.json`
 through `UnifiedCheckpointTrace` and `BlobStagingGcTrace`, and `backup.itf.json`
 (tests/suite/backup.rs) through `CheckpointBackupTrace`. Replay `archive.itf.json`
 from worth-relational (tests/suite/blob_retention/archive.rs) through
-`ContinuousArchiveTrace`. WitnessedAudit checks the independently expected
+`ContinuousArchiveTrace`, and `column_spill_gc.itf.json` from worth-home
+(tests/suite/quint_traces/column_spill.rs) through `ColumnSpillTrace`. WitnessedAudit checks the independently expected
 terminal and pending rollover. Replay `audit.itf.json` from worth-devtools
 (tests/suite/audit.rs) through `WitnessedAuditTrace`. `--replica` runs only the
 ReplicaImport and ReplicaParts rows, and replays `replica_parts.itf.json`
@@ -33,6 +34,17 @@ concurrently through `tools/quint/run_batch.py` (`--jobs N`, default
 min(4, CPU count)), each `run_quint.py` call in its own scratch directory with
 its own Apalache server, and print in the fixed order below. Needs quint on
 PATH (or QUINT) and a JRE.
+
+`--part` runs one part of the table, for CI to run the parts as parallel jobs
+(`QUINT_PARTS` in tools/proof_scope.py) with every bound unchanged:
+`quorum-directory` (the cluster quorum model, the directory open model and the
+premature-publication rejection), `recovery` (crash recovery and retries, with
+their traces; it holds the Recovers check, the longest single call) and
+`checkpoints-blobs-replica` (checkpoints, blobs, spills, audit, archive, backup
+and replica). `PART_MODELS` gives each part its model files and, in
+StoreModels.qnt, its as-built modules; a mutant goes with the as-built module
+it follows in RUNS. `partition` checks that the parts run every call of the
+full table exactly once.
 """
 
 from __future__ import annotations
@@ -42,6 +54,7 @@ import json
 import tempfile
 import pathlib
 import sys
+from collections import Counter
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "tools/quint"))
@@ -50,6 +63,7 @@ import run_batch  # noqa: E402  (the shared Quint scheduler, beside run_quint.py
 MODELS = HERE / "StoreModels.qnt"
 DIRECTORY = "11"  # two five-phase creates separated by a close
 RECOVERY, CHECKPOINT, BLOBS = "13", "10", "6"  # repeated recovery needs 13 steps
+SPILLS = "7"  # a long field written, checkpointed, deleted and swept takes 7 steps
 SAMPLES, STEPS = "5000", "14"
 
 # (module, invariant, must hold, Apalache step bound)
@@ -92,6 +106,11 @@ RUNS: list[tuple[str, str, bool, str]] = [
     ("IgnoresReaders", "ReadersResolve", False, BLOBS),
     ("IgnoresLeases", "StagedChunksPresent", False, BLOBS),
     ("CollectsYoungBlobs", "ReferencesResolve", False, BLOBS),
+    ("SpillsColumns", "Safe", True, SPILLS),
+    ("FlushWalBeforeSpillBlob", "LoggedResolve", False, SPILLS),
+    ("DropSpillFromLiveTrace", "RowsResolve", False, SPILLS),
+    ("DropDerivedSettledRoot", "SettledResolve", False, SPILLS),
+    ("ReleaseSpillPinBeforePublish", "PendingResolve", False, SPILLS),
     ("Examines", "WitnessedExtendsExpected", True, "7"),
     ("TrustsPackage", "WitnessedExtendsExpected", False, "2"),
     ("Archives", "Safe", True, "8"),
@@ -122,6 +141,8 @@ WITNESSES: list[tuple[str, str, str]] = [
     ("Checkpoints", "witnessPublishedAndRetired", CHECKPOINT),
     ("Collects", "witnessReaderAlone", BLOBS),
     ("Collects", "witnessLeaseSurvivesSweep", BLOBS),
+    ("SpillsColumns", "witnessReclaimed", SPILLS),
+    ("SpillsColumns", "witnessColdSettledKept", SPILLS),
     ("BacksUp", "witnessRetiredMidCopy", CHECKPOINT),
     ("Examines", "witnessRolloverPending", "5"),
     ("Archives", "witnessPartialDoubleCrash", "8"),
@@ -138,6 +159,7 @@ TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (HERE / "DoubleCrashRecoveryTrace.qnt", "ChunkedWalTrace", HERE / "chunked_wal.itf.json"),
     (HERE / "UnifiedCheckpoint.qnt", "UnifiedCheckpointTrace", HERE / "checkpoint.itf.json"),
     (HERE / "BlobStagingGc.qnt", "BlobStagingGcTrace", HERE / "blob_gc.itf.json"),
+    (HERE / "BlobStagingGc.qnt", "ColumnSpillTrace", HERE / "column_spill_gc.itf.json"),
     (HERE / "WitnessedAudit.qnt", "WitnessedAuditTrace", HERE / "audit.itf.json"),
     (HERE / "ContinuousArchive.qnt", "ContinuousArchiveTrace", HERE / "archive.itf.json"),
     (HERE / "CheckpointBackup.qnt", "CheckpointBackupTrace", HERE / "backup.itf.json"),
@@ -146,6 +168,17 @@ TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
 
 # (mode, module, property, run_quint.py arguments, verdict when passed, checker)
 Row = tuple[str, str, str, list[str], str, str]
+
+PARTS = ("quorum-directory", "recovery", "checkpoints-blobs-replica")
+# Each part's model files, and its as-built modules in StoreModels.qnt.
+PART_MODELS: dict[str, tuple[str, ...]] = {
+    "quorum-directory": ("ClusterFailover.qnt", "DirectoryOpen.qnt", "OpensDirectory"),
+    "recovery": ("RecursiveRecovery.qnt", "DoubleCrashRecoveryTrace.qnt", "Recovers", "Retries"),
+    "checkpoints-blobs-replica": (
+        "UnifiedCheckpoint.qnt", "BlobStagingGc.qnt", "WitnessedAudit.qnt", "ContinuousArchive.qnt",
+        "CheckpointBackup.qnt", "ReplicaImport.qnt",
+        "Checkpoints", "Collects", "SpillsColumns", "Examines", "Archives", "BacksUp"),
+}
 
 
 def report(row: Row, outcome: run_batch.Outcome) -> bool:
@@ -259,6 +292,37 @@ def rows() -> list[Row]:
     return table + replica_rows()
 
 
+def model_of(row: Row) -> str:
+    """The row's model file, or for StoreModels.qnt the as-built module it checks or mutates."""
+    spec = pathlib.Path(row[3][1])
+    if spec != MODELS:
+        return spec.name
+    built = ""
+    for module, _, holds, _ in RUNS:
+        built = module if holds else built
+        if module == row[1]:
+            return built
+    return row[1]
+
+
+def partition(table: list[Row]) -> dict[str, list[Row]]:
+    """Check the exact calls CI will dispatch, including their arguments and bounds."""
+    if tuple(PART_MODELS) != PARTS:
+        raise ValueError("PART_MODELS must name each store PARTS entry once, in order")
+    parts = {part: [row for row in table if model_of(row) in models]
+             for part, models in PART_MODELS.items()}
+    full = Counter(tuple(row[3]) for row in table)
+    assigned = Counter(tuple(row[3]) for rows in parts.values() for row in rows)
+    for call in full | assigned:
+        if full[call] != 1 or assigned[call] != 1:
+            raise ValueError(f"{' '.join(call)}: expected exactly one occurrence per full run "
+                             f"and across parts, found {full[call]} in full table and {assigned[call]} across parts")
+    for part, selected in parts.items():
+        if not selected:
+            raise ValueError(f"empty store part: {part}")
+    return parts
+
+
 def rejects_early_publication() -> bool:
     trace = json.loads((HERE / "cluster.itf.json").read_text(encoding="utf-8"))
     next(s for s in trace["states"] if s["op"] == "electB")["committed"] = 1
@@ -275,15 +339,27 @@ def rejects_early_publication() -> bool:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    parser.add_argument("--replica", action="store_true")
     parser.add_argument("--jobs", type=int, default=run_batch.default_jobs())
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--replica", action="store_true")
+    selection.add_argument("--part", choices=PARTS, help="run only this part of the table")
     options = parser.parse_args(argv[1:])
     jobs = options.jobs
-    table = replica_rows() if options.replica else rows()
+    table = rows()
+    try:
+        parts = partition(table)
+    except ValueError as error:
+        parser.error(str(error))
+    if options.part:
+        table = parts[options.part]
+    elif options.replica:
+        table = replica_rows()
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
-    passed.append(rejects_early_publication())
+    # The rejection replays the cluster trace, so it runs with the quorum part.
+    if options.part in (None, "quorum-directory"):
+        passed.append(rejects_early_publication())
     return 0 if all(passed) else 1
 
 

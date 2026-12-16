@@ -2,7 +2,7 @@
 //! A seek contracts to the winning key before either subscription or fence.
 use super::{IndexProbe, IndexQuery, IndexSet, KeyRange};
 use crate::rows::{
-    aspect_key, directory_key, source_record, DirectoryRow, EmissionSource, RowSpace,
+    aspect_key, directory_key, source_record, DirectoryRow, EmissionSource, RowSpace, StoredCell,
 };
 use crate::schema::{ProbeRows, Schema};
 use crate::Error;
@@ -53,7 +53,7 @@ pub(crate) fn field(
     rows: &RowSpace,
     id: EntityId,
     aspect: SchemaAspectId,
-) -> Result<Option<crate::rows::Cell>, Error> {
+) -> Result<Option<crate::rows::StoredCell>, Error> {
     let Some(place) = rows.get(&directory_key(id))? else {
         return Ok(None);
     };
@@ -70,7 +70,7 @@ pub(crate) fn rank_of(schema: &Schema, rows: &RowSpace, id: EntityId) -> Result<
             .map(|s| s.and_then(|s| s.rank).map_or(0, |r| r.rank));
     }
     if let Some(key) = schema.rank_field(id.table()) {
-        return match field(rows, id, key)?.as_deref() {
+        return match field(rows, id, key)?.as_ref().and_then(StoredCell::inline) {
             Some([Value::UInt(rank)]) => Ok(*rank),
             _ => Err(Error::Schema("missing indexed rank")),
         };
@@ -208,8 +208,9 @@ pub(crate) fn bounds(
     let [source] = decl.index_sources() else {
         return Err(Error::Schema("expected box source"));
     };
-    box_of(decl, field(rows, id, *source)?.as_deref())?
-        .ok_or(Error::Corrupt("missing spatial source"))
+    let source = field(rows, id, *source)?;
+    let source = source.map(|c| c.materialize(rows.pages())).transpose()?;
+    box_of(decl, source.as_deref())?.ok_or(Error::Corrupt("missing spatial source"))
 }
 
 pub(crate) fn box_of(

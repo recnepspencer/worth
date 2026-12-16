@@ -7,7 +7,8 @@ use super::authorized::{admit_scope_write, admit_writes, CommittedRowRef};
 use super::{Advance, Tx};
 use crate::constraints::move_claims;
 use crate::rows::{
-    aspect_key, cluster_of, directory_key, locate, require, Cell, DirectoryRow, RowKey, PRESENCE,
+    aspect_key, cluster_of, directory_key, locate, require, DirectoryRow, RowKey, StoredCell,
+    PRESENCE,
 };
 use crate::Error;
 
@@ -112,7 +113,7 @@ impl Tx {
     /// outputs at departed keys so settlement can derive them at the new ones.
     pub fn prepare_merged_placements(
         &mut self,
-        writes: &[(RowKey, Option<Cell>)],
+        writes: &[(RowKey, Option<StoredCell>)],
     ) -> Result<(), Error> {
         for (key, after) in writes {
             if *key != directory_key(key.entity()) {

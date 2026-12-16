@@ -19,7 +19,7 @@ use super::tx::Tx;
 use crate::lifecycle::EdgeLaw;
 use crate::rows::{
     aspect_key, cell, directory_key, locate, named, DirectoryRow, Draft, Edge, RowSpace, Scope,
-    RESERVED_CLUSTERS,
+    StoredCell, RESERVED_CLUSTERS,
 };
 use crate::Error;
 
@@ -147,8 +147,8 @@ fn held(base: &RowSpace, followed: Followed) -> Result<Option<Edge>, Error> {
 }
 
 /// The edge an endpoints cell `[from, to]` holds.
-fn edge(kind: u32, fields: &[Value]) -> Option<Edge> {
-    match fields {
+fn edge(kind: u32, fields: &StoredCell) -> Option<Edge> {
+    match fields.inline()? {
         [Value::Entity(from), Value::Entity(to)] => Some(Edge {
             kind,
             from: *from,

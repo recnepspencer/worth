@@ -6,11 +6,11 @@ pub(super) fn key_scope(key: &RowKey, scope: Scope) -> Result<(), Error> {
     Ok(())
 }
 
-fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> {
+fn system_cell(root: &DbRoot, key: &RowKey, fields: &StoredCell) -> Result<(), Error> {
     let cluster = SystemCluster::of(key.cluster()).ok_or(Error::Corrupt("system cluster"))?;
     match cluster {
         SystemCluster::Directory => worth_relational::DirectoryRow::decode(fields).map(|_| ()),
-        SystemCluster::RelationOut | SystemCluster::RelationIn => match fields.as_ref() {
+        SystemCluster::RelationOut | SystemCluster::RelationIn => match fields.fields()? {
             [] | [Value::Entity(_)] => Ok(()),
             _ => Err(Error::Corrupt("relation half-edge")),
         },
@@ -25,7 +25,9 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
         SystemCluster::Schedules => {
             worth_relational::Definition::decode(key.entity(), fields).map(|_| ())
         }
-        SystemCluster::Frontiers => crate::occurrence::Frontier::decode(fields).map(|_| ()),
+        SystemCluster::Frontiers => {
+            crate::occurrence::Frontier::decode(fields.fields()?).map(|_| ())
+        }
         SystemCluster::Principals => worth_relational::PrincipalRow::decode(fields).map(|_| ()),
         SystemCluster::HomeGrants => {
             let grant = worth_relational::GrantRow::decode(fields)?;
@@ -74,7 +76,7 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
                 return Err(Error::Corrupt("effect policy key"));
             }
             let revision = if slot == 0 {
-                let [Value::UInt(revision)] = fields.as_ref() else {
+                let [Value::UInt(revision)] = fields.fields()? else {
                     return Err(Error::Corrupt("effect policy revision"));
                 };
                 *revision
@@ -87,7 +89,7 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
             if *key != worth_relational::turn_key() {
                 return Err(Error::Corrupt("effect turn key"));
             }
-            crate::due::decode_turn(fields).map(|_| ())
+            crate::due::decode_turn(fields.fields()?).map(|_| ())
         }
         SystemCluster::EffectOperation => crate::operation::check_owner(root, *key),
         SystemCluster::Effects
@@ -104,6 +106,9 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
                 .home_rows
                 .get(&worth_relational::effect_key(id))?
                 .ok_or(Error::Corrupt("orphan effect projection"))?;
+            if fields.is_empty() && crate::ledger::cold(root, id)? {
+                return Ok(());
+            }
             if !fields.is_empty()
                 || !worth_relational::EffectRow::decode(ledger.cell())?
                     .projections()
@@ -128,21 +133,25 @@ pub(super) fn cell(
     root: &DbRoot,
     schema: &Schema,
     key: &RowKey,
-    fields: &Cell,
+    fields: &StoredCell,
     retained: Retained<'_>,
 ) -> Result<(), Error> {
     if !key.bundled() {
-        system_cell(root, key, fields)?;
+        // A row of relational's own decodes from fields in memory. Pages
+        // that read no blobs leave a spilled one cold: its reference is
+        // checked below, its layout when its blob can be read.
+        let warm = fields.warm(root.home_rows.pages())?;
+        if warm.fields().is_ok() || SystemCluster::of(key.cluster()).is_none() {
+            system_cell(root, key, &warm)?;
+        }
     } else if key.aspect() != PRESENCE {
         check_shape(schema, key.entity(), key.aspect(), fields)?;
     } else if !fields.is_empty() {
         return Err(Error::Corrupt("nonempty presence row"));
     }
     if let Some(blobs) = retained {
-        for field in fields.iter() {
-            if let Some(blob) = field.held_blob()
-                && blobs.get(&BlobId::from_bytes(blob.chunk_root())) != Some(&blob.length())
-            {
+        for blob in fields.held_blobs() {
+            if blobs.get(&BlobId::from_bytes(blob.chunk_root())) != Some(&blob.length()) {
                 return Err(Error::Corrupt("missing snapshot blob"));
             }
         }

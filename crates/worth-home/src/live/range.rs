@@ -14,7 +14,9 @@ use super::registration::{Destination, Postures, Tree};
 use super::release::moved;
 use super::{Home, Live, Touched};
 use worth_relational::DbRoot;
-use worth_relational::{aspect_key, DirectoryRow, RowChange, RowSpace, RESERVED_CLUSTERS};
+use worth_relational::{
+    aspect_key, DirectoryRow, RowChange, RowSpace, StoredCell, RESERVED_CLUSTERS,
+};
 use worth_relational::{posture_of, Reader};
 
 /// Aspect ranges examine the changed cell. Row predicates examine both
@@ -44,8 +46,8 @@ impl FieldRange {
     }
 }
 
-fn int_at(fields: Option<&[Value]>, field: usize) -> Option<i64> {
-    let Value::Int(value) = fields?.get(field)? else {
+fn int_at(fields: Option<&StoredCell>, field: usize) -> Option<i64> {
+    let Value::Int(value) = fields?.field(field)? else {
         return None;
     };
     Some(*value)
@@ -143,8 +145,8 @@ impl Live {
                 hits.add(
                     tree,
                     [
-                        int_at(change.before.as_ref().map(|r| r.cell().as_ref()), field),
-                        int_at(change.after.as_deref(), field),
+                        int_at(change.before.as_ref().map(|r| r.cell()), field),
+                        int_at(change.after.as_ref(), field),
                     ],
                     &[pos],
                 );

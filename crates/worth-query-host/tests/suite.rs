@@ -136,10 +136,12 @@ mod suite {
     mod settlement_indexes;
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;
+    mod spilled_effect_payloads;
     mod spine_projections;
     mod standing_races;
     mod tier_one_producers;
     mod transition_gates;
+    mod transparent_spillover;
     mod typed_batches;
     mod typed_splits;
     mod undeclared_rows;

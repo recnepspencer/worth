@@ -12,7 +12,7 @@ use crate::naming::{
     Lineage, LineageSource, NameAudience, NameHolder, NameKind, NameRows, NameSelection, NameState,
     OfEntity, OfGroup, PersistentName, Record, RelationEdge, RelationName, ResolvedName,
 };
-use crate::rows::{Cell, RowKey};
+use crate::rows::{RowKey, StoredCell};
 use crate::Error;
 
 /// A live entity name and its immediately adjacent visible names. Raw
@@ -47,7 +47,7 @@ impl LineageSource for &ReadView {
 struct Viewed<'v>(&'v ReadView);
 
 impl NameRows for Viewed<'_> {
-    fn row(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    fn row(&mut self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         (&mut self.0.rows()).row(key)
     }
 }

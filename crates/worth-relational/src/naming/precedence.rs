@@ -7,7 +7,7 @@
 use worth_merge::{decide_naming, NamingVerdict};
 
 use super::record::Record;
-use crate::rows::Cell;
+use crate::rows::StoredCell;
 use crate::Error;
 
 /// Which side of a twice-changed lineage record a merge keeps.
@@ -22,9 +22,9 @@ pub(crate) enum NameResolution {
 
 /// Resolves a lineage record changed on both sides since `base`.
 pub(crate) fn resolve_lineage(
-    base: Option<&Cell>,
-    target: Option<&Cell>,
-    source: Option<&Cell>,
+    base: Option<&StoredCell>,
+    target: Option<&StoredCell>,
+    source: Option<&StoredCell>,
 ) -> Result<NameResolution, Error> {
     let (Some(target), Some(source)) = (target, source) else {
         return Ok(NameResolution::Conflict);
@@ -72,8 +72,8 @@ impl Record {
     /// retirement belongs to this landing. Rewriting an already retired
     /// name leaves its historical clock alone.
     pub fn replay_retirement(
-        cell: &mut Cell,
-        prior: Option<&Cell>,
+        cell: &mut StoredCell,
+        prior: Option<&StoredCell>,
         clock: u64,
     ) -> Result<(), Error> {
         let mut record = Self::decode(cell)?;

@@ -79,7 +79,8 @@ impl DerivedReads<'_, '_> {
             let rank = if id == self.subject {
                 current
             } else {
-                authored_rank(self.tracked(&aspect_key(place, id, field))?.as_deref())?
+                let cell = self.tracked(&aspect_key(place, id, field))?;
+                authored_rank(cell.as_ref().and_then(crate::rows::StoredCell::inline))?
             };
             (rank, id)
         } else if phase.is_none() {

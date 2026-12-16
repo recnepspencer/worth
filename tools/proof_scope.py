@@ -36,8 +36,8 @@ track, every `.lean` source under `proofs/lean/` to exactly one project,
 every file a track names exists, every kernel root exists with a resolvable
 module closure, and every `crates/worth-<name>` a proof names is a crate in
 the tree. Split tracks must agree with their runners on the part list, and
-the relational parts must cover each full-table call exactly once. Every
-proof must open with an `Assumptions & Code-Path Map` ledger, and every Rust
+the relational and store parts must cover each full-table call exactly once.
+Every proof must open with an `Assumptions & Code-Path Map` ledger, and every Rust
 file and item a proof cites must exist (`tools/proof_ledger.py`), so a change
 that moves or deletes modelled Rust must repair the proofs that name it.
 """
@@ -117,10 +117,12 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
 # `--part` of the track's own runner, whose `PARTS` must list the same parts
 # in the same order (checked by `drift`), so no part is silently left out of CI.
 QUINT_PARTS: dict[str, tuple[str, ...]] = {
+    "store": ("quorum-directory", "recovery", "checkpoints-blobs-replica"),
     "relational": ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time"),
     "host": ("verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes"),
 }
 QUINT_RUNNERS: dict[str, str] = {
+    "store": "proofs/quint/store/check_models.py",
     "relational": "proofs/quint/relational/check_models.py",
     "host": "proofs/quint/host/check_models.py",
 }
@@ -244,13 +246,13 @@ def drift() -> list[str]:
         elif (declared := runner_parts(runner)) != parts:
             problems.append(f"QUINT_PARTS[`{track}`] is {parts}, but `{runner.relative_to(ROOT)}` "
                             f"declares PARTS = {declared}; CI must run every part the runner has")
-        elif track == "relational":
+        elif track in ("store", "relational"):
             # Build the same batches as --part without starting Quint or Apalache.
-            suite = load_tool("relational", QUINT_RUNNERS[track])
+            suite = load_tool(f"{track}_parts", QUINT_RUNNERS[track])
             try:
                 suite.partition(suite.rows())
             except ValueError as error:
-                problems.append(f"Quint relational: {error}")
+                problems.append(f"Quint {track}: {error}")
     for track in QUINT_RUNNERS:
         if track not in QUINT_PARTS:
             problems.append(f"QUINT_RUNNERS names a runner for `{track}`, which QUINT_PARTS does not split")

@@ -91,7 +91,7 @@ struct Seen<'n, 'a> {
 }
 
 impl NameRows for Seen<'_, '_> {
-    fn row(&mut self, key: &crate::rows::RowKey) -> Result<Option<crate::rows::Cell>, Error> {
+    fn row(&mut self, key: &crate::rows::RowKey) -> Result<Option<crate::rows::StoredCell>, Error> {
         self.naming.rows.row(key)
     }
 

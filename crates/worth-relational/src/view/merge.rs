@@ -11,7 +11,7 @@ use worth_value::Value;
 use super::{DisclosedLookup, ReadView};
 use crate::git::{CommitKind, CommitNode, MergeDecision, MergeSides, SharedCounters};
 use crate::naming::{lineage_key, LineageSource};
-use crate::rows::{Cell, RowKey};
+use crate::rows::{RowKey, StoredCell};
 use crate::{CommitLifecycle, Error};
 
 /// A disclosed decision and the branch that wrote the source parent.
@@ -111,7 +111,7 @@ impl ReadView {
         target: &CommitNode,
         input: &CommitNode,
         key: &RowKey,
-        cell: &[Value],
+        cell: &StoredCell,
     ) -> Result<Option<MergeDecision>, Error> {
         if input
             .writes
@@ -207,7 +207,7 @@ impl ReadView {
         &self,
         entity: EntityId,
         aspect: SchemaAspectId,
-    ) -> Result<Option<(RowKey, Cell)>, Error> {
+    ) -> Result<Option<(RowKey, StoredCell)>, Error> {
         let DisclosedLookup::Visible(at) = self.locate(entity)? else {
             return Ok(None);
         };
@@ -234,7 +234,7 @@ impl ReadView {
         &self,
         sides: &MergeSides<'_>,
         key: &RowKey,
-        cell: &[Value],
+        cell: &StoredCell,
         shared: SharedCounters,
     ) -> Result<Option<MergeDecision>, Error> {
         if let Some(decision) = sides.explain(&self.schema, key, self.rows(), shared)? {
@@ -242,7 +242,7 @@ impl ReadView {
         }
         // A stable name reference can acquire a structural decision even
         // when the field's stored identity did not change.
-        let [Value::Name(name)] = cell else {
+        let Some([Value::Name(name)]) = cell.inline() else {
             return Ok(None);
         };
         let mut reader = self;

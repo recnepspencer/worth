@@ -4,7 +4,7 @@
 use worth_id::ScopeKey;
 use worth_value::Value;
 
-use super::super::cell::{cell, Cell};
+use super::super::cell::{cell, StoredCell};
 use crate::Error;
 
 /// Where an entity lives: its directory row.
@@ -16,12 +16,13 @@ pub struct DirectoryRow {
 }
 
 impl DirectoryRow {
-    pub fn cell(self) -> Cell {
+    pub fn cell(self) -> StoredCell {
         let Self { cluster, scope } = self;
         cell(vec![Value::UInt(cluster), Value::UInt(scope.get())])
     }
 
-    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         match *fields {
             [Value::UInt(cluster), Value::UInt(scope)] => Ok(Self {
                 cluster,

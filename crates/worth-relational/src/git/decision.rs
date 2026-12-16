@@ -10,7 +10,7 @@ use super::merge::{ConflictKind, MergeOutcome, MergeSides, Resolutions, Side};
 use super::placement::{only_holder_scopes, Placements};
 use super::SharedCounters;
 use crate::naming::{is_lineage_row, resolve_lineage, NameResolution, Record};
-use crate::rows::{aspect_key, directory_key, Atom, Cell, RowKey, RowSpace};
+use crate::rows::{aspect_key, directory_key, Atom, RowKey, RowSpace, StoredCell};
 use crate::schema::{AspectMerge, Schema};
 use crate::Error;
 
@@ -278,7 +278,7 @@ fn keeps_target(bases: &[Option<Atom>], target: &Option<Atom>, source: &Option<A
     })
 }
 
-fn cell_of(side: &Option<Atom>) -> Option<Cell> {
+fn cell_of(side: &Option<Atom>) -> Option<StoredCell> {
     side.as_ref().map(|atom| atom.cell().clone())
 }
 

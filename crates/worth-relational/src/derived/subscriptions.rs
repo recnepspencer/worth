@@ -1,8 +1,8 @@
 //! Reverse postings for settled predicates. The same immutable trees fork
 //! with the graph. Only a changed owner, extent and rank can reach a reader.
 use super::{signal, DerivedState, Target};
-use crate::indexes::{box_of, corners, field, interval_of, meets, rank_of, Extent, Watch};
-use crate::rows::{source_record, RowChange, RowSpace};
+use crate::indexes::{box_of, corners, field, interval, meets, rank_of, Extent, Watch};
+use crate::rows::{source_record, RowChange, RowSpace, StoredCell};
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 use std::collections::BTreeSet;
@@ -142,29 +142,38 @@ impl Posting {
         via: SchemaAspectId,
     ) -> Result<Option<Self>, Error> {
         let aspect = decl.aspect();
-        let Some(owner) = field(rows, id, via)?
-            .as_deref()
-            .and_then(crate::rows::named)
-        else {
+        let Some(owner) = field(rows, id, via)?.as_ref().and_then(crate::rows::named) else {
             return Ok(None);
         };
         let index = schema.aspect(aspect)?;
+        // Only the indexed fields load: a spilled sibling is never read.
+        let slot = |cell: &StoredCell, at: usize| -> Result<Option<Value>, Error> {
+            cell.slot(at)
+                .map(|s| s.materialize(rows.pages()))
+                .transpose()
+        };
         let image = match decl {
             IndexDecl::Spatial { .. } => {
                 let [source] = index.index_sources() else {
                     return Ok(None);
                 };
-                box_of(index, field(rows, id, *source)?.as_deref())?.map(Image::Box)
+                let source = field(rows, id, *source)?;
+                let source = source.map(|c| c.materialize(rows.pages())).transpose()?;
+                box_of(index, source.as_deref())?.map(Image::Box)
             }
-            IndexDecl::Interval { low, high, .. } => field(rows, id, aspect)?
-                .as_deref()
-                .and_then(|c| interval_of(c, low, high))
-                .map(|(lo, hi)| Image::Interval(lo, hi)),
-            IndexDecl::Ordered { field: at, .. } => field(rows, id, aspect)?
-                .as_deref()
-                .and_then(|c| c.get(at))
-                .and_then(Value::ordered_key)
-                .map(Image::Key),
+            IndexDecl::Interval { low, high, .. } => match field(rows, id, aspect)? {
+                Some(cell) => match (slot(&cell, low)?, slot(&cell, high)?) {
+                    (Some(lo), Some(hi)) => interval(&lo, &hi),
+                    _ => None,
+                },
+                None => None,
+            }
+            .map(|(lo, hi)| Image::Interval(lo, hi)),
+            IndexDecl::Ordered { field: at, .. } => match field(rows, id, aspect)? {
+                Some(cell) => slot(&cell, at)?.as_ref().and_then(Value::ordered_key),
+                None => None,
+            }
+            .map(Image::Key),
             IndexDecl::GroupSum { .. }
             | IndexDecl::Text { .. }
             | IndexDecl::Arena { .. }

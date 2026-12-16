@@ -49,7 +49,7 @@ pub(crate) fn dispose(
 
 /// Whether ledger row `fields` was sent from `branch` and is still live:
 /// neither settled nor parked.
-pub(crate) fn is_live(fields: &[worth_value::Value], branch: BranchId) -> Result<bool, Error> {
+pub(crate) fn is_live(fields: &crate::rows::StoredCell, branch: BranchId) -> Result<bool, Error> {
     let row = record::decode_effect(fields)?;
     Ok(row.origin == branch && !row.state.is_terminal() && !row.progress.disposition.parked())
 }
@@ -75,7 +75,7 @@ pub(crate) struct EffectRecord {
 }
 
 impl EffectRecord {
-    pub(crate) fn cell(self) -> crate::rows::Cell {
+    pub(crate) fn cell(self) -> crate::rows::StoredCell {
         record::encode_effect(&record::EffectRecord {
             id: self.id,
             intent: self.intent,

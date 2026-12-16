@@ -3,17 +3,19 @@
 
 mod readable_versions;
 
+use sha2::{Digest, Sha256};
 use worth_authz::{Ability, FieldPolicy};
 use worth_home::{DeleteNote, ForkNote, Home};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    AspectDecl, DurabilityPolicy, EffectIntent, EffectPayload, Error, Schema, Tx, MAIN,
+    AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, EffectIntent, EffectPayload, Error,
+    Schema, Tx, MAIN, SPILL_THRESHOLD_BYTES,
 };
 use worth_store::{BlobId, RamDisk, ReclaimLimits};
-use worth_value::{BlobRef, Value};
+use worth_value::{BlobRef, InlineBytes, Value};
 
 use super::field_merge_vectors::lean_vector;
-use super::fixture::{admit, clock, open, principal, LABEL, NODE, SCOPE};
+use super::fixture::{admit, clock, open, principal, LABEL, LENGTH as SETTLED, NODE, SCOPE};
 
 const LEAN: &str = include_str!("../../../../proofs/lean/store/BlobLiveSet.lean");
 const READER: u64 = 1;
@@ -122,4 +124,66 @@ fn collection_leaves_the_blobs_the_lean_model_says_are_held() {
     found.extend(kept());
 
     assert_eq!(found, lean_vector(LEAN, "keptVector"));
+}
+
+/// The bytes of the model's long blob `n`.
+fn long(n: u8) -> Vec<u8> {
+    vec![b'0' + n; SPILL_THRESHOLD_BYTES]
+}
+
+fn long_text(n: u8) -> Value {
+    Value::text(String::from_utf8(long(n)).unwrap())
+}
+
+/// `LABEL` is `[name: Text, body]`. A producer settles a long text for
+/// each name: blob 3 for `a`, blob 4 for any other.
+fn spilling() -> Schema {
+    let policies = [FieldPolicy::Open, FieldPolicy::Open];
+    Schema::builder()
+        .table(NODE)
+        .aspect(AspectDecl::fields(LABEL, NODE, &policies))
+        .aspect(AspectDecl::fields(SETTLED, NODE, &[FieldPolicy::Open]))
+        .derived(DerivedDecl::new(SETTLED, &[LABEL], |_, inputs| {
+            let first = matches!(
+                inputs[0].and_then(|fields| fields.first()),
+                Some(Value::Text(name)) if &**name == "a"
+            );
+            let settled = long_text(if first { 3 } else { 4 });
+            Ok(DerivedOutput::Inline(vec![settled]))
+        }))
+        .build()
+        .unwrap()
+}
+
+/// The homes of `storedValueVector`: a branch whose row holds long bytes,
+/// then long text in their place, each commit settling a long output.
+#[test]
+fn collection_keeps_long_fields_and_settled_outputs_until_their_branch_is_deleted() {
+    let home = open(&RamDisk::new(), spilling(), &clock());
+    let stored = |n: u8| BlobId::from_bytes(Sha256::digest(long(n)).into());
+    let kept = || {
+        home.checkpoint().unwrap();
+        sweep(&home);
+        let held = |n: u8| u64::from(home.blobs().contains(stored(n)).unwrap());
+        (1..=5).map(held).collect::<Vec<_>>()
+    };
+    let branch = fork(&home, MAIN);
+    let bytes = Value::Bytes(InlineBytes::try_new(long(1)).unwrap());
+    let node = home
+        .act(branch, |tx| {
+            let node = tx.create(NODE, 0, SCOPE)?;
+            tx.put(node, LABEL, vec![Value::text("a"), bytes])?;
+            Ok(node)
+        })
+        .unwrap()
+        .0;
+    home.act(branch, |tx| {
+        tx.put(node, LABEL, vec![Value::text("b"), long_text(2)])
+    })
+    .unwrap();
+    assert_eq!(home.blobs().put(&long(5)).unwrap(), stored(5));
+    let mut found = kept();
+    home.delete_branch(branch, None, DeleteNote::None).unwrap();
+    found.extend(kept());
+    assert_eq!(found, lean_vector(LEAN, "storedValueVector")[17..]);
 }

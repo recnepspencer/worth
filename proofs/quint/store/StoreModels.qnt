@@ -180,6 +180,31 @@ module IgnoresReaders {
     from "./BlobStagingGc"
 }
 
+module SpillsColumns {
+  import ColumnSpill(FLUSH_BEFORE_LOG = true, TRACE_ROWS = true, TRACE_SETTLED = true,
+    HOLD_UNTIL_PUBLISHED = true).* from "./BlobStagingGc"
+}
+
+module FlushWalBeforeSpillBlob {
+  import ColumnSpill(FLUSH_BEFORE_LOG = false, TRACE_ROWS = true, TRACE_SETTLED = true,
+    HOLD_UNTIL_PUBLISHED = true).* from "./BlobStagingGc"
+}
+
+module DropSpillFromLiveTrace {
+  import ColumnSpill(FLUSH_BEFORE_LOG = true, TRACE_ROWS = false, TRACE_SETTLED = true,
+    HOLD_UNTIL_PUBLISHED = true).* from "./BlobStagingGc"
+}
+
+module DropDerivedSettledRoot {
+  import ColumnSpill(FLUSH_BEFORE_LOG = true, TRACE_ROWS = true, TRACE_SETTLED = false,
+    HOLD_UNTIL_PUBLISHED = true).* from "./BlobStagingGc"
+}
+
+module ReleaseSpillPinBeforePublish {
+  import ColumnSpill(FLUSH_BEFORE_LOG = true, TRACE_ROWS = true, TRACE_SETTLED = true,
+    HOLD_UNTIL_PUBLISHED = false).* from "./BlobStagingGc"
+}
+
 module OpensDirectory {
   import DirectoryOpen(defect = "none").* from "./DirectoryOpen"
 }

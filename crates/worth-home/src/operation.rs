@@ -1,7 +1,7 @@
 //! Per-key custody. The first owner id stays the wait-queue prefix for
 //! every successor. The generation floor survives even when a successor
 //! is itself withdrawn before its first release.
-use super::ledger::{record, rewrite_with};
+use super::ledger::{cold, record, rewrite_with};
 use std::collections::BTreeSet;
 use worth_id::{Derivation, Domain, HomeId, SchemaAspectId};
 use worth_relational::{cell, key_entities, LoggedWrite, RowKey, SystemCluster};
@@ -38,6 +38,9 @@ struct Owner {
 
 pub(super) fn check_owner(root: &DbRoot, key: RowKey) -> Result<(), Error> {
     let owner = Owner::load(root, key)?.ok_or(Error::Corrupt("missing effect owner"))?;
+    if cold(root, owner.current)? || cold(root, owner.anchor)? {
+        return Ok(());
+    }
     let current = record(root, owner.current)?;
     if key.aspect().get() != 0
         || (current.dispatch_enabled() && operation_key(root.home, &current) != key)
@@ -53,7 +56,7 @@ impl Owner {
         let Some(value) = root.home_rows.get(&key)? else {
             return Ok(None);
         };
-        Ok(Some(match value.cell().as_ref() {
+        Ok(Some(match value.cell().fields()? {
             [Value::UInt(id)] => Self {
                 current: *id,
                 anchor: *id,

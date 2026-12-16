@@ -2,7 +2,7 @@
 
 use worth_value::{BlobRef, InlineBytes, Value};
 
-use super::super::cell::{cell, Cell};
+use super::super::cell::{cell, StoredCell};
 use crate::Error;
 
 /// The payload column of a ledger row: inline bytes or a committed blob.
@@ -10,6 +10,21 @@ use crate::Error;
 pub(crate) enum PayloadCell {
     Inline(InlineBytes),
     Blob(BlobRef),
+}
+
+impl PayloadCell {
+    fn value(self) -> Value {
+        match self {
+            Self::Inline(bytes) => Value::Bytes(bytes),
+            Self::Blob(blob) => Value::blob(blob),
+        }
+    }
+
+    /// The column as its ledger row stores it: bytes long enough to spill
+    /// are kept in the blob store, as any field's are.
+    pub(crate) fn stored(self) -> StoredCell {
+        cell(vec![self.value()])
+    }
 }
 
 /// Scheduling status, independent of the provider's terminal facts.
@@ -86,7 +101,7 @@ pub struct EffectRow {
 }
 
 impl EffectRow {
-    pub(crate) fn cell(self) -> Cell {
+    pub(crate) fn cell(self) -> StoredCell {
         let Self {
             id,
             destination,
@@ -104,10 +119,7 @@ impl EffectRow {
             Value::UInt(id),
             Value::UInt(destination),
             Value::UInt(operation),
-            match payload {
-                PayloadCell::Inline(bytes) => Value::Bytes(bytes),
-                PayloadCell::Blob(blob) => Value::blob(blob),
-            },
+            payload.value(),
             Value::UInt(origin),
             Value::UInt(origin_clock),
             Value::UInt(claims),
@@ -132,7 +144,8 @@ impl EffectRow {
         cell(fields)
     }
 
-    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         let [Value::UInt(id), Value::UInt(destination), Value::UInt(operation), payload, Value::UInt(origin), Value::UInt(origin_clock), Value::UInt(claims), Value::Bool(dispatchable), Value::UInt(state), Value::UInt(incarnation), Value::UInt(claim), Value::UInt(lease_until), Value::UInt(origin_incarnation), Value::UInt(sends), Value::UInt(probes), Value::UInt(revision), Value::UInt(start), Value::UInt(due), Value::UInt(reserved), Value::UInt(policy), Value::UInt(disposition), queue @ ..] =
             fields
         else {

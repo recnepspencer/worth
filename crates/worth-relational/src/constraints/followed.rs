@@ -135,7 +135,8 @@ pub(super) fn row_image(
         } else {
             draft.get(&key)?
         };
-        aspects.push(cell.map(|cell| cell.to_vec()));
+        let cell = cell.map(|cell| cell.materialize(draft.base().pages()));
+        aspects.push(cell.transpose()?.map(|cell| cell.to_vec()));
     }
     Ok(Some(ScopedRow {
         entity,

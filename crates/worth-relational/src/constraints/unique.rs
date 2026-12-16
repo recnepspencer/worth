@@ -10,12 +10,13 @@ use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_value::{encode_column, Value};
 
 use crate::rows::{
-    directory_key, locate, Cell, DirectoryRow, Draft, RowKey, Scope, SystemCluster, UniqueClaimRow,
-    PRESENCE, RESERVED_CLUSTERS,
+    directory_key, locate, DirectoryRow, Draft, RowKey, Scope, StoredCell, StoredValue,
+    SystemCluster, UniqueClaimRow, PRESENCE, RESERVED_CLUSTERS,
 };
 use crate::schema::{Schema, UniqueDecl};
 use worth_value::GraphBreach;
 
+use crate::indexes::key_over_budget;
 use crate::Error;
 
 fn claim_key(rule: usize, decl: &UniqueDecl, scope: u64, value: &Value) -> Result<RowKey, Error> {
@@ -66,7 +67,7 @@ pub(crate) fn reclaim(
     entity: EntityId,
     placement: DirectoryRow,
     aspect: SchemaAspectId,
-    fields: (Option<&Cell>, Option<&Cell>),
+    fields: (Option<&StoredCell>, Option<&StoredCell>),
 ) -> Result<(), Error> {
     claim(schema, draft, (entity, placement, aspect), fields, None)
 }
@@ -77,7 +78,7 @@ fn claim(
     schema: &Schema,
     draft: &mut Draft,
     (entity, placement, aspect): (EntityId, DirectoryRow, SchemaAspectId),
-    (before, after): (Option<&Cell>, Option<&Cell>),
+    (before, after): (Option<&StoredCell>, Option<&StoredCell>),
     observes: Option<&Observes>,
 ) -> Result<(), Error> {
     for (rule, decl) in schema
@@ -87,11 +88,17 @@ fn claim(
         .filter(|(_, decl)| decl.aspect == aspect)
     {
         let scope = claim_scope(decl, placement);
-        let old = before.and_then(|fields| fields.get(decl.field));
-        let new = after.and_then(|fields| fields.get(decl.field));
+        let old = before.and_then(|fields| fields.slot(decl.field));
+        let new = after.and_then(|fields| fields.slot(decl.field));
         if old == new {
             continue;
         }
+        // A claim is keyed by its value, so a spilled value claims nothing.
+        fn keyed(slot: &StoredValue) -> Result<&Value, Error> {
+            slot.inline().ok_or_else(key_over_budget)
+        }
+        let old = old.as_ref().map(keyed).transpose()?;
+        let new = new.as_ref().map(keyed).transpose()?;
         if let Some(value) = old {
             draft.delete(claim_key(rule, decl, scope, value)?.with_item(entity))?;
         }
@@ -140,7 +147,7 @@ fn claim(
 
 /// One entity's fields on one aspect, at one placement: a claim to release
 /// or to take.
-pub(crate) type Held = (EntityId, DirectoryRow, SchemaAspectId, Option<Cell>);
+pub(crate) type Held = (EntityId, DirectoryRow, SchemaAspectId, Option<StoredCell>);
 
 /// Releases every claim of `released`, then takes every claim of `taken`,
 /// so values swapped between entities, within or across partitions, never
@@ -225,7 +232,7 @@ pub(crate) fn reclaim_all(
 pub fn reclaim_merged(
     schema: &Schema,
     draft: &mut Draft,
-    writes: &[(RowKey, Option<Cell>)],
+    writes: &[(RowKey, Option<StoredCell>)],
     observes: Option<&Observes>,
 ) -> Result<(), Error> {
     let mut written: BTreeMap<EntityId, BTreeSet<RowKey>> = BTreeMap::new();

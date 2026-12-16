@@ -14,7 +14,7 @@ use crate::constraints::{
     principal_key, program_nonce_key,
 };
 use crate::rows::{
-    cell, Cell, CustodyRow, Edge, InertWrite, LoggedWrite, ReferenceMarkerRow, RowKey,
+    cell, CustodyRow, Edge, InertWrite, LoggedWrite, ReferenceMarkerRow, RowKey, StoredCell,
     SystemCluster, NO_ITEM, PRESENCE, RECORD_REFERENCE,
 };
 use crate::schedule::{schedule_key, Definition, ScheduleSpec};
@@ -98,7 +98,7 @@ pub(super) fn local_commit_write(write: &LoggedWrite, branch: BranchId) -> bool 
             write.key == reference_marker(write.key.entity(), branch)
         }
         InertWrite::DurableNonceSpend => write.after.is_some(),
-        InertWrite::AttachedCustody => write.after.as_deref().is_some_and(|fields| {
+        InertWrite::AttachedCustody => write.after.as_ref().is_some_and(|fields| {
             matches!(CustodyRow::decode(fields), Ok(CustodyRow::Attached(_)))
         }),
     }
@@ -194,14 +194,13 @@ impl Tx {
         {
             return Err(super::unavailable());
         }
-        self.home.put(record_key(record), cell(fields))
+        self.home
+            .put(record_key(record), StoredCell::from_values(fields)?)
     }
 
     pub fn record(&mut self, record: EntityId) -> Result<Option<Vec<Value>>, Error> {
-        Ok(self
-            .home
-            .get(&record_key(record))?
-            .map(|fields| fields.to_vec()))
+        let fields = self.home.values(&record_key(record))?;
+        Ok(fields.map(|fields| fields.to_vec()))
     }
 
     /// Deletes a global record; refused while any branch head references it.
@@ -258,7 +257,10 @@ impl Tx {
     /// a replay wrote, that its branch had not taken: the reference refuses
     /// a deleted record, and conflicts with a deletion racing it, as
     /// [`Tx::reference_record`] does.
-    pub fn hold_landed_records(&mut self, writes: &[(RowKey, Option<Cell>)]) -> Result<(), Error> {
+    pub fn hold_landed_records(
+        &mut self,
+        writes: &[(RowKey, Option<StoredCell>)],
+    ) -> Result<(), Error> {
         let mut landed = BTreeSet::new();
         for (key, _) in writes {
             if let Some(edge) = Edge::from_out_row(key).filter(|edge| edge.references_record())

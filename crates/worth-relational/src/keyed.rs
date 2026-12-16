@@ -2,11 +2,12 @@
 use crate::commit::{DbRoot, RootDelta, Tx};
 use crate::kernel::{admit_key, raised, retires, KeyAdmission, UNBOUNDED};
 use crate::rows::{
-    KeyedReceiptRow, LoggedWrite, RetentionRow, RowKey, Scope, SystemCluster, PRESENCE,
+    Atom, KeyedReceiptRow, LoggedWrite, RetentionRow, RowKey, Scope, StoredCell, SystemCluster,
+    PRESENCE,
 };
 use crate::{Error, ReplayEffects};
 use worth_id::{EntityId, SchemaAspectId, Stamp, TableId};
-use worth_value::{Timestamp, Value};
+use worth_value::Timestamp;
 
 pub const NEVER_RETIRED: Timestamp = Timestamp::from_unix_micros(UNBOUNDED);
 const WATERMARK: SchemaAspectId = SchemaAspectId::new(1);
@@ -22,11 +23,11 @@ pub enum KeyDecision {
     },
 }
 
-pub fn retention_watermark(fields: &[Value]) -> Result<Timestamp, Error> {
+pub fn retention_watermark(fields: &StoredCell) -> Result<Timestamp, Error> {
     RetentionRow::decode(fields).map(|row| row.watermark)
 }
 
-pub fn validate_keyed_row(key: &RowKey, fields: &[Value]) -> Result<(), Error> {
+pub fn validate_keyed_row(key: &RowKey, fields: &StoredCell) -> Result<(), Error> {
     match key.aspect().get() {
         0 => KeyedReceiptRow::decode(fields).map(drop),
         1 => retention_watermark(fields).map(drop),
@@ -44,13 +45,13 @@ fn watermark_key() -> RowKey {
 
 /// The retention watermark a watermark row holds; an unreadable one is
 /// no watermark.
-fn watermark_of(fields: Option<&[Value]>) -> Option<Timestamp> {
+fn watermark_of(fields: Option<&StoredCell>) -> Option<Timestamp> {
     retention_watermark(fields?).ok()
 }
 
 /// Whether a receipt row was issued before `mark`; an unreadable receipt
 /// is never retired, so it keeps answering its key as a conflict.
-fn issued_before(fields: &[Value], mark: Timestamp) -> bool {
+fn issued_before(fields: &StoredCell, mark: Timestamp) -> bool {
     match KeyedReceiptRow::decode(fields) {
         Ok(KeyedReceiptRow { issued, .. }) => retires(issued.unix_micros(), mark.unix_micros()),
         Err(_) => false,
@@ -68,7 +69,7 @@ impl Tx {
     ) -> Result<KeyDecision, Error> {
         let found = self.home.get(&key)?;
         let watermark = self.home.get(&watermark_key())?;
-        let mark = watermark_of(watermark.as_deref()).map(Timestamp::unix_micros);
+        let mark = watermark_of(watermark.as_ref()).map(Timestamp::unix_micros);
         let admission = admit_key(found.is_some(), issued.unix_micros(), mark);
         if let (KeyAdmission::Answer, Some(fields)) = (admission, found) {
             let view = self.view()?;
@@ -140,14 +141,14 @@ impl Tx {
 impl DbRoot {
     pub fn watermark(&self) -> Result<Option<Timestamp>, Error> {
         let row = self.home_rows.get(&watermark_key())?;
-        Ok(watermark_of(row.as_ref().map(|row| row.cell().as_ref())))
+        Ok(watermark_of(row.as_ref().map(Atom::cell)))
     }
     pub fn retire_receipts(&self, before: Timestamp) -> Result<(RootDelta, usize), Error> {
         let mark = watermark_of(
             self.home_rows
                 .get(&watermark_key())?
                 .as_ref()
-                .map(|row| row.cell().as_ref()),
+                .map(Atom::cell),
         );
         let mark = Timestamp::from_unix_micros(raised(
             mark.map(Timestamp::unix_micros),

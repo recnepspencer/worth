@@ -16,8 +16,13 @@ pub(super) type Intervals = IntervalIndex<Bound, EntityId, IntervalStore>;
 /// The interval from field `low` to field `high` of `fields`, if both are
 /// orderable values of one kind and ascending.
 pub(crate) fn interval_of(fields: &[Value], low: usize, high: usize) -> Option<(Bound, Bound)> {
-    let lower = Value::ordered_key(fields.get(low)?)?;
-    let upper = Value::ordered_key(fields.get(high)?)?;
+    interval(fields.get(low)?, fields.get(high)?)
+}
+
+/// The interval two bound values span, when they are one ordered kind.
+pub(crate) fn interval(lower: &Value, upper: &Value) -> Option<(Bound, Bound)> {
+    let lower = Value::ordered_key(lower)?;
+    let upper = Value::ordered_key(upper)?;
     (lower.first() == upper.first() && lower <= upper).then_some((lower, upper))
 }
 

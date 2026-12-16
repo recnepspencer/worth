@@ -8,6 +8,7 @@ use worth_authz::{DisclosedRow, Disclosure, FieldAccess, RowRef};
 use worth_id::{CommitId, EntityId, SchemaAspectId};
 use worth_merge::MergeAdvance;
 
+use super::fields::disclosable;
 use super::lookup::DisclosedLookup;
 use super::{ReadView, WatchFootprint};
 use crate::git::CommitNode;
@@ -284,11 +285,9 @@ impl ReadView {
         let Some(row) = rows.get(&aspect_key(at, entity, aspect))? else {
             return Ok(None);
         };
-        Ok(disclosure.project_observed(
-            RowRef::new(entity, at.scope),
-            &self.shape(aspect)?,
-            row.cell(),
-        )?)
+        let (at, shape) = (RowRef::new(entity, at.scope), self.shape(aspect)?);
+        let values = disclosable(disclosure, rows.pages(), (at, &shape), row.cell())?;
+        Ok(disclosure.project_observed(at, &shape, &values)?)
     }
 
     /// Hands `visit` each aspect row of `keys` whose projection differs

@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 use worth_authz::{Grant, GrantEffect, RebacPolicy};
 use worth_id::{BranchId, SystemTable};
 use worth_relational::{
-    grant_at, grant_cell, Cell, DbRoot, Error, LoggedWrite, PrincipalRow, RootDelta, RowChange,
-    RowKey, SystemCluster,
+    grant_at, grant_cell, DbRoot, Error, LoggedWrite, PrincipalRow, RootDelta, RowChange, RowKey,
+    StoredCell, SystemCluster,
 };
 use worth_store::{RecoveryPoint, VerifiedChain};
 
@@ -62,7 +62,7 @@ enum Change {
     /// It withdraws nothing the point holds.
     Keeps,
     /// The row that withdraws it, or `None` to delete the one there.
-    Withdraws(Option<Cell>),
+    Withdraws(Option<StoredCell>),
     /// It withdraws access that no row over the point can.
     Inapplicable,
 }
@@ -168,25 +168,29 @@ fn reachable(root: &DbRoot, key: &RowKey) -> bool {
         || root.branches.contains_key(&BranchId::new(target.slot()))
 }
 
-fn written(withdrawn: bool, is: Option<&Cell>) -> Change {
+fn written(withdrawn: bool, is: Option<&StoredCell>) -> Change {
     match withdrawn {
         true => Change::Withdraws(is.cloned()),
         false => Change::Keeps,
     }
 }
 
-fn active(row: Option<&Cell>) -> Result<bool, Error> {
+fn active(row: Option<&StoredCell>) -> Result<bool, Error> {
     row.map_or(Ok(false), |cell| Ok(PrincipalRow::decode(cell)?.active))
 }
 
 /// What rewriting the grant at `key` from `was` to `is` withdraws. An allow
 /// narrows to what both versions open and a denial widens to what either
 /// withholds, so neither version's limits are lifted.
-fn grant_change(key: RowKey, was: Option<&Cell>, is: Option<&Cell>) -> Result<Change, Error> {
+fn grant_change(
+    key: RowKey,
+    was: Option<&StoredCell>,
+    is: Option<&StoredCell>,
+) -> Result<Change, Error> {
     if was == is {
         return Ok(Change::Keeps);
     }
-    let grant = |row: Option<&Cell>| row.map(|cell| grant_at(key, cell)).transpose();
+    let grant = |row: Option<&StoredCell>| row.map(|cell| grant_at(key, cell)).transpose();
     let (was, is) = (grant(was)?, grant(is)?);
     let allow = |grant: &Grant| grant.effect() == GrantEffect::Allow;
     let row = |grant: Grant| Change::Withdraws(Some(grant_cell(&grant)));

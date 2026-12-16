@@ -35,6 +35,15 @@
 //      and places the Continue and End in the new one.
 //   A4 Environment: a crash loses exactly what was not durable
 //      (`committed` falls back to `durable`); `atomic_replace` is atomic.
+//   A6 A published checkpoint is what makes a blob old and a long field
+//      cold. The store releases the blobs committed before it only once the
+//      manifest is replaced: `Store::checkpoint`
+//      (crates/worth-store/src/checkpoint.rs) through
+//      `BlobStore::checkpointed`. The home then reads its trees back from
+//      the pages it published, so a field spilled to a blob is held as its
+//      reference alone: `cold_root` (crates/worth-home/src/checkpoint.rs).
+//      `CheckpointSpill` states both; `ColumnSpill` (BlobStagingGc.qnt)
+//      takes its checkpoint from it.
 //   Reachability: `witnessPublishedAndRetired` (a published checkpoint past
 //   LSN 0 whose retired segments are deleted) is witnessed by
 //   `run_quint.py witness`. Conformance: `UnifiedCheckpointTrace` replays
@@ -291,4 +300,15 @@ module UnifiedCheckpointTrace {
     },
     Safe,
   }
+}
+
+// What a published checkpoint leaves of the blobs committed before it and of
+// the long fields held in memory (A6 above).
+module CheckpointSpill {
+  /// The blobs still too new for a trace to cover: none.
+  pure def released(young: Set[int]): Set[int] = young.filter(blob => false)
+
+  /// The long fields whose bytes stay in memory: those of transactions the
+  /// checkpoint did not publish.
+  pure def evicted(resident: Set[int], unpublished: Set[int]): Set[int] = resident.intersect(unpublished)
 }

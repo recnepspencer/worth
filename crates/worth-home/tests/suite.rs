@@ -51,6 +51,7 @@ mod suite {
     mod cold_derived_missing_head;
     mod cold_derived_transitions;
     mod cold_history;
+    mod cold_spilled_merges;
     mod commit_accounts;
     mod commit_fence;
     mod conflict_refusals;
@@ -135,6 +136,11 @@ mod suite {
     mod schedule_firing;
     mod scope_move;
     mod speculative_discard_lanes;
+    mod spilled_backups;
+    mod spilled_disclosure;
+    mod spilled_index_wakeups;
+    mod spilled_policy_facts;
+    mod spilled_withheld_twins;
     mod staged_derived_blobs;
     mod strict_throughput;
     mod unknown_grant_abilities;

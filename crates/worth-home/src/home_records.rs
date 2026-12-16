@@ -27,11 +27,11 @@ impl HomeRecords {
 
     /// The fields of global record `record`, if this root holds it.
     pub fn get(&self, record: EntityId) -> Result<Option<Vec<Value>>, Error> {
-        Ok(self
-            .root
+        self.root
             .home_rows
             .get(&record_key(record))?
-            .map(|row| row.cell().to_vec()))
+            .map(|row| row.cell().fields().map(<[Value]>::to_vec))
+            .transpose()
     }
 
     /// Whether `digest` is spent in program nonce `space` at this root.

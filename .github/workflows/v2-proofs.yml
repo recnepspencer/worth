@@ -224,8 +224,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # tools/proof_scope.py emits one job per track, expanding relational
-        # and host into "<track> <part>" jobs according to QUINT_PARTS.
+        # tools/proof_scope.py emits one job per track, expanding store,
+        # relational and host into "<track> <part>" jobs according to QUINT_PARTS.
         track: ${{ fromJSON(needs.changes.outputs.quint) }}
     env:
       QUINT_VERSION: 0.35.0
@@ -547,9 +547,11 @@ jobs:
           refute proofs/quint/AuthorityExpiry.qnt RemovesByName Safe --verify 2
           trace proofs/quint/AuthorityExpiry.qnt proofs/quint/conformance/authority_expiry.itf.json --module AuthorityExpiryTrace
           EOF
-      - name: Store models, witnesses, mutants and trace replays
-        if: matrix.track == 'store'
-        run: python3 proofs/quint/store/check_models.py
+      - name: Store models, witnesses, mutants and trace replays (one part)
+        if: startsWith(matrix.track, 'store ')
+        env:
+          TRACK: ${{ matrix.track }}
+        run: python3 proofs/quint/store/check_models.py --part "${TRACK#store }"
       - name: Typecheck publication time
         if: matrix.track == 'relational publication-time'
         run: quint typecheck proofs/quint/relational/PublicationTime.qnt

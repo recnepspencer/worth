@@ -62,6 +62,7 @@ pub struct HomeConfig {
     pub(crate) memo_budget: MemoBudget,
     effect_retry: Option<crate::EffectRetry>,
     pub(crate) rollout: RolloutPosture,
+    max_commit_bytes: u64,
 }
 
 const MIB: u64 = 1 << 20;
@@ -92,6 +93,7 @@ impl HomeConfig {
             memo_budget: MemoBudget::default(),
             rollout: RolloutPosture::default(),
             effect_retry: None,
+            max_commit_bytes: worth_store::DEFAULT_MAX_COMMIT_BYTES,
         }
     }
 
@@ -251,6 +253,14 @@ impl HomeConfig {
         self
     }
 
+    /// The largest commit record the home's log admits. A field of 16 KiB
+    /// or more is stored outside the record, which holds its reference.
+    #[must_use]
+    pub fn with_max_commit_bytes(mut self, bytes: u64) -> Self {
+        self.max_commit_bytes = bytes;
+        self
+    }
+
     /// Set the retry policy for subsequent enqueues. Existing operations
     /// keep their durable version.
     pub fn effect_retry(mut self, policy: crate::EffectRetry) -> Result<Self, Error> {
@@ -277,6 +287,7 @@ impl HomeConfig {
                     .unwrap_or_else(|| SharedCachePool::new(self.budget)),
             )
             .live_capacity(self.live_capacity)
+            .with_max_commit_bytes(self.max_commit_bytes)
             .rollout(self.rollout);
         match self.effect_retry {
             Some(policy) => config.effect_retry(policy),

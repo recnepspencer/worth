@@ -13,8 +13,8 @@ use worth_id::{EntityId, SchemaAspectId};
 
 use crate::Error;
 use worth_relational::{
-    all_edges, directory_key, locate, Cell, ClusterSpec, Draft, Edge, RowKey, RowSpace, Scope,
-    PRESENCE, RESERVED_CLUSTERS,
+    all_edges, directory_key, locate, ClusterSpec, Draft, Edge, RowKey, RowSpace, Scope,
+    StoredCell, PRESENCE, RESERVED_CLUSTERS,
 };
 use worth_relational::{held_by, is_lineage_row, NameHolder, NameState, Record, RelationEdge};
 use worth_relational::{
@@ -38,7 +38,7 @@ pub(super) struct Deletions<'a> {
 /// A restored entity takes every authored row from its keeper, even
 /// when an earlier field decision selected the other side.
 pub(super) struct Settled {
-    pub(super) writes: Vec<(RowKey, Option<Cell>)>,
+    pub(super) writes: Vec<(RowKey, Option<StoredCell>)>,
     pub(super) conflicts: Vec<MergeConflict>,
     pub(super) restored: BTreeMap<EntityId, Side>,
 }
@@ -225,7 +225,7 @@ impl Deletions<'_> {
         rows: &mut Draft,
         entity: EntityId,
         found: &mut Found,
-    ) -> Result<Vec<(RowKey, Option<Cell>)>, Error> {
+    ) -> Result<Vec<(RowKey, Option<StoredCell>)>, Error> {
         let Some(placement) = locate(rows, entity)? else {
             return Ok(Vec::new());
         };
@@ -272,7 +272,7 @@ impl Deletions<'_> {
     ) -> Result<(), Error> {
         let sides = (self.sides.target, self.sides.source);
         let at = (self.clock, &found.reported);
-        let map = &|cell: &mut Cell| self.remap.fields(cell);
+        let map = &|cell: &mut StoredCell| self.remap.fields(cell);
         if let Some(conflict) = settle_dead_name(rows, sides, map, name, self.resolutions, at)? {
             found.push(conflict);
         }

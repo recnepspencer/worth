@@ -6,13 +6,15 @@
 //! target, so out- and in-degrees are each one O(log N) range count.
 
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use worth_value::Value;
 
 use super::{
-    cell, Cell, DirectoryRow, Draft, RowChange, RowKey, RowSpace, Scope, SystemCluster, PRESENCE,
+    cell, DirectoryRow, Draft, RowChange, RowKey, RowSpace, Scope, StoredCell, SystemCluster,
+    PRESENCE,
 };
 use crate::Error;
 
@@ -67,9 +69,15 @@ impl Draft {
         aspect: SchemaAspectId,
     ) -> Result<Option<Vec<Value>>, Error> {
         let placement = require(self, entity)?;
-        Ok(self
-            .get(&aspect_key(placement, entity, aspect))?
-            .map(|fields| fields.to_vec()))
+        let fields = self.values(&aspect_key(placement, entity, aspect))?;
+        Ok(fields.map(|fields| fields.to_vec()))
+    }
+
+    /// The values at `key`, each spilled field read from its blob.
+    pub(crate) fn values(&mut self, key: &RowKey) -> Result<Option<Arc<[Value]>>, Error> {
+        let fields = self.get(key)?;
+        let fields = fields.map(|fields| fields.materialize(self.base().pages()));
+        fields.transpose()
     }
 
     /// Write the placement and establish presence only on entry to a cluster.
@@ -91,7 +99,7 @@ impl Draft {
         &mut self,
         entity: EntityId,
         placement: DirectoryRow,
-    ) -> Result<Vec<(RowKey, Cell)>, Error> {
+    ) -> Result<Vec<(RowKey, StoredCell)>, Error> {
         let range = RowKey::entity_range(Scope::Branch, placement.cluster, entity);
         let mut rows = Vec::new();
         self.scan(&range, |key, fields| rows.push((*key, fields.clone())))?;
@@ -155,9 +163,9 @@ pub(crate) fn sources(draft: &mut Draft, to: EntityId, kind: u32) -> Result<Vec<
 }
 
 /// The row an identified edge's half names in `fields`, if any.
-pub fn named(fields: &[Value]) -> Option<EntityId> {
-    match fields {
-        [Value::Entity(row)] => Some(*row),
+pub fn named(fields: &StoredCell) -> Option<EntityId> {
+    match fields.inline() {
+        Some([Value::Entity(row)]) => Some(*row),
         _ => None,
     }
 }
@@ -233,7 +241,7 @@ impl Edge {
 
     /// Puts both halves holding `fields`: empty, or the one row an
     /// identified edge follows.
-    pub(crate) fn put_cell(self, draft: &mut Draft, fields: Cell) -> Result<(), Error> {
+    pub(crate) fn put_cell(self, draft: &mut Draft, fields: StoredCell) -> Result<(), Error> {
         draft.put(out_key(self.from, self.kind, self.to), fields.clone())?;
         draft.put(in_key(self.from, self.kind, self.to), fields)
     }

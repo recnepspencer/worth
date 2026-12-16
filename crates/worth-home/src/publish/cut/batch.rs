@@ -44,8 +44,8 @@ pub(super) struct Batch {
     bytes: usize,
     steps: Vec<Step>,
     charges: Option<Vec<worth_store::BlobCharges>>,
-    /// The derived blobs of the cut's actions, stored ahead of their
-    /// records and held until the cut is published.
+    /// The spilled fields of the cut's records, stored ahead of them and
+    /// held until the cut is published.
     pins: Vec<worth_store::BlobPin>,
     pub(super) maintenance: bool,
     pub(super) reply: super::provider::ReplyExpiry,
@@ -157,10 +157,14 @@ impl Batch {
             effects = splice(&mut next, &mut prepared.staged, at)?;
         } else if let Some(action) = action {
             // Decided, and its record fits a frame: only now do the
-            // action's derived blobs reach the store, ahead of the record
+            // action's spilled fields reach the store, ahead of the record
             // naming them. A refused action leaves the store untouched.
             self.pins.extend(action.blobs.flush_overlay()?);
         }
+        // Every record passes here, a home-only one built outside a seal
+        // included: what the action's overlay did not just store is stored.
+        let blobs = home.store().blobs();
+        (self.pins).extend(worth_relational::keep_spills(blobs, &prepared.spills)?);
         let bytes = prepared.log.finish(clock)?;
         let (staged, need) = self.push(home, prepared.staged, prepared.sync, (next, at), bytes)?;
         Ok(Some(Change {

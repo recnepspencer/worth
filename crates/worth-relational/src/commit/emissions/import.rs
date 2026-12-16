@@ -6,12 +6,11 @@ use super::{previous, Error, Owned, Tx};
 use crate::constraints::preview_sees;
 use crate::naming::{held_by, holder_key, is_lineage_row, NameHolder};
 use crate::rows::{
-    ownership, source_record, Cell, Edge, EmissionSource, NameHolderRow, OwnershipRow, RowKey,
-    RowRead, RowSpace, SystemCluster, PRESENCE,
+    ownership, source_record, Edge, EmissionSource, NameHolderRow, OwnershipRow, RowKey, RowRead,
+    RowSpace, StoredCell, SystemCluster, PRESENCE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
-use worth_value::Value;
 
 #[derive(Clone, Default)]
 pub struct Remap {
@@ -146,11 +145,7 @@ fn references(keys: &BTreeSet<RowKey>, source: &RowSpace) -> Result<BTreeSet<Ent
         } else if (key.bundled() || is_lineage_row(key))
             && let Some(row) = source.get(key)?
         {
-            for value in row.cell().iter() {
-                if let Value::Entity(id) = value {
-                    refs.insert(*id);
-                }
-            }
+            refs.extend(row.cell().entities());
         }
     }
     Ok(refs)
@@ -166,7 +161,7 @@ pub(super) fn source_slot(
 
 /// The slot of `child` among the rows `get` reads.
 pub(super) fn slot_in(
-    mut get: impl FnMut(&RowKey) -> Result<Option<Cell>, Error>,
+    mut get: impl FnMut(&RowKey) -> Result<Option<StoredCell>, Error>,
     (child, output): (EntityId, SchemaAspectId),
 ) -> Result<Option<(RowKey, OwnershipRow)>, Error> {
     let Some(source) = get(&source_record(child))? else {
@@ -223,20 +218,16 @@ impl Remap {
         }
     }
 
-    pub fn fields(&self, cell: &mut Cell) {
+    pub fn fields(&self, cell: &mut StoredCell) {
         if !self.ids.is_empty() {
-            for value in std::sync::Arc::make_mut(cell) {
-                if let Value::Entity(id) = value {
-                    *id = self.id(*id);
-                }
-            }
+            *cell = cell.renamed(|id| self.id(id));
         }
     }
 
     pub fn endpoints(
         &mut self,
         schema: &crate::Schema,
-        writes: &mut Vec<(RowKey, Option<Cell>)>,
+        writes: &mut Vec<(RowKey, Option<StoredCell>)>,
     ) -> Result<(), Error> {
         if !self.hidden.is_empty() {
             writes.retain(|(key, cell)| {
@@ -259,8 +250,8 @@ impl Remap {
                 !is_lineage_row(key)
                     || !cell
                         .iter()
-                        .flat_map(|c| c.iter())
-                        .any(|v| matches!(v, Value::Entity(id) if self.hidden.contains(id)))
+                        .flat_map(StoredCell::entities)
+                        .any(|id| self.hidden.contains(&id))
             });
         }
         if self.ids.is_empty() {

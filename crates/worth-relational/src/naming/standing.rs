@@ -10,13 +10,13 @@ use worth_value::PersistentNameId;
 use super::name::NameHolder;
 use super::record::{holder_key, lineage_key, NameState, Record};
 use crate::rows::{
-    directory_key, out_key, Cell, DirectoryRow, Draft, NameHolderRow, RowKey, RowSpace,
+    directory_key, out_key, DirectoryRow, Draft, NameHolderRow, RowKey, RowSpace, StoredCell,
 };
 use crate::Error;
 
 /// Rows a naming read takes as they stand now.
 pub(crate) trait NameRows {
-    fn row(&mut self, key: &RowKey) -> Result<Option<Cell>, Error>;
+    fn row(&mut self, key: &RowKey) -> Result<Option<StoredCell>, Error>;
 
     fn contains(&mut self, key: &RowKey) -> Result<bool, Error> {
         Ok(self.row(key)?.is_some())
@@ -24,7 +24,7 @@ pub(crate) trait NameRows {
 }
 
 impl NameRows for Draft {
-    fn row(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    fn row(&mut self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         self.get(key)
     }
 
@@ -34,7 +34,7 @@ impl NameRows for Draft {
 }
 
 impl NameRows for &RowSpace {
-    fn row(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    fn row(&mut self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         Ok(self.get(key)?.map(|row| row.cell().clone()))
     }
 }

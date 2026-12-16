@@ -27,7 +27,9 @@ impl ReadView {
             .root
             .home_rows
             .get(&key)?
-            .map(|row| row.cell().to_vec()))
+            .map(|row| row.cell().materialize(self.root.home_rows.pages()))
+            .transpose()?
+            .map(|fields| fields.to_vec()))
     }
 
     /// The fields of program record `key` of `space` on this view's own

@@ -12,7 +12,6 @@ use std::sync::Arc;
 use worth_id::{EntityId, Stamp};
 use worth_ptree::{Count, HeapNodeStore, PTree};
 use worth_signal::{Batch, Graph, NodeId, Reads, Signal, SourceId};
-use worth_value::Value;
 
 use super::fault::signal;
 use super::persist::Deferred;
@@ -21,7 +20,7 @@ use crate::rows::{
     directory_key, DirectoryRow, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
 };
 use crate::schema::{
-    decl_numbers, row_layout, DerivedOutput, DerivedReads, ProbeRows, Produced, RowStore, Schema,
+    decl_numbers, row_layout, DerivedReads, ProbeRows, Produced, RowStore, Schema,
 };
 use crate::Error;
 
@@ -155,11 +154,12 @@ impl DerivedState {
             .ok_or(Error::UnknownEntity(entity))?;
         let output = super::advance::output_key(schema, rows, declared, placement, entity)?;
         let (producer, source, schema) = (declared.clone(), self.source, schema.clone());
-        let deferred = Arc::clone(&self.deferred);
+        let (deferred, pages) = (Arc::clone(&self.deferred), rows.pages().clone());
         // Both lanes use the same bound subject. A wave supplies only the
         // accepted roots and receives the completed predicate observations.
         let bound: Bound = Arc::new(move |reads, roots| {
             let fault = |key| deferred_fault(&deferred, &schema, key);
+            let reads = (reads, &pages);
             let reader =
                 DerivedReads::new(reads, source, (entity, producer.output), &schema, &fault);
             let mut watches = Vec::new();
@@ -246,15 +246,8 @@ pub(super) fn deferred_fault(
 /// holds once materialized, or nothing while the producer refuses or
 /// produces no row.
 fn output_row(produced: &Produced, stamp: Stamp) -> Option<RowVersion> {
-    let fields = match &produced.as_ref().ok()?.0 {
-        DerivedOutput::Inline(fields) => fields.clone(),
-        DerivedOutput::Blob(bytes) => vec![Value::blob(blob_ref(bytes))],
-        DerivedOutput::Absent => return None,
-    };
-    Some(RowVersion::Cell {
-        stamp,
-        cell: fields.into(),
-    })
+    let cell = produced.as_ref().ok()?.0.cell()?.clone();
+    Some(RowVersion::Cell { stamp, cell })
 }
 
 /// Every target `rows` hold: each declaration with each entity of its
@@ -283,13 +276,4 @@ fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>, Error> {
     }
     targets.sort_unstable();
     Ok(targets)
-}
-
-/// The reference the commit's blob store answers for `bytes` once it
-/// stores them, without storing them: a blob's id is the SHA-256 of its
-/// bytes.
-pub(crate) fn blob_ref(bytes: &[u8]) -> worth_value::BlobRef {
-    use sha2::{Digest, Sha256};
-    let content: [u8; 32] = Sha256::digest(bytes).into();
-    worth_value::BlobRef::new(content, content, worth_id::usize_to_u64(bytes.len()))
 }

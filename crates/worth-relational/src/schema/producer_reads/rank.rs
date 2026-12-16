@@ -162,7 +162,7 @@ impl DerivedReads<'_, '_> {
         id: EntityId,
     ) -> Result<Option<crate::rows::RootRank>, Unproduced> {
         self.tracked(&crate::rows::source_record(id))?
-            .as_deref()
+            .as_ref()
             .map(crate::rows::EmissionSource::decode)
             .transpose()
             .map(|rank| rank.and_then(|source| source.rank))
@@ -373,9 +373,7 @@ impl DerivedReads<'_, '_> {
         let key = |at| RowKey::rank_key(cluster, self.subject.table(), field, at);
         let mut ids = Vec::new();
         let count = self.scan_keys(&(key(0)..=*key(last).items_range().end()), |_, row| {
-            if let [Value::Entity(id)] = row {
-                ids.push(*id);
-            }
+            ids.extend(crate::rows::named(row));
         })?;
         if worth_id::usize_to_u64(ids.len()) != count {
             return Err(Unproduced::refused("invalid rank projection"));

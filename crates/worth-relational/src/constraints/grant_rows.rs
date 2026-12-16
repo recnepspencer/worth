@@ -3,11 +3,10 @@
 
 use worth_authz::{Ability, AbilityId, Grant, GrantEffect, GrantTarget, PurposeId, Rights};
 use worth_id::{BranchId, Domain, EntityId, SchemaAspectId, ScopeKey, SystemTable, TableId};
-use worth_value::Value;
 
 use crate::rows::{
-    cell, Cell, GrantRow, RowChange, RowKey, RowSpace, Scope, SystemCluster, AUTHORED, NO_ITEM,
-    PRESENCE,
+    cell, GrantRow, RowChange, RowKey, RowSpace, Scope, StoredCell, SystemCluster, AUTHORED,
+    NO_ITEM, PRESENCE,
 };
 use crate::schema::Schema;
 use crate::Error;
@@ -154,7 +153,7 @@ pub fn rights_of(mut builtin: u64, mut custom: u64) -> Result<Rights, Error> {
 }
 
 /// A grant as its row.
-pub fn grant_cell(grant: &Grant) -> Cell {
+pub fn grant_cell(grant: &Grant) -> StoredCell {
     let (builtin, custom) = rights_masks(grant.rights());
     GrantRow {
         id: grant.id(),
@@ -174,7 +173,7 @@ pub fn grant_cell(grant: &Grant) -> Cell {
 }
 
 /// The grant the home grant row `cell` at `key` holds.
-pub fn grant_at(key: RowKey, cell: &[Value]) -> Result<Grant, Error> {
+pub fn grant_at(key: RowKey, cell: &StoredCell) -> Result<Grant, Error> {
     decode_grant(target_of(key)?, cell)
 }
 
@@ -200,7 +199,7 @@ pub fn each_grant(home: &RowSpace, mut each: impl FnMut(RowKey, Grant)) -> Resul
 }
 
 /// The grant on `target` a grant row holds, every field of it.
-pub(crate) fn decode_grant(target: GrantTarget, fields: &[Value]) -> Result<Grant, Error> {
+pub(crate) fn decode_grant(target: GrantTarget, fields: &StoredCell) -> Result<Grant, Error> {
     let GrantRow {
         id,
         subject,
@@ -246,7 +245,7 @@ pub(crate) fn decode_grant(target: GrantTarget, fields: &[Value]) -> Result<Gran
 }
 
 /// Whether a grant row is a readable allow; any other row may deny.
-pub(super) fn readable_allow(fields: &[Value]) -> bool {
+pub(super) fn readable_allow(fields: &StoredCell) -> bool {
     GrantRow::decode(fields)
         .is_ok_and(|row| row.allow && rights_of(row.builtin, row.custom).is_ok())
 }

@@ -161,7 +161,7 @@ impl Tx {
     }
     pub fn reclaim_landing(
         &mut self,
-        writes: &[(RowKey, Option<crate::Cell>)],
+        writes: &[(RowKey, Option<crate::StoredCell>)],
     ) -> Result<(), Error> {
         crate::constraints::reclaim_merged(
             &self.schema,

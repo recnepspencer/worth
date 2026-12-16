@@ -89,10 +89,12 @@ fn partial_archive_acknowledgment_survives_double_crash() {
     let key = principal(4);
     let id = home.blobs().put(b"r").unwrap();
     home.act(MAIN, |tx| {
-        for n in 0..18 {
+        // Each name is the longest a row holds in place: a longer one
+        // would leave the record for the blob store.
+        let padding = "w".repeat(worth_relational::SPILL_THRESHOLD_BYTES - 1 - 8);
+        for n in 0..18 * MIB / padding.len() {
             let node = tx.create(NODE, 0, SCOPE)?;
-            let name = format!("{n:08}{}", "w".repeat(MIB - 8));
-            tx.put(node, LABEL, vec![Value::text(name)])?;
+            tx.put(node, LABEL, vec![Value::text(format!("{n:08}{padding}"))])?;
         }
         tx.put_record(key, vec![reference(id)])
     })

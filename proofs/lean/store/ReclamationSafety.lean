@@ -289,6 +289,149 @@ theorem pass_stays_within_budget (scene : Scene) :
   simp only [collect, List.length_map]
   omega
 
+/-! Progress: a pass with room for every stored artifact deletes all it may. -/
+
+theorem verdict_reclaims {reached covered owed : Bool} :
+    verdict reached covered owed = .reclaim ↔ reached = false ∧ covered = true ∧ owed = false := by
+  cases reached <;> cases covered <;> cases owed <;> decide
+
+theorem objectsPass_removes_all (live : List Nat) (limit : Nat) :
+    ∀ (blobs : List Blob) (pass : Pass), pass.spent + blobs.length ≤ limit →
+      ∀ b ∈ blobs, b.id ∉ live → b.young = false →
+        b ∈ (objectsPass live limit blobs pass).removed := by
+  intro blobs
+  induction blobs with
+  | nil => intro pass _ b mem; simp at mem
+  | cons blob rest ih =>
+    intro pass room b mem dead old
+    simp only [List.length_cons] at room
+    simp only [objectsPass]
+    split
+    · split
+      · simp only [List.mem_cons]
+        rcases List.mem_cons.mp mem with rfl | mem
+        · exact .inl rfl
+        · exact .inr (ih ⟨pass.spent + 1, pass.more⟩ (by simp only; omega) b mem dead old)
+      · rename_i full
+        simp only [admits, decide_eq_true_eq] at full
+        omega
+    · rename_i kept
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact absurd (verdict_reclaims.mpr ⟨by simpa using dead, by simp [old], rfl⟩) kept
+      · exact ih pass (by omega) b mem dead old
+
+/-- With that room, every chunk the object half keeps is named by an object
+it had to keep: a referenced one, or one too young to judge. -/
+theorem objectsPass_keeps_only_held (live : List Nat) (limit : Nat) :
+    ∀ (blobs : List Blob) (pass : Pass), pass.spent + blobs.length ≤ limit →
+      ∀ c ∈ (objectsPass live limit blobs pass).kept,
+        ∃ b ∈ blobs, c ∈ b.chunks ∧ (b.id ∈ live ∨ b.young = true) := by
+  intro blobs
+  induction blobs with
+  | nil => intro pass _ c mem; simp [objectsPass] at mem
+  | cons blob rest ih =>
+    intro pass room c mem
+    simp only [List.length_cons] at room
+    simp only [objectsPass] at mem
+    split at mem
+    · split at mem
+      · obtain ⟨b, stored, named, held⟩ := ih ⟨pass.spent + 1, pass.more⟩ (by simp only; omega) c mem
+        exact ⟨b, List.mem_cons_of_mem _ stored, named, held⟩
+      · rename_i full
+        simp only [admits, decide_eq_true_eq] at full
+        omega
+    · rename_i kept
+      simp only [List.mem_append] at mem
+      rcases mem with named | mem
+      · refine ⟨blob, List.mem_cons_self, named, ?_⟩
+        cases reached : live.contains blob.id with
+        | true => exact .inl (by simpa using reached)
+        | false =>
+          cases young : blob.young with
+          | true => exact .inr rfl
+          | false => exact absurd (verdict_reclaims.mpr ⟨reached, by simp [young], rfl⟩) kept
+      · obtain ⟨b, stored, named, held⟩ := ih pass (by omega) c mem
+        exact ⟨b, List.mem_cons_of_mem _ stored, named, held⟩
+
+theorem objectsPass_removes_at_most (live : List Nat) (limit : Nat) :
+    ∀ (blobs : List Blob) (pass : Pass),
+      (objectsPass live limit blobs pass).removed.length ≤ blobs.length := by
+  intro blobs
+  induction blobs with
+  | nil => intro pass; simp [objectsPass]
+  | cons blob rest ih =>
+    intro pass
+    simp only [objectsPass]
+    split
+    · split
+      · have := ih ⟨pass.spent + 1, pass.more⟩
+        simp only [List.length_cons]
+        omega
+      · have := ih ⟨pass.spent, true⟩
+        simp only [List.length_cons]
+        omega
+    · have := ih pass
+      simp only [List.length_cons]
+      omega
+
+theorem chunksPass_removes_all (kept owed : List Nat) (limit : Nat) :
+    ∀ (chunks : List Nat) (pass : Pass), pass.spent + chunks.length ≤ limit →
+      ∀ c ∈ chunks, c ∉ kept → c ∉ owed → c ∈ (chunksPass kept owed limit chunks pass).removed := by
+  intro chunks
+  induction chunks with
+  | nil => intro pass _ c mem; simp at mem
+  | cons chunk rest ih =>
+    intro pass room c mem unnamed free
+    simp only [List.length_cons] at room
+    simp only [chunksPass]
+    split
+    · split
+      · simp only [List.mem_cons]
+        rcases List.mem_cons.mp mem with rfl | mem
+        · exact .inl rfl
+        · exact .inr (ih ⟨pass.spent + 1, pass.more⟩ (by simp only; omega) c mem unnamed free)
+      · rename_i full
+        simp only [admits, decide_eq_true_eq] at full
+        omega
+    · rename_i held
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact absurd
+          (verdict_reclaims.mpr ⟨by simpa using unnamed, rfl, by simpa using free⟩) held
+      · exact ih pass (by omega) c mem unnamed free
+
+/-- A pass with room for every stored artifact deletes every object nothing
+references that the last checkpoint covers. -/
+theorem unreferenced_objects_go_within_budget (scene : Scene)
+    (room : scene.blobs.length + scene.chunks.length ≤ scene.maxArtifacts)
+    (b : Blob) (stored : b ∈ scene.blobs) (dead : b.id ∉ scene.live) (old : b.young = false) :
+    b.id ∈ (collect scene).objects := by
+  simp only [collect]
+  exact List.mem_map_of_mem
+    (objectsPass_removes_all _ _ _ _ (by simp only [Nat.zero_add]; omega) b stored dead old)
+
+/-- And every stored chunk that no kept object names and no lease holds. -/
+theorem unowned_chunks_go_within_budget (scene : Scene)
+    (room : scene.blobs.length + scene.chunks.length ≤ scene.maxArtifacts)
+    (c : Nat) (stored : c ∈ scene.chunks)
+    (unshared : ∀ b ∈ scene.blobs, c ∈ b.chunks → b.id ∉ scene.live ∧ b.young = false)
+    (free : ∀ lease ∈ scene.leases, c ∉ lease) : c ∈ (collect scene).chunks := by
+  have fits : 0 + scene.blobs.length ≤ scene.maxArtifacts := by omega
+  have spent := objectsPass_spends scene.live scene.maxArtifacts scene.blobs ⟨0, false⟩
+    (Nat.zero_le _)
+  have few := objectsPass_removes_at_most scene.live scene.maxArtifacts scene.blobs ⟨0, false⟩
+  simp only [Nat.zero_add] at spent
+  simp only [collect]
+  refine chunksPass_removes_all _ _ _ _ _ (by omega) c stored ?_ ?_
+  · intro kept
+    obtain ⟨b, held, named, needed⟩ := objectsPass_keeps_only_held _ _ _ _ fits c kept
+    obtain ⟨dead, old⟩ := unshared b held named
+    rcases needed with live | young
+    · exact dead live
+    · simp [old] at young
+  · intro owed
+    obtain ⟨lease, staged, held⟩ := List.mem_flatten.mp owed
+    exact free lease staged held
+
 /-! Executable conformance scenarios. -/
 
 /-- `count` blobs, each `live, young, chunk count, chunks…`; ids from `next`. -/

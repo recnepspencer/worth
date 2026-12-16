@@ -1,0 +1,24 @@
+error[E0603]: module `rows` is private
+ --> tests/suite/ui/forged_stored_value.rs:6:23
+  |
+6 |     worth_relational::rows::StoredValue::cold(spill)
+  |                       ^^^^  ----------- struct `StoredValue` is not publicly re-exported
+  |                       |
+  |                       private module
+  |
+note: the module `rows` is defined here
+ --> $WORKSPACE/crates/worth-relational/src/lib.rs
+  |
+  | mod rows;
+  | ^^^^^^^^
+
+error[E0624]: associated function `cold` is private
+ --> tests/suite/ui/forged_stored_value.rs:6:42
+  |
+6 |     worth_relational::rows::StoredValue::cold(spill)
+  |                                          ^^^^ private associated function
+  |
+ ::: $WORKSPACE/crates/worth-relational/src/rows/spill.rs
+  |
+  |     pub(crate) fn cold(spill: SpillRef) -> Self {
+  |     ------------------------------------------- private associated function defined here

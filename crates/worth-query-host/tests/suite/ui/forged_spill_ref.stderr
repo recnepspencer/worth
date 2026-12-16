@@ -1,0 +1,9 @@
+error[E0451]: fields `kind` and `blob` of struct `SpillRef` are private
+  --> tests/suite/ui/forged_spill_ref.rs:9:9
+   |
+ 8 |     let _ = SpillRef {
+   |             -------- in this type
+ 9 |         kind: SpillKind::Bytes,
+   |         ^^^^ private field
+10 |         blob,
+   |         ^^^^ private field

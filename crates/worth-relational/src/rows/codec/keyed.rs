@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use worth_id::EntityId;
 use worth_value::{InlineBytes, Timestamp, Value};
 
-use super::super::cell::{cell, Cell};
+use super::super::cell::{cell, StoredCell};
 use super::super::key::{SystemCluster, PRESENCE};
 use super::LoggedWrite;
 use crate::Error;
@@ -24,7 +24,7 @@ pub(crate) struct KeyedReceiptRow {
 }
 
 impl KeyedReceiptRow {
-    pub(crate) fn cell(self) -> Cell {
+    pub(crate) fn cell(self) -> StoredCell {
         let Self {
             principal,
             bound,
@@ -43,7 +43,8 @@ impl KeyedReceiptRow {
         )
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub(crate) fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         let refuse = || Error::Corrupt("keyed run receipt");
         let [Value::Entity(principal), Value::Bytes(bound), Value::Timestamp(issued), effects @ ..] =
             fields
@@ -102,12 +103,13 @@ pub(crate) struct RetentionRow {
 }
 
 impl RetentionRow {
-    pub(crate) fn cell(self) -> Cell {
+    pub(crate) fn cell(self) -> StoredCell {
         let Self { watermark } = self;
         cell(vec![Value::Timestamp(watermark)])
     }
 
-    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub(crate) fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         match *fields {
             [Value::Timestamp(watermark)] => Ok(Self { watermark }),
             _ => Err(Error::Corrupt("keyed run watermark")),

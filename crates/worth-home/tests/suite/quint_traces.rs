@@ -5,6 +5,7 @@
 //! `WORTH_BLESS_TRACES=1` to rewrite them after an intended change.
 
 mod authority_expiry;
+mod column_spill;
 mod declaration_binding;
 mod effect_custody;
 mod effects;

@@ -7,7 +7,7 @@ use worth_id::HomeId;
 use worth_relational::check_shape;
 use worth_relational::{transplant, Pages};
 use worth_relational::{
-    Cell, ClusterSpec, RowKey, RowSpace, RowVersion, Scope, SystemCluster, PRESENCE,
+    ClusterSpec, RowKey, RowSpace, RowVersion, Scope, StoredCell, SystemCluster, PRESENCE,
 };
 use worth_relational::{CommitKind, CommitNode};
 use worth_relational::{DbRoot, MAIN};

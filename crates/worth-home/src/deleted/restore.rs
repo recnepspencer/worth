@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 
 use worth_id::EntityId;
 use worth_relational::{
-    all_edges, directory_key, locate, named, restore_name, Cell, Draft, Edge, NameHolder,
-    RelationEdge, RowKey, RowSpace, Scope, Side,
+    all_edges, directory_key, locate, named, restore_name, Draft, Edge, NameHolder, RelationEdge,
+    RowKey, RowSpace, Scope, Side, StoredCell,
 };
 
 use super::Deletions;
@@ -17,12 +17,12 @@ use crate::Error;
 /// taken from.
 #[derive(Default)]
 pub(super) struct Restored {
-    pub(super) writes: Vec<(RowKey, Option<Cell>)>,
+    pub(super) writes: Vec<(RowKey, Option<StoredCell>)>,
     pub(super) entities: BTreeMap<EntityId, Side>,
 }
 
 impl Restored {
-    fn put(&mut self, rows: &mut Draft, key: RowKey, cell: Cell) -> Result<(), Error> {
+    fn put(&mut self, rows: &mut Draft, key: RowKey, cell: StoredCell) -> Result<(), Error> {
         rows.put(key, cell.clone())?;
         self.writes.push((key, Some(cell)));
         Ok(())
@@ -101,7 +101,7 @@ impl Deletions<'_> {
     fn restore_edge(
         &self,
         rows: &mut Draft,
-        (edge, cell, side): (Edge, &Cell, Side),
+        (edge, cell, side): (Edge, &StoredCell, Side),
         restored: &mut Restored,
     ) -> Result<Option<EntityId>, Error> {
         let taken = match named(cell) {
@@ -150,14 +150,14 @@ impl Deletions<'_> {
         restored: &mut Restored,
     ) -> Result<(), Error> {
         let keeper: &RowSpace = self.rows_on(side);
-        let map = &|cell: &mut Cell| self.localize(side, cell);
+        let map = &|cell: &mut StoredCell| self.localize(side, cell);
         let written = restore_name(rows, keeper, map, holder, self.resolutions)?;
         restored.writes.extend(written);
         Ok(())
     }
 
     /// Translates the source's identities in `cell` into the target's.
-    fn localize(&self, side: Side, cell: &mut Cell) {
+    fn localize(&self, side: Side, cell: &mut StoredCell) {
         if side == Side::Source {
             self.remap.fields(cell);
         }

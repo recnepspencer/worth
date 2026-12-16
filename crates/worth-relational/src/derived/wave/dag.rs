@@ -41,8 +41,8 @@ pub(crate) fn project_root(
 ) -> Result<Arc<RankedFootprint>, Error> {
     let posting = match schema.footprint(id.table(), stage) {
         Some(binding) => {
-            let input = field(rows, id, binding.0)?;
-            (binding.1)(input.as_deref().unwrap_or_default())?
+            let input = field(rows, id, binding.0)?.map(|c| c.materialize(rows.pages()));
+            (binding.1)(input.transpose()?.as_deref().unwrap_or_default())?
         }
         None => Footprint::All.into(),
     };

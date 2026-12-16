@@ -3,7 +3,7 @@
 
 use worth_value::{InlineBytes, Timestamp, Value};
 
-use super::super::cell::{cell, Cell};
+use super::super::cell::{cell, StoredCell};
 use crate::Error;
 
 /// One approver's approval of one plan.
@@ -16,7 +16,7 @@ pub struct ApprovalRow {
 }
 
 impl ApprovalRow {
-    pub fn cell(self) -> Cell {
+    pub fn cell(self) -> StoredCell {
         let Self { digest, at } = self;
         cell(vec![
             Value::Bytes(InlineBytes::from_array(&digest)),
@@ -24,7 +24,8 @@ impl ApprovalRow {
         ])
     }
 
-    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         let [Value::Bytes(bytes), Value::Timestamp(at)] = fields else {
             return Err(Error::Corrupt("approval row"));
         };

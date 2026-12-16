@@ -36,7 +36,7 @@ use worth_value::encode_column;
 use super::manual::ManualMerge;
 use super::{MergeDecision, SharedCounters};
 use crate::naming::is_lineage_row;
-use crate::rows::{Atom, Cell, RowKey, RowSpace, Scope};
+use crate::rows::{Atom, RowKey, RowSpace, Scope, StoredCell};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -152,7 +152,7 @@ fn encoded(key: &RowKey) -> Vec<u8> {
 #[derive(Clone, Default)]
 // v2-guard: plain-data
 pub struct MergeOutcome {
-    pub writes: Vec<(RowKey, Option<Cell>)>,
+    pub writes: Vec<(RowKey, Option<StoredCell>)>,
     /// Split choices require admission even when they keep the target's cells.
     pub decided: BTreeSet<RowKey>,
     /// Replayed counters read at the target placement also need a fence.

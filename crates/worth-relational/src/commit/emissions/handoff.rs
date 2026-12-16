@@ -5,7 +5,7 @@ use super::names::{continues, held, Pool};
 use super::{source, Error, Local, Tx};
 use crate::constraints::deletion_set;
 use crate::rows::{
-    incident, locate, ownership, targets, Cell, DirectoryRow, KeptMerge, OwnershipRow, RowKey,
+    incident, locate, ownership, targets, DirectoryRow, KeptMerge, OwnershipRow, RowKey, StoredCell,
 };
 use crate::schema::PlannedName;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,7 +20,7 @@ pub(in crate::commit) struct Pending {
     /// Rows no set holds. Those still unclaimed when settlement ends are
     /// gone, and only then do their authored links go. Once readers lost a
     /// row, its placement and source records are kept here.
-    pub(super) unclaimed: BTreeMap<EntityId, Vec<(RowKey, Cell)>>,
+    pub(super) unclaimed: BTreeMap<EntityId, Vec<(RowKey, StoredCell)>>,
     /// Slots whose row moved on before their own set omitted them.
     pub(super) lent: BTreeSet<(RowKey, Local)>,
     pub(super) settled: Settled,
@@ -38,7 +38,11 @@ pub(super) struct Standing {
 }
 
 /// The key of the slot at `at`, noting the merge that stands there.
-pub(super) fn slot_key(at: RowKey, cell: &Cell, settled: &mut Settled) -> Result<Local, Error> {
+pub(super) fn slot_key(
+    at: RowKey,
+    cell: &StoredCell,
+    settled: &mut Settled,
+) -> Result<Local, Error> {
     let OwnershipRow {
         key,
         settled: merge,

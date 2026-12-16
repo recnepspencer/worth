@@ -4,7 +4,7 @@
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_value::{decode_admitted, encode_column, BlobRef, DecodeBudget, InlineBytes, Value};
 
-use super::super::cell::{cell, Cell};
+use super::super::cell::{cell, StoredCell};
 use super::super::{RowKey, SystemCluster};
 use crate::Error;
 
@@ -16,14 +16,15 @@ pub struct TagRow {
 }
 
 impl TagRow {
-    pub fn cell(self) -> Cell {
+    pub fn cell(self) -> StoredCell {
         let Self { commit } = self;
         cell(vec![Value::Bytes(InlineBytes::from_array(
             &commit.to_bytes(),
         ))])
     }
 
-    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         let [Value::Bytes(bytes)] = fields else {
             return Err(Error::Corrupt("tag row"));
         };
@@ -44,12 +45,13 @@ pub struct ReferenceMarkerRow {
 }
 
 impl ReferenceMarkerRow {
-    pub(crate) fn cell(self) -> Cell {
+    pub(crate) fn cell(self) -> StoredCell {
         let Self { taken } = self;
         cell(vec![Value::UInt(taken)])
     }
 
-    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         match *fields {
             [Value::UInt(taken)] => Ok(Self { taken }),
             _ => Err(Error::Corrupt("reference marker row")),
@@ -72,7 +74,7 @@ impl CustodyRow {
         }
     }
 
-    pub fn cell(self) -> Cell {
+    pub fn cell(self) -> StoredCell {
         let mut fields = vec![Value::Entity(self.owner())];
         match self {
             Self::Uploading(_) => {}
@@ -82,7 +84,8 @@ impl CustodyRow {
         cell(fields)
     }
 
-    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         match fields {
             [Value::Entity(owner)] => Ok(Self::Uploading(*owner)),
             [Value::Entity(owner), Value::Blob(blob)] => Ok(Self::Finished(*owner, **blob)),
@@ -112,7 +115,7 @@ impl MergeReviewRow {
         )
     }
 
-    pub fn cell(&self) -> Result<Cell, Error> {
+    pub fn cell(&self) -> Result<StoredCell, Error> {
         let [target, source] = self
             .heads
             .map(|id| Value::Bytes(InlineBytes::from_array(&id.to_bytes())));
@@ -124,7 +127,8 @@ impl MergeReviewRow {
         ]))
     }
 
-    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         let [Value::Bytes(target), Value::Bytes(source), Value::Bytes(bytes)] = fields else {
             return Err(Error::Corrupt("merge review record"));
         };
