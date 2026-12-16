@@ -10,7 +10,7 @@ use worth_query_decl::BoundedString;
 use worth_query_host::{BranchId, HomeWorker, RefusalKind, Run};
 use worth_workshop::{
     line_key, line_ref, order_ref, DraftOrder, Error, PoLine, PriceEvent, RevisePrice,
-    SupplierPrice, Workshop, LINES,
+    SupplierPrice, Workshop, LINES, ORDERS,
 };
 
 use super::desk_world::{Test, World, BOLTS, BOLT_PRICE, ORDER};
@@ -49,8 +49,18 @@ fn bolt(w: &World) -> Test<(i64, i64)> {
 
 /// Whether `refusal` is `MAIN`'s price gate refusing an unapproved price.
 fn gated(refusal: &worth_query_host::Error) -> bool {
-    let reason = refusal.spec().gate_reason;
-    refusal.kind() == RefusalKind::Gate && reason == Some("unapproved_price")
+    gated_for(refusal, "unapproved_price")
+}
+
+/// Whether `refusal` is `MAIN`'s price gate, refusing for `reason`.
+fn gated_for(refusal: &worth_query_host::Error, reason: &str) -> bool {
+    refusal.kind() == RefusalKind::Gate && refusal.spec().gate_reason == Some(reason)
+}
+
+/// Whether `refusal` is `MAIN`'s gate refusing a line outside the lines'
+/// scope.
+fn out_of_scope(refusal: &worth_jobs::Error) -> bool {
+    matches!(refusal, worth_jobs::Error::Home(e) if gated_for(e, "wrong_scope"))
 }
 
 /// Whether `refusal` is a write to rows its writer's grants do not open,
@@ -171,26 +181,48 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
         "{:?}",
         revised.map(drop)
     );
+    let total = w.order(ORDER)?.total_cents;
     let sku = BoundedString::new("ROGUE")?;
+    let rogue = || PoLine {
+        po: order_ref(ORDER),
+        number: ORDER,
+        line: 3,
+        sku: sku.clone(),
+        quantity: 1,
+        unit_price_cents: 1,
+        approved_unit_price_cents: 1,
+        line_total_cents: 0,
+    };
     let drafted = sync.act::<DraftOrder, _>(Run::Fresh, |d| {
-        let rogue = PoLine {
-            po: order_ref(ORDER),
-            number: ORDER,
-            line: 3,
-            sku: sku.clone(),
-            quantity: 1,
-            unit_price_cents: 1,
-            approved_unit_price_cents: 1,
-            line_total_cents: 0,
-        };
-        Ok(d.in_scope(LINES).insert_keyed(&line_key(ORDER, 3), rogue)?)
+        Ok(d.in_scope(LINES)
+            .insert_keyed(&line_key(ORDER, 3), rogue())?)
     });
     assert!(
         matches!(&drafted, Err(e) if unwritable(e)),
         "{:?}",
         drafted.map(drop)
     );
+    // The orders' scope, which it writes, holds no line MAIN lands: keyed
+    // or not, the gate refuses it.
+    let keyed = sync.act::<DraftOrder, _>(Run::Fresh, |d| {
+        Ok(d.in_scope(ORDERS)
+            .insert_keyed(&line_key(ORDER, 3), rogue())?)
+    });
+    assert!(
+        matches!(&keyed, Err(e) if out_of_scope(e)),
+        "{:?}",
+        keyed.map(drop)
+    );
+    let unkeyed =
+        sync.act::<DraftOrder, _>(Run::Fresh, |d| Ok(d.in_scope(ORDERS).insert(rogue())?));
+    assert!(
+        matches!(&unkeyed, Err(e) if out_of_scope(e)),
+        "{:?}",
+        unkeyed.map(drop)
+    );
     assert_eq!(bolt(&w)?, (BOLT_PRICE, BOLT_PRICE));
-    assert_eq!(w.order(ORDER)?.lines.len(), 2, "no line was added");
+    let order = w.order(ORDER)?;
+    assert_eq!(order.lines.len(), 2, "no line was added");
+    assert_eq!(order.total_cents, total);
     Ok(())
 }

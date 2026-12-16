@@ -3083,12 +3083,16 @@ holds when a quote moves more than 500 basis points from the approved
 price. `ErpConnector::price_change` relays only such a change, to
 `/webhooks/erp-price`, where it opens an intake. A smaller move is absorbed
 by the supplier, and nothing is relayed. `MAIN` declares a branch policy
-whose gate lands a line only at `approved_unit_price_cents`. The buyer
-sets that field once, when drafting the line. After that only
-`AcceptPrice` writes it, and `AcceptPrice` declares
-`fresh_auth(max_age_secs = 300, single_use)`. `RevisePrice` moves the
-price alone, so even the buyer's own revision on `MAIN` is refused by the
-gate until the buyer has stepped up to accept that price. A merge of an
+whose gate lands a line only in `LINES` and only at
+`approved_unit_price_cents`. A line inserted in any other scope, such as
+the `ORDERS` scope the sync plugin writes, is refused with `wrong_scope`.
+The desk exposes the approval through two calls alone. `draft` sets it as
+the buyer drafts the line. `accept_price` moves it afterwards through
+`AcceptPrice`, which declares `fresh_auth(max_age_secs = 300, single_use)`.
+`DraftOrder` writes a line only for a holder of a `LINES` write grant,
+which the sync plugin never has. `RevisePrice` moves the price alone, so
+even the buyer's own revision on `MAIN` is refused by the gate until the
+buyer has stepped up to accept that price. A merge of an
 unaccepted price is refused by the gate even with an approval. Landing it
 takes four steps:
 
