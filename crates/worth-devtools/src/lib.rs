@@ -10,7 +10,10 @@
 //! closed home's directory without changing a byte; the `worth-devtools`
 //! binary prints its reports as text or `--json`. For tests,
 //! [`check_provider`] runs a provider's effect driver against delayed
-//! sends, lost replies and power losses.
+//! sends, lost replies and power losses, and [`check_admission_plugin`]
+//! certifies a plugin that admits work: its driver, then that no stale,
+//! revoked, out-of-order or forked result lands and that it reads nothing
+//! outside its purpose.
 //!
 //! ```
 //! # use std::sync::Arc;
@@ -69,8 +72,9 @@ pub use error::Error;
 pub use field::{FieldCell, RowView, ABSENT, REDACTED, WITHHELD};
 pub use live::{LiveFrame, LiveReport, LiveWork};
 pub use provider::{
-    check_provider, ProviderBench, ProviderCheck, ProviderFault, ProviderFinding, ProviderReport,
-    SandboxProvider,
+    check_admission_plugin, check_provider, AdmissionCheck, AdmissionFault, AdmissionFinding,
+    AdmissionLease, AdmissionPluginBench, AdmissionReport, AdmissionWorld, ProviderBench,
+    ProviderCheck, ProviderFault, ProviderFinding, ProviderReport, SandboxProvider,
 };
 pub use store::{
     Artifact, BlobCensus, Check, CheckStatus, RecoveryDryRun, RecoverySummary, ScrubRun, ScrubStep,

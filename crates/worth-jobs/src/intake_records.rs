@@ -16,15 +16,9 @@ impl StagingPolicy {
     /// empty, longer than 48 bytes, holds anything but lowercase letters,
     /// digits and `-_./`, or an empty, `.` or `..` path segment.
     pub(crate) fn validate(&self) -> Result<(), Error> {
-        let prefix = self.branch_prefix;
-        let safe = |c: char| {
-            c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.' | '/')
-        };
-        let valid = self.max_open_branches > 0
-            && (1..=MAX_PREFIX).contains(&prefix.len())
-            && prefix.chars().all(safe)
-            && prefix.split('/').all(|s| !matches!(s, "" | "." | ".."));
-        valid.then_some(()).ok_or(Error::InvalidConfig)
+        staging_valid(self.branch_prefix, self.max_open_branches)
+            .then_some(())
+            .ok_or(Error::InvalidConfig)
     }
 
     /// The names of this policy's intakes begin `<prefix>/`.
@@ -41,6 +35,18 @@ impl StagingPolicy {
     pub(crate) fn intake_id<'a>(&self, name: &'a str) -> Option<&'a str> {
         name.strip_prefix(&self.scope())
     }
+}
+
+/// Whether a policy with `prefix` and room for `max_open_branches` intakes
+/// is well formed, as [`StagingPolicy::validate`] decides.
+pub(crate) fn staging_valid(prefix: &str, max_open_branches: u16) -> bool {
+    let safe = |c: char| {
+        c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.' | '/')
+    };
+    max_open_branches > 0
+        && (1..=MAX_PREFIX).contains(&prefix.len())
+        && prefix.chars().all(safe)
+        && prefix.split('/').all(|s| !matches!(s, "" | "." | ".."))
 }
 
 /// `bytes` in lowercase hex.

@@ -6,6 +6,7 @@
 )]
 
 mod suite {
+    mod admission_certification;
     mod audit;
     mod causal_inspection;
     mod fixture;

@@ -215,31 +215,68 @@ model `StagedAdmission` in `proofs/quint/jobs/external_admission.qnt`
 proves that no quarantined result touches `MAIN` without the merge its
 policy demands.
 
+Remote capability plugins enter a home through `PluginHost` alone. A
+`PluginManifest` names the plugin's id, hybrid key, one purpose, its least
+grants, the effect lanes it serves, the webhook providers it owns and where
+its results land; it exists only validated, and its canonical bytes are
+what a publisher signs (`sign_pq`, `verify_pq`). No manifest may hold a
+right that administers a branch, nor a branch's right on a scope or
+entity, and a staged one none to commit or write on `MAIN`.
+`PluginHost::install` claims the id with a home record, enrolls the
+plugin's workload in the identity home under a name digesting the home's
+whole id and the plugin's (`enroll_workload` answers the same
+registration again and refuses one made otherwise or revoked), then in
+one governance commit activates its principal with its grants. Each entry
+on a data target becomes two grants: the rights that only disclose
+(`ReadSensitive`, `Reveal`, and `Read` unless the entry writes) bound to
+the plugin's purpose, and `Write` with its `Read` unbound. An install a
+suspension overtook retires the workload it enrolled.
+`PluginHost::suspend` severs every plane of one plugin in
+one call: its principal deactivated and its grants revoked in one commit,
+its workload revoked, so its leased results, new jobs and webhooks land
+nothing; the home's effect posture and every other plugin are untouched.
+Both converge when called again after a crash between the homes, and no
+registry lives outside the home. `PluginHost::serve_jobs` leases a lane's
+jobs only to the plugin's own principal: a job of that lane enqueued for
+another agent ends refused. A `PluginSession` reads and acts as the
+plugin for its purpose and hands out no governance, home storage or raw
+home. `worth-devtools::check_admission_plugin` certifies a plugin: the
+seven provider checks on its driver, then that no zombie lease, revoked
+delegation, out-of-order event or environment fork lands its work and that
+it reads nothing outside its purpose. `proofs/lean/AdmissionSoundness`
+proves the four laws those checks test: plugin view non-interference
+(`PluginS8`), sequence-guarded ingress (`MonotonicIngress`), staging
+quarantine (`StagingQuarantine`) and fenced admission
+(`FencedAdmission`), each over whole traces where a trace matters;
+`mutants.py` kills each guard's removal, and the worth-jobs
+`formal_vectors` suite replays each model's conformance vector against
+production.
+
 Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,363 | 1,500 | 198,736 |
-| `worth-value` | 4,895 | 12,000 | 157,698 |
-| `worth-expr` | 12,267 | 16,000 | 75,606 |
-| `worth-ptree` | 3,253 | 8,000 | 155,099 |
-| `worth-exec` | 3,237 | 7,000 | 133,554 |
-| `worth-merge` | 4,420 | 8,500 | 125,748 |
-| `worth-signal` | 11,310 | 20,000 | 130,317 |
-| `worth-store` | 17,213 | 42,000 | 136,220 |
-| `worth-authz` | 8,836 | 10,000 | 140,536 |
-| `worth-schema` | 2,321 | 5,000 | 121,328 |
-| `worth-relational` | 48,778 | 56,000 | 119,007 |
-| `worth-home` | 17,262 | 20,000 | 70,229 |
-| `worth-macros` | 3,479 | 10,000 | 66,818 |
-| `worth-query-decl` | 10,372 | 10,500 | 63,339 |
-| `worth-query-host` | 24,254 | 30,000 | 52,967 |
-| `worth-http` | 7,961 | 8,000 | 24,251 |
-| `worth-net` | 2,930 | 4,000 | 16,290 |
-| `worth-devtools` | 4,462 | 7,000 | 4,462 |
-| `worth-sso` | 9,069 | 10,000 | 13,360 |
-| `worth-jobs` | 4,291 | 6,000 | 4,291 |
-| **total** | **201,973** | 291,500 | |
+| `worth-id` | 1,363 | 1,500 | 200,473 |
+| `worth-value` | 4,895 | 12,000 | 159,435 |
+| `worth-expr` | 12,267 | 16,000 | 77,148 |
+| `worth-ptree` | 3,253 | 8,000 | 156,836 |
+| `worth-exec` | 3,237 | 7,000 | 135,225 |
+| `worth-merge` | 4,420 | 8,500 | 127,419 |
+| `worth-signal` | 11,310 | 20,000 | 131,988 |
+| `worth-store` | 17,213 | 42,000 | 137,891 |
+| `worth-authz` | 8,902 | 10,000 | 142,273 |
+| `worth-schema` | 2,321 | 5,000 | 122,999 |
+| `worth-relational` | 48,891 | 56,000 | 120,678 |
+| `worth-home` | 17,278 | 20,000 | 71,787 |
+| `worth-macros` | 3,479 | 10,000 | 68,360 |
+| `worth-query-decl` | 10,372 | 10,500 | 64,881 |
+| `worth-query-host` | 24,297 | 30,000 | 54,509 |
+| `worth-http` | 7,961 | 8,000 | 25,474 |
+| `worth-net` | 2,930 | 4,000 | 17,513 |
+| `worth-devtools` | 4,738 | 7,000 | 4,738 |
+| `worth-sso` | 9,097 | 10,000 | 14,583 |
+| `worth-jobs` | 5,486 | 6,000 | 5,486 |
+| **total** | **203,710** | 291,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -969,7 +1006,7 @@ base on fresh media and never delays a writer.
 | Layer | Mechanism | Scope on `master` |
 |---|---|---|
 | **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 9 kernels: `value_codec`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
-| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `SsoSoundness` (hybrid signatures, purpose attenuation, single-use step-up, indistinguishable refusals), `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
+| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `SsoSoundness` (hybrid signatures, purpose attenuation, single-use step-up, indistinguishable refusals), `AdmissionSoundness` (plugin view non-interference, monotonic ingress, staging quarantine, fenced admission), `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
 | **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, effect ownership, restore after revocation, whole-system lifecycle |
 | **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, derived completeness, indexes and text corpora, effect custody, restored access, host session, governance |
 
@@ -1298,7 +1335,9 @@ are indistinguishable. Rust tests replay its vectors.
 A workload is a service principal of the identity home: a worker, a webhook
 receiver, a plugin or another home's service. `register_workload` records its
 `WorkloadSpec` (one purpose, one audience, a token lifetime of at most an
-hour) and makes it a directory principal. Its credential is a public key or a
+hour) and makes it a directory principal; `enroll_workload` does the same
+idempotently, answering the registration it already holds and refusing
+one made otherwise or revoked. Its credential is a public key or a
 certificate fingerprint; no type holds a shared secret, and a compile-fail
 case keeps it so. A workload signs an RFC 7523 client assertion with both
 halves of its hybrid key and exchanges it at the token route as

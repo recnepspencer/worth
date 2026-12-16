@@ -1,0 +1,15 @@
+name = "admission_soundness"
+version = "0.1.0"
+defaultTargets = ["PluginS8", "MonotonicIngress", "StagingQuarantine", "FencedAdmission"]
+
+[[lean_lib]]
+name = "PluginS8"
+
+[[lean_lib]]
+name = "MonotonicIngress"
+
+[[lean_lib]]
+name = "StagingQuarantine"
+
+[[lean_lib]]
+name = "FencedAdmission"

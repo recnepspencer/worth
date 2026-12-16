@@ -396,6 +396,16 @@ impl World {
         } = false;
     }
 
+    /// Whether the principal `job` acts as is active, which every
+    /// dispatch of it requires.
+    pub fn agent_active(&self, job: &Job) -> bool {
+        match job.kind {
+            Kind::Workload => self.robot,
+            Kind::Staged => self.importer,
+            Kind::Delegated => self.bot,
+        }
+    }
+
     /// Whether `job`'s authority stands on the home clock now.
     pub fn stands(&self, job: &Job) -> bool {
         match job.kind {

@@ -65,6 +65,25 @@ pub enum Error {
     /// quorum only where `MAIN`'s protection demands an approver; an
     /// intake lands from a session on `MAIN`.
     InvalidConfig,
+    /// A plugin manifest is malformed, not signed by the trust root, or
+    /// declares an unsafe id, provider or staging policy, a duplicate lane,
+    /// provider or grant target, or an empty grant. Every refusal of its
+    /// signature or encoding reads alike.
+    ManifestRefused,
+    /// A plugin manifest grants a right that administers a branch, merges,
+    /// approves, forks, protects, breaks glass or deletes, or, for a staged
+    /// plugin, commits or writes on `MAIN`. Nothing was installed.
+    PluginOverPrivileged,
+    /// Another manifest is installed, or being installed, under this id.
+    PluginConflict,
+    /// The plugin is suspended, or not yet active; a suspended plugin is
+    /// never installed again.
+    PluginInactive,
+    /// No plugin is installed under this id.
+    UnknownPlugin,
+    /// The plugin's manifest does not declare this job lane or webhook
+    /// provider, with this purpose, admission and principal.
+    UndeclaredRoute,
 }
 
 impl From<worth_query_host::Error> for Error {
@@ -132,6 +151,18 @@ impl fmt::Display for Error {
             Self::InvalidConfig => f.write_str(
                 "a job needs a timeout of 1µs to fifteen minutes and at least one attempt, and a kind is served once",
             ),
+            Self::ManifestRefused => f.write_str("the plugin manifest does not verify or validate"),
+            Self::PluginOverPrivileged => {
+                f.write_str("the plugin manifest grants a right beyond least privilege")
+            }
+            Self::PluginConflict => {
+                f.write_str("another manifest is installed under this plugin id")
+            }
+            Self::PluginInactive => f.write_str("the plugin is suspended or not yet active"),
+            Self::UnknownPlugin => f.write_str("no plugin is installed under this id"),
+            Self::UndeclaredRoute => {
+                f.write_str("the plugin's manifest does not declare this lane or provider")
+            }
         }
     }
 }
@@ -158,7 +189,13 @@ impl std::error::Error for Error {
             | Self::BodyTooLarge
             | Self::UnknownWebhook
             | Self::IngressOverPrivileged
-            | Self::InvalidConfig => None,
+            | Self::InvalidConfig
+            | Self::ManifestRefused
+            | Self::PluginOverPrivileged
+            | Self::PluginConflict
+            | Self::PluginInactive
+            | Self::UnknownPlugin
+            | Self::UndeclaredRoute => None,
         }
     }
 }

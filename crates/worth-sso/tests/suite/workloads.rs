@@ -143,6 +143,53 @@ fn a_name_and_a_certificate_register_once_even_after_revocation() -> Test {
 }
 
 #[test]
+fn enrolling_again_answers_the_same_registration_and_nothing_else() -> Test {
+    let Idp { idp, .. } = Idp::new()?;
+    let key = workload_key()?.verifying_key().clone();
+    let first = idp.enroll_workload(spec(WORKER, key.clone())?)?;
+    let again = idp.enroll_workload(spec(WORKER, key.clone())?)?;
+    assert_eq!(
+        (first.principal, &first.principal_key),
+        (again.principal, &again.principal_key)
+    );
+    // Another key, purpose or kind under the name is refused.
+    let other = workload_key()?.verifying_key().clone();
+    assert_refused!(
+        idp.enroll_workload(spec(WORKER, other)?),
+        Error::WorkloadRefused
+    );
+    let purpose = WorkloadSpec::new(
+        WORKER,
+        WorkloadKind::Worker,
+        key.clone(),
+        PurposeId::new(8),
+        AUDIENCE,
+        WORKLOAD_TTL,
+    )?;
+    assert_refused!(idp.enroll_workload(purpose), Error::WorkloadRefused);
+    let kind = WorkloadSpec::new(
+        WORKER,
+        WorkloadKind::Plugin,
+        key.clone(),
+        PURPOSE,
+        AUDIENCE,
+        WORKLOAD_TTL,
+    )?;
+    assert_refused!(idp.enroll_workload(kind), Error::WorkloadRefused);
+    // A registration still refuses a taken name; a revoked one is never adopted.
+    assert_refused!(
+        idp.register_workload(spec(WORKER, key.clone())?),
+        Error::WorkloadRefused
+    );
+    idp.revoke_workload(WORKER)?;
+    assert_refused!(
+        idp.enroll_workload(spec(WORKER, key)?),
+        Error::WorkloadRevoked
+    );
+    Ok(())
+}
+
+#[test]
 fn client_credentials_mints_a_token_of_the_workload_its_purpose_and_lifetime() -> Test {
     let (w, key) = registered()?;
     let at = now(&w)?;

@@ -1,13 +1,17 @@
 //! Dispatch and reconciliation of job effects. A claimed dispatch first
-//! commits the attempt it issues, then signs that attempt's lease and
-//! hands it to a worker; a status question about an attempt whose lease
+//! commits the attempt it issues, which requires the job's agent to be
+//! active in that commit, and the agent a plugin's lane serves, and
+//! otherwise ends the job refused, then signs
+//! that attempt's lease and hands it to a worker; a status question about an attempt whose lease
 //! has expired fences that attempt in a commit before it lets the ledger
 //! send the job again. For a staged kind, each closes the intakes no
 //! attempt it closed or ended can record any more.
 use std::sync::Arc;
 
 use worth_query_decl::{Declares, Effect};
-use worth_query_host::{Dispatch, DriverOutcome, HomeWorkerBuilder, Probe, ReconcileOutcome};
+use worth_query_host::{
+    Dispatch, DriverOutcome, HomeWorkerBuilder, PrincipalId, Probe, ReconcileOutcome,
+};
 
 use crate::host::Inner;
 use crate::lease::LeaseTerms;
@@ -35,13 +39,27 @@ impl<P: JobProgram> JobHost<P> {
     where
         P: Declares<Effect, JobDispatch<J>>,
     {
+        self.serve_for(worker, None, deliver)
+    }
+
+    /// Serves jobs of kind `J` as [`Self::serve`] does, and with `agent`,
+    /// only that agent's: a job of another ends refused at dispatch.
+    pub(crate) fn serve_for<'a, J: WorthJob>(
+        &self,
+        worker: HomeWorkerBuilder<'a, P>,
+        agent: Option<PrincipalId>,
+        deliver: impl Fn(LeasedJob<J>) -> Result<(), Error> + Send + Sync + 'static,
+    ) -> Result<HomeWorkerBuilder<'a, P>, Error>
+    where
+        P: Declares<Effect, JobDispatch<J>>,
+    {
         self.require_admissible::<J>()?;
         let sends = Arc::clone(&self.0);
         let probes = Arc::clone(&self.0);
         Ok(worker
             .on_effect::<JobDispatch<J>>(move |send, message| {
                 // Uncertain until a probe reads the job's record.
-                dispatch(&sends, send, message, &deliver)
+                dispatch(&sends, send, message, (agent, &deliver))
                     .unwrap_or_else(|error| failed(&error, DriverOutcome::Uncertain))
             })
             .on_reconcile::<JobDispatch<J>>(move |probe, message| {
@@ -55,12 +73,15 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     inner: &Inner<P>,
     send: &Dispatch<'_>,
     message: &JobDispatch<J>,
-    deliver: &impl Fn(LeasedJob<J>) -> Result<(), Error>,
+    (serves, deliver): (
+        Option<PrincipalId>,
+        &impl Fn(LeasedJob<J>) -> Result<(), Error>,
+    ),
 ) -> Result<DriverOutcome, Error> {
     let generation = send.attempt().generation();
     let effect = send.pin().effect();
     let job = message.job();
-    let issued = inner.settle(job, |run, now| run.issue(generation, effect, now))?;
+    let issued = inner.issue(job, (generation, effect), serves)?;
     let ended = match issued {
         Issued::Lease(expires_at) => Ok(expires_at),
         Issued::Exhausted => Err(DriverOutcome::Failed),
