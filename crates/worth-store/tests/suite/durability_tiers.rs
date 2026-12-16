@@ -226,15 +226,18 @@ fn memory_only_tail_spills_to_the_log_once_over_its_budget() {
 }
 
 #[test]
-fn records_larger_than_a_frame_are_refused_before_any_lsn_is_used() {
+fn records_past_the_commit_ceiling_are_refused_before_any_lsn_is_used() {
     let disk = RamDisk::new();
-    let (store, _) = open_ram(&disk, config(1));
+    let (store, _) = open_ram(&disk, config(1).with_max_commit_bytes(16 << 20));
+    let before = store.media_counters();
     let huge = vec![0; (16 << 20) + 1];
     assert!(matches!(
         store.commit(&huge, Durability::StrictFullSync, ()),
-        Err(Error::TooLarge { .. })
+        Err(Error::TooLarge { bytes, limit }) if bytes == (16 << 20) + 1 && limit == 16 << 20
     ));
     assert_eq!(store.last_lsn().get(), 0);
+    let spent = store.media_counters().since(&before);
+    assert_eq!((spent.writes, spent.syncs()), (0, 0), "no media write");
 }
 
 #[test]

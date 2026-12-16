@@ -249,19 +249,20 @@ fn surviving_successor_cannot_borrow_an_end_from_an_unflushed_tail() {
 }
 
 #[test]
-fn archive_cursor_admits_exact_kernel_maximum_and_rejects_overflow() {
+fn archive_cursor_reads_records_on_both_sides_of_the_frame_ceiling() {
     let (store, _) = open_ram(&RamDisk::new(), config(1));
-    let mut payload = vec![0x81; 16 << 20];
-    let _ = store
-        .commit(&payload, Durability::StrictFullSync, ())
-        .unwrap();
-    let loan = store.covered_range(u64::MAX).unwrap().read(0, 1).unwrap();
-    assert_eq!(loan.records().unwrap()[0].payload(), payload);
-    payload.push(0);
-    assert!(matches!(
-        store.commit(&payload, Durability::MemoryOnly, ()),
-        Err(Error::TooLarge { .. })
-    ));
+    let single = vec![0x81; 16 << 20];
+    let mut chunked = single.clone();
+    chunked.push(0);
+    for payload in [&single, &chunked] {
+        let _ = store
+            .commit(payload, Durability::StrictFullSync, ())
+            .unwrap();
+    }
+    let loan = store.covered_range(u64::MAX).unwrap().read(0, 2).unwrap();
+    let records = loan.records().unwrap();
+    assert_eq!(records[0].payload(), single);
+    assert_eq!(records[1].payload(), chunked);
     assert!(matches!(
         store.covered_range(u64::MAX).unwrap().read(0, u64::MAX),
         Err(Error::OutsideCoverage)

@@ -87,7 +87,7 @@ fn replica_crashes_around_blob_and_wal_sync_never_lose_an_ack() {
             retried = true;
         }
         assert_eq!(status.incarnation, incarnation);
-        assert_eq!(r.receive(&bytes, [1; 32]).unwrap(), end);
+        assert_eq!(r.receive(&bytes, [1; 32]).unwrap(), Some(end));
         r.apply().unwrap();
         assert_eq!(r.status().unwrap().applied, Some(end));
         drop(r);
@@ -112,7 +112,7 @@ fn replica_grant_keeps_one_old_row_coherent_during_apply() {
     let (row, _) = insert_blob(&source, MAIN, old);
     let r = follower(&RamDisk::new(), FaultPlan::none());
     let (mut cursor, base) = source.replica_base(binding(), DEPLOYMENT).unwrap();
-    let point = r.receive(&base.into_bytes(), [0; 32]).unwrap();
+    let point = r.receive(&base.into_bytes(), [0; 32]).unwrap().unwrap();
     r.apply().unwrap();
     let key = [7; 32];
     let client = r.challenge(&key).unwrap();
@@ -131,7 +131,7 @@ fn replica_grant_keeps_one_old_row_coherent_during_apply() {
         .unwrap();
     cursor.resume(point).unwrap();
     let next = source.replica_extension(&mut cursor).unwrap().unwrap();
-    let end = r.receive(&next.into_bytes(), [1; 32]).unwrap();
+    let end = r.receive(&next.into_bytes(), [1; 32]).unwrap().unwrap();
     r.apply().unwrap();
     assert_eq!(r.status().unwrap().applied, Some(end));
     let (_, fields) = grant.fields(&[LABEL]).unwrap().unwrap();
@@ -150,7 +150,7 @@ fn replica_reclaimed_branch_blob_ends_coverage_even_with_readable_wal() {
     let (mut cursor, base) = home.replica_base(binding(), DEPLOYMENT).unwrap();
     let disk = RamDisk::new();
     let r = follower(&disk, FaultPlan::none());
-    let cut = r.receive(&base.into_bytes(), [0; 32]).unwrap();
+    let cut = r.receive(&base.into_bytes(), [0; 32]).unwrap().unwrap();
     r.apply().unwrap();
     drop(r);
 
@@ -164,7 +164,7 @@ fn replica_reclaimed_branch_blob_ends_coverage_even_with_readable_wal() {
     // A concurrent WAL reader keeps the segment, without pinning objects.
     cursor.resume(cut).unwrap();
     let other = home.clone();
-    let mut retry = cursor;
+    let mut retry = cursor.clone();
     gate.arm();
     let read = spawn(move || other.replica_extension(&mut retry));
     gate.await_parked();
@@ -173,12 +173,12 @@ fn replica_reclaimed_branch_blob_ends_coverage_even_with_readable_wal() {
     let retained = read.finish("original fork frame").unwrap().unwrap();
 
     let r = follower(&disk, FaultPlan::none());
-    let (resume, _) = r.resume().unwrap().unwrap();
+    let resume = r.resume().unwrap().unwrap().point;
     assert_eq!(resume, cut);
     cursor.resume(resume).unwrap();
     let fork = home.replica_extension(&mut cursor).unwrap().unwrap();
     assert_eq!(retained.point(), fork.point());
-    let before = r.receive(&fork.into_bytes(), [1; 32]).unwrap();
+    let before = r.receive(&fork.into_bytes(), [1; 32]).unwrap().unwrap();
     r.apply().unwrap();
     cursor.resume(before).unwrap();
     assert!(matches!(
@@ -259,7 +259,7 @@ fn replica_grant_past_its_expiry_stays_refused_when_the_follower_clock_is_set_ba
     )
     .unwrap();
     let (_, base) = source.replica_base(binding(), DEPLOYMENT).unwrap();
-    let point = r.receive(&base.into_bytes(), [0; 32]).unwrap();
+    let point = r.receive(&base.into_bytes(), [0; 32]).unwrap().unwrap();
     r.apply().unwrap();
     let key = [7; 32];
     let client = r.challenge(&key).unwrap();

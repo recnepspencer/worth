@@ -76,7 +76,7 @@ impl ReplicaConnection {
         expected: Option<ReplicaPoint>,
     ) -> Result<(), Error> {
         source.authorize(self.route.principal)?;
-        let point = source.resume(receipt)?;
+        let resume = source.resume(receipt)?;
         let mut routes = source.home.core.replica.lock()?;
         if self.route.channel != source.channel() || !routes.active(&self.route) {
             return Err(Error::ReplicaRole);
@@ -84,9 +84,12 @@ impl ReplicaConnection {
         let mut lane = self.route.lane.lock()?;
         lane.applied = None;
         lane.pending = None;
-        if let Some(point) = point {
-            routes.confirm(source.binding, point, expected)?;
-            lane.applied = Some(point);
+        if let Some(resume) = resume {
+            routes.confirm(source.binding, resume, expected)?;
+            // A held prefix moves nothing a reader may be delegated.
+            if resume.held.is_none() {
+                lane.applied = Some(resume.point);
+            }
         } else if expected.is_none() {
             routes.reset()?;
         } else {

@@ -1,18 +1,18 @@
 //! The open store: one home's WAL, pages and blobs on one media.
 
+mod admission;
 mod cursor;
 mod epoch;
 pub use cursor::{CoveredRange, DurableRange};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use worth_id::{CommitSeq, HomeId, RecoveryEpoch, Stamp};
+use worth_id::{HomeId, RecoveryEpoch, Stamp};
 
-use crate::durability::AppendFailure;
 use crate::manifest::{OpenManifest, MANIFEST_NAME};
 use crate::media::FusedMedia;
 use crate::recovery::{inspect, Recovered, RecoveredRecord, RecoveryReader};
-use crate::wal::{Need, RecordPayload, WalLog, WalSettings};
+use crate::wal::{Need, WalLog, WalSettings};
 use crate::{
     BlobStore, Commit, DirectoryMode, Durability, DurablyCommitted, Error, FsMedia, Lsn, Media,
     MediaCounterSnapshot, PageRef, PagedNodeStore, PendingCommit, Recovery, StoreConfig,
@@ -41,6 +41,8 @@ pub struct Store {
     pub(crate) blobs: BlobStore,
     pub(crate) manifest: Arc<OpenManifest>,
     pub(crate) checkpoints: Mutex<()>,
+    /// The admission ceiling of one logical commit.
+    pub(crate) max_commit_bytes: u64,
 }
 
 pub(crate) enum OpenEpoch {
@@ -214,115 +216,14 @@ impl Store {
             blobs,
             manifest,
             checkpoints: Mutex::new(()),
+            max_commit_bytes: config.max_commit_bytes,
         };
+        // Replica export scratch never outlives the open that wrote it.
+        crate::media::sweep(store.media.as_ref(), crate::media::EXPORT_DIR)?;
         if let Some(enrollment) = store.manifest.lock()?.archive.filter(|a| a.live()) {
             store.wal.resume_hold(enrollment.cap)?;
         }
         Ok((store, recovery, value))
-    }
-
-    /// Appends `record` to the WAL and returns once it is as durable as
-    /// `durability` promises: a [`DurablyCommitted`] proof when it already
-    /// survives power loss, otherwise a [`PendingCommit`].
-    pub fn commit<T>(
-        &self,
-        record: &[u8],
-        durability: Durability,
-        value: T,
-    ) -> Result<Commit<T>, Error> {
-        let pending = self.assign(&[RecordPayload::new(record)?], value, &[], false)?;
-        self.complete(pending, durability)
-    }
-
-    /// Maximum number of records assigned together under the WAL lock.
-    pub const MAX_BATCH_RECORDS: usize = 256;
-
-    /// Limit on the payload grouped ahead of a batch's last record, which
-    /// may be one larger action up to the ordinary single-frame limit.
-    pub const MAX_BATCH_BYTES: usize = 256 << 10;
-
-    /// Check single-frame admission without assigning a WAL position.
-    pub fn validate_record(record: &[u8]) -> Result<(), Error> {
-        RecordPayload::new(record).map(drop)
-    }
-
-    /// Assign contiguous LSNs in input order. The receipt for the final
-    /// LSN covers the entire prefix, including every record in this batch.
-    /// Validate every length before reserving anything. Each record remains
-    /// an independent crash-recovery unit. A failed flush is indeterminate.
-    pub fn commit_batch(
-        &self,
-        records: &[&[u8]],
-        durability: Durability,
-    ) -> Result<Commit<()>, Error> {
-        let pending = self.assign_with_blobs(records, &[], false)?;
-        self.complete(pending, durability)
-    }
-
-    /// Reserve a batch. A spill can fail after its positions are taken.
-    pub fn assign_with_blobs(
-        &self,
-        records: &[&[u8]],
-        blobs: &[crate::BlobCharges],
-        maintenance: bool,
-    ) -> Result<PendingCommit<()>, AppendFailure> {
-        use AppendFailure::Rejected;
-        if !blobs.is_empty() && records.len() != blobs.len() {
-            return Err(Rejected(Error::InvalidConfig {
-                reason: "blob charges must match the WAL batch",
-            }));
-        }
-        if !(1..=Self::MAX_BATCH_RECORDS).contains(&records.len()) {
-            return Err(Rejected(Error::InvalidConfig {
-                reason: "a WAL batch needs 1 to 256 records",
-            }));
-        }
-        if let [one] = records {
-            let payload = RecordPayload::new(one).map_err(Rejected)?;
-            return self.assign(&[payload], (), blobs, maintenance);
-        }
-        let payloads = records
-            .iter()
-            .map(|bytes| RecordPayload::new(bytes))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(Rejected)?;
-        let ahead = records.split_last().map_or(&[][..], |(_, ahead)| ahead);
-        let bytes = worth_id::usize_to_u64(ahead.iter().map(|r| r.len()).sum());
-        if bytes > worth_id::usize_to_u64(Self::MAX_BATCH_BYTES) {
-            return Err(Rejected(Error::TooLarge {
-                bytes,
-                limit: worth_id::usize_to_u64(Self::MAX_BATCH_BYTES),
-            }));
-        }
-        self.assign(&payloads, (), blobs, maintenance)
-    }
-
-    fn assign<T>(
-        &self,
-        records: &[RecordPayload<'_>],
-        value: T,
-        blobs: &[crate::BlobCharges],
-        maintenance: bool,
-    ) -> Result<PendingCommit<T>, AppendFailure> {
-        self.reserve_epoch().map_err(AppendFailure::Rejected)?;
-        let pins = blobs
-            .iter()
-            .map(|row| self.blobs.pin_charges(row))
-            .collect::<Result<_, _>>()
-            .map_err(AppendFailure::Rejected)?;
-        let (lsn, spill) = self
-            .wal
-            .reserve(records, pins, maintenance)
-            .map_err(AppendFailure::Rejected)?;
-        if spill {
-            self.wal
-                .drive(lsn, Need::Written)
-                .map_err(AppendFailure::Uncertain)?;
-        }
-        let lsn = Lsn::new(lsn);
-        let stamp = Stamp::new(self.epoch, CommitSeq::new(lsn.get()));
-        let issuer = self.manifest.issuer();
-        Ok(PendingCommit::new(value, lsn, stamp, issuer))
     }
 
     fn complete<T>(

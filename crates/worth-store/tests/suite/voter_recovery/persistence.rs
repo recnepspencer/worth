@@ -315,17 +315,12 @@ fn damaged_bytes_cannot_supply_a_read_round_from_cached_coordinates() {
 }
 
 #[test]
-fn frame_cap_and_audit_chain_include_the_cluster_header() {
+fn audit_chain_includes_the_cluster_header() {
     use worth_id::{AuditStream, CommitSeq, RecoveryEpoch, Stamp};
     let disk = Disks::default();
     let (mut a, mut b) = (create(&disk, A), node(B));
     let t = elect(&mut a, &mut b);
     let previous = a.status().unwrap().committed;
-    assert!(matches!(
-        a.barrier(&t, 1, &vec![0; 16 * 1024 * 1024 - 52], &[]),
-        Err(Error::TooLarge { .. })
-    ));
-    assert_eq!(a.status().unwrap().last_durable, previous);
     let point = a.barrier(&t, 1, b"delta", &[]).unwrap();
     let raw = disk.data.contents("wal/0000000000000001.wal").unwrap();
     assert_eq!(raw[40 + 20], 2);

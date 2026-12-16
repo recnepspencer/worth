@@ -14,7 +14,7 @@ use worth_home::Replica;
 use worth_id::{derive, Domain};
 use worth_query_decl::{ProgramDecl, WorthProgram};
 use worth_relational::Reader;
-use worth_store::{ReplicaBinding, ReplicaTransfer, StoreSource};
+use worth_store::{ReplicaBinding, ReplicaResume, ReplicaTransfer, StoreSource};
 
 type Digest = [u8; 32];
 
@@ -203,16 +203,17 @@ impl<P> ReplicaSource<'_, P> {
             ],
         )
     }
-    fn resume(&self, bytes: &[u8]) -> Result<Option<ReplicaPoint>, Error> {
+    /// The token must be this source's own for the resumed point, so a
+    /// peer cannot claim progress it was never offered.
+    fn resume(&self, bytes: &[u8]) -> Result<Option<ReplicaResume>, Error> {
         if bytes.is_empty() {
             return Ok(None);
         }
-        let (token, body) = bytes.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
-        let point = ReplicaPoint::from_bytes(body)?;
-        if self.token(point) != *token {
+        let resume = ReplicaResume::from_bytes(bytes)?;
+        if self.token(resume.point) != resume.token {
             return Err(Error::ReplicaRole);
         }
-        Ok(Some(point))
+        Ok(Some(resume))
     }
 }
 
@@ -271,16 +272,15 @@ impl<P> ReadReplica<P> {
     pub fn site(&self) -> &ReplicaSite {
         &self.inner.site
     }
+    /// What the source resumes from: the parts held of an offer sent in
+    /// parts, else the durable point, else nothing (a base is due).
     pub fn resume(&self) -> Result<Vec<u8>, Error> {
-        Ok(self
-            .inner
-            .rel
-            .resume()?
-            .map_or_else(Vec::new, |(point, token)| {
-                [token.as_slice(), &point.to_bytes()].concat()
-            }))
+        let resume = self.inner.rel.resume()?;
+        Ok(resume.map_or_else(Vec::new, |resume| resume.to_bytes()))
     }
-    pub fn receive(&self, packet: &[u8]) -> Result<ReplicaPoint, Error> {
+    /// Receives one authenticated packet and returns the durable point:
+    /// `None` until a base installs.
+    pub fn receive(&self, packet: &[u8]) -> Result<Option<ReplicaPoint>, Error> {
         let (token, rest) = packet.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
         let (tag, data) = rest.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
         if packet.len() > Self::MAX_TRANSFER

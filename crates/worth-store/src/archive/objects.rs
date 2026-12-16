@@ -4,9 +4,33 @@ use super::{
     encode_inventory, hex, inventory_digest, BackupArchive, BackupRequest, Digest, RecoveryLimits,
 };
 use crate::little_endian::{LeReader, LeWriter};
-use crate::{BlobCharges, BlobId, BlobStore, DirectoryMode, Error, RamDisk, RamMedia};
+use crate::media::ScratchMedia;
+use crate::{BlobCharges, BlobId, BlobStore, Error, Media, RamDisk, RamMedia};
+use std::io::Read;
 use std::sync::Arc;
 use worth_id::usize_to_u64;
+
+/// Where a packed replica stream goes, piece by piece.
+pub(crate) type Pack<'a> = dyn FnMut(&[u8]) -> Result<(), Error> + 'a;
+
+/// Where a transfer stages its scratch archive and object store.
+#[derive(Clone, Copy)]
+pub(crate) enum Scratch<'a> {
+    /// Private RAM, for a transfer that fits one packet.
+    Ram,
+    /// A fresh namespace under a directory of an open store's media,
+    /// which that store sweeps when it reopens.
+    Media(&'a Arc<dyn Media>, &'static str),
+}
+
+impl Scratch<'_> {
+    pub(crate) fn media(self) -> Arc<dyn Media> {
+        match self {
+            Self::Ram => Arc::new(RamMedia::new(&RamDisk::new())),
+            Self::Media(media, dir) => ScratchMedia::fresh(media.clone(), dir),
+        }
+    }
+}
 
 impl BlobStore {
     /// Recreate retained content through verified chunks, without copying leases.
@@ -22,10 +46,20 @@ impl BlobStore {
 
 impl BackupArchive {
     pub(crate) fn scratch() -> Result<Self, Error> {
-        Self::on_media(
-            Arc::new(RamMedia::new(&RamDisk::new())),
-            DirectoryMode::CreateOnly,
-        )
+        Self::scratch_in(Scratch::Ram)
+    }
+
+    /// A scratch archive is never reopened, so it writes no marker: a
+    /// replica seed the export refuses leaves the media untouched.
+    pub(crate) fn scratch_in(scratch: Scratch<'_>) -> Result<Self, Error> {
+        let media = scratch.media();
+        if !media.list("")?.is_empty() {
+            return Err(Error::DirectoryOccupied);
+        }
+        Ok(Self {
+            _lock: media.lock()?,
+            media,
+        })
     }
 
     /// Both an archive interval and a replica successor carry a blob-only
@@ -63,31 +97,44 @@ impl BackupArchive {
     pub(crate) fn pack_blobs(
         from: &BlobStore,
         refs: BlobCharges,
-        out: &mut LeWriter,
+        out: &mut Pack<'_>,
         limits: RecoveryLimits,
+        scratch: Scratch<'_>,
     ) -> Result<(), Error> {
-        let mut archive = Self::scratch()?;
+        let mut archive = Self::scratch_in(scratch)?;
         let (count, bytes, digest) =
             archive.write_dependencies(from, refs, [0; 32], false, limits)?;
         let ns = format!("r-{}", hex(&[0; 32]));
-        out.u64(count).u64(bytes).bytes(&digest);
+        let mut head = LeWriter::with_capacity(OBJECTS_HEAD);
+        head.u64(count).u64(bytes).bytes(&digest);
+        out(&head.finish())?;
         archive.pack_inventory(&ns, count, None, out, limits)
     }
 
+    /// Reads a blob closure from `input` to its end into `to`.
     pub(crate) fn unpack_blobs(
-        mut input: LeReader<'_>,
+        input: &mut dyn Read,
         to: &BlobStore,
         limits: RecoveryLimits,
+        scratch: Scratch<'_>,
     ) -> Result<BlobCharges, Error> {
-        let count = input.u64()?;
-        let bytes = input.u64()?;
-        let digest = input.array()?;
+        let mut head = [0; OBJECTS_HEAD];
+        input
+            .read_exact(&mut head)
+            .map_err(|_| super::bad("short replica objects"))?;
+        let mut head = LeReader::new("replica objects", &head);
+        let count = head.u64()?;
+        let bytes = head.u64()?;
+        let digest = head.array()?;
         super::format::check(count, limits.max_parts)?;
-        let archive = Self::scratch()?;
+        let archive = Self::scratch_in(scratch)?;
         let ns = format!("r-{}", hex(&[0; 32]));
-        archive.unpack_inventory(&ns, count, input.rest(), limits)?;
+        archive.unpack_inventory(&ns, count, input, limits)?;
         let contents =
             archive.inventory((count, bytes), [0; 32], None, digest, limits, Some(to))?;
         Ok(contents.blobs)
     }
 }
+
+/// `count || bytes || inventory digest` ahead of a blob closure.
+const OBJECTS_HEAD: usize = 8 + 8 + 32;

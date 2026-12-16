@@ -9,18 +9,22 @@
 
 mod blobs;
 mod checkpoints;
+mod chunked;
+mod cost;
 mod model;
+mod opening;
 mod replica_election;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_id::HomeId;
 use worth_store::{
-    Commit, Durability, Error, FaultEffect, FaultPlan, PageRef, PendingCommit, PinnedFrame,
-    RamDisk, RamMedia, RootPin, StorageBudgetEnvelope, Store, StoreConfig,
+    Commit, Durability, Error, PageRef, PendingCommit, PinnedFrame, RamDisk, RamMedia, RootPin,
+    StorageBudgetEnvelope, Store, StoreConfig,
 };
 
 use super::matrix_run::run_matrix;
 use model::{Model, PageModel};
+use opening::open;
 
 pub const MATRIX: Matrix = Matrix::new("store_dst", 28, 200);
 
@@ -60,12 +64,38 @@ fn config(rng: &mut Rng) -> (StoreConfig, StorageBudgetEnvelope) {
 }
 
 fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
+    simulate_with(seed, steps, trace, None);
+}
+
+/// The simulation, with records past one WAL frame mixed in when `chunked`
+/// names their sizes. Without it the draws are exactly the plain matrix's.
+fn simulate_with(seed: u64, steps: usize, trace: &mut Trace, chunked: Option<chunked::Mix>) {
     let mut rng = Rng::new(seed);
     let disk = RamDisk::new();
     let (config, envelope) = config(&mut rng);
     let mut model = Model::default();
     let mut process = open(&disk, &config, &mut model, &mut rng, trace, None);
+    // Every seed meets at least one chunked step, at a seeded place; the
+    // steps rotate through the plain commit and the cuts from `mix.first`.
+    let (mut turn, forced) = match chunked {
+        Some(mix) => (mix.first, rng.index(steps.max(1))),
+        None => (0, usize::MAX),
+    };
     for step in 0..steps {
+        if let Some(mix) = chunked
+            && (step == forced || rng.chance(1, mix.one_in))
+        {
+            let world = chunked::World {
+                disk: &disk,
+                config: &config,
+                model: &mut model,
+                rng: &mut rng,
+                trace: &mut *trace,
+            };
+            process = chunked::step(process, world, mix, (step, turn));
+            turn += 1;
+            continue;
+        }
         let outcome = act(&mut process, &mut model, &mut rng, &disk, step, trace);
         let outcome = outcome.and_then(|()| check(&process, &model, envelope));
         if outcome.is_err() {
@@ -84,61 +114,6 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
         .recover(&store, &recovery)
         .and_then(|()| model.check_blobs(&store));
     crashed(checked, "final checks").unwrap_or_else(|_| panic!("a clean media crashed"));
-}
-
-/// Opens a process on the disk, retrying through crashes injected into
-/// recovery itself, and checks the recovered state against the model.
-fn open(
-    disk: &RamDisk,
-    config: &StoreConfig,
-    model: &mut Model,
-    rng: &mut Rng,
-    trace: &mut Trace,
-    old: Option<Process>,
-) -> Process {
-    let mut staging = old.map(|p| p.staging).unwrap_or_default();
-    loop {
-        let plan = if rng.chance(3, 4) {
-            let effect = match rng.index(3) {
-                0 => FaultEffect::CrashBefore,
-                1 => FaultEffect::CrashAfter,
-                _ => FaultEffect::TornWrite {
-                    keep: rng.index(80),
-                },
-            };
-            // Some crashes land inside recovery itself, most later.
-            let reach = if rng.chance(1, 4) { 12 } else { 250 };
-            FaultPlan::crash_at_step(1 + rng.below(reach), effect)
-        } else {
-            FaultPlan::none()
-        };
-        trace.note(format_args!("open with {plan:?}"));
-        let (store, recovery) = match Store::open(RamMedia::with_faults(disk, plan), config.clone())
-        {
-            Ok(opened) => opened,
-            Err(Error::Crashed) => {
-                trace.note("crashed during recovery");
-                disk.crash();
-                continue;
-            }
-            Err(error) => panic!("recovery refused: {error:?}"),
-        };
-        let checked = model
-            .recover(&store, &recovery)
-            .and_then(|()| model.check_blobs(&store));
-        blobs::reopened(&mut staging, &store);
-        if crashed(checked, "checks after open").is_err() {
-            disk.crash();
-            continue;
-        }
-        return Process {
-            store,
-            pending: Vec::new(),
-            roots: Vec::new(),
-            frames: Vec::new(),
-            staging,
-        };
-    }
 }
 
 fn act(

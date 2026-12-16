@@ -1,3 +1,5 @@
+import SealedWalModel
+
 /-
 Why a `worth_store::DurablyCommitted` receipt survives every crash, and why
 no `(recovery epoch, LSN)` stamp is ever issued for two records.
@@ -41,9 +43,21 @@ Assumptions:
   Reachability: `trace_is_reachable` proves the conformance run is a run of
   the relation the theorems quantify over.
 
-Modeled Rust paths: crates/worth-store/src/store.rs (Store::open, commit),
+Modeled Rust paths: crates/worth-store/src/store.rs (Store::open),
+  crates/worth-store/src/store/admission.rs (commit, commit_owned),
   crates/worth-store/src/wal/group_commit.rs,
   crates/worth-store/src/recovery/mod.rs, crates/worth-store/src/durability.rs.
+
+Chunked records: a record past one WAL frame is written as a contiguous
+  Begin, Cont*, End frame sequence under one stamp
+  (crates/worth-store/src/wal/frame.rs `ChunkedRecord`,
+  crates/worth-store/src/wal/group_commit.rs streaming round). Its stamp is
+  issued at Begin; recovery serves the record only once End lands with
+  every chunk received (crates/worth-store/src/wal/frame/decode.rs,
+  crates/worth-store/src/kernel/chunk_reassembly.rs `chunk_step`), and a
+  crash cuts an unfinished sequence whole (`chunked_atomic_recovery`).
+  `chunkedTraceVector` is replayed by
+  crates/worth-store/tests/suite/formal_vectors/chunked.rs.
 
 Unmodeled Rust paths: torn frames and checksums
   (crates/worth-store/src/recovery/scan.rs, crates/worth-store/src/wal/frame.rs),
@@ -53,185 +67,11 @@ Unmodeled Rust paths: torn frames and checksums
 
 namespace SealedWalReceipt
 
-structure Stamp where
-  epoch : Nat
-  lsn : Nat
-  deriving DecidableEq, Repr
-
-inductive Phase where
-  | down
-  | reading
-  | reserved
-  | serving (epoch : Nat)
-  deriving DecidableEq
-
-structure State where
-  /-- The epoch the manifest durably reserved. -/
-  manifest : Nat
-  /-- The recovery cut the manifest durably recorded. -/
-  cut : Nat
-  phase : Phase
-  /-- Frames in the log, oldest first, by stamp. -/
-  log : List Stamp
-  /-- How many leading frames a completed power-loss sync covers. -/
-  synced : Nat
-  /-- Every stamp ever handed to a caller. -/
-  issued : List Stamp
-  /-- Every `DurablyCommitted` minted. -/
-  receipts : List Stamp
-
-def initial : State := ⟨0, 0, .down, [], 0, [], []⟩
-
-inductive Step : State → State → Prop where
-  /-- A commit appends a frame stamped with the serving epoch and next LSN. -/
-  | append {s : State} {e : Nat} (serving : s.phase = .serving e) :
-      Step s { s with log := s.log ++ [⟨e, s.log.length + 1⟩],
-                      issued := s.issued ++ [⟨e, s.log.length + 1⟩] }
-  /-- A full sync covers every frame written so far. -/
-  | sync {s : State} {e : Nat} (serving : s.phase = .serving e) :
-      Step s { s with synced := s.log.length }
-  /-- A receipt is minted only for a frame a completed sync covers. -/
-  | mint {s : State} {e i : Nat} (serving : s.phase = .serving e) (covered : i < s.synced)
-      (present : i < s.log.length) :
-      Step s { s with receipts := s.receipts ++ [s.log[i]] }
-  /-- A crash keeps a prefix at least as long as the synced one. -/
-  | crash {s : State} {k : Nat} (keeps : s.synced ≤ k) (within : k ≤ s.log.length) :
-      Step s { s with phase := .down, log := s.log.take k }
-  /-- Recovery syncs the prefix it found. -/
-  | settle {s : State} (down : s.phase = .down) : Step s { s with synced := s.log.length }
-  /-- A clean image serves reads without writing or issuing. The model
-  abstracts away pages and repairs, keeping the stable-prefix condition. -/
-  | deferRead {s : State} (down : s.phase = .down) (stable : s.synced = s.log.length) :
-      Step s { s with phase := .reading }
-  /-- Recovery reserves the next epoch and records the cut, durably, before
-  it touches the tail. -/
-  | reserve {s : State} (ready : s.phase = .down ∨ s.phase = .reading)
-      (settled : s.synced = s.log.length) :
-      Step s { s with manifest := s.manifest + 1, cut := s.log.length, phase := .reserved }
-  /-- The torn tail is truncated and commits are served in the reserved epoch. -/
-  | serve {s : State} (reserved : s.phase = .reserved) :
-      Step s { s with phase := .serving s.manifest }
-
-inductive Reachable : State → Prop where
-  | initial : Reachable initial
-  | step {s t : State} : Reachable s → Step s t → Reachable t
-
-/-- The receipt the invariant keeps: a minted frame sits in the synced prefix. -/
-def DurableReceipts (s : State) : Prop :=
-  ∀ r ∈ s.receipts, ∃ i, ∃ h : i < s.log.length, i < s.synced ∧ s.log[i] = r
-
-def FreshEpochs (s : State) : Prop :=
-  (∀ x ∈ s.issued, x.epoch ≤ s.manifest) ∧
-    match s.phase with
-    | .down | .reading => True
-    | .reserved => ∀ x ∈ s.issued, x.epoch < s.manifest
-    | .serving e => e = s.manifest ∧ ∀ x ∈ s.issued, x.epoch = e → x.lsn ≤ s.log.length
-
-structure Inv (s : State) : Prop where
-  synced_le : s.synced ≤ s.log.length
-  cut_le : s.cut ≤ s.synced
-  receipts : DurableReceipts s
-  fresh : FreshEpochs s
-  unique : s.issued.Nodup
-
-theorem inv_initial : Inv initial :=
-  ⟨Nat.le_refl 0, Nat.le_refl 0, by simp [DurableReceipts, initial],
-    by simp [FreshEpochs, initial], List.nodup_nil⟩
-
-theorem inv_step {s t : State} (inv : Inv s) (step : Step s t) : Inv t := by
-  obtain ⟨hs, hc, hr, ⟨hle, hph⟩, hu⟩ := inv
-  cases step with
-  | append serving =>
-    rename_i e
-    simp only [serving] at hph
-    obtain ⟨rfl, hlsn⟩ := hph
-    refine ⟨by simp; omega, hc, ?_, ⟨?_, ?_⟩, ?_⟩
-    · intro r mem
-      obtain ⟨i, h, hi, eq⟩ := hr r mem
-      exact ⟨i, by simp; omega, hi, by rw [List.getElem_append_left h]; exact eq⟩
-    · intro x mem
-      simp only [List.mem_append, List.mem_singleton] at mem
-      rcases mem with mem | rfl
-      · exact hle x mem
-      · exact Nat.le_refl _
-    · simp only [serving, true_and]
-      intro x mem same
-      simp only [List.mem_append, List.mem_singleton] at mem
-      rcases mem with mem | rfl
-      · have := hlsn x mem same; simp; omega
-      · simp
-    · rw [List.nodup_append]
-      refine ⟨hu, List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩, ?_⟩
-      intro x mem y ymem same
-      simp only [List.mem_singleton] at ymem
-      subst ymem
-      have := hlsn x mem (by rw [same])
-      rw [same] at this
-      simp at this
-      omega
-  | sync serving =>
-    refine ⟨Nat.le_refl _, by simp; omega, ?_, ⟨hle, hph⟩, hu⟩
-    intro r mem
-    obtain ⟨i, h, _, eq⟩ := hr r mem
-    exact ⟨i, h, h, eq⟩
-  | mint serving covered present =>
-    refine ⟨hs, hc, ?_, ⟨hle, hph⟩, hu⟩
-    intro r mem
-    simp only [List.mem_append, List.mem_singleton] at mem
-    rcases mem with mem | rfl
-    · exact hr r mem
-    · exact ⟨_, present, covered, rfl⟩
-  | crash keeps within =>
-    rename_i k
-    refine ⟨by simp; omega, hc, ?_, ⟨hle, by simp⟩, hu⟩
-    intro r mem
-    obtain ⟨i, h, hi, eq⟩ := hr r mem
-    exact ⟨i, by simp; omega, hi, by rw [List.getElem_take]; exact eq⟩
-  | settle down =>
-    refine ⟨Nat.le_refl _, by simp; omega, ?_, ⟨hle, by simp [down]⟩, hu⟩
-    intro r mem
-    obtain ⟨i, h, _, eq⟩ := hr r mem
-    exact ⟨i, h, h, eq⟩
-  | deferRead _ _ => exact ⟨hs, hc, hr, ⟨hle, trivial⟩, hu⟩
-  | reserve ready settled =>
-    refine ⟨hs, by simp; omega, hr, ⟨fun x mem => Nat.le_succ_of_le (hle x mem), ?_⟩, hu⟩
-    simp only
-    exact fun x mem => Nat.lt_succ_of_le (hle x mem)
-  | serve reserved =>
-    simp only [reserved] at hph
-    refine ⟨hs, hc, hr, ⟨hle, ?_⟩, hu⟩
-    simp only [true_and]
-    exact fun x mem same => absurd (hph x mem) (by omega)
-
-theorem reachable_inv {s : State} (reach : Reachable s) : Inv s := by
-  induction reach with
-  | initial => exact inv_initial
-  | step _ step ih => exact inv_step ih step
-
-/-- Every minted `DurablyCommitted` names a frame inside the synced prefix,
-so no crash, however many and wherever they fall, can lose it. -/
-theorem receipts_survive_every_crash {s : State} (reach : Reachable s) :
-    ∀ r ∈ s.receipts, r ∈ s.log.take s.synced := by
-  intro r mem
-  have inv := reachable_inv reach
-  obtain ⟨i, h, hi, eq⟩ := inv.receipts r mem
-  rw [List.mem_iff_getElem]
-  exact ⟨i, by simp only [List.length_take]; omega, by rw [List.getElem_take]; exact eq⟩
-
-/-- No stamp is handed out twice, even for a record lost in a crash. -/
-theorem stamps_are_never_reissued {s : State} (reach : Reachable s) : s.issued.Nodup :=
-  (reachable_inv reach).unique
-
-/-- The recovery cut recorded with a reserved epoch is durable: a later
-recovery never finds fewer frames than an earlier one reported. -/
-theorem recovery_cut_is_durable {s : State} (reach : Reachable s) : s.cut ≤ s.synced :=
-  (reachable_inv reach).cut_le
-
 /-! Executable traces of the store's public operations. -/
 
 /-- Open (or reopen after a power loss): settle, reserve, serve. -/
 def reopen (s : State) : State :=
-  let lost := { s with phase := .down, log := s.log.take s.synced }
+  let lost := { s with phase := .down, log := s.log.take s.synced, pending := none }
   let settled := { lost with synced := lost.log.length }
   let reserved := { settled with manifest := settled.manifest + 1, cut := settled.log.length,
                                  phase := .reserved }
@@ -244,7 +84,8 @@ def servingEpoch (s : State) : Nat :=
 
 def append (s : State) : State :=
   { s with log := s.log ++ [⟨servingEpoch s, s.log.length + 1⟩],
-           issued := s.issued ++ [⟨servingEpoch s, s.log.length + 1⟩] }
+           issued := s.issued ++ [⟨servingEpoch s, s.log.length + 1⟩],
+           written := s.written ++ [⟨⟨servingEpoch s, s.log.length + 1⟩, 1, 1⟩] }
 
 def strict (s : State) : State :=
   let synced := { append s with synced := (append s).log.length }
@@ -272,32 +113,33 @@ theorem reopen_is_reachable {s : State} (reach : Reachable s) : Reachable (reope
   exact Reachable.step reserved (Step.serve (by simp))
 
 theorem exec_is_reachable {s : State} {e : Nat} (reach : Reachable s) (serving : s.phase = .serving e)
-    (op : Nat) : Reachable (exec s op).1 ∧ ∃ e', (exec s op).1.phase = .serving e' := by
+    (idle : s.pending = none) (op : Nat) :
+    Reachable (exec s op).1 ∧ (∃ e', (exec s op).1.phase = .serving e') ∧
+      (exec s op).1.pending = none := by
   have epoch : servingEpoch s = e := by simp [servingEpoch, serving]
   match op with
   | 0 =>
-    refine ⟨?_, e, by simp [exec, append, serving]⟩
-    have := Reachable.step reach (Step.append serving)
+    refine ⟨?_, ⟨e, by simp [exec, append, serving]⟩, by simp [exec, append, idle]⟩
+    have := Reachable.step reach (Step.append serving idle)
     simpa [exec, append, epoch] using this
   | 1 =>
-    refine ⟨?_, e, by simp [exec, strict, append, serving]⟩
-    have appended := Reachable.step reach (Step.append serving)
+    refine ⟨?_, ⟨e, by simp [exec, strict, append, serving]⟩, by simp [exec, strict, append, idle]⟩
+    have appended := Reachable.step reach (Step.append serving idle)
     have synced := Reachable.step appended (Step.sync (e := e) (by simp [serving]))
-    have inv := reachable_inv appended
     have minted := Reachable.step synced
       (Step.mint (e := e) (i := s.log.length) (by simp [serving]) (by simp) (by simp))
     simpa [exec, strict, append, epoch] using minted
-  | _ + 2 => exact ⟨reopen_is_reachable reach, _, rfl⟩
+  | _ + 2 => exact ⟨reopen_is_reachable reach, ⟨_, rfl⟩, rfl⟩
 
 /-- Every state a trace of store operations reaches is a model state, so the
 theorems above hold along every conformance trace. -/
 theorem run_is_reachable {s : State} {e : Nat} (reach : Reachable s) (serving : s.phase = .serving e)
-    (ops : List Nat) : Reachable (run s ops).1 := by
+    (idle : s.pending = none) (ops : List Nat) : Reachable (run s ops).1 := by
   induction ops generalizing s e with
   | nil => exact reach
   | cons op ops ih =>
-    obtain ⟨next, e', serving'⟩ := exec_is_reachable reach serving op
-    exact ih next serving'
+    obtain ⟨next, ⟨e', serving'⟩, idle'⟩ := exec_is_reachable reach serving idle op
+    exact ih next serving' idle'
 
 /-- The first open of an empty store. -/
 def opened : State := reopen initial
@@ -313,14 +155,108 @@ def traceVector : Array Nat :=
 theorem trace_vector_conforms : (run opened traceOps).2 = traceVector.toList := by decide
 
 theorem trace_is_reachable : Reachable (run opened traceOps).1 :=
-  run_is_reachable opened_is_reachable rfl traceOps
+  run_is_reachable opened_is_reachable rfl rfl traceOps
+
+/-! Records past one frame: a strict chunked commit, and one cut by a crash
+after its first chunks, as
+crates/worth-store/tests/suite/formal_vectors/chunked.rs replays them. -/
+
+/-- The record the Rust trace commits: 17 MiB, five chunk frames. -/
+def chunkCount : Nat := 5
+
+/-- A strict commit of a record written as `n` chunk frames. -/
+def chunkedStrict (s : State) (n : Nat) : State :=
+  { s with log := s.log ++ [⟨servingEpoch s, s.log.length + 1⟩],
+           synced := s.log.length + 1,
+           issued := s.issued ++ [⟨servingEpoch s, s.log.length + 1⟩],
+           receipts := s.receipts ++ [⟨servingEpoch s, s.log.length + 1⟩],
+           written := s.written ++ [⟨⟨servingEpoch s, s.log.length + 1⟩, n, n⟩] }
+
+/-- Reopen, write the Begin and `k - 1` middle chunks of an `n`-chunk
+record, lose the process, and reopen. -/
+def torn (s : State) (k n : Nat) : State :=
+  let t := reopen s
+  reopen { t with pending := some ⟨⟨servingEpoch t, t.log.length + 1⟩, k, n⟩,
+                  issued := t.issued ++ [⟨servingEpoch t, t.log.length + 1⟩] }
+
+/-- Ops 0 to 2 as `exec`; 3: a strict chunked commit, reporting its
+`(epoch, lsn)`; 4: a torn chunked commit, reporting the reopen's
+`(epoch, recovered)`. -/
+def execChunked (s : State) : Nat → State × List Nat
+  | 3 => (chunkedStrict s chunkCount, [servingEpoch s, s.log.length + 1])
+  | 4 => let t := torn s 2 chunkCount; (t, [t.manifest, t.log.length])
+  | op => exec s op
+
+def runChunked (s : State) : List Nat → State × List Nat
+  | [] => (s, [])
+  | op :: ops =>
+    let (t, out) := execChunked s op
+    let (u, rest) := runChunked t ops
+    (u, out ++ rest)
+
+theorem chunkedStrict_is_reachable {s : State} {e : Nat} (reach : Reachable s)
+    (serving : s.phase = .serving e) (idle : s.pending = none) :
+    Reachable (chunkedStrict s chunkCount) := by
+  have epoch : servingEpoch s = e := by simp [servingEpoch, serving]
+  have begun := Reachable.step reach (Step.appendBegin (n := chunkCount) serving idle (by decide))
+  have c1 := Reachable.step begun (Step.appendCont rfl (by simp [chunkCount]))
+  have c2 := Reachable.step c1 (Step.appendCont rfl (by simp [chunkCount]))
+  have c3 := Reachable.step c2 (Step.appendCont rfl (by simp [chunkCount]))
+  have ended := Reachable.step c3 (Step.appendEnd rfl (by simp [chunkCount]))
+  have synced := Reachable.step ended (Step.sync (e := e) (by simp [serving]))
+  have minted := Reachable.step synced
+    (Step.mint (e := e) (i := s.log.length) (by simp [serving]) (by simp) (by simp))
+  simpa [chunkedStrict, chunkCount, epoch, idle] using minted
+
+theorem torn_is_reachable {s : State} (reach : Reachable s) :
+    Reachable (torn s 2 chunkCount) := by
+  have opened := reopen_is_reachable reach
+  have begun := Reachable.step opened
+    (Step.appendBegin (e := (reopen s).manifest) (n := chunkCount) rfl rfl (by decide))
+  have cut := Reachable.step begun (Step.appendCont rfl (by simp [chunkCount]))
+  simpa [torn, servingEpoch, reopen, chunkCount] using reopen_is_reachable cut
+
+theorem execChunked_is_reachable {s : State} {e : Nat} (reach : Reachable s)
+    (serving : s.phase = .serving e) (idle : s.pending = none) (op : Nat) :
+    Reachable (execChunked s op).1 ∧ (∃ e', (execChunked s op).1.phase = .serving e') ∧
+      (execChunked s op).1.pending = none := by
+  match op with
+  | 3 =>
+    exact ⟨chunkedStrict_is_reachable reach serving idle, ⟨e, by simp [execChunked,
+      chunkedStrict, serving]⟩, by simp [execChunked, chunkedStrict, idle]⟩
+  | 4 => exact ⟨torn_is_reachable reach, ⟨_, rfl⟩, rfl⟩
+  | 0 => exact exec_is_reachable reach serving idle 0
+  | 1 => exact exec_is_reachable reach serving idle 1
+  | 2 => exact exec_is_reachable reach serving idle 2
+  | n + 5 => exact exec_is_reachable reach serving idle (n + 5)
+
+theorem runChunked_is_reachable {s : State} {e : Nat} (reach : Reachable s)
+    (serving : s.phase = .serving e) (idle : s.pending = none) (ops : List Nat) :
+    Reachable (runChunked s ops).1 := by
+  induction ops generalizing s e with
+  | nil => exact reach
+  | cons op ops ih =>
+    obtain ⟨next, ⟨e', serving'⟩, idle'⟩ := execChunked_is_reachable reach serving idle op
+    exact ih next serving' idle'
+
+def chunkedTraceOps : List Nat := [1, 3, 0, 3, 2, 4, 1, 3, 4, 2, 3]
+
+/-- Per op: a commit's `(epoch, lsn)`, a reopen's `(epoch, recovered)`. -/
+def chunkedTraceVector : Array Nat :=
+  #[1, 1, 1, 2, 1, 3, 1, 4, 2, 4, 4, 4, 4, 5, 4, 6, 6, 6, 7, 6, 7, 7]
+
+theorem chunked_trace_vector_conforms :
+    (runChunked opened chunkedTraceOps).2 = chunkedTraceVector.toList := by decide
+
+theorem chunked_trace_is_reachable : Reachable (runChunked opened chunkedTraceOps).1 :=
+  runChunked_is_reachable opened_is_reachable rfl rfl chunkedTraceOps
 
 /-! A deferred reader: two clean readers, a lost first memory append, then
 a strict write at the same LSN in a fresh epoch. -/
 
 /-- Power loss, then a clean open that only reads. -/
 def readAgain (s : State) : State :=
-  { s with phase := .reading, log := s.log.take s.synced }
+  { s with phase := .reading, log := s.log.take s.synced, pending := none }
 
 /-- A reader's first write: reserve the next epoch with the cut, then serve. -/
 def activate (s : State) : State :=
@@ -355,10 +291,10 @@ def lostAppend := append (activate (readAgain reader))
 def rewritten := strict (activate (readAgain lostAppend))
 
 theorem deferred_reachable : Reachable rewritten := by
-  have base : Reachable checkpoint := (exec_is_reachable opened_is_reachable rfl 1).1
+  have base : Reachable checkpoint := (exec_is_reachable opened_is_reachable rfl rfl 1).1
   have first := activate_reachable (readAgain_reachable base)
-  have lost : Reachable lostAppend := Reachable.step first (Step.append rfl)
-  exact (exec_is_reachable (activate_reachable lost) rfl 1).1
+  have lost : Reachable lostAppend := Reachable.step first (Step.append rfl rfl)
+  exact (exec_is_reachable (activate_reachable lost) rfl rfl 1).1
 
 /-- Per state: the reported epoch and the last LSN. -/
 def deferredVector : Array Nat := #[1, 1, 2, 1, 2, 1, 2, 2, 3, 1, 3, 2]

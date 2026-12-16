@@ -80,9 +80,29 @@ def apalache_endpoint() -> str:
         return f"--server-endpoint=localhost:{probe.getsockname()[1]}"
 
 
+# What Apalache prints when another process bound the reserved port first: the
+# probe socket frees it before Apalache binds it.
+BIND_FAILED = "Failed to bind to address"
+
+
+def run_verify(args: list[str]) -> tuple[int, str]:
+    """Runs one `quint verify` on its own Apalache server, on a fresh port again
+    when another process took the reserved one before this run's server bound it."""
+    for _ in range(5):
+        full = [*args, apalache_endpoint()]
+        print("Running: quint", " ".join(full), flush=True)
+        run = subprocess.run([binary(), *full], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace")
+        output = run.stdout + run.stderr
+        print(output, end="", flush=True)
+        if BIND_FAILED not in output:
+            break
+    return run.returncode, output
+
+
 def verifier(options: argparse.Namespace) -> list[str]:
-    """The Apalache options of one `quint verify`: its own server, and its tuning."""
-    args = [apalache_endpoint()]
+    """The Apalache tuning of one `quint verify`."""
+    args: list[str] = []
     if getattr(options, "invariants_after", False):
         config = pathlib.Path("apalache-tuning.json").resolve()
         config.write_text(json.dumps({"checker": {"tuning": {"search.invariant.mode": "after"}}}),
@@ -128,10 +148,10 @@ def check(options: argparse.Namespace) -> int:
     run = ["run", spec, f"--main={options.module}", f"--invariant={options.invariant}"]
     if quint(*run, f"--max-samples={options.samples}", f"--max-steps={options.steps}"):
         return 1
-    if options.verify is not None and quint(
+    if options.verify is not None and run_verify([
         "verify", spec, f"--main={options.module}", f"--invariant={options.invariant}",
         f"--max-steps={options.verify}", *verifier(options),
-    ):
+    ])[0]:
         return 1
     print(f"CHECKED: {options.module} satisfies {options.invariant} ({checkers(options)})", flush=True)
     return 0
@@ -139,11 +159,15 @@ def check(options: argparse.Namespace) -> int:
 
 def observed(args: list[str]) -> bool:
     """Runs one observation search; true only when Quint reports `[observed]`."""
-    print("Running: quint", " ".join(args), flush=True)
-    run = subprocess.run([binary(), *args], capture_output=True, text=True)
-    output = run.stdout + run.stderr
-    print(output, end="", flush=True)
-    return run.returncode == 0 and "[observed]" in output
+    if args[0] == "verify":
+        returncode, output = run_verify(args)
+    else:
+        print("Running: quint", " ".join(args), flush=True)
+        run = subprocess.run([binary(), *args], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace")
+        returncode, output = run.returncode, run.stdout + run.stderr
+        print(output, end="", flush=True)
+    return returncode == 0 and "[observed]" in output
 
 
 def witness(options: argparse.Namespace) -> int:
@@ -157,7 +181,7 @@ def witness(options: argparse.Namespace) -> int:
     reached = options.samples == 0 or observed(
         ["run", *search, f"--max-samples={options.samples}", f"--max-steps={options.steps}"])
     if reached and options.verify is not None:
-        reached = observed(["verify", *search, f"--max-steps={options.verify}", apalache_endpoint()])
+        reached = observed(["verify", *search, f"--max-steps={options.verify}"])
     if not reached:
         print(f"ERROR: NOT WITNESSED: no run of {options.module} reached {options.scenario} "
               f"({checkers(options)}); the scenario is unreachable or the bounds are too small",
@@ -173,11 +197,8 @@ def refute(options: argparse.Namespace) -> int:
         return 1
     args = ["verify", spec, f"--main={options.module}", f"--invariant={options.invariant}",
             f"--max-steps={options.verify}", *verifier(options)]
-    print("Running: quint", " ".join(args), flush=True)
-    run = subprocess.run([binary(), *args], capture_output=True, text=True)
-    output = run.stdout + run.stderr
-    print(output, end="", flush=True)
-    if run.returncode != 0 and "[violation]" in output:
+    returncode, output = run_verify(args)
+    if returncode != 0 and "[violation]" in output:
         print(f"REFUTED: {options.module} violates {options.invariant} "
               f"({checkers(options, simulated=False)})", flush=True)
         return 0
@@ -218,6 +239,8 @@ def replay(spec: pathlib.Path, traces: list[pathlib.Path], trace_module: str) ->
 
 
 def main(argv: list[str]) -> int:
+    # Quint and Apalache print non-ASCII marks; never let the console codec drop a verdict.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     modes = parser.add_subparsers(dest="mode", required=True)
     checking = modes.add_parser("check")

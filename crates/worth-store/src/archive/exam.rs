@@ -1,10 +1,11 @@
-//! WRTEXAM1. All object names are derived locally. Stage in private RAM
-//! and reuse the archive reader, including stock frame and blob admission.
+//! WRTEXAM1. All object names are derived locally. Stage in private
+//! scratch and reuse the archive reader, including stock frame and blob
+//! admission.
 use super::format::{check, size};
 use super::range::{self, Interval};
 use super::{
-    bad, hex, name, AnchorRequest, AuditInterval, BackupArchive, BackupReceipt, Header,
-    RecoveryLimits, SignedAnchor, VerifiedChain, HEADER,
+    bad, hex, name, AnchorRequest, AuditInterval, BackupArchive, BackupReceipt, Header, Pack,
+    RecoveryLimits, Scratch, SignedAnchor, VerifiedChain, HEADER,
 };
 use crate::little_endian::LeReader;
 use crate::{BackupId, Error, MediaOp};
@@ -20,7 +21,7 @@ const RANGE: u8 = 3;
 const PART: u8 = 4;
 
 struct Output<'a> {
-    dst: &'a mut Sink<'a>,
+    dst: &'a mut Pack<'a>,
     left: u64,
 }
 
@@ -29,7 +30,7 @@ impl Output<'_> {
         let n = usize_to_u64(bytes.len());
         check(n, self.left)?;
         self.left -= n;
-        (self.dst)(bytes).map_err(|e| Error::io(MediaOp::Write, "audit", &e))
+        (self.dst)(bytes)
     }
     fn object(&mut self, tag: u8, bytes: &[u8]) -> Result<(), Error> {
         self.send(&[tag])?;
@@ -59,7 +60,7 @@ impl BackupArchive {
     pub(crate) fn pack_base(
         &self,
         receipt: BackupReceipt,
-        out: &mut crate::little_endian::LeWriter,
+        out: &mut Pack<'_>,
         limits: RecoveryLimits,
     ) -> Result<u64, Error> {
         let open = receipt
@@ -82,15 +83,11 @@ impl BackupArchive {
         ns: &str,
         count: u64,
         base: Option<BackupId>,
-        out: &mut crate::little_endian::LeWriter,
+        out: &mut Pack<'_>,
         limits: RecoveryLimits,
     ) -> Result<(), Error> {
-        let mut sink = |bytes: &[u8]| {
-            out.bytes(bytes);
-            Ok(())
-        };
         let mut output = Output {
-            dst: &mut sink,
+            dst: out,
             left: limits.max_bytes,
         };
         if let Some(id) = base {
@@ -99,38 +96,41 @@ impl BackupArchive {
         self.send_inventory(ns, count, &mut output)
     }
 
+    /// Reads a packed base from `src` to its end, staging its objects and
+    /// the verified blob store in `scratch`.
     pub(crate) fn unpack_base(
-        mut src: &[u8],
+        src: &mut dyn Read,
         limits: RecoveryLimits,
+        scratch: Scratch<'_>,
     ) -> Result<VerifiedChain, Error> {
-        let archive = Self::scratch()?;
+        let archive = Self::scratch_in(scratch)?;
         let mut input = Input {
-            src: &mut src,
+            src: &mut *src,
             left: limits.max_bytes,
             objects: 1,
             tag: None,
         };
         let base = input.base(&archive)?;
         archive.unpack_inventory(&hex(&base.id.attempt), base.parts, src, limits)?;
-        archive.verify_base(base.id, limits)
+        archive.verify_base_in(base.id, limits, scratch)
     }
 
     pub(super) fn unpack_inventory(
         &self,
         ns: &str,
         count: u64,
-        mut src: &[u8],
+        src: &mut dyn Read,
         limits: RecoveryLimits,
     ) -> Result<(), Error> {
         check(count, limits.max_parts)?;
         let mut input = Input {
-            src: &mut src,
+            src: &mut *src,
             left: limits.max_bytes,
             objects: count + 1,
             tag: None,
         };
         input.receive_inventory(self, ns, count)?;
-        if !src.is_empty() {
+        if !matches!(src.read(&mut [0]), Ok(0)) {
             return Err(bad("trailing inventory objects"));
         }
         Ok(())
@@ -183,8 +183,10 @@ impl BackupArchive {
                 .ok_or(Error::Exhausted)?;
         }
         check(count, limits.max_parts)?;
+        let mut write =
+            |bytes: &[u8]| out(bytes).map_err(|e| Error::io(MediaOp::Write, "audit", &e));
         let mut output = Output {
-            dst: out,
+            dst: &mut write,
             left: limits.max_bytes,
         };
         output.send(MAGIC)?;
@@ -369,7 +371,7 @@ impl AuditPackage {
             return Err(bad("trailing audit data"));
         }
         let mut after = None;
-        let mut chain = archive.start_chain(prev.base, Some(prev.archive), limits)?;
+        let mut chain = archive.start_chain(prev.base, Some(prev.archive), limits, Scratch::Ram)?;
         archive
             .check_chain(prev, &mut chain, &mut after)
             .map_err(|error| after.map_or(error, invalid_range))?;

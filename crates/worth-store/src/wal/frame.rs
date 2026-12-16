@@ -10,25 +10,51 @@
 //! | 4..8   | CRC32C of bytes `8..24` and the payload |
 //! | 8..16  | LSN                                     |
 //! | 16..20 | recovery epoch the frame was written in |
-//! | 20     | kind (`1`: record, `2`: cluster v1)      |
+//! | 20     | kind (see below)                        |
 //! | 21..24 | zero                                    |
+//!
+//! A record of at most [`MAX_FRAME_PAYLOAD`] bytes is one frame of kind `1`
+//! (`2` in a cluster voter's log). A longer record, up to
+//! [`MAX_PROTOCOL_COMMIT_BYTES`], is cut into `4 MiB` slices written back to
+//! back in one segment as `Begin, Cont*, End` frames under one `(lsn, epoch)`:
+//! kinds `3, 4, 5` (`6, 7, 8` for a voter). `Begin` carries
+//! `total_len: u64 || total_chunks: u32 || index: u32 (0)` ahead of slice 0,
+//! `Cont` carries `index: u32` and `End` carries `index: u32 || sha256[32]`
+//! (of the whole record) ahead of its slice. Each frame keeps its own CRC32C.
 
+use std::borrow::Cow;
+
+use crate::blob::sha256;
 use worth_id::{u32_to_usize, usize_to_u64, HomeId};
 
 use crate::crc32c::checksum;
-use crate::kernel::{frame_spans, FRAME_HEADER_BYTES, MAX_FRAME_PAYLOAD};
+use crate::kernel::{
+    chunk_plan, ChunkPlan, FrameRole, FRAME_HEADER_BYTES, MAX_FRAME_PAYLOAD,
+    MAX_PROTOCOL_COMMIT_BYTES, WAL_CHUNK_SLICE_BYTES,
+};
 use crate::little_endian::{LeReader, LeWriter};
 use crate::Error;
+
+mod decode;
+pub(crate) use decode::{
+    decode_frames, frame_epoch_beyond, strict_record, strict_record_kind, DecodedRecord,
+};
 
 const SEGMENT_MAGIC: &[u8; 8] = b"WRSTWAL1";
 pub(crate) const SEGMENT_HEADER_BYTES: usize = 40;
 const KIND_RECORD: u8 = 1;
+/// The kind of a voter's single-frame record; its audit links name it.
 pub(crate) const CLUSTER_FRAME: u8 = 2;
+const KIND_CHUNK_BEGIN: u8 = 3;
+const KIND_CHUNK_CONT: u8 = 4;
+const KIND_CHUNK_END: u8 = 5;
+const CLUSTER_CHUNK_BEGIN: u8 = 6;
+const CLUSTER_CHUNK_CONT: u8 = 7;
+const CLUSTER_CHUNK_END: u8 = 8;
 /// The artifact a frame header's read errors name.
 const FRAME_NAME: &str = "WAL frame header";
-
-/// The largest record payload a frame carries.
-const MAX_RECORD_BYTES: usize = MAX_FRAME_PAYLOAD;
+/// Room for the largest chunk frame: header, `Begin` prefix and one slice.
+pub(crate) const CHUNK_SCRATCH_BYTES: usize = 4 * 1024 * 1024 + 64;
 
 pub(super) fn encode_segment_header(home: HomeId, first_lsn: u64) -> Vec<u8> {
     let mut writer = LeWriter::with_capacity(SEGMENT_HEADER_BYTES);
@@ -88,254 +114,245 @@ fn segment_header(bytes: &[u8]) -> Option<&[u8]> {
     Some(checked)
 }
 
-/// A record payload one frame can carry: at most [`MAX_RECORD_BYTES`], so
-/// its length fits the header's `u32` length field.
-#[derive(Clone, Copy)]
-pub(crate) struct RecordPayload<'a> {
-    bytes: &'a [u8],
-    /// The epoch the frame carries instead of the log's own: a cluster
+/// A record admitted for the log: within its ceiling, and for one longer
+/// than a frame, owned, planned and hashed before any lock is taken.
+/// Only this module builds one, so no other module can emit a chunk frame.
+pub(crate) struct ValidatedRecord<'a> {
+    body: Body<'a>,
+    /// The epoch the frames carry instead of the log's own: a cluster
     /// term, or the source epoch of a record a replica imports.
     epoch: Option<u32>,
-    kind: u8,
-    declared_len: u32,
+    clustered: bool,
 }
 
-impl<'a> RecordPayload<'a> {
-    pub(crate) fn new(bytes: &'a [u8]) -> Result<Self, Error> {
-        let too_large = || Error::TooLarge {
-            bytes: usize_to_u64(bytes.len()),
-            limit: usize_to_u64(MAX_RECORD_BYTES),
-        };
-        if bytes.len() > MAX_RECORD_BYTES {
-            return Err(too_large());
-        }
-        let declared_len = u32::try_from(bytes.len()).map_err(|_| too_large())?;
+enum Body<'a> {
+    Single {
+        bytes: Cow<'a, [u8]>,
+        declared_len: u32,
+    },
+    Chunked(ChunkedPayload),
+}
+
+/// The payload, plan and whole-record SHA-256 of a chunked record.
+struct ChunkedPayload {
+    bytes: Vec<u8>,
+    plan: ChunkPlan,
+    sha256: [u8; 32],
+}
+
+impl<'a> ValidatedRecord<'a> {
+    /// A standalone record of at most `max_bytes` (and the protocol ceiling).
+    pub(crate) fn new(bytes: Cow<'a, [u8]>, max_bytes: u64) -> Result<Self, Error> {
         Ok(Self {
-            bytes,
+            body: Body::admit(bytes, max_bytes)?,
             epoch: None,
-            kind: KIND_RECORD,
-            declared_len,
+            clustered: false,
         })
     }
 
-    pub(crate) fn clustered(bytes: &'a [u8], epoch: u32) -> Result<Self, Error> {
+    /// A voter's record, framed under `epoch` (its term).
+    pub(crate) fn clustered(bytes: Cow<'a, [u8]>, epoch: u32) -> Result<Self, Error> {
         Ok(Self {
+            body: Body::admit(bytes, MAX_PROTOCOL_COMMIT_BYTES)?,
             epoch: Some(epoch),
-            kind: CLUSTER_FRAME,
-            ..Self::new(bytes)?
+            clustered: true,
         })
     }
 
     /// A replicated record, re-framed exactly as its source wrote it.
-    pub(crate) fn imported(bytes: &'a [u8], epoch: u32) -> Result<Self, Error> {
+    pub(crate) fn imported(bytes: Cow<'a, [u8]>, epoch: u32) -> Result<Self, Error> {
         Ok(Self {
             epoch: Some(epoch),
-            ..Self::new(bytes)?
+            ..Self::new(bytes, MAX_PROTOCOL_COMMIT_BYTES)?
         })
     }
 
-    pub(super) fn is_cluster(self) -> bool {
-        self.kind == CLUSTER_FRAME
+    pub(super) fn is_cluster(&self) -> bool {
+        self.clustered
     }
 
-    /// The bytes the encoded frame occupies.
-    pub(super) fn frame_len(self) -> usize {
-        FRAME_HEADER_BYTES + self.bytes.len()
+    /// The bytes the record occupies in its segment, over all its frames.
+    pub(super) fn wire_len(&self) -> usize {
+        match &self.body {
+            Body::Single { bytes, .. } => FRAME_HEADER_BYTES + bytes.len(),
+            Body::Chunked(chunked) => chunked.wire_len(),
+        }
+    }
+
+    /// Moves the record out, leaving an empty single-frame record behind.
+    pub(super) fn take(&mut self) -> Self {
+        let empty = Body::Single {
+            bytes: Cow::Borrowed(&[]),
+            declared_len: 0,
+        };
+        Self {
+            body: std::mem::replace(&mut self.body, empty),
+            epoch: self.epoch,
+            clustered: self.clustered,
+        }
+    }
+
+    /// Stamps the record with `lsn` and the log's `epoch`: a single frame is
+    /// encoded onto `out`, a chunked record is handed back for its own round.
+    pub(super) fn stamp(self, lsn: u64, epoch: u32, out: &mut Vec<u8>) -> Option<ChunkedRecord> {
+        let epoch = self.epoch.unwrap_or(epoch);
+        match self.body {
+            Body::Single {
+                bytes,
+                declared_len,
+            } => {
+                let fields =
+                    covered_fields(lsn, epoch, chunk_kind(FrameRole::Single, self.clustered));
+                let crc = checksum(&[&fields, &*bytes]);
+                out.extend_from_slice(&declared_len.to_le_bytes());
+                out.extend_from_slice(&crc.to_le_bytes());
+                out.extend_from_slice(&fields);
+                out.extend_from_slice(&bytes);
+                None
+            }
+            Body::Chunked(payload) => Some(ChunkedRecord {
+                lsn,
+                epoch,
+                clustered: self.clustered,
+                payload,
+            }),
+        }
     }
 }
 
-/// Appends one record frame to `out`.
-pub(super) fn encode_frame(out: &mut Vec<u8>, lsn: u64, epoch: u32, payload: RecordPayload<'_>) {
-    let [s0, s1, s2, s3, s4, s5, s6, s7] = lsn.to_le_bytes();
-    let [e0, e1, e2, e3] = payload.epoch.unwrap_or(epoch).to_le_bytes();
-    let fields = [
-        s0,
-        s1,
-        s2,
-        s3,
-        s4,
-        s5,
-        s6,
-        s7,
-        e0,
-        e1,
-        e2,
-        e3,
-        payload.kind,
-        0,
-        0,
-        0,
-    ];
-    let crc = checksum(&[&fields, payload.bytes]);
-    out.extend_from_slice(&payload.declared_len.to_le_bytes());
-    out.extend_from_slice(&crc.to_le_bytes());
-    out.extend_from_slice(&fields);
-    out.extend_from_slice(payload.bytes);
+/// Refuses a record longer than `max_bytes` or the protocol ceiling.
+pub(crate) fn admit_len(len: usize, max_bytes: u64) -> Result<(), Error> {
+    let bytes = usize_to_u64(len);
+    let limit = max_bytes.min(MAX_PROTOCOL_COMMIT_BYTES);
+    if bytes > limit {
+        return Err(Error::TooLarge { bytes, limit });
+    }
+    Ok(())
 }
 
-/// The fields of one frame header.
-struct FrameHeader {
-    declared_len: u32,
-    recorded_crc: u32,
-    /// Bytes `8..24`, which the CRC32C covers ahead of the payload.
-    covered: [u8; 16],
+impl<'a> Body<'a> {
+    fn admit(bytes: Cow<'a, [u8]>, max_bytes: u64) -> Result<Self, Error> {
+        admit_len(bytes.len(), max_bytes)?;
+        let len = usize_to_u64(bytes.len());
+        let Some(plan) = chunk_plan(len) else {
+            // `chunk_plan` refuses only lengths within one frame here.
+            let declared_len = u32::try_from(bytes.len()).map_err(|_| Error::TooLarge {
+                bytes: len,
+                limit: usize_to_u64(MAX_FRAME_PAYLOAD),
+            })?;
+            return Ok(Self::Single {
+                bytes,
+                declared_len,
+            });
+        };
+        let digest = sha256(&bytes);
+        Ok(Self::Chunked(ChunkedPayload {
+            bytes: bytes.into_owned(),
+            plan,
+            sha256: digest,
+        }))
+    }
+}
+
+impl ChunkedPayload {
+    fn wire_len(&self) -> usize {
+        // The plan bounds the wire length by the protocol ceiling plus
+        // headers, which every supported target's `usize` holds.
+        usize::try_from(self.plan.wire_len).unwrap_or(usize::MAX)
+    }
+}
+
+/// A chunked record stamped with its LSN and epoch, waiting in the tail
+/// for a leader to stream its frames.
+pub(crate) struct ChunkedRecord {
     lsn: u64,
     epoch: u32,
-    kind: u8,
-    reserved: [u8; 3],
-}
-
-impl FrameHeader {
-    /// The header at the front of `frame` and the bytes after it; a frame
-    /// shorter than a header is [`Error::Corrupt`].
-    fn parse(frame: &[u8]) -> Result<(Self, &[u8]), Error> {
-        let mut reader = LeReader::new(FRAME_NAME, frame);
-        let declared_len = reader.u32()?;
-        let recorded_crc = reader.u32()?;
-        let covered = reader.array()?;
-        let mut fields = LeReader::new(FRAME_NAME, &covered);
-        let (lsn, epoch, kind, reserved) =
-            (fields.u64()?, fields.u32()?, fields.u8()?, fields.array()?);
-        fields.end()?;
-        let header = Self {
-            declared_len,
-            recorded_crc,
-            covered,
-            lsn,
-            epoch,
-            kind,
-            reserved,
-        };
-        Ok((header, reader.rest()))
-    }
-
-    fn checksum_matches(&self, payload: &[u8]) -> bool {
-        self.recorded_crc == checksum(&[&self.covered, payload])
-    }
-}
-
-/// One whole, checksummed frame of a segment.
-pub(crate) struct DecodedFrame<'a> {
-    pub(crate) lsn: u64,
-    pub(crate) epoch: u32,
-    pub(crate) payload: &'a [u8],
-}
-
-/// The valid prefix of one segment.
-pub(crate) struct SegmentFrames<'a> {
-    pub(crate) frames: Vec<DecodedFrame<'a>>,
-    /// The byte offset just past the last valid frame.
-    pub(crate) valid_end: usize,
-    /// Steps the verified span scan took; at most `frames + 1`.
-    pub(crate) scan_steps: usize,
-}
-
-/// No tail repair is legal on a promised range.
-pub(crate) fn strict_frame(
-    bytes: &[u8],
-    lsn: u64,
-    min_epoch: u32,
-    max_epoch: u32,
-) -> Result<DecodedFrame<'_>, Error> {
-    strict_kind(bytes, lsn, min_epoch, max_epoch, KIND_RECORD)
-}
-
-pub(crate) fn strict_kind(
-    bytes: &[u8],
-    lsn: u64,
-    min_epoch: u32,
-    max_epoch: u32,
-    kind: u8,
-) -> Result<DecodedFrame<'_>, Error> {
-    let spans = frame_spans(bytes, 0);
-    if spans.ends.as_slice() != [bytes.len()] {
-        return Err(Error::ArchiveDiverged);
-    }
-    let (header, payload) = FrameHeader::parse(bytes)?;
-    if !header.valid(payload, lsn, min_epoch, max_epoch, kind) {
-        return Err(Error::ArchiveDiverged);
-    }
-    Ok(DecodedFrame {
-        lsn,
-        epoch: header.epoch,
-        payload,
-    })
-}
-
-impl FrameHeader {
-    fn valid(&self, payload: &[u8], lsn: u64, min_epoch: u32, max_epoch: u32, kind: u8) -> bool {
-        self.checksum_matches(payload)
-            && self.kind == kind
-            && self.reserved == [0; 3]
-            && self.lsn == lsn
-            && (min_epoch..=max_epoch).contains(&self.epoch)
-    }
-}
-
-/// The frames of a segment whose LSNs continue from `next_lsn` and whose
-/// epochs never decrease from `min_epoch` nor pass `max_epoch`. Decoding
-/// stops at the first frame that fails any check: a torn or corrupt tail.
-pub(crate) fn decode_frames(
-    bytes: &[u8],
-    next_lsn: u64,
-    min_epoch: u32,
-    max_epoch: u32,
     clustered: bool,
-) -> Result<SegmentFrames<'_>, Error> {
-    let spans = frame_spans(bytes, SEGMENT_HEADER_BYTES);
-    let mut frames = Vec::with_capacity(spans.ends.len());
-    let (mut start, mut lsn, mut epoch_floor) = (SEGMENT_HEADER_BYTES, next_lsn, min_epoch);
-    for &end in &spans.ends {
-        // `frame_spans` proves each span lies inside `bytes` and holds a
-        // whole header, so a span that does not reads as the torn tail.
-        let Some((header, payload_bytes)) = bytes
-            .get(start..end)
-            .and_then(|frame| FrameHeader::parse(frame).ok())
-        else {
-            break;
-        };
-        let kind = if clustered {
-            CLUSTER_FRAME
-        } else {
-            KIND_RECORD
-        };
-        if header.kind != kind && header.checksum_matches(payload_bytes) {
-            return Err(Error::corrupt(
-                FRAME_NAME,
-                usize_to_u64(start),
-                "frame kind disagrees with store role",
-            ));
-        }
-        let well_formed = header.valid(payload_bytes, lsn, epoch_floor, max_epoch, kind);
-        if !well_formed {
-            break;
-        }
-        frames.push(DecodedFrame {
-            lsn: header.lsn,
-            epoch: header.epoch,
-            payload: payload_bytes,
-        });
-        (start, lsn, epoch_floor) = (end, lsn.saturating_add(1), header.epoch);
-    }
-    Ok(SegmentFrames {
-        frames,
-        valid_end: start,
-        scan_steps: spans.steps,
-    })
+    payload: ChunkedPayload,
 }
 
-/// Whether a frame whose checksum verifies carries an epoch newer than the
-/// one the manifest reserved: evidence the reservation was not durable before
-/// the frame was written.
-pub(crate) fn frame_epoch_beyond(bytes: &[u8], at: usize, max_epoch: u32) -> bool {
-    let Some((header, rest)) = bytes
-        .get(at..)
-        .and_then(|frame| FrameHeader::parse(frame).ok())
-    else {
-        return false;
-    };
-    let Some(payload) = rest.get(..u32_to_usize(header.declared_len)) else {
-        return false;
-    };
-    header.checksum_matches(payload) && header.epoch > max_epoch
+impl ChunkedRecord {
+    pub(crate) fn lsn(&self) -> u64 {
+        self.lsn
+    }
+
+    pub(crate) fn wire_len(&self) -> usize {
+        self.payload.wire_len()
+    }
+
+    pub(crate) fn chunks(&self) -> u32 {
+        self.payload.plan.chunks
+    }
+
+    /// Replaces `out` with chunk frame `index` of the record.
+    pub(crate) fn encode_chunk(&self, index: u32, out: &mut Vec<u8>) -> Result<(), Error> {
+        let plan = self.payload.plan;
+        let slice_bytes = usize::try_from(WAL_CHUNK_SLICE_BYTES).map_err(|_| Error::Exhausted)?;
+        let start = u32_to_usize(index)
+            .checked_mul(slice_bytes)
+            .ok_or(Error::Exhausted)?;
+        let end = start
+            .saturating_add(slice_bytes)
+            .min(self.payload.bytes.len());
+        let slice = self.payload.bytes.get(start..end).ok_or_else(|| {
+            Error::corrupt("wal tail", usize_to_u64(start), "chunk outside the record")
+        })?;
+        let mut prefix = LeWriter::with_capacity(36);
+        let role = if index == 0 {
+            prefix
+                .u64(usize_to_u64(self.payload.bytes.len()))
+                .u32(plan.chunks)
+                .u32(0);
+            FrameRole::Begin
+        } else if index.checked_add(1) == Some(plan.chunks) {
+            prefix.u32(index).bytes(&self.payload.sha256);
+            FrameRole::End
+        } else {
+            prefix.u32(index);
+            FrameRole::Cont
+        };
+        let prefix = prefix.finish();
+        let declared_len =
+            u32::try_from(prefix.len() + slice.len()).map_err(|_| Error::Exhausted)?;
+        let fields = covered_fields(self.lsn, self.epoch, chunk_kind(role, self.clustered));
+        let crc = checksum(&[&fields, &prefix, slice]);
+        out.clear();
+        out.extend_from_slice(&declared_len.to_le_bytes());
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&fields);
+        out.extend_from_slice(&prefix);
+        out.extend_from_slice(slice);
+        Ok(())
+    }
+}
+
+fn chunk_kind(role: FrameRole, clustered: bool) -> u8 {
+    match (role, clustered) {
+        (FrameRole::Single, false) => KIND_RECORD,
+        (FrameRole::Single, true) => CLUSTER_FRAME,
+        (FrameRole::Begin, false) => KIND_CHUNK_BEGIN,
+        (FrameRole::Cont, false) => KIND_CHUNK_CONT,
+        (FrameRole::End, false) => KIND_CHUNK_END,
+        (FrameRole::Begin, true) => CLUSTER_CHUNK_BEGIN,
+        (FrameRole::Cont, true) => CLUSTER_CHUNK_CONT,
+        (FrameRole::End, true) => CLUSTER_CHUNK_END,
+    }
+}
+
+/// The bytes a record of `len` bytes occupies on the wire, over all its
+/// frames: the bound on one record an archive or replica may carry.
+pub(crate) fn max_wire_bytes(len: u64) -> u64 {
+    chunk_plan(len).map_or_else(
+        || usize_to_u64(FRAME_HEADER_BYTES).saturating_add(len),
+        |plan| plan.wire_len,
+    )
+}
+
+/// Header bytes `8..24`: LSN, epoch, kind and three zero bytes.
+fn covered_fields(lsn: u64, epoch: u32, kind: u8) -> [u8; 16] {
+    let [s0, s1, s2, s3, s4, s5, s6, s7] = lsn.to_le_bytes();
+    let [e0, e1, e2, e3] = epoch.to_le_bytes();
+    [
+        s0, s1, s2, s3, s4, s5, s6, s7, e0, e1, e2, e3, kind, 0, 0, 0,
+    ]
 }

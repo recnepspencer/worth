@@ -3,7 +3,9 @@ use crate::little_endian::{LeReader, LeWriter};
 use crate::manifest::Manifest;
 use crate::media::sync_full;
 use crate::recovery::{repair_tail, scan_log};
-use crate::wal::{segment_name, strict_kind, Need, RecordPayload, WalTip, CLUSTER_FRAME, WAL_DIR};
+use crate::wal::{
+    segment_name, strict_record_kind, Need, ValidatedRecord, WalTip, CLUSTER_FRAME, WAL_DIR,
+};
 use crate::{BlobId, BlobStore, ClusterConfig, Error, LogCoord, Media};
 use std::collections::VecDeque;
 
@@ -29,10 +31,10 @@ pub(super) fn encode(
     let len = 53usize
         .saturating_add(objects.len().saturating_mul(32))
         .saturating_add(payload.len());
-    if len > crate::kernel::MAX_FRAME_PAYLOAD {
+    if usize_to_u64(len) > crate::kernel::MAX_PROTOCOL_COMMIT_BYTES {
         return Err(Error::TooLarge {
             bytes: usize_to_u64(len),
-            limit: usize_to_u64(crate::kernel::MAX_FRAME_PAYLOAD),
+            limit: crate::kernel::MAX_PROTOCOL_COMMIT_BYTES,
         });
     }
     let mut w = LeWriter::with_capacity(len);
@@ -195,18 +197,18 @@ impl ClusterStore {
             return Err(Error::OutsideCoverage);
         };
         let term = epoch(point.term)?;
-        let frame = strict_kind(&bytes, lsn, term, term, CLUSTER_FRAME)?;
-        if extend(self.durable.config, prev, frame.payload, &self.blobs)? != point {
+        let frame = strict_record_kind(&bytes, lsn, term, term, true)?;
+        if extend(self.durable.config, prev, &frame.payload, &self.blobs)? != point {
             return Err(Error::ArchiveDiverged);
         }
-        Ok(frame.payload.to_vec())
+        Ok(frame.payload.into_owned())
     }
     pub(super) fn store_entry(&mut self, prev: LogCoord, bytes: &[u8]) -> Result<LogCoord, Error> {
         let point = extend(self.durable.config, prev, bytes, &self.blobs)?;
         if point.term > self.durable.term {
             return Err(Error::ForeignCommit);
         }
-        let record = RecordPayload::clustered(bytes, epoch(point.term)?)?;
+        let mut record = ValidatedRecord::clustered(bytes.into(), epoch(point.term)?)?;
         if point.lsn <= self.durable.last.lsn {
             if self.coord(point.lsn)? == point {
                 if self.frame(point.lsn)? != bytes {
@@ -232,7 +234,11 @@ impl ClusterStore {
         } else {
             Vec::new()
         };
-        let (lsn, _) = self.wal.reserve(&[record], holds, decode(bytes)?.barrier)?;
+        let (lsn, _) = self.wal.reserve(
+            std::slice::from_mut(&mut record),
+            holds,
+            decode(bytes)?.barrier,
+        )?;
         self.wal.drive(lsn, Need::Durable)?;
         if lsn != point.lsn || self.wal.synced_through() != lsn {
             return self.checked(Err(Error::ForeignCommit));

@@ -5,6 +5,15 @@ use worth_id::HomeId;
 use crate::blob::BlobSettings;
 use crate::{Error, SharedCachePool, StorageBudgetEnvelope, WalGroupCommitPolicy};
 
+/// The default admission ceiling of one logical commit: 256 MiB.
+pub const DEFAULT_MAX_COMMIT_BYTES: u64 = 256 << 20;
+/// The longest logical commit the WAL protocol carries: 1 GiB. Recovery,
+/// voters, replicas and archives accept records up to it whatever the
+/// admission ceiling of the node reading them.
+pub const MAX_PROTOCOL_COMMIT_BYTES: u64 = crate::kernel::MAX_PROTOCOL_COMMIT_BYTES;
+/// The longest record one WAL frame carries: longer records are chunked.
+const MAX_FRAME_PAYLOAD: u64 = 16 << 20;
+
 const DEFAULT_SEGMENT_BYTES: u64 = 64 << 20;
 const MIN_SEGMENT_BYTES: u64 = 4096;
 const DEFAULT_BLOB_BATCH_BYTES: usize = 4 << 20;
@@ -27,13 +36,15 @@ pub struct StoreConfig {
     pub(crate) group_commit: WalGroupCommitPolicy,
     pub(crate) lease_ttl_epochs: u32,
     pub(crate) blob: BlobSettings,
+    pub(crate) max_commit_bytes: u64,
 }
 
 impl StoreConfig {
     /// The defaults: a private cache pool under the default envelope, 64 MiB
     /// WAL segments, the default group-commit policy, staging leases reaped
     /// after two further recovery epochs, 4 MiB blob upload batches, and
-    /// 64 MiB blob segments compacted once more than half dead.
+    /// 64 MiB blob segments compacted once more than half dead, and a
+    /// [`DEFAULT_MAX_COMMIT_BYTES`] commit ceiling.
     pub fn new(home: HomeId) -> Self {
         Self {
             home,
@@ -47,6 +58,7 @@ impl StoreConfig {
                 segment_bytes: DEFAULT_BLOB_SEGMENT_BYTES,
                 compact_dead_percent: DEFAULT_BLOB_COMPACT_DEAD_PERCENT,
             },
+            max_commit_bytes: DEFAULT_MAX_COMMIT_BYTES,
         }
     }
 
@@ -103,6 +115,21 @@ impl StoreConfig {
         self
     }
 
+    /// Admission ceiling for logical WAL commits (default
+    /// [`DEFAULT_MAX_COMMIT_BYTES`]; from 16 MiB up to
+    /// [`MAX_PROTOCOL_COMMIT_BYTES`]). Admission only: a longer commit is
+    /// refused with [`Error::TooLarge`] before anything is written, while
+    /// recovery, voters, replicas and archives still read every record the
+    /// protocol carries, so lowering it never strands a written log.
+    pub fn with_max_commit_bytes(mut self, bytes: u64) -> Self {
+        self.max_commit_bytes = bytes;
+        self
+    }
+
+    pub fn max_commit_bytes(&self) -> u64 {
+        self.max_commit_bytes
+    }
+
     pub fn home(&self) -> HomeId {
         self.home
     }
@@ -121,6 +148,11 @@ impl StoreConfig {
         if self.blob.segment_bytes < MIN_BLOB_SEGMENT_BYTES {
             return Err(Error::InvalidConfig {
                 reason: "blob segments must be at least 128 KiB",
+            });
+        }
+        if !(MAX_FRAME_PAYLOAD..=MAX_PROTOCOL_COMMIT_BYTES).contains(&self.max_commit_bytes) {
+            return Err(Error::InvalidConfig {
+                reason: "the commit ceiling must lie between 16 MiB and 1 GiB",
             });
         }
         if self.blob.compact_dead_percent > 100 {

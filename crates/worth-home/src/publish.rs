@@ -50,12 +50,12 @@ fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
 }
 
 /// `delta` encoded as the WAL record that would publish it, refused as the
-/// store refuses a record one frame cannot carry. A commit and its preview
-/// both pass here. It is the last size refusal with proof of no effect:
-/// the same error from media during append is ambiguous.
-pub(crate) fn record(delta: RootDelta) -> Result<PreparedLog, Error> {
+/// store refuses a record past its commit ceiling of `max_commit_bytes`. A
+/// commit and its preview both pass here. It is the last size refusal with
+/// proof of no effect: the same error from media during append is ambiguous.
+pub(crate) fn record(delta: RootDelta, max_commit_bytes: u64) -> Result<PreparedLog, Error> {
     let log = LoggedDelta::prepare(delta)?;
-    Store::validate_record(log.bytes())?;
+    Store::validate_record_within(log.bytes(), max_commit_bytes)?;
     Ok(log)
 }
 
@@ -114,7 +114,7 @@ impl Home {
         }
         Ok(Prepared {
             sync: needs_sync(base, &delta, &staged),
-            log: record(delta)?,
+            log: record(delta, self.store().max_commit_bytes())?,
             staged,
             validity,
         })

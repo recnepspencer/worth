@@ -139,6 +139,7 @@ mod suite {
     mod typed_splits;
     mod undeclared_rows;
     mod unique_rollout;
+    mod wal_frames;
     mod whole_reads;
     mod wide_rows;
     mod worker_vectors;

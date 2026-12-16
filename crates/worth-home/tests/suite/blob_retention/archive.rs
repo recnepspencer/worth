@@ -23,19 +23,81 @@ fn archive(disk: &RamDisk) -> BackupArchive {
     BackupArchive::on_media(Arc::new(RamMedia::new(disk)), DirectoryMode::CreateOnly).unwrap()
 }
 
+const MIB: usize = 1 << 20;
+
+/// `(kind, chunks the frame declares)` of every WAL frame the archive on
+/// `sink` bundled, by LSN: each `r-*-frames` part holds `u64 len || wire
+/// bytes` per record, and a record's wire bytes are its frames (24-byte
+/// header: payload length, CRC, LSN, epoch, kind; a `Begin` payload opens
+/// with the record's total length and chunk count).
+fn archived(sink: &RamDisk) -> BTreeMap<u64, Vec<(u8, u32)>> {
+    let word = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    let mut frames: BTreeMap<u64, Vec<(u8, u32)>> = BTreeMap::new();
+    for name in RamMedia::new(sink).list("").unwrap() {
+        if !(name.starts_with("r-") && name.ends_with("-frames")) {
+            continue;
+        }
+        let bundle = sink.contents(&name).unwrap();
+        let mut at = 0;
+        while at < bundle.len() {
+            let len = u64::from_le_bytes(bundle[at..at + 8].try_into().unwrap()) as usize;
+            let wire = &bundle[at + 8..at + 8 + len];
+            let mut f = 0;
+            while f < wire.len() {
+                let lsn = u64::from_le_bytes(wire[f + 8..f + 16].try_into().unwrap());
+                let declared = if wire[f + 20] == 3 {
+                    word(wire, f + 32)
+                } else {
+                    1
+                };
+                frames
+                    .entry(lsn)
+                    .or_default()
+                    .push((wire[f + 20], declared));
+                f += 24 + word(wire, f) as usize;
+            }
+            at += 8 + len;
+        }
+    }
+    frames
+}
+
+/// Whether `frames` are one whole record: a lone record frame, or a `Begin`
+/// declaring as many chunks as follow it, `Cont`s and a closing `End`.
+fn whole(frames: &[(u8, u32)]) -> bool {
+    match frames {
+        [(1, _)] => true,
+        [(3, n), middle @ .., (5, _)] => {
+            *n as usize == frames.len() && middle.iter().all(|&(kind, _)| kind == 4)
+        }
+        _ => false,
+    }
+}
+
+/// The first update is one 18 MiB chunked record, so the archive must
+/// bundle five frames under its LSN; each state reports how many
+/// acknowledged updates the archived bytes hold whole.
 #[test]
 fn partial_archive_acknowledgment_survives_double_crash() {
-    let source = RamDisk::new();
-    let mut dst = archive(&RamDisk::new());
+    let (source, sink) = (RamDisk::new(), RamDisk::new());
+    let mut dst = archive(&sink);
     let mut home = open(&source, schema(), &clock());
     let base = home
-        .start_archive(&mut dst, plan(1 << 20), [3; 32])
+        .start_archive(&mut dst, plan(64 << 20), [3; 32])
         .unwrap();
     worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
     let key = principal(4);
     let id = home.blobs().put(b"r").unwrap();
-    home.act(MAIN, |tx| tx.put_record(key, vec![reference(id)]))
-        .unwrap();
+    home.act(MAIN, |tx| {
+        for n in 0..18 {
+            let node = tx.create(NODE, 0, SCOPE)?;
+            let name = format!("{n:08}{}", "w".repeat(MIB - 8));
+            tx.put(node, LABEL, vec![Value::text(name)])?;
+        }
+        tx.put_record(key, vec![reference(id)])
+    })
+    .unwrap();
+    let wide = base.cut.through + 1;
     home.act(MAIN, |tx| tx.delete_record(key)).unwrap();
     let mut states = Vec::new();
     let mut applied = 0;
@@ -73,8 +135,19 @@ fn partial_archive_acknowledgment_survives_double_crash() {
             applied = report.applied;
             assert_eq!(report.blobs, usize::from(ack == 1));
         }
+        let frames = archived(&sink);
+        let chunks = &frames[&wide];
+        assert!(chunks.len() >= 18_usize.div_ceil(4), "{chunks:?}");
+        assert!(whole(chunks) && !whole(&chunks[..chunks.len() - 1]) && !whole(&chunks[1..]));
+        let held = (1..=ack)
+            .filter(|n| {
+                frames
+                    .get(&(base.cut.through + n))
+                    .is_some_and(|f| whole(f))
+            })
+            .count();
         states.push(format!(
-            r#"    {{ "op": "{op}", "ack": {ack}, "applied": {applied} }}"#
+            r#"    {{ "op": "{op}", "ack": {ack}, "applied": {applied}, "whole": {held} }}"#
         ));
     }
     let produced = format!(

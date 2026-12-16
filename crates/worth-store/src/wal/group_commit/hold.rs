@@ -1,4 +1,4 @@
-use super::{RecordPayload, Segment, WalLog};
+use super::{Segment, ValidatedRecord, WalLog};
 use crate::{BlobId, BlobPin, Error, PinnedBlobs};
 use std::collections::BTreeMap;
 use worth_id::usize_to_u64;
@@ -20,7 +20,7 @@ impl Hold {
     pub(super) fn reserve(
         &mut self,
         first: u64,
-        records: &[RecordPayload<'_>],
+        records: &[ValidatedRecord<'_>],
         limit: u64,
         charges: Vec<PinnedBlobs>,
         maintenance: bool,
@@ -33,7 +33,8 @@ impl Hold {
         let mut total = self.bytes;
         let mut rolls = Vec::new();
         for record in records {
-            let size = usize_to_u64(record.frame_len());
+            // A chunked record rolls as one: all its frames share a segment.
+            let size = usize_to_u64(record.wire_len());
             if len > HEADER && len.saturating_add(size) > limit {
                 rolls.push((index, len));
                 index = index.checked_add(1).ok_or(Error::Exhausted)?;

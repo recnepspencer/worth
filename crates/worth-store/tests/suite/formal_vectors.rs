@@ -4,6 +4,7 @@
 //! produces a recorded vector; these tests parse the same vector out of the
 //! Lean source and require the production store to produce it too.
 
+pub(super) mod chunked;
 mod deferred;
 
 use std::io::Write;
@@ -21,7 +22,7 @@ const RECLAIM: &str = include_str!("../../../../proofs/lean/store/ReclamationSaf
 const RECOVERY_TRACE: &str = include_str!("../../../../proofs/quint/store/recovery.itf.json");
 
 /// The numbers of the list the Lean file defines as `name` (`#[..]` or `[..]`).
-fn lean_vector(lean: &str, name: &str) -> Vec<u64> {
+pub(super) fn lean_vector(lean: &str, name: &str) -> Vec<u64> {
     let start = lean
         .find(&format!("def {name} "))
         .expect("the Lean file defines the vector");

@@ -4,10 +4,10 @@
 use super::range::{namespace, path, Interval, STORED};
 use super::{hex, BackupArchive, BackupReceipt, Header};
 use crate::enrollment::Enrollment;
-use crate::kernel::{FRAME_HEADER_BYTES, MAX_FRAME_PAYLOAD};
+use crate::kernel::MAX_PROTOCOL_COMMIT_BYTES;
 use crate::little_endian::LeReader;
+use crate::wal::max_wire_bytes;
 use crate::{BackupId, CoveredRange, Error, RecoveredRecord};
-use worth_id::usize_to_u64;
 
 impl BackupArchive {
     pub(super) fn check_tail(
@@ -63,7 +63,8 @@ impl BackupArchive {
             let bytes = self.tail_frame(&name, &mut offset)?;
             hash = hash.framed(&bytes);
             let record: RecoveredRecord =
-                crate::wal::strict_frame(&bytes, lsn, epoch, covered.store().epoch().get())?.into();
+                crate::wal::strict_record(&bytes, lsn, epoch, covered.store().epoch().get())?
+                    .into();
             epoch = record.stamp().epoch().get();
             prefix = base
                 .stream()
@@ -90,7 +91,7 @@ impl BackupArchive {
     fn tail_frame(&self, name: &str, offset: &mut u64) -> Result<Vec<u8>, Error> {
         let length = self.media.read_range(name, *offset, 8)?;
         let n = LeReader::new("range frame length", &length).u64()?;
-        if n > usize_to_u64(FRAME_HEADER_BYTES + MAX_FRAME_PAYLOAD) {
+        if n > max_wire_bytes(MAX_PROTOCOL_COMMIT_BYTES) {
             return Err(Error::ArchiveDiverged);
         }
         let at = offset.checked_add(8).ok_or(Error::Exhausted)?;

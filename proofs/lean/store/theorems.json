@@ -1,5 +1,5 @@
 {
-  "imports": ["StoreBudgetEnvelope", "SealedWalReceipt", "ReclamationSafety", "AuditSequence", "ClusterQuorum", "BlobLiveSet"],
+  "imports": ["StoreBudgetEnvelope", "SealedWalModel", "SealedWalReceipt", "SealedWalChunkedRecovery", "ReclamationSafety", "AuditSequence", "ClusterQuorum", "BlobLiveSet"],
   "theorems": [
     {"name":"ClusterQuorum.campaign_requires_support","type":"∀ (s : ClusterQuorum.State) (c v : ClusterQuorum.V) (t u : Nat) (a b active : Bool), ClusterQuorum.campaignDecision s c v t u a b active = true → a = true ∧ b = true ∧ active = false ∧ v ≠ c ∧ u < t + 1 ∧ ClusterQuorum.Fresh (s.atV c) (s.atV v)"},
     {"name":"ClusterQuorum.retry_after_refusal","type":"∀ (localTerm durable : Nat), localTerm < durable → ClusterQuorum.observeTerm localTerm durable + 1 = durable + 1"},
@@ -46,6 +46,16 @@
      "type": "[SealedWalReceipt.checkpoint, SealedWalReceipt.reader, SealedWalReceipt.readAgain SealedWalReceipt.reader, SealedWalReceipt.lostAppend, SealedWalReceipt.readAgain SealedWalReceipt.lostAppend, SealedWalReceipt.rewritten].flatMap (fun s => [SealedWalReceipt.reported s, s.log.length]) = SealedWalReceipt.deferredVector.toList"},
     {"name": "SealedWalReceipt.trace_is_reachable",
      "type": "SealedWalReceipt.Reachable (SealedWalReceipt.run SealedWalReceipt.opened SealedWalReceipt.traceOps).1"},
+    {"name": "SealedWalReceipt.crash_in_flight_recovers_pre_begin_prefix",
+     "type": "∀ {s t : SealedWalReceipt.State} {k : Nat}, SealedWalReceipt.Reachable s → SealedWalReceipt.InFlight s t → t.synced ≤ k → k ≤ t.log.length → SealedWalReceipt.Reachable (SealedWalReceipt.crashRecover t k) ∧ (SealedWalReceipt.crashRecover t k).log = s.log.take k ∧ s.synced ≤ k ∧ k ≤ s.log.length ∧ (SealedWalReceipt.crashRecover t k).pending = none"},
+    {"name": "SealedWalReceipt.durable_pre_begin_prefix_recovered",
+     "type": "∀ {s t : SealedWalReceipt.State} {k : Nat}, SealedWalReceipt.Reachable s → SealedWalReceipt.InFlight s t → s.synced = s.log.length → t.synced ≤ k → k ≤ t.log.length → (SealedWalReceipt.crashRecover t k).log = s.log"},
+    {"name": "SealedWalReceipt.chunked_atomic_recovery",
+     "type": "∀ {s : SealedWalReceipt.State}, SealedWalReceipt.Reachable s → (∀ r ∈ s.log, ∃ w ∈ s.written, w.stamp = r ∧ w.received = w.total) ∧ (s.phase = SealedWalReceipt.Phase.down → s.pending = none)"},
+    {"name": "SealedWalReceipt.chunked_trace_vector_conforms",
+     "type": "(SealedWalReceipt.runChunked SealedWalReceipt.opened SealedWalReceipt.chunkedTraceOps).2 = SealedWalReceipt.chunkedTraceVector.toList"},
+    {"name": "SealedWalReceipt.chunked_trace_is_reachable",
+     "type": "SealedWalReceipt.Reachable (SealedWalReceipt.runChunked SealedWalReceipt.opened SealedWalReceipt.chunkedTraceOps).1"},
     {"name": "ReclamationSafety.live_objects_survive",
      "type": "∀ (scene : ReclamationSafety.Scene) (b : ReclamationSafety.Blob), b.id ∈ scene.live → b.id ∉ (ReclamationSafety.collect scene).objects"},
     {"name": "ReclamationSafety.deleted_objects_were_unreachable",

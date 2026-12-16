@@ -1,9 +1,10 @@
 //! A commit's derived blobs wait in memory until a cut admits it. A
-//! refusal (a record one WAL frame cannot carry, a moved head, a stale
+//! refusal (a record past the home's commit ceiling, a moved head, a stale
 //! observation) leaves every file of the home as it was, on a clean reopen
 //! as on a home already writing; a preview refuses the oversized record
-//! exactly as the commit does. An admitted commit stores its blobs before
-//! the record that names them.
+//! exactly as the commit does. A record past one WAL frame but within the
+//! ceiling is admitted whole, preview and commit alike. An admitted commit
+//! stores its blobs before the record that names them.
 
 mod durable;
 mod grouped;
@@ -24,9 +25,10 @@ use worth_value::{ManualClock, Timestamp, Value};
 
 use super::fixture::{clock, config, principal, LABEL, LENGTH, NODE, SCOPE};
 
-/// The largest record one WAL frame carries: 16 MiB, as the store's frame
-/// format fixes it.
-const FRAME_LIMIT: u64 = 16 << 20;
+/// The lowest commit ceiling a home accepts: one WAL frame, 16 MiB. The
+/// refusal tests run under it, so a record past one frame is past the
+/// ceiling too.
+const CEILING: u64 = 16 << 20;
 
 /// What `name`'s derived blob holds.
 pub(super) fn derived(name: &str) -> Vec<u8> {
@@ -61,10 +63,16 @@ pub(super) fn open(disk: &RamDisk, time: &Arc<ManualClock>) -> Home {
         .0
 }
 
-/// A home on `disk` reopened clean: it has written nothing yet.
+/// A home on `disk` whose commit ceiling is [`CEILING`].
+fn capped(disk: &RamDisk, time: &Arc<ManualClock>) -> Home {
+    let config = config(time).with_max_commit_bytes(CEILING);
+    Home::open(RamMedia::new(disk), schema(), config).unwrap().0
+}
+
+/// A capped home on `disk` reopened clean: it has written nothing yet.
 fn reopened(disk: &RamDisk, time: &Arc<ManualClock>) -> Home {
-    open(disk, time).close().unwrap();
-    open(disk, time)
+    capped(disk, time).close().unwrap();
+    capped(disk, time)
 }
 
 pub(super) fn name(tx: &mut Tx, name: &str) -> EntityId {
@@ -73,7 +81,8 @@ pub(super) fn name(tx: &mut Tx, name: &str) -> EntityId {
     node
 }
 
-/// Seventeen nodes named by a MiB each: a record past one frame.
+/// Seventeen nodes named by a MiB each: a record past one frame, and so
+/// past [`CEILING`], but far within the default ceiling of 256 MiB.
 fn oversized(home: &Home) -> Tx {
     let mut tx = home.begin(MAIN, None).unwrap();
     for n in 0..17 {
@@ -138,7 +147,7 @@ fn refuse(
 }
 
 fn too_large(error: &Error) -> bool {
-    matches!(error, Error::Store(StoreError::TooLarge { bytes, limit: FRAME_LIMIT }) if *bytes > FRAME_LIMIT)
+    matches!(error, Error::Store(StoreError::TooLarge { bytes, limit: CEILING }) if *bytes > CEILING)
 }
 
 /// A labelled node whose commit relies on an observation replaced before
@@ -161,17 +170,17 @@ fn unavailable(error: &Error) -> bool {
 }
 
 #[test]
-fn a_preview_refuses_a_record_past_one_frame_with_the_size_its_commit_is_refused_with() {
+fn a_preview_refuses_a_record_past_the_ceiling_with_the_size_its_commit_is_refused_with() {
     let (disk, time) = (RamDisk::new(), clock());
     let home = reopened(&disk, &time);
     let files = image(&disk);
     let previewed = match home.preview_commit(oversized(&home)) {
-        Ok(_) => panic!("a preview admitted a record past one frame"),
+        Ok(_) => panic!("a preview admitted a record past the commit ceiling"),
         Err(Error::Store(StoreError::TooLarge { bytes, limit })) => (bytes, limit),
         Err(other) => panic!("{other:?}"),
     };
-    assert_eq!(previewed.1, FRAME_LIMIT);
-    assert!(previewed.0 > FRAME_LIMIT);
+    assert_eq!(previewed.1, CEILING);
+    assert!(previewed.0 > CEILING);
     match home.commit(oversized(&home)) {
         CommitOutcome::ProvenNoEffect(Error::Store(StoreError::TooLarge { bytes, limit })) => {
             assert_eq!((bytes, limit), previewed);
@@ -180,6 +189,28 @@ fn a_preview_refuses_a_record_past_one_frame_with_the_size_its_commit_is_refused
     }
     assert!(image(&disk) == files, "a refused commit changed a file");
     assert!(!home.blobs().contains(oversized_blob()).unwrap());
+}
+
+#[test]
+fn a_record_past_one_frame_within_the_default_ceiling_previews_commits_and_reopens() {
+    let (disk, time) = (RamDisk::new(), clock());
+    let home = open(&disk, &time);
+    let before = home.expected_head(MAIN).unwrap();
+    home.preview_commit(oversized(&home)).unwrap();
+    let outcome = home.commit(oversized(&home));
+    assert!(
+        matches!(outcome, CommitOutcome::Committed(_)),
+        "{outcome:?}"
+    );
+    assert!(home.blobs().contains(oversized_blob()).unwrap());
+    let head = home.expected_head(MAIN).unwrap();
+    assert_ne!(head, before);
+    home.close().unwrap();
+    drop(home);
+    // The reopened home replays the record whole: MAIN is where it was left.
+    let home = open(&disk, &time);
+    assert_eq!(home.expected_head(MAIN).unwrap(), head);
+    assert!(home.blobs().contains(oversized_blob()).unwrap());
 }
 
 #[test]
@@ -198,7 +229,8 @@ fn refusals_after_sealing_leave_every_file_of_a_clean_reopen_as_it_was() {
     // Nothing was reserved: the next open is still the same clean epoch.
     let epoch = home.epoch();
     drop(home);
-    let (home, report) = Home::open(RamMedia::new(&disk), schema(), config(&time)).unwrap();
+    let config = config(&time).with_max_commit_bytes(CEILING);
+    let (home, report) = Home::open(RamMedia::new(&disk), schema(), config).unwrap();
     assert_eq!((home.epoch(), report.writer_active), (epoch, false));
     drop(home);
     assert!(image(&disk) == files, "a clean reopen changed a file");
@@ -207,7 +239,7 @@ fn refusals_after_sealing_leave_every_file_of_a_clean_reopen_as_it_was() {
 #[test]
 fn refusals_after_sealing_leave_every_file_of_a_writing_home_as_it_was() {
     let (disk, time) = (RamDisk::new(), clock());
-    let home = open(&disk, &time);
+    let home = capped(&disk, &time);
     home.act(MAIN, |tx| Ok(name(tx, "first"))).unwrap();
     assert!(home.blobs().contains(blob_of("first")).unwrap());
     refuse(

@@ -40,15 +40,15 @@ pub struct RecoveredRecord {
     pub(crate) payload: Vec<u8>,
 }
 
-impl From<crate::wal::DecodedFrame<'_>> for RecoveredRecord {
-    fn from(frame: crate::wal::DecodedFrame<'_>) -> Self {
+impl From<crate::wal::DecodedRecord<'_>> for RecoveredRecord {
+    fn from(frame: crate::wal::DecodedRecord<'_>) -> Self {
         Self {
             lsn: Lsn::new(frame.lsn),
             stamp: Stamp::new(
                 RecoveryEpoch::new(frame.epoch),
                 worth_id::CommitSeq::new(frame.lsn),
             ),
-            payload: frame.payload.to_vec(),
+            payload: frame.payload.into_owned(),
         }
     }
 }
@@ -78,6 +78,8 @@ pub struct RecoveryReport {
     pub recovery_cut: Lsn,
     pub checkpoint_lsn: Lsn,
     pub segments_scanned: usize,
+    /// Physical frames the span scan walked: a chunked record counts each of
+    /// its frames, so this may exceed the records recovered.
     pub frames_scanned: usize,
     /// Steps of the verified frame-span scan (at most frames + segments).
     pub scan_steps: usize,

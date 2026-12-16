@@ -1,3 +1,5 @@
+mod multi_part;
+mod resume_and_refusal;
 use super::*;
 use worth_store::{
     ExportCursor, ReplicaBinding, ReplicaStore, ReplicaTransfer, ReseedReason, StoreSource,
@@ -23,7 +25,7 @@ fn open(disk: &RamDisk) -> ReplicaStore {
     .0
 }
 fn export(store: &Store) -> (ExportCursor, ReplicaTransfer) {
-    ExportCursor::base(binding(), request(), |dst, request| {
+    ExportCursor::base_part(store, binding(), request(), |dst, request| {
         let mut parts = dst.begin(request)?;
         let page = parts.page(b"root", &[])?;
         parts.finish(
@@ -42,7 +44,7 @@ fn next(store: &Store, cursor: &mut ExportCursor) -> Result<ReplicaTransfer, Err
     cursor.resume(cursor.offered().unwrap())?;
     store
         .covered_range(u64::MAX)?
-        .replica_extension(cursor, |_| Ok::<_, Error>(Default::default()))?
+        .replica_extension_part(cursor, |_| Ok::<_, Error>(Default::default()))?
         .ok_or(Error::OutsideCoverage)
 }
 fn receive(r: &mut ReplicaStore, bytes: &[u8]) -> Result<Option<()>, Error> {
@@ -184,7 +186,7 @@ fn replica_missing_blob_is_fatal_until_its_frame_is_checkpointed() {
     let mut send = || {
         store
             .covered_range(u64::MAX)?
-            .replica_extension(&mut cursor, |_| Ok::<_, Error>([(missing, 1)].into()))
+            .replica_extension_part(&mut cursor, |_| Ok::<_, Error>([(missing, 1)].into()))
     };
     assert!(matches!(send(), Err(Error::BlobMissing { .. })));
     let covered = store.last_lsn();
@@ -210,7 +212,9 @@ fn damaged_uncovered_tail_reuses_position_but_never_the_export_cursor() {
     old.resume(point).unwrap();
 
     let disk = RamDisk::new();
-    let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 3, FaultEffect::CrashBefore);
+    // The base export publishes its scratch descriptor on the source's own
+    // media: the fourth publication is the commit's.
+    let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 4, FaultEffect::CrashBefore);
     let (source, _) = Store::open(RamMedia::with_faults(&disk, plan), config(1)).unwrap();
     append(&source, 1);
     let (mut cursor, seed) = export(&source);
@@ -234,7 +238,7 @@ fn damaged_uncovered_tail_reuses_position_but_never_the_export_cursor() {
             source
                 .covered_range(2)
                 .unwrap()
-                .replica_extension(stale, |_| Ok::<_, Error>(Default::default())),
+                .replica_extension_part(stale, |_| Ok::<_, Error>(Default::default())),
             Err(Error::OutsideCoverage)
         ));
     }
@@ -274,7 +278,7 @@ fn one_inventory_rehydrates_the_same_pages_and_chunked_blobs_on_both_paths() {
     let mut dst = archive(&RamDisk::new());
     let receipt = publish(&mut dst, request()).unwrap();
     let offline = dst.verify_base(receipt.id, request().limits).unwrap();
-    let (_, packet) = ExportCursor::base(binding(), request(), publish).unwrap();
+    let (_, packet) = ExportCursor::base_part(&source, binding(), request(), publish).unwrap();
     let disk = RamDisk::new();
     let mut follower = open(&disk);
     follower

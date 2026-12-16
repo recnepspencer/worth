@@ -9,7 +9,7 @@
 // (DeletesBeforeAdmission), retry after failure (StallsAfterFailure), reserve (ReusesReservation), stale WAL cleanup.
 // crates/worth-store/src/blob/index_file.rs::load and
 // crates/worth-store/src/blob/recover.rs::BlobRepair::apply settle the adopted
-// name (DropsNamespace). crates/worth-store/src/store.rs::commit publishes the
+// name (DropsNamespace). crates/worth-store/src/store/admission.rs::commit publishes the
 // next strict receipt. Crashes discard all process state, obligations are derived
 // from the current files. prior, early, cuts and elapsed are ghost observations.
 // crates/worth-store/tests/suite/recursive_recovery.rs records the ITF replay. See

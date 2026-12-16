@@ -1,3 +1,4 @@
+mod chunked_records;
 mod integrity;
 mod maintenance;
 mod replica;

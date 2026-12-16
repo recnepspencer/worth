@@ -1,15 +1,22 @@
 //! Import-only ownership. Never return Store, writable pages or a blob
 //! writer from this open, including during incomplete installation.
+mod extension;
+mod parts;
+mod resume;
+mod spill;
 mod transfer;
+use crate::archive::Scratch;
 use crate::enrollment::replica::{ReplicaEnrollment, Role};
 use crate::manifest::{Manifest, MANIFEST_NAME};
 use crate::media::{read_all, sync_full, FusedMedia};
 use crate::recovery::{load_pages, repair_tail, scan::scan};
-use crate::wal::{RecordPayload, WalLog, WAL_DIR};
+use crate::wal::{WalLog, WAL_DIR};
 use crate::{
     BlobCharges, BlobStore, DirectoryMode, Error, Media, PageRef, PagedNodeStore, RecoveredRecord,
     RecoveryReader, ReplicaBinding, ReplicaPoint, Store, StoreConfig, StoreSource, VerifiedChain,
 };
+pub use parts::REPLICA_PART_BYTES;
+pub use resume::{HeldParts, ReplicaResume};
 use std::sync::Arc;
 pub use transfer::{ExportCursor, ReplicaTransfer};
 
@@ -24,6 +31,8 @@ pub struct ReplicaStore {
     open_wal: Option<crate::store::OpenWal>,
     state: ReplicaEnrollment,
     received: Option<ReplicaPoint>,
+    /// The offer whose parts are staging, until a publish supersedes it.
+    staging: Option<ReplicaResume>,
     manifest: Manifest,
     pages: PagedNodeStore,
     blobs: BlobStore,
@@ -57,6 +66,7 @@ impl ReplicaStore {
             open_wal: Some(open_wal),
             state,
             received: None,
+            staging: None,
             manifest,
             pages,
             blobs,
@@ -67,6 +77,7 @@ impl ReplicaStore {
         } else {
             store.restart()?
         };
+        store.sweep_staging()?;
         store.received = store.point();
         Ok((store, records))
     }
@@ -157,6 +168,7 @@ impl ReplicaStore {
         self.media.atomic_replace(MANIFEST_NAME, &next.encode()?)?;
         self.manifest = next;
         self.state = state;
+        self.staging = None;
         Ok(())
     }
     pub fn point(&self) -> Option<ReplicaPoint> {
@@ -196,18 +208,41 @@ impl ReplicaStore {
         token: [u8; 32],
         inspect: impl FnOnce(&VerifiedChain) -> Result<(), E>,
     ) -> Result<(), E> {
-        if let Some((chain, point)) = self.base(bytes)? {
+        if let Some((chain, point)) = self.base(bytes, token)? {
             inspect(&chain)?;
             self.install_checked(chain, point, token)?;
         }
         Ok(())
     }
-    fn base(&mut self, bytes: &[u8]) -> Result<Option<(VerifiedChain, ReplicaPoint)>, Error> {
+    fn base(
+        &mut self,
+        bytes: &[u8],
+        token: [u8; 32],
+    ) -> Result<Option<(VerifiedChain, ReplicaPoint)>, Error> {
         let (kind, input) = transfer::open(bytes)?;
-        if kind != 1 || self.reseed().is_some() {
+        if !matches!(kind, 1 | parts::BASE_PART) || self.reseed().is_some() {
             return Err(Error::ReplicaRole);
         }
-        let chain = crate::BackupArchive::unpack_base(input.rest(), ReplicaTransfer::limits())?;
+        let limits = ReplicaTransfer::limits();
+        let (chain, claimed) = if kind == parts::BASE_PART {
+            let part = parts::Part::read(kind, input)?;
+            if self.point().is_some() {
+                if self.state.base == part.point {
+                    return Ok(None);
+                }
+                return Err(self.diverged()?);
+            }
+            let Some(stream) = self.stage(&part, token)? else {
+                return Ok(None);
+            };
+            let media: Arc<dyn Media> = self.media.clone();
+            let scratch = Scratch::Media(&media, parts::STAGING_DIR);
+            let chain = crate::BackupArchive::unpack_base(&mut stream.reader(), limits, scratch)?;
+            (chain, Some(part.point))
+        } else {
+            let chain = crate::BackupArchive::unpack_base(&mut input.rest(), limits, Scratch::Ram)?;
+            (chain, None)
+        };
         let base = chain.base();
         let receipt = base.receipt();
         let cut = receipt.cut;
@@ -219,6 +254,9 @@ impl ReplicaStore {
             return Err(Error::ReplicaRole);
         }
         let point = receipt.replica_point();
+        if claimed.is_some_and(|claimed| claimed != point) {
+            return Err(Error::ArchiveDiverged);
+        }
         if self.point().is_some() {
             if self.state.base == point {
                 return Ok(None);
@@ -274,7 +312,7 @@ impl ReplicaStore {
         token: [u8; 32],
         validate: impl FnOnce(&RecoveredRecord) -> Result<(T, BlobCharges), E>,
     ) -> Result<Option<T>, E> {
-        let Some(ext) = self.extension(bytes)? else {
+        let Some(ext) = self.extension(bytes, token)? else {
             return Ok(None);
         };
         let (candidate, expected) = validate(&ext.record)?;
@@ -283,70 +321,5 @@ impl ReplicaStore {
         }
         self.commit_import(ext, token)?;
         Ok(Some(candidate))
-    }
-    fn extension(&mut self, bytes: &[u8]) -> Result<Option<transfer::Extension>, Error> {
-        let (kind, input) = transfer::open(bytes)?;
-        if kind != 2 || self.state.role != Role::Replica {
-            return Err(Error::ReplicaRole);
-        }
-        let ext = transfer::Extension::decode(
-            input,
-            self.state.binding.stream(self.manifest.home),
-            self.manifest.home,
-        )?;
-        if ext.point.lsn <= self.state.durable.lsn {
-            if self.known_point(ext.point.lsn)? == ext.point {
-                return Ok(None);
-            }
-            return Err(self.diverged()?);
-        }
-        if ext.previous.lsn != self.state.durable.lsn {
-            return Err(Error::OutsideCoverage);
-        }
-        if ext.previous != self.state.durable || ext.point.epoch < self.manifest.epoch {
-            return Err(self.diverged()?);
-        }
-        self.received = Some(ext.point);
-        Ok(Some(ext))
-    }
-    // Historical retries are rare. Recompute their chain instead of keeping
-    // a second index of every received digest in memory.
-    fn known_point(&self, lsn: u64) -> Result<ReplicaPoint, Error> {
-        if self.state.durable.lsn == lsn {
-            return Ok(self.state.durable);
-        }
-        let mut point = self.state.base;
-        let stream = self.state.binding.stream(self.manifest.home);
-        for r in scan(self.media.as_ref(), &self.manifest)?.records {
-            if point.lsn >= lsn {
-                break;
-            }
-            point = point.next(stream, &r)?;
-        }
-        if point.lsn != lsn {
-            return Err(Error::OutsideCoverage);
-        }
-        Ok(point)
-    }
-    fn commit_import(&mut self, ext: transfer::Extension, token: [u8; 32]) -> Result<(), Error> {
-        for &id in ext.refs.keys() {
-            ext.objects.blobs().copy_blob(id, &self.blobs)?;
-        }
-        let _pins = self.blobs.pin_charges(&ext.refs)?;
-        self.publish(ReplicaEnrollment {
-            prepared: Some((ext.point, token)),
-            ..self.state
-        })?;
-        self.wal.as_ref().ok_or(Error::ReplicaRole)?.import(
-            ext.point.lsn,
-            RecordPayload::imported(ext.record.payload(), ext.record.stamp().epoch().get())?,
-        )?;
-        self.publish(ReplicaEnrollment {
-            prepared: None,
-            durable: ext.point,
-            token,
-            ..self.state
-        })?;
-        Ok(())
     }
 }
