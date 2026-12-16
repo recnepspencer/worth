@@ -184,6 +184,7 @@ rules on every PR. The 20 core packages appear in guard order. Each arrow lists 
 19 worth-sso         ← value, decl, host, http, net
 20 worth-jobs        ← value, decl, host, http, sso
 packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
+packages/worth-workshop     ← decl + host + http + sso + jobs (devtools, tests only)
 courts/*                    ← tier-2 test crates; no core package may depend on one
 ```
 
@@ -256,27 +257,27 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,363 | 1,500 | 200,473 |
-| `worth-value` | 4,895 | 12,000 | 159,435 |
-| `worth-expr` | 12,267 | 16,000 | 77,148 |
-| `worth-ptree` | 3,253 | 8,000 | 156,836 |
-| `worth-exec` | 3,237 | 7,000 | 135,225 |
-| `worth-merge` | 4,420 | 8,500 | 127,419 |
-| `worth-signal` | 11,310 | 20,000 | 131,988 |
-| `worth-store` | 17,213 | 42,000 | 137,891 |
-| `worth-authz` | 8,902 | 10,000 | 142,273 |
-| `worth-schema` | 2,321 | 5,000 | 122,999 |
-| `worth-relational` | 48,891 | 56,000 | 120,678 |
-| `worth-home` | 17,278 | 20,000 | 71,787 |
-| `worth-macros` | 3,479 | 10,000 | 68,360 |
-| `worth-query-decl` | 10,372 | 10,500 | 64,881 |
-| `worth-query-host` | 24,297 | 30,000 | 54,509 |
-| `worth-http` | 7,961 | 8,000 | 25,474 |
-| `worth-net` | 2,930 | 4,000 | 17,513 |
+| `worth-id` | 1,363 | 1,500 | 202,609 |
+| `worth-value` | 4,895 | 12,000 | 159,491 |
+| `worth-expr` | 12,267 | 16,000 | 77,183 |
+| `worth-ptree` | 3,253 | 8,000 | 156,892 |
+| `worth-exec` | 3,237 | 7,000 | 135,281 |
+| `worth-merge` | 4,420 | 8,500 | 127,475 |
+| `worth-signal` | 11,310 | 20,000 | 132,044 |
+| `worth-store` | 19,293 | 42,000 | 140,027 |
+| `worth-authz` | 8,902 | 10,000 | 142,329 |
+| `worth-schema` | 2,321 | 5,000 | 123,055 |
+| `worth-relational` | 48,891 | 56,000 | 120,734 |
+| `worth-home` | 17,299 | 20,000 | 71,843 |
+| `worth-macros` | 3,479 | 10,000 | 68,395 |
+| `worth-query-decl` | 10,372 | 10,500 | 64,916 |
+| `worth-query-host` | 24,318 | 30,000 | 54,544 |
+| `worth-http` | 7,961 | 8,000 | 25,488 |
+| `worth-net` | 2,930 | 4,000 | 17,527 |
 | `worth-devtools` | 4,738 | 7,000 | 4,738 |
-| `worth-sso` | 9,097 | 10,000 | 14,583 |
-| `worth-jobs` | 5,486 | 6,000 | 5,486 |
-| **total** | **203,710** | 291,500 | |
+| `worth-sso` | 9,100 | 10,000 | 14,597 |
+| `worth-jobs` | 5,497 | 6,000 | 5,497 |
+| **total** | **205,846** | 291,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -1238,10 +1239,18 @@ branch lands through the same governed fence as a human change:
 
 ## 7. Outside the core, by design
 
-- **`packages/`** holds userland. A package may import only
-  `worth-query-decl`, `worth-query-host` and `worth-macros`.
-  `worth-review-pkg` exists to prove that a real feature (change review with
-  approvals) needs nothing else.
+- **`packages/`** holds userland. A package may import only the consumer
+  facades (`worth-query-decl`, `worth-query-host`, `worth-macros`) and the
+  public edge facades (`worth-http`, `worth-net`, `worth-sso`, `worth-jobs`,
+  `worth-devtools`). It never imports a core crate beneath them, and it
+  holds no unit lock. `worth-review-pkg` shows that a real feature (change
+  review with approvals) needs only the consumer facades.
+  `worth-workshop` is a whole purchase desk on the edge facades: passkey
+  sign-in with step-up, PQ-signed ERP plugin jobs, monotonic signed
+  webhooks, staged price review under a `MAIN` gate, and its plugin
+  certified 12/12. When it needed a missing facade export, the export was
+  added to the facade (`worth_sso::{MasterKey, SecretBinding}`,
+  `PluginHost::audience`) rather than routed around the firewall.
 - **`courts/`** holds tier-2 test crates: allocation-counting performance
   gates and the DST court. They install their own global allocator, so the
   core stays `#![forbid(unsafe_code)]`.

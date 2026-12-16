@@ -12,7 +12,7 @@ use worth_query_host::{Home, HomeWorkerBuilder};
 use worth_sso::IdentityHome;
 
 use super::manifest::{PluginAdmission, PluginId, PluginManifest};
-use super::provision::{activate, claim, grants_of, names, register, retire};
+use super::provision::{activate, audience, claim, grants_of, names, register, retire};
 use super::record::{read, InstalledPlugin, PluginProgram, PluginState};
 use super::session::PluginSession;
 use crate::{
@@ -24,6 +24,12 @@ use crate::{
 pub struct PluginHost;
 
 impl PluginHost {
+    /// The audience the workload tokens of every plugin installed in
+    /// `home` name: what an integration front door's authenticator admits.
+    pub fn audience<P>(home: &Home<P>) -> String {
+        audience(home)
+    }
+
     /// Installs `manifest` in `home`: claims its id with its record, then
     /// enrolls its workload in `idp`, then, in one governance commit,
     /// activates its principal with its manifest's grants, every right
