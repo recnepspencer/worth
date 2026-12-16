@@ -137,6 +137,7 @@ mod suite {
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;
     mod spilled_effect_payloads;
+    mod spilled_sibling_writes;
     mod spine_projections;
     mod standing_races;
     mod tier_one_producers;

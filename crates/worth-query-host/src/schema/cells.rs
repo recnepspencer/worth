@@ -86,11 +86,14 @@ impl FieldSlot {
 }
 
 impl EntityLayout {
-    /// The aspect writes taking a row from `before` to `after`.
+    /// The aspect writes taking a row from `before` to `after`. A field in
+    /// `moved` was left unread as stored, and is written whatever `before`
+    /// holds for it.
     pub(crate) fn writes(
         &self,
         before: RowState<'_>,
         after: RowState<'_>,
+        moved: &[usize],
     ) -> Result<Vec<AspectWrite>, Error> {
         let n = self.fields.len();
         if before.0.len() != n || after.0.len() != n {
@@ -105,10 +108,11 @@ impl EntityLayout {
             .iter()
             .zip(self.fields)
             .zip(before.0)
-            .zip(after.0);
-        for (((slot, field), old), new) in slots {
+            .zip(after.0)
+            .enumerate();
+        for (index, (((slot, field), old), new)) in slots {
             // A derived field is the commit's output: a write never stores it.
-            if old != new && field.derivation().is_none() {
+            if (old != new || moved.contains(&index)) && field.derivation().is_none() {
                 let cell = new.as_ref().map(|value| slot.cell(value)).transpose()?;
                 writes.push((slot.aspect, Some(cell.unwrap_or_default())));
             }

@@ -24,6 +24,7 @@ mod suite {
     mod index_probes;
     mod indexed_disclosure;
     mod keyed_runs;
+    mod large_geometry_spillover;
     mod lifecycle_and_gold;
     mod lifecycle_gates;
     mod merge_dead_names;

@@ -1,0 +1,363 @@
+//! The CAD program the gate drives, declared as an embedder declares it:
+//! features are rows, their solids are what two producers derive from
+//! them, and nothing names where a solid's bytes are kept.
+
+use std::fs::OpenOptions;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy,
+    WorthAbilities, WorthAction, WorthBinaryValue, WorthManagedIndex, WorthNameRole,
+    WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
+};
+use worth_query_host::{
+    Ability, Acted, CursorKey, DirectoryMode, EntityId, Error, Grant, GrantTarget, Home,
+    HomeBuilder, HomeConfig, HomeId, ManualClock, Media, RamDisk, RamMedia, Rights, Run, ScopeKey,
+    Session, Timestamp, Unproduced, MAIN,
+};
+
+pub const HOME: HomeId = HomeId::from_bytes([0xCA; 16]);
+pub const MIB: usize = 1 << 20;
+/// A three-lumen sweep's shell: 19.47 MiB.
+pub const SWEEP: usize = 20_415_775;
+/// A 34-slot wrap cut's shell: 25.8 MB.
+pub const WRAP_CUT: usize = 25_800_000;
+/// The faces a wrap cut has per slot.
+pub const FACES_PER_SLOT: u32 = 42;
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "cad.solid_payload")]
+pub struct SolidPayload {
+    pub shell_bytes: InlineBytes<{ 32 << 20 }>,
+    pub face_count: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, WorthSchema)]
+#[worth(entity = "cad.sweep_feature")]
+pub struct SweepFeature {
+    pub name: BoundedString<64>,
+    pub lumens: u32,
+    pub revision: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, WorthSchema)]
+#[worth(entity = "cad.wrap_cut_feature")]
+pub struct WrapCutFeature {
+    pub name: BoundedString<64>,
+    pub slot_count: u32,
+    pub revision: u32,
+}
+
+/// A note disclosed exactly with the wrap cut it annotates.
+#[derive(Clone, Debug, PartialEq, WorthSchema)]
+#[worth(entity = "cad.part_note", disclosed_with = WrapCutFeature)]
+pub struct PartNote {
+    pub feature: EntityRef<WrapCutFeature>,
+    pub text: BoundedString<256>,
+}
+
+/// A supplier quote whose cost only a sensitive reader is disclosed.
+#[derive(Clone, Debug, PartialEq, WorthSchema)]
+#[worth(entity = "cad.quote")]
+pub struct Quote {
+    pub name: BoundedString<64>,
+    #[worth(sensitive, merge = "lww")]
+    pub cost: InlineBytes<{ 32 << 20 }>,
+}
+
+/// One part of an assembly; past 16 KiB its mesh is kept outside its row.
+#[derive(Clone, Debug, PartialEq, WorthSchema)]
+#[worth(entity = "cad.assembly_part")]
+pub struct AssemblyPart {
+    pub name: BoundedString<64>,
+    pub mesh: InlineBytes<{ 32 << 20 }>,
+}
+
+/// A part's specification sheet, disclosed with its part and short enough
+/// to be kept in its row.
+#[derive(Clone, Debug, PartialEq, WorthSchema)]
+#[worth(entity = "cad.part_sheet", disclosed_with = AssemblyPart)]
+pub struct PartSheet {
+    pub part: EntityRef<AssemblyPart>,
+    pub sheet: InlineBytes<{ 16 << 10 }>,
+}
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "cad.cuts_by_name", on = WrapCutFeature, ordered(name))]
+pub struct CutsByName;
+
+#[derive(WorthQuery)]
+#[worth(query = "cad.quotes", from = Quote, public, order_by(name))]
+pub struct Quotes;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(namespace = "cad.roles")]
+#[repr(u16)]
+pub enum Role {
+    Cut = 1,
+}
+
+#[derive(WorthNamingScheme)]
+#[worth(scheme = "cad.cut_names", entity = WrapCutFeature, role = Role)]
+pub struct CutNames;
+
+#[derive(WorthProducer)]
+#[worth(producer = "cad.sweep_solver", evaluation = fresh, output = SolidPayload,
+        reads(SweepFeature), required)]
+pub struct SweepSolver;
+
+#[derive(WorthProducer)]
+#[worth(producer = "cad.wrap_cut_solver", evaluation = fresh, output = SolidPayload,
+        reads(WrapCutFeature), required)]
+pub struct WrapCutSolver;
+
+#[derive(WorthAction)]
+#[worth(
+    action = "cad.edit",
+    writes(SweepFeature, WrapCutFeature, PartNote, Quote, AssemblyPart, PartSheet)
+)]
+pub struct Edit {}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
+#[worth(abilities = "cad.operations")]
+#[repr(u8)]
+pub enum Operations {
+    Replicate = 1,
+}
+
+worth_program! {
+    pub struct Parts;
+    name: "cad.parts",
+    version: 1,
+    entities: [SweepFeature, WrapCutFeature, PartNote, Quote, AssemblyPart, PartSheet],
+    indexes: [CutsByName],
+    queries: [Quotes],
+    actions: [Edit],
+    naming: [CutNames],
+    producers: [SweepSolver, WrapCutSolver],
+    abilities: [Operations],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// `len` bytes no compression shrinks, drawn from `seed`.
+pub fn shell(len: usize, seed: u64) -> Vec<u8> {
+    let mut state = 0x9E37_79B9_7F4A_7C15 ^ seed;
+    let mut bytes = Vec::with_capacity(len + 8);
+    while bytes.len() < len {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        bytes.extend_from_slice(&state.to_le_bytes());
+    }
+    bytes.truncate(len);
+    bytes
+}
+
+fn payload(len: usize, seed: u64, face_count: u32) -> Result<SolidPayload, Unproduced> {
+    let shell_bytes = InlineBytes::new(shell(len, seed))
+        .map_err(|_| Unproduced::refused("a shell past its bound"))?;
+    Ok(SolidPayload {
+        shell_bytes,
+        face_count,
+    })
+}
+
+/// What the sweep solver derives from a sweep of `lumens` at `revision`.
+pub fn sweep_solid(lumens: u32, revision: u32) -> SolidPayload {
+    payload(SWEEP, seed(1, lumens, revision), lumens * 6).unwrap()
+}
+
+/// What the wrap-cut solver derives from `slots` at `revision`.
+pub fn wrap_cut_solid(slots: u32, revision: u32) -> SolidPayload {
+    wrap_cut_solid_of(WRAP_CUT, slots, revision)
+}
+
+/// [`wrap_cut_solid`] with a shell of `len` bytes.
+pub fn wrap_cut_solid_of(len: usize, slots: u32, revision: u32) -> SolidPayload {
+    payload(len, seed(2, slots, revision), slots * FACES_PER_SLOT).unwrap()
+}
+
+fn seed(kind: u64, count: u32, revision: u32) -> u64 {
+    kind << 48 | u64::from(count) << 16 | u64::from(revision)
+}
+
+/// The home's builder on `media` or a directory, with both solvers.
+pub fn solvers(builder: HomeBuilder<Parts>) -> HomeBuilder<Parts> {
+    sized(builder, SWEEP, WRAP_CUT)
+}
+
+/// [`solvers`] deriving shells of `sweep` and `cut` bytes, so a twin home
+/// can derive the same parts with short shells.
+pub fn sized(builder: HomeBuilder<Parts>, sweep: usize, cut: usize) -> HomeBuilder<Parts> {
+    builder
+        .produce::<SweepSolver, SweepFeature>(move |reads, id| {
+            let lumens = reads.field(id, SweepFeature::LUMENS)?;
+            let revision = reads.field(id, SweepFeature::REVISION)?;
+            payload(sweep, seed(1, lumens, revision), lumens * 6)
+        })
+        .produce::<WrapCutSolver, WrapCutFeature>(move |reads, id| {
+            let slots = reads.field(id, WrapCutFeature::SLOT_COUNT)?;
+            let revision = reads.field(id, WrapCutFeature::REVISION)?;
+            let faces = slots * FACES_PER_SLOT;
+            payload(cut, seed(2, slots, revision), faces)
+        })
+}
+
+/// One configuration for every process of `home`: commits up to 64 MiB
+/// and one step of undo history, so a deleted solid can be reclaimed.
+pub fn config_of(home: HomeId) -> HomeConfig {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
+    HomeConfig::new(home, clock, CursorKey::new([0xCB; 32]))
+        .with_max_commit_bytes(64 << 20)
+        .recent_steps(1)
+}
+
+pub fn config() -> HomeConfig {
+    config_of(HOME)
+}
+
+/// The home on `media`, which must open.
+pub fn open(media: impl Media + 'static) -> Home<Parts> {
+    solvers(Home::<Parts>::builder(media, config()))
+        .open()
+        .unwrap()
+        .0
+}
+
+/// The home in `dir`, created or reopened as `mode` says.
+pub fn directory(dir: &Path, mode: DirectoryMode) -> Home<Parts> {
+    solvers(Home::<Parts>::directory(dir, mode, config()))
+        .open()
+        .unwrap()
+        .0
+}
+
+/// The abilities an engineer holds on every row.
+pub const ENGINEER: &[Ability] = &[
+    Ability::Read,
+    Ability::ReadSensitive,
+    Ability::Write,
+    Ability::Merge,
+    Ability::Delete,
+];
+/// A reviewer who may read and merge, refused every sensitive field.
+pub const READER: &[Ability] = &[Ability::Read, Ability::Merge];
+
+/// Registers `name` holding `abilities` on every row and on `MAIN`, with
+/// the branch rights that go with them.
+pub fn principal(home: &Home<Parts>, name: &str, abilities: &[Ability]) -> EntityId {
+    let governance = home.governance();
+    let who = governance.register_principal(name.as_bytes()).unwrap();
+    let mut branch = abilities.to_vec();
+    branch.extend([Ability::Enter, Ability::Fork]);
+    if abilities.contains(&Ability::Write) {
+        branch.push(Ability::Commit);
+    }
+    for (label, target, held) in [
+        (
+            name.to_owned(),
+            GrantTarget::Scope(ScopeKey::new(0)),
+            abilities,
+        ),
+        (
+            format!("{name}@main"),
+            GrantTarget::Branch(MAIN),
+            &branch[..],
+        ),
+    ] {
+        let id = governance.grant_id(label.as_bytes());
+        let grant = Grant::allow(id, who, Rights::of(held), target);
+        governance.grant(&grant).unwrap();
+    }
+    who
+}
+
+/// Runs one edit as the session's principal.
+pub fn edit<T>(
+    session: &Session<Parts>,
+    write: impl FnMut(&mut worth_query_host::Draft<'_, Parts, Edit>) -> Result<T, Error>,
+) -> Result<T, Error> {
+    session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .and_then(Acted::executed)
+        .map(|(done, _)| done)
+}
+
+pub fn text<const N: usize>(value: &str) -> BoundedString<N> {
+    BoundedString::new(value).unwrap()
+}
+
+/// A wrap cut named `name` of `slots` slots at revision 0.
+pub fn wrap_cut(name: &str, slots: u32) -> WrapCutFeature {
+    WrapCutFeature {
+        name: text(name),
+        slot_count: slots,
+        revision: 0,
+    }
+}
+
+/// A three-lumen sweep named `name` at revision 0.
+pub fn sweep(name: &str) -> SweepFeature {
+    SweepFeature {
+        name: text(name),
+        lumens: 3,
+        revision: 0,
+    }
+}
+
+/// Every blob segment of `disk` rots a byte in each 16 KiB past its first,
+/// so each 64 KiB chunk a segment holds is corrupted; the segments' index
+/// files are left whole.
+pub fn corrupt_blobs(disk: &RamDisk) -> usize {
+    let media = RamMedia::new(disk);
+    let mut corrupted = 0;
+    for name in media.list("blobs/segments").unwrap_or_default() {
+        if !name.ends_with(".seg") {
+            continue;
+        }
+        let path = format!("blobs/segments/{name}");
+        let bytes = disk.contents(&path).unwrap();
+        for at in (0..bytes.len()).step_by(16 << 10).skip(1) {
+            assert!(disk.corrupt(&path, at, &[!bytes[at]]));
+            corrupted += 1;
+        }
+    }
+    corrupted
+}
+
+/// Every blob segment in the home at `dir` rots as [`corrupt_blobs`] says.
+pub fn corrupt_blob_files(dir: &Path) -> usize {
+    let mut corrupted = 0;
+    for entry in std::fs::read_dir(dir.join("blobs/segments")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|kind| kind != "seg") {
+            continue;
+        }
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        let len = file.metadata().unwrap().len();
+        for at in (16 << 10..len).step_by(16 << 10) {
+            let mut byte = [0];
+            file.seek(SeekFrom::Start(at)).unwrap();
+            file.read_exact(&mut byte).unwrap();
+            file.seek(SeekFrom::Start(at)).unwrap();
+            file.write_all(&[!byte[0]]).unwrap();
+            corrupted += 1;
+        }
+        file.sync_all().unwrap();
+    }
+    corrupted
+}
+
+/// An empty directory `name` under the target's scratch space.
+pub fn scratch(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}

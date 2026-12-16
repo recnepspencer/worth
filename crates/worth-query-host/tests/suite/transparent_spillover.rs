@@ -123,6 +123,7 @@ fn compile_fences_a_spilled_field_is_minted_only_by_its_row() {
     let cases = trybuild::TestCases::new();
     cases.compile_fail("tests/suite/ui/forged_spill_ref.rs");
     cases.compile_fail("tests/suite/ui/forged_stored_value.rs");
+    cases.compile_fail("tests/suite/ui/no_direct_spill_access.rs");
     cases.pass("tests/suite/ui/spilled_field.rs");
 }
 

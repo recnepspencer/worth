@@ -75,3 +75,20 @@ HOST_CONTROLS += [
  ("a core unit lock", 'crates/worth-exec/src/budget.rs', '\nuse ',
   '\nstruct Gate { lock: std::sync::Mutex<()> }\nuse ', UNIT_LOCK),
 ]
+# CAD's large-geometry journey stands in for userland: facades only.
+COURT = 'courts/cad-graph-court/tests/suite/large_geometry_spillover/'
+NAMES = 'userland court names'
+HOST_CASES += [
+ ("userland court imports the log", COURT + 'twins.rs', '\nuse ', '\nuse worth_store::wal;\nuse ', f'{NAMES} worth_store'),
+ ("userland court names a spill", COURT + 'bounds.rs', '\nuse ',
+  '\nfn f(_: worth_relational::rows::spill::SpillRef) {}\nuse ', f'{NAMES} worth_relational'),
+ ("userland court renames a core import", COURT + 'program.rs', '\nuse ', '\nuse ::worth_value as v;\nuse ', f'{NAMES} worth_value'),
+ ("userland court json", 'courts/cad-graph-court/tests/suite/large_geometry_spillover.rs', '\nmod ',
+  '\nfn f() -> serde_json::Value { todo!() }\nmod ', f'{NAMES} serde_json'),
+ ("userland court reaches its model", COURT + 'scaling.rs', '\nuse ', '\nuse cad_graph_court::{schema, Allocated};\nuse ',
+  f'{NAMES} cad_graph_court::schema'),
+]
+HOST_CONTROLS += [
+ ("prose naming the store in a userland court", COURT + 'twins.rs', '\nuse ',
+  '\n// worth_store::wal stays out of reach\nconst NOTE: &str = "worth_store::wal";\nuse ', NAMES),
+]

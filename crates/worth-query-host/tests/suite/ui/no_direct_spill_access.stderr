@@ -1,0 +1,25 @@
+error[E0603]: module `rows` is private
+ --> tests/suite/ui/no_direct_spill_access.rs:4:23
+  |
+4 | use worth_relational::rows::spill::SpillRef;
+  |                       ^^^^         -------- struct `SpillRef` is not publicly re-exported
+  |                       |
+  |                       private module
+  |
+note: the module `rows` is defined here
+ --> $WORKSPACE/crates/worth-relational/src/lib.rs
+  |
+  | mod rows;
+  | ^^^^^^^^
+
+error[E0603]: module `wal` is private
+ --> tests/suite/ui/no_direct_spill_access.rs:5:18
+  |
+5 | use worth_store::wal::WalLog;
+  |                  ^^^ private module
+  |
+note: the module `wal` is defined here
+ --> $WORKSPACE/crates/worth-store/src/lib.rs
+  |
+  | mod wal;
+  | ^^^^^^^

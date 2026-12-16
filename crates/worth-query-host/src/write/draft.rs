@@ -153,7 +153,7 @@ impl<P, A> EditStage<'_, P, A> {
             (layout, known),
             (&empty, None),
             (&slots, parent),
-            Written::All,
+            (Written::All, &[]),
         )?;
         let entity = match placement {
             Placement::Scoped => self.tx.create(layout.table, self.scope)?,
@@ -188,15 +188,32 @@ struct Prepared {
 
 impl<P, A> EditStage<'_, P, A> {
     /// Writes `entity` from the stored `before` row to `after`, naming the
-    /// fields `written`: only the aspects whose value moved.
+    /// fields `written`: only the aspects whose value moved. A written `cold`
+    /// field, left unread, is compared as stored, never by its bytes.
     pub(super) fn store(
         &mut self,
         (layout, entity): (&EntityLayout, EntityId),
-        before: RowState<'_>,
+        (before, cold): (RowState<'_>, &[usize]),
         after: RowState<'_>,
         written: Written,
     ) -> Result<(), Error> {
-        let prepared = self.prepare((layout, Some(entity)), before, after, written)?;
+        let mut kept = std::borrow::Cow::Borrowed(before.0);
+        let mut moved = Vec::new();
+        for &index in cold.iter().filter(|index| written.contains(**index)) {
+            let slot = layout.slot(index)?;
+            let value = after.0.get(index).cloned().flatten();
+            let cell = value.as_ref().map(|v| slot.cell(v));
+            let cell = cell.transpose()?.unwrap_or_default();
+            if self.tx.holds(entity, slot.aspect, cell)? {
+                if let Some(kept) = kept.to_mut().get_mut(index) {
+                    *kept = value;
+                }
+            } else {
+                moved.push(index);
+            }
+        }
+        let before = (&kept[..], before.1);
+        let prepared = self.prepare((layout, Some(entity)), before, after, (written, &moved))?;
         self.apply(layout, entity, prepared)
     }
 
@@ -205,7 +222,7 @@ impl<P, A> EditStage<'_, P, A> {
         (layout, entity): (&EntityLayout, Option<EntityId>),
         before: RowState<'_>,
         after: RowState<'_>,
-        written: Written,
+        (written, moved): (Written, &[usize]),
     ) -> Result<Prepared, Error> {
         self.core.lowered.schema.require_authored(layout.table)?;
         // A stored child row names its owner; creating one names it first.
@@ -263,7 +280,7 @@ impl<P, A> EditStage<'_, P, A> {
             written,
             attachment,
             references: self.prepare_references(before.0, after.0)?,
-            cells: layout.writes(before, after)?,
+            cells: layout.writes(before, after, moved)?,
         })
     }
 
@@ -337,7 +354,7 @@ impl<P, A> EditStage<'_, P, A> {
         value: Option<Value>,
         written: Written,
     ) -> Result<(), Error> {
-        let before = self.stored_slots(layout, entity)?;
+        let (before, cold) = self.stored_slots(layout, entity)?;
         let mut after = before.clone();
         let Some(slot) = after.get_mut(field) else {
             return Err(Error::unsupported(
@@ -349,18 +366,34 @@ impl<P, A> EditStage<'_, P, A> {
         let parent = self.parent_of(layout, entity)?;
         self.store(
             (layout, entity),
-            (&before, parent),
+            ((&before, parent), &cold),
             (&after, parent),
             written,
         )
     }
 
+    /// The stored slots of `entity`, and the fields left unread: a spilled
+    /// one not in memory is `None`, so no write beside it reads its blob,
+    /// refused or not. A formula field is read: its sources are.
     pub(super) fn stored_slots(
         &mut self,
         layout: &EntityLayout,
         entity: EntityId,
-    ) -> Result<Vec<Option<Value>>, Error> {
-        let tx = &mut self.tx;
-        layout.slots(|aspect| Ok(tx.get(entity, aspect)?))
+    ) -> Result<(Vec<Option<Value>>, Vec<usize>), Error> {
+        let (tx, mut cold) = (&mut self.tx, Vec::new());
+        let mut slots = layout.slots(|aspect| {
+            let formula = layout.field_of(aspect).and_then(|f| layout.fields.get(f));
+            if formula.is_none_or(|field| field.formula().is_none()) && tx.cold(entity, aspect)? {
+                cold.extend(layout.field_of(aspect));
+                return Ok(None);
+            }
+            Ok(tx.get(entity, aspect)?)
+        })?;
+        for &index in &cold {
+            if let Some(slot) = slots.get_mut(index) {
+                *slot = None;
+            }
+        }
+        Ok((slots, cold))
     }
 }
