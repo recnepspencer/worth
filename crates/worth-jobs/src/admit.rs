@@ -8,10 +8,12 @@
 //! a settled or parked dispatch, a revocation or a deactivation moves what
 //! that commit read, so at most one result of a job ever lands, and only
 //! on authority that stood when it did. The effect ledger learns the job
-//! ended at its next status question.
+//! ended at its next status question. A staged job lands in two commits,
+//! as [`crate::job_quarantine`] tells.
 use worth_query_decl::{Action, Declares, Effect, WorthAction, Writes};
 use worth_query_host::{
-    Acted, Derivation, Domain, Draft, Error as HomeError, PurposeId, RefusalKind, Run, Stamp,
+    Acted, BranchId, Derivation, Domain, Draft, Error as HomeError, PurposeId, RefusalKind, Run,
+    Stamp, MAIN,
 };
 
 use crate::host::Inner;
@@ -28,19 +30,25 @@ pub struct JobAdmission {
     /// The admission commit's stamp; `None` when this call found the same
     /// attempt's same result already landed and landed nothing new.
     pub stamp: Option<Stamp>,
+    /// The intake branch a staged result landed on; `None` on `MAIN`.
+    pub intake: Option<BranchId>,
 }
 
-/// The refusal of `Draft::require_effect_live`: the dispatch is settled
-/// or parked, so the job ended as the ledger sees it.
+/// The refusal of `Draft::require_effect_live_from`: the dispatch is
+/// settled or parked, so the job ended as the ledger sees it.
 const EFFECT_CLOSED: &str = "REL_EFFECT_CLOSED";
 
 /// What the checks before an admission found.
 enum Gate {
     /// The attempt may land its result on the job's authority.
     Open(Attempt, JobAuthority),
-    /// The attempt's same result already landed.
-    Landed(Attempt),
+    /// The attempt's same result already landed, on `MAIN` or an intake.
+    Landed(Attempt, Option<BranchId>),
 }
+
+/// What one admission commit is fenced on: the lease, the attempt it
+/// holds and the job's authority, and the result's digest.
+pub(crate) type Fence<'a> = (&'a JobLeaseToken, (&'a Attempt, JobAuthority), [u8; 32]);
 
 impl<P: JobProgram> JobHost<P> {
     /// Admits `output` of the attempt `token` leased, through `admit`, in
@@ -56,6 +64,17 @@ impl<P: JobProgram> JobHost<P> {
     /// grant standing for the agent and `J::PURPOSE` whatever other right
     /// the agent holds. An authority that no longer stands ends the job
     /// [`RefusedAuthority`](Error::RefusedAuthority) and lands nothing.
+    ///
+    /// A job of a [staged](crate::AdmissionMode::StagingBranch) kind lands
+    /// on the intake branch its job, attempt and result name, under every
+    /// fence above and its agent's grant on that intake, and then ends
+    /// [`Quarantined`](crate::JobStatus::Quarantined) on `MAIN` under them
+    /// all again; a retry after a crash between the two finishes the second
+    /// and writes the result once. Refused with
+    /// [`Error::StagingOverPrivileged`] while its agent holds a right on
+    /// `MAIN` beyond its quarantine, and with [`Error::StagingFull`] while
+    /// the policy's intakes are all open. An intake whose job does not end
+    /// quarantined on it is deleted again.
     pub fn complete_job<J: WorthJob>(
         &self,
         token: JobLeaseToken,
@@ -66,38 +85,62 @@ impl<P: JobProgram> JobHost<P> {
         P: Declares<Action, J::Admit> + Declares<Effect, JobDispatch<J>>,
         J::Admit: Writes<JobRun>,
     {
-        J::ADMISSION.require_direct()?;
+        let staging = J::ADMISSION.staging()?;
         let digest = output_digest(worth_value::encode_column(output)?.as_bytes());
         let kind = (J::DESTINATION, J::OPERATION);
         let (attempt, authority) = match self.0.gate(&token, kind, J::PURPOSE, digest)? {
             Gate::Open(attempt, authority) => (attempt, authority),
-            Gate::Landed(attempt) => return Ok(landed(&token, &attempt, None)),
+            Gate::Landed(attempt, intake) => {
+                if let (Some(policy), Some(_)) = (staging, intake) {
+                    self.0.retire(policy, token.job(), |_| true)?;
+                }
+                return Ok(answer(&token, &attempt, None, intake));
+            }
         };
-        let session = self.0.home.session(token.agent()).map_err(Error::from);
-        let acted = session.and_then(|session| {
-            let session = session.with_purpose(Some(J::PURPOSE));
-            session.try_act::<J::Admit, _, Error>(Run::Fresh, token.agent(), None, |d| {
-                let Some(mut run) = opened(d, &token, (&attempt, authority), digest)? else {
-                    return Ok(false);
-                };
-                admit(d, output)?;
-                run.complete(digest)?;
-                d.put_record(run)?;
-                Ok(true)
-            })
-        });
-        self.0.admitted(&token, &attempt, acted)
+        let fence = (&token, (&attempt, authority), digest);
+        let mut admit = |d: &mut Draft<'_, P, J::Admit>| admit(d, output);
+        let Some(policy) = staging else {
+            let acted = self.0.land::<J>(fence, &mut admit);
+            return self.0.admitted(&token, &attempt, acted, None);
+        };
+        self.0.quarantine::<J>(policy, fence, &mut admit)
+    }
+}
+
+impl<P: JobProgram> Inner<P> {
+    /// The admission commit of `J` on `MAIN`, as the job's agent for
+    /// `J::PURPOSE`.
+    fn land<J: WorthJob>(
+        &self,
+        (token, (attempt, authority), digest): Fence<'_>,
+        admit: &mut impl FnMut(&mut Draft<'_, P, J::Admit>) -> Result<(), Error>,
+    ) -> Result<Acted<bool>, Error>
+    where
+        P: Declares<Action, J::Admit>,
+        J::Admit: Writes<JobRun>,
+    {
+        let session = self.home.session(token.agent())?;
+        let session = session.with_purpose(Some(J::PURPOSE));
+        session.try_act::<J::Admit, _, Error>(Run::Fresh, token.agent(), None, |d| {
+            let Some(mut run) = opened(d, token, (attempt, authority), digest)? else {
+                return Ok(false);
+            };
+            admit(d)?;
+            run.complete(digest, None)?;
+            d.put_record(run)?;
+            Ok(true)
+        })
     }
 }
 
 /// The job's record as the admission commit reads it, once the lease is
-/// required unexpired, the attempt live, its dispatch live in the effect
-/// ledger and a named delegation standing for the agent and the lease's
-/// purpose, each until the commit seals; `None` when a racing admission of
-/// the attempt landed this same result first, and refused when it landed
-/// another. The agent's own standing is the action's: every action fences
-/// its actor's, whatever it writes.
-fn opened<P: JobProgram, A: WorthAction>(
+/// required unexpired, the attempt live, its dispatch, which `MAIN` sent,
+/// live in the effect ledger and a named delegation standing for the
+/// agent and the lease's purpose, each until the commit seals; `None` when
+/// a racing admission of the attempt landed this same result first, and
+/// refused when it landed another. The agent's own standing is the
+/// action's: every action fences its actor's, whatever it writes.
+pub(crate) fn opened<P: JobProgram, A: WorthAction>(
     d: &mut Draft<'_, P, A>,
     token: &JobLeaseToken,
     (attempt, authority): (&Attempt, JobAuthority),
@@ -113,7 +156,7 @@ fn opened<P: JobProgram, A: WorthAction>(
         };
     }
     run.require_live(attempt)?;
-    d.require_effect_live(token.effect())?;
+    d.require_effect_live_from(token.effect(), MAIN)?;
     if let JobAuthority::Delegated { grant, target, .. } = authority {
         d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
     }
@@ -127,11 +170,17 @@ fn output_digest(output: &[u8]) -> [u8; 32] {
         .finish()
 }
 
-fn landed(token: &JobLeaseToken, attempt: &Attempt, stamp: Option<Stamp>) -> JobAdmission {
+pub(crate) fn answer(
+    token: &JobLeaseToken,
+    attempt: &Attempt,
+    stamp: Option<Stamp>,
+    intake: Option<BranchId>,
+) -> JobAdmission {
     JobAdmission {
         job: token.job(),
         attempt: attempt.generation,
         stamp,
+        intake,
     }
 }
 
@@ -166,7 +215,7 @@ impl<P: JobProgram> Inner<P> {
         }
         if run.completed_by(&attempt) {
             return match run.landed(digest) {
-                true => Ok(Gate::Landed(attempt)),
+                true => Ok(Gate::Landed(attempt, run.intake())),
                 false => Err(Error::JobEnded),
             };
         }
@@ -190,17 +239,18 @@ impl<P: JobProgram> Inner<P> {
     /// ledger settled or parked meanwhile ends it; a right refused in the
     /// commit, where an agent's deactivation or a delegation's revocation
     /// or lapse racing it is decided, ends the job refused.
-    fn admitted(
+    pub(crate) fn admitted(
         &self,
         token: &JobLeaseToken,
         attempt: &Attempt,
         acted: Result<Acted<bool>, Error>,
+        intake: Option<BranchId>,
     ) -> Result<JobAdmission, Error> {
         match acted {
             Ok(acted) => {
                 let (fresh, committed) = acted.executed()?;
                 let stamp = fresh.then(|| committed.stamp());
-                Ok(landed(token, attempt, stamp))
+                Ok(answer(token, attempt, stamp, intake))
             }
             Err(Error::Home(HomeError::LeaseChanged)) => Err(Error::LeaseExpired),
             Err(Error::Home(error)) if error.spec().code == EFFECT_CLOSED => Err(Error::JobEnded),

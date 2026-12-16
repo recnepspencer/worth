@@ -16,17 +16,26 @@
 //! most one result per job, only through a live attempt whose authority
 //! stood. An expired attempt is reclaimed within a minute of the ledger
 //! asking, and a job is dead-lettered only past its last attempt.
+//!
+//! Staged renderings land on intake branches instead, two open at most:
+//! one past the cap waits, its job still running, and `MAIN` holds a
+//! staged result only once a reviewer approved it and a lead landed it.
+//! The oracle requires every open intake to be one its job ended
+//! quarantined on, holding that result alone, through crashes between
+//! them, and a landing nobody else approved refused.
 
 mod world;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_jobs::{Error, JobStatus, SignedJobLease};
-use worth_query_host::{EffectPosture, GrantTarget, RamDisk, RamMedia};
+use worth_query_host::{
+    BranchId, EffectPosture, GrantTarget, RamDisk, RamMedia, Resolutions, MAIN,
+};
 
 use super::matrix_run::run_matrix;
 use world::{
-    attach, config, serve, Leased, Render, RenderOutput, State, Who, World, FORK, LEASE,
-    MAX_ATTEMPTS, MOST_JOBS, RETRY_CAP, SCOPE,
+    attach, config, serve, Kind, Leased, Render, RenderOutput, Staged, State, Who, World, FORK,
+    INTAKE, LEASE, MAX_ATTEMPTS, MOST_JOBS, RETRY_CAP, SCOPE,
 };
 
 pub const MATRIX: Matrix = Matrix::new("job_admission_dst", 64, 60);
@@ -51,12 +60,19 @@ fn job_admission_dst() {
         "refused: delegation lapsed on the home clock",
         "ended job refused",
         "fork sent nothing and refused production leases",
+        "staged result quarantined",
+        "staged result waits at the cap",
+        "staged result replayed after its intake closed",
+        "refused: staged workload deactivated",
+        "unapproved landing refused",
+        "intake landed under approval",
+        "intake rejected",
     ]);
 }
 
 #[derive(Clone, Copy, Debug)]
 enum Op {
-    Enqueue(bool),
+    Enqueue(Kind),
     /// Runs the worker through every wake within some microseconds.
     Pump(i64),
     /// The clock moves while no worker runs.
@@ -68,6 +84,9 @@ enum Op {
     Lapse(i64),
     Crash,
     Fork,
+    /// Lands an open intake, approved by the reviewer or by nobody.
+    Land(usize, bool),
+    Reject(usize),
 }
 
 impl std::fmt::Display for Op {
@@ -78,9 +97,11 @@ impl std::fmt::Display for Op {
 
 fn draw(rng: &mut Rng, w: &World) -> Op {
     let leases = w.leases.len() as u64;
+    let open = w.intakes().len() as u64;
+    let kinds = [Kind::Workload, Kind::Delegated, Kind::Staged];
     loop {
-        return match rng.below(24) {
-            0..=2 if w.jobs.len() < MOST_JOBS => Op::Enqueue(rng.below(2) == 0),
+        return match rng.below(28) {
+            0..=2 if w.jobs.len() < MOST_JOBS => Op::Enqueue(kinds[rng.below(3) as usize]),
             3..=6 => Op::Pump(rng.below(150_000_001) as i64),
             7 if !w.stalled => Op::Stall(1 + rng.below(70_000_000) as i64),
             8..=13 if leases > 0 => {
@@ -94,6 +115,10 @@ fn draw(rng: &mut Rng, w: &World) -> Op {
             19 if !w.revoked => Op::Lapse(1 + rng.below(90_000_000) as i64),
             20 => Op::Crash,
             21 if rng.below(3) == 0 => Op::Fork,
+            22 if open > 0 => Op::Land(rng.below(open) as usize, rng.below(4) > 0),
+            23 if open > 0 && rng.below(3) == 0 => Op::Reject(rng.below(open) as usize),
+            24..=26 if w.jobs.len() < MOST_JOBS => Op::Enqueue(Kind::Staged),
+            27 if w.importer && rng.below(6) == 0 => Op::Deactivate(Who::Importer),
             _ => continue,
         };
     }
@@ -119,7 +144,7 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) -> super::coverage::Cove
 
 fn apply(w: &mut World, op: Op) {
     match op {
-        Op::Enqueue(delegated) => w.request(delegated),
+        Op::Enqueue(kind) => w.request(kind),
         Op::Pump(span) => pump(w, span),
         Op::Stall(by) => {
             w.clock
@@ -162,7 +187,60 @@ fn apply(w: &mut World, op: Op) {
             }
         }
         Op::Fork => fork(w),
+        Op::Land(i, approved) => land(w, i, approved),
+        Op::Reject(i) => {
+            let intake = w.intakes()[i];
+            let lead = w.people.lead;
+            let live = w.live();
+            let session = live.home.session(lead).expect("a session");
+            live.jobs
+                .intakes()
+                .reject(INTAKE, &session, intake)
+                .expect("a rejection");
+            close(w, intake);
+            w.coverage.note("intake rejected");
+        }
     }
+}
+
+/// Lands open intake `i`: under the reviewer's approval it merges into
+/// `MAIN`, and without one it is refused before anything moves.
+fn land(w: &mut World, i: usize, approved: bool) {
+    let intake = w.intakes()[i];
+    let (rev, lead, none) = (w.people.rev, w.people.lead, Resolutions::new());
+    let live = w.live();
+    let approval = approved.then(|| {
+        let rev = live.home.session(rev).expect("a session");
+        let review = rev
+            .branches()
+            .preview_merge(intake, &none)
+            .expect("a review");
+        rev.branches()
+            .approve_plan((MAIN, intake), &none, review.digest())
+            .expect("an approval")
+    });
+    let session = live.home.session(lead).expect("a session");
+    let landed = live
+        .jobs
+        .intakes()
+        .land(INTAKE, &session, (intake, &none), approval.as_ref());
+    if !approved {
+        assert!(
+            matches!(landed, Err(Error::QuorumRequired)),
+            "an unapproved landing: {landed:?}"
+        );
+        w.coverage.note("unapproved landing refused");
+        return;
+    }
+    landed.expect("an approved landing");
+    close(w, intake);
+    w.landed += 1;
+    w.coverage.note("intake landed under approval");
+}
+
+fn close(w: &mut World, intake: BranchId) {
+    let j = w.jobs.iter_mut().find(|j| j.intake == Some(intake));
+    j.expect("the intake's job").closed = true;
 }
 
 /// Pumps the worker and holds each lease it was handed to the fence.
@@ -188,11 +266,11 @@ fn pump(w: &mut World, span: i64) {
         }
     }
     w.stalled = false;
-    while let Ok(leased) = w.live().sent.try_recv() {
+    while let Ok(lease) = w.live().sent.try_recv() {
         let token = w
             .live()
             .jobs
-            .verify(&leased.lease)
+            .verify(&lease)
             .expect("a fresh lease verifies");
         let job = w
             .jobs
@@ -231,7 +309,7 @@ fn pump(w: &mut World, span: i64) {
             attempt,
             epoch,
             expires,
-            lease: leased.lease,
+            lease,
         });
     }
     let now = w.now();
@@ -267,8 +345,20 @@ fn pump(w: &mut World, span: i64) {
     }
 }
 
-/// What completing lease `i` with `pages` answers, as the oracle predicts.
+/// What completing lease `i` with `pages` answers, as the oracle predicts:
+/// a staged result the direct one would land or refuse waits while every
+/// intake is open, before its authority is decided.
 fn predicted(w: &World, i: usize, pages: u32) -> Result<bool, &'static str> {
+    let direct = predicted_direct(w, i, pages);
+    let staged = w.jobs[w.leases[i].job].kind == Kind::Staged;
+    let full = w.intakes().len() >= usize::from(INTAKE.max_open_branches);
+    match direct {
+        Ok(false) | Err("refused") if staged && full => Err("full"),
+        direct => direct,
+    }
+}
+
+fn predicted_direct(w: &World, i: usize, pages: u32) -> Result<bool, &'static str> {
     let (l, now) = (&w.leases[i], w.now());
     let j = &w.jobs[l.job];
     if l.epoch != w.epoch {
@@ -300,14 +390,20 @@ fn predicted(w: &World, i: usize, pages: u32) -> Result<bool, &'static str> {
 
 fn complete(w: &mut World, i: usize, pages: u32) {
     let expected = predicted(w, i, pages);
+    let mut holds = w.renderings_on(MAIN);
     let job = w.leases[i].job;
     let stood = w.stands(&w.jobs[job]);
     let lapsed = w.lapses.is_some_and(|at| w.now() >= at);
     let live = w.live.as_ref().expect("a live home");
-    let answer = live.jobs.verify(&w.leases[i].lease).and_then(|token| {
-        live.jobs
-            .complete_job::<Render>(token, &RenderOutput { pages }, attach)
-    });
+    let output = RenderOutput { pages };
+    let staged = w.jobs[job].kind == Kind::Staged;
+    let answer = live
+        .jobs
+        .verify(&w.leases[i].lease)
+        .and_then(|token| match staged {
+            true => live.jobs.complete_job::<Staged>(token, &output, attach),
+            false => live.jobs.complete_job::<Render>(token, &output, attach),
+        });
     let named = match &answer {
         Ok(admission) => Ok(admission.stamp.is_none()),
         Err(Error::LeaseRefused) => Err("lease-refused"),
@@ -315,26 +411,45 @@ fn complete(w: &mut World, i: usize, pages: u32) {
         Err(Error::JobEnded) => Err("ended"),
         Err(Error::StaleAttempt) => Err("stale"),
         Err(Error::RefusedAuthority) => Err("refused"),
+        Err(Error::StagingFull) => Err("full"),
         Err(other) => panic!("completing lease {i} answered {other:?}"),
     };
     assert_eq!(
         named, expected,
         "completing lease {i} with {pages} pages: {answer:?}"
     );
+    let intake = answer.as_ref().ok().and_then(|a| a.intake);
+    assert_eq!(intake.is_some(), staged && expected.is_ok(), "{answer:?}");
     let j = &mut w.jobs[job];
     match expected {
-        Ok(true) => w.coverage.note("same result replayed"),
+        Ok(true) => {
+            assert_eq!(intake, j.intake, "a replay names the job's intake");
+            w.coverage.note(match j.closed {
+                true => "staged result replayed after its intake closed",
+                false => "same result replayed",
+            });
+        }
         Ok(false) => {
             (j.state, j.landed) = (State::Completed, Some((w.leases[i].attempt, pages)));
-            w.landed += 1;
-            w.coverage.note("result landed");
+            holds.push(pages);
+            holds.sort();
+            (j.intake, j.holds) = (intake, holds);
+            match staged {
+                true => w.coverage.note("staged result quarantined"),
+                false => {
+                    w.landed += 1;
+                    w.coverage.note("result landed");
+                }
+            }
         }
+        Err("full") => w.coverage.note("staged result waits at the cap"),
         Err("refused") => {
             j.state = State::Refused;
-            w.coverage.note(match (j.delegated, lapsed) {
-                (false, _) => "refused: workload deactivated",
-                (true, true) => "refused: delegation lapsed on the home clock",
-                (true, false) => "refused: delegation no longer stands",
+            w.coverage.note(match (j.kind, lapsed) {
+                (Kind::Workload, _) => "refused: workload deactivated",
+                (Kind::Staged, _) => "refused: staged workload deactivated",
+                (Kind::Delegated, true) => "refused: delegation lapsed on the home clock",
+                (Kind::Delegated, false) => "refused: delegation no longer stands",
             });
             assert!(!stood, "a standing authority was refused");
         }
@@ -383,14 +498,36 @@ fn fork(w: &mut World) {
 fn check(w: &mut World) {
     let rendered = w.renderings();
     assert_eq!(rendered, w.landed, "the renderings on MAIN");
+    let intakes = w
+        .live()
+        .jobs
+        .intakes()
+        .open_intakes(INTAKE)
+        .expect("the intakes");
+    let mut open: Vec<_> = intakes.into_iter().map(|(_, branch)| branch).collect();
+    open.sort();
+    assert_eq!(open, w.intakes(), "the open intakes");
+    for i in 0..w.jobs.len() {
+        let (Some(intake), false) = (w.jobs[i].intake, w.jobs[i].closed) else {
+            continue;
+        };
+        let holds = w.renderings_on(intake);
+        assert_eq!(holds, w.jobs[i].holds, "intake of job {i}");
+    }
     let live = w.live.as_ref().expect("a live home");
     for (i, j) in w.jobs.iter().enumerate() {
         let status = live.jobs.status(j.id).expect("a status");
         let expected = match j.state {
             State::Pending => JobStatus::Pending,
             State::Running => JobStatus::Running { attempt: j.attempt },
-            State::Completed => JobStatus::Completed {
-                attempt: j.landed.expect("landed").0,
+            State::Completed => match j.intake {
+                Some(branch) => JobStatus::Quarantined {
+                    attempt: j.landed.expect("landed").0,
+                    branch,
+                },
+                None => JobStatus::Completed {
+                    attempt: j.landed.expect("landed").0,
+                },
             },
             State::Refused => JobStatus::RefusedAuthority { attempt: j.attempt },
             State::Dead => {

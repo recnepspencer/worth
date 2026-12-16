@@ -463,7 +463,10 @@ jobs:
         if: matrix.track == 'jobs-external-admission'
         # Apalache checks every run of five calls (15 s on a laptop); the
         # zombie and restore witnesses need four, the quarantine three, and
-        # each mutant dies within four.
+        # each mutant dies within four. The staged protocol is checked to
+        # eight calls (45 s); its crash witness needs nine, which random
+        # sampling reaches too rarely to rely on, so Apalache alone finds it
+        # (60 s).
         run: |
           python3 tools/quint/run_batch.py <<'EOF'
           check proofs/quint/jobs/external_admission.qnt Admission Safe --samples 50000 --steps 16 --verify 5
@@ -476,6 +479,14 @@ jobs:
           refute proofs/quint/jobs/external_admission.qnt RewindableDedupe WebhookDedupMonotonicAcrossUndo --verify 5
           witness proofs/quint/jobs/external_admission.qnt Admission witnessUndoThenRetryDeduplicated --samples 20000 --steps 16 --verify 4
           witness proofs/quint/jobs/external_admission.qnt Admission witnessStaleWebhookSuperseded --samples 20000 --steps 16 --verify 4
+          check proofs/quint/jobs/external_admission.qnt Staged StagedSafe --samples 50000 --steps 20 --verify 8 --invariants-after
+          witness proofs/quint/jobs/external_admission.qnt Staged witnessQuarantinedLandsAfterQuorum --samples 20000 --steps 20 --verify 7
+          witness proofs/quint/jobs/external_admission.qnt Staged witnessCapBackpressure --samples 20000 --steps 20 --verify 4
+          witness proofs/quint/jobs/external_admission.qnt Staged witnessCrashBetweenCommitsRecovered --samples 0 --verify 9
+          refute proofs/quint/jobs/external_admission.qnt NoQuorum QuarantinedNeverTouchesMainWithoutQuorum --verify 7
+          refute proofs/quint/jobs/external_admission.qnt UnrecordedLand QuarantinedNeverTouchesMainWithoutQuorum --verify 5
+          refute proofs/quint/jobs/external_admission.qnt NoRankCheck IntakeCapNeverExceeded --verify 6
+          refute proofs/quint/jobs/external_admission.qnt NoForkHeadFence QuarantinedResultWrittenOnce --verify 8
           trace proofs/quint/jobs/external_admission.qnt proofs/quint/jobs/external_admission.itf.json --module ExternalAdmissionTrace
           EOF
       - name: Page slots reused under pinned readers, with the store ITF trace replay

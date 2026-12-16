@@ -89,7 +89,7 @@ pub fn enqueue<J: WorthJob>(
     input: &J::Input,
     options: JobOptions,
 ) -> Result<JobId, Error> {
-    J::ADMISSION.require_direct()?;
+    J::ADMISSION.staging()?;
     let lease = options.lease_micros()?;
     let encoded = worth_value::encode_column(input)?;
     let job = JobId::of_encoded::<J>(encoded.as_bytes());

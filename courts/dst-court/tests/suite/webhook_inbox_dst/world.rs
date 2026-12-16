@@ -1,6 +1,8 @@
 //! A real home whose payment provider posts HMAC-signed webhooks through
 //! the durable inbox, a worker the simulator drives to admit them, and the
 //! oracle's own record of every delivery, cursor and payment beside them.
+//! A ledger provider's payments are staged: each waits on an intake branch
+//! until a lead lands or rejects it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -11,17 +13,17 @@ use base64::Engine as _;
 use http::{HeaderMap, HeaderName, HeaderValue};
 use worth_jobs::{
     AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, HmacAlg, HmacVerifier,
-    InboxDelivery, InboxKey, OutOfOrderPolicy, SealedSecret, WebhookAdmission, WebhookConfig,
-    WebhookInbox, WebhookMount, WebhookReply, WorthWebhook, WorthWebhookIngress,
+    InboxDelivery, InboxKey, OutOfOrderPolicy, SealedSecret, StagingPolicy, WebhookAdmission,
+    WebhookConfig, WebhookInbox, WebhookMount, WebhookReply, WorthWebhook, WorthWebhookIngress,
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, Declares, Effect, RebacPolicy, WorthAction,
     WorthBinaryValue, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, CursorKey, Draft, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker,
-    KmsScope, LocalKmsProvider, ManualClock, PurposeId, RamDisk, RamMedia, Rights, ScopeKey,
-    Timestamp, WorthEffect, MAIN,
+    Ability, BranchId, CursorKey, Draft, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId,
+    HomeWorker, KmsScope, LocalKmsProvider, ManualClock, PurposeId, RamDisk, RamMedia, Rights,
+    ScopeKey, Timestamp, WorthEffect, MAIN,
 };
 use worth_value::{MasterKey, SecretBinding};
 
@@ -35,6 +37,14 @@ pub const START: i64 = 1_700_000_000_000_000;
 pub const MAX_BODY: usize = 1024;
 pub const WINDOW: i64 = 300_000_000;
 pub const INVOICES: u64 = 3;
+/// The ledger's invoices, numbered apart from the billing provider's.
+pub const LEDGER_INVOICES: std::ops::RangeInclusive<u64> = 101..=102;
+/// Two intakes open at most; each lands on the lead's word.
+pub const INTAKE: StagingPolicy = StagingPolicy {
+    branch_prefix: "intake/ledger",
+    max_open_branches: 2,
+    require_quorum: false,
+};
 
 #[derive(WorthSchema)]
 #[worth(entity = "till.payment")]
@@ -98,6 +108,29 @@ impl WorthWebhook for Billing {
 
 impl Declares<Effect, InboxDelivery<Billing>> for Till {}
 
+/// A ledger whose payments are quarantined, signed under its own secret.
+pub struct Ledger;
+
+impl WorthWebhook for Ledger {
+    const PROVIDER: &'static str = "ledger";
+    const DESTINATION: u64 = 0x5449_4c03;
+    const OPERATION: u64 = 1;
+    const PURPOSE: PurposeId = PurposeId::new(21);
+    const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(INTAKE);
+    const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
+    type Event = InvoicePaid;
+    type Admit = RecordPayment;
+
+    fn version(event: &InvoicePaid) -> ExternalVersion {
+        Billing::version(event)
+    }
+}
+
+impl Declares<Effect, InboxDelivery<Ledger>> for Till {}
+
+/// The ledger's signing secret; it never rotates.
+pub const LEDGER_SECRET: &[u8] = b"whsec-ledger-0123456789abcdef";
+
 /// A notice the home sends out signed; an environment fork never does.
 #[derive(Clone, Debug, WorthBinaryValue)]
 #[worth(namespace = "till.receipt_notice")]
@@ -144,6 +177,7 @@ pub fn secret(generation: usize) -> Vec<u8> {
 pub enum Expect {
     Accepted,
     Admitted,
+    Quarantined,
     Superseded(u64),
     Malformed,
 }
@@ -154,17 +188,29 @@ pub struct Entry {
     pub paid: Option<(u64, u64)>,
     pub key: InboxKey,
     pub expect: Expect,
+    /// The ledger's: quarantined on `intake`, which is `closed` once it
+    /// landed or was rejected.
+    pub staged: bool,
+    pub intake: Option<BranchId>,
+    pub closed: bool,
 }
 
 pub struct People {
     pub billing: EntityId,
     pub reader: EntityId,
+    /// The ledger's integration principal: it enters and reads `MAIN`
+    /// and writes rows only on its intakes.
+    pub importer: EntityId,
+    /// Merges into `MAIN` and deletes intakes.
+    pub lead: EntityId,
 }
 
 pub type Mount = WebhookMount<Till, Billing, HmacVerifier>;
+pub type LedgerMount = WebhookMount<Till, Ledger, HmacVerifier>;
 
 pub struct World {
     pub clock: Arc<ManualClock>,
+    pub disk: RamDisk,
     pub home: Home<Till>,
     pub ingress: WorthWebhookIngress<Till>,
     pub people: People,
@@ -174,6 +220,7 @@ pub struct World {
     /// worker admitting what it appends.
     pub generation: usize,
     pub mount: Mount,
+    pub ledger: LedgerMount,
     pub worker: HomeWorker<'static, Till>,
     /// The oracle: every appended entry by event id, in append order, the
     /// highest sequence admitted per invoice and the payments on `MAIN`.
@@ -190,16 +237,19 @@ pub struct World {
 impl World {
     pub fn create() -> Self {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(START)));
-        let (home, _) = Home::<Till>::open(RamMedia::new(&RamDisk::new()), config(HOME, &clock))
-            .expect("a home");
+        let disk = RamDisk::new();
+        let (home, _) =
+            Home::<Till>::open(RamMedia::new(&disk), config(HOME, &clock)).expect("a home");
         let people = enroll(&home);
         let ingress = WorthWebhookIngress::open(home.clone()).expect("an ingress");
         let kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([6; 32]));
         let scope = KmsScope::new("till.webhooks").expect("a scope");
         let mount = mounted(&ingress, &kms, &scope, &people, 0);
-        let worker = mount.serve(home.worker()).build().expect("a worker");
+        let ledger = ledger(&ingress, &kms, &scope, &people);
+        let worker = serve(&home, &mount, &ledger);
         Self {
             clock,
+            disk,
             home,
             ingress,
             people,
@@ -207,6 +257,7 @@ impl World {
             scope,
             generation: 0,
             mount,
+            ledger,
             worker,
             entries: Vec::new(),
             ids: BTreeMap::new(),
@@ -233,11 +284,77 @@ impl World {
             &self.people,
             self.generation,
         );
-        self.worker = self
-            .mount
-            .serve(self.home.worker())
-            .build()
-            .expect("a worker");
+        self.worker = serve(&self.home, &self.mount, &self.ledger);
+    }
+
+    /// Crashes the home and opens it again: its ingress, both mounts at
+    /// the present rotation and a worker serving them.
+    pub fn crash(self) -> Self {
+        let Self {
+            clock,
+            disk,
+            home,
+            ingress,
+            people,
+            kms,
+            scope,
+            generation,
+            mount,
+            ledger: staged,
+            worker,
+            ..
+        } = self;
+        drop((worker, mount, staged, ingress, home));
+        disk.crash();
+        let (home, _) =
+            Home::<Till>::open(RamMedia::new(&disk), config(HOME, &clock)).expect("a reopen");
+        let ingress = WorthWebhookIngress::open(home.clone()).expect("an ingress");
+        let mount = mounted(&ingress, &kms, &scope, &people, generation);
+        let ledger = ledger(&ingress, &kms, &scope, &people);
+        let worker = serve(&home, &mount, &ledger);
+        Self {
+            clock,
+            disk,
+            home,
+            ingress,
+            people,
+            kms,
+            scope,
+            generation,
+            mount,
+            ledger,
+            worker,
+            ..self
+        }
+    }
+
+    /// The `(invoice, seq)` of every payment on `branch`.
+    pub fn payments_on(&self, branch: BranchId) -> Vec<(u64, u64)> {
+        let session = self.home.session(self.people.reader).expect("a reader");
+        session.branches().switch(branch).expect("the branch");
+        let page = session
+            .pin()
+            .expect("a pin")
+            .query(Payments)
+            .expect("payments");
+        let rows = page
+            .rows()
+            .iter()
+            .map(|row| row.decode().expect("a payment"));
+        rows.map(|row| (row.invoice, row.seq)).collect()
+    }
+
+    /// The intakes the oracle holds open, in branch order.
+    pub fn intakes(&self) -> Vec<BranchId> {
+        let open = self.entries.iter().filter(|e| !e.closed);
+        let mut open: Vec<_> = open.filter_map(|e| e.intake).collect();
+        open.sort();
+        open
+    }
+
+    /// Whether every intake the ledger may open is open.
+    pub fn full(&self) -> bool {
+        self.intakes().len() >= usize::from(INTAKE.max_open_branches)
     }
 
     /// The `(invoice, seq)` of every payment on `MAIN`.
@@ -260,6 +377,30 @@ impl World {
         assert_eq!(set.len(), rows.len(), "a payment landed twice: {rows:?}");
         set
     }
+}
+
+fn serve(home: &Home<Till>, mount: &Mount, ledger: &LedgerMount) -> HomeWorker<'static, Till> {
+    let worker = ledger.serve(mount.serve(home.worker()));
+    worker.build().expect("a worker")
+}
+
+/// The ledger's mount, admitting as the importer.
+fn ledger(
+    ingress: &WorthWebhookIngress<Till>,
+    kms: &LocalKmsProvider,
+    scope: &KmsScope,
+    people: &People,
+) -> LedgerMount {
+    let sealed = HmacVerifier::seal(kms, binding(scope, "ledger"), LEDGER_SECRET).expect("sealed");
+    let current = SealedSecret {
+        binding: binding(scope, "ledger"),
+        envelope: &sealed,
+    };
+    let verifier = HmacVerifier::open(HmacAlg::Sha256, kms, current, None).expect("a verifier");
+    let config = WebhookConfig::new(verifier, people.importer);
+    ingress
+        .mount(config, WebhookAdmission::new(record))
+        .expect("a quarantined mount")
 }
 
 fn mounted(
@@ -353,8 +494,34 @@ fn enroll(home: &Home<Till>) -> People {
         .expect("a scope grant");
         who
     };
+    // The importer only enters and reads `MAIN`, the lead merges and
+    // deletes; neither writes it.
+    let (enter, read, rows) = (
+        Ability::Enter,
+        Ability::Read,
+        Rights::of(&[Ability::Read, Ability::Write]),
+    );
+    let staff = |name: &str, on_main: Rights| {
+        let who = g.register_principal(name.as_bytes()).expect("a principal");
+        let main = format!("{name}@main");
+        let target = GrantTarget::Branch(MAIN);
+        g.grant(&Grant::allow(
+            g.grant_id(main.as_bytes()),
+            who,
+            on_main,
+            target,
+        ))
+        .expect("a branch grant");
+        let scope = GrantTarget::Scope(SCOPE);
+        g.grant(&Grant::allow(g.grant_id(name.as_bytes()), who, rows, scope))
+            .expect("a scope grant");
+        who
+    };
+    let lands = Rights::of(&[enter, read, Ability::Merge, Ability::Delete]);
     People {
         billing: grant("billing", &[Ability::Read, Ability::Write]),
         reader: grant("reader", &[Ability::Read]),
+        importer: staff("importer", Rights::of(&[enter, read])),
+        lead: staff("lead", lands),
     }
 }

@@ -107,7 +107,14 @@
 // - randomized delays, expiries, zombies, deactivations, crashes and forks
 //   against an independent oracle: courts/dst-court (job_admission_dst);
 //   randomized duplicates, reorderings, tampering, replays, rotations,
-//   undos and sender retries: courts/dst-court (webhook_inbox_dst).
+//   undos and sender retries: courts/dst-court (webhook_inbox_dst);
+// - staged job recovery across attempts: a crash between an attempt's
+//   fork and its record bumps the epoch, so the next attempt has a new
+//   generation and a new intake name; the older attempt's orphan is
+//   retired before the newer one forks, and every unrecorded intake once
+//   the ledger closes the attempt or ends the job, which also seals the
+//   recorded one again. StagedAdmission models one attempt per request:
+//   crates/worth-jobs/tests/suite/staging_recovery.rs.
 module ExternalAdmission {
   // "none", or the one production rule this instance breaks.
   const defect: str
@@ -357,10 +364,242 @@ module RewindableDedupe {
   import ExternalAdmission(defect="rewindable-dedupe", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
 }
 
+// Staged admission (`AdmissionMode::StagingBranch`): a quarantined result
+// or event lands on an intake branch of its own and reaches MAIN only by a
+// governed merge. System guarantee (StagedSafe, three invariants): over
+// any interleaving of racing admissions of one job's results, forks and
+// cap checks, the intake commit and the record commit, crashes between
+// them, revocations, approvals, landings and rejections:
+// - QuarantinedNeverTouchesMainWithoutQuorum: an intake reaches MAIN only
+//   once its job's record names it and a principal other than the lander
+//   approved it.
+// - IntakeCapNeverExceeded: no more intakes stand open past their cap
+//   check than the policy allows.
+// - QuarantinedResultWrittenOnce: each intake holds at most one intake
+//   commit, and each job's record names at most one intake.
+// Assumptions, each after the mutant that drops it:
+// - NoQuorum: `Intakes::land` refuses unless a distinct principal approved
+//   the plan, and MAIN's protection decides the merge at its fence
+//   (crates/worth-jobs/src/staging.rs).
+// - NoRankCheck: an intake that finds as many intakes forked before it as
+//   the policy allows retires itself; branch ids only grow
+//   (`Intakes::intake` in crates/worth-jobs/src/staging.rs).
+// - NoForkHeadFence: the intake commit runs only at the intake's fork head,
+//   read before the intake is found unmoved, so a retry after a crash never
+//   writes it again (`Intakes::at_fork_head`; `Session::try_act_expected`).
+// - UnrecordedLand: `Intakes::land` refuses an intake its record does not
+//   name.
+// Environment: the intake commit and the record commit each decide the
+// request's fences (lease, attempt, dispatch, delegation, the agent's
+// intake grant) as they seal, which `revoke` withdraws at any time; a
+// crash forgets every request in flight, never a branch, a commit or a
+// record. Requests 2k-1 and 2k are two results of job k. A discard is
+// conditional on the job's record not naming the intake, and a recorded
+// job retires its other intakes.
+// Modeled Rust paths: crates/worth-jobs/src/staging.rs (Intakes::intake,
+// fork, discard, seal, sweep, at_fork_head, land, reject),
+// crates/worth-jobs/src/job_quarantine.rs (Inner::quarantine, retire, stage,
+// record), crates/worth-jobs/src/inbox_quarantine.rs (Mount::quarantine,
+// stage, record). Tested in crates/worth-jobs/tests/suite/staging_jobs.rs,
+// crates/worth-jobs/tests/suite/staging_races.rs,
+// crates/worth-jobs/tests/suite/staging_recovery.rs (with a crash at every
+// media sync) and crates/worth-jobs/tests/suite/staging_webhooks.rs;
+// randomized in courts/dst-court (job_admission_dst and
+// webhook_inbox_dst, staged).
+module StagedAdmission {
+  // "none", or the one production rule this instance breaks.
+  const defect: str
+  const REQUESTS: Set[int]
+  const BRANCHES: Set[int]
+  const MAX_OPEN: int
+
+  pure def jobOf(r: int): int = (r + 1) / 2
+
+  // `phase` is "idle", "checked", "forked", "ranked", "staged",
+  // "recorded", "done", "full" or "lost".
+  type St = {
+    phase: int -> str, fenced: int -> bool, branchOf: int -> int,
+    // Intakes: open, past their cap check, the request that forked each,
+    // the next id, and each one's intake commits.
+    open: Set[int], ranked: Set[int], ownerOf: int -> int, nextBranch: int, written: int -> int,
+    // The intake each job's record names, 0 for none, and how often one
+    // was named.
+    record: int -> int, recordings: int -> int,
+    approved: Set[int], merged: Set[int],
+    op: str, slot: int, outcome: str,
+    // Ghost: an intake reached MAIN unapproved or unrecorded; intakes
+    // holding their commit when a crash cut their request.
+    unquorate: bool, cutStaged: Set[int],
+  }
+
+  pure val opened: St = {
+    phase: REQUESTS.mapBy(_ => "idle"), fenced: REQUESTS.mapBy(_ => true),
+    branchOf: REQUESTS.mapBy(_ => 0),
+    open: Set(), ranked: Set(), ownerOf: BRANCHES.mapBy(_ => 0), nextBranch: 0,
+    written: BRANCHES.mapBy(_ => 0),
+    record: REQUESTS.map(jobOf).mapBy(_ => 0), recordings: REQUESTS.map(jobOf).mapBy(_ => 0),
+    approved: Set(), merged: Set(),
+    op: "open", slot: 0, outcome: "ok",
+    unquorate: false, cutStaged: Set(),
+  }
+
+  pure def call(w: St, op: str, slot: int, outcome: str): St = { ...w, op: op, slot: slot, outcome: outcome }
+  pure def moved(w: St, r: int, phase: str): St = { ...w, phase: w.phase.set(r, phase) }
+  // The job of intake `b`'s record, as a discard reads it.
+  pure def recorded(w: St, b: int): bool =
+    w.ownerOf.get(b) != 0 and w.record.get(jobOf(w.ownerOf.get(b))) == b
+  pure def discarded(w: St, b: int): St =
+    if (recorded(w, b)) w else { ...w, open: w.open.exclude(Set(b)) }
+  pure def admittedOpen(w: St): Set[int] = w.open.intersect(w.ranked)
+
+  // The steward finds the request's intake by name, or checks the cap
+  // before forking one.
+  pure def checked(w: St, r: int): St =
+    if (w.open.contains(w.branchOf.get(r))) call(moved(w, r, "forked"), "check", r, "found")
+    else if (w.open.size() >= MAX_OPEN) call(moved(w, r, "full"), "check", r, "full")
+    else call(moved(w, r, "checked"), "check", r, "ok")
+  pure def forked(w: St, r: int): St = {
+    val b = w.nextBranch + 1
+    call({ ...moved(w, r, "forked"), open: w.open.union(Set(b)), ownerOf: w.ownerOf.set(b, r),
+      nextBranch: b, branchOf: w.branchOf.set(r, b) }, "fork", r, "ok")
+  }
+  // Counts the intakes forked before it that stand open.
+  pure def ranked(w: St, r: int): St = {
+    val b = w.branchOf.get(r)
+    if (not(w.open.contains(b))) call(moved(w, r, "lost"), "rank", r, "lost")
+    else if (defect != "no-rank" and w.open.filter(x => x < b).size() >= MAX_OPEN)
+      call(moved(discarded(w, b), r, "full"), "rank", r, "full")
+    else call({ ...moved(w, r, "ranked"), ranked: w.ranked.union(Set(b)) }, "rank", r, "ok")
+  }
+  // The intake commit, only at the intake's fork head.
+  pure def staged(w: St, r: int): St = {
+    val b = w.branchOf.get(r)
+    val k = jobOf(r)
+    if (defect != "no-fork-head" and w.written.get(b) > 0) call(moved(w, r, "staged"), "stage", r, "found")
+    else if (w.record.get(k) == b) call(moved(w, r, "staged"), "stage", r, "landed")
+    else if (w.fenced.get(r) and w.record.get(k) == 0 and w.open.contains(b))
+      call({ ...moved(w, r, "staged"), written: w.written.set(b, w.written.get(b) + 1) }, "stage", r, "ok")
+    else call(moved(discarded(w, b), r, "lost"), "stage", r, "refused")
+  }
+  // The record commit on MAIN.
+  pure def recordedBy(w: St, r: int): St = {
+    val b = w.branchOf.get(r)
+    val k = jobOf(r)
+    if (w.record.get(k) == b) call(moved(w, r, "recorded"), "record", r, "landed")
+    else if (w.fenced.get(r) and w.record.get(k) == 0 and w.open.contains(b))
+      call({ ...moved(w, r, "recorded"), record: w.record.set(k, b),
+        recordings: w.recordings.set(k, w.recordings.get(k) + 1) }, "record", r, "ok")
+    else call(moved(discarded(w, b), r, "lost"), "record", r, "refused")
+  }
+  // A recorded job retires its other intakes.
+  pure def swept(w: St, r: int): St = {
+    val k = jobOf(r)
+    val others = w.open.filter(b => w.ownerOf.get(b) != 0 and jobOf(w.ownerOf.get(b)) == k)
+    call(moved(others.fold(w, (acc, b) => discarded(acc, b)), r, "done"), "settle", r, "ok")
+  }
+  pure def revoked(w: St, r: int): St = call({ ...w, fenced: w.fenced.set(r, false) }, "revoke", r, "ok")
+  pure def crashed(w: St): St = {
+    val inFlight = Set("checked", "forked", "ranked", "staged", "recorded")
+    val cut = REQUESTS.filter(r => w.phase.get(r) == "staged" and w.written.get(w.branchOf.get(r)) > 0)
+    call({ ...w,
+      phase: REQUESTS.mapBy(r => if (inFlight.contains(w.phase.get(r))) "idle" else w.phase.get(r)),
+      cutStaged: w.cutStaged.union(cut.map(r => w.branchOf.get(r))),
+    }, "crash", 0, "ok")
+  }
+  pure def approvedBy(w: St, b: int): St = call({ ...w, approved: w.approved.union(Set(b)) }, "approve", b, "ok")
+  pure def landed(w: St, b: int): St = {
+    val named = recorded(w, b)
+    if (defect != "unrecorded-land" and not(named)) call(w, "land", b, "unknown")
+    else if (defect != "no-quorum" and not(w.approved.contains(b))) call(w, "land", b, "quorum")
+    else call({ ...w, open: w.open.exclude(Set(b)), merged: w.merged.union(Set(b)),
+      unquorate: w.unquorate or not(named and w.approved.contains(b)) }, "land", b, "ok")
+  }
+  pure def rejected(w: St, b: int): St = call({ ...w, open: w.open.exclude(Set(b)) }, "reject", b, "ok")
+
+  pure def quarantinedNeverTouchesMainWithoutQuorum(w: St): bool = not(w.unquorate)
+  pure def intakeCapNeverExceeded(w: St): bool = admittedOpen(w).size() <= MAX_OPEN
+  pure def quarantinedResultWrittenOnce(w: St): bool = and {
+    BRANCHES.forall(b => w.written.get(b) <= 1),
+    REQUESTS.map(jobOf).forall(k => w.recordings.get(k) <= 1),
+  }
+  // `complete_job` of a staged job's result, as one call runs it through.
+  pure def completedStaged(w: St, r: int): St = {
+    val a = checked(w, r)
+    val b = if (a.phase.get(r) == "checked") forked(a, r) else a
+    val c = if (b.phase.get(r) == "forked") ranked(b, r) else b
+    val d = if (c.phase.get(r) == "ranked") staged(c, r) else c
+    val e = if (d.phase.get(r) == "staged") recordedBy(d, r) else d
+    val f = if (e.phase.get(r) == "recorded") swept(e, r) else e
+    call(f, "stagedComplete", r, if (f.phase.get(r) == "done") "ok" else f.outcome)
+  }
+
+  pure def stagedSafe(w: St): bool = and {
+    quarantinedNeverTouchesMainWithoutQuorum(w), intakeCapNeverExceeded(w),
+    quarantinedResultWrittenOnce(w),
+  }
+
+  var s: St
+
+  action init = s' = opened
+  action step = {
+    nondet r = REQUESTS.oneOf()
+    nondet b = BRANCHES.oneOf()
+    any {
+      all { s.phase.get(r) == "idle", s' = checked(s, r) },
+      all { s.phase.get(r) == "checked", BRANCHES.contains(s.nextBranch + 1), s' = forked(s, r) },
+      all { s.phase.get(r) == "forked", s' = ranked(s, r) },
+      all { s.phase.get(r) == "ranked", s' = staged(s, r) },
+      all { s.phase.get(r) == "staged", s' = recordedBy(s, r) },
+      all { s.phase.get(r) == "recorded", s' = swept(s, r) },
+      all { s.fenced.get(r), s' = revoked(s, r) },
+      s' = crashed(s),
+      all { s.open.contains(b), s' = approvedBy(s, b) },
+      all { s.open.contains(b), s' = landed(s, b) },
+      all { s.open.contains(b), s' = rejected(s, b) },
+    }
+  }
+
+  val QuarantinedNeverTouchesMainWithoutQuorum = quarantinedNeverTouchesMainWithoutQuorum(s)
+  val IntakeCapNeverExceeded = intakeCapNeverExceeded(s)
+  val QuarantinedResultWrittenOnce = quarantinedResultWrittenOnce(s)
+  val StagedSafe = stagedSafe(s)
+
+  // A recorded intake lands on MAIN once another principal approved it.
+  val witnessQuarantinedLandsAfterQuorum = and { s.op == "land", s.outcome == "ok", s.merged.size() > 0 }
+  // An admission is refused for a full policy while the cap stands open.
+  val witnessCapBackpressure = and {
+    Set("check", "rank").contains(s.op), s.outcome == "full", admittedOpen(s).size() == MAX_OPEN,
+  }
+  // A crash cut a request after its intake commit; its retry finds the
+  // commit and records the intake without writing it again.
+  val witnessCrashBetweenCommitsRecovered = and {
+    s.op == "record", s.outcome == "ok", s.cutStaged.contains(s.branchOf.get(s.slot)),
+  }
+}
+
+// Three requests (two results of job 1, one of job 2), four intake ids,
+// one intake open at a time.
+module Staged {
+  import StagedAdmission(defect="none", REQUESTS=1.to(3), BRANCHES=1.to(4), MAX_OPEN=1).*
+}
+module NoQuorum {
+  import StagedAdmission(defect="no-quorum", REQUESTS=1.to(3), BRANCHES=1.to(4), MAX_OPEN=1).*
+}
+module NoRankCheck {
+  import StagedAdmission(defect="no-rank", REQUESTS=1.to(3), BRANCHES=1.to(4), MAX_OPEN=1).*
+}
+module NoForkHeadFence {
+  import StagedAdmission(defect="no-fork-head", REQUESTS=1.to(3), BRANCHES=1.to(4), MAX_OPEN=1).*
+}
+module UnrecordedLand {
+  import StagedAdmission(defect="unrecorded-land", REQUESTS=1.to(3), BRANCHES=1.to(4), MAX_OPEN=1).*
+}
+
 // Replays the trace a real home and jobs host recorded through
 // `crates/worth-jobs/tests/suite/admission_trace.rs`.
 module ExternalAdmissionTrace {
   import ExternalAdmission(defect="none", MAX_ATTEMPTS=3, LEASE=2, SLOTS=1.to(4), WEBHOOKS=1.to(2)) as Model
+  import StagedAdmission(defect="none", REQUESTS=1.to(4), BRANCHES=1.to(4), MAX_OPEN=8) as Staging
 
   // `op` and `slot` are the call: a lease slot numbers the job's leases in
   // the order they were issued, 0 for none. `status` and `attempt` are
@@ -368,20 +607,33 @@ module ExternalAdmissionTrace {
   // holds. The model holds one job: "enqueue" begins the next afresh, at
   // the home's clock and recovery epoch, with its authority standing. For
   // a webhook call `slot` is the webhook, and `webhooks` counts those MAIN
-  // holds.
-  type State = { op: str, slot: int, outcome: str, status: str, attempt: int, landed: int, webhooks: int }
+  // holds. A staged job's calls run on a desk of their own: for
+  // "stagedComplete" `slot` is the request (2k-1 for job k), and for
+  // "approve", "land" and "reject" the intake's branch id; `intakes`
+  // counts the intakes open and `merged` those MAIN took.
+  type State = {
+    op: str, slot: int, outcome: str, status: str, attempt: int, landed: int, webhooks: int,
+    intakes: int, merged: int,
+  }
   var model: Model::St
+  var staged: Staging::St
   var trace: State
 
-  pure def observe(w: Model::St, o: State): State = { ...o,
-    outcome: w.outcome, status: w.job.state, attempt: w.job.attempt, landed: w.landed,
-    webhooks: w.onMain.size(),
+  pure def observe(w: Model::St, q: Staging::St, o: State): State = { ...o,
+    outcome: if (Set("stagedComplete", "approve", "land", "reject").contains(o.op)) q.outcome else w.outcome,
+    status: w.job.state, attempt: w.job.attempt, landed: w.landed,
+    webhooks: w.onMain.size(), intakes: q.open.size(), merged: q.merged.size(),
   }
-  pure val opening: State =
-    { op: "enqueue", slot: 0, outcome: "ok", status: "pending", attempt: 0, landed: 0, webhooks: 0 }
-  action start = all { model' = Model::opened, trace' = observe(Model::opened, opening) }
+  pure val opening: State = {
+    op: "enqueue", slot: 0, outcome: "ok", status: "pending", attempt: 0, landed: 0, webhooks: 0,
+    intakes: 0, merged: 0,
+  }
+  action start = all {
+    model' = Model::opened, staged' = Staging::opened,
+    trace' = observe(Model::opened, Staging::opened, opening),
+  }
   action init = start
-  action step = all { model' = model, trace' = trace }
+  action step = all { model' = model, staged' = staged, trace' = trace }
   action replay(o: State): bool = {
     val after = if (o.op == "enqueue") { ...Model::opened, clock: model.clock, epoch: model.epoch }
       else if (o.op == "dispatch") Model::dispatched(model)
@@ -392,8 +644,14 @@ module ExternalAdmissionTrace {
       else if (o.op == "webhook") Model::delivered(model, o.slot)
       else if (o.op == "admitWebhook") Model::admittedWebhook(model, o.slot)
       else if (o.op == "undo") Model::undone(model)
+      else if (Set("stagedComplete", "approve", "land", "reject").contains(o.op)) model
       else Model::completed(model, o.slot)
-    all { model' = after, trace' = observe(after, o) }
+    val desk = if (o.op == "stagedComplete") Staging::completedStaged(staged, o.slot)
+      else if (o.op == "approve") Staging::approvedBy(staged, o.slot)
+      else if (o.op == "land") Staging::landed(staged, o.slot)
+      else if (o.op == "reject") Staging::rejected(staged, o.slot)
+      else staged
+    all { model' = after, staged' = desk, trace' = observe(after, desk, o) }
   }
-  def matches(o: State): bool = trace == o and Model::safe(model)
+  def matches(o: State): bool = trace == o and Model::safe(model) and Staging::stagedSafe(staged)
 }

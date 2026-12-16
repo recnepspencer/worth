@@ -1,6 +1,7 @@
 //! A real home and jobs host rendering quotes outside it, a worker the
 //! simulator drives, and the oracle's own record of every job, lease and
-//! grant beside them.
+//! grant beside them. Some renderings are staged: their results wait on
+//! intake branches until a reviewer approves and a lead lands them.
 
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -8,16 +9,16 @@ use std::time::Duration;
 
 use worth_jobs::{
     enqueue, AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun,
-    LeasedJob, SettleJob, SignedJobLease, WorthJob,
+    SettleJob, SignedJobLease, StagingPolicy, WorthJob,
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, Declares, Effect, RebacPolicy, WorthAction,
     WorthBinaryValue, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, CursorKey, Draft, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker,
-    KmsScope, LocalKmsProvider, ManualClock, PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey,
-    Timestamp, MAIN,
+    Ability, BranchId, BranchProtection, CursorKey, Draft, EntityId, Grant, GrantTarget, Home,
+    HomeConfig, HomeId, HomeWorker, KmsScope, LocalKmsProvider, ManualClock, PurposeId, RamDisk,
+    RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
 };
 use worth_sso::HybridSigningKey;
 use worth_value::{Clock, MasterKey, SecretBinding, SecretEnvelope};
@@ -66,6 +67,15 @@ worth_program! {
 }
 
 impl Declares<Effect, JobDispatch<Render>> for Desk {}
+impl Declares<Effect, JobDispatch<Staged>> for Desk {}
+
+/// Two intakes open at most; each lands only under another principal's
+/// approval.
+pub const INTAKE: StagingPolicy = StagingPolicy {
+    branch_prefix: "intake/render",
+    max_open_branches: 2,
+    require_quorum: true,
+};
 
 #[derive(Clone, Debug, WorthBinaryValue)]
 #[worth(namespace = "desk.render_input")]
@@ -91,6 +101,19 @@ impl WorthJob for Render {
     type Admit = Attach;
 }
 
+/// A rendering whose result is quarantined.
+pub struct Staged;
+
+impl WorthJob for Staged {
+    const DESTINATION: u64 = 0x5044_4602;
+    const OPERATION: u64 = 1;
+    const PURPOSE: PurposeId = PurposeId::new(7);
+    const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(INTAKE);
+    type Input = RenderInput;
+    type Output = RenderOutput;
+    type Admit = Attach;
+}
+
 pub fn attach(d: &mut Draft<'_, Desk, Attach>, output: &RenderOutput) -> Result<(), Error> {
     d.in_scope(SCOPE).insert(Rendering {
         pages: output.pages,
@@ -108,9 +131,23 @@ pub enum State {
     Dead,
 }
 
+/// Whose authority a job runs on, and whether it is staged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Workload,
+    Delegated,
+    Staged,
+}
+
 pub struct Job {
     pub id: JobId,
-    pub delegated: bool,
+    pub kind: Kind,
+    /// A staged job's intake once its result was quarantined, and whether
+    /// that intake has since landed or been rejected.
+    pub intake: Option<BranchId>,
+    pub closed: bool,
+    /// The pages its intake holds: `MAIN`'s when it forked, and its own.
+    pub holds: Vec<u32>,
     pub state: State,
     pub attempt: u64,
     pub expires: i64,
@@ -135,7 +172,7 @@ pub struct Live {
     pub home: Home<Desk>,
     pub jobs: JobHost<Desk>,
     pub worker: HomeWorker<'static, Desk>,
-    pub sent: Receiver<LeasedJob<Render>>,
+    pub sent: Receiver<SignedJobLease>,
 }
 
 pub struct Custody {
@@ -174,6 +211,7 @@ pub enum Who {
     Robot,
     Bot,
     Ana,
+    Importer,
 }
 
 /// The principals: the clerk requests, Ana delegates to the bot, which
@@ -185,6 +223,13 @@ pub struct People {
     pub bot: EntityId,
     pub robot: EntityId,
     pub reader: EntityId,
+    /// A staged workload: it enters and reads `MAIN`, and writes rows
+    /// only on its intakes.
+    pub importer: EntityId,
+    /// Approves merges into `MAIN`.
+    pub rev: EntityId,
+    /// Merges into `MAIN` and deletes intakes.
+    pub lead: EntityId,
 }
 
 pub struct World {
@@ -199,6 +244,7 @@ pub struct World {
     pub ana: bool,
     pub bot: bool,
     pub robot: bool,
+    pub importer: bool,
     pub revoked: bool,
     pub lapses: Option<i64>,
     pub jobs: Vec<Job>,
@@ -213,15 +259,22 @@ pub fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
     HomeConfig::new(id, clock.clone(), CursorKey::new([7; 32]))
 }
 
-/// A jobs host on `home`, and a worker whose leases arrive on the receiver.
+/// A jobs host on `home`, and a worker serving both kinds whose leases
+/// arrive on the receiver.
 pub fn serve(home: &Home<Desk>, signer: HybridSigningKey) -> Live {
     let jobs = JobHost::open(home.clone(), signer).expect("a jobs host");
     let (sent, received) = mpsc::channel();
+    let staged = sent.clone();
     let worker = jobs
         .serve::<Render>(home.worker(), move |leased| {
-            sent.send(leased).map_err(|_| Error::InvalidConfig)
+            sent.send(leased.lease).map_err(|_| Error::InvalidConfig)
         })
-        .expect("a served job")
+        .expect("a served job");
+    let worker = jobs
+        .serve::<Staged>(worker, move |leased| {
+            staged.send(leased.lease).map_err(|_| Error::InvalidConfig)
+        })
+        .expect("a served staged job")
         .on_error(|error| panic!("the worker failed: {error}"))
         .build()
         .expect("a worker");
@@ -240,6 +293,10 @@ impl World {
         let (home, _) =
             Home::<Desk>::open(RamMedia::new(&disk), config(HOME, &clock)).expect("a home");
         let people = enroll(&home);
+        let protection = BranchProtection::open().require_distinct_approver();
+        home.governance()
+            .protect(MAIN, protection)
+            .expect("a protection");
         let custody = Custody::new();
         let live = serve(&home, custody.signer());
         Self {
@@ -252,6 +309,7 @@ impl World {
             ana: true,
             bot: true,
             robot: true,
+            importer: true,
             revoked: false,
             lapses: None,
             jobs: Vec::new(),
@@ -280,17 +338,16 @@ impl World {
         self.epoch += 1;
     }
 
-    pub fn request(&mut self, delegated: bool) {
+    pub fn request(&mut self, kind: Kind) {
         let quote = self.jobs.len() as u64 + 1;
-        let authority = if delegated {
-            let grant = self.live().home.governance().grant_id(b"bot<-ana");
-            JobAuthority::Delegated {
+        let authority = match kind {
+            Kind::Delegated => JobAuthority::Delegated {
                 agent: self.people.bot,
-                grant,
+                grant: self.live().home.governance().grant_id(b"bot<-ana"),
                 target: GrantTarget::Scope(SCOPE),
-            }
-        } else {
-            JobAuthority::Workload(self.people.robot)
+            },
+            Kind::Workload => JobAuthority::Workload(self.people.robot),
+            Kind::Staged => JobAuthority::Workload(self.people.importer),
         };
         let options = JobOptions {
             authority,
@@ -300,12 +357,19 @@ impl World {
         let clerk = self.people.clerk;
         let session = self.live().home.session(clerk).expect("a session");
         let acted = session.try_act::<Request, _, Error>(Run::Fresh, clerk, None, |d| {
-            enqueue::<Render>(d, &RenderInput { quote }, options)
+            let input = RenderInput { quote };
+            match kind {
+                Kind::Staged => enqueue::<Staged>(d, &input, options),
+                Kind::Workload | Kind::Delegated => enqueue::<Render>(d, &input, options),
+            }
         });
         let id = acted.expect("an enqueue").executed().expect("committed").0;
         self.jobs.push(Job {
             id,
-            delegated,
+            kind,
+            intake: None,
+            closed: false,
+            holds: Vec::new(),
             state: State::Pending,
             attempt: 0,
             expires: 0,
@@ -320,6 +384,7 @@ impl World {
             Who::Robot => self.people.robot,
             Who::Bot => self.people.bot,
             Who::Ana => self.people.ana,
+            Who::Importer => self.people.importer,
         };
         let g = self.live().home.governance();
         g.deactivate_principal(principal).expect("a deactivation");
@@ -327,13 +392,16 @@ impl World {
             Who::Robot => &mut self.robot,
             Who::Bot => &mut self.bot,
             Who::Ana => &mut self.ana,
+            Who::Importer => &mut self.importer,
         } = false;
     }
 
     /// Whether `job`'s authority stands on the home clock now.
     pub fn stands(&self, job: &Job) -> bool {
-        if !job.delegated {
-            return self.robot;
+        match job.kind {
+            Kind::Workload => return self.robot,
+            Kind::Staged => return self.importer,
+            Kind::Delegated => {}
         }
         let live = self.lapses.is_none_or(|at| self.now() < at);
         self.bot && self.ana && !self.revoked && live
@@ -362,15 +430,30 @@ impl World {
     }
 
     pub fn renderings(&mut self) -> usize {
+        self.renderings_on(MAIN).len()
+    }
+
+    /// The pages of every rendering `branch` holds, as the reader reads.
+    pub fn renderings_on(&mut self, branch: BranchId) -> Vec<u32> {
         let reader = self.people.reader;
         let session = self.live().home.session(reader).expect("a session");
-        session
+        session.branches().switch(branch).expect("the branch");
+        let page = session
             .pin()
             .expect("a pin")
             .query(Renderings)
-            .expect("rows")
-            .rows()
-            .len()
+            .expect("rows");
+        let rows = page.rows().iter();
+        rows.map(|row| row.decode().expect("a rendering").pages)
+            .collect()
+    }
+
+    /// The intakes a staged job's result waits on, as the oracle holds them.
+    pub fn intakes(&self) -> Vec<BranchId> {
+        let open = self.jobs.iter().filter(|j| !j.closed);
+        let mut open: Vec<_> = open.filter_map(|j| j.intake).collect();
+        open.sort();
+        open
     }
 }
 
@@ -400,6 +483,39 @@ fn enroll(home: &Home<Desk>) -> People {
     let [clerk, ana, bot, robot, reader] = who[..] else {
         panic!("five principals");
     };
+    // The importer only enters and reads `MAIN`, the reviewer also
+    // approves merges into it and the lead merges and deletes; none of
+    // them writes it.
+    let (enter, read) = (Ability::Enter, Ability::Read);
+    let staff = [
+        ("importer", Rights::of(&[enter, read])),
+        ("rev", Rights::of(&[enter, read, Ability::Approve])),
+        (
+            "lead",
+            Rights::of(&[enter, read, Ability::Merge, Ability::Delete]),
+        ),
+    ];
+    let staff = staff.map(|(name, on_main)| {
+        let principal = g.register_principal(name.as_bytes()).expect("a principal");
+        let main = format!("{name}@main");
+        let target = GrantTarget::Branch(MAIN);
+        g.grant(&Grant::allow(
+            g.grant_id(main.as_bytes()),
+            principal,
+            on_main,
+            target,
+        ))
+        .expect("a branch grant");
+        g.grant(&Grant::allow(
+            g.grant_id(name.as_bytes()),
+            principal,
+            rows,
+            scope,
+        ))
+        .expect("a grant");
+        principal
+    });
+    let [importer, rev, lead] = staff;
     g.grant(&Grant::allow(g.grant_id(b"ana"), ana, rows, scope).delegable())
         .expect("a grant");
     g.grant(&Grant::allow(g.grant_id(b"robot"), robot, rows, scope))
@@ -421,5 +537,8 @@ fn enroll(home: &Home<Desk>) -> People {
         bot,
         robot,
         reader,
+        importer,
+        rev,
+        lead,
     }
 }

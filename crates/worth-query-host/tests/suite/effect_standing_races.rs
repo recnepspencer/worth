@@ -12,7 +12,7 @@ use super::effects_and_schedules::{intent, ops, ticket, tickets, Edit, Notify, O
 use super::fixture::{clock, text};
 
 /// A provider that finishes every effect it is sent.
-struct Finishes;
+pub(super) struct Finishes;
 
 impl EffectDriver for Finishes {
     fn dispatch(&self, _: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
@@ -44,7 +44,7 @@ fn follow_up(session: &Session<Ops>, id: u64, race: impl FnOnce()) -> (Result<()
     (acted.and_then(Acted::executed).map(drop), runs)
 }
 
-fn spine(result: Result<(), Error>) -> worth_relational::Error {
+pub(super) fn spine(result: Result<(), Error>) -> worth_relational::Error {
     match result {
         Err(Error::Relational(refused)) => *refused,
         other => panic!("not a spine refusal: {other:?}"),

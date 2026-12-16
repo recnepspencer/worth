@@ -1,0 +1,126 @@
+//! An action on a branch forked off `MAIN` may decide on an effect `MAIN`
+//! sent, inside its own attempt: the ledger row and the actor's right to
+//! enter `MAIN` join its read set, so a settlement or a revocation landing
+//! before the seal runs it again and refuses it. An actor that may not
+//! enter the origin learns nothing: it is refused exactly as for an
+//! effect that was never sent.
+
+use worth_query_host::{
+    Acted, BranchId, EntityId, Error, Grant, GrantTarget, Home, Run, Session, MAIN,
+};
+
+use super::effect_standing_races::{spine, Finishes};
+use super::effects_and_schedules::{intent, ops, ticket, Edit, Notify, Ops};
+use super::fixture::{clock, rights_on, EDITOR};
+
+/// A home whose `MAIN` sent one effect, and a fork of `MAIN` the on-call
+/// editor stands on; answers the effect's id.
+fn forked() -> (Home<Ops>, Session<Ops>, BranchId, u64) {
+    forked_twin(None)
+}
+
+/// [`forked`], or with `unsent`, its twin whose `MAIN` sent nothing and
+/// the id its effect would have had.
+fn forked_twin(unsent: Option<u64>) -> (Home<Ops>, Session<Ops>, BranchId, u64) {
+    let (home, session, _) = ops(&clock());
+    let row = ticket(&session);
+    let id = match unsent {
+        Some(id) => id,
+        None => {
+            let (_, sent) = session
+                .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(1)))
+                .and_then(Acted::executed)
+                .unwrap();
+            sent.effects()[0]
+        }
+    };
+    let intake = session.branches().create("intake").unwrap();
+    session.branches().switch(intake).unwrap();
+    (home, session, intake, id)
+}
+
+/// Requires effect `id` live from `origin` in one action, running `race`
+/// between the check and the seal of its first attempt. Answers the
+/// outcome and how many attempts ran.
+fn decide(
+    session: &Session<Ops>,
+    (id, origin): (u64, BranchId),
+    race: impl FnOnce(),
+) -> (Result<(), Error>, u32) {
+    let (mut race, mut runs) = (Some(race), 0);
+    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        runs += 1;
+        w.require_effect_live_from(id, origin)?;
+        if let Some(race) = race.take() {
+            race();
+        }
+        Ok(())
+    });
+    (acted.and_then(Acted::executed).map(drop), runs)
+}
+
+fn closed(effect: u64) -> worth_relational::Error {
+    worth_relational::Error::EffectClosed { effect }
+}
+
+/// A principal holding editor rights on `branch` alone.
+fn outsider(home: &Home<Ops>, branch: BranchId) -> EntityId {
+    let g = home.governance();
+    let who = g.register_principal(b"outsider").unwrap();
+    let target = GrantTarget::Branch(branch);
+    let id = g.grant_id(b"outsider@intake");
+    g.grant(&Grant::allow(id, who, rights_on(target, EDITOR), target))
+        .unwrap();
+    who
+}
+
+#[test]
+fn a_live_effect_of_the_origin_passes_and_any_other_refuses_alike() {
+    let (home, session, intake, id) = forked();
+    assert_eq!(decide(&session, (id, MAIN), || {}).0.ok(), Some(()));
+    assert_eq!(spine(decide(&session, (id, intake), || {}).0), closed(id));
+    assert_eq!(
+        spine(decide(&session, (id + 1, MAIN), || {}).0),
+        closed(id + 1)
+    );
+    let unknown = BranchId::new(u64::MAX);
+    assert_eq!(spine(decide(&session, (id, unknown), || {}).0), closed(id));
+    home.effects().drive_effects(&Finishes, 1).unwrap();
+    assert_eq!(spine(decide(&session, (id, MAIN), || {}).0), closed(id));
+}
+
+#[test]
+fn an_origin_the_actor_may_not_enter_refuses_as_an_unsent_effect() {
+    let refusal = |unsent: Option<u64>| {
+        let (home, _, intake, id) = forked_twin(unsent);
+        let session = home.session(outsider(&home, intake)).unwrap();
+        session.branches().switch(intake).unwrap();
+        let (refused, runs) = decide(&session, (id, MAIN), || {});
+        (format!("{refused:?}"), runs, id)
+    };
+    let live = refusal(None);
+    assert_eq!(live, refusal(Some(live.2)));
+    assert!(live.0.contains("EffectClosed"), "{}", live.0);
+}
+
+#[test]
+fn a_settlement_mid_attempt_reruns_and_refuses() {
+    let (home, session, _, id) = forked();
+    let (refused, runs) = decide(&session, (id, MAIN), || {
+        home.effects().drive_effects(&Finishes, 1).unwrap();
+    });
+    assert_eq!((spine(refused), runs), (closed(id), 2));
+}
+
+#[test]
+fn revoking_entry_to_the_origin_mid_attempt_reruns_and_refuses() {
+    let (home, session, intake, id) = forked();
+    let (refused, runs) = decide(&session, (id, MAIN), || {
+        let g = home.governance();
+        g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"oncall@main"))
+            .unwrap();
+    });
+    assert_eq!((spine(refused), runs), (closed(id), 2));
+    // The fork kept its own copy of the grant: only the origin closed.
+    assert_eq!(spine(decide(&session, (id, intake), || {}).0), closed(id));
+}

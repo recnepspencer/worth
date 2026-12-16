@@ -9,7 +9,9 @@ use worth_query_host::{
 use worth_sso::HybridSigningKey;
 
 use crate::record::Attempt;
-use crate::{Error, JobId, JobLeaseToken, JobRun, JobStatus, SettleJob, SignedJobLease};
+use crate::{
+    Error, Intakes, JobId, JobLeaseToken, JobRun, JobStatus, SettleJob, SignedJobLease, WorthJob,
+};
 
 /// The principal the host keeps job records as.
 const SERVICE: &[u8] = b"worth.jobs.service";
@@ -43,6 +45,7 @@ pub(crate) struct Inner<P> {
     pub home: Home<P>,
     pub service: PrincipalId,
     pub signer: HybridSigningKey,
+    pub intakes: Intakes<P>,
 }
 
 impl<P> Clone for JobHost<P> {
@@ -54,7 +57,8 @@ impl<P> Clone for JobHost<P> {
 impl<P: JobProgram> JobHost<P> {
     /// The jobs of `home`, whose leases `signer` signs. Registers the
     /// service principal that keeps job records, with `Enter`, `Commit`,
-    /// `Read` and `Write` on `MAIN` and nothing else.
+    /// `Read` and `Write` on `MAIN` and nothing else, and the steward of
+    /// staged jobs' intakes.
     pub fn open(home: Home<P>, signer: HybridSigningKey) -> Result<Self, Error> {
         let g = home.governance();
         let service = g.register_principal(SERVICE)?;
@@ -70,15 +74,31 @@ impl<P: JobProgram> JobHost<P> {
             Rights::of(&rights),
             GrantTarget::Branch(MAIN),
         ))?;
+        let intakes = Intakes::open(home.clone(), crate::intake_records::job::<P>)?;
         Ok(Self(Arc::new(Inner {
             home,
             service,
             signer,
+            intakes,
         })))
     }
 
     pub fn home(&self) -> &Home<P> {
         &self.0.home
+    }
+
+    /// The intake branches staged jobs land on, to land or reject.
+    pub fn intakes(&self) -> &Intakes<P> {
+        &self.0.intakes
+    }
+
+    /// Refuses a staged kind whose policy is invalid or demands a quorum
+    /// `MAIN`'s protection does not.
+    pub(crate) fn require_admissible<J: WorthJob>(&self) -> Result<(), Error> {
+        match J::ADMISSION.staging()? {
+            Some(policy) => self.0.intakes.require_policy(policy),
+            None => Ok(()),
+        }
     }
 
     /// The token `lease` carries, once its signature verifies under this

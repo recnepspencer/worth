@@ -24,6 +24,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 trybuild.workspace = true
+worth-store.workspace = true
 
 [lints]
 workspace = true

@@ -58,6 +58,7 @@ mod suite {
     mod durable_leases;
     mod edit_ordered;
     mod effect_dispatch;
+    mod effect_standing_from_origin;
     mod effect_standing_races;
     mod effects_and_schedules;
     mod emergency_elevation;

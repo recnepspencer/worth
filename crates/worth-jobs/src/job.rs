@@ -41,26 +41,32 @@ pub trait WorthJob: 'static {
 pub enum AdmissionMode {
     /// On `MAIN`, in the admission commit.
     Direct,
-    /// On an intake branch, landing on `MAIN` only through a governed
-    /// merge. Not admitted yet: enqueueing, serving or completing such a
-    /// job refuses with [`Error::StagingUnavailable`].
+    /// On an intake branch of its own, forked from `MAIN`, landing on
+    /// `MAIN` only through a governed merge; see
+    /// [`Intakes`](crate::Intakes).
     StagingBranch(StagingPolicy),
 }
 
 impl AdmissionMode {
-    /// Refuses a mode this release cannot admit.
-    pub(crate) fn require_direct(self) -> Result<(), Error> {
+    /// The staging policy of a staged mode, once well formed.
+    pub(crate) fn staging(self) -> Result<Option<StagingPolicy>, Error> {
         match self {
-            Self::Direct => Ok(()),
-            Self::StagingBranch(_) => Err(Error::StagingUnavailable),
+            Self::Direct => Ok(None),
+            Self::StagingBranch(policy) => policy.validate().map(|()| Some(policy)),
         }
     }
 }
 
-/// How staged results are kept apart from `MAIN`.
+/// How staged results are kept apart from `MAIN`: each lands on an
+/// intake branch `<branch_prefix>/<id>`, at most `max_open_branches` of
+/// which stand open at once; with `require_quorum`, `MAIN`'s protection
+/// must demand an approver beyond the merging principal, and landing one
+/// needs such an approval.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StagingPolicy {
+    /// Intakes are listed by `<branch_prefix>/`, so give distinct
+    /// policies of one home prefixes neither of which nests in the other.
     pub branch_prefix: &'static str,
     pub max_open_branches: u16,
     pub require_quorum: bool,

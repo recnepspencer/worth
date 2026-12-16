@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use http::{HeaderMap, Method, Response, StatusCode};
+use http::{HeaderMap, Method};
 use worth_http::WorthHttpRouter;
 use worth_query_decl::{Declares, Effect, WorthProgram};
 use worth_query_host::{
@@ -22,7 +22,7 @@ use crate::inbox::{AppendWebhook, InboxKey, InboxStatus, WebhookInbox, WebhookRe
 use crate::verify::WebhookVerifier;
 use crate::webhook::{InboxDelivery, OutOfOrderPolicy, WebhookProgram, WorthWebhook};
 use crate::wire::{self, Delivery, ProviderId, DEFAULT_MAX_BODY, DEFAULT_REPLAY_WINDOW};
-use crate::Error;
+use crate::{Error, Intakes, StagingPolicy};
 
 /// The principal every provider's deliveries are appended as.
 const INGRESS: &[u8] = b"worth.jobs.webhook.ingress";
@@ -109,6 +109,7 @@ pub struct WorthWebhookIngress<P>(Arc<Ingress<P>>);
 struct Ingress<P> {
     home: Home<P>,
     principal: PrincipalId,
+    intakes: Intakes<P>,
 }
 
 impl<P> Clone for WorthWebhookIngress<P> {
@@ -130,7 +131,8 @@ fn inbox_rights() -> Rights {
 impl<P: WebhookProgram> WorthWebhookIngress<P> {
     /// The ingress of `home`. Registers the ingress principal with
     /// `Enter`, `Commit`, `Read` and `Write` on `MAIN`: a home record needs
-    /// them, and the one action it runs writes only the inbox.
+    /// them, and the one action it runs writes only the inbox. Registers
+    /// the steward of staged providers' intakes too.
     pub fn open(home: Home<P>) -> Result<Self, Error> {
         let g = home.governance();
         let principal = g.register_principal(INGRESS)?;
@@ -140,7 +142,13 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
             inbox_rights(),
             GrantTarget::Branch(MAIN),
         ))?;
-        Ok(Self(Arc::new(Ingress { home, principal })))
+        let intakes = Intakes::open(home.clone(), crate::intake_records::delivery::<P>)?;
+        let ingress = Ingress {
+            home,
+            principal,
+            intakes,
+        };
+        Ok(Self(Arc::new(ingress)))
     }
 
     pub fn principal(&self) -> PrincipalId {
@@ -149,6 +157,12 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
 
     pub fn home(&self) -> &Home<P> {
         &self.0.home
+    }
+
+    /// The intake branches staged providers' events land on, to land or
+    /// reject.
+    pub fn intakes(&self) -> &Intakes<P> {
+        &self.0.intakes
     }
 
     /// Whether a reply to the outbound webhook with event id `event` was
@@ -165,23 +179,24 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
     /// when the ingress principal holds any grant outside the inbox, and
     /// with [`Error::InvalidConfig`] for a limit or window out of range,
     /// a reconcile hook the provider's order policy does not call for or
-    /// lacks, or the ingress acting as the integration principal.
+    /// lacks, the ingress acting as the integration principal, or a staged
+    /// provider's invalid policy or a quorum `MAIN`'s protection does not
+    /// demand; and with [`Error::StagingOverPrivileged`] when a staged
+    /// provider's integration principal holds a right on `MAIN` beyond
+    /// its quarantine.
     pub fn mount<H: WorthWebhook, V: WebhookVerifier>(
         &self,
         config: WebhookConfig<V>,
         admission: WebhookAdmission<P, H>,
     ) -> Result<WebhookMount<P, H, V>, Error> {
-        H::ADMISSION.require_direct()?;
+        let staging = H::ADMISSION.staging()?;
         let provider = ProviderId::new(H::PROVIDER)?;
         let reconciles = H::ORDER == OutOfOrderPolicy::ReconcileFromProvider;
         let valid = (1..=wire::MAX_WEBHOOK_BODY).contains(&config.max_body_bytes)
             && reconciles == admission.stale.is_some()
             && config.integration_principal != self.0.principal
             && worth_query_host::Timestamp::whole_micros(config.replay_window).is_ok_and(|w| w > 0);
-        if !valid {
-            return Err(Error::InvalidConfig);
-        }
-        self.require_least_privilege()?;
+        self.require_mountable(valid, staging, config.integration_principal)?;
         let budget = DecodeBudget::new(config.max_body_bytes, EVENT_DEPTH, EVENT_ITEMS);
         Ok(WebhookMount(Arc::new(Mount {
             home: self.0.home.clone(),
@@ -192,10 +207,31 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
             max_body: config.max_body_bytes,
             dedupe: config.dedupe,
             integration: config.integration_principal,
+            staging,
+            intakes: self.0.intakes.clone(),
             budget,
             admit: admission.admit,
             stale: admission.stale,
         })))
+    }
+
+    /// Refuses an invalid configuration, an ingress holding more than the
+    /// inbox needs, and a staged provider's integration principal holding
+    /// more on `MAIN` than its quarantine allows.
+    fn require_mountable(
+        &self,
+        valid: bool,
+        staging: Option<StagingPolicy>,
+        integration: PrincipalId,
+    ) -> Result<(), Error> {
+        if !valid {
+            return Err(Error::InvalidConfig);
+        }
+        self.require_least_privilege()?;
+        match staging {
+            Some(policy) => self.0.intakes.require_quarantined(policy, integration),
+            None => Ok(()),
+        }
     }
 
     /// Refuses unless the ingress principal is active and every grant
@@ -205,7 +241,7 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
     /// Each is compared whole with the grant it must be, so a grant field
     /// added later is refused until it is decided here.
     fn require_least_privilege(&self) -> Result<(), Error> {
-        let Ingress { home, principal } = &*self.0;
+        let (home, principal) = (&self.0.home, &self.0.principal);
         let g = home.governance();
         let id = g.grant_id(INGRESS);
         let reaching = g.grants_reaching(*principal)?;
@@ -246,6 +282,8 @@ pub(crate) struct Mount<P, H: WorthWebhook, V> {
     max_body: usize,
     dedupe: Dedupe,
     pub integration: PrincipalId,
+    pub staging: Option<StagingPolicy>,
+    pub intakes: Intakes<P>,
     pub budget: DecodeBudget,
     pub admit: Box<Admit<P, H>>,
     pub stale: Option<Box<Stale<H>>>,
@@ -308,7 +346,7 @@ where
         }
         let mount = self.clone();
         let handler = move |parts: &http::request::Parts, body: Bytes, _, _: &_| {
-            Ok(reply(mount.receive(&parts.headers, &body)))
+            Ok(wire::reply(mount.receive(&parts.headers, &body)))
         };
         router
             .async_protocol_route(Method::POST, path, self.0.max_body, handler)
@@ -349,34 +387,4 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
         let found = session.record::<WebhookInbox>(&key.key()?)?;
         Ok(found.ok_or(Error::UnknownWebhook)?.decode()?)
     }
-}
-
-/// The answer to one delivery: `200 OK` for a delivery appended or already
-/// held, and a status naming why any other was refused.
-fn reply(received: Result<WebhookReceipt, Error>) -> Response<Bytes> {
-    let status = match received {
-        Ok(_) => StatusCode::OK,
-        Err(Error::WebhookRefused) => StatusCode::UNAUTHORIZED,
-        Err(Error::DeliveryOutsideWindow) => StatusCode::BAD_REQUEST,
-        Err(Error::BodyTooLarge) => StatusCode::PAYLOAD_TOO_LARGE,
-        Err(
-            Error::Home(_)
-            | Error::Signing(_)
-            | Error::Codec(_)
-            | Error::LeaseRefused
-            | Error::LeaseExpired
-            | Error::StaleAttempt
-            | Error::JobEnded
-            | Error::RefusedAuthority
-            | Error::StagingUnavailable
-            | Error::JobExists
-            | Error::UnknownJob
-            | Error::UnknownWebhook
-            | Error::IngressOverPrivileged
-            | Error::InvalidConfig,
-        ) => StatusCode::SERVICE_UNAVAILABLE,
-    };
-    let mut response = Response::new(Bytes::new());
-    *response.status_mut() = status;
-    response
 }

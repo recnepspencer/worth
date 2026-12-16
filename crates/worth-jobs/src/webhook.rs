@@ -67,8 +67,9 @@ pub enum OutOfOrderPolicy {
 
 /// The outbound webhook a reply answers: the effect's ledger id and the
 /// event id its delivery carried, which the ledger's idempotency key for
-/// that effect must reproduce. The reply is recorded before its event is
-/// admitted, and the effect's next status question confirms the effect.
+/// that effect must reproduce. The reply is recorded in its event's own
+/// admission commit, quarantined on an intake or not, and the effect's
+/// next status question confirms the effect.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Correlation {

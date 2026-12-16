@@ -3,8 +3,10 @@
 //! lease expires and is reissued, whose zombie and pre-crash workers come
 //! back, and whose live attempt lands; then a delegated one, whose grantor
 //! is deactivated mid-flight; then a shop's billing webhooks, repeated,
-//! admitted out of order, undone on `MAIN` and retried by their sender.
-//! Its ITF trace must equal the committed file,
+//! admitted out of order, undone on `MAIN` and retried by their sender;
+//! then a quarantined desk's staged jobs, landed only once another
+//! principal approved and rejected. Its ITF trace must equal the committed
+//! file,
 //! which `run_quint.py trace` replays through `ExternalAdmissionTrace`. Set
 //! `WORTH_BLESS_TRACES=1` to rewrite it after an intended change.
 use std::sync::mpsc::Receiver;
@@ -13,8 +15,9 @@ use std::time::Duration;
 use worth_jobs::{
     Error, HmacVerifier, InboxKey, InboxStatus, JobId, JobStatus, LeasedJob, WebhookMount,
 };
-use worth_query_host::HomeWorker;
+use worth_query_host::{BranchId, HomeWorker, MergeApproval, Resolutions, MAIN};
 
+use super::staging_world::{Extract, Staging, QUORATE};
 use super::webhook_world::{self, paid, signed, Billing, Shop, SECRET};
 use super::world::{attach, Desk, Render, RenderOutput, Test, World};
 
@@ -49,9 +52,25 @@ enum Call {
     AdmitWebhook(usize),
     /// Billing undoes its newest change on the shop's `MAIN`.
     Undo,
+    /// A call on the quarantined desk.
+    Staged(Staged),
 }
 
-const SCRIPT: [Call; 26] = [
+/// A call on the quarantined desk.
+#[derive(Clone, Copy)]
+enum Staged {
+    /// The desk completes staged request `r`: the first result of job
+    /// `(r + 1) / 2`, enqueued and leased afresh.
+    Complete(u64),
+    /// The reviewer approves merging intake `b` as it stands.
+    Approve(u64),
+    /// The lead lands intake `b`, under the reviewer's approval if any.
+    Land(u64),
+    /// The lead rejects intake `b`.
+    Reject(u64),
+}
+
+const SCRIPT: [Call; 32] = [
     Call::Enqueue(Agent::Workload),
     Call::Dispatch,
     Call::Advance,
@@ -78,6 +97,12 @@ const SCRIPT: [Call; 26] = [
     Call::Webhook(2),
     Call::AdmitWebhook(2),
     Call::AdmitWebhook(1),
+    Call::Staged(Staged::Complete(1)),
+    Call::Staged(Staged::Land(1)),
+    Call::Staged(Staged::Approve(1)),
+    Call::Staged(Staged::Land(1)),
+    Call::Staged(Staged::Complete(3)),
+    Call::Staged(Staged::Reject(2)),
 ];
 
 fn int(value: usize) -> String {
@@ -157,6 +182,51 @@ impl Inbox {
     }
 }
 
+/// The quarantined desk whose staged jobs the script completes.
+struct Quarantine {
+    desk: Staging,
+    approvals: Vec<(u64, MergeApproval)>,
+}
+
+impl Quarantine {
+    fn call(&mut self, call: Staged) -> Test<(&'static str, usize, &'static str)> {
+        let d = &self.desk;
+        let intakes = d.w.jobs.intakes();
+        let lead = d.session(d.lead)?;
+        let none = Resolutions::new();
+        Ok(match call {
+            Staged::Complete(r) => {
+                let lease = d.imported::<Extract>(&[r.div_ceil(2)])?.remove(0);
+                (
+                    "stagedComplete",
+                    usize::try_from(r)?,
+                    outcome(d.complete::<Extract>(&lease, 4))?,
+                )
+            }
+            Staged::Approve(b) => {
+                self.approvals
+                    .push((b, d.approve(BranchId::new(b), &none)?));
+                ("approve", usize::try_from(b)?, "ok")
+            }
+            Staged::Land(b) => {
+                let approval = self.approvals.iter().find(|(a, _)| *a == b).map(|(_, a)| a);
+                let landed = intakes.land(QUORATE, &lead, (BranchId::new(b), &none), approval);
+                let done = match landed {
+                    Ok(_) => "ok",
+                    Err(Error::QuorumRequired) => "quorum",
+                    Err(Error::UnknownIntake) => "unknown",
+                    Err(other) => return Err(format!("a landing answered {other}").into()),
+                };
+                ("land", usize::try_from(b)?, done)
+            }
+            Staged::Reject(b) => {
+                intakes.reject(QUORATE, &lead, BranchId::new(b))?;
+                ("reject", usize::try_from(b)?, "ok")
+            }
+        })
+    }
+}
+
 struct Bench {
     /// Always present; taken only while the home crashes and reopens.
     world: Option<World>,
@@ -166,6 +236,7 @@ struct Bench {
     leases: Vec<LeasedJob<Render>>,
     before: usize,
     inbox: Inbox,
+    quarantine: Quarantine,
     states: Vec<String>,
 }
 
@@ -240,6 +311,7 @@ impl Bench {
                 shop.home.session(shop.people.billing)?.history().undo()?;
                 ("undo", 0, "ok")
             }
+            Call::Staged(call) => self.quarantine.call(call)?,
         })
     }
 
@@ -249,6 +321,7 @@ impl Bench {
             JobStatus::Pending => ("pending", 0),
             JobStatus::Running { attempt } => ("running", attempt),
             JobStatus::Completed { attempt } => ("completed", attempt),
+            JobStatus::Quarantined { attempt, .. } => ("quarantined", attempt),
             JobStatus::RefusedAuthority { attempt } => ("refused", attempt),
             JobStatus::DeadLettered { .. } => return Err("the script exhausts no job".into()),
         };
@@ -261,6 +334,8 @@ impl Bench {
             ("attempt", int(usize::try_from(attempt)?)),
             ("landed", int(landed)),
             ("webhooks", int(self.inbox.shop.payments()?.len())),
+            ("intakes", int(self.quarantine.desk.open(QUORATE)?.len())),
+            ("merged", int(self.quarantine.desk.pages_on(MAIN)?.len())),
         ];
         let fields: Vec<String> = fields
             .iter()
@@ -286,6 +361,14 @@ fn a_real_jobs_host_follows_the_external_admission_model() -> Test {
         leases: Vec::new(),
         before: 0,
         inbox: Inbox::new()?,
+        quarantine: Quarantine {
+            desk: {
+                let desk = Staging::new()?;
+                desk.require_approval()?;
+                desk
+            },
+            approvals: Vec::new(),
+        },
         states: Vec::new(),
     };
     for call in SCRIPT {

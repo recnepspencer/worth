@@ -44,12 +44,16 @@ mod error;
 mod host;
 mod http;
 mod inbox;
+mod inbox_quarantine;
 mod ingress;
+mod intake_records;
 mod job;
+mod job_quarantine;
 mod lease;
 mod outbound;
 mod record;
 mod serve;
+mod staging;
 mod verify;
 mod webhook;
 mod wire;
@@ -72,6 +76,7 @@ pub use lease::{JobLeaseToken, SignedJobLease};
 pub use outbound::{OutboundSigner, OutboundWebhooks, SignedWebhook, EFFECT_HEADER};
 pub use record::{JobId, JobRun, JobStatus, SettleJob};
 pub use serve::LeasedJob;
+pub use staging::Intakes;
 pub use verify::{
     Ed25519WebhookVerifier, HmacAlg, HmacVerifier, HybridWebhookVerifier, SealedSecret,
     WebhookVerifier,
