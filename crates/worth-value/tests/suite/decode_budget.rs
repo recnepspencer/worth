@@ -184,3 +184,113 @@ fn fixed_width_arrays_and_big_integer_limbs_spend_no_items() {
         "a big integer's limbs are bounded by its bytes"
     );
 }
+
+/// A list read on its own through `read_list`, then a tag read whatever the
+/// list's read answered.
+#[derive(Debug, PartialEq)]
+struct Listed(Vec<u8>);
+
+impl WorthBinaryValue for Listed {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("test.listed", 1);
+    const MIN_WIRE_BYTES: usize = 5;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.write(&self.0)?;
+        out.write_tag_u8(7);
+        Ok(())
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        let listed = input.read_list(|items: Vec<u8>| items, Vec::push);
+        input.read_tag_u8()?;
+        Ok(Listed(listed.unwrap_or_default()))
+    }
+}
+
+/// The same list read as a `Vec<u8>`.
+#[derive(Debug, PartialEq)]
+struct Read(Vec<u8>);
+
+impl WorthBinaryValue for Read {
+    const FINGERPRINT: TypeFingerprint = Listed::FINGERPRINT;
+    const MIN_WIRE_BYTES: usize = 5;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        Listed(self.0.clone()).encode(out)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        let read = input.read::<Vec<u8>>()?;
+        input.read_tag_u8()?;
+        Ok(Read(read))
+    }
+}
+
+#[test]
+fn a_list_read_on_its_own_spends_the_depth_of_a_vector_and_its_refusal_sticks() {
+    for items in [vec![], vec![1, 2, 3]] {
+        let bytes = encode_column(&Listed(items.clone())).unwrap();
+        for depth in 1..=3 {
+            let budget = DecodeBudget::new(1024, depth, 16);
+            // `Listed` sets a refusal aside and reads on: the decode
+            // still answers it, as it does for the vector.
+            assert_eq!(
+                decode_admitted::<Listed>(bytes.as_bytes(), budget).map(|l| l.0),
+                decode_admitted::<Read>(bytes.as_bytes(), budget).map(|r| r.0),
+                "{} items within depth {depth}",
+                items.len()
+            );
+        }
+        let refused = Err(Error::OverBudget {
+            what: "depth",
+            maximum: 1,
+        });
+        let shallow = DecodeBudget::new(1024, 1, 16);
+        assert_eq!(
+            decode_admitted::<Listed>(bytes.as_bytes(), shallow).map(|l| l.0),
+            refused
+        );
+        let deep = DecodeBudget::new(1024, 3, 16);
+        assert_eq!(
+            decode_admitted::<Listed>(bytes.as_bytes(), deep).map(|l| l.0),
+            Ok(items)
+        );
+    }
+}
+
+/// The reservation `read_list` hands a decoder for a list of bytes.
+#[derive(Debug, PartialEq)]
+struct Reserved(usize);
+
+impl WorthBinaryValue for Reserved {
+    const FINGERPRINT: TypeFingerprint = Vec::<u8>::FINGERPRINT;
+    const MIN_WIRE_BYTES: usize = 4;
+
+    fn encode(&self, _: &mut ColumnWriter) -> Result<(), Error> {
+        Err(Error::OutOfRange {
+            what: "a reservation",
+        })
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        let start = |items: Vec<u8>| (items.capacity(), items);
+        let push = |(_, items): &mut (usize, Vec<u8>), item| items.push(item);
+        input
+            .read_list(start, push)
+            .map(|(reserved, _)| Reserved(reserved))
+    }
+}
+
+#[test]
+fn a_list_read_on_its_own_starts_from_the_readers_bounded_reservation() {
+    let reserved = |items: usize| {
+        let bytes = encode_column(&vec![0u8; items]).unwrap();
+        decode_admitted::<Reserved>(bytes.as_bytes(), DecodeBudget::STORED)
+    };
+    assert_eq!(reserved(3), Ok(Reserved(3)));
+    assert_eq!(
+        reserved(5_000),
+        Ok(Reserved(1_024)),
+        "a long list reserves no more than the verified ceiling up front"
+    );
+}

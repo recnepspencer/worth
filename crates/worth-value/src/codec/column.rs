@@ -146,6 +146,15 @@ impl<'a> ColumnReader<'a> {
                 "WorthBinaryValue types must encode to at least one byte"
             )
         };
+        self.nested(T::decode)
+    }
+
+    /// Runs `decode` one nesting level deeper, within the depth budget,
+    /// latching its refusal.
+    fn nested<R>(
+        &mut self,
+        decode: impl FnOnce(&mut Self) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         self.latched()?;
         if self.depth >= self.budget.depth() {
             let maximum = u64::from(self.budget.depth());
@@ -155,7 +164,7 @@ impl<'a> ColumnReader<'a> {
             }));
         }
         self.depth += 1;
-        let value = T::decode(self);
+        let value = decode(self);
         self.depth -= 1;
         self.latched()?;
         value.map_err(|error| self.fail(error))
@@ -261,18 +270,29 @@ impl<'a> ColumnReader<'a> {
         Ok(())
     }
 
-    /// Reads a list as `Vec<T>` writes it: a count admitted against what
-    /// remains and the budget's items, then each item in order, handed to
-    /// `push`. `start` takes the reservation for the items, never above the
-    /// verified ceiling, so a decoder keeping them in a form of its own
+    /// Reads a list as `read::<Vec<T>>()` does, one nesting level deep and
+    /// under the same budget, handing each item to `push` in order. `start`
+    /// takes the items' reservation as an empty `Vec<U>`, never above the
+    /// verified ceiling, so a decoder keeping the items in a form of its own
     /// builds no `Vec<T>` first.
-    pub fn read_list<T: WorthBinaryValue, L>(
+    pub fn read_list<T: WorthBinaryValue, U, L>(
         &mut self,
-        start: impl FnOnce(usize) -> Result<L, Error>,
+        start: impl FnOnce(Vec<U>) -> L,
+        push: impl FnMut(&mut L, T),
+    ) -> Result<L, Error> {
+        self.nested(|input| input.list(start, push))
+    }
+
+    /// A list's count, admitted against what remains and the budget's
+    /// items, then each item in order. `Vec<T>`'s decoder, already nested.
+    pub(super) fn list<T: WorthBinaryValue, U, L>(
+        &mut self,
+        start: impl FnOnce(Vec<U>) -> L,
         mut push: impl FnMut(&mut L, T),
     ) -> Result<L, Error> {
         let count = self.take_items(T::MIN_WIRE_BYTES)?;
-        let mut list = start(kernel::prealloc_capacity(count))?;
+        let reserved = Self::reserve(count).map_err(|error| self.fail(error))?;
+        let mut list = start(reserved);
         for _ in 0..count {
             push(&mut list, self.read()?);
         }

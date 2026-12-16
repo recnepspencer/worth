@@ -239,12 +239,13 @@ impl WorthBinaryValue for StoredCell {
         out.write(&self.slots().map(StoredValueWire).collect::<Vec<_>>())
     }
 
-    // Fields decode straight into the cell: an inline cell's values are
-    // collected once, as a list of values.
+    // Fields decode straight into the cell, as the list encode writes:
+    // an inline cell's values are collected once, as a list of values.
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        let start = |capacity| Ok(CellFields::with_capacity(capacity));
         let push = |fields: &mut CellFields, field: StoredValueWire| fields.push(field.0);
-        input.read_list(start, push).map(CellFields::into_cell)
+        input
+            .read_list(CellFields::Inline, push)
+            .map(CellFields::into_cell)
     }
 }
 

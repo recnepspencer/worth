@@ -57,7 +57,7 @@ impl StoredCell {
         if slots.iter().any(|slot| slot.spill().is_some()) {
             return CellFields::Spilled(slots).into_cell();
         }
-        let mut fields = CellFields::with_capacity(slots.len());
+        let mut fields = CellFields::Inline(Vec::with_capacity(slots.len()));
         slots.into_iter().for_each(|slot| fields.push(slot));
         fields.into_cell()
     }
@@ -206,10 +206,6 @@ pub(super) enum CellFields {
 }
 
 impl CellFields {
-    pub(super) fn with_capacity(capacity: usize) -> Self {
-        Self::Inline(Vec::with_capacity(capacity))
-    }
-
     /// Appends the next field, as stored.
     pub(super) fn push(&mut self, slot: StoredValue) {
         match self {
