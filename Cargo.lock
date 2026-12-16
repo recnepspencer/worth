@@ -2053,6 +2053,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-workshop"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "http",
+ "mio",
+ "rcgen",
+ "rustls",
+ "worth-devtools",
+ "worth-http",
+ "worth-jobs",
+ "worth-query-decl",
+ "worth-query-host",
+ "worth-sso",
+]
+
+[[package]]
 name = "wtf-string"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

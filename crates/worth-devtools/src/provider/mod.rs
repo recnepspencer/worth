@@ -6,6 +6,7 @@
 //! empty lookup, while a send still waits in front of it, executes the
 //! operation twice. No home can see that, so it is checked here.
 
+mod admission;
 mod observer;
 mod sandbox;
 mod trial;
@@ -14,6 +15,10 @@ use std::fmt;
 
 use worth_query_host::{EffectDriver, Home, HomeConfig, IdempotencyKey, RamMedia};
 
+pub use admission::{
+    check_admission_plugin, AdmissionCheck, AdmissionFault, AdmissionFinding, AdmissionLease,
+    AdmissionPluginBench, AdmissionReport, AdmissionWorld,
+};
 pub use sandbox::SandboxProvider;
 
 use crate::Error;
@@ -54,6 +59,19 @@ pub enum ProviderCheck {
     /// Loses every answer until the ledger parks the operation, then
     /// delivers its send and starts another operation.
     ParkedOperation,
+}
+
+impl ProviderCheck {
+    /// Every provider check, in the order they run.
+    pub const ALL: [Self; 7] = [
+        Self::PlainSend,
+        Self::DelayedSend,
+        Self::QueuedSends,
+        Self::LateDelivery,
+        Self::CrashAfterSend,
+        Self::CrashWhileQueued,
+        Self::ParkedOperation,
+    ];
 }
 
 /// How a provider broke the contract.
@@ -130,17 +148,8 @@ pub fn check_provider<P: 'static, B: ProviderBench>(
     open: impl Fn(RamMedia, HomeConfig) -> Result<Home<P>, worth_query_host::Error>,
     send: impl Fn(&Home<P>, u64) -> Result<(), worth_query_host::Error>,
 ) -> Result<ProviderReport, Error> {
-    use ProviderCheck as Check;
     let mut report = ProviderReport::default();
-    for check in [
-        Check::PlainSend,
-        Check::DelayedSend,
-        Check::QueuedSends,
-        Check::LateDelivery,
-        Check::CrashAfterSend,
-        Check::CrashWhileQueued,
-        Check::ParkedOperation,
-    ] {
+    for check in ProviderCheck::ALL {
         let observer = Observer::new(provider);
         let trial = Trial::open(Bench::new(&observer, (run, check), (&open, &send)))?;
         trial.run(check, &mut report)?;

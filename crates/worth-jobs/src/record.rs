@@ -319,7 +319,7 @@ fn entity(bytes: &[u8]) -> Result<EntityId, Error> {
     Ok(EntityId::from_le_bytes(bytes))
 }
 
-fn encode_target(target: GrantTarget) -> Vec<u8> {
+pub(crate) fn encode_target(target: GrantTarget) -> Vec<u8> {
     let (tag, body) = match target {
         GrantTarget::Entity(entity) => (0, entity.to_le_bytes()),
         GrantTarget::Scope(scope) => (1, word(scope.get())),
@@ -336,7 +336,7 @@ fn word(value: u64) -> [u8; 16] {
     bytes
 }
 
-fn decode_target(bytes: &[u8]) -> Result<GrantTarget, Error> {
+pub(crate) fn decode_target(bytes: &[u8]) -> Result<GrantTarget, Error> {
     let Some((&tag, body)) = bytes.split_first() else {
         return Err(Error::UnknownJob);
     };

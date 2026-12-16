@@ -47,8 +47,11 @@ CORE: dict[str, tuple[frozenset[str], int]] = {
 DETERMINISTIC = frozenset(CORE) - {"worth-http", "worth-net", "worth-devtools", "worth-sso", "worth-jobs"}
 # Userland packages in packages/ sit above the facade, outside the core and
 # its ceiling, and may import only the consumer facades: the firewall that
-# proves an application builds on worth-query-decl + worth-query-host alone.
-USERLAND_FACADE = frozenset({"worth-query-decl", "worth-query-host", "worth-macros"})
+# proves an application builds on worth-query-decl + worth-query-host and
+# the public edge facades (HTTP, PQ-mTLS, identity, jobs, devtools) alone.
+USERLAND_FACADE = frozenset({
+    "worth-query-decl", "worth-query-host", "worth-macros",
+    "worth-http", "worth-net", "worth-sso", "worth-jobs", "worth-devtools"})
 PROC_MACRO = "worth-macros"
 # -- OS time, global state, module DAG and lint configuration ----------------
 # Each source rule runs on sanitized source. OS time and sleep live in one

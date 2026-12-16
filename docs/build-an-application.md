@@ -24,6 +24,13 @@ writes, live views, branches, effects. Both re-export the identity, value and
 authorization types you need, so you never import a core crate directly.
 `packages/worth-review-pkg` is a complete feature built under this rule.
 
+An application that meets the outside world adds the public edge facades,
+and still no core crate: `worth-http` (HTTP and TLS front doors),
+`worth-net` (the binary PQ-mTLS edge), `worth-sso` (passkeys, step-up and
+PQ-hybrid tokens), `worth-jobs` (jobs, webhooks and plugins) and, for
+tests, `worth-devtools`. `packages/worth-workshop` is a complete purchase
+desk built this way; section 11 walks through it.
+
 ## 2. Declare the schema
 
 ```rust
@@ -2960,3 +2967,158 @@ locally admitted deployment. The CLI executes no application code.
 - **Errors.** `worth_query_host::Error` is the single error type. Refusals
   are typed variants such as `Authz(..)`, `Invariant { .. }`,
   `NotFound(..)` and `SpeculativeEffect { .. }`, never strings to parse.
+
+## 11. Put it together: a purchase desk with ERP plugins
+
+`packages/worth-workshop` is a whole application on the public facades
+alone. Buyers sign in with passkeys, submit purchase orders that sync to a
+remote ERP, and review the supplier's price changes. Its tests drive every
+step over real loopback TCP on TLS 1.3 with the X25519MLKEM768 hybrid. The
+snippets below are taken from it.
+
+**One home, one identity provider.** `PurchaseDesk::open` opens the
+`WorthSso` provider, binds the step-up action to that provider's issuer,
+then opens the application home and binds the step-up authenticator to it:
+
+```rust
+let sso = WorthSso::open(identity, custody, sso)?;
+let step_up = sso.step_up_authenticator();
+let issuer = Arc::new(FreshAuthIssuer::new(step_up.clone()));
+let config = config.action_issuer::<AcceptPrice, _>(&issuer);
+let (home, _) = Home::<Workshop>::open(media, config)?;
+step_up.bind(&home)?;
+let jobs = JobHost::open(home.clone(), lease_key)?;
+let ingress = WorthWebhookIngress::open(home.clone())?;
+```
+
+An environment fork must bind the same issuer in its `HomeConfig`, or the
+fork refuses to open.
+
+**Least privilege by declared fields.** Each ERP admission names only the
+fields it writes. Whatever rows a plugin's grants open, the sync can change
+an order's ERP status and number and nothing else:
+
+```rust
+#[derive(WorthAction)]
+#[worth(action = "workshop.erp_synced",
+    writes(PurchaseOrder::ERP_STATUS, PurchaseOrder::ERP_ORDER, JobRun))]
+pub struct ErpSynced {}
+```
+
+Grants close what declared fields leave open. Orders and their lines are
+keyed in two scopes, `ORDERS` and `LINES`. The sync plugin's manifest
+grants `Read | Write` on `ORDERS` but only `Read` on `LINES`, so no action
+it runs, not even `DraftOrder`, writes a line or sets a price. The pricing
+plugin is the reverse: it writes `LINES` and only reads `ORDERS`. A buyer
+delegates its `ORDERS` rights to the sync plugin and never its `LINES`
+rights.
+
+Budgets and internal notes are `#[worth(sensitive)]`. Neither plugin's
+manifest grants `ReadSensitive`, so neither ever reads them, over HTTP or
+through its own session.
+
+**Submit and sync in one commit.** The buyer's submission checks the
+order's status inside the draft that writes it, then enqueues the sync
+there too. No pre-flight read can race it:
+
+```rust
+buyer.try_act::<SubmitOrder, _, Error>(Run::Fresh, order.id(), None, |d| {
+    match d.field(order, PurchaseOrder::ERP_STATUS) {
+        Ok(Some(ERP_DRAFT)) => {}
+        Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
+        Ok(None) => return Err(Error::UnknownOrder(number)),
+        Err(e) if e.kind() == RefusalKind::NotFound => return Err(Error::UnknownOrder(number)),
+        Err(e) => return Err(e.into()),
+    }
+    d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
+    Ok(enqueue::<SyncPurchaseOrderToErp>(d, &PoRef { number }, options)?)
+})?
+```
+
+`options.authority` is `JobAuthority::Delegated`. The buyer delegates its
+order rights to the plugin's principal for the plugin's purpose through
+`session.governance().grant(..)`. The write-back is decided on that
+delegation as it stands when the result lands: a buyer deactivated
+mid-job, or a revoked delegation, refuses it with `403`.
+
+**Two plugins, because admission is per plugin.** A manifest declares one
+admission mode. The `erp-sync` plugin is `Direct`: it serves the sync lane
+and owns the `erp` shipment provider. The `erp-pricing` plugin is
+`StagingBranch` with `require_quorum`: it may enter and read `MAIN` but
+never commit there, and its `erp-price` events land only on intakes.
+Install each from bytes its publisher signed:
+
+```rust
+let signed = PluginManifest::new(erp_sync_manifest("erp-sync", key.verifying_key()))?
+    .sign_pq(&publisher)?;
+let manifest = PluginManifest::verify_pq(&signed, publisher.verifying_key())?;
+let installed = desk.install(manifest)?;
+```
+
+**Two front doors.** `buyer_server` mounts the provider's `/auth` and
+OAuth routes and admits browser-session tokens. `integration_server`
+mounts `/jobs/complete`, `/webhooks/erp` and `/webhooks/erp-price`, plus an
+order listing that admits only a token from one of this home's plugin
+workloads:
+
+```rust
+let audience = PluginHost::audience(self.home());
+let tokens = self.sso().identity().authenticator(TokenPolicy::HybridPqOnly, &audience);
+WorthHttpServer::new(self.home().clone(), routes, tokens, HttpLimits::default())
+```
+
+The remote plugin (`ErpConnector`) asks `/oauth/token` for its token with
+a client assertion its own hybrid key signs. It completes each PQ-signed
+lease with a `JobCompletion` body and signs every event it relays. A
+stalled attempt's late completion answers `409` and lands nothing. A
+repeat of the live one answers `replayed`.
+
+**Monotonic shipments.** `ErpShipments` uses `OutOfOrderPolicy::IgnoreStale`
+keyed by order. A late event is `Superseded`, and a redelivery is
+`Deduplicated`. Both still hold after an undo on `MAIN`, because the inbox
+and its cursor are not the order's history.
+
+**Price changes beyond 5% go through review.** `requires_buyer_review`
+holds when a quote moves more than 500 basis points from the approved
+price. `ErpConnector::price_change` relays only such a change, to
+`/webhooks/erp-price`, where it opens an intake. A smaller move is absorbed
+by the supplier, and nothing is relayed. `MAIN` declares a branch policy
+whose gate lands a line only in `LINES` and only at
+`approved_unit_price_cents`. A line inserted in any other scope, such as
+the `ORDERS` scope the sync plugin writes, is refused with `wrong_scope`.
+The desk exposes the approval through two calls alone. `draft` sets it as
+the buyer drafts the line. `accept_price` moves it afterwards through
+`AcceptPrice`, which declares `fresh_auth(max_age_secs = 300, single_use)`.
+`DraftOrder` writes a line only for a holder of a `LINES` write grant,
+which the sync plugin never has. `RevisePrice` moves the price alone, so
+even the buyer's own revision on `MAIN` is refused by the gate until the
+buyer has stepped up to accept that price. A merge of an
+unaccepted price is refused by the gate even with an approval. Landing it
+takes four steps:
+
+```rust
+let proof = buyer.step_up(&buyer_door, desk.issuer(), BOLTS)?; // WebAuthn, user-verified
+desk.accept_price(&buyer, BOLTS, quoted, Some(&proof))?;
+let review = desk.review(&buyer, intake)?;            // preview_merge
+let approval = desk.approve(&buyer, intake, &review)?; // approve_plan
+desk.land(&lead, intake, Some(&approval))?;           // a distinct lander
+```
+
+The intake is deleted when it lands. A stepped-up buyer revision on `MAIN`
+meanwhile shows up as a conflict in the review. To require a distinct approver,
+extend `MAIN`'s current protection: `g.protection(MAIN)?.require_distinct_approver()`.
+Replacing it with `BranchProtection::open()` drops the declared policy, and
+the price gate with it.
+
+**Kill switch and forks.** `PluginHost::suspend` ends everything the
+plugin held at once: its token (`401`), an open `PluginSession`, a lease in
+hand (`403`), an accepted delivery (`Rejected { Authority }`), new tokens
+and new dispatches. The sibling plugin and the buyer carry on. An
+environment fork dispatches nothing and refuses production's leases. A
+lease from another home is refused both ways, even when the homes share a
+lease key. An environment branch enqueues no sync.
+
+**Certify.** The workshop's tests implement `AdmissionPluginBench` over the
+desk itself. `check_admission_plugin` passes all twelve checks for the
+sync plugin, and a zombie variant that writes through its own session
+fails the zombie check alone.

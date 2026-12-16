@@ -23,6 +23,7 @@ members = [
     "packages/bank-program",
     "crates/worth-devtools",
     "packages/worth-review-pkg",
+    "packages/worth-workshop",
     "courts/store-perf-court",
     "courts/signal-perf-court",
     "courts/cad-graph-court",

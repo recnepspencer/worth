@@ -1,0 +1,210 @@
+//! The conformance vectors of the `AdmissionSoundness` Lean models
+//! (`proofs/lean/AdmissionSoundness`), parsed from the proofs themselves
+//! and compared with what production computes. The Lean kernel proves each
+//! model produces its vector; these tests prove production does too.
+use std::time::Duration;
+
+use worth_jobs::{Error, GrantSpec, InboxStatus, PluginAdmission, PluginManifest, SignedJobLease};
+use worth_query_host::{Ability, BranchId, GrantTarget, Rights, ScopeKey, MAIN};
+
+use super::plugin_world::{key, spec, World as Mart, ERP};
+use super::world::{attach, Render, RenderOutput, Test, World, LEASE};
+
+const PLUGIN_S8: &str = include_str!("../../../../proofs/lean/AdmissionSoundness/PluginS8.lean");
+const INGRESS: &str =
+    include_str!("../../../../proofs/lean/AdmissionSoundness/MonotonicIngress.lean");
+const QUARANTINE: &str =
+    include_str!("../../../../proofs/lean/AdmissionSoundness/StagingQuarantine.lean");
+const FENCED: &str =
+    include_str!("../../../../proofs/lean/AdmissionSoundness/FencedAdmission.lean");
+
+/// The bytes of `def <name> : Array UInt8 := #[..]` in a Lean source.
+fn lean_vector(source: &str, name: &str) -> Test<Vec<u8>> {
+    let start = format!("def {name} : Array UInt8 :=");
+    let (_, rest) = source.split_once(&start).ok_or("no such vector")?;
+    let (_, list) = rest.split_once("#[").ok_or("no array literal")?;
+    let (list, _) = list.split_once(']').ok_or("unterminated array literal")?;
+    Ok(list
+        .split(',')
+        .map(|byte| byte.trim().parse())
+        .collect::<Result<_, _>>()?)
+}
+
+/// The models' conformance bits: `Read` 1, `ReadSensitive` 2, `Reveal` 4,
+/// `Write` 8.
+const BITS: [(Ability, u8); 4] = [
+    (Ability::Read, 1),
+    (Ability::ReadSensitive, 2),
+    (Ability::Reveal, 4),
+    (Ability::Write, 8),
+];
+
+fn bits(rights: Rights) -> u8 {
+    BITS.iter()
+        .filter(|&&(a, _)| rights.contains(a))
+        .map(|&(_, bit)| bit)
+        .sum()
+}
+
+#[test]
+fn an_install_splits_each_entry_as_the_lean_model_does() -> Test {
+    let w = Mart::new()?;
+    let plugin = key("plugin")?;
+    let mut manifest = spec("erp", &plugin, ERP, 0x4552_5001);
+    manifest.grants = (1..16u8)
+        .map(|mask| GrantSpec {
+            rights: Rights::of(
+                &BITS
+                    .iter()
+                    .filter(|&&(_, bit)| mask & bit != 0)
+                    .map(|&(a, _)| a)
+                    .collect::<Vec<_>>(),
+            ),
+            target: GrantTarget::Scope(ScopeKey::new(100 + u64::from(mask))),
+        })
+        .collect();
+    let installed = w.install_spec(plugin, manifest)?.installed;
+    let held = w.home.governance().grants_held_by(installed.principal())?;
+    let mut table = Vec::new();
+    for mask in 1..16u64 {
+        let target = GrantTarget::Scope(ScopeKey::new(100 + mask));
+        let half = |purpose| {
+            held.iter()
+                .filter(|g| g.target() == target && g.purpose() == purpose)
+                .fold(0, |all, g| all | bits(g.rights()))
+        };
+        table.extend([half(Some(ERP)), half(None)]);
+    }
+    assert_eq!(held.len(), 21, "one grant per half an entry holds");
+    assert_eq!(table, lean_vector(PLUGIN_S8, "splitVector")?);
+    Ok(())
+}
+
+#[test]
+fn a_mount_admits_the_lean_models_trace_as_it_does() -> Test {
+    let w = Mart::new()?;
+    let erp = w.install("erp", ERP, 0x4552_5001)?;
+    let mount = w.erp(&erp)?;
+    let mut admitted = Vec::new();
+    for (i, seq) in [2, 1, 2, 3, 3, 5, 4].into_iter().enumerate() {
+        let (headers, body) = w.event(&erp, &format!("evt-{i}"), 4, seq)?;
+        let receipt = mount.receive(&headers, &body)?;
+        let status = mount.admit(receipt.key)?;
+        admitted.push(match status {
+            InboxStatus::Admitted { .. } => 1,
+            InboxStatus::Superseded { .. } => 0,
+            InboxStatus::Accepted
+            | InboxStatus::Deduplicated
+            | InboxStatus::Quarantined { .. }
+            | InboxStatus::Rejected { .. } => {
+                return Err(format!("no other answer: {status:?}").into())
+            }
+        });
+    }
+    assert_eq!(admitted, lean_vector(INGRESS, "ingressVector")?);
+    Ok(())
+}
+
+#[test]
+fn a_one_entry_manifest_is_judged_as_the_lean_model_judges_it() -> Test {
+    let abilities = [
+        Ability::Enter,
+        Ability::Read,
+        Ability::ReadSensitive,
+        Ability::Reveal,
+        Ability::Write,
+        Ability::Commit,
+        Ability::Merge,
+        Ability::Approve,
+        Ability::Fork,
+        Ability::Protect,
+        Ability::BreakGlass,
+        Ability::Delete,
+    ];
+    let targets = [
+        GrantTarget::Branch(MAIN),
+        GrantTarget::Branch(BranchId::new(7)),
+        GrantTarget::Scope(ScopeKey::new(9)),
+    ];
+    let staged = PluginAdmission::StagingBranch {
+        branch_prefix: "intake/erp".into(),
+        max_open_branches: 4,
+        require_quorum: false,
+    };
+    let plugin = key("plugin")?;
+    let mut table = Vec::new();
+    for ability in abilities {
+        for target in targets {
+            for admission in [PluginAdmission::Direct, staged.clone()] {
+                let mut manifest = spec("erp", &plugin, ERP, 0x4552_5001);
+                manifest.grants = vec![GrantSpec {
+                    rights: Rights::of(&[ability]),
+                    target,
+                }];
+                manifest.admission = admission;
+                table.push(match PluginManifest::new(manifest) {
+                    Ok(_) => 0,
+                    Err(Error::PluginOverPrivileged) => 1,
+                    Err(Error::ManifestRefused) => 2,
+                    Err(other) => return Err(other.into()),
+                });
+            }
+        }
+    }
+    assert_eq!(table, lean_vector(QUARANTINE, "verdictVector")?);
+    Ok(())
+}
+
+const OUT: RenderOutput = RenderOutput { pages: 2 };
+
+/// How an admission of `lease` answers, as the Lean model numbers it.
+fn verdict(w: &World, lease: &SignedJobLease) -> Test<u8> {
+    let answer = w
+        .jobs
+        .verify(lease)
+        .and_then(|token| w.jobs.complete_job::<Render>(token, &OUT, attach));
+    Ok(match answer {
+        Ok(_) => 1,
+        Err(Error::LeaseRefused) => 2,
+        Err(Error::LeaseExpired) => 3,
+        Err(Error::StaleAttempt) => 4,
+        Err(other) => return Err(other.into()),
+    })
+}
+
+/// A world with one job leased, and its lease.
+fn leased() -> Test<(World, SignedJobLease)> {
+    let w = World::new()?;
+    let (mut worker, leases) = w.worker()?;
+    w.request(1, w.workload())?;
+    worker.drain_due()?;
+    let lease = leases.try_recv()?.lease;
+    drop(worker);
+    Ok((w, lease))
+}
+
+#[test]
+fn a_lease_is_admitted_as_the_lean_model_admits_it() -> Test {
+    // The live attempt's lease and the one it superseded.
+    let w = World::new()?;
+    let (mut worker, leases) = w.worker()?;
+    w.request(1, w.workload())?;
+    worker.drain_due()?;
+    let first = leases.try_recv()?.lease;
+    w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
+    let second = leases.try_recv()?.lease;
+    let superseded = verdict(&w, &first)?;
+    let live = verdict(&w, &second)?;
+    // The live attempt's lease after a crash and reopen.
+    let (w, before) = leased()?;
+    let reopened = verdict(&w.crash_and_reopen()?, &before)?;
+    // The live attempt's lease once expired.
+    let (w, lease) = leased()?;
+    w.advance(LEASE + Duration::from_secs(1))?;
+    let expired = verdict(&w, &lease)?;
+    assert_eq!(
+        vec![live, superseded, reopened, expired],
+        lean_vector(FENCED, "fencedVector")?
+    );
+    Ok(())
+}

@@ -1,0 +1,398 @@
+//! A market whose orders are synced by remote plugins: an ERP plugin
+//! serves the sync jobs and owns the `erp` webhook provider, signing its
+//! deliveries with its own hybrid key; a shipping plugin serves the ship
+//! jobs. Both are installed from manifests a publisher signed, with
+//! workloads in an identity home of their own, which can crash.
+use std::sync::mpsc::{self, Receiver};
+use std::sync::Arc;
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use http::{HeaderMap, HeaderName, HeaderValue};
+use worth_jobs::{
+    enqueue, Error, GrantSpec, HybridWebhookVerifier, InstalledPlugin, JobAdmission, JobAuthority,
+    JobDispatch, JobHost, JobId, JobOptions, LeasedJob, PluginAdmission, PluginHost,
+    PluginManifest, PluginManifestSpec, SignedJobLease, WebhookAdmission, WebhookConfig,
+    WebhookMount, WebhookRouteSpec, WorthJob, WorthWebhook, WorthWebhookIngress,
+};
+use worth_query_decl::{Declares, Effect};
+use worth_query_host::{
+    Ability, CursorKey, Draft, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker,
+    KeyProvider, KmsScope, LocalKmsProvider, ManualClock, PurposeId, RamDisk, RamMedia, Rights,
+    Run, Timestamp, MAIN,
+};
+use worth_sso::{HybridSigningKey, Identity, IdentityHome, KeyCustody};
+use worth_store::FaultPlan;
+use worth_value::{Clock, MasterKey, SecretBinding};
+
+pub use super::plugin_mart::{
+    land, ErpEvents, Mart, Order, OrderRef, OrderSeq, Orders, Request, ShipOrder, Status,
+    SyncOrder, Synced, CATALOG, ENDPOINT, ERP, HOME, IDP, LEASE, SCOPE, SHIPPING, VAULT,
+};
+pub use super::world::Test;
+
+const START: i64 = 1_700_000_000_000_000;
+
+pub fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
+    HomeConfig::new(id, clock.clone(), CursorKey::new([5; 32]))
+}
+
+fn binding<'a>(scope: &'a KmsScope, label: &'static str) -> SecretBinding<'a> {
+    SecretBinding {
+        home: HOME,
+        entity: EntityId::from_le_bytes([0; 16]),
+        aspect: "mart.keys",
+        field: label,
+        scope,
+    }
+}
+
+/// A fresh hybrid key, never stored.
+pub fn key(label: &'static str) -> Test<HybridSigningKey> {
+    let kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([13; 32]));
+    let scope = KmsScope::new("mart.keys")?;
+    Ok(HybridSigningKey::create(&kms, binding(&scope, label))?.0)
+}
+
+/// A plugin's own key and the manifest its publisher signed for it.
+pub struct Plugin {
+    pub key: HybridSigningKey,
+    pub signed: Vec<u8>,
+    pub installed: InstalledPlugin,
+}
+
+/// The least a syncing plugin needs: to commit its rows on `MAIN`, to
+/// read and write the market's orders and to read its catalog.
+pub fn grants() -> [GrantSpec; 3] {
+    [
+        GrantSpec {
+            rights: Rights::of(&[
+                Ability::Enter,
+                Ability::Commit,
+                Ability::Read,
+                Ability::Write,
+            ]),
+            target: GrantTarget::Branch(MAIN),
+        },
+        GrantSpec {
+            rights: Rights::of(&[Ability::Read, Ability::Write]),
+            target: GrantTarget::Scope(SCOPE),
+        },
+        GrantSpec {
+            rights: Rights::of(&[Ability::Read]),
+            target: GrantTarget::Scope(CATALOG),
+        },
+    ]
+}
+
+pub fn spec(id: &str, key: &HybridSigningKey, purpose: PurposeId, lane: u64) -> PluginManifestSpec {
+    let webhooks = match purpose == ERP {
+        true => vec![WebhookRouteSpec {
+            provider: "erp".into(),
+            destination: ErpEvents::DESTINATION,
+            operation: ErpEvents::OPERATION,
+        }],
+        false => Vec::new(),
+    };
+    PluginManifestSpec {
+        plugin_id: id.into(),
+        verifying_key: key.verifying_key().clone(),
+        purpose,
+        grants: grants().into(),
+        effects: vec![(lane, 1)],
+        webhooks,
+        admission: PluginAdmission::Direct,
+    }
+}
+
+/// Where one plugin's leases arrive.
+pub type Leases = Receiver<SignedJobLease>;
+
+pub struct World {
+    pub clock: Arc<ManualClock>,
+    pub home: Home<Mart>,
+    pub jobs: JobHost<Mart>,
+    pub ingress: WorthWebhookIngress<Mart>,
+    pub idp: IdentityHome,
+    pub idp_disk: RamDisk,
+    kms: Arc<LocalKmsProvider>,
+    pub publisher: HybridSigningKey,
+    pub owner: EntityId,
+    pub auditor: EntityId,
+}
+
+impl World {
+    pub fn new() -> Test<Self> {
+        Self::with_idp(FaultPlan::none())
+    }
+
+    /// A market whose identity home's storage crashes where `plan` says.
+    pub fn with_idp(plan: FaultPlan) -> Test<Self> {
+        let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(START)));
+        let (home, _) = Home::<Mart>::open(RamMedia::new(&RamDisk::new()), config(HOME, &clock))?;
+        let kms = Arc::new(LocalKmsProvider::from_master_key(MasterKey::hybrid(
+            [17; 32],
+        )));
+        let idp_disk = RamDisk::new();
+        let media = RamMedia::with_faults(&idp_disk, plan);
+        let idp = open_idp(media, clock.clone(), &kms)?;
+        let g = home.governance();
+        let mut people = Vec::new();
+        for (name, rights, target) in [
+            (
+                "owner",
+                &[
+                    Ability::Enter,
+                    Ability::Commit,
+                    Ability::Read,
+                    Ability::Write,
+                ][..],
+                GrantTarget::Branch(MAIN),
+            ),
+            (
+                "auditor",
+                &[Ability::Enter, Ability::Read][..],
+                GrantTarget::Branch(MAIN),
+            ),
+        ] {
+            let who = g.register_principal(name.as_bytes())?;
+            g.grant(&Grant::allow(
+                g.grant_id(name.as_bytes()),
+                who,
+                Rights::of(rights),
+                target,
+            ))?;
+            people.push(who);
+        }
+        let [owner, auditor] = people[..] else {
+            return Err("two principals".into());
+        };
+        let reads = Rights::of(&[Ability::Read]);
+        g.grant(&Grant::allow(
+            g.grant_id(b"auditor:scope"),
+            auditor,
+            reads,
+            GrantTarget::Scope(SCOPE),
+        ))?;
+        let custody_kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([19; 32]));
+        let scope = KmsScope::new("mart.leases")?;
+        let (signer, _) = HybridSigningKey::create(&custody_kms, binding(&scope, "lease"))?;
+        Ok(Self {
+            jobs: JobHost::open(home.clone(), signer)?,
+            ingress: WorthWebhookIngress::open(home.clone())?,
+            publisher: key("publisher")?,
+            clock,
+            home,
+            idp,
+            idp_disk,
+            kms,
+            owner,
+            auditor,
+        })
+    }
+
+    /// The identity home as its disk kept it through a power loss, reading
+    /// time from `clock`.
+    pub fn reopen_idp(&mut self, clock: Arc<dyn Clock>) -> Test {
+        self.idp_disk.crash();
+        self.idp = open_idp(RamMedia::new(&self.idp_disk), clock, &self.kms)?;
+        Ok(())
+    }
+
+    /// Installs plugin `id` from a manifest its publisher signed.
+    pub fn install(&self, id: &str, purpose: PurposeId, lane: u64) -> Test<Plugin> {
+        let key = key("plugin")?;
+        let spec = spec(id, &key, purpose, lane);
+        self.install_spec(key, spec)
+    }
+
+    /// Installs the plugin `spec` describes, which `key` signs for.
+    pub fn install_spec(&self, key: HybridSigningKey, spec: PluginManifestSpec) -> Test<Plugin> {
+        let signed = PluginManifest::new(spec)?.sign_pq(&self.publisher)?;
+        let manifest = PluginManifest::verify_pq(&signed, self.publisher.verifying_key())?;
+        let installed = PluginHost::install(&self.home, &self.idp, manifest)?;
+        Ok(Plugin {
+            key,
+            signed,
+            installed,
+        })
+    }
+
+    /// The owner enqueues job `J` for `order`, as `plugin`'s workload.
+    pub fn enqueue<J: WorthJob<Input = OrderRef>>(
+        &self,
+        plugin: &Plugin,
+        order: u64,
+    ) -> Result<JobId, Error>
+    where
+        Mart: Declares<Effect, JobDispatch<J>>,
+    {
+        let authority = JobAuthority::Workload(plugin.installed.principal());
+        self.enqueue_for::<J>(authority, order)
+    }
+
+    /// The owner enqueues job `J` for `order`, on `authority`.
+    pub fn enqueue_for<J: WorthJob<Input = OrderRef>>(
+        &self,
+        authority: JobAuthority,
+        order: u64,
+    ) -> Result<JobId, Error>
+    where
+        Mart: Declares<Effect, JobDispatch<J>>,
+    {
+        let options = JobOptions {
+            authority,
+            timeout: LEASE,
+            max_attempts: 3,
+        };
+        let session = self.home.session(self.owner)?;
+        let acted = session.try_act::<Request, _, Error>(Run::Fresh, self.owner, None, |d| {
+            enqueue::<J>(d, &OrderRef { order }, options)
+        })?;
+        Ok(acted.executed()?.0)
+    }
+
+    /// One worker serving syncs to `erp` and shipments to `ship`, and where
+    /// each plugin's leases arrive.
+    pub fn workers(
+        &self,
+        erp: &Plugin,
+        ship: &Plugin,
+    ) -> Test<(HomeWorker<'static, Mart>, Leases, Leases)> {
+        let (syncs, synced) = mpsc::channel();
+        let (ships, shipped) = mpsc::channel();
+        let worker = self.home.worker();
+        let worker = PluginHost::serve_jobs::<Mart, SyncOrder>(
+            &self.jobs,
+            erp.installed.plugin_id(),
+            worker,
+            {
+                move |leased: LeasedJob<SyncOrder>| {
+                    syncs.send(leased.lease).map_err(|_| Error::InvalidConfig)
+                }
+            },
+        )?;
+        let worker = PluginHost::serve_jobs::<Mart, ShipOrder>(
+            &self.jobs,
+            ship.installed.plugin_id(),
+            worker,
+            {
+                move |leased: LeasedJob<ShipOrder>| {
+                    ships.send(leased.lease).map_err(|_| Error::InvalidConfig)
+                }
+            },
+        )?;
+        Ok((worker.build()?, synced, shipped))
+    }
+
+    /// The plugin completes the attempt `lease` holds with `seq`.
+    pub fn complete<J: WorthJob<Output = OrderSeq, Admit = Synced>>(
+        &self,
+        lease: &SignedJobLease,
+        order: u64,
+        seq: u64,
+    ) -> Result<JobAdmission, Error>
+    where
+        Mart: Declares<Effect, JobDispatch<J>>,
+    {
+        let token = self.jobs.verify(lease)?;
+        self.jobs
+            .complete_job::<J>(token, &OrderSeq { order, seq }, land)
+    }
+
+    /// The ERP plugin's webhook provider, verified under its own key.
+    pub fn erp(
+        &self,
+        plugin: &Plugin,
+    ) -> Result<WebhookMount<Mart, ErpEvents, HybridWebhookVerifier>, Error> {
+        let verifier = HybridWebhookVerifier::new(plugin.key.verifying_key().clone());
+        let config = WebhookConfig::new(verifier, plugin.installed.principal());
+        let admission = WebhookAdmission::new(|d: &mut Draft<'_, Mart, Status>, e: &OrderSeq| {
+            d.in_scope(SCOPE).insert(Order {
+                order: e.order,
+                seq: e.seq,
+            })?;
+            Ok(())
+        });
+        PluginHost::mount_webhook(
+            &self.ingress,
+            plugin.installed.plugin_id(),
+            config,
+            admission,
+        )
+    }
+
+    /// Event `seq` of `order`, signed by `plugin` as delivery `id`.
+    pub fn event(
+        &self,
+        plugin: &Plugin,
+        id: &str,
+        order: u64,
+        seq: u64,
+    ) -> Test<(HeaderMap, Vec<u8>)> {
+        let body = worth_value::encode_column(&OrderSeq { order, seq })?.into_vec();
+        let seconds = u64::try_from(self.home.clock()?.unix_micros() / 1_000_000)?;
+        let content = [format!("{id}.{seconds}.").as_bytes(), &body[..]].concat();
+        let sig = plugin
+            .key
+            .sign_in_domain(b"worth.jobs.webhook.v1\0", &content)?;
+        let mut headers = HeaderMap::new();
+        for (name, value) in [
+            ("x-worth-event-id", id.to_owned()),
+            ("x-worth-timestamp", seconds.to_string()),
+            (
+                "x-worth-signature",
+                format!(
+                    "v1,kid={},sig={}",
+                    plugin.key.key_id(),
+                    STANDARD.encode(sig)
+                ),
+            ),
+        ] {
+            headers.insert(HeaderName::from_static(name), HeaderValue::try_from(value)?);
+        }
+        Ok((headers, body))
+    }
+
+    /// A workload token for `plugin`, asserted with its own key.
+    pub fn token(
+        &self,
+        plugin: &Plugin,
+        jti: u8,
+    ) -> Result<worth_sso::WorkloadToken, worth_sso::Error> {
+        let exp = Timestamp::from_unix_micros(self.home.clock()?.unix_micros() + 60_000_000);
+        let assertion =
+            plugin
+                .key
+                .client_assertion(plugin.installed.workload(), ENDPOINT, [jti; 16], exp)?;
+        self.idp.workload_token(&assertion, ENDPOINT, None)
+    }
+
+    /// The orders `MAIN` holds, as the auditor reads them.
+    pub fn orders(&self) -> Test<Vec<(u64, u64)>> {
+        let session = self.home.session(self.auditor)?;
+        let pinned = session.pin()?;
+        let page = pinned.query(Orders)?;
+        let decoded = page.rows().iter().map(|row| {
+            let row = row.decode()?;
+            Ok((row.order, row.seq))
+        });
+        decoded.collect()
+    }
+}
+
+fn open_idp(
+    media: RamMedia,
+    clock: Arc<dyn Clock>,
+    kms: &Arc<LocalKmsProvider>,
+) -> Test<IdentityHome> {
+    let config = HomeConfig::new(IDP, clock, CursorKey::new([5; 32]));
+    let (home, _) = Home::<Identity>::open(media, config)?;
+    let provider: Arc<dyn KeyProvider> = kms.clone();
+    let custody = KeyCustody {
+        provider,
+        scope: KmsScope::new("mart.idp")?,
+        home: IDP,
+    };
+    Ok(IdentityHome::open(home, custody)?)
+}

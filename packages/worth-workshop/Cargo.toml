@@ -1,0 +1,30 @@
+[package]
+name = "worth-workshop"
+description = "A purchase desk built on WORTH's public facades alone: buyers sign in with passkeys, submitted orders sync to a remote ERP plugin under PQ-signed leases, and the ERP's signed webhooks land monotonically or under governed review."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-query-decl.workspace = true
+worth-query-host.workspace = true
+worth-http = { workspace = true, features = ["http"] }
+worth-sso.workspace = true
+worth-jobs.workspace = true
+base64 = "0.22"
+http = "1"
+
+[dev-dependencies]
+worth-devtools = { path = "../../crates/worth-devtools" }
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+mio = { version = "1", features = ["os-poll", "net"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "prefer-post-quantum"] }
+
+[lints]
+workspace = true
