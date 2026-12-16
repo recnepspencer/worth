@@ -274,9 +274,9 @@ impl ReplicaStore {
     ) -> Result<(), Error> {
         let base = chain.base();
         let cut = base.receipt().cut;
-        for &id in base.blobs().keys() {
-            chain.blobs().copy_blob(id, &self.blobs)?;
-        }
+        chain
+            .blobs()
+            .copy_blobs(base.blobs().keys().copied(), &self.blobs)?;
         let _pins = self.blobs.pin_charges(base.blobs())?;
         self.blobs.persist_index()?;
         let top = base.rehydrate(&self.pages, ReplicaTransfer::limits())?;

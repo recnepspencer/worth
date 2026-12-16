@@ -74,6 +74,7 @@ mod suite {
     mod effect_ledger;
     mod elevation_confinement;
     mod emergency_elevation;
+    mod environment_fork_copies;
     mod environment_forks;
     mod field_decisions;
     mod field_merge_vectors;

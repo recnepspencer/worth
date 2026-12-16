@@ -158,6 +158,7 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     drop(pin);
 
     let fork_dir = scratch("lgs-cost-ceiling-fork");
+    let source = home.media_counters();
     let (fork, forked) = timed(|| {
         let media = FsMedia::open(&fork_dir).unwrap();
         home.environment_fork(media, config_of(FORKED)).unwrap().0
@@ -169,6 +170,14 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     );
     // The fork copies every page its root reaches, history included.
     let copied = fork.media_counters();
+    let read = home.media_counters().since(&source);
+    // Pages go out in runs of adjacent slots and blobs in batches, so
+    // writes follow the bytes, not the ~90k pages and 300 meshes; the
+    // flushes are a fresh store's fixed ones (two manifests, the log's
+    // three, three directories, the blob segment's create, sync and index,
+    // the slots once and the page index), not one per blob or write-back.
+    assert!(copied.writes <= 1_024, "{copied:?}");
+    assert!(copied.syncs() <= 13, "{copied:?}");
     drop((pin, fork));
     let (_, branched) = timed(|| session.branches().create("probe").unwrap());
 
@@ -188,12 +197,14 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     });
     eprintln!(
         "ceiling: reopen {reopen:?}, environment fork {forked:?} \
-         ({} writes / {} B / {} syncs), branch fork {branched:?}, \
+         ({} writes / {} B / {} syncs, {} source reads / {} B), branch fork {branched:?}, \
          per commit {:?} / {} allocations / {} B allocated / {} B written / {} syncs, \
          peak resident {peak}",
         copied.writes,
         copied.write_bytes,
         copied.syncs(),
+        read.reads,
+        read.read_bytes,
         committed / COMMITS as u32,
         allocated.count / per,
         allocated.bytes / per,

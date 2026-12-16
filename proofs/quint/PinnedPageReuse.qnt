@@ -32,7 +32,8 @@
 //
 // Modeled Rust paths:
 // - crates/worth-store/src/pages/node_store.rs: write, read, pin_root,
-//   write_back, checkpoint, write_index, published, abandoned, linkable;
+//   checkpoint, write_index, published, abandoned, linkable;
+// - crates/worth-store/src/pages/write_back.rs: write_back;
 // - crates/worth-store/src/pages/table.rs: live, allocate, retire,
 //   admit_retired, encode_index, decode_index;
 // - crates/worth-store/src/pages/collection.rs: reachable, retirement_plan;
@@ -184,7 +185,9 @@ module PinnedPageReuse {
     }) }
   }
 
-  // `write_back` of one page, then its sync.
+  // `write_back` of one page. The slots sync once, in `write_index`,
+  // before an index names it; a crash keeps a page no durable index names
+  // or loses it, and either way no reader can reach it.
   pure def writtenBack(w: St, slot: int): St =
     if (not(SLOTS.contains(slot)) or w.retiring.contains(slot)) w
     else {

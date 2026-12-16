@@ -16,6 +16,7 @@
 //! `open_leases`, `staged_leases`) still answer, from the index.
 
 mod compact;
+mod copy;
 mod frame;
 mod gc;
 mod index;

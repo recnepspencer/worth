@@ -213,9 +213,9 @@ impl ReplicaStore {
         Ok(point)
     }
     pub(super) fn commit_import(&mut self, ext: Extension, token: [u8; 32]) -> Result<(), Error> {
-        for &id in ext.refs.keys() {
-            ext.objects.blobs().copy_blob(id, &self.blobs)?;
-        }
+        ext.objects
+            .blobs()
+            .copy_blobs(ext.refs.keys().copied(), &self.blobs)?;
         let _pins = self.blobs.pin_charges(&ext.refs)?;
         self.publish(ReplicaEnrollment {
             prepared: Some((ext.point, token)),

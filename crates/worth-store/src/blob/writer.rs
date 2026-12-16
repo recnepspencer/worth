@@ -42,13 +42,14 @@ pub struct BlobWriter {
 }
 
 /// Appends a frame for each chunk of `chunks` the index lacks (once) and
-/// then `object`'s, indexing each in this same hold of the lock. Answers
-/// the syncs that make every chunk of `chunks` and the object durable.
-fn append_frames(
+/// then one for each of `objects`, as one run, indexing each in this same
+/// hold of the lock. Answers the syncs that make every chunk of `chunks`
+/// and every object durable.
+pub(super) fn append_frames(
     index: &mut BlobIndex,
     media: &dyn Media,
     chunks: &[(ChunkId, &[u8])],
-    object: Option<(BlobId, LeaseId, &ObjectRecord)>,
+    objects: &[(BlobId, LeaseId, &ObjectRecord)],
 ) -> Result<Vec<(u64, u64)>, Error> {
     let mut fresh = Vec::new();
     let mut frames = Vec::new();
@@ -59,8 +60,8 @@ fn append_frames(
             fresh.push(*id);
         }
     }
-    if let Some((blob, lease, record)) = object {
-        frames.push(object_frame(blob, lease, record)?);
+    for (blob, lease, record) in objects {
+        frames.push(object_frame(*blob, *lease, record)?);
     }
     let placed = index.append(media, &frames)?;
     for (id, at) in fresh.iter().zip(&placed) {
@@ -70,8 +71,8 @@ fn append_frames(
         .iter()
         .filter_map(|(id, _)| index.chunk(id))
         .collect();
-    if let (Some((blob, lease, _)), Some(&at)) = (object, placed.last()) {
-        index.insert_object(blob, ObjectEntry { at, lease });
+    for ((blob, lease, _), &at) in objects.iter().zip(placed.iter().skip(fresh.len())) {
+        index.insert_object(*blob, ObjectEntry { at, lease: *lease });
         deps.push(at);
     }
     Ok(index.unsynced(deps))
@@ -81,7 +82,7 @@ impl BlobStore {
     /// Runs the syncs `append_frames` planned, the state lock released
     /// while each sync runs (see `BlobIndex::to_sync` and
     /// `BlobIndex::settle`).
-    fn sync_segments(&self, plan: &[(u64, u64)]) -> Result<(), Error> {
+    pub(super) fn sync_segments(&self, plan: &[(u64, u64)]) -> Result<(), Error> {
         for &(segment, needed) in plan {
             let Some(len) = self.inner.state()?.index.to_sync(segment, needed) else {
                 continue;
@@ -213,7 +214,7 @@ impl BlobWriter {
                 .iter()
                 .map(|(id, b)| (*id, b.as_slice()))
                 .collect();
-            let plan = append_frames(index, media, &chunks, None)?;
+            let plan = append_frames(index, media, &chunks, &[])?;
             open.pending.clone_from(&ids);
             plan
         };
@@ -324,9 +325,13 @@ impl BlobWriter {
                 len: self.len() + usize_to_u64(tail.len()),
                 chunks: ids,
             };
-            let object = Some((blob, frame, &record));
             let previous = index.object(&blob);
-            let plan = append_frames(index, inner.media.as_ref(), &chunks, object)?;
+            let plan = append_frames(
+                index,
+                inner.media.as_ref(),
+                &chunks,
+                &[(blob, frame, &record)],
+            )?;
             young.insert(blob);
             let open = if frame == self.lease() {
                 leases.remove(&self.lease())
