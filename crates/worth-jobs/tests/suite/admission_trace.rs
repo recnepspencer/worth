@@ -128,7 +128,12 @@ impl Inbox {
         Ok(match receipt.status {
             InboxStatus::Accepted => "ok",
             InboxStatus::Deduplicated => "dedup",
-            other => return Err(format!("a delivery answered {other:?}").into()),
+            other @ (InboxStatus::Superseded { .. }
+            | InboxStatus::Admitted { .. }
+            | InboxStatus::Quarantined { .. }
+            | InboxStatus::Rejected { .. }) => {
+                return Err(format!("a delivery answered {other:?}").into())
+            }
         })
     }
 
@@ -142,7 +147,12 @@ impl Inbox {
         Ok(match self.mount.admit(key)? {
             InboxStatus::Admitted { .. } => "admitted",
             InboxStatus::Superseded { .. } => "superseded",
-            other => return Err(format!("an admission answered {other:?}").into()),
+            other @ (InboxStatus::Accepted
+            | InboxStatus::Deduplicated
+            | InboxStatus::Quarantined { .. }
+            | InboxStatus::Rejected { .. }) => {
+                return Err(format!("an admission answered {other:?}").into())
+            }
         })
     }
 }
