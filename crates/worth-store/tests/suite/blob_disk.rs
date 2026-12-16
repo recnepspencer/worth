@@ -3,7 +3,7 @@
 //! they live in some segment file.
 
 use sha2::{Digest, Sha256};
-use worth_store::{Media, RamDisk, RamMedia};
+use worth_store::{crc32c, BlobId, Media, RamDisk, RamMedia};
 
 pub const SEGMENTS: &str = "blobs/segments";
 
@@ -47,6 +47,31 @@ pub fn locate(disk: &RamDisk, needle: &[u8]) -> (String, usize) {
         panic!("expected one copy of the needle, found {found:?}");
     };
     one.clone()
+}
+
+/// Where `blob`'s object frame lies: its segment, the offset of the
+/// frame's `u32` length and the offset just past its CRC32C. An object
+/// frame is that length, a kind byte, the blob id, the committing lease,
+/// then the record (its `u64` length, a `u32` chunk count and the chunk
+/// ids), and a CRC32C of everything before it.
+pub fn object_frame(disk: &RamDisk, blob: BlobId) -> (String, usize, usize) {
+    let (segment, at) = locate(disk, &blob.to_bytes());
+    let start = at - 5;
+    let bytes = disk.contents(&segment).unwrap();
+    let declared = u32::from_le_bytes(bytes[start..start + 4].try_into().unwrap()) as usize;
+    (segment, start, start + 4 + declared + 4)
+}
+
+/// Overwrites `value` at `field` bytes into the blob's object record and
+/// reseals the frame's checksum, so the record stays well-formed but lies.
+pub fn rewrite_record(disk: &RamDisk, blob: BlobId, field: usize, value: &[u8]) {
+    let (segment, start, end) = object_frame(disk, blob);
+    let field = start + 45 + field;
+    let mut bytes = disk.contents(&segment).unwrap();
+    bytes[field..field + value.len()].copy_from_slice(value);
+    let crc = crc32c(&bytes[start..end - 4]);
+    assert!(disk.corrupt(&segment, field, value));
+    assert!(disk.corrupt(&segment, end - 4, &crc.to_le_bytes()));
 }
 
 /// Matchers for [`crate::ScriptedMedia::stopping_at_named`].

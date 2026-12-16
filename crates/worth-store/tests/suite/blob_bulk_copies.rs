@@ -4,12 +4,13 @@
 //! so a refused copy leaves no blob behind, not even after another write
 //! syncs its chunks and the power fails; one whose sync fails unindexes
 //! what it framed. A collection meanwhile keeps every chunk the copy
-//! appended, and a blob the destination already stores keeps its entry.
+//! appended, and a blob the destination already stores keeps its entry,
+//! unless its object frame no longer reads back as the copied bytes.
 //! Copying nothing writes nothing.
 
 use worth_store::{BlobId, Error, MediaOp, RamDisk, RamMedia, ReclaimLimits, Store};
 
-use crate::suite::blob_disk::{is_segment, locate, segment_files};
+use crate::suite::blob_disk::{is_segment, locate, object_frame, rewrite_record, segment_files};
 use crate::{config, open_ram, ScriptedMedia, Seed};
 
 /// A blob of three chunks: two whole ones and a short tail.
@@ -219,6 +220,44 @@ fn copying_blobs_the_destination_stores_durably_writes_nothing_and_keeps_their_e
     for (id, bytes) in &blobs {
         assert_eq!(&to.blobs().read_all(*id).unwrap(), bytes);
     }
+}
+
+/// A destination storing the one blob `from` holds, its bytes and its id.
+fn holding_the_same_blob() -> (Store, RamDisk, Store, BlobId) {
+    let (_, from, blobs) = filled(1);
+    let disk = RamDisk::new();
+    let to = destination(&disk);
+    let [(id, bytes)] = blobs.as_slice() else {
+        unreachable!("one blob")
+    };
+    assert_eq!(to.blobs().put(bytes).unwrap(), *id);
+    (from, disk, to, *id)
+}
+
+#[test]
+fn copying_a_blob_whose_stored_object_frame_fails_its_checksum_is_refused_as_corrupt() {
+    let (from, disk, to, id) = holding_the_same_blob();
+    let (segment, _, end) = object_frame(&disk, id);
+    let last = disk.contents(&segment).unwrap()[end - 1];
+    assert!(disk.corrupt(&segment, end - 1, &[!last]));
+    let refused = from.blobs().copy_blobs([id], to.blobs());
+    assert!(matches!(refused, Err(Error::Corrupt { .. })), "{refused:?}");
+    assert!(
+        to.blobs().read_all(id).is_err(),
+        "the stored blob is unreadable"
+    );
+}
+
+#[test]
+fn copying_a_blob_whose_stored_object_record_lies_about_its_length_is_refused_as_corrupt() {
+    let (from, disk, to, id) = holding_the_same_blob();
+    let claimed = u64::try_from(BLOB_BYTES).unwrap() + 1;
+    rewrite_record(&disk, id, 0, &claimed.to_le_bytes());
+    let before = to.media_counters();
+    let refused = from.blobs().copy_blobs([id], to.blobs());
+    assert!(matches!(refused, Err(Error::Corrupt { .. })), "{refused:?}");
+    // Refused before any sync: nothing the copy appended became durable.
+    assert_eq!(to.media_counters().since(&before).file_syncs(), 0);
 }
 
 #[test]

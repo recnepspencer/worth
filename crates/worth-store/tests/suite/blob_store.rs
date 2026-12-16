@@ -2,11 +2,9 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
-use worth_store::{
-    crc32c, BlobId, BlobStore, Error, MediaCounterSnapshot, RamDisk, ReclaimLimits, Store,
-};
+use worth_store::{BlobId, BlobStore, Error, MediaCounterSnapshot, RamDisk, ReclaimLimits, Store};
 
-use crate::suite::blob_disk::{hex, locate, occurrences, sha256};
+use crate::suite::blob_disk::{hex, locate, occurrences, rewrite_record, sha256};
 use crate::{config, open_ram, Seed};
 
 fn put(blobs: &BlobStore, bytes: &[u8]) -> BlobId {
@@ -73,23 +71,6 @@ fn blob_readers_seek_and_read_across_chunk_boundaries() {
         reader.seek(SeekFrom::Current(-200_000)).is_err(),
         "seeking before the start is refused"
     );
-}
-
-/// Overwrites `value` at `field` bytes into the blob's object record and
-/// reseals the frame's checksum, so the record stays well-formed but lies.
-/// An object frame is a `u32` length, a kind byte, the blob id, the
-/// committing lease, then the record (its `u64` length, a `u32` chunk count
-/// and the chunk ids), and a CRC32C of everything before it.
-fn rewrite_record(disk: &RamDisk, blob: BlobId, field: usize, value: &[u8]) {
-    let (segment, at) = locate(disk, &blob.to_bytes());
-    let start = at - 5;
-    let field = at + 40 + field;
-    let mut bytes = disk.contents(&segment).unwrap();
-    let declared = u32::from_le_bytes(bytes[start..start + 4].try_into().unwrap()) as usize;
-    bytes[field..field + value.len()].copy_from_slice(value);
-    let crc = crc32c(&bytes[start..start + 4 + declared]);
-    assert!(disk.corrupt(&segment, field, value));
-    assert!(disk.corrupt(&segment, start + 4 + declared, &crc.to_le_bytes()));
 }
 
 /// The record claims `len` bytes its chunks lack.

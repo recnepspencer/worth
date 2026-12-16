@@ -8,7 +8,7 @@
 //! row, blob and effect its parent had, under its own inert posture.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use worth_authz::{Ability, DisclosedField};
 use worth_home::{Home, HomeConfig};
@@ -147,16 +147,20 @@ fn a_fork_writes_its_pages_in_runs_and_flushes_a_bounded_number_of_times() {
     assert_eq!(copy_of(&reopened, &parent), Holds::Whole);
 }
 
+/// A torn write: its file, the offset it began at and the bytes that landed.
+type Torn = (String, u64, Vec<u8>);
+
 /// A [`RamMedia`] whose power fails at its `cut`-th mutation, a write or
 /// append of which lands half its bytes on the platter first, with every
-/// earlier byte of its file; from then on it refuses everything, as the
-/// process that held it is gone.
+/// earlier byte of its file and the file's name; from then on it refuses
+/// everything, as the process that held it is gone.
 struct PowerCut {
     inner: RamMedia,
     disk: RamDisk,
     cut: usize,
     seen: AtomicUsize,
     dead: AtomicBool,
+    torn: Mutex<Option<Torn>>,
 }
 
 impl PowerCut {
@@ -167,6 +171,7 @@ impl PowerCut {
             cut,
             seen: AtomicUsize::new(0),
             dead: AtomicBool::new(false),
+            torn: Mutex::new(None),
         })
     }
 
@@ -177,16 +182,17 @@ impl PowerCut {
         }
     }
 
-    /// Counts one mutation; at the cut the power fails once `torn` lands
-    /// and the file it tore reached the platter.
-    fn mutation<'a>(
-        &self,
-        torn: impl FnOnce() -> Option<&'a str>,
-    ) -> Result<(), worth_store::Error> {
+    /// Counts one mutation; at the cut the power fails once the write
+    /// `torn` names lands and its file and the file's name reach the platter.
+    fn mutation(&self, torn: impl FnOnce() -> Option<Torn>) -> Result<(), worth_store::Error> {
         self.alive()?;
         if self.seen.fetch_add(1, Ordering::SeqCst) == self.cut {
-            if let Some(name) = torn() {
-                drop(self.inner.sync(name, SyncStrength::Full));
+            if let Some((name, offset, bytes)) = torn() {
+                drop(self.inner.write_at(&name, offset, &bytes));
+                drop(self.inner.sync(&name, SyncStrength::Full));
+                let parent = name.rsplit_once('/').map_or("", |(dir, _)| dir);
+                drop(self.inner.sync_namespace(parent));
+                *self.torn.lock().unwrap() = Some((name, offset, bytes));
             }
             self.dead.store(true, Ordering::SeqCst);
             self.disk.crash();
@@ -217,17 +223,14 @@ impl Media for PowerCut {
     }
 
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), worth_store::Error> {
-        self.mutation(|| {
-            drop(self.inner.write_at(name, offset, half(bytes)));
-            Some(name)
-        })?;
+        self.mutation(|| Some((name.to_owned(), offset, half(bytes).to_vec())))?;
         self.inner.write_at(name, offset, bytes)
     }
 
     fn append(&self, name: &str, bytes: &[u8]) -> Result<u64, worth_store::Error> {
         self.mutation(|| {
-            drop(self.inner.append(name, half(bytes)));
-            Some(name)
+            let end = self.inner.stat(name).ok().flatten().unwrap_or(0);
+            Some((name.to_owned(), end, half(bytes).to_vec()))
         })?;
         self.inner.append(name, bytes)
     }
@@ -287,13 +290,22 @@ fn a_fork_the_power_cuts_at_any_step_reopens_as_no_copy_or_is_refused() {
             .unwrap(),
     );
     let steps = whole.seen.load(Ordering::SeqCst);
-    let mut refused = 0;
+    let (mut refused, mut tears) = (0, 0);
     for cut in 0..steps {
         let disk = RamDisk::new();
-        let forked = parent
-            .home
-            .environment_fork(PowerCut::new(&disk, cut), fork_config());
+        let media = PowerCut::new(&disk, cut);
+        let forked = parent.home.environment_fork(media.clone(), fork_config());
         assert!(forked.is_err(), "step {cut} of {steps} was cut");
+        // The torn half is on the platter, under its name, as the reopen sees it.
+        if let Some((name, offset, bytes)) = media.torn.lock().unwrap().take() {
+            let start = usize::try_from(offset).unwrap();
+            let landed = disk
+                .contents(&name)
+                .unwrap_or_else(|| panic!("{name} lost"));
+            let prefix = landed.get(start..start + bytes.len());
+            assert_eq!(prefix, Some(bytes.as_slice()), "step {cut} tore {name}");
+            tears += 1;
+        }
         match Home::open(RamMedia::new(&disk), schema(), fork_config()) {
             Err(error) => {
                 let refusal = error.to_string();
@@ -306,6 +318,7 @@ fn a_fork_the_power_cuts_at_any_step_reopens_as_no_copy_or_is_refused() {
     // Only a cut before the fork writes anything leaves a fresh home; the
     // manifest that publishes the copy is the fork's last mutation.
     assert_eq!(refused, steps - 1);
+    assert!(tears > 0, "no cut tore a write");
 }
 
 #[test]

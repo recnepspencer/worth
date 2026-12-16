@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sha2::{Digest, Sha256};
 
 use crate::blob::object::ObjectRecord;
+use crate::blob::segment::Location;
 use crate::blob::store::{Attachment, BlobsState};
 use crate::blob::writer::append_frames;
 use crate::blob::{sha256, BlobId, BlobPin, BlobStore, ChunkId, LeaseId};
@@ -30,7 +31,9 @@ impl BlobStore {
     /// no collection takes them. No object is framed or indexed until every
     /// blob of `ids` verified: then the object frames append as one run and
     /// every segment the copy reached syncs once, so the copy is durable as
-    /// a whole when it returns. A blob `to` already stores keeps its entry.
+    /// a whole when it returns. A blob `to` already stores keeps its entry
+    /// once its object frame reads back as the record `ids` verified; one
+    /// that does not refuses the copy as corrupt.
     /// A refused copy indexes none of its blobs and leaves its chunks to
     /// collection, as an aborted upload does; one a failed sync refused
     /// unindexes the objects it framed. Copying nothing writes and
@@ -121,8 +124,9 @@ impl<'a> BulkCopy<'a> {
 
     /// Appends the gathered chunks as one run, owed to the staging lease
     /// from this same hold of the lock. With `publish`, the run also frames
-    /// and indexes every verified blob `to` does not store yet, and every
-    /// blob of the copy becomes young and pinned.
+    /// and indexes every verified blob `to` does not store yet, refuses
+    /// the copy when a blob `to` does store no longer reads back, and makes
+    /// every blob of the copy young and pinned.
     fn append(&mut self, publish: bool) -> Result<(), Error> {
         let to = self.to;
         let mut state = to.inner.state()?;
@@ -147,7 +151,10 @@ impl<'a> BulkCopy<'a> {
         for (blob, lease, record) in queued {
             if blobs.insert(*blob) {
                 match index.object(blob) {
-                    Some(entry) => stored.push(entry.at),
+                    Some(entry) => {
+                        held_matches(to, *blob, entry.at, record)?;
+                        stored.push(entry.at);
+                    }
                     None => fresh.push((*blob, *lease, record)),
                 }
             }
@@ -189,5 +196,27 @@ impl<'a> BulkCopy<'a> {
         }
         drop(state);
         copied.map(|()| std::mem::take(&mut self.pins))
+    }
+}
+
+/// Refuses, as corrupt, a blob `to` stores whose object frame at `at` no
+/// longer decodes or holds another record than the verified `record`, so a
+/// copy never acknowledges a blob the destination cannot read. Read under
+/// the blob state lock, as a collection reads it: the media takes no lock.
+fn held_matches(
+    to: &BlobStore,
+    blob: BlobId,
+    at: Location,
+    record: &ObjectRecord,
+) -> Result<(), Error> {
+    let held = to.object_at(blob, at)?;
+    if held.len == record.len && held.chunks == record.chunks {
+        Ok(())
+    } else {
+        Err(Error::corrupt(
+            &format!("blob {blob}"),
+            at.offset,
+            "its stored object record differs from its verified bytes",
+        ))
     }
 }
