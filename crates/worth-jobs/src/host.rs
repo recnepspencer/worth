@@ -160,12 +160,23 @@ impl<P: JobProgram> Inner<P> {
 
     /// Issues attempt `generation` of effect `effect` to job `job`, in a
     /// commit that requires the job's agent active until it seals: no lease
-    /// is handed to a deactivated agent, such as a suspended plugin, and
-    /// its job ends refused instead, so the ledger sends it no more.
-    pub fn issue(&self, job: JobId, generation: u64, effect: u64) -> Result<Issued, Error> {
+    /// is handed to a deactivated agent, such as a suspended plugin, nor,
+    /// for a lane that `serves` one agent, to another, and such a job ends
+    /// refused instead, so the ledger sends it no more.
+    pub fn issue(
+        &self,
+        job: JobId,
+        (generation, effect): (u64, u64),
+        serves: Option<PrincipalId>,
+    ) -> Result<Issued, Error> {
         let issued = self.settle_in(job, |d, run, now| {
             if !run.is_ended() {
-                d.require_principal_active(run.authority()?.agent())?;
+                let agent = run.authority()?.agent();
+                if serves.is_some_and(|served| served != agent) {
+                    run.refuse();
+                    return Ok(Issued::Ended);
+                }
+                d.require_principal_active(agent)?;
             }
             run.issue(generation, effect, now)
         });

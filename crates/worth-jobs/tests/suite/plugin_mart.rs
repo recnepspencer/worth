@@ -18,6 +18,8 @@ pub const IDP: HomeId = HomeId::from_bytes([62; 16]);
 pub const SCOPE: ScopeKey = ScopeKey::new(9);
 /// The market's catalog, which plugins only read.
 pub const CATALOG: ScopeKey = ScopeKey::new(10);
+/// A vault whose codes are restricted fields.
+pub const VAULT: ScopeKey = ScopeKey::new(11);
 pub const ERP: PurposeId = PurposeId::new(21);
 pub const SHIPPING: PurposeId = PurposeId::new(22);
 pub const LEASE: Duration = Duration::from_secs(60);
@@ -30,6 +32,14 @@ pub struct Order {
     pub seq: u64,
 }
 
+#[derive(WorthSchema)]
+#[worth(entity = "mart.vault")]
+pub struct Vault {
+    pub owner: u64,
+    #[worth(sensitive)]
+    pub code: u64,
+}
+
 #[derive(WorthQuery)]
 #[worth(query = "mart.orders", from = Order, ability = Read, order_by(seq))]
 pub struct Orders;
@@ -40,7 +50,7 @@ pub struct Request {}
 
 /// A synced or shipped order lands as an `Order` row.
 #[derive(WorthAction)]
-#[worth(action = "mart.sync", writes(Order, JobRun))]
+#[worth(action = "mart.sync", writes(Order, Vault, JobRun))]
 pub struct Synced {}
 
 /// An ERP status event lands as an `Order` row.
@@ -55,7 +65,7 @@ worth_program! {
     pub struct Mart;
     name: "mart",
     version: 1,
-    entities: [Order],
+    entities: [Order, Vault],
     records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Orders],
     actions: [Request, Synced, Status, SettleJob, AppendWebhook],

@@ -7,150 +7,34 @@
 //! identity home second, and each is idempotent: a call cut off between
 //! the two homes is finished by calling it again, and a suspended plugin
 //! never acts in the home again whatever the identity home still says.
-use std::time::Duration;
-
 use worth_query_decl::{Declares, Effect};
-use worth_query_host::{Ability, EntityId, Grant, GrantTarget, Home, HomeWorkerBuilder, Rights};
-use worth_sso::{IdentityHome, WorkloadKind, WorkloadSpec};
+use worth_query_host::{Home, HomeWorkerBuilder};
+use worth_sso::IdentityHome;
 
-use super::manifest::{GrantSpec, PluginAdmission, PluginId, PluginManifest};
-use super::record::{read, InstalledPlugin, PluginProgram, PluginRecord, PluginState};
+use super::manifest::{PluginAdmission, PluginId, PluginManifest};
+use super::provision::{activate, claim, grants_of, names, register, retire};
+use super::record::{read, InstalledPlugin, PluginProgram, PluginState};
 use super::session::PluginSession;
-use crate::intake_records::hex;
 use crate::{
     Error, JobDispatch, JobHost, JobProgram, LeasedJob, WebhookAdmission, WebhookConfig,
     WebhookMount, WebhookProgram, WebhookVerifier, WorthJob, WorthWebhook, WorthWebhookIngress,
 };
 
-/// The rights that disclose a row, which a plugin holds for its purpose.
-const DISCLOSES: Rights = Rights::NONE
-    .with(Ability::Read)
-    .with(Ability::ReadSensitive)
-    .with(Ability::Reveal);
-
-/// How long each of a plugin's workload tokens lives.
-const TOKEN_TTL: Duration = Duration::from_secs(300);
-
 /// Installs, suspends and inspects the plugins of a home.
 pub struct PluginHost;
 
-/// Where a plugin's identity lives in both homes: its workload's name in
-/// the identity home, `plugin.<id>.<home>`, and the directory key that
-/// names its principal in every home, `worth:workload:<workload>`.
-struct Names {
-    workload: String,
-    key: Vec<u8>,
-    audience: String,
-}
-
-fn names<P>(home: &Home<P>, id: &PluginId) -> Names {
-    let home_id = home.home_id().to_bytes();
-    let tag = hex(home_id.get(..4).unwrap_or_default());
-    let workload = format!("plugin.{}.{tag}", id.as_str());
-    Names {
-        key: format!("worth:workload:{workload}").into_bytes(),
-        audience: format!("worth.home.{}", hex(&home_id)),
-        workload,
-    }
-}
-
-/// The grants plugin `manifest` holds once active, one per entry. The
-/// platform authorizes a write for no purpose, and a write reads what it
-/// writes, so only a grant that discloses rows and writes none is bound to
-/// the plugin's purpose; a branch's lifecycle rights open no row.
-fn grants_of<P>(home: &Home<P>, manifest: &PluginManifest, principal: EntityId) -> Vec<Grant> {
-    let g = home.governance();
-    let id = manifest.plugin_id().as_str();
-    let grant = |(i, spec): (usize, &GrantSpec)| {
-        let label = format!("worth.jobs.plugin\0{id}\0{i}");
-        let allow = Grant::allow(
-            g.grant_id(label.as_bytes()),
-            principal,
-            spec.rights,
-            spec.target,
-        );
-        let data = !matches!(spec.target, GrantTarget::Branch(_));
-        match data && DISCLOSES.covers(spec.rights) {
-            true => allow.for_purpose(manifest.purpose()),
-            false => allow,
-        }
-    };
-    manifest.grants().iter().enumerate().map(grant).collect()
-}
-
-/// Registers `manifest`'s workload in `idp`. A name already taken is this
-/// install's own, registered by a call cut off before the home activated
-/// it: the record claimed the id for this manifest first, and the name
-/// carries the home's tag.
-fn register(idp: &IdentityHome, manifest: &PluginManifest, names: &Names) -> Result<(), Error> {
-    let spec = WorkloadSpec::new(
-        &names.workload,
-        WorkloadKind::Plugin,
-        manifest.verifying_key().clone(),
-        manifest.purpose(),
-        &names.audience,
-        TOKEN_TTL,
-    )?;
-    match idp.register_workload(spec) {
-        Ok(registered) if *registered.principal_key != *names.key => Err(Error::PluginConflict),
-        Ok(_) | Err(worth_sso::Error::WorkloadRefused) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-/// Claims `manifest`'s id with an installing record, unless a record of
-/// it stands; answers the state its record is in.
-fn claim<P: PluginProgram>(
-    home: &Home<P>,
-    manifest: &PluginManifest,
-    names: &Names,
-) -> Result<PluginState, Error> {
-    home.govern(|g| {
-        let principal = g.principal_id(&names.key);
-        match read(g, manifest.plugin_id())? {
-            None => {
-                g.put_record(PluginRecord::installing(manifest, principal)?)?;
-                Ok(PluginState::Installing)
-            }
-            Some(record) if !record.records(manifest.digest()) => Err(Error::PluginConflict),
-            Some(record) => Ok(record.state()),
-        }
-    })
-}
-
-/// Activates the principal of a plugin still installing `manifest`, with
-/// its grants, and marks it active, in one governance commit.
-fn activate<P: PluginProgram>(
-    home: &Home<P>,
-    manifest: &PluginManifest,
-    names: &Names,
-) -> Result<(), Error> {
-    home.govern(|g| {
-        let mut record = read(g, manifest.plugin_id())?.ok_or(Error::UnknownPlugin)?;
-        match record.state() {
-            _ if !record.records(manifest.digest()) => return Err(Error::PluginConflict),
-            PluginState::Suspended => return Err(Error::PluginInactive),
-            PluginState::Active => return Ok(()),
-            PluginState::Installing => {}
-        }
-        let principal = g.set_principal(&names.key, true)?;
-        for grant in grants_of(home, manifest, principal) {
-            g.grant(&grant)?;
-        }
-        record.set(PluginState::Active);
-        Ok(g.put_record(record)?)
-    })
-}
-
 impl PluginHost {
     /// Installs `manifest` in `home`: claims its id with its record, then
-    /// registers its workload in `idp`, then, in one governance commit,
-    /// activates its principal with its manifest's grants, those that only
-    /// read rows bound to its purpose, and marks it active. Installing the
-    /// same manifest again finishes an install cut off between the homes,
-    /// or answers the installed plugin and changes nothing; another
-    /// manifest for the same id is refused with [`Error::PluginConflict`],
-    /// and a suspended plugin with [`Error::PluginInactive`].
+    /// enrolls its workload in `idp`, then, in one governance commit,
+    /// activates its principal with its manifest's grants, every right
+    /// that only discloses bound to its purpose, and marks it active.
+    /// Installing the same manifest again finishes an install cut off
+    /// between the homes, or answers the installed plugin and changes
+    /// nothing; another manifest for the same id, or a workload registered
+    /// otherwise under its name, is refused with [`Error::PluginConflict`],
+    /// and a suspended plugin or a revoked workload with
+    /// [`Error::PluginInactive`]. An install a suspension overtook retires
+    /// the workload it enrolled before it is refused.
     pub fn install<P: PluginProgram>(
         home: &Home<P>,
         idp: &IdentityHome,
@@ -166,7 +50,14 @@ impl PluginHost {
             PluginState::Installing => {}
         }
         register(idp, &manifest, &names)?;
-        activate(home, &manifest, &names)?;
+        // A suspension that raced the install revoked no workload yet:
+        // the one just registered is retired before the refusal.
+        if let Err(error) = activate(home, &manifest, &names) {
+            if matches!(error, Error::PluginInactive) {
+                retire(idp, &names)?;
+            }
+            return Err(error);
+        }
         Self::installed(home, &id)
     }
 
@@ -201,11 +92,7 @@ impl PluginHost {
             record.set(PluginState::Suspended);
             Ok::<_, Error>(g.put_record(record)?)
         })?;
-        // A workload never registered has no token to revoke.
-        match idp.revoke_workload(&names.workload) {
-            Ok(()) | Err(worth_sso::Error::ClientRefused) => Ok(()),
-            Err(error) => Err(error.into()),
-        }
+        retire(idp, &names)
     }
 
     /// Plugin `id` as its record stands, if it was ever installed.
@@ -251,9 +138,11 @@ impl PluginHost {
     }
 
     /// Serves jobs of kind `J` to `plugin` on `worker`, as
-    /// [`JobHost::serve`] does; refused with [`Error::UndeclaredRoute`]
-    /// unless its manifest declares `J`'s lane, purpose and admission, and
-    /// with [`Error::PluginInactive`] unless it is active.
+    /// [`JobHost::serve`] does, for its own principal alone: a job of the
+    /// lane whose agent is another ends refused, never leased. Refused
+    /// with [`Error::UndeclaredRoute`] unless its manifest declares `J`'s
+    /// lane, purpose and admission, and with [`Error::PluginInactive`]
+    /// unless it is active.
     pub fn serve_jobs<'a, P, J: WorthJob>(
         jobs: &JobHost<P>,
         plugin: &PluginId,
@@ -271,7 +160,7 @@ impl PluginHost {
         if !declared {
             return Err(Error::UndeclaredRoute);
         }
-        jobs.serve::<J>(worker, deliver)
+        jobs.serve_for::<J>(worker, Some(installed.principal()), deliver)
     }
 
     /// Mounts provider `H` on `ingress` with `plugin` as its integration

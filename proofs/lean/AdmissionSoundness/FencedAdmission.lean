@@ -2,6 +2,15 @@
 Why a job's result lands only through the lease of its live attempt, at
 the home's present recovery epoch: a zombie worker's lease, an attempt a
 probe fenced and a lease issued before a crash all land nothing.
+
+Conformance: `fencedVector` is how an admission answers the lease of the
+live attempt, of the attempt it superseded, of the live attempt after a
+crash and reopen, and of the live attempt once expired: 1 landed, 2 lease
+refused, 3 lease expired, 4 stale attempt, checked in that order. The
+worth-jobs suite (`crates/worth-jobs/tests/suite/formal_vectors.rs`)
+parses the list from this file and drives the same four admissions
+through a live job host, and `fenced_vector` proves the model produces
+it.
 -/
 
 /- Assumptions & Code-Path Map
@@ -28,7 +37,7 @@ Assumptions:
      proofs cover that (`RecoveryEpoch` in worth-home).
   Reachability: `fenced_admission_is_reachable` lands attempt 2's lease,
   and refuses attempt 1's, attempt 2's after a reopen and after a probe
-  fenced it.
+  fenced it; `fencedVector` is the production table.
 
 Modeled Rust paths: crates/worth-jobs/src/lease.rs,
   crates/worth-jobs/src/admit.rs, crates/worth-jobs/src/record.rs.
@@ -122,6 +131,30 @@ theorem fenced_admission_is_reachable :
     admits host second.2 first.1 80 = false ∧
     admits reopened second.2 second.1 80 = false ∧
     admits host (probe second.2 2 130) second.1 80 = false := by
+  decide
+
+/-- How an admission at `now` of `lease` answers: 2 refused by
+`JobLeaseToken::verify`, 3 expired, 4 not the live attempt, 1 landed. -/
+def verdict (host : Host) (run : Run) (lease : Lease) (now : Nat) : UInt8 :=
+  if !verify host lease then 2
+  else if !decide (now < lease.expiresAt) then 3
+  else if !requireLive run lease then 4
+  else 1
+
+theorem a_verdict_lands_exactly_when_admitted (host : Host) (run : Run) (lease : Lease)
+    (now : Nat) : verdict host run lease now = 1 ↔ admits host run lease now = true := by
+  unfold verdict admits
+  cases verify host lease <;> cases requireLive run lease <;> by_cases h : now < lease.expiresAt <;>
+    simp [h]
+
+/-- Live, superseded, after a reopen, expired. -/
+def fencedVector : Array UInt8 :=
+  #[1,3,2,3]
+
+theorem fenced_vector :
+    [verdict host second.2 second.1 80, verdict host second.2 first.1 80,
+      verdict reopened second.2 second.1 80, verdict host second.2 second.1 130] =
+      fencedVector.toList := by
   decide
 
 end FencedAdmission

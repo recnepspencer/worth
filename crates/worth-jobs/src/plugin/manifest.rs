@@ -40,7 +40,8 @@ const ADMIN: [Ability; 6] = [
 const WRITES_MAIN: [Ability; 2] = [Ability::Commit, Ability::Write];
 
 /// A plugin's id: 1 to 48 bytes of lowercase letters, digits, `.`, `_`
-/// and `-`. Its workload in the identity home is `plugin.<id>.<home>`.
+/// and `-`. Its workload in the identity home is named by a digest of
+/// the home's id and this one.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PluginId(Box<str>);
 
@@ -131,7 +132,8 @@ pub struct PluginManifest {
 impl PluginManifest {
     /// Validates `spec`: refused with [`Error::ManifestRefused`] for an
     /// unsafe id, provider or staging policy, a duplicate lane, provider or
-    /// grant target, an empty grant or too many entries, and with
+    /// grant target, an empty grant, a branch's right on a scope or entity
+    /// or too many entries, and with
     /// [`Error::PluginOverPrivileged`] for a right that administers a
     /// branch, or a staged plugin's right to commit or write on `MAIN`.
     pub fn new(spec: PluginManifestSpec) -> Result<Self, Error> {
@@ -159,6 +161,10 @@ impl PluginManifest {
             && distinct(spec.webhooks.len(), providers.collect())
             && spec.webhooks.iter().all(|w| provider_valid(&w.provider))
             && spec.grants.iter().all(|g| !g.rights.is_empty())
+            && spec.grants.iter().all(|g| {
+                let branch = matches!(g.target, GrantTarget::Branch(_));
+                branch || g.rights.intersect(Rights::BRANCH_LIFECYCLE).is_empty()
+            })
             && match &spec.admission {
                 PluginAdmission::Direct => true,
                 PluginAdmission::StagingBranch {

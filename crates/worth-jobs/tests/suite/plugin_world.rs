@@ -23,11 +23,11 @@ use worth_query_host::{
 };
 use worth_sso::{HybridSigningKey, Identity, IdentityHome, KeyCustody};
 use worth_store::FaultPlan;
-use worth_value::{MasterKey, SecretBinding};
+use worth_value::{Clock, MasterKey, SecretBinding};
 
 pub use super::plugin_mart::{
     land, ErpEvents, Mart, Order, OrderRef, OrderSeq, Orders, Request, ShipOrder, Status,
-    SyncOrder, Synced, CATALOG, ENDPOINT, ERP, HOME, IDP, LEASE, SCOPE, SHIPPING,
+    SyncOrder, Synced, CATALOG, ENDPOINT, ERP, HOME, IDP, LEASE, SCOPE, SHIPPING, VAULT,
 };
 pub use super::world::Test;
 
@@ -135,7 +135,7 @@ impl World {
         )));
         let idp_disk = RamDisk::new();
         let media = RamMedia::with_faults(&idp_disk, plan);
-        let idp = open_idp(media, &clock, &kms)?;
+        let idp = open_idp(media, clock.clone(), &kms)?;
         let g = home.governance();
         let mut people = Vec::new();
         for (name, rights, target) in [
@@ -191,18 +191,24 @@ impl World {
         })
     }
 
-    /// The identity home as its disk kept it through a power loss.
-    pub fn reopen_idp(&mut self) -> Test {
+    /// The identity home as its disk kept it through a power loss, reading
+    /// time from `clock`.
+    pub fn reopen_idp(&mut self, clock: Arc<dyn Clock>) -> Test {
         self.idp_disk.crash();
-        self.idp = open_idp(RamMedia::new(&self.idp_disk), &self.clock, &self.kms)?;
+        self.idp = open_idp(RamMedia::new(&self.idp_disk), clock, &self.kms)?;
         Ok(())
     }
 
     /// Installs plugin `id` from a manifest its publisher signed.
     pub fn install(&self, id: &str, purpose: PurposeId, lane: u64) -> Test<Plugin> {
         let key = key("plugin")?;
-        let signed =
-            PluginManifest::new(spec(id, &key, purpose, lane))?.sign_pq(&self.publisher)?;
+        let spec = spec(id, &key, purpose, lane);
+        self.install_spec(key, spec)
+    }
+
+    /// Installs the plugin `spec` describes, which `key` signs for.
+    pub fn install_spec(&self, key: HybridSigningKey, spec: PluginManifestSpec) -> Test<Plugin> {
+        let signed = PluginManifest::new(spec)?.sign_pq(&self.publisher)?;
         let manifest = PluginManifest::verify_pq(&signed, self.publisher.verifying_key())?;
         let installed = PluginHost::install(&self.home, &self.idp, manifest)?;
         Ok(Plugin {
@@ -221,8 +227,21 @@ impl World {
     where
         Mart: Declares<Effect, JobDispatch<J>>,
     {
+        let authority = JobAuthority::Workload(plugin.installed.principal());
+        self.enqueue_for::<J>(authority, order)
+    }
+
+    /// The owner enqueues job `J` for `order`, on `authority`.
+    pub fn enqueue_for<J: WorthJob<Input = OrderRef>>(
+        &self,
+        authority: JobAuthority,
+        order: u64,
+    ) -> Result<JobId, Error>
+    where
+        Mart: Declares<Effect, JobDispatch<J>>,
+    {
         let options = JobOptions {
-            authority: JobAuthority::Workload(plugin.installed.principal()),
+            authority,
             timeout: LEASE,
             max_attempts: 3,
         };
@@ -364,10 +383,11 @@ impl World {
 
 fn open_idp(
     media: RamMedia,
-    clock: &Arc<ManualClock>,
+    clock: Arc<dyn Clock>,
     kms: &Arc<LocalKmsProvider>,
 ) -> Test<IdentityHome> {
-    let (home, _) = Home::<Identity>::open(media, config(IDP, clock))?;
+    let config = HomeConfig::new(IDP, clock, CursorKey::new([5; 32]));
+    let (home, _) = Home::<Identity>::open(media, config)?;
     let provider: Arc<dyn KeyProvider> = kms.clone();
     let custody = KeyCustody {
         provider,

@@ -1,6 +1,14 @@
 /-
 Why a staged job's admission never changes `MAIN`: its result lands on an
 intake branch, and the agent that lands it can commit nothing on `MAIN`.
+
+Conformance: `verdictVector` is what `PluginManifest::new` answers a
+manifest of one entry, for each ability in `abilities`, on `MAIN`, on
+another branch and on a scope, admitted directly and then staged: 0
+accepted, 1 over-privileged, 2 refused. The worth-jobs suite
+(`crates/worth-jobs/tests/suite/formal_vectors.rs`) parses the list from
+this file and compares it with production, and `verdict_vector` proves
+the model produces it.
 -/
 
 /- Assumptions & Code-Path Map
@@ -20,17 +28,20 @@ Assumptions:
      (crates/worth-jobs/src/staging.rs) refuses an agent any allow
      reaching it on `MAIN` holds one of `ESCAPES` (crates/worth-jobs/src/staging.rs).
      Mutant: the check dropped.
-  A3 A staged plugin's manifest is refused any right in `ADMIN` and, on
-     `MAIN`, any in `WRITES_MAIN`, both in
-     crates/worth-jobs/src/plugin/manifest.rs (`escalates`), and its
-     install grants exactly its entries. Mutant: the staged plugin's
-     write on `MAIN` let through.
+  A3 A manifest holding a branch lifecycle right on a scope or entity is
+     refused before anything else is checked; a staged plugin's manifest
+     is refused any right in `ADMIN` and, on `MAIN`, any in `WRITES_MAIN`,
+     all in crates/worth-jobs/src/plugin/manifest.rs (`escalates`), and
+     its install grants exactly its entries. Mutants: the staged plugin's
+     write on `MAIN` let through, a lifecycle right on a scope let
+     through.
   A4 Committing on a branch needs `Commit` or `Write` there; group grants
      reach the agent as its own (`grants_reaching`), and denies only
      narrow, so they are not modelled.
   Reachability: `a_staged_admission_is_reachable` lands a staged result
   of an agent with `Enter` and `Read` on `MAIN` on intake 5, while an
-  agent holding `Commit` on `MAIN` is refused.
+  agent holding `Commit` on `MAIN` is refused; `verdictVector` is the
+  production table.
 
 Modeled Rust paths: crates/worth-jobs/src/admit.rs,
   crates/worth-jobs/src/staging.rs, crates/worth-jobs/src/plugin/manifest.rs.
@@ -43,7 +54,14 @@ Unmodeled Rust paths: intake capacity, quorum approval and landing an
 namespace StagingQuarantine
 
 inductive Ability where
-  | enter | read | commit | write | merge | approve | fork | protect | breakGlass | delete
+  | enter | read | readSensitive | reveal | commit | write | merge | approve | fork | protect
+  | breakGlass | delete
+  deriving DecidableEq, Repr
+
+/-- What a grant reaches: a branch, or a scope of rows. -/
+inductive Target where
+  | branch (id : Nat)
+  | scope (key : Nat)
   deriving DecidableEq, Repr
 
 /-- `MAIN`'s branch id. -/
@@ -56,38 +74,42 @@ def escapes : List Ability := [.commit, .write, .merge, .approve, .protect, .bre
 def admin : List Ability := [.merge, .approve, .fork, .protect, .breakGlass, .delete]
 def writesMain : List Ability := [.commit, .write]
 
+/-- `Rights::BRANCH_LIFECYCLE`: what only a branch grant may hold. -/
+def lifecycle : List Ability :=
+  [.enter, .commit, .merge, .approve, .fork, .protect, .breakGlass, .delete]
+
 structure Grant where
   holder : Nat
-  branch : Nat
+  target : Target
   rights : List Ability
   deriving DecidableEq, Repr
 
 /-- `require_quarantined`: no grant reaching `agent` on `MAIN` holds an escaping right. -/
 def quarantined (grants : List Grant) (agent : Nat) : Bool :=
-  !grants.any fun g => g.holder == agent && g.branch == main && escapes.any (· ∈ g.rights)
+  !grants.any fun g => g.holder == agent && g.target == .branch main && escapes.any (· ∈ g.rights)
 
 /-- Whether `agent` can commit on `branch`. -/
 def touches (grants : List Grant) (agent branch : Nat) : Bool :=
-  grants.any fun g => g.holder == agent && g.branch == branch &&
+  grants.any fun g => g.holder == agent && g.target == .branch branch &&
     (Ability.commit ∈ g.rights || Ability.write ∈ g.rights)
 
 /-- Where an admission lands: a staged one on its intake. -/
 def landing (staged : Bool) (intake : Nat) : Nat :=
   if staged then intake else main
 
-/-- One manifest entry: a branch and its rights. -/
+/-- One manifest entry: a target and its rights. -/
 structure Spec where
-  branch : Nat
+  target : Target
   rights : List Ability
   deriving DecidableEq, Repr
 
 /-- `escalates`: a right no plugin may hold, or a staged one's write on `MAIN`. -/
 def escalates (spec : Spec) (staged : Bool) : Bool :=
   admin.any (· ∈ spec.rights) ||
-    (staged && spec.branch == main && writesMain.any (· ∈ spec.rights))
+    (staged && spec.target == .branch main && writesMain.any (· ∈ spec.rights))
 
 def install (agent : Nat) (specs : List Spec) : List Grant :=
-  specs.map fun s => { holder := agent, branch := s.branch, rights := s.rights }
+  specs.map fun s => { holder := agent, target := s.target, rights := s.rights }
 
 theorem quarantined_job_cannot_touch_main (grants : List Grant) (agent intake : Nat)
     (checked : quarantined grants agent = true) (forked : intake ≠ main) :
@@ -120,14 +142,50 @@ theorem a_staged_manifest_installs_a_quarantined_agent (agent : Nat) (specs : Li
   · exact this.1.2.2.2.1 h
   · exact this.1.2.2.2.2.1 h
 
-def reader : List Spec := [⟨main, [.enter, .read]⟩, ⟨7, [.read, .write]⟩]
-def committer : List Spec := [⟨main, [.enter, .commit]⟩]
+def reader : List Spec := [⟨.branch main, [.enter, .read]⟩, ⟨.branch 7, [.read, .write]⟩]
+def committer : List Spec := [⟨.branch main, [.enter, .commit]⟩]
 
 theorem a_staged_admission_is_reachable :
     reader.all (fun s => !escalates s true) = true ∧
     quarantined (install 3 reader) 3 = true ∧ landing true 5 = 5 ∧
     committer.all (fun s => !escalates s true) = false ∧
     quarantined (install 3 committer) 3 = false := by
+  decide
+
+/-- `PluginManifest::new` of one entry: 2 refused (a lifecycle right off a
+branch), 1 over-privileged, 0 accepted. -/
+def verdict (spec : Spec) (staged : Bool) : UInt8 :=
+  let offBranch := match spec.target with
+    | .branch _ => false
+    | .scope _ => true
+  if offBranch && lifecycle.any (· ∈ spec.rights) then 2
+  else if escalates spec staged then 1
+  else 0
+
+def abilities : List Ability :=
+  [.enter, .read, .readSensitive, .reveal, .write, .commit, .merge, .approve, .fork, .protect,
+    .breakGlass, .delete]
+
+def targets : List Target := [.branch main, .branch 7, .scope 9]
+
+/-- For each ability, each target, direct and then staged. -/
+def verdictVector : Array UInt8 :=
+  #[0,0, 0,0, 2,2,
+    0,0, 0,0, 0,0,
+    0,0, 0,0, 0,0,
+    0,0, 0,0, 0,0,
+    0,1, 0,0, 0,0,
+    0,1, 0,0, 2,2,
+    1,1, 1,1, 2,2,
+    1,1, 1,1, 2,2,
+    1,1, 1,1, 2,2,
+    1,1, 1,1, 2,2,
+    1,1, 1,1, 2,2,
+    1,1, 1,1, 2,2]
+
+theorem verdict_vector :
+    (abilities.flatMap fun a => targets.flatMap fun t =>
+      [verdict ⟨t, [a]⟩ false, verdict ⟨t, [a]⟩ true]) = verdictVector.toList := by
   decide
 
 end StagingQuarantine

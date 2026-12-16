@@ -44,7 +44,7 @@ fn a_suspension_cut_off_between_the_homes_converges_when_called_again() -> Test 
             "sync {k}"
         );
         assert!(g.grants_held_by(principal)?.is_empty(), "sync {k}");
-        w.reopen_idp()?;
+        w.reopen_idp(w.clock.clone())?;
         PluginHost::suspend(&w.home, &w.idp, &id)?;
         let record = PluginHost::record(&w.home, &id)?.ok_or("a record")?;
         assert_eq!(record.state(), PluginState::Suspended, "sync {k}");
@@ -90,7 +90,7 @@ fn an_install_cut_off_between_the_homes_activates_once_when_called_again() -> Te
             .governance()
             .grants_held_by(claimed.principal())?
             .is_empty());
-        w.reopen_idp()?;
+        w.reopen_idp(w.clock.clone())?;
         let installed = PluginHost::install(&w.home, &w.idp, manifest()?)?;
         assert_eq!(installed.state(), PluginState::Active, "sync {k}");
         let g = w.home.governance();

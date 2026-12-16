@@ -39,6 +39,19 @@ impl IdentityHome {
     /// watermark. A name is registered once: even revoked, it is never
     /// registered again.
     pub fn register_workload(&self, spec: WorkloadSpec) -> Result<WorkloadRegistration, Error> {
+        self.enroll(spec, false)
+    }
+
+    /// Registers `spec` as [`Self::register_workload`] does, or answers the
+    /// registration of a workload already registered exactly as `spec`
+    /// says, so a caller cut off after registering can call it again.
+    /// Refused with [`Error::WorkloadRevoked`] once the name was revoked,
+    /// and with [`Error::WorkloadRefused`] for a name registered otherwise.
+    pub fn enroll_workload(&self, spec: WorkloadSpec) -> Result<WorkloadRegistration, Error> {
+        self.enroll(spec, true)
+    }
+
+    fn enroll(&self, spec: WorkloadSpec, adopt: bool) -> Result<WorkloadRegistration, Error> {
         let principal_key = principal_key(&spec.name);
         let (ml_dsa_65, ed25519, certificate) = match &spec.credential {
             WorkloadCredential::HybridKey(key) => (
@@ -57,8 +70,23 @@ impl IdentityHome {
         // The records, the principal and its grants land together, so a
         // name taken or revoked is refused before anything is registered.
         let principal = self.0.home.govern(|g| {
-            let taken = g.read::<Workload>(&key(name.as_bytes())?)?.is_some()
-                || g.spent(REVOKED_WORKLOAD, name.as_bytes())?;
+            let revoked = g.spent(REVOKED_WORKLOAD, name.as_bytes())?;
+            let held = g.read::<Workload>(&key(name.as_bytes())?)?;
+            if adopt && revoked {
+                return Err(Error::WorkloadRevoked);
+            }
+            if let Some(held) = held.as_ref().filter(|_| adopt) {
+                let same = held.kind == spec.kind.code()
+                    && (&held.ml_dsa_65, &held.ed25519, &held.certificate)
+                        == (&ml_dsa_65, &ed25519, &certificate)
+                    && (held.purpose, held.ttl) == (spec.purpose.get(), ttl)
+                    && held.audience == audience;
+                return match same {
+                    true => Ok(g.principal_id(&principal_key)),
+                    false => Err(Error::WorkloadRefused),
+                };
+            }
+            let taken = held.is_some() || revoked;
             let bound = match &certificate {
                 Some(print) => g.read::<WorkloadCert>(&key(print.as_bytes())?)?.is_some(),
                 None => false,

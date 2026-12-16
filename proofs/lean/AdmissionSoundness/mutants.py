@@ -4,7 +4,8 @@
 Usage: python3 proofs/lean/AdmissionSoundness/mutants.py
 
 Each mutant copies this project to a temporary directory, plants one
-realistic defect (the purpose filter bypassed, a replayed or older event
+realistic defect (the purpose filter bypassed, a restricted right left
+unbound, a replayed or older event
 admitted, a staged result written to `MAIN`, a lease admitted from another
 recovery epoch or generation, and their neighbours) and requires
 `lake build` to fail: a theorem or reachability witness must notice. The
@@ -31,9 +32,13 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("(a) the purpose filter is bypassed", S8,
      "  | some purpose => acting == some purpose",
      "  | some _ => true"),
-    ("a read-only entry is installed unbound", S8,
-     "purpose := if !spec.branch && spec.reads && !spec.writes then some purpose else none }",
-     "purpose := none }"),
+    ("a read-only entry's Read is left unbound", S8,
+     "    (⟨r.read && !r.write, r.sensitive, r.reveal, false⟩, ⟨r.read && r.write, false, false, r.write⟩)",
+     "    (⟨false, r.sensitive, r.reveal, false⟩, ⟨r.read, false, false, r.write⟩)"),
+    ("the restricted rights are left unbound beside a write", S8,
+     "    (⟨r.read && !r.write, r.sensitive, r.reveal, false⟩, ⟨r.read && r.write, false, false, r.write⟩)",
+     "    (⟨r.read && !r.write, r.sensitive && !r.write, r.reveal && !r.write, false⟩,\n"
+     "      ⟨r.read && r.write, r.sensitive && r.write, r.reveal && r.write, r.write⟩)"),
     ("(b) `>=` for `>`: the admitted sequence is admitted again", M,
      "  | some last => decide (seq ≤ last)",
      "  | some last => decide (seq < last)"),
@@ -44,11 +49,14 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "  if staged then intake else main",
      "  if staged then main else main"),
     ("the quarantine check is dropped", Q,
-     "  !grants.any fun g => g.holder == agent && g.branch == main && escapes.any (· ∈ g.rights)",
+     "  !grants.any fun g => g.holder == agent && g.target == .branch main && escapes.any (· ∈ g.rights)",
      "  true"),
     ("a staged plugin's write on MAIN is let through", Q,
-     "    (staged && spec.branch == main && writesMain.any (· ∈ spec.rights))",
+     "    (staged && spec.target == .branch main && writesMain.any (· ∈ spec.rights))",
      "    false"),
+    ("a lifecycle right on a scope is let through", Q,
+     "  if offBranch && lifecycle.any (· ∈ spec.rights) then 2",
+     "  if false then 2"),
     ("(d) the recovery_epoch check is omitted", F,
      "  lease.home == host.home && lease.epoch == host.epoch",
      "  lease.home == host.home"),

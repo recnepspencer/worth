@@ -220,16 +220,25 @@ Remote capability plugins enter a home through `PluginHost` alone. A
 grants, the effect lanes it serves, the webhook providers it owns and where
 its results land; it exists only validated, and its canonical bytes are
 what a publisher signs (`sign_pq`, `verify_pq`). No manifest may hold a
-right that administers a branch, and a staged one none to commit or write
-on `MAIN`. `PluginHost::install` claims the id with a home record, registers
-the plugin's workload in the identity home, then in one governance commit
-activates its principal with its grants, binding each that only reads rows
-to its purpose. `PluginHost::suspend` severs every plane of one plugin in
+right that administers a branch, nor a branch's right on a scope or
+entity, and a staged one none to commit or write on `MAIN`.
+`PluginHost::install` claims the id with a home record, enrolls the
+plugin's workload in the identity home under a name digesting the home's
+whole id and the plugin's (`enroll_workload` answers the same
+registration again and refuses one made otherwise or revoked), then in
+one governance commit activates its principal with its grants. Each entry
+on a data target becomes two grants: the rights that only disclose
+(`ReadSensitive`, `Reveal`, and `Read` unless the entry writes) bound to
+the plugin's purpose, and `Write` with its `Read` unbound. An install a
+suspension overtook retires the workload it enrolled.
+`PluginHost::suspend` severs every plane of one plugin in
 one call: its principal deactivated and its grants revoked in one commit,
 its workload revoked, so its leased results, new jobs and webhooks land
 nothing; the home's effect posture and every other plugin are untouched.
 Both converge when called again after a crash between the homes, and no
-registry lives outside the home. A `PluginSession` reads and acts as the
+registry lives outside the home. `PluginHost::serve_jobs` leases a lane's
+jobs only to the plugin's own principal: a job of that lane enqueued for
+another agent ends refused. A `PluginSession` reads and acts as the
 plugin for its purpose and hands out no governance, home storage or raw
 home. `worth-devtools::check_admission_plugin` certifies a plugin: the
 seven provider checks on its driver, then that no zombie lease, revoked
@@ -238,33 +247,36 @@ it reads nothing outside its purpose. `proofs/lean/AdmissionSoundness`
 proves the four laws those checks test: plugin view non-interference
 (`PluginS8`), sequence-guarded ingress (`MonotonicIngress`), staging
 quarantine (`StagingQuarantine`) and fenced admission
-(`FencedAdmission`); `mutants.py` kills each guard's removal.
+(`FencedAdmission`), each over whole traces where a trace matters;
+`mutants.py` kills each guard's removal, and the worth-jobs
+`formal_vectors` suite replays each model's conformance vector against
+production.
 
 Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,363 | 1,500 | 200,339 |
-| `worth-value` | 4,895 | 12,000 | 159,301 |
-| `worth-expr` | 12,267 | 16,000 | 77,014 |
-| `worth-ptree` | 3,253 | 8,000 | 156,702 |
-| `worth-exec` | 3,237 | 7,000 | 135,091 |
-| `worth-merge` | 4,420 | 8,500 | 127,285 |
-| `worth-signal` | 11,310 | 20,000 | 131,854 |
-| `worth-store` | 17,213 | 42,000 | 137,757 |
-| `worth-authz` | 8,902 | 10,000 | 142,139 |
-| `worth-schema` | 2,321 | 5,000 | 122,865 |
-| `worth-relational` | 48,891 | 56,000 | 120,544 |
-| `worth-home` | 17,278 | 20,000 | 71,653 |
-| `worth-macros` | 3,479 | 10,000 | 68,226 |
-| `worth-query-decl` | 10,372 | 10,500 | 64,747 |
-| `worth-query-host` | 24,297 | 30,000 | 54,375 |
-| `worth-http` | 7,961 | 8,000 | 25,340 |
-| `worth-net` | 2,930 | 4,000 | 17,379 |
+| `worth-id` | 1,363 | 1,500 | 200,473 |
+| `worth-value` | 4,895 | 12,000 | 159,435 |
+| `worth-expr` | 12,267 | 16,000 | 77,148 |
+| `worth-ptree` | 3,253 | 8,000 | 156,836 |
+| `worth-exec` | 3,237 | 7,000 | 135,225 |
+| `worth-merge` | 4,420 | 8,500 | 127,419 |
+| `worth-signal` | 11,310 | 20,000 | 131,988 |
+| `worth-store` | 17,213 | 42,000 | 137,891 |
+| `worth-authz` | 8,902 | 10,000 | 142,273 |
+| `worth-schema` | 2,321 | 5,000 | 122,999 |
+| `worth-relational` | 48,891 | 56,000 | 120,678 |
+| `worth-home` | 17,278 | 20,000 | 71,787 |
+| `worth-macros` | 3,479 | 10,000 | 68,360 |
+| `worth-query-decl` | 10,372 | 10,500 | 64,881 |
+| `worth-query-host` | 24,297 | 30,000 | 54,509 |
+| `worth-http` | 7,961 | 8,000 | 25,474 |
+| `worth-net` | 2,930 | 4,000 | 17,513 |
 | `worth-devtools` | 4,738 | 7,000 | 4,738 |
-| `worth-sso` | 9,069 | 10,000 | 14,449 |
-| `worth-jobs` | 5,380 | 6,000 | 5,380 |
-| **total** | **203,576** | 291,500 | |
+| `worth-sso` | 9,097 | 10,000 | 14,583 |
+| `worth-jobs` | 5,486 | 6,000 | 5,486 |
+| **total** | **203,710** | 291,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -1323,7 +1335,9 @@ are indistinguishable. Rust tests replay its vectors.
 A workload is a service principal of the identity home: a worker, a webhook
 receiver, a plugin or another home's service. `register_workload` records its
 `WorkloadSpec` (one purpose, one audience, a token lifetime of at most an
-hour) and makes it a directory principal. Its credential is a public key or a
+hour) and makes it a directory principal; `enroll_workload` does the same
+idempotently, answering the registration it already holds and refusing
+one made otherwise or revoked. Its credential is a public key or a
 certificate fingerprint; no type holds a shared secret, and a compile-fail
 case keeps it so. A workload signs an RFC 7523 client assertion with both
 halves of its hybrid key and exchanges it at the token route as

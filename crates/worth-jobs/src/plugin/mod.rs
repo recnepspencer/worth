@@ -7,6 +7,7 @@
 mod codec;
 mod host;
 mod manifest;
+mod provision;
 mod record;
 mod session;
 

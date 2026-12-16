@@ -55,12 +55,28 @@ fn a_manifest_refuses_administration_and_a_staged_plugins_writes_on_main() -> Te
                 rights: Rights::of(&[Ability::Read, admin]),
                 target,
             }];
+            // A branch's right on a scope is no right at all: refused first.
+            let expected = match matches!(target, GrantTarget::Branch(_)) {
+                true => Error::PluginOverPrivileged,
+                false => Error::ManifestRefused,
+            };
             let refused = PluginManifest::new(s);
             assert!(
-                matches!(refused, Err(Error::PluginOverPrivileged)),
-                "{admin:?}"
+                matches!(&refused, Err(e) if e.to_string() == expected.to_string()),
+                "{admin:?} {refused:?}"
             );
         }
+    }
+    for lifecycle in [Ability::Enter, Ability::Commit] {
+        let mut s = spec("p", &k, ERP, 1);
+        s.grants = vec![GrantSpec {
+            rights: Rights::of(&[Ability::Read, lifecycle]),
+            target: GrantTarget::Scope(SCOPE),
+        }];
+        assert!(
+            matches!(PluginManifest::new(s), Err(Error::ManifestRefused)),
+            "{lifecycle:?}"
+        );
     }
     let staged = PluginAdmission::StagingBranch {
         branch_prefix: "intake/erp".into(),
