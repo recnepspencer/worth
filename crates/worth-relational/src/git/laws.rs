@@ -294,19 +294,15 @@ fn members(side: &Option<Atom>, named: &mut Named) -> Result<Vec<SetEntry>, Conf
     Ok(entries)
 }
 
-/// The merged entries' members, written in ascending canonical byte
-/// order, the order every writer stores; the target's own cell is kept.
+/// The merged entries' members, in the one set order every writer stores
+/// ([`StoredCell::set_of`]); the target's own cell is kept.
 fn additive_cell(
     merged: &[SetEntry],
     named: &Named,
     target: &Option<Atom>,
 ) -> Option<Option<StoredCell>> {
-    let mut kept: Vec<&(Vec<u8>, StoredValue)> = (merged.iter())
-        .filter_map(|entry| named.get(&entry.member))
-        .collect();
-    kept.sort_by(|left, right| left.0.cmp(&right.0));
-    let merged = kept.into_iter().map(|(_, value)| value.clone());
-    let merged = StoredCell::from_slots(merged.collect());
+    let kept = (merged.iter()).filter_map(|entry| named.get(&entry.member));
+    let merged = StoredCell::set_of(kept.cloned().collect());
     match target.as_ref().map(Atom::cell) == Some(&merged) {
         true => None,
         false => Some(Some(merged)),

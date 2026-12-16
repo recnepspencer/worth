@@ -100,7 +100,7 @@ impl<P, A> Draft<'_, P, A> {
         let binding = secret_binding(self.core, id, field.index(), kms)?;
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let mut slots = self.field_stage().stored_slots(layout, id.id())?;
+        let (mut slots, _) = self.field_stage().stored_slots(layout, id.id())?;
         let Some(Value::Secret(envelope)) = slots.get_mut(field.index()).and_then(Option::take)
         else {
             return Err(Error::NotFound(id.id()));

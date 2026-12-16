@@ -259,14 +259,16 @@ impl Written {
 /// Refuses a write of `layout`'s row to `after`, naming the fields
 /// `written`, that writes a formula field a formula that does not admit
 /// over the row as written. Another formula field's source takes part
-/// only when the write names it or `disclosed` says the writer may read
-/// it; a formula reading one the writer may not is refused alike,
-/// whatever that one holds.
+/// only when the write names it or `revealed` gives it: its source when
+/// the writer may read it as the row began, read only when a written
+/// formula names it (a cold one too), and `None` when it is withheld. A
+/// formula reading one the writer may not is refused alike, whatever that
+/// one holds.
 pub(crate) fn check_written(
     program: &ProgramDecl,
     layout: &EntityLayout,
     (after, written): (&[Option<Value>], Written),
-    disclosed: &mut dyn FnMut(usize) -> Result<bool, Error>,
+    revealed: &mut dyn FnMut(usize) -> Result<Option<Option<Arc<str>>>, Error>,
 ) -> Result<(), Error> {
     let written_formula = |index: &usize| {
         let field = layout.fields.get(*index);
@@ -278,16 +280,18 @@ pub(crate) fn check_written(
     for index in (0..layout.fields.len()).filter(written_formula) {
         let (mut failed, mut withheld) = (None, false);
         let mut source = |other: usize| {
-            let seen = written.contains(other)
-                || disclosed(other).unwrap_or_else(|error| {
-                    failed = Some(error);
-                    false
-                });
-            withheld |= !seen;
-            match after.get(other) {
-                Some(Some(Value::Text(source))) if seen => Some(Arc::clone(source)),
-                _ => None,
+            if written.contains(other) {
+                return match after.get(other) {
+                    Some(Some(Value::Text(source))) => Some(Arc::clone(source)),
+                    _ => None,
+                };
             }
+            let seen = revealed(other).unwrap_or_else(|error| {
+                failed = Some(error);
+                None
+            });
+            withheld |= seen.is_none();
+            seen.flatten()
         };
         let admitted = admit_written(program.parts().entities, entity, index, &mut source);
         if let Some(error) = failed {

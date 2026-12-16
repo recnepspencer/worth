@@ -8,7 +8,7 @@
 
 use worth_authz::{DisclosedField, DisclosedOptional, DisclosedRow};
 use worth_id::{EntityId, SchemaAspectId};
-use worth_value::{encode_column, Value};
+use worth_value::Value;
 
 use super::entity::{EntityLayout, FieldSlot};
 use crate::Error;
@@ -21,20 +21,13 @@ pub(crate) type AspectWrite = (SchemaAspectId, Option<Vec<Value>>);
 pub(crate) type RowState<'a> = (&'a [Option<Value>], Option<EntityId>);
 
 impl FieldSlot {
-    /// The cell holding `value`: its members for an additive set, in the
-    /// ascending canonical byte order an additive-set merge keeps (so a
-    /// merged set and the same set written again are one cell), else the
-    /// one value.
+    /// The cell holding `value`: its members for an additive set, which the
+    /// store keeps in the one order every merge keeps, else the one value.
     pub(crate) fn cell(&self, value: &Value) -> Result<Vec<Value>, Error> {
-        let Some(members) = self.members else {
-            return Ok(vec![value.clone()]);
-        };
-        let mut keyed = Vec::new();
-        for member in members.members(value)? {
-            keyed.push((encode_column(&vec![member.clone()])?, member));
+        match self.members {
+            Some(members) => Ok(members.members(value)?),
+            None => Ok(vec![value.clone()]),
         }
-        keyed.sort_by(|left, right| left.0.as_bytes().cmp(right.0.as_bytes()));
-        Ok(keyed.into_iter().map(|(_, member)| member).collect())
     }
 
     /// The value a stored cell holds: `None` for the clear tombstone (an
@@ -86,11 +79,14 @@ impl FieldSlot {
 }
 
 impl EntityLayout {
-    /// The aspect writes taking a row from `before` to `after`.
+    /// The aspect writes taking a row from `before` to `after`. A field in
+    /// `moved` was left unread as stored, and is written whatever `before`
+    /// holds for it.
     pub(crate) fn writes(
         &self,
         before: RowState<'_>,
         after: RowState<'_>,
+        moved: &[usize],
     ) -> Result<Vec<AspectWrite>, Error> {
         let n = self.fields.len();
         if before.0.len() != n || after.0.len() != n {
@@ -105,10 +101,11 @@ impl EntityLayout {
             .iter()
             .zip(self.fields)
             .zip(before.0)
-            .zip(after.0);
-        for (((slot, field), old), new) in slots {
+            .zip(after.0)
+            .enumerate();
+        for (index, (((slot, field), old), new)) in slots {
             // A derived field is the commit's output: a write never stores it.
-            if old != new && field.derivation().is_none() {
+            if (old != new || moved.contains(&index)) && field.derivation().is_none() {
                 let cell = new.as_ref().map(|value| slot.cell(value)).transpose()?;
                 writes.push((slot.aspect, Some(cell.unwrap_or_default())));
             }

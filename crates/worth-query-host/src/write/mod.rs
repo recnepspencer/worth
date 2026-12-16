@@ -26,6 +26,7 @@ mod relations;
 mod rows;
 mod secret;
 mod standing;
+mod stored;
 mod transition;
 
 use std::collections::BTreeSet;

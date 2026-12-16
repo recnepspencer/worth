@@ -80,7 +80,7 @@ import workspace as choke_workspace  # noqa: E402
 from v2_guard_authority import check_host_shadow_state, check_rows_and_capabilities
 from v2_guard_modules import check_dead_exports
 from v2_guard_rules import (CORE, DETERMINISTIC, PROC_MACRO, ROOT, USERLAND_FACADE,
-                            check_package_lints, check_unit_locks, check_workspace_lints)
+                            check_package_lints, check_unit_locks, check_userland_courts, check_workspace_lints)
 from v2_guard_sources import SourceChecks
 from v2_guard_syntax import line_of, sanitize
 from v2_guard_tree import Tree
@@ -275,6 +275,7 @@ class Guard(SourceChecks):
                 continue
             if member != f"crates/{name}" or name not in CORE:
                 self.error(member, "workspace member is neither a core package in crates/, a userland package in packages/ nor a court in courts/")
+        check_userland_courts(self)
         for crate in sorted((ROOT / "crates").iterdir()):
             if not (crate / "Cargo.toml").exists():
                 continue

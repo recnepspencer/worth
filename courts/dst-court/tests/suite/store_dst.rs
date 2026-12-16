@@ -10,6 +10,7 @@
 mod blobs;
 mod checkpoints;
 mod chunked;
+mod chunked_crash_matrix;
 mod cost;
 mod model;
 mod opening;

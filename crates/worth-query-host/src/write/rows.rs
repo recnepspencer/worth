@@ -132,12 +132,16 @@ impl<P, A> Draft<'_, P, A> {
             self.log.wrote(layout.name);
             return Ok(());
         }
-        let slots = self.field_stage().stored_slots(layout, id)?;
+        let (slots, cold) = self.field_stage().stored_slots(layout, id)?;
         self.tx.unrelate(owner.relation, old, id)?;
         self.tx.relate(owner.relation, parent, id)?;
         let moved = (&slots[..], Some(parent));
-        self.field_stage()
-            .store((layout, id), (&slots, Some(old)), moved, Written::None)
+        self.field_stage().store(
+            (layout, id),
+            ((&slots, Some(old)), &cold),
+            moved,
+            Written::None,
+        )
     }
 
     /// Replaces every field of row `id` with `row`'s.
@@ -150,12 +154,12 @@ impl<P, A> Draft<'_, P, A> {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let mut fields = self.field_stage();
         let parent = fields.parent_of(layout, id.id())?;
-        let before = fields.stored_slots(layout, id.id())?;
+        let (before, cold) = fields.stored_slots(layout, id.id())?;
         let after = row.into_slots()?;
         let written = Written::All;
         fields.store(
             (layout, id.id()),
-            (&before, parent),
+            ((&before, parent), &cold),
             (&after, parent),
             written,
         )

@@ -2,6 +2,7 @@
 mod suite {
     mod bounded_resume;
     mod burst_reclaim;
+    mod chunked_wal_scaling;
     mod cold_reopen;
     mod small_commit_parity;
     mod steady_commits;

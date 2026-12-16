@@ -62,6 +62,30 @@ impl StoredCell {
         fields.into_cell()
     }
 
+    /// The cell as an additive set stores it: its members in ascending
+    /// order of their stored images, the one order every writer and every
+    /// merge keeps, so a merged set and the same set written again are one
+    /// cell. A spilled member is ordered by its reference, never read.
+    pub(crate) fn into_set(self) -> Result<Self, Error> {
+        let mut keyed = Vec::with_capacity(self.len());
+        for slot in self.slots() {
+            keyed.push((slot.image()?, slot));
+        }
+        match keyed
+            .windows(2)
+            .all(|pair| matches!(pair, [a, b] if a.0 <= b.0))
+        {
+            true => Ok(self),
+            false => Ok(Self::set_of(keyed)),
+        }
+    }
+
+    /// The set cell of members keyed by their stored images.
+    pub(crate) fn set_of(mut keyed: Vec<(Vec<u8>, StoredValue)>) -> Self {
+        keyed.sort_by(|left, right| left.0.cmp(&right.0));
+        Self::from_slots(keyed.into_iter().map(|(_, slot)| slot).collect())
+    }
+
     pub fn len(&self) -> usize {
         match &self.0 {
             Repr::Inline(values) => values.len(),
