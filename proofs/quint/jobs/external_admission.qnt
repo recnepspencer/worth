@@ -107,7 +107,14 @@
 // - randomized delays, expiries, zombies, deactivations, crashes and forks
 //   against an independent oracle: courts/dst-court (job_admission_dst);
 //   randomized duplicates, reorderings, tampering, replays, rotations,
-//   undos and sender retries: courts/dst-court (webhook_inbox_dst).
+//   undos and sender retries: courts/dst-court (webhook_inbox_dst);
+// - staged job recovery across attempts: a crash between an attempt's
+//   fork and its record bumps the epoch, so the next attempt has a new
+//   generation and a new intake name; the older attempt's orphan is
+//   retired before the newer one forks, and every unrecorded intake once
+//   the ledger closes the attempt or ends the job, which also seals the
+//   recorded one again. StagedAdmission models one attempt per request:
+//   crates/worth-jobs/tests/suite/staging_recovery.rs.
 module ExternalAdmission {
   // "none", or the one production rule this instance breaks.
   const defect: str
@@ -391,10 +398,11 @@ module RewindableDedupe {
 // job retires its other intakes.
 // Modeled Rust paths: crates/worth-jobs/src/staging.rs (Intakes::intake,
 // fork, discard, seal, sweep, at_fork_head, land, reject),
-// crates/worth-jobs/src/job_quarantine.rs (Inner::quarantine, stage,
+// crates/worth-jobs/src/job_quarantine.rs (Inner::quarantine, retire, stage,
 // record), crates/worth-jobs/src/inbox_quarantine.rs (Mount::quarantine,
 // stage, record). Tested in crates/worth-jobs/tests/suite/staging_jobs.rs,
-// crates/worth-jobs/tests/suite/staging_races.rs (with a crash at every
+// crates/worth-jobs/tests/suite/staging_races.rs,
+// crates/worth-jobs/tests/suite/staging_recovery.rs (with a crash at every
 // media sync) and crates/worth-jobs/tests/suite/staging_webhooks.rs;
 // randomized in courts/dst-court (job_admission_dst and
 // webhook_inbox_dst, staged).

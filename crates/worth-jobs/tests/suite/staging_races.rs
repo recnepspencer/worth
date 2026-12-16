@@ -4,15 +4,13 @@
 //! revocation, a suspension, a racing result or a racing intake reruns
 //! them, and nothing leaks onto `MAIN` or leaves an intake behind.
 use std::cell::{Cell, RefCell};
-use std::time::Duration;
 
 use worth_jobs::{Error, JobStatus, WorthJob};
 use worth_query_decl::{Declares, Effect};
 use worth_query_host::{Ability, BranchProtection, GrantTarget, Resolutions, MAIN};
-use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::staging_world::{Extract, Import, Staging, BULK, QUORATE};
-use super::world::{attach, Attach, Desk, RenderOutput, Test, LEASE, SCOPE};
+use super::world::{attach, Attach, Desk, RenderOutput, Test, SCOPE};
 
 /// Completes `lease` with `pages`, running `race` inside the first attempt
 /// of its intake commit; answers how often that commit ran, once the race
@@ -264,50 +262,5 @@ fn admissions_racing_one_below_the_cap_never_exceed_it() -> Test {
     s.w.jobs.intakes().reject(BULK, &lead, oldest)?;
     assert!(s.complete::<Import>(&last, 1)?.intake.is_some());
     assert_eq!(s.open(BULK)?.len(), 8);
-    Ok(())
-}
-
-/// Crashes at every sync a staged completion makes, reopens, and lets the
-/// job's next attempt finish: whatever the crash cut, the job ends
-/// quarantined on one intake holding its one result, `MAIN` holds none of
-/// it, and no other intake is left.
-#[test]
-fn a_crash_anywhere_in_a_staged_completion_leaves_one_intake_and_one_result() -> Test {
-    let (mut cut_between, mut k) = (0, 0);
-    loop {
-        k += 1;
-        let plan = FaultPlan::crash_at(MediaOp::Sync, k, FaultEffect::CrashBefore);
-        let Ok(s) = Staging::crashing(plan) else {
-            continue;
-        };
-        let Ok(lease) = s.imported::<Import>(&[1]).map(|mut l| l.remove(0)) else {
-            continue;
-        };
-        let job = s.job(&lease)?;
-        if s.complete::<Import>(&lease, 4).is_ok() {
-            break;
-        }
-        let s = s.reopen()?;
-        let open = s.open(BULK)?;
-        if let JobStatus::Running { .. } = s.status(job)? {
-            cut_between += usize::from(open.iter().any(|&b| s.pages_on(b).is_ok_and(|p| p == [4])));
-            let (mut worker, leases) = s.worker::<Import>()?;
-            s.w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
-            let retry = leases
-                .try_recv()
-                .map_err(|_| format!("crash at sync {k}: no retry"))?;
-            s.complete::<Import>(&retry, 4)?;
-        }
-        let JobStatus::Quarantined { branch, .. } = s.status(job)? else {
-            return Err(format!("crash at sync {k}: {:?}", s.status(job)?).into());
-        };
-        assert_eq!(s.open(BULK)?, [branch], "crash at sync {k}");
-        assert_eq!(s.pages_on(branch)?, [4], "crash at sync {k}");
-        assert_eq!(s.pages_on(MAIN)?, Vec::<u32>::new(), "crash at sync {k}");
-    }
-    assert!(
-        cut_between > 0,
-        "some crash fell between the intake commit and its record"
-    );
     Ok(())
 }

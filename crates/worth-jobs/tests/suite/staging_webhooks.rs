@@ -4,7 +4,7 @@
 //! superseded and its intake retired, a full policy leaves deliveries
 //! accepted until a slot frees, a principal without its rights is
 //! rejected, and a crash anywhere in an admission recovers to one intake
-//! holding the event once.
+//! holding the event once, sealed against its integration principal.
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -314,6 +314,17 @@ fn a_crash_anywhere_in_a_staged_admission_leaves_one_intake_and_one_payment() ->
             .map_err(|e| format!("crash at sync {k}: {e}"))?;
         assert_eq!(d.open()?, [intake], "crash at sync {k}");
         assert_eq!(d.payments_on(intake)?, [(1, 1)], "crash at sync {k}");
+        let reaching = d.w.home.governance().grants_reaching(d.importer)?;
+        let on = |g: &&Grant| g.target() == GrantTarget::Branch(intake);
+        let commits = reaching
+            .iter()
+            .filter(on)
+            .filter(|g| g.rights().contains(Ability::Commit));
+        assert_eq!(
+            commits.count(),
+            0,
+            "crash at sync {k}: the intake is sealed"
+        );
         assert_eq!(d.w.payments()?, [], "crash at sync {k}");
     }
     assert!(

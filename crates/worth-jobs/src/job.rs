@@ -65,6 +65,8 @@ impl AdmissionMode {
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StagingPolicy {
+    /// Intakes are listed by `<branch_prefix>/`, so give distinct
+    /// policies of one home prefixes neither of which nests in the other.
     pub branch_prefix: &'static str,
     pub max_open_branches: u16,
     pub require_quorum: bool,

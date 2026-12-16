@@ -78,6 +78,11 @@ pub(crate) fn job_intake(
     policy.intake_name(&id)
 }
 
+/// The attempt whose intake id `id` is: `<job>-a<attempt>-<digest>`.
+pub(crate) fn job_attempt(id: &str) -> Option<u64> {
+    id.get(66..)?.split_once('-')?.0.parse().ok()
+}
+
 /// Whether intake `name` of `policy`, branch `branch`, is the one its
 /// job's record names: its id begins with the job's.
 pub(crate) fn job<P: WorthProgram + Declares<Record, JobRun>>(

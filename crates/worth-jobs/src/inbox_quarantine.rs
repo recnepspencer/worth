@@ -14,7 +14,9 @@
 //! seen whether its intake later lands or is rejected. A retry after a
 //! crash between the commits finds the intake ahead of its fork and goes
 //! straight to the second, so the event is written once; an intake its
-//! entry does not end quarantined on is retired.
+//! entry does not end quarantined on is retired. A crash after the record
+//! but before the intake was sealed is sealed by the next admission or
+//! reconciliation of the delivery, which finds it quarantined.
 use worth_query_decl::{Action, Declares, Writes};
 use worth_query_host::{GrantTarget, Run};
 
@@ -56,6 +58,20 @@ where
             _ => self.intakes.discard(policy, at)?,
         }
         landed
+    }
+
+    /// Seals the intake the delivery under `key` ended quarantined on, as
+    /// its admission did unless a crash cut it short; answers `status`.
+    pub(crate) fn resealed(
+        &self,
+        key: InboxKey,
+        status: InboxStatus,
+    ) -> Result<InboxStatus, Error> {
+        if let (Some(policy), InboxStatus::Quarantined { branch_id }) = (self.staging, status) {
+            let name = policy.intake_name(&hex(&key.to_bytes()));
+            self.intakes.seal((&name, branch_id))?;
+        }
+        Ok(status)
     }
 
     /// The intake commit, at the intake's fork head; nothing when an

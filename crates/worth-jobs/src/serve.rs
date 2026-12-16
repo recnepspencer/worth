@@ -2,7 +2,8 @@
 //! commits the attempt it issues, then signs that attempt's lease and
 //! hands it to a worker; a status question about an attempt whose lease
 //! has expired fences that attempt in a commit before it lets the ledger
-//! send the job again.
+//! send the job again. For a staged kind, each closes the intakes no
+//! attempt it closed or ended can record any more.
 use std::sync::Arc;
 
 use worth_query_decl::{Declares, Effect};
@@ -60,10 +61,14 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     let effect = send.pin().effect();
     let job = message.job();
     let issued = inner.settle(job, |run, now| run.issue(generation, effect, now))?;
-    let expires_at = match issued {
-        Issued::Lease(expires_at) => expires_at,
-        Issued::Exhausted => return Ok(DriverOutcome::Failed),
-        Issued::Ended => return Ok(DriverOutcome::Completed),
+    let ended = match issued {
+        Issued::Lease(expires_at) => Ok(expires_at),
+        Issued::Exhausted => Err(DriverOutcome::Failed),
+        Issued::Ended => Err(DriverOutcome::Completed),
+    };
+    let expires_at = match ended {
+        Ok(expires_at) => expires_at,
+        Err(outcome) => return inner.retire_staged::<J>(job, |_| true).map(|()| outcome),
     };
     let agent = inner.run(job)?.authority()?.agent();
     let lease = LeaseTerms {
@@ -90,12 +95,20 @@ fn reconcile<P: JobProgram, J: WorthJob>(
     probe: &Probe<'_>,
     message: &JobDispatch<J>,
 ) -> Result<ReconcileOutcome, Error> {
-    let generation = probe.through_generation();
-    let probed = inner.settle(message.job(), |run, now| Ok(run.probe(generation, now)))?;
+    let (generation, job) = (probe.through_generation(), message.job());
+    let probed = inner.settle(job, |run, now| Ok(run.probe(generation, now)))?;
+    // The intakes no attempt it closed can record any more are retired
+    // before the ledger may send the job again.
     Ok(match probed {
-        Probed::Ended => ReconcileOutcome::Confirmed,
+        Probed::Ended => {
+            inner.retire_staged::<J>(job, |_| true)?;
+            ReconcileOutcome::Confirmed
+        }
         Probed::Live => ReconcileOutcome::StillUncertain,
-        Probed::Closed => ReconcileOutcome::ProvenNotExecuted,
+        Probed::Closed => {
+            inner.retire_staged::<J>(job, |attempt| attempt <= generation)?;
+            ReconcileOutcome::ProvenNotExecuted
+        }
     })
 }
 

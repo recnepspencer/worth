@@ -11,13 +11,17 @@
 //! a moved head and does the same, so the result is written once. Nothing
 //! reaches `MAIN` before a governed merge, and an intake whose second
 //! commit is refused, or whose job another attempt or result ended, is
-//! retired.
+//! retired. So is an older attempt's that a crash cut off before its
+//! record, before a later attempt forks its own, and every unrecorded one
+//! once the ledger closes its attempt or ends the job; the recorded one
+//! each such retirement seals again, so a crash after the record cannot
+//! leave its agent a grant there.
 use worth_query_decl::{Action, Declares, Writes};
-use worth_query_host::{Acted, BranchId, Draft, GrantTarget, Run};
+use worth_query_host::{Acted, Draft, GrantTarget, Run};
 
 use crate::admit::{opened, Fence};
 use crate::host::Inner;
-use crate::intake_records::{hex, job_intake};
+use crate::intake_records::{hex, job_attempt, job_intake};
 use crate::staging::Intake;
 use crate::{Error, JobAdmission, JobId, JobProgram, JobRun, SettleJob, StagingPolicy, WorthJob};
 
@@ -36,6 +40,7 @@ impl<P: JobProgram> Inner<P> {
     {
         let (token, (attempt, _), digest) = fence;
         self.intakes.require_quarantined(policy, token.agent())?;
+        self.retire(policy, token.job(), |older| older < attempt.generation)?;
         let name = job_intake(policy, token.job(), attempt.generation, digest);
         let intake = self.intakes.intake(policy, token.agent(), name)?;
         let acted = self
@@ -46,22 +51,33 @@ impl<P: JobProgram> Inner<P> {
                 .discard(policy, (intake.name(), intake.branch))?;
         }
         let admission = self.admitted(token, attempt, acted, Some(intake.branch))?;
-        self.settled(policy, token.job(), (intake.name(), intake.branch))?;
+        self.retire(policy, token.job(), |_| true)?;
         Ok(admission)
     }
 
-    /// Closes the intake a quarantined result landed on to its agent, and
-    /// retires the job's every other intake: no other attempt or result
-    /// of it can land any more.
-    pub(crate) fn settled(
+    /// Retires `job`'s intakes of every attempt `attempts` picks, but the
+    /// one its record names, which it seals: none of them lands any more.
+    pub(crate) fn retire(
         &self,
         policy: StagingPolicy,
         job: JobId,
-        intake: (&str, BranchId),
+        attempts: impl Fn(u64) -> bool,
     ) -> Result<(), Error> {
-        self.intakes.seal(intake)?;
-        self.intakes
-            .sweep(policy, &format!("{}-", hex(&job.to_bytes())))
+        let id = format!("{}-a", hex(&job.to_bytes()));
+        let picked = |intake: &str| job_attempt(intake).is_some_and(&attempts);
+        self.intakes.sweep(policy, &id, picked)
+    }
+
+    /// [`Self::retire`] for a job of kind `J`, when `J` is staged.
+    pub(crate) fn retire_staged<J: WorthJob>(
+        &self,
+        job: JobId,
+        attempts: impl Fn(u64) -> bool,
+    ) -> Result<(), Error> {
+        match J::ADMISSION.staging()? {
+            Some(policy) => self.retire(policy, job, attempts),
+            None => Ok(()),
+        }
     }
 
     /// The intake commit, at the intake's fork head; nothing when an

@@ -2370,7 +2370,9 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
 - **One intake per result.** A job's intake is named for its job,
   attempt and result digest (`<prefix>/<job>-a<attempt>-<digest>`), and a
   webhook's for its inbox key (`<prefix>/<key>`). A worker's retry finds
-  the same intake, and no other attempt or result ever does.
+  the same intake, and no other attempt or result ever does. Intakes are
+  listed by `<prefix>/`, so give distinct policies in one home prefixes
+  that do not nest.
 - **Two commits.** A fork may change no home record, so admission takes
   two commits. The first runs on the intake, as the agent or integration
   principal, only at the intake's fork head. It requires every fence a
@@ -2386,6 +2388,14 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   to the second commit: the result is written once. Once the second commit
   lands, the agent's grant on the intake is revoked, so what is reviewed is
   what lands. The job's other intakes are retired.
+- **Recovery.** A crash between an attempt's fork and its record leaves an
+  intake no record names. The next attempt retires older attempts'
+  intakes before it forks, so an orphan never holds a slot against it.
+  When the ledger closes an attempt or ends the job, every intake that
+  can no longer be recorded is retired. Each retirement also revokes
+  the agent's grant on the recorded intake again, as does the next
+  admission or reconciliation of a quarantined webhook delivery, so a
+  crash after the record never leaves the agent able to commit there.
 - **Backpressure.** At most `max_open_branches` intakes of a policy are
   open at once. A job result past the cap is refused with
   `Error::StagingFull` and its job keeps running, so the worker retries it

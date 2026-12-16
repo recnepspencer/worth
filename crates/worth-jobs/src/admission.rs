@@ -61,7 +61,8 @@ where
                 // An entry still accepted landed nothing on `MAIN`, and a
                 // staged event already on its intake is not written again,
                 // so sending it again is safe.
-                match probes.status(delivery.key()) {
+                let key = delivery.key();
+                match probes.status(key).and_then(|s| probes.0.resealed(key, s)) {
                     Ok(InboxStatus::Accepted) => ReconcileOutcome::ProvenNotExecuted,
                     Ok(_) => ReconcileOutcome::Confirmed,
                     Err(error) => failed(&error, ReconcileOutcome::StillUncertain),
@@ -82,7 +83,7 @@ where
     fn admit(&self, key: InboxKey) -> Result<InboxStatus, Error> {
         let entry = self.entry(key)?;
         if !entry.is_accepted() {
-            return entry.status();
+            return self.resealed(key, entry.status()?);
         }
         let Ok(event) = decode_admitted::<H::Event>(entry.body(), self.budget) else {
             return self.reject(key, RejectReason::Malformed);

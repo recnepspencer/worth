@@ -10,6 +10,7 @@ mod suite {
     mod sealed_surface;
     mod staging_jobs;
     mod staging_races;
+    mod staging_recovery;
     mod staging_webhooks;
     mod staging_world;
     mod webhook_admission;

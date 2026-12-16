@@ -168,12 +168,16 @@ impl<P: WorthProgram> Intakes<P> {
             Err(error) => return Err(error.into()),
         };
         let (grant, deletes) = self.grant_ids(&name);
-        let target = GrantTarget::Branch(branch);
+        let (target, recorded) = (GrantTarget::Branch(branch), self.recorded);
+        // Once its record names it the intake stays sealed: a late call
+        // that passed its checks before the record landed grants nothing.
         self.home.govern(|g| {
-            let commits = Rights::of(&[Ability::Enter, Ability::Commit]);
-            g.grant(&Grant::allow(grant, agent, commits, target))?;
+            if !recorded(g, policy, &name, branch)? {
+                let commits = Rights::of(&[Ability::Enter, Ability::Commit]);
+                g.grant(&Grant::allow(grant, agent, commits, target))?;
+            }
             let delete = Rights::of(&[Ability::Delete]);
-            g.grant(&Grant::allow(deletes, self.steward, delete, target))
+            Ok::<_, Error>(g.grant(&Grant::allow(deletes, self.steward, delete, target))?)
         })?;
         let open = steward.branches().list(&policy.scope())?;
         if open.iter().filter(|(_, b)| *b < branch).count() >= usize::from(policy.max_open_branches)
@@ -218,12 +222,13 @@ impl<P: WorthProgram> Intakes<P> {
         }
     }
 
-    /// Retires intake `name` of `policy` unless its record names it. Its
-    /// agent's grant is revoked in a governance commit that reads that
-    /// record, so a record naming it first keeps it and none names it
-    /// after: the commit recording it requires the grant. Then the
-    /// steward deletes it, and every grant on it goes with it. An intake
-    /// already gone is left so.
+    /// Retires intake `name` of `policy` unless its record names it, and
+    /// seals it either way. Its agent's grant is revoked in a governance
+    /// commit that reads that record, so a record naming it first keeps
+    /// it, sealed, and none names it after: the commit recording it
+    /// requires the grant. An unrecorded one the steward then deletes,
+    /// and every grant on it goes with it. An intake already gone is left
+    /// so.
     pub(crate) fn discard(
         &self,
         policy: StagingPolicy,
@@ -239,10 +244,10 @@ impl<P: WorthProgram> Intakes<P> {
             target,
         );
         let revoked = self.home.govern(|g| {
+            g.revoke(target, grant)?;
             if recorded(g, policy, name, branch)? {
                 return Ok::<_, Error>(false);
             }
-            g.revoke(target, grant)?;
             g.grant(&delete)?;
             Ok(true)
         });
@@ -307,12 +312,19 @@ impl<P: WorthProgram> Intakes<P> {
         }
     }
 
-    /// Retires every intake of `policy` whose id begins `id`, but the one
-    /// its record names.
-    pub(crate) fn sweep(&self, policy: StagingPolicy, id: &str) -> Result<(), Error> {
+    /// Retires every intake of `policy` whose id begins `id` and that
+    /// `retire` picks, but the one its record names, which it seals.
+    pub(crate) fn sweep(
+        &self,
+        policy: StagingPolicy,
+        id: &str,
+        retire: impl Fn(&str) -> bool,
+    ) -> Result<(), Error> {
         let open = self.session()?.branches().list(&policy.intake_name(id))?;
         for (name, branch) in open {
-            self.discard(policy, (&name, branch))?;
+            if policy.intake_id(&name).is_some_and(&retire) {
+                self.discard(policy, (&name, branch))?;
+            }
         }
         Ok(())
     }
@@ -358,8 +370,11 @@ impl<P: WorthProgram> Intakes<P> {
         let receipt = lander
             .branches()
             .merge_branch(branch, resolutions, digest, approval)?;
-        self.session()?.branches().delete(&name)?;
-        Ok(receipt)
+        // A sweep racing the merge may have deleted it already.
+        match self.session()?.branches().delete(&name) {
+            Ok(()) => Ok(receipt),
+            Err(error) => self.unless_gone(&name, error.into()).map(|()| receipt),
+        }
     }
 
     /// Rejects intake `branch` of `policy`: `reviewer` deletes it, as a

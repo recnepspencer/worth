@@ -35,6 +35,13 @@ pub const BULK: StagingPolicy = StagingPolicy {
     require_quorum: false,
 };
 
+/// One intake at a time, landing on the lead's word.
+pub const SINGLE: StagingPolicy = StagingPolicy {
+    branch_prefix: "intake/single",
+    max_open_branches: 1,
+    require_quorum: false,
+};
+
 macro_rules! staged_kind {
     ($kind:ident, $destination:expr, $policy:expr) => {
         pub struct $kind;
@@ -55,6 +62,7 @@ macro_rules! staged_kind {
 
 staged_kind!(Extract, 0x4149_0001, QUORATE);
 staged_kind!(Import, 0x4149_0002, BULK);
+staged_kind!(Single, 0x4149_0003, SINGLE);
 
 pub struct Staging {
     pub w: World,
@@ -145,11 +153,25 @@ impl Staging {
         K: WorthJob<Input = RenderInput>,
         Desk: Declares<Effect, JobDispatch<K>>,
     {
+        self.attempted::<K>(quotes, authority, 3)
+    }
+
+    /// As [`Staging::leases`], each job given `max_attempts` attempts.
+    pub fn attempted<K>(
+        &self,
+        quotes: &[u64],
+        authority: JobAuthority,
+        max_attempts: u32,
+    ) -> Test<Vec<SignedJobLease>>
+    where
+        K: WorthJob<Input = RenderInput>,
+        Desk: Declares<Effect, JobDispatch<K>>,
+    {
         let w = &self.w;
         let options = JobOptions {
             authority,
             timeout: LEASE,
-            max_attempts: 3,
+            max_attempts,
         };
         let session = w.home.session(w.people.ana)?;
         for &quote in quotes {

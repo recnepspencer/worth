@@ -17,7 +17,6 @@ use worth_query_host::{
 };
 
 use crate::host::Inner;
-use crate::intake_records::job_intake;
 use crate::record::Attempt;
 use crate::WorthJob;
 use crate::{Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken, JobProgram, JobRun};
@@ -92,9 +91,8 @@ impl<P: JobProgram> JobHost<P> {
         let (attempt, authority) = match self.0.gate(&token, kind, J::PURPOSE, digest)? {
             Gate::Open(attempt, authority) => (attempt, authority),
             Gate::Landed(attempt, intake) => {
-                if let (Some(policy), Some(branch)) = (staging, intake) {
-                    let name = job_intake(policy, token.job(), attempt.generation, digest);
-                    self.0.settled(policy, token.job(), (&name, branch))?;
+                if let (Some(policy), Some(_)) = (staging, intake) {
+                    self.0.retire(policy, token.job(), |_| true)?;
                 }
                 return Ok(answer(&token, &attempt, None, intake));
             }
