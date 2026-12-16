@@ -129,9 +129,16 @@ impl IdentityHome {
                     claimed: BTreeSet::new(),
                 })
             })?;
-            // Only a write that names `active` changes it.
+            // Only a write that names `active` changes it. A user created
+            // inactive is suspended, never left unknown: an unknown
+            // principal's first federated sign-in would activate it.
             let active = change.active.unwrap_or(was_active || create);
-            if active == was_active {
+            let target = if active {
+                PrincipalStatus::Active
+            } else {
+                PrincipalStatus::Suspended
+            };
+            if status == target {
                 return Ok(());
             }
             set_standing(g, &principal_key, active)

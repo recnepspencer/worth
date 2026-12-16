@@ -305,6 +305,8 @@ STANDING_SPELLINGS = [
      "fn bypass(g: &Governance, k: &[&[u8]]) { let _ = k.iter().map(|k| g.find_principal(k)); }"),
     (STANDING, f"{IDENTITY}/subjects.rs",
      "fn bypass(g: &Governance, k: &[u8]) -> bool { g.find_principal(k).is_ok() }"),
+    (STANDING, f"{IDENTITY}/sessions.rs",
+     "impl IdentityHome { fn bypass(&self, k: &[u8]) { let _ = self.act(|_| self.standing_of(k)); } }"),
 ]
 STANDING_CONTROLS = [
     ("a tracked standing read decides inside act", f"{IDENTITY}/sessions.rs",
