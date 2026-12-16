@@ -11,7 +11,7 @@ use worth_jobs::{
 use worth_query_decl::{BoundedString, Principal};
 use worth_query_host::{
     Ability, EntityId, FreshAuthIssuer, FreshAuthProof, Grant, GrantTarget, Home, HomeConfig,
-    Media, Rights, Run, Session, MAIN,
+    Media, RefusalKind, Rights, Run, Session, MAIN,
 };
 use worth_sso::{
     HybridSigningKey, Identity, KeyCustody, SsoConfig, SsoStepUpAuthenticator, SubjectId, WorthSso,
@@ -20,7 +20,7 @@ use worth_sso::{
 use crate::erp::{PoRef, SyncPurchaseOrderToErp, SYNC_LEASE};
 use crate::program::{
     line_key, line_ref, order_key, order_ref, AcceptPrice, DraftOrder, PoLine, PurchaseOrder,
-    RevisePrice, SubmitOrder, Workshop, ERP_DRAFT, ERP_SUBMITTED, ORDERS, SHIPMENT_NONE,
+    RevisePrice, SubmitOrder, Workshop, ERP_DRAFT, ERP_SUBMITTED, LINES, ORDERS, SHIPMENT_NONE,
 };
 use crate::Error;
 
@@ -130,8 +130,9 @@ impl PurchaseDesk {
     }
 
     /// Enrolls the buyer `subject` signs in as: it drafts, submits and
-    /// reads its orders whole, approves merges into `MAIN`, and may
-    /// delegate its order rights to a plugin.
+    /// reads its orders whole, revises their lines, approves merges into
+    /// `MAIN`, and may delegate its order rights, never its lines', to a
+    /// plugin.
     pub fn enroll_buyer(&self, subject: SubjectId) -> Result<EntityId, Error> {
         let on_main = [
             Ability::Enter,
@@ -141,12 +142,13 @@ impl PurchaseDesk {
             Ability::Approve,
             Ability::Fork,
         ];
-        let rows = [Ability::Read, Ability::ReadSensitive, Ability::Write];
-        self.enroll(&subject.principal_key(), &on_main, &rows, true)
+        let orders = [Ability::Read, Ability::ReadSensitive, Ability::Write];
+        let lines = [Ability::Read, Ability::Write];
+        self.enroll(&subject.principal_key(), &on_main, (&orders, &lines), true)
     }
 
-    /// Enrolls the procurement lead `subject` signs in as: it lands
-    /// reviewed intakes into `MAIN` and retires them.
+    /// Enrolls the procurement lead `subject` signs in as: it reads the
+    /// orders, lands reviewed price intakes into `MAIN` and retires them.
     pub fn enroll_lead(&self, subject: SubjectId) -> Result<EntityId, Error> {
         let on_main = [
             Ability::Enter,
@@ -154,19 +156,18 @@ impl PurchaseDesk {
             Ability::Merge,
             Ability::Delete,
         ];
-        self.enroll(
-            &subject.principal_key(),
-            &on_main,
-            &[Ability::Read, Ability::Write],
-            false,
-        )
+        let lines = [Ability::Read, Ability::Write];
+        let rows = (&[Ability::Read][..], &lines[..]);
+        self.enroll(&subject.principal_key(), &on_main, rows, false)
     }
 
+    /// Registers `key`'s principal with `main` on `MAIN` and `orders` and
+    /// `lines` on those scopes; its order rights are `delegable` or not.
     fn enroll(
         &self,
         key: &[u8],
         main: &[Ability],
-        rows: &[Ability],
+        (orders, lines): (&[Ability], &[Ability]),
         delegable: bool,
     ) -> Result<EntityId, Error> {
         let g = self.home.governance();
@@ -181,10 +182,17 @@ impl PurchaseDesk {
         let grant = Grant::allow(
             g.grant_id(&rows_label(who)),
             who,
-            Rights::of(rows),
+            Rights::of(orders),
             GrantTarget::Scope(ORDERS),
         );
         g.grant(&if delegable { grant.delegable() } else { grant })?;
+        let label = [&b"workshop.lines\0"[..], &who.to_le_bytes()].concat();
+        g.grant(&Grant::allow(
+            g.grant_id(&label),
+            who,
+            Rights::of(lines),
+            GrantTarget::Scope(LINES),
+        ))?;
         Ok(who)
     }
 
@@ -247,6 +255,7 @@ impl PurchaseDesk {
                     internal_note: BoundedString::new(&order.internal_note)?,
                 },
             )?;
+            d.in_scope(LINES);
             for (line, new) in (1..).zip(&order.lines) {
                 d.insert_keyed(
                     &line_key(order.number, line),
@@ -270,7 +279,8 @@ impl PurchaseDesk {
 
     /// `buyer` submits order `number`: in one commit its status moves to
     /// submitted and its sync is enqueued on `authority`. An order already
-    /// submitted refuses, decided in that very commit.
+    /// submitted refuses with `JobExists`, and one never drafted with
+    /// [`Error::UnknownOrder`], each decided in that very commit.
     pub fn submit(
         &self,
         buyer: &Session<Workshop>,
@@ -284,8 +294,14 @@ impl PurchaseDesk {
             max_attempts: 3,
         };
         let acted = buyer.try_act::<SubmitOrder, _, Error>(Run::Fresh, order.id(), None, |d| {
-            if d.field(order, PurchaseOrder::ERP_STATUS)? != Some(ERP_DRAFT) {
-                return Err(worth_jobs::Error::JobExists.into());
+            match d.field(order, PurchaseOrder::ERP_STATUS) {
+                Ok(Some(ERP_DRAFT)) => {}
+                Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
+                Ok(None) => return Err(Error::UnknownOrder(number)),
+                Err(e) if e.kind() == RefusalKind::NotFound => {
+                    return Err(Error::UnknownOrder(number))
+                }
+                Err(e) => return Err(e.into()),
             }
             d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
             Ok(enqueue::<SyncPurchaseOrderToErp>(
@@ -315,7 +331,8 @@ impl PurchaseDesk {
     }
 
     /// `buyer` renegotiates line `line` of order `number` to `price`
-    /// directly, on its session's branch.
+    /// directly, on its session's branch. On `MAIN` it lands only at a
+    /// price [`accept_price`](Self::accept_price) approved first.
     pub fn revise_price(
         &self,
         buyer: &Session<Workshop>,
@@ -324,8 +341,7 @@ impl PurchaseDesk {
     ) -> Result<(), Error> {
         let line = line_ref(number, line);
         let acted = buyer.act::<RevisePrice, _>(Run::Fresh, line.id(), None, |d| {
-            d.set(line, PoLine::UNIT_PRICE_CENTS, price)?;
-            d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, price)
+            d.set(line, PoLine::UNIT_PRICE_CENTS, price)
         })?;
         acted.executed()?;
         Ok(())

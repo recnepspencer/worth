@@ -2,17 +2,18 @@
 //! on the X25519MLKEM768 hybrid: the buyer reads its order on its session
 //! token, the ERP plugin proves its workload identity for a PQ-hybrid
 //! token, reads the order its purpose discloses, completes its PQ-signed
-//! lease at the completion route and relays a signed shipment event.
+//! lease at the completion route and relays a signed shipment event; the
+//! pricing plugin relays a price change beyond tolerance to its own route.
 use http::HeaderMap;
 use worth_jobs::{JobCompletionReceipt, JobStatus, COMPLETE_PATH};
 use worth_query_host::Timestamp;
 use worth_workshop::{
-    access_token, ErpAck, ErpConnector, ShipmentEvent, BUYER_ORDERS_PATH, ERP_ORDERS_PATH,
-    ERP_SYNCED, SHIPMENTS_PATH, SHIPMENT_SHIPPED,
+    access_token, ErpAck, ErpConnector, Error, PriceEvent, ShipmentEvent, BUYER_ORDERS_PATH,
+    ERP_ORDERS_PATH, ERP_SYNCED, PRICES_PATH, SHIPMENTS_PATH, SHIPMENT_SHIPPED,
 };
 
 use super::buyer::Browser;
-use super::desk_world::{Test, World, ORDER};
+use super::desk_world::{Test, World, BOLTS, ORDER};
 use super::wire::{request, Loopback, Reply};
 
 /// A POST of `body` under `headers` as `door` carries it.
@@ -68,18 +69,47 @@ fn a_submitted_order_syncs_and_ships_over_post_quantum_loopback() -> Test {
             };
             let (headers, body) = w.sync.connector.signed_event("ship-1", now, &event)?;
             assert_eq!(post(erp, SHIPMENTS_PATH, &headers, &body)?.status, 200);
+            // The pricing plugin relays a price move beyond tolerance.
+            let quote = PriceEvent {
+                number: ORDER,
+                line: BOLTS.1,
+                seq: 1,
+                unit_price_cents: 140,
+            };
+            let relayed = w.price_change("price-1", &quote)?;
+            let (headers, body) = relayed.ok_or("a move beyond tolerance")?;
+            assert_eq!(post(erp, PRICES_PATH, &headers, &body)?.status, 200);
             Ok(())
         })
     })?;
     w.pump(&mut worker, || {
-        Ok(w.order(ORDER)?.shipment == SHIPMENT_SHIPPED)
+        let intakes = w.desk.price_intakes()?.len();
+        Ok(w.order(ORDER)?.shipment == SHIPMENT_SHIPPED && intakes == 1)
     })?;
     let order = w.order(ORDER)?;
     assert_eq!((order.erp_status, order.erp_order), (ERP_SYNCED, 7001));
-    assert_eq!(order.total_cents, 100 * 125 + 100 * 40);
+    assert_eq!(order.total_cents, 100 * 125 + 100 * 40, "the quote waits");
     assert!(matches!(
         w.desk.jobs().status(job)?,
         JobStatus::Completed { .. }
     ));
+    Ok(())
+}
+
+#[test]
+fn an_order_submits_once_and_one_never_drafted_not_at_all() -> Test {
+    let w = World::open()?;
+    let buyer = w.buyer_session()?;
+    let unknown = w.desk.submit(&buyer, 99, w.delegation);
+    assert!(
+        matches!(unknown, Err(Error::UnknownOrder(99))),
+        "{unknown:?}"
+    );
+    w.submit(ORDER)?;
+    let again = w.desk.submit(&buyer, ORDER, w.delegation);
+    assert!(
+        matches!(&again, Err(Error::Jobs(e)) if matches!(**e, worth_jobs::Error::JobExists)),
+        "{again:?}"
+    );
     Ok(())
 }

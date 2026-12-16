@@ -1,8 +1,9 @@
-//! The desk's program: purchase orders keyed by their number, their lines
-//! keyed by order and line, and the actions that write them. Each ERP
-//! admission declares only the fields it may write, so a remote plugin
-//! can change an order's sync and shipment state or a line's price and
-//! nothing else, whatever rows its grants open.
+//! The desk's program: purchase orders keyed by their number in
+//! [`ORDERS`], their lines keyed by order and line in [`LINES`], and the
+//! actions that write them. Each ERP admission declares only the fields it
+//! may write, and each plugin's grants open only the scope it works in: the
+//! sync plugin writes orders and only reads lines, the pricing plugin
+//! writes lines and only reads orders.
 use worth_jobs::{
     AppendWebhook, ExternalCursor, JobRun, PluginRecord, SettleJob, WebhookInbox, WebhookReply,
 };
@@ -14,8 +15,11 @@ use worth_query_host::{PurposeId, ScopeKey};
 
 use crate::gate::{Main, PriceReview};
 
-/// The scope every order and line is keyed in.
+/// The scope every order is keyed in.
 pub const ORDERS: ScopeKey = ScopeKey::new(41);
+/// The scope every order's lines are keyed in, apart from the orders, so
+/// a grant to write an order's sync state writes no price.
+pub const LINES: ScopeKey = ScopeKey::new(42);
 /// The purpose the ERP sync plugin's reads are bound to.
 pub const ERP_SYNC: PurposeId = PurposeId::new(51);
 /// The purpose the ERP pricing plugin's reads are bound to.
@@ -53,7 +57,8 @@ pub struct PurchaseOrder {
 }
 
 /// One line of an order. `approved_unit_price_cents` is the price its
-/// buyer last stood behind; `MAIN`'s gate lands no other price.
+/// buyer last stood behind: set when the buyer drafts the line, and from
+/// then on only by [`AcceptPrice`]. `MAIN`'s gate lands no other price.
 #[derive(WorthSchema)]
 #[worth(entity = "workshop.po_line")]
 pub struct PoLine {
@@ -76,7 +81,8 @@ pub struct PurchaseOrders;
 #[worth(query = "workshop.po_lines", from = PoLine, ability = Read, order_by(line))]
 pub struct PoLines;
 
-/// The buyer drafts an order with its lines.
+/// The buyer drafts an order with its lines, each approved at the price
+/// it is drafted at. Only a writer of [`LINES`] inserts a line.
 #[derive(WorthAction)]
 #[worth(action = "workshop.draft_order", writes(PurchaseOrder, PoLine))]
 pub struct DraftOrder {}
@@ -129,12 +135,10 @@ pub struct SupplierPrice {}
 )]
 pub struct AcceptPrice {}
 
-/// The buyer renegotiates a line's price directly on `MAIN`.
+/// The buyer renegotiates a line's price directly on `MAIN`. It moves the
+/// price only: `MAIN`'s gate lands it once [`AcceptPrice`] approved it.
 #[derive(WorthAction)]
-#[worth(
-    action = "workshop.revise_price",
-    writes(PoLine::UNIT_PRICE_CENTS, PoLine::APPROVED_UNIT_PRICE_CENTS)
-)]
+#[worth(action = "workshop.revise_price", writes(PoLine::UNIT_PRICE_CENTS))]
 pub struct RevisePrice {}
 
 worth_program! {
@@ -158,7 +162,7 @@ pub fn order_key(number: u64) -> [u8; 8] {
     number.to_be_bytes()
 }
 
-/// The key line `line` of order `number` is stored under in [`ORDERS`].
+/// The key line `line` of order `number` is stored under in [`LINES`].
 pub fn line_key(number: u64, line: u64) -> [u8; 16] {
     let mut key = [0; 16];
     let (head, tail) = key.split_at_mut(8);
@@ -174,5 +178,5 @@ pub fn order_ref(number: u64) -> EntityRef<PurchaseOrder> {
 
 /// Line `line` of order `number`.
 pub fn line_ref(number: u64, line: u64) -> EntityRef<PoLine> {
-    EntityRef::keyed(ORDERS, &line_key(number, line))
+    EntityRef::keyed(LINES, &line_key(number, line))
 }

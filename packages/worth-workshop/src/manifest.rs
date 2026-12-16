@@ -1,22 +1,24 @@
 //! The manifests the ERP's publisher signs: what each plugin may hold.
-//! The sync plugin commits on `MAIN` and owns the shipment provider; the
-//! pricing plugin enters `MAIN` only to read, and its price changes land
-//! on intakes under [`PRICE_INTAKES`](crate::PRICE_INTAKES).
+//! The sync plugin commits on `MAIN` and owns the shipment provider; it
+//! writes orders and only reads their lines, so no action it runs sets a
+//! price. The pricing plugin enters `MAIN` only to read, writes lines and
+//! only reads orders, and its price changes land on intakes under
+//! [`PRICE_INTAKES`](crate::PRICE_INTAKES).
 use worth_jobs::{
     GrantSpec, PluginAdmission, PluginManifestSpec, WebhookRouteSpec, WorthJob, WorthWebhook,
 };
-use worth_query_host::{Ability, GrantTarget, Rights, MAIN};
+use worth_query_host::{Ability, GrantTarget, Rights, ScopeKey, MAIN};
 use worth_sso::HybridVerifyingKey;
 
 use crate::erp::{ErpPrices, ErpShipments, SyncPurchaseOrderToErp};
-use crate::program::{ERP_PRICING, ERP_SYNC, ORDERS};
+use crate::program::{ERP_PRICING, ERP_SYNC, LINES, ORDERS};
 
-/// The orders' rows, read and written; every field outside an admission's
+/// `abilities` on the rows of `scope`. Every field outside an admission's
 /// declared writes stays closed to it all the same.
-fn orders() -> GrantSpec {
+fn rows(scope: ScopeKey, abilities: &[Ability]) -> GrantSpec {
     GrantSpec {
-        rights: Rights::of(&[Ability::Read, Ability::Write]),
-        target: GrantTarget::Scope(ORDERS),
+        rights: Rights::of(abilities),
+        target: GrantTarget::Scope(scope),
     }
 }
 
@@ -29,7 +31,8 @@ fn route<H: WorthWebhook>() -> WebhookRouteSpec {
 }
 
 /// The sync plugin `plugin_id`, signing with `key`: it serves the sync
-/// jobs and relays the ERP's shipment events, both landing on `MAIN`.
+/// jobs and relays the ERP's shipment events, both landing on `MAIN`. It
+/// reads lines but writes none.
 pub fn erp_sync_manifest(plugin_id: &str, key: &HybridVerifyingKey) -> PluginManifestSpec {
     let on_main = [
         Ability::Enter,
@@ -46,7 +49,8 @@ pub fn erp_sync_manifest(plugin_id: &str, key: &HybridVerifyingKey) -> PluginMan
                 rights: Rights::of(&on_main),
                 target: GrantTarget::Branch(MAIN),
             },
-            orders(),
+            rows(ORDERS, &[Ability::Read, Ability::Write]),
+            rows(LINES, &[Ability::Read]),
         ],
         effects: vec![(
             SyncPurchaseOrderToErp::DESTINATION,
@@ -58,7 +62,8 @@ pub fn erp_sync_manifest(plugin_id: &str, key: &HybridVerifyingKey) -> PluginMan
 }
 
 /// The pricing plugin `plugin_id`, signing with `key`: it relays price
-/// changes beyond tolerance, each landing on an intake of its own.
+/// changes beyond tolerance, each landing on an intake of its own. It
+/// reads orders but writes none.
 pub fn erp_pricing_manifest(plugin_id: &str, key: &HybridVerifyingKey) -> PluginManifestSpec {
     PluginManifestSpec {
         plugin_id: plugin_id.into(),
@@ -69,7 +74,8 @@ pub fn erp_pricing_manifest(plugin_id: &str, key: &HybridVerifyingKey) -> Plugin
                 rights: Rights::of(&[Ability::Enter, Ability::Read]),
                 target: GrantTarget::Branch(MAIN),
             },
-            orders(),
+            rows(ORDERS, &[Ability::Read]),
+            rows(LINES, &[Ability::Read, Ability::Write]),
         ],
         effects: Vec::new(),
         webhooks: vec![route::<ErpPrices>()],

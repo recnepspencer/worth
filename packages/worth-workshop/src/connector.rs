@@ -11,7 +11,7 @@ use worth_query_decl::{encode_column, WorthBinaryValue};
 use worth_query_host::{InlineBytes, Timestamp};
 use worth_sso::HybridSigningKey;
 
-use crate::erp::ErpAck;
+use crate::erp::{requires_buyer_review, ErpAck, PriceEvent};
 use crate::Error;
 
 /// The domain every webhook signature is made in.
@@ -88,6 +88,23 @@ impl ErpConnector {
             headers.insert(HeaderName::from_static(name), value);
         }
         Ok((headers, body))
+    }
+
+    /// The supplier's `event`, quoted against the `approved` price, as
+    /// delivery `id` sent at `at`, for [`PRICES_PATH`](crate::PRICES_PATH).
+    /// A move within tolerance the supplier absorbs: there is nothing to
+    /// relay, and the answer is `None`.
+    pub fn price_change(
+        &self,
+        id: &str,
+        at: Timestamp,
+        approved: i64,
+        event: &PriceEvent,
+    ) -> Result<Option<(HeaderMap, Vec<u8>)>, Error> {
+        if !requires_buyer_review(approved, event.unit_price_cents) {
+            return Ok(None);
+        }
+        self.signed_event(id, at, event).map(Some)
     }
 }
 

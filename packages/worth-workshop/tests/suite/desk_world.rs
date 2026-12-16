@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::time::Duration;
 
+use http::HeaderMap;
 use worth_http::WorthHttpServer;
 use worth_jobs::COMPLETE_PATH;
 use worth_jobs::{
@@ -288,7 +289,8 @@ impl World {
         Ok(self.shipments.receive(&headers, &body)?.key)
     }
 
-    /// A supplier's price change, relayed by the pricing plugin.
+    /// A supplier's price change beyond tolerance, relayed by the pricing
+    /// plugin straight to its mount.
     pub fn reprice(
         &self,
         id: &str,
@@ -302,11 +304,22 @@ impl World {
             seq,
             unit_price_cents: price,
         };
-        let (headers, body) =
-            self.pricing
-                .connector
-                .signed_event(id, self.desk.home().clock()?, &event)?;
+        let relayed = self.price_change(id, &event)?;
+        let (headers, body) = relayed.ok_or("a move within tolerance relays nothing")?;
         Ok(self.prices.receive(&headers, &body)?.key)
+    }
+
+    /// The pricing plugin's relay of `event`, quoted against the price the
+    /// line's buyer approved: `None` within tolerance.
+    pub fn price_change(&self, id: &str, event: &PriceEvent) -> Test<Option<(HeaderMap, Vec<u8>)>> {
+        let order = self.order(event.number)?;
+        let line = order.lines.iter().find(|l| l.line == event.line);
+        let approved = line.ok_or("the quoted line")?.approved_unit_price_cents;
+        let at = self.desk.home().clock()?;
+        Ok(self
+            .pricing
+            .connector
+            .price_change(id, at, approved, event)?)
     }
 
     /// A fresh step-up for the buyer's acceptance of a price on `line`.

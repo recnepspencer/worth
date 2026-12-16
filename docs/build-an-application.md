@@ -3005,6 +3005,14 @@ an order's ERP status and number and nothing else:
 pub struct ErpSynced {}
 ```
 
+Grants close what declared fields leave open. Orders and their lines are
+keyed in two scopes, `ORDERS` and `LINES`. The sync plugin's manifest
+grants `Read | Write` on `ORDERS` but only `Read` on `LINES`, so no action
+it runs, not even `DraftOrder`, writes a line or sets a price. The pricing
+plugin is the reverse: it writes `LINES` and only reads `ORDERS`. A buyer
+delegates its `ORDERS` rights to the sync plugin and never its `LINES`
+rights.
+
 Budgets and internal notes are `#[worth(sensitive)]`. Neither plugin's
 manifest grants `ReadSensitive`, so neither ever reads them, over HTTP or
 through its own session.
@@ -3015,8 +3023,12 @@ there too. No pre-flight read can race it:
 
 ```rust
 buyer.try_act::<SubmitOrder, _, Error>(Run::Fresh, order.id(), None, |d| {
-    if d.field(order, PurchaseOrder::ERP_STATUS)? != Some(ERP_DRAFT) {
-        return Err(worth_jobs::Error::JobExists.into());
+    match d.field(order, PurchaseOrder::ERP_STATUS) {
+        Ok(Some(ERP_DRAFT)) => {}
+        Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
+        Ok(None) => return Err(Error::UnknownOrder(number)),
+        Err(e) if e.kind() == RefusalKind::NotFound => return Err(Error::UnknownOrder(number)),
+        Err(e) => return Err(e.into()),
     }
     d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
     Ok(enqueue::<SyncPurchaseOrderToErp>(d, &PoRef { number }, options)?)
@@ -3068,10 +3080,15 @@ and its cursor are not the order's history.
 
 **Price changes beyond 5% go through review.** `requires_buyer_review`
 holds when a quote moves more than 500 basis points from the approved
-price. Such a change goes to the staged route and opens an intake. `MAIN`
-declares a branch policy whose gate lands a line only at
-`approved_unit_price_cents`. That field is written only by `AcceptPrice`,
-which declares `fresh_auth(max_age_secs = 300, single_use)`. A merge of an
+price. `ErpConnector::price_change` relays only such a change, to
+`/webhooks/erp-price`, where it opens an intake. A smaller move is absorbed
+by the supplier, and nothing is relayed. `MAIN` declares a branch policy
+whose gate lands a line only at `approved_unit_price_cents`. The buyer
+sets that field once, when drafting the line. After that only
+`AcceptPrice` writes it, and `AcceptPrice` declares
+`fresh_auth(max_age_secs = 300, single_use)`. `RevisePrice` moves the
+price alone, so even the buyer's own revision on `MAIN` is refused by the
+gate until the buyer has stepped up to accept that price. A merge of an
 unaccepted price is refused by the gate even with an approval. Landing it
 takes four steps:
 
@@ -3083,8 +3100,8 @@ let approval = desk.approve(&buyer, intake, &review)?; // approve_plan
 desk.land(&lead, intake, Some(&approval))?;           // a distinct lander
 ```
 
-The intake is deleted when it lands. A buyer revision on `MAIN` meanwhile
-shows up as a conflict in the review. To require a distinct approver,
+The intake is deleted when it lands. A stepped-up buyer revision on `MAIN`
+meanwhile shows up as a conflict in the review. To require a distinct approver,
 extend `MAIN`'s current protection: `g.protection(MAIN)?.require_distinct_approver()`.
 Replacing it with `BranchProtection::open()` drops the declared policy, and
 the price gate with it.

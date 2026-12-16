@@ -11,6 +11,8 @@ pub enum Error {
     Http(Box<worth_http::Error>),
     /// A value does not encode, or a reply does not parse.
     Wire(&'static str),
+    /// No order with this number was ever drafted.
+    UnknownOrder(u64),
 }
 
 impl fmt::Display for Error {
@@ -21,6 +23,7 @@ impl fmt::Display for Error {
             Self::Identity(e) => write!(f, "the identity provider refused: {e}"),
             Self::Http(e) => write!(f, "the front door refused: {e}"),
             Self::Wire(what) => write!(f, "{what}"),
+            Self::UnknownOrder(number) => write!(f, "no order {number} was drafted"),
         }
     }
 }

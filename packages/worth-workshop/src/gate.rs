@@ -1,8 +1,12 @@
 //! `MAIN`'s price gate: a line lands on `MAIN` only at the price its buyer
-//! approved, by commit, merge or fast-forward alike. The approval is
-//! written only by [`AcceptPrice`](crate::AcceptPrice), which spends a
-//! fresh WebAuthn step-up, so no ERP plugin, intake or lander lands a
-//! supplier's price the buyer did not stand behind.
+//! approved, by commit, merge or fast-forward alike. A line's approval is
+//! set once when its buyer drafts it, by [`DraftOrder`](crate::DraftOrder)
+//! and only from a grant to write [`LINES`](crate::LINES), which the sync
+//! plugin never holds. From then on only
+//! [`AcceptPrice`](crate::AcceptPrice) writes it, spending a fresh WebAuthn
+//! step-up. So no ERP plugin, intake, lander or bare
+//! [`RevisePrice`](crate::RevisePrice) lands a price the buyer did not
+//! stand behind.
 use worth_query_decl::{
     BranchGateDecl, BranchPolicyDecl, Landing, LandingMove, Scope, ScopeRows, Violation,
     WorthBranch, WorthBranchPolicy, WorthGate,

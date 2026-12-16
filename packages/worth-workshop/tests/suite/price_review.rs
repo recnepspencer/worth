@@ -2,19 +2,34 @@
 //! `MAIN`. It lands only when the buyer has stood behind the new price
 //! with a fresh WebAuthn step-up, the buyer approved the merge and the
 //! lead, someone else, landed it; the intake goes with it. A concurrent
-//! revision on `MAIN` surfaces as a conflict in the review.
-use worth_jobs::InboxStatus;
+//! revision on `MAIN` surfaces as a conflict in the review. Nothing sets a
+//! price on `MAIN` around the step-up: not a bare revision, and not the
+//! sync plugin, which writes no line at all.
+use worth_jobs::{InboxStatus, PluginHost};
+use worth_query_decl::BoundedString;
 use worth_query_host::{BranchId, HomeWorker, RefusalKind, Run};
-use worth_workshop::{line_ref, requires_buyer_review, Error, PoLine, SupplierPrice, Workshop};
+use worth_workshop::{
+    line_key, line_ref, order_ref, DraftOrder, Error, PoLine, PriceEvent, RevisePrice,
+    SupplierPrice, Workshop, LINES,
+};
 
 use super::desk_world::{Test, World, BOLTS, BOLT_PRICE, ORDER};
 
 const QUOTED: i64 = 140;
+/// A price within 5% of the bolt's.
+const ABSORBED: i64 = 130;
 
 /// The buyer's order 1 drafted, the supplier's new bolt price quarantined.
 fn quarantined(w: &World) -> Test<(HomeWorker<'static, Workshop>, BranchId)> {
     w.draft(ORDER)?;
-    assert!(requires_buyer_review(BOLT_PRICE, QUOTED));
+    let absorbed = PriceEvent {
+        number: ORDER,
+        line: BOLTS.1,
+        seq: 1,
+        unit_price_cents: ABSORBED,
+    };
+    let relayed = w.price_change("price-0", &absorbed)?;
+    assert!(relayed.is_none(), "the supplier absorbs a move within 5%");
     let (mut worker, _) = w.worker()?;
     let key = w.reprice("price-1", BOLTS, 1, QUOTED)?;
     w.pump(&mut worker, || {
@@ -36,6 +51,14 @@ fn bolt(w: &World) -> Test<(i64, i64)> {
 fn gated(refusal: &worth_query_host::Error) -> bool {
     let reason = refusal.spec().gate_reason;
     refusal.kind() == RefusalKind::Gate && reason == Some("unapproved_price")
+}
+
+/// Whether `refusal` is a write to rows its writer's grants do not open,
+/// refused before any gate: an insert as out of reach, a change to a row
+/// as though the row were not there.
+fn unwritable(refusal: &worth_jobs::Error) -> bool {
+    let kinds = [RefusalKind::Authz, RefusalKind::NotFound];
+    matches!(refusal, worth_jobs::Error::Home(e) if kinds.contains(&e.kind()))
 }
 
 fn refused_by_gate<T>(result: Result<T, Error>) -> bool {
@@ -93,9 +116,11 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
 
 #[test]
 fn a_concurrent_revision_on_main_surfaces_a_conflict_in_the_review() -> Test {
-    let w = World::open()?;
+    let mut w = World::open()?;
     let (_worker, intake) = quarantined(&w)?;
     let buyer = w.buyer_session()?;
+    let proof = w.step_up(BOLTS)?;
+    w.desk.accept_price(&buyer, BOLTS, 130, Some(&proof))?;
     w.desk.revise_price(&buyer, BOLTS, 130)?;
     let review = w.desk.review(&buyer, intake)?;
     let conflicts = review.conflicts().len() + review.field_conflicts().len();
@@ -107,8 +132,8 @@ fn a_concurrent_revision_on_main_surfaces_a_conflict_in_the_review() -> Test {
 }
 
 #[test]
-fn a_price_written_straight_onto_main_is_refused_by_its_gate() -> Test {
-    let w = World::open()?;
+fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
+    let mut w = World::open()?;
     w.draft(ORDER)?;
     let buyer = w.buyer_session()?;
     let line = line_ref(BOLTS.0, BOLTS.1);
@@ -120,9 +145,52 @@ fn a_price_written_straight_onto_main_is_refused_by_its_gate() -> Test {
         "{:?}",
         direct.map(drop)
     );
+    // Nor does the buyer's own revision before it stood behind the price.
+    let revised = w.desk.revise_price(&buyer, BOLTS, QUOTED);
+    assert!(refused_by_gate(revised), "a revision is gated too");
     assert_eq!(bolt(&w)?, (BOLT_PRICE, BOLT_PRICE));
-    // A revision that moves the approval with the price lands.
+    // Once the buyer steps up to approve it, the revision lands.
+    let proof = w.step_up(BOLTS)?;
+    w.desk.accept_price(&buyer, BOLTS, QUOTED, Some(&proof))?;
     w.desk.revise_price(&buyer, BOLTS, QUOTED)?;
     assert_eq!(bolt(&w)?, (QUOTED, QUOTED));
+    Ok(())
+}
+
+#[test]
+fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
+    let w = World::open()?;
+    w.draft(ORDER)?;
+    let sync = PluginHost::open_session(w.desk.home(), w.sync.installed.plugin_id())?;
+    let line = line_ref(BOLTS.0, BOLTS.1);
+    let revised = sync.act::<RevisePrice, _>(Run::Fresh, |d| {
+        Ok(d.set(line, PoLine::UNIT_PRICE_CENTS, QUOTED)?)
+    });
+    assert!(
+        matches!(&revised, Err(e) if unwritable(e)),
+        "{:?}",
+        revised.map(drop)
+    );
+    let sku = BoundedString::new("ROGUE")?;
+    let drafted = sync.act::<DraftOrder, _>(Run::Fresh, |d| {
+        let rogue = PoLine {
+            po: order_ref(ORDER),
+            number: ORDER,
+            line: 3,
+            sku: sku.clone(),
+            quantity: 1,
+            unit_price_cents: 1,
+            approved_unit_price_cents: 1,
+            line_total_cents: 0,
+        };
+        Ok(d.in_scope(LINES).insert_keyed(&line_key(ORDER, 3), rogue)?)
+    });
+    assert!(
+        matches!(&drafted, Err(e) if unwritable(e)),
+        "{:?}",
+        drafted.map(drop)
+    );
+    assert_eq!(bolt(&w)?, (BOLT_PRICE, BOLT_PRICE));
+    assert_eq!(w.order(ORDER)?.lines.len(), 2, "no line was added");
     Ok(())
 }
