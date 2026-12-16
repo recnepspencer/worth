@@ -11,6 +11,7 @@
 mod suite {
     mod acknowledged_wal;
     mod backup;
+    mod blob_bulk_copies;
     mod blob_compaction_crashes;
     mod blob_disk;
     mod blob_lease_log_bounds;

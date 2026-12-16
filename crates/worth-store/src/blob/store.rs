@@ -221,21 +221,18 @@ impl BlobStore {
             .objects()
             .map(|(id, _)| id)
             .collect();
-        held.into_iter()
-            .map(|blob| {
-                let record = self.object(blob)?;
-                let mut writer = under.writer()?;
-                for chunk in &record.chunks {
-                    writer.push(&self.checked_chunk(chunk, false)?)?;
-                }
-                writer.commit_pinned()
-            })
-            .collect()
+        self.copy_verified(under, held, false)
     }
 
     /// Starts a resumable upload under a fresh staging lease. Nothing
     /// reaches the media until the first batch flushes.
     pub fn writer(&self) -> Result<BlobWriter, Error> {
+        Ok(BlobWriter::start(self.clone(), self.stage()?, 0))
+    }
+
+    /// A fresh staging lease, attached to its caller and never logged
+    /// until a flush writes it.
+    pub(super) fn stage(&self) -> Result<Attachment, Error> {
         self.inner.reserve()?;
         let mut state = self.inner.state()?;
         let lease = state.issue_lease(self.inner.epoch)?;
@@ -244,8 +241,7 @@ impl BlobStore {
         state
             .leases
             .insert(lease, OpenLease::new(record, true, LeaseLog::NeedsRewrite));
-        let attachment = Attachment::new(&self.inner, lease);
-        Ok(BlobWriter::start(self.clone(), attachment, 0))
+        Ok(Attachment::new(&self.inner, lease))
     }
 
     /// Durable bytes available for resume, without attaching a writer.

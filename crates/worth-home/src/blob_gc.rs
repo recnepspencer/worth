@@ -366,8 +366,5 @@ impl Home {
 /// A separate environment has its own media. Transfer retained content
 /// through verified readers, never staging tickets or abandoned uploads.
 pub(super) fn seed_blobs(root: &DbRoot, from: &BlobStore, to: &BlobStore) -> Result<(), Error> {
-    for id in Reachability::trace(root)?.live {
-        from.copy_blob(id, to)?;
-    }
-    Ok(())
+    Ok(from.copy_blobs(Reachability::trace(root)?.live, to)?)
 }

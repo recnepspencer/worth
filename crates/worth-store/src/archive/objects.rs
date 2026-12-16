@@ -5,7 +5,7 @@ use super::{
 };
 use crate::little_endian::{LeReader, LeWriter};
 use crate::media::ScratchMedia;
-use crate::{BlobCharges, BlobId, BlobStore, Error, Media, RamDisk, RamMedia};
+use crate::{BlobCharges, BlobStore, Error, Media, RamDisk, RamMedia};
 use std::io::Read;
 use std::sync::Arc;
 use worth_id::usize_to_u64;
@@ -29,18 +29,6 @@ impl Scratch<'_> {
             Self::Ram => Arc::new(RamMedia::new(&RamDisk::new())),
             Self::Media(media, dir) => ScratchMedia::fresh(media.clone(), dir),
         }
-    }
-}
-
-impl BlobStore {
-    /// Recreate retained content through verified chunks, without copying leases.
-    pub fn copy_blob(&self, id: BlobId, to: &Self) -> Result<(), Error> {
-        let mut writer = to.writer()?;
-        self.reader(id)?.visit_chunks(|chunk| writer.push(chunk))?;
-        if writer.commit()? != id {
-            return Err(Error::ArchiveDiverged);
-        }
-        Ok(())
     }
 }
 

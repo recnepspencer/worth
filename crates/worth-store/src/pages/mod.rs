@@ -4,6 +4,7 @@ mod collection;
 mod node_store;
 mod pins;
 mod table;
+mod write_back;
 
 pub use node_store::PagedNodeStore;
 pub use pins::{PinnedFrame, RootPin};

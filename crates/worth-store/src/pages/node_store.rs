@@ -32,22 +32,25 @@ pub struct PagedNodeStore {
 }
 
 pub(crate) struct PagesInner {
-    media: Arc<dyn Media>,
-    home: HomeId,
-    pool: SharedCachePool,
+    pub(super) media: Arc<dyn Media>,
+    pub(super) home: HomeId,
+    pub(super) pool: SharedCachePool,
     state: Mutex<PagesState>,
 }
 
 pub(crate) struct PagesState {
-    table: PageTable,
+    pub(super) table: PageTable,
     pub(crate) pins: PinTableKernel,
     pub(crate) pinned_roots: BTreeMap<u64, PageRef>,
     next_pin: u64,
-    dirty_bytes: u64,
+    pub(super) dirty_bytes: u64,
     /// Slots a checkpoint's index already writes as free, still live here
     /// until that checkpoint's manifest is published (or abandoned). No new
     /// link or root pin may name them meanwhile.
-    retiring: BTreeSet<u64>,
+    pub(super) retiring: BTreeSet<u64>,
+    /// Slots written since the slots file last synced: the next index
+    /// syncs them before it names them.
+    pub(super) unsynced: bool,
 }
 
 /// What the page half of a checkpoint produced.
@@ -55,7 +58,7 @@ pub(crate) struct PagesCheckpoint {
     pub(crate) retired: usize,
 }
 
-fn encode_slot(generation: u64, payload: &[u8]) -> Result<Vec<u8>, Error> {
+pub(super) fn encode_slot(generation: u64, payload: &[u8]) -> Result<Vec<u8>, Error> {
     let len = page_len(payload)?;
     let mut slot = Vec::with_capacity(PAGE_HEADER_BYTES + payload.len());
     slot.extend_from_slice(&generation.to_le_bytes());
@@ -79,7 +82,7 @@ fn page_len(payload: &[u8]) -> Result<u32, Error> {
 }
 
 /// The byte offset of a page slot in the slots file.
-fn slot_offset(slot: u64) -> u64 {
+pub(super) fn slot_offset(slot: u64) -> u64 {
     slot * usize_to_u64(PAGE_SLOT_BYTES)
 }
 
@@ -98,6 +101,7 @@ impl PagedNodeStore {
             next_pin: 0,
             dirty_bytes: 0,
             retiring: BTreeSet::new(),
+            unsynced: false,
         };
         Self {
             inner: Arc::new(PagesInner {
@@ -222,7 +226,7 @@ impl PagesInner {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn key(&self, slot: u64) -> FrameKey {
+    pub(super) fn key(&self, slot: u64) -> FrameKey {
         FrameKey {
             home: self.home,
             slot,
@@ -312,35 +316,6 @@ impl PagesInner {
         }
     }
 
-    /// Writes every dirty frame of this home into its slot, except pages
-    /// waiting to be retired, and syncs the slots once. Only a completed
-    /// sync lets a frame count as on the media and leave the dirty set: a
-    /// failed one leaves every frame dirty (and fuses the media).
-    fn write_back(&self, state: &mut PagesState) -> Result<(), Error> {
-        let mut written = Vec::new();
-        for (slot, generation, bytes) in self.pool.dirty_frames(self.home) {
-            let current = state.table.live_mut(slot).map(|live| live.generation);
-            if state.retiring.contains(&slot) || current != Some(generation) {
-                continue;
-            }
-            let encoded = encode_slot(generation, &bytes)?;
-            self.media
-                .write_at(SLOTS_NAME, slot_offset(slot), &encoded)?;
-            written.push((slot, generation, usize_to_u64(bytes.len())));
-        }
-        if !written.is_empty() {
-            sync_full(self.media.as_ref(), SLOTS_NAME)?;
-        }
-        for (slot, generation, len) in written {
-            if let Some(live) = state.table.live_mut(slot) {
-                live.on_media = true;
-            }
-            self.pool.mark_clean(self.key(slot), generation);
-            state.dirty_bytes -= len;
-        }
-        Ok(())
-    }
-
     /// The page half of a checkpoint: plan the retirement of unreachable
     /// pages, write back and sync every other dirty page, and durably write
     /// an index without the planned pages. Nothing is retired in memory
@@ -368,8 +343,14 @@ impl PagesInner {
         })
     }
 
+    /// Writes back every dirty page and syncs every slot written since the
+    /// last sync, once, before the index that names them is written.
     fn write_index(&self, state: &mut PagesState, index_generation: u64) -> Result<(), Error> {
         self.write_back(state)?;
+        if state.unsynced {
+            sync_full(self.media.as_ref(), SLOTS_NAME)?;
+            state.unsynced = false;
+        }
         let index = state.table.encode_index(&state.retiring)?;
         self.media
             .atomic_replace(&index_name(index_generation), &index)
