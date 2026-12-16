@@ -9,11 +9,12 @@ use worth_authz::{
     RowShape,
 };
 
-use worth_id::ScopeKey;
+use worth_id::{BranchId, ScopeKey};
 
 use super::lookup::DisclosedLookup;
+use super::next_boundary;
 use super::ReadView;
-use crate::commit::{DbRoot, MAIN};
+use crate::commit::{DbRoot, Tx, MAIN};
 use crate::constraints::Facts;
 use crate::rows::RowCursor;
 use crate::schema::Schema;
@@ -105,6 +106,29 @@ impl ReadView {
         let rows = RowCursor::new(&self.head.snapshot.rows);
         let head = self.head_facts(&home, &rows)?;
         decide_on_head(&self.root, &self.schema, self.audience, &head, decide)
+    }
+}
+
+impl Tx {
+    /// Whether the transaction's actor may enter `branch`, fenced to the
+    /// next grant boundary that could change it; `false` for a branch that
+    /// does not exist or a transaction with no actor.
+    pub(crate) fn may_enter_branch(&mut self, branch: BranchId) -> Result<bool, Error> {
+        let Some(actor) = self.authority.write_actor() else {
+            return Ok(false);
+        };
+        if self.base.reference(branch).is_err() {
+            return Ok(false);
+        }
+        let audience =
+            Audience::new(actor.principal(), branch, actor.at()).with_purpose(actor.purpose());
+        let policy = self.schema.policy().clone();
+        let allowed = self.with_auth_facts(|facts| {
+            let access = Authorizer::new(facts, &policy).access(audience)?;
+            Ok::<_, worth_authz::Error>(access.check_branch(Ability::Enter, branch).is_allowed())
+        })??;
+        self.retain_boundary(next_boundary(&self.base, audience)?);
+        Ok(allowed)
     }
 }
 

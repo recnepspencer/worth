@@ -3,7 +3,7 @@
 //! meanwhile runs the action again on what it changed to.
 
 use worth_authz::{GrantTarget, PurposeId};
-use worth_id::EntityId;
+use worth_id::{BranchId, EntityId};
 
 use super::Draft;
 use crate::{Error, PrincipalId};
@@ -42,5 +42,14 @@ impl<P, A> Draft<'_, P, A> {
     /// tells nothing of effects sent elsewhere.
     pub fn require_effect_live(&mut self, effect: u64) -> Result<(), Error> {
         Ok(self.tx.require_effect_live(effect)?)
+    }
+
+    /// [`Self::require_effect_live`] for an effect sent from `origin`, such
+    /// as `MAIN` seen from a branch forked off it. The writer must be able
+    /// to enter `origin`, as committed when the attempt began and until the
+    /// commit seals; an origin it may not enter, or that does not exist,
+    /// refuses exactly as a closed effect does.
+    pub fn require_effect_live_from(&mut self, effect: u64, origin: BranchId) -> Result<(), Error> {
+        Ok(self.tx.require_effect_live_from(effect, origin)?)
     }
 }

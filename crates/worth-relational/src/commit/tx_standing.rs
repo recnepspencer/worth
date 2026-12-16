@@ -4,7 +4,7 @@
 //! fence, so the caller runs again and decides on the new rows.
 
 use worth_authz::{Authorizer, FactReader, GrantTarget, PrincipalStatus, PurposeId};
-use worth_id::EntityId;
+use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
 use super::tx::Tx;
@@ -57,13 +57,24 @@ impl Tx {
     /// read set, so a completion, cancellation or dead letter landing
     /// before the seal makes the caller run again.
     pub fn require_effect_live(&mut self, effect: u64) -> Result<(), Error> {
+        self.require_effect_live_from(effect, self.branch)
+    }
+
+    /// [`Self::require_effect_live`] for an effect sent from `origin`, such
+    /// as the branch this one was forked from. Another branch is read only
+    /// for an actor that may enter it, decided on the grants as committed
+    /// when this transaction began, which join its read set, and again if
+    /// that right lapses before the commit seals. An origin that is absent
+    /// or closed to the actor refuses exactly as a closed effect does.
+    pub fn require_effect_live_from(&mut self, effect: u64, origin: BranchId) -> Result<(), Error> {
+        let closed = Error::EffectClosed { effect };
+        if origin != self.branch && !self.may_enter_branch(origin)? {
+            return Err(closed);
+        }
         let row = self.home.get(&effect_key(effect))?;
-        match row
-            .map(|fields| is_live(&fields, self.branch))
-            .transpose()?
-        {
+        match row.map(|fields| is_live(&fields, origin)).transpose()? {
             Some(true) => Ok(()),
-            Some(false) | None => Err(Error::EffectClosed { effect }),
+            Some(false) | None => Err(closed),
         }
     }
 }
