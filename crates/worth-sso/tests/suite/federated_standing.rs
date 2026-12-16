@@ -71,7 +71,7 @@ fn rotated(holder: Holder) -> Test<Rotated> {
     let w = World::admitting(|idp| {
         let (older, renew) = first(idp, holder)?;
         let retiring = idp.idp.rotate_signing_key()?;
-        let pinned = idp.idp.ring().verifying_keys();
+        let pinned = idp.idp.ring().verifying_keys()?;
         let policy = RevocationPolicy {
             max_staleness: STALE,
         };
@@ -167,7 +167,7 @@ fn a_revocation_the_window_dropped_never_readmits_a_token_a_slower_clock_thinks_
         let policy = RevocationPolicy {
             max_staleness: STALE,
         };
-        let cache = FederatedRevocationCache::new(idp.idp.ring().verifying_keys(), policy)?;
+        let cache = FederatedRevocationCache::new(idp.idp.ring().verifying_keys()?, policy)?;
         let credentials = SsoAuthenticator::federated_to_identity_home(
             cache.clone(),
             TokenPolicy::HybridPqOnly,

@@ -1,6 +1,10 @@
-use super::IdentityHome;
+use super::{
+    ledger::sign_out,
+    records::{Identity, Record},
+    IdentityHome,
+};
 use crate::Error;
-use worth_query_host::{PrincipalId, PrincipalStatus};
+use worth_query_host::{Draft, GovernanceTx, PrincipalId, PrincipalStatus, RefusalKind};
 
 /// A person or service an organization signs in, named for good.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -53,19 +57,54 @@ impl IdentityHome {
         Ok(g.register_principal(&subject.principal_key())?)
     }
 
-    /// Deactivates `subject` and signs it out everywhere: none of its
-    /// sessions stands again, even if it is reactivated.
+    /// Deactivates `subject` and signs it out everywhere, in one commit:
+    /// none of its sessions stands again, even if it is reactivated.
     pub fn deactivate_subject(&self, subject: SubjectId) -> Result<(), Error> {
-        let _standing = self.standing();
-        self.set_standing(&subject.principal_key(), false)
+        let principal_key = subject.principal_key();
+        self.0
+            .home
+            .govern(|g| set_standing(g, &principal_key, false))
     }
+}
 
-    /// Refuses a subject that is not registered and active.
-    pub(super) fn require_active(&self, subject: &[u8]) -> Result<(), Error> {
-        let (_, status) = self.0.home.governance().find_principal(subject)?;
-        match status {
-            PrincipalStatus::Active => Ok(()),
-            PrincipalStatus::Suspended | PrincipalStatus::Unknown => Err(Error::PrincipalSuspended),
-        }
+/// Refuses, in this attempt, a subject that is not registered and active.
+/// Its standing joins the attempt's read set, so a deactivation landing
+/// before the commit runs the attempt again, which refuses it.
+pub(super) fn require_active(
+    w: &mut Draft<'_, Identity, Record>,
+    subject: &[u8],
+) -> Result<(), Error> {
+    match w.require_principal_key_active(subject) {
+        Ok(_) => Ok(()),
+        Err(refused) if refused.kind() == RefusalKind::Authz => Err(Error::PrincipalSuspended),
+        Err(error) => Err(error.into()),
     }
+}
+
+/// The standing of the principal `principal_key` names, as committed when
+/// this governance attempt began, and the principal it is.
+pub(super) fn standing(
+    g: &mut GovernanceTx<'_, Identity>,
+    principal_key: &[u8],
+) -> Result<(PrincipalId, PrincipalStatus), Error> {
+    let principal = g.principal_id(principal_key);
+    Ok((principal, g.principal_status(principal)?))
+}
+
+/// Activates the principal `principal_key` names, or deactivates it and,
+/// when it stood active, signs it out everywhere in the same commit: none
+/// of its sessions stands again, even if it is reactivated. A sign-in that
+/// read it active conflicts with this commit and runs again, refused.
+pub(super) fn set_standing(
+    g: &mut GovernanceTx<'_, Identity>,
+    principal_key: &[u8],
+    active: bool,
+) -> Result<(), Error> {
+    let (_, status) = standing(g, principal_key)?;
+    g.set_principal(principal_key, active)?;
+    if !active && status == PrincipalStatus::Active {
+        let now = g.now()?;
+        sign_out(g, principal_key, now)?;
+    }
+    Ok(())
 }

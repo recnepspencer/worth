@@ -51,6 +51,7 @@ mod suite {
     mod signatures;
     mod sso_messages;
     mod sso_world;
+    mod standing_races;
     mod step_up;
     mod token_lifecycle_trace;
     mod workload_mtls;

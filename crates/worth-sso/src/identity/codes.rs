@@ -3,7 +3,8 @@
 use super::{
     ledger::{end, ended, Ledger},
     records::{bytes, key, CodeGrant, Family, Identity, Record, USED_CODE},
-    sessions::{after, begin, draw_family_id, family_id, Terms},
+    sessions::{after, begin, draw_family_id, Terms},
+    subjects::require_active,
     IdentityHome, IssuedSession, SubjectAuth,
 };
 use crate::{grant::AuthCode, Error, RefreshTokenSecret};
@@ -35,7 +36,7 @@ pub(super) fn put_code(
 enum Exchange {
     Began(Family),
     /// A used code came back; the family it began, if any, ended.
-    Replayed(Option<[u8; 16]>),
+    Replayed,
 }
 
 impl IdentityHome {
@@ -46,7 +47,7 @@ impl IdentityHome {
         let code = AuthCode::draw()?;
         let digest = bytes(&code.digest())?;
         self.act(|w| {
-            self.require_active(terms.subject.as_bytes())?;
+            require_active(w, terms.subject.as_bytes())?;
             put_code(w, &terms, &digest, self.now()?)
         })?;
         Ok(code)
@@ -71,17 +72,16 @@ impl IdentityHome {
                     Some(id) => w.read::<Family>(&key(id.as_bytes())?)?,
                     None => None,
                 };
-                let begun_id = begun.as_ref().map(family_id);
                 match begun {
-                    Some(family) if !ended(w, &family)? => end(w, family, now)?,
+                    Some(family) if !ended(w, &family)? => end(w, &family, now)?,
                     _ => {}
                 }
-                return Ok((Exchange::Replayed(begun_id), now));
+                return Ok((Exchange::Replayed, now));
             }
             if now >= grant.expires_at {
                 return Err(Error::Expired);
             }
-            self.require_active(grant.subject.as_bytes())?;
+            require_active(w, grant.subject.as_bytes())?;
             let terms = Terms {
                 subject: grant.subject.clone(),
                 purpose: grant.purpose,
@@ -96,12 +96,7 @@ impl IdentityHome {
         })?;
         match exchange {
             Exchange::Began(family) => self.issued(&family, refresh, now),
-            Exchange::Replayed(begun) => {
-                if let Some(id) = begun {
-                    self.0.revocations.ended(id);
-                }
-                Err(Error::TokenReuseDetected)
-            }
+            Exchange::Replayed => Err(Error::TokenReuseDetected),
         }
     }
 }

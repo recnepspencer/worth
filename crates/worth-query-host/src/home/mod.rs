@@ -17,7 +17,7 @@ mod storage;
 mod work;
 mod worker;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
@@ -70,11 +70,11 @@ pub(crate) struct Core {
     pub(crate) memo: Mutex<MemoStore>,
     /// The footprint versions tier-two memo keys are built from.
     pub(crate) footprints: Mutex<FootprintClock>,
-    /// Serializes schedule ticks, so `fault` belongs to the tick running.
-    pub(crate) ticking: Mutex<()>,
-    worker_schedules: Mutex<std::sync::Weak<ScheduleRegistry>>,
-    /// The front-door refusal a schedule handler raised in this tick.
-    pub(crate) fault: Mutex<Option<Error>>,
+    /// The branches whose schedules are ticking now. A tick never overlaps
+    /// another of its own branch, as a publication wake re-entering it
+    /// would; independent branches tick at once.
+    pub(crate) ticking: Mutex<BTreeSet<BranchId>>,
+    pub(crate) worker_schedules: Mutex<std::sync::Weak<ScheduleRegistry>>,
 }
 
 impl Core {
@@ -154,32 +154,6 @@ impl Core {
     pub(crate) fn now(&self) -> Result<Timestamp, Error> {
         Ok(self.rel.clock()?)
     }
-
-    /// The spine's form of `error`, raised by schedule action `id`'s
-    /// handler. A row the definer may no longer see and an authorization
-    /// refusal are the spine's own refusals of the definer's rights, which
-    /// refuse that occurrence terminally while the branch's other
-    /// schedules fire; any other front-door refusal is kept for the tick
-    /// to answer.
-    pub(crate) fn schedule_fault(&self, id: u64, error: Error) -> worth_relational::Error {
-        if let Some(fatal) = error.fatal_schedule_cause() {
-            *self.fault.lock().unwrap_or_else(|p| p.into_inner()) = Some(error);
-            return fatal;
-        }
-        if let Error::Relational(error) = error {
-            return *error;
-        }
-        if let Error::NotFound(entity) = error {
-            return worth_relational::Error::UnknownEntity(entity);
-        }
-        if let Error::Authz(refusal) = error {
-            return worth_relational::Error::Authz(*refusal);
-        }
-        if let Ok(mut fault) = self.fault.lock() {
-            *fault = Some(error);
-        }
-        worth_relational::Error::UnknownAction(id)
-    }
 }
 
 /// A schedule handler, its program erased.
@@ -196,7 +170,7 @@ pub(crate) struct ScheduleRegistry {
 /// same store, root and holders.
 pub struct Home<P> {
     pub(crate) core: Arc<Core>,
-    schedules: Arc<ScheduleRegistry>,
+    pub(crate) schedules: Arc<ScheduleRegistry>,
     program: PhantomData<fn() -> P>,
 }
 
@@ -211,13 +185,12 @@ impl<P> Clone for Home<P> {
 }
 
 impl<P> Home<P> {
-    fn from_core(core: Arc<Core>, schedules: Arc<ScheduleRegistry>) -> Result<Self, Error> {
-        schedules.install(&core)?;
-        Ok(Self {
+    fn from_core(core: Arc<Core>, schedules: Arc<ScheduleRegistry>) -> Self {
+        Self {
             core,
             schedules,
             program: PhantomData,
-        })
+        }
     }
 
     /// Seeds fresh media with this home's published state under a distinct
@@ -247,7 +220,7 @@ impl<P> Home<P> {
             self.core.lowered.clone(),
             config,
         )?;
-        Ok((Self::from_core(core, self.schedules.clone())?, report))
+        Ok((Self::from_core(core, self.schedules.clone()), report))
     }
 }
 
@@ -263,7 +236,7 @@ impl<P: WorthProgram> Home<P> {
     ) -> Result<(Self, OpenReport), Error> {
         let program = P::declaration()?;
         let (core, report) = Core::open(source, program, P::authorization(), config, bound, owner)?;
-        Ok((Self::from_core(core, Arc::new(schedules))?, report))
+        Ok((Self::from_core(core, Arc::new(schedules)), report))
     }
 }
 
@@ -303,9 +276,8 @@ impl Core {
             observations: observed::Channels::new(program.parts().observed),
             memo: Mutex::new(MemoStore::new(config.memo_budget)),
             footprints: Mutex::new(FootprintClock::default()),
-            ticking: Mutex::new(()),
+            ticking: Mutex::default(),
             worker_schedules: Mutex::default(),
-            fault: Mutex::new(None),
             rel,
             program,
             lowered,

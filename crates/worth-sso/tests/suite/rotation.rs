@@ -20,7 +20,7 @@ fn rotated() -> Test<Rotated> {
     let tokens = idp.tokens();
     let before = idp.sign_in(1)?;
     let old = idp.idp.rotate_signing_key()?;
-    let new = idp.idp.ring().active_key();
+    let new = idp.idp.ring().active_key()?;
     let after = idp.sign_in(2)?;
     Ok(Rotated {
         idp,
@@ -37,9 +37,9 @@ fn a_rotated_out_key_verifies_until_it_is_retired_and_signs_nothing_more() -> Te
     let r = rotated()?;
     let ring = r.idp.idp.ring();
     assert_ne!(r.old, r.new);
-    assert_eq!(ring.active_key(), r.new);
-    assert_eq!(ring.state(r.new), Some(KeyState::Active));
-    assert_eq!(ring.state(r.old), Some(KeyState::Retiring));
+    assert_eq!(ring.active_key()?, r.new);
+    assert_eq!(ring.state(r.new)?, Some(KeyState::Active));
+    assert_eq!(ring.state(r.old)?, Some(KeyState::Retiring));
     assert_eq!(UnverifiedToken::parse(&r.before.access)?.key_id(), r.old);
     assert_eq!(UnverifiedToken::parse(&r.after.access)?.key_id(), r.new);
     let (one, two) = (claims(subject(1), &r.before), claims(subject(2), &r.after));
@@ -48,7 +48,7 @@ fn a_rotated_out_key_verifies_until_it_is_retired_and_signs_nothing_more() -> Te
 
     r.idp.idp.retire_signing_key(r.old)?;
     r.idp.idp.retire_signing_key(r.old)?;
-    assert_eq!(ring.state(r.old), Some(KeyState::Retired));
+    assert_eq!(ring.state(r.old)?, Some(KeyState::Retired));
     assert_refused!(
         r.tokens.verify(&r.before.access, NOW),
         Error::RetiredKey(refused) if refused == r.old
@@ -64,12 +64,12 @@ fn the_active_key_cannot_be_retired_nor_an_unknown_one() -> Test {
         r.idp.idp.retire_signing_key(r.new),
         Error::ActiveKeyCannotRetire
     );
-    let stranger = Idp::new()?.idp.ring().active_key();
+    let stranger = Idp::new()?.idp.ring().active_key()?;
     assert_refused!(
         r.idp.idp.retire_signing_key(stranger),
         Error::UnknownKey(refused) if refused == stranger
     );
-    assert_eq!(r.idp.idp.ring().state(r.new), Some(KeyState::Active));
+    assert_eq!(r.idp.idp.ring().state(r.new)?, Some(KeyState::Active));
     Ok(())
 }
 
@@ -77,19 +77,27 @@ fn the_active_key_cannot_be_retired_nor_an_unknown_one() -> Test {
 fn a_reopened_home_signs_with_its_key_and_keeps_every_retirement() -> Test {
     let r = rotated()?;
     assert_eq!(r.idp.idp.rotate_signing_key()?, r.new);
-    let (third, middle) = (r.idp.idp.ring().active_key(), r.new);
+    let (third, middle) = (r.idp.idp.ring().active_key()?, r.new);
     r.idp.idp.retire_signing_key(r.old)?;
-    let (before, after) = (r.before, r.after);
-
-    let idp = r.idp.reopen()?;
+    // A verifier reads the home it verifies for, so it keeps it open.
+    let Rotated {
+        idp,
+        tokens,
+        old,
+        before,
+        after,
+        ..
+    } = r;
+    drop(tokens);
+    let idp = idp.reopen()?;
     let ring = idp.idp.ring();
-    assert_eq!(ring.active_key(), third);
-    assert_eq!(ring.state(middle), Some(KeyState::Retiring));
-    assert_eq!(ring.state(r.old), Some(KeyState::Retired));
+    assert_eq!(ring.active_key()?, third);
+    assert_eq!(ring.state(middle)?, Some(KeyState::Retiring));
+    assert_eq!(ring.state(old)?, Some(KeyState::Retired));
     let tokens = idp.tokens();
     assert_refused!(
         tokens.verify(&before.access, NOW),
-        Error::RetiredKey(refused) if refused == r.old
+        Error::RetiredKey(refused) if refused == old
     );
     assert_eq!(
         tokens.verify(&after.access, NOW)?,
@@ -109,8 +117,8 @@ fn a_key_the_ring_never_held_verifies_nothing() -> Test {
     let r = rotated()?;
     let stranger = Idp::new()?;
     let token = stranger.sign_in(1)?.access;
-    let id = stranger.idp.ring().active_key();
-    assert_eq!(r.idp.idp.ring().state(id), None);
+    let id = stranger.idp.ring().active_key()?;
+    assert_eq!(r.idp.idp.ring().state(id)?, None);
     assert_refused!(
         r.tokens.verify(&token, NOW),
         Error::UnknownKey(refused) if refused == id

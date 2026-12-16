@@ -44,8 +44,9 @@ pub use watermark::watermark_stream;
 pub use workloads::WorkloadToken;
 
 use crate::{codec::TokenVerifier, policy::TokenPolicy, ring::HybridKeyRing, Error};
+use keys::{open_ring, Unsealed};
 use records::Record;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use worth_query_host::{
     Ability, Draft, Grant, GrantTarget, Home, PrincipalId, Rights, Run, Session, Timestamp, MAIN,
 };
@@ -54,7 +55,8 @@ use worth_query_host::{
 const SERVICE: &[u8] = b"worth.sso.service";
 
 /// Issues, rotates and ends sessions, and keeps the keys that sign them.
-/// Clones share one home, one ring and one revocation view.
+/// Every decision it makes reads the home's committed state in the attempt
+/// that acts on it, so any number of handles on one home agree.
 #[derive(Clone)]
 pub struct IdentityHome(Arc<Inner>);
 
@@ -63,12 +65,7 @@ struct Inner {
     service: PrincipalId,
     custody: KeyCustody,
     ring: HybridKeyRing,
-    /// Serializes key changes, so the ring changes in the order its
-    /// records do.
-    key_changes: Mutex<()>,
-    /// Serializes principal standing: registration, deactivation and the
-    /// group memberships federation and SCIM keep.
-    standing: Mutex<()>,
+    unsealed: Arc<Unsealed>,
     revocations: RevocationView,
 }
 
@@ -98,21 +95,20 @@ impl IdentityHome {
             Rights::of(&[Ability::Read, Ability::Write]),
             GrantTarget::Scope(watermark::WATERMARK_SCOPE),
         ))?;
-        let ring = HybridKeyRing::open_or_create(home.session(service)?, &custody)?;
+        let (ring, unsealed) = open_ring(&home, service, &custody)?;
         let revocations = RevocationView::new(home.clone(), service);
         Ok(Self(Arc::new(Inner {
             home,
             service,
             custody,
             ring,
-            key_changes: Mutex::new(()),
-            standing: Mutex::new(()),
+            unsealed,
             revocations,
         })))
     }
 
-    /// The ring that signs this home's tokens. It changes only through
-    /// this home.
+    /// The ring that signs this home's tokens, as the home stores it. It
+    /// changes only through the home.
     pub fn ring(&self) -> &HybridKeyRing {
         &self.0.ring
     }
@@ -128,8 +124,8 @@ impl IdentityHome {
         SsoAuthenticator::new(self.verifier(policy, audience), self.0.revocations.clone())
     }
 
-    /// Whether the home's families are ended, answered from memory once
-    /// read; this home updates it as it ends them.
+    /// Whether the home's families are ended, read from the home on every
+    /// ask.
     pub fn revocations(&self) -> &RevocationView {
         &self.0.revocations
     }

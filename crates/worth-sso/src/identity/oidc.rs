@@ -6,6 +6,7 @@ use super::{
     ledger::Ledger,
     records::{bytes, key, AuthTx, CookieGrant, Family, OidcCode, RefreshGrant, USED_TX},
     sessions::{after, Terms},
+    subjects::require_active,
     IdentityHome, IssuedSession,
 };
 use crate::{
@@ -110,7 +111,7 @@ impl IdentityHome {
             if now >= row.expires_at || !w.spend_nonce(USED_TX, &digest)? {
                 return Err(Error::Expired);
             }
-            self.require_active(terms.subject.as_bytes())?;
+            require_active(w, terms.subject.as_bytes())?;
             w.delete_record::<AuthTx>(&key(&digest)?)?;
             put_code(w, &terms, &code_digest, now)?;
             Ok(w.put_record(OidcCode {

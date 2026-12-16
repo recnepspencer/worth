@@ -1,7 +1,7 @@
 use super::revocation::RevocationView;
-use crate::{codec::TokenVerifier, policy::TokenPolicy, Error, FederatedRevocationCache};
+use crate::{codec::TokenVerifier, policy::TokenPolicy, Error, FederatedRevocationCache, KeyId};
 use http::{header::AUTHORIZATION, HeaderMap};
-use worth_http::{AuthenticatedCaller, HttpAuthenticator};
+use worth_http::{AuthenticatedCaller, CredentialStanding, HttpAuthenticator};
 use worth_query_host::Timestamp;
 
 /// Admits requests and streams that carry one bearer access token of a
@@ -58,7 +58,7 @@ impl SsoAuthenticator {
         now: Timestamp,
     ) -> Result<AuthenticatedCaller, Error> {
         let token = bearer(headers)?;
-        let claims = match &self.0 {
+        let (claims, key) = match &self.0 {
             Admission::Local {
                 tokens,
                 revocations,
@@ -67,19 +67,28 @@ impl SsoAuthenticator {
                 if !revocations.admits(claims.session_id, now)? {
                     return Err(Error::FamilyRevoked);
                 }
-                claims
+                (claims, None)
             }
             Admission::Federated {
                 cache,
                 policy,
                 audience,
-            } => cache.admit(token, *policy, audience, now)?,
+            } => {
+                let (claims, key) = cache.admit(token, *policy, audience, now)?;
+                (claims, Some(key))
+            }
         };
+        let standing = key.map(|key: KeyId| CredentialStanding {
+            key_id: key.to_bytes(),
+            signed_out_by: claims.signed_out_by().into(),
+            sign_outs: claims.sign_outs,
+        });
         Ok(AuthenticatedCaller {
             principal_key: claims.principal_key,
             purpose: claims.purpose,
             session_id: Some(claims.session_id),
             expires_at: Some(claims.expires_at),
+            standing,
         })
     }
 }

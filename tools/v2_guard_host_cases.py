@@ -1,4 +1,5 @@
-"""The v2_guard self-test cases for the host's shadow-state and fenced-read rules.
+"""The v2_guard self-test cases for the host's shadow-state and fenced-read rules,
+and for the unit locks service packages may not hold.
 
 `tools/v2_guard_selftest.py` plants each case in its scratch copy: a case must
 be reported, a control must not.
@@ -53,4 +54,24 @@ HOST_CONTROLS = [
   '\nfn held(f: Option<&worth_authz::DisclosedField>) { let Some(worth_authz::DisclosedField::Value(_)) = f else { return }; }\nuse ', BUILT),
  ("a literal that is no record space", 'crates/worth-query-host/src/history/lines.rs', '\nuse ',
   '\nconst LABEL: &\'static str = "worth.host.posture";\nuse ', SHADOW),
+]
+# A service package decides inside one home transaction; it holds no unit lock.
+UNIT_LOCK = 'ad-hoc unit lock in a service package'
+IDENTITY = 'crates/worth-sso/src/identity/mod.rs'
+HOST_CASES += [
+ ("service unit lock field", IDENTITY, '\nuse ', '\nstruct Standing { gate: std::sync::Mutex<()> }\nuse ', UNIT_LOCK),
+ ("service unit lock built", IDENTITY, '\nuse ',
+  '\nfn gate() -> impl Sized { std::sync::Mutex::new(()) }\nuse ', UNIT_LOCK),
+ ("service unit read-write lock", IDENTITY, '\nuse ',
+  '\nstruct Keys { changes: std::sync::Arc<std::sync::RwLock<()>> }\nuse ', UNIT_LOCK),
+ ("service unit lock by turbofish", IDENTITY, '\nuse ',
+  '\nfn gate() -> impl Sized { std::sync::Mutex::<()>::new(()) }\nuse ', UNIT_LOCK),
+ ("userland unit lock", 'packages/bank-program/src/lib.rs', '#![forbid(unsafe_code)]\n',
+  '#![forbid(unsafe_code)]\npub struct Gate(pub std::sync::Mutex<()>);\n', UNIT_LOCK),
+]
+HOST_CONTROLS += [
+ ("a service lock guarding data", IDENTITY, '\nuse ',
+  '\nstruct Cache { opened: std::sync::RwLock<Vec<u8>> }\nuse ', UNIT_LOCK),
+ ("a core unit lock", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nstruct Gate { lock: std::sync::Mutex<()> }\nuse ', UNIT_LOCK),
 ]

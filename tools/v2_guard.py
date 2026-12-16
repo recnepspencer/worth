@@ -80,7 +80,7 @@ import workspace as choke_workspace  # noqa: E402
 from v2_guard_authority import check_host_shadow_state, check_rows_and_capabilities
 from v2_guard_modules import check_dead_exports
 from v2_guard_rules import (CORE, DETERMINISTIC, PROC_MACRO, ROOT, USERLAND_FACADE,
-                            check_package_lints, check_workspace_lints)
+                            check_package_lints, check_unit_locks, check_workspace_lints)
 from v2_guard_sources import SourceChecks
 from v2_guard_syntax import line_of, sanitize
 from v2_guard_tree import Tree
@@ -231,6 +231,8 @@ class Guard(SourceChecks):
                 self.error(where, "serde_json is banned behind the consumer facade")
             elif dep.startswith("worth-") and dep not in USERLAND_FACADE:
                 self.error(where, f"userland package depends on {dep}; import only {sorted(USERLAND_FACADE)}")
+        for path in self.tree.rust(ROOT / member / "src"):
+            check_unit_locks(self, self.rel(path), sanitize(self.tree.read(path)))
 
     def closure(self, name: str) -> set[str]:
         seen: set[str] = set()

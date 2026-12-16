@@ -476,6 +476,19 @@
       "match": {"kind": "path", "paths": [["Graph"]]},
       "allow": [{"crate": "worth-relational"}, {"crate": "worth-signal"}],
       "why": "names the raw signal `Graph` outside the MVCC derived engine and the signal kernel; an edge takes `EdgeGraph`, `ObligationPool` or `FlightTable`, which own the commit sequence, serial work and demand an edge would otherwise fake"
+    },
+    {
+      "id": "sso-untracked-standing-reads",
+      "crates": ["worth-sso"],
+      "match": {"kind": "reference", "names": ["find_principal", "principal_status", "grant_stands"]},
+      "allow": [
+        {"file": "crates/worth-sso/src/identity/subjects.rs", "fn": "standing"},
+        {"file": "crates/worth-sso/src/identity/federation.rs", "fn": "IdentityHome::federated_principal"},
+        {"file": "crates/worth-sso/src/identity/federation.rs", "fn": "IdentityHome::standing_of"},
+        {"file": "crates/worth-sso/src/identity/revocation.rs", "fn": "RevocationView::admits"},
+        {"file": "crates/worth-sso/src/identity/stepup.rs", "fn": "SsoStepUpAuthenticator::bind"}
+      ],
+      "why": "reads principal or grant standing outside the tracked doors: a decision reads it through `require_active` (`Draft::require_principal_key_active`) inside `act`, or through `GovernanceTx` inside `govern`, so a racing change reruns it; an untracked `governance()` read serves only read-only doors"
     }
   ],
   "seals": [

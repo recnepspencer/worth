@@ -6,6 +6,7 @@ use super::{
     ledger::Chain,
     passkeys::random,
     records::{bytes, key, TotpSeed, USED_TOTP_STEP},
+    subjects::require_active,
     IdentityHome, SubjectId,
 };
 use crate::{wire::form, Error};
@@ -62,7 +63,7 @@ impl IdentityHome {
         let input = SecretInput::new(&*seed)?;
         let sealed = seal_secret(&*self.0.custody.provider, self.totp_binding(field), &input)?;
         self.act(|w| {
-            self.require_active(&principal_key)?;
+            require_active(w, &principal_key)?;
             Ok(w.put_record(TotpSeed {
                 subject: bytes(&principal_key)?,
                 seed: sealed.clone(),
@@ -114,7 +115,7 @@ impl IdentityHome {
             });
             let spent = [&*principal_key, &matched.unwrap_or_default().to_be_bytes()].concat();
             if matched.is_some() && w.spend_nonce(USED_TOTP_STEP, &spent)? {
-                self.require_active(&principal_key)?;
+                require_active(w, &principal_key)?;
                 return Ok(true);
             }
             failures.bump(w)?;

@@ -18,7 +18,7 @@ use worth_query_host::Timestamp;
 /// Compact JWS (RFC 7515) of `claims`, an object already written as JSON,
 /// signed over its first two segments by the ring's active key.
 fn jws(ring: &HybridKeyRing, typ: &str, claims: &str) -> Result<String, Error> {
-    let key = ring.signer();
+    let key = ring.signer()?;
     let header = json::object([
         ("alg", json::quote(TokenAlg::Hybrid.wire_name())),
         ("kid", json::quote(&hex(&key.key_id().to_bytes()))),
@@ -101,9 +101,7 @@ pub(crate) fn signed_claims(ring: &HybridKeyRing, token: &str) -> Option<Json> {
     if head.get("alg")?.as_str()? != TokenAlg::Hybrid.wire_name() || typ != "JWT" {
         return None;
     }
-    let key = ring
-        .trusted()
-        .into_iter()
+    let key = (ring.keys().ok()?.verifying.into_values())
         .find(|key| hex(&key.key_id().to_bytes()) == kid)?;
     let signed = token.get(..header.len() + 1 + claims.len())?;
     key.verifies_hybrid(signed.as_bytes(), &decode(signature)?)
@@ -144,10 +142,8 @@ pub(crate) fn discovery(issuer: &str, scopes: &[&str]) -> String {
 
 /// `/.well-known/jwks.json`: every key the ring trusts, active and
 /// retiring, as the ML-DSA-65 key followed by the Ed25519 key.
-pub(crate) fn jwks(ring: &HybridKeyRing) -> String {
-    let keys: Vec<String> = ring
-        .trusted()
-        .iter()
+pub(crate) fn jwks(ring: &HybridKeyRing) -> Result<String, Error> {
+    let keys: Vec<String> = (ring.keys()?.verifying.values())
         .map(|key| {
             let public = [key.ml_dsa_65(), key.ed25519()].concat();
             json::object([
@@ -159,5 +155,5 @@ pub(crate) fn jwks(ring: &HybridKeyRing) -> String {
             ])
         })
         .collect();
-    format!("{{\"keys\":[{}]}}", keys.join(","))
+    Ok(format!("{{\"keys\":[{}]}}", keys.join(",")))
 }

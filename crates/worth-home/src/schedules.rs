@@ -54,6 +54,29 @@ impl<E> From<BranchId> for ScheduleTick<'_, E> {
     }
 }
 
+/// What runs one firing: its spine action id, transaction and occurrence.
+type ScheduleRun<'a> = dyn Fn(u64, &mut Tx, &Occurrence) -> Result<(), Error> + 'a;
+
+/// A tick and what runs each of its firings: the registered action, or
+/// `run` in its place, so what a firing raises travels back to that call.
+// v2-guard: plain-data
+pub struct Firing<'a> {
+    pub tick: ScheduleTick<'a, Error>,
+    pub run: Option<&'a ScheduleRun<'a>>,
+}
+
+impl<'a> From<ScheduleTick<'a, Error>> for Firing<'a> {
+    fn from(tick: ScheduleTick<'a, Error>) -> Self {
+        Self { tick, run: None }
+    }
+}
+
+impl From<BranchId> for Firing<'_> {
+    fn from(branch: BranchId) -> Self {
+        ScheduleTick::from(branch).into()
+    }
+}
+
 impl Home {
     fn definitions(root: &DbRoot, branch: BranchId) -> Result<Vec<Definition>, Error> {
         if !root.reference(branch)?.is_live()
@@ -78,12 +101,10 @@ impl Home {
     /// Fires every occurrence of `branch`'s schedules due now. Each firing
     /// reads the definition and the frontier through its own transaction,
     /// so it decides from one snapshot and a racing firing of the same
-    /// occurrence conflicts with it.
-    pub fn fire_due<'a>(
-        &self,
-        tick: impl Into<ScheduleTick<'a, Error>>,
-    ) -> Result<Vec<Fired>, Error> {
-        self.fire_listed(tick.into(), &|pass, mut tx, id, now| {
+    /// occurrence conflicts with it. A [`Firing`] with `run` runs that in
+    /// place of each registered action.
+    pub fn fire_due<'a>(&self, firing: impl Into<Firing<'a>>) -> Result<Vec<Fired>, Error> {
+        self.fire_listed(firing.into(), &|pass, mut tx, id, now, run| {
             // Read posture through the transaction so even a pause and
             // resume between admission and publication invalidates it.
             let posture =
@@ -98,7 +119,7 @@ impl Home {
                 Due::Fire {
                     occurrence,
                     frontier: next,
-                } => self.fire_once(pass, tx, action, occurrence, next).map(Some),
+                } => (self.fire_once(pass, tx, (action, run), occurrence, next)).map(Some),
                 Due::Wait(_) => {
                     if let Some(origin) = activation {
                         self.activate(pass, tx, id, origin)?;
@@ -113,14 +134,19 @@ impl Home {
     /// definition stops catching up after a recoverable refusal.
     fn fire_listed(
         &self,
-        mut tick: ScheduleTick<'_, Error>,
+        Firing { mut tick, run }: Firing<'_>,
         fire: &dyn Fn(
             &GatePass<FireScheduleOp>,
             Tx,
             EntityId,
             Tick,
+            &ScheduleRun<'_>,
         ) -> Result<Option<Fired>, Error>,
     ) -> Result<Vec<Fired>, Error> {
+        let registered = |action: u64, tx: &mut Tx, occurrence: &Occurrence| {
+            self.registered(action)?(tx, occurrence)
+        };
+        let run = run.unwrap_or(&registered);
         admit::<FireScheduleOp>(&self.shared.admission)?;
         let definitions = Self::definitions(&*self.root()?, tick.branch)?;
         let now = tick_of(self.now()?);
@@ -131,7 +157,7 @@ impl Home {
             let attempt = || {
                 let pass = admit::<FireScheduleOp>(&self.shared.admission)?;
                 let tx = self.begin_tx(&pass, tick.branch, None)?;
-                fire(&pass, tx, id, now)
+                fire(&pass, tx, id, now, run)
             };
             for _ in 0..MAX_CATCH_UP {
                 match attempt() {
@@ -199,7 +225,7 @@ impl Home {
         &self,
         pass: &GatePass<FireScheduleOp>,
         mut tx: Tx,
-        action: u64,
+        action: (u64, &ScheduleRun<'_>),
         occurrence: Occurrence,
         next: Frontier,
     ) -> Result<Fired, Error> {
@@ -229,18 +255,10 @@ impl Home {
         &self,
         pass: &GatePass<FireScheduleOp>,
         mut tx: Tx,
-        id: u64,
+        (id, run): (u64, &ScheduleRun<'_>),
         occurrence: &Occurrence,
     ) -> Result<CommitOutcome, Error> {
-        let action = self
-            .shared
-            .actions
-            .read()
-            .map_err(|_| Error::Poisoned)?
-            .get(&id)
-            .cloned()
-            .ok_or(Error::UnknownAction(id))?;
-        Ok(match action(&mut tx, occurrence) {
+        Ok(match run(id, &mut tx, occurrence) {
             Ok(()) => self.commit_checked(pass, tx, super::publish::group::FenceCheck::Ordinary),
             Err(error) => CommitOutcome::ProvenNoEffect(error),
         })

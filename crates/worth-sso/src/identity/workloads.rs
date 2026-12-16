@@ -2,11 +2,12 @@
 //! credential, issued short tokens by RFC 7523 client credentials, bound
 //! to PQ-mTLS certificates, delegated to by users, and revoked at once.
 use super::{
-    ledger::{end_all, ended, logouts, Ledger},
+    ledger::{end_all, ended, logouts, Ledger, Writer},
     records::{
         bytes, key, Family, Workload, WorkloadCert, DELEGATIONS, REVOKED_WORKLOAD, USED_ASSERTION,
     },
     sessions::{after, draw_family_id, family_id},
+    subjects::require_active,
     watermark::WATERMARK_SCOPE,
     IdentityHome,
 };
@@ -20,7 +21,9 @@ use crate::{
 };
 use std::collections::BTreeSet;
 use worth_query_decl::BoundedString;
-use worth_query_host::{Ability, Grant, GrantTarget, PurposeId, Rights, Timestamp, MAIN};
+use worth_query_host::{
+    Ability, Grant, GrantTarget, PrincipalStatus, PurposeId, Rights, Timestamp, MAIN,
+};
 
 /// A workload's access token and its expiry.
 // v2-guard: plain-data
@@ -51,25 +54,24 @@ impl IdentityHome {
             Timestamp::whole_micros(spec.max_token_ttl).map_err(|_| Error::WorkloadRefused)?;
         let audience = BoundedString::new(&*spec.audience).map_err(|_| Error::WorkloadRefused)?;
         let (name, family) = (bytes(spec.name.as_bytes())?, bytes(&draw_family_id()?)?);
-        // The records first, so a name taken or revoked is refused before
-        // the directory would reactivate its principal.
-        self.act(|w| {
-            let taken = w.read::<Workload>(&key(name.as_bytes())?)?.is_some()
-                || w.spent(REVOKED_WORKLOAD, name.as_bytes())?;
+        // The records, the principal and its grants land together, so a
+        // name taken or revoked is refused before anything is registered.
+        let principal = self.0.home.govern(|g| {
+            let taken = g.read::<Workload>(&key(name.as_bytes())?)?.is_some()
+                || g.spent(REVOKED_WORKLOAD, name.as_bytes())?;
             let bound = match &certificate {
-                Some(print) => w.read::<WorkloadCert>(&key(print.as_bytes())?)?.is_some(),
+                Some(print) => g.read::<WorkloadCert>(&key(print.as_bytes())?)?.is_some(),
                 None => false,
             };
             if taken || bound {
                 return Err(Error::WorkloadRefused);
             }
-            let logout = logouts(&principal_key).count(w)?;
-            w.put_record(Family {
+            let logout = logouts(&principal_key).count(g)?;
+            g.put(Family {
                 family: family.clone(),
                 subject: bytes(&principal_key)?,
                 generation: 0,
                 refresh: bytes(&[0; 48])?,
-                revoked: false,
                 purpose: Some(spec.purpose.get()),
                 audience: audience.clone(),
                 logout,
@@ -78,9 +80,9 @@ impl IdentityHome {
             })?;
             if let Some(print) = &certificate {
                 let (fingerprint, name) = (print.clone(), name.clone());
-                w.put_record(WorkloadCert { fingerprint, name })?;
+                g.put(WorkloadCert { fingerprint, name })?;
             }
-            w.put_record(Workload {
+            g.put(Workload {
                 name: name.clone(),
                 kind: spec.kind.code(),
                 ml_dsa_65: ml_dsa_65.clone(),
@@ -91,29 +93,21 @@ impl IdentityHome {
                 ttl,
                 family: family.clone(),
                 delegations: BTreeSet::new(),
-                revoked: false,
             })?;
-            Ok(())
-        })?;
-        let g = self.0.home.governance();
-        let principal = g.register_principal(&principal_key)?;
-        if spec.kind == WorkloadKind::Service {
-            let grants = [
-                (Ability::Enter, GrantTarget::Branch(MAIN), "enter"),
-                (Ability::Read, GrantTarget::Scope(WATERMARK_SCOPE), "read"),
-            ];
-            for (ability, target, what) in grants {
-                let id = g.grant_id(format!("worth.sso.watermark.{what}:{}", spec.name).as_bytes());
-                g.grant(&Grant::allow(id, principal, Rights::of(&[ability]), target))?;
+            let principal = g.set_principal(&principal_key, true)?;
+            if spec.kind == WorkloadKind::Service {
+                let grants = [
+                    (Ability::Enter, GrantTarget::Branch(MAIN), "enter"),
+                    (Ability::Read, GrantTarget::Scope(WATERMARK_SCOPE), "read"),
+                ];
+                for (ability, target, what) in grants {
+                    let label = format!("worth.sso.watermark.{what}:{}", spec.name);
+                    let id = self.0.home.governance().grant_id(label.as_bytes());
+                    g.grant(&Grant::allow(id, principal, Rights::of(&[ability]), target))?;
+                }
             }
-        }
-        // A revocation deactivates after it marks the record, so one that
-        // raced this registration either deactivates after the
-        // registration above or is seen here.
-        if self.workload(&mut self.session()?, &spec.name)?.revoked {
-            g.deactivate_principal(principal)?;
-            return Err(Error::WorkloadRevoked);
-        }
+            Ok(principal)
+        })?;
         Ok(WorkloadRegistration {
             name: spec.name,
             kind: spec.kind,
@@ -127,33 +121,24 @@ impl IdentityHome {
     /// delegation it holds end, the revocation epoch moves, and its
     /// principal is deactivated. Revoking it again changes nothing.
     pub fn revoke_workload(&self, name: &str) -> Result<(), Error> {
-        let ended_ids = self.act(|w| {
-            let now = self.now()?;
-            let mut workload = self.workload(w, name)?;
-            if workload.revoked {
-                return Ok(Vec::new());
+        self.0.home.govern(|g| {
+            let now = g.now()?;
+            let workload = self.workload(g, name)?;
+            if !g.spend(REVOKED_WORKLOAD, name.as_bytes())? {
+                return Ok(());
             }
-            w.spend_nonce(REVOKED_WORKLOAD, name.as_bytes())?;
             let mut families = Vec::new();
             for id in std::iter::once(&workload.family).chain(&workload.delegations) {
-                let family = w.read::<Family>(&key(id.as_bytes())?)?;
+                let family = g.read::<Family>(&key(id.as_bytes())?)?;
                 let family = family.ok_or(Error::UnknownGrant)?;
-                if !ended(w, &family)? {
+                if !ended(g, &family)? {
                     families.push(family);
                 }
             }
-            let ids: Vec<[u8; 16]> = families.iter().map(family_id).collect();
-            end_all(w, families, now)?;
-            workload.revoked = true;
-            w.put_record(workload)?;
-            Ok(ids)
-        })?;
-        let g = self.0.home.governance();
-        g.deactivate_principal(g.find_principal(&principal_key(name))?.0)?;
-        for id in ended_ids {
-            self.0.revocations.ended(id);
-        }
-        Ok(())
+            end_all(g, &families, now)?;
+            g.set_principal(&principal_key(name), false)?;
+            Ok(())
+        })
     }
 
     /// Delegates the user signed in as `user_family` to workload `name`
@@ -170,13 +155,10 @@ impl IdentityHome {
         let id = draw_family_id()?;
         self.act(|w| {
             let now = self.now()?;
-            let mut workload = self.workload(w, name)?;
-            if workload.revoked {
-                return Err(Error::WorkloadRevoked);
-            }
+            let mut workload = self.standing_workload(w, name)?;
             let user = w.read::<Family>(&key(&user_family)?)?;
             let user = user.ok_or(Error::UnknownGrant)?;
-            self.require_active(user.subject.as_bytes())?;
+            require_active(w, user.subject.as_bytes())?;
             if ended(w, &user)? || now >= user.refresh_expires_at {
                 return Err(Error::FamilyRevoked);
             }
@@ -202,7 +184,6 @@ impl IdentityHome {
                 subject: user.subject.clone(),
                 generation: 0,
                 refresh: bytes(&[0; 48])?,
-                revoked: false,
                 purpose: Some(workload.purpose),
                 audience: workload.audience.clone(),
                 logout,
@@ -239,12 +220,9 @@ impl IdentityHome {
         let used = [client_id.as_bytes(), &[0], &jti].concat();
         let claims = self.act(|w| {
             let now = self.now()?;
-            let workload = self.workload(w, client_id)?;
-            if workload.revoked {
-                return Err(Error::WorkloadRevoked);
-            }
+            let workload = self.standing_workload(w, client_id)?;
             let principal = principal_key(client_id);
-            self.require_active(&principal)?;
+            require_active(w, &principal)?;
             if !w.spend_nonce(USED_ASSERTION, &used)? {
                 return Err(Error::AssertionReplayed);
             }
@@ -259,7 +237,7 @@ impl IdentityHome {
                 return Err(Error::FamilyRevoked);
             }
             if delegation.is_some() {
-                self.require_active(family.subject.as_bytes())?;
+                require_active(w, family.subject.as_bytes())?;
             }
             let on_behalf_of = delegation.map(|_| OnBehalfOf {
                 subject: family.subject.as_bytes().into(),
@@ -293,18 +271,25 @@ impl IdentityHome {
         let print = CertFingerprint::of(der).to_bytes();
         let bound = session.read::<WorkloadCert>(&key(&print).ok()?).ok()??;
         let name = std::str::from_utf8(bound.name.as_bytes()).ok()?;
-        let workload = self.workload(&mut session, name).ok()?;
+        self.standing_workload(&mut session, name).ok()?;
         let principal = principal_key(name);
-        let standing = !workload.revoked && self.require_active(&principal).is_ok();
-        standing.then(|| principal.into_vec())
+        let active = self.standing_of(&principal).ok()? == PrincipalStatus::Active;
+        active.then(|| principal.into_vec())
     }
 
-    /// Workload `name`, revoked when its revocation nonce is spent even if
-    /// a restore rewound its record.
+    /// Workload `name`, whether or not it was revoked.
     fn workload(&self, ledger: &mut impl Ledger, name: &str) -> Result<Workload, Error> {
         let workload = ledger.read::<Workload>(&key(name.as_bytes())?)?;
-        let mut workload = workload.ok_or(Error::ClientRefused)?;
-        workload.revoked |= ledger.spent(REVOKED_WORKLOAD, name.as_bytes())?;
+        workload.ok_or(Error::ClientRefused)
+    }
+
+    /// Workload `name`, refused once its revocation nonce is spent, which
+    /// a restore re-applies even when it rewinds the record.
+    fn standing_workload(&self, ledger: &mut impl Ledger, name: &str) -> Result<Workload, Error> {
+        let workload = self.workload(ledger, name)?;
+        if ledger.spent(REVOKED_WORKLOAD, name.as_bytes())? {
+            return Err(Error::WorkloadRevoked);
+        }
         Ok(workload)
     }
 }

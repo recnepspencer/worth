@@ -139,7 +139,9 @@ impl<P> GovernanceTx<'_, P> {
     }
 
     /// Refuses unless grant `grant` on `target`, held by `subject`, stands
-    /// now for `purpose`, and again if it lapses before the commit seals.
+    /// for `purpose` as committed when this attempt began, and again if it
+    /// lapses before the commit seals. A change that lands after the attempt
+    /// began reruns it.
     pub fn require_grant_stands(
         &mut self,
         subject: PrincipalId,

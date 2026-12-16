@@ -60,7 +60,7 @@ fn still_ended(idp: &Idp, e: &Ended) -> Test {
         );
     }
     assert!(idp.idp.is_family_active(e.standing.family_id)?);
-    assert_eq!(idp.idp.ring().state(e.retired), Some(KeyState::Retired));
+    assert_eq!(idp.idp.ring().state(e.retired)?, Some(KeyState::Retired));
     assert_refused!(
         idp.tokens().verify(&e.signed_out.access, NOW),
         Error::RetiredKey(id) if id == e.retired

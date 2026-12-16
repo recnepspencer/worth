@@ -1229,10 +1229,13 @@ refused before its signature is checked. A home that must
 accept classical tokens lists each algorithm in `InteropAllowed` and attaches
 the matching public key to a ring key.
 
-`HybridKeyRing` holds one active key. `rotate` makes a new key active and
-keeps the old one verifying, so tokens already issued stay valid. `retire`
-ends that overlap: the key admits no new request. A stream it had already
-admitted runs until its token expires or its login is revoked.
+The ring holds one active key. `IdentityHome::rotate_signing_key` makes a
+new key active and keeps the old one verifying, so tokens already issued stay
+valid. `retire_signing_key` ends that overlap: the key admits no new request.
+A stream it had already admitted runs until its token expires or its login is
+revoked. Each decides in one home transaction against the durable ring, and
+`HybridKeyRing` reads that ring from the home on every call, so every handle
+on one home signs and verifies with the same keys.
 
 `IdentityHome` keeps the ring, every sign-in and every grant in a home of its
 own program. Its records are home records, so undo, checkout and reopen leave

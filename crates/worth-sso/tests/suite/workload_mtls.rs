@@ -118,7 +118,7 @@ fn a_service_workload_follows_the_signed_watermark_over_pq_mtls() -> Test {
     let (id, mut c, first) = follow(&idp, &mut s, &server, &peer)?;
     assert_eq!(c.negotiated_group(), Some(NamedGroup::X25519MLKEM768));
 
-    let pinned = idp.idp.ring().verifying_keys();
+    let pinned = idp.idp.ring().verifying_keys()?;
     let cache = FederatedRevocationCache::new(
         pinned,
         RevocationPolicy {

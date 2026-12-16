@@ -3,6 +3,7 @@
 //! into a [`FreshAuthProof`] by the only authenticator that checks it.
 use super::{
     passkeys::{answer, assert_passkey, PasskeyAssertion, STEP_UP},
+    subjects::require_active,
     IdentityHome,
 };
 use crate::{
@@ -161,7 +162,7 @@ impl IdentityHome {
             if signer.as_bytes() != subject {
                 return Err(Error::CredentialRefused);
             }
-            self.require_active(subject)?;
+            require_active(w, subject)?;
             let event = u64::from_le_bytes(nonce.first_chunk().copied().unwrap_or_default());
             Ok(AuthenticatedEvent::new(event, now))
         })

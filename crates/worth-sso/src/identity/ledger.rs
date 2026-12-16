@@ -6,8 +6,10 @@ use super::{
     records::{bytes, key, Counter, Family, Identity, Record, ENDED_FAMILY},
     window::Window,
 };
-use worth_query_decl::{Declares, Record as Kept, WorthRecord};
-use worth_query_host::{Draft, Error, IsolatedHome, PrincipalId, Session, Timestamp, Value};
+use worth_query_decl::{Declares, Record as Kept, WorthRecord, Writes};
+use worth_query_host::{
+    Draft, Error, GovernanceTx, IsolatedHome, PrincipalId, Session, Timestamp, Value,
+};
 
 /// The identity home's reads.
 pub(crate) trait Ledger {
@@ -30,6 +32,81 @@ impl Ledger for Draft<'_, Identity, Record> {
 
     fn spent(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
         self.is_nonce_spent(space, digest)
+    }
+}
+
+/// Reads inside a governance attempt, tracked as an action's are.
+impl Ledger for GovernanceTx<'_, Identity> {
+    fn read<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
+    where
+        Identity: Declares<Kept, R>,
+    {
+        self.record(key)
+    }
+
+    fn spent(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+        self.nonce_spent(space, digest)
+    }
+}
+
+/// The identity home's writes, landing with the attempt that makes them:
+/// an action's, or a governance transaction's that moves standing too.
+pub(crate) trait Writer: Ledger {
+    fn put<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
+    where
+        Identity: Declares<Kept, R>,
+        Record: Writes<R>;
+
+    fn delete<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
+    where
+        Identity: Declares<Kept, R>,
+        Record: Writes<R>;
+
+    /// Spends `digest` in `space`; `false` when it was spent already.
+    fn spend(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error>;
+}
+
+impl Writer for Draft<'_, Identity, Record> {
+    fn put<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
+    where
+        Identity: Declares<Kept, R>,
+        Record: Writes<R>,
+    {
+        self.put_record(record)
+    }
+
+    fn delete<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
+    where
+        Identity: Declares<Kept, R>,
+        Record: Writes<R>,
+    {
+        self.delete_record::<R>(key)
+    }
+
+    fn spend(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+        self.spend_nonce(space, digest)
+    }
+}
+
+impl Writer for GovernanceTx<'_, Identity> {
+    fn put<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
+    where
+        Identity: Declares<Kept, R>,
+        Record: Writes<R>,
+    {
+        self.put_record(record)
+    }
+
+    fn delete<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
+    where
+        Identity: Declares<Kept, R>,
+        Record: Writes<R>,
+    {
+        self.delete_record::<R>(key)
+    }
+
+    fn spend(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+        self.spend_nonce(space, digest)
     }
 }
 
@@ -109,10 +186,10 @@ impl<'a> Chain<'a> {
     }
 
     /// Adds one in this attempt and returns the new count.
-    pub(crate) fn bump(&self, w: &mut Draft<'_, Identity, Record>) -> Result<u64, Error> {
+    pub(crate) fn bump(&self, w: &mut impl Writer) -> Result<u64, Error> {
         let n = self.count(w)? + 1;
-        w.spend_nonce(self.space, &self.step(n))?;
-        w.put_record(Counter {
+        w.spend(self.space, &self.step(n))?;
+        w.put(Counter {
             counter: bytes(&self.hint())?,
             count: n,
         })?;
@@ -120,43 +197,54 @@ impl<'a> Chain<'a> {
     }
 }
 
-/// Whether `family` has ended: revoked by its record, by its nonce (which
-/// a restore re-applies past a rewound record), or by a later sign-out of
-/// its subject everywhere.
+/// Whether `family` has ended: by its nonce, which a restore re-applies
+/// past a rewound record, or by a later sign-out of its subject
+/// everywhere.
 pub(crate) fn ended(ledger: &mut impl Ledger, family: &Family) -> Result<bool, Error> {
-    Ok(family.revoked
-        || ledger.spent(ENDED_FAMILY, family.family.as_bytes())?
+    Ok(ledger.spent(ENDED_FAMILY, family.family.as_bytes())?
         || logouts(family.subject.as_bytes()).count(ledger)? > family.logout)
 }
 
 /// Ends `family` in this attempt, counts the revocation, and adds it to
 /// the window other homes learn it from. `now` is read in this attempt.
 pub(crate) fn end(
-    w: &mut Draft<'_, Identity, Record>,
-    family: Family,
+    w: &mut impl Writer,
+    family: &Family,
     now: Timestamp,
 ) -> Result<(), crate::Error> {
-    end_all(w, vec![family], now)
+    end_all(w, std::slice::from_ref(family), now)
 }
 
 /// Ends every family of `families` in this attempt, as [`end`] does one.
 /// The window is settled once, so none of them is stamped by the attempt
 /// that ends it.
 pub(crate) fn end_all(
-    w: &mut Draft<'_, Identity, Record>,
-    families: Vec<Family>,
+    w: &mut impl Writer,
+    families: &[Family],
     now: Timestamp,
 ) -> Result<(), crate::Error> {
     let mut window = Window::settled(w, now)?;
-    for family in &families {
+    for family in families {
         window.ended(family);
     }
     window.write(w)?;
-    for mut family in families {
-        w.spend_nonce(ENDED_FAMILY, family.family.as_bytes())?;
-        family.revoked = true;
-        w.put_record(family)?;
+    for family in families {
+        w.spend(ENDED_FAMILY, family.family.as_bytes())?;
         EPOCH.bump(w)?;
     }
     Ok(())
+}
+
+/// Ends every sign-in of the principal `principal_key` names in this
+/// attempt, including any it begins later in an attempt that read the
+/// count before this one.
+pub(crate) fn sign_out(
+    w: &mut impl Writer,
+    principal_key: &[u8],
+    now: Timestamp,
+) -> Result<(), crate::Error> {
+    let mut window = Window::settled(w, now)?;
+    window.signed_out(principal_key, logouts(principal_key).bump(w)?)?;
+    window.write(w)?;
+    Ok(EPOCH.bump(w).map(drop)?)
 }
