@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use worth_jobs::{
-    enqueue, AdmissionMode, Error, JobAdmission, JobAuthority, JobId, JobOptions, JobStatus,
-    StagingPolicy, WorthJob, MAX_JOB_TIMEOUT,
+    enqueue, AdmissionMode, Error, JobAdmission, JobId, JobOptions, JobStatus, WorthJob,
+    MAX_JOB_TIMEOUT,
 };
 use worth_query_host::{EffectState, PurposeId, Run};
 
@@ -127,55 +127,6 @@ fn options_out_of_range_enqueue_nothing() -> Test {
             Err(Error::InvalidConfig)
         ));
     }
-    assert!(w.home.effects().due_effects(8)?.is_empty());
-    Ok(())
-}
-
-/// A kind admitted through a staging branch, which this release refuses.
-struct Staged;
-
-impl WorthJob for Staged {
-    const DESTINATION: u64 = 0x5044_4602;
-    const OPERATION: u64 = 1;
-    const PURPOSE: PurposeId = PurposeId::new(8);
-    const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(StagingPolicy {
-        branch_prefix: "intake/render",
-        max_open_branches: 4,
-        require_quorum: true,
-    });
-    type Input = RenderInput;
-    type Output = RenderOutput;
-    type Admit = Attach;
-}
-
-impl worth_query_decl::Declares<worth_query_decl::Effect, worth_jobs::JobDispatch<Staged>>
-    for Desk
-{
-}
-
-#[test]
-fn a_staged_kind_fails_closed_at_enqueue_serve_and_mount() -> Test {
-    let w = World::new()?;
-    let session = w.home.session(w.people.ana)?;
-    let input = RenderInput {
-        quote: 4,
-        template: 1,
-    };
-    let options = JobOptions {
-        authority: JobAuthority::Workload(w.people.robot),
-        timeout: Duration::from_secs(5),
-        max_attempts: 1,
-    };
-    let staged = session.try_act::<Request, _, Error>(Run::Fresh, w.people.ana, None, |d| {
-        enqueue::<Staged>(d, &input, options)
-    });
-    assert!(matches!(staged, Err(Error::StagingUnavailable)));
-    assert!(matches!(
-        w.jobs.serve::<Staged>(w.home.worker(), |_| Ok(())),
-        Err(Error::StagingUnavailable)
-    ));
-    let mounted = w.jobs.completions().kind::<Staged>(attach);
-    assert!(matches!(mounted, Err(Error::StagingUnavailable)));
     assert!(w.home.effects().due_effects(8)?.is_empty());
     Ok(())
 }

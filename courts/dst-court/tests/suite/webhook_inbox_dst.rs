@@ -3,8 +3,8 @@
 //! tampered with by one bit, replayed from outside the ±300 s window in
 //! either direction, signed across secret rotations, sent one byte past
 //! the body limit or as junk, while the home's worker admits them in its
-//! own time, `MAIN` is undone and the sender retries, and an environment
-//! fork serves outbound notices.
+//! own time, `MAIN` is undone and the sender retries, the home crashes
+//! and reopens, and an environment fork serves outbound notices.
 //!
 //! The oracle predicts every delivery's answer: refused for a signature
 //! that is not the current or previous secret's over the exact bytes, for
@@ -15,6 +15,12 @@
 //! every step each entry's status and the payments on `MAIN` must be the
 //! oracle's: one payment per admitted event, never one an undo took back,
 //! however often its sender retries.
+//!
+//! A ledger's payments are staged: each admitted event waits on its own
+//! intake, two open at most, a delivery past the cap staying accepted
+//! until a landing or rejection frees a slot. `MAIN` holds a ledger
+//! payment only once a lead landed its intake, and each open intake holds
+//! its own ledger payment and no other.
 
 mod world;
 
@@ -24,13 +30,15 @@ use dst_court::{Matrix, Rng, Trace};
 use worth_jobs::{
     Error, InboxStatus, OutboundSigner, OutboundWebhooks, RejectReason, WorthWebhookIngress,
 };
-use worth_query_host::{DriverOutcome, EffectPosture, RamDisk, RamMedia, Run};
+use worth_query_host::{
+    BranchId, DriverOutcome, EffectPosture, RamDisk, RamMedia, Resolutions, Run,
+};
 use worth_sso::HybridSigningKey;
 
 use super::matrix_run::run_matrix;
 use world::{
     binding, config, headers, paid, secret, tag, Entry, Expect, Notice, Notify, World, FORK,
-    INVOICES, MAX_BODY, WINDOW,
+    INTAKE, INVOICES, LEDGER_INVOICES, LEDGER_SECRET, MAX_BODY, WINDOW,
 };
 
 pub const MATRIX: Matrix = Matrix::new("webhook_inbox_dst", 64, 60);
@@ -63,6 +71,13 @@ fn webhook_inbox_dst() {
         "undo took a payment back",
         "undone payment's retry deduplicated",
         "fork sent no notice",
+        "ledger payment quarantined",
+        "stale ledger delivery superseded",
+        "ledger delivery waits at the cap",
+        "waiting delivery admitted once a slot freed",
+        "intake landed",
+        "intake rejected",
+        "home crashed and reopened",
     ]);
 }
 
@@ -86,6 +101,11 @@ enum Op {
     /// The sender retries an undone payment's delivery.
     Retry(usize),
     Fork,
+    /// The ledger sends invoice `.0`'s sequence `.1`.
+    Ledger(u64, u64),
+    Land(usize),
+    Reject(usize),
+    Crash,
 }
 
 impl std::fmt::Display for Op {
@@ -96,8 +116,9 @@ impl std::fmt::Display for Op {
 
 fn draw(rng: &mut Rng, w: &World, ordered: &mut u64) -> Op {
     let invoice = 1 + rng.below(INVOICES);
+    let open = w.intakes().len() as u64;
     loop {
-        return match rng.below(24) {
+        return match rng.below(30) {
             0..=4 => {
                 let copies = if rng.below(4) == 0 { 10 } else { 1 };
                 let back = rng.below(w.generation.min(1) as u64 + 1) as usize;
@@ -141,9 +162,18 @@ fn draw(rng: &mut Rng, w: &World, ordered: &mut u64) -> Op {
                 Op::Admit(rng.below(w.entries.len() as u64) as usize)
             }
             17 => Op::Advance(rng.below(120_000_001) as i64),
-            18 | 19 if !w.payments.is_empty() => Op::Undo,
+            // An undo rewinds `MAIN`, so an intake forked before it would
+            // carry the undone rows back as its own: its review shows them.
+            18 | 19 if !w.payments.is_empty() && open == 0 => Op::Undo,
             20 | 21 if !w.undone.is_empty() => Op::Retry(rng.below(w.undone.len() as u64) as usize),
             22 if rng.below(3) == 0 => Op::Fork,
+            23..=25 => {
+                let (first, last) = LEDGER_INVOICES.into_inner();
+                Op::Ledger(first + rng.below(last - first + 1), 1 + rng.below(12))
+            }
+            26 if open > 0 => Op::Land(rng.below(open) as usize),
+            27 if open > 0 && rng.below(2) == 0 => Op::Reject(rng.below(open) as usize),
+            28 if rng.below(2) == 0 => Op::Crash,
             _ => continue,
         };
     }
@@ -156,7 +186,12 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) -> super::coverage::Cove
     for step in 0..steps {
         let op = draw(&mut rng, &w, &mut ordered);
         trace.op(step, op);
-        apply(&mut w, op, &mut rng);
+        if let Op::Crash = op {
+            w = w.crash();
+            w.coverage.note("home crashed and reopened");
+        } else {
+            apply(&mut w, op, &mut rng);
+        }
         trace.note(format!(
             "now {}, generation {}, entries {}, payments {:?}",
             w.now(),
@@ -164,7 +199,7 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) -> super::coverage::Cove
             w.entries.len(),
             w.payments
         ));
-        check(&w);
+        check(&mut w);
     }
     w.coverage
 }
@@ -225,13 +260,23 @@ fn apply(w: &mut World, op: Op, rng: &mut Rng) {
         Op::Rotate => w.rotate(),
         Op::Drain => drain(w),
         Op::Admit(i) => {
-            let was = w.entries[i].expect;
+            let (was, waits) = (w.entries[i].expect, waits(w, i));
             let expect = settle(w, i);
-            let status = w.mount.admit(w.entries[i].key).expect("an admission");
+            let key = w.entries[i].key;
+            let status = match w.entries[i].staged {
+                true => w.ledger.admit(key),
+                false => w.mount.admit(key),
+            };
+            if waits {
+                assert!(matches!(status, Err(Error::StagingFull)), "{status:?}");
+                return;
+            }
+            let status = status.expect("an admission");
             assert!(
                 stands(&status, expect),
                 "entry {i}: {status:?}, not {expect:?}"
             );
+            observe(w);
             if was == Expect::Accepted {
                 w.coverage.note("admitted ahead of the worker");
             }
@@ -244,7 +289,11 @@ fn apply(w: &mut World, op: Op, rng: &mut Rng) {
         Op::Undo => undo(w),
         Op::Retry(i) => {
             let (invoice, seq) = *w.undone.iter().nth(i).expect("an undone payment");
-            assert_eq!(deliver(w, invoice, seq, 0, 0), Some(false), "a retry");
+            if LEDGER_INVOICES.contains(&invoice) {
+                assert!(ledger(w, invoice, seq).is_none(), "a ledger retry appended");
+            } else {
+                assert_eq!(deliver(w, invoice, seq, 0, 0), Some(false), "a retry");
+            }
             drain(w);
             assert!(
                 !w.read_payments().contains(&(invoice, seq)),
@@ -253,6 +302,101 @@ fn apply(w: &mut World, op: Op, rng: &mut Rng) {
             w.coverage.note("undone payment's retry deduplicated");
         }
         Op::Fork => fork(w),
+        Op::Ledger(invoice, seq) => drop(ledger(w, invoice, seq)),
+        Op::Land(i) => {
+            let intake = w.intakes()[i];
+            let lead = w.home.session(w.people.lead).expect("a session");
+            let none = Resolutions::new();
+            let intakes = w.ingress.intakes();
+            intakes
+                .land(INTAKE, &lead, (intake, &none), None)
+                .expect("a landing");
+            let e = close(w, intake);
+            w.payments.insert(e.expect("a ledger payment"));
+            w.coverage.note("intake landed");
+            unblock(w);
+        }
+        Op::Reject(i) => {
+            let intake = w.intakes()[i];
+            let lead = w.home.session(w.people.lead).expect("a session");
+            let intakes = w.ingress.intakes();
+            intakes.reject(INTAKE, &lead, intake).expect("a rejection");
+            close(w, intake);
+            w.coverage.note("intake rejected");
+            unblock(w);
+        }
+        Op::Crash => unreachable!("the simulator crashes the world it owns"),
+    }
+}
+
+/// The ledger sends one delivery, appended once per event id: the entry
+/// it appended, or `None` for a duplicate.
+fn ledger(w: &mut World, invoice: u64, seq: u64) -> Option<usize> {
+    let id = format!("l{invoice}s{seq}");
+    let body = paid(invoice, seq);
+    let seconds = w.now().div_euclid(1_000_000);
+    let sent = headers(&id, seconds, &tag(LEDGER_SECRET, &id, seconds, &body));
+    let receipt = w.ledger.receive(&sent, &body).expect("a ledger delivery");
+    if let Some(&i) = w.ids.get(&id) {
+        assert_eq!(receipt.status, InboxStatus::Deduplicated, "{id} again");
+        assert_eq!(receipt.key, w.entries[i].key, "{id}'s key");
+        return None;
+    }
+    assert_eq!(receipt.status, InboxStatus::Accepted, "{id}");
+    append(w, id, Some((invoice, seq)), receipt.key);
+    let last = w.entries.last_mut().expect("the entry");
+    last.staged = true;
+    Some(w.entries.len() - 1)
+}
+
+/// Marks `intake` closed; the payment its entry quarantined.
+fn close(w: &mut World, intake: BranchId) -> Option<(u64, u64)> {
+    let e = w.entries.iter_mut().find(|e| e.intake == Some(intake));
+    let e = e.expect("the intake's entry");
+    e.closed = true;
+    e.paid
+}
+
+/// Whether ledger entry `i`, still accepted, waits for a slot.
+fn waits(w: &World, i: usize) -> bool {
+    let e = &w.entries[i];
+    e.staged && e.expect == Expect::Accepted && w.full()
+}
+
+/// Admits every waiting ledger delivery, in append order, while a slot is
+/// free: the worker retries them in its own time, and this is that time.
+fn unblock(w: &mut World) {
+    for i in 0..w.entries.len() {
+        if !w.entries[i].staged || w.entries[i].expect != Expect::Accepted || w.full() {
+            continue;
+        }
+        let expect = settle(w, i);
+        let status = w.ledger.admit(w.entries[i].key).expect("an admission");
+        assert!(
+            stands(&status, expect),
+            "entry {i}: {status:?}, not {expect:?}"
+        );
+        observe(w);
+        w.coverage
+            .note("waiting delivery admitted once a slot freed");
+    }
+}
+
+/// Reads the intake each newly quarantined ledger entry names.
+fn observe(w: &mut World) {
+    for i in 0..w.entries.len() {
+        if w.entries[i].expect != Expect::Quarantined || w.entries[i].intake.is_some() {
+            continue;
+        }
+        let status = w.ledger.status(w.entries[i].key).expect("a status");
+        let InboxStatus::Quarantined { branch_id } = status else {
+            panic!("entry {i}: {status:?}");
+        };
+        assert!(
+            !w.intakes().contains(&branch_id),
+            "entry {i} shares an intake"
+        );
+        w.entries[i].intake = Some(branch_id);
     }
 }
 
@@ -293,6 +437,9 @@ fn append(w: &mut World, id: String, paid: Option<(u64, u64)>, key: worth_jobs::
         paid,
         key,
         expect: Expect::Accepted,
+        staged: false,
+        intake: None,
+        closed: false,
     });
     w.coverage.note("delivery appended");
 }
@@ -372,6 +519,11 @@ fn settle(w: &mut World, i: usize) -> Expect {
     if entry.expect != Expect::Accepted {
         return entry.expect;
     }
+    if waits(w, i) {
+        w.coverage.note("ledger delivery waits at the cap");
+        return Expect::Accepted;
+    }
+    let staged = entry.staged;
     let expect = match entry.paid {
         None => {
             w.coverage.note("junk rejected as malformed");
@@ -379,8 +531,18 @@ fn settle(w: &mut World, i: usize) -> Expect {
         }
         Some((invoice, seq)) => match w.cursor.get(&invoice) {
             Some(&seen) if seq <= seen => {
-                w.coverage.note("stale delivery superseded");
+                w.coverage.note(match staged {
+                    true => "stale ledger delivery superseded",
+                    false => "stale delivery superseded",
+                });
                 Expect::Superseded(seen)
+            }
+            // The cursor counts a quarantined event seen; `MAIN` holds
+            // its payment only once its intake lands.
+            _ if staged => {
+                w.cursor.insert(invoice, seq);
+                w.coverage.note("ledger payment quarantined");
+                Expect::Quarantined
             }
             _ => {
                 w.cursor.insert(invoice, seq);
@@ -399,6 +561,7 @@ fn drain(w: &mut World) {
     w.worker.drain_due().expect("a drain");
     for i in 0..w.entries.len() {
         settle(w, i);
+        observe(w);
     }
 }
 
@@ -421,6 +584,10 @@ fn undo(w: &mut World) {
         assert!(taken.is_empty(), "a refused undo took back {taken:?}");
     }
     for payment in taken {
+        // The newest change on `MAIN`'s line may be a landed intake's.
+        if LEDGER_INVOICES.contains(&payment.0) {
+            w.coverage.note("undo took a landed ledger payment back");
+        }
         w.payments.remove(&payment);
         w.undone.insert(payment);
         w.coverage.note("undo took a payment back");
@@ -469,6 +636,7 @@ fn stands(status: &InboxStatus, expect: Expect) -> bool {
     match expect {
         Expect::Accepted => *status == InboxStatus::Accepted,
         Expect::Admitted => matches!(status, InboxStatus::Admitted { .. }),
+        Expect::Quarantined => matches!(status, InboxStatus::Quarantined { .. }),
         Expect::Superseded(seen) => *status == InboxStatus::Superseded { seen_seq: seen },
         Expect::Malformed => {
             *status
@@ -479,8 +647,25 @@ fn stands(status: &InboxStatus, expect: Expect) -> bool {
     }
 }
 
-fn check(w: &World) {
+fn check(w: &mut World) {
     assert_eq!(w.read_payments(), w.payments, "the payments on MAIN");
+    let open = w
+        .ingress
+        .intakes()
+        .open_intakes(INTAKE)
+        .expect("the intakes");
+    let mut open: Vec<_> = open.into_iter().map(|(_, branch)| branch).collect();
+    open.sort();
+    assert_eq!(open, w.intakes(), "the open intakes");
+    for e in w.entries.iter().filter(|e| !e.closed) {
+        let Some(intake) = e.intake else { continue };
+        // An intake forked after a landing holds that landed payment too.
+        let on = w.payments_on(intake).into_iter();
+        let landed = |p: &(u64, u64)| w.payments.contains(p) || w.undone.contains(p);
+        let ledger = on.filter(|p| LEDGER_INVOICES.contains(&p.0) && !landed(p));
+        let ledger: Vec<_> = ledger.collect();
+        assert_eq!(ledger, [e.paid.expect("a payment")], "intake {intake:?}");
+    }
     for (i, entry) in w.entries.iter().enumerate() {
         let status = w.mount.status(entry.key).expect("a status");
         assert!(

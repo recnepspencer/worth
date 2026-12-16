@@ -26,9 +26,19 @@ pub enum Error {
     /// principal that delegated to it is deactivated, or the delegated
     /// grant is revoked or out of its window. Nothing landed.
     RefusedAuthority,
-    /// [`AdmissionMode::StagingBranch`](crate::AdmissionMode::StagingBranch)
-    /// is not admitted yet; nothing was enqueued, served or admitted.
-    StagingUnavailable,
+    /// As many intake branches as the staging policy allows stand open;
+    /// nothing was admitted. Land or reject one, then retry: a webhook
+    /// stays accepted and its admission is retried by the effect ledger.
+    StagingFull,
+    /// A staged principal holds, itself or through a group, a right on
+    /// `MAIN` that writes it, merges into it, approves for it, protects it
+    /// or breaks glass on it. Nothing was admitted or mounted.
+    StagingOverPrivileged,
+    /// The staging policy requires a quorum and no principal other than
+    /// the lander approved the intake's plan; nothing moved.
+    QuorumRequired,
+    /// No open intake of the policy has this branch.
+    UnknownIntake,
     /// A job with this input is already enqueued in this home. Put an
     /// identifier in the input to enqueue identical work twice.
     JobExists,
@@ -50,8 +60,10 @@ pub enum Error {
     /// target the provider's admission writes. Nothing was mounted.
     IngressOverPrivileged,
     /// Options need a timeout of 1µs to [`MAX_JOB_TIMEOUT`](crate::MAX_JOB_TIMEOUT)
-    /// and at least one attempt,
-    /// and a kind is served once.
+    /// and at least one attempt, and a kind is served once; a staging
+    /// policy needs a safe branch prefix and room for an intake, and a
+    /// quorum only where `MAIN`'s protection demands an approver; an
+    /// intake lands from a session on `MAIN`.
     InvalidConfig,
 }
 
@@ -94,9 +106,16 @@ impl fmt::Display for Error {
             Self::RefusedAuthority => f.write_str(
                 "the job's authority no longer stands; its result was refused and nothing landed",
             ),
-            Self::StagingUnavailable => {
-                f.write_str("staging-branch admission is not available yet; admit directly")
+            Self::StagingFull => {
+                f.write_str("every intake branch the policy allows is open; land or reject one")
             }
+            Self::StagingOverPrivileged => f.write_str(
+                "the staged principal holds a right on MAIN that escapes its quarantine",
+            ),
+            Self::QuorumRequired => {
+                f.write_str("landing the intake needs an approval by another principal")
+            }
+            Self::UnknownIntake => f.write_str("no open intake of the policy has that branch"),
             Self::JobExists => f.write_str(
                 "a job with this input is already enqueued; add an identifier to the input",
             ),
@@ -128,7 +147,10 @@ impl std::error::Error for Error {
             | Self::StaleAttempt
             | Self::JobEnded
             | Self::RefusedAuthority
-            | Self::StagingUnavailable
+            | Self::StagingFull
+            | Self::StagingOverPrivileged
+            | Self::QuorumRequired
+            | Self::UnknownIntake
             | Self::JobExists
             | Self::UnknownJob
             | Self::WebhookRefused

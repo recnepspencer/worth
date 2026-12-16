@@ -1877,6 +1877,7 @@ dependencies = [
  "worth-query-decl",
  "worth-query-host",
  "worth-sso",
+ "worth-store",
  "worth-value",
  "zeroize",
 ]

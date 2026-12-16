@@ -14,6 +14,7 @@ const ACCEPTED: u64 = 0;
 const SUPERSEDED: u64 = 1;
 const ADMITTED: u64 = 2;
 const REJECTED: u64 = 3;
+const QUARANTINED: u64 = 4;
 
 /// One delivery, as the inbox keeps it. List it among the program's
 /// records.
@@ -32,6 +33,8 @@ pub struct WebhookInbox {
     reason: u64,
     /// When it was admitted, on the home clock.
     admitted_at: Option<Timestamp>,
+    /// The intake branch a staged admission landed it on.
+    intake: Option<u64>,
 }
 
 /// The highest sequence admitted for one external subject of one
@@ -55,11 +58,16 @@ pub struct WebhookReply {
     inbox: InlineBytes<32>,
 }
 
-/// Appends deliveries and records refusals, as the ingress principal.
-/// List it among the program's actions; only this crate runs it, and it
-/// writes nothing but the inbox.
+/// Appends deliveries and records refusals, as the ingress principal, and
+/// settles a staged provider's entries on `MAIN`. List it among the
+/// program's actions; only this crate runs it, and it writes nothing but
+/// the inbox, its cursors and replies.
 #[derive(WorthAction)]
-#[worth(action = "worth.jobs.webhook_append", writes(WebhookInbox), effect = external)]
+#[worth(
+    action = "worth.jobs.webhook_append",
+    writes(WebhookInbox, ExternalCursor, WebhookReply),
+    effect = external
+)]
 pub struct AppendWebhook {}
 
 /// Where one delivery stands.
@@ -75,9 +83,9 @@ pub enum InboxStatus {
     Superseded { seen_seq: u64 },
     /// Its admission committed at `at` on the home clock.
     Admitted { at: Timestamp },
-    /// Admitted onto an intake branch (staging admission); not produced
-    /// until staging admission ships, since mounting a staged provider is
-    /// refused.
+    /// Admitted onto intake branch `branch_id` (staging admission), where
+    /// it waits to be merged into `MAIN` or rejected; `MAIN` holds none of
+    /// it yet.
     Quarantined { branch_id: BranchId },
     /// Its admission was refused and nothing landed.
     Rejected { reason: RejectReason },
@@ -182,6 +190,7 @@ impl WebhookInbox {
             seen_seq: 0,
             reason: 0,
             admitted_at: None,
+            intake: None,
         })
     }
 
@@ -198,9 +207,23 @@ impl WebhookInbox {
         self.seen_seq = seen_seq;
     }
 
-    pub(crate) fn admit(&mut self, at: Timestamp) {
-        self.state = ADMITTED;
+    /// Settles the delivery admitted at `at`, on `MAIN` or on intake
+    /// branch `intake`.
+    pub(crate) fn admit(&mut self, at: Timestamp, intake: Option<BranchId>) {
+        self.state = match intake {
+            Some(_) => QUARANTINED,
+            None => ADMITTED,
+        };
         self.admitted_at = Some(at);
+        self.intake = intake.map(BranchId::get);
+    }
+
+    /// The intake branch a staged admission landed the delivery on.
+    pub(crate) fn intake(&self) -> Option<BranchId> {
+        match self.state {
+            QUARANTINED => self.intake.map(BranchId::new),
+            _ => None,
+        }
     }
 
     pub(crate) fn reject(&mut self, reason: RejectReason) {
@@ -216,6 +239,9 @@ impl WebhookInbox {
             },
             ADMITTED => InboxStatus::Admitted {
                 at: self.admitted_at.ok_or(Error::UnknownWebhook)?,
+            },
+            QUARANTINED => InboxStatus::Quarantined {
+                branch_id: self.intake().ok_or(Error::UnknownWebhook)?,
             },
             REJECTED => InboxStatus::Rejected {
                 reason: RejectReason::ALL

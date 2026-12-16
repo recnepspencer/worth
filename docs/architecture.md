@@ -203,31 +203,43 @@ subscriptions, effect dispatch and schedules. It re-exports the engine's
 only `Submission::decide` can request admission on the preceding root.
 Applications continue to use the declaration and host facades.
 
+`worth-jobs` hosts jobs and webhooks on a Home through those facades
+alone. A staged kind (`AdmissionMode::StagingBranch`) quarantines each
+result on an intake branch of its own, in two commits: the result's rows
+on the intake, at its fork head, fenced by
+`Draft::require_effect_live_from(effect, MAIN)` because only `MAIN` sends
+effects; then the job's or inbox entry's home record on `MAIN`, fenced
+again. The result reaches `MAIN` only through a governed merge
+(`Intakes::land`), and an intake no record names is deleted. The Quint
+model `StagedAdmission` in `proofs/quint/jobs/external_admission.qnt`
+proves that no quarantined result touches `MAIN` without the merge its
+policy demands.
+
 Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,363 | 1,500 | 197,629 |
-| `worth-value` | 4,895 | 12,000 | 156,591 |
-| `worth-expr` | 12,267 | 16,000 | 74,534 |
-| `worth-ptree` | 3,253 | 8,000 | 153,992 |
-| `worth-exec` | 3,237 | 7,000 | 132,447 |
-| `worth-merge` | 4,420 | 8,500 | 124,641 |
-| `worth-signal` | 11,310 | 20,000 | 129,210 |
-| `worth-store` | 17,213 | 42,000 | 135,113 |
-| `worth-authz` | 8,836 | 10,000 | 139,429 |
-| `worth-schema` | 2,321 | 5,000 | 120,221 |
-| `worth-relational` | 48,743 | 56,000 | 117,900 |
-| `worth-home` | 17,262 | 20,000 | 69,157 |
-| `worth-macros` | 3,479 | 10,000 | 65,746 |
-| `worth-query-decl` | 10,372 | 10,500 | 62,267 |
-| `worth-query-host` | 24,245 | 30,000 | 51,895 |
-| `worth-http` | 7,961 | 8,000 | 23,188 |
-| `worth-net` | 2,930 | 4,000 | 15,227 |
+| `worth-id` | 1,363 | 1,500 | 198,670 |
+| `worth-value` | 4,895 | 12,000 | 157,632 |
+| `worth-expr` | 12,267 | 16,000 | 75,540 |
+| `worth-ptree` | 3,253 | 8,000 | 155,033 |
+| `worth-exec` | 3,237 | 7,000 | 133,488 |
+| `worth-merge` | 4,420 | 8,500 | 125,682 |
+| `worth-signal` | 11,310 | 20,000 | 130,251 |
+| `worth-store` | 17,213 | 42,000 | 136,154 |
+| `worth-authz` | 8,836 | 10,000 | 140,470 |
+| `worth-schema` | 2,321 | 5,000 | 121,262 |
+| `worth-relational` | 48,778 | 56,000 | 118,941 |
+| `worth-home` | 17,262 | 20,000 | 70,163 |
+| `worth-macros` | 3,479 | 10,000 | 66,752 |
+| `worth-query-decl` | 10,372 | 10,500 | 63,273 |
+| `worth-query-host` | 24,254 | 30,000 | 52,901 |
+| `worth-http` | 7,961 | 8,000 | 24,185 |
+| `worth-net` | 2,930 | 4,000 | 16,224 |
 | `worth-devtools` | 4,462 | 7,000 | 4,462 |
-| `worth-sso` | 9,069 | 10,000 | 12,297 |
-| `worth-jobs` | 3,228 | 6,000 | 3,228 |
-| **total** | **200,866** | 291,500 | |
+| `worth-sso` | 9,069 | 10,000 | 13,294 |
+| `worth-jobs` | 4,225 | 6,000 | 4,225 |
+| **total** | **201,907** | 291,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the

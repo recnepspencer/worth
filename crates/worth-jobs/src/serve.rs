@@ -24,8 +24,8 @@ pub struct LeasedJob<J: WorthJob> {
 impl<P: JobProgram> JobHost<P> {
     /// Serves jobs of kind `J` on `worker`: each claimed dispatch issues
     /// an attempt and hands its lease and input to `deliver`, which must
-    /// not block on the work itself. Refused for a kind admitted through a
-    /// staging branch.
+    /// not block on the work itself. Refused for a staged kind whose
+    /// policy is invalid or demands a quorum `MAIN`'s protection does not.
     pub fn serve<'a, J: WorthJob>(
         &self,
         worker: HomeWorkerBuilder<'a, P>,
@@ -34,7 +34,7 @@ impl<P: JobProgram> JobHost<P> {
     where
         P: Declares<Effect, JobDispatch<J>>,
     {
-        J::ADMISSION.require_direct()?;
+        self.require_admissible::<J>()?;
         let sends = Arc::clone(&self.0);
         let probes = Arc::clone(&self.0);
         Ok(worker

@@ -8,12 +8,13 @@ use std::time::Duration;
 use worth_jobs::{
     AdmissionMode, Error, ExternalVersion, HmacVerifier, HybridWebhookVerifier, InboxDelivery,
     InboxStatus, OutOfOrderPolicy, OutboundSigner, OutboundWebhooks, RejectReason, SealedSecret,
-    SignedWebhook, WebhookAdmission, WebhookConfig, WorthWebhook, WorthWebhookIngress,
+    SignedWebhook, StagingPolicy, WebhookAdmission, WebhookConfig, WorthWebhook,
+    WorthWebhookIngress,
 };
 use worth_query_decl::{Declares, Effect};
 use worth_query_host::{
-    DriverOutcome, EffectPosture, EffectState, HomeId, HomeWorker, PurposeId, RamDisk, RamMedia,
-    Run, WorthEffect,
+    Ability, DriverOutcome, EffectPosture, EffectState, Grant, GrantTarget, HomeId, HomeWorker,
+    PurposeId, RamDisk, RamMedia, Rights, Run, WorthEffect, MAIN,
 };
 use worth_sso::HybridSigningKey;
 
@@ -288,13 +289,15 @@ fn a_reply_its_integration_principal_may_no_longer_admit_confirms_nothing() -> T
 #[test]
 fn an_environment_fork_signs_and_sends_no_webhook() -> Test {
     let a = World::new()?;
+    let disk = RamDisk::new();
     let (fork, _) = a.home.environment_fork(
-        RamMedia::new(&RamDisk::new()),
+        RamMedia::new(&disk),
         config(HomeId::from_bytes([54; 16]), &a.clock),
     )?;
     assert_eq!(fork.effects().effect_posture()?, EffectPosture::Inert);
     let forked = World {
         clock: a.clock.clone(),
+        disk,
         ingress: WorthWebhookIngress::open(fork.clone())?,
         home: fork,
         people: a.people,
@@ -310,5 +313,83 @@ fn an_environment_fork_signs_and_sends_no_webhook() -> Test {
     emit(&forked, &ShipmentNotice { order: 9 })?;
     pump(&forked, &mut worker, || Ok(false))?;
     assert!(posted.try_recv().is_err(), "an inert fork posts nothing");
+    Ok(())
+}
+
+/// The partner's replies, quarantined on intakes of their own.
+pub struct StagedReplies;
+
+const REPLIES: StagingPolicy = StagingPolicy {
+    branch_prefix: "intake/replies",
+    max_open_branches: 4,
+    require_quorum: false,
+};
+
+impl WorthWebhook for StagedReplies {
+    const PROVIDER: &'static str = "partner-staged";
+    const DESTINATION: u64 = 0x5745_4205;
+    const OPERATION: u64 = 1;
+    const PURPOSE: PurposeId = PARTNER;
+    const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(REPLIES);
+    const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
+    type Event = PartnerAck;
+    type Admit = Acknowledge;
+
+    fn version(event: &PartnerAck) -> ExternalVersion {
+        Partner::version(event)
+    }
+
+    fn correlation(event: &PartnerAck) -> Option<worth_jobs::Correlation> {
+        Partner::correlation(event)
+    }
+}
+
+impl Declares<Effect, InboxDelivery<StagedReplies>> for Shop {}
+
+#[test]
+fn a_quarantined_reply_still_confirms_the_notice_it_answers() -> Test {
+    let (a, b) = (World::new()?, World::at(HomeId::from_bytes([55; 16]))?);
+    let (key_a, key_b) = (key(&a, "a")?, key(&b, "b")?);
+    let g = a.home.governance();
+    let acker = g.register_principal(b"acker")?;
+    let enter = Rights::of(&[Ability::Enter, Ability::Read]);
+    let main = GrantTarget::Branch(MAIN);
+    g.grant(&Grant::allow(g.grant_id(b"acker"), acker, enter, main))?;
+    let notices = OutboundWebhooks::new(&a.ingress, OutboundSigner::new(key_a));
+    let replies = a.ingress.mount::<StagedReplies, _>(
+        WebhookConfig::new(
+            HybridWebhookVerifier::new(key_b.verifying_key().clone()),
+            acker,
+        ),
+        WebhookAdmission::new(|_, _| Ok(())),
+    )?;
+    let (worker, posted) = outbound::<ShipmentNotice>(&notices, a.home.worker());
+    let mut a_worker = replies.serve(worker).build()?;
+    emit(&a, &ShipmentNotice { order: 7 })?;
+    a_worker.drain_due()?;
+    let notice = posted.try_recv()?;
+    let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
+    let (b_worker, b_posted) = outbound::<PartnerAck>(&acks, b.home.worker());
+    let ack = PartnerAck {
+        effect: notice.effect,
+        event: notice.event,
+    };
+    emit(&b, &ack)?;
+    b_worker.build()?.drain_due()?;
+    let reply = b_posted.try_recv()?;
+    let receipt = replies.receive(&reply.headers, &reply.body)?;
+    let effects = a.home.effects();
+    let confirmed = pump(&a, &mut a_worker, || {
+        Ok(effects.effect(notice.effect)?.state().is_terminal())
+    })?;
+    assert!(confirmed, "the quarantined reply confirmed the notice");
+    let InboxStatus::Quarantined { branch_id } = replies.status(receipt.key)? else {
+        return Err("the reply is quarantined".into());
+    };
+    let open = a.ingress.intakes().open_intakes(REPLIES)?;
+    assert_eq!(
+        open.iter().map(|(_, b)| *b).collect::<Vec<_>>(),
+        [branch_id]
+    );
     Ok(())
 }

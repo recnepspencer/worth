@@ -43,6 +43,8 @@ pub struct JobRun {
     fenced: u64,
     /// The digest of the result that landed.
     result: Option<InlineBytes<32>>,
+    /// The intake branch a staged result landed on.
+    intake: Option<u64>,
 }
 
 /// Writes job records on behalf of the host's service. List it among the
@@ -97,8 +99,11 @@ pub enum JobStatus {
     Pending,
     /// Attempt `attempt` holds the live lease.
     Running { attempt: u64 },
-    /// Attempt `attempt`'s result landed.
+    /// Attempt `attempt`'s result landed on `MAIN`.
     Completed { attempt: u64 },
+    /// Attempt `attempt`'s result landed on intake branch `branch`, where
+    /// it waits to be merged into `MAIN` or rejected.
+    Quarantined { attempt: u64, branch: BranchId },
     /// The job's authority no longer stood at admission; nothing landed.
     RefusedAuthority { attempt: u64 },
     /// Every attempt or question allowed was spent; inspect `effect_id`
@@ -147,6 +152,7 @@ impl JobRun {
             expires_at: Timestamp::from_unix_micros(0),
             fenced: 0,
             result: None,
+            intake: None,
         })
     }
 
@@ -230,11 +236,25 @@ impl JobRun {
         }
     }
 
-    /// Ends the job with the result whose digest is `result`.
-    pub(crate) fn complete(&mut self, result: [u8; 32]) -> Result<(), Error> {
+    /// Ends the job with the result whose digest is `result`, landed on
+    /// `MAIN` or on intake branch `intake`.
+    pub(crate) fn complete(
+        &mut self,
+        result: [u8; 32],
+        intake: Option<BranchId>,
+    ) -> Result<(), Error> {
         self.result = Some(InlineBytes::new(result)?);
+        self.intake = intake.map(BranchId::get);
         self.state = COMPLETED;
         Ok(())
+    }
+
+    /// The intake branch the job's result landed on, if it was staged.
+    pub(crate) fn intake(&self) -> Option<BranchId> {
+        match self.state {
+            COMPLETED => self.intake.map(BranchId::new),
+            _ => None,
+        }
     }
 
     /// Whether the result that landed has digest `result`.
@@ -258,8 +278,14 @@ impl JobRun {
             RUNNING => JobStatus::Running {
                 attempt: self.attempt,
             },
-            COMPLETED => JobStatus::Completed {
-                attempt: self.attempt,
+            COMPLETED => match self.intake() {
+                Some(branch) => JobStatus::Quarantined {
+                    attempt: self.attempt,
+                    branch,
+                },
+                None => JobStatus::Completed {
+                    attempt: self.attempt,
+                },
             },
             REFUSED => JobStatus::RefusedAuthority {
                 attempt: self.attempt,

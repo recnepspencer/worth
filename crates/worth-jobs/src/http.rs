@@ -64,7 +64,8 @@ impl<P: JobProgram> JobHost<P> {
 
 impl<P: JobProgram> JobCompletions<P> {
     /// Admits completions of kind `J` through `admit`. Refused for a kind
-    /// mounted twice or admitted through a staging branch.
+    /// mounted twice, or a staged kind whose policy is invalid or demands
+    /// a quorum `MAIN`'s protection does not.
     pub fn kind<J: WorthJob>(
         mut self,
         admit: impl Fn(&mut Draft<'_, P, J::Admit>, &J::Output) -> Result<(), Error>
@@ -76,7 +77,7 @@ impl<P: JobProgram> JobCompletions<P> {
         P: Declares<Action, J::Admit> + Declares<Effect, JobDispatch<J>>,
         J::Admit: Writes<JobRun>,
     {
-        J::ADMISSION.require_direct()?;
+        self.host.require_admissible::<J>()?;
         let completer = move |host: &JobHost<P>, token, output: &[u8]| {
             let output = decode_admitted::<J::Output>(output, DecodeBudget::STORED)?;
             host.complete_job::<J>(token, &output, |d, o| admit(d, o))
@@ -144,7 +145,10 @@ fn refusal(error: &Error) -> StatusCode {
         Error::UnknownJob => StatusCode::NOT_FOUND,
         Error::Home(_)
         | Error::Signing(_)
-        | Error::StagingUnavailable
+        | Error::StagingFull
+        | Error::StagingOverPrivileged
+        | Error::QuorumRequired
+        | Error::UnknownIntake
         | Error::JobExists
         | Error::WebhookRefused
         | Error::DeliveryOutsideWindow

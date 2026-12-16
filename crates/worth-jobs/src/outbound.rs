@@ -21,6 +21,7 @@ use worth_sso::HybridSigningKey;
 use worth_value::{encode_column, KeyProvider};
 
 use crate::ingress::WorthWebhookIngress;
+use crate::intake_records::hex;
 use crate::serve::failed;
 use crate::verify::{open_key, HmacAlg, SealedSecret, WEBHOOK_DOMAIN};
 use crate::webhook::WebhookProgram;
@@ -165,8 +166,4 @@ pub(crate) fn outbound_event(key: &IdempotencyKey) -> [u8; 32] {
         .u64(key.operation)
         .fixed(&key.payload_digest)
         .finish()
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

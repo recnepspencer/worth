@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use http::HeaderMap;
+use bytes::Bytes;
+use http::{HeaderMap, Response, StatusCode};
 use worth_query_host::Timestamp;
 
 use crate::Error;
@@ -262,4 +263,37 @@ pub(crate) fn within(window: Duration, sent_at: Timestamp, now: Timestamp) -> bo
 
 pub(crate) fn encode_signature(bytes: &[u8]) -> String {
     STANDARD.encode(bytes)
+}
+
+/// The answer to one delivery: `200 OK` for a delivery appended or already
+/// held, and a status naming why any other was refused.
+pub(crate) fn reply<T>(received: Result<T, Error>) -> Response<Bytes> {
+    let status = match received {
+        Ok(_) => StatusCode::OK,
+        Err(Error::WebhookRefused) => StatusCode::UNAUTHORIZED,
+        Err(Error::DeliveryOutsideWindow) => StatusCode::BAD_REQUEST,
+        Err(Error::BodyTooLarge) => StatusCode::PAYLOAD_TOO_LARGE,
+        Err(
+            Error::Home(_)
+            | Error::Signing(_)
+            | Error::Codec(_)
+            | Error::LeaseRefused
+            | Error::LeaseExpired
+            | Error::StaleAttempt
+            | Error::JobEnded
+            | Error::RefusedAuthority
+            | Error::StagingFull
+            | Error::StagingOverPrivileged
+            | Error::QuorumRequired
+            | Error::UnknownIntake
+            | Error::JobExists
+            | Error::UnknownJob
+            | Error::UnknownWebhook
+            | Error::IngressOverPrivileged
+            | Error::InvalidConfig,
+        ) => StatusCode::SERVICE_UNAVAILABLE,
+    };
+    let mut response = Response::new(Bytes::new());
+    *response.status_mut() = status;
+    response
 }

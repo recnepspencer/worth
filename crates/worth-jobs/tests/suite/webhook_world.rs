@@ -183,6 +183,7 @@ pub struct People {
 
 pub struct World {
     pub clock: Arc<ManualClock>,
+    pub disk: RamDisk,
     pub home: Home<Shop>,
     pub ingress: WorthWebhookIngress<Shop>,
     pub people: People,
@@ -210,14 +211,49 @@ impl World {
     }
 
     pub fn at(id: HomeId) -> Test<Self> {
+        Self::crashing(id, worth_store::FaultPlan::none())
+    }
+
+    /// The shop `id`, whose storage crashes where `plan` says.
+    pub fn crashing(id: HomeId, plan: worth_store::FaultPlan) -> Test<Self> {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(START)));
-        let (home, _) = Home::<Shop>::open(RamMedia::new(&RamDisk::new()), config(id, &clock))?;
+        let disk = RamDisk::new();
+        let media = RamMedia::with_faults(&disk, plan);
+        let (home, _) = Home::<Shop>::open(media, config(id, &clock))?;
         let people = enroll(&home)?;
         let ingress = WorthWebhookIngress::open(home.clone())?;
         let kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([5; 32]));
         let scope = KmsScope::new("shop.webhooks")?;
         Ok(Self {
             clock,
+            disk,
+            home,
+            ingress,
+            people,
+            kms,
+            scope,
+        })
+    }
+
+    /// The shop after its home crashed and opened again.
+    pub fn reopen(self) -> Test<Self> {
+        let Self {
+            clock,
+            disk,
+            home,
+            ingress,
+            people,
+            kms,
+            scope,
+        } = self;
+        let id = home.home_id();
+        drop((ingress, home));
+        disk.crash();
+        let (home, _) = Home::<Shop>::open(RamMedia::new(&disk), config(id, &clock))?;
+        let ingress = WorthWebhookIngress::open(home.clone())?;
+        Ok(Self {
+            clock,
+            disk,
             home,
             ingress,
             people,

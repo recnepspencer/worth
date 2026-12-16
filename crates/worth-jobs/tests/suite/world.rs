@@ -160,9 +160,15 @@ pub fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
 
 impl World {
     pub fn new() -> Test<Self> {
+        Self::crashing(worth_store::FaultPlan::none())
+    }
+
+    /// A world whose storage crashes where `plan` says.
+    pub fn crashing(plan: worth_store::FaultPlan) -> Test<Self> {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let disk = RamDisk::new();
-        let (home, _) = Home::<Desk>::open(RamMedia::new(&disk), config(HOME, &clock))?;
+        let media = RamMedia::with_faults(&disk, plan);
+        let (home, _) = Home::<Desk>::open(media, config(HOME, &clock))?;
         let custody = Custody::new()?;
         let people = enroll(&home)?;
         let jobs = JobHost::open(home.clone(), custody.signer()?)?;
