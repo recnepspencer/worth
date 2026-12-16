@@ -1,0 +1,19 @@
+#![forbid(unsafe_code)]
+
+mod suite {
+    mod buyer;
+    mod certification;
+    mod certification_world;
+    mod desk_world;
+    mod forks;
+    mod manifests;
+    mod passkey_device;
+    mod price_review;
+    mod purchase_flow;
+    mod revocation;
+    mod shipment_webhooks;
+    mod sso_messages;
+    mod suspension;
+    mod wire;
+    mod zombie_leases;
+}

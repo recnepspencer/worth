@@ -45,9 +45,14 @@ pub(super) fn names<P>(home: &Home<P>, id: &PluginId) -> Names {
     let workload = format!("plugin.{}", hex(digest.get(..28).unwrap_or_default()));
     Names {
         key: format!("worth:workload:{workload}").into_bytes(),
-        audience: format!("worth.home.{}", hex(&home_id)),
+        audience: audience(home),
         workload,
     }
+}
+
+/// The audience every plugin workload token of `home` names.
+pub(super) fn audience<P>(home: &Home<P>) -> String {
+    format!("worth.home.{}", hex(&home.home_id().to_bytes()))
 }
 
 /// How entry `spec` splits into the rights bound to the plugin's purpose

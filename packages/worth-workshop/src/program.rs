@@ -1,0 +1,178 @@
+//! The desk's program: purchase orders keyed by their number, their lines
+//! keyed by order and line, and the actions that write them. Each ERP
+//! admission declares only the fields it may write, so a remote plugin
+//! can change an order's sync and shipment state or a line's price and
+//! nothing else, whatever rows its grants open.
+use worth_jobs::{
+    AppendWebhook, ExternalCursor, JobRun, PluginRecord, SettleJob, WebhookInbox, WebhookReply,
+};
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, EntityRef, Principal, RebacPolicy,
+    WorthAction, WorthQuery, WorthSchema,
+};
+use worth_query_host::{PurposeId, ScopeKey};
+
+use crate::gate::{Main, PriceReview};
+
+/// The scope every order and line is keyed in.
+pub const ORDERS: ScopeKey = ScopeKey::new(41);
+/// The purpose the ERP sync plugin's reads are bound to.
+pub const ERP_SYNC: PurposeId = PurposeId::new(51);
+/// The purpose the ERP pricing plugin's reads are bound to.
+pub const ERP_PRICING: PurposeId = PurposeId::new(52);
+
+/// An order the buyer is still drafting.
+pub const ERP_DRAFT: u64 = 0;
+/// Submitted: its sync to the ERP is enqueued.
+pub const ERP_SUBMITTED: u64 = 1;
+/// The ERP acknowledged it under its own order number.
+pub const ERP_SYNCED: u64 = 2;
+
+/// Shipment states, in the order an ERP reports them.
+pub const SHIPMENT_NONE: u64 = 0;
+pub const SHIPMENT_CONFIRMED: u64 = 1;
+pub const SHIPMENT_SHIPPED: u64 = 2;
+pub const SHIPMENT_DELIVERED: u64 = 3;
+
+/// A purchase order. Its budget and internal note are sensitive: neither
+/// plugin, nor anyone without `ReadSensitive` on the orders, reads them.
+#[derive(WorthSchema)]
+#[worth(entity = "workshop.purchase_order")]
+pub struct PurchaseOrder {
+    pub number: u64,
+    pub buyer: Principal,
+    pub supplier: BoundedString<64>,
+    pub erp_status: u64,
+    pub erp_order: u64,
+    pub shipment: u64,
+    pub shipment_seq: u64,
+    #[worth(sensitive)]
+    pub budget_cents: i64,
+    #[worth(sensitive)]
+    pub internal_note: BoundedString<128>,
+}
+
+/// One line of an order. `approved_unit_price_cents` is the price its
+/// buyer last stood behind; `MAIN`'s gate lands no other price.
+#[derive(WorthSchema)]
+#[worth(entity = "workshop.po_line")]
+pub struct PoLine {
+    pub po: EntityRef<PurchaseOrder>,
+    pub number: u64,
+    pub line: u64,
+    pub sku: BoundedString<32>,
+    pub quantity: i64,
+    pub unit_price_cents: i64,
+    pub approved_unit_price_cents: i64,
+    #[worth(derived = "quantity * unit_price_cents")]
+    pub line_total_cents: i64,
+}
+
+#[derive(WorthQuery)]
+#[worth(query = "workshop.purchase_orders", from = PurchaseOrder, ability = Read, order_by(number))]
+pub struct PurchaseOrders;
+
+#[derive(WorthQuery)]
+#[worth(query = "workshop.po_lines", from = PoLine, ability = Read, order_by(line))]
+pub struct PoLines;
+
+/// The buyer drafts an order with its lines.
+#[derive(WorthAction)]
+#[worth(action = "workshop.draft_order", writes(PurchaseOrder, PoLine))]
+pub struct DraftOrder {}
+
+/// The buyer submits an order: its status and its ERP sync, one commit.
+#[derive(WorthAction)]
+#[worth(
+    action = "workshop.submit_order",
+    writes(PurchaseOrder::ERP_STATUS, JobRun),
+    effect = external
+)]
+pub struct SubmitOrder {}
+
+/// The ERP's acknowledgement of a sync lands its order number.
+#[derive(WorthAction)]
+#[worth(
+    action = "workshop.erp_synced",
+    writes(PurchaseOrder::ERP_STATUS, PurchaseOrder::ERP_ORDER, JobRun)
+)]
+pub struct ErpSynced {}
+
+/// A shipment event lands its state and sequence.
+#[derive(WorthAction)]
+#[worth(
+    action = "workshop.shipment",
+    writes(
+        PurchaseOrder::SHIPMENT,
+        PurchaseOrder::SHIPMENT_SEQ,
+        WebhookInbox,
+        ExternalCursor,
+        WebhookReply
+    )
+)]
+pub struct ShipmentUpdate {}
+
+/// A supplier's new unit price, admitted on an intake branch only.
+#[derive(WorthAction)]
+#[worth(
+    action = "workshop.supplier_price",
+    writes(PoLine::UNIT_PRICE_CENTS, WebhookInbox, ExternalCursor, WebhookReply)
+)]
+pub struct SupplierPrice {}
+
+/// The buyer stands behind a line's price: a WebAuthn step-up, spent once.
+#[derive(WorthAction)]
+#[worth(
+    action = "workshop.accept_price",
+    writes(PoLine::APPROVED_UNIT_PRICE_CENTS),
+    fresh_auth(max_age_secs = 300, single_use)
+)]
+pub struct AcceptPrice {}
+
+/// The buyer renegotiates a line's price directly on `MAIN`.
+#[derive(WorthAction)]
+#[worth(
+    action = "workshop.revise_price",
+    writes(PoLine::UNIT_PRICE_CENTS, PoLine::APPROVED_UNIT_PRICE_CENTS)
+)]
+pub struct RevisePrice {}
+
+worth_program! {
+    pub struct Workshop;
+    name: "workshop",
+    version: 1,
+    entities: [PurchaseOrder, PoLine],
+    records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
+    queries: [PurchaseOrders, PoLines],
+    actions: [
+        DraftOrder, SubmitOrder, ErpSynced, ShipmentUpdate, SupplierPrice, AcceptPrice,
+        RevisePrice, SettleJob, AppendWebhook
+    ],
+    branches: [Main],
+    policies: [PriceReview],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// The key order `number` is stored under in [`ORDERS`].
+pub fn order_key(number: u64) -> [u8; 8] {
+    number.to_be_bytes()
+}
+
+/// The key line `line` of order `number` is stored under in [`ORDERS`].
+pub fn line_key(number: u64, line: u64) -> [u8; 16] {
+    let mut key = [0; 16];
+    let (head, tail) = key.split_at_mut(8);
+    head.copy_from_slice(&number.to_be_bytes());
+    tail.copy_from_slice(&line.to_be_bytes());
+    key
+}
+
+/// Order `number`, wherever it stands.
+pub fn order_ref(number: u64) -> EntityRef<PurchaseOrder> {
+    EntityRef::keyed(ORDERS, &order_key(number))
+}
+
+/// Line `line` of order `number`.
+pub fn line_ref(number: u64, line: u64) -> EntityRef<PoLine> {
+    EntityRef::keyed(ORDERS, &line_key(number, line))
+}
