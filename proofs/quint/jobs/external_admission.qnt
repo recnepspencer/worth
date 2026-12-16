@@ -15,8 +15,10 @@
 //   and no lease issued by one home lands in another.
 // - RestoreFencesPreRestoreWorkers: no lease issued before a restore lands
 //   after it.
-// - WebhookDedupMonotonicAcrossUndo: an undo on MAIN never forgets a
-//   dedupe receipt, so no webhook is admitted twice.
+// - WebhookDedupMonotonicAcrossUndo: an undo on MAIN never forgets an
+//   inbox entry or its subject's sequence cursor, so no webhook is
+//   admitted twice, every one MAIN holds was admitted from the inbox, and
+//   none lands at or below a sequence already admitted.
 // One job; a lease is the home, recovery epoch, claim generation and
 // expiry it binds (its signature, job and agent are checked first and
 // refused alike: crates/worth-jobs/tests/suite/epochs.rs). Time moves in
@@ -39,6 +41,14 @@
 //   crates/worth-authz/src/rebac/delegation.rs
 // - NoEpochCheck: a lease verifies only at the home's present recovery
 //   epoch. `JobLeaseToken::verify` in crates/worth-jobs/src/lease.rs
+// - RewindableDedupe: the inbox entry (`WebhookInbox`) and the subject's
+//   cursor (`ExternalCursor`) are home records, which no undo rewinds:
+//   crates/worth-jobs/src/inbox.rs (`WebhookInbox`, `ExternalCursor`).
+//   Stage 1 appends an entry once per event id and answers a duplicate
+//   from it (`Mount::append` in crates/worth-jobs/src/ingress.rs); stage 2
+//   admits an accepted entry once, superseding it when its sequence is not
+//   above the cursor, in the one commit that lands its rows
+//   (`Mount::admit` and `Mount::land` in crates/worth-jobs/src/admission.rs).
 // Environment: the effect ledger may claim the job's dispatch again at any
 // time it holds the claim unsettled (`reclaim`: a retired in-flight claim,
 // a crash); a status question past the lease's expiry fences the attempt
@@ -67,9 +77,10 @@
 // (`Store::epoch`); the model lets a restore keep the home id, so the epoch
 // alone must fence it, though production also gives a restored child a
 // distinct id. A fork's id differs from its parent's and its effect
-// posture starts inert (`Home::environment_fork`). Webhook receipts are
-// keyed runs (`RunKey`, crates/worth-query-host/src/write/keyed.rs), which
-// no undo, checkout or fork rewinds; the inbox itself is Phase 2.
+// posture starts inert (`Home::environment_fork`). Webhooks share one
+// subject whose sequence is the webhook's number; a sender may repeat any
+// delivery at any time, and the home's worker admits an accepted entry
+// whenever it runs.
 //
 // Modeled Rust paths:
 // - crates/worth-jobs/src/dispatch.rs: enqueue, EnqueuesJob::stage;
@@ -78,18 +89,25 @@
 //   completed_by, complete, refuse;
 // - crates/worth-jobs/src/admit.rs: JobHost::complete_job, opened,
 //   Inner::gate, Inner::admitted;
-// - crates/worth-jobs/src/lease.rs: JobLeaseToken::verify, LeaseTerms::sign.
+// - crates/worth-jobs/src/lease.rs: JobLeaseToken::verify, LeaseTerms::sign;
+// - crates/worth-jobs/src/ingress.rs: WebhookMount::receive, Mount::append;
+// - crates/worth-jobs/src/admission.rs: Mount::admit, Mount::land.
 // crates/worth-jobs/tests/suite/admission_trace.rs records
-// external_admission.itf.json from a real home and jobs host;
-// ExternalAdmissionTrace replays it.
+// external_admission.itf.json from a real home and jobs host, and a
+// shop's webhook inbox; ExternalAdmissionTrace replays it.
 //
 // Unmodeled Rust paths, each with the suite that tests it:
 // - signatures, tampered and foreign leases:
 //   crates/worth-jobs/tests/suite/epochs.rs;
 // - the HTTP completion route: crates/worth-jobs/tests/suite/http.rs;
 // - the compile-time seals: crates/worth-jobs/tests/suite/sealed_surface.rs;
+// - webhook signatures, rotation, the replay window and the body limit:
+//   crates/worth-jobs/tests/suite/webhook_ingress.rs; admissions racing
+//   their commit: crates/worth-jobs/tests/suite/webhook_races.rs;
 // - randomized delays, expiries, zombies, deactivations, crashes and forks
-//   against an independent oracle: courts/dst-court (job_admission_dst).
+//   against an independent oracle: courts/dst-court (job_admission_dst);
+//   randomized duplicates, reorderings, tampering, replays, rotations,
+//   undos and sender retries: courts/dst-court (webhook_inbox_dst).
 module ExternalAdmission {
   // "none", or the one production rule this instance breaks.
   const defect: str
@@ -117,12 +135,17 @@ module ExternalAdmission {
     restoredAt: int,
     // The fork, once made: its effect posture admits nothing.
     forked: bool, forkJob: Job, forkSent: int,
-    // Webhook receipts, the webhooks MAIN holds, and how often each landed.
-    receipts: Set[int], onMain: Set[int], admitted: int -> int,
+    // The webhook inbox, a home record per webhook ("absent", "accepted",
+    // "admitted" or "superseded"), the subject's sequence cursor, the
+    // webhooks MAIN holds, and how often each landed.
+    inbox: int -> str, cursor: int, onMain: Set[int], admitted: int -> int,
     // The last call and what it answered.
     op: str, slot: int, outcome: str,
-    // Ghost: a stale, revoked, pre-restore or foreign admission landed.
+    // Ghost: a stale, revoked, pre-restore or foreign admission landed;
+    // the highest webhook sequence ever admitted, and whether a webhook at
+    // or below it landed after.
     staleLanded: bool, revokedLanded: bool, preRestoreLanded: bool, foreignLanded: bool,
+    highest: int, staleWebhookLanded: bool,
   }
 
   pure val none: Lease = { home: 0, epoch: 0, gen: 0, expires: 0 }
@@ -134,9 +157,10 @@ module ExternalAdmission {
     landed: 0, cut: false, pointJob: enqueued, pointClaim: fresh, pointLanded: 0,
     restoredAt: 0,
     forked: false, forkJob: enqueued, forkSent: 0,
-    receipts: Set(), onMain: Set(), admitted: WEBHOOKS.mapBy(_ => 0),
+    inbox: WEBHOOKS.mapBy(_ => "absent"), cursor: 0, onMain: Set(), admitted: WEBHOOKS.mapBy(_ => 0),
     op: "enqueue", slot: 0, outcome: "ok",
     staleLanded: false, revokedLanded: false, preRestoreLanded: false, foreignLanded: false,
+    highest: 0, staleWebhookLanded: false,
   }
 
   pure def ended(j: Job): bool = Set("completed", "refused", "dead").contains(j.state)
@@ -213,13 +237,30 @@ module ExternalAdmission {
     val answer = admission(w, l, FORK, w.epoch, w.forkJob, w.claim)
     call({ ...w, foreignLanded: w.foreignLanded or answer == "ok" }, "forkComplete", slot, answer)
   }
-  // A webhook lands once per receipt; a duplicate is answered from it.
+  // Stage 1: a verified delivery is appended once per event id; a
+  // duplicate is answered from the entry.
   pure def delivered(w: St, h: int): St =
-    if (w.receipts.contains(h)) call(w, "webhook", h, "dedup")
-    else call({ ...w, receipts: w.receipts.union(Set(h)), onMain: w.onMain.union(Set(h)),
-      admitted: w.admitted.set(h, w.admitted.get(h) + 1) }, "webhook", h, "ok")
-  // An undo on MAIN takes back the webhooks' rows, never their receipts.
-  pure def undone(w: St): St = call({ ...w, onMain: Set() }, "undo", 0, "ok")
+    if (w.inbox.get(h) != "absent") call(w, "webhook", h, "dedup")
+    else call({ ...w, inbox: w.inbox.set(h, "accepted") }, "webhook", h, "ok")
+  // Stage 2: an accepted entry is admitted once, in one commit with its
+  // rows, or superseded when its sequence is not above the cursor; any
+  // other entry answers where it stands.
+  pure def admittedWebhook(w: St, h: int): St =
+    if (w.inbox.get(h) != "accepted") call(w, "admitWebhook", h, w.inbox.get(h))
+    else if (h <= w.cursor) call({ ...w, inbox: w.inbox.set(h, "superseded") }, "admitWebhook", h, "superseded")
+    else call({ ...w,
+      inbox: w.inbox.set(h, "admitted"), cursor: h, onMain: w.onMain.union(Set(h)),
+      admitted: w.admitted.set(h, w.admitted.get(h) + 1),
+      highest: if (h > w.highest) h else w.highest,
+      staleWebhookLanded: w.staleWebhookLanded or h <= w.highest,
+    }, "admitWebhook", h, "admitted")
+  // An undo on MAIN takes back the webhooks' rows, never the inbox or the
+  // cursor: they are home records.
+  pure def undone(w: St): St =
+    if (defect == "rewindable-dedupe")
+      call({ ...w, onMain: Set(), cursor: 0,
+        inbox: WEBHOOKS.mapBy(h => if (w.inbox.get(h) == "accepted") "accepted" else "absent") }, "undo", 0, "ok")
+    else call({ ...w, onMain: Set() }, "undo", 0, "ok")
 
   pure def atMostOneAdmittedResultPerJob(w: St): bool = w.landed <= 1
   pure def staleGenerationNeverAdmits(w: St): bool = not(w.staleLanded)
@@ -228,7 +269,8 @@ module ExternalAdmission {
   pure def restoreFencesPreRestoreWorkers(w: St): bool = not(w.preRestoreLanded)
   pure def webhookDedupMonotonicAcrossUndo(w: St): bool = and {
     WEBHOOKS.forall(h => w.admitted.get(h) <= 1),
-    w.onMain.subseteq(w.receipts),
+    w.onMain.forall(h => w.inbox.get(h) == "admitted"),
+    not(w.staleWebhookLanded),
   }
   pure def safe(w: St): bool = and {
     atMostOneAdmittedResultPerJob(w), staleGenerationNeverAdmits(w),
@@ -256,6 +298,7 @@ module ExternalAdmission {
       all { slot <= s.issued, s' = completed(s, slot) },
       all { s.forked, slot <= s.issued, s' = forkCompleted(s, slot) },
       s' = delivered(s, h),
+      all { s.inbox.get(h) == "accepted", s' = admittedWebhook(s, h) },
       s' = undone(s),
     }
   }
@@ -286,6 +329,14 @@ module ExternalAdmission {
     s.leases.get(s.slot).epoch < s.restoredAt, s.leases.get(s.slot).home == PROD,
     s.clock < s.leases.get(s.slot).expires,
   }
+  // MAIN was undone past an admitted webhook; its sender retries and the
+  // inbox answers the duplicate without landing it again.
+  val witnessUndoThenRetryDeduplicated = and {
+    s.op == "webhook", s.outcome == "dedup", s.inbox.get(s.slot) == "admitted",
+    not(s.onMain.contains(s.slot)),
+  }
+  // A lower sequence admitted after a higher one is superseded.
+  val witnessStaleWebhookSuperseded = and { s.op == "admitWebhook", s.outcome == "superseded" }
 }
 
 // Two attempts, a lease of two ticks, three lease slots and two webhooks.
@@ -302,6 +353,9 @@ module NoDelegationCheck {
 module NoEpochCheck {
   import ExternalAdmission(defect="no-epoch", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
 }
+module RewindableDedupe {
+  import ExternalAdmission(defect="rewindable-dedupe", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
+}
 
 // Replays the trace a real home and jobs host recorded through
 // `crates/worth-jobs/tests/suite/admission_trace.rs`.
@@ -312,15 +366,19 @@ module ExternalAdmissionTrace {
   // the order they were issued, 0 for none. `status` and `attempt` are
   // where the job stands after it, and `landed` the results of it MAIN
   // holds. The model holds one job: "enqueue" begins the next afresh, at
-  // the home's clock and recovery epoch, with its authority standing.
-  type State = { op: str, slot: int, outcome: str, status: str, attempt: int, landed: int }
+  // the home's clock and recovery epoch, with its authority standing. For
+  // a webhook call `slot` is the webhook, and `webhooks` counts those MAIN
+  // holds.
+  type State = { op: str, slot: int, outcome: str, status: str, attempt: int, landed: int, webhooks: int }
   var model: Model::St
   var trace: State
 
   pure def observe(w: Model::St, o: State): State = { ...o,
     outcome: w.outcome, status: w.job.state, attempt: w.job.attempt, landed: w.landed,
+    webhooks: w.onMain.size(),
   }
-  pure val opening: State = { op: "enqueue", slot: 0, outcome: "ok", status: "pending", attempt: 0, landed: 0 }
+  pure val opening: State =
+    { op: "enqueue", slot: 0, outcome: "ok", status: "pending", attempt: 0, landed: 0, webhooks: 0 }
   action start = all { model' = Model::opened, trace' = observe(Model::opened, opening) }
   action init = start
   action step = all { model' = model, trace' = trace }
@@ -331,6 +389,9 @@ module ExternalAdmissionTrace {
       else if (o.op == "advance") Model::advanced(model)
       else if (o.op == "deactivate") Model::deactivated(model)
       else if (o.op == "crash") Model::crashed(model)
+      else if (o.op == "webhook") Model::delivered(model, o.slot)
+      else if (o.op == "admitWebhook") Model::admittedWebhook(model, o.slot)
+      else if (o.op == "undo") Model::undone(model)
       else Model::completed(model, o.slot)
     all { model' = after, trace' = observe(after, o) }
   }

@@ -486,6 +486,8 @@ dependencies = [
 name = "dst-court"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64",
  "http",
  "worth-authz",
  "worth-devtools",
@@ -1866,6 +1868,8 @@ dependencies = [
 name = "worth-jobs"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64",
  "bytes",
  "http",
  "trybuild",
@@ -1874,6 +1878,7 @@ dependencies = [
  "worth-query-host",
  "worth-sso",
  "worth-value",
+ "zeroize",
 ]
 
 [[package]]

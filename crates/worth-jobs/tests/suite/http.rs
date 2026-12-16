@@ -14,7 +14,7 @@ use super::world::{attach, Desk, Render, RenderOutput, Test, World, LEASE};
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// No caller signs in: a completion authenticates by its lease alone.
-struct Nobody;
+pub struct Nobody;
 
 impl HttpAuthenticator for Nobody {
     fn authenticate(&self, _: &http::HeaderMap, _: Timestamp) -> Option<AuthenticatedCaller> {
@@ -49,9 +49,17 @@ fn post(server: &WorthHttpServer<Desk>, body: &[u8]) -> Test<(u16, Vec<u8>)> {
     )
     .into_bytes();
     request.extend_from_slice(body);
+    exchange(server, &request)
+}
+
+/// Sends one whole `request` and answers the response's status and body.
+pub fn exchange<P: worth_query_decl::WorthProgram>(
+    server: &WorthHttpServer<P>,
+    request: &[u8],
+) -> Test<(u16, Vec<u8>)> {
     let mut r = server.reactor()?;
     let id = r.connect(None)?;
-    let (mut out, mut rest) = (Vec::new(), &request[..]);
+    let (mut out, mut rest) = (Vec::new(), request);
     for _ in 0..2048 {
         let p = r.step(id, rest, &mut out)?;
         rest = rest.split_at(p.consumed).1;

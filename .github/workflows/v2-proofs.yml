@@ -473,6 +473,9 @@ jobs:
           refute proofs/quint/jobs/external_admission.qnt NoGenerationFence StaleGenerationNeverAdmits --verify 4
           refute proofs/quint/jobs/external_admission.qnt NoDelegationCheck RevokedDelegationNeverLandsOnMain --verify 3
           refute proofs/quint/jobs/external_admission.qnt NoEpochCheck RestoreFencesPreRestoreWorkers --verify 4
+          refute proofs/quint/jobs/external_admission.qnt RewindableDedupe WebhookDedupMonotonicAcrossUndo --verify 5
+          witness proofs/quint/jobs/external_admission.qnt Admission witnessUndoThenRetryDeduplicated --samples 20000 --steps 16 --verify 4
+          witness proofs/quint/jobs/external_admission.qnt Admission witnessStaleWebhookSuperseded --samples 20000 --steps 16 --verify 4
           trace proofs/quint/jobs/external_admission.qnt proofs/quint/jobs/external_admission.itf.json --module ExternalAdmissionTrace
           EOF
       - name: Page slots reused under pinned readers, with the store ITF trace replay

@@ -101,7 +101,7 @@ fn reconcile<P: JobProgram, J: WorthJob>(
 
 /// Reports a handler that could not answer, as the home's worker reports
 /// its own, and answers `fallback`, which never lets a job be sent again.
-fn failed<T>(error: &Error, fallback: T) -> T {
+pub(crate) fn failed<T>(error: &Error, fallback: T) -> T {
     use std::io::Write;
     let _written = writeln!(std::io::stderr(), "Job handler failed: {error}");
     fallback

@@ -37,15 +37,22 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod admission;
 mod admit;
 mod dispatch;
 mod error;
 mod host;
 mod http;
+mod inbox;
+mod ingress;
 mod job;
 mod lease;
+mod outbound;
 mod record;
 mod serve;
+mod verify;
+mod webhook;
+mod wire;
 
 pub use admit::JobAdmission;
 pub use dispatch::{enqueue, EnqueuesJob, JobDispatch};
@@ -54,7 +61,25 @@ pub use host::{JobHost, JobProgram};
 pub use http::{
     JobCompletion, JobCompletionReceipt, JobCompletions, COMPLETE_PATH, MAX_COMPLETION_BYTES,
 };
+pub use inbox::{
+    AppendWebhook, ExternalCursor, InboxKey, InboxStatus, RejectReason, WebhookInbox, WebhookReply,
+};
+pub use ingress::{
+    Dedupe, WebhookAdmission, WebhookConfig, WebhookMount, WebhookReceipt, WorthWebhookIngress,
+};
 pub use job::{AdmissionMode, JobAuthority, JobOptions, StagingPolicy, WorthJob, MAX_JOB_TIMEOUT};
 pub use lease::{JobLeaseToken, SignedJobLease};
+pub use outbound::{OutboundSigner, OutboundWebhooks, SignedWebhook, EFFECT_HEADER};
 pub use record::{JobId, JobRun, JobStatus, SettleJob};
 pub use serve::LeasedJob;
+pub use verify::{
+    Ed25519WebhookVerifier, HmacAlg, HmacVerifier, HybridWebhookVerifier, SealedSecret,
+    WebhookVerifier,
+};
+pub use webhook::{
+    Correlation, ExternalVersion, InboxDelivery, OutOfOrderPolicy, WebhookProgram, WorthWebhook,
+};
+pub use wire::{
+    EventId, ProviderId, Signature, SignatureVersion, Signatures, WebhookHeaders, DEFAULT_MAX_BODY,
+    DEFAULT_REPLAY_WINDOW, MAX_WEBHOOK_BODY,
+};
