@@ -288,3 +288,27 @@ def pattern_cases(report) -> None:
         if in_pattern(toks, i, i + 3) != matched:
             wrong.append(src)
     report.expect(f"patterns: {len(PATTERNS)} match-versus-build cases classified", not wrong, wrong)
+
+
+# -- live plants for worth-sso's standing reads, kept with the other cases ----
+
+IDENTITY = "crates/worth-sso/src/identity"
+STANDING = "sso-untracked-standing-reads"
+STANDING_PLANTS = {
+    STANDING: (f"{IDENTITY}/sessions.rs",
+               "impl IdentityHome { fn bypass(&self, k: &[u8]) { let _ = self.0.home.governance().find_principal(k); } }"),
+}
+STANDING_SPELLINGS = [
+    (STANDING, f"{IDENTITY}/codes.rs", "fn bypass(g: &Governance, p: PrincipalId) { let _ = g.principal_status(p); }"),
+    (STANDING, f"{IDENTITY}/workloads.rs", "fn bypass(g: &Governance) { let _ = Governance::grant_stands(g, a, b); }"),
+    (STANDING, "crates/worth-sso/src/http/scim/mod.rs",
+     "fn bypass(g: &Governance, k: &[&[u8]]) { let _ = k.iter().map(|k| g.find_principal(k)); }"),
+    (STANDING, f"{IDENTITY}/subjects.rs",
+     "fn bypass(g: &Governance, k: &[u8]) -> bool { g.find_principal(k).is_ok() }"),
+    (STANDING, f"{IDENTITY}/sessions.rs",
+     "impl IdentityHome { fn bypass(&self, k: &[u8]) { let _ = self.act(|_| self.standing_of(k)); } }"),
+]
+STANDING_CONTROLS = [
+    ("a tracked standing read decides inside act", f"{IDENTITY}/sessions.rs",
+     "fn tracked(w: &mut D, s: &str) -> Result<(), E> { require_active(w, s) }"),
+]

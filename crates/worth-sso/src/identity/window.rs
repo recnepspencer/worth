@@ -9,13 +9,13 @@
 //! expired: the family's access lifetime, or [`MAX_ACCESS_TTL`] for a
 //! sign-out, past the stamp.
 use super::{
-    ledger::Ledger,
-    records::{bytes, Family, Identity, Record, RevocationWindow},
+    ledger::{Ledger, Writer},
+    records::{bytes, Family, RevocationWindow},
     sessions::{after, family_id},
 };
 use crate::{claims::MAX_ACCESS_TTL, Error};
 use worth_query_decl::WorthBinaryValue;
-use worth_query_host::{Draft, Timestamp, Value};
+use worth_query_host::{Timestamp, Value};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes};
 
 const SLOT: u64 = 0;
@@ -67,10 +67,7 @@ impl Window {
 
     /// Reads the window in this attempt, stamping every entry an earlier
     /// commit wrote and forgetting those whose tokens have all expired.
-    pub(crate) fn settled(
-        w: &mut Draft<'_, Identity, Record>,
-        now: Timestamp,
-    ) -> Result<Self, Error> {
+    pub(crate) fn settled(w: &mut impl Writer, now: Timestamp) -> Result<Self, Error> {
         let mut window = Self::read(w)?;
         for entry in &mut window.families {
             entry.until.get_or_insert(after(now, entry.ttl)?);
@@ -90,10 +87,10 @@ impl Window {
         Ok(window)
     }
 
-    pub(crate) fn write(self, w: &mut Draft<'_, Identity, Record>) -> Result<(), Error> {
+    pub(crate) fn write(self, w: &mut impl Writer) -> Result<(), Error> {
         let encoded = encode_column(&self)?.into_vec();
         let window = bytes(&encoded).map_err(|_| Error::WindowFull)?;
-        w.put_record(RevocationWindow { slot: SLOT, window })?;
+        w.put(RevocationWindow { slot: SLOT, window })?;
         Ok(())
     }
 

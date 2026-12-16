@@ -94,6 +94,12 @@ STATIC_ITEM = re.compile(r"(?<!')\bstatic\s+(mut\s+)?(\w+)\s*:")
 GLOBAL_MUTABLE = re.compile(
     r"\b(?:Mutex|RwLock|ReentrantMutex|Condvar|RefCell|Cell|UnsafeCell|SyncUnsafeCell"
     r"|OnceCell|OnceLock|AtomicPtr)\b")
+# Service crates and userland packages hold no ad-hoc unit lock. A
+# `Mutex<()>` orders callers around state the home already orders: decide in
+# one home transaction (`act`, `govern`) and let a lost race rerun it.
+SERVICE_CRATES = frozenset({"worth-sso", "worth-jobs"})
+UNIT_LOCK = re.compile(
+    r"\b(?:Mutex|RwLock)\s*(?:::\s*)?(?:<\s*\(\s*\)\s*>|::\s*new\s*\(\s*\(\s*\)\s*\))")
 CLIPPY_DENY = (
     "as_conversions", "unwrap_used", "expect_used", "panic", "todo", "unimplemented",
     "indexing_slicing", "wildcard_enum_match_arm", "let_underscore_must_use",
@@ -205,6 +211,13 @@ def check_global_state(guard: Guard, rel: str, code: str) -> None:
             guard.error(where, f"static `{m.group(2)}` holds `{held.group()}`, global mutable state; {advice}")
     for m in re.finditer(r"\blazy_static\s*!", code):
         guard.error(f"{rel}:{line_of(code, m.start())}", f"`lazy_static!` is global mutable state; {advice}")
+
+
+def check_unit_locks(guard: Guard, rel: str, code: str) -> None:
+    for m in UNIT_LOCK.finditer(code):
+        guard.error(f"{rel}:{line_of(code, m.start())}",
+                    f"`{m.group()}` is an ad-hoc unit lock in a service package; decide inside one home "
+                    "transaction (`act` or `govern`) and let a lost race rerun it")
 
 
 def check_lint_attributes(guard: Guard, rel: str, code: str) -> None:

@@ -2,9 +2,9 @@
 //! which only the newest may rotate it. Presenting any older one ends the
 //! family, since only a copy of a used token can be presented again.
 use super::{
-    ledger::{end, ended, logouts, Ledger, EPOCH},
+    ledger::{end, ended, logouts, sign_out, Ledger, EPOCH},
     records::{bytes, key, Family, Identity, Record, RefreshGrant, AUDIENCE, USED_REFRESH},
-    window::Window,
+    subjects::require_active,
     IdentityHome, SubjectId,
 };
 use crate::{
@@ -120,7 +120,6 @@ pub(super) fn begin(
         subject: terms.subject.clone(),
         generation: 0,
         refresh: bytes(&refresh.to_bytes())?,
-        revoked: false,
         purpose: terms.purpose,
         audience: terms.audience.clone(),
         logout: logouts(terms.subject.as_bytes()).count(w)?,
@@ -143,7 +142,7 @@ fn grant_of(family: &Family) -> Result<RefreshGrant, Error> {
 enum Rotation {
     Rotated(Family),
     /// A used token came back, and its family ended in this commit.
-    Reused([u8; 16]),
+    Reused,
 }
 
 impl IdentityHome {
@@ -153,9 +152,9 @@ impl IdentityHome {
         let terms = Terms::new(&auth)?;
         let (id, refresh) = (draw_family_id()?, RefreshTokenSecret::draw()?);
         let (family, now) = self.act(|w| {
-            // Decided after the attempt took its head, so a deactivation
-            // either refuses it here or ends the family it begins.
-            self.require_active(terms.subject.as_bytes())?;
+            // Read in the attempt, so a deactivation landing before its
+            // commit runs it again, refused.
+            require_active(w, terms.subject.as_bytes())?;
             let now = self.now()?;
             Ok((begin(w, &terms, id, refresh.digest(), now)?, now))
         })?;
@@ -186,11 +185,10 @@ impl IdentityHome {
                 return Err(Error::FamilyRevoked);
             }
             if grant.generation != family.generation || !w.spend_nonce(USED_REFRESH, &digest)? {
-                let id = family_id(&family);
-                end(w, family, now)?;
-                return Ok((Rotation::Reused(id), now));
+                end(w, &family, now)?;
+                return Ok((Rotation::Reused, now));
             }
-            self.require_active(family.subject.as_bytes())?;
+            require_active(w, family.subject.as_bytes())?;
             if now >= family.refresh_expires_at {
                 return Err(Error::Expired);
             }
@@ -202,10 +200,7 @@ impl IdentityHome {
         })?;
         match rotation {
             Rotation::Rotated(family) => self.issued(&family, next, now),
-            Rotation::Reused(id) => {
-                self.0.revocations.ended(id);
-                Err(Error::TokenReuseDetected)
-            }
+            Rotation::Reused => Err(Error::TokenReuseDetected),
         }
     }
 
@@ -218,12 +213,10 @@ impl IdentityHome {
             let family = w.read::<Family>(&key(&family_id)?)?;
             let family = family.ok_or(Error::UnknownGrant)?;
             if !ended(w, &family)? {
-                end(w, family, now)?;
+                end(w, &family, now)?;
             }
             Ok(())
-        })?;
-        self.0.revocations.ended(family_id);
-        Ok(())
+        })
     }
 
     /// Ends every sign-in of `subject`, including any it began meanwhile.
@@ -233,15 +226,7 @@ impl IdentityHome {
 
     /// Ends every sign-in of the principal `principal_key` names.
     pub(crate) fn sign_out_key(&self, principal_key: &[u8]) -> Result<(), Error> {
-        self.act(|w| {
-            let now = self.now()?;
-            let mut window = Window::settled(w, now)?;
-            window.signed_out(principal_key, logouts(principal_key).bump(w)?)?;
-            window.write(w)?;
-            Ok(EPOCH.bump(w).map(drop)?)
-        })?;
-        self.0.revocations.signed_out(principal_key);
-        Ok(())
+        self.act(|w| sign_out(w, principal_key, self.now()?))
     }
 
     /// How many times a sign-in or a subject's every sign-in was ended. It

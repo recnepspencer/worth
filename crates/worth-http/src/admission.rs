@@ -18,6 +18,21 @@ pub struct AuthenticatedCaller {
     /// From this instant on the home's clock the credential is refused and
     /// its open streams are revoked.
     pub expires_at: Option<Timestamp>,
+    /// What the authenticator that admitted the credential judges again
+    /// before each dispatch, carried here so it keeps no copy. The home
+    /// never reads it.
+    pub standing: Option<CredentialStanding>,
+}
+
+/// The verified facts an authenticator's later standing checks read: the
+/// key that signed the credential, and the principal whose sign-outs end
+/// it with the count it was issued under.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CredentialStanding {
+    pub key_id: [u8; 32],
+    pub signed_out_by: Box<[u8]>,
+    pub sign_outs: u64,
 }
 
 pub trait HttpAuthenticator: Send + Sync + 'static {

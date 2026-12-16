@@ -19,10 +19,6 @@ use std::{
 use worth_http::AuthenticatedCaller;
 use worth_query_host::Timestamp;
 
-/// The most tokens an App Home follows at once; past it, expired ones
-/// are forgotten, and a new one is refused while it stays full.
-const REMEMBERED: usize = 65_536;
-
 /// How stale an App Home's revocations may grow before it refuses every
 /// token: from the instant the newest delta it verified was issued.
 // v2-guard: plain-data
@@ -74,18 +70,6 @@ struct State {
     retired: BTreeSet<KeyId>,
     revoked: BTreeSet<[u8; 16]>,
     cutoffs: BTreeMap<Box<[u8]>, u64>,
-    /// Every token admitted, by its session and expiry: what a caller
-    /// carries. Tokens of one session that expire at the same instant,
-    /// such as the last ones before its refresh lifetime ends, share an
-    /// entry, and stand only while every key that signed one is trusted.
-    tokens: BTreeMap<([u8; 16], Timestamp), Admitted>,
-}
-
-/// What a stream's later checks need of the tokens that opened it.
-struct Admitted {
-    keys: BTreeSet<KeyId>,
-    signed_out_by: Box<[u8]>,
-    sign_outs: u64,
 }
 
 impl State {
@@ -206,14 +190,15 @@ impl FederatedRevocationCache {
 
     /// Verifies `token` against the pinned keys a fresh delta trusts, and
     /// refuses it if a revocation the cache holds ends it. Its expiry is
-    /// judged at the later of `now` and the newest delta's issue.
+    /// judged at the later of `now` and the newest delta's issue. Answers
+    /// the claims and the key that signed them, and changes nothing.
     pub(crate) fn admit(
         &self,
         token: &str,
         policy: TokenPolicy,
         audience: &str,
         now: Timestamp,
-    ) -> Result<TokenClaims, Error> {
+    ) -> Result<(TokenClaims, KeyId), Error> {
         let token = UnverifiedToken::parse(token)?;
         let kid = token.key_id();
         let (key, token_now) = {
@@ -228,9 +213,8 @@ impl FederatedRevocationCache {
             (key.ok_or(Error::UnknownKey(kid))?, state.token_now(now))
         };
         let claims = key.verify(&token, policy, audience, token_now)?;
-        let mut state = self.write();
-        let token_now = state.token_now(now);
-        if token_now >= claims.expires_at {
+        let state = self.read();
+        if state.token_now(now) >= claims.expires_at {
             return Err(Error::Expired);
         }
         let revoked = state.revoked.contains(&claims.session_id)
@@ -238,38 +222,25 @@ impl FederatedRevocationCache {
         if revoked || !state.trusts(kid) || !state.fresh(self.0.staleness, now) {
             return Err(Error::FamilyRevoked);
         }
-        let entry = (claims.session_id, claims.expires_at);
-        if state.tokens.len() >= REMEMBERED {
-            state.tokens.retain(|(_, until), _| token_now < *until);
-        }
-        if state.tokens.len() >= REMEMBERED && !state.tokens.contains_key(&entry) {
-            return Err(Error::TooManySessions);
-        }
-        let admitted = state.tokens.entry(entry).or_insert_with(|| Admitted {
-            keys: BTreeSet::new(),
-            signed_out_by: claims.signed_out_by().into(),
-            sign_outs: claims.sign_outs,
-        });
-        admitted.keys.insert(kid);
-        Ok(claims)
+        Ok((claims, kid))
     }
 
     /// Whether the token `caller` was admitted under still stands: the
     /// cache fresh, the token unexpired, and neither its family, its
-    /// sign-outs nor the key that signed it revoked since.
+    /// sign-outs nor the key that signed it revoked since. The caller
+    /// carries what its admission verified, so the cache keeps no token.
     pub(crate) fn stands(&self, caller: &AuthenticatedCaller, now: Timestamp) -> bool {
         let state = self.read();
-        let (Some(session), Some(until)) = (caller.session_id, caller.expires_at) else {
-            return false;
-        };
-        let Some(admitted) = state.tokens.get(&(session, until)) else {
+        let (Some(session), Some(until), Some(standing)) =
+            (caller.session_id, caller.expires_at, &caller.standing)
+        else {
             return false;
         };
         state.fresh(self.0.staleness, now)
             && state.token_now(now) < until
             && !state.revoked.contains(&session)
-            && !state.cut(&admitted.signed_out_by, admitted.sign_outs)
-            && admitted.keys.iter().all(|key| state.trusts(*key))
+            && !state.cut(&standing.signed_out_by, standing.sign_outs)
+            && state.trusts(KeyId::new(standing.key_id))
     }
 
     fn read(&self) -> RwLockReadGuard<'_, State> {

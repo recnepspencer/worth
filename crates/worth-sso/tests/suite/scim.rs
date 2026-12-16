@@ -176,6 +176,26 @@ fn a_write_that_leaves_active_out_never_reactivates_a_user() -> Test {
 }
 
 #[test]
+fn a_user_created_inactive_stands_suspended_and_its_sign_in_is_refused() -> Test {
+    let w = Enterprise::open()?;
+    let token = w.scim_token(OKTA, 1)?;
+    let scim = |method: &str, path: &str, body: &str| w.scim(method, path, &token, body);
+    let created = scim("POST", "/scim/v2/Users", &user("00u-alice", "alice", false))?;
+    assert!(answered(&created, 201)?.contains(r#""active":false"#));
+    assert_eq!(standing(&w, OKTA, "00u-alice")?, PrincipalStatus::Suspended);
+    // Her provider still vouches for her, yet the sign-in neither stands
+    // nor activates her.
+    assert_eq!(w.federate(OKTA, "00u-alice", |_| {})?.status, 401);
+    assert_eq!(standing(&w, OKTA, "00u-alice")?, PrincipalStatus::Suspended);
+    let alice = format!("/scim/v2/Users/{}", hex("00u-alice"));
+    let activate = patch(&[r#"{"op":"replace","value":{"active":true}}"#]);
+    answered(&scim("PATCH", &alice, &activate)?, 200)?;
+    w.signed_in(&w.federate(OKTA, "00u-alice", |_| {})?)?;
+    assert_eq!(standing(&w, OKTA, "00u-alice")?, PrincipalStatus::Active);
+    Ok(())
+}
+
+#[test]
 fn a_group_holds_the_members_its_provider_adds_and_loses_those_it_removes() -> Test {
     let w = Enterprise::open()?;
     let token = w.scim_token(OKTA, 1)?;

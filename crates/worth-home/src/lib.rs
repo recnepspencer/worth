@@ -144,7 +144,7 @@ pub use release::ReleaseFence;
 pub use replay::{CommitNote, ReplayActor, ReplayAs};
 pub use restore::{LaterAuthority, Restored};
 pub use retention::LineRetirement;
-pub use schedules::{Fired, ScheduleTick};
+pub use schedules::{Fired, Firing, ScheduleTick};
 pub use shown::PostureChange;
 pub use uploads::BlobUpload;
 
@@ -364,6 +364,12 @@ impl Home {
             .map_err(|_| Error::Poisoned)?
             .insert(id, Arc::new(action));
         Ok(())
+    }
+
+    /// What schedule action `id` was registered to do.
+    fn registered(&self, id: u64) -> Result<Action, Error> {
+        let actions = self.shared.actions.read().map_err(|_| Error::Poisoned)?;
+        actions.get(&id).cloned().ok_or(Error::UnknownAction(id))
     }
 }
 

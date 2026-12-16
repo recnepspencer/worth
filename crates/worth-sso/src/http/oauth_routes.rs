@@ -41,7 +41,7 @@ pub(super) fn discovery(sso: &Sso, _: &Parts, _: &[u8]) -> Reply {
 }
 
 pub(super) fn jwks(sso: &Sso, _: &Parts, _: &[u8]) -> Reply {
-    json(keys(sso.idp.ring()))
+    json(keys(sso.idp.ring())?)
 }
 
 /// Admits an authorization request against its client's registration and

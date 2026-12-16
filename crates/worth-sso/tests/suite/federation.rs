@@ -18,7 +18,7 @@ const ED25519_HALF: usize = 64;
 pub fn federated() -> Test<(World, FederatedRevocationCache)> {
     let mut made = None;
     let w = World::admitting(|idp| {
-        let pinned = idp.idp.ring().verifying_keys();
+        let pinned = idp.idp.ring().verifying_keys()?;
         let policy = RevocationPolicy {
             max_staleness: STALE,
         };
@@ -118,7 +118,7 @@ fn a_tampered_rolled_back_or_stale_delta_is_refused_and_refreshes_nothing() -> T
 
 #[test]
 fn a_cache_refuses_a_staleness_its_identity_home_cannot_meet() -> Test {
-    let pinned = Idp::new()?.idp.ring().verifying_keys();
+    let pinned = Idp::new()?.idp.ring().verifying_keys()?;
     let policy = RevocationPolicy {
         max_staleness: PUBLISH_INTERVAL,
     };

@@ -149,6 +149,7 @@ pub fn caller(key: &[u8]) -> AuthenticatedCaller {
         purpose: None,
         session_id: None,
         expires_at: None,
+        standing: None,
     }
 }
 

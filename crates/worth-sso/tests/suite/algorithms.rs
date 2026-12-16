@@ -43,19 +43,19 @@ impl Classical {
         })
     }
 
-    fn id(&self) -> KeyId {
-        self.idp.idp.ring().active_key()
+    fn id(&self) -> Test<KeyId> {
+        Ok(self.idp.idp.ring().active_key()?)
     }
 
     fn attach(&self) -> Test {
         let idp = &self.idp.idp;
         idp.allow_interop(
-            self.id(),
+            self.id()?,
             InteropAlg::EdDsa,
             self.eddsa.public_key().as_ref(),
         )?;
         idp.allow_interop(
-            self.id(),
+            self.id()?,
             InteropAlg::Es256,
             self.es256.public_key().as_ref(),
         )?;
@@ -69,7 +69,7 @@ impl Classical {
     /// The hybrid token's claims under a header naming `alg`, unsigned.
     fn relabelled(&self, alg: &str) -> Test<Parts> {
         Ok(Parts {
-            header: header(alg, self.id())?,
+            header: header(alg, self.id()?)?,
             signature: Vec::new(),
             ..self.hybrid.clone()
         })
@@ -161,7 +161,7 @@ fn opting_in_to_an_algorithm_admits_no_key_until_one_is_attached() -> Test {
     for token in [c.eddsa_token(&c.eddsa)?, c.es256_token()?] {
         assert_refused!(c.verify(EVERY, &token), Error::AlgorithmRefused);
     }
-    let (idp, id) = (&c.idp.idp, c.id());
+    let (idp, id) = (&c.idp.idp, c.id()?);
     let half = c.recovered.public_key().as_ref();
     assert_refused!(
         idp.allow_interop(id, InteropAlg::EdDsa, half),
@@ -255,9 +255,9 @@ fn a_json_web_token_is_not_an_access_token() -> Test {
 #[test]
 fn no_interop_key_may_be_the_ed25519_half_of_any_key_the_ring_trusts() -> Test {
     let c = Classical::new()?;
-    let (idp, rotated_out) = (&c.idp.idp, c.id());
+    let (idp, rotated_out) = (&c.idp.idp, c.id()?);
     assert_eq!(idp.rotate_signing_key()?, rotated_out);
-    let active = idp.ring().active_key();
+    let active = idp.ring().active_key()?;
     let half = c.recovered.public_key().as_ref();
     // The half belongs to the key rotated out, not the one it would serve.
     assert_refused!(

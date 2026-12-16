@@ -107,7 +107,8 @@ impl World {
         }
         let max_staleness = Duration::from_micros(MAX_STALENESS as u64);
         let policy = RevocationPolicy { max_staleness };
-        let cache = FederatedRevocationCache::new(idp.ring().verifying_keys(), policy)
+        let pinned = idp.ring().verifying_keys().expect("the ring reads");
+        let cache = FederatedRevocationCache::new(pinned, policy)
             .expect("a cache pins the identity home's keys");
         let app_home = SsoAuthenticator::federated_to_identity_home(
             cache.clone(),

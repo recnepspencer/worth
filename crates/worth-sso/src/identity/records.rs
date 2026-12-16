@@ -64,7 +64,6 @@ pub(crate) struct Family {
     pub generation: u64,
     /// The digest of the one refresh token that may rotate it next.
     pub refresh: InlineBytes<48>,
-    pub revoked: bool,
     pub purpose: Option<u32>,
     pub audience: BoundedString<AUDIENCE>,
     /// The subject's sign-out count when the family began.
@@ -220,7 +219,6 @@ pub(crate) struct Workload {
     pub ttl: u64,
     pub family: InlineBytes<16>,
     pub delegations: BTreeSet<InlineBytes<16>>,
-    pub revoked: bool,
 }
 
 /// Which workload presents the certificate with this SHA-256.

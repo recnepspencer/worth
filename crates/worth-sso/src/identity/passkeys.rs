@@ -5,6 +5,7 @@
 use super::{
     records::{bytes, key, Ceremony, Identity, Passkey, Record, PRINCIPAL_KEY, USED_CEREMONY},
     sessions::after,
+    subjects::require_active,
     IdentityHome,
 };
 use crate::{
@@ -111,7 +112,7 @@ impl IdentityHome {
         let subject = subject.map(bytes).transpose()?;
         self.act(|w| {
             if let Some(subject) = &subject {
-                self.require_active(subject.as_bytes())?;
+                require_active(w, subject.as_bytes())?;
             }
             Ok(w.put_record(Ceremony {
                 challenge: bytes(&challenge)?,
@@ -144,7 +145,7 @@ impl IdentityHome {
             {
                 return Err(Error::CredentialRefused);
             }
-            self.require_active(subject)?;
+            require_active(w, subject)?;
             Ok(w.put_record(Passkey {
                 credential: bytes(digest(&SHA256, &new.id).as_ref())?,
                 subject: bytes(subject)?,
@@ -168,7 +169,7 @@ impl IdentityHome {
         self.act(|w| {
             answer(w, SIGN_IN, &challenge, self.now()?)?;
             let subject = assert_passkey(w, rp, demands, &challenge, assertion)?;
-            self.require_active(subject.as_bytes())?;
+            require_active(w, subject.as_bytes())?;
             Ok(subject.as_bytes().into())
         })
     }

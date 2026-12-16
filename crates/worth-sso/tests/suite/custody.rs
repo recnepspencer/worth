@@ -166,7 +166,7 @@ fn seeds_appear_in_neither_the_envelope_nor_any_debug_output() -> Test {
         format!("HybridSigningKey {{ key_id: KeyId({id}), .. }}")
     );
     let idp = Idp::drawing(seeds)?;
-    assert_eq!(idp.idp.ring().active_key(), id);
+    assert_eq!(idp.idp.ring().active_key()?, id);
     let (ring, verifier) = (idp.idp.ring(), idp.tokens());
     let shown = format!("{sealed:?}{ring:?}{verifier:?}");
     for seed in seeds.chunks(32) {

@@ -251,3 +251,27 @@ fn a_store_crash_preserves_the_fatal_variant_and_stops_siblings() {
 fn a_nested_crash_preserves_the_fatal_variant_and_stops_siblings() {
     check_fatal_variant(true);
 }
+
+#[test]
+fn a_tick_of_one_branch_never_contends_with_a_tick_of_another() {
+    let time = clock();
+    let (home, session) = opened(&time);
+    let preview = session.branches().create("preview").unwrap();
+    schedule(&session);
+    let (inner, (sent, received)) = (home.clone(), mpsc::channel());
+    let mut worker = home
+        .worker()
+        .on_schedule::<Notify>(move |_, _| {
+            // MAIN's tick is running on this very call stack.
+            let fired = inner.tick_schedules(preview).map(|fired| fired.len());
+            sent.send(fired).unwrap();
+            Ok(())
+        })
+        .on_error(|error| panic!("{error}"))
+        .build()
+        .unwrap();
+    time.advance(Duration::from_secs(1)).unwrap();
+    assert_eq!(worker.drain_due().unwrap(), 1);
+    let inner = received.try_recv().unwrap();
+    assert!(matches!(inner, Ok(0)), "{inner:?}");
+}

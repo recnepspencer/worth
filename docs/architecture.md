@@ -207,27 +207,27 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,363 | 1,500 | 195,913 |
-| `worth-value` | 4,895 | 12,000 | 154,875 |
-| `worth-expr` | 12,267 | 16,000 | 72,911 |
-| `worth-ptree` | 3,253 | 8,000 | 152,276 |
-| `worth-exec` | 3,237 | 7,000 | 130,731 |
-| `worth-merge` | 4,420 | 8,500 | 122,925 |
-| `worth-signal` | 11,310 | 20,000 | 127,494 |
-| `worth-store` | 17,213 | 42,000 | 133,397 |
-| `worth-authz` | 8,836 | 10,000 | 137,713 |
-| `worth-schema` | 2,321 | 5,000 | 118,505 |
-| `worth-relational` | 48,701 | 56,000 | 116,184 |
-| `worth-home` | 17,211 | 20,000 | 67,483 |
-| `worth-macros` | 3,479 | 10,000 | 64,123 |
-| `worth-query-decl` | 10,372 | 10,500 | 60,644 |
-| `worth-query-host` | 24,199 | 30,000 | 50,272 |
-| `worth-http` | 7,944 | 8,000 | 21,611 |
-| `worth-net` | 2,930 | 4,000 | 13,667 |
+| `worth-id` | 1,363 | 1,500 | 195,867 |
+| `worth-value` | 4,895 | 12,000 | 154,829 |
+| `worth-expr` | 12,267 | 16,000 | 72,841 |
+| `worth-ptree` | 3,253 | 8,000 | 152,230 |
+| `worth-exec` | 3,237 | 7,000 | 130,685 |
+| `worth-merge` | 4,420 | 8,500 | 122,879 |
+| `worth-signal` | 11,310 | 20,000 | 127,448 |
+| `worth-store` | 17,213 | 42,000 | 133,351 |
+| `worth-authz` | 8,836 | 10,000 | 137,667 |
+| `worth-schema` | 2,321 | 5,000 | 118,459 |
+| `worth-relational` | 48,701 | 56,000 | 116,138 |
+| `worth-home` | 17,235 | 20,000 | 67,437 |
+| `worth-macros` | 3,479 | 10,000 | 64,053 |
+| `worth-query-decl` | 10,372 | 10,500 | 60,574 |
+| `worth-query-host` | 24,220 | 30,000 | 50,202 |
+| `worth-http` | 7,961 | 8,000 | 21,520 |
+| `worth-net` | 2,930 | 4,000 | 13,559 |
 | `worth-devtools` | 4,462 | 7,000 | 4,462 |
-| `worth-sso` | 9,177 | 10,000 | 10,737 |
+| `worth-sso` | 9,069 | 10,000 | 10,629 |
 | `worth-jobs` | 1,560 | 6,000 | 1,560 |
-| **total** | **199,150** | 291,500 | |
+| **total** | **199,104** | 291,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -1229,10 +1229,13 @@ refused before its signature is checked. A home that must
 accept classical tokens lists each algorithm in `InteropAllowed` and attaches
 the matching public key to a ring key.
 
-`HybridKeyRing` holds one active key. `rotate` makes a new key active and
-keeps the old one verifying, so tokens already issued stay valid. `retire`
-ends that overlap: the key admits no new request. A stream it had already
-admitted runs until its token expires or its login is revoked.
+The ring holds one active key. `IdentityHome::rotate_signing_key` makes a
+new key active and keeps the old one verifying, so tokens already issued stay
+valid. `retire_signing_key` ends that overlap: the key admits no new request.
+A stream it had already admitted runs until its token expires or its login is
+revoked. Each decides in one home transaction against the durable ring, and
+`HybridKeyRing` reads that ring from the home on every call, so every handle
+on one home signs and verifies with the same keys.
 
 `IdentityHome` keeps the ring, every sign-in and every grant in a home of its
 own program. Its records are home records, so undo, checkout and reopen leave
