@@ -12,6 +12,7 @@ mod suite {
     mod webhook_http;
     mod webhook_ingress;
     mod webhook_races;
+    mod webhook_verifiers;
     mod webhook_world;
     mod world;
 }

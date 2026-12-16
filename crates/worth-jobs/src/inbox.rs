@@ -44,8 +44,10 @@ pub struct ExternalCursor {
 }
 
 /// A reply that answered one outbound webhook, keyed by that webhook's
-/// event id: the outbound effect's status question finds it and confirms
-/// the effect. List it among the program's records.
+/// event id, written by the reply's own admission commit: the outbound
+/// effect's status question finds it and confirms the effect. List it
+/// among the program's records, and among the writes of every provider's
+/// admit action.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
 #[worth(record = "worth.jobs.webhook_reply", key(event))]
 pub struct WebhookReply {
@@ -53,15 +55,11 @@ pub struct WebhookReply {
     inbox: InlineBytes<32>,
 }
 
-/// Appends deliveries, records replies and records refusals, as the
-/// ingress principal. List it among the program's actions; only this crate
-/// runs it, and it writes nothing but the inbox.
+/// Appends deliveries and records refusals, as the ingress principal.
+/// List it among the program's actions; only this crate runs it, and it
+/// writes nothing but the inbox.
 #[derive(WorthAction)]
-#[worth(
-    action = "worth.jobs.webhook_append",
-    writes(WebhookInbox, WebhookReply),
-    effect = external
-)]
+#[worth(action = "worth.jobs.webhook_append", writes(WebhookInbox), effect = external)]
 pub struct AppendWebhook {}
 
 /// Where one delivery stands.

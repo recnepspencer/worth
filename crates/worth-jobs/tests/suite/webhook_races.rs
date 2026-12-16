@@ -10,10 +10,10 @@ use worth_jobs::{
     Error, HmacVerifier, InboxKey, InboxStatus, RejectReason, WebhookAdmission, WebhookConfig,
     WebhookMount,
 };
-use worth_query_host::{Draft, GrantTarget};
+use worth_query_host::Draft;
 
 use super::webhook_world::{
-    paid, record, signed, Billing, InvoicePaid, RecordPayment, Shop, Test, World, SCOPE, SECRET,
+    paid, record, signed, Billing, InvoicePaid, RecordPayment, Shop, Test, World, SECRET,
 };
 
 type Mount = WebhookMount<Shop, Billing, HmacVerifier>;
@@ -31,8 +31,7 @@ fn racing(w: &World, race: Box<Race>) -> Test<(Mount, Arc<AtomicBool>)> {
         }
         record(d, event)
     };
-    let mut config = WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing);
-    config.admission_targets = vec![GrantTarget::Scope(SCOPE)];
+    let config = WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing);
     let mount: Mount = w.ingress.mount(config, WebhookAdmission::new(admit))?;
     cell.set(mount.clone()).map_err(|_| "set once")?;
     Ok((mount, raced))

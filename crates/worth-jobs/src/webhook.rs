@@ -15,8 +15,10 @@ use crate::AdmissionMode;
 /// Each delivery's admission is an ordinary effect on lane
 /// `(DESTINATION, OPERATION)`, so the program declares
 /// `Declares<Effect, InboxDelivery<Self>>`. `Admit` declares
-/// `writes(worth_jobs::WebhookInbox, worth_jobs::ExternalCursor)`: the
-/// same commit settles the delivery and advances its subject's cursor.
+/// `writes(worth_jobs::WebhookInbox, worth_jobs::ExternalCursor,
+/// worth_jobs::WebhookReply)`: the same commit settles the delivery,
+/// advances its subject's cursor and, for a reply, records what it
+/// answered.
 // v2-guard: law-trait
 pub trait WorthWebhook: 'static {
     /// The provider's name, which also names its route.

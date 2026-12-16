@@ -53,7 +53,7 @@ pub struct Payments;
 #[derive(WorthAction)]
 #[worth(
     action = "shop.record_payment",
-    writes(Payment, WebhookInbox, ExternalCursor)
+    writes(Payment, WebhookInbox, ExternalCursor, WebhookReply)
 )]
 pub struct RecordPayment {}
 
@@ -64,7 +64,10 @@ pub struct Notify {}
 
 /// Admits a partner's acknowledgement: no domain rows.
 #[derive(WorthAction)]
-#[worth(action = "shop.acknowledge", writes(WebhookInbox, ExternalCursor))]
+#[worth(
+    action = "shop.acknowledge",
+    writes(WebhookInbox, ExternalCursor, WebhookReply)
+)]
 pub struct Acknowledge {}
 
 worth_program! {
@@ -256,8 +259,7 @@ impl World {
 
     /// The billing provider, verified by `verifier`, admitted as billing.
     pub fn billing<V: WebhookVerifier>(&self, verifier: V) -> Test<WebhookMount<Shop, Billing, V>> {
-        let mut config = WebhookConfig::new(verifier, self.people.billing);
-        config.admission_targets = vec![GrantTarget::Scope(SCOPE)];
+        let config = WebhookConfig::new(verifier, self.people.billing);
         Ok(self.ingress.mount(config, WebhookAdmission::new(record))?)
     }
 

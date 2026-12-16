@@ -50,7 +50,7 @@ pub struct Payments;
 #[derive(WorthAction)]
 #[worth(
     action = "till.record_payment",
-    writes(Payment, WebhookInbox, ExternalCursor)
+    writes(Payment, WebhookInbox, ExternalCursor, WebhookReply)
 )]
 pub struct RecordPayment {}
 
@@ -290,7 +290,6 @@ fn mounted(
     .expect("a verifier");
     let mut config = WebhookConfig::new(verifier, people.billing);
     config.max_body_bytes = MAX_BODY;
-    config.admission_targets = vec![GrantTarget::Scope(SCOPE)];
     ingress
         .mount(config, WebhookAdmission::new(record))
         .expect("a least-privileged mount")

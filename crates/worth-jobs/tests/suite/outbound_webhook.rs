@@ -12,8 +12,8 @@ use worth_jobs::{
 };
 use worth_query_decl::{Declares, Effect};
 use worth_query_host::{
-    DriverOutcome, EffectPosture, HomeId, HomeWorker, PurposeId, RamDisk, RamMedia, Run,
-    WorthEffect,
+    DriverOutcome, EffectPosture, EffectState, HomeId, HomeWorker, PurposeId, RamDisk, RamMedia,
+    Run, WorthEffect,
 };
 use worth_sso::HybridSigningKey;
 
@@ -238,6 +238,50 @@ fn a_reply_naming_an_event_the_home_never_sent_confirms_nothing() -> Test {
         .effect(notice.effect)?
         .state()
         .is_terminal());
+    Ok(())
+}
+
+#[test]
+fn a_reply_its_integration_principal_may_no_longer_admit_confirms_nothing() -> Test {
+    let (a, b) = (World::new()?, World::at(HomeId::from_bytes([55; 16]))?);
+    let (key_a, key_b) = (key(&a, "a")?, key(&b, "b")?);
+    let notices = OutboundWebhooks::new(&a.ingress, OutboundSigner::new(key_a));
+    let replies = a.ingress.mount::<Partner, _>(
+        WebhookConfig::new(
+            HybridWebhookVerifier::new(key_b.verifying_key().clone()),
+            a.people.partner,
+        ),
+        WebhookAdmission::new(|_, _| Ok(())),
+    )?;
+    let (worker, posted) = outbound::<ShipmentNotice>(&notices, a.home.worker());
+    let mut a_worker = replies.serve(worker).build()?;
+    emit(&a, &ShipmentNotice { order: 7 })?;
+    a_worker.drain_due()?;
+    let notice = posted.try_recv()?;
+    let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
+    let (b_worker, b_posted) = outbound::<PartnerAck>(&acks, b.home.worker());
+    emit(
+        &b,
+        &PartnerAck {
+            effect: notice.effect,
+            event: notice.event,
+        },
+    )?;
+    b_worker.build()?.drain_due()?;
+    let reply = b_posted.try_recv()?;
+    let key = replies.receive(&reply.headers, &reply.body)?.key;
+    // The genuine reply arrives, but its admitting principal is gone.
+    a.home.governance().deactivate_principal(a.people.partner)?;
+    a_worker.drain_due()?;
+    let refused = InboxStatus::Rejected {
+        reason: RejectReason::Authority,
+    };
+    assert_eq!(replies.status(key)?, refused);
+    // No reply was recorded, so no status question ever confirms it.
+    let confirmed = pump(&a, &mut a_worker, || {
+        Ok(a.home.effects().effect(notice.effect)?.state() == EffectState::Completed)
+    })?;
+    assert!(!confirmed, "an unadmitted reply confirmed the notice");
     Ok(())
 }
 

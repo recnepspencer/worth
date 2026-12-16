@@ -9,6 +9,7 @@ use worth_sso::HybridVerifyingKey;
 use worth_value::{
     reveal_secret, seal_secret, KeyProvider, SecretBinding, SecretEnvelope, SecretInput,
 };
+use zeroize::Zeroizing;
 
 use crate::wire::{SignatureVersion, Signatures, WebhookHeaders};
 use crate::Error;
@@ -109,14 +110,14 @@ impl HmacVerifier {
         if secret.len() < MIN_SECRET {
             return Err(Error::InvalidConfig);
         }
-        Ok(seal_secret(
-            provider,
-            binding,
-            &SecretInput::new(&secret.to_vec())?,
-        )?)
+        // The one plaintext copy made here is wiped when it drops.
+        let raw = Zeroizing::new(secret.to_vec());
+        Ok(seal_secret(provider, binding, &SecretInput::new(&*raw)?)?)
     }
 
     /// The verifier of `current` and, during a rotation, `previous`.
+    /// Refused with [`Error::InvalidConfig`] when either opens to a secret
+    /// shorter than 16 bytes, however it was sealed.
     pub fn open(
         alg: HmacAlg,
         provider: &dyn KeyProvider,
@@ -132,13 +133,16 @@ impl HmacVerifier {
     }
 }
 
-/// The HMAC key `sealed` holds.
+/// The HMAC key `sealed` holds, at least 16 bytes of secret.
 pub(crate) fn open_key(
     alg: HmacAlg,
     provider: &dyn KeyProvider,
     sealed: SealedSecret<'_>,
 ) -> Result<hmac::Key, Error> {
     let secret = reveal_secret::<Vec<u8>>(provider, sealed.binding, sealed.envelope)?;
+    if secret.expose().len() < MIN_SECRET {
+        return Err(Error::InvalidConfig);
+    }
     Ok(hmac::Key::new(alg.algorithm(), secret.expose()))
 }
 

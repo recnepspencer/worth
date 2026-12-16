@@ -48,9 +48,6 @@ pub struct WebhookConfig<V> {
     pub dedupe: Dedupe,
     /// Who admits the provider's events.
     pub integration_principal: PrincipalId,
-    /// Every target the provider's admission writes, on which the ingress
-    /// principal must hold no grant.
-    pub admission_targets: Vec<GrantTarget>,
 }
 
 impl<V> WebhookConfig<V> {
@@ -62,7 +59,6 @@ impl<V> WebhookConfig<V> {
             max_body_bytes: DEFAULT_MAX_BODY,
             dedupe: Dedupe::EventId,
             integration_principal,
-            admission_targets: Vec::new(),
         }
     }
 }
@@ -185,7 +181,7 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
         if !valid {
             return Err(Error::InvalidConfig);
         }
-        self.require_least_privilege(&config.admission_targets)?;
+        self.require_least_privilege()?;
         let budget = DecodeBudget::new(config.max_body_bytes, EVENT_DEPTH, EVENT_ITEMS);
         Ok(WebhookMount(Arc::new(Mount {
             home: self.0.home.clone(),
@@ -202,40 +198,38 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
         })))
     }
 
-    /// Refuses unless the ingress principal is active and holds exactly
-    /// its own grant on `MAIN`, and none on any other branch it can see
-    /// or on any of `targets`.
-    fn require_least_privilege(&self, targets: &[GrantTarget]) -> Result<(), Error> {
+    /// Refuses unless the ingress principal is active and every grant
+    /// reaching it, its own or a group's, read from one root, is its own
+    /// grant on `MAIN` exactly as [`Self::open`] installed it, or a fork's
+    /// inherited copy of that grant on another branch, with no more rights.
+    /// Each is compared whole with the grant it must be, so a grant field
+    /// added later is refused until it is decided here.
+    fn require_least_privilege(&self) -> Result<(), Error> {
         let Ingress { home, principal } = &*self.0;
         let g = home.governance();
-        let held = |target: GrantTarget| -> Result<Vec<Grant>, Error> {
-            let grants = g.list_grants(target)?;
-            Ok(grants
-                .into_iter()
-                .filter(|grant| grant.subject() == *principal)
-                .collect())
+        let id = g.grant_id(INGRESS);
+        let reaching = g.grants_reaching(*principal)?;
+        let fits = |grant: &Grant| match grant.target() {
+            GrantTarget::Branch(MAIN) => {
+                *grant == Grant::allow(id, *principal, inbox_rights(), GrantTarget::Branch(MAIN))
+            }
+            GrantTarget::Branch(branch) => {
+                let rights = grant.rights();
+                inbox_rights().covers(rights)
+                    && *grant == Grant::allow(id, *principal, rights, GrantTarget::Branch(branch))
+            }
+            GrantTarget::Entity(_) | GrantTarget::Scope(_) => false,
         };
-        let own = |grant: &Grant| {
-            grant.id() == g.grant_id(INGRESS)
-                && grant.rights() == inbox_rights()
-                && !grant.is_delegable()
-                && !grant.is_delegated()
-                && grant.expires_at().is_none()
-                && grant.purpose().is_none()
-        };
-        let mut over =
-            !matches!(held(GrantTarget::Branch(MAIN))?.as_slice(), [grant] if own(grant));
-        over |= g.principal_status(*principal)? != PrincipalStatus::Active;
-        let branches = home.session(*principal)?.branches().list("")?;
-        for (_, branch) in branches.into_iter().filter(|(_, branch)| *branch != MAIN) {
-            over |= !held(GrantTarget::Branch(branch))?.is_empty();
-        }
-        for target in targets {
-            over |= !held(*target)?.is_empty();
-        }
-        match over {
-            true => Err(Error::IngressOverPrivileged),
-            false => Ok(()),
+        let on_main = reaching
+            .iter()
+            .filter(|grant| grant.target() == GrantTarget::Branch(MAIN))
+            .count();
+        let least = on_main == 1
+            && reaching.iter().all(fits)
+            && g.principal_status(*principal)? == PrincipalStatus::Active;
+        match least {
+            true => Ok(()),
+            false => Err(Error::IngressOverPrivileged),
         }
     }
 }

@@ -297,6 +297,8 @@ fn an_over_privileged_ingress_principal_mounts_nothing() -> Test {
     ))?;
     let session = w.home.session(w.people.billing)?;
     let side = session.branches().create("side")?;
+    // A fork inherits the ingress's own grant, which is no excess.
+    assert!(!over_privileged(&w)?, "a fork's inherited grant refused");
     g.grant(&Grant::allow(
         g.grant_id(b"leak@side"),
         ingress,
@@ -307,10 +309,47 @@ fn an_over_privileged_ingress_principal_mounts_nothing() -> Test {
     Ok(())
 }
 
+#[test]
+fn a_grant_reaching_the_ingress_through_a_group_mounts_nothing() -> Test {
+    let w = World::new()?;
+    let g = w.home.governance();
+    let ops = g.register_principal(b"ops")?;
+    g.add_member(w.ingress.principal(), ops)?;
+    // Membership alone widens nothing.
+    assert!(!over_privileged(&w)?);
+    let rows = Rights::of(&[Ability::Read, Ability::Write]);
+    let inherited = [
+        Grant::allow(
+            g.grant_id(b"ops@scope"),
+            ops,
+            rows,
+            GrantTarget::Scope(SCOPE),
+        ),
+        Grant::allow(
+            g.grant_id(b"ops@entity"),
+            ops,
+            rows,
+            GrantTarget::Entity(w.people.reader),
+        ),
+        Grant::allow(
+            g.grant_id(b"ops@main"),
+            ops,
+            Rights::of(&[Ability::Enter]),
+            GrantTarget::Branch(MAIN),
+        ),
+    ];
+    for grant in inherited {
+        g.grant(&grant)?;
+        assert!(over_privileged(&w)?, "{grant:?} reached the ingress");
+        g.revoke(grant.target(), grant.id())?;
+        assert!(!over_privileged(&w)?);
+    }
+    Ok(())
+}
+
 /// Whether mounting the billing provider is refused as over-privileged.
 fn over_privileged(w: &World) -> Test<bool> {
-    let mut config = WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing);
-    config.admission_targets = vec![GrantTarget::Scope(SCOPE)];
+    let config = WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing);
     let mounted = w
         .ingress
         .mount::<Billing, _>(config, WebhookAdmission::new(record));
