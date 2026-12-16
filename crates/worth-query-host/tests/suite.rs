@@ -109,6 +109,7 @@ mod suite {
     mod posture_isolation;
     mod prefix_and_open_ranges;
     mod principal_bound_replays;
+    mod principal_grants;
     mod producer_dependencies;
     mod query_pages;
     mod ranked_ties;

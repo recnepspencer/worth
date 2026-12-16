@@ -1,8 +1,11 @@
 //! The authority plane read from the latest published root without a
-//! transaction: each principal's standing and the grants on one target,
-//! decoded by the same reader every authorization decision takes. These
-//! are the home's own rows for governance and registration checks.
+//! transaction: each principal's standing, its groups, and the grants on
+//! one target or held by one principal, read from the same rows every
+//! authorization decision takes. These are the home's own rows for
+//! governance and registration checks.
 //! No authority row is disclosed to a principal.
+
+use std::collections::BTreeSet;
 
 use worth_authz::{Authorizer, FactReader, Grant, GrantTarget, PrincipalStatus, PurposeId};
 use worth_id::{EntityId, Stamp};
@@ -50,6 +53,30 @@ impl Home {
             facts.grants_on(target, &mut grants);
             grants
         })
+    }
+
+    /// Every group `principal` belongs to transitively, ascending.
+    pub fn principal_groups(&self, principal: EntityId) -> Result<Vec<EntityId>, Error> {
+        Ok(self
+            .root()?
+            .principal_groups(principal)?
+            .into_iter()
+            .collect())
+    }
+
+    /// Every grant installed for `principal` itself on any target, live or
+    /// not, in `(target, id)` order.
+    pub fn grants_held_by(&self, principal: EntityId) -> Result<Vec<Grant>, Error> {
+        self.root()?.grants_held_by(&BTreeSet::from([principal]))
+    }
+
+    /// Every grant installed for `principal` or one of its groups, read
+    /// from one root, in `(target, id)` order.
+    pub fn grants_reaching(&self, principal: EntityId) -> Result<Vec<Grant>, Error> {
+        let root = self.root()?;
+        let mut subjects = root.principal_groups(principal)?;
+        subjects.insert(principal);
+        root.grants_held_by(&subjects)
     }
 
     /// Whether grant `grant` on `target` stands at the home's clock for
